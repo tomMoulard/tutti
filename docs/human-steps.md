@@ -1,0 +1,15 @@
+# Steps that need a human
+
+An agent cannot do these steps. No step is necessary for milestone 1.
+
+| Milestone | Step |
+|---|---|
+| 2 | Create a Telegram API ID at my.telegram.org. |
+| 2 | Create an app password for each email account. |
+| 2 | Scan the QR code to link WhatsApp and Google Messages. |
+| 3 | Create an account at a telephony provider and buy a number. |
+| 4 | Join the Apple Developer Program and create the signing certificates. |
+| 4 | Create a Firebase project for Android notifications. |
+| 5 | Get the approval of the company for Slack and Teams. |
+
+To use the AI functions with a real model, enter your endpoint, model, and key in the settings of the app.

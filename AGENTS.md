@@ -1,0 +1,57 @@
+# Tutti
+
+Tutti puts all your messages and calls in one app. The person is the main object. The network (WhatsApp, SMS, Slack) is only a label on each message.
+
+## Commands
+
+| Command | Use |
+|---|---|
+| `make check` | The only gate. Generated code, linters, types, Go tests, builds, then browser tests. |
+| `make dev` | Starts the hub with simulated networks and example data on http://127.0.0.1:7800. |
+| `make gen` | Generates the Go, TypeScript, and SQL code again. Run it after a change in `proto/` or `internal/store/`. |
+| `make fmt` | Formats all the code. |
+| `make db` | Starts Postgres on port 55433. The tests need it. |
+| `make e2e` | Builds, then runs the browser tests only. |
+| `./bin/tutti help` | Lists all the API methods. The command prints JSON. |
+
+You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
+
+## Map
+
+| Path | Content |
+|---|---|
+| `proto/tutti/v1/tutti.proto` | The public API. Start here for a new feature. |
+| `proto/tutti/v1/fake.proto` | The control of the simulated networks. |
+| `internal/core/` | The product rules. Pure functions, no I/O. |
+| `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation. |
+| `internal/store/` | The migrations, the queries, and the generated `db/` package. |
+| `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), teams, calls, LLM, workflows, lock. |
+| `internal/hubtest/` | Starts a complete hub for a Go test. |
+| `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
+| `apps/client/` | The Expo client. `src/gen/` is generated. |
+| `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. |
+| `docs/` | The decisions, the settings list, and the steps that need a human. |
+
+## Rules that you must keep
+
+1. Never send a message on a network that the user did not select. A failed message stays failed until the user tries again.
+2. Never show or forward a private message in a team. In a direct conversation, only a message with the team tag goes to the team.
+3. Send each delivery one time at most. If the result is unknown, mark it as failed and let the user decide.
+4. Give the LLM only the messages of the active filter, or of the network of the workflow.
+5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
+6. Do not import AGPL code in this module. Bridges run as separate processes.
+7. In the client, a color always means a network.
+
+The linter enforces the import rules. The tests in `internal/hub/hub_test.go` enforce the rules 1 to 5.
+
+## How to add a feature
+
+1. Change `tutti.proto` and the SQL files, then run `make gen`.
+2. Put the decision logic in `internal/core/` with a table test.
+3. Add the method in `internal/hub/` and a test that uses `hubtest.Start`.
+4. Add the screen in `apps/client/src/` and a browser test.
+5. Run `make check`.
+
+To add a network, write one package in `internal/connector/` that passes `contracttest.Run`, and add the network to `internal/core/network.go`.
+
+No version is released yet. Until then, change `00001_init.sql` directly, then delete the development data with `docker compose down -v`.
