@@ -1,0 +1,7 @@
+{
+  "name": "@tutti/e2e",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc --noEmit", "test": "playwright test" },
+  "devDependencies": { "@playwright/test": "1.66.1", "@types/node": "^26.0.0", "typescript": "7.1.2" }
+}

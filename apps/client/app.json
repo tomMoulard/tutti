@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Tutti",
+    "slug": "tutti",
+    "version": "0.1.0",
+    "userInterfaceStyle": "automatic",
+    "platforms": ["ios", "android", "web"],
+    "web": { "bundler": "metro", "output": "single", "name": "Tutti" }
+  }
+}
