@@ -1,0 +1,236 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+// teamDirectory holds all the teams, and the chats that they form. Teams with
+// the same people are one chat. This follows merges, because it is computed
+// for each request and not stored.
+type teamDirectory struct {
+	teams map[string]*tuttiv1.Team
+	chats [][]string
+}
+
+func (d teamDirectory) chatOf(teamID string) []string {
+	for _, c := range d.chats {
+		if slices.Contains(c, teamID) {
+			return c
+		}
+	}
+	return nil
+}
+
+func (h *Hub) loadTeams(ctx context.Context) (teamDirectory, error) {
+	d := teamDirectory{teams: map[string]*tuttiv1.Team{}}
+	rows, err := h.q.ListTeams(ctx, ownerID)
+	if err != nil {
+		return d, err
+	}
+	people := map[string][]string{}
+	for _, t := range rows {
+		mode := tuttiv1.TeamMode_TEAM_MODE_NATIVE
+		if core.Mode(t.Mode) == core.Relay {
+			mode = tuttiv1.TeamMode_TEAM_MODE_RELAY
+		}
+		d.teams[t.ID] = &tuttiv1.Team{Id: t.ID, Name: t.Name, Mode: mode, Tag: t.Tag}
+		people[t.ID] = nil
+	}
+	members, err := h.q.ListTeamMembers(ctx, ownerID)
+	if err != nil {
+		return d, err
+	}
+	for _, m := range members {
+		t := d.teams[m.TeamID]
+		t.Members = append(t.Members, &tuttiv1.TeamMember{PersonId: m.PersonID, Name: m.Name, Network: m.Network})
+		people[m.TeamID] = append(people[m.TeamID], m.PersonID)
+	}
+	d.chats = core.SamePeople(people)
+	return d, nil
+}
+
+type teamPlan struct {
+	core.Plan
+	name string
+	tag  string
+}
+
+func (h *Hub) planTeam(ctx context.Context, name string, inputs []*tuttiv1.TeamMemberInput) (teamPlan, error) {
+	p := teamPlan{name: strings.TrimSpace(name)}
+	if p.name == "" || len(p.name) > 100 {
+		return p, invalid("the team name must have 1 to 100 characters")
+	}
+	candidates := make([]core.Candidate, 0, len(inputs))
+	for _, in := range inputs {
+		person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: in.PersonId})
+		if err != nil {
+			return p, found(err, "person")
+		}
+		c := core.Candidate{PersonID: person.ID, Name: person.Name, Network: in.Network}
+		last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: ownerID, PersonID: person.ID, Networks: h.order})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return p, err
+		}
+		for _, network := range h.order {
+			identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: ownerID, PersonID: person.ID, Network: network})
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return p, err
+			}
+			a := core.Address{IdentityID: identity.ID, Network: network, Address: identity.Address}
+			if network == last { // The network that the person uses comes first.
+				c.Addresses = slices.Insert(c.Addresses, 0, a)
+			} else {
+				c.Addresses = append(c.Addresses, a)
+			}
+		}
+		candidates = append(candidates, c)
+	}
+	plan, err := core.PlanTeam(candidates, h.hasGroups)
+	if err != nil {
+		return p, invalid("%w", err)
+	}
+	tags, err := h.q.ListTeamTags(ctx, ownerID)
+	p.Plan, p.tag = plan, core.NewTag(p.name, tags)
+	return p, err
+}
+
+// PreviewTeam implements the API.
+func (h *Hub) PreviewTeam(ctx context.Context, r *tuttiv1.PreviewTeamRequest) (*tuttiv1.PreviewTeamResponse, error) {
+	p, err := h.planTeam(ctx, r.Name, r.Members)
+	if err != nil {
+		return nil, err
+	}
+	res := &tuttiv1.PreviewTeamResponse{Mode: tuttiv1.TeamMode_TEAM_MODE_NATIVE, Warnings: p.Warnings()}
+	ids := make([]string, len(p.Members))
+	for i, m := range p.Members {
+		ids[i] = m.PersonID
+		res.Members = append(res.Members, &tuttiv1.TeamMember{PersonId: m.PersonID, Name: m.Name, Network: m.Address.Network})
+	}
+	if p.Mode == core.Relay {
+		res.Mode = tuttiv1.TeamMode_TEAM_MODE_RELAY
+		for _, leg := range p.Legs {
+			names := make([]string, len(leg.Members))
+			for i, m := range leg.Members {
+				names[i] = m.Name
+			}
+			res.Notices = append(res.Notices, &tuttiv1.TeamNotice{
+				Network: leg.Network, Recipient: strings.Join(names, ", "), Body: p.Notice(h.ownerName, p.name, p.tag, leg),
+			})
+		}
+	}
+	dir, err := h.loadTeams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(ids)
+	for id, t := range dir.teams {
+		var other []string
+		for _, m := range t.Members {
+			other = append(other, m.PersonId)
+		}
+		slices.Sort(other)
+		if slices.Equal(ids, slices.Compact(other)) {
+			res.Warnings = append(res.Warnings, fmt.Sprintf(
+				"You have a chat with these people already: %s. The new team appears in that chat.", dir.teams[dir.chatOf(id)[0]].Name))
+			break
+		}
+	}
+	return res, nil
+}
+
+// CreateTeam implements the API.
+func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tuttiv1.CreateTeamResponse, error) {
+	p, err := h.planTeam(ctx, r.Name, r.Members)
+	if err != nil {
+		return nil, err
+	}
+	if p.Mode == core.Relay && !r.AcceptRelay {
+		return nil, precondition("this team copies messages between networks: show the preview, then set accept_relay")
+	}
+	h.groupMu.Lock()
+	defer h.groupMu.Unlock()
+	// The groups come first, because a network can refuse them.
+	external := make([]string, len(p.Legs))
+	var created []string
+	for i, leg := range p.Legs {
+		c := h.connectors[leg.Network]
+		if leg.Group {
+			addresses := make([]string, len(leg.Members))
+			for j, m := range leg.Members {
+				addresses[j] = m.Address.Address
+			}
+			external[i], err = c.CreateGroup(ctx, p.name, addresses)
+		} else {
+			external[i], err = c.OpenDirect(ctx, leg.Members[0].Address.Address)
+		}
+		if err != nil {
+			err = fmt.Errorf("%s: %w", core.Label(leg.Network), err)
+			if len(created) > 0 {
+				err = fmt.Errorf("%w (an empty group stays on %s)", err, strings.Join(created, ", "))
+			}
+			return nil, connect.NewError(connect.CodeUnavailable, err)
+		}
+		if leg.Group {
+			created = append(created, core.Label(leg.Network))
+		}
+	}
+	teamID := newID()
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		err := q.CreateTeam(ctx, db.CreateTeamParams{ID: teamID, OwnerID: ownerID, Name: p.name, Mode: string(p.Mode), Tag: p.tag})
+		if err != nil {
+			return err
+		}
+		for _, m := range p.Members {
+			err := q.AddTeamMember(ctx, db.AddTeamMemberParams{OwnerID: ownerID, TeamID: teamID, IdentityID: m.Address.IdentityID})
+			if err != nil {
+				return err
+			}
+		}
+		notice := draft{msg: db.CreateMessageParams{
+			ID: newID(), OwnerID: ownerID, TeamID: &teamID, Notice: true, SentAt: time.Now(),
+			Body: "Relay started. Tutti told all the members that it copies the messages.",
+		}}
+		for i, leg := range p.Legs {
+			params := db.UpsertConversationParams{
+				ID: newID(), OwnerID: ownerID, AccountID: h.accounts[leg.Network], Network: leg.Network, ExternalID: external[i],
+			}
+			if !leg.Group {
+				params.IdentityID = &leg.Members[0].Address.IdentityID
+			}
+			conv, err := q.UpsertConversation(ctx, params)
+			if err != nil {
+				return err
+			}
+			if err := q.AddTeamLeg(ctx, db.AddTeamLegParams{OwnerID: ownerID, TeamID: teamID, ConversationID: conv.ID}); err != nil {
+				return err
+			}
+			notice.deliveries = append(notice.deliveries, draftDelivery{conv.ID, leg.Network, p.Notice(h.ownerName, p.name, p.tag, leg)})
+		}
+		if p.Mode == core.Native {
+			return nil
+		}
+		_, err = h.queue(ctx, tx, q, notice, "", nil)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.directory()
+	dir, err := h.loadTeams(ctx)
+	return &tuttiv1.CreateTeamResponse{Team: dir.teams[teamID]}, err
+}

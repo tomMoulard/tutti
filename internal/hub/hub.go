@@ -1,0 +1,212 @@
+// Package hub is the server of Tutti. It implements the public API, stores all
+// the data, and moves messages between the connectors.
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"golang.org/x/sync/errgroup"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/secret"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+// Milestone 1 has one owner. The schema supports many.
+const ownerID = "me"
+
+// Config is the input of New.
+type Config struct {
+	Pool       *pgxpool.Pool
+	Connectors []connector.Connector
+	OwnerName  string
+	Secrets    *secret.Box
+}
+
+// Hub implements tuttiv1connect.TuttiServiceHandler.
+type Hub struct {
+	pool       *pgxpool.Pool
+	q          *db.Queries
+	jobs       *river.Client[pgx.Tx]
+	connectors map[string]connector.Connector
+	order      []string // Networks in display order.
+	accounts   map[string]string
+	ownerName  string
+	secrets    *secret.Box
+	bus        bus
+	locks      locks
+
+	// groupMu stops the discovery of a group while CreateTeam creates it.
+	groupMu sync.Mutex
+}
+
+var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
+
+// New prepares a hub. Call Run to start it.
+func New(ctx context.Context, cfg Config) (*Hub, error) {
+	h := &Hub{
+		pool: cfg.Pool, q: db.New(cfg.Pool), ownerName: cfg.OwnerName, secrets: cfg.Secrets,
+		connectors: map[string]connector.Connector{}, accounts: map[string]string{},
+	}
+	if err := h.q.UpsertOwner(ctx, db.UpsertOwnerParams{ID: ownerID, Name: cfg.OwnerName}); err != nil {
+		return nil, err
+	}
+	if err := h.q.CreateSettings(ctx, ownerID); err != nil {
+		return nil, err
+	}
+	queues := map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}}
+	for _, c := range cfg.Connectors {
+		n := c.Network()
+		account, err := h.q.UpsertAccount(ctx, db.UpsertAccountParams{ID: newID(), OwnerID: ownerID, Network: n})
+		if err != nil {
+			return nil, err
+		}
+		h.connectors[n], h.accounts[n] = c, account.ID
+		h.order = append(h.order, n)
+		// One worker per network keeps the messages in order. A slow network
+		// does not block the others.
+		queues[sendQueue(n)] = river.QueueConfig{MaxWorkers: 1}
+	}
+	workers := river.NewWorkers()
+	river.AddWorker(workers, &sendWorker{hub: h})
+	river.AddWorker(workers, &releaseWorker{hub: h})
+	river.AddWorker(workers, &workflowWorker{hub: h})
+	var err error
+	h.jobs, err = river.NewClient(riverpgxv5.New(cfg.Pool), &river.Config{
+		Queues: queues, Workers: workers, Logger: slog.New(warnOnly{slog.Default().Handler()}),
+		RescueStuckJobsAfter: 5 * time.Minute,
+	})
+	return h, err
+}
+
+// Run operates the hub until ctx ends. A normal stop is not an error.
+func (h *Hub) Run(ctx context.Context) error {
+	if err := h.run(ctx); ctx.Err() == nil || errors.Is(err, errStop) {
+		return err
+	}
+	return nil
+}
+
+var errStop = errors.New("the job queue did not stop in time")
+
+func (h *Hub) run(ctx context.Context) error {
+	// A message or a call that was in progress when the hub stopped has an
+	// unknown result. A second send can duplicate it, so the user decides.
+	err := h.q.FailInterruptedDeliveries(ctx, db.FailInterruptedDeliveriesParams{
+		OwnerID: ownerID, Error: "Tutti stopped during the send. The message is possibly sent.",
+	})
+	if err != nil {
+		return err
+	}
+	if err := h.q.FailInterruptedCalls(ctx, db.FailInterruptedCallsParams{OwnerID: ownerID, Error: "Tutti stopped during the call."}); err != nil {
+		return err
+	}
+	if err := h.jobs.Start(ctx); err != nil {
+		return err
+	}
+	g, ctx := errgroup.WithContext(ctx)
+	for _, c := range h.connectors {
+		g.Go(func() error {
+			err := c.Run(ctx, func(ctx context.Context, e connector.Event) error {
+				err := h.ingest(ctx, c.Network(), e)
+				if err != nil && ctx.Err() == nil {
+					slog.Warn("event refused, the connector sends it again", "network", c.Network(), "error", err)
+				}
+				return err
+			})
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("connector %s stopped: %w", c.Network(), err)
+		})
+	}
+	g.Go(func() error {
+		<-ctx.Done()
+		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := h.jobs.Stop(stop); err != nil {
+			return fmt.Errorf("%w: %w", errStop, err)
+		}
+		return nil
+	})
+	return g.Wait()
+}
+
+func (h *Hub) inTx(ctx context.Context, fn func(tx pgx.Tx, q *db.Queries) error) error {
+	return pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error { return fn(tx, h.q.WithTx(tx)) })
+}
+
+func (h *Hub) connector(network string) (connector.Connector, error) {
+	c, ok := h.connectors[network]
+	if !ok {
+		return nil, invalid("the network %q is not connected", network)
+	}
+	return c, nil
+}
+
+func (h *Hub) hasGroups(network string) bool {
+	c, ok := h.connectors[network]
+	return ok && c.Capabilities().Groups
+}
+
+func newID() string { return uuid.Must(uuid.NewV7()).String() }
+
+// optional returns nil for an empty string.
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func value(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func timestamp(t *time.Time) *timestamppb.Timestamp {
+	if t == nil {
+		return nil
+	}
+	return timestamppb.New(*t)
+}
+
+func invalid(format string, args ...any) error {
+	return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(format, args...))
+}
+
+func precondition(format string, args ...any) error {
+	return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(format, args...))
+}
+
+// found changes "no rows" into a clear error.
+func found(err error, what string) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return connect.NewError(connect.CodeNotFound, fmt.Errorf("this %s does not exist", what))
+	}
+	return err
+}
+
+// warnOnly hides the routine messages of the job queue.
+type warnOnly struct{ slog.Handler }
+
+func (h warnOnly) Enabled(ctx context.Context, l slog.Level) bool {
+	return l >= slog.LevelWarn && h.Handler.Enabled(ctx, l)
+}
+func (h warnOnly) WithAttrs(a []slog.Attr) slog.Handler { return warnOnly{h.Handler.WithAttrs(a)} }
+func (h warnOnly) WithGroup(name string) slog.Handler   { return warnOnly{h.Handler.WithGroup(name)} }

@@ -1,0 +1,154 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/fake"
+)
+
+// FakeService controls the simulated networks.
+type FakeService struct {
+	networks map[string]*fake.Network
+	log      *fake.Log
+}
+
+var _ tuttiv1connect.FakeServiceHandler = (*FakeService)(nil)
+
+// NewFakeService creates the service for these networks.
+func NewFakeService(networks []*fake.Network, log *fake.Log) *FakeService {
+	s := &FakeService{networks: map[string]*fake.Network{}, log: log}
+	for _, n := range networks {
+		s.networks[n.Network()] = n
+	}
+	return s
+}
+
+func (s *FakeService) network(id string) (*fake.Network, error) {
+	n, ok := s.networks[id]
+	if !ok {
+		return nil, invalid("unknown network %q", id)
+	}
+	return n, nil
+}
+
+// Receive implements the API.
+func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tuttiv1.ReceiveResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	if r.FromAddress == "" {
+		return nil, invalid("from_address is missing")
+	}
+	e, err := n.Receive(connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}, r.GroupId, r.Body)
+	if err != nil {
+		return nil, invalid("%w", err)
+	}
+	return &tuttiv1.ReceiveResponse{ConversationId: e.Conversation.ID, ExternalId: e.ExternalID}, nil
+}
+
+// CreateGroup implements the API.
+func (s *FakeService) CreateGroup(_ context.Context, r *tuttiv1.CreateGroupRequest) (*tuttiv1.CreateGroupResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	var members []connector.Contact
+	for _, m := range r.Members {
+		members = append(members, connector.Contact{Address: m.Address, Name: m.Name})
+	}
+	id, err := n.AddGroup(r.Title, members)
+	if err != nil {
+		return nil, invalid("%w", err)
+	}
+	return &tuttiv1.CreateGroupResponse{GroupId: id}, nil
+}
+
+// EditReceived implements the API.
+func (s *FakeService) EditReceived(_ context.Context, r *tuttiv1.EditReceivedRequest) (*tuttiv1.EditReceivedResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.Emit(connector.MessageEdited{ConversationID: r.ConversationId, ExternalID: r.ExternalId, Body: r.Body, At: time.Now()})
+	return &tuttiv1.EditReceivedResponse{}, nil
+}
+
+// DeleteReceived implements the API.
+func (s *FakeService) DeleteReceived(_ context.Context, r *tuttiv1.DeleteReceivedRequest) (*tuttiv1.DeleteReceivedResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.Emit(connector.MessageDeleted{ConversationID: r.ConversationId, ExternalID: r.ExternalId, At: time.Now()})
+	return &tuttiv1.DeleteReceivedResponse{}, nil
+}
+
+// SetBehavior implements the API.
+func (s *FakeService) SetBehavior(_ context.Context, r *tuttiv1.SetBehaviorRequest) (*tuttiv1.SetBehaviorResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.SetBehavior(r.SendError, r.SendDelay.AsDuration())
+	return &tuttiv1.SetBehaviorResponse{}, nil
+}
+
+// ListSent implements the API.
+func (s *FakeService) ListSent(context.Context, *tuttiv1.ListSentRequest) (*tuttiv1.ListSentResponse, error) {
+	res := &tuttiv1.ListSentResponse{}
+	for _, m := range s.log.All() {
+		res.Messages = append(res.Messages, &tuttiv1.SentMessage{
+			Network: m.Network, ConversationId: m.ConversationID, To: m.To, Body: m.Body, Group: m.Group,
+		})
+	}
+	return res, nil
+}
+
+// ReceiveCall implements the API.
+func (s *FakeService) ReceiveCall(_ context.Context, r *tuttiv1.ReceiveCallRequest) (*tuttiv1.ReceiveCallResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	id, err := n.ReceiveCall(connector.Contact{Address: r.FromAddress, Name: r.FromName})
+	if err != nil {
+		return nil, invalid("%w", err)
+	}
+	return &tuttiv1.ReceiveCallResponse{CallId: id}, nil
+}
+
+// FakeLLM is a chat completions endpoint that needs no model. Its answer says
+// how many messages it received, so that a test can detect a leak.
+func FakeLLM(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&in); err != nil || len(in.Messages) != 2 {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	prompt := in.Messages[1].Content
+	n := strings.Count(prompt, "\n[2")
+	answer := fmt.Sprintf("Fake analysis of %d messages.", n)
+	switch {
+	case strings.Contains(prompt, "Instructions: stay silent"):
+		answer = skipAnswer
+	case strings.Contains(prompt, "Instructions: "):
+		answer = fmt.Sprintf("Hello from the fake LLM, I read %d messages.", n)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": answer}}},
+	})
+}

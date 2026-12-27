@@ -1,0 +1,308 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+// ingest stores one event. It is idempotent. An error makes the connector
+// deliver the event again.
+func (h *Hub) ingest(ctx context.Context, network string, e connector.Event) error {
+	switch e := e.(type) {
+	case connector.MessageReceived:
+		return h.ingestMessage(ctx, network, e)
+	case connector.MessageEdited:
+		return h.ingestChange(ctx, network, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
+			row, err := q.EditMessage(ctx, db.EditMessageParams{
+				Body: e.Body, At: &e.At, OwnerID: ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
+			})
+			return row.TeamID, err
+		})
+	case connector.MessageDeleted:
+		return h.ingestChange(ctx, network, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
+			row, err := q.DeleteMessage(ctx, db.DeleteMessageParams{
+				At: &e.At, OwnerID: ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
+			})
+			return row.TeamID, err
+		})
+	case connector.CallReceived:
+		return h.ingestCall(ctx, network, e)
+	case connector.CallChanged:
+		return h.setCallState(ctx, e.CallID, e.State, e.Error, e.At)
+	default:
+		return fmt.Errorf("unknown event %T", e)
+	}
+}
+
+func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.MessageReceived) error {
+	if e.Conversation.Peer == nil {
+		h.groupMu.Lock()
+		defer h.groupMu.Unlock()
+	}
+	var personID, teamID string
+	var isNew bool
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		conv, peer, err := h.findConversation(ctx, q, network, e.Conversation)
+		if err != nil {
+			return err
+		}
+		if e.Sender == nil {
+			own, err := q.IsOwnDelivery(ctx, db.IsOwnDeliveryParams{
+				OwnerID: ownerID, Ref: e.Ref, ConversationID: conv.ID, ExternalID: e.ExternalID,
+			})
+			if err != nil || own {
+				return err
+			}
+			// Without a Ref, this can be the echo of a send that is not
+			// recorded yet. Wait until the send finishes.
+			if e.Ref == "" {
+				busy, err := q.HasSendingDelivery(ctx, db.HasSendingDeliveryParams{OwnerID: ownerID, ConversationID: conv.ID})
+				if err != nil {
+					return err
+				}
+				if busy {
+					return errors.New("a send is in progress in this conversation")
+				}
+			}
+		}
+		msg := db.CreateMessageParams{
+			ID: newID(), OwnerID: ownerID, ConversationID: &conv.ID, ExternalID: &e.ExternalID,
+			Body: e.Body, SentAt: e.At,
+		}
+		senderName := ""
+		if e.Sender != nil {
+			sender := peer
+			if sender == nil {
+				if sender, err = h.findIdentity(ctx, q, network, *e.Sender); err != nil {
+					return err
+				}
+			}
+			msg.SenderIdentityID, senderName = &sender.ID, sender.DisplayName
+		}
+		team, body, err := h.findTeam(ctx, q, conv, e)
+		if err != nil {
+			return err
+		}
+		if team != nil {
+			msg.TeamID, msg.Body, teamID = &team.ID, body, team.ID
+		} else {
+			personID = peer.PersonID
+		}
+		_, err = q.CreateMessage(ctx, msg)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // The event is a repetition.
+		}
+		if err != nil {
+			return err
+		}
+		isNew = true
+		if team == nil || core.Mode(team.Mode) != core.Relay {
+			return nil
+		}
+		return h.forward(ctx, tx, q, *team, conv.ID, msg.ID, senderName, body)
+	})
+	if err == nil && isNew {
+		h.bus.chat(personID, teamID)
+	}
+	return err
+}
+
+// forward copies a message to all the other legs of a relay team.
+func (h *Hub) forward(ctx context.Context, tx pgx.Tx, q *db.Queries, team db.Team, fromConv, messageID, sender, body string) error {
+	legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: ownerID, TeamID: team.ID})
+	if err != nil {
+		return err
+	}
+	for _, leg := range legs {
+		if leg.ConversationID == fromConv {
+			continue
+		}
+		d := draftDelivery{leg.ConversationID, leg.Network, core.RelayBody(team.Tag, leg.IsGroup, sender, body)}
+		if err := h.queueDelivery(ctx, tx, q, messageID, d, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// findTeam returns the team of a message, or nil for a private message. In a
+// direct conversation, only a message that starts with the team tag goes to
+// the team. All other messages stay private.
+func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation, e connector.MessageReceived) (*db.Team, string, error) {
+	teams, err := q.ListTeamsOfConversation(ctx, db.ListTeamsOfConversationParams{OwnerID: ownerID, ConversationID: conv.ID})
+	if err != nil {
+		return nil, "", err
+	}
+	if e.Conversation.Peer != nil {
+		if e.Sender == nil {
+			return nil, "", nil
+		}
+		tag, rest := core.ParseTag(e.Body)
+		for _, t := range teams {
+			if tag == t.Tag {
+				return &t, rest, nil
+			}
+		}
+		return nil, "", nil
+	}
+	if len(teams) > 0 {
+		if core.Mode(teams[0].Mode) == core.Native {
+			err = h.syncMembers(ctx, q, teams[0], e.Conversation.Members)
+		}
+		return &teams[0], e.Body, err
+	}
+	// A group that exists on the network and that Tutti sees for the first time.
+	tags, err := q.ListTeamTags(ctx, ownerID)
+	if err != nil {
+		return nil, "", err
+	}
+	name := e.Conversation.Title
+	if name == "" {
+		name = core.Label(conv.Network)
+	}
+	team := db.Team{ID: newID(), Name: name, Mode: string(core.Native), Tag: core.NewTag(name, tags)}
+	err = q.CreateTeam(ctx, db.CreateTeamParams{ID: team.ID, OwnerID: ownerID, Name: name, Mode: team.Mode, Tag: team.Tag})
+	if err != nil {
+		return nil, "", err
+	}
+	err = q.AddTeamLeg(ctx, db.AddTeamLegParams{OwnerID: ownerID, TeamID: team.ID, ConversationID: conv.ID})
+	if err != nil {
+		return nil, "", err
+	}
+	return &team, e.Body, h.syncMembers(ctx, q, team, e.Conversation.Members)
+}
+
+// syncMembers makes the members of a native team equal to the group.
+func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, members []connector.Contact) error {
+	if len(members) == 0 {
+		return nil // The network did not give the list.
+	}
+	legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: ownerID, TeamID: team.ID})
+	if err != nil {
+		return err
+	}
+	keep := make([]string, 0, len(members))
+	for _, m := range members {
+		identity, err := h.findIdentity(ctx, q, legs[0].Network, m)
+		if err != nil {
+			return err
+		}
+		keep = append(keep, identity.ID)
+		err = q.AddTeamMember(ctx, db.AddTeamMemberParams{OwnerID: ownerID, TeamID: team.ID, IdentityID: identity.ID})
+		if err != nil {
+			return err
+		}
+	}
+	return q.RemoveOtherTeamMembers(ctx, db.RemoveOtherTeamMembersParams{OwnerID: ownerID, TeamID: team.ID, KeepIdentityIds: keep})
+}
+
+// findConversation returns the stored conversation, and the other person when
+// it is direct. It creates what is missing.
+func (h *Hub) findConversation(ctx context.Context, q *db.Queries, network string, c connector.Conversation) (db.Conversation, *db.Identity, error) {
+	var peer *db.Identity
+	var identityID *string
+	if c.Peer != nil {
+		var err error
+		if peer, err = h.findIdentity(ctx, q, network, *c.Peer); err != nil {
+			return db.Conversation{}, nil, err
+		}
+		identityID = &peer.ID
+	}
+	conv, err := q.UpsertConversation(ctx, db.UpsertConversationParams{
+		ID: newID(), OwnerID: ownerID, AccountID: h.accounts[network], Network: network,
+		ExternalID: c.ID, IdentityID: identityID,
+	})
+	return conv, peer, err
+}
+
+// findIdentity returns the identity of a contact. A new contact is a new
+// person: only the user can merge persons.
+func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c connector.Contact) (*db.Identity, error) {
+	phone, email := core.NormalizePhone(c.Phone), core.NormalizeEmail(c.Email)
+	switch network {
+	case "sms", "whatsapp":
+		if phone == "" {
+			phone = core.NormalizePhone(c.Address)
+		}
+	case "email", "teams":
+		if email == "" {
+			email = core.NormalizeEmail(c.Address)
+		}
+	}
+	identity, err := q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: ownerID, Network: network, Address: c.Address})
+	if err == nil {
+		if (phone != "" && identity.Phone == "") || (email != "" && identity.Email == "") {
+			err = q.FillIdentityContact(ctx, db.FillIdentityContactParams{Phone: phone, Email: email, OwnerID: ownerID, ID: identity.ID})
+		}
+		return &identity, err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	name := strings.TrimSpace(c.Name)
+	if name == "" {
+		name = c.Address
+	}
+	personID := newID()
+	if err := q.CreatePerson(ctx, db.CreatePersonParams{ID: personID, OwnerID: ownerID, Name: name}); err != nil {
+		return nil, err
+	}
+	identity, err = q.CreateIdentity(ctx, db.CreateIdentityParams{
+		ID: newID(), OwnerID: ownerID, PersonID: personID, Network: network,
+		Address: c.Address, DisplayName: name, Phone: phone, Email: email,
+	})
+	return &identity, err
+}
+
+// ingestChange applies an edit or a deletion. Tutti does not forward changes
+// to the other legs of a relay team.
+func (h *Hub) ingestChange(ctx context.Context, network, convExternalID string, apply func(q *db.Queries, conv string) (*string, error)) error {
+	conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: ownerID, Network: network, ExternalID: convExternalID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	teamID, err := apply(h.q, conv.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // Tutti does not have this message.
+	}
+	if err != nil {
+		return err
+	}
+	h.bus.chat("", value(teamID))
+	return nil
+}
+
+func (h *Hub) ingestCall(ctx context.Context, network string, e connector.CallReceived) error {
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		identity, err := h.findIdentity(ctx, q, network, e.From)
+		if err != nil {
+			return err
+		}
+		return q.CreateCall(ctx, db.CreateCallParams{
+			ID: e.CallID, OwnerID: ownerID, IdentityID: identity.ID, Network: network, Incoming: true, StartedAt: orNow(e.At),
+		})
+	})
+	if err == nil {
+		h.callChanged(e.CallID)
+	}
+	return err
+}
+
+func orNow(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Now()
+	}
+	return t
+}

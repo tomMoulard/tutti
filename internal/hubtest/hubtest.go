@@ -1,0 +1,140 @@
+// Package hubtest starts a complete hub with fake networks and its own
+// database, for tests.
+package hubtest
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/hub"
+	"github.com/tomMoulard/tutti/internal/secret"
+	"github.com/tomMoulard/tutti/internal/store"
+)
+
+// Env is a hub that runs.
+type Env struct {
+	tuttiv1connect.TuttiServiceClient
+	Fake tuttiv1connect.FakeServiceClient
+	Nets map[string]*fake.Network
+	Pool *pgxpool.Pool
+	URL  string
+	t    *testing.T
+}
+
+// Start starts a hub that stops at the end of the test.
+func Start(t *testing.T) *Env {
+	t.Helper()
+	admin := os.Getenv("TUTTI_TEST_DATABASE_URL")
+	if admin == "" {
+		admin = "postgres://tutti:tutti@127.0.0.1:55433/tutti"
+	}
+	ctx := context.Background()
+	exec := func(sql string) {
+		conn, err := pgx.Connect(ctx, admin)
+		if err != nil {
+			t.Fatalf("the test database does not answer, run: make db (%v)", err)
+		}
+		defer func() { _ = conn.Close(ctx) }()
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	name := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	exec("CREATE DATABASE " + name)
+	t.Cleanup(func() { exec("DROP DATABASE " + name + " WITH (FORCE)") })
+	pool, err := store.Open(ctx, admin[:strings.LastIndex(admin, "/")+1]+name+"?pool_max_conns=8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	nets, log := fake.Defaults(20 * time.Millisecond)
+	e := &Env{Nets: map[string]*fake.Network{}, Pool: pool, t: t}
+	var connectors []connector.Connector
+	for _, n := range nets {
+		e.Nets[n.Network()] = n
+		connectors = append(connectors, n)
+	}
+	box, err := secret.NewBox(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := hub.New(ctx, hub.Config{Pool: pool, Connectors: connectors, OwnerName: "Tom", Secrets: box})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- h.Run(runCtx) }()
+	t.Cleanup(func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Errorf("hub: %v", err)
+		}
+	})
+	server := httptest.NewServer(hub.Handler(h, hub.NewFakeService(nets, log), ""))
+	t.Cleanup(func() { server.CloseClientConnections(); server.Close() })
+	e.URL = server.URL
+	e.TuttiServiceClient = tuttiv1connect.NewTuttiServiceClient(server.Client(), server.URL)
+	e.Fake = tuttiv1connect.NewFakeServiceClient(server.Client(), server.URL)
+	return e
+}
+
+// Eventually waits until check returns true.
+func (e *Env) Eventually(what string, check func() bool) {
+	e.t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for !check() {
+		if time.Now().After(deadline) {
+			e.t.Fatalf("timeout: %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// Must fails the test on an error.
+func Must[T any](v T, err error) func(t *testing.T) T {
+	return func(t *testing.T) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+}
+
+// Receive simulates a message and waits until the hub stores it. It returns
+// the ID of the person.
+func (e *Env) Receive(network, address, name, body string) string {
+	e.t.Helper()
+	Must(e.Fake.Receive(e.t.Context(), &tuttiv1.ReceiveRequest{Network: network, FromAddress: address, FromName: name, Body: body}))(e.t)
+	var id string
+	e.Eventually("receive "+body, func() bool {
+		err := e.Pool.QueryRow(e.t.Context(), `SELECT i.person_id FROM message m JOIN identity i ON i.id = m.sender_identity_id
+			WHERE i.network = $1 AND i.address = $2 AND $3 LIKE '%' || m.body`, network, address, body).Scan(&id)
+		return err == nil
+	})
+	return id
+}
+
+// Sent returns "network:body" for each message that left, in order.
+func (e *Env) Sent() []string {
+	e.t.Helper()
+	var out []string
+	for _, m := range Must(e.Fake.ListSent(e.t.Context(), &tuttiv1.ListSentRequest{}))(e.t).Messages {
+		out = append(out, m.Network+":"+m.Body)
+	}
+	return out
+}

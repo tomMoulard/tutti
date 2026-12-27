@@ -1,0 +1,138 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+type object = map[string]any
+
+// cli runs one command against the test hub and decodes its JSON.
+func cli(t *testing.T, e *hubtest.Env, args ...string) object {
+	t.Helper()
+	var out bytes.Buffer
+	if err := run(args, &out, func(name string) string {
+		return map[string]string{"TUTTI_URL": e.URL}[name]
+	}); err != nil {
+		t.Fatalf("tutti %s: %v", strings.Join(args, " "), err)
+	}
+	var v object
+	if err := json.Unmarshal(out.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func list(o object, key string) []object {
+	var out []object
+	for _, v := range o[key].([]any) {
+		out = append(out, v.(object))
+	}
+	return out
+}
+
+// TestPlanScenario does the steps 3 to 7 of the plan with the command only.
+func TestPlanScenario(t *testing.T) {
+	t.Parallel()
+	e := hubtest.Start(t)
+	sent := func() (out []string) {
+		for _, m := range list(cli(t, e, "ListSent"), "messages") {
+			out = append(out, m["network"].(string)+":"+m["body"].(string))
+		}
+		return out
+	}
+
+	// Step 3: one friend, SMS for personal matters and WhatsApp for work.
+	sam := e.Receive("sms", "+33600000001", "Sam", "beer?")
+	e.Receive("whatsapp", "+33600000001", "Sam", "contract?")
+	s := list(cli(t, e, "ListMergeSuggestions"), "suggestions")[0]
+	cli(t, e, "MergePersons", "keepPersonId="+s["keep"].(object)["id"].(string), "mergePersonId="+s["merge"].(object)["id"].(string))
+	c := cli(t, e, "GetPersonChat", "personId="+sam, "networks=whatsapp")
+	if m := list(c, "messages"); len(m) != 1 || m[0]["body"] != "contract?" || c["defaultNetwork"] != "whatsapp" {
+		t.Errorf("filtered chat = %v", c)
+	}
+
+	// Step 4: a failure stays on WhatsApp.
+	cli(t, e, "SetBehavior", "network=whatsapp", "sendError=offline")
+	cli(t, e, "SendMessage", "personId="+sam, "network=whatsapp", "body=signed")
+	e.Eventually("failure", func() bool {
+		m := list(cli(t, e, "GetPersonChat", "personId="+sam), "messages")
+		return list(m[2], "deliveries")[0]["error"] == "offline"
+	})
+	if len(sent()) != 0 {
+		t.Errorf("sent %v", sent())
+	}
+	cli(t, e, "SetBehavior", "network=whatsapp")
+
+	// Step 5: a relay team.
+	alice := e.Receive("whatsapp", "+33600000002", "Alice", "a")
+	bob := e.Receive("sms", "+33600000003", "Bob", "b")
+	carol := e.Receive("slack", "U0CAROL", "Carol", "c")
+	members := func(ids ...string) string {
+		var out []object
+		for _, id := range ids {
+			out = append(out, object{"personId": id})
+		}
+		raw, _ := json.Marshal(out)
+		return "members=" + string(raw)
+	}
+	team := cli(t, e, "CreateTeam", "name=Trip", members(alice, bob, carol), "acceptRelay=true")["team"].(object)
+	if team["mode"] != "TEAM_MODE_RELAY" {
+		t.Errorf("team = %v", team)
+	}
+	e.Eventually("notices", func() bool { return len(sent()) == 3 })
+	group := ""
+	for _, m := range list(cli(t, e, "ListSent"), "messages") {
+		if m["network"] == "whatsapp" {
+			group = m["conversationId"].(string)
+		}
+	}
+	cli(t, e, "Receive", "network=whatsapp", "fromAddress=+33600000002", "groupId="+group, "body=at 8?")
+	e.Eventually("relay", func() bool { return len(sent()) == 5 })
+	if got := strings.Join(sent()[3:], "|"); strings.Count(got, "Alice: at 8?") != 2 || strings.Contains(got, "whatsapp") {
+		t.Errorf("relay = %s", got)
+	}
+
+	// Step 6: a native group.
+	native := cli(t, e, "CreateTeam", "name=Duo", members(sam, alice))["team"].(object)
+	if native["mode"] != "TEAM_MODE_NATIVE" {
+		t.Errorf("team = %v", native)
+	}
+
+	// Step 7: a call.
+	call := cli(t, e, "StartCall", "personId="+sam, "network=sms")["call"].(object)
+	state := func() any { return cli(t, e, "GetCall", "callId="+call["id"].(string))["call"].(object)["state"] }
+	if call["state"] != "CALL_STATE_RINGING" && call["state"] != "CALL_STATE_CONNECTED" {
+		t.Errorf("call = %v", call)
+	}
+	e.Eventually("answer", func() bool { return state() == "CALL_STATE_CONNECTED" })
+	cli(t, e, "EndCall", "callId="+call["id"].(string))
+	if state() != "CALL_STATE_ENDED" {
+		t.Errorf("state = %v", state())
+	}
+}
+
+func TestErrors(t *testing.T) {
+	t.Parallel()
+	for args, want := range map[string]string{
+		"Nope":                       "unknown method",
+		"SendMessage body":           "not field=value",
+		"SendMessage color=red":      "no field",
+		"GetPersonChat limit=many":   "invalid value",
+		"Subscribe":                  "stream",
+		"CreateTeam members=[broken": "not valid JSON",
+	} {
+		err := run(strings.Fields(args), &bytes.Buffer{}, func(string) string { return "" })
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("tutti %s: %v, want %q", args, err, want)
+		}
+	}
+	var out bytes.Buffer
+	if err := run([]string{"help"}, &out, nil); err != nil || !strings.Contains(out.String(), "SendMessage personId network body topicId clientId sendAt") {
+		t.Errorf("help = %s", out.String())
+	}
+}
