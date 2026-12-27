@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package tutti.v1;
+
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/tomMoulard/tutti/gen/tutti/v1;tuttiv1";
+
+// FakeService controls the simulated networks. The hub serves it only when it
+// starts with fake networks.
+service FakeService {
+  // Receive simulates a message that another person writes.
+  rpc Receive(ReceiveRequest) returns (ReceiveResponse);
+  // CreateGroup simulates a group that exists on a network already.
+  rpc CreateGroup(CreateGroupRequest) returns (CreateGroupResponse);
+  rpc EditReceived(EditReceivedRequest) returns (EditReceivedResponse);
+  rpc DeleteReceived(DeleteReceivedRequest) returns (DeleteReceivedResponse);
+  rpc SetBehavior(SetBehaviorRequest) returns (SetBehaviorResponse);
+  // ListSent returns what really left on a network, oldest first.
+  rpc ListSent(ListSentRequest) returns (ListSentResponse);
+  rpc ReceiveCall(ReceiveCallRequest) returns (ReceiveCallResponse);
+}
+
+message ReceiveRequest {
+  string network = 1;
+  string from_address = 2;
+  string from_name = 3;
+  string from_phone = 4;
+  string from_email = 5;
+  string body = 6;
+  // Empty means the direct conversation with the sender.
+  string group_id = 7;
+}
+message ReceiveResponse {
+  string conversation_id = 1;
+  string external_id = 2;
+}
+message FakeContact {
+  string address = 1;
+  string name = 2;
+}
+message CreateGroupRequest {
+  string network = 1;
+  string title = 2;
+  repeated FakeContact members = 3;
+}
+message CreateGroupResponse {
+  string group_id = 1;
+}
+message EditReceivedRequest {
+  string network = 1;
+  string conversation_id = 2;
+  string external_id = 3;
+  string body = 4;
+}
+message EditReceivedResponse {}
+message DeleteReceivedRequest {
+  string network = 1;
+  string conversation_id = 2;
+  string external_id = 3;
+}
+message DeleteReceivedResponse {}
+message SetBehaviorRequest {
+  string network = 1;
+  // Empty means that sends succeed.
+  string send_error = 2;
+  google.protobuf.Duration send_delay = 3;
+}
+message SetBehaviorResponse {}
+message SentMessage {
+  string network = 1;
+  string conversation_id = 2;
+  // The addresses that receive the message.
+  repeated string to = 3;
+  string body = 4;
+  bool group = 5;
+}
+message ListSentRequest {}
+message ListSentResponse {
+  repeated SentMessage messages = 1;
+}
+message ReceiveCallRequest {
+  string network = 1;
+  string from_address = 2;
+  string from_name = 3;
+}
+message ReceiveCallResponse {
+  string call_id = 1;
+}

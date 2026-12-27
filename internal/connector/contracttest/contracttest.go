@@ -1,0 +1,92 @@
+// Package contracttest is the test suite that every connector must pass.
+package contracttest
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
+)
+
+// Run checks c against the contract. address is a person that the network can
+// reach, and that answers calls.
+func Run(t *testing.T, c connector.Connector, address string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	t.Cleanup(cancel)
+	events := make(chan connector.Event, 64)
+	failed := false
+	go func() {
+		_ = c.Run(ctx, func(_ context.Context, e connector.Event) error {
+			if !failed { // Refuse the first event one time.
+				failed = true
+				return errors.New("try again")
+			}
+			events <- e
+			return nil
+		})
+	}()
+	next := func(t *testing.T) connector.Event {
+		t.Helper()
+		select {
+		case e := <-events:
+			return e
+		case <-ctx.Done():
+			t.Fatal("no event")
+			return nil
+		}
+	}
+
+	if _, ok := core.FindNetwork(c.Network()); !ok {
+		t.Errorf("network %q is not in core.Networks", c.Network())
+	}
+	conv, err := c.OpenDirect(ctx, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := c.OpenDirect(ctx, address); err != nil || again != conv {
+		t.Errorf("OpenDirect is not stable: %q then %q (%v)", conv, again, err)
+	}
+
+	// The refused event must arrive again, so this also tests redelivery.
+	id, err := c.Send(ctx, connector.Outgoing{Ref: "ref-1", ConversationID: conv, Body: "hello"})
+	if err != nil || id == "" {
+		t.Fatalf("Send = %q, %v", id, err)
+	}
+	echo, ok := next(t).(connector.MessageReceived)
+	if !ok || echo.Sender != nil || (echo.Ref != "ref-1" && echo.ExternalID != id) {
+		t.Errorf("the echo does not identify the sent message: %+v", echo)
+	}
+
+	group, err := c.CreateGroup(ctx, "Contract", []string{address})
+	switch {
+	case c.Capabilities().Groups && (err != nil || group == ""):
+		t.Errorf("CreateGroup = %q, %v", group, err)
+	case !c.Capabilities().Groups && !errors.Is(err, connector.ErrUnsupported):
+		t.Errorf("CreateGroup error = %v, want ErrUnsupported", err)
+	}
+
+	err = c.PlaceCall(ctx, "call-1", address)
+	if !c.Capabilities().Calls {
+		if !errors.Is(err, connector.ErrUnsupported) {
+			t.Errorf("PlaceCall error = %v, want ErrUnsupported", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []core.CallState{core.Connected, core.Ended} {
+		if want == core.Ended {
+			if err := c.EndCall(ctx, "call-1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if e, ok := next(t).(connector.CallChanged); !ok || e.CallID != "call-1" || e.State != want {
+			t.Errorf("call event = %+v, want %s", e, want)
+		}
+	}
+}

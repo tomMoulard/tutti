@@ -1,0 +1,38 @@
+version: "2"
+linters:
+  enable: [bodyclose, copyloopvar, depguard, errorlint, gocritic, gosec, misspell, noctx, revive, rowserrcheck, sqlclosecheck, unconvert, unparam, usetesting, wastedassign]
+  settings:
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: unused-parameter
+    # The boundaries of the architecture. See AGENTS.md.
+    depguard:
+      rules:
+        core:
+          files: ["**/internal/core/*.go"]
+          deny:
+            - { pkg: github.com/tomMoulard/tutti, desc: "core holds pure rules and imports nothing from this repository" }
+            - { pkg: github.com/jackc/pgx, desc: "core does no I/O" }
+            - { pkg: net/http, desc: "core does no I/O" }
+        connectors:
+          files: ["**/internal/connector/**/*.go"]
+          deny:
+            - { pkg: github.com/tomMoulard/tutti/internal/hub, desc: "a connector knows only the contract and core" }
+            - { pkg: github.com/tomMoulard/tutti/internal/store, desc: "only the hub uses the database" }
+            - { pkg: github.com/tomMoulard/tutti/gen, desc: "a connector does not know the public API" }
+        license:
+          files: ["**/*.go"]
+          deny:
+            - { pkg: go.mau.fi/mautrix, desc: "AGPL: run bridges as separate processes" }
+            - { pkg: github.com/mautrix, desc: "AGPL: run bridges as separate processes" }
+            - { pkg: github.com/signalapp, desc: "AGPL: run bridges as separate processes" }
+  exclusions:
+    generated: strict
+    paths: [internal/store/db, gen]
+    rules:
+      - path: _test\.go|internal/hubtest
+        linters: [gosec, revive, noctx]
+formatters:
+  enable: [gofumpt]

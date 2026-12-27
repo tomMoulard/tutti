@@ -1,0 +1,14 @@
+node_modules/
+/bin/
+/.worktrees/
+apps/client/dist/
+apps/client/.expo/
+apps/client/expo-env.d.ts
+e2e/test-results/
+e2e/playwright-report/
+*.log
+/.tutti/
+
+# The agent guides are part of this repository, also when a global rule hides them.
+!/AGENTS.md
+!/CLAUDE.md

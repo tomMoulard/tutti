@@ -1,0 +1,70 @@
+package core
+
+import (
+	"slices"
+	"strings"
+)
+
+// NormalizePhone keeps only the digits of an international number. It returns
+// an empty string for a local number, because "06 00..." is not unique in the
+// world and a wrong merge suggestion is worse than none.
+func NormalizePhone(s string) string {
+	s = strings.TrimSpace(s)
+	if rest, ok := strings.CutPrefix(s, "00"); ok {
+		s = "+" + rest
+	}
+	if !strings.HasPrefix(s, "+") {
+		return ""
+	}
+	digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, s)
+	if len(digits) < 7 {
+		return ""
+	}
+	return "+" + digits
+}
+
+// NormalizeEmail returns a comparable email address.
+func NormalizeEmail(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if !strings.Contains(s, "@") {
+		return ""
+	}
+	return s
+}
+
+// DefaultNetwork selects where the send selector starts. available holds the
+// networks of the person. filter and topicNetworks (the networks with a rule
+// for the topic filter) are empty when they do not apply. last is the network
+// of the last message received.
+func DefaultNetwork(available, filter, topicNetworks []string, last string) string {
+	keep := func(in, allowed []string) []string {
+		var out []string
+		for _, n := range in {
+			if slices.Contains(allowed, n) {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	options := available
+	for _, limit := range [][]string{filter, topicNetworks} {
+		if len(limit) == 0 {
+			continue
+		}
+		if kept := keep(options, limit); len(kept) > 0 {
+			options = kept
+		}
+	}
+	if len(options) == 0 {
+		return ""
+	}
+	if slices.Contains(options, last) {
+		return last
+	}
+	return options[0]
+}

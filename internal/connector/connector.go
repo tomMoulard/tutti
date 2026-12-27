@@ -1,0 +1,127 @@
+// Package connector is the contract between the hub and a network. Each network
+// is one implementation that passes the contracttest suite.
+package connector
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/tomMoulard/tutti/internal/core"
+)
+
+// ErrUnsupported is the error for an operation that Capabilities excludes.
+var ErrUnsupported = errors.New("the network does not support this operation")
+
+// Capabilities declares what a connector can do.
+type Capabilities struct {
+	Groups bool // CreateGroup works.
+	Calls  bool // PlaceCall, AnswerCall, and EndCall work.
+}
+
+// Contact is a person as the network describes them.
+type Contact struct {
+	Address string
+	Name    string
+	Phone   string // Optional.
+	Email   string // Optional.
+}
+
+// Outgoing is one message to send.
+type Outgoing struct {
+	// Ref is unique for each message. If the network echoes the message, the
+	// event must carry the same Ref or the same external ID.
+	Ref            string
+	ConversationID string
+	Body           string
+}
+
+// Connector connects Tutti to one network, for one login. All methods are safe
+// for concurrent use.
+type Connector interface {
+	Network() string
+	Capabilities() Capabilities
+
+	// Run delivers events to sink until ctx ends. If sink returns an error, the
+	// connector must deliver the same event again, so sink is idempotent.
+	Run(ctx context.Context, sink Sink) error
+
+	// OpenDirect returns the ID of the direct conversation with an address. The
+	// same address always gives the same ID.
+	OpenDirect(ctx context.Context, address string) (string, error)
+
+	// Send returns the ID of the message on the network. After an error, the
+	// message is not sent, or its state is unknown.
+	Send(ctx context.Context, m Outgoing) (string, error)
+
+	// CreateGroup returns the ID of the new conversation.
+	CreateGroup(ctx context.Context, title string, addresses []string) (string, error)
+
+	// PlaceCall starts a call. All later news arrives as CallChanged events
+	// with this callID.
+	PlaceCall(ctx context.Context, callID, address string) error
+	AnswerCall(ctx context.Context, callID string) error
+	EndCall(ctx context.Context, callID string) error
+}
+
+// Sink receives the events of a connector.
+type Sink func(ctx context.Context, e Event) error
+
+// Event is one of MessageReceived, MessageEdited, MessageDeleted, CallReceived,
+// or CallChanged.
+type Event interface{ event() }
+
+// Conversation describes where a message is.
+type Conversation struct {
+	ID string
+	// Peer is the other person of a direct conversation, and nil for a group.
+	Peer *Contact
+	// Title and Members describe a group. Members excludes the owner.
+	Title   string
+	Members []Contact
+}
+
+// MessageReceived is a message from another person, or a message that the owner
+// wrote in the native app.
+type MessageReceived struct {
+	Conversation Conversation
+	// Sender is nil when the owner wrote the message.
+	Sender     *Contact
+	ExternalID string
+	Ref        string
+	Body       string
+	At         time.Time
+}
+
+// MessageEdited replaces the text of a message.
+type MessageEdited struct {
+	ConversationID, ExternalID, Body string
+	At                               time.Time
+}
+
+// MessageDeleted removes the text of a message.
+type MessageDeleted struct {
+	ConversationID, ExternalID string
+	At                         time.Time
+}
+
+// CallReceived is a new incoming call. CallID is unique across all networks.
+type CallReceived struct {
+	CallID string
+	From   Contact
+	At     time.Time
+}
+
+// CallChanged is a new state of a call.
+type CallChanged struct {
+	CallID string
+	State  core.CallState
+	Error  string
+	At     time.Time
+}
+
+func (MessageReceived) event() {}
+func (MessageEdited) event()   {}
+func (MessageDeleted) event()  {}
+func (CallReceived) event()    {}
+func (CallChanged) event()     {}

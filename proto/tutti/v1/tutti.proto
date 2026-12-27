@@ -1,0 +1,616 @@
+syntax = "proto3";
+
+package tutti.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/tomMoulard/tutti/gen/tutti/v1;tuttiv1";
+
+// TuttiService is the only API that clients use. No client talks to a network.
+service TuttiService {
+  rpc ListNetworks(ListNetworksRequest) returns (ListNetworksResponse);
+  rpc ListChats(ListChatsRequest) returns (ListChatsResponse);
+
+  rpc GetPersonChat(GetPersonChatRequest) returns (GetPersonChatResponse);
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+  // RetryDelivery sends a failed delivery again, on the same network only.
+  rpc RetryDelivery(RetryDeliveryRequest) returns (RetryDeliveryResponse);
+
+  // A scheduled message leaves at send_at. It never leaves more than one hour
+  // late: after that, its deliveries fail and the user decides.
+  rpc UpdateScheduled(UpdateScheduledRequest) returns (UpdateScheduledResponse);
+  rpc CancelScheduled(CancelScheduledRequest) returns (CancelScheduledResponse);
+
+  rpc ListTopics(ListTopicsRequest) returns (ListTopicsResponse);
+  rpc CreateTopic(CreateTopicRequest) returns (CreateTopicResponse);
+  rpc SetTopicRule(SetTopicRuleRequest) returns (SetTopicRuleResponse);
+  rpc SetMessageTopic(SetMessageTopicRequest) returns (SetMessageTopicResponse);
+
+  rpc ListMergeSuggestions(ListMergeSuggestionsRequest) returns (ListMergeSuggestionsResponse);
+  rpc DismissMergeSuggestion(DismissMergeSuggestionRequest) returns (DismissMergeSuggestionResponse);
+  rpc MergePersons(MergePersonsRequest) returns (MergePersonsResponse);
+  rpc ListMerges(ListMergesRequest) returns (ListMergesResponse);
+  rpc UndoMerge(UndoMergeRequest) returns (UndoMergeResponse);
+
+  // PreviewTeam shows what CreateTeam does, without any effect on a network.
+  rpc PreviewTeam(PreviewTeamRequest) returns (PreviewTeamResponse);
+  rpc CreateTeam(CreateTeamRequest) returns (CreateTeamResponse);
+  rpc GetTeamChat(GetTeamChatRequest) returns (GetTeamChatResponse);
+  rpc SendTeamMessage(SendTeamMessageRequest) returns (SendTeamMessageResponse);
+
+  rpc StartCall(StartCallRequest) returns (StartCallResponse);
+  rpc AnswerCall(AnswerCallRequest) returns (AnswerCallResponse);
+  rpc EndCall(EndCallRequest) returns (EndCallResponse);
+  rpc GetCall(GetCallRequest) returns (GetCallResponse);
+  rpc ListActiveCalls(ListActiveCallsRequest) returns (ListActiveCallsResponse);
+
+  rpc GetLlmSettings(GetLlmSettingsRequest) returns (GetLlmSettingsResponse);
+  rpc SetLlmSettings(SetLlmSettingsRequest) returns (SetLlmSettingsResponse);
+  // AnalyzeChat sends the selected messages to the LLM endpoint of the user.
+  rpc AnalyzeChat(AnalyzeChatRequest) returns (AnalyzeChatResponse);
+
+  rpc ListWorkflows(ListWorkflowsRequest) returns (ListWorkflowsResponse);
+  rpc SaveWorkflow(SaveWorkflowRequest) returns (SaveWorkflowResponse);
+  rpc DeleteWorkflow(DeleteWorkflowRequest) returns (DeleteWorkflowResponse);
+  // RunWorkflow runs it now, and does not change the next planned time.
+  rpc RunWorkflow(RunWorkflowRequest) returns (RunWorkflowResponse);
+  rpc ApproveRun(ApproveRunRequest) returns (ApproveRunResponse);
+  rpc DismissRun(DismissRunRequest) returns (DismissRunResponse);
+
+  rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
+  rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
+  rpc SetChatFlags(SetChatFlagsRequest) returns (SetChatFlagsResponse);
+
+  // Hidden chats need an unlock. Without one, the hub does not list them and
+  // returns PERMISSION_DENIED for their content. A client sends the token of
+  // Unlock in the "Tutti-Unlock" header.
+  rpc SetPassphrase(SetPassphraseRequest) returns (SetPassphraseResponse);
+  rpc Unlock(UnlockRequest) returns (UnlockResponse);
+  rpc Lock(LockRequest) returns (LockResponse);
+
+  // Subscribe tells the client what to load again. The first event is always
+  // CHANGE_KIND_READY. After a disconnect, the client loads everything again.
+  rpc Subscribe(SubscribeRequest) returns (stream SubscribeResponse);
+}
+
+message Network {
+  string id = 1;
+  string label = 2;
+  bool can_create_group = 3;
+  bool can_call = 4;
+  // True when messages on this network usually belong to a company.
+  bool work = 5;
+}
+
+message Identity {
+  string id = 1;
+  string network = 2;
+  string address = 3;
+  string display_name = 4;
+}
+
+message Person {
+  string id = 1;
+  string name = 2;
+  repeated Identity identities = 3;
+}
+
+message Topic {
+  string id = 1;
+  string name = 2;
+}
+
+message TopicRule {
+  string network = 1;
+  string topic_id = 2;
+}
+
+enum DeliveryStatus {
+  DELIVERY_STATUS_UNSPECIFIED = 0;
+  DELIVERY_STATUS_QUEUED = 1;
+  DELIVERY_STATUS_SENDING = 2;
+  DELIVERY_STATUS_SENT = 3;
+  DELIVERY_STATUS_FAILED = 4;
+}
+
+// Delivery is one copy of a message that Tutti sends to one conversation.
+message Delivery {
+  string id = 1;
+  string network = 2;
+  string recipient = 3;
+  DeliveryStatus status = 4;
+  string error = 5;
+}
+
+message Message {
+  string id = 1;
+  // Empty for a message that you wrote to a team.
+  string network = 2;
+  bool from_me = 3;
+  string sender_name = 4;
+  string body = 5;
+  string topic_id = 6;
+  // True when the topic was set on this message and not by a rule.
+  bool topic_is_manual = 7;
+  google.protobuf.Timestamp sent_at = 8;
+  bool edited = 9;
+  bool deleted = 10;
+  // True for a message that Tutti wrote, such as the notice of a relay team.
+  bool notice = 11;
+  repeated Delivery deliveries = 12;
+  // Set for a message in a team.
+  string team_id = 13;
+  // Set while the message waits. sent_at has the same value.
+  google.protobuf.Timestamp scheduled_at = 14;
+  // True when a workflow wrote the message.
+  bool automated = 15;
+}
+
+message ListNetworksRequest {}
+message ListNetworksResponse {
+  repeated Network networks = 1;
+}
+
+message Chat {
+  oneof target {
+    string person_id = 1;
+    // Any team of the chat. See GetTeamChat.
+    string team_id = 2;
+  }
+  string title = 3;
+  repeated string networks = 4;
+  string last_body = 5;
+  string last_network = 6;
+  // Empty when a person has no messages, for example a person that you know
+  // only from a group. A client shows such a person only in a search.
+  google.protobuf.Timestamp last_at = 7;
+  ChatFlags flags = 8;
+}
+
+message ListChatsRequest {}
+message ListChatsResponse {
+  repeated Chat chats = 1;
+}
+
+message ChatFlags {
+  bool pinned = 1;
+  bool archived = 2;
+  bool hidden = 3;
+}
+message SetChatFlagsRequest {
+  oneof target {
+    string person_id = 1;
+    string team_id = 2;
+  }
+  // Replaces all the flags. To hide a chat, set a passphrase first.
+  ChatFlags flags = 3;
+}
+message SetChatFlagsResponse {}
+
+enum Theme {
+  // The theme of the device.
+  THEME_UNSPECIFIED = 0;
+  THEME_LIGHT = 1;
+  THEME_DARK = 2;
+}
+enum TextSize {
+  // Medium.
+  TEXT_SIZE_UNSPECIFIED = 0;
+  TEXT_SIZE_SMALL = 1;
+  TEXT_SIZE_LARGE = 2;
+}
+message Settings {
+  Theme theme = 1;
+  TextSize text_size = 2;
+  bool enter_is_send = 3;
+  // Hidden chats lock again after this time without activity. 1 to 60.
+  int32 auto_lock_minutes = 4;
+}
+message GetSettingsRequest {}
+message GetSettingsResponse {
+  Settings settings = 1;
+  bool has_passphrase = 2;
+  // True when this request carries a valid unlock token.
+  bool unlocked = 3;
+}
+message UpdateSettingsRequest {
+  Settings settings = 1;
+}
+message UpdateSettingsResponse {}
+message SetPassphraseRequest {
+  // Required when a passphrase exists.
+  string current = 1;
+  string new = 2;
+}
+message SetPassphraseResponse {}
+message UnlockRequest {
+  string passphrase = 1;
+}
+message UnlockResponse {
+  string token = 1;
+}
+message LockRequest {}
+message LockResponse {}
+
+message GetPersonChatRequest {
+  string person_id = 1;
+  // Empty means all networks.
+  repeated string networks = 2;
+  // Empty means all topics.
+  string topic_id = 3;
+  // 0 means 200.
+  int32 limit = 4;
+}
+message GetPersonChatResponse {
+  Person person = 1;
+  // Oldest first.
+  repeated Message messages = 2;
+  bool has_more = 3;
+  // The network that the send selector starts on.
+  string default_network = 4;
+  repeated TopicRule topic_rules = 5;
+  repeated CallOption call_options = 6;
+  // Messages that wait for their time, the next one first.
+  repeated Message scheduled = 7;
+}
+
+message SendMessageRequest {
+  string person_id = 1;
+  // Required. The hub never selects the network for you.
+  string network = 2;
+  string body = 3;
+  // Optional. Empty means that the topic rule applies.
+  string topic_id = 4;
+  // Optional. The same value never sends two messages.
+  string client_id = 5;
+  // Optional. Empty means now.
+  google.protobuf.Timestamp send_at = 6;
+}
+message SendMessageResponse {
+  string message_id = 1;
+}
+
+message UpdateScheduledRequest {
+  string message_id = 1;
+  // Empty keeps the current text.
+  string body = 2;
+  // Empty keeps the current time. A past time is an error.
+  google.protobuf.Timestamp send_at = 3;
+  // True sends the message immediately.
+  bool send_now = 4;
+}
+message UpdateScheduledResponse {}
+message CancelScheduledRequest {
+  string message_id = 1;
+}
+message CancelScheduledResponse {}
+
+message RetryDeliveryRequest {
+  string delivery_id = 1;
+}
+message RetryDeliveryResponse {}
+
+message ListTopicsRequest {}
+message ListTopicsResponse {
+  repeated Topic topics = 1;
+}
+message CreateTopicRequest {
+  string name = 1;
+}
+message CreateTopicResponse {
+  Topic topic = 1;
+}
+message SetTopicRuleRequest {
+  string person_id = 1;
+  string network = 2;
+  // Empty removes the rule.
+  string topic_id = 3;
+}
+message SetTopicRuleResponse {}
+message SetMessageTopicRequest {
+  string message_id = 1;
+  // Empty means no topic, even when a rule exists.
+  string topic_id = 2;
+  // True removes the manual topic, so that the rule applies again.
+  bool use_rule = 3;
+}
+message SetMessageTopicResponse {}
+
+message MergeSuggestion {
+  Person keep = 1;
+  Person merge = 2;
+  // For example "same phone number: +33600000001".
+  string reason = 3;
+}
+message ListMergeSuggestionsRequest {}
+message ListMergeSuggestionsResponse {
+  repeated MergeSuggestion suggestions = 1;
+}
+message DismissMergeSuggestionRequest {
+  string person_id = 1;
+  string other_person_id = 2;
+}
+message DismissMergeSuggestionResponse {}
+message MergePersonsRequest {
+  string keep_person_id = 1;
+  string merge_person_id = 2;
+}
+message MergePersonsResponse {
+  string merge_id = 1;
+}
+message Merge {
+  string id = 1;
+  string kept_person_id = 2;
+  string kept_name = 3;
+  string merged_name = 4;
+}
+message ListMergesRequest {}
+message ListMergesResponse {
+  repeated Merge merges = 1;
+}
+message UndoMergeRequest {
+  string merge_id = 1;
+}
+message UndoMergeResponse {}
+
+enum TeamMode {
+  TEAM_MODE_UNSPECIFIED = 0;
+  // One real group on one network.
+  TEAM_MODE_NATIVE = 1;
+  // Tutti forwards messages between networks.
+  TEAM_MODE_RELAY = 2;
+}
+
+message TeamMemberInput {
+  string person_id = 1;
+  // Optional. Empty lets the hub select a network for this member.
+  string network = 2;
+}
+message TeamMember {
+  string person_id = 1;
+  string name = 2;
+  string network = 3;
+}
+message PreviewTeamRequest {
+  string name = 1;
+  repeated TeamMemberInput members = 2;
+}
+message PreviewTeamResponse {
+  TeamMode mode = 1;
+  repeated TeamMember members = 2;
+  repeated string warnings = 3;
+  // The text that members receive when a relay starts. One entry per
+  // conversation, because the text for SMS explains the team tag.
+  repeated TeamNotice notices = 4;
+}
+message TeamNotice {
+  string network = 1;
+  string recipient = 2;
+  string body = 3;
+}
+message CreateTeamRequest {
+  string name = 1;
+  repeated TeamMemberInput members = 2;
+  // Must be true for a relay team. Show the preview to the user first.
+  bool accept_relay = 3;
+}
+message CreateTeamResponse {
+  Team team = 1;
+}
+message Team {
+  string id = 1;
+  string name = 2;
+  TeamMode mode = 3;
+  // Members on a network with no groups start a message with this tag to
+  // write to the team. All their other messages stay private.
+  string tag = 4;
+  repeated TeamMember members = 5;
+}
+// All groups and teams with the same people are one chat, on any network.
+message GetTeamChatRequest {
+  // Any team of the chat.
+  string team_id = 1;
+  int32 limit = 2;
+  // Show only these teams of the chat. Empty means all of them.
+  repeated string only_team_ids = 3;
+}
+message GetTeamChatResponse {
+  string title = 1;
+  // The groups and relay teams of this chat. The send selector lists them.
+  repeated Team teams = 2;
+  repeated Message messages = 3;
+  bool has_more = 4;
+  // The team that the send selector starts on.
+  string default_team_id = 5;
+  repeated Message scheduled = 6;
+}
+// The message goes to this team only, not to the other teams of the chat.
+message SendTeamMessageRequest {
+  string team_id = 1;
+  string body = 2;
+  string client_id = 3;
+  // Optional. Empty means now.
+  google.protobuf.Timestamp send_at = 4;
+}
+message SendTeamMessageResponse {
+  string message_id = 1;
+}
+
+message CallOption {
+  string network = 1;
+  string label = 2;
+  bool in_app = 3;
+  // Set when in_app is false. The client opens this address.
+  string handoff_url = 4;
+}
+
+enum CallState {
+  CALL_STATE_UNSPECIFIED = 0;
+  CALL_STATE_RINGING = 1;
+  CALL_STATE_CONNECTED = 2;
+  CALL_STATE_ENDED = 3;
+  CALL_STATE_FAILED = 4;
+}
+message Call {
+  string id = 1;
+  string person_id = 2;
+  string person_name = 3;
+  string network = 4;
+  bool incoming = 5;
+  CallState state = 6;
+  string error = 7;
+  google.protobuf.Timestamp started_at = 8;
+  google.protobuf.Timestamp connected_at = 9;
+  google.protobuf.Timestamp ended_at = 10;
+}
+message StartCallRequest {
+  string person_id = 1;
+  string network = 2;
+}
+message StartCallResponse {
+  Call call = 1;
+}
+message AnswerCallRequest {
+  string call_id = 1;
+}
+message AnswerCallResponse {}
+message EndCallRequest {
+  string call_id = 1;
+}
+message EndCallResponse {}
+message GetCallRequest {
+  string call_id = 1;
+}
+message GetCallResponse {
+  Call call = 1;
+}
+message ListActiveCallsRequest {}
+message ListActiveCallsResponse {
+  repeated Call calls = 1;
+}
+
+message GetLlmSettingsRequest {}
+message GetLlmSettingsResponse {
+  // An endpoint with the OpenAI chat completions format, for example
+  // "https://api.openai.com/v1" or "http://localhost:11434/v1".
+  string base_url = 1;
+  string model = 2;
+  // The API never returns the key.
+  bool has_api_key = 3;
+}
+message SetLlmSettingsRequest {
+  string base_url = 1;
+  string model = 2;
+  // Empty keeps the current key, unless base_url changes. A key never goes to
+  // a different endpoint without a new entry by the user.
+  string api_key = 3;
+}
+message SetLlmSettingsResponse {}
+
+message AnalyzeChatRequest {
+  oneof target {
+    string person_id = 1;
+    string team_id = 2;
+  }
+  string question = 3;
+  // The filters of the chat. The LLM sees only the messages that match.
+  repeated string networks = 4;
+  string topic_id = 5;
+  repeated string only_team_ids = 6;
+}
+message AnalyzeChatResponse {
+  string answer = 1;
+  int32 message_count = 2;
+}
+
+message Workflow {
+  string id = 1;
+  string name = 2;
+  oneof target {
+    string person_id = 3;
+    string team_id = 4;
+  }
+  // Required for a person. The LLM reads and writes on this network only.
+  string network = 5;
+  string instructions = 6;
+  // The time between two runs is random between these two values.
+  google.protobuf.Duration min_interval = 7;
+  google.protobuf.Duration max_interval = 8;
+  // Minutes after midnight in time_zone. Runs happen only in this window.
+  int32 window_start_minute = 9;
+  int32 window_end_minute = 10;
+  // For example "Europe/Paris".
+  string time_zone = 11;
+  // False means that each message waits for your approval.
+  bool auto_send = 12;
+  bool enabled = 13;
+  // Set by the hub.
+  google.protobuf.Timestamp next_run_at = 14;
+  repeated WorkflowRun recent_runs = 15;
+}
+enum RunStatus {
+  RUN_STATUS_UNSPECIFIED = 0;
+  RUN_STATUS_WAITING = 1;
+  RUN_STATUS_SENT = 2;
+  RUN_STATUS_DISMISSED = 3;
+  // The LLM decided that there is nothing to say.
+  RUN_STATUS_SKIPPED = 4;
+  RUN_STATUS_FAILED = 5;
+}
+message WorkflowRun {
+  string id = 1;
+  RunStatus status = 2;
+  string body = 3;
+  string error = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+message ListWorkflowsRequest {}
+message ListWorkflowsResponse {
+  repeated Workflow workflows = 1;
+}
+message SaveWorkflowRequest {
+  // An empty ID creates a workflow.
+  Workflow workflow = 1;
+}
+message SaveWorkflowResponse {
+  Workflow workflow = 1;
+}
+message DeleteWorkflowRequest {
+  string workflow_id = 1;
+}
+message DeleteWorkflowResponse {}
+message RunWorkflowRequest {
+  string workflow_id = 1;
+}
+message RunWorkflowResponse {
+  WorkflowRun run = 1;
+}
+message ApproveRunRequest {
+  string run_id = 1;
+  // Empty keeps the text of the LLM.
+  string body = 2;
+}
+message ApproveRunResponse {}
+message DismissRunRequest {
+  string run_id = 1;
+}
+message DismissRunResponse {}
+
+enum ChangeKind {
+  CHANGE_KIND_UNSPECIFIED = 0;
+  CHANGE_KIND_READY = 1;
+  // Messages changed in person_id or team_id.
+  CHANGE_KIND_CHAT = 2;
+  // People, merges, topics, or teams changed.
+  CHANGE_KIND_DIRECTORY = 3;
+  CHANGE_KIND_CALL = 4;
+  CHANGE_KIND_WORKFLOW = 5;
+}
+message SubscribeRequest {}
+message SubscribeResponse {
+  ChangeKind kind = 1;
+  string person_id = 2;
+  string team_id = 3;
+  string call_id = 4;
+}

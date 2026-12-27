@@ -1,0 +1,62 @@
+# The commands of the repository. AGENTS.md explains them.
+MAKEFLAGS += --no-print-directory
+tool = go tool -modfile=tools/$(1)/go.mod
+
+.PHONY: check checks gen gen-buf gen-sql gen-check db node_modules lint-go lint-ts lint-proto type-client type-e2e test build web bin e2e dev fmt
+
+## check: the only gate. It runs the independent parts at the same time, and
+## then the browser tests alone, because the two compete for the CPU.
+check: node_modules
+	$(MAKE) gen-check
+	$(MAKE) -j checks
+	$(MAKE) e2e-only
+
+checks: lint-go lint-ts lint-proto type-client type-e2e test web bin
+
+node_modules:
+	pnpm install --frozen-lockfile --prefer-offline --silent
+
+gen:
+	$(MAKE) -j gen-buf gen-sql
+gen-buf:
+	$(call tool,buf) buf generate
+gen-sql:
+	$(call tool,sqlc) sqlc generate
+gen-check:
+	./scripts/check-gen.sh
+
+db:
+	docker compose up -d --wait --quiet-pull
+
+lint-go:
+	$(call tool,lint) golangci-lint run ./...
+lint-ts:
+	pnpm exec biome ci .
+lint-proto:
+	$(call tool,buf) buf lint
+type-client:
+	pnpm --filter @tutti/client typecheck
+type-e2e:
+	pnpm --filter @tutti/e2e typecheck
+test: db
+	go test -race ./...
+web:
+	pnpm --filter @tutti/client build
+bin:
+	go build -o bin/ ./cmd/...
+
+.PHONY: e2e-only
+e2e-only: db
+	pnpm --filter @tutti/e2e test
+## e2e: the browser tests with a new build.
+e2e: web bin e2e-only
+
+## dev: the hub with simulated networks and example data, on port 7800.
+dev: node_modules db web bin
+	./bin/hub -fake -seed
+
+## fmt: formats all the code.
+fmt:
+	$(call tool,lint) golangci-lint fmt
+	pnpm exec biome check --write .
+	$(call tool,buf) buf format -w

@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "apps/client/**/*.{ts,tsx}",
+      "e2e/**/*.ts",
+      "!**/src/gen",
+      "!**/dist",
+      "!**/node_modules",
+      "!**/.expo"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 110
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "correctness": {
+        "noReactNativeRawText": {
+          "level": "error",
+          "options": {
+            "skip": ["T"]
+          }
+        }
+      }
+    }
+  }
+}
