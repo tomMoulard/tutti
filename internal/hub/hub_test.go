@@ -3,6 +3,7 @@ package hub_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -287,6 +288,59 @@ func TestSamePeopleOnTwoNetworksAreOneChat(t *testing.T) {
 	only := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: tc.Teams[0].Id, OnlyTeamIds: []string{tc.Messages[1].TeamId}}))(t)
 	if len(only.Messages) != 1 || only.DefaultTeamId != tc.Messages[1].TeamId {
 		t.Errorf("filtered chat = %v", only)
+	}
+}
+
+// A read uses many queries. New groups and merges between two of these queries
+// must not cause an error.
+func TestReadsAreConsistentDuringChanges(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	const rounds = 40
+	changes := make(chan error, 1)
+	go func() {
+		changes <- func() error {
+			for i := range rounds {
+				a := &v1.FakeContact{Address: fmt.Sprintf("+336100000%02d", i), Name: fmt.Sprintf("A%d", i)}
+				b := &v1.FakeContact{Address: fmt.Sprintf("+336200000%02d", i), Name: "Twin"}
+				g, err := e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "whatsapp", Title: a.Name, Members: []*v1.FakeContact{a, b}})
+				if err != nil {
+					return err
+				}
+				_, err = e.Fake.Receive(ctx, &v1.ReceiveRequest{Network: "whatsapp", GroupId: g.GroupId, FromAddress: a.Address, Body: "x"})
+				if err != nil {
+					return err
+				}
+				s, err := e.ListMergeSuggestions(ctx, &v1.ListMergeSuggestionsRequest{})
+				if err != nil {
+					return err
+				}
+				if len(s.Suggestions) > 0 {
+					_, err = e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: s.Suggestions[0].Keep.Id, MergePersonId: s.Suggestions[0].Merge.Id})
+					if err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}()
+	}()
+	for reads := 0; ; reads++ {
+		select {
+		case err := <-changes:
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reads < rounds {
+				t.Errorf("only %d reads", reads)
+			}
+			return
+		default:
+		}
+		if _, err := e.ListChats(ctx, &v1.ListChatsRequest{}); err != nil {
+			t.Fatalf("read %d: %v", reads, err)
+		}
 	}
 }
 

@@ -58,7 +58,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 // New prepares a hub. Call Run to start it.
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
-		pool: cfg.Pool, q: db.New(cfg.Pool), ownerName: cfg.OwnerName, secrets: cfg.Secrets,
+		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerName: cfg.OwnerName, secrets: cfg.Secrets,
 		connectors: map[string]connector.Connector{}, accounts: map[string]string{},
 	}
 	if err := h.q.UpsertOwner(ctx, db.UpsertOwnerParams{ID: ownerID, Name: cfg.OwnerName}); err != nil {

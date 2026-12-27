@@ -75,6 +75,10 @@ func protoFlags(flags map[string]db.ChatFlag, ids ...string) *tuttiv1.ChatFlags 
 
 // ListChats implements the API.
 func (h *Hub) ListChats(ctx context.Context, _ *tuttiv1.ListChatsRequest) (*tuttiv1.ListChatsResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListChatsResponse, error) { return h.listChats(ctx) })
+}
+
+func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
 		return nil, err
@@ -215,6 +219,10 @@ func (h *Hub) personMessages(ctx context.Context, p db.ListPersonMessagesParams)
 
 // GetPersonChat implements the API.
 func (h *Hub) GetPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest) (*tuttiv1.GetPersonChatResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.GetPersonChatResponse, error) { return h.getPersonChat(ctx, r) })
+}
+
+func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest) (*tuttiv1.GetPersonChatResponse, error) {
 	if err := h.guard(ctx, r.PersonId); err != nil {
 		return nil, err
 	}
@@ -271,6 +279,10 @@ func (h *Hub) GetPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 
 // GetTeamChat implements the API.
 func (h *Hub) GetTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*tuttiv1.GetTeamChatResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.GetTeamChatResponse, error) { return h.getTeamChat(ctx, r) })
+}
+
+func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*tuttiv1.GetTeamChatResponse, error) {
 	if err := h.guard(ctx, r.TeamId); err != nil {
 		return nil, err
 	}

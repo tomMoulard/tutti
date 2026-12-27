@@ -34,6 +34,10 @@ func (d teamDirectory) chatOf(teamID string) []string {
 }
 
 func (h *Hub) loadTeams(ctx context.Context) (teamDirectory, error) {
+	return snapshot(ctx, h, h.readTeams)
+}
+
+func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 	d := teamDirectory{teams: map[string]*tuttiv1.Team{}}
 	rows, err := h.q.ListTeams(ctx, ownerID)
 	if err != nil {
@@ -111,6 +115,10 @@ func (h *Hub) planTeam(ctx context.Context, name string, inputs []*tuttiv1.TeamM
 
 // PreviewTeam implements the API.
 func (h *Hub) PreviewTeam(ctx context.Context, r *tuttiv1.PreviewTeamRequest) (*tuttiv1.PreviewTeamResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.PreviewTeamResponse, error) { return h.previewTeam(ctx, r) })
+}
+
+func (h *Hub) previewTeam(ctx context.Context, r *tuttiv1.PreviewTeamRequest) (*tuttiv1.PreviewTeamResponse, error) {
 	p, err := h.planTeam(ctx, r.Name, r.Members)
 	if err != nil {
 		return nil, err

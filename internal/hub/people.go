@@ -78,6 +78,12 @@ func (h *Hub) SetMessageTopic(ctx context.Context, r *tuttiv1.SetMessageTopicReq
 
 // ListMergeSuggestions implements the API.
 func (h *Hub) ListMergeSuggestions(ctx context.Context, _ *tuttiv1.ListMergeSuggestionsRequest) (*tuttiv1.ListMergeSuggestionsResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListMergeSuggestionsResponse, error) {
+		return h.listMergeSuggestions(ctx)
+	})
+}
+
+func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSuggestionsResponse, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
 		return nil, err
@@ -175,6 +181,10 @@ func (h *Hub) MergePersons(ctx context.Context, r *tuttiv1.MergePersonsRequest) 
 
 // ListMerges implements the API.
 func (h *Hub) ListMerges(ctx context.Context, _ *tuttiv1.ListMergesRequest) (*tuttiv1.ListMergesResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListMergesResponse, error) { return h.listMerges(ctx) })
+}
+
+func (h *Hub) listMerges(ctx context.Context) (*tuttiv1.ListMergesResponse, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
 		return nil, err

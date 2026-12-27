@@ -97,6 +97,10 @@ func (h *Hub) chatFlags(ctx context.Context) (map[string]db.ChatFlag, error) {
 
 // hiddenNow returns the persons and the teams that this request must not see.
 func (h *Hub) hiddenNow(ctx context.Context) (map[string]bool, error) {
+	return snapshot(ctx, h, h.readHidden)
+}
+
+func (h *Hub) readHidden(ctx context.Context) (map[string]bool, error) {
 	out := map[string]bool{}
 	if ok, err := h.unlocked(ctx); err != nil || ok {
 		return out, err

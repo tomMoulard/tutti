@@ -85,6 +85,10 @@ func (h *Hub) protoWorkflow(ctx context.Context, w db.Workflow, runs []db.Workfl
 
 // ListWorkflows implements the API.
 func (h *Hub) ListWorkflows(ctx context.Context, _ *tuttiv1.ListWorkflowsRequest) (*tuttiv1.ListWorkflowsResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListWorkflowsResponse, error) { return h.listWorkflows(ctx) })
+}
+
+func (h *Hub) listWorkflows(ctx context.Context) (*tuttiv1.ListWorkflowsResponse, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
 		return nil, err

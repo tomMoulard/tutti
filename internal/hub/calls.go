@@ -141,6 +141,10 @@ func protoCall(c db.GetCallRow, hidden map[string]bool) *tuttiv1.Call {
 
 // GetCall implements the API.
 func (h *Hub) GetCall(ctx context.Context, r *tuttiv1.GetCallRequest) (*tuttiv1.GetCallResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.GetCallResponse, error) { return h.getCall(ctx, r) })
+}
+
+func (h *Hub) getCall(ctx context.Context, r *tuttiv1.GetCallRequest) (*tuttiv1.GetCallResponse, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
 		return nil, err
@@ -154,6 +158,10 @@ func (h *Hub) GetCall(ctx context.Context, r *tuttiv1.GetCallRequest) (*tuttiv1.
 
 // ListActiveCalls implements the API.
 func (h *Hub) ListActiveCalls(ctx context.Context, _ *tuttiv1.ListActiveCallsRequest) (*tuttiv1.ListActiveCallsResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListActiveCallsResponse, error) { return h.listActiveCalls(ctx) })
+}
+
+func (h *Hub) listActiveCalls(ctx context.Context) (*tuttiv1.ListActiveCallsResponse, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
 		return nil, err
