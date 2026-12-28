@@ -1,7 +1,8 @@
-import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, type TextInput, View, type ViewStyle } from "react-native";
 import { useActions } from "./actions";
 import { api, useAction } from "./api";
+import { useHasDraft } from "./Composer";
 import { type Grab, idBelow, useGrab } from "./drag";
 import { type Chat, ChatAction, type FoundMessage, type Network } from "./gen/tutti/v1/tutti_pb";
 import { lockNow } from "./Hidden";
@@ -12,6 +13,7 @@ import {
   Bell,
   Chats,
   Down,
+  Draft,
   Fold,
   Hide,
   type Icon,
@@ -28,8 +30,9 @@ import {
   Unlock,
   Workflow,
 } from "./icons";
+import { onlyTouch } from "./Messages";
 import { Keys } from "./Palette";
-import { chatKey, type Flag, flagOf, toggleFlag, useKept, usePrefs } from "./prefs";
+import { chatKey, type Flag, flagOf, PrefsContext, toggleFlag, useKept, usePrefs } from "./prefs";
 import {
   allGroups,
   type Group,
@@ -174,6 +177,8 @@ type ListProps = Nav & {
   onFold?: () => void;
   onUnlock: () => void;
   onPalette: () => void;
+  /** The user looks at the list now, so it must not move. */
+  onLook?: (looks: boolean) => void;
 };
 
 function LockButton(props: Pick<ListProps, "lock" | "onUnlock">) {
@@ -185,6 +190,7 @@ function LockButton(props: Pick<ListProps, "lock" | "onUnlock">) {
 /** The folded list: one column of people. */
 export function ChatRail(props: ListProps) {
   const t = useTheme();
+  const { hideFoldedChats } = useContext(PrefsContext);
   const groups = groupChats(props.chats, props.sections).filter((g) => g.id !== "archived");
   const label = props.waiting === 1 ? "1 message waits" : `${props.waiting} messages wait`;
   const item = (name: string, on: boolean, onPress: () => void, content: ReactNode) => (
@@ -242,13 +248,15 @@ export function ChatRail(props: ListProps) {
             `Assistant, ${label}`,
             false,
             () => props.onPlace("assistant"),
-            <Avatar name="A I" group size={40} />,
+            <Avatar name="Assistant" short="Ai" group size={40} />,
           )}
         <View role="list" aria-label="Chats" style={{ gap: 2, alignItems: "center" }}>
           {groups.map((g, i) => (
             <View key={g.id} style={{ gap: 2, alignItems: "center" }}>
-              {i > 0 && <View style={{ width: 28, height: 1, marginVertical: 5, backgroundColor: t.edge }} />}
-              {g.chats.map(row)}
+              {i > 0 && !hideFoldedChats && (
+                <View style={{ width: 28, height: 1, marginVertical: 5, backgroundColor: t.edge }} />
+              )}
+              {!hideFoldedChats && g.chats.map(row)}
             </View>
           ))}
         </View>
@@ -276,6 +284,24 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const [drag, setDrag] = useState<{ chat: Chat; from: string; over?: string }>();
   const [organize, setOrganize] = useState<string>();
   const ghost = useRef<ComponentRef<typeof View>>(null);
+  const whole = useRef<ComponentRef<typeof View>>(null);
+  const { onLook } = props;
+  const tell = useRef(onLook);
+  tell.current = onLook;
+  const away = useRef(false); // On a phone, the list is not at its top.
+  useEffect(() => {
+    const el = whole.current as unknown as HTMLElement | null;
+    if (typeof el?.addEventListener !== "function") return;
+    const start = () => tell.current?.(true);
+    const end = () => tell.current?.(away.current);
+    el.addEventListener("mouseenter", start);
+    el.addEventListener("mouseleave", end);
+    return () => {
+      el.removeEventListener("mouseenter", start);
+      el.removeEventListener("mouseleave", end);
+      tell.current?.(false);
+    };
+  }, []);
   const groups = allGroups(
     test ? props.chats.filter((c) => test(c, props.sections.sections)) : props.chats,
     props.sections,
@@ -338,7 +364,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     );
   };
   return (
-    <View style={{ flex: 1, minHeight: 0, backgroundColor: props.wide ? t.panel : t.surface }}>
+    <View ref={whole} style={{ flex: 1, minHeight: 0, backgroundColor: props.wide ? t.panel : t.surface }}>
       <View
         style={{
           flexDirection: "row",
@@ -364,7 +390,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           label="Find a chat"
           hideLabel
           icon={Search}
-          placeholder="People and messages"
+          placeholder="Search people and messages"
           value={search}
           onChangeText={setSearch}
           right={
@@ -392,13 +418,20 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         )}
         <ErrorText text={props.error ?? error} />
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16, gap: 2 }}>
+      <ScrollView
+        scrollEventThrottle={100}
+        onScroll={({ nativeEvent: e }) => {
+          away.current = !props.wide && e.contentOffset.y > 40;
+          if (!props.wide) onLook?.(away.current);
+        }}
+        contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16, gap: 2 }}
+      >
         {!text && (
           <>
             <PlaceRow
               label="Assistant"
               on={props.place === "assistant"}
-              left={<Avatar name="A I" group selected={props.place === "assistant"} />}
+              left={<Avatar name="Assistant" short="Ai" group selected={props.place === "assistant"} />}
               onPress={() => props.onPlace("assistant")}
             >
               {props.waiting > 0 && (
@@ -464,7 +497,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             paddingLeft: 16,
             paddingRight: 8,
             minHeight: 52,
-            borderRadius: 16,
+            borderRadius: t.radius,
             backgroundColor: t.ink,
           }}
         >
@@ -752,7 +785,8 @@ function ChatRow(props: {
   const { chat: c } = props;
   const grab = useGrab<ComponentRef<typeof View>>(props.grab);
   const labels = c.networks.map((n) => props.networks.find((x) => x.id === n)?.label ?? n);
-  const { compact, hidePreviews, longPreviews, swipeRight, swipeLeft } = usePrefs();
+  const { compact, roomy, hidePreviews, longPreviews, swipeRight, swipeLeft, showDrafts } = usePrefs();
+  const hasDraft = useHasDraft(c.target.value ?? "") && showDrafts;
   const preview = hidePreviews ? "" : `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
   const side = (action: ChatAction): SwipeSide | undefined => {
     const flag = flagOf[action];
@@ -770,8 +804,9 @@ function ChatRow(props: {
           onPress={() => !justSwiped() && props.onPress()}
           style={({ pressed, hovered }: Press) => ({
             ...rowStyle,
-            minHeight: compact ? 48 : 66,
-            paddingVertical: compact ? 4 : 8,
+            // A finger needs more place than a mouse.
+            minHeight: compact ? (onlyTouch() ? 44 : 36) : roomy ? 82 : 66,
+            paddingVertical: compact ? 2 : 8,
             backgroundColor: pressed
               ? t.pressed
               : props.selected
@@ -781,39 +816,55 @@ function ChatRow(props: {
                   : "transparent",
           })}
         >
-          <Avatar
-            name={c.title}
-            group={c.target.case === "teamId"}
-            size={compact ? 34 : 46}
-            selected={props.selected}
-          />
-          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <T weight="medium" bold={c.unread > 0} lines={1} style={{ flex: 1 }}>
+          {compact ? (
+            <>
+              <Net network={c.lastNetwork || c.networks[0] || ""} />
+              <T weight="medium" bold={c.unread > 0} lines={1} style={{ maxWidth: "60%" }}>
                 {c.title}
               </T>
+              <T size={14} muted={!c.failed} danger={c.failed} lines={1} style={{ flex: 1 }}>
+                {c.failed ? "Not sent. Open to retry." : preview}
+              </T>
+              {hasDraft && <Draft size={15} color={t.muted} />}
               {c.flags?.muted && <Mute size={15} color={t.muted} />}
+              <Badge value={c.unread} />
               <T size={13} muted>
                 {whenShort(c.lastAt)}
               </T>
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-              {(preview !== "" ? [c.lastNetwork] : c.networks).map((n) => (
-                <Net key={n} network={n} size={compact ? 18 : 21} />
-              ))}
-              <T
-                size={14}
-                muted={c.unread === 0}
-                danger={c.failed}
-                weight={c.unread > 0 ? "medium" : "regular"}
-                lines={longPreviews ? 2 : 1}
-                style={{ flex: 1 }}
-              >
-                {c.failed ? "Not sent. Open to retry." : preview || labels.join(", ")}
-              </T>
-              <Badge value={c.unread} />
-            </View>
-          </View>
+            </>
+          ) : (
+            <>
+              <Avatar name={c.title} group={c.target.case === "teamId"} size={46} selected={props.selected} />
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <T weight="medium" bold={c.unread > 0} lines={1} style={{ flex: 1 }}>
+                    {c.title}
+                  </T>
+                  {c.flags?.muted && <Mute size={15} color={t.muted} />}
+                  {hasDraft && <Draft size={15} color={t.muted} />}
+                  <T size={13} muted>
+                    {whenShort(c.lastAt)}
+                  </T>
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                  {(preview !== "" ? [c.lastNetwork] : c.networks).map((n) => (
+                    <Net key={n} network={n} />
+                  ))}
+                  <T
+                    size={14}
+                    muted={c.unread === 0}
+                    danger={c.failed}
+                    weight={c.unread > 0 ? "medium" : "regular"}
+                    lines={longPreviews ? 2 : 1}
+                    style={{ flex: 1 }}
+                  >
+                    {c.failed ? "Not sent. Open to retry." : preview || labels.join(", ")}
+                  </T>
+                  <Badge value={c.unread} />
+                </View>
+              </View>
+            </>
+          )}
         </Pressable>
       </Swipe>
     </View>

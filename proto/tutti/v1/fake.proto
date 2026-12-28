@@ -107,6 +107,9 @@ message SentMessage {
   string external_id = 6;
   string reply_to = 7;
   repeated string file_names = 8;
+  repeated bytes file_data = 9;
+  // True for a new conversation on a network with threads.
+  bool new_thread = 10;
 }
 message ListSentRequest {}
 message ListSentResponse {

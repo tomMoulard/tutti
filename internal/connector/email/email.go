@@ -151,6 +151,8 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 			question = thread{subject: last.subject, references: []string{m.ReplyTo}}
 		}
 		last = question
+	} else if m.NewThread {
+		last = thread{}
 	}
 	c.mu.Unlock()
 	now := time.Now()

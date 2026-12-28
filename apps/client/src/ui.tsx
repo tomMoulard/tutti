@@ -1,6 +1,16 @@
-import { Children, type ComponentRef, type ReactNode, type Ref, useRef, useState } from "react";
+import {
+  Children,
+  type ComponentRef,
+  createElement,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -144,6 +154,8 @@ function initials(name: string): string {
 /** A circle for a person, and a rounded square for a team. */
 export function Avatar(props: {
   name: string;
+  /** In place of the first letters. */
+  short?: string;
   size?: number;
   group?: boolean;
   /** On a selected row, the usual background is not visible. */
@@ -164,7 +176,7 @@ export function Avatar(props: {
       }}
     >
       <T size={(size * 0.3) / t.scale} bold>
-        {initials(props.name)}
+        {props.short ?? initials(props.name)}
       </T>
     </View>
   );
@@ -334,7 +346,8 @@ export function Chip(props: {
 
 /** Two to five choices of equal importance. Exactly one is active. */
 export function Segments<V>(props: {
-  options: { label: string; value: V }[];
+  /** The hint is for a screen reader, when the label is a sign. */
+  options: { label: string; hint?: string; value: V }[];
   value: V;
   onChange: (v: V) => void;
   /** The choice shows a different form, and is not a value. */
@@ -352,7 +365,7 @@ export function Segments<V>(props: {
           <Pressable
             key={o.label}
             role={props.tabs ? "tab" : "button"}
-            aria-label={o.label}
+            aria-label={o.hint ?? o.label}
             {...(props.tabs ? { "aria-selected": on } : { "aria-pressed": on })}
             onPress={() => props.onChange(o.value)}
             style={({ pressed, hovered }: Press) => ({
@@ -479,7 +492,7 @@ export function Card(props: { children: ReactNode; padded?: boolean; style?: Vie
   const t = useTheme();
   const box: ViewStyle = {
     backgroundColor: t.surface,
-    borderRadius: 16,
+    borderRadius: t.radius,
     borderWidth: 1,
     borderColor: t.line,
     overflow: "hidden",
@@ -586,6 +599,50 @@ export function OptionRow(props: {
         )}
       </View>
       {props.children}
+    </View>
+  );
+}
+
+/** A number between two limits. It tells the value after the last move. */
+export function Slider(props: {
+  label: string;
+  value: number;
+  from: number;
+  to: number;
+  step?: number;
+  /** The text beside it, for example "15 px". */
+  text: (value: number) => string;
+  onChange: (value: number) => void;
+}) {
+  const { from, to, onChange } = props;
+  const [moved, setMoved] = useState<number>();
+  const value = moved ?? props.value;
+  const last = useRef(onChange);
+  last.current = onChange;
+  useEffect(() => {
+    if (moved === undefined) return;
+    const timer = setTimeout(() => last.current(moved), 200);
+    return () => clearTimeout(timer);
+  }, [moved]);
+  // The saved value arrives, and it wins from now on.
+  useEffect(() => setMoved(undefined), [props.value]);
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      {Platform.OS === "web" &&
+        createElement("input", {
+          type: "range",
+          "aria-label": props.label,
+          "aria-valuetext": props.text(value),
+          min: from,
+          max: to,
+          step: props.step ?? 1,
+          value,
+          onChange: (e: { target: { value: string } }) => setMoved(Number(e.target.value)),
+          style: { width: 128, "--part": `${((value - from) / (to - from)) * 100}%` },
+        })}
+      <T size={14} style={{ minWidth: 46, textAlign: "right" }}>
+        {props.text(value)}
+      </T>
     </View>
   );
 }
@@ -752,6 +809,8 @@ export function Select<V>(props: {
   options: { label: string; hint?: string; value: V; network?: string }[];
   value: V;
   onChange: (v: V) => void;
+  /** Shown in place of the present value. */
+  text?: string;
   /** Shows only the network, because the next message goes there. */
   place?: boolean;
 }) {
@@ -763,7 +822,7 @@ export function Select<V>(props: {
       <Pressable
         ref={ref}
         role="button"
-        aria-label={`${props.label}: ${now?.label ?? ""}`}
+        aria-label={props.text ? props.label : `${props.label}: ${now?.label ?? ""}`}
         aria-haspopup="menu"
         onPress={open}
         style={({ pressed, hovered }: Press) => ({
@@ -783,7 +842,7 @@ export function Select<V>(props: {
           <Net network={now.network} next />
         ) : (
           <T size={14} weight="medium" lines={1}>
-            {now?.label ?? ""}
+            {props.text ?? now?.label ?? ""}
           </T>
         )}
         <I.Down size={16} color={t.ink} />

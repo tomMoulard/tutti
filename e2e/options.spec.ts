@@ -1,0 +1,164 @@
+import type { Page } from "@playwright/test";
+import { button, expect, type Hub, type Json, messages, openSettings, sendWith, test } from "./hub.ts";
+
+const field = "Message";
+const row = (name: string) => new RegExp(`^${name}`);
+const list = (page: Page) => page.getByRole("list", { name: "Chats" });
+const change = async (hub: Hub, values: Json) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, ...values } });
+};
+const bob = { network: "sms", fromAddress: "+33600000003" };
+
+test("the look of the list and of the messages changes", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await openSettings(page, "Appearance");
+  await page.screenshot({ path: info.outputPath("appearance.png"), fullPage: true });
+  await button(page, "Chats and messages").click();
+  await page.setViewportSize({ width: 1360, height: 1500 });
+  await page.screenshot({ path: info.outputPath("chats.png") });
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await button(page, "Chats").click();
+  const chat = list(page).getByRole("button", { name: row("Bob Chen") });
+  await chat.click();
+  await expect(messages(page)).toContainText("in the train");
+  const height = async () => Math.round((await chat.boundingBox())?.height ?? 0);
+  const text = messages(page).getByRole("article").first();
+  const left = async () => (await text.boundingBox())?.x ?? 0;
+  expect(await height()).toBe(66);
+  await change(hub, { density: "DENSITY_ROOMY" });
+  await expect.poll(height).toBe(82);
+  await change(hub, { density: "DENSITY_COMPACT" });
+  await expect.poll(height).toBe(36);
+  await change(hub, { listWidth: 440, messageLines: true, networkNames: true, dates: "DATE_STYLE_ISO" });
+  await expect.poll(left).toBeGreaterThan(440);
+  await page.getByLabel(field, { exact: true }).fill("On my way");
+  await button(page, "Send by SMS").click();
+  const mine = messages(page).getByRole("article").filter({ hasText: "On my way" });
+  await expect(mine).toContainText("You");
+  await expect(mine).toContainText("SMS");
+  // In the style with lines, my messages are on the left too.
+  expect((await mine.boundingBox())?.x).toBe(await left());
+  await page.screenshot({ path: info.outputPath("lines.png") });
+});
+
+test("the list folds in a narrow window, and opens again", async ({ page, hub }) => {
+  await change(hub, { autoFold: true, hideFoldedChats: true });
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(button(page, "Open the chat list")).toBeVisible();
+  await expect(list(page).getByRole("listitem")).toHaveCount(0);
+  await button(page, "Open the chat list").click();
+  await expect(button(page, "Fold the chat list")).toBeVisible();
+  await button(page, "Fold the chat list").click();
+  await expect(button(page, "Open the chat list")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(button(page, "Fold the chat list")).toBeVisible();
+});
+
+test("the order of the chats follows the user, and waits while the user looks", async ({ page, hub }) => {
+  const names = () =>
+    list(page)
+      .getByRole("button")
+      .evaluateAll((all) =>
+        all.flatMap((x) => /^(Bob|Carol|Dan|Emma)\b/.exec(x.getAttribute("aria-label") ?? "")?.[1] ?? []),
+      );
+  await change(hub, { chatOrder: "CHAT_ORDER_NAME" });
+  await expect.poll(async () => (await names()).join()).toBe([...(await names())].sort().join());
+  await change(hub, { chatOrder: "CHAT_ORDER_UNSPECIFIED", keepOrder: true });
+  await page.mouse.move(700, 400);
+  await expect.poll(async () => (await names()).length).toBeGreaterThan(2);
+  const before = await names();
+  const last = list(page).getByRole("button", { name: row(before.at(-1) ?? "") });
+  await last.hover();
+  const { chats } = await hub.call("ListChats");
+  const id = chats.find((c: Json) => c.title.startsWith(before.at(-1))).personId;
+  const { person, defaultNetwork } = await hub.call("GetPersonChat", { personId: id });
+  const from = person.identities.find((i: Json) => i.network === defaultNetwork);
+  await hub.call("Receive", { network: from.network, fromAddress: from.address, body: "Something new" });
+  await expect(last).toContainText("Something new");
+  expect(await names()).toEqual(before);
+  await page.mouse.move(700, 400);
+  await expect.poll(async () => (await names())[0]).toBe(before.at(-1));
+});
+
+test("a quiet chat goes to the archive, and a draft has a mark", async ({ page, hub }) => {
+  const { chats } = await hub.call("ListChats");
+  expect(chats.length).toBeGreaterThan(2);
+  await page.getByRole("button", { name: row("Bob Chen") }).click();
+  await page.getByLabel(field, { exact: true }).fill("Not ready");
+  const chat = list(page).getByRole("button", { name: row("Bob Chen") });
+  const marks = () => chat.locator("svg").count();
+  await expect.poll(marks).toBeGreaterThan(0);
+  const before = await marks();
+  await change(hub, { hideDrafts: true });
+  await expect.poll(marks).toBe(before - 1);
+  await page.clock.setFixedTime(new Date(Date.now() + 40 * 24 * 3600_000));
+  await change(hub, { archiveAfterDays: 30 });
+  await expect(button(page, "Archived chats")).toBeVisible();
+});
+
+test("the first message on a network waits for an answer", async ({ page, hub }) => {
+  await hub.call("Receive", {
+    network: "whatsapp",
+    fromAddress: "+33699999999",
+    fromName: "Zoe",
+    body: "Hello",
+  });
+  await change(hub, { askFirst: true, noSpelling: true });
+  await page.getByRole("button", { name: row("Zoe") }).click();
+  await sendWith(page, "WhatsApp");
+  const text = page.getByLabel(field, { exact: true });
+  await text.fill("Hello Zoe");
+  await expect(text).toHaveAttribute("spellcheck", "false");
+  await button(page, "Send by WhatsApp").click();
+  await expect(page.getByRole("dialog")).toContainText("Your first message by WhatsApp");
+  await button(page, "Cancel").click();
+  expect(await hub.sent()).toEqual([]);
+  await button(page, "Send by WhatsApp").click();
+  await button(page, "Send the first message").click();
+  await expect.poll(hub.sent).toEqual(["whatsapp:Hello Zoe"]);
+  await text.fill("How are you?");
+  await expect(messages(page)).toContainText("Hello Zoe");
+  await button(page, "Send by WhatsApp").click();
+  await expect.poll(hub.sent).toHaveLength(2);
+});
+
+test("a message shows its bold words, its lists, and its code", async ({ page, hub }, info) => {
+  const body = [
+    "The *van* is __booked__, _really_, and ~Thursday~ is `not ok`. 2*3*4 and my_file_name stay.",
+    "- the table",
+    "- the *lamp*",
+    "Then:",
+    "1. load",
+    "2. drive",
+    "```js\nconst a = 1;\n```",
+    "- Bob",
+  ].join("\n");
+  await hub.call("Receive", { ...bob, body });
+  await page.getByRole("button", { name: row("Bob Chen") }).click();
+  const article = messages(page).getByRole("article").filter({ hasText: "table" });
+  const weight = (text: string) =>
+    article.getByText(text, { exact: true }).evaluate((e) => getComputedStyle(e).fontFamily);
+  expect(await weight("van")).not.toBe(await weight("not ok"));
+  await expect(article.getByRole("listitem")).toHaveCount(4);
+  await expect(article.getByText("const a = 1;")).toBeVisible();
+  await expect(article).toContainText("2*3*4 and my_file_name stay.");
+  await expect(article).toContainText("- Bob");
+  await page.screenshot({ path: info.outputPath("markdown.png") });
+  await change(hub, { plainText: true });
+  await expect(article).toContainText("The *van* is __booked__");
+});
+
+test("a video plays in the chat", async ({ page, hub }) => {
+  await change(hub, { autoplay: true });
+  await hub.call("Receive", {
+    network: "whatsapp",
+    fromAddress: "+33688888888",
+    fromName: "Vic",
+    files: [{ name: "clip.webm", mediaType: "video/webm", data: "GkXfow==" }],
+  });
+  await page.getByRole("button", { name: row("Vic") }).click();
+  const video = page.getByLabel("clip.webm");
+  await expect(video).toHaveJSProperty("controls", true);
+  await expect(video).toHaveJSProperty("autoplay", true);
+});

@@ -653,6 +653,11 @@ func (w *sendWorker) unfinished(ctx context.Context, attempt int, d db.GetDelive
 
 // addToOutgoing adds the files and the question of a message.
 func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow, caps connector.Capabilities) error {
+	s, err := h.options(ctx)
+	if err != nil {
+		return err
+	}
+	out.NewThread = s.NewEmail && d.ReplyToID == nil
 	if caps.Files {
 		files, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: h.ownerID, MessageIds: []string{d.MessageID}})
 		if err != nil {
@@ -662,6 +667,9 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 			data, err := h.fileData(ctx, f.ID)
 			if err != nil {
 				return fmt.Errorf("the file %s: %w", f.Name, err)
+			}
+			if !s.KeepPhotoPlace {
+				data = core.WithoutPlace(data)
 			}
 			out.Files = append(out.Files, connector.File{
 				Name: f.Name, MediaType: f.MediaType, Size: int64(len(data)), Voice: f.Voice,

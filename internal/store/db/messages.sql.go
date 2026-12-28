@@ -671,7 +671,7 @@ JOIN identity peer ON peer.id = c.identity_id
 WHERE m.owner_id = $1 AND peer.person_id = $2 AND m.team_id IS NULL
   AND m.scheduled_at IS NULL
   AND c.network = ANY ($3::text[])
-ORDER BY m.sent_at DESC, m.id DESC
+ORDER BY ($4::boolean AND m.sender_identity_id IS NULL) DESC, m.sent_at DESC, m.id DESC
 LIMIT 1
 `
 
@@ -679,11 +679,18 @@ type LastPersonNetworkParams struct {
 	OwnerID  string
 	PersonID string
 	Networks []string
+	Mine     bool
 }
 
-// The network of the last message, sent or received, inside the current filter.
+// The network of the last message inside the current filter. mine looks for a
+// message of the owner first.
 func (q *Queries) LastPersonNetwork(ctx context.Context, arg LastPersonNetworkParams) (string, error) {
-	row := q.db.QueryRow(ctx, lastPersonNetwork, arg.OwnerID, arg.PersonID, arg.Networks)
+	row := q.db.QueryRow(ctx, lastPersonNetwork,
+		arg.OwnerID,
+		arg.PersonID,
+		arg.Networks,
+		arg.Mine,
+	)
 	var network string
 	err := row.Scan(&network)
 	return network, err
@@ -1280,6 +1287,41 @@ func (q *Queries) ListUnreadCounts(ctx context.Context, ownerID string) ([]ListU
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsedNetworks = `-- name: ListUsedNetworks :many
+SELECT DISTINCT c.network
+FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+JOIN identity peer ON peer.id = c.identity_id
+WHERE m.owner_id = $1 AND peer.person_id = $2 AND m.sender_identity_id IS NULL
+  AND m.scheduled_at IS NULL
+`
+
+type ListUsedNetworksParams struct {
+	OwnerID  string
+	PersonID string
+}
+
+// The networks where the owner wrote to a person.
+func (q *Queries) ListUsedNetworks(ctx context.Context, arg ListUsedNetworksParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUsedNetworks, arg.OwnerID, arg.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var network string
+		if err := rows.Scan(&network); err != nil {
+			return nil, err
+		}
+		items = append(items, network)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

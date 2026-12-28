@@ -603,6 +603,7 @@ enum Density {
   // Comfortable.
   DENSITY_UNSPECIFIED = 0;
   DENSITY_COMPACT = 1;
+  DENSITY_ROOMY = 2;
 }
 // What a gesture on a chat in the list does.
 enum ChatAction {
@@ -686,6 +687,86 @@ message Settings {
   // Translates each received message that the user looks at, when it is in a
   // different language. This never includes a message of a hidden chat.
   bool auto_translate = 33;
+  // The size of the text of a message in pixels, 12 to 22. 0 means text_size.
+  int32 text_px = 34;
+  // The round corners of a message and of a card, 0 to 24. The default is 16.
+  optional int32 corners = 35;
+  // The width of the chat list, 280 to 460. 0 means 344.
+  int32 list_width = 36;
+  // The folded chat list shows no chats.
+  bool hide_folded_chats = 37;
+  // Folds the chat list when the window is narrow.
+  bool auto_fold = 38;
+  // The longest line of a message, 360 to 960. 0 means 560.
+  int32 line_width = 39;
+  // Shows each message as a line with its name, and not in a bubble.
+  bool message_lines = 40;
+  // Shows the network only when it is different from the message above.
+  bool network_on_change = 41;
+  // Shows the name of the network beside the time.
+  bool network_names = 42;
+  // Puts messages of one person together when the time between them is less
+  // than this. 0 to 60. The default is 5.
+  optional int32 group_minutes = 43;
+  bool no_motion = 44;
+  DateStyle dates = 45;
+  // The old value of contrast is high_contrast.
+  Contrast contrast = 46;
+  ChatOrder chat_order = 47;
+  // A new message does not move the chats while the user looks at the list.
+  bool keep_order = 48;
+  FollowThreads follow_threads = 49;
+  // No mark in the chat list for a message that waits in the field.
+  bool hide_drafts = 50;
+  // The list shows a chat without a message for this time with the archived
+  // chats. 0 means never, and 365 is the maximum.
+  int32 archive_after_days = 51;
+  // Asks before the first message to a person on a network.
+  bool ask_first = 52;
+  bool no_spelling = 53;
+  // Shows "*bold*" as the network sends it.
+  bool plain_text = 54;
+  // A forwarded message does not say who wrote it, at the start.
+  bool forward_silent = 55;
+  // Tutti removes the place from a photo before it leaves, without this.
+  bool keep_photo_place = 56;
+  // The next message starts on the network that the user used last, and not on
+  // the network of the last message.
+  bool reply_by_last_used = 57;
+  // An email from the chat starts a new conversation, and does not answer the
+  // newest one.
+  bool new_email = 58;
+  // Plays a video without a click and without its sound.
+  bool autoplay = 59;
+}
+enum DateStyle {
+  // Same as the device.
+  DATE_STYLE_UNSPECIFIED = 0;
+  // 28 Dec
+  DATE_STYLE_DAY_FIRST = 1;
+  // Dec 28
+  DATE_STYLE_MONTH_FIRST = 2;
+  // 2026-12-28
+  DATE_STYLE_ISO = 3;
+}
+enum Contrast {
+  // Same as the device.
+  CONTRAST_UNSPECIFIED = 0;
+  CONTRAST_HIGH = 1;
+  CONTRAST_NORMAL = 2;
+}
+enum ChatOrder {
+  // Newest first.
+  CHAT_ORDER_UNSPECIFIED = 0;
+  CHAT_ORDER_UNREAD = 1;
+  CHAT_ORDER_NAME = 2;
+}
+// The threads that tell the user about a new reply.
+enum FollowThreads {
+  // The threads of a person, and those of a team where the user wrote.
+  FOLLOW_THREADS_UNSPECIFIED = 0;
+  FOLLOW_THREADS_ALL = 1;
+  FOLLOW_THREADS_NONE = 2;
 }
 // The colors of the app, for example "#1A2B3C". An empty color comes from the
 // theme.
@@ -800,6 +881,8 @@ message GetPersonChatResponse {
   ChatOptions options = 8;
   // The level of the assistant for the default network.
   AssistantLevel assistant = 9;
+  // The networks where the user never wrote to this person.
+  repeated string new_networks = 10;
 }
 
 message SendMessageRequest {

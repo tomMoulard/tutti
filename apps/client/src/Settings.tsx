@@ -1,7 +1,6 @@
 import { create, equals, fromJsonString, toJsonString } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { useEffect, useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { useContext, useEffect, useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
 import { Account } from "./Account";
 import { Accounts } from "./Accounts";
 import { AssistantOptions } from "./AssistantOptions";
@@ -9,18 +8,21 @@ import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions"
 import { api, download, inOrder, setUnlockToken, useAction, useLive } from "./api";
 import { Calendars } from "./Calendars";
 import { ChatOptionsSheet } from "./ChatOptions";
+import { ChatsPage } from "./ChatsPage";
 import {
   AssistantSettingsSchema,
-  BackgroundSchema,
   ChangeKind,
   type Chat,
   ChatAction,
+  ChatOrder,
   Clock,
+  Contrast,
+  DateStyle,
   Density,
+  FollowThreads,
   Font,
   type GetSettingsResponse,
   MessageAction,
-  MessageSchema,
   type Network,
   NotificationSettingsSchema,
   type Settings,
@@ -45,22 +47,19 @@ import {
   Search,
   Settings as SettingsIcon,
 } from "./icons";
-import { BackgroundRow, ColorsSection, FontRow } from "./look";
-import { Bubble } from "./Messages";
+import { LookPage, Sample } from "./LookPage";
 import { Models } from "./Models";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
-import { chatKey, readLanguages, usePrefs } from "./prefs";
-import { languages, NetworkTable, Notifications, PauseButton, undoOptions } from "./Rules";
-import { allGroups, SectionsSheet, useSections } from "./Sections";
+import { chatKey, PrefsContext, usePrefs } from "./prefs";
+import { NetworkTable, Notifications, PauseButton } from "./Rules";
 import { saveFile } from "./shell";
 import { useTheme } from "./theme";
 import { when } from "./time";
 import {
   Button,
   Card,
-  Chip,
   Column,
   ErrorText,
   Field,
@@ -78,7 +77,6 @@ import {
   T,
 } from "./ui";
 import { VersionPage } from "./Version";
-import { ViewsSheet } from "./Views";
 
 export type Tab =
   | "account"
@@ -94,9 +92,9 @@ export type Tab =
   | "privacy"
   | "advanced"
   | "version";
-type Change = Partial<Omit<Settings, "$typeName" | "$unknown">>;
+export type Change = Partial<Omit<Settings, "$typeName" | "$unknown">>;
 /** A function gets the newest values, for a change of a part of an option. */
-type Set = (change: Change | ((now: Settings) => Change)) => void;
+export type SetOptions = (change: Change | ((now: Settings) => Change)) => void;
 
 /** The pages, with more words for the search. */
 const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }[] = [
@@ -117,17 +115,17 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "look",
     title: "Appearance",
-    text: "Theme, colors, font, background",
+    text: "Theme, density, text, messages",
     words:
-      "color palette wallpaper picture background dark light black large small compact comfortable font clock hours contrast",
+      "color font language translate date corner width fold motion animation bubble line icon palette wallpaper picture background dark light black large small compact comfortable font clock hours contrast",
     icon: LookIcon,
   },
   {
     id: "chats",
     title: "Chats and messages",
-    text: "Sending, receipts, previews, filters",
+    text: "Order, filters, sending",
     words:
-      "enter key send hide preview list undo thread reply group read receipt typing link translate language filter tab emoji",
+      "enter key send hide preview list undo thread reply group read receipt typing link filter order archive draft spelling markdown video photo place voice speed tab emoji",
     icon: Draft,
   },
   {
@@ -196,8 +194,16 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
 ];
 
 /** The list of the pages. It takes the place of the chat list. */
-export function SettingsMenu(props: { wide: boolean; tab?: Tab; onTab: (tab: Tab) => void }) {
+export function SettingsMenu(props: {
+  wide: boolean;
+  tab?: Tab;
+  commands: number;
+  onTab: (tab: Tab) => void;
+}) {
   const t = useTheme();
+  const s = useContext(PrefsContext);
+  const changes = Object.values(defaults).reduce((n, start) => n + changedOf(s, start).length, 0);
+  const textOf = (p: { id: Tab; text: string }) => (p.id === "keys" ? `${props.commands} commands` : p.text);
   const [search, setSearch] = useState("");
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const found = pages.filter((p) => {
@@ -208,8 +214,10 @@ export function SettingsMenu(props: { wide: boolean; tab?: Tab; onTab: (tab: Tab
     <View style={{ flex: 1, minHeight: 0 }}>
       <View
         style={{
-          minHeight: 44,
-          justifyContent: "center",
+          minHeight: 64,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
           paddingHorizontal: 20,
           paddingTop: props.wide ? 14 : 18,
           paddingBottom: 6,
@@ -218,6 +226,11 @@ export function SettingsMenu(props: { wide: boolean; tab?: Tab; onTab: (tab: Tab
         <T bold size={props.wide ? 20 : 26} heading>
           Settings
         </T>
+        {changes > 0 && (
+          <T size={14} weight="medium">
+            {props.wide ? `Changed by you, ${changes}` : `Changed, ${changes}`}
+          </T>
+        )}
       </View>
       <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
         <Field
@@ -261,7 +274,7 @@ export function SettingsMenu(props: { wide: boolean; tab?: Tab; onTab: (tab: Tab
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T weight="medium">{p.title}</T>
                 <T size={13} muted lines={1}>
-                  {p.text}
+                  {textOf(p)}
                 </T>
               </View>
             </Pressable>
@@ -274,7 +287,7 @@ export function SettingsMenu(props: { wide: boolean; tab?: Tab; onTab: (tab: Tab
                 opens
                 icon={p.icon}
                 title={p.title}
-                subtitle={p.text}
+                subtitle={textOf(p)}
                 onPress={() => props.onTab(p.id)}
               />
             ))}
@@ -295,24 +308,51 @@ const defaults: Partial<Record<Tab, Change>> = {
   look: {
     theme: Theme.UNSPECIFIED,
     textSize: TextSize.UNSPECIFIED,
+    textPx: 0,
+    corners: undefined,
+    listWidth: 0,
+    hideFoldedChats: false,
+    autoFold: false,
+    lineWidth: 0,
+    messageLines: false,
+    networkOnChange: false,
+    networkNames: false,
+    groupMinutes: undefined,
+    noMotion: false,
+    dates: DateStyle.UNSPECIFIED,
     density: Density.UNSPECIFIED,
     clock: Clock.CLOCK_UNSPECIFIED,
+    contrast: Contrast.UNSPECIFIED,
     highContrast: false,
+    language: "",
+    languages: [],
+    autoTranslate: false,
     font: Font.UNSPECIFIED,
     background: undefined,
     colors: undefined,
   },
   // The filters stay, because the user wrote them.
   chats: {
-    enterIsSend: false,
+    enterIsSend: true,
     hidePreviews: false,
     longPreviews: false,
     undoSendSeconds: 0,
     repliesInChat: false,
     textEmoji: false,
-    language: "",
-    languages: [],
     openLastChat: false,
+    chatOrder: ChatOrder.UNSPECIFIED,
+    keepOrder: false,
+    followThreads: FollowThreads.UNSPECIFIED,
+    hideDrafts: false,
+    archiveAfterDays: 0,
+    askFirst: false,
+    noSpelling: false,
+    plainText: false,
+    forwardSilent: false,
+    keepPhotoPlace: false,
+    replyByLastUsed: false,
+    newEmail: false,
+    autoplay: false,
     readReceipts: false,
     typingSignal: false,
     hideLinkPreviews: false,
@@ -331,15 +371,19 @@ const defaults: Partial<Record<Tab, Change>> = {
 
 const none = create(NotificationSettingsSchema);
 
-function isChanged(s: Settings, start: Change): boolean {
-  return Object.entries(start).some(([name, value]) => {
+/** The options of a page that differ from their default. */
+function changedOf(s: Settings, start: Change): string[] {
+  return Object.entries(start).flatMap(([name, value]) => {
     const now = s[name as keyof Settings];
     if (name === "notifications")
-      return Boolean(now) && !equals(NotificationSettingsSchema, s.notifications ?? none, none);
-    if (name === "networkRules" || name === "shortcuts") return Object.keys(now ?? {}).length > 0;
-    return now !== value;
+      return now && !equals(NotificationSettingsSchema, s.notifications ?? none, none) ? [name] : [];
+    if (Array.isArray(now)) return now.length > 0 ? [name] : [];
+    // Each network and each shortcut is a choice.
+    if (name === "networkRules" || name === "shortcuts") return Object.keys(now ?? {});
+    return now !== value ? [name] : [];
   });
 }
+const isChanged = (s: Settings, start: Change) => changedOf(s, start).length > 0;
 
 export function SettingsPage(props: {
   tab: Tab;
@@ -351,16 +395,11 @@ export function SettingsPage(props: {
 }) {
   const { tab } = props;
   const { run, error } = useAction();
-  const [sheet, setSheet] = useState<Chat | "sections" | "views">();
-  const groups = allGroups(props.chats, useSections());
-  const groupNames = groups
-    .filter((g) => g.id !== "archived")
-    .map((g) => g.title)
-    .join(", ");
+  const [sheet, setSheet] = useState<Chat>();
   const s = props.current.settings;
   const info = pages.find((p) => p.id === tab);
   if (!s || !info) return null;
-  const set: Set = (change) =>
+  const set: SetOptions = (change) =>
     void run(() =>
       inOrder(async () => {
         // The values on the screen can be older than the last save.
@@ -379,162 +418,65 @@ export function SettingsPage(props: {
         )}
       </Header>
       {/* The key puts each page at its top. */}
-      <Page key={tab} max={tab === "look" || tab === "rules" ? 1120 : 720}>
-        <Column>
-          <ErrorText text={error} />
-          {tab === "account" && <Account />}
-          {tab === "networks" && <Accounts />}
-          {tab === "look" && <Look settings={s} set={set} />}
-          {tab === "chats" && (
-            <Section title="Messages">
-              <Card>
-                <SwitchRow
-                  title="Enter key sends"
-                  subtitle="Press Shift and Enter for a new line"
-                  on={s.enterIsSend}
-                  onChange={(enterIsSend) => set({ enterIsSend })}
-                />
-                <OptionRow title="Undo send" subtitle="Holds each message for this time">
-                  <Select
-                    label="Undo send"
-                    value={s.undoSendSeconds}
-                    onChange={(undoSendSeconds) => set({ undoSendSeconds })}
-                    options={undoOptions(s.undoSendSeconds)}
-                  />
-                </OptionRow>
-                <SwitchRow
-                  title="Show the replies in the chat"
-                  subtitle="And not only in their thread"
-                  on={s.repliesInChat}
-                  onChange={(repliesInChat) => set({ repliesInChat })}
-                />
-                <SwitchRow
-                  title="Change :) into an emoji"
-                  subtitle="When you send the message"
-                  on={s.textEmoji}
-                  onChange={(textEmoji) => set({ textEmoji })}
-                />
-                <Languages value={readLanguages(s)} onChange={(x) => set({ languages: x, language: "" })} />
-                <SwitchRow
-                  title="Translate the messages automatically"
-                  subtitle={`Into ${readLanguages(s)[0]}, when you do not read their language. ${props.current.localTranslation ? "It is free, and the messages stay on the computer of Tutti." : "Your model gets each received message that you look at."} A hidden chat has no automatic translation.`}
-                  on={s.autoTranslate}
-                  onChange={(autoTranslate) => set({ autoTranslate })}
-                />
-              </Card>
-            </Section>
-          )}
-          {tab === "chats" && (
-            <Section
-              title="What other people see"
-              note="Each network can have its own value, in Rules by network. SMS and email have no such signals."
-            >
-              <Card>
-                <SwitchRow
-                  title="Tell people that you read their message"
-                  on={s.readReceipts}
-                  onChange={(readReceipts) => set({ readReceipts })}
-                />
-                <SwitchRow
-                  title="Show when you are typing"
-                  on={s.typingSignal}
-                  onChange={(typingSignal) => set({ typingSignal })}
-                />
-                <SwitchRow
-                  title="Show link previews"
-                  subtitle="Tutti opens the page of a link. It never opens a link of an email, or of a person that you never wrote to."
-                  on={!s.hideLinkPreviews}
-                  onChange={(on) => set({ hideLinkPreviews: !on })}
-                />
-              </Card>
-            </Section>
-          )}
-          {tab === "chats" && (
-            <Section title="Chat list">
-              <Card>
-                <SwitchRow
-                  title="Open the last chat at the start"
-                  on={s.openLastChat}
-                  onChange={(openLastChat) => set({ openLastChat })}
-                />
-                <OptionRow title="Filters" subtitle="Tabs above the chat list">
-                  <Button label="Edit" hint="Edit the filters" onPress={() => setSheet("views")} />
-                </OptionRow>
-                <OptionRow title="Sections" subtitle={groupNames}>
-                  <Button
-                    label="Organize"
-                    hint="Organize the sections"
-                    onPress={() => setSheet("sections")}
-                  />
-                </OptionRow>
-                <SwitchRow
-                  title="Hide message previews"
-                  subtitle="The list shows the networks in place of the last message"
-                  on={s.hidePreviews}
-                  onChange={(hidePreviews) => set({ hidePreviews })}
-                />
-                <SwitchRow
-                  title="Long message previews"
-                  subtitle="Two lines of the last message"
-                  on={s.longPreviews}
-                  onChange={(longPreviews) => set({ longPreviews })}
-                />
-              </Card>
-            </Section>
-          )}
-          {tab === "gestures" && <Gestures settings={s} set={set} />}
-          {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
-          {tab === "people" && <People />}
-          {tab === "notifications" && <Notifications settings={s} set={set} />}
-          {tab === "rules" && (
-            <NetworkTable
-              settings={s}
-              set={set}
-              networks={props.networks}
-              chats={props.chats}
-              onChat={setSheet}
-            />
-          )}
-          {tab === "assistant" && (
-            <>
-              <Models />
-              <Calendars
-                read={s.assistant?.readCalendar ?? false}
-                onRead={(readCalendar) =>
-                  set({ assistant: { ...(s.assistant ?? create(AssistantSettingsSchema)), readCalendar } })
-                }
+      <Page key={tab} max={tab === "look" || tab === "rules" || tab === "chats" ? 1120 : 720}>
+        {tab === "chats" ? (
+          <ChatsPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
+        ) : (
+          <Column>
+            <ErrorText text={error} />
+            {tab === "account" && <Account />}
+            {tab === "networks" && <Accounts />}
+            {tab === "look" && (
+              <LookPage settings={s} set={set} freeTranslation={props.current.localTranslation} />
+            )}
+            {tab === "gestures" && <Gestures settings={s} set={set} />}
+            {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
+            {tab === "people" && <People />}
+            {tab === "notifications" && <Notifications settings={s} set={set} />}
+            {tab === "rules" && (
+              <NetworkTable
+                settings={s}
+                set={set}
+                networks={props.networks}
+                chats={props.chats}
+                onChat={setSheet}
               />
-              <AssistantOptions settings={s} set={set} networks={props.networks} chats={props.chats} />
-            </>
-          )}
-          {tab === "privacy" && (
-            <HiddenChats current={props.current} onAutoLock={(autoLockMinutes) => set({ autoLockMinutes })} />
-          )}
-          {tab === "privacy" && props.current.hasPassphrase && <Passkeys unlocked={props.current.unlocked} />}
-          {tab === "version" && <VersionPage />}
-          {tab === "advanced" && <AsText settings={s} />}
-          {tab === "advanced" && <Export locked={props.current.hasPassphrase && !props.current.unlocked} />}
-        </Column>
+            )}
+            {tab === "assistant" && (
+              <>
+                <Models />
+                <Calendars
+                  read={s.assistant?.readCalendar ?? false}
+                  onRead={(readCalendar) =>
+                    set({ assistant: { ...(s.assistant ?? create(AssistantSettingsSchema)), readCalendar } })
+                  }
+                />
+                <AssistantOptions settings={s} set={set} networks={props.networks} chats={props.chats} />
+              </>
+            )}
+            {tab === "privacy" && (
+              <HiddenChats
+                current={props.current}
+                onAutoLock={(autoLockMinutes) => set({ autoLockMinutes })}
+              />
+            )}
+            {tab === "privacy" && props.current.hasPassphrase && (
+              <Passkeys unlocked={props.current.unlocked} />
+            )}
+            {tab === "version" && <VersionPage />}
+            {tab === "advanced" && <AsText settings={s} />}
+            {tab === "advanced" && <Export locked={props.current.hasPassphrase && !props.current.unlocked} />}
+          </Column>
+        )}
         {tab === "look" && (
           <Column>
             <Section title="Preview">
-              <Sample />
+              <Sample settings={s} networks={props.networks} />
             </Section>
           </Column>
         )}
       </Page>
-      {sheet === "sections" && (
-        <SectionsSheet chats={props.chats} networks={props.networks} onClose={() => setSheet(undefined)} />
-      )}
-      {sheet === "views" && (
-        <ViewsSheet
-          views={s.views}
-          chats={props.chats}
-          onChange={(views) => set({ views })}
-          onClose={() => setSheet(undefined)}
-        />
-      )}
-      {sheet && sheet !== "sections" && sheet !== "views" && (
+      {sheet && (
         <ChatOptionsSheet
           title={sheet.title}
           // The list has the newest options. The sheet keeps the chat of the click.
@@ -543,108 +485,6 @@ export function SettingsPage(props: {
           onClose={() => setSheet(undefined)}
         />
       )}
-    </View>
-  );
-}
-
-function Look(props: { settings: Settings; set: Set }) {
-  const { settings: s, set } = props;
-  const phone = useWindowDimensions().width < 600;
-  return (
-    <>
-      <Section title="Theme and text">
-        <Card>
-          <OptionRow title="Theme">
-            <Segments
-              value={s.theme}
-              onChange={(theme) => set({ theme })}
-              options={[
-                { label: phone ? "Device" : "Same as device", value: Theme.UNSPECIFIED },
-                { label: "Light", value: Theme.LIGHT },
-                { label: "Dark", value: Theme.DARK },
-                { label: "Black", value: Theme.BLACK },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Text size">
-            <Segments
-              value={s.textSize}
-              onChange={(textSize) => set({ textSize })}
-              options={[
-                { label: "Small", value: TextSize.SMALL },
-                { label: "Medium", value: TextSize.UNSPECIFIED },
-                { label: "Large", value: TextSize.LARGE },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Density">
-            <Segments
-              value={s.density}
-              onChange={(density) => set({ density })}
-              options={[
-                { label: "Comfortable", value: Density.UNSPECIFIED },
-                { label: "Compact", value: Density.COMPACT },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Clock">
-            <Segments
-              value={s.clock}
-              onChange={(clock) => set({ clock })}
-              options={[
-                { label: phone ? "Device" : "Same as device", value: Clock.CLOCK_UNSPECIFIED },
-                { label: "24 h", value: Clock.CLOCK_24 },
-                { label: "12 h", value: Clock.CLOCK_12 },
-              ]}
-            />
-          </OptionRow>
-          <SwitchRow
-            title="High contrast"
-            subtitle="Stronger lines and clearer gray text"
-            on={s.highContrast}
-            onChange={(highContrast) => set({ highContrast })}
-          />
-          <FontRow value={s.font} onChange={(font) => set({ font })} />
-          <BackgroundRow
-            value={s.background}
-            onChange={(background) => set({ background: background && create(BackgroundSchema, background) })}
-          />
-        </Card>
-      </Section>
-      <ColorsSection value={s.colors} onChange={(change) => set((now) => ({ colors: change(now.colors) }))} />
-    </>
-  );
-}
-
-const sampleTime = timestampFromDate(new Date(2027, 0, 5, 9, 42));
-const samples = [
-  create(MessageSchema, {
-    id: "1",
-    network: "whatsapp",
-    body: "Can you send me the door code?",
-    translation: {},
-    sentAt: sampleTime,
-  }),
-  create(MessageSchema, {
-    id: "2",
-    network: "whatsapp",
-    fromMe: true,
-    body: "Sure, at 17:30.",
-    sentAt: sampleTime,
-  }),
-];
-
-/** Two messages that show the options immediately. */
-function Sample() {
-  const t = useTheme();
-  return (
-    <View
-      aria-hidden
-      style={{ pointerEvents: "none", padding: 16, borderRadius: 16, borderWidth: 1, borderColor: t.line }}
-    >
-      {samples.map((m) => (
-        <Bubble key={m.id} message={m} first last networks={[]} />
-      ))}
     </View>
   );
 }
@@ -662,7 +502,7 @@ const messageActions = [
   { label: "Topic", value: MessageAction.TOPIC },
 ];
 
-function Gestures(props: { settings: Settings; set: Set }) {
+function Gestures(props: { settings: Settings; set: SetOptions }) {
   const { settings: s, set } = props;
   const now = usePrefs();
   return (
@@ -730,7 +570,7 @@ function Choice<V>(props: {
   );
 }
 
-function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: Set }) {
+function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: SetOptions }) {
   const t = useTheme();
   const { settings: s, actions, set } = props;
   const [recording, setRecording] = useState<string>();
@@ -1000,29 +840,3 @@ function Passkeys(props: { unlocked: boolean }) {
 }
 
 /** A person can read more than one language. One of them stays selected. */
-function Languages(props: { value: string[]; onChange: (languages: string[]) => void }) {
-  const { value } = props;
-  return (
-    <OptionRow
-      title="Languages that you read"
-      subtitle="The menu of a message has a translation into each of them"
-    >
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {[...new Set([...languages, ...value])].map((l) => {
-          const on = value.includes(l);
-          return (
-            <Chip
-              key={l}
-              label={l}
-              selected={on}
-              onPress={() => {
-                if (!on) props.onChange([...value, l]);
-                else if (value.length > 1) props.onChange(value.filter((x) => x !== l));
-              }}
-            />
-          );
-        })}
-      </View>
-    </OptionRow>
-  );
-}

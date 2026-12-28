@@ -1,5 +1,5 @@
 import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, TextInput, type TextInputKeyPressEvent, View } from "react-native";
 import { useActions } from "./actions";
 import { useAction } from "./api";
@@ -37,6 +37,7 @@ import {
   Net,
   Popover,
   type Press,
+  Row,
   Sheet,
   T,
   useAnchor,
@@ -53,6 +54,8 @@ export type Target = {
   people?: number;
   /** True when the network carries files. */
   files?: boolean;
+  /** True when the user never wrote to this person there. */
+  first?: boolean;
 };
 /** What a new object puts in the composer. */
 export type Put = {
@@ -77,6 +80,22 @@ const newClientId = () => `${Date.now().toString(36)}-${Math.random().toString(3
 type Saved = { text: string; picked?: string; files: Pending[]; reply?: Message };
 const drafts = new Map<string, Saved>();
 export const hasDrafts = () => drafts.size > 0;
+const watchers = new Set<() => void>();
+const keep = (key: string, value?: Saved) => {
+  const before = drafts.has(key);
+  if (value) drafts.set(key, value);
+  else drafts.delete(key);
+  if (before !== drafts.has(key)) for (const tell of watchers) tell();
+};
+/** Tells if a message waits in the field of a chat. */
+export const useHasDraft = (key: string) =>
+  useSyncExternalStore(
+    (tell) => {
+      watchers.add(tell);
+      return () => watchers.delete(tell);
+    },
+    () => drafts.has(key),
+  );
 const noDraft: Saved = { text: "", files: [] };
 
 const sendLabel = (x: Target, verb = "Send") =>
@@ -109,7 +128,9 @@ export function Composer(props: {
   onDraft?: (target: string, draft: string, change: string) => Promise<string>;
 }) {
   const t = useTheme();
-  const { enterIsSend, composerSwipe, textEmoji } = usePrefs();
+  const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling } = usePrefs();
+  // The first message on a network waits for an answer of the user.
+  const [asks, setAsks] = useState<{ date?: Date }>();
   const [start] = useState(() => drafts.get(props.draftKey) ?? noDraft);
   const [text, setText] = useState(start.text);
   const [picked, setPicked] = useState(start.picked);
@@ -133,8 +154,8 @@ export function Composer(props: {
   const { run, error, busy } = useAction();
   useEffect(() => {
     if (text || uploads.list.length > 0 || reply) {
-      drafts.set(props.draftKey, { text, picked, files: uploads.list, reply });
-    } else drafts.delete(props.draftKey);
+      keep(props.draftKey, { text, picked, files: uploads.list, reply });
+    } else keep(props.draftKey);
   }, [props.draftKey, text, picked, uploads.list, reply]);
 
   // Only a new filter resets the choice.
@@ -177,8 +198,14 @@ export function Composer(props: {
     if (id !== target?.id) setReply(undefined);
   };
 
-  const send = async (date?: Date) => {
+  const send = async (date?: Date, sure = false) => {
     if (!ready || !target) return;
+    if (askFirst && target.first && !sure) {
+      setLater(false);
+      setAsks({ date });
+      return;
+    }
+    setAsks(undefined);
     const sendAt = date && timestampFromDate(date);
     let id = "";
     const ok = await run(async () => {
@@ -195,7 +222,7 @@ export function Composer(props: {
     });
     if (!ok) return;
     clientId.current = newClientId();
-    drafts.delete(props.draftKey);
+    keep(props.draftKey);
     setText("");
     uploads.setList([]);
     setReply(undefined);
@@ -207,8 +234,11 @@ export function Composer(props: {
   };
 
   const onKeyPress = (e: TextInputKeyPressEvent) => {
-    const key = e.nativeEvent as typeof e.nativeEvent & { shiftKey?: boolean; isComposing?: boolean };
-    if (enterIsSend && key.key === "Enter" && !key.shiftKey && !key.isComposing) {
+    const key = e.nativeEvent as typeof e.nativeEvent &
+      Partial<Record<"shiftKey" | "metaKey" | "ctrlKey" | "isComposing", boolean>>;
+    if (key.key !== "Enter" || key.isComposing) return;
+    // Command and Enter always sends.
+    if (key.metaKey || key.ctrlKey || (enterIsSend && !key.shiftKey)) {
       e.preventDefault();
       void send();
     }
@@ -366,6 +396,7 @@ export function Composer(props: {
             ref={input}
             aria-label={props.thread ? "Reply in this thread" : "Message"}
             multiline
+            spellCheck={spelling}
             rows={1}
             value={text}
             onChangeText={(v) => {
@@ -563,6 +594,24 @@ export function Composer(props: {
           />
         </Popover>
       )}
+      {asks && target && (
+        <Sheet title={`Your first message by ${target.label}`} onClose={() => setAsks(undefined)}>
+          <T>
+            You never wrote to {props.to} by {target.label} from Tutti. The message goes to{" "}
+            {target.detail || target.label}.
+          </T>
+          <Row end>
+            <Button kind="quiet" label="Cancel" onPress={() => setAsks(undefined)} />
+            <Button
+              kind="solid"
+              network={target.network}
+              label={`Send by ${target.label}`}
+              hint="Send the first message"
+              onPress={() => void send(asks.date, true)}
+            />
+          </Row>
+        </Sheet>
+      )}
       {later && target && (
         <LaterSheet
           text={text.trim() || uploads.list.map((p) => p.file.name).join(", ")}
@@ -603,7 +652,7 @@ function LaterSheet(props: {
             maxWidth: "90%",
             paddingHorizontal: 14,
             paddingVertical: 10,
-            borderRadius: 16,
+            borderRadius: t.radius,
             borderWidth: 1.5,
             borderStyle: "dashed",
             borderColor: t.strong,

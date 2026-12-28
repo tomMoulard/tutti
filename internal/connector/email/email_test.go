@@ -115,6 +115,18 @@ func TestSendAnswersTheLastMail(t *testing.T) {
 	}
 }
 
+func TestNewThreadAnswersNoMail(t *testing.T) {
+	s, l := start(t)
+	must(t, s.Receive("sam@example.com", "Lunch", "Hi", ""))
+	c := New(l)
+	listen(t, c)()
+	_, err := c.Send(t.Context(), connector.Outgoing{Ref: "r1", ConversationID: "direct:sam@example.com", Body: "The invoice", NewThread: true})
+	must(t, err)
+	if raw := s.Sent()[0].Raw; strings.Contains(raw, "In-Reply-To") || !strings.Contains(raw, "Subject: The invoice") {
+		t.Errorf("the mail is an answer:\n%s", raw)
+	}
+}
+
 func TestRefusedMailFails(t *testing.T) {
 	s, l := start(t)
 	c := New(l)

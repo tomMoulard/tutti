@@ -269,7 +269,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if len(limit) == 0 {
 		limit = available
 	}
-	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: r.PersonId, Networks: limit})
+	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: r.PersonId, Networks: limit, Mine: settings.ReplyByLastUsed})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
@@ -279,6 +279,15 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	}
 	res.Assistant = protoLevel(assistantLevel(settings, res.DefaultNetwork, res.Options))
 	res.CallOptions = h.callOptions(res.Person)
+	used, err := h.q.ListUsedNetworks(ctx, db.ListUsedNetworksParams{OwnerID: h.ownerID, PersonID: r.PersonId})
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range available {
+		if !slices.Contains(used, n) {
+			res.NewNetworks = append(res.NewNetworks, n)
+		}
+	}
 	return res, nil
 }
 

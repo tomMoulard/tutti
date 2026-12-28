@@ -4,7 +4,7 @@ import { api, useAction, useLive } from "./api";
 import { useGrab } from "./drag";
 import { ChangeKind, type Chat, type Section as ChatSection, type Network } from "./gen/tutti/v1/tutti_pb";
 import { ArrowDown, Bell, Grip, More, Mute, Pencil, Plus, Search, Send, Trash } from "./icons";
-import { chatKey, toggleFlag, useKept } from "./prefs";
+import { chatKey, toggleFlag, useKept, usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import {
   Avatar,
@@ -34,15 +34,31 @@ export const pinned = "pinned";
 export const others = "others";
 
 export type Group = { id: string; title: string; emoji?: string; chats: Chat[] };
-export type Sections = { sections: ChatSection[]; pinnedAt: number };
+export type Sections = {
+  sections: ChatSection[];
+  pinnedAt: number;
+  /** Chats without a message since this time are with the archived ones. */
+  quietBefore?: number;
+};
 
 const none: Sections = { sections: [], pinnedAt: 0 };
-export const useSections = (): Sections =>
-  useLive("sections", [ChangeKind.DIRECTORY], () => api.listSections({})).data ?? none;
+export function useSections(): Sections {
+  const { data = none } = useLive("sections", [ChangeKind.DIRECTORY], () => api.listSections({}));
+  const days = usePrefs().archiveAfterDays;
+  return { ...data, quietBefore: days ? Date.now() - days * 24 * 3600_000 : undefined };
+}
 
 /** All the groups in the order of the screen, also the empty ones. */
-export function allGroups(chats: Chat[], { sections, pinnedAt }: Sections): Group[] {
-  const active = chats.filter((c) => c.lastAt && !c.flags?.archived);
+export function allGroups(chats: Chat[], { sections, pinnedAt, quietBefore }: Sections): Group[] {
+  const away = (c: Chat) =>
+    c.flags?.archived ||
+    // A chat that the user put in a place stays there.
+    (quietBefore !== undefined &&
+      !c.flags?.pinned &&
+      !c.sectionByHand &&
+      c.unread === 0 &&
+      Number(c.lastAt?.seconds ?? 0n) * 1000 < quietBefore);
+  const active = chats.filter((c) => c.lastAt && !away(c));
   const loose = active.filter((c) => !c.flags?.pinned);
   const known = new Set(sections.map((s) => s.id));
   const groups: Group[] = sections.map((s) => ({
@@ -60,7 +76,7 @@ export function allGroups(chats: Chat[], { sections, pinnedAt }: Sections): Grou
   return [
     ...groups,
     { id: others, title: "Everything else", chats: loose.filter((c) => !known.has(c.sectionId)) },
-    { id: "archived", title: "Archived", chats: chats.filter((c) => c.lastAt && c.flags?.archived) },
+    { id: "archived", title: "Archived", chats: chats.filter((c) => c.lastAt && away(c)) },
   ];
 }
 
@@ -193,7 +209,7 @@ export function SectionsSheet(props: {
       <View
         role="list"
         aria-label="Order of the sections"
-        style={{ borderWidth: 1, borderColor: t.line, borderRadius: 16, backgroundColor: t.surface }}
+        style={{ borderWidth: 1, borderColor: t.line, borderRadius: t.radius, backgroundColor: t.surface }}
       >
         {groups.map((g, i) => (
           <GroupRow

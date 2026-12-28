@@ -149,7 +149,7 @@ export function NewTeamPage(props: {
             {preview && (
               <>
                 {preview.warnings.map((w) => (
-                  <View key={w} style={{ padding: 14, borderRadius: 16, backgroundColor: t.soft }}>
+                  <View key={w} style={{ padding: 14, borderRadius: t.radius, backgroundColor: t.soft }}>
                     <T weight="medium">{w}</T>
                   </View>
                 ))}
@@ -175,7 +175,7 @@ export function NewTeamPage(props: {
                         </Row>
                         <View
                           style={{
-                            borderRadius: 16,
+                            borderRadius: t.radius,
                             borderWidth: 1.5,
                             borderColor: t.strong,
                             paddingHorizontal: 14,

@@ -258,7 +258,8 @@ LEFT JOIN LATERAL (
 WHERE t.owner_id = $1;
 
 -- name: LastPersonNetwork :one
--- The network of the last message, sent or received, inside the current filter.
+-- The network of the last message inside the current filter. mine looks for a
+-- message of the owner first.
 SELECT c.network
 FROM message m
 JOIN conversation c ON c.id = m.conversation_id
@@ -266,8 +267,17 @@ JOIN identity peer ON peer.id = c.identity_id
 WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.team_id IS NULL
   AND m.scheduled_at IS NULL
   AND c.network = ANY (@networks::text[])
-ORDER BY m.sent_at DESC, m.id DESC
+ORDER BY (@mine::boolean AND m.sender_identity_id IS NULL) DESC, m.sent_at DESC, m.id DESC
 LIMIT 1;
+
+-- name: ListUsedNetworks :many
+-- The networks where the owner wrote to a person.
+SELECT DISTINCT c.network
+FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+JOIN identity peer ON peer.id = c.identity_id
+WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.sender_identity_id IS NULL
+  AND m.scheduled_at IS NULL;
 
 -- name: CreateDelivery :exec
 INSERT INTO delivery (id, owner_id, message_id, conversation_id, body)

@@ -244,7 +244,7 @@ function ThreadCard(props: { thread: GetThreadResponse; networks: Network[]; onO
         </View>
         <Badge value={root?.thread?.unread ?? 0} />
       </View>
-      <View style={{ padding: 16, gap: 14, borderRadius: 18, borderWidth: 1, borderColor: t.line }}>
+      <View style={{ padding: 16, gap: 14, borderRadius: t.radius, borderWidth: 1, borderColor: t.line }}>
         <ThreadMessages thread={thread} networks={props.networks} onMore={props.onOpen} />
         {writes ? (
           <ThreadComposer thread={thread} networks={props.networks} />

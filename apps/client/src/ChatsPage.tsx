@@ -1,0 +1,328 @@
+import { useState } from "react";
+import { speeds, useVoiceSpeed } from "./files";
+import { type Chat, ChatOrder, FollowThreads, type Network, type Settings } from "./gen/tutti/v1/tutti_pb";
+import { Plus } from "./icons";
+import { allGroups, SectionsSheet, useSections } from "./Sections";
+import type { SetOptions } from "./Settings";
+import {
+  Button,
+  Card,
+  Column,
+  ErrorText,
+  ListRow,
+  OptionRow,
+  Row,
+  Section,
+  Segments,
+  Select,
+  Slider,
+  SwitchRow,
+  T,
+} from "./ui";
+import { useViewCount, ViewSheet } from "./Views";
+
+const quiet = [0, 14, 30, 90, 180];
+
+/** The page "Chats and messages". */
+export function ChatsPage(props: {
+  settings: Settings;
+  set: SetOptions;
+  chats: Chat[];
+  networks: Network[];
+  error: string;
+}) {
+  const { settings: s, set, chats, networks } = props;
+  const [sheet, setSheet] = useState<"sections" | { view: number }>();
+  const [speed, setSpeed] = useVoiceSpeed();
+  const count = useViewCount(chats);
+  const names = allGroups(chats, useSections())
+    .filter((g) => g.id !== "archived")
+    .map((g) => g.title)
+    .join(", ");
+  const mac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
+  return (
+    <>
+      <Column width={400}>
+        <ErrorText text={props.error} />
+        <Section title="Chat list">
+          <Card>
+            <OptionRow title="Order">
+              <Select
+                label="Order"
+                value={s.chatOrder}
+                onChange={(chatOrder) => set({ chatOrder })}
+                options={[
+                  { label: "Newest first", value: ChatOrder.UNSPECIFIED },
+                  { label: "Unread first", value: ChatOrder.UNREAD },
+                  { label: "By name", value: ChatOrder.NAME },
+                ]}
+              />
+            </OptionRow>
+            <SwitchRow
+              title="Keep the order while you look"
+              subtitle="New messages do not move the list"
+              on={s.keepOrder}
+              onChange={(keepOrder) => set({ keepOrder })}
+            />
+            <OptionRow title="Sections" subtitle={names}>
+              <Button label="Organize" hint="Organize the sections" onPress={() => setSheet("sections")} />
+            </OptionRow>
+            <OptionRow title="Show threads" subtitle="Email, Slack, and Teams">
+              <Select
+                label="Show threads"
+                value={s.repliesInChat}
+                onChange={(repliesInChat) => set({ repliesInChat })}
+                options={[
+                  { label: "Under the first message", value: false },
+                  { label: "Also as messages of the chat", value: true },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow title="Follow a thread" subtitle="New replies show in Threads">
+              <Select
+                label="Follow a thread"
+                value={s.followThreads}
+                onChange={(followThreads) => set({ followThreads })}
+                options={[
+                  {
+                    label: "When I write in it",
+                    hint: "And each thread of one person",
+                    value: FollowThreads.UNSPECIFIED,
+                  },
+                  { label: "Always", value: FollowThreads.ALL },
+                  { label: "Never", value: FollowThreads.NONE },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow title="Lines of text for each chat">
+              <Segments
+                value={s.hidePreviews ? 0 : s.longPreviews ? 2 : 1}
+                onChange={(n) => set({ hidePreviews: n === 0, longPreviews: n === 2 })}
+                options={[0, 1, 2].map((n) => ({ label: `${n}`, hint: `Lines of text: ${n}`, value: n }))}
+              />
+            </OptionRow>
+            <SwitchRow
+              title="Show drafts that are ready"
+              subtitle="A mark on each chat with a message in its field"
+              on={!s.hideDrafts}
+              onChange={(on) => set({ hideDrafts: !on })}
+            />
+            <OptionRow title="Archive quiet chats" subtitle="A new message brings a chat back">
+              <Select
+                label="Archive quiet chats"
+                value={s.archiveAfterDays}
+                onChange={(archiveAfterDays) => set({ archiveAfterDays })}
+                options={[...new Set([...quiet, s.archiveAfterDays])]
+                  .toSorted((a, b) => a - b)
+                  .map((n) => ({ label: n ? `After ${n} days` : "Never", value: n }))}
+              />
+            </OptionRow>
+            <OptionRow title="Open Tutti on">
+              <Select
+                label="Open Tutti on"
+                value={s.openLastChat}
+                onChange={(openLastChat) => set({ openLastChat })}
+                options={[
+                  { label: "Chat list", value: false },
+                  { label: "Last chat", value: true },
+                ]}
+              />
+            </OptionRow>
+          </Card>
+        </Section>
+        <Section
+          title="Your filters"
+          note="A filter is a search that you keep. It gets a tab above the chat list."
+        >
+          {s.views.length > 0 && (
+            <Card>
+              {s.views.map((v, i) => (
+                <ListRow
+                  // Two filters can have the same name.
+                  key={`${i}/${v.name}`}
+                  title={v.name}
+                  subtitle={v.query}
+                  right={
+                    <Row gap={4} wrap={false}>
+                      <T size={14} muted>
+                        {count(v.query)}
+                      </T>
+                      <Button
+                        kind="quiet"
+                        label="Edit"
+                        hint={`Edit ${v.name}`}
+                        onPress={() => setSheet({ view: i })}
+                      />
+                    </Row>
+                  }
+                />
+              ))}
+            </Card>
+          )}
+          <Row>
+            <Button
+              icon={Plus}
+              label="New filter"
+              disabled={s.views.length >= 20}
+              onPress={() => setSheet({ view: s.views.length })}
+            />
+          </Row>
+        </Section>
+      </Column>
+      <Column width={400}>
+        <Section title="Writing and sending">
+          <Card>
+            <OptionRow title="Send with" subtitle={s.enterIsSend ? "Shift and Enter makes a new line" : ""}>
+              <Segments
+                value={s.enterIsSend}
+                onChange={(enterIsSend) => set({ enterIsSend })}
+                options={[
+                  { label: "↵", hint: "Enter", value: true },
+                  { label: mac ? "⌘ ↵" : "Ctrl ↵", hint: "Command and Enter", value: false },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow title="Undo send" subtitle="Holds each message">
+              <Slider
+                label="Undo send"
+                from={0}
+                to={60}
+                step={5}
+                value={s.undoSendSeconds}
+                text={(n) => (n ? `${n} s` : "Off")}
+                onChange={(undoSendSeconds) => set({ undoSendSeconds })}
+              />
+            </OptionRow>
+            <OptionRow title="Reply by">
+              <Select
+                label="Reply by"
+                value={s.replyByLastUsed}
+                onChange={(replyByLastUsed) => set({ replyByLastUsed })}
+                options={[
+                  { label: "Network of the last message", value: false },
+                  { label: "Network that I used last", value: true },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow title="Email from the main chat">
+              <Select
+                label="Email from the main chat"
+                value={s.newEmail}
+                onChange={(newEmail) => set({ newEmail })}
+                options={[
+                  { label: "In the newest thread", value: false },
+                  { label: "As a new email", value: true },
+                ]}
+              />
+            </OptionRow>
+            <SwitchRow
+              title="Ask before a first message"
+              subtitle="When a network is new for a person"
+              on={s.askFirst}
+              onChange={(askFirst) => set({ askFirst })}
+            />
+            <OptionRow title="Correct spelling">
+              <Select
+                label="Correct spelling"
+                value={s.noSpelling}
+                onChange={(noSpelling) => set({ noSpelling })}
+                options={[
+                  { label: "Same as device", value: false },
+                  { label: "Off", value: true },
+                ]}
+              />
+            </OptionRow>
+            <SwitchRow
+              title="Turn :) into an emoji"
+              on={s.textEmoji}
+              onChange={(textEmoji) => set({ textEmoji })}
+            />
+            <SwitchRow
+              title="Use Markdown"
+              subtitle="Bold, lists and code"
+              on={!s.plainText}
+              onChange={(on) => set({ plainText: !on })}
+            />
+            <OptionRow title="When you forward, say who wrote it">
+              <Select
+                label="When you forward, say who wrote it"
+                value={s.forwardSilent}
+                onChange={(forwardSilent) => set({ forwardSilent })}
+                options={[
+                  { label: "Yes", value: false },
+                  { label: "No", value: true },
+                ]}
+              />
+            </OptionRow>
+          </Card>
+        </Section>
+        <Section
+          title="What other people see"
+          note="Each network can have its own value, in Rules by network. SMS and email have no such signals."
+        >
+          <Card>
+            <SwitchRow
+              title="Tell people that you read their message"
+              on={s.readReceipts}
+              onChange={(readReceipts) => set({ readReceipts })}
+            />
+            <SwitchRow
+              title="Show when you are typing"
+              on={s.typingSignal}
+              onChange={(typingSignal) => set({ typingSignal })}
+            />
+          </Card>
+        </Section>
+        <Section title="Files and previews">
+          <Card>
+            <SwitchRow
+              title="Show link previews"
+              subtitle="Tutti opens the page of a link. It never opens a link of an email, or of a person that you never wrote to."
+              on={!s.hideLinkPreviews}
+              onChange={(on) => set({ hideLinkPreviews: !on })}
+            />
+            <OptionRow title="Play videos">
+              <Select
+                label="Play videos"
+                value={s.autoplay}
+                onChange={(autoplay) => set({ autoplay })}
+                options={[
+                  { label: "When I click", value: false },
+                  { label: "By themselves, without sound", value: true },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow title="Voice speed" subtitle="On this device">
+              <Segments
+                value={speed}
+                onChange={setSpeed}
+                options={speeds.map((n) => ({ label: `${n}×`, hint: `Voice speed ${n}`, value: n }))}
+              />
+            </OptionRow>
+            <SwitchRow
+              title="Remove the place from photos"
+              subtitle="Before they leave"
+              on={!s.keepPhotoPlace}
+              onChange={(on) => set({ keepPhotoPlace: !on })}
+            />
+          </Card>
+        </Section>
+      </Column>
+      {sheet === "sections" && (
+        <SectionsSheet chats={chats} networks={networks} onClose={() => setSheet(undefined)} />
+      )}
+      {typeof sheet === "object" && (
+        <ViewSheet
+          views={s.views}
+          at={sheet.view}
+          count={count}
+          onChange={(views) => {
+            set({ views });
+            setSheet(undefined);
+          }}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+    </>
+  );
+}

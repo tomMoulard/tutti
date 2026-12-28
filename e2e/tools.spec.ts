@@ -145,14 +145,13 @@ test("a reminder waits on the message, and a translation stays on the screen", a
 
 test("a filter is a tab above the chats", async ({ page }) => {
   await openSettings(page, "Chats and messages");
-  await button(page, "Edit the filters").click();
+  await button(page, "New filter").click();
   await page.getByLabel("Name of the filter").fill("Office");
   await page.getByLabel("Rule", { exact: true }).fill("network:slack colour:red");
   await expect(page.getByText('Tutti does not know "colour:red".')).toBeVisible();
   await page.getByLabel("Rule", { exact: true }).fill("network:slack not:alice");
   await expect(page.getByText("It shows 1 chat now.")).toBeVisible();
   await button(page, "Add the filter").click();
-  await button(page, "Close").click();
   await button(page, chats).click();
   const list = page.getByRole("list", { name: chats });
   await button(page, "Office").click();
@@ -189,8 +188,8 @@ test("the messages in a different language have a translation", async ({ page, h
     hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
   const translations = messages(page).getByRole("region", { name: "Translation" });
   await receive("Bonjour Tom");
-  await openSettings(page, "Chats and messages");
-  await page.getByRole("switch", { name: "Translate the messages automatically" }).click();
+  await openSettings(page, "Appearance");
+  await page.getByRole("switch", { name: "Translate messages" }).click();
   await button(page, "Chats").click();
   await page.getByRole("button", { name: row("Bob Chen") }).click();
   // The user has no model yet.
@@ -215,9 +214,9 @@ test.describe("with the free translation", () => {
   test.use({ freeTranslation: true });
   test("the messages have a translation without a model", async ({ page, hub }) => {
     await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Bonjour Tom" });
-    await openSettings(page, "Chats and messages");
+    await openSettings(page, "Appearance");
     await expect(page.getByText("the messages stay on the computer of Tutti")).toBeVisible();
-    await page.getByRole("switch", { name: "Translate the messages automatically" }).click();
+    await page.getByRole("switch", { name: "Translate messages" }).click();
     await button(page, "Chats").click();
     // The translation waits, so that the test sees the animation.
     let answer = () => {};

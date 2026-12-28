@@ -26,6 +26,8 @@ type Sent struct {
 	ExternalID     string
 	ReplyTo        string
 	Files          []string
+	Data           [][]byte // The content of each file.
+	NewThread      bool
 }
 
 // Log records the messages of all the fake networks in order.
@@ -175,7 +177,7 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	if sendErr != "" {
 		return "", errors.New(sendErr)
 	}
-	sent := Sent{Network: n.id, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo}
+	sent := Sent{Network: n.id, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread}
 	if len(m.Files) > 0 && !n.caps.Files {
 		return "", connector.ErrUnsupported
 	}
@@ -183,6 +185,7 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	for i, f := range m.Files {
 		files[i] = n.store(f)
 		sent.Files = append(sent.Files, f.Name)
+		sent.Data = append(sent.Data, f.Data)
 	}
 	conv := connector.Conversation{ID: m.ConversationID}
 	if isGroup {

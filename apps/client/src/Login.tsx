@@ -1,9 +1,11 @@
+import { create } from "@bufbuild/protobuf";
 import { StatusBar } from "expo-status-bar";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
 import { ScrollView, useColorScheme, View } from "react-native";
 import { useAction, users } from "./api";
+import { useHighContrast } from "./device";
 import { useFont } from "./fonts";
-import { Font, TextSize, Theme } from "./gen/tutti/v1/tutti_pb";
+import { Font, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import type { GetSessionResponse, User } from "./gen/tutti/v1/users_pb";
 import { keepFor } from "./prefs";
 import { shell } from "./shell";
@@ -56,10 +58,12 @@ export function Gate(props: { children: ReactNode }) {
   );
 }
 
+const noSettings = create(SettingsSchema);
+
 /** The look of the device, because a visitor has no settings. */
 function Plain(props: { children: ReactNode }) {
   const dark = useColorScheme() === "dark";
-  const theme = makeTheme(Theme.UNSPECIFIED, dark, TextSize.UNSPECIFIED);
+  const theme = makeTheme(noSettings, { dark, high: useHighContrast() });
   const ready = useFont(Font.UNSPECIFIED);
   useEffect(() => installWebStyles(theme));
   useEffect(() => void shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);

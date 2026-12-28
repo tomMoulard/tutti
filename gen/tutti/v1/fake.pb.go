@@ -839,12 +839,15 @@ type SentMessage struct {
 	Network        string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
 	ConversationId string                 `protobuf:"bytes,2,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
 	// The addresses that receive the message.
-	To            []string `protobuf:"bytes,3,rep,name=to,proto3" json:"to,omitempty"`
-	Body          string   `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
-	Group         bool     `protobuf:"varint,5,opt,name=group,proto3" json:"group,omitempty"`
-	ExternalId    string   `protobuf:"bytes,6,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
-	ReplyTo       string   `protobuf:"bytes,7,opt,name=reply_to,json=replyTo,proto3" json:"reply_to,omitempty"`
-	FileNames     []string `protobuf:"bytes,8,rep,name=file_names,json=fileNames,proto3" json:"file_names,omitempty"`
+	To         []string `protobuf:"bytes,3,rep,name=to,proto3" json:"to,omitempty"`
+	Body       string   `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
+	Group      bool     `protobuf:"varint,5,opt,name=group,proto3" json:"group,omitempty"`
+	ExternalId string   `protobuf:"bytes,6,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
+	ReplyTo    string   `protobuf:"bytes,7,opt,name=reply_to,json=replyTo,proto3" json:"reply_to,omitempty"`
+	FileNames  []string `protobuf:"bytes,8,rep,name=file_names,json=fileNames,proto3" json:"file_names,omitempty"`
+	FileData   [][]byte `protobuf:"bytes,9,rep,name=file_data,json=fileData,proto3" json:"file_data,omitempty"`
+	// True for a new conversation on a network with threads.
+	NewThread     bool `protobuf:"varint,10,opt,name=new_thread,json=newThread,proto3" json:"new_thread,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -933,6 +936,20 @@ func (x *SentMessage) GetFileNames() []string {
 		return x.FileNames
 	}
 	return nil
+}
+
+func (x *SentMessage) GetFileData() [][]byte {
+	if x != nil {
+		return x.FileData
+	}
+	return nil
+}
+
+func (x *SentMessage) GetNewThread() bool {
+	if x != nil {
+		return x.NewThread
+	}
+	return false
 }
 
 type ListSentRequest struct {
@@ -1547,7 +1564,7 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"send_error\x18\x02 \x01(\tR\tsendError\x128\n" +
 	"\n" +
 	"send_delay\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\tsendDelay\"\x15\n" +
-	"\x13SetBehaviorResponse\"\xe5\x01\n" +
+	"\x13SetBehaviorResponse\"\xa1\x02\n" +
 	"\vSentMessage\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x0e\n" +
@@ -1558,7 +1575,11 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"externalId\x12\x19\n" +
 	"\breply_to\x18\a \x01(\tR\areplyTo\x12\x1d\n" +
 	"\n" +
-	"file_names\x18\b \x03(\tR\tfileNames\"\x11\n" +
+	"file_names\x18\b \x03(\tR\tfileNames\x12\x1b\n" +
+	"\tfile_data\x18\t \x03(\fR\bfileData\x12\x1d\n" +
+	"\n" +
+	"new_thread\x18\n" +
+	" \x01(\bR\tnewThread\"\x11\n" +
 	"\x0fListSentRequest\"E\n" +
 	"\x10ListSentResponse\x121\n" +
 	"\bmessages\x18\x01 \x03(\v2\x15.tutti.v1.SentMessageR\bmessages\"D\n" +

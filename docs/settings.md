@@ -44,8 +44,26 @@ Tutti also has these options for people who use it all day:
 | A calendar, for quiet hours, workflows, and the assistant | None |
 | Font of the app, and of one chat | Geist |
 | Colors of the app: seven palettes, or your own color for six parts | Same as the theme |
-| Black theme, high contrast, 24-hour or 12-hour clock | Off, same as the device |
-| Two lines of the last message, open the last chat at the start, `:)` into an emoji | Off |
+| Black theme, high contrast, 24-hour or 12-hour clock | Same as the device |
+| Size of the text in pixels, round corners, width of the chat list, longest line of a message | 15, 16, 344, 560 |
+| Density: compact, standard, roomy | Standard |
+| Messages as bubbles or as lines | Bubbles |
+| Name of the network beside the time, icon only when the network changes | Off |
+| Messages of one person stay together for a time | 5 minutes |
+| No movement, style of the dates | Same as the device |
+| The chat list folds in a narrow window, and shows no chats when it is folded | Off |
+| Order of the chats: newest, unread, or name. The order can wait while you look | Newest first |
+| Threads that tell you about a reply: yours, all, or none | Yours |
+| Quiet chats go to the archived ones after a number of days. A new message brings them back | Never |
+| A mark on each chat with a message in its field | On |
+| Question before the first message to a person on a network | Off |
+| The next message starts on the network of the last message, or on the one that you used last | Last message |
+| An email from the chat answers the newest thread, or starts a new one | Newest thread |
+| Markdown in the messages: bold, lists, and code | On |
+| Remove the place from a JPEG photo before it leaves | On |
+| Videos play by themselves, without sound | Off |
+| Lines of the last message: 0, 1, or 2 | 1 |
+| Open the last chat at the start, `:)` into an emoji, no correction of the spelling | Off |
 | Speed of a voice message | 1x |
 | Different values for one network: read receipts, typing signal, undo send, quiet hours, assistant, language of the answers | Same as everywhere |
 | Different values for one person: network of the reply, assistant, always tell me | Same as everywhere |

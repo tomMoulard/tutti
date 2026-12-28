@@ -1,0 +1,144 @@
+import { Fragment, type ReactNode } from "react";
+import { View } from "react-native";
+import { useTheme } from "./theme";
+import { T } from "./ui";
+
+// The networks do not agree on the marks: WhatsApp and Slack write *bold*, and
+// others write **bold**. A mark counts only around complete words, so that
+// "2*3*4" and "my_file_name" stay as they are.
+const inline =
+  /(^|[\s(["'])(?:`([^`\n]+)`|(\*\*|__|~~|\*|_|~)(?=[^\s*_~])([^\n]*?[^\s])\3)(?=$|[\s.,!?;:)\]"'])/;
+
+type Look = { color: string; bold?: boolean; italic?: boolean; struck?: boolean };
+
+function Words(props: Look & { text: string }): ReactNode {
+  const t = useTheme();
+  const { text, ...look } = props;
+  const plain = (s: string) => (look.bold || look.italic || look.struck ? <Styled {...look}>{s}</Styled> : s);
+  const found = inline.exec(text);
+  if (!found) return plain(text);
+  const [all, before = "", code, mark = "", body = ""] = found;
+  const next = {
+    ...look,
+    bold: look.bold || mark.startsWith("*") || mark === "__",
+    italic: look.italic || mark === "_",
+    struck: look.struck || mark.startsWith("~"),
+  };
+  return (
+    <>
+      {plain(text.slice(0, found.index) + before)}
+      {code !== undefined ? (
+        <T color={look.color} size={14} style={{ fontFamily: mono, backgroundColor: `${t.strong}33` }}>
+          {code}
+        </T>
+      ) : (
+        <Words {...next} text={body} />
+      )}
+      <Words {...look} text={text.slice(found.index + all.length)} />
+    </>
+  );
+}
+
+function Styled(props: Look & { children: string }) {
+  return (
+    <T
+      color={props.color}
+      bold={props.bold}
+      style={{
+        fontStyle: props.italic ? "italic" : "normal",
+        textDecorationLine: props.struck ? "line-through" : "none",
+      }}
+    >
+      {props.children}
+    </T>
+  );
+}
+
+const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const item = /^\s*(?:([-*•])|(\d{1,3})[.)])\s+(.+)$/;
+
+type Block = { code: string } | { items: { mark: string; text: string }[] } | { text: string };
+
+/** Finds the code, the lists, and the text of a message. */
+export function blocksOf(body: string): Block[] {
+  const out: Block[] = [];
+  body.split(/```[a-z]*\n?([\s\S]+?)\n?```\n?/).forEach((part, i) => {
+    if (i % 2 === 1) {
+      out.push({ code: part });
+      return;
+    }
+    let text: string[] = [];
+    let items: { mark: string; text: string; line: string }[] = [];
+    const close = () => {
+      // One line with a dash is not a list. It can be a signature.
+      if (items.length > 1) out.push({ items });
+      else text.push(...items.map((x) => x.line));
+      items = [];
+    };
+    const closeText = () => {
+      const all = text.join("\n").replace(/^\n+|\n+$/g, "");
+      if (all) out.push({ text: all });
+      text = [];
+    };
+    const lines = part.split("\n");
+    lines.forEach((line, n) => {
+      const found = item.exec(line);
+      if (!found) {
+        close();
+        text.push(line);
+        return;
+      }
+      if (items.length === 0 && item.test(lines[n + 1] ?? "")) closeText();
+      items.push({ mark: found[1] ? "•" : `${found[2]}.`, text: found[3] ?? "", line });
+    });
+    close();
+    closeText();
+  });
+  return out;
+}
+
+/** The text of a message, with its bold words, its lists, and its code. */
+export function Markdown(props: { body: string; color: string }) {
+  const t = useTheme();
+  const { body, color } = props;
+  const select = { userSelect: "text" } as const;
+  // Most messages have no marks, and an old message can have a strange layout.
+  if (!/[*_~`]|^\s*(?:[-•]|\d+[.)])\s/m.test(body)) {
+    return (
+      <T color={color} style={select}>
+        {body}
+      </T>
+    );
+  }
+  return (
+    <View style={{ gap: 6 }}>
+      {blocksOf(body).map((b, i) => (
+        // The blocks of one text keep their order.
+        <Fragment key={i}>
+          {"code" in b ? (
+            <View style={{ padding: 10, borderRadius: 10, backgroundColor: `${t.strong}33` }}>
+              <T color={color} size={13} style={{ ...select, fontFamily: mono }}>
+                {b.code}
+              </T>
+            </View>
+          ) : "items" in b ? (
+            <View role="list" style={{ gap: 2 }}>
+              {b.items.map((x, n) => (
+                <View key={n} role="listitem" style={{ flexDirection: "row", gap: 8 }}>
+                  <T color={color}>{x.mark}</T>
+                  <T color={color} style={{ ...select, flexShrink: 1 }}>
+                    <Words text={x.text} color={color} />
+                  </T>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <T color={color} style={select}>
+              <Words text={b.text} color={color} />
+            </T>
+          )}
+        </Fragment>
+      ))}
+    </View>
+  );
+}

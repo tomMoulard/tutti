@@ -492,7 +492,7 @@ func TestEachJobTellsADatabaseProblem(t *testing.T) {
 				}
 				return err
 			}
-		}, "ListAttachments", "ListExternalIDs", "GetMessageTarget") // The message has the error, or the message left.
+		}, "GetSettings", "ListAttachments", "ListExternalIDs", "GetMessageTarget") // The message has the error, or the message left.
 	})
 	t.Run("release", func(t *testing.T) {
 		EachFault(t, func() func(context.Context) error {

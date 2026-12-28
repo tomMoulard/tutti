@@ -279,6 +279,21 @@ func checkSettings(s *tuttiv1.Settings) error {
 	if s.UndoSendSeconds < 0 || s.UndoSendSeconds > maxUndoSeconds {
 		return invalid("the time to undo must be 0 to %d seconds", maxUndoSeconds)
 	}
+	for _, x := range []struct {
+		name            string
+		value, from, to int32
+	}{
+		{"the size of the text", s.TextPx, 12, 22},
+		{"the round corners", s.GetCorners(), 0, 24},
+		{"the width of the chat list", s.ListWidth, 280, 460},
+		{"the longest line", s.LineWidth, 360, 960},
+		{"the minutes of a group", s.GetGroupMinutes(), 0, 60},
+		{"the days before the archive", s.ArchiveAfterDays, 0, 365},
+	} {
+		if x.value != 0 && (x.value < x.from || x.value > x.to) {
+			return invalid("%s must be %d to %d", x.name, x.from, x.to)
+		}
+	}
 	if _, err := time.LoadLocation(s.TimeZone); err != nil {
 		return invalid("unknown time zone %q", s.TimeZone)
 	}

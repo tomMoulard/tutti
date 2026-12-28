@@ -82,7 +82,7 @@ export function LinkCard(props: { message: Message }) {
             width: 340,
             maxWidth: "100%",
             overflow: "hidden",
-            borderRadius: 16,
+            borderRadius: t.radius,
             borderWidth: 1,
             borderColor: t.edge,
             backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,

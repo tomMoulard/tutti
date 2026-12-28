@@ -72,6 +72,9 @@ type Outgoing struct {
 	// ReplyTo is the external ID of the message to answer, or empty.
 	ReplyTo string
 	Files   []File
+	// NewThread starts a new conversation on a network with threads, and does
+	// not answer the last message.
+	NewThread bool
 }
 
 // Reaction is a change of the reaction of the owner.

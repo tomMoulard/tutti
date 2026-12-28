@@ -15,6 +15,7 @@ import {
 import { Check, Clock, Copy, Forward, Globe, More, Next, Reply, Tag } from "./icons";
 import { LinkCard } from "./LinkCard";
 import { Backdrop } from "./look";
+import { Markdown } from "./markdown";
 import { usePrefs } from "./prefs";
 import { RemindSheet } from "./Remind";
 import { Swipe } from "./Swipe";
@@ -58,10 +59,8 @@ export type Common = {
   inThread?: boolean;
 };
 
-const groupSeconds = 300n;
-
 /** Messages in one group have the same sender and place, and are close in time. */
-function sameGroup(a: Message | undefined, b: Message | undefined): boolean {
+function sameGroup(a: Message | undefined, b: Message | undefined, minutes: number): boolean {
   if (!a || !b || a.notice || b.notice || day(a.sentAt) !== day(b.sentAt)) return false;
   return (
     a.fromMe === b.fromMe &&
@@ -72,7 +71,7 @@ function sameGroup(a: Message | undefined, b: Message | undefined): boolean {
     a.automated === b.automated &&
     !a.forwardedFrom === !b.forwardedFrom &&
     !a.thread &&
-    (b.sentAt?.seconds ?? 0n) - (a.sentAt?.seconds ?? 0n) < groupSeconds
+    (b.sentAt?.seconds ?? 0n) - (a.sentAt?.seconds ?? 0n) < BigInt(minutes) * 60n
   );
 }
 
@@ -91,6 +90,7 @@ export function MessageList(
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const phone = useWindowDimensions().width < 600;
   const { messages, jump, hasMore, onMore } = props;
+  const { groupMinutes, networkOnChange } = usePrefs();
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
@@ -162,10 +162,11 @@ export function MessageList(
                 {m.id === firstNew && i > 0 && <Separator text="New" />}
                 <Bubble
                   message={m}
-                  first={!sameGroup(before, m)}
+                  first={!sameGroup(before, m, groupMinutes)}
+                  noMark={networkOnChange && before?.network === m.network && !before.notice}
                   // A message with its own state shows it, also inside a group.
                   last={
-                    !sameGroup(m, next) ||
+                    !sameGroup(m, next, groupMinutes) ||
                     !m.readAt !== !next?.readAt ||
                     m.edited ||
                     state(m) !== (next && state(next))
@@ -265,7 +266,7 @@ const sides = {
 } as const;
 
 /** A device without a mouse has no toolbar. It opens the actions with a hold. */
-const onlyTouch = () => Platform.OS !== "web" || matchMedia("(hover: none)").matches;
+export const onlyTouch = () => Platform.OS !== "web" || matchMedia("(hover: none)").matches;
 
 const quickEmoji = ["👍", "❤️", "😂"];
 
@@ -273,7 +274,10 @@ export function Bubble(
   props: Common & {
     message: Message;
     first: boolean;
-    last: boolean /** The result of a search. */;
+    last: boolean;
+    /** The network is the same as above, and the user does not want to see it again. */
+    noMark?: boolean;
+    /** The result of a search. */
     found?: boolean;
   },
 ) {
@@ -289,9 +293,13 @@ export function Bubble(
   const automatic = useTranslation(m, article);
   const translation = chosen ?? automatic.translation;
   const lastTap = useRef(0);
-  const { compact, messageSwipe, doubleTap, languages } = usePrefs();
+  const { compact, messageSwipe, doubleTap, languages, lines, lineWidth, networkNames, plainText } =
+    usePrefs();
   const { run, error } = useAction();
   const mine = m.fromMe;
+  // The style with lines has all the messages on the left, below their names.
+  const right = mine && !lines;
+  const named = first && (lines || (props.showSender && !mine));
   if (m.notice) {
     return (
       <T size={13} muted style={{ textAlign: "center", paddingVertical: 14, paddingHorizontal: 24 }}>
@@ -302,6 +310,7 @@ export function Bubble(
   const failed = m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED);
   const details = [
     props.placeOf?.(m) ?? "",
+    networkNames && m.network ? label(props.networks, m.network) : "",
     time(m.sentAt),
     topics?.find((x) => x.id === m.topicId)?.name ?? "",
     m.edited ? "edited" : "",
@@ -344,20 +353,31 @@ export function Bubble(
         }
       : undefined;
   const swipe = side && !m.deleted && !m.held ? { ...side, run: () => act(messageSwipe) } : undefined;
-  const look = bubble(t, m);
-  const color = m.deleted ? t.muted : !mine ? t.onTheirs : look.backgroundColor === t.mine ? t.onMine : t.ink;
+  const shape = bubble(t, m);
+  // An outline still tells that a message did not leave.
+  const bare = lines && shape.borderColor === "transparent";
+  const look = bare ? { ...shape, backgroundColor: "transparent" } : shape;
+  const color = m.deleted
+    ? t.muted
+    : lines
+      ? t.ink
+      : !mine
+        ? t.onTheirs
+        : look.backgroundColor === t.mine
+          ? t.onMine
+          : t.ink;
   return (
     <Swipe touchOnly right={swipe}>
       <View
         ref={article}
         role="article"
         style={{
-          alignSelf: mine ? "flex-end" : "flex-start",
+          alignSelf: right ? "flex-end" : "flex-start",
           maxWidth: "94%",
-          flexDirection: mine ? "row-reverse" : "row",
+          flexDirection: right ? "row-reverse" : "row",
           gap: 8,
           paddingTop: first ? (compact ? 8 : 14) : 4,
-          borderRadius: 16,
+          borderRadius: t.radius,
           backgroundColor: props.found ? t.selected : "transparent",
         }}
       >
@@ -365,23 +385,23 @@ export function Bubble(
           style={{
             width: 25,
             alignItems: "center",
-            paddingTop: props.showSender && !mine && first ? 33 : 12,
+            paddingTop: named && !lines ? 33 : lines ? 0 : 12,
           }}
         >
-          {first && <Mark message={m} />}
+          {first && !props.noMark && <Mark message={m} />}
         </View>
         <View
           style={{
             flexShrink: 1,
             minWidth: 0,
-            maxWidth: 560,
-            gap: 4,
-            alignItems: mine ? "flex-end" : "flex-start",
+            maxWidth: lineWidth,
+            gap: lines ? 1 : 4,
+            alignItems: right ? "flex-end" : "flex-start",
           }}
         >
-          {props.showSender && !mine && first && (
+          {named && (
             <T size={13} bold style={{ paddingHorizontal: 4 }}>
-              {m.senderName}
+              {mine ? "You" : m.senderName}
             </T>
           )}
           {m.forwardedFrom !== "" && !m.deleted && (
@@ -393,7 +413,7 @@ export function Bubble(
             </View>
           )}
           {/* The toolbar covers the files too. */}
-          <View style={{ maxWidth: "100%", gap: 4, alignItems: mine ? "flex-end" : "flex-start" }}>
+          <View style={{ maxWidth: "100%", gap: 4, alignItems: right ? "flex-end" : "flex-start" }}>
             {!m.deleted && m.attachments.length > 0 && (
               <Attachments
                 list={m.attachments}
@@ -410,9 +430,9 @@ export function Bubble(
                 onPress={onTap}
                 onLongPress={() => onlyTouch() && !m.deleted && setSheet(true)}
                 style={{
-                  paddingHorizontal: 14,
-                  paddingVertical: compact ? 5 : 10,
-                  borderRadius: 16,
+                  paddingHorizontal: bare ? 3 : 14,
+                  paddingVertical: bare ? 0 : compact ? 5 : 10,
+                  borderRadius: t.radius,
                   cursor: "auto",
                   ...look,
                 }}
@@ -425,9 +445,13 @@ export function Bubble(
                   />
                 )}
                 <View aria-busy={translates || automatic.busy || undefined}>
-                  <T color={color} style={{ userSelect: "text" }}>
-                    {m.deleted ? (mine ? "You deleted this message" : "This message was deleted") : m.body}
-                  </T>
+                  {m.deleted || plainText ? (
+                    <T color={color} style={{ userSelect: "text" }}>
+                      {m.deleted ? (mine ? "You deleted this message" : "This message was deleted") : m.body}
+                    </T>
+                  ) : (
+                    <Markdown body={m.body} color={color} />
+                  )}
                 </View>
               </Pressable>
             )}
@@ -439,7 +463,7 @@ export function Bubble(
                 style={{
                   position: "absolute",
                   top: -36,
-                  [mine ? "right" : "left"]: 0,
+                  [right ? "right" : "left"]: 0,
                   flexDirection: "row",
                   padding: 2,
                   borderRadius: 14,
@@ -489,7 +513,7 @@ export function Bubble(
             <View
               role="region"
               aria-label="Translation"
-              style={{ gap: 2, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: t.line }}
+              style={{ gap: 2, padding: 12, borderRadius: t.radius, borderWidth: 1, borderColor: t.line }}
             >
               <T size={13} muted>
                 In {translation.language}, automatic translation
@@ -539,7 +563,7 @@ export function Bubble(
             </T>
           )}
           {open && topics && (
-            <Row gap={6} end={mine}>
+            <Row gap={6} end={right}>
               {topics.map((x) => (
                 <Chip
                   key={x.id}
@@ -567,14 +591,14 @@ export function Bubble(
           {failed.map((d) => {
             const by = label(props.networks, d.network);
             return (
-              <View key={d.id} style={{ alignItems: mine ? "flex-end" : "flex-start", gap: 6 }}>
+              <View key={d.id} style={{ alignItems: right ? "flex-end" : "flex-start", gap: 6 }}>
                 <View role="alert">
                   <T size={13} danger style={{ paddingHorizontal: 4 }}>
                     Not sent by {by}
                     {d.recipient ? ` to ${d.recipient}` : ""}: {d.error}
                   </T>
                 </View>
-                <Row end={mine}>
+                <Row end={right}>
                   <Button
                     kind="solid"
                     network={d.network}
@@ -599,7 +623,7 @@ export function Bubble(
         </View>
         {sheet && (
           <Sheet title="Message" onClose={() => setSheet(false)}>
-            <View style={{ backgroundColor: t.panel, borderRadius: 16, padding: 14, gap: 4 }}>
+            <View style={{ backgroundColor: t.panel, borderRadius: t.radius, padding: 14, gap: 4 }}>
               <Row>
                 <Mark message={m} />
                 <T size={13} muted>
@@ -762,7 +786,7 @@ function Scheduled(props: Common & { message: Message }) {
             style={{
               paddingHorizontal: 14,
               paddingVertical: 10,
-              borderRadius: 16,
+              borderRadius: t.radius,
               borderWidth: 1.5,
               borderStyle: "dashed",
               borderColor: t.strong,

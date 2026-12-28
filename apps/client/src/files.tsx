@@ -1,10 +1,10 @@
 import { create } from "@bufbuild/protobuf";
-import { useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useRef, useState } from "react";
 import { Image, Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { errorText, files, onLock } from "./api";
 import { type Attachment, AttachmentSchema } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Forward, Mic, Pause, Play, Reply, Stop } from "./icons";
-import { useKept } from "./prefs";
+import { useKept, usePrefs } from "./prefs";
 import { saveFile } from "./shell";
 import { useTheme } from "./theme";
 import { ErrorText, IconButton, type Press, T } from "./ui";
@@ -12,6 +12,7 @@ import { ErrorText, IconButton, type Press, T } from "./ui";
 export const maxFiles = 10;
 
 const isPhoto = (a: Attachment) => /^image\/(png|jpeg|gif|webp|avif)$/.test(a.mediaType);
+const isVideo = (a: Attachment) => /^video\/(mp4|webm)$/.test(a.mediaType);
 const isSound = (a: Attachment) => a.voice || a.mediaType.startsWith("audio/");
 
 export function sizeText(bytes: bigint | number): string {
@@ -86,7 +87,13 @@ export function Attachments(props: { list: Attachment[]; viewer: ViewerActions }
         </View>
       )}
       {props.list.map((a) =>
-        isPhoto(a) ? null : isSound(a) ? <Sound key={a.id} file={a} /> : <FileCard key={a.id} file={a} />,
+        isPhoto(a) ? null : isSound(a) ? (
+          <Sound key={a.id} file={a} />
+        ) : isVideo(a) && Platform.OS === "web" ? (
+          <Video key={a.id} file={a} />
+        ) : (
+          <FileCard key={a.id} file={a} />
+        ),
       )}
       {open && <Viewer photos={photos} open={open} setOpen={setOpen} {...props.viewer} />}
     </>
@@ -117,6 +124,30 @@ function Photo(props: { file: Attachment; small: boolean; onPress: () => void })
         </View>
       )}
     </Pressable>
+  );
+}
+
+/** A video, with the controls of the browser. */
+function Video(props: { file: Attachment }) {
+  const t = useTheme();
+  const { url, error } = useFileUrl(props.file.id);
+  const { autoplay } = usePrefs();
+  return (
+    <View style={{ gap: 4 }}>
+      {url &&
+        createElement("video", {
+          src: url,
+          "aria-label": props.file.name,
+          controls: true,
+          playsInline: true,
+          preload: "metadata",
+          autoPlay: autoplay,
+          muted: autoplay, // A browser refuses a sound that nobody asked for.
+          loop: autoplay,
+          style: { width: 300, maxWidth: "100%", maxHeight: 360, borderRadius: t.radius, background: t.tile },
+        })}
+      <ErrorText text={error} />
+    </View>
   );
 }
 
@@ -186,7 +217,9 @@ function Tile() {
 const bars = [5, 9, 13, 8, 16, 11, 18, 12, 7, 14, 10, 16, 8, 12, 6, 10, 14, 7, 11, 5];
 
 /** A recording, with its play button. */
-const speeds = [1, 1.5, 2];
+export const speeds = [1, 1.5, 2];
+/** The speed of the voice messages on this device. */
+export const useVoiceSpeed = () => useKept("voice-speed", 1);
 
 function Sound(props: { file: Attachment }) {
   const t = useTheme();
@@ -196,7 +229,7 @@ function Sound(props: { file: Attachment }) {
   const [total, setTotal] = useState(a.durationMs);
   const [plays, setPlays] = useState(false);
   const [error, setError] = useState("");
-  const [speed, setSpeed] = useKept("voice-speed", 1);
+  const [speed, setSpeed] = useVoiceSpeed();
   const faster = () => {
     const next = speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1;
     setSpeed(next);
@@ -236,7 +269,7 @@ function Sound(props: { file: Attachment }) {
           gap: 10,
           padding: 6,
           paddingRight: 14,
-          borderRadius: 16,
+          borderRadius: t.radius,
           backgroundColor: t.soft,
         }}
       >

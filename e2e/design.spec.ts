@@ -219,9 +219,8 @@ test("a forward goes only to the selected chats, with the name of the author", a
 
 test("undo stops a message, and its text comes back", async ({ page, hub }) => {
   await openSettings(page, "Chats and messages");
-  await button(page, "Undo send: Off").click();
-  await button(page, "30 s").click();
-  await expect(button(page, "Undo send: 30 s")).toBeVisible();
+  await page.getByRole("slider", { name: "Undo send" }).fill("30");
+  await expect.poll(async () => (await hub.call("GetSettings")).settings.undoSendSeconds).toBe(30);
   await button(page, "Chats").click();
   await page.getByRole("button", { name: row("Bob Chen") }).click();
   await page.getByLabel(field, { exact: true }).fill("Oops");
@@ -256,7 +255,11 @@ test("sections group the chats", async ({ page }, info) => {
     await expect(button(page, `Change ${name}`)).toBeVisible();
   }
   await button(page, "Move Family up").click();
-  await expect(button(page, "Move Family up")).toBeDisabled();
+  const order = () =>
+    sheet
+      .getByRole("button", { name: /^Change (Job|Family)$/ })
+      .evaluateAll((all) => all.map((x) => x.getAttribute("aria-label")));
+  await expect.poll(order).toEqual(["Change Family", "Change Job"]);
   await button(page, "Change Job").click();
   await button(page, "Add a network").click();
   await button(page, "Chats from Slack").click();

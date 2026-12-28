@@ -12,12 +12,14 @@ import { afterReconnect, api, setUnlockToken, startEvents, useLive } from "./api
 import { CallBar } from "./CallBar";
 import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
+import { useHighContrast } from "./device";
 import { useFont } from "./fonts";
 import { ChangeKind, type Chat, type FoundMessage, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { Gate, Welcome } from "./Login";
 import { NewTeamPage } from "./NewTeam";
 import { showCount, startNotifications } from "./notify";
+import { useOrder } from "./order";
 import { Palette } from "./Palette";
 import { chatKey, PrefsContext, useKept } from "./prefs";
 import { groupChats, useSections } from "./Sections";
@@ -44,8 +46,8 @@ function Signed() {
   const { data: settings, error } = useLive("settings", [ChangeKind.DIRECTORY], () => api.getSettings({}));
   const device = useColorScheme();
   const s = settings?.settings ?? noSettings;
-  const theme = makeTheme(s.theme, device === "dark", s.textSize, s.highContrast, s.colors, s.font);
-  setClock(s.clock);
+  const theme = makeTheme(s, { dark: device === "dark", high: useHighContrast() });
+  setClock(s.clock, s.dates);
   const unlocked = settings?.unlocked ?? false;
   const fontReady = useFont(s.font);
   // A new font replaces the old one when it is ready.
@@ -56,7 +58,7 @@ function Signed() {
     startEvents();
   }, []);
   useEffect(() => void shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
-  useEffect(() => installWebStyles(theme));
+  useEffect(() => installWebStyles(theme, s.noMotion));
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
   return (
     <ThemeContext value={theme}>
@@ -123,7 +125,8 @@ function useAutoLock(unlocked: boolean, minutes: number) {
 function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) {
   const { settings } = props;
   const t = useTheme();
-  const wide = useWindowDimensions().width >= 820;
+  const { width } = useWindowDimensions();
+  const wide = width >= 820;
   const { data: networks } = useLive("networks", [ChangeKind.ACCOUNT], () => api.listNetworks({}));
   const { data: topics } = useLive("topics", [ChangeKind.DIRECTORY], () => api.listTopics({}));
   const { data: loaded, error } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () =>
@@ -146,12 +149,22 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   // Undefined on a phone means the list of the settings.
   const [tab, setTab] = useState<Tab>();
   const [sheet, setSheet] = useState<"palette" | "unlock">();
-  const [folded, setFolded] = useKept("folded", false);
+  const [byHand, setByHand] = useKept("folded", false);
+  // In a narrow window the list folds by itself, until the user opens it.
+  const narrow = wide && width < 1100 && (settings.settings?.autoFold ?? false);
+  const [opened, setOpened] = useState(false);
+  const folded = byHand || (narrow && !opened);
+  const setFolded = (to: boolean) => {
+    setOpened(!to);
+    if (!narrow || !to) setByHand(to);
+  };
   const [first, setFirst] = useState(false);
   if (networks?.networks.length === 0 && !first) setFirst(true);
 
   const nets = networks?.networks ?? [];
-  const chats = loaded?.chats ?? [];
+  const options = settings.settings ?? noSettings;
+  const [looks, setLooks] = useState(false);
+  const chats = useOrder(loaded?.chats ?? [], options.chatOrder, options.keepOrder && looks);
   const waiting = waitingRuns(workflows).length;
   const news = activity?.unread ?? 0;
   const chat = chats.find((c) => c.target.case === selected?.case && c.target.value === selected?.value);
@@ -254,6 +267,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     onFold: wide ? () => setFolded(!folded) : undefined,
     onUnlock: () => setSheet("unlock"),
     onPalette: () => setSheet("palette"),
+    onLook: setLooks,
   };
   const common = {
     networks: nets,
@@ -291,7 +305,6 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     },
   );
 
-  const { width } = useWindowDimensions();
   const both = width >= 1180; // The thread is beside the list, and not in its place.
   const panel = thread && (
     <ThreadPanel key={thread} messageId={thread} networks={nets} onClose={() => setThread(undefined)} />
@@ -365,7 +378,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   );
   const side =
     place === "settings" ? (
-      <SettingsMenu wide={wide} tab={shownTab} onTab={setTab} />
+      <SettingsMenu wide={wide} tab={shownTab} commands={actions.length} onTab={setTab} />
     ) : wide && folded ? null : (
       <ChatList {...list} wide={wide} error={error} />
     );
@@ -375,7 +388,14 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
       {wide ? (
         <View style={{ flex: 1, flexDirection: "row" }}>
           {side ? (
-            <View style={{ width: 344, borderRightWidth: 1, borderColor: t.line, backgroundColor: t.panel }}>
+            <View
+              style={{
+                width: options.listWidth || 344,
+                borderRightWidth: 1,
+                borderColor: t.line,
+                backgroundColor: t.panel,
+              }}
+            >
               {side}
               <NavBar place={place} waiting={waiting} news={news} onPlace={go} />
             </View>

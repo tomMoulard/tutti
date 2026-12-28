@@ -1,5 +1,13 @@
+import { create } from "@bufbuild/protobuf";
 import { createContext, useContext } from "react";
-import { type Colors, Font, TextSize, Theme as Wanted } from "./gen/tutti/v1/tutti_pb";
+import {
+  Contrast,
+  type Font,
+  type Settings,
+  SettingsSchema,
+  TextSize,
+  Theme as Wanted,
+} from "./gen/tutti/v1/tutti_pb";
 
 // The interface is black, white, and gray. Two colors have one meaning each:
 // `signal` marks where the next message goes, and `danger` marks an error or
@@ -142,6 +150,8 @@ function shades(surface: string, ink: string, high: boolean) {
 
 export type Theme = typeof light & {
   scale: number;
+  /** The round corners of a message and of a card. */
+  radius: number;
   font: Font;
   /** The text on `signal`. */
   onSignal: string;
@@ -153,15 +163,18 @@ export type Theme = typeof light & {
   picture: boolean;
 };
 
-export function makeTheme(
-  wanted: Wanted,
-  deviceIsDark: boolean,
-  size: TextSize,
-  high = false,
-  colors?: Colors,
-  font = Font.UNSPECIFIED,
-): Theme {
-  const isDark = wanted === Wanted.UNSPECIFIED ? deviceIsDark : wanted !== Wanted.LIGHT;
+/** The size of the normal text in pixels, from the present option or the old one. */
+export const textPx = (s: Settings) =>
+  s.textPx || (s.textSize === TextSize.SMALL ? 13.5 : s.textSize === TextSize.LARGE ? 18 : 15);
+
+export const contrastWanted = (s: Settings) =>
+  s.contrast || (s.highContrast ? Contrast.HIGH : Contrast.UNSPECIFIED);
+
+export function makeTheme(s: Settings, device: { dark: boolean; high: boolean }): Theme {
+  const { theme: wanted, colors, font } = s;
+  const isDark = wanted === Wanted.UNSPECIFIED ? device.dark : wanted !== Wanted.LIGHT;
+  const contrastNow = contrastWanted(s);
+  const high = contrastNow === Contrast.UNSPECIFIED ? device.high : contrastNow === Contrast.HIGH;
   let t = wanted === Wanted.BLACK ? black : isDark ? dark : light;
   if (high) t = { ...t, ...contrast(t) };
   if (colors?.background || colors?.text) {
@@ -184,23 +197,37 @@ export function makeTheme(
     onTheirs: colors?.otherMessages ? readable(theirs) : t.ink,
     font,
     picture: false,
-    scale: size === TextSize.SMALL ? 0.9 : size === TextSize.LARGE ? 1.2 : 1,
+    scale: textPx(s) / 15,
+    radius: s.corners ?? 16,
   };
 }
 
-export const ThemeContext = createContext<Theme>(makeTheme(Wanted.LIGHT, false, TextSize.UNSPECIFIED));
+export const ThemeContext = createContext<Theme>(
+  makeTheme(create(SettingsSchema, { theme: Wanted.LIGHT }), { dark: false, high: false }),
+);
 export const useTheme = () => useContext(ThemeContext);
 
 /** The styles that React Native cannot express. They apply to the web only. */
-export function installWebStyles(t: Theme) {
+export function installWebStyles(t: Theme, still = false) {
   if (typeof document === "undefined") return;
   const id = "tutti-styles";
   const style = document.getElementById(id) ?? document.head.appendChild(document.createElement("style"));
   style.id = id;
   style.textContent = `
+    input[type="range"] { appearance: none; height: 28px; margin: 0; background: none; cursor: pointer; }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 8px; border-radius: 4px; border: 1px solid ${t.edge};
+      background: linear-gradient(to right, ${t.ink} var(--part), ${t.soft} var(--part));
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 8px; background: ${t.ink};
+    }
+    input[type="range"]::-moz-range-track { height: 6px; border-radius: 4px; border: 1px solid ${t.edge}; background: ${t.soft}; }
+    input[type="range"]::-moz-range-progress { height: 6px; border-radius: 4px; background: ${t.ink}; }
+    input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 8px; background: ${t.ink}; }
     html { color-scheme: ${t.dark ? "dark" : "light"}; background: ${t.surface}; }
     :focus-visible { outline: 2px solid ${t.ink}; outline-offset: 2px; }
-    input:focus-visible, textarea:focus-visible { outline: none; }
+    input:not([type="range"]):focus-visible, textarea:focus-visible { outline: none; }
     textarea { field-sizing: content; }
     * { scrollbar-width: thin; scrollbar-color: ${t.edge} transparent; }
     /* The menu of a section. A touch screen always shows it. */
@@ -227,5 +254,6 @@ export function installWebStyles(t: Theme) {
         [data-sheet] { opacity: 0; }
         [data-sheet="slide"] > [role="dialog"] { transform: translateY(100%); }
       }
-    }`;
+    }
+    ${still ? "*, *::before, *::after { animation: none !important; transition: none !important; }" : ""}`;
 }

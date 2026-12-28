@@ -125,9 +125,17 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 		}
 	}
 	if msg.ThreadID != nil && !named {
-		followed := team == nil && h.capabilities(network).Threads
-		if team != nil {
-			var err error
+		stored, err := q.GetSettings(ctx, h.ownerID)
+		if err != nil {
+			return nil, err
+		}
+		s, err := readOptions(stored)
+		if err != nil {
+			return nil, err
+		}
+		follow := s.FollowThreads
+		followed := follow != tuttiv1.FollowThreads_FOLLOW_THREADS_NONE && h.capabilities(network).Threads
+		if team != nil && follow == tuttiv1.FollowThreads_FOLLOW_THREADS_UNSPECIFIED {
 			if followed, err = q.IsFollowedThread(ctx, *msg.ThreadID); err != nil {
 				return nil, err
 			}

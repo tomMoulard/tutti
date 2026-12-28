@@ -23,6 +23,13 @@ async function select(page: Page, label: string, option: string) {
   await expect(button(page, `${label}: ${option}`)).toBeVisible();
 }
 
+/** Moves a slider, and waits for the hub. */
+async function slide(page: Page, label: string, value: number) {
+  const saved = page.waitForResponse((r) => r.url().endsWith("/UpdateSettings") && r.ok());
+  await page.getByRole("slider", { name: label }).fill(String(value));
+  await saved;
+}
+
 const flip = async (page: Page, name: string) => {
   const one = page.getByRole("switch", { name, exact: true });
   const before = await one.getAttribute("aria-checked");
@@ -69,28 +76,53 @@ const stopLinks = async (page: Page) => {
 
 test("each option of the look, the chats, and the gestures stays", async ({ page, hub }) => {
   await openSettings(page, "Appearance");
-  await press(page, "Large");
   await press(page, "Compact");
   await press(page, "24 h");
-  await flip(page, "High contrast");
+  await select(page, "High contrast", "On");
   await select(page, "Font", "Serif");
+  await slide(page, "Text size", 18);
+  await slide(page, "Corners", 0);
+  await slide(page, "Chat list width", 400);
+  await slide(page, "Longest line", 800);
+  await select(page, "When the chat list is folded", "Show no chats");
+  await flip(page, "Fold it by itself");
+  await press(page, "Lines");
+  await select(page, "Network icon", "When it changes");
+  await press(page, "Show");
+  await select(page, "Group messages sent within", "Never");
+  await flip(page, "Movement and animation");
+  await select(page, "Dates", "2026-12-28");
+  await button(page, "Destination color Blue").click();
+  await expect(button(page, "Destination color Blue")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Add a language").click();
+  await button(page, "French").click();
+  await button(page, "Remove English").click();
+  // One language always stays.
+  await expect(button(page, "Remove French")).toHaveCount(0);
   await button(page, "Chats and messages").click();
   for (const name of [
-    "Enter key sends",
-    "Show the replies in the chat",
-    "Change :) into an emoji",
-    "Open the last chat at the start",
-    "Hide message previews",
-    "Long message previews",
+    "Keep the order while you look",
+    "Show drafts that are ready",
+    "Ask before a first message",
+    "Turn :) into an emoji",
+    "Use Markdown",
+    "Remove the place from photos",
   ]) {
     await flip(page, name);
   }
-  await press(page, "French");
-  // One language always stays.
-  await button(page, "English").click();
-  await expect(button(page, "English")).toHaveAttribute("aria-pressed", "false");
-  await button(page, "French").click();
-  await expect(button(page, "French")).toHaveAttribute("aria-pressed", "true");
+  await select(page, "Order", "By name");
+  await select(page, "Show threads", "Also as messages of the chat");
+  await select(page, "Follow a thread", "Never");
+  await select(page, "Archive quiet chats", "After 90 days");
+  await select(page, "Open Tutti on", "Last chat");
+  await select(page, "Reply by", "Network that I used last");
+  await select(page, "Email from the main chat", "As a new email");
+  await select(page, "Correct spelling", "Off");
+  await select(page, "When you forward, say who wrote it", "No");
+  await select(page, "Play videos", "By themselves, without sound");
+  await press(page, "Lines of text: 0");
+  await press(page, "Command and Enter");
+  await press(page, "Voice speed 2");
   await button(page, "Gestures").click();
   await select(page, "Swipe right", "Hide");
   await select(page, "Message swipe right", "Topic");
@@ -98,15 +130,39 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await flip(page, "Swipe to change the network");
   const { settings } = await hub.call("GetSettings");
   expect(settings).toMatchObject({
-    textSize: "TEXT_SIZE_LARGE",
+    textPx: 18,
+    corners: 0,
+    listWidth: 400,
+    lineWidth: 800,
+    hideFoldedChats: true,
+    autoFold: true,
+    messageLines: true,
+    networkOnChange: true,
+    networkNames: true,
+    groupMinutes: 0,
+    noMotion: true,
+    dates: "DATE_STYLE_ISO",
+    contrast: "CONTRAST_HIGH",
+    colors: { highlight: "#8EC5FF" },
+    keepOrder: true,
+    hideDrafts: true,
+    askFirst: true,
+    plainText: true,
+    keepPhotoPlace: true,
+    chatOrder: "CHAT_ORDER_NAME",
+    followThreads: "FOLLOW_THREADS_NONE",
+    archiveAfterDays: 90,
+    replyByLastUsed: true,
+    newEmail: true,
+    noSpelling: true,
+    forwardSilent: true,
+    autoplay: true,
     density: "DENSITY_COMPACT",
     clock: "CLOCK_24",
-    highContrast: true,
     repliesInChat: true,
     textEmoji: true,
     openLastChat: true,
     hidePreviews: true,
-    longPreviews: true,
     languages: ["French"],
     chatSwipeRight: "CHAT_ACTION_HIDE",
     messageSwipe: "MESSAGE_ACTION_TOPIC",
@@ -114,6 +170,18 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     composerSwipe: true,
   });
   expect(settings.enterIsSend ?? false).toBe(false);
+  await expect(page.getByText(/^Changed by you, \d\d$/)).toBeVisible();
+  // One switch gives the look of the device back, and one button each default.
+  await button(page, "Appearance").click();
+  await flip(page, "Follow this device");
+  const now = (await hub.call("GetSettings")).settings;
+  expect([now.textPx, now.clock, now.contrast, now.dates]).toEqual(Array(4).fill(undefined));
+  await flip(page, "Follow this device");
+  await button(page, "Reset this page").click();
+  await expect(button(page, "Reset this page")).toHaveCount(0);
+  await button(page, "Chats and messages").click();
+  await button(page, "Reset this page").click();
+  await expect(button(page, "Reset this page")).toHaveCount(0);
 });
 
 test("the notifications and the table of the networks keep each choice", async ({ page, hub }) => {
@@ -437,7 +505,8 @@ test("photos, files, and sounds that arrive", async ({ page, hub }) => {
     });
   await receive([image("one.png"), image("two.png")]);
   await openMerged(page, "Sam Rivera");
-  const photo = page.getByRole("dialog");
+  // The window around it is a dialog too, but it has no name.
+  const photo = page.getByRole("dialog", { name: /\.png$/ });
   await button(page, "Open one.png").click();
   await expect(photo).toHaveAccessibleName("one.png");
   await page.keyboard.press("ArrowRight");
@@ -749,7 +818,7 @@ test("a filter knows each of its words", async ({ page, hub }) => {
   await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
   await hub.call("SendMessage", { personId: id("Carol Diaz"), network: "slack", body: "Hello" });
   await openSettings(page, "Chats and messages");
-  await button(page, "Edit the filters").click();
+  await button(page, "New filter").click();
   const rule = page.getByLabel("Rule", { exact: true });
   const count = async (text: string, chats: RegExp) => {
     await rule.fill(text);
@@ -766,12 +835,19 @@ test("a filter knows each of its words", async ({ page, hub }) => {
   await count("not:", /^Tutti does not know "not:"/);
   await button(page, "Start with This week").click();
   await button(page, "Add the filter").click();
+  await button(page, "New filter").click();
   await button(page, "Start with Work").click();
   await button(page, "Add the filter").click();
-  await button(page, "Move Work up").click();
-  await expect(button(page, "Move Work up")).toBeDisabled();
-  await button(page, "Remove Work").click();
-  await expect(button(page, "Remove Work")).toHaveCount(0);
+  await button(page, "Edit Work").click();
+  await page.getByLabel("Name of the filter").fill("Job");
+  await button(page, "Save the filter").click();
+  await button(page, "Edit Job").click();
+  await button(page, "Move Job up").click();
+  await button(page, "Edit Job").click();
+  await expect(button(page, "Move Job up")).toHaveCount(0);
+  await button(page, "Remove Job").click();
+  await expect(button(page, "Edit Job")).toHaveCount(0);
+  await expect(button(page, "Edit This week")).toBeVisible();
 });
 
 test("the assistant answers an example, and forgets", async ({ page, hub }) => {

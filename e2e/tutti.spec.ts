@@ -466,7 +466,8 @@ test("the options are also text", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveCount(0);
   await button(page, "Chats").click();
   await expect(page.getByRole("list", { name: "Chats" })).not.toContainText("in the train");
-  await expect(page.getByRole("button", { name: /^Bob Chen/ })).toContainText("SMS");
+  // A compact chat has the icon of its network, and a screen reader says the name.
+  await expect(page.getByRole("button", { name: /^Bob Chen, SMS/ })).toBeVisible();
 });
 
 test("the settings suggest a merge, and the user can undo it", async ({ page }) => {

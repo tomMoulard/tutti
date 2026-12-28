@@ -385,6 +385,86 @@ func TestExport(t *testing.T) {
 	}
 }
 
+func TestFollowThreads(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	g := Must(e.Fake.CreateGroup(t.Context(), &v1.CreateGroupRequest{Network: "slack", Title: "Office", Members: []*v1.FakeContact{{Address: "U1", Name: "Dan"}, {Address: "U2", Name: "Eve"}}}))(t).GroupId
+	_, at := receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U1", GroupId: g, Body: "Who comes?"})
+	_, direct := receive(t, e, carol("Which date?"))
+	for _, x := range []struct {
+		follow v1.FollowThreads
+		want   int // The new lines of the activity after one reply in each thread.
+	}{
+		{v1.FollowThreads_FOLLOW_THREADS_UNSPECIFIED, 1}, {v1.FollowThreads_FOLLOW_THREADS_ALL, 2}, {v1.FollowThreads_FOLLOW_THREADS_NONE, 0},
+	} {
+		changeSettings(t, e, func(s *v1.Settings) { s.FollowThreads = x.follow })
+		count := func() int { return len(activity(t, e, v1.ActivityKind_ACTIVITY_KIND_THREAD).Items) }
+		before := count()
+		receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U2", GroupId: g, Body: "I do", ReplyTo: at.ExternalId})
+		answer := carol("Monday")
+		answer.ReplyTo = direct.ExternalId
+		receive(t, e, answer)
+		if n := count() - before; n != x.want {
+			t.Errorf("%v: %d new lines, want %d", x.follow, n, x.want)
+		}
+	}
+}
+
+func TestOptionsOfSending(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("Hi"))
+	person := personOf(t, e, "Alice")
+	if c := chat(t, e, person); !slices.Contains(c.NewNetworks, "whatsapp") {
+		t.Errorf("new networks = %v", c.NewNetworks)
+	}
+	// The place of this photo is a text in its XMP block.
+	place := "http://ns.adobe.com/xap/1.0/\x00<x GPSLatitude='48.8566'/>"
+	photo := "\xff\xd8\xff\xe1\x00" + string(rune(len(place)+2)) + place + "\xff\xda\x00\x02"
+	send := func(body string) *v1.SentMessage {
+		file, _ := upload(t, e, "a.jpg", photo)
+		Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: body, AttachmentIds: []string{file}}))(t)
+		var last *v1.SentMessage
+		e.Eventually(body, func() bool {
+			all := Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages
+			if len(all) > 0 {
+				last = all[len(all)-1]
+			}
+			return last != nil && last.Body == body
+		})
+		return last
+	}
+	if s := send("one"); s.NewThread || len(s.FileData) != 1 || strings.Contains(string(s.FileData[0]), "48.8566") {
+		t.Errorf("sent = %v", s)
+	}
+	if c := chat(t, e, person); slices.Contains(c.NewNetworks, "whatsapp") {
+		t.Errorf("new networks after a message = %v", c.NewNetworks)
+	}
+	changeSettings(t, e, func(s *v1.Settings) { s.NewEmail, s.KeepPhotoPlace = true, true })
+	if s := send("two"); !s.NewThread || string(s.FileData[0]) != photo {
+		t.Errorf("sent = %v", s)
+	}
+}
+
+func TestReplyByTheNetworkUsedLast(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("Hi"))
+	person := personOf(t, e, "Alice")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "Hello"}))(t)
+	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33611112222", FromName: "Alice B", Body: "My new number"})
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: person, MergePersonId: personOf(t, e, "Alice B")}))(t)
+	if c := chat(t, e, person); c.DefaultNetwork != "sms" || !slices.Equal(c.NewNetworks, []string{"sms"}) {
+		t.Errorf("default = %v, new = %v", c.DefaultNetwork, c.NewNetworks)
+	}
+	changeSettings(t, e, func(s *v1.Settings) { s.ReplyByLastUsed = true })
+	if c := chat(t, e, person); c.DefaultNetwork != "whatsapp" {
+		t.Errorf("default = %v", c.DefaultNetwork)
+	}
+}
+
 func TestRepliesOfOthersAreAThread(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

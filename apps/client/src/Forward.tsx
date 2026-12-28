@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Chat, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Search, Send } from "./icons";
-import { chatKey } from "./prefs";
+import { chatKey, usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import { day, time } from "./time";
 import {
@@ -29,7 +29,8 @@ export function ForwardSheet(props: { message: Message; networks: Network[]; onC
   const [search, setSearch] = useState("");
   // The network of each selected chat. A team has an empty text.
   const [to, setTo] = useState<Record<string, string>>({});
-  const [sayAuthor, setSayAuthor] = useState(!m.fromMe);
+  const { forwardSilent } = usePrefs();
+  const [sayAuthor, setSayAuthor] = useState(!m.fromMe && !forwardSilent);
   const [comment, setComment] = useState("");
   const [clientId] = useState(() => `forward-${m.id}-${Date.now().toString(36)}`);
   const { run, error, busy } = useAction();
@@ -102,7 +103,7 @@ export function ForwardSheet(props: { message: Message; networks: Network[]; onC
         </View>
       }
     >
-      <View style={{ backgroundColor: t.panel, borderRadius: 16, padding: 14, gap: 4 }}>
+      <View style={{ backgroundColor: t.panel, borderRadius: t.radius, padding: 14, gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {m.network !== "" && <Net network={m.network} />}
           <T size={13} muted>

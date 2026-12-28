@@ -129,7 +129,7 @@ test("a visitor creates an account, and finds the same data on a second device",
   await expect(page.getByRole("log", { name: "Messages" })).toContainText("Written on the phone");
   await openSettings(page, "Chats and messages");
   await openSettings(phone, "Chats and messages");
-  const option = (p: Page) => p.getByRole("switch", { name: /^Show the replies in the chat/ });
+  const option = (p: Page) => p.getByRole("switch", { name: "Turn :) into an emoji" });
   await option(page).click();
   await expect(option(phone)).toHaveAttribute("aria-checked", "true");
   await save();

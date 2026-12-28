@@ -295,6 +295,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           network: n.id,
           detail: address(n.id),
           files: n.canSendFiles,
+          first: data?.newNetworks.includes(n.id),
         }))}
         defaultTarget={data?.defaultNetwork}
         filterKey={filterKey}
