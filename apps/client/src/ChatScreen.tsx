@@ -299,6 +299,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         defaultTarget={data?.defaultNetwork}
         filterKey={filterKey}
         put={put}
+        messages={data?.messages}
         onSend={({ target, ...m }) => api.sendMessage({ personId, network: target, topicId, ...m })}
         onDraft={
           data && data.assistant > AssistantLevel.OFF
@@ -496,6 +497,7 @@ function TeamView(props: Common & { teamId: string }) {
         defaultTarget={data?.defaultTeamId}
         filterKey={filterKey}
         put={put}
+        messages={data?.messages}
         onSend={({ target, ...m }) => api.sendTeamMessage({ teamId: target, ...m })}
         onDraft={
           level > AssistantLevel.OFF

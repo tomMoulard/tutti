@@ -80,6 +80,32 @@ test("a failed message shows an error and stays on its network", async ({ page, 
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("the selector follows an answer that arrives together with my message", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  await expectTarget(page, "WhatsApp");
+  await sendWith(page, "SMS");
+  // The screen gets nothing until both messages are in the hub.
+  let release = () => {};
+  const both = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/GetPersonChat", async (r) => {
+    await both;
+    await r.continue();
+  });
+  const field = page.getByLabel("Message", { exact: true });
+  await field.fill("private");
+  await field.press("Enter");
+  await expect(field).toHaveValue("");
+  await expect.poll(hub.sent).toEqual(["sms:private"]);
+  await hub.call("Receive", { network: "whatsapp", fromAddress: "+33600000001", body: "please" });
+  await expect(page.getByRole("list", { name: "Chats" })).toContainText("please");
+  await expectTarget(page, "SMS");
+  release();
+  await expect(messages(page)).toContainText("please");
+  await expectTarget(page, "WhatsApp");
+});
+
 test("topics filter by rule and by message", async ({ page }) => {
   await openMerged(page, "Sam Rivera");
   await button(page, "More").click();

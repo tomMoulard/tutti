@@ -94,7 +94,9 @@ export function Composer(props: {
   /** A new value (a new filter) moves the selector to the new default. */
   filterKey: string;
   put?: Put;
-  onSend: (m: Outgoing) => Promise<unknown>;
+  onSend: (m: Outgoing) => Promise<{ messageId: string }>;
+  /** The messages on the screen, to know when the hub shows the one that left. */
+  messages?: Message[];
   /** Set for the composer of a thread. */
   thread?: {
     /** The name of the chat, when the reply can also show there. */
@@ -112,7 +114,7 @@ export function Composer(props: {
   const [picked, setPicked] = useState(start.picked);
   // The next message goes where the last one went. The hub tells the same after
   // it stores the message, and then its default wins again.
-  const [sent, setSent] = useState<{ to: string; before?: string }>();
+  const [sent, setSent] = useState<{ to: string; before?: string; id: string }>();
   const [reply, setReply] = useState(start.reply);
   const uploads = useUploads(start.files);
   const [also, setAlso] = useState(false);
@@ -145,7 +147,10 @@ export function Composer(props: {
   }, [props.filterKey]);
 
   const hubTarget = props.defaultTarget;
-  if (sent && hubTarget !== undefined && hubTarget !== sent.before) setSent(undefined);
+  // An answer can arrive together with the message. Then the default of the hub
+  // is the same as before, but it is new.
+  const shown = sent && props.messages?.some((m) => m.id === sent.id);
+  if (sent && hubTarget !== undefined && (shown || hubTarget !== sent.before)) setSent(undefined);
   const defaultTarget = hubTarget === undefined ? undefined : (sent?.to ?? hubTarget);
   const hasFiles = uploads.list.length > 0;
   const hasDraft = text !== "" || hasFiles;
@@ -174,8 +179,9 @@ export function Composer(props: {
   const send = async (date?: Date) => {
     if (!ready || !target) return;
     const sendAt = date && timestampFromDate(date);
-    const ok = await run(() =>
-      props.onSend({
+    let id = "";
+    const ok = await run(async () => {
+      const answer = await props.onSend({
         target: target.id,
         body: textEmoji ? withEmoji(text.trim()) : text.trim(),
         clientId: clientId.current,
@@ -183,8 +189,9 @@ export function Composer(props: {
         attachmentIds: uploads.list.map((p) => p.file.id),
         replyTo: reply?.id ?? "",
         alsoInChat: also,
-      }),
-    );
+      });
+      id = answer.messageId;
+    });
     if (!ok) return;
     clientId.current = newClientId();
     drafts.delete(props.draftKey);
@@ -194,7 +201,7 @@ export function Composer(props: {
     setWritten(false);
     setChange(undefined);
     setPicked(undefined);
-    if (target.id !== hubTarget) setSent({ to: target.id, before: hubTarget });
+    if (target.id !== hubTarget) setSent({ to: target.id, before: hubTarget, id });
     setLater(false);
   };
 
