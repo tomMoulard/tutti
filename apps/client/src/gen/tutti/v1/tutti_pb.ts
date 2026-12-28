@@ -5954,6 +5954,8 @@ export const SubscribeResponseSchema: GenMessage<SubscribeResponse> = /*@__PURE_
  */
 export type Typing = Message$1<"tutti.v1.Typing"> & {
   /**
+   * Empty when the message arrived, so nobody writes now.
+   *
    * @generated from field: string name = 1;
    */
   name: string;

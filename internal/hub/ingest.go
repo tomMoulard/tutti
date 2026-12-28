@@ -148,6 +148,9 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 	})
 	if err == nil && isNew {
 		h.bus.chat(personID, teamID)
+		if e.Sender != nil {
+			h.bus.typingEnds(personID, teamID)
+		}
 		h.bus.activity()
 		if news != nil {
 			h.notify(ctx, *news)

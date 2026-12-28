@@ -1542,6 +1542,7 @@ message SubscribeResponse {
 }
 // Typing is a person who writes to you now.
 message Typing {
+  // Empty when the message arrived, so nobody writes now.
   string name = 1;
   string network = 2;
 }

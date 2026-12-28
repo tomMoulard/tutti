@@ -108,15 +108,13 @@ export function startEvents() {
         for await (const e of api.subscribe({})) {
           const chat = e.personId || e.teamId;
           if (e.typing) {
-            setWriter(chat, { name: e.typing.name, network: e.typing.network });
+            setWriter(chat, e.typing.name ? { name: e.typing.name, network: e.typing.network } : undefined);
             continue;
           }
           if (e.pictureWanted) {
             givePicture(e.pictureWanted);
             continue;
           }
-          // The message arrived, so the person does not write now.
-          if (e.kind === ChangeKind.CHAT && chat) setWriter(chat);
           if (e.notification) showNotification(e);
           else notify(e.kind);
         }
