@@ -11,8 +11,9 @@ import (
 )
 
 // Handler serves the API, the web client, and the fake services when fakes is
-// not nil. An empty webDir serves no web client.
-func Handler(h *Hub, fakes *FakeService, webDir string) http.Handler {
+// not nil. An empty webDir serves no web client. androidApp is the file that a
+// phone can install.
+func Handler(h *Hub, fakes *FakeService, webDir, androidApp string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(tuttiv1connect.NewTuttiServiceHandler(h))
 	mux.HandleFunc("GET /files/{id}", h.serveFile)
@@ -27,8 +28,17 @@ func Handler(h *Hub, fakes *FakeService, webDir string) http.Handler {
 		mux.HandleFunc("GET /fake/llm/v1/models", fakeModels)
 	}
 	if webDir != "" {
-		mux.Handle("/", http.FileServerFS(os.DirFS(filepath.Clean(webDir))))
+		pages := http.FileServerFS(os.DirFS(filepath.Clean(webDir)))
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			// The browser asks each time, so it never keeps an old version.
+			w.Header().Set("Cache-Control", "no-cache")
+			pages.ServeHTTP(w, r)
+		})
 	}
+	mux.HandleFunc("GET /tutti.apk", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+		http.ServeFile(w, r, androidApp)
+	})
 	return noOtherSites(mux)
 }
 

@@ -8,7 +8,7 @@ import { AnalysisPage } from "./Analyze";
 import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
 import { actionList, useActions, useShortcuts } from "./actions";
-import { api, setUnlockToken, startEvents, useLive } from "./api";
+import { afterReconnect, api, setUnlockToken, startEvents, useLive } from "./api";
 import { CallBar } from "./CallBar";
 import { ChatList, ChatRail, groupChats, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
@@ -21,10 +21,12 @@ import { Palette } from "./Palette";
 import { chatKey, PrefsContext, useKept } from "./prefs";
 import { useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
+import { shell, useShell } from "./shell";
 import { ThreadPanel, ThreadsPage } from "./Threads";
 import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { setClock } from "./time";
 import { Button, T } from "./ui";
+import { startUpdates, update } from "./update";
 import { WorkflowsPage } from "./Workflows";
 
 const noSettings = create(SettingsSchema);
@@ -40,7 +42,12 @@ export function App() {
   // A new font replaces the old one when it is ready.
   const [started, setStarted] = useState(false);
   if (settings && fontReady && !started) setStarted(true);
-  useEffect(startEvents, []);
+  useEffect(() => {
+    afterReconnect(() => void update());
+    startUpdates();
+    startEvents();
+  }, []);
+  useEffect(() => shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
   useEffect(() => installWebStyles(theme));
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
   return (
@@ -272,6 +279,22 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     place === "threads" ||
     (place === "activity" && thread !== undefined) ||
     (place === "settings" && tab !== undefined);
+
+  useShell(
+    () => {
+      if (thread) setThread(undefined);
+      else if (wide) return false;
+      else if (place === "settings" && tab !== undefined) setTab(undefined);
+      else if (place !== "chats") go("chats");
+      else if (open) setSelected(undefined);
+      else return false;
+      return true;
+    },
+    (target) => {
+      const [kind, value = ""] = target.split("/");
+      openChat({ case: kind as "personId" | "teamId", value });
+    },
+  );
 
   const { width } = useWindowDimensions();
   const both = width >= 1180; // The thread is beside the list, and not in its place.

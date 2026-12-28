@@ -1,12 +1,20 @@
 import { onNotification } from "./api";
 import type { SubscribeResponse } from "./gen/tutti/v1/tutti_pb";
+import { askShellToNotify, shell } from "./shell";
 
 /** What this browser permits. "none" means that it has no notifications. */
-export const notifyState = () =>
-  typeof Notification === "undefined" ? ("none" as const) : Notification.permission;
+export const notifyState = (): NotificationPermission | "none" => {
+  const app = shell();
+  if (app) return app.notifyState() as NotificationPermission;
+  return typeof Notification === "undefined" ? "none" : Notification.permission;
+};
 
 /** The browser shows its question only after a click. */
-export const askToNotify = () => Notification.requestPermission();
+export const askToNotify = async () => {
+  const app = shell();
+  await (app ? askShellToNotify(app) : Notification.requestPermission());
+  return notifyState();
+};
 
 let audio: AudioContext | undefined;
 
@@ -36,9 +44,11 @@ export function startNotifications(open: (e: SubscribeResponse) => void) {
   onNotification((e) => {
     const n = e.notification;
     if (!n || typeof document === "undefined") return;
-    const looks = document.hasFocus();
+    const app = shell();
+    const looks = app ? app.looks() : document.hasFocus();
     if (n.sound) beep();
     if (looks || !n.banner || notifyState() !== "granted") return;
+    if (app) return app.notify(n.title, n.body, e.personId ? `personId/${e.personId}` : `teamId/${e.teamId}`);
     const shown = new Notification(n.title, { body: n.body, tag: e.personId || e.teamId, silent: true });
     shown.onclick = () => {
       window.focus();

@@ -22,3 +22,5 @@ An agent cannot do these steps. The simulated networks need no step.
 To use the AI functions with a real model, create an API key at the provider. Then add the model in Settings, Assistant.
 
 To use your calendar, copy its private address in the iCal format from the calendar service. Then add it in Settings, Assistant. Each person with this address can read your calendar, so do not share it.
+
+To install Tutti on an Android phone, open the address of the hub on the Wi-Fi, with `/tutti.apk` at the end, for example `http://192.168.1.8:7801/tutti.apk`. Android asks you to permit the browser to install apps. You do this one time, because the app shows the web app of the hub and gets each new version from it.

@@ -1,0 +1,80 @@
+import { useEffect, useRef } from "react";
+
+/**
+ * What the Android app (apps/android) gives to this page. The app is only a
+ * window for the page, so it holds the few things that a page cannot do there.
+ * An installed app can be older than this page: never remove a method here.
+ */
+export type Shell = {
+  /** True while the app is on the screen. The page alone does not know it. */
+  looks: () => boolean;
+  notifyState: () => string;
+  askToNotify: () => void;
+  notify: (title: string, body: string, target: string) => void;
+  /** The target of the notification that the user touched, one time. */
+  takeTarget: () => string;
+  /** Writes a file in the downloads, in parts, because a call has a limit. */
+  saveStart: (name: string, type: string) => number;
+  savePart: (id: number, base64: string) => void;
+  saveEnd: (id: number) => void;
+  colors: (background: string, dark: boolean) => void;
+};
+
+/** The functions that the Android app calls. */
+type Hooks = { tuttiBack?: () => boolean; tuttiOpen?: () => void; tuttiPermission?: () => void };
+const hooks = globalThis as typeof globalThis & Hooks & { TuttiShell?: Shell };
+
+/** Undefined in a browser. */
+export const shell = () => hooks.TuttiShell;
+
+/** Connects the back button of the phone. back returns false on the first screen. */
+export function useShell(back: () => boolean, open: (target: string) => void) {
+  const now = useRef({ back, open });
+  now.current = { back, open };
+  useEffect(() => {
+    hooks.tuttiBack = () => {
+      // The newest window closes first, as it does with the Escape key.
+      if (document.querySelector('[role="dialog"], [role="menu"]')) {
+        document.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
+        return true;
+      }
+      return now.current.back();
+    };
+    hooks.tuttiOpen = () => {
+      const target = shell()?.takeTarget();
+      if (target) now.current.open(target);
+    };
+    hooks.tuttiOpen(); // The notification can start the app.
+  }, []);
+}
+
+export function askShellToNotify(app: Shell): Promise<string> {
+  return new Promise((done) => {
+    hooks.tuttiPermission = () => done(app.notifyState());
+    app.askToNotify();
+  });
+}
+
+const partSize = 768 * 1024; // A multiple of 3, so each part is complete base64.
+
+/** Gives a file to the user. The address must be a blob of this page. */
+export async function saveFile(url: string, name: string) {
+  const app = shell();
+  if (!app) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    return;
+  }
+  const data = await (await fetch(url)).blob();
+  const id = app.saveStart(name, data.type);
+  if (id < 0) throw new Error("The phone cannot save this file.");
+  for (let at = 0; at < data.size; at += partSize) {
+    const bytes = new Uint8Array(await data.slice(at, at + partSize).arrayBuffer());
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    app.savePart(id, btoa(text));
+  }
+  app.saveEnd(id);
+}

@@ -52,6 +52,7 @@ import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
 import { chatKey, readLanguages, usePrefs } from "./prefs";
 import { languages, NetworkTable, Notifications, PauseButton, undoOptions } from "./Rules";
 import { SectionsSheet } from "./Sections";
+import { saveFile } from "./shell";
 import { useTheme } from "./theme";
 import { when } from "./time";
 import {
@@ -789,11 +790,9 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: Set 
 function Export(props: { locked: boolean }) {
   const { run, error, busy } = useAction();
   const save = async () => {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(await (await download("/export")).blob());
-    link.download = `tutti-${new Date().toISOString().slice(0, 10)}.zip`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    const url = URL.createObjectURL(await (await download("/export")).blob());
+    await saveFile(url, `tutti-${new Date().toISOString().slice(0, 10)}.zip`);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
   return (
     <Section

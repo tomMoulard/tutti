@@ -23,7 +23,7 @@ check-tests: node_modules
 	./scripts/check-coverage.sh
 
 static: lint-go lint-bridges lint-ts lint-proto type-client type-e2e
-programs: test test-bridges web bin bridges web-cover bin-cover contacts-app
+programs: test test-bridges web bin bridges web-cover bin-cover contacts-app android
 
 node_modules:
 	pnpm install --frozen-lockfile --prefer-offline --silent
@@ -94,6 +94,16 @@ bin/TuttiContacts.app/Contents/MacOS/tutti-contacts: apps/contacts-mac/main.swif
 	swiftc -O -o $@ apps/contacts-mac/main.swift
 	codesign --force --sign - bin/TuttiContacts.app
 
+## android: the app for a phone. It only shows the web app of the server, so it
+## needs a new build only after a change in apps/android. The phone gets it at
+## /tutti.apk. SERVER is the address that the first start proposes.
+.PHONY: android
+android: bin/Tutti.apk
+wifi = $(shell ipconfig getifaddr en0 2>/dev/null)
+bin/Tutti.apk: export SERVER ?= $(if $(wifi),$(wifi):7801)
+bin/Tutti.apk: scripts/build-android.sh $(shell find apps/android -type f)
+	./scripts/build-android.sh
+
 .PHONY: e2e-only
 e2e-only: db
 	pnpm --filter @tutti/e2e test
@@ -107,7 +117,7 @@ dev: node_modules db web bin
 ## run: the hub with your real accounts, on port 7801. It has its own database,
 ## which "docker compose down -v" does not delete.
 .PHONY: run
-run: node_modules web bin bridges contacts-app
+run: node_modules web bin bridges contacts-app android
 	docker compose -f compose.live.yaml up -d --wait --quiet-pull
 	TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti \
 		./bin/hub -addr 0.0.0.0:7801 -key-file .tutti/live.key

@@ -5,6 +5,7 @@ import { errorText, files, onLock } from "./api";
 import { type Attachment, AttachmentSchema } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Forward, Mic, Pause, Play, Reply, Stop } from "./icons";
 import { useKept } from "./prefs";
+import { saveFile } from "./shell";
 import { useTheme } from "./theme";
 import { ErrorText, IconButton, type Press, T } from "./ui";
 
@@ -63,10 +64,7 @@ function useFileUrl(id: string) {
 }
 
 async function save(a: Attachment) {
-  const link = document.createElement("a");
-  link.href = await fileUrl(a.id);
-  link.download = a.name;
-  link.click();
+  await saveFile(await fileUrl(a.id), a.name);
 }
 
 /** What the viewer can do with the message of the file. */

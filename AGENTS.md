@@ -10,6 +10,7 @@ Tutti puts all your messages and calls in one app. The person is the main object
 | `make dev` | Starts the hub with simulated networks and example data on http://127.0.0.1:7800. |
 | `make run` | Starts the hub with real accounts and a separate database on http://127.0.0.1:7801. Never use it for tests. |
 | `./bin/mailserver` | Starts a simulated mail server and prints its login, to try a real email account. |
+| `make android` | Builds `bin/Tutti.apk`, the Android app. A phone downloads it at `/tutti.apk` of the hub. |
 | `make gen` | Generates the Go, TypeScript, and SQL code again. Run it after a change in `proto/` or `internal/store/`. |
 | `make fmt` | Formats all the code. |
 | `make db` | Starts Postgres on port 55433. The tests need it. |
@@ -17,7 +18,7 @@ Tutti puts all your messages and calls in one app. The person is the main object
 | `./scripts/check-coverage.sh -v` | After `make check`: shows the Go lines that no test runs. For the client, open `coverage/client/index.html`. |
 | `./bin/tutti help` | Lists all the API methods. The command prints JSON. |
 
-You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
+You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its build tools). The other tools are pinned in `tools/`.
 
 ## Map
 
@@ -34,8 +35,9 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `internal/webpage/`, `internal/calendar/` | Read a web page for a link preview, and an iCal calendar. `webpage` refuses the private addresses of the network. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
 | `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `fonts.ts` the fonts, `look.tsx` the background and the options of the look, `pictures.ts` the pictures that stay on the device, `icons.tsx` the icons. |
+| `apps/android/` | The Android app. It is only a window for the web app of the hub, so a change in `apps/client/` needs no new install. `src/shell.ts` of the client holds the methods that the two share. |
 | `internal/contacts/`, `apps/contacts-mac/` | Reads the contacts of a Mac, for better merge suggestions. |
-| `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. `details.spec.ts` has the options, the shortcuts, and the problems. `bridges/` holds a simulated bridge. |
+| `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. `shell.spec.ts` acts as the Android app. `details.spec.ts` has the options, the shortcuts, and the problems. `bridges/` holds a simulated bridge. |
 | `docs/` | The decisions, the settings list, and the steps that need a human. |
 
 ## Rules that you must keep

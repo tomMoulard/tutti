@@ -120,7 +120,7 @@ func (e *Env) run(connectors []connector.Connector, service *hub.FakeService) {
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- h.Run(runCtx) }()
-	server := httptest.NewServer(hub.Handler(h, service, ""))
+	server := httptest.NewServer(hub.Handler(h, service, "", ""))
 	e.stop = sync.OnceFunc(func() {
 		server.CloseClientConnections()
 		server.Close()

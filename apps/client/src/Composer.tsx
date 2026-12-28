@@ -76,6 +76,7 @@ const newClientId = () => `${Date.now().toString(36)}-${Math.random().toString(3
 // A draft stays when the user opens a different page. It is in memory only.
 type Saved = { text: string; picked?: string; files: Pending[]; reply?: Message };
 const drafts = new Map<string, Saved>();
+export const hasDrafts = () => drafts.size > 0;
 const noDraft: Saved = { text: "", files: [] };
 
 const sendLabel = (x: Target, verb = "Send") =>

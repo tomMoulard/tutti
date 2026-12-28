@@ -19,6 +19,7 @@ import {
 import { Close, Mute } from "./icons";
 import { askToNotify, notifyState } from "./notify";
 import { chatKey } from "./prefs";
+import { shell } from "./shell";
 import { useTheme } from "./theme";
 import { clock, minutesOfDay, time } from "./time";
 import {
@@ -125,7 +126,11 @@ export function Notifications(props: Common) {
       )}
       <Section
         title="What tells you, and how"
-        note="A banner shows only while you use a different window. Tutti must be open in a tab."
+        note={
+          shell()
+            ? "A banner shows only while you use a different app. Android stops Tutti after some time in the background, and then no banner arrives."
+            : "A banner shows only while you use a different window. Tutti must be open in a tab."
+        }
       >
         <Card>
           <View

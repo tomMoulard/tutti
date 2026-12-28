@@ -58,6 +58,7 @@ func run(ctx context.Context) error {
 	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on")
 	owner := flag.String("owner", env("TUTTI_OWNER", "Me"), "your name, as other people see it in a relay team")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
+	android := flag.String("android-app", "bin/Tutti.apk", "Android app that a phone downloads at /tutti.apk")
 	keyFile := flag.String("key-file", env("TUTTI_KEY_FILE", ".tutti/secret.key"), "file that holds the encryption key")
 	helper := flag.String("contacts-app", "bin/TuttiContacts.app", "app that reads the contacts on a Mac")
 	fakes := flag.Bool("fake", false, "use simulated networks, and no real account")
@@ -107,7 +108,7 @@ func run(ctx context.Context) error {
 		}
 	}
 	server := &http.Server{
-		Addr: *addr, Handler: hub.Handler(h, service, *web), ReadHeaderTimeout: 10 * time.Second,
+		Addr: *addr, Handler: hub.Handler(h, service, *web, *android), ReadHeaderTimeout: 10 * time.Second,
 	}
 	failed, hubDone := make(chan error, 1), make(chan error, 1)
 	go func() { hubDone <- h.Run(ctx) }()

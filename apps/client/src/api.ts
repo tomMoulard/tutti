@@ -97,15 +97,23 @@ export const onPictureWanted = (give: typeof givePicture) => {
 };
 
 let started = false;
+let onReconnect: () => void = () => undefined;
+/** Sets what happens when the hub answers again, for example after a restart. */
+export const afterReconnect = (run: typeof onReconnect) => {
+  onReconnect = run;
+};
 
 /** Listens to the hub for ever. After a disconnect, all the data loads again. */
 export function startEvents() {
   if (started) return;
   started = true;
   void (async () => {
-    for (;;) {
+    for (let first = true; ; first = false) {
       try {
+        let again = !first;
         for await (const e of api.subscribe({})) {
+          if (again) onReconnect();
+          again = false;
           const chat = e.personId || e.teamId;
           if (e.typing) {
             setWriter(chat, e.typing.name ? { name: e.typing.name, network: e.typing.network } : undefined);
