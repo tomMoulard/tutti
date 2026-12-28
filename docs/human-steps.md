@@ -8,11 +8,16 @@ An agent cannot do these steps. The simulated networks need no step.
 | 2 | Permit the notifications of Tutti in the browser. |
 | 2 | To use a passkey, open Tutti at http://localhost with the port. A browser refuses a passkey for 127.0.0.1. |
 | 2 | Create an app password for each email account, then connect the account in the settings. |
-| 2 | Scan the QR code to link WhatsApp and Google Messages. |
+| 2 | WhatsApp: scan the QR code with the phone, in "Linked devices". WhatsApp can block an account that uses an unofficial app. |
+| 2 | SMS with Android: scan the QR code with Google Messages, in "Device pairing". |
+| 2 | SMS and iMessage with an iPhone: log in to Messages on the Mac, and turn on Text Message Forwarding on the iPhone. Then give Full Disk Access to the program that starts Tutti. |
 | 3 | Create an account at a telephony provider and buy a number. |
 | 4 | Join the Apple Developer Program and create the signing certificates. |
 | 4 | Create a Firebase project for Android notifications. |
-| 5 | Get the approval of the company for Slack and Teams. |
+| 5 | Slack: create the Slack app with the button in the settings, then copy its two tokens. |
+| 5 | Teams: register an app in Microsoft Entra, then copy its ID. This works only with an account of a company or a school. |
+| 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |
+| 5 | LinkedIn: copy the two cookies of your browser. LinkedIn does not permit this and can close the account. |
 
 To use the AI functions with a real model, create an API key at the provider. Then add the model in Settings, Assistant.
 

@@ -2,7 +2,7 @@
 
 One chat per person, across every network.
 
-Email works with a real account. The other networks are simulated.
+Tutti connects email, Telegram, WhatsApp, SMS, Slack, Teams, and LinkedIn. Some of these connections are not official. The settings tell you which ones, before you connect. [docs/human-steps.md](docs/human-steps.md) lists what each network needs from you.
 
 You need Go, Node, pnpm, and Docker.
 

@@ -25,7 +25,8 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `proto/tutti/v1/tutti.proto` | The public API. Start here for a new feature. |
 | `proto/tutti/v1/fake.proto` | The control of the simulated networks. |
 | `internal/core/` | The product rules. Pure functions, no I/O. |
-| `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP, `telegram/` is the user API of Telegram. |
+| `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP, `telegram/` is the user API of Telegram, `slack/` and `teams/` use the official APIs, `applemessages/` uses the Messages app of a Mac, `bridge/` starts the programs of `bridges/`. |
+| `bridges/` | A separate Go module with one program for each of WhatsApp, SMS (Google Messages), and LinkedIn. The libraries have the GPL or the AGPL license, so the hub cannot import them. |
 | `internal/store/` | The migrations, the queries, and the generated `db/` package. |
 | `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, translations (`translate.go`), pictures between devices (`pictures.go`), export, workflows, assistant, lock. |
 | `internal/hubtest/` | Starts a complete hub for a Go test. |
@@ -33,7 +34,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
 | `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `fonts.ts` the fonts, `look.tsx` the background and the options of the look, `pictures.ts` the pictures that stay on the device, `icons.tsx` the icons. |
 | `internal/contacts/`, `apps/contacts-mac/` | Reads the contacts of a Mac, for better merge suggestions. |
-| `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. |
+| `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. `bridges/` holds a simulated bridge. |
 | `docs/` | The decisions, the settings list, and the steps that need a human. |
 
 ## Rules that you must keep
@@ -43,7 +44,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 3. Send each delivery one time at most. If the result is unknown, mark it as failed and let the user decide.
 4. Give the LLM only the messages of the active filter, or of the network of the workflow. A translation gives it one message at a time. The assistant reads a chat only where its level is not off, and never a hidden chat.
 5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
-6. Do not import AGPL code in this module. Bridges run as separate processes.
+6. Do not import GPL or AGPL code in this module. It belongs in `bridges/`, and runs as a separate process.
 7. In the client, the highlight color (`t.signal`, yellow at the start) always means "the next message goes here", and red always means an error or a deletion. Take each color and each font from the theme, because the user can change them. A network is an icon.
 
 The linter enforces the import rules. The tests in `internal/hub/` enforce the rules 1 to 5.
@@ -59,6 +60,6 @@ The linter enforces the import rules. The tests in `internal/hub/` enforce the r
 
 A new option for the user is one field in the `Settings` message. The database keeps the message as JSON, so an option needs no migration. The default must be the zero value.
 
-To add a network, write one package in `internal/connector/` that passes `contracttest.Run`, and add the network to `internal/core/network.go`. Then add its login to `ConnectAccountRequest`, `internal/hub/accounts.go`, and `apps/client/src/Accounts.tsx`.
+To add a network, write one package in `internal/connector/` that passes `contracttest.Run`, and add the network to `internal/core/network.go`. Then write a `connector.Driver`, which describes its login form, and add it to `realNetworks` in `cmd/hub/main.go`. The client shows the form without a change. If the library has the GPL or the AGPL license, write the program in `bridges/`, and add it to `internal/connector/bridge/known.go` and to the Makefile.
 
 The user has real data in the database of `make run`. For each change of the schema, add a new migration file. Never change an old one.
