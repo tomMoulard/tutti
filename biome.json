@@ -8,7 +8,9 @@
       "!**/dist",
       "!**/dist-cover",
       "!**/node_modules",
-      "!**/.expo"
+      "!**/.expo",
+      "!!**/coverage",
+      "!!**/test-results"
     ]
   },
   "formatter": {

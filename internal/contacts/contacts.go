@@ -45,6 +45,9 @@ func Mac(app string) Reader {
 	return func(ctx context.Context) (Book, error) { return readMac(ctx, path) }
 }
 
+// opener is variable, so that the tests also run on a computer without macOS.
+var opener = "/usr/bin/open"
+
 func readMac(ctx context.Context, app string) (Book, error) {
 	// The user needs time to read the question.
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -57,7 +60,7 @@ func readMac(ctx context.Context, app string) (Book, error) {
 	file := filepath.Join(dir, "contacts.json")
 	// "open" starts the app as its own program. Thus macOS asks for Tutti, and
 	// not for the terminal that started the hub.
-	out, startErr := exec.CommandContext(ctx, "/usr/bin/open", "-W", "-n", "-a", app, "--args", file).CombinedOutput() //nolint:gosec // The operator selects the path.
+	out, startErr := exec.CommandContext(ctx, opener, "-W", "-n", "-a", app, "--args", file).CombinedOutput() //nolint:gosec // The operator selects the path.
 	if ctx.Err() != nil {
 		return Book{}, errors.New("nobody answered the question about the contacts")
 	}

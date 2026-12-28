@@ -30,8 +30,11 @@ func helper(t *testing.T, answer string) string {
 }
 
 func TestMac(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS only")
+	if runtime.GOOS != "darwin" { // The arguments are: -W -n -a app --args file.
+		opener = filepath.Join(t.TempDir(), "open")
+		if err := os.WriteFile(opener, []byte("#!/bin/sh\nexec \"$4/Contents/MacOS/run\" \"$6\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	book, err := Mac(helper(t, `{"region":"FR","contacts":[{"name":"Zoé","phones":["06"],"emails":[]}],"denied":false,"error":""}`))(t.Context())
 	if err != nil || book.Region != "FR" || len(book.Contacts) != 1 || book.Contacts[0].Name != "Zoé" {
