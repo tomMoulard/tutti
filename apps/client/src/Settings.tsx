@@ -49,7 +49,7 @@ import { Models } from "./Models";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
-import { readLanguages, usePrefs } from "./prefs";
+import { chatKey, readLanguages, usePrefs } from "./prefs";
 import { languages, NetworkTable, Notifications, PauseButton, undoOptions } from "./Rules";
 import { SectionsSheet } from "./Sections";
 import { useTheme } from "./theme";
@@ -510,7 +510,8 @@ export function SettingsPage(props: {
       {sheet && sheet !== "sections" && sheet !== "views" && (
         <ChatOptionsSheet
           title={sheet.title}
-          chat={sheet}
+          // The list has the newest options. The sheet keeps the chat of the click.
+          chat={props.chats.find((c) => chatKey(c) === chatKey(sheet)) ?? sheet}
           networks={props.networks}
           onClose={() => setSheet(undefined)}
         />
