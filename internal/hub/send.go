@@ -125,22 +125,19 @@ func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, i
 	if err := inChat(question.Message, question.personID); err != nil {
 		return e, err
 	}
-	d.msg.ReplyToID, d.msg.AlsoInChat = &o.replyTo, o.inChat
-	d.msg.ThreadID = threadOf(question.Id, optional(question.ThreadId), threads)
+	d.msg.ReplyToID, d.msg.AlsoInChat = &o.replyTo, o.inChat || !threads
+	d.msg.ThreadID = threadOf(question.Id, optional(question.ThreadId))
 	e.question = question.Body
 	return e, nil
 }
 
-// threadOf returns the thread of an answer. On a network without threads, an
-// answer shows only its question.
-func threadOf(questionID string, questionThread *string, threads bool) *string {
+// threadOf returns the thread of an answer. On a network without threads, the
+// answer is also in the chat.
+func threadOf(questionID string, questionThread *string) *string {
 	if questionThread != nil {
 		return questionThread
 	}
-	if threads {
-		return &questionID
-	}
-	return nil
+	return &questionID
 }
 
 func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o outgoing) (draft, error) {

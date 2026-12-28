@@ -46,7 +46,7 @@ import { Models } from "./Models";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
-import { usePrefs } from "./prefs";
+import { readLanguages, usePrefs } from "./prefs";
 import { languages, NetworkTable, Notifications, PauseButton, undoOptions } from "./Rules";
 import { SectionsSheet } from "./Sections";
 import { useTheme } from "./theme";
@@ -54,6 +54,7 @@ import { when } from "./time";
 import {
   Button,
   Card,
+  Chip,
   Column,
   ErrorText,
   Field,
@@ -282,6 +283,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     repliesInChat: false,
     textEmoji: false,
     language: "",
+    languages: [],
     openLastChat: false,
     readReceipts: false,
     typingSignal: false,
@@ -370,17 +372,7 @@ export function SettingsPage(props: {
                   on={s.textEmoji}
                   onChange={(textEmoji) => set({ textEmoji })}
                 />
-                <OptionRow title="Translate into" subtitle="For the action Translate on a message">
-                  <Select
-                    label="Translate into"
-                    value={s.language || "English"}
-                    onChange={(language) => set({ language })}
-                    options={[...new Set([...languages, s.language || "English"])].map((l) => ({
-                      label: l,
-                      value: l,
-                    }))}
-                  />
-                </OptionRow>
+                <Languages value={readLanguages(s)} onChange={(x) => set({ languages: x, language: "" })} />
               </Card>
             </Section>
           )}
@@ -947,5 +939,33 @@ function Passkeys(props: { unlocked: boolean }) {
         </View>
       </Card>
     </Section>
+  );
+}
+
+/** A person can read more than one language. One of them stays selected. */
+function Languages(props: { value: string[]; onChange: (languages: string[]) => void }) {
+  const { value } = props;
+  return (
+    <OptionRow
+      title="Languages that you read"
+      subtitle="The menu of a message has a translation into each of them"
+    >
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {[...new Set([...languages, ...value])].map((l) => {
+          const on = value.includes(l);
+          return (
+            <Chip
+              key={l}
+              label={l}
+              selected={on}
+              onPress={() => {
+                if (!on) props.onChange([...value, l]);
+                else if (value.length > 1) props.onChange(value.filter((x) => x !== l));
+              }}
+            />
+          );
+        })}
+      </View>
+    </OptionRow>
   );
 }

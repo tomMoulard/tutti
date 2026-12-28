@@ -175,6 +175,16 @@ func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body 
 	return "", err
 }
 
+// onceAt starts a job one time only. The queue looks for jobs with a start time
+// each 5 seconds, so a job that starts now has none.
+func onceAt(at time.Time) *river.InsertOpts {
+	o := &river.InsertOpts{MaxAttempts: 1}
+	if at.After(time.Now()) {
+		o.ScheduledAt = at
+	}
+	return o
+}
+
 // startTriggers plans the work that a new message starts.
 func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID string) error {
 	now := time.Now()
@@ -192,7 +202,7 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 			if h.simulated {
 				at = now // A test does not wait.
 			}
-			if _, err := h.jobs.InsertTx(ctx, tx, answerArgs{msg.ID}, &river.InsertOpts{ScheduledAt: at, MaxAttempts: 1}); err != nil {
+			if _, err := h.jobs.InsertTx(ctx, tx, answerArgs{msg.ID}, onceAt(at)); err != nil {
 				return err
 			}
 		}
@@ -221,7 +231,7 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 		if plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER {
 			at = msg.SentAt.Add(plan.NoAnswerAfter.AsDuration())
 		}
-		_, err = h.jobs.InsertTx(ctx, tx, triggerArgs{WorkflowID: w.ID, MessageID: msg.ID}, &river.InsertOpts{ScheduledAt: at, MaxAttempts: 1})
+		_, err = h.jobs.InsertTx(ctx, tx, triggerArgs{WorkflowID: w.ID, MessageID: msg.ID}, onceAt(at))
 		if err != nil {
 			return err
 		}

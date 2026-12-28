@@ -85,7 +85,7 @@ func (h *Hub) getThread(ctx context.Context, messageID string) (*tuttiv1.GetThre
 // ListThreads implements the API.
 func (h *Hub) ListThreads(ctx context.Context, r *tuttiv1.ListThreadsRequest) (*tuttiv1.ListThreadsResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListThreadsResponse, error) {
-		ids, err := h.listThreads(ctx, r.OnlyUnread)
+		ids, err := h.listThreads(ctx, db.ListThreadsParams{OwnerID: ownerID, OnlyUnread: r.OnlyUnread, OnlyMine: r.OnlyMine || r.OnlyUnread})
 		if err != nil {
 			return nil, err
 		}
@@ -105,12 +105,12 @@ func (h *Hub) ListThreads(ctx context.Context, r *tuttiv1.ListThreadsRequest) (*
 }
 
 // listThreads returns the threads that this request can see.
-func (h *Hub) listThreads(ctx context.Context, onlyUnread bool) ([]string, error) {
+func (h *Hub) listThreads(ctx context.Context, which db.ListThreadsParams) ([]string, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ids, err := h.q.ListFollowedThreads(ctx, db.ListFollowedThreadsParams{OwnerID: ownerID, OnlyUnread: onlyUnread})
+	ids, err := h.q.ListThreads(ctx, which)
 	if err != nil || len(hidden) == 0 {
 		return ids, err
 	}

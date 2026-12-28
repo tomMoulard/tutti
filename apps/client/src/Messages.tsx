@@ -253,7 +253,7 @@ export function Bubble(
   const [remind, setRemind] = useState(false);
   const [translation, setTranslation] = useState<{ body: string; language: string }>();
   const lastTap = useRef(0);
-  const { compact, messageSwipe, doubleTap, language } = usePrefs();
+  const { compact, messageSwipe, doubleTap, languages } = usePrefs();
   const { run, error } = useAction();
   const mine = m.fromMe;
   if (m.notice) {
@@ -579,17 +579,21 @@ export function Bubble(
               {forward && <ListRow icon={Forward} title="Forward" onPress={forward} />}
               <ListRow icon={Copy} title="Copy the text" onPress={() => act(MessageAction.COPY)} />
               {topics && <ListRow icon={Tag} title="Topic" onPress={() => act(MessageAction.TOPIC)} />}
-              {m.body !== "" && (
-                <ListRow
-                  icon={Globe}
-                  title={`Translate into ${language}`}
-                  subtitle="The model gets the text of this message only"
-                  onPress={() => {
-                    setSheet(false);
-                    void run(async () => setTranslation(await api.translateMessage({ messageId: m.id })));
-                  }}
-                />
-              )}
+              {m.body !== "" &&
+                languages.map((language) => (
+                  <ListRow
+                    key={language}
+                    icon={Globe}
+                    title={`Translate into ${language}`}
+                    subtitle="The model gets the text of this message only"
+                    onPress={() => {
+                      setSheet(false);
+                      void run(async () =>
+                        setTranslation(await api.translateMessage({ messageId: m.id, language })),
+                      );
+                    }}
+                  />
+                ))}
               <ListRow
                 icon={Clock}
                 title={m.remindAt ? "Change the reminder" : "Remind me"}

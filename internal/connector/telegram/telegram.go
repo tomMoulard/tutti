@@ -453,6 +453,7 @@ func (c *Connector) received(ctx context.Context, m *tg.Message) (e connector.Me
 	}
 	e = connector.MessageReceived{
 		Conversation: conv, ExternalID: strconv.Itoa(m.ID), Body: m.Message, At: time.Unix(int64(m.Date), 0),
+		Mentioned: m.Mentioned && !m.Out,
 	}
 	if !m.Out {
 		if e.Sender = conv.Peer; e.Sender == nil {

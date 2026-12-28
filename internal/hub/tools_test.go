@@ -6,6 +6,8 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -181,6 +183,28 @@ func TestModels(t *testing.T) {
 	if r := Must(e.TestModel(ctx, &v1.TestModelRequest{ModelId: b.Id}))(t); !strings.HasPrefix(r.Answer, "named-b") {
 		t.Errorf("answer = %q", r.Answer)
 	}
+	// The list of the endpoint, with a new key or with the saved one.
+	for _, r := range []*v1.ListEndpointModelsRequest{{BaseUrl: url + "/", ApiKey: "sk-1"}, {BaseUrl: url, ModelId: a.Id}} {
+		if got := Must(e.ListEndpointModels(ctx, r))(t).Models; !slices.Equal(got, []string{"fake", "named-large"}) {
+			t.Errorf("models = %v", got)
+		}
+	}
+	// A saved key never goes to a different address.
+	var got http.Header
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header
+		_, _ = w.Write([]byte(`{"data": []}`))
+	}))
+	defer other.Close()
+	_, err := e.ListEndpointModels(ctx, &v1.ListEndpointModelsRequest{BaseUrl: other.URL, ModelId: a.Id})
+	wantCode(t, err, connect.CodeUnavailable)
+	if got == nil || got.Get("Authorization") != "" {
+		t.Errorf("headers = %v", got)
+	}
+	_, err = e.ListEndpointModels(ctx, &v1.ListEndpointModelsRequest{BaseUrl: "nothing"})
+	wantCode(t, err, connect.CodeInvalidArgument)
+	_, err = e.ListEndpointModels(ctx, &v1.ListEndpointModelsRequest{BaseUrl: url, ModelId: "unknown"})
+	wantCode(t, err, connect.CodeFailedPrecondition)
 	sam := mergedFriend(t, e)
 	analyze := func() (string, error) {
 		r, err := e.AnalyzeChat(ctx, &v1.AnalyzeChatRequest{Target: &v1.AnalyzeChatRequest_PersonId{PersonId: sam}})
@@ -201,7 +225,7 @@ func TestModels(t *testing.T) {
 	}
 	// No other model takes the place of a deleted one.
 	Must(e.DeleteModel(ctx, &v1.DeleteModelRequest{ModelId: b.Id}))(t)
-	_, err := analyze()
+	_, err = analyze()
 	wantCode(t, err, connect.CodeFailedPrecondition)
 }
 
@@ -306,6 +330,19 @@ func TestTranslate(t *testing.T) {
 	if r.Body != "Translation of: bonjour" || r.Language != "French" {
 		t.Errorf("translation = %v", r)
 	}
+	changeSettings(t, e, func(s *v1.Settings) { s.Languages = []string{"German", "Italian"} })
+	for ask, want := range map[string]string{"": "German", "Italian": "Italian"} {
+		r := Must(e.TranslateMessage(t.Context(), &v1.TranslateMessageRequest{MessageId: id, Language: ask}))(t)
+		if r.Language != want {
+			t.Errorf("translation for %q = %v", ask, r)
+		}
+	}
+	_, err := e.TranslateMessage(t.Context(), &v1.TranslateMessageRequest{MessageId: id, Language: "French"})
+	wantCode(t, err, connect.CodeInvalidArgument)
+	s := Must(e.GetSettings(t.Context(), &v1.GetSettingsRequest{}))(t).Settings
+	s.Languages = []string{" "}
+	_, err = e.UpdateSettings(t.Context(), &v1.UpdateSettingsRequest{Settings: s})
+	wantCode(t, err, connect.CodeInvalidArgument)
 }
 
 func TestExport(t *testing.T) {
@@ -344,5 +381,65 @@ func TestExport(t *testing.T) {
 	token := Must(e.Unlock(ctx, &v1.UnlockRequest{Passphrase: "open sesame"}))(t).Token
 	if open := export(token); !strings.Contains(open, "secret plan") {
 		t.Errorf("export after the unlock = %s", open)
+	}
+}
+
+func TestRepliesOfOthersAreAThread(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	g := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "telegram", Title: "Climbing", Members: []*v1.FakeContact{{Address: "@dan", Name: "Dan"}, {Address: "@eve", Name: "Eve"}}}))(t).GroupId
+	root, at := receive(t, e, &v1.ReceiveRequest{Network: "telegram", FromAddress: "@dan", GroupId: g, Body: "Who comes?"})
+	receive(t, e, &v1.ReceiveRequest{Network: "telegram", FromAddress: "@eve", GroupId: g, Body: "I do", ReplyTo: at.ExternalId})
+	list := func(mine bool) []*v1.GetThreadResponse {
+		return Must(e.ListThreads(ctx, &v1.ListThreadsRequest{OnlyMine: mine}))(t).Threads
+	}
+	if all := list(false); len(all) != 1 || bodies(all[0].Messages) != "Who comes?|I do" || len(list(true)) != 0 {
+		t.Errorf("all %v, mine %v", all, list(true))
+	}
+	team := chatOf(t, e, "Climbing").GetTeamId()
+	// Telegram has no threads, so the chat shows the reply too.
+	if m := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team}))(t).Messages; bodies(m) != "Who comes?|I do" || m[0].Thread.GetReplies() != 1 {
+		t.Errorf("chat = %v", m)
+	}
+	if a := activity(t, e); len(a.Items) != 0 || a.UnreadThreads != 0 {
+		t.Errorf("the talk of other people is in the activity: %v", a)
+	}
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team, Body: "Me too", ReplyTo: root}))(t)
+	if len(list(true)) != 1 {
+		t.Error("the thread is not mine after my reply")
+	}
+	receive(t, e, &v1.ReceiveRequest{Network: "telegram", FromAddress: "@dan", GroupId: g, Body: "@tom_m look", Mentioned: true})
+	if a := activity(t, e, v1.ActivityKind_ACTIVITY_KIND_MENTION); len(a.Items) != 1 {
+		t.Errorf("mentions = %v", a)
+	}
+}
+
+// The migration gives the old messages their thread and their activity.
+func TestOldMessagesGetThreadsAndActivity(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	_, at := receive(t, e, alice("Dinner?"))
+	second := alice("Or lunch?")
+	second.ReplyTo = at.ExternalId
+	_, at = receive(t, e, second)
+	third := alice("Or tea?")
+	third.ReplyTo = at.ExternalId
+	receive(t, e, third)
+	text, err := os.ReadFile("../store/migrations/00006_threads_and_activity.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{"UPDATE message SET thread_id = NULL, also_in_chat = false", "DELETE FROM activity", string(text), string(text)} {
+		if _, err := e.Pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if x := Must(e.ListThreads(ctx, &v1.ListThreadsRequest{}))(t).Threads; len(x) != 1 || bodies(x[0].Messages) != "Dinner?|Or lunch?|Or tea?" {
+		t.Errorf("threads = %v", x)
+	}
+	if a := activity(t, e); len(a.Items) != 3 || !a.Items[0].Unread {
+		t.Errorf("activity = %v", a)
 	}
 }

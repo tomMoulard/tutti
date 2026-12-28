@@ -86,6 +86,8 @@ service TuttiService {
   rpc ListActiveCalls(ListActiveCallsRequest) returns (ListActiveCallsResponse);
 
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+  // Asks an endpoint which models it has.
+  rpc ListEndpointModels(ListEndpointModelsRequest) returns (ListEndpointModelsResponse);
   rpc SaveModel(SaveModelRequest) returns (SaveModelResponse);
   rpc DeleteModel(DeleteModelRequest) returns (DeleteModelResponse);
   // Selects the model for all functions that do not name one.
@@ -575,8 +577,11 @@ message Settings {
   bool open_last_chat = 26;
   // The tabs above the chat list. 20 at most.
   repeated ChatView views = 27;
-  // The language of a translation, for example "French". Empty means English.
+  // The old value of languages, when the user had only one.
   string language = 28;
+  // The languages that the user reads, for example "French". A message has a
+  // translation into each of them. Empty means English. 20 at most.
+  repeated string languages = 29;
 }
 message NotifyWay {
   bool banner = 1;
@@ -768,6 +773,8 @@ message SetReminderRequest {
 message SetReminderResponse {}
 message TranslateMessageRequest {
   string message_id = 1;
+  // One of the languages that the user reads. Empty means the first one.
+  string language = 2;
 }
 message TranslateMessageResponse {
   string body = 1;
@@ -811,7 +818,10 @@ message GetThreadResponse {
   string title = 4;
 }
 message ListThreadsRequest {
+  // Only the threads with new replies, where the owner takes part.
   bool only_unread = 1;
+  // Only the threads where the owner takes part.
+  bool only_mine = 2;
 }
 message ListThreadsResponse {
   // Each thread has its first message and its last two replies.
@@ -1120,6 +1130,15 @@ message Model {
 message ListModelsRequest {}
 message ListModelsResponse {
   repeated Model models = 1;
+}
+message ListEndpointModelsRequest {
+  string base_url = 1;
+  // Empty uses the key of model_id, if that model has the same base_url.
+  string api_key = 2;
+  string model_id = 3;
+}
+message ListEndpointModelsResponse {
+  repeated string models = 1;
 }
 message SaveModelRequest {
   // An empty ID adds a model. The first model is in use immediately.

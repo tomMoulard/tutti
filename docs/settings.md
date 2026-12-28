@@ -36,7 +36,7 @@ Tutti also has these options for people who use it all day:
 | Words that always tell you | None |
 | Filters: tabs above the chat list, each with a rule such as `unread network:slack not:muted` | None |
 | Remind me: a message comes back in the activity at a later time | |
-| Translate a message with the model | Into English |
+| Languages that you read, for the translation of a message with the model | English |
 | More than one model, and a model for each workflow | None |
 | A calendar, for quiet hours, workflows, and the assistant | None |
 | Black theme, high contrast, 24-hour or 12-hour clock | Off, same as the device |

@@ -136,10 +136,8 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 			if err := q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: ownerID, MessageIds: list(read)}); err != nil {
 				return err
 			}
-		} else if !e.Seen {
-			if news, err = h.noteMessage(ctx, tx, q, msg, network, personID, senderName, team, names); err != nil {
-				return err
-			}
+		} else if news, err = h.noteMessage(ctx, tx, q, msg, network, personID, senderName, team, names, e.Mentioned); err != nil {
+			return err
 		}
 		if team == nil || core.Mode(team.Mode) != core.Relay {
 			return nil
@@ -182,8 +180,8 @@ func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessa
 		}
 		threads = h.anyThreads(legs)
 	}
-	msg.ReplyToID, msg.AlsoInChat = &question.ID, e.InChat
-	msg.ThreadID = threadOf(question.ID, question.ThreadID, threads)
+	msg.ReplyToID, msg.AlsoInChat = &question.ID, e.InChat || !threads
+	msg.ThreadID = threadOf(question.ID, question.ThreadID)
 	return question.Body, nil
 }
 

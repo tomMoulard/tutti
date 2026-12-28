@@ -43,6 +43,8 @@ message ReceiveRequest {
   // The external ID of the message that this one answers.
   string reply_to = 8;
   repeated FakeFile files = 9;
+  // The network tells that the message mentions the owner.
+  bool mentioned = 10;
 }
 message FakeFile {
   string name = 1;

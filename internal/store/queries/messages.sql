@@ -92,15 +92,15 @@ LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE m.owner_id = $1 AND m.thread_id = ANY (@ids::text[]) AND m.scheduled_at IS NULL
 GROUP BY m.thread_id;
 
--- name: ListFollowedThreads :many
--- The threads of a direct conversation, and the threads of a team where the
--- owner wrote.
+-- name: ListThreads :many
+-- The owner takes part in the threads of a direct conversation, and in the
+-- threads of a team where the owner wrote.
 SELECT t.id FROM message t
 JOIN LATERAL (
     SELECT max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
     FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL
 ) x ON x.last_at IS NOT NULL
-WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+WHERE t.owner_id = $1 AND (NOT @only_mine::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
   AND (x.unread OR NOT @only_unread::boolean)
 ORDER BY x.last_at DESC LIMIT 50;
 

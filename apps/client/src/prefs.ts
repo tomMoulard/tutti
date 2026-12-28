@@ -14,6 +14,11 @@ import {
 
 export const PrefsContext = createContext<Settings>(create(SettingsSchema));
 
+/** The languages that the user reads. The first one is the most important. */
+export function readLanguages(s: Settings): string[] {
+  return s.languages.length > 0 ? s.languages : [s.language || "English"];
+}
+
 /** The options of the user, with the default of each gesture. */
 export function usePrefs() {
   const s = useContext(PrefsContext);
@@ -27,7 +32,7 @@ export function usePrefs() {
     longPreviews: s.longPreviews,
     textEmoji: s.textEmoji,
     views: s.views,
-    language: s.language || "English",
+    languages: readLanguages(s),
     assistantOn: (s.assistant?.level ?? 0) > AssistantLevel.OFF,
     shortcuts: s.shortcuts,
     swipeRight: s.chatSwipeRight || ChatAction.PIN,

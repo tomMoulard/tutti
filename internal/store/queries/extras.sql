@@ -64,8 +64,8 @@ WHERE r.owner_id = $1 AND r.message_id = ANY (@message_ids::text[])
 ORDER BY r.id;
 
 -- name: CreateActivity :exec
-INSERT INTO activity (id, owner_id, kind, identity_id, message_id, call_id, emoji, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO activity (id, owner_id, kind, identity_id, message_id, call_id, emoji, created_at, unread)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOT @is_read::boolean);
 
 -- name: DeleteFailedActivity :exec
 DELETE FROM activity WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'failed';

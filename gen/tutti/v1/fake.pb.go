@@ -33,8 +33,10 @@ type ReceiveRequest struct {
 	// Empty means the direct conversation with the sender.
 	GroupId string `protobuf:"bytes,7,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
 	// The external ID of the message that this one answers.
-	ReplyTo       string      `protobuf:"bytes,8,opt,name=reply_to,json=replyTo,proto3" json:"reply_to,omitempty"`
-	Files         []*FakeFile `protobuf:"bytes,9,rep,name=files,proto3" json:"files,omitempty"`
+	ReplyTo string      `protobuf:"bytes,8,opt,name=reply_to,json=replyTo,proto3" json:"reply_to,omitempty"`
+	Files   []*FakeFile `protobuf:"bytes,9,rep,name=files,proto3" json:"files,omitempty"`
+	// The network tells that the message mentions the owner.
+	Mentioned     bool `protobuf:"varint,10,opt,name=mentioned,proto3" json:"mentioned,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -130,6 +132,13 @@ func (x *ReceiveRequest) GetFiles() []*FakeFile {
 		return x.Files
 	}
 	return nil
+}
+
+func (x *ReceiveRequest) GetMentioned() bool {
+	if x != nil {
+		return x.Mentioned
+	}
+	return false
 }
 
 type FakeFile struct {
@@ -1476,7 +1485,7 @@ var File_tutti_v1_fake_proto protoreflect.FileDescriptor
 
 const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\n" +
-	"\x13tutti/v1/fake.proto\x12\btutti.v1\x1a\x1egoogle/protobuf/duration.proto\"\x9c\x02\n" +
+	"\x13tutti/v1/fake.proto\x12\btutti.v1\x1a\x1egoogle/protobuf/duration.proto\"\xba\x02\n" +
 	"\x0eReceiveRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12!\n" +
 	"\ffrom_address\x18\x02 \x01(\tR\vfromAddress\x12\x1b\n" +
@@ -1488,7 +1497,9 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\x04body\x18\x06 \x01(\tR\x04body\x12\x19\n" +
 	"\bgroup_id\x18\a \x01(\tR\agroupId\x12\x19\n" +
 	"\breply_to\x18\b \x01(\tR\areplyTo\x12(\n" +
-	"\x05files\x18\t \x03(\v2\x12.tutti.v1.FakeFileR\x05files\"Q\n" +
+	"\x05files\x18\t \x03(\v2\x12.tutti.v1.FakeFileR\x05files\x12\x1c\n" +
+	"\tmentioned\x18\n" +
+	" \x01(\bR\tmentioned\"Q\n" +
 	"\bFakeFile\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

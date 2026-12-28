@@ -206,6 +206,15 @@ func checkSettings(s *tuttiv1.Settings) error {
 	if _, err := time.LoadLocation(s.TimeZone); err != nil {
 		return invalid("unknown time zone %q", s.TimeZone)
 	}
+	if len(s.Languages) > 20 {
+		return invalid("20 languages at most")
+	}
+	for _, l := range s.Languages {
+		// The model gets this text, so it can only be a name.
+		if n := len(strings.TrimSpace(l)); n == 0 || len(l) > 40 {
+			return invalid("a language needs a name of 1 to 40 characters")
+		}
+	}
 	if len(s.Views) > maxViews {
 		return invalid("there are more than %d filters", maxViews)
 	}

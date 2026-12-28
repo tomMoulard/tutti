@@ -48,7 +48,7 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 	if r.FromAddress == "" {
 		return nil, invalid("from_address is missing")
 	}
-	m := connector.MessageReceived{Body: r.Body, ReplyTo: r.ReplyTo, At: time.Now()}
+	m := connector.MessageReceived{Body: r.Body, ReplyTo: r.ReplyTo, At: time.Now(), Mentioned: r.Mentioned}
 	for _, f := range r.Files {
 		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data})
 	}
@@ -201,6 +201,17 @@ func (s *FakeService) ReceiveCall(_ context.Context, r *tuttiv1.ReceiveCallReque
 		return nil, invalid("%w", err)
 	}
 	return &tuttiv1.ReceiveCallResponse{CallId: id}, nil
+}
+
+// fakeModels is the list of models of the fake endpoint. It needs a key, as a
+// real one does.
+func fakeModels(w http.ResponseWriter, r *http.Request) {
+	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer sk-") {
+		http.Error(w, "wrong key", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"object": "list", "data": [{"id": "named-large"}, {"id": "fake"}]}`))
 }
 
 // FakeLLM is a chat completions endpoint that needs no model. Its answer says

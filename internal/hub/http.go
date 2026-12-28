@@ -24,6 +24,7 @@ func Handler(h *Hub, fakes *FakeService, webDir string) http.Handler {
 		mux.HandleFunc("GET /fake/page.png", fakePagePicture)
 		mux.HandleFunc("GET /fake/calendar.ics", fakeCalendar)
 		mux.HandleFunc("POST /fake/llm/v1/chat/completions", FakeLLM)
+		mux.HandleFunc("GET /fake/llm/v1/models", fakeModels)
 	}
 	if webDir != "" {
 		mux.Handle("/", http.FileServerFS(os.DirFS(filepath.Clean(webDir))))

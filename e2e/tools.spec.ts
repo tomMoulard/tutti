@@ -114,6 +114,11 @@ test("a reminder waits on the message, and a translation stays on the screen", a
   await expect(train.getByRole("region", { name: "Translation" })).toContainText(
     "Translation of: I am in the train",
   );
+  // A person who reads two languages selects one for each message.
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, languages: ["English", "French"] } });
+  await act("Translate into French");
+  await expect(train.getByRole("region", { name: "Translation" })).toContainText("In French");
   await act("Remind me");
   await button(page, "Tomorrow morning").click();
   await expect(train).toContainText("reminder");

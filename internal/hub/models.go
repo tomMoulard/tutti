@@ -56,11 +56,35 @@ func (h *Hub) ListModels(ctx context.Context, _ *tuttiv1.ListModelsRequest) (*tu
 	return res, err
 }
 
+// ListEndpointModels implements the API.
+func (h *Hub) ListEndpointModels(ctx context.Context, r *tuttiv1.ListEndpointModelsRequest) (*tuttiv1.ListEndpointModelsResponse, error) {
+	s := llm.Settings{BaseURL: endpointURL(r.BaseUrl), APIKey: strings.TrimSpace(r.ApiKey)}
+	if err := llm.CheckURL(s.BaseURL); err != nil {
+		return nil, invalid("%w", err)
+	}
+	if s.APIKey == "" && r.ModelId != "" {
+		saved, err := h.llmSettings(ctx, r.ModelId)
+		if err != nil {
+			return nil, err
+		}
+		if saved.BaseURL == s.BaseURL {
+			s.APIKey = saved.APIKey
+		}
+	}
+	models, err := llm.Models(ctx, s)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, err)
+	}
+	return &tuttiv1.ListEndpointModelsResponse{Models: models}, nil
+}
+
+func endpointURL(s string) string { return strings.TrimRight(strings.TrimSpace(s), "/") }
+
 // SaveModel implements the API.
 func (h *Hub) SaveModel(ctx context.Context, r *tuttiv1.SaveModelRequest) (*tuttiv1.SaveModelResponse, error) {
 	p := db.SaveModelParams{
 		ID: r.Model.GetId(), OwnerID: ownerID, Name: strings.TrimSpace(r.Model.GetName()), Model: strings.TrimSpace(r.Model.GetModel()),
-		BaseUrl: strings.TrimRight(strings.TrimSpace(r.Model.GetBaseUrl()), "/"), SealedKey: []byte{},
+		BaseUrl: endpointURL(r.Model.GetBaseUrl()), SealedKey: []byte{},
 	}
 	if err := llm.CheckURL(p.BaseUrl); err != nil {
 		return nil, invalid("%w", err)

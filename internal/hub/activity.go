@@ -106,23 +106,24 @@ func location(s *tuttiv1.Settings) *time.Location {
 }
 
 // noteMessage adds a new message to the activity, and starts the workflows and
-// the assistant. It returns the notification to show after the commit.
-func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID, sender string, team *db.Team, files []string) (*news, error) {
+// the assistant. mentioned tells that the network says so. A message that the
+// owner read in another app is only in the list. It returns the notification to show after the commit.
+func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID, sender string, team *db.Team, files []string, mentioned bool) (*news, error) {
 	text := msg.Body
 	if strings.TrimSpace(text) == "" && len(files) > 0 {
 		text = "File: " + files[0]
 	}
-	recent := time.Since(msg.SentAt) < maxLateness
+	named := false
 	kind, n := "message", newNews(core.NewsPerson, network, personID, "", sender, text)
 	if team != nil {
 		kind, n = "", newNews(core.NewsTeam, network, "", team.ID, team.Name, sender+": "+text)
-		if core.Mentions(msg.Body, h.ownerName) {
+		if named = core.Mentions(msg.Body, h.ownerName); named || mentioned {
 			kind, n.kind = "mention", core.NewsMention
 		}
 	}
-	if msg.ThreadID != nil && kind != "mention" {
-		followed := team == nil
-		if !followed {
+	if msg.ThreadID != nil && !named {
+		followed := team == nil && h.capabilities(network).Threads
+		if team != nil {
 			var err error
 			if followed, err = q.IsFollowedThread(ctx, *msg.ThreadID); err != nil {
 				return nil, err
@@ -137,13 +138,13 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 	}
 	if kind != "" {
 		err := q.CreateActivity(ctx, db.CreateActivityParams{
-			ID: newID(), OwnerID: ownerID, Kind: kind, IdentityID: msg.SenderIdentityID, MessageID: &msg.ID, CreatedAt: msg.SentAt,
+			ID: newID(), OwnerID: ownerID, Kind: kind, IdentityID: msg.SenderIdentityID, MessageID: &msg.ID, CreatedAt: msg.SentAt, IsRead: !msg.Unread,
 		})
 		if err != nil {
 			return nil, err
 		}
 	}
-	if !recent {
+	if !msg.Unread || time.Since(msg.SentAt) >= maxLateness {
 		return nil, nil // Old mail after the first connection tells nothing new.
 	}
 	if err := h.startTriggers(ctx, tx, q, msg, network, personID); err != nil {
@@ -249,7 +250,7 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 	if res.Unread, err = h.q.CountUnreadActivity(ctx, db.CountUnreadActivityParams{OwnerID: ownerID, Hidden: hidden}); err != nil {
 		return nil, err
 	}
-	threads, err := h.listThreads(ctx, true)
+	threads, err := h.listThreads(ctx, db.ListThreadsParams{OwnerID: ownerID, OnlyUnread: true, OnlyMine: true})
 	res.UnreadThreads = int32(len(threads)) //nolint:gosec // The query has a limit.
 	return res, err
 }

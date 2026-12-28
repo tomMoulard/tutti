@@ -155,6 +155,9 @@ const (
 	TuttiServiceListActiveCallsProcedure = "/tutti.v1.TuttiService/ListActiveCalls"
 	// TuttiServiceListModelsProcedure is the fully-qualified name of the TuttiService's ListModels RPC.
 	TuttiServiceListModelsProcedure = "/tutti.v1.TuttiService/ListModels"
+	// TuttiServiceListEndpointModelsProcedure is the fully-qualified name of the TuttiService's
+	// ListEndpointModels RPC.
+	TuttiServiceListEndpointModelsProcedure = "/tutti.v1.TuttiService/ListEndpointModels"
 	// TuttiServiceSaveModelProcedure is the fully-qualified name of the TuttiService's SaveModel RPC.
 	TuttiServiceSaveModelProcedure = "/tutti.v1.TuttiService/SaveModel"
 	// TuttiServiceDeleteModelProcedure is the fully-qualified name of the TuttiService's DeleteModel
@@ -338,6 +341,8 @@ type TuttiServiceClient interface {
 	GetCall(context.Context, *v1.GetCallRequest) (*v1.GetCallResponse, error)
 	ListActiveCalls(context.Context, *v1.ListActiveCallsRequest) (*v1.ListActiveCallsResponse, error)
 	ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error)
+	// Asks an endpoint which models it has.
+	ListEndpointModels(context.Context, *v1.ListEndpointModelsRequest) (*v1.ListEndpointModelsResponse, error)
 	SaveModel(context.Context, *v1.SaveModelRequest) (*v1.SaveModelResponse, error)
 	DeleteModel(context.Context, *v1.DeleteModelRequest) (*v1.DeleteModelResponse, error)
 	// Selects the model for all functions that do not name one.
@@ -681,6 +686,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("ListModels")),
 			connect.WithClientOptions(opts...),
 		),
+		listEndpointModels: connect.NewClient[v1.ListEndpointModelsRequest, v1.ListEndpointModelsResponse](
+			httpClient,
+			baseURL+TuttiServiceListEndpointModelsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListEndpointModels")),
+			connect.WithClientOptions(opts...),
+		),
 		saveModel: connect.NewClient[v1.SaveModelRequest, v1.SaveModelResponse](
 			httpClient,
 			baseURL+TuttiServiceSaveModelProcedure,
@@ -977,6 +988,7 @@ type tuttiServiceClient struct {
 	getCall                *connect.Client[v1.GetCallRequest, v1.GetCallResponse]
 	listActiveCalls        *connect.Client[v1.ListActiveCallsRequest, v1.ListActiveCallsResponse]
 	listModels             *connect.Client[v1.ListModelsRequest, v1.ListModelsResponse]
+	listEndpointModels     *connect.Client[v1.ListEndpointModelsRequest, v1.ListEndpointModelsResponse]
 	saveModel              *connect.Client[v1.SaveModelRequest, v1.SaveModelResponse]
 	deleteModel            *connect.Client[v1.DeleteModelRequest, v1.DeleteModelResponse]
 	useModel               *connect.Client[v1.UseModelRequest, v1.UseModelResponse]
@@ -1425,6 +1437,15 @@ func (c *tuttiServiceClient) ListModels(ctx context.Context, req *v1.ListModelsR
 	return nil, err
 }
 
+// ListEndpointModels calls tutti.v1.TuttiService.ListEndpointModels.
+func (c *tuttiServiceClient) ListEndpointModels(ctx context.Context, req *v1.ListEndpointModelsRequest) (*v1.ListEndpointModelsResponse, error) {
+	response, err := c.listEndpointModels.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // SaveModel calls tutti.v1.TuttiService.SaveModel.
 func (c *tuttiServiceClient) SaveModel(ctx context.Context, req *v1.SaveModelRequest) (*v1.SaveModelResponse, error) {
 	response, err := c.saveModel.CallUnary(ctx, connect.NewRequest(req))
@@ -1859,6 +1880,8 @@ type TuttiServiceHandler interface {
 	GetCall(context.Context, *v1.GetCallRequest) (*v1.GetCallResponse, error)
 	ListActiveCalls(context.Context, *v1.ListActiveCallsRequest) (*v1.ListActiveCallsResponse, error)
 	ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error)
+	// Asks an endpoint which models it has.
+	ListEndpointModels(context.Context, *v1.ListEndpointModelsRequest) (*v1.ListEndpointModelsResponse, error)
 	SaveModel(context.Context, *v1.SaveModelRequest) (*v1.SaveModelResponse, error)
 	DeleteModel(context.Context, *v1.DeleteModelRequest) (*v1.DeleteModelResponse, error)
 	// Selects the model for all functions that do not name one.
@@ -2196,6 +2219,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceListModelsProcedure,
 		svc.ListModels,
 		connect.WithSchema(tuttiServiceMethods.ByName("ListModels")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListEndpointModelsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListEndpointModelsProcedure,
+		svc.ListEndpointModels,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListEndpointModels")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceSaveModelHandler := connect.NewUnaryHandlerSimple(
@@ -2536,6 +2565,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceListActiveCallsHandler.ServeHTTP(w, r)
 		case TuttiServiceListModelsProcedure:
 			tuttiServiceListModelsHandler.ServeHTTP(w, r)
+		case TuttiServiceListEndpointModelsProcedure:
+			tuttiServiceListEndpointModelsHandler.ServeHTTP(w, r)
 		case TuttiServiceSaveModelProcedure:
 			tuttiServiceSaveModelHandler.ServeHTTP(w, r)
 		case TuttiServiceDeleteModelProcedure:
@@ -2805,6 +2836,10 @@ func (UnimplementedTuttiServiceHandler) ListActiveCalls(context.Context, *v1.Lis
 
 func (UnimplementedTuttiServiceHandler) ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListModels is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListEndpointModels(context.Context, *v1.ListEndpointModelsRequest) (*v1.ListEndpointModelsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListEndpointModels is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) SaveModel(context.Context, *v1.SaveModelRequest) (*v1.SaveModelResponse, error) {

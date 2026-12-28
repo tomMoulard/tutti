@@ -80,8 +80,8 @@ func (q *Queries) CountUnreadActivity(ctx context.Context, arg CountUnreadActivi
 }
 
 const createActivity = `-- name: CreateActivity :exec
-INSERT INTO activity (id, owner_id, kind, identity_id, message_id, call_id, emoji, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO activity (id, owner_id, kind, identity_id, message_id, call_id, emoji, created_at, unread)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOT $9::boolean)
 `
 
 type CreateActivityParams struct {
@@ -93,6 +93,7 @@ type CreateActivityParams struct {
 	CallID     *string
 	Emoji      string
 	CreatedAt  time.Time
+	IsRead     bool
 }
 
 func (q *Queries) CreateActivity(ctx context.Context, arg CreateActivityParams) error {
@@ -105,6 +106,7 @@ func (q *Queries) CreateActivity(ctx context.Context, arg CreateActivityParams) 
 		arg.CallID,
 		arg.Emoji,
 		arg.CreatedAt,
+		arg.IsRead,
 	)
 	return err
 }

@@ -216,8 +216,16 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await button(page, "Add a different model").click();
   await page.getByLabel("Name", { exact: true }).fill("Fake");
   await page.getByLabel("Endpoint").fill(`${hub.url}/fake/llm/v1`);
-  await page.getByLabel("Model", { exact: true }).fill("fake");
+  // The endpoint refuses a wrong key, so the name of the model is a text.
+  await page.getByLabel("API key").fill("wrong");
+  await page.getByLabel("API key").press("Enter");
+  await expect(page.getByText("cannot get the list of models")).toBeVisible();
+  await expect(page.getByLabel("Model", { exact: true })).toBeVisible();
   await page.getByLabel("API key").fill("sk-0123456789-7Q2A");
+  await page.getByLabel("API key").press("Enter");
+  await button(page, "Model: Select a model").click();
+  await expect(page.getByRole("menu", { name: "Model" })).toContainText("named-large");
+  await button(page, "fake").click();
   await button(page, "Save and test").click();
   await expect(page.getByText(/^Saved\. The model answers: Fake/)).toBeVisible();
   await button(page, "Save the model").click();

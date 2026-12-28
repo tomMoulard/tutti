@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -64,17 +65,9 @@ func Complete(ctx context.Context, s Settings, system, user string) (string, err
 	if s.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+s.APIKey)
 	}
-	res, err := client.Do(req)
+	raw, err := do(req)
 	if err != nil {
-		return "", fmt.Errorf("the LLM endpoint does not answer: %w", err)
-	}
-	defer func() { _ = res.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
-	if err != nil {
-		return "", fmt.Errorf("read the LLM answer: %w", err)
-	}
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("the LLM endpoint returned %s: %.300s", res.Status, raw)
+		return "", err
 	}
 	var out struct {
 		Choices []struct {
@@ -88,4 +81,72 @@ func Complete(ctx context.Context, s Settings, system, user string) (string, err
 		return "", errors.New("the LLM answer is empty")
 	}
 	return strings.TrimSpace(out.Choices[0].Message.Content), nil
+}
+
+func do(req *http.Request) ([]byte, error) {
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("the LLM endpoint does not answer: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("read the LLM answer: %w", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the LLM endpoint returned %s: %.300s", res.Status, raw)
+	}
+	return raw, nil
+}
+
+// Models returns the names of the models that the endpoint has, in the order
+// of the alphabet.
+func Models(ctx context.Context, s Settings) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	address := strings.TrimRight(s.BaseURL, "/") + "/models"
+	u, err := url.Parse(address)
+	if err != nil {
+		return nil, err
+	}
+	// The list of Claude models does not have the OpenAI format for its key,
+	// and gives only 20 models without a limit.
+	claude := u.Hostname() == "api.anthropic.com"
+	if claude {
+		address += "?limit=1000"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case claude:
+		req.Header.Set("X-Api-Key", s.APIKey)
+		req.Header.Set("Anthropic-Version", "2023-06-01")
+	case s.APIKey != "":
+		req.Header.Set("Authorization", "Bearer "+s.APIKey)
+	}
+	raw, err := do(req)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("the list of models is not valid: %w", err)
+	}
+	var names []string
+	for _, m := range out.Data {
+		if m.ID != "" {
+			names = append(names, m.ID)
+		}
+	}
+	if len(names) == 0 {
+		return nil, errors.New("the endpoint gives no list of models")
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }

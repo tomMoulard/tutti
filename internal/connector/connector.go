@@ -156,6 +156,9 @@ type MessageReceived struct {
 	ReplyTo string
 	// InChat is true when the network shows a reply also outside of its thread.
 	InChat bool
+	// Mentioned is true when the network tells that the message is for the
+	// owner: it has the name of the owner, or it answers the owner.
+	Mentioned bool
 	// ForwardedFrom is the name of the first author of a forwarded message.
 	ForwardedFrom string
 	Files         []File

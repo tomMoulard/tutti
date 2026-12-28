@@ -20,6 +20,12 @@ import { Avatar, Badge, ErrorText, Header, IconButton, Net, Page, type Press, Se
 
 const kinds = [ChangeKind.CHAT, ChangeKind.DIRECTORY];
 
+const empty = {
+  all: "No message has a reply yet.",
+  mine: "The threads where you write show here.",
+  unread: "You read all the replies to you.",
+};
+
 const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 
 /** For example "Noor, Theo and you". */
@@ -152,14 +158,16 @@ export function ThreadPanel(props: { messageId: string; networks: Network[]; onC
   );
 }
 
-/** All the threads where the user takes part. */
+/** The threads of all the chats, or only those where the user takes part. */
 export function ThreadsPage(props: {
   networks: Network[];
   onThread: (id: string) => void;
   onBack?: () => void;
 }) {
-  const [onlyUnread, setOnlyUnread] = useState(false);
-  const { data, error } = useLive(`threads/${onlyUnread}`, kinds, () => api.listThreads({ onlyUnread }));
+  const [show, setShow] = useState<keyof typeof empty>("all");
+  const { data, error } = useLive(`threads/${show}`, kinds, () =>
+    api.listThreads({ onlyUnread: show === "unread", onlyMine: show === "mine" }),
+  );
   const { run, error: readError } = useAction();
   const threads = data?.threads ?? [];
   const unread = threads.reduce((sum, x) => sum + (x.messages[0]?.thread?.unread ?? 0), 0);
@@ -184,11 +192,12 @@ export function ThreadsPage(props: {
         onBack={props.onBack}
       >
         <Segments
-          value={onlyUnread}
-          onChange={setOnlyUnread}
+          value={show}
+          onChange={setShow}
           options={[
-            { label: "All", value: false },
-            { label: "Unread", value: true },
+            { label: "All", value: "all" },
+            { label: "Yours", value: "mine" },
+            { label: "Unread", value: "unread" },
           ]}
         />
         <IconButton label="Mark all as read" icon={Check} disabled={unread === 0} onPress={markAll} />
@@ -198,9 +207,7 @@ export function ThreadsPage(props: {
           <ErrorText text={error ?? readError} />
           {data && threads.length === 0 && (
             <T muted style={{ textAlign: "center", padding: 24 }}>
-              {onlyUnread
-                ? "You read all the replies."
-                : "The threads where you write show here. Slack, Teams, and email have threads."}
+              {empty[show]}
             </T>
           )}
           {threads.map((x) => (

@@ -804,44 +804,6 @@ func (q *Queries) ListFailedChats(ctx context.Context, ownerID string) ([]string
 	return items, nil
 }
 
-const listFollowedThreads = `-- name: ListFollowedThreads :many
-SELECT t.id FROM message t
-JOIN LATERAL (
-    SELECT max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
-    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL
-) x ON x.last_at IS NOT NULL
-WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
-  AND (x.unread OR NOT $2::boolean)
-ORDER BY x.last_at DESC LIMIT 50
-`
-
-type ListFollowedThreadsParams struct {
-	OwnerID    string
-	OnlyUnread bool
-}
-
-// The threads of a direct conversation, and the threads of a team where the
-// owner wrote.
-func (q *Queries) ListFollowedThreads(ctx context.Context, arg ListFollowedThreadsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listFollowedThreads, arg.OwnerID, arg.OnlyUnread)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listLatestMessages = `-- name: ListLatestMessages :many
 SELECT m.id FROM message m
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
@@ -1227,6 +1189,45 @@ func (q *Queries) ListThreadSummaries(ctx context.Context, arg ListThreadSummari
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listThreads = `-- name: ListThreads :many
+SELECT t.id FROM message t
+JOIN LATERAL (
+    SELECT max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
+    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL
+) x ON x.last_at IS NOT NULL
+WHERE t.owner_id = $1 AND (NOT $2::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+  AND (x.unread OR NOT $3::boolean)
+ORDER BY x.last_at DESC LIMIT 50
+`
+
+type ListThreadsParams struct {
+	OwnerID    string
+	OnlyMine   bool
+	OnlyUnread bool
+}
+
+// The owner takes part in the threads of a direct conversation, and in the
+// threads of a team where the owner wrote.
+func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listThreads, arg.OwnerID, arg.OnlyMine, arg.OnlyUnread)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

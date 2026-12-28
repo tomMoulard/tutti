@@ -1,10 +1,10 @@
 import { create } from "@bufbuild/protobuf";
-import { useState } from "react";
-import { api, useAction, useLive } from "./api";
+import { useEffect, useState } from "react";
+import { api, errorText, useAction, useLive } from "./api";
 import { ChangeKind, type Model, ModelSchema } from "./gen/tutti/v1/tutti_pb";
 import { Check } from "./icons";
 import { useTheme } from "./theme";
-import { Button, Card, ErrorText, Field, ListRow, Row, Section, Sheet, T } from "./ui";
+import { Button, Card, ErrorText, Field, ListRow, OptionRow, Row, Section, Select, Sheet, T } from "./ui";
 
 /** The models of the user. All the screens share this list. */
 export function useModels() {
@@ -37,7 +37,7 @@ const presets = [
   },
 ];
 
-const isLocal = (m: Model) => /^https?:\/\/(localhost|127\.|\[::1\])/.test(m.baseUrl);
+const isLocal = (m: Pick<Model, "baseUrl">) => /^https?:\/\/(localhost|127\.|\[::1\])/.test(m.baseUrl);
 
 function about(m: Model): string {
   const key = m.keyEnd
@@ -117,6 +117,25 @@ export function Models() {
   );
 }
 
+/** The models of an endpoint. The hub asks for them each time "ask" changes. */
+function useEndpoint(modelId: string, ask: { baseUrl: string; apiKey: string } | undefined) {
+  const [answer, setAnswer] = useState<{ ask: typeof ask; models: string[]; error: string }>();
+  useEffect(() => {
+    if (!ask) return;
+    let old = false;
+    const done = (models: string[], error: string) => !old && setAnswer({ ask, models, error });
+    api.listEndpointModels({ ...ask, modelId }).then(
+      (r) => done(r.models, ""),
+      (e) => done([], errorText(e)),
+    );
+    return () => {
+      old = true;
+    };
+  }, [ask, modelId]);
+  const known = answer?.ask === ask ? answer : undefined;
+  return { models: known?.models ?? [], error: known?.error ?? "", loading: Boolean(ask) && !known };
+}
+
 function ModelSheet(props: { start: Model; onClose: () => void }) {
   const [m, setM] = useState(props.start);
   const [key, setKey] = useState("");
@@ -132,6 +151,21 @@ function ModelSheet(props: { start: Model; onClose: () => void }) {
     setKey("");
     return model?.id ?? "";
   };
+  // The hub gets an address and a key only after the user leaves the field.
+  // Without this, a part of an address can receive the key.
+  const [ask, setAsk] = useState(() =>
+    props.start.id || isLocal(props.start) ? { baseUrl: props.start.baseUrl, apiKey: "" } : undefined,
+  );
+  const endpoint = useEndpoint(props.start.id, ask);
+  const look = () => {
+    const baseUrl = m.baseUrl.trim();
+    const complete = baseUrl && (key.trim() || m.hasApiKey || isLocal(m));
+    if (complete && (ask?.baseUrl !== baseUrl || ask.apiKey !== key.trim())) {
+      setAsk({ baseUrl, apiKey: key.trim() });
+    }
+  };
+  const listed = endpoint.models.includes(m.model);
+  const ready = m.baseUrl.trim() && m.model.trim() && (listed || m.id || endpoint.models.length === 0);
   const moved = m.hasApiKey && m.baseUrl !== props.start.baseUrl;
   return (
     <Sheet title={props.start.id ? `Change ${props.start.name}` : "Add a model"} onClose={props.onClose}>
@@ -142,13 +176,7 @@ function ModelSheet(props: { start: Model; onClose: () => void }) {
         autoCapitalize="none"
         value={m.baseUrl}
         onChangeText={(baseUrl) => set({ baseUrl })}
-      />
-      <Field
-        label="Model"
-        placeholder="The name of the model at this endpoint"
-        autoCapitalize="none"
-        value={m.model}
-        onChangeText={(model) => set({ model })}
+        onBlur={look}
       />
       <Field
         label="API key"
@@ -158,10 +186,44 @@ function ModelSheet(props: { start: Model; onClose: () => void }) {
         secureTextEntry
         value={key}
         onChangeText={setKey}
+        onBlur={look}
+        onSubmitEditing={look}
       />
       {moved && !key && (
         <T size={14} muted>
           The address is new, so Tutti forgets the old key. Enter the key again.
+        </T>
+      )}
+      {endpoint.models.length > 0 ? (
+        <Card>
+          <OptionRow title="Model" subtitle={`${endpoint.models.length} at this endpoint`}>
+            <Select
+              label="Model"
+              value={m.model}
+              onChange={(model) => set({ model })}
+              options={[
+                ...(listed ? [] : [{ label: m.id ? m.model : "Select a model", value: m.model }]),
+                ...endpoint.models.map((x) => ({ label: x, value: x })),
+              ]}
+            />
+          </OptionRow>
+        </Card>
+      ) : endpoint.error ? (
+        <>
+          <ErrorText text={`Tutti cannot get the list of models: ${endpoint.error}`} />
+          <Field
+            label="Model"
+            placeholder="The name of the model at this endpoint"
+            autoCapitalize="none"
+            value={m.model}
+            onChangeText={(model) => set({ model })}
+          />
+        </>
+      ) : (
+        <T size={14} muted>
+          {endpoint.loading
+            ? "Tutti gets the list of models."
+            : "Enter the API key. Then Tutti gets the list of models."}
         </T>
       )}
       <ErrorText text={error} />
@@ -170,12 +232,12 @@ function ModelSheet(props: { start: Model; onClose: () => void }) {
         <Button
           kind="solid"
           label="Save the model"
-          disabled={busy || !m.baseUrl.trim() || !m.model.trim()}
+          disabled={busy || !ready}
           onPress={() => void run(save).then((ok) => ok && props.onClose())}
         />
         <Button
           label={busy ? "Please wait" : "Save and test"}
-          disabled={busy || !m.baseUrl.trim() || !m.model.trim()}
+          disabled={busy || !ready}
           onPress={() =>
             void run(async () => setAnswer((await api.testModel({ modelId: await save() })).answer))
           }
