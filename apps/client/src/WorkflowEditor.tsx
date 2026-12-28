@@ -502,31 +502,33 @@ export function WorkflowEditor(props: {
           <ErrorText text={error || missing?.[1]} />
         </View>
       )}
-      {wide ? (
-        <View style={{ flex: 1, flexDirection: "row" }}>
-          <ScrollView
-            style={{
-              flexGrow: 0,
-              width: 160,
-              borderRightWidth: 1,
-              borderColor: t.line,
-              backgroundColor: t.panel,
-            }}
-          >
+      {/* A page for the wrong width would lose a field that the user fills in now. */}
+      {width > 0 &&
+        (wide ? (
+          <View style={{ flex: 1, flexDirection: "row" }}>
+            <ScrollView
+              style={{
+                flexGrow: 0,
+                width: 160,
+                borderRightWidth: 1,
+                borderColor: t.line,
+                backgroundColor: t.panel,
+              }}
+            >
+              {palette}
+            </ScrollView>
+            <ScrollView style={{ flex: 1 }}>{graph}</ScrollView>
+            <ScrollView style={{ flexGrow: 0, width: 310, borderLeftWidth: 1, borderColor: t.line }}>
+              {panel}
+            </ScrollView>
+          </View>
+        ) : (
+          <ScrollView style={{ flex: 1 }}>
             {palette}
-          </ScrollView>
-          <ScrollView style={{ flex: 1 }}>{graph}</ScrollView>
-          <ScrollView style={{ flexGrow: 0, width: 310, borderLeftWidth: 1, borderColor: t.line }}>
+            <View style={{ borderBottomWidth: 1, borderColor: t.line }}>{graph}</View>
             {panel}
           </ScrollView>
-        </View>
-      ) : (
-        <ScrollView style={{ flex: 1 }}>
-          {palette}
-          <View style={{ borderBottomWidth: 1, borderColor: t.line }}>{graph}</View>
-          {panel}
-        </ScrollView>
-      )}
+        ))}
     </View>
   );
 }

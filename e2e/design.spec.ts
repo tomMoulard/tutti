@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { record } from "./coverage.ts";
 import {
   button,
   expect,
@@ -584,6 +585,7 @@ test("a background stays on the devices, and moves when two of them are online",
   await page.goto("about:blank");
   const second = await browser.newContext();
   const other = await second.newPage();
+  const saveOther = record(other);
   const shown = await openBob(other);
   await expect(shown).toHaveCount(0);
   await openSettings(other, "Appearance");
@@ -591,11 +593,14 @@ test("a background stays on the devices, and moves when two of them are online",
   await button(other, "Chats").click();
   // Both are online now.
   const back = await first.newPage();
+  const saveBack = record(back);
   await expect(await openBob(back)).toBeVisible();
   await expect(shown).toBeVisible();
   // The second device has its own copy, also without the first one.
+  await saveBack();
   await first.close();
   await expect(await openBob(other)).toBeVisible();
+  await saveOther();
   await second.close();
 });
 
