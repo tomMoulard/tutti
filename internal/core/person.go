@@ -52,7 +52,7 @@ func NormalizeEmail(s string) string {
 // DefaultNetwork selects where the send selector starts. available holds the
 // networks of the person. filter and topicNetworks (the networks with a rule
 // for the topic filter) are empty when they do not apply. last is the network
-// of the last message received.
+// of the last message, sent or received.
 func DefaultNetwork(available, filter, topicNetworks []string, last string) string {
 	keep := func(in, allowed []string) []string {
 		var out []string

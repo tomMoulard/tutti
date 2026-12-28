@@ -110,6 +110,9 @@ export function Composer(props: {
   const [start] = useState(() => drafts.get(props.draftKey) ?? noDraft);
   const [text, setText] = useState(start.text);
   const [picked, setPicked] = useState(start.picked);
+  // The next message goes where the last one went. The hub tells the same after
+  // it stores the message, and then its default wins again.
+  const [sent, setSent] = useState<{ to: string; before?: string }>();
   const [reply, setReply] = useState(start.reply);
   const uploads = useUploads(start.files);
   const [also, setAlso] = useState(false);
@@ -137,10 +140,13 @@ export function Composer(props: {
     if (filter.current === props.filterKey) return;
     filter.current = props.filterKey;
     setPicked(undefined);
+    setSent(undefined);
     setReply(undefined);
   }, [props.filterKey]);
 
-  const { defaultTarget } = props;
+  const hubTarget = props.defaultTarget;
+  if (sent && hubTarget !== undefined && hubTarget !== sent.before) setSent(undefined);
+  const defaultTarget = hubTarget === undefined ? undefined : (sent?.to ?? hubTarget);
   const hasFiles = uploads.list.length > 0;
   const hasDraft = text !== "" || hasFiles;
   // A draft fixes its target. If a message from another network arrives while
@@ -188,6 +194,7 @@ export function Composer(props: {
     setWritten(false);
     setChange(undefined);
     setPicked(undefined);
+    if (target.id !== hubTarget) setSent({ to: target.id, before: hubTarget });
     setLater(false);
   };
 

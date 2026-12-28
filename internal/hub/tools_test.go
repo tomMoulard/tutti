@@ -105,7 +105,7 @@ func TestTypingShowsOnlyWhereItIsPermitted(t *testing.T) {
 	stream := Must(e.Subscribe(ctx, &v1.SubscribeRequest{}))(t)
 	next := func(kind v1.ChangeKind) *v1.SubscribeResponse {
 		for stream.Receive() {
-			if m := stream.Msg(); m.Kind == kind || m.Kind == v1.ChangeKind_CHANGE_KIND_TYPING {
+			if m := stream.Msg(); m.Kind == kind || m.GetTyping().GetName() != "" {
 				return m
 			}
 		}

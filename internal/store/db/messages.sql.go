@@ -651,7 +651,7 @@ FROM message m
 JOIN conversation c ON c.id = m.conversation_id
 JOIN identity peer ON peer.id = c.identity_id
 WHERE m.owner_id = $1 AND peer.person_id = $2 AND m.team_id IS NULL
-  AND m.sender_identity_id IS NOT NULL
+  AND m.scheduled_at IS NULL
   AND c.network = ANY ($3::text[])
 ORDER BY m.sent_at DESC, m.id DESC
 LIMIT 1
@@ -663,7 +663,7 @@ type LastPersonNetworkParams struct {
 	Networks []string
 }
 
-// The network of the last message received, inside the current filter.
+// The network of the last message, sent or received, inside the current filter.
 func (q *Queries) LastPersonNetwork(ctx context.Context, arg LastPersonNetworkParams) (string, error) {
 	row := q.db.QueryRow(ctx, lastPersonNetwork, arg.OwnerID, arg.PersonID, arg.Networks)
 	var network string

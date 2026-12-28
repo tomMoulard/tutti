@@ -331,11 +331,8 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 	if len(shown) > 0 {
 		res.DefaultTeamId = shown[0]
 	}
-	for _, m := range slices.Backward(res.Messages) {
-		if !m.FromMe {
-			res.DefaultTeamId = m.TeamId
-			break
-		}
+	if n := len(res.Messages); n > 0 {
+		res.DefaultTeamId = res.Messages[n-1].TeamId
 	}
 	return res, nil
 }

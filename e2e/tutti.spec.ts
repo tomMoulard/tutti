@@ -49,7 +49,9 @@ test("a new message from another network does not move a draft", async ({ page, 
   await expectTarget(page, "SMS");
   await field.press("Enter");
   await expect.poll(hub.sent).toEqual(["sms:private"]);
-  // The draft is gone, so the selector follows the last message again.
+  // The draft is gone, but the last message is now the one that just left.
+  await expectTarget(page, "SMS");
+  await hub.call("Receive", { network: "whatsapp", fromAddress: "+33600000001", body: "please" });
   await expectTarget(page, "WhatsApp");
   // The same is true for a target that the user did not touch.
   await field.fill("the quote");
@@ -556,4 +558,28 @@ test("the list folds, and a draft stays when a different page opens", async ({ p
   await button(page, "Open the chat list").click();
   await expect(page.getByLabel("Find a chat")).toBeVisible();
   expect(await hub.sent()).toEqual([]);
+});
+
+test("the next message goes where the last message went", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  const field = page.getByLabel("Message", { exact: true });
+  await expectTarget(page, "WhatsApp");
+  await sendWith(page, "SMS");
+  for (const body of ["one", "two"]) {
+    await field.fill(body);
+    await field.press("Enter");
+    await expect(messages(page).getByText(body, { exact: true })).toBeVisible();
+    await expectTarget(page, "SMS");
+  }
+  // The choice also stays when the user comes back.
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  await expectTarget(page, "SMS");
+  await page.getByRole("button", { name: /^Carol Diaz/ }).click();
+  await expectTarget(page, "Slack");
+  await page.getByRole("button", { name: /^Sam Rivera/ }).click();
+  await expectTarget(page, "SMS");
+  // A new message on a different network moves the selector.
+  await hub.call("Receive", { network: "whatsapp", fromAddress: "+33600000001", body: "And the contract?" });
+  await expectTarget(page, "WhatsApp");
+  await expect.poll(hub.sent).toEqual(["sms:one", "sms:two"]);
 });
