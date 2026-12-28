@@ -533,6 +533,10 @@ func TestFreeTranslation(t *testing.T) {
 			t.Errorf("%q = %v", body, r)
 		}
 	}
+	// A later server can know the language.
+	if Must(translate("czesc unknown", true))(t); last(t, e, personOf(t, e, "Alice")).Translation != nil {
+		t.Error("the hub keeps a translation of an unknown language")
+	}
 	if r := Must(translate("bonjour", false))(t); r.Body != "Free translation of: bonjour" {
 		t.Errorf("translation = %v", r)
 	}

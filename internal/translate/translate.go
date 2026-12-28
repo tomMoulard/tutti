@@ -15,9 +15,11 @@ import (
 	"time"
 )
 
-// codes has the languages that compose.live.yaml loads.
+// codes has the languages that compose.live.yaml loads. The user can select the
+// first ones to read. The others are only for the messages.
 var codes = map[string]string{
 	"English": "en", "French": "fr", "German": "de", "Spanish": "es", "Italian": "it", "Portuguese": "pt", "Dutch": "nl",
+	"Chinese": "zh-Hans", "Japanese": "ja", "Korean": "ko", "Russian": "ru", "Ukrainian": "uk", "Arabic": "ar", "Polish": "pl", "Turkish": "tr",
 }
 
 // The server gives 0 for a language that it does not have, and 45 for a very

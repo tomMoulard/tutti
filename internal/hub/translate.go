@@ -68,8 +68,6 @@ func (h *Hub) translate(ctx context.Context, text, language string, read []strin
 	if h.translator != "" {
 		body, from, err := translate.Translate(ctx, h.translator, text, language)
 		switch {
-		case errors.Is(err, translate.ErrUnknown) && read != nil:
-			return "", nil // A wrong translation is worse than none.
 		case errors.Is(err, translate.ErrUnknown):
 			return "", connect.NewError(connect.CodeFailedPrecondition, err)
 		case err != nil:
@@ -122,6 +120,9 @@ func (h *Hub) autoTranslate(ctx context.Context, s *tuttiv1.Settings, m located)
 		return out, nil
 	}
 	answer, err := h.translate(ctx, m.Body, read[0], read)
+	if errors.Is(err, translate.ErrUnknown) {
+		return out, nil // Not stored, because the server can get this language later.
+	}
 	if err != nil {
 		return nil, err
 	}

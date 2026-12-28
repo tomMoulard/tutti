@@ -19,6 +19,7 @@ func TestTranslate(t *testing.T) {
 	}{
 		"french":       {200, `{"detectedLanguage":{"confidence":90,"language":"fr"},"translatedText":" hello "}`, "English", "hello", "French", ""},
 		"short":        {200, `{"detectedLanguage":{"confidence":45,"language":"en"},"translatedText":"lol"}`, "French", "lol", "English", ""},
+		"chinese":      {200, `{"detectedLanguage":{"confidence":90,"language":"zh-Hans"},"translatedText":"hello"}`, "English", "hello", "Chinese", ""},
 		"unknown":      {200, `{"detectedLanguage":{"confidence":0,"language":"en"},"translatedText":"- Oui"}`, "French", "", "", ErrUnknown.Error()},
 		"no language":  {200, `{}`, "Klingon", "", "", "Klingon"},
 		"not JSON":     {200, `<html>`, "English", "", "", "not valid"},
