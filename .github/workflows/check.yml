@@ -25,7 +25,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          # The bridges need the newest version of Go.
+          go-version-file: bridges/go.mod
           cache-dependency-path: |
             go.sum
             bridges/go.sum
@@ -44,7 +45,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          # The bridges need the newest version of Go.
+          go-version-file: bridges/go.mod
           cache-dependency-path: |
             go.sum
             bridges/go.sum
