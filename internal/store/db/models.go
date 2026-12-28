@@ -121,13 +121,10 @@ type PersonMerge struct {
 }
 
 type Setting struct {
-	OwnerID         string
-	Theme           int32
-	TextSize        int32
-	EnterIsSend     bool
-	AutoLockMinutes int32
-	PassphraseSalt  []byte
-	PassphraseHash  []byte
+	OwnerID        string
+	Options        []byte
+	PassphraseSalt []byte
+	PassphraseHash []byte
 }
 
 type Team struct {

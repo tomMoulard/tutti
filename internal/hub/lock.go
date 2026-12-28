@@ -14,6 +14,8 @@ import (
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/store/db"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // UnlockHeader carries the token of an unlock.
@@ -82,7 +84,8 @@ func (h *Hub) unlocked(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return h.locks.valid(token, time.Duration(s.AutoLockMinutes)*time.Minute), nil
+	options, err := readOptions(s)
+	return h.locks.valid(token, autoLock(options)), err
 }
 
 // chatFlags returns the flags by person ID or team ID.
@@ -191,13 +194,17 @@ func (h *Hub) Unlock(ctx context.Context, r *tuttiv1.UnlockRequest) (*tuttiv1.Un
 	if err := h.checkPassphrase(s, r.Passphrase); err != nil {
 		return nil, err
 	}
+	options, err := readOptions(s)
+	if err != nil {
+		return nil, err
+	}
 	token := rand.Text()
 	h.locks.mu.Lock()
 	defer h.locks.mu.Unlock()
 	if h.locks.tokens == nil {
 		h.locks.tokens = map[string]time.Time{}
 	}
-	h.locks.tokens[token] = time.Now().Add(time.Duration(s.AutoLockMinutes) * time.Minute)
+	h.locks.tokens[token] = time.Now().Add(autoLock(options))
 	return &tuttiv1.UnlockResponse{Token: token}, nil
 }
 
@@ -208,19 +215,42 @@ func (h *Hub) Lock(context.Context, *tuttiv1.LockRequest) (*tuttiv1.LockResponse
 	return &tuttiv1.LockResponse{}, nil
 }
 
+// readOptions ignores an option that a newer version wrote.
+func readOptions(s db.Setting) (*tuttiv1.Settings, error) {
+	out := &tuttiv1.Settings{}
+	err := protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(s.Options, out)
+	return out, err
+}
+
+func autoLock(s *tuttiv1.Settings) time.Duration {
+	return time.Duration(s.AutoLockMinutes) * time.Minute
+}
+
+// unknownChoice returns the name of an enum field with a number that is not
+// in the contract, or an empty string.
+func unknownChoice(s *tuttiv1.Settings) (name string) {
+	s.ProtoReflect().Range(func(f protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if f.Kind() == protoreflect.EnumKind && f.Enum().Values().ByNumber(v.Enum()) == nil {
+			name = string(f.Name())
+		}
+		return name == ""
+	})
+	return name
+}
+
 // GetSettings implements the API.
 func (h *Hub) GetSettings(ctx context.Context, _ *tuttiv1.GetSettingsRequest) (*tuttiv1.GetSettingsResponse, error) {
 	s, err := h.q.GetSettings(ctx, ownerID)
 	if err != nil {
 		return nil, err
 	}
+	options, err := readOptions(s)
+	if err != nil {
+		return nil, err
+	}
 	unlocked, err := h.unlocked(ctx)
 	return &tuttiv1.GetSettingsResponse{
-		Settings: &tuttiv1.Settings{
-			Theme: tuttiv1.Theme(s.Theme), TextSize: tuttiv1.TextSize(s.TextSize),
-			EnterIsSend: s.EnterIsSend, AutoLockMinutes: s.AutoLockMinutes,
-		},
-		HasPassphrase: s.PassphraseHash != nil, Unlocked: unlocked,
+		Settings: options, HasPassphrase: s.PassphraseHash != nil, Unlocked: unlocked,
 	}, err
 }
 
@@ -230,13 +260,22 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 	if s == nil || s.AutoLockMinutes < 1 || s.AutoLockMinutes > 60 {
 		return nil, invalid("the auto-lock time must be 1 to 60 minutes")
 	}
-	if tuttiv1.Theme_name[int32(s.Theme)] == "" || tuttiv1.TextSize_name[int32(s.TextSize)] == "" {
-		return nil, invalid("unknown theme or text size")
+	if name := unknownChoice(s); name != "" {
+		return nil, invalid("unknown value for %s", name)
 	}
-	err := h.q.UpdateSettings(ctx, db.UpdateSettingsParams{
-		OwnerID: ownerID, Theme: int32(s.Theme), TextSize: int32(s.TextSize),
-		EnterIsSend: s.EnterIsSend, AutoLockMinutes: s.AutoLockMinutes,
-	})
+	if len(s.Shortcuts) > 200 {
+		return nil, invalid("there are too many shortcuts")
+	}
+	for action, keys := range s.Shortcuts {
+		if action == "" || len(action) > 64 || len(keys) > 32 {
+			return nil, invalid("a shortcut has a name or keys that are too long")
+		}
+	}
+	options, err := protojson.Marshal(s)
+	if err != nil {
+		return nil, err
+	}
+	err = h.q.UpdateSettings(ctx, db.UpdateSettingsParams{OwnerID: ownerID, Options: options})
 	h.bus.directory()
 	return &tuttiv1.UpdateSettingsResponse{}, err
 }

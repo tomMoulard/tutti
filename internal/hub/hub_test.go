@@ -19,6 +19,7 @@ import (
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
+	"google.golang.org/protobuf/proto"
 )
 
 func wantCode(t *testing.T, err error, code connect.Code) {
@@ -648,6 +649,41 @@ func TestSettingsAndFlags(t *testing.T) {
 	}
 	_, err := e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: &v1.Settings{AutoLockMinutes: 0}})
 	wantCode(t, err, connect.CodeInvalidArgument)
+}
+
+func TestPowerSettings(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	get := func() *v1.Settings { return Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings }
+	want := get()
+	if !want.EnterIsSend || want.AutoLockMinutes != 5 {
+		t.Errorf("defaults = %v", want)
+	}
+	want.EnterIsSend = false
+	want.Density = v1.Density_DENSITY_COMPACT
+	want.HidePreviews = true
+	want.ChatSwipeLeft = v1.ChatAction_CHAT_ACTION_HIDE
+	want.MessageDoubleTap = v1.MessageAction_MESSAGE_ACTION_TOPIC
+	want.ComposerSwipe = true
+	want.Shortcuts = map[string]string{"palette": "mod+p", "call": ""}
+	Must(e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: want}))(t)
+	if got := get(); !proto.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	for name, change := range map[string]func(*v1.Settings){
+		"unknown gesture": func(s *v1.Settings) { s.ChatSwipeRight = 99 },
+		"long keys":       func(s *v1.Settings) { s.Shortcuts["palette"] = strings.Repeat("x", 33) },
+	} {
+		s := proto.CloneOf(want)
+		change(s)
+		if _, err := e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s}); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if got := get(); !proto.Equal(got, want) {
+		t.Errorf("a refused change is saved: %v", got)
+	}
 }
 
 func TestSubscribe(t *testing.T) {

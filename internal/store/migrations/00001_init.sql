@@ -171,10 +171,8 @@ CREATE INDEX call_active ON call (owner_id) WHERE state IN ('ringing', 'connecte
 
 CREATE TABLE settings (
     owner_id          text PRIMARY KEY REFERENCES owner (id),
-    theme             integer NOT NULL DEFAULT 0,
-    text_size         integer NOT NULL DEFAULT 0,
-    enter_is_send     boolean NOT NULL DEFAULT true,
-    auto_lock_minutes integer NOT NULL DEFAULT 5 CHECK (auto_lock_minutes BETWEEN 1 AND 60),
+    -- The Settings message of the API as JSON. A new option needs no migration.
+    options           jsonb NOT NULL DEFAULT '{"enterIsSend": true, "autoLockMinutes": 5}',
     -- Argon2id. NULL until the owner sets a passphrase.
     passphrase_salt   bytea,
     passphrase_hash   bytea

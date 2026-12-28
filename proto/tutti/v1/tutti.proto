@@ -200,12 +200,52 @@ enum TextSize {
   TEXT_SIZE_SMALL = 1;
   TEXT_SIZE_LARGE = 2;
 }
+enum Density {
+  // Comfortable.
+  DENSITY_UNSPECIFIED = 0;
+  DENSITY_COMPACT = 1;
+}
+// What a gesture on a chat in the list does.
+enum ChatAction {
+  // The default of the gesture.
+  CHAT_ACTION_UNSPECIFIED = 0;
+  CHAT_ACTION_NONE = 1;
+  CHAT_ACTION_PIN = 2;
+  CHAT_ACTION_ARCHIVE = 3;
+  CHAT_ACTION_HIDE = 4;
+}
+// What a gesture on a message does.
+enum MessageAction {
+  // The default of the gesture.
+  MESSAGE_ACTION_UNSPECIFIED = 0;
+  MESSAGE_ACTION_NONE = 1;
+  // Puts the text in the composer as a quote.
+  MESSAGE_ACTION_QUOTE = 2;
+  MESSAGE_ACTION_COPY = 3;
+  MESSAGE_ACTION_TOPIC = 4;
+}
 message Settings {
   Theme theme = 1;
   TextSize text_size = 2;
   bool enter_is_send = 3;
   // Hidden chats lock again after this time without activity. 1 to 60.
   int32 auto_lock_minutes = 4;
+  Density density = 5;
+  // Shows the networks in the chat list in place of the last message.
+  bool hide_previews = 6;
+  // Default: pin.
+  ChatAction chat_swipe_right = 7;
+  // Default: archive.
+  ChatAction chat_swipe_left = 8;
+  // Default: quote.
+  MessageAction message_swipe = 9;
+  // Default: copy.
+  MessageAction message_double_tap = 10;
+  // A swipe on the composer selects the next network.
+  bool composer_swipe = 11;
+  // The keys of each action that differ from the default, for example
+  // "palette": "mod+k". An empty text turns the shortcut off.
+  map<string, string> shortcuts = 12;
 }
 message GetSettingsRequest {}
 message GetSettingsResponse {

@@ -19,7 +19,7 @@ func (q *Queries) CreateSettings(ctx context.Context, ownerID string) error {
 }
 
 const getSettings = `-- name: GetSettings :one
-SELECT owner_id, theme, text_size, enter_is_send, auto_lock_minutes, passphrase_salt, passphrase_hash FROM settings WHERE owner_id = $1
+SELECT owner_id, options, passphrase_salt, passphrase_hash FROM settings WHERE owner_id = $1
 `
 
 func (q *Queries) GetSettings(ctx context.Context, ownerID string) (Setting, error) {
@@ -27,10 +27,7 @@ func (q *Queries) GetSettings(ctx context.Context, ownerID string) (Setting, err
 	var i Setting
 	err := row.Scan(
 		&i.OwnerID,
-		&i.Theme,
-		&i.TextSize,
-		&i.EnterIsSend,
-		&i.AutoLockMinutes,
+		&i.Options,
 		&i.PassphraseSalt,
 		&i.PassphraseHash,
 	)
@@ -108,25 +105,15 @@ func (q *Queries) SetPassphrase(ctx context.Context, arg SetPassphraseParams) er
 }
 
 const updateSettings = `-- name: UpdateSettings :exec
-UPDATE settings SET theme = $2, text_size = $3, enter_is_send = $4, auto_lock_minutes = $5
-WHERE owner_id = $1
+UPDATE settings SET options = $2 WHERE owner_id = $1
 `
 
 type UpdateSettingsParams struct {
-	OwnerID         string
-	Theme           int32
-	TextSize        int32
-	EnterIsSend     bool
-	AutoLockMinutes int32
+	OwnerID string
+	Options []byte
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) error {
-	_, err := q.db.Exec(ctx, updateSettings,
-		arg.OwnerID,
-		arg.Theme,
-		arg.TextSize,
-		arg.EnterIsSend,
-		arg.AutoLockMinutes,
-	)
+	_, err := q.db.Exec(ctx, updateSettings, arg.OwnerID, arg.Options)
 	return err
 }

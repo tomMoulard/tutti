@@ -5,8 +5,7 @@ INSERT INTO settings (owner_id) VALUES ($1) ON CONFLICT DO NOTHING;
 SELECT * FROM settings WHERE owner_id = $1;
 
 -- name: UpdateSettings :exec
-UPDATE settings SET theme = $2, text_size = $3, enter_is_send = $4, auto_lock_minutes = $5
-WHERE owner_id = $1;
+UPDATE settings SET options = $2 WHERE owner_id = $1;
 
 -- name: SetPassphrase :exec
 UPDATE settings SET passphrase_salt = $2, passphrase_hash = $3 WHERE owner_id = $1;
