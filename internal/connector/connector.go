@@ -13,6 +13,10 @@ import (
 // ErrUnsupported is the error for an operation that Capabilities excludes.
 var ErrUnsupported = errors.New("the network does not support this operation")
 
+// ErrLogin is the error when the network refuses the login. The hub does not
+// try again, because many wrong logins can block the account.
+var ErrLogin = errors.New("the network refused the login")
+
 // Capabilities declares what a connector can do.
 type Capabilities struct {
 	Groups bool // CreateGroup works.
@@ -42,8 +46,10 @@ type Connector interface {
 	Network() string
 	Capabilities() Capabilities
 
-	// Run delivers events to sink until ctx ends. If sink returns an error, the
-	// connector must deliver the same event again, so sink is idempotent.
+	// Run delivers events to sink until ctx ends or the connection fails. The
+	// first event is Connected. After a failure, the hub calls Run again. If
+	// sink returns an error, the connector must deliver the same event again, so
+	// sink is idempotent.
 	Run(ctx context.Context, sink Sink) error
 
 	// OpenDirect returns the ID of the direct conversation with an address. The
@@ -67,9 +73,12 @@ type Connector interface {
 // Sink receives the events of a connector.
 type Sink func(ctx context.Context, e Event) error
 
-// Event is one of MessageReceived, MessageEdited, MessageDeleted, CallReceived,
+// Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted, CallReceived,
 // or CallChanged.
 type Event interface{ event() }
+
+// Connected tells that the login succeeded.
+type Connected struct{}
 
 // Conversation describes where a message is.
 type Conversation struct {
@@ -120,6 +129,7 @@ type CallChanged struct {
 	At     time.Time
 }
 
+func (Connected) event()       {}
 func (MessageReceived) event() {}
 func (MessageEdited) event()   {}
 func (MessageDeleted) event()  {}

@@ -21,6 +21,7 @@ import (
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
@@ -30,7 +31,9 @@ const ownerID = "me"
 
 // Config is the input of New.
 type Config struct {
-	Pool       *pgxpool.Pool
+	Pool *pgxpool.Pool
+	// Connectors are simulated networks. With them, the hub connects no real
+	// account, so that example data never mixes with real people.
 	Connectors []connector.Connector
 	OwnerName  string
 	Secrets    *secret.Box
@@ -38,16 +41,15 @@ type Config struct {
 
 // Hub implements tuttiv1connect.TuttiServiceHandler.
 type Hub struct {
-	pool       *pgxpool.Pool
-	q          *db.Queries
-	jobs       *river.Client[pgx.Tx]
-	connectors map[string]connector.Connector
-	order      []string // Networks in display order.
-	accounts   map[string]string
-	ownerName  string
-	secrets    *secret.Box
-	bus        bus
-	locks      locks
+	pool      *pgxpool.Pool
+	q         *db.Queries
+	jobs      *river.Client[pgx.Tx]
+	simulated bool
+	links     links
+	ownerName string
+	secrets   *secret.Box
+	bus       bus
+	locks     locks
 
 	// groupMu stops the discovery of a group while CreateTeam creates it.
 	groupMu sync.Mutex
@@ -59,7 +61,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerName: cfg.OwnerName, secrets: cfg.Secrets,
-		connectors: map[string]connector.Connector{}, accounts: map[string]string{},
+		simulated: len(cfg.Connectors) > 0,
 	}
 	if err := h.q.UpsertOwner(ctx, db.UpsertOwnerParams{ID: ownerID, Name: cfg.OwnerName}); err != nil {
 		return nil, err
@@ -68,17 +70,20 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		return nil, err
 	}
 	queues := map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}}
-	for _, c := range cfg.Connectors {
-		n := c.Network()
-		account, err := h.q.UpsertAccount(ctx, db.UpsertAccountParams{ID: newID(), OwnerID: ownerID, Network: n})
-		if err != nil {
-			return nil, err
-		}
-		h.connectors[n], h.accounts[n] = c, account.ID
-		h.order = append(h.order, n)
+	for _, n := range core.Networks {
 		// One worker per network keeps the messages in order. A slow network
 		// does not block the others.
-		queues[sendQueue(n)] = river.QueueConfig{MaxWorkers: 1}
+		queues[sendQueue(n.ID)] = river.QueueConfig{MaxWorkers: 1}
+	}
+	for _, c := range cfg.Connectors {
+		if err := h.attach(ctx, c, "", nil); err != nil {
+			return nil, err
+		}
+	}
+	if !h.simulated {
+		if err := h.attachSaved(ctx); err != nil {
+			return nil, err
+		}
 	}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &sendWorker{hub: h})
@@ -118,21 +123,10 @@ func (h *Hub) run(ctx context.Context) error {
 		return err
 	}
 	g, ctx := errgroup.WithContext(ctx)
-	for _, c := range h.connectors {
-		g.Go(func() error {
-			err := c.Run(ctx, func(ctx context.Context, e connector.Event) error {
-				err := h.ingest(ctx, c.Network(), e)
-				if err != nil && ctx.Err() == nil {
-					slog.Warn("event refused, the connector sends it again", "network", c.Network(), "error", err)
-				}
-				return err
-			})
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("connector %s stopped: %w", c.Network(), err)
-		})
-	}
+	g.Go(func() error {
+		h.links.run(ctx, h)
+		return nil
+	})
 	g.Go(func() error {
 		<-ctx.Done()
 		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -150,16 +144,19 @@ func (h *Hub) inTx(ctx context.Context, fn func(tx pgx.Tx, q *db.Queries) error)
 }
 
 func (h *Hub) connector(network string) (connector.Connector, error) {
-	c, ok := h.connectors[network]
-	if !ok {
-		return nil, invalid("the network %q is not connected", network)
+	l := h.links.get(network)
+	if l == nil {
+		if _, ok := core.FindNetwork(network); !ok {
+			return nil, invalid("unknown network %q", network)
+		}
+		return nil, precondition("%s is not connected: connect it in the settings", core.Label(network))
 	}
-	return c, nil
+	return l.connector, nil
 }
 
 func (h *Hub) hasGroups(network string) bool {
-	c, ok := h.connectors[network]
-	return ok && c.Capabilities().Groups
+	l := h.links.get(network)
+	return l != nil && l.connector.Capabilities().Groups
 }
 
 func newID() string { return uuid.Must(uuid.NewV7()).String() }

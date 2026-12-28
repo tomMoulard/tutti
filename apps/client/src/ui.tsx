@@ -269,10 +269,21 @@ export function Segments<V>(props: {
   options: { label: string; value: V }[];
   value: V;
   onChange: (v: V) => void;
+  /** Uses more lines when the options do not fit on one. */
+  wrap?: boolean;
 }) {
   const t = useTheme();
   return (
-    <View style={{ flexDirection: "row", backgroundColor: t.raised, borderRadius: 12, padding: 3, gap: 2 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: props.wrap ? "wrap" : "nowrap",
+        backgroundColor: t.raised,
+        borderRadius: 12,
+        padding: 3,
+        gap: 2,
+      }}
+    >
       {props.options.map((o) => {
         const on = o.value === props.value;
         return (
@@ -283,9 +294,12 @@ export function Segments<V>(props: {
             aria-pressed={on}
             onPress={() => props.onChange(o.value)}
             style={({ pressed }) => ({
-              flex: 1,
+              flexGrow: 1,
+              flexShrink: props.wrap ? 0 : 1,
+              flexBasis: props.wrap ? "auto" : 0,
+              minWidth: 0,
               minHeight: 34,
-              paddingHorizontal: 2,
+              paddingHorizontal: props.wrap ? 12 : 2,
               borderRadius: 9,
               alignItems: "center",
               justifyContent: "center",

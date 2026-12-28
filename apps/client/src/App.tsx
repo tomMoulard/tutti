@@ -35,7 +35,7 @@ import { SettingsSheet } from "./Settings";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { fonts, installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { whenShort } from "./time";
-import { Avatar, ErrorText, Field, Glyph, IconButton, ListRow, Mark, T } from "./ui";
+import { Avatar, Button, ErrorText, Field, Glyph, IconButton, ListRow, Mark, T } from "./ui";
 
 const noSettings = create(SettingsSchema);
 
@@ -112,13 +112,13 @@ const chatKey = (c: Chat) => `${c.target.case}/${c.target.value}`;
 function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) {
   const { settings } = props;
   const wide = useWindowDimensions().width >= 820;
-  const { data: networks } = useLive("networks", [], () => api.listNetworks({}));
+  const { data: networks } = useLive("networks", [ChangeKind.ACCOUNT], () => api.listNetworks({}));
   const { data: topics } = useLive("topics", [ChangeKind.DIRECTORY], () => api.listTopics({}));
   const { data: chats, error } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () =>
     api.listChats({}),
   );
   const [selected, setSelected] = useState<Chat["target"]>();
-  const [sheet, setSheet] = useState<"team" | "settings" | "palette">();
+  const [sheet, setSheet] = useState<"team" | "settings" | "accounts" | "palette">();
   const nets = networks?.networks ?? [];
   const chat = chats?.chats.find(
     (c) => c.target.case === selected?.case && c.target.value === selected?.value,
@@ -177,6 +177,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
             onNewTeam={() => setSheet("team")}
             onSettings={() => setSheet("settings")}
             onPalette={() => setSheet("palette")}
+            onConnect={networks && nets.length === 0 ? () => setSheet("accounts") : undefined}
           />
         )}
         {(wide || open) && (
@@ -204,8 +205,13 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
           }}
         />
       )}
-      {sheet === "settings" && (
-        <SettingsSheet current={settings} actions={actions} onClose={() => setSheet(undefined)} />
+      {(sheet === "settings" || sheet === "accounts") && (
+        <SettingsSheet
+          current={settings}
+          actions={actions}
+          tab={sheet === "accounts" ? "accounts" : "look"}
+          onClose={() => setSheet(undefined)}
+        />
       )}
       {sheet === "palette" && (
         <Palette
@@ -231,6 +237,8 @@ function ChatList(props: {
   onNewTeam: () => void;
   onSettings: () => void;
   onPalette: () => void;
+  /** Set when no network is connected. */
+  onConnect?: () => void;
 }) {
   const t = useTheme();
   const [search, setSearch] = useState("");
@@ -302,8 +310,17 @@ function ChatList(props: {
           ))}
         </View>
         {shown.length === 0 && (
-          <View style={{ padding: 24, alignItems: "center" }}>
-            <T muted>{text ? "No chat has this name." : "No chats here."}</T>
+          <View style={{ padding: 24, alignItems: "center", gap: 14 }}>
+            <T muted style={{ textAlign: "center" }}>
+              {text
+                ? "No chat has this name."
+                : props.onConnect
+                  ? "Connect an account to see your chats."
+                  : "No chats here."}
+            </T>
+            {props.onConnect && !text && (
+              <Button kind="solid" label="Connect an account" onPress={props.onConnect} />
+            )}
           </View>
         )}
       </ScrollView>

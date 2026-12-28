@@ -697,7 +697,11 @@ func TestSubscribe(t *testing.T) {
 		t.Fatalf("first event = %v, %v", stream.Msg(), stream.Err())
 	}
 	bob := e.Receive("sms", "+33600000003", "Bob", "hi")
-	if !stream.Receive() || stream.Msg().PersonId != bob {
+	ok := stream.Receive()
+	for ok && stream.Msg().Kind == v1.ChangeKind_CHANGE_KIND_ACCOUNT { // The networks start at the same time.
+		ok = stream.Receive()
+	}
+	if !ok || stream.Msg().PersonId != bob {
 		t.Errorf("event = %v, %v", stream.Msg(), stream.Err())
 	}
 }

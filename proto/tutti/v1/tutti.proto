@@ -10,6 +10,12 @@ option go_package = "github.com/tomMoulard/tutti/gen/tutti/v1;tuttiv1";
 // TuttiService is the only API that clients use. No client talks to a network.
 service TuttiService {
   rpc ListNetworks(ListNetworksRequest) returns (ListNetworksResponse);
+  // ListAccounts gives the login state of each network that Tutti knows.
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  // ConnectAccount logs in, then stores the login encrypted.
+  rpc ConnectAccount(ConnectAccountRequest) returns (ConnectAccountResponse);
+  // DisconnectAccount deletes the login. The messages stay in Tutti.
+  rpc DisconnectAccount(DisconnectAccountRequest) returns (DisconnectAccountResponse);
   rpc ListChats(ListChatsRequest) returns (ListChatsResponse);
 
   rpc GetPersonChat(GetPersonChatRequest) returns (GetPersonChatResponse);
@@ -151,6 +157,55 @@ message ListNetworksRequest {}
 message ListNetworksResponse {
   repeated Network networks = 1;
 }
+
+enum AccountState {
+  ACCOUNT_STATE_UNSPECIFIED = 0;
+  // Tutti cannot connect this network yet.
+  ACCOUNT_STATE_UNAVAILABLE = 1;
+  ACCOUNT_STATE_DISCONNECTED = 2;
+  ACCOUNT_STATE_CONNECTING = 3;
+  ACCOUNT_STATE_CONNECTED = 4;
+  // See error. Tutti tries again, except after a refused login.
+  ACCOUNT_STATE_FAILED = 5;
+}
+
+message Account {
+  string network = 1;
+  string label = 2;
+  AccountState state = 3;
+  // Your own address on the network.
+  string address = 4;
+  string error = 5;
+  bool simulated = 6;
+}
+
+message ListAccountsRequest {}
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+}
+
+message EmailLogin {
+  string address = 1;
+  // Many providers need an app password. No method returns it.
+  string password = 2;
+  // "host" or "host:port". Empty when Tutti knows the provider.
+  string imap_server = 3;
+  string smtp_server = 4;
+  // The sender name that other people see. Optional.
+  string name = 5;
+}
+
+message ConnectAccountRequest {
+  oneof login {
+    EmailLogin email = 1;
+  }
+}
+message ConnectAccountResponse {}
+
+message DisconnectAccountRequest {
+  string network = 1;
+}
+message DisconnectAccountResponse {}
 
 message Chat {
   oneof target {
@@ -646,6 +701,8 @@ enum ChangeKind {
   CHANGE_KIND_DIRECTORY = 3;
   CHANGE_KIND_CALL = 4;
   CHANGE_KIND_WORKFLOW = 5;
+  // A network connected, disconnected, or failed.
+  CHANGE_KIND_ACCOUNT = 6;
 }
 message SubscribeRequest {}
 message SubscribeResponse {

@@ -1,0 +1,18 @@
+# The database for real accounts. It is a separate project, so a reset of the
+# development data does not touch it. It keeps the safe defaults of Postgres.
+name: tutti-live
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tutti
+      POSTGRES_PASSWORD: tutti
+    ports: ["127.0.0.1:55434:5432"]
+    healthcheck:
+      test: [CMD, pg_isready, -U, tutti, -h, 127.0.0.1]
+      interval: 1s
+      retries: 30
+    volumes: [postgres:/var/lib/postgresql/data]
+volumes:
+  postgres:

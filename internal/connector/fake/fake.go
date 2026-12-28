@@ -105,6 +105,9 @@ func (n *Network) Capabilities() connector.Capabilities { return n.caps }
 
 // Run implements connector.Connector.
 func (n *Network) Run(ctx context.Context, sink connector.Sink) error {
+	if err := sink(ctx, connector.Connected{}); err != nil {
+		return err
+	}
 	for {
 		select {
 		case <-ctx.Done():

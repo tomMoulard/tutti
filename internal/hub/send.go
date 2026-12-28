@@ -99,7 +99,7 @@ func (h *Hub) openDirect(ctx context.Context, q *db.Queries, c connector.Connect
 		return db.Conversation{}, connect.NewError(connect.CodeUnavailable, err)
 	}
 	return q.UpsertConversation(ctx, db.UpsertConversationParams{
-		ID: newID(), OwnerID: ownerID, AccountID: h.accounts[c.Network()], Network: c.Network(),
+		ID: newID(), OwnerID: ownerID, AccountID: h.links.account(c.Network()), Network: c.Network(),
 		ExternalID: externalID, IdentityID: &identity.ID,
 	})
 }

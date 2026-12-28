@@ -12,6 +12,7 @@ type Account struct {
 	ID      string
 	OwnerID string
 	Network string
+	Login   []byte
 }
 
 type Call struct {

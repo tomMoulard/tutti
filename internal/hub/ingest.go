@@ -18,6 +18,8 @@ import (
 // deliver the event again.
 func (h *Hub) ingest(ctx context.Context, network string, e connector.Event) error {
 	switch e := e.(type) {
+	case connector.Connected:
+		return nil // The link handles it.
 	case connector.MessageReceived:
 		return h.ingestMessage(ctx, network, e)
 	case connector.MessageEdited:
@@ -218,7 +220,7 @@ func (h *Hub) findConversation(ctx context.Context, q *db.Queries, network strin
 		identityID = &peer.ID
 	}
 	conv, err := q.UpsertConversation(ctx, db.UpsertConversationParams{
-		ID: newID(), OwnerID: ownerID, AccountID: h.accounts[network], Network: network,
+		ID: newID(), OwnerID: ownerID, AccountID: h.links.account(network), Network: network,
 		ExternalID: c.ID, IdentityID: identityID,
 	})
 	return conv, peer, err

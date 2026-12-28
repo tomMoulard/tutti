@@ -20,7 +20,11 @@ func (h *Hub) callOptions(p *tuttiv1.Person) []*tuttiv1.CallOption {
 	var out []*tuttiv1.CallOption
 	for _, network := range h.personNetworks(p) {
 		info, _ := core.FindNetwork(network)
-		o := &tuttiv1.CallOption{Network: network, Label: info.CallLabel, InApp: h.connectors[network].Capabilities().Calls}
+		c, err := h.connector(network)
+		if err != nil {
+			continue // It disconnected just now.
+		}
+		o := &tuttiv1.CallOption{Network: network, Label: info.CallLabel, InApp: c.Capabilities().Calls}
 		if !o.InApp {
 			i := slices.IndexFunc(p.Identities, func(i *tuttiv1.Identity) bool { return i.Network == network })
 			o.HandoffUrl = info.HandoffURL(p.Identities[i].Address)

@@ -33,17 +33,28 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-/** Gives each test its own hub, with the example data and simulated networks. */
-export const test = base.extend<{ hub: Hub }>({
+/** Starts the simulated mail server, for a hub with real accounts. */
+export async function startMailServer() {
+  const server = spawn(resolve(root, "bin/mailserver"), { stdio: ["ignore", "pipe", "inherit"] });
+  const [line] = await once(server.stdout, "data");
+  const login: { address: string; password: string; imap: string; smtp: string } = JSON.parse(String(line));
+  return { ...login, stop: () => server.kill("SIGTERM") };
+}
+
+/**
+ * Gives each test its own hub, with the example data and simulated networks.
+ * With simulated: false, the hub is empty and accepts real accounts.
+ */
+export const test = base.extend<{ hub: Hub; simulated: boolean }>({
+  simulated: [true, { option: true }],
   // Automatic, so that a test with only a page also has a hub.
   hub: [
-    async ({ page }, use, info) => {
+    async ({ page, simulated }, use, info) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
       const addr = `127.0.0.1:${await freePort()}`;
       const args = [
-        "-fake",
-        "-seed",
+        ...(simulated ? ["-fake", "-seed"] : []),
         "-owner",
         "Tom",
         "-answer-after",
@@ -83,10 +94,15 @@ export const test = base.extend<{ hub: Hub }>({
         ((await call("ListSent")).messages ?? []).map((m: Json) => `${m.network}:${m.body}`);
       try {
         await expect
-          .poll(async () => (await call("ListChats").catch(() => ({ chats: [] }))).chats?.length ?? 0, {
-            timeout: 15_000,
-          })
-          .toBe(12);
+          .poll(
+            async () =>
+              call("ListChats").then(
+                (r) => r.chats?.length ?? 0,
+                () => -1,
+              ),
+            { timeout: 15_000 },
+          )
+          .toBe(simulated ? 12 : 0);
         await page.goto(url);
         await use({ url, call, sent });
       } finally {

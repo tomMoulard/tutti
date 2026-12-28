@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,10 +32,39 @@ type Env struct {
 	Pool *pgxpool.Pool
 	URL  string
 	t    *testing.T
+	stop func()
 }
 
-// Start starts a hub that stops at the end of the test.
+// Start starts a hub with simulated networks. It stops at the end of the test.
 func Start(t *testing.T) *Env {
+	t.Helper()
+	nets, log := fake.Defaults(20 * time.Millisecond)
+	e := &Env{Nets: map[string]*fake.Network{}, Pool: database(t), t: t}
+	var connectors []connector.Connector
+	for _, n := range nets {
+		e.Nets[n.Network()] = n
+		connectors = append(connectors, n)
+	}
+	e.run(connectors, hub.NewFakeService(nets, log))
+	return e
+}
+
+// StartReal starts a hub without networks, as for a new user.
+func StartReal(t *testing.T) *Env {
+	t.Helper()
+	e := &Env{Pool: database(t), t: t}
+	e.run(nil, nil)
+	return e
+}
+
+// Restart stops a hub of StartReal and starts it again with the same database.
+func (e *Env) Restart() {
+	e.t.Helper()
+	e.stop()
+	e.run(nil, nil)
+}
+
+func database(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	admin := os.Getenv("TUTTI_TEST_DATABASE_URL")
 	if admin == "" {
@@ -59,37 +89,36 @@ func Start(t *testing.T) *Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+	return pool
+}
 
-	nets, log := fake.Defaults(20 * time.Millisecond)
-	e := &Env{Nets: map[string]*fake.Network{}, Pool: pool, t: t}
-	var connectors []connector.Connector
-	for _, n := range nets {
-		e.Nets[n.Network()] = n
-		connectors = append(connectors, n)
-	}
+func (e *Env) run(connectors []connector.Connector, service *hub.FakeService) {
+	e.t.Helper()
+	ctx := context.Background()
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {
-		t.Fatal(err)
+		e.t.Fatal(err)
 	}
-	h, err := hub.New(ctx, hub.Config{Pool: pool, Connectors: connectors, OwnerName: "Tom", Secrets: box})
+	h, err := hub.New(ctx, hub.Config{Pool: e.Pool, Connectors: connectors, OwnerName: "Tom", Secrets: box})
 	if err != nil {
-		t.Fatal(err)
+		e.t.Fatal(err)
 	}
-	runCtx, stop := context.WithCancel(ctx)
+	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- h.Run(runCtx) }()
-	t.Cleanup(func() {
-		stop()
+	server := httptest.NewServer(hub.Handler(h, service, ""))
+	e.stop = sync.OnceFunc(func() {
+		server.CloseClientConnections()
+		server.Close()
+		cancel()
 		if err := <-done; err != nil {
-			t.Errorf("hub: %v", err)
+			e.t.Errorf("hub: %v", err)
 		}
 	})
-	server := httptest.NewServer(hub.Handler(h, hub.NewFakeService(nets, log), ""))
-	t.Cleanup(func() { server.CloseClientConnections(); server.Close() })
+	e.t.Cleanup(e.stop)
 	e.URL = server.URL
 	e.TuttiServiceClient = tuttiv1connect.NewTuttiServiceClient(server.Client(), server.URL)
 	e.Fake = tuttiv1connect.NewFakeServiceClient(server.Client(), server.URL)
-	return e
 }
 
 // Eventually waits until check returns true.

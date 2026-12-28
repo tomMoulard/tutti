@@ -1,11 +1,11 @@
 # Steps that need a human
 
-An agent cannot do these steps. No step is necessary for milestone 1.
+An agent cannot do these steps. The simulated networks need no step.
 
 | Milestone | Step |
 |---|---|
 | 2 | Create a Telegram API ID at my.telegram.org. |
-| 2 | Create an app password for each email account. |
+| 2 | Create an app password for each email account, then connect the account in the settings. |
 | 2 | Scan the QR code to link WhatsApp and Google Messages. |
 | 3 | Create an account at a telephony provider and buy a number. |
 | 4 | Join the Apple Developer Program and create the signing certificates. |

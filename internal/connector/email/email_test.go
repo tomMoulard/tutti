@@ -1,0 +1,220 @@
+package email
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+	"github.com/tomMoulard/tutti/internal/connector/email/mailtest"
+)
+
+func start(t *testing.T) (*mailtest.Server, Login) {
+	t.Helper()
+	s, err := mailtest.Start("me@example.com", "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	l, err := Prepare(t.Context(), Login{Address: "Me@Example.com", Password: "right", Name: "Tom", IMAP: s.IMAP, SMTP: s.SMTP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, l
+}
+
+// listen runs a connector and returns its messages.
+func listen(t *testing.T, c *Connector) func() connector.MessageReceived {
+	t.Helper()
+	c.interval = 200 * time.Millisecond
+	ctx, stop := context.WithCancel(t.Context())
+	events, done := make(chan connector.MessageReceived, 64), make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = c.Run(ctx, func(_ context.Context, e connector.Event) error {
+			if m, ok := e.(connector.MessageReceived); ok {
+				events <- m
+			}
+			return nil
+		})
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	return func() connector.MessageReceived {
+		t.Helper()
+		select {
+		case m := <-events:
+			return m
+		case <-time.After(10 * time.Second):
+			t.Fatal("no message")
+			return connector.MessageReceived{}
+		}
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestContract(t *testing.T) {
+	_, l := start(t)
+	contracttest.Run(t, New(l), "alice@example.com")
+}
+
+func TestCheck(t *testing.T) {
+	_, l := start(t)
+	must(t, Check(t.Context(), l))
+	l.Password = "wrong"
+	if err := Check(t.Context(), l); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("error = %v, want ErrLogin", err)
+	}
+	if err := New(l).Run(t.Context(), func(context.Context, connector.Event) error { return nil }); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("Run error = %v, want ErrLogin", err)
+	}
+}
+
+func TestReceive(t *testing.T) {
+	s, l := start(t)
+	must(t, s.Receive("Sam Rivera <Sam@Example.com>", "Lunch", "Are you free?", ""))
+	next := listen(t, New(l))
+	m := next()
+	if m.Sender == nil || m.Sender.Name != "Sam Rivera" || m.Conversation.ID != "direct:sam@example.com" || m.Body != "Lunch\n\nAre you free?" {
+		t.Errorf("message = %+v", m)
+	}
+	// This mail arrives while the connector waits.
+	must(t, s.Receive("Sam Rivera <sam@example.com>", "Re: Lunch", "Friday?\n\nOn Monday, me wrote:\n> hello", "x@y"))
+	if m := next(); m.Body != "Friday?" {
+		t.Errorf("body = %q", m.Body)
+	}
+}
+
+func TestSendAnswersTheLastMail(t *testing.T) {
+	s, l := start(t)
+	must(t, s.Receive("sam@example.com", "Déjeuner", "Hi", ""))
+	c := New(l)
+	next := listen(t, c)
+	first := next()
+	id, err := c.Send(t.Context(), connector.Outgoing{Ref: "r1", ConversationID: "direct:sam@example.com", Body: "Yes, à midi\nTom"})
+	must(t, err)
+	if echo := next(); echo.Sender != nil || echo.Ref != "r1" || echo.ExternalID != id || echo.Body != "Yes, à midi\nTom" {
+		t.Errorf("echo = %+v", echo)
+	}
+	sent := s.Sent()
+	if len(sent) != 1 || strings.Join(sent[0].To, ",") != "sam@example.com" {
+		t.Fatalf("sent = %+v", sent)
+	}
+	for _, want := range []string{"In-Reply-To: <" + first.ExternalID + ">", "From: \"Tom\" <me@example.com>", "Subject: Re: =?utf-8?q?D=C3=A9jeuner?="} {
+		if !strings.Contains(sent[0].Raw, want) && !strings.Contains(sent[0].Raw, strings.ReplaceAll(want, "Re: =?utf-8?q?", "=?utf-8?q?Re:_")) {
+			t.Errorf("no %q in:\n%s", want, sent[0].Raw)
+		}
+	}
+}
+
+func TestRefusedMailFails(t *testing.T) {
+	s, l := start(t)
+	c := New(l)
+	listen(t, c)
+	s.Refuse(errors.New("no such person"))
+	_, err := c.Send(t.Context(), connector.Outgoing{Ref: "r1", ConversationID: "direct:sam@example.com", Body: "Hi"})
+	if err == nil || !strings.Contains(err.Error(), "no such person") {
+		t.Errorf("error = %v", err)
+	}
+	if len(s.Sent()) != 0 {
+		t.Error("the mail left")
+	}
+}
+
+func TestGroup(t *testing.T) {
+	s, l := start(t)
+	must(t, s.Deliver("INBOX", "From: Bob <bob@example.com>\nTo: me@example.com, Alice <alice@example.com>\nSubject: Re: Trip\nIn-Reply-To: <a@b>\nMessage-ID: <g1@b>\n\nI am in."))
+	c := New(l)
+	next := listen(t, c)
+	m := next()
+	if m.Conversation.Peer != nil || m.Conversation.ID != "group:alice@example.com,bob@example.com" || m.Conversation.Title != "Trip" || len(m.Conversation.Members) != 2 {
+		t.Fatalf("conversation = %+v", m.Conversation)
+	}
+	_, err := c.Send(t.Context(), connector.Outgoing{Ref: "r2", ConversationID: m.Conversation.ID, Body: "Me too"})
+	must(t, err)
+	if to := strings.Join(s.Sent()[0].To, ","); to != "alice@example.com,bob@example.com" {
+		t.Errorf("to = %s", to)
+	}
+	if echo := next(); echo.Conversation.ID != m.Conversation.ID || echo.Ref != "r2" {
+		t.Errorf("echo = %+v", echo)
+	}
+}
+
+func TestOnlyMailFromPeople(t *testing.T) {
+	s, l := start(t)
+	for _, raw := range []string{
+		"From: shop@example.com\nTo: me@example.com\nList-Unsubscribe: <https://x>\n\nSale",
+		"From: no-reply@example.com\nTo: me@example.com\n\nYour code",
+		"From: bot@example.com\nTo: me@example.com\nPrecedence: bulk\n\nNews",
+		"From: me@example.com\nTo: bob@example.com\n\nA false mail in the name of the owner",
+	} {
+		must(t, s.Deliver("INBOX", raw))
+	}
+	must(t, s.Deliver("INBOX", "From: Mail <mailer-daemon@example.com>\nTo: me@example.com\nAuto-Submitted: auto-replied\n\nYour mail did not arrive"))
+	if m := listen(t, New(l))(); m.Sender.Address != "mailer-daemon@example.com" {
+		t.Errorf("message = %+v", m)
+	}
+}
+
+func TestHiddenCopyAndAlias(t *testing.T) {
+	for _, to := range []string{"undisclosed-recipients:;", "tom@other.example", "me+shop@example.com"} {
+		s, l := start(t)
+		must(t, s.Deliver("INBOX", "From: sam@example.com\nTo: "+to+"\nMessage-ID: <1@x>\n\nHi"))
+		if m := listen(t, New(l))(); m.Conversation.ID != "direct:sam@example.com" {
+			t.Errorf("to %s: conversation = %q", to, m.Conversation.ID)
+		}
+	}
+}
+
+func TestMultipart(t *testing.T) {
+	s, l := start(t)
+	must(t, s.Deliver("INBOX", `From: =?iso-8859-1?q?Andr=E9?= <andre@example.com>
+To: me@example.com
+Subject: =?utf-8?b?w4l0w6k=?=
+Message-ID: <m1@x>
+Content-Type: multipart/mixed; boundary=out
+
+--out
+Content-Type: multipart/alternative; boundary=in
+
+--in
+Content-Type: text/html; charset=iso-8859-1
+Content-Transfer-Encoding: quoted-printable
+
+<style>p{}</style><p>=C0 bient=F4t &amp; merci</p><p>See <a href=3D"https://example.com/a">this</a></p>
+--in--
+--out
+Content-Type: application/pdf; name="plan.pdf"
+Content-Disposition: attachment; filename="plan.pdf"
+Content-Transfer-Encoding: base64
+
+AAAA
+--out--
+`))
+	m := listen(t, New(l))()
+	want := "Été\n\nÀ bientôt & merci\n\nSee this (https://example.com/a)\n[File: plan.pdf]"
+	if m.Sender.Name != "André" || m.Body != want {
+		t.Errorf("name = %q, body = %q, want %q", m.Sender.Name, m.Body, want)
+	}
+}
+
+func TestAnswerComesAfterItsQuestion(t *testing.T) {
+	c := New(Login{})
+	asked := time.Date(2026, 1, 5, 9, 0, 0, 700, time.UTC)
+	c.remember("x", thread{at: asked, references: []string{"q"}})
+	early := asked.Add(-time.Second)
+	if got := c.afterQuestion("x", envelope{at: early, references: []string{"a", "q"}}); !got.After(asked) {
+		t.Errorf("the answer is at %s", got)
+	}
+	if got := c.afterQuestion("x", envelope{at: early, references: []string{"other"}}); !got.Equal(early) {
+		t.Errorf("another mail moved to %s", got)
+	}
+}

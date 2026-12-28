@@ -247,6 +247,35 @@ func (q *Queries) GetTopic(ctx context.Context, arg GetTopicParams) (Topic, erro
 	return i, err
 }
 
+const listAccountLogins = `-- name: ListAccountLogins :many
+SELECT id, owner_id, network, login FROM account WHERE owner_id = $1 AND login IS NOT NULL
+`
+
+func (q *Queries) ListAccountLogins(ctx context.Context, ownerID string) ([]Account, error) {
+	rows, err := q.db.Query(ctx, listAccountLogins, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Account{}
+	for rows.Next() {
+		var i Account
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Network,
+			&i.Login,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMergeCandidates = `-- name: ListMergeCandidates :many
 SELECT a.person_id AS keep_id, b.person_id AS merge_id,
        CASE WHEN a.phone <> '' AND a.phone = b.phone THEN a.phone ELSE '' END::text AS phone,
@@ -612,6 +641,21 @@ func (q *Queries) ResolvePerson(ctx context.Context, arg ResolvePersonParams) (s
 	return id, err
 }
 
+const setAccountLogin = `-- name: SetAccountLogin :exec
+UPDATE account SET login = $1 WHERE owner_id = $2 AND network = $3
+`
+
+type SetAccountLoginParams struct {
+	Login   []byte
+	OwnerID string
+	Network string
+}
+
+func (q *Queries) SetAccountLogin(ctx context.Context, arg SetAccountLoginParams) error {
+	_, err := q.db.Exec(ctx, setAccountLogin, arg.Login, arg.OwnerID, arg.Network)
+	return err
+}
+
 const setMergedInto = `-- name: SetMergedInto :exec
 UPDATE person SET merged_into = $3 WHERE owner_id = $1 AND id = $2
 `
@@ -652,7 +696,7 @@ func (q *Queries) SetTopicRule(ctx context.Context, arg SetTopicRuleParams) erro
 const upsertAccount = `-- name: UpsertAccount :one
 INSERT INTO account (id, owner_id, network) VALUES ($1, $2, $3)
 ON CONFLICT (owner_id, network) DO UPDATE SET network = excluded.network
-RETURNING id, owner_id, network
+RETURNING id, owner_id, network, login
 `
 
 type UpsertAccountParams struct {
@@ -664,7 +708,12 @@ type UpsertAccountParams struct {
 func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (Account, error) {
 	row := q.db.QueryRow(ctx, upsertAccount, arg.ID, arg.OwnerID, arg.Network)
 	var i Account
-	err := row.Scan(&i.ID, &i.OwnerID, &i.Network)
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Network,
+		&i.Login,
+	)
 	return i, err
 }
 

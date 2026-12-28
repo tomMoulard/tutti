@@ -7,6 +7,12 @@ INSERT INTO account (id, owner_id, network) VALUES ($1, $2, $3)
 ON CONFLICT (owner_id, network) DO UPDATE SET network = excluded.network
 RETURNING *;
 
+-- name: SetAccountLogin :exec
+UPDATE account SET login = sqlc.narg('login') WHERE owner_id = @owner_id AND network = @network;
+
+-- name: ListAccountLogins :many
+SELECT * FROM account WHERE owner_id = $1 AND login IS NOT NULL;
+
 -- name: CreatePerson :exec
 INSERT INTO person (id, owner_id, name) VALUES ($1, $2, $3);
 

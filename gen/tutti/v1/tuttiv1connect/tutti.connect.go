@@ -36,6 +36,15 @@ const (
 	// TuttiServiceListNetworksProcedure is the fully-qualified name of the TuttiService's ListNetworks
 	// RPC.
 	TuttiServiceListNetworksProcedure = "/tutti.v1.TuttiService/ListNetworks"
+	// TuttiServiceListAccountsProcedure is the fully-qualified name of the TuttiService's ListAccounts
+	// RPC.
+	TuttiServiceListAccountsProcedure = "/tutti.v1.TuttiService/ListAccounts"
+	// TuttiServiceConnectAccountProcedure is the fully-qualified name of the TuttiService's
+	// ConnectAccount RPC.
+	TuttiServiceConnectAccountProcedure = "/tutti.v1.TuttiService/ConnectAccount"
+	// TuttiServiceDisconnectAccountProcedure is the fully-qualified name of the TuttiService's
+	// DisconnectAccount RPC.
+	TuttiServiceDisconnectAccountProcedure = "/tutti.v1.TuttiService/DisconnectAccount"
 	// TuttiServiceListChatsProcedure is the fully-qualified name of the TuttiService's ListChats RPC.
 	TuttiServiceListChatsProcedure = "/tutti.v1.TuttiService/ListChats"
 	// TuttiServiceGetPersonChatProcedure is the fully-qualified name of the TuttiService's
@@ -147,6 +156,12 @@ const (
 // TuttiServiceClient is a client for the tutti.v1.TuttiService service.
 type TuttiServiceClient interface {
 	ListNetworks(context.Context, *v1.ListNetworksRequest) (*v1.ListNetworksResponse, error)
+	// ListAccounts gives the login state of each network that Tutti knows.
+	ListAccounts(context.Context, *v1.ListAccountsRequest) (*v1.ListAccountsResponse, error)
+	// ConnectAccount logs in, then stores the login encrypted.
+	ConnectAccount(context.Context, *v1.ConnectAccountRequest) (*v1.ConnectAccountResponse, error)
+	// DisconnectAccount deletes the login. The messages stay in Tutti.
+	DisconnectAccount(context.Context, *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error)
 	ListChats(context.Context, *v1.ListChatsRequest) (*v1.ListChatsResponse, error)
 	GetPersonChat(context.Context, *v1.GetPersonChatRequest) (*v1.GetPersonChatResponse, error)
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
@@ -215,6 +230,24 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceListNetworksProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("ListNetworks")),
+			connect.WithClientOptions(opts...),
+		),
+		listAccounts: connect.NewClient[v1.ListAccountsRequest, v1.ListAccountsResponse](
+			httpClient,
+			baseURL+TuttiServiceListAccountsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListAccounts")),
+			connect.WithClientOptions(opts...),
+		),
+		connectAccount: connect.NewClient[v1.ConnectAccountRequest, v1.ConnectAccountResponse](
+			httpClient,
+			baseURL+TuttiServiceConnectAccountProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ConnectAccount")),
+			connect.WithClientOptions(opts...),
+		),
+		disconnectAccount: connect.NewClient[v1.DisconnectAccountRequest, v1.DisconnectAccountResponse](
+			httpClient,
+			baseURL+TuttiServiceDisconnectAccountProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DisconnectAccount")),
 			connect.WithClientOptions(opts...),
 		),
 		listChats: connect.NewClient[v1.ListChatsRequest, v1.ListChatsResponse](
@@ -463,6 +496,9 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 // tuttiServiceClient implements TuttiServiceClient.
 type tuttiServiceClient struct {
 	listNetworks           *connect.Client[v1.ListNetworksRequest, v1.ListNetworksResponse]
+	listAccounts           *connect.Client[v1.ListAccountsRequest, v1.ListAccountsResponse]
+	connectAccount         *connect.Client[v1.ConnectAccountRequest, v1.ConnectAccountResponse]
+	disconnectAccount      *connect.Client[v1.DisconnectAccountRequest, v1.DisconnectAccountResponse]
 	listChats              *connect.Client[v1.ListChatsRequest, v1.ListChatsResponse]
 	getPersonChat          *connect.Client[v1.GetPersonChatRequest, v1.GetPersonChatResponse]
 	sendMessage            *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
@@ -508,6 +544,33 @@ type tuttiServiceClient struct {
 // ListNetworks calls tutti.v1.TuttiService.ListNetworks.
 func (c *tuttiServiceClient) ListNetworks(ctx context.Context, req *v1.ListNetworksRequest) (*v1.ListNetworksResponse, error) {
 	response, err := c.listNetworks.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListAccounts calls tutti.v1.TuttiService.ListAccounts.
+func (c *tuttiServiceClient) ListAccounts(ctx context.Context, req *v1.ListAccountsRequest) (*v1.ListAccountsResponse, error) {
+	response, err := c.listAccounts.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ConnectAccount calls tutti.v1.TuttiService.ConnectAccount.
+func (c *tuttiServiceClient) ConnectAccount(ctx context.Context, req *v1.ConnectAccountRequest) (*v1.ConnectAccountResponse, error) {
+	response, err := c.connectAccount.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DisconnectAccount calls tutti.v1.TuttiService.DisconnectAccount.
+func (c *tuttiServiceClient) DisconnectAccount(ctx context.Context, req *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error) {
+	response, err := c.disconnectAccount.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -873,6 +936,12 @@ func (c *tuttiServiceClient) Subscribe(ctx context.Context, req *v1.SubscribeReq
 // TuttiServiceHandler is an implementation of the tutti.v1.TuttiService service.
 type TuttiServiceHandler interface {
 	ListNetworks(context.Context, *v1.ListNetworksRequest) (*v1.ListNetworksResponse, error)
+	// ListAccounts gives the login state of each network that Tutti knows.
+	ListAccounts(context.Context, *v1.ListAccountsRequest) (*v1.ListAccountsResponse, error)
+	// ConnectAccount logs in, then stores the login encrypted.
+	ConnectAccount(context.Context, *v1.ConnectAccountRequest) (*v1.ConnectAccountResponse, error)
+	// DisconnectAccount deletes the login. The messages stay in Tutti.
+	DisconnectAccount(context.Context, *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error)
 	ListChats(context.Context, *v1.ListChatsRequest) (*v1.ListChatsResponse, error)
 	GetPersonChat(context.Context, *v1.GetPersonChatRequest) (*v1.GetPersonChatResponse, error)
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
@@ -937,6 +1006,24 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceListNetworksProcedure,
 		svc.ListNetworks,
 		connect.WithSchema(tuttiServiceMethods.ByName("ListNetworks")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListAccountsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListAccountsProcedure,
+		svc.ListAccounts,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListAccounts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceConnectAccountHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceConnectAccountProcedure,
+		svc.ConnectAccount,
+		connect.WithSchema(tuttiServiceMethods.ByName("ConnectAccount")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDisconnectAccountHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDisconnectAccountProcedure,
+		svc.DisconnectAccount,
+		connect.WithSchema(tuttiServiceMethods.ByName("DisconnectAccount")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceListChatsHandler := connect.NewUnaryHandlerSimple(
@@ -1183,6 +1270,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		switch r.URL.Path {
 		case TuttiServiceListNetworksProcedure:
 			tuttiServiceListNetworksHandler.ServeHTTP(w, r)
+		case TuttiServiceListAccountsProcedure:
+			tuttiServiceListAccountsHandler.ServeHTTP(w, r)
+		case TuttiServiceConnectAccountProcedure:
+			tuttiServiceConnectAccountHandler.ServeHTTP(w, r)
+		case TuttiServiceDisconnectAccountProcedure:
+			tuttiServiceDisconnectAccountHandler.ServeHTTP(w, r)
 		case TuttiServiceListChatsProcedure:
 			tuttiServiceListChatsHandler.ServeHTTP(w, r)
 		case TuttiServiceGetPersonChatProcedure:
@@ -1274,6 +1367,18 @@ type UnimplementedTuttiServiceHandler struct{}
 
 func (UnimplementedTuttiServiceHandler) ListNetworks(context.Context, *v1.ListNetworksRequest) (*v1.ListNetworksResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListNetworks is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListAccounts(context.Context, *v1.ListAccountsRequest) (*v1.ListAccountsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListAccounts is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ConnectAccount(context.Context, *v1.ConnectAccountRequest) (*v1.ConnectAccountResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ConnectAccount is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DisconnectAccount(context.Context, *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DisconnectAccount is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListChats(context.Context, *v1.ListChatsRequest) (*v1.ListChatsResponse, error) {

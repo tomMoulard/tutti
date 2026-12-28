@@ -19,9 +19,13 @@ const defaultLimit = 200
 // ListNetworks implements the API.
 func (h *Hub) ListNetworks(context.Context, *tuttiv1.ListNetworksRequest) (*tuttiv1.ListNetworksResponse, error) {
 	res := &tuttiv1.ListNetworksResponse{}
-	for _, id := range h.order {
+	for _, id := range h.links.networks() {
 		info, _ := core.FindNetwork(id)
-		caps := h.connectors[id].Capabilities()
+		c, err := h.connector(id)
+		if err != nil {
+			continue // It disconnected just now.
+		}
+		caps := c.Capabilities()
 		res.Networks = append(res.Networks, &tuttiv1.Network{
 			Id: id, Label: core.Label(id), CanCreateGroup: caps.Groups, CanCall: caps.Calls, Work: info.Work,
 		})
@@ -54,7 +58,7 @@ func (h *Hub) persons(ctx context.Context, ids []string) (map[string]*tuttiv1.Pe
 
 func (h *Hub) personNetworks(p *tuttiv1.Person) []string {
 	var out []string
-	for _, n := range h.order {
+	for _, n := range h.links.networks() {
 		if slices.ContainsFunc(p.Identities, func(i *tuttiv1.Identity) bool { return i.Network == n }) {
 			out = append(out, n)
 		}

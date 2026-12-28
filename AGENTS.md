@@ -8,6 +8,8 @@ Tutti puts all your messages and calls in one app. The person is the main object
 |---|---|
 | `make check` | The only gate. Generated code, linters, types, Go tests, builds, then browser tests. |
 | `make dev` | Starts the hub with simulated networks and example data on http://127.0.0.1:7800. |
+| `make run` | Starts the hub with real accounts and a separate database on http://127.0.0.1:7801. Never use it for tests. |
+| `./bin/mailserver` | Starts a simulated mail server and prints its login, to try a real email account. |
 | `make gen` | Generates the Go, TypeScript, and SQL code again. Run it after a change in `proto/` or `internal/store/`. |
 | `make fmt` | Formats all the code. |
 | `make db` | Starts Postgres on port 55433. The tests need it. |
@@ -23,7 +25,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `proto/tutti/v1/tutti.proto` | The public API. Start here for a new feature. |
 | `proto/tutti/v1/fake.proto` | The control of the simulated networks. |
 | `internal/core/` | The product rules. Pure functions, no I/O. |
-| `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation. |
+| `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP. |
 | `internal/store/` | The migrations, the queries, and the generated `db/` package. |
 | `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), teams, calls, LLM, workflows, lock. |
 | `internal/hubtest/` | Starts a complete hub for a Go test. |
@@ -55,6 +57,6 @@ The linter enforces the import rules. The tests in `internal/hub/hub_test.go` en
 
 A new option for the user is one field in the `Settings` message. The database keeps the message as JSON, so an option needs no migration. The default must be the zero value.
 
-To add a network, write one package in `internal/connector/` that passes `contracttest.Run`, and add the network to `internal/core/network.go`.
+To add a network, write one package in `internal/connector/` that passes `contracttest.Run`, and add the network to `internal/core/network.go`. Then add its login to `ConnectAccountRequest`, `internal/hub/accounts.go`, and `apps/client/src/Accounts.tsx`.
 
-No version is released yet. Until then, change `00001_init.sql` directly, then delete the development data with `docker compose down -v`.
+The user has real data in the database of `make run`. For each change of the schema, add a new migration file. Never change an old one.

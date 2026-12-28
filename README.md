@@ -2,9 +2,23 @@
 
 One chat per person, across every network.
 
-Milestone 1 is complete on simulated networks. No real network is connected yet.
+Email works with a real account. The other networks are simulated.
 
-To try it, install Go, Node, pnpm, and Docker, then run:
+You need Go, Node, pnpm, and Docker.
+
+## Your real accounts
+
+```sh
+make run
+```
+
+Then open http://127.0.0.1:7801 and select "Connect an account". Most mail providers need an app password. An app password is a second password for one program.
+
+The real data is in its own database. The file `.tutti/live.key` decrypts your logins, so keep a copy of it.
+
+## Simulated networks
+
+To try all the networks with example data, run:
 
 ```sh
 make dev

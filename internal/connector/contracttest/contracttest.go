@@ -20,7 +20,15 @@ func Run(t *testing.T, c connector.Connector, address string) {
 	events := make(chan connector.Event, 64)
 	failed := false
 	go func() {
+		connected := false
 		_ = c.Run(ctx, func(_ context.Context, e connector.Event) error {
+			if _, ok := e.(connector.Connected); ok {
+				connected = true
+				return nil
+			}
+			if !connected {
+				t.Error("the first event is not Connected")
+			}
 			if !failed { // Refuse the first event one time.
 				failed = true
 				return errors.New("try again")

@@ -76,6 +76,7 @@ func (h *Hub) planTeam(ctx context.Context, name string, inputs []*tuttiv1.TeamM
 	if p.name == "" || len(p.name) > 100 {
 		return p, invalid("the team name must have 1 to 100 characters")
 	}
+	networks := h.links.networks()
 	candidates := make([]core.Candidate, 0, len(inputs))
 	for _, in := range inputs {
 		person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: in.PersonId})
@@ -83,11 +84,11 @@ func (h *Hub) planTeam(ctx context.Context, name string, inputs []*tuttiv1.TeamM
 			return p, found(err, "person")
 		}
 		c := core.Candidate{PersonID: person.ID, Name: person.Name, Network: in.Network}
-		last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: ownerID, PersonID: person.ID, Networks: h.order})
+		last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: ownerID, PersonID: person.ID, Networks: networks})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return p, err
 		}
-		for _, network := range h.order {
+		for _, network := range networks {
 			identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: ownerID, PersonID: person.ID, Network: network})
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
@@ -176,7 +177,10 @@ func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tu
 	external := make([]string, len(p.Legs))
 	var created []string
 	for i, leg := range p.Legs {
-		c := h.connectors[leg.Network]
+		c, err := h.connector(leg.Network)
+		if err != nil {
+			return nil, err
+		}
 		if leg.Group {
 			addresses := make([]string, len(leg.Members))
 			for j, m := range leg.Members {
@@ -215,7 +219,7 @@ func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tu
 		}}
 		for i, leg := range p.Legs {
 			params := db.UpsertConversationParams{
-				ID: newID(), OwnerID: ownerID, AccountID: h.accounts[leg.Network], Network: leg.Network, ExternalID: external[i],
+				ID: newID(), OwnerID: ownerID, AccountID: h.links.account(leg.Network), Network: leg.Network, ExternalID: external[i],
 			}
 			if !leg.Group {
 				params.IdentityID = &leg.Members[0].Address.IdentityID

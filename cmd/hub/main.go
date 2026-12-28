@@ -42,13 +42,13 @@ func run(ctx context.Context) error {
 	owner := flag.String("owner", env("TUTTI_OWNER", "Me"), "your name, as other people see it in a relay team")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
 	keyFile := flag.String("key-file", env("TUTTI_KEY_FILE", ".tutti/secret.key"), "file that holds the encryption key")
-	fakes := flag.Bool("fake", false, "use simulated networks")
+	fakes := flag.Bool("fake", false, "use simulated networks, and no real account")
 	seed := flag.Bool("seed", false, "add example people and messages to an empty database, needs -fake")
 	answer := flag.Duration("answer-after", 2*time.Second, "time before a simulated person answers a call")
 	flag.Parse()
 
-	if !*fakes {
-		return errors.New("only simulated networks exist now: start the hub with -fake")
+	if *seed && !*fakes {
+		return errors.New("example data needs simulated networks: add -fake")
 	}
 	if !hub.IsLoopback(*addr) {
 		return fmt.Errorf("%s is not on this computer: the API has no login yet, so the hub refuses to start", *addr)
@@ -62,10 +62,16 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	networks, log := fake.Defaults(*answer)
-	connectors := make([]connector.Connector, len(networks))
-	for i, n := range networks {
-		connectors[i] = n
+	var networks []*fake.Network
+	var connectors []connector.Connector
+	var service *hub.FakeService
+	if *fakes {
+		var log *fake.Log
+		networks, log = fake.Defaults(*answer)
+		for _, n := range networks {
+			connectors = append(connectors, n)
+		}
+		service = hub.NewFakeService(networks, log)
 	}
 	h, err := hub.New(ctx, hub.Config{Pool: pool, Connectors: connectors, OwnerName: *owner, Secrets: secrets})
 	if err != nil {
@@ -77,7 +83,7 @@ func run(ctx context.Context) error {
 		}
 	}
 	server := &http.Server{
-		Addr: *addr, Handler: hub.Handler(h, hub.NewFakeService(networks, log), *web), ReadHeaderTimeout: 10 * time.Second,
+		Addr: *addr, Handler: hub.Handler(h, service, *web), ReadHeaderTimeout: 10 * time.Second,
 	}
 	failed, hubDone := make(chan error, 1), make(chan error, 1)
 	go func() { hubDone <- h.Run(ctx) }()

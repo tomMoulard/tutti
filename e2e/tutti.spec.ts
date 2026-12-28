@@ -1,4 +1,4 @@
-import { button, expect, type Json, messages, openMerged, test } from "./hub.ts";
+import { button, expect, type Json, messages, openMerged, startMailServer, test } from "./hub.ts";
 
 test("one friend, two networks: the filter moves the send selector", async ({ page, hub }) => {
   await openMerged(page, "Sam Rivera");
@@ -148,6 +148,8 @@ test("people who share a network get a real group", async ({ page, hub }) => {
   await button(page, "Preview").click();
   await expect(page.getByText("Tutti creates a group on WhatsApp.")).toBeVisible();
   await button(page, "Create group").click();
+  // The app sends nothing before it knows the network.
+  await expect(button(page, "Send with WhatsApp: Duo")).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Message", { exact: true }).fill("hello");
   await page.getByLabel("Message", { exact: true }).press("Enter");
   await expect
@@ -419,4 +421,51 @@ test("the settings suggest a merge, and the user can undo it", async ({ page }) 
   await expect(card).toHaveCount(0);
   await button(page, "Close").click();
   await expect(sam).toHaveCount(2);
+});
+
+test.describe("with real accounts", () => {
+  test.use({ simulated: false });
+
+  test("the user connects an email account, gets an answer, and disconnects", async ({ page }) => {
+    const mail = await startMailServer();
+    try {
+      await button(page, "Connect an account").click();
+      const account = page.getByRole("region", { name: "Email account" });
+      await account.getByRole("button", { name: "Connect Email" }).click();
+      await page.getByLabel("Email address").fill(mail.address);
+      await page.getByLabel("App password").fill("wrong");
+      await button(page, "Enter the servers").click();
+      await page.getByLabel("IMAP server").fill(mail.imap);
+      await page.getByLabel("SMTP server").fill(mail.smtp);
+      await button(page, "Connect account").click();
+      await expect(page.getByRole("alert")).toContainText("app password");
+      await page.getByLabel("App password").fill(mail.password);
+      await button(page, "Connect account").click();
+      await expect(account).toContainText(`Connected as ${mail.address}`);
+      await button(page, "Close").click();
+
+      await page.getByRole("button", { name: /^Sam Rivera/ }).click();
+      await expect(messages(page)).toContainText("Are you free on Friday?");
+      await page.getByLabel("Message", { exact: true }).fill("Yes, at noon");
+      await button(page, "Send by Email").click();
+      await expect(messages(page)).toContainText("I got your mail.");
+      await expect(messages(page).getByText("Yes, at noon")).toHaveCount(1);
+
+      await button(page, "Settings").click();
+      await button(page, "Accounts").click();
+      await account.getByRole("button", { name: "Disconnect Email" }).click();
+      await expect(account).toContainText("Not connected");
+      await button(page, "Close").click();
+      await expect(messages(page)).toContainText("I got your mail.");
+    } finally {
+      mail.stop();
+    }
+  });
+});
+
+test("a simulated hub accepts no real account", async ({ page }) => {
+  await button(page, "Settings").click();
+  await button(page, "Accounts").click();
+  await expect(page.getByRole("region", { name: "Email account" })).toContainText("Simulated");
+  await expect(page.getByRole("button", { name: /^Connect/ })).toHaveCount(0);
 });

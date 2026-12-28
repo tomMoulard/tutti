@@ -55,6 +55,14 @@ e2e: web bin e2e-only
 dev: node_modules db web bin
 	./bin/hub -fake -seed
 
+## run: the hub with your real accounts, on port 7801. It has its own database,
+## which "docker compose down -v" does not delete.
+.PHONY: run
+run: node_modules web bin
+	docker compose -f compose.live.yaml up -d --wait --quiet-pull
+	TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti \
+		./bin/hub -addr 127.0.0.1:7801 -key-file .tutti/live.key
+
 ## fmt: formats all the code.
 fmt:
 	$(call tool,lint) golangci-lint fmt

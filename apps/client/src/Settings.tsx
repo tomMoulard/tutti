@@ -1,6 +1,7 @@
 import { fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
+import { Accounts } from "./Accounts";
 import { type ActionInfo, keysOf, keysOfEvent } from "./actions";
 import { api, setUnlockToken, useAction, useLive } from "./api";
 import {
@@ -20,15 +21,16 @@ import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import { Button, Card, ErrorText, Field, Glyph, Row, Section, Segments, Sheet, SwitchRow, T } from "./ui";
 
-type Tab = "look" | "gestures" | "keys" | "people" | "privacy" | "expert";
+export type Tab = "accounts" | "look" | "gestures" | "keys" | "people" | "privacy" | "expert";
 type Set = (change: Partial<Omit<Settings, "$typeName" | "$unknown">>) => void;
 
 export function SettingsSheet(props: {
   current: GetSettingsResponse;
   actions: ActionInfo[];
+  tab?: Tab;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("look");
+  const [tab, setTab] = useState<Tab>(props.tab ?? "look");
   const { run, error } = useAction();
   const s = props.current.settings;
   if (!s) return null;
@@ -36,9 +38,11 @@ export function SettingsSheet(props: {
   return (
     <Sheet title="Settings" onClose={props.onClose}>
       <Segments
+        wrap
         value={tab}
         onChange={setTab}
         options={[
+          { label: "Accounts", value: "accounts" },
           { label: "Look", value: "look" },
           { label: "Touch", value: "gestures" },
           { label: "Keys", value: "keys" },
@@ -48,6 +52,7 @@ export function SettingsSheet(props: {
         ]}
       />
       <ErrorText text={error} />
+      {tab === "accounts" && <Accounts />}
       {tab === "look" && <Look settings={s} set={set} />}
       {tab === "gestures" && <Gestures settings={s} set={set} />}
       {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
