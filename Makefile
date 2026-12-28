@@ -11,7 +11,7 @@ check: node_modules
 	$(MAKE) -j checks
 	$(MAKE) e2e-only
 
-checks: lint-go lint-ts lint-proto type-client type-e2e test web bin
+checks: lint-go lint-ts lint-proto type-client type-e2e test web bin contacts-app
 
 node_modules:
 	pnpm install --frozen-lockfile --prefer-offline --silent
@@ -45,6 +45,20 @@ web:
 bin:
 	go build -o bin/ ./cmd/...
 
+## contacts-app: the helper that asks for the contacts on a Mac. A new build
+## makes macOS ask again, so it builds only after a change.
+.PHONY: contacts-app
+ifeq ($(shell uname),Darwin)
+contacts-app: bin/TuttiContacts.app/Contents/MacOS/tutti-contacts
+else
+contacts-app:
+endif
+bin/TuttiContacts.app/Contents/MacOS/tutti-contacts: apps/contacts-mac/main.swift apps/contacts-mac/Info.plist
+	mkdir -p $(@D)
+	cp apps/contacts-mac/Info.plist bin/TuttiContacts.app/Contents/Info.plist
+	swiftc -O -o $@ apps/contacts-mac/main.swift
+	codesign --force --sign - bin/TuttiContacts.app
+
 .PHONY: e2e-only
 e2e-only: db
 	pnpm --filter @tutti/e2e test
@@ -58,7 +72,7 @@ dev: node_modules db web bin
 ## run: the hub with your real accounts, on port 7801. It has its own database,
 ## which "docker compose down -v" does not delete.
 .PHONY: run
-run: node_modules web bin
+run: node_modules web bin contacts-app
 	docker compose -f compose.live.yaml up -d --wait --quiet-pull
 	TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti \
 		./bin/hub -addr 127.0.0.1:7801 -key-file .tutti/live.key

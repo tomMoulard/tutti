@@ -1,0 +1,44 @@
+package contacts
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+// helper builds an app that writes a fixed answer in place of real contacts.
+func helper(t *testing.T, answer string) string {
+	t.Helper()
+	app := filepath.Join(t.TempDir(), "Helper.app")
+	bin := filepath.Join(app, "Contents", "MacOS")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plist := `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>run</string>
+<key>CFBundleIdentifier</key><string>app.tutti.test</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>`
+	script := "#!/bin/sh\ncat > \"$1\" <<'END'\n" + answer + "\nEND\n"
+	for path, content := range map[string]string{filepath.Join(app, "Contents", "Info.plist"): plist, filepath.Join(bin, "run"): script} {
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return app
+}
+
+func TestMac(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	book, err := Mac(helper(t, `{"region":"FR","contacts":[{"name":"Zoé","phones":["06"],"emails":[]}],"denied":false,"error":""}`))(t.Context())
+	if err != nil || book.Region != "FR" || len(book.Contacts) != 1 || book.Contacts[0].Name != "Zoé" {
+		t.Errorf("book = %+v, %v", book, err)
+	}
+	if _, err := Mac(helper(t, `{"region":"FR","contacts":[],"denied":true,"error":"no"}`))(t.Context()); !errors.Is(err, ErrDenied) {
+		t.Errorf("error = %v, want ErrDenied", err)
+	}
+	if Mac(filepath.Join(t.TempDir(), "missing.app")) != nil {
+		t.Error("a missing app gives a reader")
+	}
+}

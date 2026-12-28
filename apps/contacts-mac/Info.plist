@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>app.tutti.contacts</string>
+  <key>CFBundleName</key><string>Tutti</string>
+  <key>CFBundleDisplayName</key><string>Tutti</string>
+  <key>CFBundleExecutable</key><string>tutti-contacts</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSUIElement</key><true/>
+  <key>NSContactsUsageDescription</key>
+  <string>Tutti finds the chats that belong to one person. The contacts stay on this computer.</string>
+</dict>
+</plist>

@@ -1,5 +1,6 @@
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
+import { Contacts } from "./Contacts";
 import { ChangeKind, type MergeSuggestion, type Person } from "./gen/tutti/v1/tutti_pb";
 import { useTheme } from "./theme";
 import { Avatar, Button, Card, ErrorText, ListRow, Row, Section, T } from "./ui";
@@ -15,6 +16,7 @@ export function People() {
   const merged = merges?.merges ?? [];
   return (
     <>
+      <Contacts />
       <Section title="Same person?" note="Merge two entries of one person to get one chat. You can undo it.">
         <Card>
           {suggestions.map((s) => (

@@ -1,0 +1,93 @@
+// Package contacts reads the address book of this computer.
+package contacts
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+)
+
+// ErrDenied is the error when the user or the system refused the permission.
+var ErrDenied = errors.New("Tutti has no permission to read your contacts: allow it in System Settings > Privacy & Security > Contacts") //nolint:revive,staticcheck // Tutti is a name.
+
+// Contact is one card of the address book.
+type Contact struct {
+	Name   string   `json:"name"`
+	Phones []string `json:"phones"`
+	Emails []string `json:"emails"`
+}
+
+// Book is the content of an address book. Region is the country of the user,
+// for example "FR". It completes the phone numbers without a country code.
+type Book struct {
+	Region   string    `json:"region"`
+	Contacts []Contact `json:"contacts"`
+}
+
+// Reader reads an address book. The first time, it asks for the permission.
+type Reader func(ctx context.Context) (Book, error)
+
+// Mac returns the reader for the helper app at this path. It returns nil when
+// the app does not exist, for example on another system.
+func Mac(app string) Reader {
+	path, err := filepath.Abs(app)
+	if err != nil {
+		return nil
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return nil
+	}
+	return func(ctx context.Context) (Book, error) { return readMac(ctx, path) }
+}
+
+func readMac(ctx context.Context, app string) (Book, error) {
+	// The user needs time to read the question.
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	dir, err := os.MkdirTemp("", "tutti-contacts-") // Only this user can open it.
+	if err != nil {
+		return Book{}, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	file := filepath.Join(dir, "contacts.json")
+	// "open" starts the app as its own program. Thus macOS asks for Tutti, and
+	// not for the terminal that started the hub.
+	if out, err := exec.CommandContext(ctx, "/usr/bin/open", "-W", "-n", "-a", app, "--args", file).CombinedOutput(); err != nil { //nolint:gosec // The operator selects the path.
+		if ctx.Err() != nil {
+			return Book{}, errors.New("nobody answered the question about the contacts")
+		}
+		return Book{}, fmt.Errorf("cannot start the contacts helper: %w: %s", err, out)
+	}
+	raw, err := os.ReadFile(file) //nolint:gosec // The path is ours.
+	if err != nil {
+		return Book{}, errors.New("the contacts helper gave no answer")
+	}
+	var answer struct {
+		Book
+		Denied bool   `json:"denied"`
+		Error  string `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return Book{}, fmt.Errorf("contacts helper: %w", err)
+	}
+	switch {
+	case answer.Denied:
+		return Book{}, ErrDenied
+	case answer.Error != "":
+		return Book{}, errors.New(answer.Error)
+	}
+	return answer.Book, nil
+}
+
+// Simulated is a small address book for the simulated networks.
+func Simulated(context.Context) (Book, error) {
+	return Book{Region: "FR", Contacts: []Contact{
+		{Name: "Robert Chen", Phones: []string{"06 00 00 00 03"}, Emails: []string{"Bob@chen.example"}},
+		{Name: "Emma Rossi", Emails: []string{"emma@example.com"}},
+	}}, nil
+}

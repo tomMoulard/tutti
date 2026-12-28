@@ -1,0 +1,55 @@
+// Reads the contacts of this Mac one time and writes them as JSON to the file
+// in the first argument. It is an app, not a command, because macOS shows the
+// permission question of an app with the name and the reason in Info.plist.
+import AppKit
+import Contacts
+
+struct Contact: Encodable {
+  var name: String
+  var phones: [String]
+  var emails: [String]
+}
+
+struct Book: Encodable {
+  var region = Locale.current.region?.identifier ?? ""
+  var contacts: [Contact] = []
+  var denied = false
+  var error = ""
+}
+
+func read(_ store: CNContactStore) throws -> [Contact] {
+  let keys = [
+    CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+    CNContactOrganizationNameKey as CNKeyDescriptor,
+    CNContactPhoneNumbersKey as CNKeyDescriptor,
+    CNContactEmailAddressesKey as CNKeyDescriptor,
+  ]
+  var out: [Contact] = []
+  try store.enumerateContacts(with: CNContactFetchRequest(keysToFetch: keys)) { c, _ in
+    out.append(
+      Contact(
+        name: CNContactFormatter.string(from: c, style: .fullName) ?? c.organizationName,
+        phones: c.phoneNumbers.map { $0.value.stringValue },
+        emails: c.emailAddresses.map { $0.value as String }))
+  }
+  return out
+}
+
+guard CommandLine.arguments.count == 2 else { exit(2) }
+let target = URL(fileURLWithPath: CommandLine.arguments[1])
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+app.activate(ignoringOtherApps: true)
+let store = CNContactStore()
+store.requestAccess(for: .contacts) { granted, problem in
+  var book = Book()
+  if granted {
+    do { book.contacts = try read(store) } catch { book.error = error.localizedDescription }
+  } else {
+    book.denied = true
+    book.error = problem?.localizedDescription ?? ""
+  }
+  do { try JSONEncoder().encode(book).write(to: target, options: .atomic) } catch { exit(1) }
+  exit(0)
+}
+app.run()

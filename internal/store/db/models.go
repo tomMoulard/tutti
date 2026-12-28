@@ -36,6 +36,18 @@ type ChatFlag struct {
 	Hidden   bool
 }
 
+type Contact struct {
+	ID         string
+	OwnerID    string
+	Name       string
+	ImportedAt time.Time
+}
+
+type ContactPoint struct {
+	ContactID string
+	Value     string
+}
+
 type Conversation struct {
 	ID         string
 	OwnerID    string

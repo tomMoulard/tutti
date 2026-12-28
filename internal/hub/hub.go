@@ -21,6 +21,7 @@ import (
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store/db"
@@ -37,6 +38,8 @@ type Config struct {
 	Connectors []connector.Connector
 	OwnerName  string
 	Secrets    *secret.Box
+	// Contacts reads the address book. It is nil when there is none.
+	Contacts contacts.Reader
 }
 
 // Hub implements tuttiv1connect.TuttiServiceHandler.
@@ -48,8 +51,12 @@ type Hub struct {
 	links     links
 	ownerName string
 	secrets   *secret.Box
+	contacts  contacts.Reader
 	bus       bus
 	locks     locks
+
+	// contactsMu allows one question to the user at a time.
+	contactsMu sync.Mutex
 
 	// groupMu stops the discovery of a group while CreateTeam creates it.
 	groupMu sync.Mutex
@@ -61,7 +68,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerName: cfg.OwnerName, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts,
 	}
 	if err := h.q.UpsertOwner(ctx, db.UpsertOwnerParams{ID: ownerID, Name: cfg.OwnerName}); err != nil {
 		return nil, err

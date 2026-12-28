@@ -39,6 +39,13 @@ service TuttiService {
   rpc ListMerges(ListMergesRequest) returns (ListMergesResponse);
   rpc UndoMerge(UndoMergeRequest) returns (UndoMergeResponse);
 
+  // The contacts of this computer only make the merge suggestions better.
+  rpc GetContacts(GetContactsRequest) returns (GetContactsResponse);
+  // ImportContacts replaces the copy of the contacts. The first time, the
+  // system asks the user for the permission, so it can take two minutes.
+  rpc ImportContacts(ImportContactsRequest) returns (ImportContactsResponse);
+  rpc DeleteContacts(DeleteContactsRequest) returns (DeleteContactsResponse);
+
   // PreviewTeam shows what CreateTeam does, without any effect on a network.
   rpc PreviewTeam(PreviewTeamRequest) returns (PreviewTeamResponse);
   rpc CreateTeam(CreateTeamRequest) returns (CreateTeamResponse);
@@ -448,6 +455,21 @@ message UndoMergeRequest {
   string merge_id = 1;
 }
 message UndoMergeResponse {}
+
+message GetContactsRequest {}
+message GetContactsResponse {
+  // False when this computer has no address book that Tutti can read.
+  bool available = 1;
+  // The contacts that have a phone number or an email address.
+  int32 count = 2;
+  google.protobuf.Timestamp imported_at = 3;
+}
+message ImportContactsRequest {}
+message ImportContactsResponse {
+  int32 count = 1;
+}
+message DeleteContactsRequest {}
+message DeleteContactsResponse {}
 
 enum TeamMode {
   TEAM_MODE_UNSPECIFIED = 0;

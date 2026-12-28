@@ -19,6 +19,7 @@ import (
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store"
@@ -31,15 +32,17 @@ type Env struct {
 	Nets map[string]*fake.Network
 	Pool *pgxpool.Pool
 	URL  string
-	t    *testing.T
-	stop func()
+	// Contacts is the address book of the next start.
+	Contacts contacts.Reader
+	t        *testing.T
+	stop     func()
 }
 
 // Start starts a hub with simulated networks. It stops at the end of the test.
 func Start(t *testing.T) *Env {
 	t.Helper()
 	nets, log := fake.Defaults(20 * time.Millisecond)
-	e := &Env{Nets: map[string]*fake.Network{}, Pool: database(t), t: t}
+	e := &Env{Nets: map[string]*fake.Network{}, Pool: database(t), Contacts: contacts.Simulated, t: t}
 	var connectors []connector.Connector
 	for _, n := range nets {
 		e.Nets[n.Network()] = n
@@ -99,7 +102,7 @@ func (e *Env) run(connectors []connector.Connector, service *hub.FakeService) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.New(ctx, hub.Config{Pool: e.Pool, Connectors: connectors, OwnerName: "Tom", Secrets: box})
+	h, err := hub.New(ctx, hub.Config{Pool: e.Pool, Connectors: connectors, OwnerName: "Tom", Secrets: box, Contacts: e.Contacts})
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Linking, View } from "react-native";
 import { api, useAction, useLive } from "./api";
+import { Contacts } from "./Contacts";
 import { type Account, AccountState, ChangeKind } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, Field, Glyph, Row, Section, T } from "./ui";
 
@@ -10,22 +11,26 @@ export function Accounts() {
   const later = (a: Account) => Number(a.state === AccountState.UNAVAILABLE);
   const accounts = (data?.accounts ?? []).toSorted((a, b) => later(a) - later(b));
   const simulated = accounts.some((a) => a.simulated);
+  const connected = accounts.some((a) => !a.simulated && a.state === AccountState.CONNECTED);
   return (
-    <Section
-      title="Your accounts"
-      note={
-        simulated
-          ? 'These networks are simulated, so you cannot connect a real account here. Start Tutti with "make run" to use your real accounts.'
-          : "Tutti stores each login encrypted, on this computer only."
-      }
-    >
-      <ErrorText text={error} />
-      <Card>
-        {accounts.map((a) => (
-          <AccountRow key={a.network} account={a} />
-        ))}
-      </Card>
-    </Section>
+    <>
+      <Section
+        title="Your accounts"
+        note={
+          simulated
+            ? 'These networks are simulated, so you cannot connect a real account here. Start Tutti with "make run" to use your real accounts.'
+            : "Tutti stores each login encrypted, on this computer only."
+        }
+      >
+        <ErrorText text={error} />
+        <Card>
+          {accounts.map((a) => (
+            <AccountRow key={a.network} account={a} />
+          ))}
+        </Card>
+      </Section>
+      {connected && <Contacts onlyQuestion />}
+    </>
   );
 }
 

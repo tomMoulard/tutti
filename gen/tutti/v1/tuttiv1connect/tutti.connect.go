@@ -86,6 +86,15 @@ const (
 	TuttiServiceListMergesProcedure = "/tutti.v1.TuttiService/ListMerges"
 	// TuttiServiceUndoMergeProcedure is the fully-qualified name of the TuttiService's UndoMerge RPC.
 	TuttiServiceUndoMergeProcedure = "/tutti.v1.TuttiService/UndoMerge"
+	// TuttiServiceGetContactsProcedure is the fully-qualified name of the TuttiService's GetContacts
+	// RPC.
+	TuttiServiceGetContactsProcedure = "/tutti.v1.TuttiService/GetContacts"
+	// TuttiServiceImportContactsProcedure is the fully-qualified name of the TuttiService's
+	// ImportContacts RPC.
+	TuttiServiceImportContactsProcedure = "/tutti.v1.TuttiService/ImportContacts"
+	// TuttiServiceDeleteContactsProcedure is the fully-qualified name of the TuttiService's
+	// DeleteContacts RPC.
+	TuttiServiceDeleteContactsProcedure = "/tutti.v1.TuttiService/DeleteContacts"
 	// TuttiServicePreviewTeamProcedure is the fully-qualified name of the TuttiService's PreviewTeam
 	// RPC.
 	TuttiServicePreviewTeamProcedure = "/tutti.v1.TuttiService/PreviewTeam"
@@ -180,6 +189,12 @@ type TuttiServiceClient interface {
 	MergePersons(context.Context, *v1.MergePersonsRequest) (*v1.MergePersonsResponse, error)
 	ListMerges(context.Context, *v1.ListMergesRequest) (*v1.ListMergesResponse, error)
 	UndoMerge(context.Context, *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error)
+	// The contacts of this computer only make the merge suggestions better.
+	GetContacts(context.Context, *v1.GetContactsRequest) (*v1.GetContactsResponse, error)
+	// ImportContacts replaces the copy of the contacts. The first time, the
+	// system asks the user for the permission, so it can take two minutes.
+	ImportContacts(context.Context, *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error)
+	DeleteContacts(context.Context, *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error)
 	// PreviewTeam shows what CreateTeam does, without any effect on a network.
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
@@ -338,6 +353,24 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceUndoMergeProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("UndoMerge")),
+			connect.WithClientOptions(opts...),
+		),
+		getContacts: connect.NewClient[v1.GetContactsRequest, v1.GetContactsResponse](
+			httpClient,
+			baseURL+TuttiServiceGetContactsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetContacts")),
+			connect.WithClientOptions(opts...),
+		),
+		importContacts: connect.NewClient[v1.ImportContactsRequest, v1.ImportContactsResponse](
+			httpClient,
+			baseURL+TuttiServiceImportContactsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ImportContacts")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteContacts: connect.NewClient[v1.DeleteContactsRequest, v1.DeleteContactsResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteContactsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteContacts")),
 			connect.WithClientOptions(opts...),
 		),
 		previewTeam: connect.NewClient[v1.PreviewTeamRequest, v1.PreviewTeamResponse](
@@ -514,6 +547,9 @@ type tuttiServiceClient struct {
 	mergePersons           *connect.Client[v1.MergePersonsRequest, v1.MergePersonsResponse]
 	listMerges             *connect.Client[v1.ListMergesRequest, v1.ListMergesResponse]
 	undoMerge              *connect.Client[v1.UndoMergeRequest, v1.UndoMergeResponse]
+	getContacts            *connect.Client[v1.GetContactsRequest, v1.GetContactsResponse]
+	importContacts         *connect.Client[v1.ImportContactsRequest, v1.ImportContactsResponse]
+	deleteContacts         *connect.Client[v1.DeleteContactsRequest, v1.DeleteContactsResponse]
 	previewTeam            *connect.Client[v1.PreviewTeamRequest, v1.PreviewTeamResponse]
 	createTeam             *connect.Client[v1.CreateTeamRequest, v1.CreateTeamResponse]
 	getTeamChat            *connect.Client[v1.GetTeamChatRequest, v1.GetTeamChatResponse]
@@ -706,6 +742,33 @@ func (c *tuttiServiceClient) ListMerges(ctx context.Context, req *v1.ListMergesR
 // UndoMerge calls tutti.v1.TuttiService.UndoMerge.
 func (c *tuttiServiceClient) UndoMerge(ctx context.Context, req *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error) {
 	response, err := c.undoMerge.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetContacts calls tutti.v1.TuttiService.GetContacts.
+func (c *tuttiServiceClient) GetContacts(ctx context.Context, req *v1.GetContactsRequest) (*v1.GetContactsResponse, error) {
+	response, err := c.getContacts.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ImportContacts calls tutti.v1.TuttiService.ImportContacts.
+func (c *tuttiServiceClient) ImportContacts(ctx context.Context, req *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error) {
+	response, err := c.importContacts.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteContacts calls tutti.v1.TuttiService.DeleteContacts.
+func (c *tuttiServiceClient) DeleteContacts(ctx context.Context, req *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error) {
+	response, err := c.deleteContacts.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -960,6 +1023,12 @@ type TuttiServiceHandler interface {
 	MergePersons(context.Context, *v1.MergePersonsRequest) (*v1.MergePersonsResponse, error)
 	ListMerges(context.Context, *v1.ListMergesRequest) (*v1.ListMergesResponse, error)
 	UndoMerge(context.Context, *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error)
+	// The contacts of this computer only make the merge suggestions better.
+	GetContacts(context.Context, *v1.GetContactsRequest) (*v1.GetContactsResponse, error)
+	// ImportContacts replaces the copy of the contacts. The first time, the
+	// system asks the user for the permission, so it can take two minutes.
+	ImportContacts(context.Context, *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error)
+	DeleteContacts(context.Context, *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error)
 	// PreviewTeam shows what CreateTeam does, without any effect on a network.
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
@@ -1114,6 +1183,24 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceUndoMergeProcedure,
 		svc.UndoMerge,
 		connect.WithSchema(tuttiServiceMethods.ByName("UndoMerge")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceGetContactsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetContactsProcedure,
+		svc.GetContacts,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetContacts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceImportContactsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceImportContactsProcedure,
+		svc.ImportContacts,
+		connect.WithSchema(tuttiServiceMethods.ByName("ImportContacts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteContactsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteContactsProcedure,
+		svc.DeleteContacts,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteContacts")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServicePreviewTeamHandler := connect.NewUnaryHandlerSimple(
@@ -1306,6 +1393,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceListMergesHandler.ServeHTTP(w, r)
 		case TuttiServiceUndoMergeProcedure:
 			tuttiServiceUndoMergeHandler.ServeHTTP(w, r)
+		case TuttiServiceGetContactsProcedure:
+			tuttiServiceGetContactsHandler.ServeHTTP(w, r)
+		case TuttiServiceImportContactsProcedure:
+			tuttiServiceImportContactsHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteContactsProcedure:
+			tuttiServiceDeleteContactsHandler.ServeHTTP(w, r)
 		case TuttiServicePreviewTeamProcedure:
 			tuttiServicePreviewTeamHandler.ServeHTTP(w, r)
 		case TuttiServiceCreateTeamProcedure:
@@ -1439,6 +1532,18 @@ func (UnimplementedTuttiServiceHandler) ListMerges(context.Context, *v1.ListMerg
 
 func (UnimplementedTuttiServiceHandler) UndoMerge(context.Context, *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.UndoMerge is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetContacts(context.Context, *v1.GetContactsRequest) (*v1.GetContactsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetContacts is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ImportContacts(context.Context, *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ImportContacts is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteContacts(context.Context, *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteContacts is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error) {

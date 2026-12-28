@@ -31,6 +31,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `internal/hubtest/` | Starts a complete hub for a Go test. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
 | `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors. |
+| `internal/contacts/`, `apps/contacts-mac/` | Reads the contacts of a Mac, for better merge suggestions. |
 | `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. |
 | `docs/` | The decisions, the settings list, and the steps that need a human. |
 

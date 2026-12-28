@@ -112,6 +112,18 @@ func TestNormalizePhone(t *testing.T) {
 	}
 }
 
+func TestNormalizePhoneIn(t *testing.T) {
+	for in, want := range map[[2]string]string{
+		{"06 12 34 56 78", "FR"}: "+33612345678", {"+33 (0)6 12 34 56 78", "US"}: "+33612345678",
+		{"(212) 555-2368", "US"}: "+12125552368", {"06 12 34 56 78", ""}: "", {"3611", "FR"}: "", {"Bob", "FR"}: "",
+		{"06 00 00 00 03", "FR"}: "+33600000003",
+	} {
+		if got := NormalizePhoneIn(in[0], in[1]); got != want {
+			t.Errorf("NormalizePhoneIn(%q, %q) = %q, want %q", in[0], in[1], got, want)
+		}
+	}
+}
+
 func TestDefaultNetwork(t *testing.T) {
 	all := []string{"sms", "whatsapp", "slack"}
 	tests := []struct {

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -92,11 +93,36 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 	if err != nil {
 		return nil, err
 	}
-	res := &tuttiv1.ListMergeSuggestionsResponse{}
-	seen := map[[2]string]bool{}
+	fromContacts, err := h.q.ListContactCandidates(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	type candidate struct {
+		pair   [2]string
+		reason string
+	}
+	// The best reasons come first: the same address, the same contact, and
+	// then only the same name.
+	var strong, medium, weak []candidate
 	for _, r := range rows {
 		pair := [2]string{r.KeepID, r.MergeID}
-		if seen[pair] || hidden[r.KeepID] || hidden[r.MergeID] {
+		switch {
+		case r.Phone != "":
+			strong = append(strong, candidate{pair, "same phone number: " + r.Phone})
+		case r.Email != "":
+			strong = append(strong, candidate{pair, "same email address: " + r.Email})
+		default:
+			weak = append(weak, candidate{pair, "same name"})
+		}
+	}
+	for _, r := range fromContacts {
+		medium = append(medium, candidate{[2]string{r.KeepID, r.MergeID}, "one person in your contacts: " + r.Name})
+	}
+	res := &tuttiv1.ListMergeSuggestionsResponse{}
+	seen := map[[2]string]bool{}
+	for _, c := range slices.Concat(strong, medium, weak) {
+		pair := c.pair
+		if seen[pair] || hidden[pair[0]] || hidden[pair[1]] {
 			continue
 		}
 		seen[pair] = true
@@ -104,14 +130,8 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 		if err != nil {
 			return nil, err
 		}
-		reason := "same name"
-		if r.Phone != "" {
-			reason = "same phone number: " + r.Phone
-		} else if r.Email != "" {
-			reason = "same email address: " + r.Email
-		}
 		res.Suggestions = append(res.Suggestions, &tuttiv1.MergeSuggestion{
-			Keep: persons[r.KeepID], Merge: persons[r.MergeID], Reason: reason,
+			Keep: persons[pair[0]], Merge: persons[pair[1]], Reason: c.reason,
 		})
 	}
 	return res, nil

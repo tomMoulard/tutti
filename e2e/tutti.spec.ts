@@ -469,3 +469,22 @@ test("a simulated hub accepts no real account", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Email account" })).toContainText("Simulated");
   await expect(page.getByRole("button", { name: /^Connect/ })).toHaveCount(0);
 });
+
+test("the contacts of the computer suggest a merge", async ({ page, hub }) => {
+  const message = { network: "email", fromAddress: "bob@chen.example", fromName: "R. C.", body: "See you" };
+  await hub.call("Receive", message);
+  await expect(page.getByRole("button", { name: /^R\. C\./ })).toBeVisible();
+  await button(page, "Settings").click();
+  await button(page, "People").click();
+  const card = page.getByRole("region", { name: "Same person: Bob Chen and R. C." });
+  await expect(page.getByRole("region", { name: /^Same person: Alice/ }).first()).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await button(page, "Use my contacts").click();
+  await expect(card).toContainText("one person in your contacts: Robert Chen");
+  await card.getByRole("button", { name: "Merge", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await button(page, "Remove contacts").click();
+  await expect(button(page, "Use my contacts")).toBeVisible();
+  await button(page, "Close").click();
+  await expect(page.getByRole("button", { name: /^Bob Chen, .* and / })).toBeVisible();
+});

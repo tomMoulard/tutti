@@ -15,6 +15,7 @@ import (
 
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store"
@@ -42,6 +43,7 @@ func run(ctx context.Context) error {
 	owner := flag.String("owner", env("TUTTI_OWNER", "Me"), "your name, as other people see it in a relay team")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
 	keyFile := flag.String("key-file", env("TUTTI_KEY_FILE", ".tutti/secret.key"), "file that holds the encryption key")
+	helper := flag.String("contacts-app", "bin/TuttiContacts.app", "app that reads the contacts on a Mac")
 	fakes := flag.Bool("fake", false, "use simulated networks, and no real account")
 	seed := flag.Bool("seed", false, "add example people and messages to an empty database, needs -fake")
 	answer := flag.Duration("answer-after", 2*time.Second, "time before a simulated person answers a call")
@@ -65,15 +67,17 @@ func run(ctx context.Context) error {
 	var networks []*fake.Network
 	var connectors []connector.Connector
 	var service *hub.FakeService
+	addressBook := contacts.Mac(*helper)
 	if *fakes {
 		var log *fake.Log
 		networks, log = fake.Defaults(*answer)
 		for _, n := range networks {
 			connectors = append(connectors, n)
 		}
+		addressBook = contacts.Simulated
 		service = hub.NewFakeService(networks, log)
 	}
-	h, err := hub.New(ctx, hub.Config{Pool: pool, Connectors: connectors, OwnerName: *owner, Secrets: secrets})
+	h, err := hub.New(ctx, hub.Config{Pool: pool, Connectors: connectors, OwnerName: *owner, Secrets: secrets, Contacts: addressBook})
 	if err != nil {
 		return err
 	}

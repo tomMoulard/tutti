@@ -3,6 +3,8 @@ package core
 import (
 	"slices"
 	"strings"
+
+	"github.com/nyaruka/phonenumbers"
 )
 
 // NormalizePhone keeps only the digits of an international number. It returns
@@ -26,6 +28,16 @@ func NormalizePhone(s string) string {
 		return ""
 	}
 	return "+" + digits
+}
+
+// NormalizePhoneIn also accepts the local numbers of a country, for example
+// "06..." in "FR". It returns an empty string for a number that is not valid.
+func NormalizePhoneIn(s, region string) string {
+	n, err := phonenumbers.Parse(s, region)
+	if err != nil || !phonenumbers.IsValidNumber(n) {
+		return ""
+	}
+	return phonenumbers.Format(n, phonenumbers.E164)
 }
 
 // NormalizeEmail returns a comparable email address.
