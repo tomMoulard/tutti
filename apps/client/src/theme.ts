@@ -210,7 +210,11 @@ export function installWebStyles(t: Theme) {
       opacity: 1; pointer-events: auto;
     }
     @media (hover: none) { [role="toolbar"] { display: none !important; } }
+    /* The text of a message while its translation is not ready. */
+    [role="log"] [aria-busy="true"] { opacity: 0.6; }
+    @keyframes tutti-pulse { from { opacity: 1; } to { opacity: 0.35; } }
     @media (prefers-reduced-motion: no-preference) {
+      [role="log"] [aria-busy="true"] { opacity: 1; animation: tutti-pulse 450ms ease-in-out infinite alternate; }
       [role="button"], [role="switch"], [role="link"] { transition: background-color 120ms; }
     }`;
 }

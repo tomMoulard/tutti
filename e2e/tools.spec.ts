@@ -219,9 +219,37 @@ test.describe("with the free translation", () => {
     await expect(page.getByText("the messages stay on the computer of Tutti")).toBeVisible();
     await page.getByRole("switch", { name: "Translate the messages automatically" }).click();
     await button(page, "Chats").click();
+    // The translation waits, so that the test sees the animation.
+    let answer = () => {};
+    const wait = () => {
+      const ready = new Promise<void>((done) => {
+        answer = done;
+      });
+      return page.route("**/TranslateMessage", (r) => ready.then(() => r.continue()));
+    };
+    await wait();
     await page.getByRole("button", { name: row("Bob Chen") }).click();
     const translations = messages(page).getByRole("region", { name: "Translation" });
+    const pulses = messages(page).locator('[aria-busy="true"]');
+    await expect(pulses.filter({ hasText: "Bonjour Tom" })).toHaveCSS("animation-name", "tutti-pulse");
+    await expect(translations).toHaveCount(0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(pulses.first()).toHaveCSS("animation-name", "none");
+    await page.emulateMedia({ reducedMotion: null });
+    answer();
     await expect(translations).toHaveCount(1);
-    await expect(translations).toContainText("Free translation of: Bonjour Tom");
+    await expect(pulses).toHaveCount(0);
+
+    await page.unroute("**/TranslateMessage");
+    await wait();
+    const train = messages(page).getByRole("article").filter({ hasText: "train" });
+    await train.hover();
+    await train.getByRole("button", { name: "More actions" }).click();
+    await button(page, "Translate into English").click();
+    await expect(pulses).toHaveCount(1);
+    answer();
+    await expect(translations).toHaveCount(2);
+    await expect(pulses).toHaveCount(0);
+    await expect(translations.last()).toContainText("Free translation of: Bonjour Tom");
   });
 });

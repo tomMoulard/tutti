@@ -284,6 +284,7 @@ export function Bubble(
   const [copied, setCopied] = useState(false);
   const [remind, setRemind] = useState(false);
   const [chosen, setChosen] = useState<Translated>();
+  const [translates, setTranslates] = useState(false);
   const article = useRef<ComponentRef<typeof View>>(null);
   const automatic = useTranslation(m, article);
   const translation = chosen ?? automatic.translation;
@@ -423,9 +424,11 @@ export function Bubble(
                     color={color}
                   />
                 )}
-                <T color={color} style={{ userSelect: "text" }}>
-                  {m.deleted ? (mine ? "You deleted this message" : "This message was deleted") : m.body}
-                </T>
+                <View aria-busy={translates || automatic.busy || undefined}>
+                  <T color={color} style={{ userSelect: "text" }}>
+                    {m.deleted ? (mine ? "You deleted this message" : "This message was deleted") : m.body}
+                  </T>
+                </View>
               </Pressable>
             )}
             {!m.deleted && !m.held && <LinkCard message={m} />}
@@ -626,12 +629,13 @@ export function Bubble(
                     key={language}
                     icon={Globe}
                     title={`Translate into ${language}`}
-                    subtitle="The model gets the text of this message only"
+                    subtitle="Only the text of this message, and not the chat"
                     onPress={() => {
                       setSheet(false);
+                      setTranslates(true);
                       void run(async () =>
                         setChosen(await api.translateMessage({ messageId: m.id, language })),
-                      );
+                      ).then(() => setTranslates(false));
                     }}
                   />
                 ))}

@@ -47,6 +47,7 @@ function whenVisible(view: Visible | null, seen: () => void): () => void {
 export function useTranslation(m: Message, view: RefObject<Visible | null>) {
   const { autoTranslate, languages } = usePrefs();
   const [result, setResult] = useState<{ key: string; value?: Translated; error?: string }>();
+  const [busy, setBusy] = useState(false);
   const { id, body } = m;
   const key = `${id}/${languages.join()}/${body}`;
   const wanted = autoTranslate && !m.fromMe && !m.deleted && !m.notice && body !== "";
@@ -55,7 +56,8 @@ export function useTranslation(m: Message, view: RefObject<Visible | null>) {
     if (!ask) return;
     let gone = false;
     const job = async () => {
-      if (gone || Date.now() < pausedUntil) return;
+      if (gone) return;
+      if (Date.now() < pausedUntil) return setBusy(false);
       try {
         const value = await api.translateMessage({ messageId: id, automatic: true });
         if (!gone) setResult({ key, value });
@@ -66,8 +68,10 @@ export function useTranslation(m: Message, view: RefObject<Visible | null>) {
         if (first) pausedUntil = Date.now() + 60_000;
         if (!gone) setResult({ key, error: first ? errorText(e) : undefined });
       }
+      if (!gone) setBusy(false);
     };
     const stop = whenVisible(view.current, () => {
+      setBusy(true);
       waiting.add(job);
       next();
     });
@@ -75,10 +79,11 @@ export function useTranslation(m: Message, view: RefObject<Visible | null>) {
       gone = true;
       waiting.delete(job);
       stop();
+      setBusy(false);
     };
   }, [ask, id, key, view]);
   if (!wanted) return {};
   const now = result?.key === key ? result : undefined;
   const value = m.translation ?? now?.value;
-  return { translation: value?.body ? value : undefined, error: now?.error };
+  return { translation: value?.body ? value : undefined, error: now?.error, busy };
 }
