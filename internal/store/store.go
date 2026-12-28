@@ -20,7 +20,7 @@ var migrations embed.FS
 
 // The job queue of each user keeps one connection. The others are for the
 // requests of all the users. Postgres accepts 100 connections at the start.
-const maxConnections = 40
+const maxConnections = 80
 
 // Open connects to Postgres and applies all the migrations.
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {

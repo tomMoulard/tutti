@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	_ "modernc.org/sqlite" // The driver of the database.
 
@@ -28,6 +29,30 @@ type Driver struct {
 	Outbox string
 	// Script runs an AppleScript with arguments. A test replaces it.
 	Script func(ctx context.Context, script string, args ...string) error
+	// Guest is the name of a user who does not own the Mac. The owner must then
+	// permit the connection on the screen of the Mac.
+	Guest string
+}
+
+// One question at a time is on the screen, for all the users.
+var asking sync.Mutex
+
+// The owner sees the name as text, because it is an argument of the script.
+const question = `on run args
+	set who to item 1 of args
+	set answer to display dialog "The Tutti user \"" & who & "\" wants to connect the Messages app of this Mac." & return & return & who & " can then read all your messages, and send messages in your name." with title "Tutti" buttons {"Refuse", "Permit"} default button "Refuse" with icon caution giving up after 90
+	if button returned of answer is not "Permit" then error "refused"
+end run`
+
+func (d Driver) askOwner(ctx context.Context) error {
+	if !asking.TryLock() {
+		return fmt.Errorf("%w: a different question waits on the screen of the Mac", connector.ErrLogin)
+	}
+	defer asking.Unlock()
+	if err := d.Script(ctx, question, d.Guest); err != nil {
+		return fmt.Errorf("%w: the owner of the Mac did not permit it", connector.ErrLogin)
+	}
+	return nil
 }
 
 var _ connector.Driver = Driver{}
@@ -56,7 +81,14 @@ func osascript(ctx context.Context, script string, args ...string) error {
 func (Driver) Network() string { return "imessage" }
 
 // Form implements connector.Driver.
-func (Driver) Form() connector.Form {
+func (d Driver) Form() connector.Form {
+	if d.Guest != "" {
+		return connector.Form{
+			Help: "This connects the Messages app of the Mac where Tutti runs, so you get the messages of its owner, and not your own. " +
+				"The Mac shows a question, and its owner must permit it in 90 seconds.",
+			Action: "Ask the owner of the Mac",
+		}
+	}
 	return connector.Form{
 		Help: "Tutti uses the Messages app of this Mac, so first log in there. For SMS, open Settings on your iPhone, " +
 			"then Apps, Messages, Text Message Forwarding, and select this Mac. " +
@@ -70,6 +102,11 @@ func (Driver) Form() connector.Form {
 
 // Start implements connector.Driver.
 func (d Driver) Start(ctx context.Context, _ map[string]string) (*connector.Pending, error) {
+	if d.Guest != "" {
+		if err := d.askOwner(ctx); err != nil {
+			return nil, err
+		}
+	}
 	db, err := d.open()
 	if err != nil {
 		return nil, err

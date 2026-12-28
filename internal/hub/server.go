@@ -34,7 +34,7 @@ type ServerConfig struct {
 	Pool    *pgxpool.Pool
 	Secrets *secret.Box
 	// Networks gives the networks of one user. Two users never share one.
-	Networks func(ownerID string) Networks
+	Networks func(ownerID, name string) Networks
 	// Seed adds example data for each new user. It needs simulated networks.
 	Seed bool
 }
@@ -99,7 +99,11 @@ func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 	if s.ended {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("the server stops now"))
 	}
-	n := s.cfg.Networks(ownerID)
+	owner, err := s.q.GetOwner(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	n := s.cfg.Networks(ownerID, owner.Name)
 	cfg := Config{Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	for _, x := range n.Simulated {
 		cfg.Connectors = append(cfg.Connectors, x)

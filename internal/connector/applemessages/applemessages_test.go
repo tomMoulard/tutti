@@ -364,6 +364,27 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+func TestGuestNeedsTheOwner(t *testing.T) { //nolint:paralleltest // One question at a time.
+	a := start(t)
+	d := a.Driver
+	d.Guest = "Ana"
+	if !strings.Contains(d.Form().Help, "owner") {
+		t.Error("the form does not tell whose messages these are")
+	}
+	d.Script = func(_ context.Context, _ string, args ...string) error {
+		if len(args) != 1 || args[0] != "Ana" {
+			t.Errorf("arguments = %v", args)
+		}
+		if _, err := d.Start(t.Context(), nil); !errors.Is(err, connector.ErrLogin) {
+			t.Errorf("a second question = %v", err)
+		}
+		return errors.New("refused")
+	}
+	if _, err := d.Start(t.Context(), nil); !errors.Is(err, connector.ErrLogin) || !strings.Contains(err.Error(), "did not permit") {
+		t.Errorf("a refusal = %v", err)
+	}
+}
+
 func TestText(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{5, 300, 70000} {

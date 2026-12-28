@@ -114,7 +114,7 @@ func database(t *testing.T) *pgxpool.Pool {
 
 // networks gives the networks of the test to the first user, and new ones to
 // the others.
-func (e *Env) networks(owner string) hub.Networks {
+func (e *Env) networks(owner, _ string) hub.Networks {
 	n := hub.Networks{Simulated: e.fakes, Log: e.log, Drivers: e.drivers, Contacts: e.Contacts}
 	if owner != hub.FirstUser && e.fakes != nil {
 		n.Simulated, n.Log = fake.Defaults(20 * time.Millisecond)

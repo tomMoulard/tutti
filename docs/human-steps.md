@@ -11,6 +11,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 2 | WhatsApp: scan the QR code with the phone, in "Linked devices". WhatsApp can block an account that uses an unofficial app. |
 | 2 | SMS with Android: scan the QR code with Google Messages, in "Device pairing". |
 | 2 | SMS and iMessage with an iPhone: log in to Messages on the Mac, and turn on Text Message Forwarding on the iPhone. Then give Full Disk Access to the program that starts Tutti. |
+| 2 | Messages of the Mac for another user: when the Mac shows the question of Tutti, its owner permits or refuses it. This user then reads the messages of the owner. |
 | 3 | Create an account at a telephony provider and buy a number. |
 | 4 | Join the Apple Developer Program and create the signing certificates. |
 | 4 | Create a Firebase project for Android notifications. |
@@ -19,7 +20,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |
 | 5 | LinkedIn: copy the two cookies of your browser. LinkedIn does not permit this and can close the account. |
 
-To start, open Tutti and create the first account. It gets the chats and the networks that are in Tutti already. Then add the other users in Settings, "Your account".
+To start, open Tutti and create the first account. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
 
 If you forget the password of the first account, run `TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti ./bin/hub -forget-first-password` on the computer of the hub. Then open Tutti at once and create the account again, because the next visitor gets its data. The first user gives a new password to each other user in the settings.
 

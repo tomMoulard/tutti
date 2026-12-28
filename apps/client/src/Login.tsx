@@ -86,6 +86,8 @@ export function Welcome(props: { title: string; text: string }) {
 
 function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
   const { first } = props;
+  const [joins, setJoins] = useState(false);
+  const isNew = first || joins;
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
@@ -93,11 +95,11 @@ function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
   const { run, error, busy } = useAction();
   const enter = () => {
     if (busy || !name.trim() || !password) return;
-    // Nobody can give a new password to the first user, so a typing error is bad.
-    if (first && password !== again) return setProblem("The two passwords are different.");
+    if (isNew && password !== again) return setProblem("The two passwords are different.");
     setProblem("");
     void run(async () => {
-      const { user } = first ? await users.setUp({ name, password }) : await users.logIn({ name, password });
+      const act = first ? users.setUp : joins ? users.signUp : users.logIn;
+      const { user } = await act({ name, password });
       if (user) props.onDone(user);
     });
   };
@@ -110,18 +112,20 @@ function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
       <View style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 18 }}>
         <View style={{ gap: 8 }}>
           <T bold size={30} heading>
-            {first ? "Create your account" : "Log in to Tutti"}
+            {isNew ? "Create your account" : "Log in to Tutti"}
           </T>
           <T muted>
             {first
               ? "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other users."
-              : "If you have no account, ask the person who manages this Tutti."}
+              : joins
+                ? "Connect your own networks. Use the same account on your other devices to find the same chats there."
+                : "Your chats and settings are the same on all your devices."}
           </T>
         </View>
         <Field
           label="Name"
           autoFocus
-          autoCapitalize={first ? "words" : "none"}
+          autoCapitalize={isNew ? "words" : "none"}
           autoCorrect={false}
           autoComplete="username"
           value={name}
@@ -130,14 +134,14 @@ function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
         />
         <Field
           label="Password"
-          placeholder={first ? "8 characters or more" : undefined}
+          placeholder={isNew ? "8 characters or more" : undefined}
           secureTextEntry
-          autoComplete={first ? "new-password" : "current-password"}
+          autoComplete={isNew ? "new-password" : "current-password"}
           value={password}
           onChangeText={setPassword}
           onSubmitEditing={enter}
         />
-        {first && (
+        {isNew && (
           <Field
             label="Password again"
             secureTextEntry
@@ -151,10 +155,22 @@ function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
         <Button
           wide
           kind="solid"
-          label={first ? "Create the account" : "Log in"}
+          label={isNew ? "Create the account" : "Log in"}
           disabled={busy || !name.trim() || !password}
           onPress={enter}
         />
+        {!first && (
+          <Button
+            wide
+            kind="quiet"
+            label={joins ? "I have an account" : "Create an account"}
+            onPress={() => {
+              setJoins(!joins);
+              setProblem("");
+              setAgain("");
+            }}
+          />
+        )}
       </View>
     </ScrollView>
   );

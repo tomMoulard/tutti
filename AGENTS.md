@@ -49,7 +49,7 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 3. Send each delivery one time at most. If the result is unknown, mark it as failed and let the user decide.
 4. Give the LLM only the messages of the active filter, or of the network of the workflow. A translation gives it one message at a time. The assistant reads a chat only where its level is not off, and never a hidden chat.
 5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
-6. Never mix two users. A `Hub` belongs to one user, so give `h.ownerID` to each query, add each job with `h.insert`, and keep no data of a user outside the `Hub`. Only the first user gets the Messages app and the contacts of the Mac.
+6. Never mix two users. A `Hub` belongs to one user, so give `h.ownerID` to each query, add each job with `h.insert`, and keep no data of a user outside the `Hub`. The contacts of the Mac are for the first user only, and another user gets its Messages app only after a question on the screen of the Mac.
 7. Do not import GPL or AGPL code in this module. It belongs in `bridges/`, and runs as a separate process.
 8. In the client, the highlight color (`t.signal`, yellow at the start) always means "the next message goes here", and red always means an error or a deletion. Take each color and each font from the theme, because the user can change them. A network is an icon.
 

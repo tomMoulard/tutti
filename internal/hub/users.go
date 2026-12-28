@@ -28,7 +28,7 @@ const (
 	// A browser keeps a cookie for 400 days at most.
 	sessionTime = 365 * 24 * time.Hour
 	// Each hub keeps a connection to the database.
-	maxUsers = 20
+	maxUsers = 50
 )
 
 var (
@@ -160,12 +160,18 @@ func rightPassword(o db.Owner, password string) bool {
 	return subtle.ConstantTimeCompare(hashPassphrase(password, o.PasswordSalt), o.PasswordHash) == 1
 }
 
+// newPasswords makes one hash at a time, because each one needs much memory and
+// a visitor can ask for it.
+var newPasswords sync.Mutex
+
 func newPassword(password string) (salt, hash []byte, err error) {
 	if len([]rune(password)) < minPassword {
 		return nil, nil, invalid("the password needs %d characters or more", minPassword)
 	}
 	salt = make([]byte, 16)
 	_, _ = rand.Read(salt) // Never returns an error.
+	newPasswords.Lock()
+	defer newPasswords.Unlock()
 	return salt, hashPassphrase(password, salt), nil
 }
 
@@ -355,13 +361,9 @@ func (a accounts) ListUsers(ctx context.Context, _ *tuttiv1.ListUsersRequest) (*
 	return res, err
 }
 
-// AddUser implements the API. The hub of the new user starts at the first
-// request of this user.
-func (a accounts) AddUser(ctx context.Context, r *tuttiv1.AddUserRequest) (*tuttiv1.AddUserResponse, error) {
-	if err := a.needAdmin(ctx); err != nil {
-		return nil, err
-	}
-	name, err := userName(r.Name)
+// create adds a user. The hub of the user starts at the first request.
+func (a accounts) create(ctx context.Context, name, password string) (*tuttiv1.User, error) {
+	name, err := userName(name)
 	if err != nil {
 		return nil, err
 	}
@@ -372,7 +374,7 @@ func (a accounts) AddUser(ctx context.Context, r *tuttiv1.AddUserRequest) (*tutt
 	if len(owners) >= maxUsers {
 		return nil, precondition("this server can have %d users at most", maxUsers)
 	}
-	salt, hash, err := newPassword(r.Password)
+	salt, hash, err := newPassword(password)
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +382,33 @@ func (a accounts) AddUser(ctx context.Context, r *tuttiv1.AddUserRequest) (*tutt
 	if err := a.s.q.CreateOwner(ctx, db.CreateOwnerParams{ID: id, Name: name, PasswordSalt: salt, PasswordHash: hash}); err != nil {
 		return nil, nameInUse(err)
 	}
-	return &tuttiv1.AddUserResponse{User: protoUser(id, name)}, nil
+	return protoUser(id, name), nil
+}
+
+// AddUser implements the API.
+func (a accounts) AddUser(ctx context.Context, r *tuttiv1.AddUserRequest) (*tuttiv1.AddUserResponse, error) {
+	if err := a.needAdmin(ctx); err != nil {
+		return nil, err
+	}
+	u, err := a.create(ctx, r.Name, r.Password)
+	return &tuttiv1.AddUserResponse{User: u}, err
+}
+
+// SignUp implements the API.
+func (a accounts) SignUp(ctx context.Context, r *tuttiv1.SignUpRequest) (*tuttiv1.SignUpResponse, error) {
+	first, err := a.s.q.GetOwner(ctx, FirstUser)
+	if err != nil {
+		return nil, err
+	}
+	if first.PasswordHash == nil {
+		return nil, precondition("create the first account first")
+	}
+	u, err := a.create(ctx, r.Name, r.Password)
+	if err != nil {
+		return nil, err
+	}
+	_, err = a.logIn(ctx, u.Id)
+	return &tuttiv1.SignUpResponse{User: u}, err
 }
 
 // ResetPassword implements the API.

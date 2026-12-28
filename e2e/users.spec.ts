@@ -64,6 +64,7 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
   await chat(ana, "Bob Chen").click();
   await button(page, "Chats").click();
   await chat(page, "Bob Chen").click();
+  await expect(page.getByRole("log", { name: "Messages" })).toContainText("in the train");
   await page.getByLabel("Message", { exact: true }).fill("Only from Tom");
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.getByRole("log", { name: "Messages" })).toContainText("Only from Tom");
@@ -89,6 +90,46 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
   await save();
   await button(page, "Save").click();
   await expect(ana.getByText("Log in to Tutti")).toBeVisible();
+  await context.close();
+});
+
+test("a visitor creates an account, and finds the same data on a second device", async ({
+  page,
+  hub,
+  browser,
+}, info) => {
+  await setUp(page);
+  await openSettings(page, "Your account");
+  await button(page, "Log out").click();
+  await button(page, "Create an account").click();
+  await page.screenshot({ path: info.outputPath("sign-up.png") });
+  await field(page, "Name").fill("Eve");
+  await field(page, "Password").fill("password of Eve");
+  await field(page, "Password again").fill("password of Eve");
+  await button(page, "Create the account").click();
+  await chat(page, "Bob Chen").click();
+
+  const context = await browser.newContext();
+  const phone = await context.newPage();
+  const save = record(phone);
+  await phone.goto(hub.url);
+  await button(phone, "Create an account").click();
+  await button(phone, "I have an account").click();
+  await field(phone, "Name").fill("Eve");
+  await field(phone, "Password").fill("password of Eve");
+  await button(phone, "Log in").click();
+  await chat(phone, "Bob Chen").click();
+  await expect(phone.getByRole("log", { name: "Messages" })).toContainText("in the train");
+  // A message and an option arrive on the other device without a reload.
+  await phone.getByLabel("Message", { exact: true }).fill("Written on the phone");
+  await phone.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByRole("log", { name: "Messages" })).toContainText("Written on the phone");
+  await openSettings(page, "Chats and messages");
+  await openSettings(phone, "Chats and messages");
+  const option = (p: Page) => p.getByRole("switch", { name: /^Show the replies in the chat/ });
+  await option(page).click();
+  await expect(option(phone)).toHaveAttribute("aria-checked", "true");
+  await save();
   await context.close();
 });
 

@@ -13,6 +13,9 @@ service UserService {
   // SetUp creates the first account, one time only. The first user manages the
   // other accounts, and keeps the data from before the accounts.
   rpc SetUp(SetUpRequest) returns (SetUpResponse);
+  // SignUp creates an account for each person who wants one, and logs in. It
+  // works after SetUp.
+  rpc SignUp(SignUpRequest) returns (SignUpResponse);
   rpc LogIn(LogInRequest) returns (LogInResponse);
   // LogOut ends the session of this device.
   rpc LogOut(LogOutRequest) returns (LogOutResponse);
@@ -48,6 +51,14 @@ message SetUpRequest {
   string password = 2;
 }
 message SetUpResponse {
+  User user = 1;
+}
+
+message SignUpRequest {
+  string name = 1;
+  string password = 2;
+}
+message SignUpResponse {
   User user = 1;
 }
 

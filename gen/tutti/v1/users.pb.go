@@ -269,6 +269,102 @@ func (x *SetUpResponse) GetUser() *User {
 	return nil
 }
 
+type SignUpRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Password      string                 `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignUpRequest) Reset() {
+	*x = SignUpRequest{}
+	mi := &file_tutti_v1_users_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignUpRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignUpRequest) ProtoMessage() {}
+
+func (x *SignUpRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tutti_v1_users_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignUpRequest.ProtoReflect.Descriptor instead.
+func (*SignUpRequest) Descriptor() ([]byte, []int) {
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SignUpRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SignUpRequest) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+type SignUpResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	User          *User                  `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignUpResponse) Reset() {
+	*x = SignUpResponse{}
+	mi := &file_tutti_v1_users_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignUpResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignUpResponse) ProtoMessage() {}
+
+func (x *SignUpResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tutti_v1_users_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignUpResponse.ProtoReflect.Descriptor instead.
+func (*SignUpResponse) Descriptor() ([]byte, []int) {
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SignUpResponse) GetUser() *User {
+	if x != nil {
+		return x.User
+	}
+	return nil
+}
+
 type LogInRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Capital letters have no effect.
@@ -282,7 +378,7 @@ type LogInRequest struct {
 
 func (x *LogInRequest) Reset() {
 	*x = LogInRequest{}
-	mi := &file_tutti_v1_users_proto_msgTypes[5]
+	mi := &file_tutti_v1_users_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -294,7 +390,7 @@ func (x *LogInRequest) String() string {
 func (*LogInRequest) ProtoMessage() {}
 
 func (x *LogInRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[5]
+	mi := &file_tutti_v1_users_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -307,7 +403,7 @@ func (x *LogInRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogInRequest.ProtoReflect.Descriptor instead.
 func (*LogInRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{5}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *LogInRequest) GetName() string {
@@ -342,7 +438,7 @@ type LogInResponse struct {
 
 func (x *LogInResponse) Reset() {
 	*x = LogInResponse{}
-	mi := &file_tutti_v1_users_proto_msgTypes[6]
+	mi := &file_tutti_v1_users_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -354,7 +450,7 @@ func (x *LogInResponse) String() string {
 func (*LogInResponse) ProtoMessage() {}
 
 func (x *LogInResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[6]
+	mi := &file_tutti_v1_users_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -367,7 +463,7 @@ func (x *LogInResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogInResponse.ProtoReflect.Descriptor instead.
 func (*LogInResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{6}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *LogInResponse) GetUser() *User {
@@ -392,7 +488,7 @@ type LogOutRequest struct {
 
 func (x *LogOutRequest) Reset() {
 	*x = LogOutRequest{}
-	mi := &file_tutti_v1_users_proto_msgTypes[7]
+	mi := &file_tutti_v1_users_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -404,7 +500,7 @@ func (x *LogOutRequest) String() string {
 func (*LogOutRequest) ProtoMessage() {}
 
 func (x *LogOutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[7]
+	mi := &file_tutti_v1_users_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -417,7 +513,7 @@ func (x *LogOutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogOutRequest.ProtoReflect.Descriptor instead.
 func (*LogOutRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{7}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{9}
 }
 
 type LogOutResponse struct {
@@ -428,7 +524,7 @@ type LogOutResponse struct {
 
 func (x *LogOutResponse) Reset() {
 	*x = LogOutResponse{}
-	mi := &file_tutti_v1_users_proto_msgTypes[8]
+	mi := &file_tutti_v1_users_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -440,7 +536,7 @@ func (x *LogOutResponse) String() string {
 func (*LogOutResponse) ProtoMessage() {}
 
 func (x *LogOutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[8]
+	mi := &file_tutti_v1_users_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -453,7 +549,7 @@ func (x *LogOutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogOutResponse.ProtoReflect.Descriptor instead.
 func (*LogOutResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{8}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{10}
 }
 
 type ChangePasswordRequest struct {
@@ -466,7 +562,7 @@ type ChangePasswordRequest struct {
 
 func (x *ChangePasswordRequest) Reset() {
 	*x = ChangePasswordRequest{}
-	mi := &file_tutti_v1_users_proto_msgTypes[9]
+	mi := &file_tutti_v1_users_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -478,7 +574,7 @@ func (x *ChangePasswordRequest) String() string {
 func (*ChangePasswordRequest) ProtoMessage() {}
 
 func (x *ChangePasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[9]
+	mi := &file_tutti_v1_users_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -491,7 +587,7 @@ func (x *ChangePasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangePasswordRequest.ProtoReflect.Descriptor instead.
 func (*ChangePasswordRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{9}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ChangePasswordRequest) GetCurrent() string {
@@ -516,7 +612,7 @@ type ChangePasswordResponse struct {
 
 func (x *ChangePasswordResponse) Reset() {
 	*x = ChangePasswordResponse{}
-	mi := &file_tutti_v1_users_proto_msgTypes[10]
+	mi := &file_tutti_v1_users_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -528,7 +624,7 @@ func (x *ChangePasswordResponse) String() string {
 func (*ChangePasswordResponse) ProtoMessage() {}
 
 func (x *ChangePasswordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[10]
+	mi := &file_tutti_v1_users_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -541,7 +637,7 @@ func (x *ChangePasswordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangePasswordResponse.ProtoReflect.Descriptor instead.
 func (*ChangePasswordResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{10}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{12}
 }
 
 type ListUsersRequest struct {
@@ -552,7 +648,7 @@ type ListUsersRequest struct {
 
 func (x *ListUsersRequest) Reset() {
 	*x = ListUsersRequest{}
-	mi := &file_tutti_v1_users_proto_msgTypes[11]
+	mi := &file_tutti_v1_users_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +660,7 @@ func (x *ListUsersRequest) String() string {
 func (*ListUsersRequest) ProtoMessage() {}
 
 func (x *ListUsersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[11]
+	mi := &file_tutti_v1_users_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +673,7 @@ func (x *ListUsersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsersRequest.ProtoReflect.Descriptor instead.
 func (*ListUsersRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{11}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{13}
 }
 
 type ListUsersResponse struct {
@@ -589,7 +685,7 @@ type ListUsersResponse struct {
 
 func (x *ListUsersResponse) Reset() {
 	*x = ListUsersResponse{}
-	mi := &file_tutti_v1_users_proto_msgTypes[12]
+	mi := &file_tutti_v1_users_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -601,7 +697,7 @@ func (x *ListUsersResponse) String() string {
 func (*ListUsersResponse) ProtoMessage() {}
 
 func (x *ListUsersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[12]
+	mi := &file_tutti_v1_users_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -614,7 +710,7 @@ func (x *ListUsersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsersResponse.ProtoReflect.Descriptor instead.
 func (*ListUsersResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{12}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListUsersResponse) GetUsers() []*User {
@@ -634,7 +730,7 @@ type AddUserRequest struct {
 
 func (x *AddUserRequest) Reset() {
 	*x = AddUserRequest{}
-	mi := &file_tutti_v1_users_proto_msgTypes[13]
+	mi := &file_tutti_v1_users_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -646,7 +742,7 @@ func (x *AddUserRequest) String() string {
 func (*AddUserRequest) ProtoMessage() {}
 
 func (x *AddUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[13]
+	mi := &file_tutti_v1_users_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -659,7 +755,7 @@ func (x *AddUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddUserRequest.ProtoReflect.Descriptor instead.
 func (*AddUserRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{13}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AddUserRequest) GetName() string {
@@ -685,7 +781,7 @@ type AddUserResponse struct {
 
 func (x *AddUserResponse) Reset() {
 	*x = AddUserResponse{}
-	mi := &file_tutti_v1_users_proto_msgTypes[14]
+	mi := &file_tutti_v1_users_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -697,7 +793,7 @@ func (x *AddUserResponse) String() string {
 func (*AddUserResponse) ProtoMessage() {}
 
 func (x *AddUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[14]
+	mi := &file_tutti_v1_users_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -710,7 +806,7 @@ func (x *AddUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddUserResponse.ProtoReflect.Descriptor instead.
 func (*AddUserResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{14}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AddUserResponse) GetUser() *User {
@@ -730,7 +826,7 @@ type ResetPasswordRequest struct {
 
 func (x *ResetPasswordRequest) Reset() {
 	*x = ResetPasswordRequest{}
-	mi := &file_tutti_v1_users_proto_msgTypes[15]
+	mi := &file_tutti_v1_users_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -742,7 +838,7 @@ func (x *ResetPasswordRequest) String() string {
 func (*ResetPasswordRequest) ProtoMessage() {}
 
 func (x *ResetPasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[15]
+	mi := &file_tutti_v1_users_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -755,7 +851,7 @@ func (x *ResetPasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetPasswordRequest.ProtoReflect.Descriptor instead.
 func (*ResetPasswordRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{15}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ResetPasswordRequest) GetUserId() string {
@@ -780,7 +876,7 @@ type ResetPasswordResponse struct {
 
 func (x *ResetPasswordResponse) Reset() {
 	*x = ResetPasswordResponse{}
-	mi := &file_tutti_v1_users_proto_msgTypes[16]
+	mi := &file_tutti_v1_users_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -792,7 +888,7 @@ func (x *ResetPasswordResponse) String() string {
 func (*ResetPasswordResponse) ProtoMessage() {}
 
 func (x *ResetPasswordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_users_proto_msgTypes[16]
+	mi := &file_tutti_v1_users_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -805,7 +901,7 @@ func (x *ResetPasswordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetPasswordResponse.ProtoReflect.Descriptor instead.
 func (*ResetPasswordResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_users_proto_rawDescGZIP(), []int{16}
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{18}
 }
 
 var File_tutti_v1_users_proto protoreflect.FileDescriptor
@@ -826,6 +922,11 @@ const file_tutti_v1_users_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"3\n" +
 	"\rSetUpResponse\x12\"\n" +
+	"\x04user\x18\x01 \x01(\v2\x0e.tutti.v1.UserR\x04user\"?\n" +
+	"\rSignUpRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\bpassword\x18\x02 \x01(\tR\bpassword\"4\n" +
+	"\x0eSignUpResponse\x12\"\n" +
 	"\x04user\x18\x01 \x01(\v2\x0e.tutti.v1.UserR\x04user\"]\n" +
 	"\fLogInRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
@@ -852,11 +953,12 @@ const file_tutti_v1_users_proto_rawDesc = "" +
 	"\x14ResetPasswordRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"\x17\n" +
-	"\x15ResetPasswordResponse2\xb4\x04\n" +
+	"\x15ResetPasswordResponse2\xf1\x04\n" +
 	"\vUserService\x12G\n" +
 	"\n" +
 	"GetSession\x12\x1b.tutti.v1.GetSessionRequest\x1a\x1c.tutti.v1.GetSessionResponse\x128\n" +
-	"\x05SetUp\x12\x16.tutti.v1.SetUpRequest\x1a\x17.tutti.v1.SetUpResponse\x128\n" +
+	"\x05SetUp\x12\x16.tutti.v1.SetUpRequest\x1a\x17.tutti.v1.SetUpResponse\x12;\n" +
+	"\x06SignUp\x12\x17.tutti.v1.SignUpRequest\x1a\x18.tutti.v1.SignUpResponse\x128\n" +
 	"\x05LogIn\x12\x16.tutti.v1.LogInRequest\x1a\x17.tutti.v1.LogInResponse\x12;\n" +
 	"\x06LogOut\x12\x17.tutti.v1.LogOutRequest\x1a\x18.tutti.v1.LogOutResponse\x12S\n" +
 	"\x0eChangePassword\x12\x1f.tutti.v1.ChangePasswordRequest\x1a .tutti.v1.ChangePasswordResponse\x12D\n" +
@@ -876,53 +978,58 @@ func file_tutti_v1_users_proto_rawDescGZIP() []byte {
 	return file_tutti_v1_users_proto_rawDescData
 }
 
-var file_tutti_v1_users_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_tutti_v1_users_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_tutti_v1_users_proto_goTypes = []any{
 	(*User)(nil),                   // 0: tutti.v1.User
 	(*GetSessionRequest)(nil),      // 1: tutti.v1.GetSessionRequest
 	(*GetSessionResponse)(nil),     // 2: tutti.v1.GetSessionResponse
 	(*SetUpRequest)(nil),           // 3: tutti.v1.SetUpRequest
 	(*SetUpResponse)(nil),          // 4: tutti.v1.SetUpResponse
-	(*LogInRequest)(nil),           // 5: tutti.v1.LogInRequest
-	(*LogInResponse)(nil),          // 6: tutti.v1.LogInResponse
-	(*LogOutRequest)(nil),          // 7: tutti.v1.LogOutRequest
-	(*LogOutResponse)(nil),         // 8: tutti.v1.LogOutResponse
-	(*ChangePasswordRequest)(nil),  // 9: tutti.v1.ChangePasswordRequest
-	(*ChangePasswordResponse)(nil), // 10: tutti.v1.ChangePasswordResponse
-	(*ListUsersRequest)(nil),       // 11: tutti.v1.ListUsersRequest
-	(*ListUsersResponse)(nil),      // 12: tutti.v1.ListUsersResponse
-	(*AddUserRequest)(nil),         // 13: tutti.v1.AddUserRequest
-	(*AddUserResponse)(nil),        // 14: tutti.v1.AddUserResponse
-	(*ResetPasswordRequest)(nil),   // 15: tutti.v1.ResetPasswordRequest
-	(*ResetPasswordResponse)(nil),  // 16: tutti.v1.ResetPasswordResponse
+	(*SignUpRequest)(nil),          // 5: tutti.v1.SignUpRequest
+	(*SignUpResponse)(nil),         // 6: tutti.v1.SignUpResponse
+	(*LogInRequest)(nil),           // 7: tutti.v1.LogInRequest
+	(*LogInResponse)(nil),          // 8: tutti.v1.LogInResponse
+	(*LogOutRequest)(nil),          // 9: tutti.v1.LogOutRequest
+	(*LogOutResponse)(nil),         // 10: tutti.v1.LogOutResponse
+	(*ChangePasswordRequest)(nil),  // 11: tutti.v1.ChangePasswordRequest
+	(*ChangePasswordResponse)(nil), // 12: tutti.v1.ChangePasswordResponse
+	(*ListUsersRequest)(nil),       // 13: tutti.v1.ListUsersRequest
+	(*ListUsersResponse)(nil),      // 14: tutti.v1.ListUsersResponse
+	(*AddUserRequest)(nil),         // 15: tutti.v1.AddUserRequest
+	(*AddUserResponse)(nil),        // 16: tutti.v1.AddUserResponse
+	(*ResetPasswordRequest)(nil),   // 17: tutti.v1.ResetPasswordRequest
+	(*ResetPasswordResponse)(nil),  // 18: tutti.v1.ResetPasswordResponse
 }
 var file_tutti_v1_users_proto_depIdxs = []int32{
 	0,  // 0: tutti.v1.GetSessionResponse.user:type_name -> tutti.v1.User
 	0,  // 1: tutti.v1.SetUpResponse.user:type_name -> tutti.v1.User
-	0,  // 2: tutti.v1.LogInResponse.user:type_name -> tutti.v1.User
-	0,  // 3: tutti.v1.ListUsersResponse.users:type_name -> tutti.v1.User
-	0,  // 4: tutti.v1.AddUserResponse.user:type_name -> tutti.v1.User
-	1,  // 5: tutti.v1.UserService.GetSession:input_type -> tutti.v1.GetSessionRequest
-	3,  // 6: tutti.v1.UserService.SetUp:input_type -> tutti.v1.SetUpRequest
-	5,  // 7: tutti.v1.UserService.LogIn:input_type -> tutti.v1.LogInRequest
-	7,  // 8: tutti.v1.UserService.LogOut:input_type -> tutti.v1.LogOutRequest
-	9,  // 9: tutti.v1.UserService.ChangePassword:input_type -> tutti.v1.ChangePasswordRequest
-	11, // 10: tutti.v1.UserService.ListUsers:input_type -> tutti.v1.ListUsersRequest
-	13, // 11: tutti.v1.UserService.AddUser:input_type -> tutti.v1.AddUserRequest
-	15, // 12: tutti.v1.UserService.ResetPassword:input_type -> tutti.v1.ResetPasswordRequest
-	2,  // 13: tutti.v1.UserService.GetSession:output_type -> tutti.v1.GetSessionResponse
-	4,  // 14: tutti.v1.UserService.SetUp:output_type -> tutti.v1.SetUpResponse
-	6,  // 15: tutti.v1.UserService.LogIn:output_type -> tutti.v1.LogInResponse
-	8,  // 16: tutti.v1.UserService.LogOut:output_type -> tutti.v1.LogOutResponse
-	10, // 17: tutti.v1.UserService.ChangePassword:output_type -> tutti.v1.ChangePasswordResponse
-	12, // 18: tutti.v1.UserService.ListUsers:output_type -> tutti.v1.ListUsersResponse
-	14, // 19: tutti.v1.UserService.AddUser:output_type -> tutti.v1.AddUserResponse
-	16, // 20: tutti.v1.UserService.ResetPassword:output_type -> tutti.v1.ResetPasswordResponse
-	13, // [13:21] is the sub-list for method output_type
-	5,  // [5:13] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	0,  // 2: tutti.v1.SignUpResponse.user:type_name -> tutti.v1.User
+	0,  // 3: tutti.v1.LogInResponse.user:type_name -> tutti.v1.User
+	0,  // 4: tutti.v1.ListUsersResponse.users:type_name -> tutti.v1.User
+	0,  // 5: tutti.v1.AddUserResponse.user:type_name -> tutti.v1.User
+	1,  // 6: tutti.v1.UserService.GetSession:input_type -> tutti.v1.GetSessionRequest
+	3,  // 7: tutti.v1.UserService.SetUp:input_type -> tutti.v1.SetUpRequest
+	5,  // 8: tutti.v1.UserService.SignUp:input_type -> tutti.v1.SignUpRequest
+	7,  // 9: tutti.v1.UserService.LogIn:input_type -> tutti.v1.LogInRequest
+	9,  // 10: tutti.v1.UserService.LogOut:input_type -> tutti.v1.LogOutRequest
+	11, // 11: tutti.v1.UserService.ChangePassword:input_type -> tutti.v1.ChangePasswordRequest
+	13, // 12: tutti.v1.UserService.ListUsers:input_type -> tutti.v1.ListUsersRequest
+	15, // 13: tutti.v1.UserService.AddUser:input_type -> tutti.v1.AddUserRequest
+	17, // 14: tutti.v1.UserService.ResetPassword:input_type -> tutti.v1.ResetPasswordRequest
+	2,  // 15: tutti.v1.UserService.GetSession:output_type -> tutti.v1.GetSessionResponse
+	4,  // 16: tutti.v1.UserService.SetUp:output_type -> tutti.v1.SetUpResponse
+	6,  // 17: tutti.v1.UserService.SignUp:output_type -> tutti.v1.SignUpResponse
+	8,  // 18: tutti.v1.UserService.LogIn:output_type -> tutti.v1.LogInResponse
+	10, // 19: tutti.v1.UserService.LogOut:output_type -> tutti.v1.LogOutResponse
+	12, // 20: tutti.v1.UserService.ChangePassword:output_type -> tutti.v1.ChangePasswordResponse
+	14, // 21: tutti.v1.UserService.ListUsers:output_type -> tutti.v1.ListUsersResponse
+	16, // 22: tutti.v1.UserService.AddUser:output_type -> tutti.v1.AddUserResponse
+	18, // 23: tutti.v1.UserService.ResetPassword:output_type -> tutti.v1.ResetPasswordResponse
+	15, // [15:24] is the sub-list for method output_type
+	6,  // [6:15] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_tutti_v1_users_proto_init() }
@@ -936,7 +1043,7 @@ func file_tutti_v1_users_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tutti_v1_users_proto_rawDesc), len(file_tutti_v1_users_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

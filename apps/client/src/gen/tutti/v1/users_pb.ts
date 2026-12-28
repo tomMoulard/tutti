@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file tutti/v1/users.proto.
  */
 export const file_tutti_v1_users: GenFile = /*@__PURE__*/
-  fileDesc("ChR0dXR0aS92MS91c2Vycy5wcm90bxIIdHV0dGkudjEiLwoEVXNlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWFkbWluGAMgASgIIhMKEUdldFNlc3Npb25SZXF1ZXN0IkgKEkdldFNlc3Npb25SZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlchIUCgxuZWVkc19zZXRfdXAYAiABKAgiLgoMU2V0VXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLQoNU2V0VXBSZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlciJCCgxMb2dJblJlcXVlc3QSDAoEbmFtZRgBIAEoCRIQCghwYXNzd29yZBgCIAEoCRISCgp3YW50X3Rva2VuGAMgASgIIjwKDUxvZ0luUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXISDQoFdG9rZW4YAiABKAkiDwoNTG9nT3V0UmVxdWVzdCIQCg5Mb2dPdXRSZXNwb25zZSI1ChVDaGFuZ2VQYXNzd29yZFJlcXVlc3QSDwoHY3VycmVudBgBIAEoCRILCgNuZXcYAiABKAkiGAoWQ2hhbmdlUGFzc3dvcmRSZXNwb25zZSISChBMaXN0VXNlcnNSZXF1ZXN0IjIKEUxpc3RVc2Vyc1Jlc3BvbnNlEh0KBXVzZXJzGAEgAygLMg4udHV0dGkudjEuVXNlciIwCg5BZGRVc2VyUmVxdWVzdBIMCgRuYW1lGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIi8KD0FkZFVzZXJSZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlciI5ChRSZXNldFBhc3N3b3JkUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIhcKFVJlc2V0UGFzc3dvcmRSZXNwb25zZTK0BAoLVXNlclNlcnZpY2USRwoKR2V0U2Vzc2lvbhIbLnR1dHRpLnYxLkdldFNlc3Npb25SZXF1ZXN0GhwudHV0dGkudjEuR2V0U2Vzc2lvblJlc3BvbnNlEjgKBVNldFVwEhYudHV0dGkudjEuU2V0VXBSZXF1ZXN0GhcudHV0dGkudjEuU2V0VXBSZXNwb25zZRI4CgVMb2dJbhIWLnR1dHRpLnYxLkxvZ0luUmVxdWVzdBoXLnR1dHRpLnYxLkxvZ0luUmVzcG9uc2USOwoGTG9nT3V0EhcudHV0dGkudjEuTG9nT3V0UmVxdWVzdBoYLnR1dHRpLnYxLkxvZ091dFJlc3BvbnNlElMKDkNoYW5nZVBhc3N3b3JkEh8udHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0GiAudHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXNwb25zZRJECglMaXN0VXNlcnMSGi50dXR0aS52MS5MaXN0VXNlcnNSZXF1ZXN0GhsudHV0dGkudjEuTGlzdFVzZXJzUmVzcG9uc2USPgoHQWRkVXNlchIYLnR1dHRpLnYxLkFkZFVzZXJSZXF1ZXN0GhkudHV0dGkudjEuQWRkVXNlclJlc3BvbnNlElAKDVJlc2V0UGFzc3dvcmQSHi50dXR0aS52MS5SZXNldFBhc3N3b3JkUmVxdWVzdBofLnR1dHRpLnYxLlJlc2V0UGFzc3dvcmRSZXNwb25zZUIyWjBnaXRodWIuY29tL3RvbU1vdWxhcmQvdHV0dGkvZ2VuL3R1dHRpL3YxO3R1dHRpdjFiBnByb3RvMw");
+  fileDesc("ChR0dXR0aS92MS91c2Vycy5wcm90bxIIdHV0dGkudjEiLwoEVXNlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWFkbWluGAMgASgIIhMKEUdldFNlc3Npb25SZXF1ZXN0IkgKEkdldFNlc3Npb25SZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlchIUCgxuZWVkc19zZXRfdXAYAiABKAgiLgoMU2V0VXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLQoNU2V0VXBSZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlciIvCg1TaWduVXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoOU2lnblVwUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXIiQgoMTG9nSW5SZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkSEgoKd2FudF90b2tlbhgDIAEoCCI8Cg1Mb2dJblJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyEg0KBXRva2VuGAIgASgJIg8KDUxvZ091dFJlcXVlc3QiEAoOTG9nT3V0UmVzcG9uc2UiNQoVQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0Eg8KB2N1cnJlbnQYASABKAkSCwoDbmV3GAIgASgJIhgKFkNoYW5nZVBhc3N3b3JkUmVzcG9uc2UiEgoQTGlzdFVzZXJzUmVxdWVzdCIyChFMaXN0VXNlcnNSZXNwb25zZRIdCgV1c2VycxgBIAMoCzIOLnR1dHRpLnYxLlVzZXIiMAoOQWRkVXNlclJlcXVlc3QSDAoEbmFtZRgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSIvCg9BZGRVc2VyUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXIiOQoUUmVzZXRQYXNzd29yZFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSIXChVSZXNldFBhc3N3b3JkUmVzcG9uc2Uy8QQKC1VzZXJTZXJ2aWNlEkcKCkdldFNlc3Npb24SGy50dXR0aS52MS5HZXRTZXNzaW9uUmVxdWVzdBocLnR1dHRpLnYxLkdldFNlc3Npb25SZXNwb25zZRI4CgVTZXRVcBIWLnR1dHRpLnYxLlNldFVwUmVxdWVzdBoXLnR1dHRpLnYxLlNldFVwUmVzcG9uc2USOwoGU2lnblVwEhcudHV0dGkudjEuU2lnblVwUmVxdWVzdBoYLnR1dHRpLnYxLlNpZ25VcFJlc3BvbnNlEjgKBUxvZ0luEhYudHV0dGkudjEuTG9nSW5SZXF1ZXN0GhcudHV0dGkudjEuTG9nSW5SZXNwb25zZRI7CgZMb2dPdXQSFy50dXR0aS52MS5Mb2dPdXRSZXF1ZXN0GhgudHV0dGkudjEuTG9nT3V0UmVzcG9uc2USUwoOQ2hhbmdlUGFzc3dvcmQSHy50dXR0aS52MS5DaGFuZ2VQYXNzd29yZFJlcXVlc3QaIC50dXR0aS52MS5DaGFuZ2VQYXNzd29yZFJlc3BvbnNlEkQKCUxpc3RVc2VycxIaLnR1dHRpLnYxLkxpc3RVc2Vyc1JlcXVlc3QaGy50dXR0aS52MS5MaXN0VXNlcnNSZXNwb25zZRI+CgdBZGRVc2VyEhgudHV0dGkudjEuQWRkVXNlclJlcXVlc3QaGS50dXR0aS52MS5BZGRVc2VyUmVzcG9uc2USUAoNUmVzZXRQYXNzd29yZBIeLnR1dHRpLnYxLlJlc2V0UGFzc3dvcmRSZXF1ZXN0Gh8udHV0dGkudjEuUmVzZXRQYXNzd29yZFJlc3BvbnNlQjJaMGdpdGh1Yi5jb20vdG9tTW91bGFyZC90dXR0aS9nZW4vdHV0dGkvdjE7dHV0dGl2MWIGcHJvdG8z");
 
 /**
  * @generated from message tutti.v1.User
@@ -122,6 +122,45 @@ export const SetUpResponseSchema: GenMessage<SetUpResponse> = /*@__PURE__*/
   messageDesc(file_tutti_v1_users, 4);
 
 /**
+ * @generated from message tutti.v1.SignUpRequest
+ */
+export type SignUpRequest = Message<"tutti.v1.SignUpRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string password = 2;
+   */
+  password: string;
+};
+
+/**
+ * Describes the message tutti.v1.SignUpRequest.
+ * Use `create(SignUpRequestSchema)` to create a new message.
+ */
+export const SignUpRequestSchema: GenMessage<SignUpRequest> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 5);
+
+/**
+ * @generated from message tutti.v1.SignUpResponse
+ */
+export type SignUpResponse = Message<"tutti.v1.SignUpResponse"> & {
+  /**
+   * @generated from field: tutti.v1.User user = 1;
+   */
+  user?: User | undefined;
+};
+
+/**
+ * Describes the message tutti.v1.SignUpResponse.
+ * Use `create(SignUpResponseSchema)` to create a new message.
+ */
+export const SignUpResponseSchema: GenMessage<SignUpResponse> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 6);
+
+/**
  * @generated from message tutti.v1.LogInRequest
  */
 export type LogInRequest = Message<"tutti.v1.LogInRequest"> & {
@@ -150,7 +189,7 @@ export type LogInRequest = Message<"tutti.v1.LogInRequest"> & {
  * Use `create(LogInRequestSchema)` to create a new message.
  */
 export const LogInRequestSchema: GenMessage<LogInRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 5);
+  messageDesc(file_tutti_v1_users, 7);
 
 /**
  * @generated from message tutti.v1.LogInResponse
@@ -174,7 +213,7 @@ export type LogInResponse = Message<"tutti.v1.LogInResponse"> & {
  * Use `create(LogInResponseSchema)` to create a new message.
  */
 export const LogInResponseSchema: GenMessage<LogInResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 6);
+  messageDesc(file_tutti_v1_users, 8);
 
 /**
  * @generated from message tutti.v1.LogOutRequest
@@ -187,7 +226,7 @@ export type LogOutRequest = Message<"tutti.v1.LogOutRequest"> & {
  * Use `create(LogOutRequestSchema)` to create a new message.
  */
 export const LogOutRequestSchema: GenMessage<LogOutRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 7);
+  messageDesc(file_tutti_v1_users, 9);
 
 /**
  * @generated from message tutti.v1.LogOutResponse
@@ -200,7 +239,7 @@ export type LogOutResponse = Message<"tutti.v1.LogOutResponse"> & {
  * Use `create(LogOutResponseSchema)` to create a new message.
  */
 export const LogOutResponseSchema: GenMessage<LogOutResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 8);
+  messageDesc(file_tutti_v1_users, 10);
 
 /**
  * @generated from message tutti.v1.ChangePasswordRequest
@@ -222,7 +261,7 @@ export type ChangePasswordRequest = Message<"tutti.v1.ChangePasswordRequest"> & 
  * Use `create(ChangePasswordRequestSchema)` to create a new message.
  */
 export const ChangePasswordRequestSchema: GenMessage<ChangePasswordRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 9);
+  messageDesc(file_tutti_v1_users, 11);
 
 /**
  * @generated from message tutti.v1.ChangePasswordResponse
@@ -235,7 +274,7 @@ export type ChangePasswordResponse = Message<"tutti.v1.ChangePasswordResponse"> 
  * Use `create(ChangePasswordResponseSchema)` to create a new message.
  */
 export const ChangePasswordResponseSchema: GenMessage<ChangePasswordResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 10);
+  messageDesc(file_tutti_v1_users, 12);
 
 /**
  * @generated from message tutti.v1.ListUsersRequest
@@ -248,7 +287,7 @@ export type ListUsersRequest = Message<"tutti.v1.ListUsersRequest"> & {
  * Use `create(ListUsersRequestSchema)` to create a new message.
  */
 export const ListUsersRequestSchema: GenMessage<ListUsersRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 11);
+  messageDesc(file_tutti_v1_users, 13);
 
 /**
  * @generated from message tutti.v1.ListUsersResponse
@@ -265,7 +304,7 @@ export type ListUsersResponse = Message<"tutti.v1.ListUsersResponse"> & {
  * Use `create(ListUsersResponseSchema)` to create a new message.
  */
 export const ListUsersResponseSchema: GenMessage<ListUsersResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 12);
+  messageDesc(file_tutti_v1_users, 14);
 
 /**
  * @generated from message tutti.v1.AddUserRequest
@@ -287,7 +326,7 @@ export type AddUserRequest = Message<"tutti.v1.AddUserRequest"> & {
  * Use `create(AddUserRequestSchema)` to create a new message.
  */
 export const AddUserRequestSchema: GenMessage<AddUserRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 13);
+  messageDesc(file_tutti_v1_users, 15);
 
 /**
  * @generated from message tutti.v1.AddUserResponse
@@ -304,7 +343,7 @@ export type AddUserResponse = Message<"tutti.v1.AddUserResponse"> & {
  * Use `create(AddUserResponseSchema)` to create a new message.
  */
 export const AddUserResponseSchema: GenMessage<AddUserResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 14);
+  messageDesc(file_tutti_v1_users, 16);
 
 /**
  * @generated from message tutti.v1.ResetPasswordRequest
@@ -326,7 +365,7 @@ export type ResetPasswordRequest = Message<"tutti.v1.ResetPasswordRequest"> & {
  * Use `create(ResetPasswordRequestSchema)` to create a new message.
  */
 export const ResetPasswordRequestSchema: GenMessage<ResetPasswordRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 15);
+  messageDesc(file_tutti_v1_users, 17);
 
 /**
  * @generated from message tutti.v1.ResetPasswordResponse
@@ -339,7 +378,7 @@ export type ResetPasswordResponse = Message<"tutti.v1.ResetPasswordResponse"> & 
  * Use `create(ResetPasswordResponseSchema)` to create a new message.
  */
 export const ResetPasswordResponseSchema: GenMessage<ResetPasswordResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 16);
+  messageDesc(file_tutti_v1_users, 18);
 
 /**
  * UserService holds the accounts of Tutti. Each user has separate networks,
@@ -369,6 +408,17 @@ export const UserService: GenService<{
     methodKind: "unary";
     input: typeof SetUpRequestSchema;
     output: typeof SetUpResponseSchema;
+  },
+  /**
+   * SignUp creates an account for each person who wants one, and logs in. It
+   * works after SetUp.
+   *
+   * @generated from rpc tutti.v1.UserService.SignUp
+   */
+  signUp: {
+    methodKind: "unary";
+    input: typeof SignUpRequestSchema;
+    output: typeof SignUpResponseSchema;
   },
   /**
    * @generated from rpc tutti.v1.UserService.LogIn

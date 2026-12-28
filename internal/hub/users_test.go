@@ -212,6 +212,25 @@ func TestUsersAreSeparate(t *testing.T) {
 	}
 }
 
+func TestEachPersonCanSignUp(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	c, users := browser(t, e)
+	_, err := users.SignUp(ctx, &v1.SignUpRequest{Name: "Eve", Password: password})
+	wantCode(t, err, connect.CodeFailedPrecondition) // The data needs its owner first.
+	setUp(t, e)
+	_, err = users.SignUp(ctx, &v1.SignUpRequest{Name: "ana", Password: password})
+	wantCode(t, err, connect.CodeAlreadyExists)
+	u := Must(users.SignUp(ctx, &v1.SignUpRequest{Name: "Eve", Password: password}))(t).User
+	if u.Admin || u.Name != "Eve" {
+		t.Errorf("user = %v", u)
+	}
+	api := tuttiv1connect.NewTuttiServiceClient(c, e.URL)
+	if chats := Must(api.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats; len(chats) != 0 {
+		t.Errorf("chats = %v", chats)
+	}
+}
+
 func TestLogIn(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
@@ -298,7 +317,7 @@ func TestUserLimit(t *testing.T) {
 	t.Parallel()
 	e, ctx := StartReal(t), t.Context()
 	first, _, _ := setUp(t, e)
-	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) SELECT 'u' || n, 'u' || n FROM generate_series(1, 18) n"); err != nil {
+	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) SELECT 'u' || n, 'u' || n FROM generate_series(1, 48) n"); err != nil {
 		t.Fatal(err)
 	}
 	_, err := first.AddUser(ctx, &v1.AddUserRequest{Name: "Bob", Password: password})
@@ -327,6 +346,10 @@ func TestUsersWithADatabaseProblem(t *testing.T) {
 		},
 		"ResetPassword": func() func(context.Context) error {
 			return run1(api.ResetPassword, &v1.ResetPasswordRequest{UserId: id, Password: password})
+		},
+		"SignUp": func() func(context.Context) error {
+			n++
+			return run1(api.SignUp, &v1.SignUpRequest{Name: strings.Repeat("x", n), Password: password})
 		},
 		"AddUser": func() func(context.Context) error {
 			n++
@@ -362,7 +385,7 @@ func TestServerTellsAProblem(t *testing.T) {
 	t.Parallel()
 	e := StartReal(t)
 	setUp(t, e)
-	cfg := hub.ServerConfig{Pool: e.Pool, Secrets: Must(secret.NewBox(make([]byte, 32)))(t), Networks: func(string) hub.Networks { return hub.Networks{} }}
+	cfg := hub.ServerConfig{Pool: e.Pool, Secrets: Must(secret.NewBox(make([]byte, 32)))(t), Networks: func(string, string) hub.Networks { return hub.Networks{} }}
 	EachFault(t, func() func(context.Context) error {
 		return func(ctx context.Context) error { _, err := hub.NewServer(ctx, cfg); return err }
 	})

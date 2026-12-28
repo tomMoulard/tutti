@@ -37,6 +37,8 @@ const (
 	UserServiceGetSessionProcedure = "/tutti.v1.UserService/GetSession"
 	// UserServiceSetUpProcedure is the fully-qualified name of the UserService's SetUp RPC.
 	UserServiceSetUpProcedure = "/tutti.v1.UserService/SetUp"
+	// UserServiceSignUpProcedure is the fully-qualified name of the UserService's SignUp RPC.
+	UserServiceSignUpProcedure = "/tutti.v1.UserService/SignUp"
 	// UserServiceLogInProcedure is the fully-qualified name of the UserService's LogIn RPC.
 	UserServiceLogInProcedure = "/tutti.v1.UserService/LogIn"
 	// UserServiceLogOutProcedure is the fully-qualified name of the UserService's LogOut RPC.
@@ -60,6 +62,9 @@ type UserServiceClient interface {
 	// SetUp creates the first account, one time only. The first user manages the
 	// other accounts, and keeps the data from before the accounts.
 	SetUp(context.Context, *v1.SetUpRequest) (*v1.SetUpResponse, error)
+	// SignUp creates an account for each person who wants one, and logs in. It
+	// works after SetUp.
+	SignUp(context.Context, *v1.SignUpRequest) (*v1.SignUpResponse, error)
 	LogIn(context.Context, *v1.LogInRequest) (*v1.LogInResponse, error)
 	// LogOut ends the session of this device.
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
@@ -94,6 +99,12 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+UserServiceSetUpProcedure,
 			connect.WithSchema(userServiceMethods.ByName("SetUp")),
+			connect.WithClientOptions(opts...),
+		),
+		signUp: connect.NewClient[v1.SignUpRequest, v1.SignUpResponse](
+			httpClient,
+			baseURL+UserServiceSignUpProcedure,
+			connect.WithSchema(userServiceMethods.ByName("SignUp")),
 			connect.WithClientOptions(opts...),
 		),
 		logIn: connect.NewClient[v1.LogInRequest, v1.LogInResponse](
@@ -139,6 +150,7 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 type userServiceClient struct {
 	getSession     *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
 	setUp          *connect.Client[v1.SetUpRequest, v1.SetUpResponse]
+	signUp         *connect.Client[v1.SignUpRequest, v1.SignUpResponse]
 	logIn          *connect.Client[v1.LogInRequest, v1.LogInResponse]
 	logOut         *connect.Client[v1.LogOutRequest, v1.LogOutResponse]
 	changePassword *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
@@ -159,6 +171,15 @@ func (c *userServiceClient) GetSession(ctx context.Context, req *v1.GetSessionRe
 // SetUp calls tutti.v1.UserService.SetUp.
 func (c *userServiceClient) SetUp(ctx context.Context, req *v1.SetUpRequest) (*v1.SetUpResponse, error) {
 	response, err := c.setUp.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SignUp calls tutti.v1.UserService.SignUp.
+func (c *userServiceClient) SignUp(ctx context.Context, req *v1.SignUpRequest) (*v1.SignUpResponse, error) {
+	response, err := c.signUp.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -226,6 +247,9 @@ type UserServiceHandler interface {
 	// SetUp creates the first account, one time only. The first user manages the
 	// other accounts, and keeps the data from before the accounts.
 	SetUp(context.Context, *v1.SetUpRequest) (*v1.SetUpResponse, error)
+	// SignUp creates an account for each person who wants one, and logs in. It
+	// works after SetUp.
+	SignUp(context.Context, *v1.SignUpRequest) (*v1.SignUpResponse, error)
 	LogIn(context.Context, *v1.LogInRequest) (*v1.LogInResponse, error)
 	// LogOut ends the session of this device.
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
@@ -256,6 +280,12 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 		UserServiceSetUpProcedure,
 		svc.SetUp,
 		connect.WithSchema(userServiceMethods.ByName("SetUp")),
+		connect.WithHandlerOptions(opts...),
+	)
+	userServiceSignUpHandler := connect.NewUnaryHandlerSimple(
+		UserServiceSignUpProcedure,
+		svc.SignUp,
+		connect.WithSchema(userServiceMethods.ByName("SignUp")),
 		connect.WithHandlerOptions(opts...),
 	)
 	userServiceLogInHandler := connect.NewUnaryHandlerSimple(
@@ -300,6 +330,8 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 			userServiceGetSessionHandler.ServeHTTP(w, r)
 		case UserServiceSetUpProcedure:
 			userServiceSetUpHandler.ServeHTTP(w, r)
+		case UserServiceSignUpProcedure:
+			userServiceSignUpHandler.ServeHTTP(w, r)
 		case UserServiceLogInProcedure:
 			userServiceLogInHandler.ServeHTTP(w, r)
 		case UserServiceLogOutProcedure:
@@ -327,6 +359,10 @@ func (UnimplementedUserServiceHandler) GetSession(context.Context, *v1.GetSessio
 
 func (UnimplementedUserServiceHandler) SetUp(context.Context, *v1.SetUpRequest) (*v1.SetUpResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.SetUp is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) SignUp(context.Context, *v1.SignUpRequest) (*v1.SignUpResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.SignUp is not implemented"))
 }
 
 func (UnimplementedUserServiceHandler) LogIn(context.Context, *v1.LogInRequest) (*v1.LogInResponse, error) {

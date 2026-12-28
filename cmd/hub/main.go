@@ -44,14 +44,17 @@ func env(name, fallback string) string {
 }
 
 // realNetworks returns the networks that a user can connect on this computer.
-// The Messages app has the messages of the person who owns the Mac, so the
-// other users do not get it. Each user has a folder for the bridges.
-func realNetworks(owner, programs, data string) []connector.Driver {
+// The Messages app has the messages of the person who owns the Mac, so this
+// person must permit the other users. Each user has a folder for the bridges.
+func realNetworks(owner, name, programs, data string) []connector.Driver {
 	out := []connector.Driver{slack.Driver{}, teams.Driver{}}
+	guest := ""
 	if owner != hub.FirstUser {
-		data = filepath.Join(data, owner)
-	} else if runtime.GOOS == "darwin" {
+		data, guest = filepath.Join(data, owner), name
+	}
+	if runtime.GOOS == "darwin" {
 		if d, err := applemessages.New(); err == nil {
+			d.Guest = guest
 			out = append(out, d)
 		}
 	}
@@ -86,12 +89,12 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	networks := func(owner string) hub.Networks {
+	networks := func(owner, name string) hub.Networks {
 		if *fakes {
 			simulated, log := fake.Defaults(*answer)
 			return hub.Networks{Simulated: simulated, Log: log, Contacts: contacts.Simulated}
 		}
-		n := hub.Networks{Drivers: realNetworks(owner, *bridges, filepath.Join(filepath.Dir(*keyFile), "bridges"))}
+		n := hub.Networks{Drivers: realNetworks(owner, name, *bridges, filepath.Join(filepath.Dir(*keyFile), "bridges"))}
 		if owner == hub.FirstUser {
 			n.Contacts = contacts.Mac(*helper)
 		}

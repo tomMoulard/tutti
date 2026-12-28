@@ -8,12 +8,13 @@ Tutti had one owner and no login. Each device on the Wi-Fi saw all the messages.
 
 - One `Server` holds one `Hub` for each user. A hub has its own connectors, job queues, events, and locks. A request goes to the hub of its session. Thus no method of the API needs to think about a different user.
 - Each query has the owner in its condition. A test reads the SQL files and fails for a query without it, unless the query is in a short list of internal queries.
-- The owner `me`, from before the accounts, is the first user. The first visitor creates this account and gets its data. This user adds the other users. Nobody can create an account alone.
+- The owner `me`, from before the accounts, is the first user. The first visitor creates this account and gets its data. After that, each person who can open the address can create an account. The first user can also add a user, and give a new password to a user.
 - A password has 8 characters or more. The database holds its Argon2id hash. After five wrong passwords, a device waits 30 seconds.
 - A session lasts one year. The browser keeps its token in a cookie that no script can read, and the database holds only the SHA-256 sum. The name of the cookie has the port, because two hubs on one computer share the cookies.
 - The end of a session also stops its open streams. The page then loads again and shows the login, so nothing of the user stays in its memory.
-- Only the first user can connect the Messages app and the contacts of the Mac, because they belong to the person who owns the computer.
-- A server has 20 users at most, because the job queue of each user keeps one connection to the database.
+- Each user can connect all the networks. The Messages app of the Mac has the messages of its owner, so for another user the Mac shows a question, and the owner must permit it. The contacts of the Mac are for the first user only.
+- The chats, the read messages, and the options are in the hub, so all the devices of a user show the same. These stay on one device: a text that is not sent, the last chat, the folded lists, and the background pictures.
+- A server has 50 users at most, because the job queue of each user keeps one connection to the database.
 
 ## Consequences
 
