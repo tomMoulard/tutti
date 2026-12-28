@@ -14,5 +14,19 @@ services:
       interval: 1s
       retries: 30
     volumes: [postgres:/var/lib/postgresql/data]
+  # Translates the messages on this computer, for free. The first start downloads
+  # about 2 GB. If you add a language, also add it to internal/translate.
+  translate:
+    image: libretranslate/libretranslate:v1.11.0
+    restart: unless-stopped
+    environment:
+      LT_LOAD_ONLY: en,fr,de,es,it,pt,nl
+      LT_DISABLE_WEB_UI: "true"
+      LT_THREADS: 1 # Each process keeps its own copy of the languages.
+    ports: ["127.0.0.1:55435:5000"]
+    # Docker has 2 GB on a small Mac, and the database is more important.
+    mem_limit: 1200m
+    volumes: [translate:/home/libretranslate/.local]
 volumes:
   postgres:
+  translate:

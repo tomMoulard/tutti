@@ -275,3 +275,26 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 		"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": answer}}},
 	})
 }
+
+// FakeTranslation does the work of a LibreTranslate server. It knows French and
+// English.
+func FakeTranslation(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Q string `json:"q"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	language, confidence := "en", 90
+	if strings.Contains(strings.ToLower(in.Q), "bonjour") {
+		language = "fr"
+	} else if strings.Contains(in.Q, "unknown") {
+		confidence = 0
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"translatedText":   "Free translation of: " + in.Q,
+		"detectedLanguage": map[string]any{"language": language, "confidence": confidence},
+	})
+}

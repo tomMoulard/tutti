@@ -677,7 +677,7 @@ message Settings {
   Background background = 31;
   Colors colors = 32;
   // Translates each received message that the user looks at, when it is in a
-  // different language. The model never gets a message of a hidden chat.
+  // different language. This never includes a message of a hidden chat.
   bool auto_translate = 33;
 }
 // The colors of the app, for example "#1A2B3C". An empty color comes from the
@@ -743,6 +743,8 @@ message GetSettingsResponse {
   bool has_passphrase = 2;
   // True when this request carries a valid unlock token.
   bool unlocked = 3;
+  // The computer of the hub translates the messages, and not the model.
+  bool local_translation = 4;
 }
 message UpdateSettingsRequest {
   Settings settings = 1;

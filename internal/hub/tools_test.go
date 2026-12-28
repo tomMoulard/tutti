@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/hub"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -505,4 +506,41 @@ func TestAutoTranslate(t *testing.T) {
 	if r := Must(translate(french))(t); r.Language != "German" {
 		t.Errorf("translation = %v", r)
 	}
+}
+
+func TestFreeTranslation(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	translate := func(body string, automatic bool) (*v1.TranslateMessageResponse, error) {
+		id, _ := receive(t, e, alice(body))
+		return e.TranslateMessage(ctx, &v1.TranslateMessageRequest{MessageId: id, Automatic: automatic})
+	}
+	server := httptest.NewServer(http.HandlerFunc(hub.FakeTranslation))
+	t.Cleanup(server.Close)
+	e.Translator = server.URL
+	e.Restart()
+	// The user has a model, and it gets nothing.
+	setLLM(t, e, "http://127.0.0.1:1", "")
+	changeSettings(t, e, func(s *v1.Settings) { s.AutoTranslate = true })
+	if !Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).LocalTranslation {
+		t.Error("the client does not know who translates")
+	}
+	for body, want := range map[string]string{
+		"bonjour": "Free translation of: bonjour", "good morning": "", "czesc unknown": "",
+	} {
+		if r := Must(translate(body, true))(t); r.Body != want || r.Language != "English" {
+			t.Errorf("%q = %v", body, r)
+		}
+	}
+	if r := Must(translate("bonjour", false))(t); r.Body != "Free translation of: bonjour" {
+		t.Errorf("translation = %v", r)
+	}
+	_, err := translate("czesc unknown", false)
+	wantCode(t, err, connect.CodeFailedPrecondition)
+
+	server.Close()
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	_, err = translate("bonjour", true)
+	wantCode(t, err, connect.CodeUnavailable)
 }

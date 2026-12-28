@@ -100,7 +100,7 @@ func run(ctx context.Context) error {
 		}
 		return n
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed, Translator: os.Getenv("TUTTI_TRANSLATE_URL")})
 	if err != nil {
 		return err
 	}

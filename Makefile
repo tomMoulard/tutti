@@ -118,8 +118,10 @@ dev: node_modules db web bin
 ## which "docker compose down -v" does not delete.
 .PHONY: run
 run: node_modules web bin bridges contacts-app android
-	docker compose -f compose.live.yaml up -d --wait --quiet-pull
+	docker compose -f compose.live.yaml up -d --wait --quiet-pull postgres
+	-docker compose -f compose.live.yaml up -d --quiet-pull translate
 	TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti \
+		TUTTI_TRANSLATE_URL=http://127.0.0.1:55435 \
 		./bin/hub -addr 0.0.0.0:7801 -key-file .tutti/live.key
 
 ## fmt: formats all the code.

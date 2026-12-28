@@ -34,6 +34,7 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 | `internal/store/` | The migrations, the queries, and the generated `db/` package. |
 | `internal/hub/` | The server: users and sessions (`users.go`), one hub for each user (`server.go`), events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, translations (`translate.go`), pictures between devices (`pictures.go`), export, workflows, assistant, lock. |
 | `internal/hubtest/` | Starts a complete hub for a Go test. `EachFault` makes each database query of a call fail, one after the other. |
+| `internal/translate/` | The free translation with a LibreTranslate server, which `make run` starts. Without it, the model of the user translates. |
 | `internal/webpage/`, `internal/calendar/` | Read a web page for a link preview, and an iCal calendar. `webpage` refuses the private addresses of the network. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
 | `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `fonts.ts` the fonts, `look.tsx` the background and the options of the look, `pictures.ts` the pictures that stay on the device, `icons.tsx` the icons, `Login.tsx` the login. |
@@ -47,7 +48,7 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 1. Never send a message on a network that the user did not select. A failed message stays failed until the user tries again.
 2. Never show or forward a private message in a team. In a direct conversation, only a message with the team tag goes to the team.
 3. Send each delivery one time at most. If the result is unknown, mark it as failed and let the user decide.
-4. Give the LLM only the messages of the active filter, or of the network of the workflow. A translation gives it one message at a time. The assistant reads a chat only where its level is not off, and never a hidden chat.
+4. Give the LLM only the messages of the active filter, or of the network of the workflow. A translation gives it one message at a time, and nothing when the free translation is on. The assistant reads a chat only where its level is not off, and never a hidden chat.
 5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
 6. Never mix two users. A `Hub` belongs to one user, so give `h.ownerID` to each query, add each job with `h.insert`, and keep no data of a user outside the `Hub`. The contacts of the Mac are for the first user only, and another user gets its Messages app only after a question on the screen of the Mac.
 7. Do not import GPL or AGPL code in this module. It belongs in `bridges/`, and runs as a separate process.

@@ -65,15 +65,17 @@ export const test = base.extend<{
   signedIn: boolean;
   bridges: string;
   web: string;
+  freeTranslation: boolean;
 }>({
   simulated: [true, { option: true }],
   signedIn: [true, { option: true }],
   // The folder of the programs for the networks that are not in the hub.
   bridges: ["", { option: true }],
   web: ["apps/client/dist-cover", { option: true }],
+  freeTranslation: [false, { option: true }],
   // Automatic, so that a test with only a page also has a hub.
   hub: [
-    async ({ page, simulated, signedIn, bridges, web }, use, info) => {
+    async ({ page, simulated, signedIn, bridges, web, freeTranslation }, use, info) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
       const addr = `127.0.0.1:${await freePort()}`;
@@ -94,6 +96,7 @@ export const test = base.extend<{
         ...process.env,
         GOCOVERDIR: goCoverage,
         TUTTI_DATABASE_URL: `postgres://tutti:tutti@127.0.0.1:55433/${db}?pool_max_conns=8`,
+        TUTTI_TRANSLATE_URL: freeTranslation ? `http://${addr}/fake` : "",
       };
       const hub = spawn(resolve(root, "bin/cover/hub"), args, {
         cwd: root,

@@ -489,7 +489,7 @@ export function Bubble(
               style={{ gap: 2, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: t.line }}
             >
               <T size={13} muted>
-                In {translation.language}, by the model
+                In {translation.language}, automatic translation
               </T>
               <T style={{ userSelect: "text" }}>{translation.body}</T>
             </View>

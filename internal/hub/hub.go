@@ -37,7 +37,9 @@ const FirstUser = "me"
 
 // Config is the input of New.
 type Config struct {
-	Pool *pgxpool.Pool
+	// Translator is the address of a LibreTranslate server, or empty.
+	Translator string
+	Pool       *pgxpool.Pool
 	// Connectors are simulated networks. With them, the hub connects no real
 	// account, so that example data never mixes with real people.
 	Connectors []connector.Connector
@@ -78,6 +80,8 @@ type Hub struct {
 
 	calendars calendars
 	pages     *webpage.Reader
+	// translator is the address of the free translation, or empty.
+	translator string
 	// previewSlots limits the pages that load at the same time.
 	previewSlots chan struct{}
 
@@ -95,7 +99,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4),
 	}
 	h.drivers = map[string]connector.Driver{}

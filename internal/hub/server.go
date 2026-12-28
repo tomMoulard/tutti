@@ -37,6 +37,8 @@ type ServerConfig struct {
 	Networks func(ownerID, name string) Networks
 	// Seed adds example data for each new user. It needs simulated networks.
 	Seed bool
+	// Translator is the address of a LibreTranslate server, or empty.
+	Translator string
 }
 
 // Server holds one hub for each user, and the sessions of the users. A request
@@ -104,7 +106,7 @@ func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	for _, x := range n.Simulated {
 		cfg.Connectors = append(cfg.Connectors, x)
 	}

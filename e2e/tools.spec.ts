@@ -205,8 +205,23 @@ test("the messages in a different language have a translation", async ({ page, h
   await page.getByRole("button", { name: row("Bob Chen") }).click();
   await expect(translations).toHaveCount(1);
   await expect(translations).toContainText("Translation of: Bonjour Tom");
-  await expect(translations).toContainText("In English, by the model");
+  await expect(translations).toContainText("In English, automatic translation");
   await receive("Bonjour encore");
   await expect(translations).toHaveCount(2);
   await expect(messages(page).getByText(/^No translation: /)).toHaveCount(0);
+});
+
+test.describe("with the free translation", () => {
+  test.use({ freeTranslation: true });
+  test("the messages have a translation without a model", async ({ page, hub }) => {
+    await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Bonjour Tom" });
+    await openSettings(page, "Chats and messages");
+    await expect(page.getByText("the messages stay on the computer of Tutti")).toBeVisible();
+    await page.getByRole("switch", { name: "Translate the messages automatically" }).click();
+    await button(page, "Chats").click();
+    await page.getByRole("button", { name: row("Bob Chen") }).click();
+    const translations = messages(page).getByRole("region", { name: "Translation" });
+    await expect(translations).toHaveCount(1);
+    await expect(translations).toContainText("Free translation of: Bonjour Tom");
+  });
 });

@@ -4498,7 +4498,7 @@ type Settings struct {
 	Background *Background `protobuf:"bytes,31,opt,name=background,proto3" json:"background,omitempty"`
 	Colors     *Colors     `protobuf:"bytes,32,opt,name=colors,proto3" json:"colors,omitempty"`
 	// Translates each received message that the user looks at, when it is in a
-	// different language. The model never gets a message of a hidden chat.
+	// different language. This never includes a message of a hidden chat.
 	AutoTranslate bool `protobuf:"varint,33,opt,name=auto_translate,json=autoTranslate,proto3" json:"auto_translate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5256,9 +5256,11 @@ type GetSettingsResponse struct {
 	Settings      *Settings              `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
 	HasPassphrase bool                   `protobuf:"varint,2,opt,name=has_passphrase,json=hasPassphrase,proto3" json:"has_passphrase,omitempty"`
 	// True when this request carries a valid unlock token.
-	Unlocked      bool `protobuf:"varint,3,opt,name=unlocked,proto3" json:"unlocked,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Unlocked bool `protobuf:"varint,3,opt,name=unlocked,proto3" json:"unlocked,omitempty"`
+	// The computer of the hub translates the messages, and not the model.
+	LocalTranslation bool `protobuf:"varint,4,opt,name=local_translation,json=localTranslation,proto3" json:"local_translation,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetSettingsResponse) Reset() {
@@ -5308,6 +5310,13 @@ func (x *GetSettingsResponse) GetHasPassphrase() bool {
 func (x *GetSettingsResponse) GetUnlocked() bool {
 	if x != nil {
 		return x.Unlocked
+	}
+	return false
+}
+
+func (x *GetSettingsResponse) GetLocalTranslation() bool {
+	if x != nil {
+		return x.LocalTranslation
 	}
 	return false
 }
@@ -14978,11 +14987,12 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x12_undo_send_secondsB\x10\n" +
 	"\x0e_read_receiptsB\x10\n" +
 	"\x0e_typing_signal\"\x14\n" +
-	"\x12GetSettingsRequest\"\x88\x01\n" +
+	"\x12GetSettingsRequest\"\xb5\x01\n" +
 	"\x13GetSettingsResponse\x12.\n" +
 	"\bsettings\x18\x01 \x01(\v2\x12.tutti.v1.SettingsR\bsettings\x12%\n" +
 	"\x0ehas_passphrase\x18\x02 \x01(\bR\rhasPassphrase\x12\x1a\n" +
-	"\bunlocked\x18\x03 \x01(\bR\bunlocked\"G\n" +
+	"\bunlocked\x18\x03 \x01(\bR\bunlocked\x12+\n" +
+	"\x11local_translation\x18\x04 \x01(\bR\x10localTranslation\"G\n" +
 	"\x15UpdateSettingsRequest\x12.\n" +
 	"\bsettings\x18\x01 \x01(\v2\x12.tutti.v1.SettingsR\bsettings\"\x18\n" +
 	"\x16UpdateSettingsResponse\"1\n" +

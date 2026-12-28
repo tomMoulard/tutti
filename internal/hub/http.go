@@ -29,6 +29,7 @@ func Handler(s *Server, webDir, androidApp string) http.Handler {
 		mux.HandleFunc("GET /fake/calendar.ics", fakeCalendar)
 		mux.HandleFunc("POST /fake/llm/v1/chat/completions", FakeLLM)
 		mux.HandleFunc("GET /fake/llm/v1/models", fakeModels)
+		mux.HandleFunc("POST /fake/translate", FakeTranslation)
 	}
 	if webDir != "" {
 		pages := http.FileServerFS(os.DirFS(filepath.Clean(webDir)))

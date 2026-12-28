@@ -402,7 +402,7 @@ export function SettingsPage(props: {
                 <Languages value={readLanguages(s)} onChange={(x) => set({ languages: x, language: "" })} />
                 <SwitchRow
                   title="Translate the messages automatically"
-                  subtitle={`Into ${readLanguages(s)[0]}, when you do not read their language. Your model gets each received message that you look at, but never one of a hidden chat.`}
+                  subtitle={`Into ${readLanguages(s)[0]}, when you do not read their language. ${props.current.localTranslation ? "It is free, and the messages stay on the computer of Tutti." : "Your model gets each received message that you look at."} A hidden chat has no automatic translation.`}
                   on={s.autoTranslate}
                   onChange={(autoTranslate) => set({ autoTranslate })}
                 />
