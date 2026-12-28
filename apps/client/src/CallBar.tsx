@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { type Call, CallState, ChangeKind, type Network } from "./gen/tutti/v1/tutti_pb";
-import { networkColor, useTheme } from "./theme";
-import { Button, ErrorText, Row, T } from "./ui";
+import { Phone } from "./icons";
+import { networkFill, useTheme } from "./theme";
+import { Button, ErrorText, Glyph, T } from "./ui";
 
 export function CallBar(props: { networks: Network[] }) {
   const { data } = useLive("calls", [ChangeKind.CALL], () => api.listActiveCalls({}));
@@ -34,36 +35,46 @@ function ActiveCall(props: { call: Call; networks: Network[] }) {
     : `Connected ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const label = props.networks.find((n) => n.id === c.network)?.label ?? c.network;
   return (
-    <View
-      role="region"
-      aria-label="Call"
-      style={{ backgroundColor: networkColor(t, c.network), padding: 12, gap: 6 }}
-    >
-      <Row>
-        <View style={{ flexGrow: 1 }}>
-          <T bold color={t.onInk}>
+    <View role="region" aria-label="Call" style={{ backgroundColor: networkFill(t, c.network) }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          paddingHorizontal: 16,
+          paddingVertical: 10,
+        }}
+      >
+        <Glyph network={c.network} size={22} color="#FFFFFF" />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T bold color="#FFFFFF" lines={1}>
             {c.personName} · {label}
           </T>
-          <T size={13} color={t.onInk}>
+          <T size={13} color="#FFFFFF" lines={1}>
             {state} (simulated, no sound)
           </T>
         </View>
         {ringing && c.incoming && (
           <Button
+            kind="light"
+            icon={Phone}
             label="Answer"
-            color={t.onInk}
             disabled={busy}
             onPress={() => void run(() => api.answerCall({ callId: c.id }))}
           />
         )}
         <Button
+          kind="light"
           label={ringing && c.incoming ? "Decline" : "End call"}
-          color={t.onInk}
           disabled={busy}
           onPress={() => void run(() => api.endCall({ callId: c.id }))}
         />
-      </Row>
-      <ErrorText text={error} />
+      </View>
+      {error && (
+        <View style={{ backgroundColor: t.surface, padding: 12 }}>
+          <ErrorText text={error} />
+        </View>
+      )}
     </View>
   );
 }

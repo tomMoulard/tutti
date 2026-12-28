@@ -8,6 +8,24 @@ export function when(ts: Timestamp | undefined): string {
   return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
 }
 
+/** The short form for a list: a time for today, and a date for other days. */
+export function whenShort(ts: Timestamp | undefined): string {
+  if (!ts) return "";
+  const d = timestampDate(ts);
+  if (d.toDateString() === new Date().toDateString()) return when(ts);
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+export function day(ts: Timestamp | undefined): string {
+  if (!ts) return "";
+  const d = timestampDate(ts);
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (d.toDateString() === new Date().toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+}
+
 function at(days: number, hour: number): Date {
   const d = new Date();
   d.setDate(d.getDate() + days);

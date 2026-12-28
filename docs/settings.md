@@ -6,6 +6,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 |---|---|
 | Theme, text size, Enter to send | Done |
 | Pin and archive a chat | Done |
+| Compact lists, hidden message previews | Done |
 | Hidden chats with a passphrase and auto-lock | Done |
 | Hidden chats with Face ID or fingerprint | Milestone 4, with the phone apps |
 | Notifications, sounds, mute a chat | Milestone 4, with push notifications |
@@ -15,3 +16,18 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Linked devices and login | When the hub leaves this computer |
 | Media download, storage use | With attachments, milestone 2 |
 | Wallpaper, starred messages, chat export, language | Not planned yet |
+
+## More than WhatsApp
+
+Tutti also has these options for people who use it all day:
+
+| Option | Default |
+|---|---|
+| Quick access: find a person or an action from the keyboard | `mod+k` |
+| A shortcut for each action, which the user can change | See the Keys tab |
+| Swipe right and left on a chat | Pin, archive |
+| Swipe right and double tap on a message | Quote, copy |
+| Swipe on the message field to change the network | Off |
+| All the options as text, to edit or to copy to another computer | Expert tab |
+
+`mod` is Command on a Mac and Ctrl on other computers. The `tutti` command changes the same options with `GetSettings` and `UpdateSettings`.

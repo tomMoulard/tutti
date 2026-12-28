@@ -1,15 +1,43 @@
+import { create } from "@bufbuild/protobuf";
+import { InstrumentSans_400Regular } from "@expo-google-fonts/instrument-sans/400Regular";
+import { InstrumentSans_500Medium } from "@expo-google-fonts/instrument-sans/500Medium";
+import { InstrumentSans_600SemiBold } from "@expo-google-fonts/instrument-sans/600SemiBold";
+import { InstrumentSans_700Bold } from "@expo-google-fonts/instrument-sans/700Bold";
+import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
-import { Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from "react-native";
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  type TextInput,
+  useColorScheme,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { actionList, useActions, useShortcuts } from "./actions";
 import { api, setUnlockToken, startEvents, useAction, useLive } from "./api";
 import { CallBar } from "./CallBar";
 import { PersonChat, TeamChat } from "./ChatScreen";
-import { ChangeKind, type Chat, type Network, TextSize, Theme } from "./gen/tutti/v1/tutti_pb";
+import {
+  ChangeKind,
+  type Chat,
+  ChatAction,
+  type Network,
+  SettingsSchema,
+  TextSize,
+  Theme,
+} from "./gen/tutti/v1/tutti_pb";
+import { Archive, Back, Hide, NewGroup, Pin, Quick, Search, Settings as SettingsIcon } from "./icons";
 import { NewTeamSheet } from "./NewTeam";
+import { Palette } from "./Palette";
+import { flagOf, PrefsContext, toggleFlag, usePrefs } from "./prefs";
 import { SettingsSheet } from "./Settings";
-import { makeTheme, networkColor, ThemeContext, useTheme } from "./theme";
-import { when } from "./time";
-import { Button, ErrorText, Field, Row, T } from "./ui";
+import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
+import { fonts, installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
+import { whenShort } from "./time";
+import { Avatar, Button, ErrorText, Field, Glyph, IconButton, ListRow, Mark, Row, T } from "./ui";
+
+const noSettings = create(SettingsSchema);
 
 export function App() {
   const { data: settings, error } = useLive("settings", [ChangeKind.DIRECTORY], () => api.getSettings({}));
@@ -18,21 +46,44 @@ export function App() {
   const isDark = wanted === Theme.UNSPECIFIED ? device === "dark" : wanted === Theme.DARK;
   const theme = makeTheme(isDark, settings?.settings?.textSize ?? TextSize.UNSPECIFIED);
   const unlocked = settings?.unlocked ?? false;
+  const [fontsReady, fontError] = useFonts({
+    [fonts.regular]: InstrumentSans_400Regular,
+    [fonts.medium]: InstrumentSans_500Medium,
+    [fonts.semibold]: InstrumentSans_600SemiBold,
+    [fonts.bold]: InstrumentSans_700Bold,
+  });
   useEffect(startEvents, []);
+  useEffect(() => installWebStyles(theme));
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
   return (
     <ThemeContext value={theme}>
-      <StatusBar style={isDark ? "light" : "dark"} />
-      <View style={{ flex: 1, backgroundColor: theme.page }}>
-        {error && !settings ? (
-          <View style={{ padding: 24 }}>
-            <T>Tutti cannot reach the hub. It tries again every second.</T>
-          </View>
-        ) : (
-          settings && <Main settings={settings} />
-        )}
-      </View>
+      <PrefsContext value={settings?.settings ?? noSettings}>
+        <StatusBar style={isDark ? "light" : "dark"} />
+        <View style={{ flex: 1, backgroundColor: theme.canvas }}>
+          {error && !settings ? (
+            <Welcome title="Tutti cannot reach the hub" text="It tries again every second." />
+          ) : (
+            settings && (fontsReady || fontError) && <Main settings={settings} />
+          )}
+        </View>
+      </PrefsContext>
     </ThemeContext>
+  );
+}
+
+function Welcome(props: { title: string; text: string }) {
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 6, padding: 24 }}>
+      <View style={{ paddingBottom: 14 }}>
+        <Mark size={72} />
+      </View>
+      <T weight="bold" size={20}>
+        {props.title}
+      </T>
+      <T muted style={{ textAlign: "center" }}>
+        {props.text}
+      </T>
+    </View>
   );
 }
 
@@ -67,7 +118,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     api.listChats({}),
   );
   const [selected, setSelected] = useState<Chat["target"]>();
-  const [sheet, setSheet] = useState<"team" | "settings">();
+  const [sheet, setSheet] = useState<"team" | "settings" | "palette">();
   const nets = networks?.networks ?? [];
   const chat = chats?.chats.find(
     (c) => c.target.case === selected?.case && c.target.value === selected?.value,
@@ -79,9 +130,35 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   const common = {
     networks: nets,
     chat,
-    enterIsSend: settings.settings?.enterIsSend ?? true,
     onBack: wide ? undefined : () => setSelected(undefined),
   };
+  const actions = useMemo(() => actionList(networks?.networks ?? []), [networks]);
+  useShortcuts(actions, settings.settings?.shortcuts ?? {});
+  const visible = (chats?.chats ?? []).filter((c) => c.lastAt && !c.flags?.archived);
+  const step = (by: number) => {
+    const at = visible.findIndex((c) => chat && chatKey(c) === chatKey(chat));
+    const to = at < 0 ? (by > 0 ? 0 : visible.length - 1) : (at + by + visible.length) % visible.length;
+    if (visible[to]) setSelected(visible[to].target);
+  };
+  useActions([
+    { id: "palette", run: () => setSheet("palette") },
+    { id: "next-chat", run: () => step(1) },
+    { id: "previous-chat", run: () => step(-1) },
+    { id: "new-team", run: () => setSheet("team") },
+    { id: "settings", run: () => setSheet("settings") },
+    ...(settings.unlocked
+      ? [
+          {
+            id: "lock",
+            run: () =>
+              void api.lock({}).then(
+                () => setUnlockToken(""),
+                () => setUnlockToken(""),
+              ),
+          },
+        ]
+      : []),
+  ]);
   // A new key on lock and unlock removes the messages from the screen.
   const key = `${open?.case}/${open?.value}/${settings.unlocked}`;
   return (
@@ -99,6 +176,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
             onSelect={(c) => setSelected(c.target)}
             onNewTeam={() => setSheet("team")}
             onSettings={() => setSheet("settings")}
+            onPalette={() => setSheet("palette")}
           />
         )}
         {(wide || open) && (
@@ -108,9 +186,10 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
             )}
             {open?.case === "teamId" && <TeamChat key={key} teamId={open.value} {...common} />}
             {!open && (
-              <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-                <T muted>Select a chat.</T>
-              </View>
+              <Welcome
+                title="Select a chat"
+                text="Each ring shows the networks that you share with a person."
+              />
             )}
           </View>
         )}
@@ -125,7 +204,18 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
           }}
         />
       )}
-      {sheet === "settings" && <SettingsSheet current={settings} onClose={() => setSheet(undefined)} />}
+      {sheet === "settings" && (
+        <SettingsSheet current={settings} actions={actions} onClose={() => setSheet(undefined)} />
+      )}
+      {sheet === "palette" && (
+        <Palette
+          chats={chats?.chats ?? []}
+          networks={nets}
+          actions={actions}
+          onChat={(c) => setSelected(c.target)}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
     </View>
   );
 }
@@ -140,10 +230,14 @@ function ChatList(props: {
   onSelect: (c: Chat) => void;
   onNewTeam: () => void;
   onSettings: () => void;
+  onPalette: () => void;
 }) {
   const t = useTheme();
   const [search, setSearch] = useState("");
   const [archived, setArchived] = useState(false);
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
+  const { run, error } = useAction();
+  useActions([{ id: "search", run: () => field.current?.focus() }]);
   const text = search.trim().toLowerCase();
   const hasArchive = props.chats.some((c) => c.flags?.archived);
   // A person without messages is not a chat yet, but a search finds them.
@@ -153,41 +247,49 @@ function ChatList(props: {
   return (
     <View
       style={{
-        width: props.wide ? 340 : "100%",
-        borderRightWidth: 1,
+        width: props.wide ? 348 : "100%",
+        borderRightWidth: props.wide ? 1 : 0,
         borderColor: t.line,
-        backgroundColor: t.sunken,
+        backgroundColor: t.surface,
       }}
     >
-      <View style={{ padding: 12, gap: 10 }}>
-        <Row>
-          <View style={{ flexGrow: 1 }}>
-            <T bold size={20} heading>
+      <View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, gap: 12 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Mark size={24} />
+          <View style={{ flex: 1 }}>
+            <T weight="bold" size={22} heading>
               Tutti
             </T>
           </View>
-          <Button label="New team" onPress={props.onNewTeam} />
-          <Button label="Settings" onPress={props.onSettings} />
-        </Row>
-        {props.unlocked && <T size={13}>Hidden chats are visible.</T>}
+          <IconButton label="Quick access" icon={Quick} onPress={props.onPalette} />
+          <IconButton label="New team" icon={NewGroup} onPress={props.onNewTeam} />
+          <IconButton label="Settings" icon={SettingsIcon} onPress={props.onSettings} />
+        </View>
         <Field
+          ref={field}
           label="Find a chat"
           hideLabel
+          icon={Search}
           placeholder="Find a chat"
           value={search}
           onChangeText={setSearch}
         />
+        {props.unlocked && (
+          <T size={13} muted>
+            Hidden chats are visible.
+          </T>
+        )}
+        <ErrorText text={props.error ?? error} />
+      </View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}>
+        <Suggestions />
         {(hasArchive || archived) && !text && (
-          <Button
-            label={archived ? "Back to all chats" : "Archived chats"}
-            selected={archived}
+          <ListRow
+            icon={archived ? Back : Archive}
+            title={archived ? "Back to all chats" : "Archived chats"}
             onPress={() => setArchived(!archived)}
           />
         )}
-        <ErrorText text={props.error} />
-      </View>
-      <ScrollView>
-        <Suggestions networks={props.networks} />
         <View role="list" aria-label="Chats">
           {shown.map((c) => (
             <ChatRow
@@ -196,11 +298,12 @@ function ChatList(props: {
               selected={props.selected === chatKey(c)}
               networks={props.networks}
               onPress={() => props.onSelect(c)}
+              onFlag={(flag) => void run(() => toggleFlag(c, flag))}
             />
           ))}
         </View>
         {shown.length === 0 && (
-          <View style={{ padding: 12 }}>
+          <View style={{ padding: 24, alignItems: "center" }}>
             <T muted>{text ? "No chat has this name." : "No chats here."}</T>
           </View>
         )}
@@ -209,51 +312,80 @@ function ChatList(props: {
   );
 }
 
-function ChatRow(props: { chat: Chat; selected: boolean; networks: Network[]; onPress: () => void }) {
+const swipes = {
+  [ChatAction.PIN]: { on: "Unpin", off: "Pin", icon: Pin },
+  [ChatAction.ARCHIVE]: { on: "Unarchive", off: "Archive", icon: Archive },
+  [ChatAction.HIDE]: { on: "Show", off: "Hide", icon: Hide },
+} as const;
+
+function ChatRow(props: {
+  chat: Chat;
+  selected: boolean;
+  networks: Network[];
+  onPress: () => void;
+  onFlag: (flag: "pinned" | "archived" | "hidden") => void;
+}) {
   const t = useTheme();
   const { chat: c } = props;
   const labels = c.networks.map((n) => props.networks.find((x) => x.id === n)?.label ?? n);
+  const { compact, hidePreviews, swipeRight, swipeLeft } = usePrefs();
+  const preview = hidePreviews ? "" : c.lastBody;
+  const side = (action: ChatAction): SwipeSide | undefined => {
+    const flag = flagOf[action];
+    const look = swipes[action as keyof typeof swipes];
+    if (!flag || !look) return undefined;
+    return { label: c.flags?.[flag] ? look.on : look.off, icon: look.icon, run: () => props.onFlag(flag) };
+  };
   return (
     <View role="listitem">
-      <Pressable
-        role="button"
-        aria-label={`${c.title}, ${labels.join(" and ")}`}
-        onPress={props.onPress}
-        style={({ pressed }) => ({
-          flexDirection: "row",
-          gap: 10,
-          paddingHorizontal: 12,
-          paddingVertical: 10,
-          backgroundColor: props.selected ? t.surface : "transparent",
-          opacity: pressed ? 0.7 : 1,
-        })}
-      >
-        {/* One band for each network where this chat lives. */}
-        <View style={{ width: 5, borderRadius: 3, overflow: "hidden" }}>
-          {c.networks.map((n) => (
-            <View key={n} style={{ flex: 1, backgroundColor: networkColor(t, n) }} />
-          ))}
-        </View>
-        <View style={{ flex: 1 }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-            <T bold lines={1} style={{ flexShrink: 1 }}>
-              {c.title}
-            </T>
-            <T size={12} muted>
-              {c.flags?.pinned ? "Pinned · " : ""}
-              {when(c.lastAt)}
-            </T>
+      <Swipe right={side(swipeRight)} left={side(swipeLeft)}>
+        <Pressable
+          role="button"
+          aria-label={`${c.title}, ${labels.join(" and ")}`}
+          onPress={() => !justSwiped() && props.onPress()}
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            paddingHorizontal: 8,
+            paddingVertical: compact ? 4 : 9,
+            borderRadius: 14,
+            backgroundColor: props.selected ? t.raised : hovered ? t.hover : t.surface,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Avatar
+            name={c.title}
+            networks={c.networks}
+            group={c.target.case === "teamId"}
+            size={compact ? 32 : 46}
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T bold lines={1}>
+                  {c.title}
+                </T>
+              </View>
+              {c.flags?.pinned && <Pin size={12} color={t.muted} strokeWidth={2.25} />}
+              <T size={12} muted>
+                {whenShort(c.lastAt)}
+              </T>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              {preview !== "" && <Glyph network={c.lastNetwork} size={13} />}
+              <T size={compact ? 13 : 14} muted lines={1} style={{ flex: 1 }}>
+                {preview || labels.join(", ")}
+              </T>
+            </View>
           </View>
-          <T size={13} muted lines={1}>
-            {c.lastBody || labels.join(", ")}
-          </T>
-        </View>
-      </Pressable>
+        </Pressable>
+      </Swipe>
     </View>
   );
 }
 
-function Suggestions(props: { networks: Network[] }) {
+function Suggestions() {
   const t = useTheme();
   const { data } = useLive("suggestions", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () =>
     api.listMergeSuggestions({}),
@@ -262,36 +394,39 @@ function Suggestions(props: { networks: Network[] }) {
   const s = data?.suggestions[0];
   if (!s?.keep || !s.merge) return null;
   const [keep, merge] = [s.keep, s.merge];
-  const label = (p: typeof keep) =>
-    p.identities.map((i) => props.networks.find((n) => n.id === i.network)?.label ?? i.network).join(", ");
+  const networks = (p: typeof keep) => [...new Set(p.identities.map((i) => i.network))];
   return (
     <View
       role="region"
       aria-label="Same person?"
-      style={{
-        margin: 12,
-        marginTop: 0,
-        padding: 12,
-        gap: 8,
-        borderRadius: 10,
-        backgroundColor: t.surface,
-        borderWidth: 1,
-        borderColor: t.line,
-      }}
+      style={{ margin: 8, marginTop: 2, padding: 14, gap: 12, borderRadius: 18, backgroundColor: t.canvas }}
     >
-      <T bold size={14}>
-        Same person?
-      </T>
-      <T size={14}>
-        {keep.name} ({label(keep)}) and {merge.name} ({label(merge)}): {s.reason}
-      </T>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View style={{ flexDirection: "row" }}>
+          <Avatar name={keep.name} networks={networks(keep)} size={38} />
+          <View style={{ marginLeft: -10, borderRadius: 19, backgroundColor: t.canvas }}>
+            <Avatar name={merge.name} networks={networks(merge)} size={38} />
+          </View>
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T bold size={14}>
+            Same person?
+          </T>
+          <T size={13} muted>
+            {keep.name === merge.name ? keep.name : `${keep.name} and ${merge.name}`}, {s.reason}
+          </T>
+        </View>
+      </View>
       <Row>
         <Button
+          small
+          kind="solid"
           label="Merge"
           disabled={busy}
           onPress={() => void run(() => api.mergePersons({ keepPersonId: keep.id, mergePersonId: merge.id }))}
         />
         <Button
+          small
           label="Not the same"
           disabled={busy}
           onPress={() =>

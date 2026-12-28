@@ -87,14 +87,10 @@ test("topics filter by rule and by message", async ({ page }) => {
 test("a relay team connects three networks", async ({ page, hub }) => {
   await button(page, "New team").click();
   await page.getByLabel("Team name").fill("Trip");
-  await button(page, "Member Bob Chen").click();
-  await button(page, "Member Carol Diaz").click();
+  await button(page, "Member Bob Chen, SMS").click();
+  await button(page, "Member Carol Diaz, Slack").click();
   // Two chats have the name Alice Martin, one for each network.
-  await page
-    .getByText("WhatsApp", { exact: true })
-    .locator("xpath=..")
-    .getByRole("button", { name: "Member Alice Martin" })
-    .click();
+  await button(page, "Member Alice Martin, WhatsApp").click();
   await button(page, "Preview").click();
   await expect(page.getByText("Messages from Slack leave the company")).toBeVisible();
   expect(await hub.sent()).toEqual([]);
@@ -147,11 +143,7 @@ test("people who share a network get a real group", async ({ page, hub }) => {
   await button(page, "New team").click();
   await page.getByLabel("Team name").fill("Duo");
   for (const name of ["Alice Martin", "Sam Rivera"]) {
-    await page
-      .getByText("WhatsApp", { exact: true })
-      .locator("xpath=..")
-      .getByRole("button", { name: `Member ${name}` })
-      .click();
+    await button(page, `Member ${name}, WhatsApp`).click();
   }
   await button(page, "Preview").click();
   await expect(page.getByText("Tutti creates a group on WhatsApp.")).toBeVisible();
@@ -173,6 +165,10 @@ test("calls: select the provider, talk, end, and answer", async ({ page, hub }) 
   await expect(bar).toContainText("Connected 0:0");
   await bar.getByRole("button", { name: "End call" }).click();
   await expect(bar).toHaveCount(0);
+  await hub.call("SetBehavior", { network: "whatsapp", sendError: "phone offline" });
+  await button(page, "Call").click();
+  await button(page, "Call with WhatsApp").click();
+  await expect(page.getByRole("alert")).toContainText("No call by WhatsApp: phone offline");
   await hub.call("ReceiveCall", { network: "telegram", fromAddress: "@dan", fromName: "Dan Okafor" });
   await expect(bar).toContainText("Incoming call");
   await bar.getByRole("button", { name: "Answer" }).click();
@@ -201,6 +197,7 @@ test("a message can leave later, and can change before that", async ({ page, hub
 
 test("the LLM analyzes a chat and writes a message that waits for approval", async ({ page, hub }) => {
   await button(page, "Settings").click();
+  await button(page, "Expert").click();
   await page.getByLabel("Endpoint").fill(`${hub.url}/fake/llm/v1`);
   await page.getByLabel("Model").fill("fake");
   await page.getByLabel("API key").fill("sk-test");
@@ -234,6 +231,7 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
 test("a hidden chat needs the passphrase", async ({ page }) => {
   const bob = page.getByRole("button", { name: /^Bob Chen/ });
   await button(page, "Settings").click();
+  await button(page, "Privacy").click();
   await page.getByLabel("New passphrase").fill("open sesame");
   await button(page, "Set passphrase").click();
   await expect(button(page, "Change passphrase")).toBeVisible();
@@ -246,6 +244,7 @@ test("a hidden chat needs the passphrase", async ({ page }) => {
   await expect(page.getByText("in the train")).toHaveCount(0);
 
   await button(page, "Settings").click();
+  await button(page, "Privacy").click();
   await page.getByLabel("Passphrase", { exact: true }).fill("wrong one");
   await button(page, "Unlock").click();
   await expect(page.getByRole("alert")).toContainText("the passphrase is wrong");
@@ -280,4 +279,126 @@ test("pin, archive, dark theme, and a phone screen", async ({ page }, info) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await button(page, "Back").click();
   await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+});
+
+test("quick access opens a chat and runs an action", async ({ page }) => {
+  await expect(page.getByRole("button", { name: /^Carol Diaz/ })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const field = page.getByLabel("Find a person or an action");
+  await field.fill("crl");
+  await field.press("Enter");
+  await expect(page.getByRole("heading", { name: "Carol Diaz" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await field.fill("chat");
+  await field.press("ArrowDown");
+  await field.press("ArrowUp");
+  await field.fill("pin or");
+  await field.press("Enter");
+  await expect(page.getByRole("list", { name: "Chats" }).getByRole("listitem").first()).toContainText(
+    "Carol Diaz",
+  );
+});
+
+test("shortcuts select the network, and the user can change them", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  const field = page.getByLabel("Message", { exact: true });
+  await field.fill("on my way");
+  await page.keyboard.press("Alt+2");
+  await expect(button(page, "Send with SMS")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Alt+1");
+  await expect(button(page, "Send with WhatsApp")).toHaveAttribute("aria-pressed", "true");
+  await expect(field).toHaveValue("on my way");
+
+  await page.keyboard.press("ControlOrMeta+,");
+  await button(page, "Keys").click();
+  await button(page, "Change the keys of Send with SMS").click();
+  await page.keyboard.press("Alt+1");
+  await expect(page.getByRole("alert")).toContainText('"Send with WhatsApp" uses these keys');
+  await button(page, "Change the keys of Send with SMS").click();
+  await page.keyboard.press("Alt+j");
+  await expect(button(page, "Use the default keys")).toBeVisible();
+  await button(page, "Close").click();
+  await page.keyboard.press("Alt+2");
+  await expect(button(page, "Send with WhatsApp")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Alt+j");
+  await expect(button(page, "Send with SMS")).toHaveAttribute("aria-pressed", "true");
+  expect((await hub.call("GetSettings")).settings.shortcuts).toEqual({ "send:sms": "alt+j" });
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a swipe on a chat does the action that the user selected", async ({ page }) => {
+  const bob = page.getByRole("button", { name: /^Bob Chen/ });
+  const swipe = async (by: number) => {
+    const box = await bob.boundingBox();
+    if (!box) throw new Error("no chat");
+    await page.mouse.move(box.x + 150, box.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 150 + by, box.y + 22, { steps: 8 });
+    await page.mouse.up();
+  };
+  await swipe(100);
+  await expect(page.getByRole("list", { name: "Chats" }).getByRole("listitem").first()).toContainText(
+    "Bob Chen",
+  );
+  await expect(page.getByText("Select a chat")).toBeVisible();
+  await swipe(30); // Too short.
+  await swipe(-100);
+  await expect(bob).toHaveCount(0);
+  await button(page, "Archived chats").click();
+  await expect(bob).toBeVisible();
+
+  await button(page, "Settings").click();
+  await button(page, "Gestures").click();
+  await page.getByRole("group", { name: "Swipe left" }).getByRole("button", { name: "Nothing" }).click();
+  await expect(
+    page.getByRole("group", { name: "Swipe left" }).getByRole("button", { name: "Nothing" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Close").click();
+  await swipe(-100);
+  await expect(bob).toBeVisible();
+});
+
+test("a double tap copies a message, and a swipe quotes it", async ({ page, context, hub }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  const text = messages(page).getByText("in the train");
+  await text.dblclick();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe("I am in the train, call me later.");
+
+  const box = await text.boundingBox();
+  if (!box) throw new Error("no message");
+  const cdp = await context.newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: x === undefined ? [] : [{ x: box.x + x, y: box.y + 8 }],
+    });
+  await touch("touchStart", 20);
+  for (const x of [35, 50, 70, 90, 110]) await touch("touchMove", x);
+  await touch("touchEnd");
+  const field = page.getByLabel("Message", { exact: true });
+  await expect(field).toHaveValue("> I am in the train, call me later.\n");
+  await expect(field).toBeFocused();
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("the options are also text", async ({ page }) => {
+  const settings = async () => {
+    await button(page, "Settings").click();
+    await button(page, "Expert").click();
+  };
+  await settings();
+  const field = page.getByLabel("Configuration", { exact: true });
+  const text = JSON.parse(await field.inputValue());
+  await field.fill("{ no");
+  await button(page, "Apply").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await field.fill(JSON.stringify({ ...text, density: "DENSITY_COMPACT", hidePreviews: true }));
+  await button(page, "Apply").click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await button(page, "Close").click();
+  await expect(page.getByRole("list", { name: "Chats" })).not.toContainText("in the train");
+  await expect(page.getByRole("button", { name: /^Bob Chen/ })).toContainText("SMS");
 });

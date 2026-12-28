@@ -9,9 +9,10 @@ import {
   type Workflow,
   type WorkflowRun,
 } from "./gen/tutti/v1/tutti_pb";
-import { networkColor, useTheme } from "./theme";
+import { Plus } from "./icons";
+import { useTheme } from "./theme";
 import { clock, minutesOfDay, when } from "./time";
-import { Button, ErrorText, Field, Row, Section, Sheet, T } from "./ui";
+import { Button, Card, Chip, ErrorText, Field, Row, Section, Segments, Sheet, T } from "./ui";
 
 type Target = { case: "personId"; value: string } | { case: "teamId"; value: string };
 type Form = {
@@ -70,7 +71,7 @@ export function WorkflowSheet(props: { target: Target; networks: Network[]; onCl
       {form ? (
         <WorkflowForm {...props} form={form} setForm={setForm} />
       ) : (
-        <Button label="New workflow" onPress={() => setForm(empty(props.networks))} />
+        <Button icon={Plus} label="New workflow" onPress={() => setForm(empty(props.networks))} />
       )}
       <ErrorText text={error} />
     </Sheet>
@@ -93,7 +94,7 @@ function WorkflowCard(props: { workflow: Workflow; onEdit: () => void }) {
     <View
       role="region"
       aria-label={w.name}
-      style={{ backgroundColor: t.surface, borderRadius: 10, padding: 12, gap: 8 }}
+      style={{ backgroundColor: t.surface, borderRadius: 16, padding: 14, gap: 10 }}
     >
       <T bold>{w.name}</T>
       <T size={13} muted>
@@ -102,18 +103,22 @@ function WorkflowCard(props: { workflow: Workflow; onEdit: () => void }) {
       </T>
       <Row>
         <Button
+          small
           label={w.enabled ? "Turn off" : "Turn on"}
           onPress={() => void run(() => api.saveWorkflow({ workflow: { ...w, enabled: !w.enabled } }))}
         />
-        <Button label="Edit" onPress={props.onEdit} />
+        <Button small label="Edit" onPress={props.onEdit} />
         <Button
+          small
           label={busy ? "Please wait" : "Run now"}
           disabled={busy}
           onPress={() => void run(() => api.runWorkflow({ workflowId: w.id }))}
         />
         <Button
+          small
           label="Delete"
-          color={t.danger}
+          kind="quiet"
+          danger
           onPress={() => void run(() => api.deleteWorkflow({ workflowId: w.id }))}
         />
       </Row>
@@ -140,11 +145,14 @@ function Run(props: { run: WorkflowRun }) {
           <Field label="Proposed message" hideLabel multiline value={body} onChangeText={setBody} />
           <Row>
             <Button
+              small
+              kind="solid"
               label="Approve and send"
               disabled={busy || !body.trim()}
               onPress={() => void run(() => api.approveRun({ runId: r.id, body }))}
             />
             <Button
+              small
               label="Dismiss"
               disabled={busy}
               onPress={() => void run(() => api.dismissRun({ runId: r.id }))}
@@ -165,7 +173,6 @@ function WorkflowForm(props: {
   form: Form;
   setForm: (f?: Form) => void;
 }) {
-  const t = useTheme();
   const { form, setForm } = props;
   const { run, error, busy } = useAction();
   const set = (change: Partial<Form>) => setForm({ ...form, ...change });
@@ -201,48 +208,54 @@ function WorkflowForm(props: {
     ).then((ok) => ok && setForm(undefined));
   return (
     <Section title={form.id ? "Edit workflow" : "New workflow"}>
-      <Field label="Name" value={form.name} onChangeText={(name) => set({ name })} />
-      {props.networks.length > 0 && (
+      <Card padded>
+        <Field label="Name" value={form.name} onChangeText={(name) => set({ name })} />
+        {props.networks.length > 0 && (
+          <Row>
+            {props.networks.map((n) => (
+              <Chip
+                key={n.id}
+                label={n.label}
+                hint={`Write by ${n.label}`}
+                network={n.id}
+                selected={form.network === n.id}
+                onPress={() => set({ network: n.id })}
+              />
+            ))}
+          </Row>
+        )}
+        <Field
+          label="Instructions for the LLM"
+          multiline
+          value={form.instructions}
+          onChangeText={(instructions) => set({ instructions })}
+          style={{ minHeight: 80 }}
+        />
         <Row>
-          {props.networks.map((n) => (
-            <Button
-              key={n.id}
-              label={n.label}
-              hint={`Write by ${n.label}`}
-              color={networkColor(t, n.id)}
-              selected={form.network === n.id}
-              onPress={() => set({ network: n.id })}
-            />
-          ))}
+          <Field label="Shortest time (hours)" value={form.min} onChangeText={(v) => set({ min: v })} />
+          <Field label="Longest time (hours)" value={form.max} onChangeText={(v) => set({ max: v })} />
         </Row>
-      )}
-      <Field
-        label="Instructions for the LLM"
-        multiline
-        value={form.instructions}
-        onChangeText={(instructions) => set({ instructions })}
-        style={{ minHeight: 80 }}
-      />
-      <Row>
-        <Field label="Shortest time (hours)" value={form.min} onChangeText={(v) => set({ min: v })} />
-        <Field label="Longest time (hours)" value={form.max} onChangeText={(v) => set({ max: v })} />
-      </Row>
-      <Row>
-        <Field label="Not before" value={form.from} onChangeText={(v) => set({ from: v })} />
-        <Field label="Not after" value={form.to} onChangeText={(v) => set({ to: v })} />
-      </Row>
-      <Row>
-        <Button label="Ask me first" selected={!form.auto} onPress={() => set({ auto: false })} />
-        <Button label="Send alone" selected={form.auto} onPress={() => set({ auto: true })} />
-      </Row>
-      {form.auto && (
-        <T size={14}>The LLM writes in your name, and you do not see the message before it leaves.</T>
-      )}
-      <Row>
-        <Button kind="solid" label="Save workflow" disabled={!valid || busy} onPress={save} />
-        <Button label="Cancel" onPress={() => setForm(undefined)} />
-      </Row>
-      <ErrorText text={error} />
+        <Row>
+          <Field label="Not before" value={form.from} onChangeText={(v) => set({ from: v })} />
+          <Field label="Not after" value={form.to} onChangeText={(v) => set({ to: v })} />
+        </Row>
+        <Segments
+          value={form.auto}
+          onChange={(auto) => set({ auto })}
+          options={[
+            { label: "Ask me first", value: false },
+            { label: "Send alone", value: true },
+          ]}
+        />
+        {form.auto && (
+          <T size={14}>The LLM writes in your name, and you do not see the message before it leaves.</T>
+        )}
+        <Row>
+          <Button kind="solid" label="Save workflow" disabled={!valid || busy} onPress={save} />
+          <Button kind="quiet" label="Cancel" onPress={() => setForm(undefined)} />
+        </Row>
+        <ErrorText text={error} />
+      </Card>
     </Section>
   );
 }
