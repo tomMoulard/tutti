@@ -187,7 +187,8 @@ export function WorkflowEditor(props: {
   const { run, error, busy } = useAction();
   const { models, inUse } = useModels();
   const wide = width >= 860;
-  const set = (change: Partial<Form>) => setForm({ ...form, ...change });
+  // Two quick changes must not lose one of them.
+  const set = (change: Partial<Form>) => setForm((old) => ({ ...old, ...change }));
   const chat = props.chats.find((c) => chatKey(c) === form.chat);
   const who = chat?.title ?? "the person";
   const networks = props.networks.filter(
