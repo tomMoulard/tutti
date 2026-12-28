@@ -1,6 +1,7 @@
 package slack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,10 @@ type server struct {
 	busy    bool   // The next request gets "too many requests".
 	refuse  string // The code of an error for each request.
 	upload  string
+	names   []string // The requests.
+	limit   int      // The number of requests before Slack stops to work. 0 is no limit.
+	secret  bool     // Slack does not tell where a file is.
+	wait    string   // The seconds of "too many requests".
 	queue   []object // The events before the app listens.
 }
 
@@ -119,14 +124,17 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.names = append(s.names, name)
 	if s.busy {
-		s.busy = false
-		w.Header().Set("Retry-After", "0")
+		s.busy = s.wait != ""
+		w.Header().Set("Retry-After", cmp.Or(s.wait, "0"))
 		w.WriteHeader(http.StatusTooManyRequests)
 		return
 	}
 	out := object{"ok": true}
-	if s.refuse != "" {
+	if s.limit > 0 && len(s.names) > s.limit {
+		out = object{"ok": false, "error": "internal_error"}
+	} else if s.refuse != "" {
 		out = object{"ok": false, "error": s.refuse}
 	} else if err := s.answer(name, r, out); err != "" {
 		out = object{"ok": false, "error": err}
@@ -201,6 +209,9 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 		s.emit(m)
 	case "files.info":
 		out["file"] = s.files[form("file")]
+		if s.secret {
+			out["file"] = object{"id": form("file")}
+		}
 	case "reactions.add", "reactions.remove":
 		if form("name") == "eyes" {
 			return "already_reacted"
@@ -411,5 +422,128 @@ func TestText(t *testing.T) {
 	}
 	if emojiOf("acme") != ":acme:" || !timeOf("12.000005").Equal(time.Unix(12, 5000)) || time.Since(timeOf("x")) > time.Minute {
 		t.Error("emoji or time")
+	}
+}
+
+// Slack can stop to work at each request. The connector must tell it, so that
+// the hub shows it and connects again.
+func TestSlackStops(t *testing.T) {
+	t.Parallel()
+	limit := 1
+	for complete := false; !complete; limit++ {
+		if limit > 40 {
+			t.Fatal("the history never arrives")
+		}
+		s := start(t)
+		s.limit = limit
+		s.history = []object{
+			{"type": "message", "user": "ALICE", "text": "newest <@CAROL>", "ts": "200.000001"},
+			{"type": "message", "user": "ALICE", "text": "question", "ts": "0.500000", "thread_ts": "0.500000", "reply_count": 1},
+		}
+		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		n := 0
+		err := s.connect(t).Run(ctx, func(_ context.Context, e connector.Event) error {
+			if _, ok := e.(connector.MessageReceived); ok {
+				if n++; n == 3 {
+					complete = true
+					stop()
+				}
+			}
+			return nil
+		})
+		if !complete && (err == nil || ctx.Err() != nil) {
+			t.Errorf("%d requests = %v", limit, err)
+		}
+		stop()
+	}
+	if limit < 8 {
+		t.Errorf("only %d requests", limit)
+	}
+}
+
+func TestProblemInAnEvent(t *testing.T) {
+	t.Parallel()
+	item := object{"type": "message", "channel": "C1", "ts": "1.0"}
+	for name, x := range map[string]struct {
+		event object
+		limit bool // Slack stops to work before the event.
+	}{
+		"message":          {object{"type": "message", "user": "ALICE", "channel": "C1", "text": "hi", "ts": "300.1"}, true},
+		"unknown channel":  {object{"type": "message", "user": "ALICE", "channel": "C404", "text": "hi", "ts": "300.1"}, false},
+		"edit":             {object{"type": "message", "subtype": "message_changed", "channel": "C1", "message": object{"ts": "1.0", "text": "<@CAROL>", "edited": object{"ts": "2.0"}}}, true},
+		"reaction":         {object{"type": "reaction_added", "user": "ALICE", "reaction": "+1", "item": item}, true},
+		"the hub is full":  {object{"type": "message", "subtype": "message_deleted", "channel": "C1", "deleted_ts": "1.0"}, false},
+		"other connection": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := start(t)
+			full := errors.New("the hub is full")
+			ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+			defer stop()
+			ended := make(chan error, 1)
+			go func() {
+				ended <- s.connect(t).Run(ctx, func(_ context.Context, e connector.Event) error {
+					if _, ok := e.(connector.Connected); ok {
+						return nil
+					}
+					stop()
+					return full
+				})
+			}()
+			ready := func() bool {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				return strings.Count(strings.Join(s.names, " "), "conversations.history") == 2 && s.socket != nil
+			}
+			for !ready() {
+				time.Sleep(5 * time.Millisecond)
+			}
+			s.mu.Lock()
+			if x.limit {
+				s.limit = len(s.names)
+			}
+			if x.event == nil {
+				// Slack closes each connection after some hours.
+				_ = s.socket.Close()
+				s.socket = nil
+				x.event = object{"type": "message", "subtype": "message_deleted", "channel": "C1", "deleted_ts": "1.0"}
+			}
+			s.emit(object{"type": "channel_rename", "channel": object{"id": "C1"}})
+			s.emit(x.event)
+			s.mu.Unlock()
+			if err := <-ended; err == nil || errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("the end = %v", err)
+			}
+		})
+	}
+}
+
+func TestUnknownResult(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	s.secret = true
+	c := s.connect(t)
+	ctx, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stop()
+	if _, err := c.Send(ctx, connector.Outgoing{ConversationID: "C1", Files: []connector.File{{Name: "a", Data: []byte("a")}}}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a file at an unknown place = %v", err)
+	}
+	s.mu.Lock()
+	s.busy, s.wait = true, "60"
+	s.mu.Unlock()
+	short, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer stop()
+	if err := c.Run(short, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a long wait = %v", err)
+	}
+	if !errors.Is(c.AnswerCall(ctx, ""), connector.ErrUnsupported) || !errors.Is(c.EndCall(ctx, ""), connector.ErrUnsupported) {
+		t.Error("Slack has calls")
+	}
+	s.mu.Lock()
+	s.busy, s.names, s.limit = false, nil, 1
+	s.mu.Unlock()
+	if _, err := s.driver().Start(t.Context(), map[string]string{"user": "xoxp-1", "app": "xapp-1"}); err == nil {
+		t.Error("a login without the second token works")
 	}
 }

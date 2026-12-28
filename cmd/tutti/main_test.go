@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -134,5 +136,43 @@ func TestErrors(t *testing.T) {
 	var out bytes.Buffer
 	if err := run([]string{"help"}, &out, nil); err != nil || !strings.Contains(out.String(), "SendMessage personId network body topicId clientId sendAt") {
 		t.Errorf("help = %s", out.String())
+	}
+}
+
+func TestAnswersOfTheHub(t *testing.T) {
+	t.Parallel()
+	answer, status := "", http.StatusOK
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Tutti-Unlock") != "token" {
+			t.Error("the token is missing")
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer s.Close()
+	at := func(url string) error {
+		return run([]string{"ListChats"}, &bytes.Buffer{}, func(name string) string {
+			return map[string]string{"TUTTI_URL": url, "TUTTI_UNLOCK": "token"}[name]
+		})
+	}
+	for _, x := range []struct {
+		status       int
+		answer, want string
+	}{
+		{http.StatusOK, "{}", ""},
+		{http.StatusOK, "[", "syntax error"},
+		{http.StatusBadRequest, `{"code": "invalid_argument", "message": "no"}`, "invalid_argument: no"},
+		{http.StatusBadGateway, "sorry", "502 Bad Gateway: sorry"},
+	} {
+		status, answer = x.status, x.answer
+		if err := at(s.URL); (x.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), x.want)) {
+			t.Errorf("%d %s: %v", x.status, x.answer, err)
+		}
+	}
+	if err := at("http://127.0.0.1:1"); err == nil || !strings.Contains(err.Error(), "does not answer") {
+		t.Errorf("no hub = %v", err)
+	}
+	if err := at("http://a b"); err == nil {
+		t.Error("a wrong address works")
 	}
 }

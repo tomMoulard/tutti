@@ -378,3 +378,94 @@ func TestText(t *testing.T) {
 		}
 	}
 }
+
+// A new macOS can change the database. The connector must tell it, and must
+// not lose messages without a word.
+func TestDatabaseProblems(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{
+		"DROP TABLE message", "DROP TABLE chat", "DROP TABLE handle", "DROP TABLE attachment", "DROP TABLE chat_handle_join", "DROP TABLE chat_message_join", "DROP TABLE message_attachment_join",
+		"ALTER TABLE message DROP COLUMN date_edited", "UPDATE attachment SET total_bytes = 'big'", "UPDATE message SET date = 'today'",
+		"UPDATE message SET date_edited = 'today'",
+	} {
+		a := start(t)
+		c := a.connect()
+		a.add(2, "text, handle_id, cache_has_attachments", "/x/a.txt", object, 1, 1)
+		a.exec(change)
+		ctx, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		err := c.Run(ctx, func(context.Context, connector.Event) error { return nil })
+		stop()
+		if err == nil || (errors.Is(err, context.DeadlineExceeded) && !strings.HasPrefix(change, "UPDATE")) {
+			t.Errorf("%s = %v", change, err)
+		}
+	}
+	a := start(t)
+	c := a.connect()
+	ctx := t.Context()
+	a.exec("DROP TABLE message")
+	if _, err := c.Send(ctx, connector.Outgoing{ConversationID: "iMessage;+;chat1", Body: "x"}); err == nil || len(a.scripts) != 0 {
+		t.Errorf("a message left, and nobody can know the result: %v", err)
+	}
+	a.exec("DROP TABLE chat")
+	if _, err := c.Send(ctx, connector.Outgoing{ConversationID: "direct:x", Body: "x"}); err == nil {
+		t.Error("no chats, but a message left")
+	}
+	if !errors.Is(c.AnswerCall(ctx, ""), connector.ErrUnsupported) || !errors.Is(c.EndCall(ctx, ""), connector.ErrUnsupported) {
+		t.Error("Messages has calls")
+	}
+}
+
+// Each event that the hub refuses comes again after the next start.
+func TestHubRefuses(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	id := a.add(1, "text, handle_id", "", "hi", 1)
+	full := errors.New("the hub is full")
+	for limit := range 3 {
+		n := 0
+		ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+		err := a.connect().Run(ctx, func(context.Context, connector.Event) error {
+			if n == limit {
+				stop()
+				return full
+			}
+			if n++; n == 2 {
+				a.exec("UPDATE message SET date_edited = ?, text = 'better' WHERE guid = ?", appleTime(time.Now()), id)
+			}
+			return nil
+		})
+		if err == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("event %d = %v", limit, err)
+		}
+		stop()
+	}
+}
+
+func TestSendAFileWithoutAPlace(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	a.Outbox = filepath.Join(a.dir, "missing")
+	c := a.connect()
+	file := []connector.File{{Name: "..", Data: []byte("data")}}
+	if _, err := c.Send(t.Context(), connector.Outgoing{ConversationID: "iMessage;+;chat1", Files: file}); err == nil {
+		t.Error("a file left from a folder that does not exist")
+	}
+	b := start(t)
+	if _, err := b.connect().Send(t.Context(), connector.Outgoing{ConversationID: "iMessage;+;chat1", Files: file}); err != nil {
+		t.Errorf("a file without a name = %v", err)
+	}
+}
+
+func TestScript(t *testing.T) {
+	t.Parallel()
+	if _, err := os.Stat("/usr/bin/osascript"); err != nil {
+		t.Skip("not a Mac")
+	}
+	// The scripts do not speak to an app.
+	if err := osascript(t.Context(), "on run args\n	if item 1 of args is not \"a b\" then error \"wrong\"\nend run", "a b"); err != nil {
+		t.Error(err)
+	}
+	if err := osascript(t.Context(), "error \"no\""); err == nil || !strings.Contains(err.Error(), "no") {
+		t.Errorf("error = %v", err)
+	}
+}

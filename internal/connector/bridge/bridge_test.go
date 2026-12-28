@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,6 +104,71 @@ func open(t *testing.T, d Driver, login string, save func(json.RawMessage) error
 func TestContract(t *testing.T) {
 	t.Parallel()
 	contracttest.Run(t, open(t, driver(t), `"secret"`, nil), "+33600000001")
+}
+
+// piped is the two sides of a bridge in this process.
+type piped struct {
+	*remote
+	d connector.Driver
+}
+
+func (p piped) Run(ctx context.Context, sink connector.Sink) error {
+	toBridge, fromHub := io.Pipe()
+	toHub, fromBridge := io.Pipe()
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, p.d, toBridge, fromBridge) }()
+	hub := newPeer(fromHub, func(ctx context.Context, _ string, data json.RawMessage) (any, error) {
+		return with(data, only(func(m message) error {
+			e, err := decodeEvent(m)
+			if err != nil {
+				return err
+			}
+			return sink(ctx, e)
+		}))
+	})
+	go func() { _ = hub.read(ctx, toHub) }()
+	defer func() {
+		_ = fromHub.Close()
+		<-served
+		_ = fromBridge.Close()
+	}()
+	if err := hub.call(ctx, "open", p.login, nil); err != nil {
+		return err
+	}
+	p.set(hub)
+	defer p.set(nil)
+	return hub.call(ctx, "run", nil, nil)
+}
+
+func TestContractInOneProcess(t *testing.T) {
+	t.Parallel()
+	c := open(t, driver(t), `"secret"`, nil).(*remote)
+	contracttest.Run(t, piped{c, example{}}, "+33600000001")
+}
+
+func TestLoginInOneProcess(t *testing.T) {
+	t.Parallel()
+	for phone, good := range map[string]bool{"": false, "now": true, "+33": true, "+44": false} {
+		toBridge, fromHub := io.Pipe()
+		toHub, fromBridge := io.Pipe()
+		go func() { _ = Serve(t.Context(), example{}, toBridge, fromBridge) }()
+		steps := 0
+		hub := newPeer(fromHub, func(context.Context, string, json.RawMessage) (any, error) {
+			if steps++; phone == "+44" {
+				return nil, errors.New("the window closed")
+			}
+			return nil, nil
+		})
+		go func() { _ = hub.read(t.Context(), toHub) }()
+		var done connector.Step
+		err := hub.call(t.Context(), "login", map[string]string{"phone": phone}, &done)
+		if (err == nil) != good || (good && string(done.Login) != `"secret"`) || (phone == "+33" && steps == 0) {
+			t.Errorf("%q = %+v, %v after %d steps", phone, done, err, steps)
+		}
+		_ = fromHub.Close()
+	}
 }
 
 func TestContractWithoutCapabilities(t *testing.T) {

@@ -28,6 +28,7 @@ func TestRead(t *testing.T) {
 	page("/script", "text/html", "<title>Bad picture</title><meta property=og:image content=/svg>")
 	page("/svg", "image/png", "<svg onload='alert(1)'/>")
 	page("/none", "text/html", "<p>nothing")
+	page("/long", "text/html", "<title>"+strings.Repeat("é", 300)+"</title>")
 	page("/file", "application/zip", "PK")
 	mux.Handle("/away", http.RedirectHandler("file:///etc/passwd", http.StatusFound))
 	mux.Handle("/loop", http.RedirectHandler("/loop", http.StatusFound))
@@ -41,6 +42,14 @@ func TestRead(t *testing.T) {
 	}
 	if p, err := r.Read(t.Context(), s.URL+"/script"); err != nil || p.Image != nil {
 		t.Errorf("a picture with a script: %+v, %v", p, err)
+	}
+	if p, err := r.Read(t.Context(), s.URL+"/long"); err != nil || p.Title != strings.Repeat("é", 200)+"..." {
+		t.Errorf("a long title = %q, %v", p.Title, err)
+	}
+	for _, address := range []string{"http://a b", "file:///etc/passwd"} {
+		if _, err := r.Read(t.Context(), address); err == nil {
+			t.Errorf("%s works", address)
+		}
 	}
 	for _, path := range []string{"/none", "/file", "/away", "/loop", "/missing"} {
 		if p, err := r.Read(t.Context(), s.URL+path); err == nil {

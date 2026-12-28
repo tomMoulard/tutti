@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -44,6 +45,9 @@ type server struct {
 	busy     bool   // The next read gets "too many requests".
 	status   int    // The error of each request to Graph.
 	calls    []string
+	limit    int    // The number of requests before Graph stops to work. 0 is no limit.
+	wait     string // The seconds of "too many requests".
+	broken   string // A path that gives an empty answer.
 }
 
 func start(t *testing.T) *server {
@@ -133,13 +137,21 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		answer(401, object{})
 		return
 	}
+	if s.limit > 0 && len(s.calls) > s.limit {
+		answer(500, object{"error": object{"code": "X", "message": "stopped"}})
+		return
+	}
+	if s.broken != "" && strings.Contains(path, s.broken) {
+		answer(200, object{})
+		return
+	}
 	if s.status != 0 {
 		answer(s.status, object{"error": object{"code": "X", "message": "not now"}})
 		return
 	}
 	if s.busy && r.Method == http.MethodGet {
-		s.busy = false
-		w.Header().Set("Retry-After", "0")
+		s.busy = s.wait != ""
+		w.Header().Set("Retry-After", cmp.Or(s.wait, "0"))
 		answer(429, object{})
 		return
 	}
@@ -436,5 +448,110 @@ func TestText(t *testing.T) {
 	}
 	if got := writeText("<b>\n&"); got != "&lt;b&gt;<br>&amp;" {
 		t.Errorf("text = %q", got)
+	}
+}
+
+// Graph can stop to work at each request, and the hub can stop to accept
+// events. The connector must tell it.
+func TestGraphStops(t *testing.T) {
+	t.Parallel()
+	for _, hub := range []bool{false, true} {
+		limit := 1
+		for complete := false; !complete; limit++ {
+			if limit > 40 {
+				t.Fatal("the messages never arrive")
+			}
+			s := start(t)
+			if !hub {
+				s.limit = limit
+			}
+			s.say(group, "alice", "one", nil)
+			s.say(direct, "alice", "two", nil)
+			ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+			n, full := 0, errors.New("the hub is full")
+			err := s.connect(t, nil).Run(ctx, func(context.Context, connector.Event) error {
+				n++
+				if hub && n == limit {
+					stop()
+					return full
+				}
+				if n == 3 {
+					complete = true
+					stop()
+				}
+				return nil
+			})
+			if err == nil || errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("%d = %v", limit, err)
+			}
+			stop()
+		}
+	}
+}
+
+func TestSendProblems(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	message := connector.Outgoing{ConversationID: direct, Body: "x", Files: []connector.File{{Name: `a:b?.txt`, Data: []byte("data")}}}
+	complete := false
+	for limit := 1; !complete && limit < 20; limit++ {
+		s := start(t)
+		s.limit = limit
+		_, err := s.connect(t, nil).Send(ctx, message)
+		complete = err == nil
+		if _, ok := s.files["https://acme.sharepoint.com/Tutti/a_b_.txt"]; complete && !ok {
+			t.Errorf("files = %v", s.files)
+		}
+	}
+	if !complete {
+		t.Error("the file never leaves")
+	}
+	for path, want := range map[string]string{"/content": "no ID", "/messages": "look at Teams"} {
+		s := start(t)
+		s.broken = path
+		if _, err := s.connect(t, nil).Send(ctx, message); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s = %v", path, err)
+		}
+	}
+	s := start(t)
+	s.busy, s.wait = true, "60"
+	c := s.connect(t, nil)
+	short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stop()
+	if err := c.graph.read(short, "/me", &object{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a long wait = %v", err)
+	}
+	if !errors.Is(c.AnswerCall(ctx, ""), connector.ErrUnsupported) || !errors.Is(c.EndCall(ctx, ""), connector.ErrUnsupported) {
+		t.Error("Teams has calls")
+	}
+	// The login stops when the user closes the window, or without Graph.
+	for _, limited := range []bool{true, false} {
+		s := start(t)
+		s.pending = map[bool]int{true: 0, false: 1000}[limited]
+		if limited {
+			s.limit, s.calls = 1, []string{"before"}
+		}
+		p, err := s.driver().Start(ctx, map[string]string{"client": client})
+		if err != nil {
+			t.Fatal(err)
+		}
+		step, err := p.Next(ctx, connector.Step{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		short, stop := context.WithTimeout(ctx, time.Second)
+		defer stop()
+		if step, err = p.Next(short, step); limited != (err != nil) || step.Kind == connector.StepDone {
+			t.Errorf("limited %v: %+v, %v", limited, step, err)
+		}
+		p.Close()
+		if _, err := p.Next(ctx, step); err == nil {
+			t.Error("the login works after its end")
+		}
+	}
+	down := start(t)
+	down.Close()
+	if _, err := down.driver().Start(ctx, map[string]string{"client": client}); err == nil {
+		t.Error("a login without Microsoft works")
 	}
 }

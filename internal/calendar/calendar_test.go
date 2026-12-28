@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -79,6 +80,29 @@ func TestParse(t *testing.T) {
 	}
 	if _, _, err := Parse(strings.NewReader("<html>login</html>"), from, from.AddDate(0, 0, 1)); err == nil {
 		t.Error("a page is not a calendar")
+	}
+}
+
+func TestProblemsInACalendar(t *testing.T) {
+	t.Parallel()
+	from := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	text := "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:test\n"
+	for i, event := range []string{
+		"SUMMARY:No start", "DTSTART:20261228T100000Z\nDTEND:late",
+		"DTSTART:20261228T100000Z\nRRULE:FREQ=SECONDLY", "DTSTART:20261228T100000Z\nRRULE:FREQ=NEVER",
+		"DTSTART;TZID=My office:20261228T100000\nDURATION:PT1H\nSUMMARY:Good",
+	} {
+		text += fmt.Sprintf("BEGIN:VEVENT\nUID:%d\nDTSTAMP:20260101T000000Z\n%s\nEND:VEVENT\n", i, event)
+	}
+	text = strings.ReplaceAll(text+"END:VCALENDAR\n", "\n", "\r\n")
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(text)) }))
+	t.Cleanup(s.Close)
+	events, skipped, err := Read(t.Context(), s.URL, from, from.AddDate(0, 0, 1))
+	if err != nil || skipped != 4 || len(events) != 1 || events[0].Start.Hour() != 10 {
+		t.Errorf("events = %+v, skipped = %d, %v", events, skipped, err)
+	}
+	if _, _, err := Read(t.Context(), "hello", from, from); err == nil {
+		t.Error("a word is a calendar")
 	}
 }
 

@@ -9,7 +9,7 @@ minimum=95
 # The unit tests and the hubs of the browser tests both count. Generated code
 # and the packages that only help the tests do not count.
 go tool covdata textfmt -i=coverage/go-unit,coverage/go-e2e -o=coverage/go.txt
-grep -vE '/internal/(store/db|hubtest|connector/contracttest|connector/email/mailtest)/' coverage/go.txt > coverage/go.out
+grep -vE '/internal/(store/db|hubtest|connector/contracttest|connector/email/mailtest|connector/telegram/telegramtest)/' coverage/go.txt > coverage/go.out
 tail -n +2 coverage/bridges.txt >> coverage/go.out
 awk -v minimum="$minimum" -v verbose="${1:-}" '
   NR > 1 { size[$1] = $2; if ($3 > 0) run[$1] = 1 }

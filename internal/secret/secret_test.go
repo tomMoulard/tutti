@@ -2,6 +2,7 @@ package secret
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -25,5 +26,18 @@ func TestSealSurvivesARestart(t *testing.T) {
 	}
 	if _, err := second.Open(sealed, "other"); err == nil {
 		t.Error("a different context opened the value")
+	}
+}
+
+func TestWrongKeyFile(t *testing.T) {
+	dir := t.TempDir()
+	short := filepath.Join(dir, "short")
+	if err := os.WriteFile(short, []byte("short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{short, dir, filepath.Join(short, "sub", "key")} {
+		if _, err := LoadBox(path); err == nil {
+			t.Errorf("%s works", path)
+		}
 	}
 }
