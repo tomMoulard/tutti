@@ -285,7 +285,7 @@ export function Segments<V>(props: {
             style={({ pressed }) => ({
               flex: 1,
               minHeight: 34,
-              paddingHorizontal: 6,
+              paddingHorizontal: 2,
               borderRadius: 9,
               alignItems: "center",
               justifyContent: "center",

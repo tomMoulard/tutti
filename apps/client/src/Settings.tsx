@@ -15,11 +15,12 @@ import {
   Theme,
 } from "./gen/tutti/v1/tutti_pb";
 import { Keys } from "./Palette";
+import { People } from "./People";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import { Button, Card, ErrorText, Field, Glyph, Row, Section, Segments, Sheet, SwitchRow, T } from "./ui";
 
-type Tab = "look" | "gestures" | "keys" | "privacy" | "expert";
+type Tab = "look" | "gestures" | "keys" | "people" | "privacy" | "expert";
 type Set = (change: Partial<Omit<Settings, "$typeName" | "$unknown">>) => void;
 
 export function SettingsSheet(props: {
@@ -39,8 +40,9 @@ export function SettingsSheet(props: {
         onChange={setTab}
         options={[
           { label: "Look", value: "look" },
-          { label: "Gestures", value: "gestures" },
+          { label: "Touch", value: "gestures" },
           { label: "Keys", value: "keys" },
+          { label: "People", value: "people" },
           { label: "Privacy", value: "privacy" },
           { label: "Expert", value: "expert" },
         ]}
@@ -49,6 +51,7 @@ export function SettingsSheet(props: {
       {tab === "look" && <Look settings={s} set={set} />}
       {tab === "gestures" && <Gestures settings={s} set={set} />}
       {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
+      {tab === "people" && <People />}
       {tab === "privacy" && (
         <>
           <Section title="Chat list">

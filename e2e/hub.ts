@@ -109,16 +109,11 @@ export const messages = (page: Page) => page.getByRole("log", { name: "Messages"
 
 /** Merges two example persons that have the same name and opens the chat. */
 export async function openMerged(page: Page, name: string) {
-  const card = page.getByRole("region", { name: "Same person?" });
-  for (;;) {
-    await expect(card).toBeVisible();
-    const mine = await card.getByText(name).count();
-    const text = await card.innerText();
-    await card.getByRole("button", { name: mine ? "Merge" : "Not the same" }).click();
-    await expect(async () =>
-      expect((await card.count()) === 0 || (await card.innerText()) !== text).toBe(true),
-    ).toPass();
-    if (mine) break;
-  }
+  await button(page, "Settings").click();
+  await button(page, "People").click();
+  const card = page.getByRole("region", { name: `Same person: ${name}` });
+  await card.getByRole("button", { name: "Merge", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await button(page, "Close").click();
   await page.getByRole("button", { name: new RegExp(`^${name}, .* and `) }).click();
 }

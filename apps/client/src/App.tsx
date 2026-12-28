@@ -35,7 +35,7 @@ import { SettingsSheet } from "./Settings";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { fonts, installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { whenShort } from "./time";
-import { Avatar, Button, ErrorText, Field, Glyph, IconButton, ListRow, Mark, Row, T } from "./ui";
+import { Avatar, ErrorText, Field, Glyph, IconButton, ListRow, Mark, T } from "./ui";
 
 const noSettings = create(SettingsSchema);
 
@@ -282,7 +282,6 @@ function ChatList(props: {
         <ErrorText text={props.error ?? error} />
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}>
-        <Suggestions />
         {(hasArchive || archived) && !text && (
           <ListRow
             icon={archived ? Back : Archive}
@@ -381,60 +380,6 @@ function ChatRow(props: {
           </View>
         </Pressable>
       </Swipe>
-    </View>
-  );
-}
-
-function Suggestions() {
-  const t = useTheme();
-  const { data } = useLive("suggestions", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () =>
-    api.listMergeSuggestions({}),
-  );
-  const { run, error, busy } = useAction();
-  const s = data?.suggestions[0];
-  if (!s?.keep || !s.merge) return null;
-  const [keep, merge] = [s.keep, s.merge];
-  const networks = (p: typeof keep) => [...new Set(p.identities.map((i) => i.network))];
-  return (
-    <View
-      role="region"
-      aria-label="Same person?"
-      style={{ margin: 8, marginTop: 2, padding: 14, gap: 12, borderRadius: 18, backgroundColor: t.canvas }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <View style={{ flexDirection: "row" }}>
-          <Avatar name={keep.name} networks={networks(keep)} size={38} />
-          <View style={{ marginLeft: -10, borderRadius: 19, backgroundColor: t.canvas }}>
-            <Avatar name={merge.name} networks={networks(merge)} size={38} />
-          </View>
-        </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T bold size={14}>
-            Same person?
-          </T>
-          <T size={13} muted>
-            {keep.name === merge.name ? keep.name : `${keep.name} and ${merge.name}`}, {s.reason}
-          </T>
-        </View>
-      </View>
-      <Row>
-        <Button
-          small
-          kind="solid"
-          label="Merge"
-          disabled={busy}
-          onPress={() => void run(() => api.mergePersons({ keepPersonId: keep.id, mergePersonId: merge.id }))}
-        />
-        <Button
-          small
-          label="Not the same"
-          disabled={busy}
-          onPress={() =>
-            void run(() => api.dismissMergeSuggestion({ personId: keep.id, otherPersonId: merge.id }))
-          }
-        />
-      </Row>
-      <ErrorText text={error} />
     </View>
   );
 }

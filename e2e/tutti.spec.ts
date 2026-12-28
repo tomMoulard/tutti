@@ -350,7 +350,7 @@ test("a swipe on a chat does the action that the user selected", async ({ page }
   await expect(bob).toBeVisible();
 
   await button(page, "Settings").click();
-  await button(page, "Gestures").click();
+  await button(page, "Touch").click();
   await page.getByRole("group", { name: "Swipe left" }).getByRole("button", { name: "Nothing" }).click();
   await expect(
     page.getByRole("group", { name: "Swipe left" }).getByRole("button", { name: "Nothing" }),
@@ -403,4 +403,20 @@ test("the options are also text", async ({ page }) => {
   await button(page, "Close").click();
   await expect(page.getByRole("list", { name: "Chats" })).not.toContainText("in the train");
   await expect(page.getByRole("button", { name: /^Bob Chen/ })).toContainText("SMS");
+});
+
+test("the settings suggest a merge, and the user can undo it", async ({ page }) => {
+  const sam = page.getByRole("list", { name: "Chats" }).getByRole("button", { name: /^Sam Rivera/ });
+  await expect(sam).toHaveCount(2);
+  await expect(page.getByText("Same person")).toHaveCount(0);
+  await openMerged(page, "Sam Rivera");
+  await expect(sam).toHaveCount(1);
+  await button(page, "Settings").click();
+  await button(page, "People").click();
+  await button(page, "Undo the merge of Sam Rivera").click();
+  const card = page.getByRole("region", { name: "Same person: Sam Rivera" });
+  await card.getByRole("button", { name: "Not the same" }).click();
+  await expect(card).toHaveCount(0);
+  await button(page, "Close").click();
+  await expect(sam).toHaveCount(2);
 });
