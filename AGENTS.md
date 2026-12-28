@@ -6,7 +6,7 @@ Tutti puts all your messages and calls in one app. The person is the main object
 
 | Command | Use |
 |---|---|
-| `make check` | The only gate. Generated code, linters, types, Go tests, builds, then browser tests. |
+| `make check` | The only gate. Generated code, linters, types, Go tests, builds, browser tests, then the coverage. It fails when the tests run less than 95% of the statements of Go or of the client. |
 | `make dev` | Starts the hub with simulated networks and example data on http://127.0.0.1:7800. |
 | `make run` | Starts the hub with real accounts and a separate database on http://127.0.0.1:7801. Never use it for tests. |
 | `./bin/mailserver` | Starts a simulated mail server and prints its login, to try a real email account. |
@@ -14,6 +14,7 @@ Tutti puts all your messages and calls in one app. The person is the main object
 | `make fmt` | Formats all the code. |
 | `make db` | Starts Postgres on port 55433. The tests need it. |
 | `make e2e` | Builds, then runs the browser tests only. |
+| `./scripts/check-coverage.sh -v` | After `make check`: shows the Go lines that no test runs. For the client, open `coverage/client/index.html`. |
 | `./bin/tutti help` | Lists all the API methods. The command prints JSON. |
 
 You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
@@ -25,16 +26,16 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `proto/tutti/v1/tutti.proto` | The public API. Start here for a new feature. |
 | `proto/tutti/v1/fake.proto` | The control of the simulated networks. |
 | `internal/core/` | The product rules. Pure functions, no I/O. |
-| `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP, `telegram/` is the user API of Telegram, `slack/` and `teams/` use the official APIs, `applemessages/` uses the Messages app of a Mac, `bridge/` starts the programs of `bridges/`. |
+| `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP, `telegram/` is the user API of Telegram (`telegramtest/` is a server with the same protocol), `slack/` and `teams/` use the official APIs, `applemessages/` uses the Messages app of a Mac, `bridge/` starts the programs of `bridges/`. |
 | `bridges/` | A separate Go module with one program for each of WhatsApp, SMS (Google Messages), and LinkedIn. The libraries have the GPL or the AGPL license, so the hub cannot import them. |
 | `internal/store/` | The migrations, the queries, and the generated `db/` package. |
 | `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, translations (`translate.go`), pictures between devices (`pictures.go`), export, workflows, assistant, lock. |
-| `internal/hubtest/` | Starts a complete hub for a Go test. |
+| `internal/hubtest/` | Starts a complete hub for a Go test. `EachFault` makes each database query of a call fail, one after the other. |
 | `internal/webpage/`, `internal/calendar/` | Read a web page for a link preview, and an iCal calendar. `webpage` refuses the private addresses of the network. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
 | `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `fonts.ts` the fonts, `look.tsx` the background and the options of the look, `pictures.ts` the pictures that stay on the device, `icons.tsx` the icons. |
 | `internal/contacts/`, `apps/contacts-mac/` | Reads the contacts of a Mac, for better merge suggestions. |
-| `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. `bridges/` holds a simulated bridge. |
+| `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. `details.spec.ts` has the options, the shortcuts, and the problems. `bridges/` holds a simulated bridge. |
 | `docs/` | The decisions, the settings list, and the steps that need a human. |
 
 ## Rules that you must keep

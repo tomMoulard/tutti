@@ -8,6 +8,9 @@ const row = (name: string) => new RegExp(`^${name}`);
 test("receipts and the typing signal leave only after the user permits them", async ({ page, hub }) => {
   const signals = async () => (await hub.call("ListSignals")).signals ?? [];
   await openMerged(page, "Sam Rivera");
+  // The user reads the messages before the permission, so they never get a receipt.
+  await expect(messages(page)).toContainText("The client accepted");
+  await expect(page.getByRole("button", { name: /^Sam Rivera/ })).toHaveAccessibleName(/SMS$/);
   await page.getByLabel(field, { exact: true }).fill("quiet");
   await page.getByLabel(field, { exact: true }).fill("");
   expect(await signals()).toEqual([]);

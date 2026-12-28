@@ -613,10 +613,12 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
     }
   };
   await say(1, 30);
+  await expect(bob).toHaveAccessibleName(/, 31 unread$/);
   await bob.click();
   // All of them are new, so the view starts at the first message.
   await expect(messages(page).getByText("New", { exact: true })).toHaveCount(0);
   await expect(messages(page).getByText("I am in the train")).toBeInViewport();
+  await expect(bob).toHaveAccessibleName(/SMS$/);
   await list.getByRole("button", { name: row("Carol Diaz") }).click();
   await expect(page.getByRole("heading", { name: "Carol Diaz" })).toBeVisible();
   // More than one page of messages. Only the order of the first and the last is important.
