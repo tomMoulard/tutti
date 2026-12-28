@@ -109,6 +109,56 @@ func (s *FakeService) ReactReceived(_ context.Context, r *tuttiv1.ReactReceivedR
 	return &tuttiv1.ReactReceivedResponse{}, nil
 }
 
+// ReadReceived implements the API.
+func (s *FakeService) ReadReceived(_ context.Context, r *tuttiv1.ReadReceivedRequest) (*tuttiv1.ReadReceivedResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.Emit(connector.MessagesRead{ConversationID: r.ConversationId, ExternalID: r.ExternalId, At: time.Now()})
+	return &tuttiv1.ReadReceivedResponse{}, nil
+}
+
+// TypeReceived implements the API.
+func (s *FakeService) TypeReceived(_ context.Context, r *tuttiv1.TypeReceivedRequest) (*tuttiv1.TypeReceivedResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.ReceiveTyping(r.FromAddress, r.GroupId)
+	return &tuttiv1.TypeReceivedResponse{}, nil
+}
+
+// ListSignals implements the API.
+func (s *FakeService) ListSignals(context.Context, *tuttiv1.ListSignalsRequest) (*tuttiv1.ListSignalsResponse, error) {
+	return &tuttiv1.ListSignalsResponse{Signals: s.log.Signals()}, nil
+}
+
+// fakePage is a web page for a link preview.
+func fakePage(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html")
+	_, _ = fmt.Fprint(w, `<title>Two rooms, 14 rue Oberkampf</title><meta name="description" content="Third floor, with a lift."><meta property="og:image" content="/fake/page.png">`)
+}
+
+func fakePagePicture(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "image/png")
+	_, _ = w.Write(seedPicture())
+}
+
+// fakeCalendar has one event now, and one tomorrow from 14:00 to 15:00.
+func fakeCalendar(w http.ResponseWriter, _ *http.Request) {
+	const layout = "20060102T150405Z"
+	now := time.Now().UTC()
+	next := time.Date(now.Year(), now.Month(), now.Day()+1, 14, 0, 0, 0, time.UTC)
+	event := func(title string, start, end time.Time) string {
+		return "BEGIN:VEVENT\r\nUID:" + title + "\r\nDTSTAMP:" + now.Format(layout) + "\r\nSUMMARY:" + title +
+			"\r\nDTSTART:" + start.Format(layout) + "\r\nDTEND:" + end.Format(layout) + "\r\nEND:VEVENT\r\n"
+	}
+	w.Header().Set("Content-Type", "text/calendar")
+	_, _ = fmt.Fprint(w, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:fake\r\n"+
+		event("Secret meeting", now.Add(-time.Hour), now.Add(time.Hour))+event("Dentist", next, next.Add(time.Hour))+"END:VCALENDAR\r\n")
+}
+
 // MissCall implements the API.
 func (s *FakeService) MissCall(ctx context.Context, r *tuttiv1.MissCallRequest) (*tuttiv1.MissCallResponse, error) {
 	n, err := s.network(r.Network)
@@ -157,6 +207,7 @@ func (s *FakeService) ReceiveCall(_ context.Context, r *tuttiv1.ReceiveCallReque
 // how many messages it received, so that a test can detect a leak.
 func FakeLLM(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		Model    string `json:"model"`
 		Messages []struct {
 			Content string `json:"content"`
 		} `json:"messages"`
@@ -175,6 +226,8 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(prompt, "impossible") {
 			answer = "No."
 		}
+	case strings.HasPrefix(system, "Translate the text"):
+		answer = "Translation of: " + prompt
 	case strings.Contains(system, "Find the answer"):
 		answer = "The fake LLM found it."
 	case strings.Contains(system, "You are the assistant"):
@@ -195,6 +248,12 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 		answer = skipAnswer
 	case strings.Contains(prompt, "Instructions: "):
 		answer = fmt.Sprintf("Hello from the fake LLM, I read %d messages.", n)
+	}
+	if strings.Contains(prompt, "Your calendar") {
+		answer += " I see your calendar."
+	}
+	if strings.HasPrefix(in.Model, "named-") { // A test reads which model wrote it.
+		answer = in.Model + ": " + answer
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{

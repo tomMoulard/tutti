@@ -66,6 +66,12 @@ func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{Files: true, Replies: true, Threads: true}
 }
 
+// MarkRead implements connector.Connector. Email has no receipts that work.
+func (*Connector) MarkRead(context.Context, string, string) error { return connector.ErrUnsupported }
+
+// Typing implements connector.Connector.
+func (*Connector) Typing(context.Context, string) error { return connector.ErrUnsupported }
+
 // React implements connector.Connector.
 func (*Connector) React(context.Context, connector.Reaction) error { return connector.ErrUnsupported }
 

@@ -20,6 +20,12 @@ service FakeService {
   rpc SetBehavior(SetBehaviorRequest) returns (SetBehaviorResponse);
   // ListSent returns what really left on a network, oldest first.
   rpc ListSent(ListSentRequest) returns (ListSentResponse);
+  // ReadReceived simulates a person who reads your messages, up to one message.
+  rpc ReadReceived(ReadReceivedRequest) returns (ReadReceivedResponse);
+  // TypeReceived simulates a person who writes to you.
+  rpc TypeReceived(TypeReceivedRequest) returns (TypeReceivedResponse);
+  // ListSignals returns the receipts and the typing signals that left.
+  rpc ListSignals(ListSignalsRequest) returns (ListSignalsResponse);
   // MissCall ends an incoming call before the answer.
   rpc MissCall(MissCallRequest) returns (MissCallResponse);
   rpc ReceiveCall(ReceiveCallRequest) returns (ReceiveCallResponse);
@@ -116,4 +122,22 @@ message ReceiveCallRequest {
 }
 message ReceiveCallResponse {
   string call_id = 1;
+}
+message ReadReceivedRequest {
+  string network = 1;
+  string conversation_id = 2;
+  string external_id = 3;
+}
+message ReadReceivedResponse {}
+message TypeReceivedRequest {
+  string network = 1;
+  string from_address = 2;
+  // Empty means the direct conversation with the person.
+  string group_id = 3;
+}
+message TypeReceivedResponse {}
+message ListSignalsRequest {}
+message ListSignalsResponse {
+  // For example "whatsapp read direct:+33600000001".
+  repeated string signals = 1;
 }

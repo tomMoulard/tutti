@@ -6,15 +6,16 @@ import { api, useAction } from "./api";
 import { EmojiMenu } from "./Emoji";
 import { Attachments } from "./files";
 import {
-  type Delivery,
   DeliveryStatus,
   type Message,
   MessageAction,
   type Network,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Check, Copy, Forward, Next, Reply, Tag } from "./icons";
+import { Check, Clock, Copy, Forward, Globe, More, Next, Reply, Tag } from "./icons";
+import { LinkCard } from "./LinkCard";
 import { usePrefs } from "./prefs";
+import { RemindSheet } from "./Remind";
 import { Swipe } from "./Swipe";
 import { type Theme, useTheme } from "./theme";
 import { day, time, whenLater } from "./time";
@@ -108,12 +109,21 @@ export function MessageList(
       setFound(jumpTo);
     } else if (hasMore && messages.length < 5000) onMore();
   }, [jumpTo, messages, hasMore, onMore]);
+  // A link preview makes the list longer. The last message must stay visible.
+  const atEnd = useRef(true);
   const held = props.scheduled.filter((m) => m.held);
   const scheduled = props.scheduled.filter((m) => !m.held);
   return (
     <ScrollView
       ref={scroll}
       style={{ flex: 1 }}
+      scrollEventThrottle={50}
+      onScroll={({ nativeEvent: e }) => {
+        atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
+      }}
+      onContentSizeChange={() => {
+        if (atEnd.current && !jump) scroll.current?.scrollToEnd({ animated: false });
+      }}
       contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: phone ? 16 : 28 }}
     >
       {props.hasMore && (
@@ -133,7 +143,12 @@ export function MessageList(
                 message={m}
                 first={!sameGroup(before, m)}
                 // A message with its own state shows it, also inside a group.
-                last={!sameGroup(m, next) || m.edited || state(m) !== (next && state(next))}
+                last={
+                  !sameGroup(m, next) ||
+                  !m.readAt !== !next?.readAt ||
+                  m.edited ||
+                  state(m) !== (next && state(next))
+                }
                 found={m.id === found}
                 {...props}
               />
@@ -179,7 +194,11 @@ function label(networks: Network[], id: string): string {
 }
 
 /** What happened to the copies of a message that you wrote. */
-function progress(deliveries: Delivery[]): string {
+function progress(m: Message): string {
+  const { deliveries } = m;
+  if (m.readAt) return deliveries.length > 1 ? "everyone read it" : `read ${time(m.readAt)}`;
+  const read = deliveries.filter((d) => d.readAt).length;
+  if (read > 0) return `${read} of ${deliveries.length} people read it`;
   const sent = deliveries.filter((d) => d.status === DeliveryStatus.SENT).length;
   if (deliveries.length === 0) return "";
   if (sent === deliveries.length) return sent > 1 ? "everyone got it" : "sent";
@@ -231,8 +250,10 @@ export function Bubble(
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [remind, setRemind] = useState(false);
+  const [translation, setTranslation] = useState<{ body: string; language: string }>();
   const lastTap = useRef(0);
-  const { compact, messageSwipe, doubleTap } = usePrefs();
+  const { compact, messageSwipe, doubleTap, language } = usePrefs();
   const { run, error } = useAction();
   const mine = m.fromMe;
   if (m.notice) {
@@ -249,7 +270,8 @@ export function Bubble(
     topics?.find((x) => x.id === m.topicId)?.name ?? "",
     m.edited ? "edited" : "",
     m.automated ? "by a workflow" : "",
-    m.held ? "sending" : mine ? progress(m.deliveries) : "",
+    m.remindAt ? `reminder ${whenLater(timestampDate(m.remindAt))}` : "",
+    m.held ? "sending" : mine ? progress(m) : "",
   ].filter(Boolean);
   const canReact = !m.deleted && !m.held && props.canReact?.(m);
   const react = (emoji: string) => {
@@ -370,6 +392,7 @@ export function Bubble(
                 </T>
               </Pressable>
             )}
+            {!m.deleted && !m.held && <LinkCard message={m} />}
             {!m.deleted && !m.held && (
               <View
                 role="toolbar"
@@ -414,9 +437,22 @@ export function Bubble(
                     onPress={() => act(MessageAction.TOPIC)}
                   />
                 )}
+                <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
               </View>
             )}
           </View>
+          {translation && !m.deleted && (
+            <View
+              role="region"
+              aria-label="Translation"
+              style={{ gap: 2, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: t.line }}
+            >
+              <T size={13} muted>
+                In {translation.language}, by the model
+              </T>
+              <T style={{ userSelect: "text" }}>{translation.body}</T>
+            </View>
+          )}
           {m.reactions.length > 0 && !m.deleted && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, paddingHorizontal: 8 }}>
               {m.reactions.map((r) => {
@@ -453,7 +489,7 @@ export function Bubble(
           {m.thread && !props.inThread && props.onThread && (
             <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />
           )}
-          {(last || open || m.reactions.length > 0) && (
+          {(last || open || m.remindAt || m.reactions.length > 0) && (
             <T size={13} muted style={{ paddingHorizontal: 4 }}>
               {copied ? "copied" : details.join(", ")}
             </T>
@@ -543,9 +579,29 @@ export function Bubble(
               {forward && <ListRow icon={Forward} title="Forward" onPress={forward} />}
               <ListRow icon={Copy} title="Copy the text" onPress={() => act(MessageAction.COPY)} />
               {topics && <ListRow icon={Tag} title="Topic" onPress={() => act(MessageAction.TOPIC)} />}
+              {m.body !== "" && (
+                <ListRow
+                  icon={Globe}
+                  title={`Translate into ${language}`}
+                  subtitle="The model gets the text of this message only"
+                  onPress={() => {
+                    setSheet(false);
+                    void run(async () => setTranslation(await api.translateMessage({ messageId: m.id })));
+                  }}
+                />
+              )}
+              <ListRow
+                icon={Clock}
+                title={m.remindAt ? "Change the reminder" : "Remind me"}
+                onPress={() => {
+                  setSheet(false);
+                  setRemind(true);
+                }}
+              />
             </Card>
           </Sheet>
         )}
+        {remind && <RemindSheet message={m} onClose={() => setRemind(false)} />}
       </View>
     </Swipe>
   );

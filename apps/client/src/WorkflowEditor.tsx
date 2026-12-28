@@ -11,6 +11,7 @@ import {
   type WorkflowStep,
 } from "./gen/tutti/v1/tutti_pb";
 import { Close, Down, type Icon, Play, Up } from "./icons";
+import { useModels } from "./Models";
 import { chatKey } from "./prefs";
 import { useTheme } from "./theme";
 import { clock, minutesOfDay } from "./time";
@@ -49,6 +50,9 @@ export type Form = {
   /** Hours without an answer. */
   silence: string;
   steps: Step[];
+  /** Empty means the model in use. */
+  model: string;
+  onlyNew: boolean;
 };
 
 const hour = 3600_000;
@@ -70,6 +74,8 @@ export const newForm = (chat?: Chat): Form => ({
   about: "",
   silence: "3",
   steps: [],
+  model: "",
+  onlyNew: false,
 });
 
 export function toForm(w: Workflow): Form {
@@ -89,6 +95,8 @@ export function toForm(w: Workflow): Form {
     about: w.plan?.about ?? "",
     silence: String(hours(w.plan?.noAnswerAfter, 3)),
     steps: (w.plan?.steps ?? []).map(({ kind, text, otherwise }) => ({ kind, text, otherwise })),
+    model: w.plan?.modelId ?? "",
+    onlyNew: w.plan?.onlyNewMessage ?? false,
   };
 }
 
@@ -113,6 +121,13 @@ const kinds: { kind: StepKind; add: string; group: string; label: string; exampl
     group: "Tool",
     label: "Web address",
     example: "https://example.com/weather",
+  },
+  {
+    kind: StepKind.CALENDAR,
+    add: "Look at the calendar",
+    group: "Tool",
+    label: "",
+    example: "",
   },
 ];
 
@@ -139,7 +154,7 @@ export function summary(w: Workflow, chat: string, networks: Network[]): { title
     { title: "When", text: whenText(f, chat) },
     ...f.steps.map((s) => ({
       title: kinds.find((k) => k.kind === s.kind)?.add ?? "Step",
-      text: s.text + (s.otherwise ? ` If no: ${s.otherwise}` : ""),
+      text: (s.text || "Free and busy times") + (s.otherwise ? ` If no: ${s.otherwise}` : ""),
     })),
     { title: "Write a message", text: w.instructions },
     f.auto
@@ -147,6 +162,9 @@ export function summary(w: Workflow, chat: string, networks: Network[]): { title
       : { title: "Ask you, then send it", text: by ? `By ${by}` : "" },
   ];
 }
+
+/** The calendar step needs no text. */
+const isEmpty = (s: Step) => s.kind !== StepKind.CALENDAR && !s.text.trim();
 
 type Selected = "when" | "write" | "ask" | "send" | number;
 
@@ -167,6 +185,7 @@ export function WorkflowEditor(props: {
   // The hint shows only after a click on "Save".
   const [tried, setTried] = useState(false);
   const { run, error, busy } = useAction();
+  const { models, inUse } = useModels();
   const wide = width >= 860;
   const set = (change: Partial<Form>) => setForm({ ...form, ...change });
   const chat = props.chats.find((c) => chatKey(c) === form.chat);
@@ -190,8 +209,8 @@ export function WorkflowEditor(props: {
         ? ["when", "Enter the times."]
         : form.trigger === TriggerKind.NO_ANSWER && !(silence > 0)
           ? ["when", "Enter the time without an answer."]
-          : form.steps.some((s) => !s.text.trim())
-            ? [form.steps.findIndex((s) => !s.text.trim()), "Complete this step."]
+          : form.steps.some(isEmpty)
+            ? [form.steps.findIndex(isEmpty), "Complete this step."]
             : !form.instructions.trim()
               ? ["write", "Tell the LLM what to write."]
               : undefined;
@@ -220,6 +239,8 @@ export function WorkflowEditor(props: {
             about: form.trigger === TriggerKind.UNSPECIFIED ? "" : form.about.trim(),
             noAnswerAfter: durationFromMs((silence || 3) * hour),
             steps: form.steps,
+            modelId: form.model,
+            onlyNewMessage: form.trigger !== TriggerKind.UNSPECIFIED && form.onlyNew,
           },
         },
       });
@@ -274,13 +295,13 @@ export function WorkflowEditor(props: {
             {s.kind === StepKind.CONDITION ? (
               <Condition
                 title={title}
-                empty={!s.text}
+                empty={isEmpty(s)}
                 otherwise={s.otherwise}
                 selected={selected === i}
                 onPress={() => setSelected(i)}
               />
             ) : (
-              node(i, k?.group ?? "", title, { empty: !s.text })
+              node(i, k?.group ?? "", title, { empty: isEmpty(s) })
             )}
           </View>
         );
@@ -380,9 +401,37 @@ export function WorkflowEditor(props: {
             onChangeText={(instructions) => set({ instructions })}
             style={{ minHeight: 110 }}
           />
+          <Labeled title="Model">
+            <Select
+              label="Model"
+              value={form.model}
+              onChange={(model) => set({ model })}
+              options={[
+                { label: inUse ? `In use: ${inUse.name}` : "The model in use", value: "" },
+                ...models.map((m) => ({ label: m.name, value: m.id })),
+                ...(form.model && !models.some((m) => m.id === form.model)
+                  ? [{ label: "A deleted model", value: form.model }]
+                  : []),
+              ]}
+            />
+          </Labeled>
+          {form.trigger !== TriggerKind.UNSPECIFIED && (
+            <Labeled title="It reads">
+              <Segments
+                value={form.onlyNew}
+                onChange={(onlyNew) => set({ onlyNew })}
+                options={[
+                  { label: "The chat", value: false },
+                  { label: "The new message", value: true },
+                ]}
+              />
+            </Labeled>
+          )}
           <T size={13} muted>
-            The LLM reads the last 200 messages of this chat{by ? `, and only those of ${by}` : ""}. It can
-            also decide that there is nothing to say.
+            {form.onlyNew && form.trigger !== TriggerKind.UNSPECIFIED
+              ? "The LLM reads only the message that starts the workflow."
+              : `The LLM reads the last 200 messages of this chat${by ? `, and only those of ${by}` : ""}.`}{" "}
+            It can also decide that there is nothing to say.
           </T>
         </>
       )}
@@ -515,14 +564,21 @@ function StepForm(props: {
         {button("Move the step down", Down, () => props.onMove(1), at === props.count - 1)}
         {button("Remove the step", Close, props.onRemove)}
       </View>
-      <Field
-        autoFocus
-        label={k?.label ?? "Text"}
-        placeholder={k?.example}
-        autoCapitalize={s.kind === StepKind.WEB ? "none" : "sentences"}
-        value={s.text}
-        onChangeText={(text) => props.onChange({ text })}
-      />
+      {s.kind === StepKind.CALENDAR ? (
+        <T size={14} muted>
+          The LLM gets your free and busy times of the next 14 days, and never the name of an event. If Tutti
+          cannot read your calendar, the workflow stops.
+        </T>
+      ) : (
+        <Field
+          autoFocus
+          label={k?.label ?? "Text"}
+          placeholder={k?.example}
+          autoCapitalize={s.kind === StepKind.WEB ? "none" : "sentences"}
+          value={s.text}
+          onChangeText={(text) => props.onChange({ text })}
+        />
+      )}
       {s.kind === StepKind.CONDITION && (
         <>
           <Field

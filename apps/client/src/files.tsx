@@ -4,6 +4,7 @@ import { Image, Modal, Platform, Pressable, ScrollView, useWindowDimensions, Vie
 import { errorText, files, onLock } from "./api";
 import { type Attachment, AttachmentSchema } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Forward, Mic, Pause, Play, Reply, Stop } from "./icons";
+import { useKept } from "./prefs";
 import { useTheme } from "./theme";
 import { ErrorText, IconButton, type Press, T } from "./ui";
 
@@ -187,6 +188,8 @@ function Tile() {
 const bars = [5, 9, 13, 8, 16, 11, 18, 12, 7, 14, 10, 16, 8, 12, 6, 10, 14, 7, 11, 5];
 
 /** A recording, with its play button. */
+const speeds = [1, 1.5, 2];
+
 function Sound(props: { file: Attachment }) {
   const t = useTheme();
   const { file: a } = props;
@@ -195,6 +198,12 @@ function Sound(props: { file: Attachment }) {
   const [total, setTotal] = useState(a.durationMs);
   const [plays, setPlays] = useState(false);
   const [error, setError] = useState("");
+  const [speed, setSpeed] = useKept("voice-speed", 1);
+  const faster = () => {
+    const next = speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1;
+    setSpeed(next);
+    if (player.current) player.current.playbackRate = next;
+  };
   useEffect(() => () => player.current?.pause(), []);
   const toggle = async () => {
     setError("");
@@ -210,6 +219,7 @@ function Sound(props: { file: Attachment }) {
         p.onended = () => setAt(0);
         player.current = p;
       }
+      player.current.playbackRate = speed;
       if (player.current.paused) await player.current.play();
       else player.current.pause();
     } catch (e) {
@@ -263,6 +273,11 @@ function Sound(props: { file: Attachment }) {
         <T size={13} muted>
           {length(plays || at > 0 ? at : total)}
         </T>
+        <Pressable role="button" aria-label={`Speed: ${speed}x`} onPress={faster} hitSlop={8}>
+          <T size={13} weight="medium">
+            {speed}x
+          </T>
+        </Pressable>
       </View>
       <ErrorText text={error} />
     </View>

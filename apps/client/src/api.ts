@@ -14,10 +14,12 @@ const addUnlock: Interceptor = (next) => (req) => {
 // The hub serves this page, so its address is the address of the page.
 const baseUrl = typeof location === "undefined" ? "http://127.0.0.1:7800" : location.origin;
 /** Reads or writes a file. It uses the same address and token as the API. */
-export async function files(path: string, init: RequestInit = {}): Promise<Response> {
+export const files = (path: string, init?: RequestInit) => download(`/files${path}`, init);
+
+export async function download(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (unlockToken) headers.set("Tutti-Unlock", unlockToken);
-  const r = await fetch(`${baseUrl}/files${path}`, { ...init, headers });
+  const r = await fetch(`${baseUrl}${path}`, { ...init, headers });
   if (!r.ok) throw new Error((await r.text()).trim());
   return r;
 }
@@ -45,6 +47,35 @@ export function errorText(e: unknown): string {
   return ConnectError.from(e).rawMessage;
 }
 
+export type Writer = { name: string; network: string };
+const writers = new Map<string, Writer & { end: number }>();
+const typingListeners = new Set<() => void>();
+
+function setWriter(id: string, writer?: Writer) {
+  if (writer) writers.set(id, { ...writer, end: Date.now() + 6000 });
+  else if (!writers.delete(id)) return;
+  for (const l of typingListeners) l();
+}
+
+/** The person who writes in one of these chats now. */
+export function useWriter(ids: string[]): Writer | undefined {
+  const [, again] = useState(0);
+  const now = ids.map((id) => writers.get(id)).find((w) => w && w.end > Date.now());
+  useEffect(() => {
+    const listener = () => again((n) => n + 1);
+    typingListeners.add(listener);
+    return () => {
+      typingListeners.delete(listener);
+    };
+  }, []);
+  useEffect(() => {
+    if (!now) return;
+    const timer = setTimeout(() => again((n) => n + 1), Math.max(0, now.end - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [now]);
+  return now;
+}
+
 let showNotification: (e: SubscribeResponse) => void = () => undefined;
 /** Sets what happens with a notification of the hub. */
 export const onNotification = (show: typeof showNotification) => {
@@ -61,6 +92,13 @@ export function startEvents() {
     for (;;) {
       try {
         for await (const e of api.subscribe({})) {
+          const chat = e.personId || e.teamId;
+          if (e.typing) {
+            setWriter(chat, { name: e.typing.name, network: e.typing.network });
+            continue;
+          }
+          // The message arrived, so the person does not write now.
+          if (e.kind === ChangeKind.CHAT && chat) setWriter(chat);
           if (e.notification) showNotification(e);
           else notify(e.kind);
         }

@@ -16,14 +16,7 @@ import { api, setUnlockToken, startEvents, useLive } from "./api";
 import { CallBar } from "./CallBar";
 import { ChatList, ChatRail, groupChats, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
-import {
-  ChangeKind,
-  type Chat,
-  type FoundMessage,
-  SettingsSchema,
-  TextSize,
-  Theme,
-} from "./gen/tutti/v1/tutti_pb";
+import { ChangeKind, type Chat, type FoundMessage, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { NewTeamPage } from "./NewTeam";
 import { showCount, startNotifications } from "./notify";
@@ -33,6 +26,7 @@ import { useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ThreadPanel, ThreadsPage } from "./Threads";
 import { fonts, installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
+import { setClock } from "./time";
 import { Button, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
 
@@ -41,9 +35,9 @@ const noSettings = create(SettingsSchema);
 export function App() {
   const { data: settings, error } = useLive("settings", [ChangeKind.DIRECTORY], () => api.getSettings({}));
   const device = useColorScheme();
-  const wanted = settings?.settings?.theme ?? Theme.UNSPECIFIED;
-  const isDark = wanted === Theme.UNSPECIFIED ? device === "dark" : wanted === Theme.DARK;
-  const theme = makeTheme(isDark, settings?.settings?.textSize ?? TextSize.UNSPECIFIED);
+  const s = settings?.settings ?? noSettings;
+  const theme = makeTheme(s.theme, device === "dark", s.textSize, s.highContrast);
+  setClock(s.clock);
   const unlocked = settings?.unlocked ?? false;
   const [fontsReady, fontError] = useFonts({
     [fonts.regular]: Geist_400Regular,
@@ -56,7 +50,7 @@ export function App() {
   return (
     <ThemeContext value={theme}>
       <PrefsContext value={settings?.settings ?? noSettings}>
-        <StatusBar style={isDark ? "light" : "dark"} />
+        <StatusBar style={theme.dark ? "light" : "dark"} />
         <View style={{ flex: 1, backgroundColor: theme.surface }}>
           {error && !settings ? (
             <Welcome title="Tutti cannot reach the hub" text="It tries again every second." />
@@ -179,6 +173,19 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     setFirst(false);
     go("chats");
   };
+  // The last chat of this device. A hidden chat leaves no trace here.
+  const [lastChat, setLastChat] = useKept("last-chat", "");
+  const key0 = chat && !chat.flags?.hidden ? chatKey(chat) : "";
+  useEffect(() => {
+    if (key0) setLastChat(key0);
+  }, [key0]);
+  const started = useRef(false);
+  const lastTarget = chats.find((c) => chatKey(c) === lastChat)?.target;
+  useEffect(() => {
+    if (!loaded || started.current) return;
+    started.current = true;
+    if (settings.settings?.openLastChat && lastTarget && !selected) setSelected(lastTarget);
+  }, [loaded]);
   const actions = useMemo(() => actionList(networks?.networks ?? []), [networks]);
   useShortcuts(actions, settings.settings?.shortcuts ?? {});
   const visible = groupChats(chats, sections)

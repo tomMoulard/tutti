@@ -157,6 +157,10 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		list.SetRecentReactions(recent)
 		s.push(&tg.UpdateMessageReactions{Peer: peerOf(r.Peer), MsgID: r.MsgID, Reactions: list})
 		return &tg.Updates{}, nil
+	case *tg.MessagesReadHistoryRequest:
+		return &tg.MessagesAffectedMessages{Pts: s.pts}, nil
+	case *tg.MessagesSetTypingRequest:
+		return &tg.BoolBox{Bool: &tg.BoolTrue{}}, nil
 	case *tg.MessagesCreateChatRequest:
 		return &tg.MessagesInvitedUsers{Updates: &tg.Updates{Chats: []tg.ChatClass{
 			&tg.Chat{ID: 77, Title: r.Title, Photo: &tg.ChatPhotoEmpty{}},
@@ -249,6 +253,26 @@ func TestHistoryAndNews(t *testing.T) {
 	s.push(&tg.UpdateDeleteMessages{Messages: []int{id}, Pts: s.pts, PtsCount: 0})
 	if m, ok := next().(connector.MessageDeleted); !ok || m.ConversationID != "user:2" || m.ExternalID != strconv.Itoa(id) {
 		t.Errorf("deletion = %+v", m)
+	}
+}
+
+func TestReceiptsAndTyping(t *testing.T) {
+	s := newServer()
+	next := listen(t, newConnector(s.dial))
+	next() // Connected.
+	time.Sleep(100 * time.Millisecond)
+	mine := from(alice, "hello")
+	mine.Out = true
+	id := s.add(mine)
+	next()
+	// The number is of a later message that Tutti does not have.
+	s.push(&tg.UpdateReadHistoryOutbox{Peer: &tg.PeerUser{UserID: alice}, MaxID: id + 5, Pts: s.pts, PtsCount: 0})
+	if r, ok := next().(connector.MessagesRead); !ok || r.ConversationID != "user:2" || r.ExternalID != strconv.Itoa(id) || r.ByOwner {
+		t.Errorf("receipt = %+v", r)
+	}
+	s.push(&tg.UpdateUserTyping{UserID: alice, Action: &tg.SendMessageTypingAction{}})
+	if e, ok := next().(connector.Typing); !ok || e.From.Name != "Alice" || e.ConversationID != "user:2" {
+		t.Errorf("typing = %+v", e)
 	}
 }
 

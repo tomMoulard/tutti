@@ -50,6 +50,7 @@ const events = [
   { id: "failed", title: "A message was not sent", banner: true, sound: true },
   { id: "assistant", title: "The assistant needs you", banner: true, sound: false },
   { id: "call", title: "You missed a call", banner: true, sound: true },
+  { id: "reminder", title: "A reminder", banner: true, sound: true },
 ];
 
 const notifications = (s: Settings) => s.notifications ?? create(NotificationSettingsSchema);
@@ -169,6 +170,12 @@ export function Notifications(props: Common) {
             on={n.quietWorkWeekend}
             onChange={(quietWorkWeekend) => set({ quietWorkWeekend })}
           />
+          <SwitchRow
+            title="While your calendar says busy"
+            subtitle="Add a calendar in the settings of the assistant"
+            on={n.quietWhenBusy}
+            onChange={(quietWhenBusy) => set({ quietWhenBusy })}
+          />
         </Card>
       </Section>
       <Section title="Words that always tell you" note="Also in the quiet hours, and in a muted chat.">
@@ -258,7 +265,7 @@ const undoText = (n: number) => (n === 0 ? "Off" : `${n} s`);
 export const undoOptions = (now: number) =>
   [...new Set([...undoTimes, now])].toSorted((a, b) => a - b).map((n) => ({ label: undoText(n), value: n }));
 
-const languages = ["English", "French", "German", "Spanish", "Italian", "Portuguese", "Dutch"];
+export const languages = ["English", "French", "German", "Spanish", "Italian", "Portuguese", "Dutch"];
 
 /** Changes the values of one network, and removes the entry when it is empty. */
 export function withRule(s: Settings, network: string, change: Partial<NetworkRules>) {
@@ -268,9 +275,19 @@ export function withRule(s: Settings, network: string, change: Partial<NetworkRu
   } as NetworkRules;
   const { [network]: _, ...others } = s.networkRules;
   const empty =
-    rule.undoSendSeconds === undefined && !rule.quiet && !rule.assistant && rule.replyLanguage === "";
+    rule.undoSendSeconds === undefined &&
+    rule.readReceipts === undefined &&
+    rule.typingSignal === undefined &&
+    !rule.quiet &&
+    !rule.assistant &&
+    rule.replyLanguage === "";
   return { networkRules: empty ? others : { ...others, [network]: rule } };
 }
+
+const onOff = [
+  { label: "Off", value: false },
+  { label: "On", value: true },
+];
 
 /** A table with one column for each network. */
 export function NetworkTable(
@@ -280,7 +297,33 @@ export function NetworkTable(
   const { settings: s, set, networks } = props;
   const rule = (n: Network) => s.networkRules[n.id];
   const change = (n: Network, c: Partial<NetworkRules>) => set(withRule(s, n.id, c));
+  const signal = (title: string, key: "readReceipts" | "typingSignal", has: "hasReceipts" | "hasTyping") => ({
+    title,
+    all: (
+      <Select
+        label={`${title} everywhere`}
+        value={s[key]}
+        onChange={(on) => set({ [key]: on })}
+        options={onOff}
+      />
+    ),
+    one: (n: Network) =>
+      n[has] ? (
+        <Select
+          label={`${title} for ${n.label}`}
+          value={rule(n)?.[key]}
+          onChange={(on) => change(n, { [key]: on })}
+          options={[{ label: "Same", value: undefined as boolean | undefined }, ...onOff]}
+        />
+      ) : (
+        <T size={14} muted style={{ paddingHorizontal: 12 }}>
+          None
+        </T>
+      ),
+  });
   const rows = [
+    signal("Read receipts", "readReceipts", "hasReceipts"),
+    signal("Typing signal", "typingSignal", "hasTyping"),
     {
       title: "Undo send",
       all: (
@@ -368,7 +411,9 @@ export function NetworkTable(
     <>
       <Section
         title="Values by network"
-        note={'"Same" follows the value in the column Everywhere. The assistant uses the reply language.'}
+        note={
+          '"Same" follows the value in the column Everywhere. "None" means that the network does not have it. The assistant uses the reply language.'
+        }
       >
         <Card>
           <ScrollView horizontal>

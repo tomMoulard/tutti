@@ -6,7 +6,7 @@ The state of a message is its shape. A sent message is solid, a message on its w
 
 The chat list, the workflows, the analysis, and the settings are pages with one navigation. On a large screen, the list stays beside the page, and the user can fold it. On a phone, each page uses the complete screen. A dialog is only for one short decision.
 
-The client shows no control for a function that the server does not have. The design also shows a calendar, read receipts, link previews, and different AI models. The server has none of them, so the client does not show them.
+The client shows no control for a function that the server does not have. For example, a network without read receipts shows "None" in the table of rules.
 
 Each action has one entry in `actions.ts`. The keyboard, quick access, and the Shortcuts page read the same list, so a new action appears in all three.
 

@@ -637,6 +637,22 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.SetChatSection(ctx, &v1.SetChatSectionRequest{Target: &v1.SetChatSectionRequest_PersonId{PersonId: person}})
 			return err
 		},
+		"SetReminder": func() error {
+			_, err := e.SetReminder(ctx, &v1.SetReminderRequest{MessageId: id})
+			return err
+		},
+		"TranslateMessage": func() error {
+			_, err := e.TranslateMessage(ctx, &v1.TranslateMessageRequest{MessageId: id})
+			return err
+		},
+		"SetTyping": func() error {
+			_, err := e.SetTyping(ctx, &v1.SetTypingRequest{PersonId: person, Network: "whatsapp"})
+			return err
+		},
+		"GetLinkPreview": func() error {
+			_, err := e.GetLinkPreview(ctx, &v1.GetLinkPreviewRequest{MessageId: id})
+			return err
+		},
 		"SetMessageTopic": func() error {
 			_, err := e.SetMessageTopic(ctx, &v1.SetMessageTopicRequest{MessageId: id})
 			return err

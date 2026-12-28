@@ -62,7 +62,12 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if assistantLevel(s, r.Network, options) < core.LevelDraft {
 		return nil, precondition("the assistant is off in this chat: turn it on in the settings or in the options of the chat")
 	}
-	settings, err := h.llmSettings(ctx)
+	settings, err := h.llmSettings(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	loc := location(s)
+	busy, err := h.busyFacts(ctx, s, loc)
 	if err != nil {
 		return nil, err
 	}
@@ -70,10 +75,9 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	loc := location(s)
 	system := "You write one chat message as " + h.ownerName + ". Answer with the text of the message only, " +
 		languageRule(s, r.Network) + ". " + dataRule
-	user := "The time is " + time.Now().In(loc).Format("Monday 2006-01-02 15:04") + ".\n"
+	user := "The time is " + time.Now().In(loc).Format("Monday 2006-01-02 15:04") + ".\n" + busy
 	if draft := strings.TrimSpace(r.Draft); draft != "" {
 		user += "The draft of the message: " + draft + "\n"
 	}
@@ -254,7 +258,7 @@ If the user wants something to happen again and again, or when a message comes, 
 ` + "```workflow" + `
 {"name": "Short name", "person": "Exact name from the list of chats", "network": "ID of the network", "instructions": "What the message says", "trigger": "message", "about": "Only for a message about this, or empty", "no_answer_hours": 0, "min_hours": 6, "max_hours": 8, "start_hour": 8, "end_hour": 20, "steps": [{"kind": "find", "text": "What to find in the messages", "otherwise": ""}]}
 ` + "```" + `
-"trigger" is "times" (at random times between min_hours and max_hours), "message" (the person writes), or "no_answer" (%s did not answer for no_answer_hours). "kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no), or "web" ("text" is a web address). Use the fewest steps. The user turns the workflow on.`
+"trigger" is "times" (at random times between min_hours and max_hours), "message" (the person writes), or "no_answer" (%s did not answer for no_answer_hours). "kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no), "web" ("text" is a web address), or "calendar" (looks when the user is free, "text" is empty). Use the fewest steps. The user turns the workflow on.`
 
 // proposal is the block that the LLM writes for a workflow.
 type proposal struct {
@@ -285,11 +289,15 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if err != nil {
 		return nil, err
 	}
-	settings, err := h.llmSettings(ctx)
+	settings, err := h.llmSettings(ctx, "")
 	if err != nil {
 		return nil, err
 	}
 	known, chats, err := h.assistantView(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	busy, err := h.busyFacts(ctx, s, location(s))
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +311,7 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	}
 	h.assistantChanged()
 	var user strings.Builder
-	user.WriteString("The time is " + time.Now().In(location(s)).Format("Monday 2006-01-02 15:04") + ".\n" + chats)
+	user.WriteString("The time is " + time.Now().In(location(s)).Format("Monday 2006-01-02 15:04") + ".\n" + busy + chats)
 	user.WriteString("\nYour conversation with the user until now:\n")
 	for _, m := range history[max(0, len(history)-20):] {
 		who := "You"
@@ -454,6 +462,7 @@ func (h *Hub) saveProposal(ctx context.Context, s *tuttiv1.Settings, known map[s
 	}
 	kinds := map[string]tuttiv1.StepKind{
 		"find": tuttiv1.StepKind_STEP_KIND_FIND, "condition": tuttiv1.StepKind_STEP_KIND_CONDITION, "web": tuttiv1.StepKind_STEP_KIND_WEB,
+		"calendar": tuttiv1.StepKind_STEP_KIND_CALENDAR,
 	}
 	for _, x := range p.Steps {
 		w.Plan.Steps = append(w.Plan.Steps, &tuttiv1.WorkflowStep{Kind: kinds[x.Kind], Text: x.Text, Otherwise: x.Otherwise})

@@ -1,13 +1,21 @@
 import { type Timestamp, timestampDate } from "@bufbuild/protobuf/wkt";
+import { Clock } from "./gen/tutti/v1/tutti_pb";
+
+let hourCycle: "h23" | "h12" | undefined;
+/** Sets the clock for all the times. The app calls it before it draws. */
+export function setClock(c: Clock) {
+  hourCycle = c === Clock.CLOCK_24 ? "h23" : c === Clock.CLOCK_12 ? "h12" : undefined;
+}
+const hours = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle });
 
 export function time(ts: Timestamp | undefined): string {
-  return ts ? timestampDate(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  return ts ? hours(timestampDate(ts)) : "";
 }
 
 export function when(ts: Timestamp | undefined): string {
   if (!ts) return "";
   const d = timestampDate(ts);
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = hours(d);
   if (d.toDateString() === new Date().toDateString()) return time;
   return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
 }
@@ -57,7 +65,7 @@ export function laterChoices(): { label: string; date: Date }[] {
 
 /** For example "Tue 08:00", or "31 Jan, 08:00" for a time after this week. */
 export function whenLater(d: Date): string {
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = hours(d);
   if (d.toDateString() === new Date().toDateString()) return time;
   const soon = d.getTime() - Date.now() < 6 * 24 * 3600_000;
   const date = d.toLocaleDateString([], soon ? { weekday: "short" } : dateOf(d));

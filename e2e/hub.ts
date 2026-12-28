@@ -87,6 +87,9 @@ export const test = base.extend<{ hub: Hub; simulated: boolean }>({
           "ReceiveCall",
           "MissCall",
           "ReactReceived",
+          "ReadReceived",
+          "TypeReceived",
+          "ListSignals",
         ].includes(method)
           ? "FakeService"
           : "TuttiService";

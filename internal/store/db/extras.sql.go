@@ -251,6 +251,25 @@ func (q *Queries) DetachFiles(ctx context.Context, arg DetachFilesParams) ([]str
 	return items, nil
 }
 
+const endReminder = `-- name: EndReminder :execrows
+UPDATE message SET remind_at = NULL WHERE owner_id = $1 AND id = $2 AND remind_at = $3::timestamptz
+`
+
+type EndReminderParams struct {
+	OwnerID string
+	ID      string
+	At      time.Time
+}
+
+// A reminder that the user changed has a different time, and its own job.
+func (q *Queries) EndReminder(ctx context.Context, arg EndReminderParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endReminder, arg.OwnerID, arg.ID, arg.At)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getAttachment = `-- name: GetAttachment :one
 SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network
 FROM attachment a
@@ -311,6 +330,25 @@ func (q *Queries) GetBlob(ctx context.Context, id string) ([]byte, error) {
 	var data []byte
 	err := row.Scan(&data)
 	return data, err
+}
+
+const getLinkPreview = `-- name: GetLinkPreview :one
+SELECT url, title, description, image, image_type, created_at FROM link_preview WHERE url = $1 AND created_at > now() - CASE WHEN title = '' THEN interval '1 day' ELSE interval '30 days' END
+`
+
+// An old page is loaded again.
+func (q *Queries) GetLinkPreview(ctx context.Context, url string) (LinkPreview, error) {
+	row := q.db.QueryRow(ctx, getLinkPreview, url)
+	var i LinkPreview
+	err := row.Scan(
+		&i.Url,
+		&i.Title,
+		&i.Description,
+		&i.Image,
+		&i.ImageType,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const listActivity = `-- name: ListActivity :many
@@ -429,6 +467,47 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.Remote,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExportMessages = `-- name: ListExportMessages :many
+SELECT m.id, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(i.person_id, '')::text AS person_id
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = $1 AND m.id > $2 AND NOT coalesce(m.team_id, i.person_id, '') = ANY ($3::text[])
+ORDER BY m.id LIMIT 500
+`
+
+type ListExportMessagesParams struct {
+	OwnerID string
+	AfterID string
+	Hidden  []string
+}
+
+type ListExportMessagesRow struct {
+	ID       string
+	ChatID   string
+	PersonID string
+}
+
+func (q *Queries) ListExportMessages(ctx context.Context, arg ListExportMessagesParams) ([]ListExportMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listExportMessages, arg.OwnerID, arg.AfterID, arg.Hidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExportMessagesRow{}
+	for rows.Next() {
+		var i ListExportMessagesRow
+		if err := rows.Scan(&i.ID, &i.ChatID, &i.PersonID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -625,6 +704,31 @@ func (q *Queries) RemoveReaction(ctx context.Context, arg RemoveReactionParams) 
 	return result.RowsAffected(), nil
 }
 
+const saveLinkPreview = `-- name: SaveLinkPreview :exec
+INSERT INTO link_preview (url, title, description, image, image_type) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (url) DO UPDATE SET title = excluded.title, description = excluded.description,
+    image = excluded.image, image_type = excluded.image_type, created_at = now()
+`
+
+type SaveLinkPreviewParams struct {
+	Url         string
+	Title       string
+	Description string
+	Image       []byte
+	ImageType   string
+}
+
+func (q *Queries) SaveLinkPreview(ctx context.Context, arg SaveLinkPreviewParams) error {
+	_, err := q.db.Exec(ctx, saveLinkPreview,
+		arg.Url,
+		arg.Title,
+		arg.Description,
+		arg.Image,
+		arg.ImageType,
+	)
+	return err
+}
+
 const setAttachmentBlob = `-- name: SetAttachmentBlob :exec
 UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1
 `
@@ -637,5 +741,20 @@ type SetAttachmentBlobParams struct {
 
 func (q *Queries) SetAttachmentBlob(ctx context.Context, arg SetAttachmentBlobParams) error {
 	_, err := q.db.Exec(ctx, setAttachmentBlob, arg.ID, arg.BlobID, arg.Size)
+	return err
+}
+
+const setReminder = `-- name: SetReminder :exec
+UPDATE message SET remind_at = $1::timestamptz WHERE owner_id = $2 AND id = $3
+`
+
+type SetReminderParams struct {
+	At      *time.Time
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) SetReminder(ctx context.Context, arg SetReminderParams) error {
+	_, err := q.db.Exec(ctx, setReminder, arg.At, arg.OwnerID, arg.ID)
 	return err
 }

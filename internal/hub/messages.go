@@ -35,7 +35,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			Id: r.ID, Network: r.Network, FromMe: r.SenderIdentityID == nil, SenderName: r.SenderName, Body: r.Body,
 			TopicId: r.Topic, TopicIsManual: r.TopicIsManual, SentAt: timestamppb.New(r.SentAt), Notice: r.Notice,
 			TeamId: value(r.TeamID), Edited: r.EditedAt != nil, Deleted: r.DeletedAt != nil, ScheduledAt: timestamp(r.ScheduledAt),
-			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held,
+			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
 		}
 		if r.ReplyToID != nil {
 			m.ReplyTo = &tuttiv1.Quote{
@@ -69,8 +69,20 @@ func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*
 	for _, r := range rows {
 		m := byID[r.MessageID]
 		m.Deliveries = append(m.Deliveries, &tuttiv1.Delivery{
-			Id: r.ID, Network: r.Network, Recipient: r.Recipient, Status: deliveryStatus[r.Status], Error: r.Error,
+			Id: r.ID, Network: r.Network, Recipient: r.Recipient, Status: deliveryStatus[r.Status], Error: r.Error, ReadAt: timestamp(r.ReadAt),
 		})
+	}
+	for _, m := range byID {
+		// The message is read when the last person read it.
+		for i, d := range m.Deliveries {
+			if d.ReadAt == nil {
+				m.ReadAt = nil
+				break
+			}
+			if i == 0 || d.ReadAt.AsTime().After(m.ReadAt.AsTime()) {
+				m.ReadAt = d.ReadAt
+			}
+		}
 	}
 	return err
 }

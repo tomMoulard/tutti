@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Linking, ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
 import { useActions } from "./actions";
-import { api, useAction, useLive } from "./api";
+import { api, useAction, useLive, useWriter, type Writer } from "./api";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
 import { ForwardSheet } from "./Forward";
@@ -87,6 +87,29 @@ function flagActions(chat: Chat | undefined, run: (f: () => Promise<unknown>) =>
   ];
 }
 
+/** The person who writes now. The place stays free, so the messages do not move. */
+function WriterLine(props: { writer?: Writer; name?: string }) {
+  const { writer: w } = props;
+  return (
+    <View
+      aria-live="polite"
+      style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 20 }}
+    >
+      {w && (
+        <>
+          <Net network={w.network} size={18} />
+          <T size={13} muted>
+            {props.name || w.name} is typing
+          </T>
+        </>
+      )}
+    </View>
+  );
+}
+
+/** The network can refuse the signal, and that is not a problem for the user. */
+const tellTyping = (r: Parameters<typeof api.setTyping>[0]) => void api.setTyping(r).catch(() => undefined);
+
 /** The hub returns a call that failed at once, with the reason. */
 async function startCall(personId: string, option: CallOption) {
   const { call } = await api.startCall({ personId, network: option.network });
@@ -146,6 +169,7 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
     ...flagActions(props.chat, run),
   ]);
   const name = props.chat?.title ?? known.person?.name ?? "";
+  const writer = useWriter([personId]);
   const address = (network: string) => {
     const all = known.person?.identities.filter((i) => i.network === network) ?? [];
     return all.length > 1 ? "The address with the latest message" : (all[0]?.address ?? "");
@@ -239,7 +263,9 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
           />
         )}
       </View>
+      <WriterLine writer={writer} name={name} />
       <Composer
+        onTyping={(network) => tellTyping({ personId, network })}
         draftKey={personId}
         to={name}
         targets={known.networks.map((n) => ({
@@ -383,6 +409,7 @@ export function TeamChat(props: Common & { teamId: string }) {
   const placeOf = (m: Message) =>
     m.network ? label(m.network) : (targets.find((x) => x.id === m.teamId)?.label ?? "");
   const name = props.chat?.title ?? data?.title ?? "";
+  const writer = useWriter([teamId, ...teams.map((x) => x.id)]);
   const relays = teams.filter((x) => x.mode === TeamMode.RELAY);
 
   if (workflows) {
@@ -439,7 +466,9 @@ export function TeamChat(props: Common & { teamId: string }) {
           />
         )}
       </View>
+      <WriterLine writer={writer} />
       <Composer
+        onTyping={(id) => tellTyping({ teamId: id })}
         draftKey={teamId}
         to="the team"
         targets={targets}

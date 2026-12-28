@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { type Activity, ActivityKind, ChangeKind, type Chat, type Network } from "./gen/tutti/v1/tutti_pb";
-import { At, Check, Close, type Icon, Phone, Sms, Thread } from "./icons";
+import { At, Check, Clock, Close, type Icon, Phone, Sms, Thread } from "./icons";
 import { useTheme } from "./theme";
 import { whenShort } from "./time";
 import { Avatar, Chip, ErrorText, Header, IconButton, Net, type Press, Select, T } from "./ui";
@@ -12,6 +12,7 @@ const tabs: { label: string; icon?: Icon; kinds: ActivityKind[] }[] = [
   { label: "People", icon: Sms, kinds: [ActivityKind.MESSAGE, ActivityKind.CALL, ActivityKind.REACTION] },
   { label: "Mentions", icon: At, kinds: [ActivityKind.MENTION] },
   { label: "Threads", icon: Thread, kinds: [ActivityKind.THREAD] },
+  { label: "Reminders", icon: Clock, kinds: [ActivityKind.REMINDER] },
   { label: "Not sent", icon: Close, kinds: [ActivityKind.FAILED] },
 ];
 
@@ -21,11 +22,13 @@ const icons: Partial<Record<ActivityKind, Icon>> = {
   [ActivityKind.THREAD]: Thread,
   [ActivityKind.FAILED]: Close,
   [ActivityKind.CALL]: Phone,
+  [ActivityKind.REMINDER]: Clock,
 };
 
 function text(a: Activity): string {
   if (a.kind === ActivityKind.FAILED) return `Not sent: ${a.body}`;
   if (a.kind === ActivityKind.REACTION) return `Reacted to: ${a.body}`;
+  if (a.kind === ActivityKind.REMINDER) return `Reminder: ${a.body || "a file"}`;
   if (a.kind === ActivityKind.CALL) return "Missed call";
   return a.body;
 }
@@ -113,6 +116,8 @@ function Item(props: { item: Activity; network: string; onPress: () => void }) {
   const t = useTheme();
   const { item: a } = props;
   const failed = a.kind === ActivityKind.FAILED;
+  // No other person did it, so the line has the name of the chat.
+  const own = failed || a.kind === ActivityKind.REMINDER;
   const Kind = icons[a.kind];
   const name = a.name || "You";
   const place = a.title && a.title !== a.name ? a.title : "";
@@ -134,13 +139,13 @@ function Item(props: { item: Activity; network: string; onPress: () => void }) {
           backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
         })}
       >
-        <Avatar name={failed ? a.title : name} size={36} group={failed && a.chat.case === "teamId"} />
+        <Avatar name={own ? a.title : name} size={36} group={own && a.chat.case === "teamId"} />
         <View style={{ width: 24, alignItems: "center", paddingTop: 2 }}>
           {a.emoji ? <T size={16}>{a.emoji}</T> : Kind && <Kind color={failed ? t.danger : t.ink} />}
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
           <T size={14} muted lines={1}>
-            {failed ? a.title : name}
+            {own ? a.title : name}
           </T>
           <T weight={a.unread ? "medium" : "regular"} danger={failed} lines={1}>
             {text(a)}

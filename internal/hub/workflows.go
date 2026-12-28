@@ -242,7 +242,7 @@ func checkPlan(p *tuttiv1.WorkflowPlan) ([]byte, error) {
 		if s.Kind == tuttiv1.StepKind_STEP_KIND_UNSPECIFIED || tuttiv1.StepKind_name[int32(s.Kind)] == "" {
 			return nil, invalid("a step has an unknown kind")
 		}
-		if strings.TrimSpace(s.Text) == "" {
+		if strings.TrimSpace(s.Text) == "" && s.Kind != tuttiv1.StepKind_STEP_KIND_CALENDAR {
 			return nil, invalid("a step has no text")
 		}
 		if s.Kind == tuttiv1.StepKind_STEP_KIND_WEB {
@@ -265,6 +265,11 @@ func (h *Hub) checkWorkflow(ctx context.Context, w *tuttiv1.Workflow) (db.SaveWo
 	var err error
 	if p.Plan, err = checkPlan(w.GetPlan()); err != nil {
 		return p, err
+	}
+	if id := w.GetPlan().GetModelId(); id != "" {
+		if _, err := h.llmSettings(ctx, id); err != nil {
+			return p, err
+		}
 	}
 	if p.Name == "" || p.Instructions == "" {
 		return p, invalid("the name and the instructions are required")
@@ -317,7 +322,7 @@ func (h *Hub) SaveWorkflow(ctx context.Context, r *tuttiv1.SaveWorkflowRequest) 
 		}
 	}
 	if p.Enabled {
-		if _, err := h.llmSettings(ctx); err != nil {
+		if _, err := h.llmSettings(ctx, r.Workflow.GetPlan().GetModelId()); err != nil {
 			return nil, err
 		}
 	}
@@ -663,7 +668,7 @@ func (h *Hub) writeTask(ctx context.Context, t task) (string, []runStep, error) 
 		steps = append(steps, runStep{title, detail, status})
 	}
 	const done, stopped = tuttiv1.StepStatus_STEP_STATUS_DONE, tuttiv1.StepStatus_STEP_STATUS_STOPPED
-	settings, err := h.llmSettings(ctx)
+	settings, err := h.llmSettings(ctx, t.plan.GetModelId())
 	if err != nil {
 		return "", steps, err
 	}
@@ -693,8 +698,17 @@ func (h *Hub) writeTask(ctx context.Context, t task) (string, []runStep, error) 
 			add("The message is about: "+about, "Yes", done)
 		}
 	}
+	if t.source != nil && t.plan.GetOnlyNewMessage() {
+		messages = []*tuttiv1.Message{t.source}
+	}
 	transcript := h.transcript(messages, t.loc)
 	facts, instructions := "", t.instructions
+	if t.workflowID == nil { // The assistant. A workflow has its own step.
+		if facts, err = h.busyFacts(ctx, options, t.loc); err != nil {
+			add("Look at the calendar", connectMessage(err), tuttiv1.StepStatus_STEP_STATUS_FAILED)
+			return "", steps, err
+		}
+	}
 plan:
 	for _, s := range t.plan.GetSteps() {
 		known := ""
@@ -726,6 +740,15 @@ plan:
 			add(s.Text, "No: "+s.Otherwise, done)
 			instructions = s.Otherwise
 			break plan // "No" ends the other steps.
+		case tuttiv1.StepKind_STEP_KIND_CALENDAR:
+			spans, err := h.busy(ctx, t.loc)
+			if err != nil {
+				add("Look at the calendar", connectMessage(err), tuttiv1.StepStatus_STEP_STATUS_FAILED)
+				return "", steps, err
+			}
+			text := core.BusyText(spans, time.Now().In(t.loc), busyDays)
+			facts += "Your calendar in the next days:\n" + text
+			add("Look at the calendar", text, done)
 		case tuttiv1.StepKind_STEP_KIND_WEB:
 			page, err := readPage(ctx, s.Text)
 			if err != nil {
@@ -741,15 +764,17 @@ plan:
 	if facts != "" {
 		user += "\nFacts:\n" + facts
 	}
+	start := time.Now()
 	body, err := ask(system, user+"\nMessages until now:\n"+transcript)
 	if err != nil {
 		return "", steps, err
 	}
+	title := fmt.Sprintf("Write the message (%s, %.0f s)", settings.Name, time.Since(start).Seconds())
 	if body == "" || strings.Contains(body, skipAnswer) {
-		add("Write the message", "Nothing to say", stopped)
+		add(title, "Nothing to say", stopped)
 		return "", steps, nil
 	}
-	add("Write the message", body, done)
+	add(title, body, done)
 	return body, steps, nil
 }
 

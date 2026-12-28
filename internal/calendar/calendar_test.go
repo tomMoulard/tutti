@@ -1,0 +1,105 @@
+package calendar
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+const example = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:test
+BEGIN:VEVENT
+UID:standup
+DTSTAMP:20260101T000000Z
+SUMMARY:Standup
+DTSTART;TZID=Romance Standard Time:20260601T093000
+DTEND;TZID=Romance Standard Time:20260601T100000
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE
+EXDATE;TZID=Romance Standard Time:20261228T093000,20270106T093000
+END:VEVENT
+BEGIN:VEVENT
+UID:standup
+DTSTAMP:20260101T000000Z
+RECURRENCE-ID;TZID=Europe/Paris:20261230T093000
+SUMMARY:Standup\, later
+DTSTART:20261230T130000Z
+DURATION:PT30M
+END:VEVENT
+BEGIN:VEVENT
+UID:holiday
+DTSTAMP:20260101T000000Z
+SUMMARY:New Year
+DTSTART;VALUE=DATE:20270101
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+UID:off
+DTSTAMP:20260101T000000Z
+SUMMARY:Cancelled
+STATUS:CANCELLED
+DTSTART:20261229T130000Z
+DTEND:20261229T140000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:bad
+DTSTAMP:20260101T000000Z
+SUMMARY:Bad
+DTSTART:tomorrow
+END:VEVENT
+END:VCALENDAR
+`
+
+func TestParse(t *testing.T) {
+	t.Parallel()
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 12, 28, 0, 0, 0, 0, paris)
+	text := strings.ReplaceAll(example, "\n", "\r\n")
+	events, skipped, err := Parse(strings.NewReader(text), from, from.AddDate(0, 0, 14))
+	if err != nil || skipped != 1 {
+		t.Fatalf("skipped = %d, %v", skipped, err)
+	}
+	var got []string
+	for _, e := range events {
+		line := e.Start.Format("01-02 15:04") + " " + e.End.Format("15:04") + " " + e.Title
+		if !e.Busy {
+			line += " (free)"
+		}
+		got = append(got, line)
+	}
+	want := "12-30 14:00 14:30 Standup, later|01-01 00:00 00:00 New Year (free)|01-04 09:30 10:00 Standup"
+	if s := strings.Join(got, "|"); s != want {
+		t.Errorf("got  %s\nwant %s", s, want)
+	}
+	if _, _, err := Parse(strings.NewReader("<html>login</html>"), from, from.AddDate(0, 0, 1)); err == nil {
+		t.Error("a page is not a calendar")
+	}
+}
+
+func TestReadHidesTheSecretAddress(t *testing.T) {
+	t.Parallel()
+	s := httptest.NewServer(http.NotFoundHandler())
+	address := s.URL + "/private-s3cret/basic.ics"
+	_, _, err := Read(context.Background(), address, time.Now(), time.Now())
+	s.Close()
+	_, _, closed := Read(context.Background(), address, time.Now(), time.Now())
+	for _, err := range []error{err, closed} {
+		if err == nil || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("error = %v", err)
+		}
+	}
+	for address, ok := range map[string]bool{
+		"webcal://p01.example.com/x": true, "https://a.example/x": true, "http://localhost:80/x": true,
+		"http://a.example/x": false, "file:///etc/passwd": false, "hello": false,
+	} {
+		if _, err := Clean(address); (err == nil) != ok {
+			t.Errorf("Clean(%q) = %v", address, err)
+		}
+	}
+}

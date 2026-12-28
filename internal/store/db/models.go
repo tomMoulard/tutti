@@ -55,6 +55,14 @@ type Blob struct {
 	Data []byte
 }
 
+type Calendar struct {
+	ID        string
+	OwnerID   string
+	Name      string
+	Host      string
+	SealedUrl []byte
+}
+
 type Call struct {
 	ID          string
 	OwnerID     string
@@ -110,6 +118,7 @@ type Delivery struct {
 	Status         string
 	Error          string
 	ExternalID     *string
+	ReadAt         *time.Time
 }
 
 type Identity struct {
@@ -123,11 +132,24 @@ type Identity struct {
 	Email       string
 }
 
-type LlmSetting struct {
+type LinkPreview struct {
+	Url         string
+	Title       string
+	Description string
+	Image       []byte
+	ImageType   string
+	CreatedAt   time.Time
+}
+
+type LlmModel struct {
+	ID        string
 	OwnerID   string
+	Name      string
 	BaseUrl   string
 	Model     string
 	SealedKey []byte
+	KeyEnd    string
+	InUse     bool
 }
 
 type MergeDismissal struct {
@@ -159,6 +181,8 @@ type Message struct {
 	AlsoInChat       bool
 	ForwardedFrom    string
 	Held             bool
+	ReadAt           *time.Time
+	RemindAt         *time.Time
 }
 
 type Owner struct {

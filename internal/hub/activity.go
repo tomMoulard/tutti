@@ -72,6 +72,9 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 		quiet = rule.Quiet
 	}
 	in.Quiet = core.Quiet{Start: int(quiet.GetStartMinute()), End: int(quiet.GetEndMinute())}
+	if s.Notifications.GetQuietWhenBusy() {
+		in.Busy = h.busyNow(ctx, location(s))
+	}
 	way := core.Notify(in, time.Now().In(location(s)))
 	if !way.Banner && !way.Sound {
 		return nil
@@ -201,6 +204,7 @@ var activityKinds = map[string]tuttiv1.ActivityKind{
 	"message": tuttiv1.ActivityKind_ACTIVITY_KIND_MESSAGE, "mention": tuttiv1.ActivityKind_ACTIVITY_KIND_MENTION,
 	"thread": tuttiv1.ActivityKind_ACTIVITY_KIND_THREAD, "reaction": tuttiv1.ActivityKind_ACTIVITY_KIND_REACTION,
 	"failed": tuttiv1.ActivityKind_ACTIVITY_KIND_FAILED, "call": tuttiv1.ActivityKind_ACTIVITY_KIND_CALL,
+	"reminder": tuttiv1.ActivityKind_ACTIVITY_KIND_REMINDER,
 }
 
 // hiddenList is hiddenNow as a parameter for the database.
@@ -304,6 +308,7 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 	if err == nil && len(ids) > 0 {
 		h.bus.chat(personID, teamID)
 		h.bus.activity()
+		h.sendReceipts(ctx, ids)
 	}
 	return &tuttiv1.MarkReadResponse{}, err
 }

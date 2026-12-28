@@ -36,7 +36,8 @@ import { chatKey, type Flag, flagOf, toggleFlag, useKept, usePrefs } from "./pre
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { useTheme } from "./theme";
 import { whenShort } from "./time";
-import { Avatar, Badge, Count, ErrorText, Field, IconButton, Net, type Press, T } from "./ui";
+import { Avatar, Badge, Chip, Count, ErrorText, Field, IconButton, Net, type Press, T } from "./ui";
+import { readView } from "./viewRule";
 
 export type Place =
   "chats" | "assistant" | "threads" | "activity" | "workflows" | "analysis" | "settings" | "team";
@@ -258,7 +259,9 @@ export function ChatRail(props: ListProps) {
 
 export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const t = useTheme();
-  const { shortcuts } = usePrefs();
+  const { shortcuts, views } = usePrefs();
+  const [viewName, setViewName] = useKept("view", "");
+  const view = views.find((v) => v.name === viewName);
   const [search, setSearch] = useState("");
   const [closed, setClosed] = useKept<Record<string, boolean>>("closed-sections", { archived: true });
   const field = useRef<ComponentRef<typeof TextInput>>(null);
@@ -268,7 +271,11 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const text = search.trim().toLowerCase();
   // A person without messages is not a chat yet, but a search finds them.
   const found = text ? props.chats.filter((c) => c.title.toLowerCase().includes(text)) : [];
-  const groups = groupChats(props.chats, props.sections);
+  const test = view && readView(view.query).test;
+  const groups = groupChats(
+    test ? props.chats.filter((c) => test(c, props.sections)) : props.chats,
+    props.sections,
+  );
   const messages = useSearch(text);
   const rows = (chats: Chat[]) =>
     chats.map((c) => (
@@ -330,6 +337,22 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             </Pressable>
           }
         />
+        {views.length > 0 && !text && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
+            <View role="group" aria-label="Filters" style={{ flexDirection: "row", gap: 6 }}>
+              <Chip label="All" selected={!view} onPress={() => setViewName("")} />
+              {views.map((v, i) => (
+                <Chip
+                  // Two filters can have the same name.
+                  key={`${i}/${v.name}`}
+                  label={v.name}
+                  selected={v === view}
+                  onPress={() => setViewName(v === view ? "" : v.name)}
+                />
+              ))}
+            </View>
+          </ScrollView>
+        )}
         <ErrorText text={props.error ?? error} />
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16, gap: 2 }}>
@@ -398,7 +421,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         )}
         {(text ? [...found, ...messages] : groups).length === 0 && (
           <T muted style={{ padding: 12 }}>
-            {text ? "Nothing matches this search." : "No chats yet."}
+            {text ? "Nothing matches this search." : view ? "No chat matches this filter." : "No chats yet."}
           </T>
         )}
       </ScrollView>
@@ -590,7 +613,7 @@ function ChatRow(props: {
   const t = useTheme();
   const { chat: c } = props;
   const labels = c.networks.map((n) => props.networks.find((x) => x.id === n)?.label ?? n);
-  const { compact, hidePreviews, swipeRight, swipeLeft } = usePrefs();
+  const { compact, hidePreviews, longPreviews, swipeRight, swipeLeft } = usePrefs();
   const preview = hidePreviews ? "" : `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
   const side = (action: ChatAction): SwipeSide | undefined => {
     const flag = flagOf[action];
@@ -644,7 +667,7 @@ function ChatRow(props: {
                 muted={c.unread === 0}
                 danger={c.failed}
                 weight={c.unread > 0 ? "medium" : "regular"}
-                lines={1}
+                lines={longPreviews ? 2 : 1}
                 style={{ flex: 1 }}
               >
                 {c.failed ? "Not sent. Open to retry." : preview || labels.join(", ")}

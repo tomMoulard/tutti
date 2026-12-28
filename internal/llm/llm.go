@@ -16,6 +16,8 @@ import (
 
 // Settings selects the endpoint and the model.
 type Settings struct {
+	// Name is what the user calls the model.
+	Name    string
 	BaseURL string
 	Model   string
 	APIKey  string

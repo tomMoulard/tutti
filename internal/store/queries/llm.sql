@@ -1,10 +1,34 @@
--- name: GetLlmSettings :one
-SELECT * FROM llm_settings WHERE owner_id = $1;
+-- name: ListModels :many
+SELECT * FROM llm_model WHERE owner_id = $1 ORDER BY id;
 
--- name: SetLlmSettings :exec
-INSERT INTO llm_settings (owner_id, base_url, model, sealed_key) VALUES ($1, $2, $3, $4)
-ON CONFLICT (owner_id) DO UPDATE
-SET base_url = excluded.base_url, model = excluded.model, sealed_key = excluded.sealed_key;
+-- name: GetModel :one
+-- An empty ID gives the model in use.
+SELECT * FROM llm_model WHERE owner_id = $1 AND (id = @id OR (@id = '' AND in_use));
+
+-- name: SaveModel :exec
+INSERT INTO llm_model (id, owner_id, name, base_url, model, sealed_key, key_end, in_use)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NOT EXISTS (SELECT 1 FROM llm_model m WHERE m.owner_id = $2 AND m.in_use))
+ON CONFLICT (id) DO UPDATE
+SET name = excluded.name, base_url = excluded.base_url, model = excluded.model,
+    sealed_key = excluded.sealed_key, key_end = excluded.key_end;
+
+-- name: DeleteModel :execrows
+DELETE FROM llm_model WHERE owner_id = $1 AND id = $2;
+
+-- name: StopModel :exec
+UPDATE llm_model SET in_use = false WHERE owner_id = $1 AND in_use;
+
+-- name: UseModel :execrows
+UPDATE llm_model SET in_use = true WHERE owner_id = $1 AND id = $2;
+
+-- name: ListCalendars :many
+SELECT * FROM calendar WHERE owner_id = $1 ORDER BY id;
+
+-- name: AddCalendar :exec
+INSERT INTO calendar (id, owner_id, name, host, sealed_url) VALUES ($1, $2, $3, $4, $5);
+
+-- name: DeleteCalendar :execrows
+DELETE FROM calendar WHERE owner_id = $1 AND id = $2;
 
 -- name: ListWorkflows :many
 SELECT * FROM workflow WHERE owner_id = $1 ORDER BY id;

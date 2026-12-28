@@ -294,10 +294,10 @@ func (q *Queries) FindMessageByClientID(ctx context.Context, arg FindMessageByCl
 }
 
 const findMessageByExternalID = `-- name: FindMessageByExternalID :one
-SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body FROM message m
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM message m
 WHERE m.owner_id = $1 AND m.conversation_id = $2 AND m.external_id = $3::text
 UNION ALL
-SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body FROM delivery d JOIN message m ON m.id = d.message_id
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM delivery d JOIN message m ON m.id = d.message_id
 WHERE d.owner_id = $1 AND d.conversation_id = $2 AND d.external_id = $3::text
 LIMIT 1
 `
@@ -314,6 +314,7 @@ type FindMessageByExternalIDRow struct {
 	ThreadID         *string
 	SenderIdentityID *string
 	Body             string
+	SentAt           time.Time
 }
 
 // A message of the network, or a message that Tutti sent there.
@@ -326,6 +327,7 @@ func (q *Queries) FindMessageByExternalID(ctx context.Context, arg FindMessageBy
 		&i.ThreadID,
 		&i.SenderIdentityID,
 		&i.Body,
+		&i.SentAt,
 	)
 	return i, err
 }
@@ -352,7 +354,7 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 }
 
 const getDelivery = `-- name: GetDelivery :one
-SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, c.network, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id,
+SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, c.network, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id,
        coalesce(i.person_id, '')::text AS person_id
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -370,6 +372,7 @@ type GetDeliveryRow struct {
 	Status                 string
 	Error                  string
 	ExternalID             *string
+	ReadAt                 *time.Time
 	Network                string
 	ConversationExternalID string
 	TeamID                 *string
@@ -389,6 +392,7 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, e
 		&i.Status,
 		&i.Error,
 		&i.ExternalID,
+		&i.ReadAt,
 		&i.Network,
 		&i.ConversationExternalID,
 		&i.TeamID,
@@ -459,7 +463,7 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 }
 
 const getMessages = `-- name: GetMessages :many
-SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, coalesce(c.network, '')::text AS network, coalesce(i.display_name, '')::text AS sender_name,
+SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, coalesce(c.network, '')::text AS network, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
        coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
@@ -502,6 +506,8 @@ type GetMessagesRow struct {
 	AlsoInChat       bool
 	ForwardedFrom    string
 	Held             bool
+	ReadAt           *time.Time
+	RemindAt         *time.Time
 	Network          string
 	SenderName       string
 	PersonID         string
@@ -544,6 +550,8 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 			&i.AlsoInChat,
 			&i.ForwardedFrom,
 			&i.Held,
+			&i.ReadAt,
+			&i.RemindAt,
 			&i.Network,
 			&i.SenderName,
 			&i.PersonID,
@@ -664,7 +672,7 @@ func (q *Queries) LastPersonNetwork(ctx context.Context, arg LastPersonNetworkPa
 }
 
 const listDeliveries = `-- name: ListDeliveries :many
-SELECT d.id, d.message_id, d.status, d.error, c.network,
+SELECT d.id, d.message_id, d.status, d.error, d.read_at, c.network,
        coalesce(i.display_name, '')::text AS recipient
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -683,6 +691,7 @@ type ListDeliveriesRow struct {
 	MessageID string
 	Status    string
 	Error     string
+	ReadAt    *time.Time
 	Network   string
 	Recipient string
 }
@@ -701,6 +710,7 @@ func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) 
 			&i.MessageID,
 			&i.Status,
 			&i.Error,
+			&i.ReadAt,
 			&i.Network,
 			&i.Recipient,
 		); err != nil {
@@ -1010,6 +1020,40 @@ func (q *Queries) ListQueuedDeliveries(ctx context.Context, messageID string) ([
 	return items, nil
 }
 
+const listReadPlaces = `-- name: ListReadPlaces :many
+SELECT DISTINCT ON (c.id) c.network, c.external_id AS conversation_external_id, m.external_id::text AS external_id
+FROM message m JOIN conversation c ON c.id = m.conversation_id
+WHERE m.id = ANY ($1::text[]) AND m.external_id IS NOT NULL
+ORDER BY c.id, m.sent_at DESC, m.id DESC
+`
+
+type ListReadPlacesRow struct {
+	Network                string
+	ConversationExternalID string
+	ExternalID             string
+}
+
+// The last of these messages in each conversation.
+func (q *Queries) ListReadPlaces(ctx context.Context, ids []string) ([]ListReadPlacesRow, error) {
+	rows, err := q.db.Query(ctx, listReadPlaces, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReadPlacesRow{}
+	for rows.Next() {
+		var i ListReadPlacesRow
+		if err := rows.Scan(&i.Network, &i.ConversationExternalID, &i.ExternalID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeamChats = `-- name: ListTeamChats :many
 SELECT t.id, t.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, t.created_at)::timestamptz AS last_at,
@@ -1225,7 +1269,7 @@ func (q *Queries) ListUnreadCounts(ctx context.Context, ownerID string) ([]ListU
 }
 
 const lockScheduled = `-- name: LockScheduled :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
 `
 
 func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error) {
@@ -1254,6 +1298,8 @@ func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error)
 		&i.AlsoInChat,
 		&i.ForwardedFrom,
 		&i.Held,
+		&i.ReadAt,
+		&i.RemindAt,
 	)
 	return i, err
 }
@@ -1334,6 +1380,42 @@ func (q *Queries) MarkConversationRead(ctx context.Context, arg MarkConversation
 		return nil, err
 	}
 	return items, nil
+}
+
+const markDeliveriesRead = `-- name: MarkDeliveriesRead :exec
+UPDATE delivery d SET read_at = $1::timestamptz FROM message m
+WHERE m.id = d.message_id AND d.conversation_id = $2 AND d.status = 'sent' AND d.read_at IS NULL
+  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = $3)
+`
+
+type MarkDeliveriesReadParams struct {
+	At             time.Time
+	ConversationID string
+	LastMessageID  string
+}
+
+// The other person read the conversation until a message.
+func (q *Queries) MarkDeliveriesRead(ctx context.Context, arg MarkDeliveriesReadParams) error {
+	_, err := q.db.Exec(ctx, markDeliveriesRead, arg.At, arg.ConversationID, arg.LastMessageID)
+	return err
+}
+
+const markNativeRead = `-- name: MarkNativeRead :exec
+UPDATE message m SET read_at = $1::timestamptz
+WHERE m.conversation_id = $2 AND m.sender_identity_id IS NULL AND m.external_id IS NOT NULL AND m.read_at IS NULL
+  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = $3)
+`
+
+type MarkNativeReadParams struct {
+	At             time.Time
+	ConversationID *string
+	LastMessageID  string
+}
+
+// The same for the messages that the owner wrote in the native app.
+func (q *Queries) MarkNativeRead(ctx context.Context, arg MarkNativeReadParams) error {
+	_, err := q.db.Exec(ctx, markNativeRead, arg.At, arg.ConversationID, arg.LastMessageID)
+	return err
 }
 
 const markThreadRead = `-- name: MarkThreadRead :many

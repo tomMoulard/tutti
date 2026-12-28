@@ -26,6 +26,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store/db"
+	"github.com/tomMoulard/tutti/internal/webpage"
 )
 
 // Milestone 1 has one owner. The schema supports many.
@@ -66,6 +67,11 @@ type Hub struct {
 	declined sync.Map
 	passkeys passkeySessions
 
+	calendars calendars
+	pages     *webpage.Reader
+	// previewSlots limits the pages that load at the same time.
+	previewSlots chan struct{}
+
 	// telegram is a login that waits for its code.
 	telegramMu sync.Mutex
 	telegram   *telegram.Pending
@@ -78,6 +84,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerName: cfg.OwnerName, secrets: cfg.Secrets,
 		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts,
+		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4),
 	}
 	if err := h.q.UpsertOwner(ctx, db.UpsertOwnerParams{ID: ownerID, Name: cfg.OwnerName}); err != nil {
 		return nil, err
@@ -107,6 +114,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	river.AddWorker(workers, &workflowWorker{hub: h})
 	river.AddWorker(workers, &triggerWorker{hub: h})
 	river.AddWorker(workers, &answerWorker{hub: h})
+	river.AddWorker(workers, &remindWorker{hub: h})
 	var err error
 	h.jobs, err = river.NewClient(riverpgxv5.New(cfg.Pool), &river.Config{
 		Queues: queues, Workers: workers, Logger: slog.New(warnOnly{slog.Default().Handler()}),

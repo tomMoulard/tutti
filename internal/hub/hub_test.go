@@ -456,7 +456,11 @@ func TestCalls(t *testing.T) {
 
 func setLLM(t *testing.T, e *Env, url, key string) {
 	t.Helper()
-	Must(e.SetLlmSettings(t.Context(), &v1.SetLlmSettingsRequest{BaseUrl: url, Model: "test", ApiKey: key}))(t)
+	m := &v1.Model{BaseUrl: url, Model: "test"}
+	if old := Must(e.ListModels(t.Context(), &v1.ListModelsRequest{}))(t).Models; len(old) > 0 {
+		m.Id = old[0].Id
+	}
+	Must(e.SaveModel(t.Context(), &v1.SaveModelRequest{Model: m, ApiKey: key}))(t)
 }
 
 func TestLLMSeesOnlyTheFilteredMessages(t *testing.T) {
@@ -485,12 +489,12 @@ func TestLLMSeesOnlyTheFilteredMessages(t *testing.T) {
 		t.Errorf("prompt = %s", p)
 	}
 	var sealed []byte
-	if err := e.Pool.QueryRow(ctx, "SELECT sealed_key FROM llm_settings").Scan(&sealed); err != nil || strings.Contains(string(sealed), "sk-secret") {
+	if err := e.Pool.QueryRow(ctx, "SELECT sealed_key FROM llm_model").Scan(&sealed); err != nil || strings.Contains(string(sealed), "sk-secret") {
 		t.Errorf("the key is readable in the database (%v)", err)
 	}
 	// A new endpoint must not receive the old key.
 	setLLM(t, e, "http://127.0.0.1:1", "")
-	if s := Must(e.GetLlmSettings(ctx, &v1.GetLlmSettingsRequest{}))(t); s.HasApiKey {
+	if s := Must(e.ListModels(ctx, &v1.ListModelsRequest{}))(t).Models[0]; s.HasApiKey {
 		t.Error("the key moved to a new endpoint")
 	}
 }

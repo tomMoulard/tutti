@@ -14,4 +14,6 @@ An agent cannot do these steps. The simulated networks need no step.
 | 4 | Create a Firebase project for Android notifications. |
 | 5 | Get the approval of the company for Slack and Teams. |
 
-To use the AI functions with a real model, enter your endpoint, model, and key in the settings of the app.
+To use the AI functions with a real model, create an API key at the provider. Then add the model in Settings, Assistant.
+
+To use your calendar, copy its private address in the iCal format from the calendar service. Then add it in Settings, Assistant. Each person with this address can read your calendar, so do not share it.

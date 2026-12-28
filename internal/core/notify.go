@@ -18,10 +18,11 @@ const (
 	NewsFailed    NewsKind = "failed"
 	NewsAssistant NewsKind = "assistant"
 	NewsCall      NewsKind = "call"
+	NewsReminder  NewsKind = "reminder"
 )
 
 // NewsKinds lists all the kinds in the order of the settings.
-var NewsKinds = []NewsKind{NewsPerson, NewsTeam, NewsMention, NewsReaction, NewsFailed, NewsAssistant, NewsCall}
+var NewsKinds = []NewsKind{NewsPerson, NewsTeam, NewsMention, NewsReaction, NewsFailed, NewsAssistant, NewsCall, NewsReminder}
 
 // Way is how a notification appears.
 type Way struct{ Banner, Sound bool }
@@ -29,7 +30,7 @@ type Way struct{ Banner, Sound bool }
 // DefaultWay is the way of a kind that the user did not change.
 func DefaultWay(k NewsKind) Way {
 	switch k {
-	case NewsPerson, NewsMention, NewsFailed, NewsCall:
+	case NewsPerson, NewsMention, NewsFailed, NewsCall, NewsReminder:
 		return Way{Banner: true, Sound: true}
 	case NewsAssistant:
 		return Way{Banner: true}
@@ -63,6 +64,7 @@ type News struct {
 	Ways        map[NewsKind]Way
 	PausedUntil time.Time
 	Quiet       Quiet
+	Busy        bool // The calendar says so, and the user wants no notification then.
 	WorkWeekend bool // No notification from work on a weekend.
 	Words       []string
 }
@@ -92,7 +94,7 @@ func Notify(n News, now time.Time) Way {
 		return Way{Banner: true, Sound: true}
 	}
 	weekend := now.Weekday() == time.Saturday || now.Weekday() == time.Sunday
-	if n.Quiet.Contains(now) || (n.WorkWeekend && n.Work && weekend) {
+	if n.Busy || n.Quiet.Contains(now) || (n.WorkWeekend && n.Work && weekend) {
 		return Way{}
 	}
 	return way

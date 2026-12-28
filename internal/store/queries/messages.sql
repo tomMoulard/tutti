@@ -127,10 +127,10 @@ ORDER BY m.sent_at DESC, m.id DESC LIMIT 600;
 
 -- name: FindMessageByExternalID :one
 -- A message of the network, or a message that Tutti sent there.
-SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body FROM message m
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM message m
 WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.external_id = @external_id::text
 UNION ALL
-SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body FROM delivery d JOIN message m ON m.id = d.message_id
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM delivery d JOIN message m ON m.id = d.message_id
 WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.external_id = @external_id::text
 LIMIT 1;
 
@@ -179,6 +179,25 @@ RETURNING m.id;
 UPDATE message SET unread = false
 WHERE owner_id = $1 AND conversation_id = $2 AND unread AND sent_at <= $3
 RETURNING id;
+
+-- name: MarkDeliveriesRead :exec
+-- The other person read the conversation until a message.
+UPDATE delivery d SET read_at = @at::timestamptz FROM message m
+WHERE m.id = d.message_id AND d.conversation_id = @conversation_id AND d.status = 'sent' AND d.read_at IS NULL
+  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = @last_message_id);
+
+-- name: MarkNativeRead :exec
+-- The same for the messages that the owner wrote in the native app.
+UPDATE message m SET read_at = @at::timestamptz
+WHERE m.conversation_id = @conversation_id AND m.sender_identity_id IS NULL AND m.external_id IS NOT NULL AND m.read_at IS NULL
+  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = @last_message_id);
+
+-- name: ListReadPlaces :many
+-- The last of these messages in each conversation.
+SELECT DISTINCT ON (c.id) c.network, c.external_id AS conversation_external_id, m.external_id::text AS external_id
+FROM message m JOIN conversation c ON c.id = m.conversation_id
+WHERE m.id = ANY (@ids::text[]) AND m.external_id IS NOT NULL
+ORDER BY c.id, m.sent_at DESC, m.id DESC;
 
 -- name: ListUnreadCounts :many
 SELECT coalesce(m.team_id, i.person_id)::text AS chat_id, count(*)::integer AS unread
@@ -255,7 +274,7 @@ INSERT INTO delivery (id, owner_id, message_id, conversation_id, body)
 VALUES ($1, $2, $3, $4, $5);
 
 -- name: ListDeliveries :many
-SELECT d.id, d.message_id, d.status, d.error, c.network,
+SELECT d.id, d.message_id, d.status, d.error, d.read_at, c.network,
        coalesce(i.display_name, '')::text AS recipient
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id

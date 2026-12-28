@@ -16,7 +16,10 @@ const row = (name: string) => new RegExp(`^${name}`);
 const chats = "Chats";
 
 async function useLlm(hub: Hub, level = "ASSISTANT_LEVEL_DRAFT") {
-  await hub.call("SetLlmSettings", { baseUrl: `${hub.url}/fake/llm/v1`, model: "fake", apiKey: "sk-test" });
+  await hub.call("SaveModel", {
+    model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
+    apiKey: "sk-test",
+  });
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, assistant: { level } } });
 }
@@ -336,7 +339,7 @@ test("a banner shows only while the user looks at a different window", async ({ 
 test("the assistant answers, drafts, and stops", async ({ page, hub }) => {
   await button(page, "Assistant").click();
   await button(page, "Open the settings").click();
-  await expect(page.getByLabel("Endpoint")).toBeVisible();
+  await expect(button(page, "Add a key for Claude")).toBeVisible();
   await useLlm(hub);
   await button(page, "Assistant everywhere: Draft").click();
   await button(page, "Draft").last().click();

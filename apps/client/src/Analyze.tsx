@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { type AnalyzeChatResponse, ChangeKind, type Network } from "./gen/tutti/v1/tutti_pb";
+import { useModels } from "./Models";
 import { chatKey } from "./prefs";
 import {
   Button,
@@ -33,13 +34,12 @@ type Ask = {
 };
 
 function Question(props: Ask) {
-  const [endpoint, setEndpoint] = useState<string>();
+  const { known, inUse } = useModels();
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<AnalyzeChatResponse>();
   const { run, error, busy } = useAction();
-  useEffect(() => void run(async () => setEndpoint((await api.getLlmSettings({})).baseUrl)), [run]);
-  if (endpoint === "") {
-    return <T muted>To use this, enter an LLM endpoint in Settings, Assistant.</T>;
+  if (known && !inUse) {
+    return <T muted>To use this, add a model in Settings, Assistant.</T>;
   }
   return (
     <>
@@ -64,12 +64,12 @@ function Question(props: Ask) {
         kind="solid"
         wide
         label={busy ? "Please wait" : "Analyze"}
-        disabled={busy || !endpoint}
+        disabled={busy || !inUse}
         onPress={() => void run(async () => setResult(await props.ask(question)))}
       />
       <T size={13} muted>
-        Tutti sends the messages of {props.scope || "the complete chat"} (200 at most) to {endpoint}. It sends
-        nothing to the person.
+        Tutti sends the messages of {props.scope || "the complete chat"} (200 at most) to {inUse?.name}. It
+        sends nothing to the person.
       </T>
       {result && (
         <Card padded>

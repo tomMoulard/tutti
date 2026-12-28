@@ -38,6 +38,10 @@ func (h *Hub) ingest(ctx context.Context, network string, e connector.Event) err
 		})
 	case connector.ReactionChanged:
 		return h.ingestReaction(ctx, network, e)
+	case connector.MessagesRead:
+		return h.ingestRead(ctx, network, e)
+	case connector.Typing:
+		return h.ingestTyping(ctx, network, e)
 	case connector.CallReceived:
 		return h.ingestCall(ctx, network, e)
 	case connector.CallChanged:

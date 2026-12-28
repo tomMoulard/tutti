@@ -5,12 +5,15 @@ import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Accounts } from "./Accounts";
 import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
-import { api, setUnlockToken, useAction, useLive } from "./api";
+import { api, download, setUnlockToken, useAction, useLive } from "./api";
+import { Calendars } from "./Calendars";
 import { ChatOptionsSheet } from "./ChatOptions";
 import {
+  AssistantSettingsSchema,
   ChangeKind,
   type Chat,
   ChatAction,
+  Clock,
   Density,
   type GetSettingsResponse,
   MessageAction,
@@ -39,11 +42,12 @@ import {
   Settings as SettingsIcon,
 } from "./icons";
 import { Bubble } from "./Messages";
+import { Models } from "./Models";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
 import { usePrefs } from "./prefs";
-import { NetworkTable, Notifications, PauseButton, undoOptions } from "./Rules";
+import { languages, NetworkTable, Notifications, PauseButton, undoOptions } from "./Rules";
 import { SectionsSheet } from "./Sections";
 import { useTheme } from "./theme";
 import { when } from "./time";
@@ -66,6 +70,7 @@ import {
   SwitchRow,
   T,
 } from "./ui";
+import { ViewsSheet } from "./Views";
 
 export type Tab =
   | "networks"
@@ -95,14 +100,15 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     id: "look",
     title: "Appearance",
     text: "Theme, text size, density",
-    words: "dark light large small compact comfortable font",
+    words: "dark light black large small compact comfortable font clock hours contrast",
     icon: LookIcon,
   },
   {
     id: "chats",
     title: "Chats and messages",
-    text: "Sending, previews, sections",
-    words: "enter key send hide preview list undo thread reply group",
+    text: "Sending, receipts, previews, filters",
+    words:
+      "enter key send hide preview list undo thread reply group read receipt typing link translate language filter tab emoji",
     icon: Draft,
   },
   {
@@ -143,8 +149,8 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "assistant",
     title: "Assistant",
-    text: "What it can do, and your LLM",
-    words: "ai endpoint model api key permission level stop",
+    text: "What it can do, its model, your calendar",
+    words: "ai llm claude openai local calendar busy endpoint model api key permission level stop",
     icon: Bot,
   },
   {
@@ -157,8 +163,8 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "advanced",
     title: "Advanced",
-    text: "All the options as text",
-    words: "configuration json file copy",
+    text: "All the options as text, export",
+    words: "configuration json file copy export backup zip",
     icon: SettingsIcon,
   },
 ];
@@ -260,8 +266,27 @@ export function SettingsMenu(props: { wide: boolean; tab?: Tab; onTab: (tab: Tab
 
 /** The options of a page that "Reset this page" sets to their default. */
 const defaults: Partial<Record<Tab, Change>> = {
-  look: { theme: Theme.UNSPECIFIED, textSize: TextSize.UNSPECIFIED, density: Density.UNSPECIFIED },
-  chats: { enterIsSend: false, hidePreviews: false, undoSendSeconds: 0, repliesInChat: false },
+  look: {
+    theme: Theme.UNSPECIFIED,
+    textSize: TextSize.UNSPECIFIED,
+    density: Density.UNSPECIFIED,
+    clock: Clock.CLOCK_UNSPECIFIED,
+    highContrast: false,
+  },
+  // The filters stay, because the user wrote them.
+  chats: {
+    enterIsSend: false,
+    hidePreviews: false,
+    longPreviews: false,
+    undoSendSeconds: 0,
+    repliesInChat: false,
+    textEmoji: false,
+    language: "",
+    openLastChat: false,
+    readReceipts: false,
+    typingSignal: false,
+    hideLinkPreviews: false,
+  },
   notifications: { notifications: undefined },
   rules: { networkRules: {} },
   gestures: {
@@ -296,7 +321,7 @@ export function SettingsPage(props: {
 }) {
   const { tab } = props;
   const { run, error } = useAction();
-  const [sheet, setSheet] = useState<Chat | "sections">();
+  const [sheet, setSheet] = useState<Chat | "sections" | "views">();
   const s = props.current.settings;
   const info = pages.find((p) => p.id === tab);
   if (!s || !info) return null;
@@ -339,6 +364,62 @@ export function SettingsPage(props: {
                   on={s.repliesInChat}
                   onChange={(repliesInChat) => set({ repliesInChat })}
                 />
+                <SwitchRow
+                  title="Change :) into an emoji"
+                  subtitle="When you send the message"
+                  on={s.textEmoji}
+                  onChange={(textEmoji) => set({ textEmoji })}
+                />
+                <OptionRow title="Translate into" subtitle="For the action Translate on a message">
+                  <Select
+                    label="Translate into"
+                    value={s.language || "English"}
+                    onChange={(language) => set({ language })}
+                    options={[...new Set([...languages, s.language || "English"])].map((l) => ({
+                      label: l,
+                      value: l,
+                    }))}
+                  />
+                </OptionRow>
+              </Card>
+            </Section>
+          )}
+          {tab === "chats" && (
+            <Section
+              title="What other people see"
+              note="Each network can have its own value, in Rules by network. SMS and email have no such signals."
+            >
+              <Card>
+                <SwitchRow
+                  title="Tell people that you read their message"
+                  on={s.readReceipts}
+                  onChange={(readReceipts) => set({ readReceipts })}
+                />
+                <SwitchRow
+                  title="Show when you are typing"
+                  on={s.typingSignal}
+                  onChange={(typingSignal) => set({ typingSignal })}
+                />
+                <SwitchRow
+                  title="Show link previews"
+                  subtitle="Tutti opens the page of a link. It never opens a link of an email, or of a person that you never wrote to."
+                  on={!s.hideLinkPreviews}
+                  onChange={(on) => set({ hideLinkPreviews: !on })}
+                />
+              </Card>
+            </Section>
+          )}
+          {tab === "chats" && (
+            <Section title="Chat list">
+              <Card>
+                <SwitchRow
+                  title="Open the last chat at the start"
+                  on={s.openLastChat}
+                  onChange={(openLastChat) => set({ openLastChat })}
+                />
+                <OptionRow title="Filters" subtitle="Tabs above the chat list">
+                  <Button label="Edit" hint="Edit the filters" onPress={() => setSheet("views")} />
+                </OptionRow>
                 <OptionRow title="Sections" subtitle="Groups in the chat list">
                   <Button
                     label="Organize"
@@ -351,6 +432,12 @@ export function SettingsPage(props: {
                   subtitle="The list shows the networks in place of the last message"
                   on={s.hidePreviews}
                   onChange={(hidePreviews) => set({ hidePreviews })}
+                />
+                <SwitchRow
+                  title="Long message previews"
+                  subtitle="Two lines of the last message"
+                  on={s.longPreviews}
+                  onChange={(longPreviews) => set({ longPreviews })}
                 />
               </Card>
             </Section>
@@ -370,7 +457,13 @@ export function SettingsPage(props: {
           )}
           {tab === "assistant" && (
             <>
-              <Llm />
+              <Models />
+              <Calendars
+                read={s.assistant?.readCalendar ?? false}
+                onRead={(readCalendar) =>
+                  set({ assistant: { ...(s.assistant ?? create(AssistantSettingsSchema)), readCalendar } })
+                }
+              />
               <AssistantOptions settings={s} set={set} networks={props.networks} chats={props.chats} />
             </>
           )}
@@ -379,6 +472,7 @@ export function SettingsPage(props: {
           )}
           {tab === "privacy" && props.current.hasPassphrase && <Passkeys unlocked={props.current.unlocked} />}
           {tab === "advanced" && <AsText settings={s} />}
+          {tab === "advanced" && <Export locked={props.current.hasPassphrase && !props.current.unlocked} />}
         </Column>
         {tab === "look" && (
           <Column>
@@ -391,7 +485,15 @@ export function SettingsPage(props: {
       {sheet === "sections" && (
         <SectionsSheet chats={props.chats} networks={props.networks} onClose={() => setSheet(undefined)} />
       )}
-      {sheet && sheet !== "sections" && (
+      {sheet === "views" && (
+        <ViewsSheet
+          views={s.views}
+          chats={props.chats}
+          onChange={(views) => set({ views })}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+      {sheet && sheet !== "sections" && sheet !== "views" && (
         <ChatOptionsSheet
           title={sheet.title}
           chat={sheet}
@@ -417,6 +519,7 @@ function Look(props: { settings: Settings; set: Set }) {
               { label: phone ? "Device" : "Same as device", value: Theme.UNSPECIFIED },
               { label: "Light", value: Theme.LIGHT },
               { label: "Dark", value: Theme.DARK },
+              { label: "Black", value: Theme.BLACK },
             ]}
           />
         </OptionRow>
@@ -441,6 +544,23 @@ function Look(props: { settings: Settings; set: Set }) {
             ]}
           />
         </OptionRow>
+        <OptionRow title="Clock">
+          <Segments
+            value={s.clock}
+            onChange={(clock) => set({ clock })}
+            options={[
+              { label: phone ? "Device" : "Same as device", value: Clock.CLOCK_UNSPECIFIED },
+              { label: "24 h", value: Clock.CLOCK_24 },
+              { label: "12 h", value: Clock.CLOCK_12 },
+            ]}
+          />
+        </OptionRow>
+        <SwitchRow
+          title="High contrast"
+          subtitle="Stronger lines and clearer gray text"
+          on={s.highContrast}
+          onChange={(highContrast) => set({ highContrast })}
+        />
       </Card>
     </Section>
   );
@@ -641,6 +761,39 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: Set 
   );
 }
 
+/** One file with all the messages, the files, and the options. */
+function Export(props: { locked: boolean }) {
+  const { run, error, busy } = useAction();
+  const save = async () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await (await download("/export")).blob());
+    link.download = `tutti-${new Date().toISOString().slice(0, 10)}.zip`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  };
+  return (
+    <Section
+      title="Export everything"
+      note="A ZIP file with your messages, your files, and your options. The file has no protection, so keep it in a safe place."
+    >
+      <Card padded>
+        {props.locked && (
+          <T size={14} muted>
+            The hidden chats are not in the file. To include them, unlock them first.
+          </T>
+        )}
+        <Button
+          label={busy ? "Please wait" : "Export"}
+          hint="Export everything"
+          disabled={busy}
+          onPress={() => void run(save)}
+        />
+        <ErrorText text={error} />
+      </Card>
+    </Section>
+  );
+}
+
 /** All the options as text, to copy to another computer or to keep in a file. */
 function AsText(props: { settings: Settings }) {
   const saved = toJsonString(SettingsSchema, props.settings, { prettySpaces: 2, alwaysEmitImplicit: true });
@@ -792,56 +945,6 @@ function Passkeys(props: { unlocked: boolean }) {
           )}
           <ErrorText text={error} />
         </View>
-      </Card>
-    </Section>
-  );
-}
-
-function Llm() {
-  const { data, reload } = useLive("llm", [ChangeKind.READY], () => api.getLlmSettings({}));
-  const [url, setUrl] = useState<string>();
-  const [model, setModel] = useState<string>();
-  const [key, setKey] = useState("");
-  const [saved, setSaved] = useState(false);
-  const { run, error, busy } = useAction();
-  const baseUrl = url ?? data?.baseUrl ?? "";
-  const modelName = model ?? data?.model ?? "";
-  return (
-    <Section
-      title="Your LLM"
-      note="Use an endpoint with the OpenAI chat format. Tutti sends messages to it only when you ask for it, when you turn on a workflow, or when you permit the assistant."
-    >
-      <Card padded>
-        <Field
-          label="Endpoint"
-          placeholder="https://api.example.com/v1"
-          autoCapitalize="none"
-          value={baseUrl}
-          onChangeText={setUrl}
-        />
-        <Field label="Model" autoCapitalize="none" value={modelName} onChangeText={setModel} />
-        <Field
-          label="API key"
-          placeholder={
-            data?.hasApiKey ? "Saved. Enter a new key to change it." : "Optional for a local model"
-          }
-          secureTextEntry
-          value={key}
-          onChangeText={setKey}
-        />
-        <Button
-          label="Save AI settings"
-          disabled={busy || !baseUrl.trim() || !modelName.trim()}
-          onPress={() =>
-            void run(() => api.setLlmSettings({ baseUrl, model: modelName, apiKey: key })).then((ok) => {
-              setSaved(ok);
-              if (ok) setKey("");
-              void reload();
-            })
-          }
-        />
-        {saved && !error && <T size={14}>Saved.</T>}
-        <ErrorText text={error} />
       </Card>
     </Section>
   );

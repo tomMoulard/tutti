@@ -17,8 +17,12 @@ func Handler(h *Hub, fakes *FakeService, webDir string) http.Handler {
 	mux.Handle(tuttiv1connect.NewTuttiServiceHandler(h))
 	mux.HandleFunc("GET /files/{id}", h.serveFile)
 	mux.HandleFunc("POST /files", h.uploadFile)
+	mux.HandleFunc("GET /export", h.serveExport)
 	if fakes != nil {
 		mux.Handle(tuttiv1connect.NewFakeServiceHandler(fakes))
+		mux.HandleFunc("GET /fake/page", fakePage)
+		mux.HandleFunc("GET /fake/page.png", fakePagePicture)
+		mux.HandleFunc("GET /fake/calendar.ics", fakeCalendar)
 		mux.HandleFunc("POST /fake/llm/v1/chat/completions", FakeLLM)
 	}
 	if webDir != "" {

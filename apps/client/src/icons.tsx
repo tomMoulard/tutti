@@ -81,6 +81,12 @@ export const Clock = icon(
     <Path d="M10 6v4.2l2.8 1.6" />
   </>,
 );
+export const Globe = icon(
+  <>
+    <Circle cx={10} cy={10} r={7} />
+    <Path d="M3 10h14M10 3c4 4 4 10 0 14M10 3c-4 4-4 10 0 14" />
+  </>,
+);
 export const Close = path("M5 5l10 10M15 5L5 15");
 export const Copy = path("M5 3h6.5L15 6.5V17H5zM11.5 3v3.5H15");
 export const Down = path("M5 8l5 5 5-5");

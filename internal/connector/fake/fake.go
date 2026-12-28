@@ -32,6 +32,21 @@ type Sent struct {
 type Log struct {
 	mu   sync.Mutex
 	sent []Sent
+	// signals holds the receipts and the typing signals.
+	signals []string
+}
+
+func (l *Log) signal(network, kind, conversationID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.signals = append(l.signals, network+" "+kind+" "+conversationID)
+}
+
+// Signals returns the receipts and the typing signals that left.
+func (l *Log) Signals() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.signals...)
 }
 
 func (l *Log) add(s Sent) {
@@ -88,12 +103,12 @@ func New(id string, caps connector.Capabilities, log *Log, answerAfter time.Dura
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true},
+		"whatsapp": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true},
 		"sms":      {Calls: true},
-		"telegram": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true},
+		"telegram": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true},
 		"email":    {Files: true, Replies: true, Threads: true},
-		"slack":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true},
-		"teams":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true},
+		"slack":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true},
+		"teams":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true},
 	}
 	var out []*Network
 	for _, n := range core.Networks {
@@ -226,6 +241,34 @@ func (n *Network) React(_ context.Context, r connector.Reaction) error {
 		ConversationID: r.ConversationID, ExternalID: r.ExternalID, Emoji: r.Emoji, Removed: r.Remove, At: time.Now(),
 	}
 	return nil
+}
+
+// MarkRead implements connector.Connector.
+func (n *Network) MarkRead(_ context.Context, conversationID, _ string) error {
+	if !n.caps.Receipts {
+		return connector.ErrUnsupported
+	}
+	n.log.signal(n.id, "read", conversationID)
+	return nil
+}
+
+// Typing implements connector.Connector.
+func (n *Network) Typing(_ context.Context, conversationID string) error {
+	if !n.caps.Typing {
+		return connector.ErrUnsupported
+	}
+	n.log.signal(n.id, "typing", conversationID)
+	return nil
+}
+
+// ReceiveTyping simulates a person who writes. An empty groupID means the
+// direct conversation.
+func (n *Network) ReceiveTyping(address, groupID string) {
+	conversationID := groupID
+	if conversationID == "" {
+		conversationID = directID(address)
+	}
+	n.events <- connector.Typing{ConversationID: conversationID, From: n.contact(address)}
 }
 
 func (n *Network) contact(address string) connector.Contact {

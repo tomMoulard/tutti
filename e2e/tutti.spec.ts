@@ -213,11 +213,15 @@ test("a message can leave later, and can change before that", async ({ page, hub
 
 test("the LLM analyzes a chat and writes a message that waits for approval", async ({ page, hub }) => {
   await openSettings(page, "Assistant");
+  await button(page, "Add a different model").click();
+  await page.getByLabel("Name", { exact: true }).fill("Fake");
   await page.getByLabel("Endpoint").fill(`${hub.url}/fake/llm/v1`);
-  await page.getByLabel("Model").fill("fake");
-  await page.getByLabel("API key").fill("sk-test");
-  await button(page, "Save AI settings").click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await page.getByLabel("Model", { exact: true }).fill("fake");
+  await page.getByLabel("API key").fill("sk-0123456789-7Q2A");
+  await button(page, "Save and test").click();
+  await expect(page.getByText(/^Saved\. The model answers: Fake/)).toBeVisible();
+  await button(page, "Save the model").click();
+  await expect(page.getByText("fake. Your key ends in 7Q2A.")).toBeVisible();
   await button(page, "Chats").click();
 
   await page.getByRole("button", { name: /^Bob Chen/ }).click();

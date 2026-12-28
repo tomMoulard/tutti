@@ -10,6 +10,29 @@ import (
 	"time"
 )
 
+const addCalendar = `-- name: AddCalendar :exec
+INSERT INTO calendar (id, owner_id, name, host, sealed_url) VALUES ($1, $2, $3, $4, $5)
+`
+
+type AddCalendarParams struct {
+	ID        string
+	OwnerID   string
+	Name      string
+	Host      string
+	SealedUrl []byte
+}
+
+func (q *Queries) AddCalendar(ctx context.Context, arg AddCalendarParams) error {
+	_, err := q.db.Exec(ctx, addCalendar,
+		arg.ID,
+		arg.OwnerID,
+		arg.Name,
+		arg.Host,
+		arg.SealedUrl,
+	)
+	return err
+}
+
 const clearAssistantMessages = `-- name: ClearAssistantMessages :exec
 DELETE FROM assistant_message WHERE owner_id = $1
 `
@@ -150,6 +173,40 @@ func (q *Queries) DecideRun(ctx context.Context, arg DecideRunParams) (WorkflowR
 	return i, err
 }
 
+const deleteCalendar = `-- name: DeleteCalendar :execrows
+DELETE FROM calendar WHERE owner_id = $1 AND id = $2
+`
+
+type DeleteCalendarParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) DeleteCalendar(ctx context.Context, arg DeleteCalendarParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteCalendar, arg.OwnerID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteModel = `-- name: DeleteModel :execrows
+DELETE FROM llm_model WHERE owner_id = $1 AND id = $2
+`
+
+type DeleteModelParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) DeleteModel(ctx context.Context, arg DeleteModelParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteModel, arg.OwnerID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteWorkflow = `-- name: DeleteWorkflow :execrows
 DELETE FROM workflow WHERE owner_id = $1 AND id = $2
 `
@@ -167,18 +224,28 @@ func (q *Queries) DeleteWorkflow(ctx context.Context, arg DeleteWorkflowParams) 
 	return result.RowsAffected(), nil
 }
 
-const getLlmSettings = `-- name: GetLlmSettings :one
-SELECT owner_id, base_url, model, sealed_key FROM llm_settings WHERE owner_id = $1
+const getModel = `-- name: GetModel :one
+SELECT id, owner_id, name, base_url, model, sealed_key, key_end, in_use FROM llm_model WHERE owner_id = $1 AND (id = $2 OR ($2 = '' AND in_use))
 `
 
-func (q *Queries) GetLlmSettings(ctx context.Context, ownerID string) (LlmSetting, error) {
-	row := q.db.QueryRow(ctx, getLlmSettings, ownerID)
-	var i LlmSetting
+type GetModelParams struct {
+	OwnerID string
+	ID      string
+}
+
+// An empty ID gives the model in use.
+func (q *Queries) GetModel(ctx context.Context, arg GetModelParams) (LlmModel, error) {
+	row := q.db.QueryRow(ctx, getModel, arg.OwnerID, arg.ID)
+	var i LlmModel
 	err := row.Scan(
+		&i.ID,
 		&i.OwnerID,
+		&i.Name,
 		&i.BaseUrl,
 		&i.Model,
 		&i.SealedKey,
+		&i.KeyEnd,
+		&i.InUse,
 	)
 	return i, err
 }
@@ -267,6 +334,69 @@ func (q *Queries) ListAssistantMessages(ctx context.Context, ownerID string) ([]
 			&i.Body,
 			&i.WorkflowID,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCalendars = `-- name: ListCalendars :many
+SELECT id, owner_id, name, host, sealed_url FROM calendar WHERE owner_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListCalendars(ctx context.Context, ownerID string) ([]Calendar, error) {
+	rows, err := q.db.Query(ctx, listCalendars, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Calendar{}
+	for rows.Next() {
+		var i Calendar
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.Host,
+			&i.SealedUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listModels = `-- name: ListModels :many
+SELECT id, owner_id, name, base_url, model, sealed_key, key_end, in_use FROM llm_model WHERE owner_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListModels(ctx context.Context, ownerID string) ([]LlmModel, error) {
+	rows, err := q.db.Query(ctx, listModels, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LlmModel{}
+	for rows.Next() {
+		var i LlmModel
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.BaseUrl,
+			&i.Model,
+			&i.SealedKey,
+			&i.KeyEnd,
+			&i.InUse,
 		); err != nil {
 			return nil, err
 		}
@@ -505,6 +635,37 @@ func (q *Queries) LockDueWorkflow(ctx context.Context, id string) (Workflow, err
 	return i, err
 }
 
+const saveModel = `-- name: SaveModel :exec
+INSERT INTO llm_model (id, owner_id, name, base_url, model, sealed_key, key_end, in_use)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NOT EXISTS (SELECT 1 FROM llm_model m WHERE m.owner_id = $2 AND m.in_use))
+ON CONFLICT (id) DO UPDATE
+SET name = excluded.name, base_url = excluded.base_url, model = excluded.model,
+    sealed_key = excluded.sealed_key, key_end = excluded.key_end
+`
+
+type SaveModelParams struct {
+	ID        string
+	OwnerID   string
+	Name      string
+	BaseUrl   string
+	Model     string
+	SealedKey []byte
+	KeyEnd    string
+}
+
+func (q *Queries) SaveModel(ctx context.Context, arg SaveModelParams) error {
+	_, err := q.db.Exec(ctx, saveModel,
+		arg.ID,
+		arg.OwnerID,
+		arg.Name,
+		arg.BaseUrl,
+		arg.Model,
+		arg.SealedKey,
+		arg.KeyEnd,
+	)
+	return err
+}
+
 const saveWorkflow = `-- name: SaveWorkflow :execrows
 INSERT INTO workflow (id, owner_id, name, person_id, team_id, network, instructions,
                       min_interval_sec, max_interval_sec, window_start_minute, window_end_minute,
@@ -564,29 +725,6 @@ func (q *Queries) SaveWorkflow(ctx context.Context, arg SaveWorkflowParams) (int
 	return result.RowsAffected(), nil
 }
 
-const setLlmSettings = `-- name: SetLlmSettings :exec
-INSERT INTO llm_settings (owner_id, base_url, model, sealed_key) VALUES ($1, $2, $3, $4)
-ON CONFLICT (owner_id) DO UPDATE
-SET base_url = excluded.base_url, model = excluded.model, sealed_key = excluded.sealed_key
-`
-
-type SetLlmSettingsParams struct {
-	OwnerID   string
-	BaseUrl   string
-	Model     string
-	SealedKey []byte
-}
-
-func (q *Queries) SetLlmSettings(ctx context.Context, arg SetLlmSettingsParams) error {
-	_, err := q.db.Exec(ctx, setLlmSettings,
-		arg.OwnerID,
-		arg.BaseUrl,
-		arg.Model,
-		arg.SealedKey,
-	)
-	return err
-}
-
 const setNextRun = `-- name: SetNextRun :exec
 UPDATE workflow SET next_run_at = $2 WHERE id = $1
 `
@@ -615,6 +753,15 @@ func (q *Queries) SetRunSteps(ctx context.Context, arg SetRunStepsParams) error 
 	return err
 }
 
+const stopModel = `-- name: StopModel :exec
+UPDATE llm_model SET in_use = false WHERE owner_id = $1 AND in_use
+`
+
+func (q *Queries) StopModel(ctx context.Context, ownerID string) error {
+	_, err := q.db.Exec(ctx, stopModel, ownerID)
+	return err
+}
+
 const stopWorkflows = `-- name: StopWorkflows :exec
 UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND enabled
 `
@@ -622,4 +769,21 @@ UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND 
 func (q *Queries) StopWorkflows(ctx context.Context, ownerID string) error {
 	_, err := q.db.Exec(ctx, stopWorkflows, ownerID)
 	return err
+}
+
+const useModel = `-- name: UseModel :execrows
+UPDATE llm_model SET in_use = true WHERE owner_id = $1 AND id = $2
+`
+
+type UseModelParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) UseModel(ctx context.Context, arg UseModelParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useModel, arg.OwnerID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

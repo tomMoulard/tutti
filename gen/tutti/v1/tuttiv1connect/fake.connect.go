@@ -50,6 +50,14 @@ const (
 	FakeServiceSetBehaviorProcedure = "/tutti.v1.FakeService/SetBehavior"
 	// FakeServiceListSentProcedure is the fully-qualified name of the FakeService's ListSent RPC.
 	FakeServiceListSentProcedure = "/tutti.v1.FakeService/ListSent"
+	// FakeServiceReadReceivedProcedure is the fully-qualified name of the FakeService's ReadReceived
+	// RPC.
+	FakeServiceReadReceivedProcedure = "/tutti.v1.FakeService/ReadReceived"
+	// FakeServiceTypeReceivedProcedure is the fully-qualified name of the FakeService's TypeReceived
+	// RPC.
+	FakeServiceTypeReceivedProcedure = "/tutti.v1.FakeService/TypeReceived"
+	// FakeServiceListSignalsProcedure is the fully-qualified name of the FakeService's ListSignals RPC.
+	FakeServiceListSignalsProcedure = "/tutti.v1.FakeService/ListSignals"
 	// FakeServiceMissCallProcedure is the fully-qualified name of the FakeService's MissCall RPC.
 	FakeServiceMissCallProcedure = "/tutti.v1.FakeService/MissCall"
 	// FakeServiceReceiveCallProcedure is the fully-qualified name of the FakeService's ReceiveCall RPC.
@@ -69,6 +77,12 @@ type FakeServiceClient interface {
 	SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error)
 	// ListSent returns what really left on a network, oldest first.
 	ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error)
+	// ReadReceived simulates a person who reads your messages, up to one message.
+	ReadReceived(context.Context, *v1.ReadReceivedRequest) (*v1.ReadReceivedResponse, error)
+	// TypeReceived simulates a person who writes to you.
+	TypeReceived(context.Context, *v1.TypeReceivedRequest) (*v1.TypeReceivedResponse, error)
+	// ListSignals returns the receipts and the typing signals that left.
+	ListSignals(context.Context, *v1.ListSignalsRequest) (*v1.ListSignalsResponse, error)
 	// MissCall ends an incoming call before the answer.
 	MissCall(context.Context, *v1.MissCallRequest) (*v1.MissCallResponse, error)
 	ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error)
@@ -127,6 +141,24 @@ func NewFakeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(fakeServiceMethods.ByName("ListSent")),
 			connect.WithClientOptions(opts...),
 		),
+		readReceived: connect.NewClient[v1.ReadReceivedRequest, v1.ReadReceivedResponse](
+			httpClient,
+			baseURL+FakeServiceReadReceivedProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("ReadReceived")),
+			connect.WithClientOptions(opts...),
+		),
+		typeReceived: connect.NewClient[v1.TypeReceivedRequest, v1.TypeReceivedResponse](
+			httpClient,
+			baseURL+FakeServiceTypeReceivedProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("TypeReceived")),
+			connect.WithClientOptions(opts...),
+		),
+		listSignals: connect.NewClient[v1.ListSignalsRequest, v1.ListSignalsResponse](
+			httpClient,
+			baseURL+FakeServiceListSignalsProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("ListSignals")),
+			connect.WithClientOptions(opts...),
+		),
 		missCall: connect.NewClient[v1.MissCallRequest, v1.MissCallResponse](
 			httpClient,
 			baseURL+FakeServiceMissCallProcedure,
@@ -151,6 +183,9 @@ type fakeServiceClient struct {
 	reactReceived  *connect.Client[v1.ReactReceivedRequest, v1.ReactReceivedResponse]
 	setBehavior    *connect.Client[v1.SetBehaviorRequest, v1.SetBehaviorResponse]
 	listSent       *connect.Client[v1.ListSentRequest, v1.ListSentResponse]
+	readReceived   *connect.Client[v1.ReadReceivedRequest, v1.ReadReceivedResponse]
+	typeReceived   *connect.Client[v1.TypeReceivedRequest, v1.TypeReceivedResponse]
+	listSignals    *connect.Client[v1.ListSignalsRequest, v1.ListSignalsResponse]
 	missCall       *connect.Client[v1.MissCallRequest, v1.MissCallResponse]
 	receiveCall    *connect.Client[v1.ReceiveCallRequest, v1.ReceiveCallResponse]
 }
@@ -218,6 +253,33 @@ func (c *fakeServiceClient) ListSent(ctx context.Context, req *v1.ListSentReques
 	return nil, err
 }
 
+// ReadReceived calls tutti.v1.FakeService.ReadReceived.
+func (c *fakeServiceClient) ReadReceived(ctx context.Context, req *v1.ReadReceivedRequest) (*v1.ReadReceivedResponse, error) {
+	response, err := c.readReceived.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// TypeReceived calls tutti.v1.FakeService.TypeReceived.
+func (c *fakeServiceClient) TypeReceived(ctx context.Context, req *v1.TypeReceivedRequest) (*v1.TypeReceivedResponse, error) {
+	response, err := c.typeReceived.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListSignals calls tutti.v1.FakeService.ListSignals.
+func (c *fakeServiceClient) ListSignals(ctx context.Context, req *v1.ListSignalsRequest) (*v1.ListSignalsResponse, error) {
+	response, err := c.listSignals.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // MissCall calls tutti.v1.FakeService.MissCall.
 func (c *fakeServiceClient) MissCall(ctx context.Context, req *v1.MissCallRequest) (*v1.MissCallResponse, error) {
 	response, err := c.missCall.CallUnary(ctx, connect.NewRequest(req))
@@ -249,6 +311,12 @@ type FakeServiceHandler interface {
 	SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error)
 	// ListSent returns what really left on a network, oldest first.
 	ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error)
+	// ReadReceived simulates a person who reads your messages, up to one message.
+	ReadReceived(context.Context, *v1.ReadReceivedRequest) (*v1.ReadReceivedResponse, error)
+	// TypeReceived simulates a person who writes to you.
+	TypeReceived(context.Context, *v1.TypeReceivedRequest) (*v1.TypeReceivedResponse, error)
+	// ListSignals returns the receipts and the typing signals that left.
+	ListSignals(context.Context, *v1.ListSignalsRequest) (*v1.ListSignalsResponse, error)
 	// MissCall ends an incoming call before the answer.
 	MissCall(context.Context, *v1.MissCallRequest) (*v1.MissCallResponse, error)
 	ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error)
@@ -303,6 +371,24 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(fakeServiceMethods.ByName("ListSent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	fakeServiceReadReceivedHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceReadReceivedProcedure,
+		svc.ReadReceived,
+		connect.WithSchema(fakeServiceMethods.ByName("ReadReceived")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fakeServiceTypeReceivedHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceTypeReceivedProcedure,
+		svc.TypeReceived,
+		connect.WithSchema(fakeServiceMethods.ByName("TypeReceived")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fakeServiceListSignalsHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceListSignalsProcedure,
+		svc.ListSignals,
+		connect.WithSchema(fakeServiceMethods.ByName("ListSignals")),
+		connect.WithHandlerOptions(opts...),
+	)
 	fakeServiceMissCallHandler := connect.NewUnaryHandlerSimple(
 		FakeServiceMissCallProcedure,
 		svc.MissCall,
@@ -331,6 +417,12 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 			fakeServiceSetBehaviorHandler.ServeHTTP(w, r)
 		case FakeServiceListSentProcedure:
 			fakeServiceListSentHandler.ServeHTTP(w, r)
+		case FakeServiceReadReceivedProcedure:
+			fakeServiceReadReceivedHandler.ServeHTTP(w, r)
+		case FakeServiceTypeReceivedProcedure:
+			fakeServiceTypeReceivedHandler.ServeHTTP(w, r)
+		case FakeServiceListSignalsProcedure:
+			fakeServiceListSignalsHandler.ServeHTTP(w, r)
 		case FakeServiceMissCallProcedure:
 			fakeServiceMissCallHandler.ServeHTTP(w, r)
 		case FakeServiceReceiveCallProcedure:
@@ -370,6 +462,18 @@ func (UnimplementedFakeServiceHandler) SetBehavior(context.Context, *v1.SetBehav
 
 func (UnimplementedFakeServiceHandler) ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.ListSent is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) ReadReceived(context.Context, *v1.ReadReceivedRequest) (*v1.ReadReceivedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.ReadReceived is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) TypeReceived(context.Context, *v1.TypeReceivedRequest) (*v1.TypeReceivedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.TypeReceived is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) ListSignals(context.Context, *v1.ListSignalsRequest) (*v1.ListSignalsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.ListSignals is not implemented"))
 }
 
 func (UnimplementedFakeServiceHandler) MissCall(context.Context, *v1.MissCallRequest) (*v1.MissCallResponse, error) {

@@ -11,12 +11,14 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Hidden chats with a face, a fingerprint, or a PIN | Done in the browser, with a passkey. The phone apps come in milestone 4. |
 | Notifications, sounds, quiet hours, mute a chat | Done while Tutti is open. Push notifications come in milestone 4. |
 | Photos, files, voice messages, reactions, replies | Done, on each network that has them |
-| Read receipts, last seen, online status | With each connector, from milestone 2 |
+| Read receipts, typing signal | Done, on each network that has them. Off at the start. |
+| Link previews, export of the chats | Done |
+| Last seen, online status | With each connector, from milestone 2 |
 | Disappearing messages, blocked people | With each connector, from milestone 2 |
 | Profile photo, name, and status text | With each connector, from milestone 2 |
 | Linked devices and login | When the hub leaves this computer |
 | Automatic media download, storage use | Not planned yet. Tutti downloads a file when you open it. |
-| Wallpaper, starred messages, chat export, language | Not planned yet |
+| Wallpaper, starred messages, language of the app | Not planned yet |
 
 ## More than WhatsApp
 
@@ -32,7 +34,15 @@ Tutti also has these options for people who use it all day:
 | Sections with a name in the chat list | None |
 | A banner and a sound for each kind of event | See the Notifications page |
 | Words that always tell you | None |
-| Different values for one network: undo send, quiet hours, assistant, language of the answers | Same as everywhere |
+| Filters: tabs above the chat list, each with a rule such as `unread network:slack not:muted` | None |
+| Remind me: a message comes back in the activity at a later time | |
+| Translate a message with the model | Into English |
+| More than one model, and a model for each workflow | None |
+| A calendar, for quiet hours, workflows, and the assistant | None |
+| Black theme, high contrast, 24-hour or 12-hour clock | Off, same as the device |
+| Two lines of the last message, open the last chat at the start, `:)` into an emoji | Off |
+| Speed of a voice message | 1x |
+| Different values for one network: read receipts, typing signal, undo send, quiet hours, assistant, language of the answers | Same as everywhere |
 | Different values for one person: network of the reply, assistant, always tell me | Same as everywhere |
 | What the assistant can do: off, draft, ask me, on its own | Off |
 | Swipe on the message field to change the network | Off |

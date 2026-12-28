@@ -29,6 +29,7 @@ func (h *Hub) ListNetworks(context.Context, *tuttiv1.ListNetworksRequest) (*tutt
 		res.Networks = append(res.Networks, &tuttiv1.Network{
 			Id: id, Label: core.Label(id), CanCreateGroup: caps.Groups, CanCall: caps.Calls, Work: info.Work,
 			CanSendFiles: caps.Files, CanReact: caps.Reactions, HasThreads: caps.Threads,
+			HasReceipts: caps.Receipts, HasTyping: caps.Typing,
 		})
 	}
 	return res, nil

@@ -52,6 +52,7 @@ type Connector struct {
 	channels  map[int64]*tg.Channel
 	members   map[int64][]connector.Contact
 	places    map[int]string      // The conversation of a message, because a deletion does not tell it.
+	numbers   map[string][]int    // The messages of a conversation, because a receipt can name a different one.
 	reactions map[string][]string // The last known reactions of a message: "person emoji".
 }
 
@@ -85,7 +86,7 @@ func New(l Login) *Connector {
 func newConnector(d dial) *Connector {
 	return &Connector{
 		dial: d, users: map[int64]*tg.User{}, chats: map[int64]*tg.Chat{}, channels: map[int64]*tg.Channel{},
-		members: map[int64][]connector.Contact{}, places: map[int]string{}, reactions: map[string][]string{},
+		members: map[int64][]connector.Contact{}, places: map[int]string{}, numbers: map[string][]int{}, reactions: map[string][]string{},
 	}
 }
 
@@ -95,7 +96,7 @@ func (*Connector) Network() string { return "telegram" }
 // Capabilities implements connector.Connector. The calls of Telegram need a
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true}
+	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true}
 }
 
 // PlaceCall implements connector.Connector.
@@ -230,9 +231,7 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 	if id == 0 {
 		return "", nil // Telegram accepted the message, but its number is unknown.
 	}
-	c.mu.Lock()
-	c.places[id] = m.ConversationID
-	c.mu.Unlock()
+	c.place(id, m.ConversationID)
 	return strconv.Itoa(id), nil
 }
 
@@ -489,10 +488,73 @@ func (c *Connector) received(ctx context.Context, m *tg.Message) (e connector.Me
 	} else if e.Body == "" {
 		e.Body = "[This message is only in Telegram]"
 	}
-	c.mu.Lock()
-	c.places[m.ID] = conv.ID
-	c.mu.Unlock()
+	c.place(m.ID, conv.ID)
 	return e, true
+}
+
+func (c *Connector) place(id int, conv string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.places[id] = conv
+	if list := c.numbers[conv]; !slices.Contains(list, id) {
+		c.numbers[conv] = append(list, id)
+	}
+}
+
+// read reports that a person read a conversation. Telegram gives the number of
+// the last message, which can be a message that Tutti does not have.
+func (c *Connector) read(ctx context.Context, sink connector.Sink, conv string, last int, byOwner bool) error {
+	c.mu.Lock()
+	id := 0
+	for _, n := range c.numbers[conv] {
+		if n <= last {
+			id = max(id, n)
+		}
+	}
+	c.mu.Unlock()
+	if id == 0 {
+		return nil
+	}
+	return deliver(ctx, sink, connector.MessagesRead{ConversationID: conv, ExternalID: strconv.Itoa(id), ByOwner: byOwner, At: time.Now()})
+}
+
+// MarkRead implements connector.Connector. Telegram also marks the messages as
+// read in the other apps of the owner.
+func (c *Connector) MarkRead(ctx context.Context, conversationID, externalID string) error {
+	api, err := c.client(ctx)
+	if err != nil {
+		return err
+	}
+	peer, err := c.peer(conversationID)
+	if err != nil {
+		return err
+	}
+	last, err := strconv.Atoi(externalID)
+	if err != nil {
+		return fmt.Errorf("unknown message %q", externalID)
+	}
+	if ch, ok := peer.(*tg.InputPeerChannel); ok {
+		_, err = api.ChannelsReadHistory(ctx, &tg.ChannelsReadHistoryRequest{
+			Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash}, MaxID: last,
+		})
+		return err
+	}
+	_, err = api.MessagesReadHistory(ctx, &tg.MessagesReadHistoryRequest{Peer: peer, MaxID: last})
+	return err
+}
+
+// Typing implements connector.Connector.
+func (c *Connector) Typing(ctx context.Context, conversationID string) error {
+	api, err := c.client(ctx)
+	if err != nil {
+		return err
+	}
+	peer, err := c.peer(conversationID)
+	if err != nil {
+		return err
+	}
+	_, err = api.MessagesSetTyping(ctx, &tg.MessagesSetTypingRequest{Peer: peer, Action: &tg.SendMessageTypingAction{}})
+	return err
 }
 
 // remote is the place of a file. The key of a file changes after some hours,
@@ -733,6 +795,9 @@ func (c *Connector) readHistory(ctx context.Context, api *tg.Client, sink connec
 				}
 			}
 		}
+		if err := c.read(ctx, sink, conversationID(d.Peer), d.ReadOutboxMaxID, false); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -822,6 +887,39 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 	})
 	d.OnDeleteChannelMessages(func(ctx context.Context, _ tg.Entities, u *tg.UpdateDeleteChannelMessages) error {
 		return remove(ctx, channelPrefix+strconv.FormatInt(u.ChannelID, 10), u.Messages)
+	})
+	d.OnReadHistoryOutbox(func(ctx context.Context, _ tg.Entities, u *tg.UpdateReadHistoryOutbox) error {
+		return c.read(ctx, sink, conversationID(u.Peer), u.MaxID, false)
+	})
+	d.OnReadChannelOutbox(func(ctx context.Context, _ tg.Entities, u *tg.UpdateReadChannelOutbox) error {
+		return c.read(ctx, sink, channelPrefix+strconv.FormatInt(u.ChannelID, 10), u.MaxID, false)
+	})
+	d.OnReadHistoryInbox(func(ctx context.Context, _ tg.Entities, u *tg.UpdateReadHistoryInbox) error {
+		return c.read(ctx, sink, conversationID(u.Peer), u.MaxID, true)
+	})
+	d.OnReadChannelInbox(func(ctx context.Context, _ tg.Entities, u *tg.UpdateReadChannelInbox) error {
+		return c.read(ctx, sink, channelPrefix+strconv.FormatInt(u.ChannelID, 10), u.MaxID, true)
+	})
+	typing := func(ctx context.Context, e tg.Entities, conv string, from tg.PeerClass, action tg.SendMessageActionClass) error {
+		entities(e)
+		if _, ok := action.(*tg.SendMessageTypingAction); !ok {
+			return nil
+		}
+		person := c.user(from)
+		if person == nil {
+			return nil
+		}
+		return sink(ctx, connector.Typing{ConversationID: conv, From: *person})
+	}
+	d.OnUserTyping(func(ctx context.Context, e tg.Entities, u *tg.UpdateUserTyping) error {
+		from := &tg.PeerUser{UserID: u.UserID}
+		return typing(ctx, e, conversationID(from), from, u.Action)
+	})
+	d.OnChatUserTyping(func(ctx context.Context, e tg.Entities, u *tg.UpdateChatUserTyping) error {
+		return typing(ctx, e, chatPrefix+strconv.FormatInt(u.ChatID, 10), u.FromID, u.Action)
+	})
+	d.OnChannelUserTyping(func(ctx context.Context, e tg.Entities, u *tg.UpdateChannelUserTyping) error {
+		return typing(ctx, e, channelPrefix+strconv.FormatInt(u.ChannelID, 10), u.FromID, u.Action)
 	})
 	d.OnMessageReactions(func(ctx context.Context, e tg.Entities, u *tg.UpdateMessageReactions) error {
 		entities(e)

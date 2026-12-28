@@ -557,6 +557,7 @@ export function OptionRow(props: {
         minHeight: 60,
         flexDirection: "row",
         flexWrap: "wrap",
+        alignContent: "center",
         alignItems: "center",
         columnGap: 12,
         rowGap: 8,

@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { TextSize } from "./gen/tutti/v1/tutti_pb";
+import { TextSize, Theme as Wanted } from "./gen/tutti/v1/tutti_pb";
 
 // The interface is black, white, and gray. Two colors have one meaning each:
 // `signal` marks where the next message goes, and `danger` marks an error or
@@ -58,17 +58,49 @@ const dark: typeof light = {
   shadow: "#00000080",
 };
 
+/** Black saves power on an OLED screen. */
+const black: typeof light = {
+  ...dark,
+  panel: "#000000",
+  surface: "#000000",
+  soft: "#1C1D1F",
+  hover: "#151617",
+  selected: "#26272A",
+};
+
+/** Stronger lines and stronger gray text. */
+const contrast = (t: typeof light): Partial<typeof light> =>
+  t.dark
+    ? {
+        muted: "#D6D7D9",
+        line: "#6B6D72",
+        edge: "#96989D",
+        strong: "#B4B6BA",
+        ink: "#FFFFFF",
+        danger: "#FFB3AC",
+      }
+    : {
+        muted: "#3A3C40",
+        line: "#9A9B9D",
+        edge: "#6B6D70",
+        strong: "#4C4E52",
+        ink: "#000000",
+        danger: "#8A1610",
+      };
+
 /** The icon on `signal`, in both themes. */
 export const onSignal = "#18191B";
 
 export type Theme = typeof light & { scale: number };
 
-export function makeTheme(isDark: boolean, size: TextSize): Theme {
+export function makeTheme(wanted: Wanted, deviceIsDark: boolean, size: TextSize, high = false): Theme {
+  const isDark = wanted === Wanted.UNSPECIFIED ? deviceIsDark : wanted !== Wanted.LIGHT;
+  const colors = wanted === Wanted.BLACK ? black : isDark ? dark : light;
   const scale = size === TextSize.SMALL ? 0.9 : size === TextSize.LARGE ? 1.2 : 1;
-  return { ...(isDark ? dark : light), scale };
+  return { ...colors, ...(high ? contrast(colors) : {}), scale };
 }
 
-export const ThemeContext = createContext<Theme>(makeTheme(false, TextSize.UNSPECIFIED));
+export const ThemeContext = createContext<Theme>(makeTheme(Wanted.LIGHT, false, TextSize.UNSPECIFIED));
 export const useTheme = () => useContext(ThemeContext);
 
 /** The font has one file for each weight, so a weight is a font family. */

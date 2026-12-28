@@ -197,12 +197,25 @@ func checkQuiet(q *tuttiv1.QuietHours) error {
 func knownLevel(l tuttiv1.AssistantLevel) bool { return tuttiv1.AssistantLevel_name[int32(l)] != "" }
 
 // checkSettings refuses values that the other parts of the hub cannot use.
+const maxViews = 20
+
 func checkSettings(s *tuttiv1.Settings) error {
 	if s.UndoSendSeconds < 0 || s.UndoSendSeconds > maxUndoSeconds {
 		return invalid("the time to undo must be 0 to %d seconds", maxUndoSeconds)
 	}
 	if _, err := time.LoadLocation(s.TimeZone); err != nil {
 		return invalid("unknown time zone %q", s.TimeZone)
+	}
+	if len(s.Views) > maxViews {
+		return invalid("there are more than %d filters", maxViews)
+	}
+	for _, v := range s.Views {
+		if strings.TrimSpace(v.Name) == "" || len(v.Name) > 60 || strings.TrimSpace(v.Query) == "" || len(v.Query) > 300 {
+			return invalid("a filter needs a short name and a rule")
+		}
+	}
+	if len(s.Language) > 50 {
+		return invalid("the name of the language is too long")
 	}
 	n := s.Notifications
 	if err := checkQuiet(n.GetQuiet()); err != nil {

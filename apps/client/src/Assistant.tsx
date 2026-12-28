@@ -5,6 +5,7 @@ import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Chat, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
 import { Bot, Send, Settings as SettingsIcon } from "./icons";
 import { Separator } from "./Messages";
+import { useModels } from "./Models";
 import { chatKey, usePrefs } from "./prefs";
 import { fonts, useTheme } from "./theme";
 import { day, time } from "./time";
@@ -29,7 +30,7 @@ export function AssistantPage(props: {
   const t = useTheme();
   const { enterIsSend, assistantOn } = usePrefs();
   const { data, error } = useLive("assistant", [ChangeKind.ASSISTANT], () => api.listAssistantMessages({}));
-  const { data: llm } = useLive("llm", [ChangeKind.READY], () => api.getLlmSettings({}));
+  const { inUse: ready } = useModels();
   const { data: workflows } = useWorkflows();
   const [text, setText] = useState("");
   const { run, error: askError, busy } = useAction();
@@ -48,7 +49,6 @@ export function AssistantPage(props: {
       if (!ok) setText((now) => now || body); // The user does not write it again.
     });
   };
-  const ready = llm?.baseUrl && llm.model;
   return (
     <View style={{ flex: 1 }}>
       <Header title="Assistant" subtitle="Reads the chats that you permit" onBack={props.onBack}>
@@ -78,7 +78,7 @@ export function AssistantPage(props: {
                 <T muted style={{ textAlign: "center", maxWidth: 420 }}>
                   {ready
                     ? "Select what the assistant can read. It is off until you permit it."
-                    : "The assistant needs an LLM. Enter its address and its key in the settings."}
+                    : "The assistant needs a model. Add one in the settings."}
                 </T>
                 <Button kind="solid" label="Open the settings" onPress={props.onSettings} />
               </>

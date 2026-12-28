@@ -123,3 +123,27 @@ WHERE a.owner_id = @owner_id AND a.unread AND a.kind IN ('reaction', 'call') AND
         LEFT JOIN identity i ON i.id = c.identity_id
         WHERE m.team_id = ANY (@team_ids::text[]) OR (m.team_id IS NULL AND i.person_id = @person_id))
     OR a.call_id IN (SELECT k.id FROM call k JOIN identity i ON i.id = k.identity_id WHERE i.person_id = @person_id));
+
+-- name: GetLinkPreview :one
+-- An old page is loaded again.
+SELECT * FROM link_preview WHERE url = $1 AND created_at > now() - CASE WHEN title = '' THEN interval '1 day' ELSE interval '30 days' END;
+
+-- name: SaveLinkPreview :exec
+INSERT INTO link_preview (url, title, description, image, image_type) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (url) DO UPDATE SET title = excluded.title, description = excluded.description,
+    image = excluded.image, image_type = excluded.image_type, created_at = now();
+
+-- name: SetReminder :exec
+UPDATE message SET remind_at = sqlc.narg('at')::timestamptz WHERE owner_id = @owner_id AND id = @id;
+
+-- name: EndReminder :execrows
+-- A reminder that the user changed has a different time, and its own job.
+UPDATE message SET remind_at = NULL WHERE owner_id = $1 AND id = $2 AND remind_at = @at::timestamptz;
+
+-- name: ListExportMessages :many
+SELECT m.id, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(i.person_id, '')::text AS person_id
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = @owner_id AND m.id > @after_id AND NOT coalesce(m.team_id, i.person_id, '') = ANY (@hidden::text[])
+ORDER BY m.id LIMIT 500;

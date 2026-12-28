@@ -32,6 +32,11 @@ type Capabilities struct {
 	Replies bool
 	// Threads tells that the replies to a message are apart from the chat.
 	Threads bool
+	// Receipts tells that MarkRead works, and that the network tells when a
+	// person read a message.
+	Receipts bool
+	// Typing tells that Typing works.
+	Typing bool
 }
 
 // File is a file of a message.
@@ -96,6 +101,14 @@ type Connector interface {
 	// React adds or removes a reaction. The network can echo it as an event.
 	React(ctx context.Context, r Reaction) error
 
+	// MarkRead tells the network that the owner read a conversation, up to a
+	// message. The other people can see it.
+	MarkRead(ctx context.Context, conversationID, externalID string) error
+
+	// Typing tells the other people that the owner writes now. The network
+	// forgets it after some seconds.
+	Typing(ctx context.Context, conversationID string) error
+
 	// Download returns the content of a file, from its Remote field.
 	Download(ctx context.Context, remote string) ([]byte, error)
 
@@ -113,7 +126,7 @@ type Connector interface {
 type Sink func(ctx context.Context, e Event) error
 
 // Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted,
-// ReactionChanged, CallReceived, or CallChanged.
+// ReactionChanged, MessagesRead, Typing, CallReceived, or CallChanged.
 type Event interface{ event() }
 
 // Connected tells that the login succeeded.
@@ -172,6 +185,20 @@ type MessageDeleted struct {
 	At                         time.Time
 }
 
+// MessagesRead tells that a person read a conversation, up to a message.
+type MessagesRead struct {
+	ConversationID, ExternalID string
+	// ByOwner is true when the owner read it in the native app.
+	ByOwner bool
+	At      time.Time
+}
+
+// Typing tells that a person writes a message now.
+type Typing struct {
+	ConversationID string
+	From           Contact
+}
+
 // CallReceived is a new incoming call. CallID is unique across all networks.
 type CallReceived struct {
 	CallID string
@@ -192,5 +219,7 @@ func (MessageReceived) event() {}
 func (MessageEdited) event()   {}
 func (MessageDeleted) event()  {}
 func (ReactionChanged) event() {}
+func (MessagesRead) event()    {}
+func (Typing) event()          {}
 func (CallReceived) event()    {}
 func (CallChanged) event()     {}

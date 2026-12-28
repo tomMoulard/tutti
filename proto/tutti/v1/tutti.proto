@@ -29,8 +29,17 @@ service TuttiService {
   // ForwardMessage sends a copy of a message to other chats.
   rpc ForwardMessage(ForwardMessageRequest) returns (ForwardMessageResponse);
   rpc SetReaction(SetReactionRequest) returns (SetReactionResponse);
-  // MarkRead has no effect on the network. The other person sees nothing.
+  // Shows a message again at a later time, in the activity.
+  rpc SetReminder(SetReminderRequest) returns (SetReminderResponse);
+  // The LLM gets the text of this message only.
+  rpc TranslateMessage(TranslateMessageRequest) returns (TranslateMessageResponse);
+  // The other person sees it only when the option read_receipts is on.
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+  // Tells the other person that you write now, when your options permit it. A
+  // client calls it again every four seconds.
+  rpc SetTyping(SetTypingRequest) returns (SetTypingResponse);
+  // Loads the page of the first link in a message.
+  rpc GetLinkPreview(GetLinkPreviewRequest) returns (GetLinkPreviewResponse);
 
   // A thread is a message with its replies.
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
@@ -76,8 +85,18 @@ service TuttiService {
   rpc GetCall(GetCallRequest) returns (GetCallResponse);
   rpc ListActiveCalls(ListActiveCallsRequest) returns (ListActiveCallsResponse);
 
-  rpc GetLlmSettings(GetLlmSettingsRequest) returns (GetLlmSettingsResponse);
-  rpc SetLlmSettings(SetLlmSettingsRequest) returns (SetLlmSettingsResponse);
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+  rpc SaveModel(SaveModelRequest) returns (SaveModelResponse);
+  rpc DeleteModel(DeleteModelRequest) returns (DeleteModelResponse);
+  // Selects the model for all functions that do not name one.
+  rpc UseModel(UseModelRequest) returns (UseModelResponse);
+  // Asks the model one short question, without a message of a chat.
+  rpc TestModel(TestModelRequest) returns (TestModelResponse);
+  // A calendar gives your free and busy times. Tutti only reads it.
+  rpc ListCalendars(ListCalendarsRequest) returns (ListCalendarsResponse);
+  rpc AddCalendar(AddCalendarRequest) returns (AddCalendarResponse);
+  rpc DeleteCalendar(DeleteCalendarRequest) returns (DeleteCalendarResponse);
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse);
   // AnalyzeChat sends the selected messages to the LLM endpoint of the user.
   rpc AnalyzeChat(AnalyzeChatRequest) returns (AnalyzeChatResponse);
 
@@ -149,6 +168,9 @@ message Network {
   bool can_react = 7;
   // True when replies form a thread. If not, a reply shows a quote.
   bool has_threads = 8;
+  // True when persons see that you read their messages, and you see it too.
+  bool has_receipts = 9;
+  bool has_typing = 10;
 }
 
 message Identity {
@@ -189,6 +211,8 @@ message Delivery {
   string recipient = 3;
   DeliveryStatus status = 4;
   string error = 5;
+  // Empty when the person did not read it, or does not tell it.
+  google.protobuf.Timestamp read_at = 6;
 }
 
 message Message {
@@ -227,6 +251,10 @@ message Message {
   // True while the message waits because of "undo send". CancelScheduled stops
   // it.
   bool held = 23;
+  // Set on your message when each person that received it read it.
+  google.protobuf.Timestamp read_at = 24;
+  // Set while a reminder waits.
+  google.protobuf.Timestamp remind_at = 25;
 }
 
 // Attachment is a file. "GET /files/{id}" returns its content, and
@@ -452,6 +480,20 @@ enum Theme {
   THEME_UNSPECIFIED = 0;
   THEME_LIGHT = 1;
   THEME_DARK = 2;
+  // A dark theme with a black background, for an OLED screen.
+  THEME_BLACK = 3;
+}
+enum Clock {
+  // The clock of the device.
+  CLOCK_UNSPECIFIED = 0;
+  CLOCK_24 = 1;
+  CLOCK_12 = 2;
+}
+// ChatView is a saved filter of the chat list.
+message ChatView {
+  string name = 1;
+  // Words that must all be true, for example "unread network:slack,teams".
+  string query = 2;
 }
 enum TextSize {
   // Medium.
@@ -515,6 +557,26 @@ message Settings {
   map<string, NetworkRules> network_rules = 17;
   // For example "Europe/Paris". The client writes it.
   string time_zone = 18;
+  // Tells people that you read their message.
+  bool read_receipts = 19;
+  // Tells people that you write a message now.
+  bool typing_signal = 20;
+  // Tutti loads the page of a link to show its title and its picture. It never
+  // does this for a link in an email.
+  bool hide_link_previews = 21;
+  // Darker lines and darker gray text.
+  bool high_contrast = 22;
+  Clock clock = 23;
+  // The chat list shows two lines of the last message.
+  bool long_previews = 24;
+  // Changes ":)" into an emoji before the message leaves.
+  bool text_emoji = 25;
+  // Opens the last chat at the start.
+  bool open_last_chat = 26;
+  // The tabs above the chat list. 20 at most.
+  repeated ChatView views = 27;
+  // The language of a translation, for example "French". Empty means English.
+  string language = 28;
 }
 message NotifyWay {
   bool banner = 1;
@@ -522,7 +584,7 @@ message NotifyWay {
 }
 message NotificationSettings {
   // The events that differ from the default: "person", "team", "mention",
-  // "reaction", "failed", "assistant", "call".
+  // "reaction", "failed", "assistant", "call", "reminder".
   map<string, NotifyWay> ways = 1;
   google.protobuf.Timestamp paused_until = 2;
   QuietHours quiet = 3;
@@ -532,6 +594,8 @@ message NotificationSettings {
   repeated string words = 5;
   // Shows "New message" in place of the text.
   bool hide_text = 6;
+  // No notification while a calendar says that you are busy.
+  bool quiet_when_busy = 7;
 }
 // Minutes after midnight. The end can be on the next day. Two equal values
 // mean that there are no quiet hours.
@@ -546,6 +610,8 @@ message AssistantSettings {
   bool allow_new_people = 2;
   // 0 means 20.
   int32 max_messages_a_day = 3;
+  // The LLM also gets your free and busy times, without the names of events.
+  bool read_calendar = 4;
 }
 message NetworkRules {
   optional int32 undo_send_seconds = 1;
@@ -554,6 +620,8 @@ message NetworkRules {
   // The language of the answers, for example "German". Empty means the language
   // of the conversation.
   string reply_language = 4;
+  optional bool read_receipts = 5;
+  optional bool typing_signal = 6;
 }
 message GetSettingsRequest {}
 message GetSettingsResponse {
@@ -692,6 +760,42 @@ message MarkReadRequest {
   string last_message_id = 4;
 }
 message MarkReadResponse {}
+message SetReminderRequest {
+  string message_id = 1;
+  // A time in the future. Empty removes the reminder.
+  google.protobuf.Timestamp at = 2;
+}
+message SetReminderResponse {}
+message TranslateMessageRequest {
+  string message_id = 1;
+}
+message TranslateMessageResponse {
+  string body = 1;
+  string language = 2;
+}
+message SetTypingRequest {
+  string person_id = 1;
+  // Required for a person.
+  string network = 2;
+  string team_id = 3;
+}
+message SetTypingResponse {}
+message GetLinkPreviewRequest {
+  string message_id = 1;
+}
+message LinkPreview {
+  string url = 1;
+  string title = 2;
+  string description = 3;
+  // The host of the page.
+  string site = 4;
+  bytes image = 5;
+  string image_type = 6;
+}
+message GetLinkPreviewResponse {
+  // Not set when there is nothing to show.
+  LinkPreview preview = 1;
+}
 
 message GetThreadRequest {
   // Any message of the thread.
@@ -742,6 +846,8 @@ enum ActivityKind {
   ACTIVITY_KIND_FAILED = 5;
   // You did not answer a call.
   ACTIVITY_KIND_CALL = 6;
+  // The time of a reminder came.
+  ACTIVITY_KIND_REMINDER = 7;
 }
 message Activity {
   string id = 1;
@@ -996,23 +1102,91 @@ message ListActiveCallsResponse {
   repeated Call calls = 1;
 }
 
-message GetLlmSettingsRequest {}
-message GetLlmSettingsResponse {
+message Model {
+  string id = 1;
+  // For example "Claude".
+  string name = 2;
   // An endpoint with the OpenAI chat completions format, for example
   // "https://api.openai.com/v1" or "http://localhost:11434/v1".
-  string base_url = 1;
-  string model = 2;
+  string base_url = 3;
+  // The name of the model at the endpoint.
+  string model = 4;
   // The API never returns the key.
-  bool has_api_key = 3;
+  bool has_api_key = 5;
+  // The last characters of the key, so that you recognize it.
+  string key_end = 6;
+  bool in_use = 7;
 }
-message SetLlmSettingsRequest {
-  string base_url = 1;
-  string model = 2;
+message ListModelsRequest {}
+message ListModelsResponse {
+  repeated Model models = 1;
+}
+message SaveModelRequest {
+  // An empty ID adds a model. The first model is in use immediately.
+  Model model = 1;
   // Empty keeps the current key, unless base_url changes. A key never goes to
   // a different endpoint without a new entry by the user.
-  string api_key = 3;
+  string api_key = 2;
 }
-message SetLlmSettingsResponse {}
+message SaveModelResponse {
+  Model model = 1;
+}
+message DeleteModelRequest {
+  string model_id = 1;
+}
+message DeleteModelResponse {}
+message UseModelRequest {
+  string model_id = 1;
+}
+message UseModelResponse {}
+message TestModelRequest {
+  string model_id = 1;
+}
+message TestModelResponse {
+  string answer = 1;
+}
+
+message Calendar {
+  string id = 1;
+  string name = 2;
+  // The server of the calendar. The API never returns the complete address,
+  // because each person with the address can read the calendar.
+  string host = 3;
+  string error = 4;
+}
+message ListCalendarsRequest {}
+message ListCalendarsResponse {
+  repeated Calendar calendars = 1;
+}
+message AddCalendarRequest {
+  string name = 1;
+  // An address in the iCal format. Google, Apple, and Outlook give one.
+  string url = 2;
+}
+message AddCalendarResponse {
+  Calendar calendar = 1;
+}
+message DeleteCalendarRequest {
+  string calendar_id = 1;
+}
+message DeleteCalendarResponse {}
+message Event {
+  string title = 1;
+  google.protobuf.Timestamp start = 2;
+  google.protobuf.Timestamp end = 3;
+  // False for an event that leaves you free.
+  bool busy = 4;
+  string calendar_id = 5;
+  bool all_day = 6;
+}
+message ListEventsRequest {
+  // 0 means 7. 60 at most.
+  int32 days = 1;
+}
+message ListEventsResponse {
+  // The events from now on, the next one first.
+  repeated Event events = 1;
+}
 
 message AnalyzeChatRequest {
   oneof target {
@@ -1081,10 +1255,12 @@ enum StepKind {
   STEP_KIND_CONDITION = 2;
   // Tutti loads a web address, and the LLM can read the answer.
   STEP_KIND_WEB = 3;
+  // Tutti looks when you are free and busy in the next days.
+  STEP_KIND_CALENDAR = 4;
 }
 message WorkflowStep {
   StepKind kind = 1;
-  // What to find, the question, or the address.
+  // What to find, the question, or the address. Empty for the calendar.
   string text = 2;
   // Only for a condition: what the message says after "no". Empty stops the run.
   string otherwise = 3;
@@ -1096,6 +1272,10 @@ message WorkflowPlan {
   google.protobuf.Duration no_answer_after = 3;
   // The steps before the LLM writes the message.
   repeated WorkflowStep steps = 4;
+  // Empty means the model in use.
+  string model_id = 5;
+  // The LLM reads only the message that started the workflow.
+  bool only_new_message = 6;
 }
 enum StepStatus {
   STEP_STATUS_UNSPECIFIED = 0;
@@ -1266,6 +1446,10 @@ enum ChangeKind {
   // The activity or the unread messages changed.
   CHANGE_KIND_ACTIVITY = 8;
   CHANGE_KIND_ASSISTANT = 9;
+  // See typing. It ends after six seconds without a new one.
+  CHANGE_KIND_TYPING = 10;
+  // A model or a calendar changed.
+  CHANGE_KIND_TOOLS = 11;
 }
 message SubscribeRequest {}
 message SubscribeResponse {
@@ -1274,4 +1458,10 @@ message SubscribeResponse {
   string team_id = 3;
   string call_id = 4;
   Notification notification = 5;
+  Typing typing = 6;
+}
+// Typing is a person who writes to you now.
+message Typing {
+  string name = 1;
+  string network = 2;
 }

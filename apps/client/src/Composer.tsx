@@ -4,6 +4,7 @@ import { Pressable, TextInput, type TextInputKeyPressEvent, View } from "react-n
 import { useActions } from "./actions";
 import { useAction } from "./api";
 import { EmojiMenu } from "./Emoji";
+import { withEmoji } from "./emoticons";
 import {
   canPickFiles,
   canRecord,
@@ -98,11 +99,13 @@ export function Composer(props: {
     /** The name of the chat, when the reply can also show there. */
     alsoIn?: string;
   };
+  /** Tells the network that the user writes. The hub looks at the options. */
+  onTyping?: (target: string) => void;
   /** Asks the assistant for a text. Undefined when the assistant is off. */
   onDraft?: (target: string, draft: string, change: string) => Promise<string>;
 }) {
   const t = useTheme();
-  const { enterIsSend, composerSwipe } = usePrefs();
+  const { enterIsSend, composerSwipe, textEmoji } = usePrefs();
   const [start] = useState(() => drafts.get(props.draftKey) ?? noDraft);
   const [text, setText] = useState(start.text);
   const [picked, setPicked] = useState(start.picked);
@@ -118,6 +121,7 @@ export function Composer(props: {
   const [focus, setFocus] = useState(false);
   const clientId = useRef(newClientId());
   const cursor = useRef(text.length);
+  const lastTyping = useRef(0);
   const menu = useAnchor();
   const { run, error, busy } = useAction();
   useEffect(() => {
@@ -166,7 +170,7 @@ export function Composer(props: {
     const ok = await run(() =>
       props.onSend({
         target: target.id,
-        body: text.trim(),
+        body: textEmoji ? withEmoji(text.trim()) : text.trim(),
         clientId: clientId.current,
         sendAt,
         attachmentIds: uploads.list.map((p) => p.file.id),
@@ -351,6 +355,10 @@ export function Composer(props: {
             onChangeText={(v) => {
               setText(v);
               if (!v) setWritten(false);
+              if (v && target && Date.now() - lastTyping.current > 4000) {
+                lastTyping.current = Date.now();
+                props.onTyping?.(target.id);
+              }
             }}
             onKeyPress={onKeyPress}
             onFocus={() => setFocus(true)}

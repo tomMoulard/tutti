@@ -105,6 +105,13 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		}
 	}
 
+	if err := c.MarkRead(ctx, conv, echo.ExternalID); errors.Is(err, connector.ErrUnsupported) == c.Capabilities().Receipts {
+		t.Errorf("MarkRead = %v, but Receipts is %v", err, c.Capabilities().Receipts)
+	}
+	if err := c.Typing(ctx, conv); errors.Is(err, connector.ErrUnsupported) == c.Capabilities().Typing {
+		t.Errorf("Typing = %v, but Capabilities.Typing is %v", err, c.Capabilities().Typing)
+	}
+
 	group, err := c.CreateGroup(ctx, "Contract", []string{address})
 	switch {
 	case c.Capabilities().Groups && (err != nil || group == ""):

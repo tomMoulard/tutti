@@ -65,8 +65,19 @@ const (
 	// TuttiServiceSetReactionProcedure is the fully-qualified name of the TuttiService's SetReaction
 	// RPC.
 	TuttiServiceSetReactionProcedure = "/tutti.v1.TuttiService/SetReaction"
+	// TuttiServiceSetReminderProcedure is the fully-qualified name of the TuttiService's SetReminder
+	// RPC.
+	TuttiServiceSetReminderProcedure = "/tutti.v1.TuttiService/SetReminder"
+	// TuttiServiceTranslateMessageProcedure is the fully-qualified name of the TuttiService's
+	// TranslateMessage RPC.
+	TuttiServiceTranslateMessageProcedure = "/tutti.v1.TuttiService/TranslateMessage"
 	// TuttiServiceMarkReadProcedure is the fully-qualified name of the TuttiService's MarkRead RPC.
 	TuttiServiceMarkReadProcedure = "/tutti.v1.TuttiService/MarkRead"
+	// TuttiServiceSetTypingProcedure is the fully-qualified name of the TuttiService's SetTyping RPC.
+	TuttiServiceSetTypingProcedure = "/tutti.v1.TuttiService/SetTyping"
+	// TuttiServiceGetLinkPreviewProcedure is the fully-qualified name of the TuttiService's
+	// GetLinkPreview RPC.
+	TuttiServiceGetLinkPreviewProcedure = "/tutti.v1.TuttiService/GetLinkPreview"
 	// TuttiServiceGetThreadProcedure is the fully-qualified name of the TuttiService's GetThread RPC.
 	TuttiServiceGetThreadProcedure = "/tutti.v1.TuttiService/GetThread"
 	// TuttiServiceListThreadsProcedure is the fully-qualified name of the TuttiService's ListThreads
@@ -142,12 +153,28 @@ const (
 	// TuttiServiceListActiveCallsProcedure is the fully-qualified name of the TuttiService's
 	// ListActiveCalls RPC.
 	TuttiServiceListActiveCallsProcedure = "/tutti.v1.TuttiService/ListActiveCalls"
-	// TuttiServiceGetLlmSettingsProcedure is the fully-qualified name of the TuttiService's
-	// GetLlmSettings RPC.
-	TuttiServiceGetLlmSettingsProcedure = "/tutti.v1.TuttiService/GetLlmSettings"
-	// TuttiServiceSetLlmSettingsProcedure is the fully-qualified name of the TuttiService's
-	// SetLlmSettings RPC.
-	TuttiServiceSetLlmSettingsProcedure = "/tutti.v1.TuttiService/SetLlmSettings"
+	// TuttiServiceListModelsProcedure is the fully-qualified name of the TuttiService's ListModels RPC.
+	TuttiServiceListModelsProcedure = "/tutti.v1.TuttiService/ListModels"
+	// TuttiServiceSaveModelProcedure is the fully-qualified name of the TuttiService's SaveModel RPC.
+	TuttiServiceSaveModelProcedure = "/tutti.v1.TuttiService/SaveModel"
+	// TuttiServiceDeleteModelProcedure is the fully-qualified name of the TuttiService's DeleteModel
+	// RPC.
+	TuttiServiceDeleteModelProcedure = "/tutti.v1.TuttiService/DeleteModel"
+	// TuttiServiceUseModelProcedure is the fully-qualified name of the TuttiService's UseModel RPC.
+	TuttiServiceUseModelProcedure = "/tutti.v1.TuttiService/UseModel"
+	// TuttiServiceTestModelProcedure is the fully-qualified name of the TuttiService's TestModel RPC.
+	TuttiServiceTestModelProcedure = "/tutti.v1.TuttiService/TestModel"
+	// TuttiServiceListCalendarsProcedure is the fully-qualified name of the TuttiService's
+	// ListCalendars RPC.
+	TuttiServiceListCalendarsProcedure = "/tutti.v1.TuttiService/ListCalendars"
+	// TuttiServiceAddCalendarProcedure is the fully-qualified name of the TuttiService's AddCalendar
+	// RPC.
+	TuttiServiceAddCalendarProcedure = "/tutti.v1.TuttiService/AddCalendar"
+	// TuttiServiceDeleteCalendarProcedure is the fully-qualified name of the TuttiService's
+	// DeleteCalendar RPC.
+	TuttiServiceDeleteCalendarProcedure = "/tutti.v1.TuttiService/DeleteCalendar"
+	// TuttiServiceListEventsProcedure is the fully-qualified name of the TuttiService's ListEvents RPC.
+	TuttiServiceListEventsProcedure = "/tutti.v1.TuttiService/ListEvents"
 	// TuttiServiceAnalyzeChatProcedure is the fully-qualified name of the TuttiService's AnalyzeChat
 	// RPC.
 	TuttiServiceAnalyzeChatProcedure = "/tutti.v1.TuttiService/AnalyzeChat"
@@ -262,8 +289,17 @@ type TuttiServiceClient interface {
 	// ForwardMessage sends a copy of a message to other chats.
 	ForwardMessage(context.Context, *v1.ForwardMessageRequest) (*v1.ForwardMessageResponse, error)
 	SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error)
-	// MarkRead has no effect on the network. The other person sees nothing.
+	// Shows a message again at a later time, in the activity.
+	SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error)
+	// The LLM gets the text of this message only.
+	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
+	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// Tells the other person that you write now, when your options permit it. A
+	// client calls it again every four seconds.
+	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
+	// Loads the page of the first link in a message.
+	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
 	// A thread is a message with its replies.
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
@@ -301,8 +337,18 @@ type TuttiServiceClient interface {
 	EndCall(context.Context, *v1.EndCallRequest) (*v1.EndCallResponse, error)
 	GetCall(context.Context, *v1.GetCallRequest) (*v1.GetCallResponse, error)
 	ListActiveCalls(context.Context, *v1.ListActiveCallsRequest) (*v1.ListActiveCallsResponse, error)
-	GetLlmSettings(context.Context, *v1.GetLlmSettingsRequest) (*v1.GetLlmSettingsResponse, error)
-	SetLlmSettings(context.Context, *v1.SetLlmSettingsRequest) (*v1.SetLlmSettingsResponse, error)
+	ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error)
+	SaveModel(context.Context, *v1.SaveModelRequest) (*v1.SaveModelResponse, error)
+	DeleteModel(context.Context, *v1.DeleteModelRequest) (*v1.DeleteModelResponse, error)
+	// Selects the model for all functions that do not name one.
+	UseModel(context.Context, *v1.UseModelRequest) (*v1.UseModelResponse, error)
+	// Asks the model one short question, without a message of a chat.
+	TestModel(context.Context, *v1.TestModelRequest) (*v1.TestModelResponse, error)
+	// A calendar gives your free and busy times. Tutti only reads it.
+	ListCalendars(context.Context, *v1.ListCalendarsRequest) (*v1.ListCalendarsResponse, error)
+	AddCalendar(context.Context, *v1.AddCalendarRequest) (*v1.AddCalendarResponse, error)
+	DeleteCalendar(context.Context, *v1.DeleteCalendarRequest) (*v1.DeleteCalendarResponse, error)
+	ListEvents(context.Context, *v1.ListEventsRequest) (*v1.ListEventsResponse, error)
 	// AnalyzeChat sends the selected messages to the LLM endpoint of the user.
 	AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error)
 	// DraftReply writes an answer for the message field. It sends nothing.
@@ -431,10 +477,34 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("SetReaction")),
 			connect.WithClientOptions(opts...),
 		),
+		setReminder: connect.NewClient[v1.SetReminderRequest, v1.SetReminderResponse](
+			httpClient,
+			baseURL+TuttiServiceSetReminderProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetReminder")),
+			connect.WithClientOptions(opts...),
+		),
+		translateMessage: connect.NewClient[v1.TranslateMessageRequest, v1.TranslateMessageResponse](
+			httpClient,
+			baseURL+TuttiServiceTranslateMessageProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("TranslateMessage")),
+			connect.WithClientOptions(opts...),
+		),
 		markRead: connect.NewClient[v1.MarkReadRequest, v1.MarkReadResponse](
 			httpClient,
 			baseURL+TuttiServiceMarkReadProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("MarkRead")),
+			connect.WithClientOptions(opts...),
+		),
+		setTyping: connect.NewClient[v1.SetTypingRequest, v1.SetTypingResponse](
+			httpClient,
+			baseURL+TuttiServiceSetTypingProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetTyping")),
+			connect.WithClientOptions(opts...),
+		),
+		getLinkPreview: connect.NewClient[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse](
+			httpClient,
+			baseURL+TuttiServiceGetLinkPreviewProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetLinkPreview")),
 			connect.WithClientOptions(opts...),
 		),
 		getThread: connect.NewClient[v1.GetThreadRequest, v1.GetThreadResponse](
@@ -605,16 +675,58 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("ListActiveCalls")),
 			connect.WithClientOptions(opts...),
 		),
-		getLlmSettings: connect.NewClient[v1.GetLlmSettingsRequest, v1.GetLlmSettingsResponse](
+		listModels: connect.NewClient[v1.ListModelsRequest, v1.ListModelsResponse](
 			httpClient,
-			baseURL+TuttiServiceGetLlmSettingsProcedure,
-			connect.WithSchema(tuttiServiceMethods.ByName("GetLlmSettings")),
+			baseURL+TuttiServiceListModelsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListModels")),
 			connect.WithClientOptions(opts...),
 		),
-		setLlmSettings: connect.NewClient[v1.SetLlmSettingsRequest, v1.SetLlmSettingsResponse](
+		saveModel: connect.NewClient[v1.SaveModelRequest, v1.SaveModelResponse](
 			httpClient,
-			baseURL+TuttiServiceSetLlmSettingsProcedure,
-			connect.WithSchema(tuttiServiceMethods.ByName("SetLlmSettings")),
+			baseURL+TuttiServiceSaveModelProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SaveModel")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteModel: connect.NewClient[v1.DeleteModelRequest, v1.DeleteModelResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteModelProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteModel")),
+			connect.WithClientOptions(opts...),
+		),
+		useModel: connect.NewClient[v1.UseModelRequest, v1.UseModelResponse](
+			httpClient,
+			baseURL+TuttiServiceUseModelProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("UseModel")),
+			connect.WithClientOptions(opts...),
+		),
+		testModel: connect.NewClient[v1.TestModelRequest, v1.TestModelResponse](
+			httpClient,
+			baseURL+TuttiServiceTestModelProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("TestModel")),
+			connect.WithClientOptions(opts...),
+		),
+		listCalendars: connect.NewClient[v1.ListCalendarsRequest, v1.ListCalendarsResponse](
+			httpClient,
+			baseURL+TuttiServiceListCalendarsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListCalendars")),
+			connect.WithClientOptions(opts...),
+		),
+		addCalendar: connect.NewClient[v1.AddCalendarRequest, v1.AddCalendarResponse](
+			httpClient,
+			baseURL+TuttiServiceAddCalendarProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("AddCalendar")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteCalendar: connect.NewClient[v1.DeleteCalendarRequest, v1.DeleteCalendarResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteCalendarProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteCalendar")),
+			connect.WithClientOptions(opts...),
+		),
+		listEvents: connect.NewClient[v1.ListEventsRequest, v1.ListEventsResponse](
+			httpClient,
+			baseURL+TuttiServiceListEventsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListEvents")),
 			connect.WithClientOptions(opts...),
 		),
 		analyzeChat: connect.NewClient[v1.AnalyzeChatRequest, v1.AnalyzeChatResponse](
@@ -831,7 +943,11 @@ type tuttiServiceClient struct {
 	resendDelivery         *connect.Client[v1.ResendDeliveryRequest, v1.ResendDeliveryResponse]
 	forwardMessage         *connect.Client[v1.ForwardMessageRequest, v1.ForwardMessageResponse]
 	setReaction            *connect.Client[v1.SetReactionRequest, v1.SetReactionResponse]
+	setReminder            *connect.Client[v1.SetReminderRequest, v1.SetReminderResponse]
+	translateMessage       *connect.Client[v1.TranslateMessageRequest, v1.TranslateMessageResponse]
 	markRead               *connect.Client[v1.MarkReadRequest, v1.MarkReadResponse]
+	setTyping              *connect.Client[v1.SetTypingRequest, v1.SetTypingResponse]
+	getLinkPreview         *connect.Client[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse]
 	getThread              *connect.Client[v1.GetThreadRequest, v1.GetThreadResponse]
 	listThreads            *connect.Client[v1.ListThreadsRequest, v1.ListThreadsResponse]
 	searchMessages         *connect.Client[v1.SearchMessagesRequest, v1.SearchMessagesResponse]
@@ -860,8 +976,15 @@ type tuttiServiceClient struct {
 	endCall                *connect.Client[v1.EndCallRequest, v1.EndCallResponse]
 	getCall                *connect.Client[v1.GetCallRequest, v1.GetCallResponse]
 	listActiveCalls        *connect.Client[v1.ListActiveCallsRequest, v1.ListActiveCallsResponse]
-	getLlmSettings         *connect.Client[v1.GetLlmSettingsRequest, v1.GetLlmSettingsResponse]
-	setLlmSettings         *connect.Client[v1.SetLlmSettingsRequest, v1.SetLlmSettingsResponse]
+	listModels             *connect.Client[v1.ListModelsRequest, v1.ListModelsResponse]
+	saveModel              *connect.Client[v1.SaveModelRequest, v1.SaveModelResponse]
+	deleteModel            *connect.Client[v1.DeleteModelRequest, v1.DeleteModelResponse]
+	useModel               *connect.Client[v1.UseModelRequest, v1.UseModelResponse]
+	testModel              *connect.Client[v1.TestModelRequest, v1.TestModelResponse]
+	listCalendars          *connect.Client[v1.ListCalendarsRequest, v1.ListCalendarsResponse]
+	addCalendar            *connect.Client[v1.AddCalendarRequest, v1.AddCalendarResponse]
+	deleteCalendar         *connect.Client[v1.DeleteCalendarRequest, v1.DeleteCalendarResponse]
+	listEvents             *connect.Client[v1.ListEventsRequest, v1.ListEventsResponse]
 	analyzeChat            *connect.Client[v1.AnalyzeChatRequest, v1.AnalyzeChatResponse]
 	draftReply             *connect.Client[v1.DraftReplyRequest, v1.DraftReplyResponse]
 	askAssistant           *connect.Client[v1.AskAssistantRequest, v1.AskAssistantResponse]
@@ -996,9 +1119,45 @@ func (c *tuttiServiceClient) SetReaction(ctx context.Context, req *v1.SetReactio
 	return nil, err
 }
 
+// SetReminder calls tutti.v1.TuttiService.SetReminder.
+func (c *tuttiServiceClient) SetReminder(ctx context.Context, req *v1.SetReminderRequest) (*v1.SetReminderResponse, error) {
+	response, err := c.setReminder.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// TranslateMessage calls tutti.v1.TuttiService.TranslateMessage.
+func (c *tuttiServiceClient) TranslateMessage(ctx context.Context, req *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error) {
+	response, err := c.translateMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // MarkRead calls tutti.v1.TuttiService.MarkRead.
 func (c *tuttiServiceClient) MarkRead(ctx context.Context, req *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
 	response, err := c.markRead.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetTyping calls tutti.v1.TuttiService.SetTyping.
+func (c *tuttiServiceClient) SetTyping(ctx context.Context, req *v1.SetTypingRequest) (*v1.SetTypingResponse, error) {
+	response, err := c.setTyping.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetLinkPreview calls tutti.v1.TuttiService.GetLinkPreview.
+func (c *tuttiServiceClient) GetLinkPreview(ctx context.Context, req *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error) {
+	response, err := c.getLinkPreview.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -1257,18 +1416,81 @@ func (c *tuttiServiceClient) ListActiveCalls(ctx context.Context, req *v1.ListAc
 	return nil, err
 }
 
-// GetLlmSettings calls tutti.v1.TuttiService.GetLlmSettings.
-func (c *tuttiServiceClient) GetLlmSettings(ctx context.Context, req *v1.GetLlmSettingsRequest) (*v1.GetLlmSettingsResponse, error) {
-	response, err := c.getLlmSettings.CallUnary(ctx, connect.NewRequest(req))
+// ListModels calls tutti.v1.TuttiService.ListModels.
+func (c *tuttiServiceClient) ListModels(ctx context.Context, req *v1.ListModelsRequest) (*v1.ListModelsResponse, error) {
+	response, err := c.listModels.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
 	return nil, err
 }
 
-// SetLlmSettings calls tutti.v1.TuttiService.SetLlmSettings.
-func (c *tuttiServiceClient) SetLlmSettings(ctx context.Context, req *v1.SetLlmSettingsRequest) (*v1.SetLlmSettingsResponse, error) {
-	response, err := c.setLlmSettings.CallUnary(ctx, connect.NewRequest(req))
+// SaveModel calls tutti.v1.TuttiService.SaveModel.
+func (c *tuttiServiceClient) SaveModel(ctx context.Context, req *v1.SaveModelRequest) (*v1.SaveModelResponse, error) {
+	response, err := c.saveModel.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteModel calls tutti.v1.TuttiService.DeleteModel.
+func (c *tuttiServiceClient) DeleteModel(ctx context.Context, req *v1.DeleteModelRequest) (*v1.DeleteModelResponse, error) {
+	response, err := c.deleteModel.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UseModel calls tutti.v1.TuttiService.UseModel.
+func (c *tuttiServiceClient) UseModel(ctx context.Context, req *v1.UseModelRequest) (*v1.UseModelResponse, error) {
+	response, err := c.useModel.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// TestModel calls tutti.v1.TuttiService.TestModel.
+func (c *tuttiServiceClient) TestModel(ctx context.Context, req *v1.TestModelRequest) (*v1.TestModelResponse, error) {
+	response, err := c.testModel.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListCalendars calls tutti.v1.TuttiService.ListCalendars.
+func (c *tuttiServiceClient) ListCalendars(ctx context.Context, req *v1.ListCalendarsRequest) (*v1.ListCalendarsResponse, error) {
+	response, err := c.listCalendars.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AddCalendar calls tutti.v1.TuttiService.AddCalendar.
+func (c *tuttiServiceClient) AddCalendar(ctx context.Context, req *v1.AddCalendarRequest) (*v1.AddCalendarResponse, error) {
+	response, err := c.addCalendar.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteCalendar calls tutti.v1.TuttiService.DeleteCalendar.
+func (c *tuttiServiceClient) DeleteCalendar(ctx context.Context, req *v1.DeleteCalendarRequest) (*v1.DeleteCalendarResponse, error) {
+	response, err := c.deleteCalendar.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListEvents calls tutti.v1.TuttiService.ListEvents.
+func (c *tuttiServiceClient) ListEvents(ctx context.Context, req *v1.ListEventsRequest) (*v1.ListEventsResponse, error) {
+	response, err := c.listEvents.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -1588,8 +1810,17 @@ type TuttiServiceHandler interface {
 	// ForwardMessage sends a copy of a message to other chats.
 	ForwardMessage(context.Context, *v1.ForwardMessageRequest) (*v1.ForwardMessageResponse, error)
 	SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error)
-	// MarkRead has no effect on the network. The other person sees nothing.
+	// Shows a message again at a later time, in the activity.
+	SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error)
+	// The LLM gets the text of this message only.
+	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
+	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// Tells the other person that you write now, when your options permit it. A
+	// client calls it again every four seconds.
+	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
+	// Loads the page of the first link in a message.
+	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
 	// A thread is a message with its replies.
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
@@ -1627,8 +1858,18 @@ type TuttiServiceHandler interface {
 	EndCall(context.Context, *v1.EndCallRequest) (*v1.EndCallResponse, error)
 	GetCall(context.Context, *v1.GetCallRequest) (*v1.GetCallResponse, error)
 	ListActiveCalls(context.Context, *v1.ListActiveCallsRequest) (*v1.ListActiveCallsResponse, error)
-	GetLlmSettings(context.Context, *v1.GetLlmSettingsRequest) (*v1.GetLlmSettingsResponse, error)
-	SetLlmSettings(context.Context, *v1.SetLlmSettingsRequest) (*v1.SetLlmSettingsResponse, error)
+	ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error)
+	SaveModel(context.Context, *v1.SaveModelRequest) (*v1.SaveModelResponse, error)
+	DeleteModel(context.Context, *v1.DeleteModelRequest) (*v1.DeleteModelResponse, error)
+	// Selects the model for all functions that do not name one.
+	UseModel(context.Context, *v1.UseModelRequest) (*v1.UseModelResponse, error)
+	// Asks the model one short question, without a message of a chat.
+	TestModel(context.Context, *v1.TestModelRequest) (*v1.TestModelResponse, error)
+	// A calendar gives your free and busy times. Tutti only reads it.
+	ListCalendars(context.Context, *v1.ListCalendarsRequest) (*v1.ListCalendarsResponse, error)
+	AddCalendar(context.Context, *v1.AddCalendarRequest) (*v1.AddCalendarResponse, error)
+	DeleteCalendar(context.Context, *v1.DeleteCalendarRequest) (*v1.DeleteCalendarResponse, error)
+	ListEvents(context.Context, *v1.ListEventsRequest) (*v1.ListEventsResponse, error)
 	// AnalyzeChat sends the selected messages to the LLM endpoint of the user.
 	AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error)
 	// DraftReply writes an answer for the message field. It sends nothing.
@@ -1753,10 +1994,34 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("SetReaction")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceSetReminderHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetReminderProcedure,
+		svc.SetReminder,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetReminder")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceTranslateMessageHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceTranslateMessageProcedure,
+		svc.TranslateMessage,
+		connect.WithSchema(tuttiServiceMethods.ByName("TranslateMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceMarkReadHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceMarkReadProcedure,
 		svc.MarkRead,
 		connect.WithSchema(tuttiServiceMethods.ByName("MarkRead")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSetTypingHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetTypingProcedure,
+		svc.SetTyping,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetTyping")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceGetLinkPreviewHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetLinkPreviewProcedure,
+		svc.GetLinkPreview,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetLinkPreview")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceGetThreadHandler := connect.NewUnaryHandlerSimple(
@@ -1927,16 +2192,58 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("ListActiveCalls")),
 		connect.WithHandlerOptions(opts...),
 	)
-	tuttiServiceGetLlmSettingsHandler := connect.NewUnaryHandlerSimple(
-		TuttiServiceGetLlmSettingsProcedure,
-		svc.GetLlmSettings,
-		connect.WithSchema(tuttiServiceMethods.ByName("GetLlmSettings")),
+	tuttiServiceListModelsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListModelsProcedure,
+		svc.ListModels,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListModels")),
 		connect.WithHandlerOptions(opts...),
 	)
-	tuttiServiceSetLlmSettingsHandler := connect.NewUnaryHandlerSimple(
-		TuttiServiceSetLlmSettingsProcedure,
-		svc.SetLlmSettings,
-		connect.WithSchema(tuttiServiceMethods.ByName("SetLlmSettings")),
+	tuttiServiceSaveModelHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSaveModelProcedure,
+		svc.SaveModel,
+		connect.WithSchema(tuttiServiceMethods.ByName("SaveModel")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteModelHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteModelProcedure,
+		svc.DeleteModel,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteModel")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceUseModelHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceUseModelProcedure,
+		svc.UseModel,
+		connect.WithSchema(tuttiServiceMethods.ByName("UseModel")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceTestModelHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceTestModelProcedure,
+		svc.TestModel,
+		connect.WithSchema(tuttiServiceMethods.ByName("TestModel")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListCalendarsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListCalendarsProcedure,
+		svc.ListCalendars,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListCalendars")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceAddCalendarHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceAddCalendarProcedure,
+		svc.AddCalendar,
+		connect.WithSchema(tuttiServiceMethods.ByName("AddCalendar")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteCalendarHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteCalendarProcedure,
+		svc.DeleteCalendar,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteCalendar")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListEventsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListEventsProcedure,
+		svc.ListEvents,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListEvents")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceAnalyzeChatHandler := connect.NewUnaryHandlerSimple(
@@ -2161,8 +2468,16 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceForwardMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceSetReactionProcedure:
 			tuttiServiceSetReactionHandler.ServeHTTP(w, r)
+		case TuttiServiceSetReminderProcedure:
+			tuttiServiceSetReminderHandler.ServeHTTP(w, r)
+		case TuttiServiceTranslateMessageProcedure:
+			tuttiServiceTranslateMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceMarkReadProcedure:
 			tuttiServiceMarkReadHandler.ServeHTTP(w, r)
+		case TuttiServiceSetTypingProcedure:
+			tuttiServiceSetTypingHandler.ServeHTTP(w, r)
+		case TuttiServiceGetLinkPreviewProcedure:
+			tuttiServiceGetLinkPreviewHandler.ServeHTTP(w, r)
 		case TuttiServiceGetThreadProcedure:
 			tuttiServiceGetThreadHandler.ServeHTTP(w, r)
 		case TuttiServiceListThreadsProcedure:
@@ -2219,10 +2534,24 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceGetCallHandler.ServeHTTP(w, r)
 		case TuttiServiceListActiveCallsProcedure:
 			tuttiServiceListActiveCallsHandler.ServeHTTP(w, r)
-		case TuttiServiceGetLlmSettingsProcedure:
-			tuttiServiceGetLlmSettingsHandler.ServeHTTP(w, r)
-		case TuttiServiceSetLlmSettingsProcedure:
-			tuttiServiceSetLlmSettingsHandler.ServeHTTP(w, r)
+		case TuttiServiceListModelsProcedure:
+			tuttiServiceListModelsHandler.ServeHTTP(w, r)
+		case TuttiServiceSaveModelProcedure:
+			tuttiServiceSaveModelHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteModelProcedure:
+			tuttiServiceDeleteModelHandler.ServeHTTP(w, r)
+		case TuttiServiceUseModelProcedure:
+			tuttiServiceUseModelHandler.ServeHTTP(w, r)
+		case TuttiServiceTestModelProcedure:
+			tuttiServiceTestModelHandler.ServeHTTP(w, r)
+		case TuttiServiceListCalendarsProcedure:
+			tuttiServiceListCalendarsHandler.ServeHTTP(w, r)
+		case TuttiServiceAddCalendarProcedure:
+			tuttiServiceAddCalendarHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteCalendarProcedure:
+			tuttiServiceDeleteCalendarHandler.ServeHTTP(w, r)
+		case TuttiServiceListEventsProcedure:
+			tuttiServiceListEventsHandler.ServeHTTP(w, r)
 		case TuttiServiceAnalyzeChatProcedure:
 			tuttiServiceAnalyzeChatHandler.ServeHTTP(w, r)
 		case TuttiServiceDraftReplyProcedure:
@@ -2342,8 +2671,24 @@ func (UnimplementedTuttiServiceHandler) SetReaction(context.Context, *v1.SetReac
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetReaction is not implemented"))
 }
 
+func (UnimplementedTuttiServiceHandler) SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetReminder is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TranslateMessage is not implemented"))
+}
+
 func (UnimplementedTuttiServiceHandler) MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MarkRead is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetTyping is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetLinkPreview is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error) {
@@ -2458,12 +2803,40 @@ func (UnimplementedTuttiServiceHandler) ListActiveCalls(context.Context, *v1.Lis
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListActiveCalls is not implemented"))
 }
 
-func (UnimplementedTuttiServiceHandler) GetLlmSettings(context.Context, *v1.GetLlmSettingsRequest) (*v1.GetLlmSettingsResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetLlmSettings is not implemented"))
+func (UnimplementedTuttiServiceHandler) ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListModels is not implemented"))
 }
 
-func (UnimplementedTuttiServiceHandler) SetLlmSettings(context.Context, *v1.SetLlmSettingsRequest) (*v1.SetLlmSettingsResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetLlmSettings is not implemented"))
+func (UnimplementedTuttiServiceHandler) SaveModel(context.Context, *v1.SaveModelRequest) (*v1.SaveModelResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SaveModel is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteModel(context.Context, *v1.DeleteModelRequest) (*v1.DeleteModelResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteModel is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) UseModel(context.Context, *v1.UseModelRequest) (*v1.UseModelResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.UseModel is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) TestModel(context.Context, *v1.TestModelRequest) (*v1.TestModelResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TestModel is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListCalendars(context.Context, *v1.ListCalendarsRequest) (*v1.ListCalendarsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListCalendars is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) AddCalendar(context.Context, *v1.AddCalendarRequest) (*v1.AddCalendarResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.AddCalendar is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteCalendar(context.Context, *v1.DeleteCalendarRequest) (*v1.DeleteCalendarResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteCalendar is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListEvents(context.Context, *v1.ListEventsRequest) (*v1.ListEventsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListEvents is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error) {
