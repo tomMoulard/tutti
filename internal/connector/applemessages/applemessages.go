@@ -206,17 +206,15 @@ func (c *Connector) Download(ctx context.Context, remote string) ([]byte, error)
 
 // Run implements connector.Connector.
 func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
+	// Without a new message, start after the last one. This is one query,
+	// because a message can arrive between two of them.
 	var row int64
-	err := c.db.QueryRowContext(ctx, `SELECT coalesce(min(ROWID), 0) - 1 FROM (SELECT ROWID FROM message WHERE date > ? ORDER BY ROWID DESC LIMIT ?)`,
+	err := c.db.QueryRowContext(ctx, `SELECT coalesce(
+			(SELECT min(ROWID) - 1 FROM (SELECT ROWID FROM message WHERE date > ? ORDER BY ROWID DESC LIMIT ?)),
+			(SELECT max(ROWID) FROM message), 0)`,
 		appleTime(time.Now().Add(-history)), maxHistory).Scan(&row)
 	if err != nil {
 		return fmt.Errorf("read the messages of this Mac: %w", err)
-	}
-	if row < 0 {
-		// There is no new message, so start after the last one.
-		if err := c.db.QueryRowContext(ctx, "SELECT coalesce(max(ROWID), 0) FROM message").Scan(&row); err != nil {
-			return err
-		}
 	}
 	since := appleTime(time.Now().Add(-history))
 	if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
