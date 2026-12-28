@@ -80,6 +80,17 @@ export function findAction(id: string): Action | undefined {
     .find((a) => a.id === id);
 }
 
+/** Runs an action of a screen that is not open yet. */
+export function runSoon(id: string, other = id) {
+  let tries = 0;
+  const look = () => {
+    const action = findAction(id) ?? (tries > 40 ? findAction(other) : undefined);
+    if (action) action.run();
+    else if (tries++ <= 40) setTimeout(look, 50);
+  };
+  setTimeout(look, 50);
+}
+
 // The letters on the keys. On a Mac, Alt changes the typed character, and the
 // position of a key alone is wrong on a keyboard such as AZERTY.
 let layout: ReadonlyMap<string, string> | undefined;

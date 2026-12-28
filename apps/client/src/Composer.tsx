@@ -3,6 +3,7 @@ import { type ComponentRef, useEffect, useRef, useState, useSyncExternalStore } 
 import { Pressable, TextInput, type TextInputKeyPressEvent, View } from "react-native";
 import { useActions } from "./actions";
 import { useAction } from "./api";
+import { ignoreLift } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { withEmoji } from "./emoticons";
 import {
@@ -61,6 +62,8 @@ export type Target = {
 export type Put = {
   /** The message that the user answers, and its target. */
   reply?: { to: Message; target: string };
+  /** Files that the user dropped on the chat in the list. */
+  files?: File[];
   /** A message that the user stopped. */
   undo?: { message: Message; target: string };
 };
@@ -79,6 +82,7 @@ const newClientId = () => `${Date.now().toString(36)}-${Math.random().toString(3
 // A draft stays when the user opens a different page. It is in memory only.
 type Saved = { text: string; picked?: string; files: Pending[]; reply?: Message };
 const drafts = new Map<string, Saved>();
+export const hasDraft = (key: string) => drafts.has(key);
 export const hasDrafts = () => drafts.size > 0;
 const watchers = new Set<() => void>();
 const keep = (key: string, value?: Saved) => {
@@ -128,7 +132,7 @@ export function Composer(props: {
   onDraft?: (target: string, draft: string, change: string) => Promise<string>;
 }) {
   const t = useTheme();
-  const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling } = usePrefs();
+  const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend } = usePrefs();
   // The first message on a network waits for an answer of the user.
   const [asks, setAsks] = useState<{ date?: Date }>();
   const [start] = useState(() => drafts.get(props.draftKey) ?? noDraft);
@@ -247,6 +251,8 @@ export function Composer(props: {
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const { put } = props;
   const { setList, addFiles } = uploads;
+  const paste = useRef(addFiles);
+  paste.current = addFiles;
   useEffect(() => {
     if (!put) return;
     if (put.reply) {
@@ -259,11 +265,10 @@ export function Composer(props: {
       setList((old) => [...m.attachments.map((file) => ({ key: file.id, file })), ...old]);
       setPicked(from);
     }
+    if (put.files) paste.current(put.files);
     input.current?.focus();
   }, [put, setList]);
 
-  const paste = useRef(addFiles);
-  paste.current = addFiles;
   const box = useRef<ComponentRef<typeof View>>(null);
   // Files can also come from the clipboard, and from a drag onto the field.
   useEffect(() => {
@@ -360,114 +365,112 @@ export function Composer(props: {
           </View>
         </View>
       )}
-      <Swipe touchOnly right={swipe(-1)} left={swipe(1)}>
-        <View
-          ref={box}
-          style={{
-            backgroundColor: t.surface,
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor: focus ? t.ink : t.edge,
-          }}
-        >
-          {reply && (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                paddingLeft: 14,
-                paddingRight: 6,
-                paddingTop: 6,
-              }}
-            >
-              <View role="group" aria-label="Answers" style={{ flex: 1, minWidth: 0 }}>
-                <QuoteBox name={reply.fromMe ? "You" : reply.senderName} body={reply.body} color={t.ink} />
-              </View>
-              <IconButton
-                label="Do not answer this message"
-                icon={Close}
-                size={36}
-                onPress={() => setReply(undefined)}
-              />
-            </View>
-          )}
-          <PendingFiles list={uploads.list} onRemove={uploads.remove} />
-          <TextInput
-            ref={input}
-            aria-label={props.thread ? "Reply in this thread" : "Message"}
-            multiline
-            spellCheck={spelling}
-            rows={1}
-            value={text}
-            onChangeText={(v) => {
-              setText(v);
-              if (!v) setWritten(false);
-              if (v && target && Date.now() - lastTyping.current > 4000) {
-                lastTyping.current = Date.now();
-                props.onTyping?.(target.id);
-              }
-            }}
-            onKeyPress={onKeyPress}
-            onFocus={() => setFocus(true)}
-            onBlur={() => setFocus(false)}
-            onSelectionChange={(e) => {
-              cursor.current = e.nativeEvent.selection.end;
-            }}
-            placeholder={
-              !target ? "Loading" : props.thread ? "Reply in this thread" : `Message to ${props.to}`
-            }
-            placeholderTextColor={t.muted}
+      <View
+        ref={box}
+        style={{
+          backgroundColor: t.surface,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: focus ? t.ink : t.edge,
+        }}
+      >
+        {reply && (
+          <View
             style={{
-              color: t.ink,
-              ...fontStyle(t.font),
-              fontSize: 15 * t.scale,
-              lineHeight: 22 * t.scale,
+              flexDirection: "row",
+              alignItems: "center",
+              paddingLeft: 14,
+              paddingRight: 6,
+              paddingTop: 6,
+            }}
+          >
+            <View role="group" aria-label="Answers" style={{ flex: 1, minWidth: 0 }}>
+              <QuoteBox name={reply.fromMe ? "You" : reply.senderName} body={reply.body} color={t.ink} />
+            </View>
+            <IconButton
+              label="Do not answer this message"
+              icon={Close}
+              size={36}
+              onPress={() => setReply(undefined)}
+            />
+          </View>
+        )}
+        <PendingFiles list={uploads.list} onRemove={uploads.remove} />
+        <TextInput
+          ref={input}
+          aria-label={props.thread ? "Reply in this thread" : "Message"}
+          multiline
+          spellCheck={spelling}
+          rows={1}
+          value={text}
+          onChangeText={(v) => {
+            setText(v);
+            if (!v) setWritten(false);
+            if (v && target && Date.now() - lastTyping.current > 4000) {
+              lastTyping.current = Date.now();
+              props.onTyping?.(target.id);
+            }
+          }}
+          onKeyPress={onKeyPress}
+          onFocus={() => setFocus(true)}
+          onBlur={() => setFocus(false)}
+          onSelectionChange={(e) => {
+            cursor.current = e.nativeEvent.selection.end;
+          }}
+          placeholder={!target ? "Loading" : props.thread ? "Reply in this thread" : `Message to ${props.to}`}
+          placeholderTextColor={t.muted}
+          style={{
+            color: t.ink,
+            ...fontStyle(t.font),
+            fontSize: 15 * t.scale,
+            lineHeight: 22 * t.scale,
+            paddingHorizontal: 14,
+            paddingTop: 12,
+            paddingBottom: 6,
+            minHeight: 44 * t.scale,
+            maxHeight: 180,
+          }}
+        />
+        {props.thread?.alsoIn && (
+          <Pressable
+            role="checkbox"
+            aria-label={`Also show in ${props.thread.alsoIn}`}
+            aria-checked={also}
+            onPress={() => setAlso(!also)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              minHeight: 40,
               paddingHorizontal: 14,
-              paddingTop: 12,
-              paddingBottom: 6,
-              minHeight: 44 * t.scale,
-              maxHeight: 180,
+            }}
+          >
+            <CheckBox on={also} />
+            <T size={14}>Also show in {props.thread.alsoIn}</T>
+          </Pressable>
+        )}
+        {records ? (
+          <Recorder
+            onDone={(data, ms) => {
+              setRecords(false);
+              if (data && ms) uploads.addVoice(data, ms);
             }}
           />
-          {props.thread?.alsoIn && (
-            <Pressable
-              role="checkbox"
-              aria-label={`Also show in ${props.thread.alsoIn}`}
-              aria-checked={also}
-              onPress={() => setAlso(!also)}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                minHeight: 40,
-                paddingHorizontal: 14,
-              }}
-            >
-              <CheckBox on={also} />
-              <T size={14}>Also show in {props.thread.alsoIn}</T>
-            </Pressable>
-          )}
-          {records ? (
-            <Recorder
-              onDone={(data, ms) => {
-                setRecords(false);
-                if (data && ms) uploads.addVoice(data, ms);
-              }}
-            />
-          ) : (
+        ) : (
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              padding: 6,
+              paddingTop: 0,
+            }}
+          >
             <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                padding: 6,
-                paddingTop: 0,
-              }}
+              style={{ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0, alignItems: "flex-start" }}
             >
-              <View
-                style={{ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0, alignItems: "flex-start" }}
-              >
-                {target && (
+              {target && (
+                <Swipe touchOnly right={swipe(-1)} left={swipe(1)} style={{ maxWidth: "100%" }}>
                   <Pressable
                     ref={menu.ref}
                     role="button"
@@ -499,74 +502,82 @@ export function Composer(props: {
                       </T>
                     </View>
                   </Pressable>
-                )}
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", marginLeft: "auto" }}>
-                {onDraft && target && (
-                  <>
-                    <IconButton
-                      label={written ? "Write a different draft" : "Draft a reply"}
-                      icon={written ? Redo : Draft}
-                      disabled={drafting.busy}
-                      onPress={() => draft("")}
-                    />
-                    {text.trim() !== "" && (
-                      <IconButton
-                        label="Change the draft"
-                        icon={Pencil}
-                        active={change !== undefined}
-                        disabled={drafting.busy}
-                        onPress={() => setChange(change === undefined ? "" : undefined)}
-                      />
-                    )}
-                    {written && (
-                      <IconButton
-                        label="Remove the draft"
-                        icon={Close}
-                        onPress={() => {
-                          setText("");
-                          setWritten(false);
-                        }}
-                      />
-                    )}
-                    <View style={{ width: 1, height: 20, marginHorizontal: 4, backgroundColor: t.line }} />
-                  </>
-                )}
-                {canPickFiles && (
-                  <IconButton label="Add files" icon={Attach} onPress={() => pickFiles(addFiles)} />
-                )}
-                {canRecord() && target?.files && (
-                  <IconButton label="Record a voice message" icon={Mic} onPress={() => setRecords(true)} />
-                )}
-                <EmojiMenu
-                  onPick={(emoji) => {
-                    // A browser keeps the cursor in the field. A phone reports it.
-                    const field = input.current as {
-                      focus: () => void;
-                      selectionEnd?: number;
-                      setSelectionRange?: (from: number, to: number) => void;
-                    } | null;
-                    const at = Math.min(field?.selectionEnd ?? cursor.current, text.length);
-                    setText(text.slice(0, at) + emoji + text.slice(at));
-                    cursor.current = at + emoji.length;
-                    field?.focus();
-                    setTimeout(() => field?.setSelectionRange?.(cursor.current, cursor.current), 0);
-                  }}
-                />
-                <View style={{ width: 4 }} />
-                <IconButton
-                  solid
-                  round
-                  label={target ? sendLabel(target, props.thread && "Reply") : "Send"}
-                  icon={SendIcon}
-                  disabled={!ready}
-                  onPress={() => void send()}
-                />
-              </View>
+                </Swipe>
+              )}
             </View>
-          )}
-        </View>
-      </Swipe>
+            <View style={{ flexDirection: "row", alignItems: "center", marginLeft: "auto" }}>
+              {onDraft && target && (
+                <>
+                  <IconButton
+                    label={written ? "Write a different draft" : "Draft a reply"}
+                    icon={written ? Redo : Draft}
+                    disabled={drafting.busy}
+                    onPress={() => draft("")}
+                  />
+                  {text.trim() !== "" && (
+                    <IconButton
+                      label="Change the draft"
+                      icon={Pencil}
+                      active={change !== undefined}
+                      disabled={drafting.busy}
+                      onPress={() => setChange(change === undefined ? "" : undefined)}
+                    />
+                  )}
+                  {written && (
+                    <IconButton
+                      label="Remove the draft"
+                      icon={Close}
+                      onPress={() => {
+                        setText("");
+                        setWritten(false);
+                      }}
+                    />
+                  )}
+                  <View style={{ width: 1, height: 20, marginHorizontal: 4, backgroundColor: t.line }} />
+                </>
+              )}
+              {canPickFiles && (
+                <IconButton label="Add files" icon={Attach} onPress={() => pickFiles(addFiles)} />
+              )}
+              {canRecord() && target?.files && (
+                <IconButton label="Record a voice message" icon={Mic} onPress={() => setRecords(true)} />
+              )}
+              <EmojiMenu
+                onPick={(emoji) => {
+                  // A browser keeps the cursor in the field. A phone reports it.
+                  const field = input.current as {
+                    focus: () => void;
+                    selectionEnd?: number;
+                    setSelectionRange?: (from: number, to: number) => void;
+                  } | null;
+                  const at = Math.min(field?.selectionEnd ?? cursor.current, text.length);
+                  setText(text.slice(0, at) + emoji + text.slice(at));
+                  cursor.current = at + emoji.length;
+                  field?.focus();
+                  setTimeout(() => field?.setSelectionRange?.(cursor.current, cursor.current), 0);
+                }}
+              />
+              <View style={{ width: 4 }} />
+              <IconButton
+                solid
+                round
+                label={target ? sendLabel(target, props.thread && "Reply") : "Send"}
+                icon={SendIcon}
+                disabled={!ready}
+                onPress={() => void send()}
+                onHold={
+                  holdSend && target
+                    ? () => {
+                        ignoreLift();
+                        setLater(true);
+                      }
+                    : undefined
+                }
+              />
+            </View>
+          </View>
+        )}
+      </View>
       {menu.anchor && target && (
         <Popover anchor={menu.anchor} label="Send with" width={320} onClose={menu.close}>
           {props.targets.map((x) => (

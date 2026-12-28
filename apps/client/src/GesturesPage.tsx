@@ -1,0 +1,395 @@
+import { useState } from "react";
+import { View } from "react-native";
+import { ChatAction, MessageAction, PullAction, type Settings, TapSpeed } from "./gen/tutti/v1/tutti_pb";
+import { chatActions as looks } from "./gestures";
+import { Clock, Close, Copy, Emoji, Forward, type Icon, More, Reply, Tag } from "./icons";
+import { gesturesOf } from "./prefs";
+import type { SetOptions } from "./Settings";
+import { Swipe, type SwipeSide } from "./Swipe";
+import { useTheme } from "./theme";
+import { Avatar, Card, Column, ErrorText, Net, OptionRow, Section, Select, Slider, SwitchRow, T } from "./ui";
+
+type Option<V> = { label: string; value: V; icon?: Icon };
+
+const onChat: Option<ChatAction>[] = [
+  ...[
+    ChatAction.DRAFT,
+    ChatAction.PIN,
+    ChatAction.ARCHIVE,
+    ChatAction.HIDE,
+    ChatAction.MUTE,
+    ChatAction.READ,
+    ChatAction.CALL,
+    ChatAction.PREVIEW,
+    ChatAction.NEW_WINDOW,
+  ].map((value) => ({ label: looks[value]?.label ?? "", icon: looks[value]?.icon, value })),
+  { label: "Nothing", value: ChatAction.NONE, icon: Close },
+];
+
+const onMessage: Option<MessageAction>[] = [
+  { label: "Answer", value: MessageAction.QUOTE, icon: Reply },
+  { label: "Forward", value: MessageAction.FORWARD, icon: Forward },
+  { label: "Remind me", value: MessageAction.REMIND, icon: Clock },
+  { label: "Copy", value: MessageAction.COPY, icon: Copy },
+  { label: "Topic", value: MessageAction.TOPIC, icon: Tag },
+  { label: "React 👍", value: MessageAction.LIKE, icon: Emoji },
+  { label: "All actions", value: MessageAction.MENU, icon: More },
+  { label: "Nothing", value: MessageAction.NONE, icon: Close },
+];
+
+const percent = (n: number) => `${n}%`;
+
+export function GesturesPage(props: { settings: Settings; set: SetOptions; error: string }) {
+  const t = useTheme();
+  const { settings: s, set } = props;
+  const { chat, message } = gesturesOf(s);
+  const touch: {
+    title: string;
+    chat: ChatAction;
+    setChat: (v: ChatAction) => void;
+    message?: MessageAction;
+    setMessage?: (v: MessageAction) => void;
+  }[] = [
+    {
+      title: "Swipe right",
+      chat: chat.right,
+      setChat: (chatSwipeRight) => set({ chatSwipeRight }),
+      message: message.right,
+      setMessage: (messageSwipe) => set({ messageSwipe }),
+    },
+    {
+      title: "Long swipe right",
+      chat: chat.longRight,
+      setChat: (chatLongRight) => set({ chatLongRight }),
+      message: message.longRight,
+      setMessage: (messageLongRight) => set({ messageLongRight }),
+    },
+    {
+      title: "Swipe left",
+      chat: chat.left,
+      setChat: (chatSwipeLeft) => set({ chatSwipeLeft }),
+      message: message.left,
+      setMessage: (messageSwipeLeft) => set({ messageSwipeLeft }),
+    },
+    {
+      title: "Long swipe left",
+      chat: chat.longLeft,
+      setChat: (chatLongLeft) => set({ chatLongLeft }),
+      message: message.longLeft,
+      setMessage: (messageLongLeft) => set({ messageLongLeft }),
+    },
+    {
+      title: "Double tap",
+      chat: chat.double,
+      setChat: (chatDoubleTap) => set({ chatDoubleTap }),
+      message: message.double,
+      setMessage: (messageDoubleTap) => set({ messageDoubleTap }),
+    },
+    {
+      title: "Press and hold",
+      chat: chat.hold,
+      setChat: (chatHold) => set({ chatHold }),
+      message: message.hold,
+      setMessage: (messageHold) => set({ messageHold }),
+    },
+    {
+      title: "Two fingers up",
+      chat: chat.twoFingers,
+      setChat: (twoFingersUp) => set({ twoFingersUp }),
+    },
+  ];
+  const head = (text: string) => (
+    <T size={13} weight="medium" muted style={{ flex: 1, textAlign: "center" }}>
+      {text}
+    </T>
+  );
+  return (
+    <>
+      <Column width={440}>
+        <ErrorText text={props.error} />
+        <Try settings={s} />
+        <Section title="Touch" note="Pick what each gesture does. “Nothing” is also a choice.">
+          <Card>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                backgroundColor: t.panel,
+              }}
+            >
+              <T size={13} weight="medium" muted style={{ width: 118 }}>
+                Gesture
+              </T>
+              {head("On a chat")}
+              {head("On a message")}
+            </View>
+            {touch.map((g) => (
+              <View
+                key={g.title}
+                role="group"
+                aria-label={g.title}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  minHeight: 53,
+                  paddingHorizontal: 8,
+                }}
+              >
+                <T weight="medium" style={{ width: 118, paddingLeft: 8 }}>
+                  {g.title}
+                </T>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Select
+                    wide
+                    label={g.title}
+                    options={
+                      g.setMessage
+                        ? onChat
+                        : [
+                            {
+                              label: "Next unread",
+                              value: ChatAction.NEXT_UNREAD,
+                              icon: looks[ChatAction.NEXT_UNREAD]?.icon,
+                            },
+                            { label: "Nothing", value: ChatAction.NONE, icon: Close },
+                          ]
+                    }
+                    value={g.chat}
+                    onChange={g.setChat}
+                  />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  {g.setMessage && g.message !== undefined && (
+                    <Select
+                      wide
+                      label={`Message ${g.title.toLowerCase()}`}
+                      options={onMessage}
+                      value={g.message}
+                      onChange={g.setMessage}
+                    />
+                  )}
+                </View>
+              </View>
+            ))}
+          </Card>
+        </Section>
+      </Column>
+      <Column width={330}>
+        <Section title="Feel">
+          <Card>
+            <OptionRow title="Swipe distance" subtitle="How far before it acts">
+              <Slider
+                label="Swipe distance"
+                from={15}
+                to={60}
+                step={5}
+                value={s.swipeDistance || 30}
+                text={percent}
+                onChange={(swipeDistance) => set({ swipeDistance })}
+              />
+            </OptionRow>
+            <OptionRow title="Long swipe starts at">
+              <Slider
+                label="Long swipe"
+                from={40}
+                to={90}
+                step={5}
+                value={s.longSwipe || 60}
+                text={percent}
+                onChange={(longSwipe) => set({ longSwipe })}
+              />
+            </OptionRow>
+            <OptionRow title="Vibrate">
+              <Select
+                label="Vibrate"
+                options={[
+                  { label: "Same as device", value: false },
+                  { label: "Never", value: true },
+                ]}
+                value={s.noVibration}
+                onChange={(noVibration) => set({ noVibration })}
+              />
+            </OptionRow>
+            <OptionRow title="Double tap and hold speed">
+              <Select
+                label="Double tap and hold speed"
+                options={[
+                  { label: "Same as device", value: TapSpeed.UNSPECIFIED },
+                  { label: "Fast", value: TapSpeed.FAST },
+                  { label: "Slow", value: TapSpeed.SLOW },
+                ]}
+                value={s.tapSpeed}
+                onChange={(tapSpeed) => set({ tapSpeed })}
+              />
+            </OptionRow>
+            <OptionRow title="Undo after a gesture">
+              <Slider
+                label="Undo after a gesture"
+                from={0}
+                to={30}
+                value={s.gestureUndoSeconds ?? 5}
+                text={(n) => (n === 0 ? "Off" : `${n} s`)}
+                onChange={(gestureUndoSeconds) => set({ gestureUndoSeconds })}
+              />
+            </OptionRow>
+            <SwitchRow
+              title="Swap left and right"
+              subtitle="For the left hand"
+              on={s.swapSides}
+              onChange={(swapSides) => set({ swapSides })}
+            />
+          </Card>
+        </Section>
+        <Section title="Mouse and trackpad">
+          <Card>
+            <OnOff
+              title="Two-finger swipe on a chat"
+              on="Same as a short swipe"
+              no={s.noTrackpadSwipe}
+              onChange={(noTrackpadSwipe) => set({ noTrackpadSwipe })}
+            />
+            <OptionRow title="Middle click">
+              <Select
+                label="Middle click"
+                options={onChat}
+                value={chat.middle}
+                onChange={(middleClick) => set({ middleClick })}
+              />
+            </OptionRow>
+            <OnOff
+              title="Drag a chat onto another"
+              subtitle="Hold it there for a moment"
+              on="Merge them"
+              no={s.noDragMerge}
+              onChange={(noDragMerge) => set({ noDragMerge })}
+            />
+            <OnOff
+              title="Drop a file on a chat"
+              on="Attach, do not send"
+              no={s.noDropFiles}
+              onChange={(noDropFiles) => set({ noDropFiles })}
+            />
+            <OnOff
+              title="Point at a chat"
+              on="Show Archive, Pin, Draft"
+              no={s.noHoverActions}
+              onChange={(noHoverActions) => set({ noHoverActions })}
+            />
+          </Card>
+        </Section>
+        <Section title="Composer">
+          <Card>
+            <OnOff
+              title="Hold the send button"
+              on="Send later"
+              no={s.noHoldSend}
+              onChange={(noHoldSend) => set({ noHoldSend })}
+            />
+            <OnOff
+              title="Swipe the network icon"
+              subtitle="Look at the icon before you send"
+              on="Next network"
+              no={!s.composerSwipe}
+              onChange={(no) => set({ composerSwipe: !no })}
+            />
+            <OptionRow title="Pull down on the list">
+              <Select
+                label="Pull down on the list"
+                options={[
+                  { label: "Search", value: PullAction.UNSPECIFIED },
+                  { label: "Quick access", value: PullAction.QUICK_ACCESS },
+                  { label: "Nothing", value: PullAction.NONE },
+                ]}
+                value={s.pullDown}
+                onChange={(pullDown) => set({ pullDown })}
+              />
+            </OptionRow>
+          </Card>
+        </Section>
+      </Column>
+    </>
+  );
+}
+
+/** One action, or nothing. */
+function OnOff(props: {
+  title: string;
+  subtitle?: string;
+  on: string;
+  no: boolean;
+  onChange: (no: boolean) => void;
+}) {
+  return (
+    <OptionRow title={props.title} subtitle={props.subtitle}>
+      <Select
+        label={props.title}
+        options={[
+          { label: props.on, value: false },
+          { label: "Nothing", value: true },
+        ]}
+        value={props.no}
+        onChange={props.onChange}
+      />
+    </OptionRow>
+  );
+}
+
+/** An example chat that takes the swipes, and only tells their action. */
+function Try(props: { settings: Settings }) {
+  const t = useTheme();
+  const { chat: g } = gesturesOf(props.settings);
+  const [last, setLast] = useState("");
+  const [right, longRight, left, longLeft] = props.settings.swapSides
+    ? [g.left, g.longLeft, g.right, g.longRight]
+    : [g.right, g.longRight, g.left, g.longLeft];
+  const side = (action: ChatAction): SwipeSide | undefined => {
+    const look = looks[action];
+    return look && { ...look, run: () => setLast(look.label) };
+  };
+  const name = (action: ChatAction) => looks[action]?.label.toLowerCase() ?? "nothing";
+  return (
+    <Section title="Try it" note="A gesture never sends a message to a person. It opens the composer.">
+      <View style={{ borderRadius: t.radius, borderWidth: 1, borderColor: t.line, overflow: "hidden" }}>
+        <Swipe
+          trackpad
+          right={side(right)}
+          longRight={side(longRight)}
+          left={side(left)}
+          longLeft={side(longLeft)}
+        >
+          <View
+            role="img"
+            aria-label="An example chat"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              padding: 12,
+              backgroundColor: t.surface,
+              cursor: "pointer",
+            }}
+          >
+            <Avatar name="Noor Haddad" size={46} />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <T weight="medium">Noor Haddad</T>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                <Net network="telegram" />
+                <T size={14} muted lines={1}>
+                  Yes, if we take the legs off.
+                </T>
+              </View>
+            </View>
+          </View>
+        </Swipe>
+      </View>
+      <T size={13} muted aria-live="polite">
+        {last ? `That was: ${last}. ` : ""}Right: {name(right)}, then {name(longRight)}. Left: {name(left)},
+        then {name(longLeft)}.
+      </T>
+    </Section>
+  );
+}

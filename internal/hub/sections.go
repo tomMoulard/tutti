@@ -289,6 +289,9 @@ func checkSettings(s *tuttiv1.Settings) error {
 		{"the longest line", s.LineWidth, 360, 960},
 		{"the minutes of a group", s.GetGroupMinutes(), 0, 60},
 		{"the days before the archive", s.ArchiveAfterDays, 0, 365},
+		{"the distance of a swipe", s.SwipeDistance, 15, 60},
+		{"the distance of a long swipe", s.LongSwipe, 40, 90},
+		{"the time to undo a gesture", s.GetGestureUndoSeconds(), 0, 30},
 	} {
 		if x.value != 0 && (x.value < x.from || x.value > x.to) {
 			return invalid("%s must be %d to %d", x.name, x.from, x.to)

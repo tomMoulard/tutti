@@ -1,14 +1,27 @@
-import { type ReactNode, useRef } from "react";
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, type GestureResponderEvent, PanResponder, View, type ViewStyle } from "react-native";
 import { isDragging } from "./drag";
 import type { Icon } from "./icons";
+import { usePrefs, vibrate } from "./prefs";
 import { useTheme } from "./theme";
-import { T } from "./ui";
 
 export type SwipeSide = { label: string; icon: Icon; run: () => void };
 
+type Props = {
+  children: ReactNode;
+  right?: SwipeSide;
+  left?: SwipeSide;
+  /** The actions of a longer move. */
+  longRight?: SwipeSide;
+  longLeft?: SwipeSide;
+  /** True to leave the mouse alone, because it selects text here. */
+  touchOnly?: boolean;
+  /** Two fingers on a trackpad do the short action too. */
+  trackpad?: boolean;
+  style?: ViewStyle;
+};
+
 const start = 10;
-const enough = 50;
 let lastSwipe = 0;
 // The browser scrolls up and down only. Without this, it takes the swipe.
 const vertical = { touchAction: "pan-y" } as ViewStyle;
@@ -16,73 +29,149 @@ const vertical = { touchAction: "pan-y" } as ViewStyle;
 /** A mouse button that goes up after a swipe is also a click. Ignore it. */
 export const justSwiped = () => Date.now() - lastSwipe < 150;
 
-/** Moves with the finger, and runs the action of the side after 60 points. */
-export function Swipe(props: {
-  children: ReactNode;
-  right?: SwipeSide;
-  left?: SwipeSide;
-  /** True to leave the mouse alone, because it selects text here. */
-  touchOnly?: boolean;
-  style?: ViewStyle;
-}) {
+/** Moves with the finger, and runs the action of the distance at the end. */
+export function Swipe(props: Props) {
   const t = useTheme();
+  const { swipeDistance, longSwipe } = usePrefs();
   const x = useRef(new Animated.Value(0)).current;
-  const latest = useRef(props);
-  latest.current = props;
+  const element = useRef<ComponentRef<typeof View>>(null);
+  const [width, setWidth] = useState(0);
+  // The action at the present distance: 1 is short, 2 is long, below 0 is left.
+  const [stage, setStage] = useState(0);
+  // A wide row does not need a wide move.
+  const base = Math.min(width || 344, 360);
+  const short = Math.max(24, base * swipeDistance);
+  const long = Math.max(short + 24, base * longSwipe);
+  const stageOf = (dx: number) => {
+    const side = dx > 0 ? props.right : props.left;
+    const far = dx > 0 ? props.longRight : props.longLeft;
+    const at = Math.abs(dx);
+    return Math.sign(dx) * (far && at > long ? 2 : side && at > short ? 1 : 0);
+  };
+  const move = (dx: number) => {
+    const limit = (side?: SwipeSide, far?: SwipeSide) => (far ? long + 40 : side ? short + 40 : 0);
+    const to = Math.max(
+      -limit(props.left, props.longLeft),
+      Math.min(limit(props.right, props.longRight), dx),
+    );
+    x.setValue(to);
+    const next = stageOf(to);
+    if (next !== stage && next !== 0) vibrate();
+    setStage(next);
+  };
+  const back = () => {
+    Animated.timing(x, { toValue: 0, duration: 140, useNativeDriver: false }).start();
+    setStage(0);
+  };
+  const end = (dx: number) => {
+    lastSwipe = Date.now();
+    back();
+    const { right, longRight, left, longLeft } = props;
+    ({ 1: right, 2: longRight, [-1]: left, [-2]: longLeft })[stageOf(dx)]?.run();
+  };
+  const now = { ...props, move, end, back };
+  const latest = useRef(now);
+  latest.current = now;
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (e: GestureResponderEvent, g) => {
         const { type } = e.nativeEvent as typeof e.nativeEvent & { type?: string };
-        const { right, left, touchOnly } = latest.current;
+        const { right, longRight, left, longLeft, touchOnly } = latest.current;
         if (isDragging()) return false;
         if (touchOnly && type?.startsWith("mouse")) return false;
+        // Two fingers have their own gesture.
+        if (g.numberActiveTouches > 1) return false;
         if (Math.abs(g.dx) < start || Math.abs(g.dx) < 2 * Math.abs(g.dy)) return false;
-        return Boolean(g.dx > 0 ? right : left);
+        return Boolean(g.dx > 0 ? (right ?? longRight) : (left ?? longLeft));
       },
       onPanResponderTerminationRequest: () => false,
-      onPanResponderMove: (_, g) => {
-        const { right, left } = latest.current;
-        x.setValue(Math.max(left ? -96 : 0, Math.min(right ? 96 : 0, g.dx)));
-      },
-      onPanResponderEnd: (_, g) => {
-        lastSwipe = Date.now();
-        Animated.timing(x, { toValue: 0, duration: 140, useNativeDriver: false }).start();
-        if (g.dx > enough) latest.current.right?.run();
-        if (g.dx < -enough) latest.current.left?.run();
-      },
-      onPanResponderTerminate: () => x.setValue(0),
+      onPanResponderMove: (_, g) => latest.current.move(g.dx),
+      onPanResponderEnd: (_, g) => latest.current.end(g.dx),
+      onPanResponderTerminate: () => latest.current.back(),
     }),
   ).current;
-  const hint = (side: SwipeSide | undefined, right: boolean) =>
+  useEffect(() => {
+    const el = element.current as unknown as HTMLElement | null;
+    if (!props.trackpad || typeof el?.addEventListener !== "function") return;
+    let sum = 0;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) < 1.5 * Math.abs(e.deltaY)) return;
+      e.preventDefault(); // The browser goes back to the last page with this move.
+      clearTimeout(timer);
+      // The trackpad still tells moves after the fingers left it.
+      timer = setTimeout(() => {
+        if (!done) latest.current.back();
+        sum = 0;
+        done = false;
+      }, 160);
+      if (done) return;
+      sum -= e.deltaX;
+      latest.current.move(sum);
+      if (Math.abs(sum) < short + 30) return;
+      done = true;
+      latest.current.end(Math.sign(sum) * (short + 1));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [props.trackpad, short]);
+  const mark = (side: SwipeSide | undefined, on: boolean) =>
     side && (
+      <View style={{ opacity: on ? 1 : 0.55, transform: [{ scale: on ? 1.15 : 1 }] }}>
+        <side.icon color={t.onInk} />
+      </View>
+    );
+  const panel = (right: boolean) => {
+    const near = right ? props.right : props.left;
+    const far = right ? props.longRight : props.longLeft;
+    if (!near && !far) return null;
+    const mine = right ? stage : -stage;
+    return (
       <Animated.View
         aria-hidden
         style={{
           position: "absolute",
           top: 0,
           bottom: 0,
-          width: 84,
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 2,
           [right ? "left" : "right"]: 0,
-          opacity: x.interpolate({
-            inputRange: right ? [8, enough] : [-enough, -8],
-            outputRange: right ? [0, 1] : [1, 0],
+          width: x.interpolate({
+            inputRange: right ? [0, 1000] : [-1000, 0],
+            outputRange: right ? [0, 1000] : [1000, 0],
             extrapolate: "clamp",
           }),
+          overflow: "hidden",
+          borderRadius: Math.min(14, t.radius),
+          backgroundColor: t.ink,
         }}
       >
-        <side.icon color={t.ink} />
-        <T size={12} weight="medium" lines={1}>
-          {side.label}
-        </T>
+        <View
+          style={{
+            flex: 1,
+            flexDirection: right ? "row" : "row-reverse",
+            alignItems: "center",
+            gap: 16,
+            paddingHorizontal: 18,
+          }}
+        >
+          {mark(near, mine === 1)}
+          {mark(far, mine === 2)}
+        </View>
       </Animated.View>
     );
+  };
   return (
-    <View style={[props.style, vertical]} {...pan.panHandlers}>
-      {hint(props.right, true)}
-      {hint(props.left, false)}
+    <View
+      ref={element}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={[props.style, vertical]}
+      {...pan.panHandlers}
+    >
+      {panel(true)}
+      {panel(false)}
       <Animated.View style={{ transform: [{ translateX: x }] }}>{props.children}</Animated.View>
     </View>
   );

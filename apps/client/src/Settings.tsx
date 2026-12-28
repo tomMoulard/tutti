@@ -9,6 +9,7 @@ import { api, download, inOrder, setUnlockToken, useAction, useLive } from "./ap
 import { Calendars } from "./Calendars";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
+import { GesturesPage } from "./GesturesPage";
 import {
   AssistantSettingsSchema,
   ChangeKind,
@@ -25,8 +26,10 @@ import {
   MessageAction,
   type Network,
   NotificationSettingsSchema,
+  PullAction,
   type Settings,
   SettingsSchema,
+  TapSpeed,
   TextSize,
   Theme,
 } from "./gen/tutti/v1/tutti_pb";
@@ -52,7 +55,7 @@ import { Models } from "./Models";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
-import { chatKey, PrefsContext, usePrefs } from "./prefs";
+import { chatKey, PrefsContext } from "./prefs";
 import { NetworkTable, Notifications, PauseButton } from "./Rules";
 import { saveFile } from "./shell";
 import { useTheme } from "./theme";
@@ -72,8 +75,6 @@ import {
   Row,
   Section,
   Segments,
-  Select,
-  SwitchRow,
   T,
 } from "./ui";
 import { VersionPage } from "./Version";
@@ -138,8 +139,9 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "gestures",
     title: "Gestures",
-    text: "Swipe, double tap",
-    words: "pin archive reply copy topic network",
+    text: "Swipe, tap, trackpad",
+    words:
+      "pin archive hide mute reply answer copy topic network forward remind react call preview long hold middle click mouse drag drop merge vibrate undo left hand finger pull",
     icon: Gesture,
   },
   {
@@ -365,6 +367,28 @@ const defaults: Partial<Record<Tab, Change>> = {
     messageSwipe: MessageAction.UNSPECIFIED,
     messageDoubleTap: MessageAction.UNSPECIFIED,
     composerSwipe: false,
+    chatLongRight: ChatAction.UNSPECIFIED,
+    chatLongLeft: ChatAction.UNSPECIFIED,
+    chatDoubleTap: ChatAction.UNSPECIFIED,
+    chatHold: ChatAction.UNSPECIFIED,
+    twoFingersUp: ChatAction.UNSPECIFIED,
+    middleClick: ChatAction.UNSPECIFIED,
+    messageLongRight: MessageAction.UNSPECIFIED,
+    messageSwipeLeft: MessageAction.UNSPECIFIED,
+    messageLongLeft: MessageAction.UNSPECIFIED,
+    messageHold: MessageAction.UNSPECIFIED,
+    swipeDistance: 0,
+    longSwipe: 0,
+    noVibration: false,
+    tapSpeed: TapSpeed.UNSPECIFIED,
+    gestureUndoSeconds: undefined,
+    swapSides: false,
+    noTrackpadSwipe: false,
+    noDragMerge: false,
+    noDropFiles: false,
+    noHoverActions: false,
+    noHoldSend: false,
+    pullDown: PullAction.UNSPECIFIED,
   },
   keys: { shortcuts: {} },
 };
@@ -418,9 +442,14 @@ export function SettingsPage(props: {
         )}
       </Header>
       {/* The key puts each page at its top. */}
-      <Page key={tab} max={tab === "look" || tab === "rules" || tab === "chats" ? 1120 : 720}>
+      <Page
+        key={tab}
+        max={tab === "look" || tab === "rules" || tab === "chats" || tab === "gestures" ? 1120 : 720}
+      >
         {tab === "chats" ? (
           <ChatsPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
+        ) : tab === "gestures" ? (
+          <GesturesPage settings={s} set={set} error={error} />
         ) : (
           <Column>
             <ErrorText text={error} />
@@ -429,7 +458,6 @@ export function SettingsPage(props: {
             {tab === "look" && (
               <LookPage settings={s} set={set} freeTranslation={props.current.localTranslation} />
             )}
-            {tab === "gestures" && <Gestures settings={s} set={set} />}
             {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
             {tab === "people" && <People />}
             {tab === "notifications" && <Notifications settings={s} set={set} />}
@@ -486,87 +514,6 @@ export function SettingsPage(props: {
         />
       )}
     </View>
-  );
-}
-
-const chatActions = [
-  { label: "Nothing", value: ChatAction.NONE },
-  { label: "Pin", value: ChatAction.PIN },
-  { label: "Archive", value: ChatAction.ARCHIVE },
-  { label: "Hide", value: ChatAction.HIDE },
-];
-const messageActions = [
-  { label: "Nothing", value: MessageAction.NONE },
-  { label: "Reply", value: MessageAction.QUOTE },
-  { label: "Copy", value: MessageAction.COPY },
-  { label: "Topic", value: MessageAction.TOPIC },
-];
-
-function Gestures(props: { settings: Settings; set: SetOptions }) {
-  const { settings: s, set } = props;
-  const now = usePrefs();
-  return (
-    <>
-      <Section title="On a chat in the list" note="With a mouse, hold the button and move to the side.">
-        <Card>
-          <Choice
-            title="Swipe right"
-            options={chatActions}
-            value={now.swipeRight}
-            onChange={(v) => set({ chatSwipeRight: v })}
-          />
-          <Choice
-            title="Swipe left"
-            options={chatActions}
-            value={now.swipeLeft}
-            onChange={(v) => set({ chatSwipeLeft: v })}
-          />
-        </Card>
-      </Section>
-      <Section title="On a message" note="A swipe on a message needs a touch screen.">
-        <Card>
-          <Choice
-            title="Swipe right"
-            name="Message swipe right"
-            options={messageActions}
-            value={now.messageSwipe}
-            onChange={(v) => set({ messageSwipe: v })}
-          />
-          <Choice
-            title="Double tap"
-            options={messageActions}
-            value={now.doubleTap}
-            onChange={(v) => set({ messageDoubleTap: v })}
-          />
-        </Card>
-      </Section>
-      <Section title="On the message field">
-        <Card>
-          <SwitchRow
-            title="Swipe to change the network"
-            subtitle="Look at the yellow icon before you send"
-            on={s.composerSwipe}
-            onChange={(composerSwipe) => set({ composerSwipe })}
-          />
-        </Card>
-      </Section>
-    </>
-  );
-}
-
-function Choice<V>(props: {
-  title: string;
-  /** Read by a screen reader when the title alone is not clear. */
-  name?: string;
-  options: { label: string; value: V }[];
-  value: V;
-  onChange: (v: V) => void;
-}) {
-  const name = props.name ?? props.title;
-  return (
-    <OptionRow title={props.title} name={name}>
-      <Select label={name} options={props.options} value={props.value} onChange={props.onChange} />
-    </OptionRow>
   );
 }
 

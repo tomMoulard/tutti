@@ -622,6 +622,16 @@ enum ChatAction {
   CHAT_ACTION_PIN = 2;
   CHAT_ACTION_ARCHIVE = 3;
   CHAT_ACTION_HIDE = 4;
+  // Opens the chat, and the assistant writes a draft. It never sends it.
+  CHAT_ACTION_DRAFT = 5;
+  // Opens the chat, and shows the networks that can call.
+  CHAT_ACTION_CALL = 6;
+  CHAT_ACTION_MUTE = 7;
+  CHAT_ACTION_READ = 8;
+  // Shows the last messages. They stay unread.
+  CHAT_ACTION_PREVIEW = 9;
+  CHAT_ACTION_NEXT_UNREAD = 10;
+  CHAT_ACTION_NEW_WINDOW = 11;
 }
 // What a gesture on a message does.
 enum MessageAction {
@@ -632,6 +642,25 @@ enum MessageAction {
   MESSAGE_ACTION_QUOTE = 2;
   MESSAGE_ACTION_COPY = 3;
   MESSAGE_ACTION_TOPIC = 4;
+  MESSAGE_ACTION_FORWARD = 5;
+  MESSAGE_ACTION_REMIND = 6;
+  // Adds a thumb, on a network with reactions.
+  MESSAGE_ACTION_LIKE = 7;
+  // Shows all the actions.
+  MESSAGE_ACTION_MENU = 8;
+}
+enum TapSpeed {
+  // Same as the device.
+  TAP_SPEED_UNSPECIFIED = 0;
+  TAP_SPEED_FAST = 1;
+  TAP_SPEED_SLOW = 2;
+}
+// What a pull at the top of the chat list does.
+enum PullAction {
+  // Find a person or a message.
+  PULL_ACTION_UNSPECIFIED = 0;
+  PULL_ACTION_NONE = 1;
+  PULL_ACTION_QUICK_ACCESS = 2;
 }
 message Settings {
   Theme theme = 1;
@@ -642,15 +671,15 @@ message Settings {
   Density density = 5;
   // Shows the networks in the chat list in place of the last message.
   bool hide_previews = 6;
-  // Default: pin.
+  // Default: draft a reply.
   ChatAction chat_swipe_right = 7;
   // Default: archive.
   ChatAction chat_swipe_left = 8;
   // Default: answer the message.
   MessageAction message_swipe = 9;
-  // Default: copy.
+  // Default: a thumb, for a finger only.
   MessageAction message_double_tap = 10;
-  // A swipe on the composer selects the next network.
+  // A swipe on the icon of the network selects the next one.
   bool composer_swipe = 11;
   // The keys of each action that differ from the default, for example
   // "palette": "mod+k". An empty text turns the shortcut off.
@@ -749,6 +778,45 @@ message Settings {
   bool autoplay = 59;
   // The tabs that the user added to the activity. 20 at most.
   repeated ActivityTab activity_tabs = 60;
+  // Default: pin.
+  ChatAction chat_long_right = 61;
+  // Default: hide.
+  ChatAction chat_long_left = 62;
+  // Default: call.
+  ChatAction chat_double_tap = 63;
+  // Default: preview.
+  ChatAction chat_hold = 64;
+  // Two fingers that move up. Default: the next unread chat.
+  ChatAction two_fingers_up = 65;
+  // Default: a new window.
+  ChatAction middle_click = 66;
+  // Default: forward.
+  MessageAction message_long_right = 67;
+  // Default: a reminder.
+  MessageAction message_swipe_left = 68;
+  // Default: nothing.
+  MessageAction message_long_left = 69;
+  // Default: all the actions.
+  MessageAction message_hold = 70;
+  // The part of the width before a swipe acts, in percent, 15 to 60. 0 means 30.
+  int32 swipe_distance = 71;
+  // The part of the width of a long swipe, in percent, 40 to 90. 0 means 60.
+  int32 long_swipe = 72;
+  bool no_vibration = 73;
+  TapSpeed tap_speed = 74;
+  // The time to undo a gesture, 0 to 30. Absent means 5.
+  optional int32 gesture_undo_seconds = 75;
+  // The left hand gets the actions of the right side.
+  bool swap_sides = 76;
+  bool no_trackpad_swipe = 77;
+  // A chat that the mouse holds above another chat does not merge.
+  bool no_drag_merge = 78;
+  bool no_drop_files = 79;
+  // No buttons on the chat below the mouse.
+  bool no_hover_actions = 80;
+  // A long press on the send button does not open "Send later".
+  bool no_hold_send = 81;
+  PullAction pull_down = 82;
 }
 enum DateStyle {
   // Same as the device.

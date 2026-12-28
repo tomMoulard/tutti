@@ -127,8 +127,30 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await button(page, "Gestures").click();
   await select(page, "Swipe right", "Hide");
   await select(page, "Message swipe right", "Topic");
-  await select(page, "Double tap", "Reply");
-  await flip(page, "Swipe to change the network");
+  await select(page, "Message double tap", "Answer");
+  await select(page, "Long swipe right", "Mute");
+  await select(page, "Long swipe left", "Mark as read");
+  await select(page, "Double tap", "Nothing");
+  await select(page, "Press and hold", "Call");
+  await select(page, "Two fingers up", "Nothing");
+  await select(page, "Message long swipe right", "Copy");
+  await select(page, "Message swipe left", "All actions");
+  await select(page, "Message long swipe left", "Remind me");
+  await select(page, "Message press and hold", "Forward");
+  await slide(page, "Swipe distance", 40);
+  await slide(page, "Long swipe", 80);
+  await select(page, "Vibrate", "Never");
+  await select(page, "Double tap and hold speed", "Slow");
+  await slide(page, "Undo after a gesture", 10);
+  await flip(page, "Swap left and right");
+  for (const name of ["Two-finger swipe on a chat", "Drag a chat onto another", "Drop a file on a chat"]) {
+    await select(page, name, "Nothing");
+  }
+  await select(page, "Middle click", "Pin");
+  await select(page, "Point at a chat", "Nothing");
+  await select(page, "Hold the send button", "Nothing");
+  await select(page, "Swipe the network icon", "Next network");
+  await select(page, "Pull down on the list", "Quick access");
   const { settings } = await hub.call("GetSettings");
   expect(settings).toMatchObject({
     textPx: 18,
@@ -169,6 +191,28 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     messageSwipe: "MESSAGE_ACTION_TOPIC",
     messageDoubleTap: "MESSAGE_ACTION_QUOTE",
     composerSwipe: true,
+    chatLongRight: "CHAT_ACTION_MUTE",
+    chatLongLeft: "CHAT_ACTION_READ",
+    chatDoubleTap: "CHAT_ACTION_NONE",
+    chatHold: "CHAT_ACTION_CALL",
+    twoFingersUp: "CHAT_ACTION_NONE",
+    middleClick: "CHAT_ACTION_PIN",
+    messageLongRight: "MESSAGE_ACTION_COPY",
+    messageSwipeLeft: "MESSAGE_ACTION_MENU",
+    messageLongLeft: "MESSAGE_ACTION_REMIND",
+    messageHold: "MESSAGE_ACTION_FORWARD",
+    swipeDistance: 40,
+    longSwipe: 80,
+    noVibration: true,
+    tapSpeed: "TAP_SPEED_SLOW",
+    gestureUndoSeconds: 10,
+    swapSides: true,
+    noTrackpadSwipe: true,
+    noDragMerge: true,
+    noDropFiles: true,
+    noHoverActions: true,
+    noHoldSend: true,
+    pullDown: "PULL_ACTION_QUICK_ACCESS",
   });
   expect(settings.enterIsSend ?? false).toBe(false);
   await expect(page.getByText(/^Changed by you, \d\d$/)).toBeVisible();
@@ -183,6 +227,9 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await button(page, "Chats and messages").click();
   await button(page, "Reset this page").click();
   await expect(button(page, "Reset this page")).toHaveCount(0);
+  await button(page, "Gestures").click();
+  await button(page, "Reset this page").click();
+  await expect(button(page, "Swipe right: Draft a reply")).toBeVisible();
 });
 
 test("the notifications and the table of the networks keep each choice", async ({ page, hub }) => {
@@ -836,6 +883,7 @@ test("a filter knows each of its words", async ({ page, hub }) => {
   await count("not:", /^Tutti does not know "not:"/);
   await button(page, "Start with This week").click();
   await button(page, "Add the filter").click();
+  await expect(button(page, "Add the filter")).toHaveCount(0);
   await button(page, "New filter").click();
   await button(page, "Start with Work").click();
   await button(page, "Add the filter").click();

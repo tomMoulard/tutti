@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { View } from "react-native";
+import { textSelect } from "./device";
 import { useTheme } from "./theme";
 import { T } from "./ui";
 
@@ -101,7 +102,7 @@ export function blocksOf(body: string): Block[] {
 export function Markdown(props: { body: string; color: string }) {
   const t = useTheme();
   const { body, color } = props;
-  const select = { userSelect: "text" } as const;
+  const select = { userSelect: textSelect() };
   // Most messages have no marks, and an old message can have a strange layout.
   if (!/[*_~`]|^\s*(?:[-•]|\d+[.)])\s/m.test(body)) {
     return (

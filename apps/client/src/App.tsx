@@ -15,6 +15,7 @@ import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { useHighContrast } from "./device";
 import { useFont } from "./fonts";
 import { ChangeKind, type Chat, type FoundMessage, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
+import { chatOfWindow, useChatGestures } from "./gestures";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { Gate, Welcome } from "./Login";
 import { NewTeamPage } from "./NewTeam";
@@ -195,7 +196,9 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   useEffect(() => {
     if (!loaded || started.current) return;
     started.current = true;
-    if (settings.settings?.openLastChat && lastTarget && !selected) setSelected(lastTarget);
+    const asked = chatOfWindow();
+    if (asked) setSelected(asked);
+    else if (settings.settings?.openLastChat && lastTarget && !selected) setSelected(lastTarget);
   }, [loaded]);
   const actions = useMemo(() => actionList(networks?.networks ?? []), [networks]);
   useShortcuts(actions, settings.settings?.shortcuts ?? {});
@@ -245,6 +248,11 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
         ? [{ id: "unlock", run: () => setSheet("unlock") }]
         : []),
   ]);
+  const gestures = useChatGestures({
+    chats: visible,
+    selected: chat && chatKey(chat),
+    onOpen: openChat,
+  });
   const list = {
     chats,
     sections,
@@ -262,7 +270,12 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     selected: place === "chats" && chat ? chatKey(chat) : undefined,
     lock: settings.unlocked ? ("open" as const) : settings.hasPassphrase ? ("closed" as const) : undefined,
     minutes: settings.settings?.autoLockMinutes ?? 5,
-    onSelect: (c: Chat) => openChat(c.target),
+    onSelect: (c: Chat) => {
+      gestures.opened(c);
+      openChat(c.target);
+    },
+    onAction: gestures.act,
+    onFiles: (c: Chat, files: File[]) => openChat(c.target, { files }),
     onPlace: go,
     onFold: wide ? () => setFolded(!folded) : undefined,
     onUnlock: () => setSheet("unlock"),
@@ -417,6 +430,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
           {!deep && <NavBar place={place} waiting={waiting} news={news} onPlace={go} />}
         </>
       )}
+      {gestures.view}
       {sheet === "unlock" && <UnlockSheet minutes={list.minutes} onClose={() => setSheet(undefined)} />}
       {sheet === "palette" && (
         <Palette

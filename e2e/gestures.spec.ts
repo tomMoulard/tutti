@@ -1,0 +1,239 @@
+import type { CDPSession, Page } from "@playwright/test";
+import { button, dialog, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
+
+const list = (page: Page) => page.getByRole("list", { name: "Chats" });
+const chat = (page: Page, name: string) => list(page).getByRole("button", { name: new RegExp(`^${name}`) });
+const field = (page: Page) => page.getByLabel("Message", { exact: true });
+const undo = (page: Page) => button(page, "Undo the gesture");
+const change = async (hub: Hub, values: Json) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, ...values } });
+};
+const flags = async (hub: Hub, title: string) =>
+  (await hub.call("ListChats")).chats.find((c: Json) => c.title === title).flags ?? {};
+
+type At = { x: number; y: number };
+/** Moves some fingers on a touch screen. */
+async function touch(cdp: CDPSession, points: At[][], hold = 0) {
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", at: At[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at.map((p, id) => ({ ...p, id })) });
+  await send("touchStart", points[0] ?? []);
+  if (hold) await new Promise((done) => setTimeout(done, hold));
+  for (const at of points.slice(1)) await send("touchMove", at);
+  await send("touchEnd", []);
+}
+
+async function middle(page: Page, name: string): Promise<At> {
+  const box = await chat(page, name).boundingBox();
+  if (!box) throw new Error(`no chat ${name}`);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+test("the page of the gestures has an example that takes a swipe", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 1360, height: 1160 });
+  await openSettings(page, "Gestures");
+  await page.screenshot({ path: info.outputPath("gestures.png") });
+  const example = page.getByRole("img", { name: "An example chat" });
+  const drag = async (by: number, shot?: string) => {
+    const box = await example.boundingBox();
+    if (!box) throw new Error("no example");
+    const from = { x: box.x + 200, y: box.y + 20 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + by, from.y + 2, { steps: 8 });
+    if (shot) await page.screenshot({ path: info.outputPath(shot) });
+    await page.mouse.up();
+  };
+  await drag(130, "swipe.png");
+  await expect(page.getByText(/^That was: Draft a reply\./)).toBeVisible();
+  await drag(-290);
+  await expect(page.getByText(/^That was: Hide\./)).toBeVisible();
+  await change(hub, { swapSides: true });
+  await expect(page.getByText(/Right: archive, then hide/)).toBeVisible();
+  await drag(130);
+  await expect(page.getByText(/^That was: Archive\./)).toBeVisible();
+});
+
+test("the mouse runs the actions of a chat, and the user can undo them", async ({ page, hub }) => {
+  await chat(page, "Bob Chen").hover();
+  await button(page, "Archive: Bob Chen").click();
+  await expect(chat(page, "Bob Chen")).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText("Archived");
+  await undo(page).click();
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await expect(undo(page)).toHaveCount(0);
+
+  await chat(page, "Bob Chen").hover();
+  await button(page, "Pin: Bob Chen").click();
+  await expect(undo(page)).toBeVisible();
+  await expect(list(page).getByRole("listitem").first()).toContainText("Bob Chen");
+  await chat(page, "Bob Chen").hover();
+  await expect(button(page, "Unpin: Bob Chen")).toBeVisible();
+  // The assistant is off, so the user writes.
+  await button(page, "Draft a reply: Bob Chen").click();
+  await expect(field(page)).toBeFocused();
+  await expect(messages(page)).toContainText("in the train");
+
+  // Two clicks show the networks that can call. Nobody gets a call yet.
+  await chat(page, "Dan Okafor").dblclick();
+  await expect(page.getByRole("dialog", { name: /^Call/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await change(hub, { noHoverActions: true, gestureUndoSeconds: 0, middleClick: "CHAT_ACTION_MUTE" });
+  await chat(page, "Bob Chen").hover();
+  await expect(button(page, "Unpin: Bob Chen")).toHaveCount(0);
+  await chat(page, "Bob Chen").click({ button: "middle" });
+  await expect.poll(async () => (await flags(hub, "Bob Chen")).muted).toBe(true);
+  await expect(undo(page)).toHaveCount(0);
+  await change(hub, { middleClick: "CHAT_ACTION_READ" });
+  await chat(page, "Emma Rossi").click({ button: "middle" });
+  await expect(chat(page, "Emma Rossi")).not.toHaveAccessibleName(/unread/);
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a middle click opens the chat in a new window", async ({ page, context }) => {
+  const opens = context.waitForEvent("page");
+  await chat(page, "Bob Chen").click({ button: "middle" });
+  const other = await opens;
+  await expect(messages(other)).toContainText("in the train");
+  expect(new URL(other.url()).search).toBe("");
+});
+
+test("two fingers on the trackpad archive a chat", async ({ page }) => {
+  await chat(page, "Bob Chen").hover();
+  await page.mouse.wheel(30, 0);
+  await page.waitForTimeout(250);
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(30, 0);
+  await expect(chat(page, "Bob Chen")).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText("Archived");
+});
+
+test("a chat that waits above another one merges with it", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const from = await middle(page, "Bob Chen");
+  const drag = async (wait: number) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x, from.y - 20, { steps: 3 });
+    const to = await middle(page, "Dan Okafor");
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    if (wait) await expect(page.getByText("Merge with Dan Okafor")).toBeVisible();
+    await page.mouse.up();
+  };
+  await drag(0);
+  await expect(dialog(page)).toHaveCount(0);
+  await drag(1);
+  await expect(dialog(page)).toContainText("Bob Chen and Dan Okafor become one chat");
+  await button(page, "Merge them").click();
+  await expect(chat(page, "Bob Chen")).toHaveCount(0);
+  expect((await hub.call("ListMerges")).merges).toHaveLength(1);
+});
+
+test("a file that falls on a chat waits in its field", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const at = await middle(page, "Alice Martin, WhatsApp");
+  const drop = (type: string) =>
+    page.evaluate(
+      ({ x, y, type }) => {
+        const data = new DataTransfer();
+        data.items.add(new File(["hello"], "plan.txt", { type: "text/plain" }));
+        const event = new DragEvent(type, {
+          clientX: x,
+          clientY: y,
+          dataTransfer: data,
+          bubbles: true,
+          cancelable: true,
+        });
+        document.elementFromPoint(x, y)?.dispatchEvent(event);
+      },
+      { ...at, type },
+    );
+  await drop("dragover");
+  await drop("dragleave");
+  await drop("dragover");
+  await drop("drop");
+  await expect(page.getByText("plan.txt")).toBeVisible();
+  await expect(button(page, "Send by WhatsApp")).toBeEnabled();
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a long press on the send button opens Send later", async ({ page, hub }) => {
+  await chat(page, "Bob Chen").click();
+  await field(page).fill("Tomorrow then");
+  await button(page, "Send by SMS").click({ delay: 700 });
+  await expect(page.getByRole("dialog", { name: "Send later" })).toBeVisible();
+  expect(await hub.sent()).toEqual([]);
+});
+
+test.describe("with a finger", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+  test("a hold shows the last messages, and two fingers open the next new chat", async ({
+    page,
+    context,
+  }) => {
+    const cdp = await context.newCDPSession(page);
+    const at = await middle(page, "Bob Chen");
+    await touch(cdp, [[at]], 700);
+    await expect(page.getByRole("log", { name: "Last messages" })).toContainText("in the train");
+    await button(page, "Close").click();
+    await expect(chat(page, "Bob Chen")).toHaveAccessibleName(/1 unread/);
+    await touch(cdp, [[at]], 700);
+    await button(page, "Open the chat").click();
+    await expect(messages(page)).toContainText("in the train");
+    await button(page, "Back").click();
+
+    const pair = (y: number) => [
+      { x: 120, y },
+      { x: 220, y },
+    ];
+    await touch(cdp, [pair(600), pair(560), pair(500), pair(440)]);
+    await expect(messages(page)).toBeVisible();
+    await expect(messages(page)).not.toContainText("in the train");
+  });
+
+  test("a pull at the top of the list opens the search", async ({ page, context, hub }) => {
+    const cdp = await context.newCDPSession(page);
+    const at = await middle(page, "Bob Chen");
+    const down = [0, 40, 90, 140].map((by) => [{ x: at.x, y: at.y + by }]);
+    await touch(cdp, down);
+    await expect(page.getByLabel("Find a chat")).toBeFocused();
+    await change(hub, { pullDown: "PULL_ACTION_QUICK_ACCESS" });
+    await page.getByLabel("Find a chat").blur();
+    await expect(async () => {
+      await touch(cdp, down);
+      await expect(dialog(page)).toBeVisible({ timeout: 500 });
+    }).toPass();
+  });
+
+  test("the gestures on a message", async ({ page, context, hub }) => {
+    await hub.call("Receive", {
+      network: "whatsapp",
+      fromAddress: "+33677777777",
+      fromName: "Vic",
+      body: "Good idea",
+    });
+    await chat(page, "Vic").tap();
+    const text = messages(page).getByText("Good idea");
+    await text.tap();
+    await text.tap();
+    await expect(button(page, "👍 from You")).toBeVisible();
+    const cdp = await context.newCDPSession(page);
+    const box = await text.boundingBox();
+    if (!box) throw new Error("no message");
+    const swipe = (steps: number[]) =>
+      touch(
+        cdp,
+        steps.map((x) => [{ x, y: box.y + 8 }]),
+      );
+    await swipe([60, 90, 150, 200, 260, 320]);
+    await expect(page.getByRole("dialog", { name: "Forward" })).toBeVisible();
+    await button(page, "Close").click();
+    await swipe([300, 280, 240, 200, 160]);
+    await expect(button(page, "Tomorrow morning")).toBeVisible();
+    await button(page, "Close").click();
+    await touch(cdp, [[{ x: box.x + 10, y: box.y + 8 }]], 700);
+    await expect(page.getByRole("dialog", { name: "Message" })).toBeVisible();
+  });
+});

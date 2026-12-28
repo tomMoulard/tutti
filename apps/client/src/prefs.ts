@@ -10,6 +10,7 @@ import {
   MessageAction,
   type Settings,
   SettingsSchema,
+  TapSpeed,
 } from "./gen/tutti/v1/tutti_pb";
 
 export const PrefsContext = createContext<Settings>(create(SettingsSchema));
@@ -19,9 +20,58 @@ export function readLanguages(s: Settings): string[] {
   return s.languages.length > 0 ? s.languages : [s.language || "English"];
 }
 
+/** The time between two taps, and the time of a hold. */
+const tapTimes = {
+  [TapSpeed.UNSPECIFIED]: { tap: 300, hold: 500 },
+  [TapSpeed.FAST]: { tap: 200, hold: 300 },
+  [TapSpeed.SLOW]: { tap: 500, hold: 800 },
+};
+
+/** The gestures, with the default of each one. */
+export function gesturesOf(s: Settings) {
+  const chat = {
+    right: s.chatSwipeRight || ChatAction.DRAFT,
+    longRight: s.chatLongRight || ChatAction.PIN,
+    left: s.chatSwipeLeft || ChatAction.ARCHIVE,
+    longLeft: s.chatLongLeft || ChatAction.HIDE,
+    double: s.chatDoubleTap || ChatAction.CALL,
+    hold: s.chatHold || ChatAction.PREVIEW,
+    twoFingers: s.twoFingersUp || ChatAction.NEXT_UNREAD,
+    middle: s.middleClick || ChatAction.NEW_WINDOW,
+  };
+  const message = {
+    right: s.messageSwipe || MessageAction.QUOTE,
+    longRight: s.messageLongRight || MessageAction.FORWARD,
+    left: s.messageSwipeLeft || MessageAction.REMIND,
+    longLeft: s.messageLongLeft || MessageAction.NONE,
+    double: s.messageDoubleTap || MessageAction.LIKE,
+    hold: s.messageHold || MessageAction.MENU,
+  };
+  return { chat, message };
+}
+
+/** The same gestures for the left hand. */
+const swapped = <V extends { right: unknown; longRight: unknown; left: unknown; longLeft: unknown }>(
+  g: V,
+): V => ({
+  ...g,
+  right: g.left,
+  longRight: g.longLeft,
+  left: g.right,
+  longLeft: g.longRight,
+});
+
+let silent = false;
+/** Tells the finger that a gesture is far enough. Some devices cannot do it. */
+export const vibrate = () => {
+  if (!silent && typeof navigator !== "undefined") navigator.vibrate?.(10);
+};
+
 /** The options of the user, with the default of each gesture. */
 export function usePrefs() {
   const s = useContext(PrefsContext);
+  const { chat, message } = gesturesOf(s);
+  silent = s.noVibration;
   return {
     compact: s.density === Density.COMPACT,
     roomy: s.density === Density.ROOMY,
@@ -50,10 +100,18 @@ export function usePrefs() {
     autoTranslate: s.autoTranslate,
     assistantOn: (s.assistant?.level ?? 0) > AssistantLevel.OFF,
     shortcuts: s.shortcuts,
-    swipeRight: s.chatSwipeRight || ChatAction.PIN,
-    swipeLeft: s.chatSwipeLeft || ChatAction.ARCHIVE,
-    messageSwipe: s.messageSwipe || MessageAction.QUOTE,
-    doubleTap: s.messageDoubleTap || MessageAction.COPY,
+    onChat: s.swapSides ? swapped(chat) : chat,
+    onMessage: s.swapSides ? swapped(message) : message,
+    swipeDistance: (s.swipeDistance || 30) / 100,
+    longSwipe: (s.longSwipe || 60) / 100,
+    times: tapTimes[s.tapSpeed] ?? tapTimes[TapSpeed.UNSPECIFIED],
+    gestureUndo: s.gestureUndoSeconds ?? 5,
+    trackpad: !s.noTrackpadSwipe,
+    dragMerges: !s.noDragMerge,
+    dropFiles: !s.noDropFiles,
+    hoverActions: !s.noHoverActions,
+    holdSend: !s.noHoldSend,
+    pullDown: s.pullDown,
   };
 }
 
@@ -108,4 +166,5 @@ export const flagOf: Partial<Record<ChatAction, Flag>> = {
   [ChatAction.PIN]: "pinned",
   [ChatAction.ARCHIVE]: "archived",
   [ChatAction.HIDE]: "hidden",
+  [ChatAction.MUTE]: "muted",
 };

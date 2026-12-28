@@ -1,8 +1,16 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import * as Clipboard from "expo-clipboard";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
+import {
+  type GestureResponderEvent,
+  Pressable,
+  ScrollView,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { api, useAction } from "./api";
+import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { Attachments } from "./files";
 import {
@@ -12,11 +20,11 @@ import {
   type Network,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Check, Clock, Copy, Forward, Globe, More, Next, Reply, Tag } from "./icons";
+import { Check, Clock, Copy, Emoji, Forward, Globe, More, Next, Reply, Tag } from "./icons";
 import { LinkCard } from "./LinkCard";
 import { Backdrop } from "./look";
 import { Markdown } from "./markdown";
-import { usePrefs } from "./prefs";
+import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import { Swipe } from "./Swipe";
 import { type Theme, useTheme } from "./theme";
@@ -263,10 +271,13 @@ const sides = {
   [MessageAction.QUOTE]: { label: "Reply", icon: Reply },
   [MessageAction.COPY]: { label: "Copy", icon: Copy },
   [MessageAction.TOPIC]: { label: "Topic", icon: Tag },
+  [MessageAction.FORWARD]: { label: "Forward", icon: Forward },
+  [MessageAction.REMIND]: { label: "Remind me", icon: Clock },
+  [MessageAction.LIKE]: { label: "React 👍", icon: Emoji },
+  [MessageAction.MENU]: { label: "All actions", icon: More },
 } as const;
 
 /** A device without a mouse has no toolbar. It opens the actions with a hold. */
-export const onlyTouch = () => Platform.OS !== "web" || matchMedia("(hover: none)").matches;
 
 const quickEmoji = ["👍", "❤️", "😂"];
 
@@ -293,8 +304,7 @@ export function Bubble(
   const automatic = useTranslation(m, article);
   const translation = chosen ?? automatic.translation;
   const lastTap = useRef(0);
-  const { compact, messageSwipe, doubleTap, languages, lines, lineWidth, networkNames, plainText } =
-    usePrefs();
+  const { compact, onMessage, times, languages, lines, lineWidth, networkNames, plainText } = usePrefs();
   const { run, error } = useAction();
   const mine = m.fromMe;
   // The style with lines has all the messages on the left, below their names.
@@ -332,6 +342,10 @@ export function Bubble(
     if (m.deleted) return;
     if (action === MessageAction.QUOTE) props.onReply?.(m);
     if (action === MessageAction.TOPIC && topics) setOpen(!open);
+    if (action === MessageAction.FORWARD) forward?.();
+    if (action === MessageAction.REMIND && !m.held) setRemind(true);
+    if (action === MessageAction.LIKE && canReact) react("👍");
+    if (action === MessageAction.MENU) setSheet(true);
     if (action === MessageAction.COPY) {
       void run(() => Clipboard.setStringAsync(m.body)).then((ok) => {
         setCopied(ok);
@@ -339,12 +353,15 @@ export function Bubble(
       });
     }
   };
-  const onTap = () => {
+  const onTap = (e: GestureResponderEvent) => {
     const now = Date.now();
-    if (now - lastTap.current < 300) act(doubleTap);
+    // Two clicks of a mouse select a word, and the other person sees a thumb.
+    const mouse = (e.nativeEvent as unknown as { pointerType?: string }).pointerType === "mouse";
+    if (now - lastTap.current < times.tap && !(mouse && onMessage.double === MessageAction.LIKE)) {
+      act(onMessage.double);
+    }
     lastTap.current = now;
   };
-  const side = sides[messageSwipe as keyof typeof sides];
   const forward =
     props.onForward && !m.held && !m.deleted
       ? () => {
@@ -352,7 +369,10 @@ export function Bubble(
           props.onForward?.(m);
         }
       : undefined;
-  const swipe = side && !m.deleted && !m.held ? { ...side, run: () => act(messageSwipe) } : undefined;
+  const swipe = (action: MessageAction) => {
+    const side = sides[action as keyof typeof sides];
+    return side && !m.deleted && !m.held ? { ...side, run: () => act(action) } : undefined;
+  };
   const shape = bubble(t, m);
   // An outline still tells that a message did not leave.
   const bare = lines && shape.borderColor === "transparent";
@@ -367,7 +387,13 @@ export function Bubble(
           ? t.onMine
           : t.ink;
   return (
-    <Swipe touchOnly right={swipe}>
+    <Swipe
+      touchOnly
+      right={swipe(onMessage.right)}
+      longRight={swipe(onMessage.longRight)}
+      left={swipe(onMessage.left)}
+      longLeft={swipe(onMessage.longLeft)}
+    >
       <View
         ref={article}
         role="article"
@@ -428,7 +454,13 @@ export function Bubble(
               <Pressable
                 tabIndex={-1}
                 onPress={onTap}
-                onLongPress={() => onlyTouch() && !m.deleted && setSheet(true)}
+                delayLongPress={times.hold}
+                onLongPress={() => {
+                  if (!onlyTouch()) return;
+                  vibrate();
+                  ignoreLift();
+                  act(onMessage.hold);
+                }}
                 style={{
                   paddingHorizontal: bare ? 3 : 14,
                   paddingVertical: bare ? 0 : compact ? 5 : 10,
@@ -446,7 +478,7 @@ export function Bubble(
                 )}
                 <View aria-busy={translates || automatic.busy || undefined}>
                   {m.deleted || plainText ? (
-                    <T color={color} style={{ userSelect: "text" }}>
+                    <T color={color} style={{ userSelect: textSelect() }}>
                       {m.deleted ? (mine ? "You deleted this message" : "This message was deleted") : m.body}
                     </T>
                   ) : (
@@ -518,7 +550,7 @@ export function Bubble(
               <T size={13} muted>
                 In {translation.language}, automatic translation
               </T>
-              <T style={{ userSelect: "text" }}>{translation.body}</T>
+              <T style={{ userSelect: textSelect() }}>{translation.body}</T>
             </View>
           )}
           {m.reactions.length > 0 && !m.deleted && (

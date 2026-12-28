@@ -584,6 +584,9 @@ test("a passkey unlocks the hidden chats", async ({ page, context, hub }) => {
 
 test("the new pages fit a phone", async ({ page, hub }) => {
   await useLlm(hub);
+  // The test clicks faster than a person, and two clicks at one place are a double tap.
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, chatDoubleTap: "CHAT_ACTION_NONE" } });
   await page.setViewportSize({ width: 390, height: 844 });
   const fits = async () =>
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

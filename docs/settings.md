@@ -29,8 +29,18 @@ Tutti also has these options for people who use it all day:
 |---|---|
 | Quick access: find a person or an action from the keyboard | `mod+k` |
 | A shortcut for each action, which the user can change | See the Shortcuts page |
-| Swipe right and left on a chat | Pin, archive |
-| Swipe right and double tap on a message | Reply, copy |
+| Swipe right on a chat, short and long | Draft a reply, pin |
+| Swipe left on a chat, short and long | Archive, hide |
+| Double tap, hold, and two fingers up on a chat | Call, preview, next unread |
+| Swipe right on a message, short and long | Answer, forward |
+| Swipe left on a message, short and long | Remind me, nothing |
+| Double tap and hold on a message. The mouse selects a word with two clicks, so the thumb is for a finger only | 👍, all actions |
+| Distance of a short and of a long swipe | 30%, 60% |
+| Vibrate, and the speed of a double tap and of a hold | Same as the device |
+| Undo after a gesture | 5 s |
+| Swap left and right | Off |
+| Mouse: swipe with two fingers, middle click, drag a chat onto another, drop a file, point at a chat | On, new window, merge, attach, on |
+| Hold the send button, pull down on the list | Send later, search |
 | Undo send: hold each message for a time | Off |
 | Sections with a name in the chat list. The mouse moves a chat to a section, and changes the order | None |
 | Mute a section from 22:00 to 07:00, and on Saturday and Sunday | Off |
@@ -69,7 +79,7 @@ Tutti also has these options for people who use it all day:
 | Different values for one network: read receipts, typing signal, undo send, quiet hours, assistant, language of the answers | Same as everywhere |
 | Different values for one person: network of the reply, assistant, always tell me | Same as everywhere |
 | What the assistant can do: off, draft, ask me, on its own | Off |
-| Swipe on the message field to change the network | Off |
+| Swipe on the icon of the network to change the network | Off |
 | All the options as text, to edit or to copy to another computer | Advanced page |
 
 `mod` is Command on a Mac and Ctrl on other computers. The `tutti` command changes the same options with `GetSettings` and `UpdateSettings`.

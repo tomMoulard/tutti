@@ -406,13 +406,13 @@ test("a swipe on a chat does the action that the user selected", async ({ page }
     await page.mouse.move(box.x + 150 + by, box.y + 22, { steps: 8 });
     await page.mouse.up();
   };
-  await swipe(100);
+  await swipe(260); // A long swipe.
   await expect(page.getByRole("list", { name: "Chats" }).getByRole("listitem").first()).toContainText(
     "Bob Chen",
   );
   await expect(page.getByText("Select a chat")).toBeVisible();
-  await swipe(30); // Too short.
-  await swipe(-100);
+  await swipe(60); // Too short.
+  await swipe(-130);
   await expect(bob).toHaveCount(0);
   await button(page, "Archived chats").click();
   await expect(bob).toBeVisible();
@@ -422,11 +422,13 @@ test("a swipe on a chat does the action that the user selected", async ({ page }
   await button(page, "Nothing").click();
   await expect(button(page, "Swipe left: Nothing")).toBeVisible();
   await button(page, "Chats").click();
-  await swipe(-100);
+  await swipe(-130);
   await expect(bob).toBeVisible();
 });
 
 test("a double tap copies a message, and a swipe answers it", async ({ page, context, hub }) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, messageDoubleTap: "MESSAGE_ACTION_COPY" } });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   const text = messages(page).getByText("in the train");
@@ -444,7 +446,7 @@ test("a double tap copies a message, and a swipe answers it", async ({ page, con
       touchPoints: x === undefined ? [] : [{ x: box.x + x, y: box.y + 8 }],
     });
   await touch("touchStart", 20);
-  for (const x of [35, 50, 70, 90, 110]) await touch("touchMove", x);
+  for (const x of [35, 50, 90, 120, 150, 180]) await touch("touchMove", x);
   await touch("touchEnd");
   const field = page.getByLabel("Message", { exact: true });
   await expect(page.getByRole("group", { name: "Answers" })).toContainText(

@@ -61,7 +61,7 @@ function Problem(props: { text?: string }) {
 }
 
 /** What to show first in a chat: one message, or one thread. */
-export type Focus = { messageId?: string; threadId?: string };
+export type Focus = { messageId?: string; threadId?: string; files?: File[] };
 
 /** The thread is beside the chat, or in its place on a small screen. */
 function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
@@ -156,7 +156,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   // The filter buttons stay on the screen while a filter loads.
   const [known, setKnown] = useState({ networks: mine, person: data?.person });
   if (data && data.person !== known.person) setKnown({ networks: mine, person: data.person });
-  const [put, setPut] = useState<Put>();
+  const [put, setPut] = useState<Put | undefined>(props.focus?.files && { files: props.focus.files });
   const [forward, setForward] = useState<Message>();
   const [thread, setThread] = useState(props.focus?.threadId);
   const network = (id: string) => props.networks.find((n) => n.id === id);
@@ -388,7 +388,7 @@ function TeamView(props: Common & { teamId: string }) {
   );
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
-  const [put, setPut] = useState<Put>();
+  const [put, setPut] = useState<Put | undefined>(props.focus?.files && { files: props.focus.files });
   const [forward, setForward] = useState<Message>();
   const [thread, setThread] = useState(props.focus?.threadId);
   const { assistantOn } = usePrefs();

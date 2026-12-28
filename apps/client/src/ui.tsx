@@ -263,6 +263,8 @@ export function IconButton(props: {
   solid?: boolean;
   round?: boolean;
   active?: boolean;
+  /** Runs after a long press. */
+  onHold?: () => void;
 }) {
   const t = useTheme();
   const size = props.size ?? 44;
@@ -274,6 +276,7 @@ export function IconButton(props: {
       aria-label={props.label}
       disabled={disabled}
       onPress={props.onPress}
+      onLongPress={props.onHold}
       style={({ pressed, hovered }: Press) => ({
         width: size,
         height: size,
@@ -806,9 +809,11 @@ export function MenuRow(props: {
 /** One choice of a longer list. The button shows the present choice. */
 export function Select<V>(props: {
   label: string;
-  options: { label: string; hint?: string; value: V; network?: string }[];
+  options: { label: string; hint?: string; value: V; network?: string; icon?: I.Icon }[];
   value: V;
   onChange: (v: V) => void;
+  /** Uses the complete width of its place. */
+  wide?: boolean;
   /** Shown in place of the present value. */
   text?: string;
   /** Shows only the network, because the next message goes there. */
@@ -832,16 +837,18 @@ export function Select<V>(props: {
           gap: 6,
           paddingLeft: 14,
           paddingRight: 10,
+          width: props.wide ? "100%" : "auto",
           borderRadius: 12,
           borderWidth: 1,
           borderColor: t.edge,
           backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
         })}
       >
+        {now?.icon && <now.icon size={17} color={t.ink} />}
         {props.place && now?.network ? (
           <Net network={now.network} next />
         ) : (
-          <T size={14} weight="medium" lines={1}>
+          <T size={14} weight="medium" lines={1} style={props.wide ? { flex: 1 } : undefined}>
             {props.text ?? now?.label ?? ""}
           </T>
         )}
@@ -854,7 +861,13 @@ export function Select<V>(props: {
               key={o.label}
               label={o.label}
               hint={o.hint}
-              left={o.network && <Net network={o.network} next={props.place && o.value === props.value} />}
+              left={
+                o.icon ? (
+                  <o.icon size={18} color={t.ink} />
+                ) : (
+                  o.network && <Net network={o.network} next={props.place && o.value === props.value} />
+                )
+              }
               selected={o.value === props.value}
               onPress={() => {
                 close();

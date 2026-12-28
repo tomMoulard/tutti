@@ -3,25 +3,24 @@ import { Pressable, ScrollView, type TextInput, View, type ViewStyle } from "rea
 import { useActions } from "./actions";
 import { api, useAction } from "./api";
 import { useHasDraft } from "./Composer";
+import { ignoreLift, onlyTouch } from "./device";
 import { type Grab, idBelow, useGrab } from "./drag";
-import { type Chat, ChatAction, type FoundMessage, type Network } from "./gen/tutti/v1/tutti_pb";
+import { type Chat, ChatAction, type FoundMessage, type Network, PullAction } from "./gen/tutti/v1/tutti_pb";
+import { chatActions, MergeSheet } from "./gestures";
 import { lockNow } from "./Hidden";
 import {
   Analysis,
-  Archive,
   ArrowDown,
   Bell,
   Chats,
   Down,
   Draft,
   Fold,
-  Hide,
   type Icon,
   Lock,
   More,
   Mute,
   Next,
-  Pin,
   Plus,
   Search,
   Send,
@@ -30,9 +29,8 @@ import {
   Unlock,
   Workflow,
 } from "./icons";
-import { onlyTouch } from "./Messages";
 import { Keys } from "./Palette";
-import { chatKey, type Flag, flagOf, PrefsContext, toggleFlag, useKept, usePrefs } from "./prefs";
+import { chatKey, flagOf, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
 import {
   allGroups,
   type Group,
@@ -162,6 +160,10 @@ export function NavBar(props: Nav & { column?: boolean }) {
 }
 
 type ListProps = Nav & {
+  /** Runs a gesture on a chat. */
+  onAction: (action: ChatAction, chat: Chat) => void;
+  /** Puts files in the message field of a chat. Nothing leaves. */
+  onFiles: (chat: Chat, files: File[]) => void;
   chats: Chat[];
   sections: Sections;
   /** The threads with new replies. */
@@ -281,10 +283,79 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   // A person without messages is not a chat yet, but a search finds them.
   const found = text ? props.chats.filter((c) => c.title.toLowerCase().includes(text)) : [];
   const test = view && readView(view.query).test;
-  const [drag, setDrag] = useState<{ chat: Chat; from: string; over?: string }>();
+  const { dragMerges, dropFiles, onChat, pullDown } = usePrefs();
+  const [drag, setDrag] = useState<{ chat: Chat; from: string; over?: string; merge?: Chat }>();
+  const [merge, setMerge] = useState<{ from: Chat; into: Chat }>();
+  // The mouse waits above a chat before a merge, because each place of a section has a chat.
+  const waits = useRef<{ key?: string; timer?: ReturnType<typeof setTimeout>; into?: Chat }>({});
+  const [filesOver, setFilesOver] = useState<string>();
   const [organize, setOrganize] = useState<string>();
   const ghost = useRef<ComponentRef<typeof View>>(null);
   const whole = useRef<ComponentRef<typeof View>>(null);
+  const top = useRef(0);
+  const doors = { props, onChat, dropFiles, pullDown };
+  const latest = useRef(doors);
+  latest.current = doors;
+  useEffect(() => {
+    const el = whole.current as unknown as HTMLElement | null;
+    if (typeof el?.addEventListener !== "function") return;
+    const chatAt = (x: number, y: number) => {
+      const key = idBelow({ x, y }, rowPrefix);
+      return latest.current.props.chats.find((c) => chatKey(c) === key);
+    };
+    const onDown = (e: MouseEvent) => {
+      // The browser scrolls with the middle button.
+      if (e.button === 1 && chatAt(e.clientX, e.clientY)) e.preventDefault();
+    };
+    const onMiddle = (e: MouseEvent) => {
+      const chat = e.button === 1 ? chatAt(e.clientX, e.clientY) : undefined;
+      if (!chat) return;
+      e.preventDefault();
+      latest.current.props.onAction(latest.current.onChat.middle, chat);
+    };
+    const onOver = (e: DragEvent) => {
+      if (!latest.current.dropFiles || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      const chat = chatAt(e.clientX, e.clientY);
+      setFilesOver(chat && chatKey(chat));
+    };
+    const onLeave = () => setFilesOver(undefined);
+    const onDrop = (e: DragEvent) => {
+      setFilesOver(undefined);
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (!latest.current.dropFiles || files.length === 0) return;
+      e.preventDefault();
+      const chat = chatAt(e.clientX, e.clientY);
+      if (chat) latest.current.props.onFiles(chat, files);
+    };
+    let from: Touch | undefined;
+    const onStart = (e: TouchEvent) => {
+      from = e.touches.length === 1 && top.current <= 0 ? e.touches[0] : undefined;
+    };
+    const onEnd = (e: TouchEvent) => {
+      const to = e.changedTouches[0];
+      if (!from || !to || e.touches.length > 0) return;
+      const down = to.clientY - from.clientY;
+      const pulled = down > 90 && down > 2 * Math.abs(to.clientX - from.clientX);
+      from = undefined;
+      if (!pulled || latest.current.pullDown === PullAction.NONE) return;
+      if (latest.current.pullDown === PullAction.QUICK_ACCESS) latest.current.props.onPalette();
+      else field.current?.focus();
+    };
+    const all = Object.entries({
+      mousedown: onDown,
+      auxclick: onMiddle,
+      dragover: onOver,
+      dragleave: onLeave,
+      drop: onDrop,
+      touchstart: onStart,
+      touchend: onEnd,
+    }) as [string, EventListener][];
+    for (const [name, f] of all) el.addEventListener(name, f);
+    return () => {
+      for (const [name, f] of all) el.removeEventListener(name, f);
+    };
+  }, []);
   const { onLook } = props;
   const tell = useRef(onLook);
   tell.current = onLook;
@@ -313,12 +384,33 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     onMove: (at) => {
       moveTo(ghost.current, at);
       const over = idBelow(at, dropPrefix);
+      const key = idBelow(at, rowPrefix);
+      if (waits.current.key !== key) {
+        clearTimeout(waits.current.timer);
+        const into = props.chats.find((c) => chatKey(c) === key);
+        const people = chat.target.case === "personId" && into?.target.case === "personId";
+        setDrag((now) => now && { ...now, merge: undefined });
+        waits.current = {
+          key,
+          timer:
+            dragMerges && people && into !== chat
+              ? setTimeout(() => {
+                  waits.current.into = into;
+                  setDrag((now) => now && { ...now, merge: into });
+                }, 600)
+              : undefined,
+        };
+      }
       setDrag((now) => (now && now.over !== over ? { ...now, over } : now));
     },
     onEnd: (at) => {
       const to = at && idBelow(at, dropPrefix);
+      const { timer, into } = waits.current;
+      clearTimeout(timer);
+      waits.current = {};
       setDrag(undefined);
-      if (to && to !== from) void run(() => putChat(chat, to));
+      if (at && into) setMerge({ from: chat, into });
+      else if (to && to !== from) void run(() => putChat(chat, to));
     },
   });
   const order = orderOf(props.sections);
@@ -333,7 +425,8 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         grab={from && from !== "archived" ? grabOf(c, from) : undefined}
         lifted={drag && chatKey(drag.chat) === chatKey(c)}
         onPress={() => props.onSelect(c)}
-        onFlag={(flag) => void run(() => toggleFlag(c, flag))}
+        below={(drag?.merge ?? undefined) === c || filesOver === chatKey(c)}
+        onAction={(action) => props.onAction(action, c)}
       />
     ));
   const group = (g: Group, title: boolean) => {
@@ -420,7 +513,10 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       </View>
       <ScrollView
         scrollEventThrottle={100}
+        // The page must not load again when the user pulls the list.
+        style={{ overscrollBehavior: "contain" } as ViewStyle}
         onScroll={({ nativeEvent: e }) => {
+          top.current = e.contentOffset.y;
           away.current = !props.wide && e.contentOffset.y > 40;
           if (!props.wide) onLook?.(away.current);
         }}
@@ -542,10 +638,11 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         >
           <Avatar name={drag.chat.title} group={drag.chat.target.case === "teamId"} size={32} />
           <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
-            {drag.chat.title}
+            {drag.merge ? `Merge with ${drag.merge.title}` : drag.chat.title}
           </T>
         </View>
       )}
+      {merge && <MergeSheet {...merge} onClose={() => setMerge(undefined)} />}
       {organize && (
         <SectionsSheet
           chats={props.chats}
@@ -764,11 +861,7 @@ const rowStyle = {
   borderRadius: 14,
 } as const;
 
-const swipes = {
-  [ChatAction.PIN]: { on: "Unpin", off: "Pin", icon: Pin },
-  [ChatAction.ARCHIVE]: { on: "Unarchive", off: "Archive", icon: Archive },
-  [ChatAction.HIDE]: { on: "Show", off: "Hide", icon: Hide },
-} as const;
+const rowPrefix = "chat-row-";
 
 function ChatRow(props: {
   chat: Chat;
@@ -779,29 +872,61 @@ function ChatRow(props: {
   /** True while the mouse has the chat. */
   lifted?: boolean;
   onPress: () => void;
-  onFlag: (flag: Flag) => void;
+  /** The mouse holds another chat above this one, or files. */
+  below?: boolean;
+  onAction: (action: ChatAction) => void;
 }) {
   const t = useTheme();
   const { chat: c } = props;
   const grab = useGrab<ComponentRef<typeof View>>(props.grab);
   const labels = c.networks.map((n) => props.networks.find((x) => x.id === n)?.label ?? n);
-  const { compact, roomy, hidePreviews, longPreviews, swipeRight, swipeLeft, showDrafts } = usePrefs();
+  const { compact, roomy, hidePreviews, longPreviews, showDrafts } = usePrefs();
+  const { onChat, times, trackpad, hoverActions } = usePrefs();
+  const [over, setOver] = useState(false);
   const hasDraft = useHasDraft(c.target.value ?? "") && showDrafts;
   const preview = hidePreviews ? "" : `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
-  const side = (action: ChatAction): SwipeSide | undefined => {
+  const nameOf = (action: ChatAction) => {
+    const look = chatActions[action];
     const flag = flagOf[action];
-    const look = swipes[action as keyof typeof swipes];
-    if (!flag || !look) return undefined;
-    return { label: c.flags?.[flag] ? look.on : look.off, icon: look.icon, run: () => props.onFlag(flag) };
+    return (flag && c.flags?.[flag] ? look?.on : undefined) ?? look?.label ?? "";
+  };
+  const side = (action: ChatAction): SwipeSide | undefined => {
+    const look = chatActions[action];
+    return look && { label: nameOf(action), icon: look.icon, run: () => props.onAction(action) };
   };
   return (
-    <View ref={grab} role="listitem" style={{ opacity: props.lifted ? 0.4 : 1 }}>
-      <Swipe right={side(swipeRight)} left={side(swipeLeft)}>
+    <View
+      ref={grab}
+      id={`${rowPrefix}${chatKey(c)}`}
+      role="listitem"
+      onPointerEnter={(e) => setOver(e.nativeEvent.pointerType === "mouse")}
+      onPointerLeave={() => setOver(false)}
+      style={{
+        opacity: props.lifted ? 0.4 : 1,
+        borderRadius: 14,
+        boxShadow: props.below ? `inset 0 0 0 2px ${t.ink}` : undefined,
+      }}
+    >
+      <Swipe
+        trackpad={trackpad}
+        right={side(onChat.right)}
+        longRight={side(onChat.longRight)}
+        left={side(onChat.left)}
+        longLeft={side(onChat.longLeft)}
+      >
         <Pressable
           role="button"
           aria-label={`${c.title}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}`}
           aria-current={props.selected ? "true" : undefined}
           onPress={() => !justSwiped() && props.onPress()}
+          delayLongPress={times.hold}
+          onLongPress={() => {
+            // The mouse moves a chat with a long press.
+            if (!onlyTouch()) return;
+            vibrate();
+            ignoreLift();
+            props.onAction(onChat.hold);
+          }}
           style={({ pressed, hovered }: Press) => ({
             ...rowStyle,
             // A finger needs more place than a mouse.
@@ -867,6 +992,34 @@ function ChatRow(props: {
           )}
         </Pressable>
       </Swipe>
+      {over && hoverActions && !props.lifted && (
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            right: 6,
+            flexDirection: "row",
+            alignItems: "center",
+            backgroundColor: props.selected ? t.selected : t.hover,
+          }}
+        >
+          {[ChatAction.ARCHIVE, ChatAction.PIN, ChatAction.DRAFT].map((action) => {
+            const look = chatActions[action];
+            return (
+              look && (
+                <IconButton
+                  key={action}
+                  size={34}
+                  label={`${nameOf(action)}: ${c.title}`}
+                  icon={look.icon}
+                  onPress={() => props.onAction(action)}
+                />
+              )
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }
