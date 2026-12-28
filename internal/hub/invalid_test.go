@@ -1,0 +1,334 @@
+package hub_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+const missing = "00000000-0000-0000-0000-000000000000"
+
+// Each method must refuse a request that makes no sense, with a code that
+// tells the client who must change something.
+func TestEachMethodRefusesABadRequest(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	h := w.TuttiServiceClient
+	const bad, unknown, notNow = connect.CodeInvalidArgument, connect.CodeNotFound, connect.CodeFailedPrecondition
+	long := strings.Repeat("x", 400)
+	settings := Must(h.GetSettings(t.Context(), &v1.GetSettingsRequest{}))(t).Settings
+	set := func(change func(*v1.Settings)) func(context.Context) error {
+		s := proto.CloneOf(settings)
+		change(s)
+		return run1(h.UpdateSettings, &v1.UpdateSettingsRequest{Settings: s})
+	}
+	save := func(change func(*v1.Workflow)) func(context.Context) error {
+		x := workflow(w.sam, false, "say hi")
+		x.Plan = &v1.WorkflowPlan{}
+		change(x)
+		return run1(h.SaveWorkflow, &v1.SaveWorkflowRequest{Workflow: x})
+	}
+	step := func(kind v1.StepKind, text string) func(context.Context) error {
+		return save(func(x *v1.Workflow) { x.Plan.Steps = []*v1.WorkflowStep{{Kind: kind, Text: text}} })
+	}
+	send := func(change func(*v1.SendMessageRequest)) func(context.Context) error {
+		r := &v1.SendMessageRequest{PersonId: w.sam, Network: "whatsapp", Body: "x"}
+		change(r)
+		return run1(h.SendMessage, r)
+	}
+	forward := func(r *v1.ForwardMessageRequest) func(context.Context) error { return run1(h.ForwardMessage, r) }
+	quiet := &v1.QuietHours{StartMinute: 5000}
+	for name, x := range map[string]struct {
+		code connect.Code
+		call func(context.Context) error
+	}{
+		"undo time":      {bad, set(func(s *v1.Settings) { s.UndoSendSeconds = 90 })},
+		"time zone":      {bad, set(func(s *v1.Settings) { s.TimeZone = "Moon/Base" })},
+		"languages":      {bad, set(func(s *v1.Settings) { s.Languages = make([]string, 21) })},
+		"empty language": {bad, set(func(s *v1.Settings) { s.Languages = []string{" "} })},
+		"old language":   {bad, set(func(s *v1.Settings) { s.Language = long })},
+		"many filters":   {bad, set(func(s *v1.Settings) { s.Views = make([]*v1.ChatView, 21) })},
+		"empty filter":   {bad, set(func(s *v1.Settings) { s.Views = []*v1.ChatView{{Name: "x"}} })},
+		"quiet hours":    {bad, set(func(s *v1.Settings) { s.Notifications = &v1.NotificationSettings{Quiet: quiet} })},
+		"many words":     {bad, set(func(s *v1.Settings) { s.Notifications = &v1.NotificationSettings{Words: make([]string, 51)} })},
+		"notification": {bad, set(func(s *v1.Settings) {
+			s.Notifications = &v1.NotificationSettings{Ways: map[string]*v1.NotifyWay{"x": {}}}
+		})},
+		"messages a day":  {bad, set(func(s *v1.Settings) { s.Assistant = &v1.AssistantSettings{MaxMessagesADay: -1} })},
+		"network of rule": {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"fax": {}} })},
+		"rule":            {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ReplyLanguage: long}} })},
+		"quiet of rule":   {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Quiet: quiet}} })},
+		"shortcut":        {bad, set(func(s *v1.Settings) { s.Shortcuts = map[string]string{"": "a"} })},
+		"SetTimeZone":     {bad, run1(h.SetTimeZone, &v1.SetTimeZoneRequest{TimeZone: "Local"})},
+		"many shortcuts": {bad, set(func(s *v1.Settings) {
+			s.Shortcuts = map[string]string{}
+			for i := range 201 {
+				s.Shortcuts[fmt.Sprint(i)] = "a"
+			}
+		})},
+		"options":          {bad, run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: w.sam}})},
+		"level of a team":  {bad, run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: w.team}, Options: &v1.ChatOptions{Assistant: v1.AssistantLevel_ASSISTANT_LEVEL_ALONE}})},
+		"chat of options":  {unknown, run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: missing}, Options: &v1.ChatOptions{}})},
+		"flags":            {bad, run1(h.SetChatFlags, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: w.sam}})},
+		"network of group": {bad, run1(h.SaveSection, &v1.SaveSectionRequest{Section: &v1.Section{Name: "x", Networks: []string{"fax"}}})},
+		"DeleteSection":    {unknown, run1(h.DeleteSection, &v1.DeleteSectionRequest{SectionId: missing})},
+
+		"trigger":           {bad, save(func(x *v1.Workflow) { x.Plan.Trigger = 99 })},
+		"many steps":        {bad, save(func(x *v1.Workflow) { x.Plan.Steps = make([]*v1.WorkflowStep, 11) })},
+		"kind of step":      {bad, step(0, "x")},
+		"empty step":        {bad, step(v1.StepKind_STEP_KIND_FIND, " ")},
+		"address of a step": {bad, step(v1.StepKind_STEP_KIND_WEB, "file:///etc/passwd")},
+		"name of workflow":  {bad, save(func(x *v1.Workflow) { x.Name = "" })},
+		"interval":          {bad, save(func(x *v1.Workflow) { x.MinInterval = durationpb.New(time.Second) })},
+		"window":            {bad, save(func(x *v1.Workflow) { x.WindowEndMinute = 1 })},
+		"zone of workflow":  {bad, save(func(x *v1.Workflow) { x.TimeZone = "Local" })},
+		"no target":         {bad, save(func(x *v1.Workflow) { x.Target = nil })},
+		"unknown team":      {unknown, save(func(x *v1.Workflow) { x.Target = &v1.Workflow_TeamId{TeamId: missing} })},
+		"DeleteWorkflow":    {unknown, run1(h.DeleteWorkflow, &v1.DeleteWorkflowRequest{WorkflowId: missing})},
+
+		"empty message":      {bad, send(func(r *v1.SendMessageRequest) { r.Body = " " })},
+		"long message":       {bad, send(func(r *v1.SendMessageRequest) { r.Body = strings.Repeat("x", 1<<20) })},
+		"many files":         {bad, send(func(r *v1.SendMessageRequest) { r.AttachmentIds = make([]string, 11) })},
+		"time to send":       {bad, send(func(r *v1.SendMessageRequest) { r.SendAt = &timestamppb.Timestamp{Seconds: 1, Nanos: -1} })},
+		"question of others": {bad, run1(h.SendTeamMessage, &v1.SendTeamMessageRequest{TeamId: w.team, Body: "x", ReplyTo: w.question})},
+		"forward to nobody":  {bad, forward(&v1.ForwardMessageRequest{MessageId: w.question})},
+		"forward of nothing": {unknown, forward(&v1.ForwardMessageRequest{MessageId: missing, Targets: []*v1.ForwardTarget{{TeamId: w.group}}})},
+
+		"topic":             {bad, run1(h.CreateTopic, &v1.CreateTopicRequest{Name: " "})},
+		"rule of nobody":    {unknown, run1(h.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: missing, Network: "sms"})},
+		"merge of one":      {bad, run1(h.MergePersons, &v1.MergePersonsRequest{KeepPersonId: w.sam, MergePersonId: w.sam})},
+		"merge of nobody":   {unknown, run1(h.MergePersons, &v1.MergePersonsRequest{KeepPersonId: w.sam, MergePersonId: missing})},
+		"name of a team":    {bad, run1(h.PreviewTeam, &v1.PreviewTeamRequest{})},
+		"empty team":        {bad, run1(h.PreviewTeam, &v1.PreviewTeamRequest{Name: "x"})},
+		"calls by Slack":    {notNow, run1(h.StartCall, &v1.StartCallRequest{PersonId: w.carolP, Network: "slack"})},
+		"call of nobody":    {unknown, run1(h.StartCall, &v1.StartCallRequest{PersonId: missing, Network: "whatsapp"})},
+		"unknown call":      {unknown, run1(h.EndCall, &v1.EndCallRequest{CallId: missing})},
+		"days":              {bad, run1(h.ListEvents, &v1.ListEventsRequest{Days: 5000})},
+		"calendar":          {bad, run1(h.AddCalendar, &v1.AddCalendarRequest{Name: "x", Url: "nothing"})},
+		"address of model":  {bad, run1(h.SaveModel, &v1.SaveModelRequest{Model: &v1.Model{Name: "x", BaseUrl: "nothing", Model: "x"}})},
+		"name of model":     {bad, run1(h.SaveModel, &v1.SaveModelRequest{Model: &v1.Model{Name: "x", BaseUrl: w.URL}})},
+		"DeleteModel":       {unknown, run1(h.DeleteModel, &v1.DeleteModelRequest{ModelId: missing})},
+		"UseModel":          {unknown, run1(h.UseModel, &v1.UseModelRequest{ModelId: missing})},
+		"TestModel":         {bad, run1(h.TestModel, &v1.TestModelRequest{})},
+		"emoji":             {bad, run1(h.SetReaction, &v1.SetReactionRequest{MessageId: w.question})},
+		"other thread":      {bad, run1(h.MarkRead, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_ThreadId{ThreadId: w.groupMessage}, LastMessageId: w.question})},
+		"unknown thread":    {unknown, run1(h.GetThread, &v1.GetThreadRequest{MessageId: missing})},
+		"unknown chat":      {unknown, run1(h.GetPersonChat, &v1.GetPersonChatRequest{PersonId: missing})},
+		"unknown team chat": {unknown, run1(h.GetTeamChat, &v1.GetTeamChatRequest{TeamId: missing})},
+		"long search":       {bad, run1(h.SearchMessages, &v1.SearchMessagesRequest{Query: strings.Repeat("x", 5000)})},
+		"short passphrase":  {bad, run1(h.SetPassphrase, &v1.SetPassphraseRequest{New: "x"})},
+		"no passphrase":     {notNow, run1(h.Unlock, &v1.UnlockRequest{Passphrase: "open sesame"})},
+		"DeletePasskey":     {unknown, run1(h.DeletePasskey, &v1.DeletePasskeyRequest{PasskeyId: missing})},
+		"disconnect":        {notNow, run1(h.DisconnectAccount, &v1.DisconnectAccountRequest{Network: "sms"})},
+
+		"fake message":    {bad, run1(w.Fake.Receive, &v1.ReceiveRequest{Network: "fax", FromAddress: "x"})},
+		"no sender":       {bad, run1(w.Fake.Receive, &v1.ReceiveRequest{Network: "sms"})},
+		"unknown group":   {bad, run1(w.Fake.Receive, &v1.ReceiveRequest{Network: "slack", FromAddress: "x", GroupId: "x"})},
+		"fake group":      {bad, run1(w.Fake.CreateGroup, &v1.CreateGroupRequest{Network: "fax"})},
+		"group by SMS":    {bad, run1(w.Fake.CreateGroup, &v1.CreateGroupRequest{Network: "sms"})},
+		"fake edit":       {bad, run1(w.Fake.EditReceived, &v1.EditReceivedRequest{})},
+		"fake deletion":   {bad, run1(w.Fake.DeleteReceived, &v1.DeleteReceivedRequest{})},
+		"fake reaction":   {bad, run1(w.Fake.ReactReceived, &v1.ReactReceivedRequest{})},
+		"fake receipt":    {bad, run1(w.Fake.ReadReceived, &v1.ReadReceivedRequest{})},
+		"fake typing":     {bad, run1(w.Fake.TypeReceived, &v1.TypeReceivedRequest{})},
+		"fake lost call":  {bad, run1(w.Fake.MissCall, &v1.MissCallRequest{})},
+		"fake behavior":   {bad, run1(w.Fake.SetBehavior, &v1.SetBehaviorRequest{})},
+		"fake call":       {bad, run1(w.Fake.ReceiveCall, &v1.ReceiveCallRequest{})},
+		"fake Slack call": {bad, run1(w.Fake.ReceiveCall, &v1.ReceiveCallRequest{Network: "slack", FromAddress: "x"})},
+	} {
+		t.Run(name, func(t *testing.T) { wantCode(t, x.call(t.Context()), x.code) })
+	}
+	if n := Must(h.SearchMessages(t.Context(), &v1.SearchMessagesRequest{Query: " "}))(t); len(n.Messages) != 0 {
+		t.Errorf("an empty question finds %d messages", len(n.Messages))
+	}
+}
+
+func TestPasskeyRefusesABadAnswer(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	// A passkey needs a name in the address, as in a browser.
+	named := strings.Replace(e.URL, "127.0.0.1", "localhost", 1)
+	e.TuttiServiceClient = tuttiv1connect.NewTuttiServiceClient(http.DefaultClient, named)
+	Must(e.SetPassphrase(t.Context(), &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	token := Must(e.Unlock(t.Context(), &v1.UnlockRequest{Passphrase: "open sesame"}))(t).Token
+	from := func(origin string) context.Context {
+		ctx, info := connect.NewClientContext(t.Context())
+		info.RequestHeader().Set("Tutti-Unlock", token)
+		if origin != "" {
+			info.RequestHeader().Set("Origin", origin)
+		}
+		return ctx
+	}
+	good := from(named)
+	const bad, notNow = connect.CodeInvalidArgument, connect.CodeFailedPrecondition
+	_, err := e.StartPasskey(from(""), &v1.StartPasskeyRequest{}) // No browser.
+	wantCode(t, err, notNow)
+	_, err = e.FinishPasskey(from(""), &v1.FinishPasskeyRequest{Name: "Mac"})
+	wantCode(t, err, notNow)
+	number := tuttiv1connect.NewTuttiServiceClient(http.DefaultClient, e.URL)
+	_, err = number.StartPasskey(from(e.URL), &v1.StartPasskeyRequest{})
+	wantCode(t, err, notNow)
+	finish := func(name, session, answer string) error {
+		_, err := e.FinishPasskey(good, &v1.FinishPasskeyRequest{Name: name, SessionId: session, AnswerJson: answer})
+		return err
+	}
+	wantCode(t, finish("", "x", "{}"), bad)
+	wantCode(t, finish("Mac", "x", "{}"), notNow)
+	session := Must(e.StartPasskey(good, &v1.StartPasskeyRequest{}))(t).SessionId
+	wantCode(t, finish("Mac", session, "{}"), bad)
+	wantCode(t, finish("Mac", session, "{}"), notNow) // One time only.
+
+	// A key that is in the database, and an answer that is not from it.
+	if _, err := e.Pool.Exec(t.Context(), `INSERT INTO passkey (id, owner_id, name, credential) SELECT $1, owner_id, 'Old', '{"id": "YQ=="}' FROM settings`, missing); err != nil {
+		t.Fatal(err)
+	}
+	if s := Must(e.StartPasskey(good, &v1.StartPasskeyRequest{}))(t); !strings.Contains(s.OptionsJson, "excludeCredentials") {
+		t.Errorf("the device can add the same key again: %s", s.OptionsJson)
+	}
+	_, err = e.StartPasskeyUnlock(from(""), &v1.StartPasskeyUnlockRequest{})
+	wantCode(t, err, notNow)
+	unlock := func(session, answer string) error {
+		_, err := e.FinishPasskeyUnlock(good, &v1.FinishPasskeyUnlockRequest{SessionId: session, AnswerJson: answer})
+		return err
+	}
+	start := func() string {
+		return Must(e.StartPasskeyUnlock(good, &v1.StartPasskeyUnlockRequest{}))(t).SessionId
+	}
+	wantCode(t, unlock("x", "{}"), notNow)
+	wantCode(t, unlock(start(), "{}"), bad)
+	client := "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoieCIsIm9yaWdpbiI6Imh0dHA6Ly94In0"
+	data := strings.Repeat("A", 50) // 37 bytes without a check of the person.
+	wantCode(t, unlock(start(), `{"id":"YQ","rawId":"YQ","type":"public-key","response":{"clientDataJSON":"`+client+`","authenticatorData":"`+data+`","signature":"YQ"}}`), connect.CodePermissionDenied)
+
+	Must(e.DeletePasskey(good, &v1.DeletePasskeyRequest{PasskeyId: missing}))(t)
+	if n := len(Must(e.ListPasskeys(good, &v1.ListPasskeysRequest{}))(t).Passkeys); n != 0 {
+		t.Errorf("%d passkeys after the deletion", n)
+	}
+}
+
+// model is an LLM that gives the answer of the test.
+func model(t *testing.T, e *Env, answer *atomic.Value) {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		text := answer.Load().(string)
+		if text == "" {
+			http.Error(w, "broken", http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": text}}}})
+	}))
+	t.Cleanup(s.Close)
+	setLLM(t, e, s.URL, "")
+}
+
+func TestStepsOfAWorkflow(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	relay, _, _ := relayTeam(t, e)
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	run := func(plan *v1.WorkflowPlan, team bool) *v1.WorkflowRun {
+		t.Helper()
+		w := workflow(personOf(t, e, "Alice"), false, "say hi")
+		w.Network, w.Plan = "whatsapp", plan
+		if team {
+			w.Target = &v1.Workflow_TeamId{TeamId: relay.Id}
+		}
+		id := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: w}))(t).Workflow
+		if team && id.GetTeamId() != relay.Id {
+			t.Errorf("target = %v", id.Target)
+		}
+		return Must(e.RunWorkflow(ctx, &v1.RunWorkflowRequest{WorkflowId: id.Id}))(t).Run
+	}
+	steps := func(s ...*v1.WorkflowStep) *v1.WorkflowPlan { return &v1.WorkflowPlan{Steps: s} }
+	web := func(path string) *v1.WorkflowPlan {
+		return steps(&v1.WorkflowStep{Kind: v1.StepKind_STEP_KIND_WEB, Text: e.URL + path})
+	}
+	yes := &v1.WorkflowStep{Kind: v1.StepKind_STEP_KIND_CONDITION, Text: "Is it good?"}
+
+	r := run(web("/fake/page"), true)
+	if r.Status != v1.RunStatus_RUN_STATUS_WAITING || len(r.Steps) < 2 || !strings.Contains(r.Steps[0].Detail, "Two rooms") {
+		t.Errorf("a team with a web page: %v", r)
+	}
+	if r := run(steps(yes), false); r.Status != v1.RunStatus_RUN_STATUS_WAITING || r.Steps[0].Detail != "Yes" {
+		t.Errorf("a condition: %v", r)
+	}
+	if r := run(web("/fake/nothing"), false); r.Status != v1.RunStatus_RUN_STATUS_FAILED {
+		t.Errorf("a page that does not exist: %v", r)
+	}
+	if r := run(steps(&v1.WorkflowStep{Kind: v1.StepKind_STEP_KIND_WEB, Text: "http://127.0.0.1:1/"}), false); r.Status != v1.RunStatus_RUN_STATUS_FAILED {
+		t.Errorf("a server that does not answer: %v", r)
+	}
+	var answer atomic.Value
+	answer.Store("")
+	model(t, e, &answer)
+	for _, kind := range []v1.StepKind{v1.StepKind_STEP_KIND_FIND, v1.StepKind_STEP_KIND_CONDITION, v1.StepKind_STEP_KIND_CALENDAR} {
+		if r := run(steps(&v1.WorkflowStep{Kind: kind, Text: "x"}), false); r.Status != v1.RunStatus_RUN_STATUS_FAILED {
+			t.Errorf("%v with a broken model: %v", kind, r)
+		}
+	}
+
+	runs := Must(e.ListRuns(ctx, &v1.ListRunsRequest{}))(t).Runs
+	team := 0
+	for _, x := range runs {
+		if x.GetTeamId() == relay.Id && x.TargetName == relay.Name {
+			team++
+			sent := len(e.Sent())
+			Must(e.ApproveRun(ctx, &v1.ApproveRunRequest{RunId: x.Id, Body: "Yes"}))(t)
+			e.Eventually("the message to each member", func() bool { return len(e.Sent()) == sent+len(relay.Members) })
+		}
+	}
+	if team != 1 {
+		t.Errorf("%d runs for the team", team)
+	}
+}
+
+func TestProposalOfTheAssistant(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	relayTeam(t, e)
+	var answer atomic.Value
+	answer.Store("")
+	model(t, e, &answer)
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
+	ask := func(text string) *v1.AssistantMessage {
+		t.Helper()
+		answer.Store(text)
+		Must(e.AskAssistant(ctx, &v1.AskAssistantRequest{Body: "Hello"}))(t)
+		list := Must(e.ListAssistantMessages(ctx, &v1.ListAssistantMessagesRequest{}))(t).Messages
+		return list[len(list)-1]
+	}
+	for text, want := range map[string]string{
+		"":                                 "The LLM gave an error",
+		"Look.\n```workflow\nnothing\n```": "the block is not valid",
+		"Look.\n```workflow\n{\"person\": \"Nobody\"}\n```": "there is no chat with",
+		"Look.\n```workflow\n{\"person\": \"Alice\"}\n```":  "the name and the instructions are required",
+	} {
+		if m := ask(text); !strings.Contains(m.Body, want) || m.WorkflowId != "" {
+			t.Errorf("answer %q = %v", text, m)
+		}
+	}
+	before := len(Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows)
+	m := ask("Done.\n```workflow\n{\"person\": \"alice\", \"name\": \"Wait\", \"instructions\": \"ask again\", \"trigger\": \"no_answer\", \"no_answer_hours\": 3}\n```")
+	list := Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows
+	if m.WorkflowId == "" || len(list) != before+1 || list[before].Enabled || list[before].AutoSend || list[before].Plan.NoAnswerAfter.AsDuration() != 3*time.Hour {
+		t.Errorf("proposal = %v, %v", m, list)
+	}
+	setAssistant(t, e, &v1.AssistantSettings{})
+	_, err := e.AskAssistant(ctx, &v1.AskAssistantRequest{Body: "Hello"})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+}
