@@ -43,10 +43,15 @@ const (
 	// FakeServiceDeleteReceivedProcedure is the fully-qualified name of the FakeService's
 	// DeleteReceived RPC.
 	FakeServiceDeleteReceivedProcedure = "/tutti.v1.FakeService/DeleteReceived"
+	// FakeServiceReactReceivedProcedure is the fully-qualified name of the FakeService's ReactReceived
+	// RPC.
+	FakeServiceReactReceivedProcedure = "/tutti.v1.FakeService/ReactReceived"
 	// FakeServiceSetBehaviorProcedure is the fully-qualified name of the FakeService's SetBehavior RPC.
 	FakeServiceSetBehaviorProcedure = "/tutti.v1.FakeService/SetBehavior"
 	// FakeServiceListSentProcedure is the fully-qualified name of the FakeService's ListSent RPC.
 	FakeServiceListSentProcedure = "/tutti.v1.FakeService/ListSent"
+	// FakeServiceMissCallProcedure is the fully-qualified name of the FakeService's MissCall RPC.
+	FakeServiceMissCallProcedure = "/tutti.v1.FakeService/MissCall"
 	// FakeServiceReceiveCallProcedure is the fully-qualified name of the FakeService's ReceiveCall RPC.
 	FakeServiceReceiveCallProcedure = "/tutti.v1.FakeService/ReceiveCall"
 )
@@ -59,9 +64,13 @@ type FakeServiceClient interface {
 	CreateGroup(context.Context, *v1.CreateGroupRequest) (*v1.CreateGroupResponse, error)
 	EditReceived(context.Context, *v1.EditReceivedRequest) (*v1.EditReceivedResponse, error)
 	DeleteReceived(context.Context, *v1.DeleteReceivedRequest) (*v1.DeleteReceivedResponse, error)
+	// ReactReceived simulates a reaction of another person.
+	ReactReceived(context.Context, *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error)
 	SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error)
 	// ListSent returns what really left on a network, oldest first.
 	ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error)
+	// MissCall ends an incoming call before the answer.
+	MissCall(context.Context, *v1.MissCallRequest) (*v1.MissCallResponse, error)
 	ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error)
 }
 
@@ -100,6 +109,12 @@ func NewFakeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(fakeServiceMethods.ByName("DeleteReceived")),
 			connect.WithClientOptions(opts...),
 		),
+		reactReceived: connect.NewClient[v1.ReactReceivedRequest, v1.ReactReceivedResponse](
+			httpClient,
+			baseURL+FakeServiceReactReceivedProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("ReactReceived")),
+			connect.WithClientOptions(opts...),
+		),
 		setBehavior: connect.NewClient[v1.SetBehaviorRequest, v1.SetBehaviorResponse](
 			httpClient,
 			baseURL+FakeServiceSetBehaviorProcedure,
@@ -110,6 +125,12 @@ func NewFakeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+FakeServiceListSentProcedure,
 			connect.WithSchema(fakeServiceMethods.ByName("ListSent")),
+			connect.WithClientOptions(opts...),
+		),
+		missCall: connect.NewClient[v1.MissCallRequest, v1.MissCallResponse](
+			httpClient,
+			baseURL+FakeServiceMissCallProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("MissCall")),
 			connect.WithClientOptions(opts...),
 		),
 		receiveCall: connect.NewClient[v1.ReceiveCallRequest, v1.ReceiveCallResponse](
@@ -127,8 +148,10 @@ type fakeServiceClient struct {
 	createGroup    *connect.Client[v1.CreateGroupRequest, v1.CreateGroupResponse]
 	editReceived   *connect.Client[v1.EditReceivedRequest, v1.EditReceivedResponse]
 	deleteReceived *connect.Client[v1.DeleteReceivedRequest, v1.DeleteReceivedResponse]
+	reactReceived  *connect.Client[v1.ReactReceivedRequest, v1.ReactReceivedResponse]
 	setBehavior    *connect.Client[v1.SetBehaviorRequest, v1.SetBehaviorResponse]
 	listSent       *connect.Client[v1.ListSentRequest, v1.ListSentResponse]
+	missCall       *connect.Client[v1.MissCallRequest, v1.MissCallResponse]
 	receiveCall    *connect.Client[v1.ReceiveCallRequest, v1.ReceiveCallResponse]
 }
 
@@ -168,6 +191,15 @@ func (c *fakeServiceClient) DeleteReceived(ctx context.Context, req *v1.DeleteRe
 	return nil, err
 }
 
+// ReactReceived calls tutti.v1.FakeService.ReactReceived.
+func (c *fakeServiceClient) ReactReceived(ctx context.Context, req *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error) {
+	response, err := c.reactReceived.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // SetBehavior calls tutti.v1.FakeService.SetBehavior.
 func (c *fakeServiceClient) SetBehavior(ctx context.Context, req *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error) {
 	response, err := c.setBehavior.CallUnary(ctx, connect.NewRequest(req))
@@ -180,6 +212,15 @@ func (c *fakeServiceClient) SetBehavior(ctx context.Context, req *v1.SetBehavior
 // ListSent calls tutti.v1.FakeService.ListSent.
 func (c *fakeServiceClient) ListSent(ctx context.Context, req *v1.ListSentRequest) (*v1.ListSentResponse, error) {
 	response, err := c.listSent.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// MissCall calls tutti.v1.FakeService.MissCall.
+func (c *fakeServiceClient) MissCall(ctx context.Context, req *v1.MissCallRequest) (*v1.MissCallResponse, error) {
+	response, err := c.missCall.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -203,9 +244,13 @@ type FakeServiceHandler interface {
 	CreateGroup(context.Context, *v1.CreateGroupRequest) (*v1.CreateGroupResponse, error)
 	EditReceived(context.Context, *v1.EditReceivedRequest) (*v1.EditReceivedResponse, error)
 	DeleteReceived(context.Context, *v1.DeleteReceivedRequest) (*v1.DeleteReceivedResponse, error)
+	// ReactReceived simulates a reaction of another person.
+	ReactReceived(context.Context, *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error)
 	SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error)
 	// ListSent returns what really left on a network, oldest first.
 	ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error)
+	// MissCall ends an incoming call before the answer.
+	MissCall(context.Context, *v1.MissCallRequest) (*v1.MissCallResponse, error)
 	ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error)
 }
 
@@ -240,6 +285,12 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(fakeServiceMethods.ByName("DeleteReceived")),
 		connect.WithHandlerOptions(opts...),
 	)
+	fakeServiceReactReceivedHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceReactReceivedProcedure,
+		svc.ReactReceived,
+		connect.WithSchema(fakeServiceMethods.ByName("ReactReceived")),
+		connect.WithHandlerOptions(opts...),
+	)
 	fakeServiceSetBehaviorHandler := connect.NewUnaryHandlerSimple(
 		FakeServiceSetBehaviorProcedure,
 		svc.SetBehavior,
@@ -250,6 +301,12 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 		FakeServiceListSentProcedure,
 		svc.ListSent,
 		connect.WithSchema(fakeServiceMethods.ByName("ListSent")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fakeServiceMissCallHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceMissCallProcedure,
+		svc.MissCall,
+		connect.WithSchema(fakeServiceMethods.ByName("MissCall")),
 		connect.WithHandlerOptions(opts...),
 	)
 	fakeServiceReceiveCallHandler := connect.NewUnaryHandlerSimple(
@@ -268,10 +325,14 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 			fakeServiceEditReceivedHandler.ServeHTTP(w, r)
 		case FakeServiceDeleteReceivedProcedure:
 			fakeServiceDeleteReceivedHandler.ServeHTTP(w, r)
+		case FakeServiceReactReceivedProcedure:
+			fakeServiceReactReceivedHandler.ServeHTTP(w, r)
 		case FakeServiceSetBehaviorProcedure:
 			fakeServiceSetBehaviorHandler.ServeHTTP(w, r)
 		case FakeServiceListSentProcedure:
 			fakeServiceListSentHandler.ServeHTTP(w, r)
+		case FakeServiceMissCallProcedure:
+			fakeServiceMissCallHandler.ServeHTTP(w, r)
 		case FakeServiceReceiveCallProcedure:
 			fakeServiceReceiveCallHandler.ServeHTTP(w, r)
 		default:
@@ -299,12 +360,20 @@ func (UnimplementedFakeServiceHandler) DeleteReceived(context.Context, *v1.Delet
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.DeleteReceived is not implemented"))
 }
 
+func (UnimplementedFakeServiceHandler) ReactReceived(context.Context, *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.ReactReceived is not implemented"))
+}
+
 func (UnimplementedFakeServiceHandler) SetBehavior(context.Context, *v1.SetBehaviorRequest) (*v1.SetBehaviorResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.SetBehavior is not implemented"))
 }
 
 func (UnimplementedFakeServiceHandler) ListSent(context.Context, *v1.ListSentRequest) (*v1.ListSentResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.ListSent is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) MissCall(context.Context, *v1.MissCallRequest) (*v1.MissCallResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.MissCall is not implemented"))
 }
 
 func (UnimplementedFakeServiceHandler) ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error) {

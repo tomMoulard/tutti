@@ -230,7 +230,8 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await button(page, "More").click();
   await page.getByRole("dialog").getByRole("button", { name: "Workflows" }).click();
   await button(page, "New workflow").click();
-  await page.getByLabel("Name").fill("Check in");
+  await page.getByLabel("Name", { exact: true }).fill("Check in");
+  await button(page, "AI: Write a message").click();
   await page.getByLabel("Instructions for the LLM").fill("Ask how the day goes");
   await button(page, "Save workflow").click();
   const card = page.getByRole("region", { name: "Check in", exact: true });
@@ -240,13 +241,14 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await expect(page.getByLabel("Proposed message")).toHaveValue(/I read 1 messages/);
   expect(await hub.sent()).toEqual([]);
   // The chat list shows that a message waits, and opens it.
+  await expect(button(page, "Assistant")).toContainText("message waits for your approval");
   await button(page, "Assistant").click();
   const waiting = page.getByRole("region", { name: "Check in waits" });
   await expect(waiting).toContainText("Check in wants to write to Bob Chen");
   await waiting.getByLabel("Proposed message").fill("How is your day?");
   await waiting.getByRole("button", { name: "Send by SMS" }).click();
   await expect.poll(hub.sent).toEqual(["sms:How is your day?"]);
-  await expect(button(page, "Assistant")).toHaveCount(0);
+  await expect(waiting).toHaveCount(0);
 
   await button(page, "Analysis").click();
   await button(page, "Chat: Select a chat").click();
@@ -355,6 +357,7 @@ test("shortcuts select the network, and the user can change them", async ({ page
 test("a swipe on a chat does the action that the user selected", async ({ page }) => {
   const bob = page.getByRole("button", { name: /^Bob Chen/ });
   const swipe = async (by: number) => {
+    await bob.scrollIntoViewIfNeeded();
     const box = await bob.boundingBox();
     if (!box) throw new Error("no chat");
     await page.mouse.move(box.x + 150, box.y + 20);
@@ -382,7 +385,7 @@ test("a swipe on a chat does the action that the user selected", async ({ page }
   await expect(bob).toBeVisible();
 });
 
-test("a double tap copies a message, and a swipe quotes it", async ({ page, context, hub }) => {
+test("a double tap copies a message, and a swipe answers it", async ({ page, context, hub }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   const text = messages(page).getByText("in the train");
@@ -403,7 +406,10 @@ test("a double tap copies a message, and a swipe quotes it", async ({ page, cont
   for (const x of [35, 50, 70, 90, 110]) await touch("touchMove", x);
   await touch("touchEnd");
   const field = page.getByLabel("Message", { exact: true });
-  await expect(field).toHaveValue("> I am in the train, call me later.\n");
+  await expect(page.getByRole("group", { name: "Answers" })).toContainText(
+    "I am in the train, call me later.",
+  );
+  await expect(field).toHaveValue("");
   await expect(field).toBeFocused();
   expect(await hub.sent()).toEqual([]);
 });
@@ -464,7 +470,9 @@ test.describe("with real accounts", () => {
       await page.getByLabel("Message", { exact: true }).fill("Yes, at noon");
       await button(page, "Send by Email").click();
       await expect(messages(page)).toContainText("I got your mail.");
-      await expect(messages(page).getByText("Yes, at noon")).toHaveCount(1);
+      // The answer shows this text too, as its question.
+      const mine = messages(page).getByRole("article").filter({ hasText: "Yes, at noon" });
+      await expect(mine.filter({ hasNotText: "I got your mail." })).toHaveCount(1);
 
       await openSettings(page, "Networks");
       await account.getByRole("button", { name: "Disconnect Email" }).click();
@@ -475,6 +483,18 @@ test.describe("with real accounts", () => {
     } finally {
       mail.stop();
     }
+  });
+
+  test("the Telegram form needs the three values before it asks for a code", async ({ page }) => {
+    const account = page.getByRole("region", { name: "Telegram account" });
+    await account.getByRole("button", { name: "Connect Telegram" }).click();
+    await expect(button(page, "Send the code")).toBeDisabled();
+    await page.getByLabel("API ID").fill("12345");
+    await page.getByLabel("API hash").fill("0123456789abcdef");
+    await expect(button(page, "Send the code")).toBeDisabled();
+    await page.getByLabel("Phone number").fill("+33600000000");
+    // No click here, because the hub then calls the real Telegram.
+    await expect(button(page, "Send the code")).toBeEnabled();
   });
 });
 

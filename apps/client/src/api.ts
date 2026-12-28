@@ -1,7 +1,7 @@
 import { Code, ConnectError, createClient, type Interceptor } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChangeKind, TuttiService } from "./gen/tutti/v1/tutti_pb";
+import { ChangeKind, type SubscribeResponse, TuttiService } from "./gen/tutti/v1/tutti_pb";
 
 // The token stays in memory only, so a reload locks the hidden chats.
 let unlockToken = "";
@@ -13,6 +13,15 @@ const addUnlock: Interceptor = (next) => (req) => {
 
 // The hub serves this page, so its address is the address of the page.
 const baseUrl = typeof location === "undefined" ? "http://127.0.0.1:7800" : location.origin;
+/** Reads or writes a file. It uses the same address and token as the API. */
+export async function files(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (unlockToken) headers.set("Tutti-Unlock", unlockToken);
+  const r = await fetch(`${baseUrl}/files${path}`, { ...init, headers });
+  if (!r.ok) throw new Error((await r.text()).trim());
+  return r;
+}
+
 export const api = createClient(TuttiService, createConnectTransport({ baseUrl, interceptors: [addUnlock] }));
 
 type Listener = (kind: ChangeKind) => void;
@@ -22,14 +31,25 @@ function notify(kind: ChangeKind) {
   for (const l of listeners) l(kind);
 }
 
+const lockListeners = new Set<() => void>();
+/** Runs when the hidden chats lock, to forget their content. */
+export const onLock = (forget: () => void) => void lockListeners.add(forget);
+
 export function setUnlockToken(token: string) {
   unlockToken = token;
+  if (!token) for (const forget of lockListeners) forget();
   notify(ChangeKind.READY);
 }
 
 export function errorText(e: unknown): string {
   return ConnectError.from(e).rawMessage;
 }
+
+let showNotification: (e: SubscribeResponse) => void = () => undefined;
+/** Sets what happens with a notification of the hub. */
+export const onNotification = (show: typeof showNotification) => {
+  showNotification = show;
+};
 
 let started = false;
 
@@ -40,7 +60,10 @@ export function startEvents() {
   void (async () => {
     for (;;) {
       try {
-        for await (const e of api.subscribe({})) notify(e.kind);
+        for await (const e of api.subscribe({})) {
+          if (e.notification) showNotification(e);
+          else notify(e.kind);
+        }
       } catch {
         // The hub stopped or the network failed. Try again below.
       }

@@ -1,0 +1,146 @@
+package core
+
+import (
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestParseSearch(t *testing.T) {
+	got := ParseSearch("lease 100% network:email,slack from:In has:file http://x")
+	if !slices.Equal(got.Words, []string{"lease", "100%", "http://x"}) || !slices.Equal(got.Networks, []string{"email", "slack"}) ||
+		got.From != "in" || !got.HasFile || got.FromMe {
+		t.Errorf("search = %+v", got)
+	}
+	if p := got.Patterns(); p[1] != `%100\%%` {
+		t.Errorf("patterns = %v", p)
+	}
+	if s := ParseSearch("from:me"); !s.FromMe || s.From != "" || s.Empty() {
+		t.Errorf("from me = %+v", s)
+	}
+	if s := ParseSearch("network:nothing"); len(s.Words) != 1 {
+		t.Errorf("unknown network = %+v", s)
+	}
+	if !ParseSearch("  ").Empty() {
+		t.Error("spaces are not a question")
+	}
+}
+
+func TestSectionOf(t *testing.T) {
+	sections := []Section{{"work", []string{"slack", "teams"}}, {"mail", []string{"email"}}}
+	for want, networks := range map[string][]string{"work": {"email", "slack"}, "mail": {"email"}, "": {"sms"}} {
+		if got := SectionOf(sections, networks); got != want {
+			t.Errorf("%v = %q, want %q", networks, got, want)
+		}
+	}
+}
+
+func TestNotify(t *testing.T) {
+	monday := time.Date(2027, 1, 4, 23, 0, 0, 0, time.UTC)
+	saturday := time.Date(2027, 1, 9, 12, 0, 0, 0, time.UTC)
+	all, none := Way{true, true}, Way{}
+	night := Quiet{22 * 60, 7 * 60}
+	for name, c := range map[string]struct {
+		news News
+		at   time.Time
+		want Way
+	}{
+		"person":            {News{Kind: NewsPerson}, monday, all},
+		"team is silent":    {News{Kind: NewsTeam}, monday, none},
+		"changed way":       {News{Kind: NewsTeam, Ways: map[NewsKind]Way{NewsTeam: {Banner: true}}}, monday, Way{Banner: true}},
+		"quiet hours":       {News{Kind: NewsPerson, Quiet: night}, monday, none},
+		"always":            {News{Kind: NewsPerson, Quiet: night, Always: true}, monday, all},
+		"muted":             {News{Kind: NewsPerson, Muted: true, Always: true}, monday, none},
+		"word wins":         {News{Kind: NewsTeam, Muted: true, Quiet: night, Body: "URGENT: call", Words: []string{"urgent"}}, monday, all},
+		"pause wins":        {News{Kind: NewsPerson, PausedUntil: monday.Add(time.Hour), Body: "urgent", Words: []string{"urgent"}}, monday, none},
+		"work on a weekend": {News{Kind: NewsPerson, Work: true, WorkWeekend: true}, saturday, none},
+		"friend, weekend":   {News{Kind: NewsPerson, WorkWeekend: true}, saturday, all},
+		"failed at night":   {News{Kind: NewsFailed, Quiet: night}, monday, all},
+	} {
+		if got := Notify(c.news, c.at); got != c.want {
+			t.Errorf("%s = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestQuiet(t *testing.T) {
+	at := func(h int) time.Time { return time.Date(2027, 1, 4, h, 30, 0, 0, time.UTC) }
+	if q := (Quiet{22 * 60, 7 * 60}); !q.Contains(at(23)) || !q.Contains(at(3)) || q.Contains(at(12)) {
+		t.Error("night")
+	}
+	if (Quiet{}).Contains(at(0)) {
+		t.Error("no quiet hours")
+	}
+}
+
+func TestMentions(t *testing.T) {
+	for _, c := range []struct {
+		text, owner string
+		want        bool
+	}{
+		{"Tom, can you come?", "Tom Moulard", true},
+		{"ask @tom", "Tom", true},
+		{"the tomato", "Tom", false},
+		{"tell me", "Me", false},
+		{"hey @me!", "Me", true},
+		{"été tom", "Tom", true},
+	} {
+		if got := Mentions(c.text, c.owner); got != c.want {
+			t.Errorf("Mentions(%q, %q) = %v", c.text, c.owner, got)
+		}
+	}
+}
+
+func TestAssistantLevel(t *testing.T) {
+	for _, c := range []struct{ settings, network, chat, want Level }{
+		{Inherit, Inherit, Inherit, LevelOff},
+		{LevelDraft, Inherit, Inherit, LevelDraft},
+		{LevelDraft, LevelAsk, Inherit, LevelAsk},
+		{LevelDraft, LevelAsk, LevelOff, LevelOff},
+		{Inherit, Inherit, LevelAlone, LevelAlone},
+		{LevelOff, LevelAsk, LevelAlone, LevelOff},
+	} {
+		if got := AssistantLevel(c.settings, c.network, c.chat); got != c.want {
+			t.Errorf("%+v = %v", c, got)
+		}
+	}
+}
+
+func TestSensitive(t *testing.T) {
+	for text, want := range map[string]bool{
+		"The door code is ready": true, "It is 4821": true, "I will pay you": true, "20 € please": true,
+		"See you at 18:00": false, "On 2027-01-05": false, "Can you decode it?": false, "Yes, I come": false,
+	} {
+		if got := Sensitive(text); got != want {
+			t.Errorf("Sensitive(%q) = %v", text, got)
+		}
+	}
+}
+
+func TestBodies(t *testing.T) {
+	if got := QuoteBody("Can you come?\nPlease", "yes"); got != "> Can you come?...\nyes" {
+		t.Errorf("quote = %q", got)
+	}
+	if got := QuoteBody("", "yes"); got != "yes" {
+		t.Errorf("quote of a file = %q", got)
+	}
+	if got := ForwardBody("Ines", "hello"); got != "Forwarded from Ines:\nhello" {
+		t.Errorf("forward = %q", got)
+	}
+	if got := FilesNote("", []string{"a.pdf"}); got != "[File: a.pdf]" {
+		t.Errorf("files = %q", got)
+	}
+	if !IsYes(" **Yes**, it is") || IsYes("No") {
+		t.Error("yes and no")
+	}
+}
+
+func TestWindowWait(t *testing.T) {
+	w := Window{StartMinute: 8 * 60, EndMinute: 20 * 60, Location: time.UTC}
+	at := func(h int) time.Time { return time.Date(2027, 1, 4, h, 0, 0, 0, time.UTC) }
+	for h, want := range map[int]time.Duration{6: 2 * time.Hour, 12: 0, 21: 11 * time.Hour} {
+		if got := w.Wait(at(h)); got != want {
+			t.Errorf("at %d: %v", h, got)
+		}
+	}
+}

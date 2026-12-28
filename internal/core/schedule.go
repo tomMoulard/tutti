@@ -37,3 +37,15 @@ func NextRun(now time.Time, shortest, longest time.Duration, w Window, random fu
 	}
 	return start.Add(time.Duration(random() * float64(min(spread, end.Sub(start)))))
 }
+
+// Wait returns the time until the window opens, or zero inside the window.
+func (w Window) Wait(now time.Time) time.Duration {
+	if w.Contains(now) {
+		return 0
+	}
+	start, end := w.on(now)
+	if !now.Before(end) {
+		start, _ = w.on(now.In(w.Location).AddDate(0, 0, 1))
+	}
+	return start.Sub(now)
+}

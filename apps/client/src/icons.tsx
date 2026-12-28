@@ -53,6 +53,22 @@ export const Analysis = icon(
     <Circle cx={15} cy={14} r={2.2} />
   </>,
 );
+export const At = icon(
+  <>
+    <Circle cx={10} cy={10} r={3} />
+    <Path d="M13 7v4a2 2 0 0 0 4 0v-1a7 7 0 1 0-2.7 5.5" />
+  </>,
+);
+export const Attach = path(
+  "M14.5 9.5l-5 5a3 3 0 0 1-4.3-4.3l6-6a2 2 0 0 1 2.9 2.9l-5.8 5.8a1 1 0 0 1-1.4-1.4l5-5",
+);
+export const Bell = path("M5 13.5V9a5 5 0 0 1 10 0v4.5l1.3 1.5H3.7zM8.3 17.3h3.4");
+export const Bot = icon(
+  <>
+    <Rect x={4} y={7} width={12} height={9} rx={2.5} />
+    <Path d="M10 7V4M7.7 11v1M12.3 11v1" />
+  </>,
+);
 export const Archive = path("M3 5h14v3H3zM4.5 8v7.5h11V8M8 11h4");
 export const Back = path("M12 4l-6 6 6 6");
 export const Chats = path(
@@ -68,6 +84,7 @@ export const Clock = icon(
 export const Close = path("M5 5l10 10M15 5L5 15");
 export const Copy = path("M5 3h6.5L15 6.5V17H5zM11.5 3v3.5H15");
 export const Down = path("M5 8l5 5 5-5");
+export const Download = path("M10 3.5v9M6 9l4 4 4-4M4 16.5h12");
 export const Draft = path("M4 5h12M4 9h7M4 13h4M11 16.5l.6-2.6 4-4 2 2-4 4z");
 export const Emoji = icon(
   <>
@@ -76,6 +93,8 @@ export const Emoji = icon(
   </>,
 );
 export const Enter = path("M16 4.5v5H4.5M8 6L4.5 9.5 8 13");
+export const File = path("M5.5 3h6L15 6.5V17h-9.5zM11.5 3v3.5H15");
+export const Forward = path("M11.5 5l4.5 4.5-4.5 4.5M16 9.5H9a5 5 0 0 0-5 5");
 export const Fold = icon(
   <>
     <Rect x={3} y={4} width={14} height={12} rx={2} />
@@ -107,8 +126,22 @@ export const More = icon(
     <Circle cx={16} cy={10} r={0.8} />
   </>,
 );
+export const Mic = icon(
+  <>
+    <Rect x={7.5} y={3} width={5} height={8.5} rx={2.5} />
+    <Path d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.7V17" />
+  </>,
+);
+export const Mute = path("M5 13.5V9a5 5 0 0 1 8.5-3.6M15 9v4.5l1.3 1.5H6M8.3 17.3h3.4M3.5 3.5l13 13");
+export const Pause = path("M7 5v10M13 5v10");
+export const Redo = path("M4 10a6 6 0 0 1 10.3-4.2M14.8 3v3.2h-3.2M16 10a6 6 0 0 1-10.3 4.2M5.2 17v-3.2h3.2");
+export const Reply = path("M8 5L3.5 9.5 8 14M3.5 9.5H11a5 5 0 0 1 5 5");
+export const Stop = icon(<Rect x={5.5} y={5.5} width={9} height={9} rx={1.5} />);
+export const Thread = path("M3 4h11v7.5H8L5 14v-2.5H3zM16.5 8v8.5L14 14.5H8.5");
+export const Up = path("M5 12l5-5 5 5");
 export const Move = path("M3 7h13M13 4l3 3-3 3M17 13H4M7 10l-3 3 3 3");
 export const Next = path("M8 5l5 5-5 5");
+export const Pencil = path("M4 16l.8-3.4L13 4.4l2.6 2.6-8.2 8.2zM11.3 6.1l2.6 2.6");
 export const Person = icon(
   <>
     <Circle cx={10} cy={7} r={3} />

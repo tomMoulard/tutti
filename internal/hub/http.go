@@ -15,6 +15,8 @@ import (
 func Handler(h *Hub, fakes *FakeService, webDir string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(tuttiv1connect.NewTuttiServiceHandler(h))
+	mux.HandleFunc("GET /files/{id}", h.serveFile)
+	mux.HandleFunc("POST /files", h.uploadFile)
 	if fakes != nil {
 		mux.Handle(tuttiv1connect.NewFakeServiceHandler(fakes))
 		mux.HandleFunc("POST /fake/llm/v1/chat/completions", FakeLLM)

@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { createContext, useContext, useState } from "react";
 import { api } from "./api";
 import {
+  AssistantLevel,
   type Chat,
   ChatAction,
   type ChatFlags,
@@ -21,6 +22,8 @@ export function usePrefs() {
     hidePreviews: s.hidePreviews,
     enterIsSend: s.enterIsSend,
     composerSwipe: s.composerSwipe,
+    repliesInChat: s.repliesInChat,
+    assistantOn: (s.assistant?.level ?? 0) > AssistantLevel.OFF,
     shortcuts: s.shortcuts,
     swipeRight: s.chatSwipeRight || ChatAction.PIN,
     swipeLeft: s.chatSwipeLeft || ChatAction.ARCHIVE,
@@ -49,12 +52,17 @@ export function useKept<V>(name: string, start: V): [V, (v: V) => void] {
   ];
 }
 
-type Flag = "pinned" | "archived" | "hidden";
+export type Flag = "pinned" | "archived" | "hidden" | "muted";
 
 /** Turns one flag of a chat on or off. */
 export function toggleFlag(chat: Chat, flag: Flag) {
-  const { pinned = false, archived = false, hidden = false } = (chat.flags ?? {}) as Partial<ChatFlags>;
-  const flags = { pinned, archived, hidden };
+  const {
+    pinned = false,
+    archived = false,
+    hidden = false,
+    muted = false,
+  } = (chat.flags ?? {}) as Partial<ChatFlags>;
+  const flags = { pinned, archived, hidden, muted };
   return api.setChatFlags({
     target: chat.target as { case: "personId"; value: string },
     flags: { ...flags, [flag]: !flags[flag] },

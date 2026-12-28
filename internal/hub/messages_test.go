@@ -1,0 +1,652 @@
+package hub_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+// receive simulates a message and returns its ID in Tutti.
+func receive(t *testing.T, e *Env, r *v1.ReceiveRequest) (id string, at *v1.ReceiveResponse) {
+	t.Helper()
+	at = Must(e.Fake.Receive(t.Context(), r))(t)
+	e.Eventually("receive "+r.Body, func() bool {
+		return e.Pool.QueryRow(t.Context(), "SELECT id FROM message WHERE external_id = $1", at.ExternalId).Scan(&id) == nil
+	})
+	return id, at
+}
+
+func carol(body string) *v1.ReceiveRequest {
+	return &v1.ReceiveRequest{Network: "slack", FromAddress: "U0CAROL", FromName: "Carol", Body: body}
+}
+
+func alice(body string) *v1.ReceiveRequest {
+	return &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000002", FromName: "Alice", Body: body}
+}
+
+func personOf(t *testing.T, e *Env, title string) string {
+	t.Helper()
+	return chatOf(t, e, title).GetPersonId()
+}
+
+func chatOf(t *testing.T, e *Env, title string) *v1.Chat {
+	t.Helper()
+	for _, c := range Must(e.ListChats(t.Context(), &v1.ListChatsRequest{}))(t).Chats {
+		if c.Title == title {
+			return c
+		}
+	}
+	t.Fatalf("no chat %q", title)
+	return nil
+}
+
+func upload(t *testing.T, e *Env, name, content string) (id string, status int) {
+	t.Helper()
+	r, err := http.Post(e.URL+"/files?name="+name, "application/octet-stream", strings.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Body.Close() }()
+	var out struct{ ID string }
+	_ = json.NewDecoder(r.Body).Decode(&out)
+	return out.ID, r.StatusCode
+}
+
+func download(t *testing.T, e *Env, id, token string) (string, int, http.Header) {
+	t.Helper()
+	q, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.URL+"/files/"+id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		q.Header.Set("Tutti-Unlock", token)
+	}
+	r, err := http.DefaultClient.Do(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Body.Close() }()
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data), r.StatusCode, r.Header
+}
+
+func last(t *testing.T, e *Env, person string) *v1.Message {
+	t.Helper()
+	m := chat(t, e, person).Messages
+	return m[len(m)-1]
+}
+
+func activity(t *testing.T, e *Env, kinds ...v1.ActivityKind) *v1.ListActivityResponse {
+	t.Helper()
+	return Must(e.ListActivity(t.Context(), &v1.ListActivityRequest{Kinds: kinds}))(t)
+}
+
+func TestUnread(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	first, _ := receive(t, e, alice("one"))
+	receive(t, e, alice("two"))
+	if c := chatOf(t, e, "Alice"); c.Unread != 2 {
+		t.Errorf("unread = %d", c.Unread)
+	}
+	person := personOf(t, e, "Alice")
+	read := func(id string) {
+		Must(e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: person}, LastMessageId: id}))(t)
+	}
+	read(first)
+	m := chat(t, e, person).Messages
+	if chatOf(t, e, "Alice").Unread != 1 || m[0].Unread || !m[1].Unread {
+		t.Errorf("messages = %v", m)
+	}
+	read(m[1].Id)
+	if a := activity(t, e); chatOf(t, e, "Alice").Unread != 0 || a.Unread != 0 {
+		t.Errorf("activity = %v", a)
+	}
+}
+
+func TestThreadOnSlack(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	root, at := receive(t, e, carol("Which date?"))
+	person := personOf(t, e, "Carol")
+	id := Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "slack", Body: "Monday", ReplyTo: root}))(t).MessageId
+	e.Eventually("the reply left in the thread", func() bool {
+		s := Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages
+		return len(s) == 1 && s[0].ReplyTo == at.ExternalId
+	})
+	answer := carol("Good")
+	answer.ReplyTo = at.ExternalId
+	receive(t, e, answer)
+
+	m := chat(t, e, person).Messages
+	if len(m) != 1 || m[0].Thread == nil || m[0].Thread.Replies != 2 || m[0].Thread.Unread != 1 {
+		t.Fatalf("chat = %v", m)
+	}
+	thread := Must(e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}))(t)
+	if bodies(thread.Messages) != "Which date?|Monday|Good" || thread.GetPersonId() != person || thread.Title != "Carol" {
+		t.Errorf("thread = %v", thread)
+	}
+	if list := Must(e.ListThreads(ctx, &v1.ListThreadsRequest{OnlyUnread: true}))(t).Threads; len(list) != 1 {
+		t.Errorf("threads = %v", list)
+	}
+	if a := activity(t, e, v1.ActivityKind_ACTIVITY_KIND_THREAD); len(a.Items) != 1 || a.Items[0].ThreadId != root || a.UnreadThreads != 1 {
+		t.Errorf("activity = %v", a)
+	}
+	Must(e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_ThreadId{ThreadId: root}, LastMessageId: thread.Messages[2].Id}))(t)
+	if list := Must(e.ListThreads(ctx, &v1.ListThreadsRequest{OnlyUnread: true}))(t).Threads; len(list) != 0 {
+		t.Errorf("unread threads = %v", list)
+	}
+	s := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
+	s.RepliesInChat = true
+	Must(e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s}))(t)
+	if n := len(chat(t, e, person).Messages); n != 3 {
+		t.Errorf("%d messages with the replies in the chat", n)
+	}
+}
+
+func TestQuoteOnWhatsApp(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	root, _ := receive(t, e, alice("Dinner?"))
+	person := personOf(t, e, "Alice")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "Yes", ReplyTo: root}))(t)
+	if m := last(t, e, person); m.ReplyTo.GetBody() != "Dinner?" || m.ReplyTo.SenderName != "Alice" || m.ThreadId != "" {
+		t.Errorf("message = %v", m)
+	}
+	other, _ := receive(t, e, carol("x"))
+	_, err := e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "x", ReplyTo: other})
+	if err == nil {
+		t.Error("an answer to a message of a different chat was accepted")
+	}
+}
+
+func TestReactions(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("hi"))
+	person := personOf(t, e, "Alice")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "I got the job"}))(t)
+	var sent *v1.SentMessage
+	e.Eventually("sent", func() bool {
+		if s := Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages; len(s) == 1 {
+			sent = s[0]
+		}
+		return sent != nil && last(t, e, person).Deliveries[0].Status == v1.DeliveryStatus_DELIVERY_STATUS_SENT
+	})
+	react := func(emoji string, removed bool) {
+		Must(e.Fake.ReactReceived(ctx, &v1.ReactReceivedRequest{
+			Network: "whatsapp", ConversationId: sent.ConversationId, ExternalId: sent.ExternalId,
+			FromAddress: "+33600000002", FromName: "Alice", Emoji: emoji, Removed: removed,
+		}))(t)
+	}
+	react("👍", false)
+	e.Eventually("reaction", func() bool { return len(last(t, e, person).Reactions) == 1 })
+	id := last(t, e, person).Id
+	Must(e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "👍"}))(t)
+	if r := last(t, e, person).Reactions; len(r) != 1 || !r[0].Mine || !slices.Equal(r[0].Names, []string{"Alice"}) {
+		t.Errorf("reactions = %v", r)
+	}
+	// WhatsApp has one reaction for each person.
+	Must(e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "🎉"}))(t)
+	if r := last(t, e, person).Reactions; len(r) != 2 {
+		t.Errorf("reactions = %v", r)
+	}
+	react("👍", true)
+	e.Eventually("removed", func() bool { return len(last(t, e, person).Reactions) == 1 })
+	if a := activity(t, e, v1.ActivityKind_ACTIVITY_KIND_REACTION); len(a.Items) > 1 {
+		t.Errorf("activity = %v", a)
+	}
+	bob := e.Receive("sms", "+33600000003", "Bob", "b")
+	_, err := e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: last(t, e, bob).Id, Emoji: "👍"})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+}
+
+func TestFiles(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	in := alice("")
+	in.Files = []*v1.FakeFile{{Name: "page.html", MediaType: "text/html", Data: []byte("<script>1</script>")}, {Name: "a.png", MediaType: "image/png", Data: []byte("png")}}
+	receive(t, e, in)
+	person := personOf(t, e, "Alice")
+	files := last(t, e, person).Attachments
+	if len(files) != 2 || files[0].Name != "page.html" || files[0].Size != 18 {
+		t.Fatalf("attachments = %v", files)
+	}
+	data, _, h := download(t, e, files[0].Id, "")
+	if data != "<script>1</script>" || !strings.HasPrefix(h.Get("Content-Disposition"), "attachment") || h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("data %q, header %v", data, h)
+	}
+	if _, _, h := download(t, e, files[1].Id, ""); h.Get("Content-Type") != "image/png" {
+		t.Errorf("header = %v", h)
+	}
+
+	id, _ := upload(t, e, "plan.pdf", "content")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", AttachmentIds: []string{id}}))(t)
+	e.Eventually("the file left", func() bool {
+		s := Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages
+		return len(s) == 1 && slices.Equal(s[0].FileNames, []string{"plan.pdf"})
+	})
+	// A file goes with one message only, and never by a network without files.
+	_, err := e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", AttachmentIds: []string{id}})
+	if err == nil {
+		t.Error("the same upload was accepted two times")
+	}
+	bob := e.Receive("sms", "+33600000003", "Bob", "b")
+	id, _ = upload(t, e, "b.pdf", "x")
+	_, err = e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: bob, Network: "sms", AttachmentIds: []string{id}})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	if _, status := upload(t, e, "big", strings.Repeat("x", 25<<20+1)); status != http.StatusRequestEntityTooLarge {
+		t.Errorf("status of a large file = %d", status)
+	}
+
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	if data, status, _ := download(t, e, files[0].Id, ""); status == http.StatusOK || strings.Contains(data, "script") {
+		t.Errorf("a file of a hidden chat is open: %d %q", status, data)
+	}
+	token := Must(e.Unlock(ctx, &v1.UnlockRequest{Passphrase: "open sesame"}))(t).Token
+	if _, status, _ := download(t, e, files[0].Id, token); status != http.StatusOK {
+		t.Errorf("status with the token = %d", status)
+	}
+}
+
+func TestSearchDoesNotShowHiddenChats(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("The train leaves at nine"))
+	receive(t, e, carol("Which train?"))
+	search := func(q string) string {
+		var out []string
+		for _, m := range Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: q}))(t).Messages {
+			out = append(out, m.Title)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := search("TRAIN"); got != "Carol,Alice" {
+		t.Errorf("found %q", got)
+	}
+	if got := search("train network:slack"); got != "Carol" {
+		t.Errorf("found %q", got)
+	}
+	if got := search("train from:me") + search("100%") + search("tr_in"); got != "" {
+		t.Errorf("found %q", got)
+	}
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: personOf(t, e, "Alice")}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	if got := search("train"); got != "Carol" {
+		t.Errorf("found %q after the chat is hidden", got)
+	}
+	for _, a := range activity(t, e).Items {
+		if a.Title == "Alice" || a.Name == "Alice" {
+			t.Errorf("the activity shows a hidden chat: %v", a)
+		}
+	}
+}
+
+func TestActivity(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	g := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "Launch", Members: []*v1.FakeContact{
+		{Address: "U0CAROL", Name: "Carol"}, {Address: "U0DAN", Name: "Dan"},
+	}}))(t).GroupId
+	say := carol("@Tom can you look?")
+	say.GroupId = g
+	receive(t, e, say)
+	say = carol("tomorrow is fine")
+	say.GroupId = g
+	receive(t, e, say)
+	if a := activity(t, e, v1.ActivityKind_ACTIVITY_KIND_MENTION); len(a.Items) != 1 || a.Items[0].Title != "Launch" {
+		t.Errorf("mentions = %v", a)
+	}
+	call := Must(e.Fake.ReceiveCall(ctx, &v1.ReceiveCallRequest{Network: "whatsapp", FromAddress: "+33600000002", FromName: "Alice"}))(t).CallId
+	e.Eventually("ring", func() bool {
+		return len(Must(e.ListActiveCalls(ctx, &v1.ListActiveCallsRequest{}))(t).Calls) == 1
+	})
+	Must(e.Fake.MissCall(ctx, &v1.MissCallRequest{Network: "whatsapp", CallId: call}))(t)
+	e.Eventually("missed call", func() bool { return len(activity(t, e, v1.ActivityKind_ACTIVITY_KIND_CALL).Items) == 1 })
+
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "sms", SendError: "offline"}))(t)
+	bob := e.Receive("sms", "+33600000003", "Bob", "b")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: bob, Network: "sms", Body: "x"}))(t)
+	e.Eventually("failed", func() bool {
+		return len(activity(t, e, v1.ActivityKind_ACTIVITY_KIND_FAILED).Items) == 1 && chatOf(t, e, "Bob").Failed
+	})
+	if activity(t, e).Unread == 0 {
+		t.Error("nothing is unread")
+	}
+	Must(e.MarkActivityRead(ctx, &v1.MarkActivityReadRequest{}))(t)
+	if a := activity(t, e); a.Unread != 0 {
+		t.Errorf("unread = %d", a.Unread)
+	}
+}
+
+// notifications collects what a client shows outside of its window.
+func notifications(t *testing.T, e *Env) func() []*v1.SubscribeResponse {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	stream := Must(e.Subscribe(ctx, &v1.SubscribeRequest{}))(t)
+	if !stream.Receive() {
+		t.Fatal(stream.Err())
+	}
+	events, done := make(chan *v1.SubscribeResponse, 100), make(chan struct{})
+	go func() {
+		defer close(done)
+		for stream.Receive() {
+			if stream.Msg().Kind == v1.ChangeKind_CHANGE_KIND_NOTIFICATION {
+				events <- stream.Msg()
+			}
+		}
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	return func() []*v1.SubscribeResponse {
+		var out []*v1.SubscribeResponse
+		for {
+			select {
+			case n := <-events:
+				out = append(out, n)
+			case <-time.After(300 * time.Millisecond):
+				return out
+			}
+		}
+	}
+}
+
+func TestNotifications(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("first"))
+	person := personOf(t, e, "Alice")
+	next := notifications(t, e)
+	receive(t, e, alice("hello"))
+	n := next()
+	if len(n) != 1 || n[0].Notification.Title != "Alice" || n[0].Notification.Body != "hello" || !n[0].Notification.Banner || n[0].PersonId != person {
+		t.Fatalf("notifications = %v", n)
+	}
+	flags := func(f *v1.ChatFlags) {
+		Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: f}))(t)
+	}
+	flags(&v1.ChatFlags{Muted: true})
+	receive(t, e, alice("quiet"))
+	if n := next(); len(n) != 0 {
+		t.Errorf("a muted chat sent %v", n)
+	}
+	flags(&v1.ChatFlags{})
+	settings := func(change *v1.NotificationSettings) {
+		s := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
+		s.Notifications = change
+		Must(e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s}))(t)
+	}
+	settings(&v1.NotificationSettings{HideText: true})
+	receive(t, e, alice("secret plan"))
+	if n := next(); len(n) != 1 || strings.Contains(n[0].String(), "secret") {
+		t.Errorf("notifications = %v", n)
+	}
+	settings(&v1.NotificationSettings{PausedUntil: timestamppb.New(time.Now().Add(time.Hour)), Words: []string{"urgent"}})
+	receive(t, e, alice("later"))
+	if n := next(); len(n) != 0 {
+		t.Errorf("a pause sent %v", n)
+	}
+	settings(nil)
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	flags(&v1.ChatFlags{Hidden: true})
+	receive(t, e, alice("private"))
+	for _, n := range next() {
+		if text := n.String(); strings.Contains(text, "Alice") || strings.Contains(text, "private") || strings.Contains(text, person) {
+			t.Errorf("a hidden chat is in the notification: %v", n)
+		}
+	}
+}
+
+func TestUndoSend(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("hi"))
+	person := personOf(t, e, "Alice")
+	s := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
+	s.UndoSendSeconds = 2
+	zero := int32(0)
+	s.NetworkRules = map[string]*v1.NetworkRules{"sms": {UndoSendSeconds: &zero}}
+	Must(e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s}))(t)
+	send := func(body string) string {
+		return Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: body}))(t).MessageId
+	}
+	stopped := send("typo")
+	if c := chat(t, e, person); len(c.Scheduled) != 1 || !c.Scheduled[0].Held {
+		t.Fatalf("scheduled = %v", c.Scheduled)
+	}
+	Must(e.CancelScheduled(ctx, &v1.CancelScheduledRequest{MessageId: stopped}))(t)
+	send("good")
+	bob := e.Receive("sms", "+33600000003", "Bob", "b")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: bob, Network: "sms", Body: "now"}))(t)
+	e.Eventually("both left", func() bool { return len(e.Sent()) == 2 })
+	if got := e.Sent(); !slices.Equal(got, []string{"sms:now", "whatsapp:good"}) {
+		t.Errorf("sent %v", got)
+	}
+}
+
+func TestSendByADifferentNetwork(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	sam := mergedFriend(t, e)
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "offline"}))(t)
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: sam, Network: "whatsapp", Body: "late"}))(t)
+	e.Eventually("failure", func() bool {
+		return last(t, e, sam).Deliveries[0].Status == v1.DeliveryStatus_DELIVERY_STATUS_FAILED
+	})
+	d := last(t, e, sam).Deliveries[0].Id
+	_, err := e.ResendDelivery(ctx, &v1.ResendDeliveryRequest{DeliveryId: d})
+	wantCode(t, err, connect.CodeInvalidArgument)
+	Must(e.ResendDelivery(ctx, &v1.ResendDeliveryRequest{DeliveryId: d, Network: "sms"}))(t)
+	e.Eventually("sent", func() bool { return slices.Equal(e.Sent(), []string{"sms:late"}) })
+	if m := chat(t, e, sam).Messages; len(m) != 3 || m[2].Network != "sms" {
+		t.Errorf("messages = %v", m)
+	}
+	if chatOf(t, e, "Sam").Failed {
+		t.Error("the chat still shows a failed message")
+	}
+	if _, err = e.ResendDelivery(ctx, &v1.ResendDeliveryRequest{DeliveryId: d, Network: "sms"}); err == nil {
+		t.Error("a second copy was accepted")
+	}
+}
+
+func TestForward(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	in := carol("The plan")
+	in.Files = []*v1.FakeFile{{Name: "plan.pdf", MediaType: "application/pdf", Data: []byte("p")}}
+	id, _ := receive(t, e, in)
+	receive(t, e, alice("a"))
+	bob := e.Receive("sms", "+33600000003", "Bob", "b")
+	person := personOf(t, e, "Alice")
+	// SMS cannot carry the file, so nothing leaves.
+	_, err := e.ForwardMessage(ctx, &v1.ForwardMessageRequest{MessageId: id, Targets: []*v1.ForwardTarget{{PersonId: person, Network: "whatsapp"}, {PersonId: bob, Network: "sms"}}})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	r := &v1.ForwardMessageRequest{MessageId: id, Targets: []*v1.ForwardTarget{{PersonId: person, Network: "whatsapp"}}, SayAuthor: true, Comment: "see this", ClientId: "f1"}
+	Must(e.ForwardMessage(ctx, r))(t)
+	Must(e.ForwardMessage(ctx, r))(t)
+	e.Eventually("forwarded", func() bool { return len(e.Sent()) >= 2 })
+	time.Sleep(200 * time.Millisecond)
+	s := Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages
+	if len(s) != 2 || !strings.Contains(s[0].Body, "Carol") || !strings.Contains(s[0].Body, "The plan") || len(s[0].FileNames) != 1 || s[1].Body != "see this" {
+		t.Errorf("sent = %v", s)
+	}
+	if m := chat(t, e, person).Messages; m[1].ForwardedFrom != "Carol" || m[1].Body != "The plan" {
+		t.Errorf("message = %v", m[1])
+	}
+}
+
+func TestRelayCarriesFilesAndReplies(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	team, _, _ := relayTeam(t, e)
+	groups := map[string]string{}
+	for _, s := range Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages {
+		groups[s.Network] = s.ConversationId
+	}
+	in := carol("which seat?")
+	in.GroupId = groups["slack"]
+	in.Files = []*v1.FakeFile{{Name: "map.png", MediaType: "image/png", Data: []byte("m")}}
+	root, _ := receive(t, e, in)
+	sent := func() map[string]*v1.SentMessage {
+		out := map[string]*v1.SentMessage{}
+		for _, s := range Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages[3:] {
+			out[s.Network] = s
+		}
+		return out
+	}
+	e.Eventually("relay", func() bool { return len(sent()) == 2 })
+	if s := sent(); !slices.Equal(s["whatsapp"].FileNames, []string{"map.png"}) || len(s["sms"].FileNames) != 0 || !strings.Contains(s["sms"].Body, "map.png") {
+		t.Errorf("relay = %v", s)
+	}
+	question := sent()["whatsapp"].ExternalId
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "Window", ReplyTo: root}))(t)
+	e.Eventually("answer", func() bool {
+		s := sent()
+		return strings.Contains(s["whatsapp"].Body, "Window") && strings.Contains(s["slack"].GetBody(), "Window") && strings.Contains(s["sms"].Body, "Window")
+	})
+	if s := sent(); s["whatsapp"].ReplyTo != question || s["slack"].ReplyTo == "" {
+		t.Errorf("answers = %v", s)
+	}
+	thread := Must(e.GetThread(ctx, &v1.GetThreadRequest{MessageId: root}))(t)
+	if len(thread.Messages) != 2 || thread.GetTeamId() == "" {
+		t.Errorf("thread = %v", thread)
+	}
+}
+
+func TestSectionsAndOptions(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, carol("c"))
+	receive(t, e, alice("a"))
+	save := func(s *v1.Section) *v1.Section {
+		return Must(e.SaveSection(ctx, &v1.SaveSectionRequest{Section: s}))(t).Section
+	}
+	work := save(&v1.Section{Name: "Work", Emoji: "💼", Networks: []string{"slack"}})
+	friends := save(&v1.Section{Name: "Friends"})
+	if c := chatOf(t, e, "Carol"); c.SectionId != work.Id || chatOf(t, e, "Alice").SectionId != "" {
+		t.Errorf("Carol = %v", c)
+	}
+	person := personOf(t, e, "Carol")
+	target := &v1.SetChatSectionRequest_PersonId{PersonId: person}
+	Must(e.SetChatSection(ctx, &v1.SetChatSectionRequest{Target: target, SectionId: friends.Id}))(t)
+	if chatOf(t, e, "Carol").SectionId != friends.Id {
+		t.Error("the chat did not move")
+	}
+	Must(e.SetChatSection(ctx, &v1.SetChatSectionRequest{Target: target}))(t)
+	if chatOf(t, e, "Carol").SectionId != "" {
+		t.Error("the chat did not leave the section")
+	}
+	Must(e.OrderSections(ctx, &v1.OrderSectionsRequest{SectionIds: []string{friends.Id, work.Id}}))(t)
+	Must(e.SetChatSection(ctx, &v1.SetChatSectionRequest{Target: target, Automatic: true}))(t)
+	if chatOf(t, e, "Carol").SectionId != work.Id {
+		t.Error("the rule of the section does not apply")
+	}
+	Must(e.DeleteSection(ctx, &v1.DeleteSectionRequest{SectionId: work.Id}))(t)
+	list := Must(e.ListSections(ctx, &v1.ListSectionsRequest{}))(t).Sections
+	if len(list) != 1 || chatOf(t, e, "Carol").SectionId != "" {
+		t.Errorf("sections = %v", list)
+	}
+	_, err := e.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: " "}})
+	wantCode(t, err, connect.CodeInvalidArgument)
+
+	sam := mergedFriend(t, e)
+	options := func(o *v1.ChatOptions) error {
+		_, err := e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: sam}, Options: o})
+		return err
+	}
+	if err := options(&v1.ChatOptions{ReplyBy: "sms"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := chat(t, e, sam); c.DefaultNetwork != "sms" || c.Options.ReplyBy != "sms" {
+		t.Errorf("default = %s, options = %v", c.DefaultNetwork, c.Options)
+	}
+	if c := chat(t, e, sam, "whatsapp"); c.DefaultNetwork != "whatsapp" {
+		t.Errorf("the filter must win, default = %s", c.DefaultNetwork)
+	}
+	if err := options(&v1.ChatOptions{ReplyBy: "fax"}); err == nil {
+		t.Error("an unknown network was accepted")
+	}
+}
+
+func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	id, _ := receive(t, e, alice("secret"))
+	person := personOf(t, e, "Alice")
+	receive(t, e, carol("c"))
+	other := personOf(t, e, "Carol")
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	for name, call := range map[string]func() error{
+		"GetThread": func() error { _, err := e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}); return err },
+		"SetReaction": func() error {
+			_, err := e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "👍"})
+			return err
+		},
+		"MarkRead": func() error {
+			_, err := e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: person}, LastMessageId: id})
+			return err
+		},
+		"MarkRead of a thread": func() error {
+			_, err := e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_ThreadId{ThreadId: id}, LastMessageId: id})
+			return err
+		},
+		"ForwardMessage from": func() error {
+			_, err := e.ForwardMessage(ctx, &v1.ForwardMessageRequest{MessageId: id, Targets: []*v1.ForwardTarget{{PersonId: other, Network: "slack"}}})
+			return err
+		},
+		"DraftReply": func() error {
+			_, err := e.DraftReply(ctx, &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: person}, Network: "whatsapp"})
+			return err
+		},
+		"SetChatOptions": func() error {
+			_, err := e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: &v1.ChatOptions{}})
+			return err
+		},
+		"SetChatSection": func() error {
+			_, err := e.SetChatSection(ctx, &v1.SetChatSectionRequest{Target: &v1.SetChatSectionRequest_PersonId{PersonId: person}})
+			return err
+		},
+		"SetMessageTopic": func() error {
+			_, err := e.SetMessageTopic(ctx, &v1.SetMessageTopicRequest{MessageId: id})
+			return err
+		},
+	} {
+		if err := call(); connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+	if len(e.Sent()) != 0 {
+		t.Errorf("sent %v", e.Sent())
+	}
+}

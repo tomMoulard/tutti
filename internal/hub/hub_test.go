@@ -300,9 +300,11 @@ func TestReadsAreConsistentDuringChanges(t *testing.T) {
 	ctx := t.Context()
 	const rounds = 40
 	changes := make(chan error, 1)
+	var reads atomic.Int64
 	go func() {
 		changes <- func() error {
-			for i := range rounds {
+			// On a slow computer, the changes continue until there are enough reads.
+			for i := 0; i < rounds || (reads.Load() < rounds && i < 10*rounds); i++ {
 				a := &v1.FakeContact{Address: fmt.Sprintf("+336100000%02d", i), Name: fmt.Sprintf("A%d", i)}
 				b := &v1.FakeContact{Address: fmt.Sprintf("+336200000%02d", i), Name: "Twin"}
 				g, err := e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "whatsapp", Title: a.Name, Members: []*v1.FakeContact{a, b}})
@@ -327,20 +329,20 @@ func TestReadsAreConsistentDuringChanges(t *testing.T) {
 			return nil
 		}()
 	}()
-	for reads := 0; ; reads++ {
+	for ; ; reads.Add(1) {
 		select {
 		case err := <-changes:
 			if err != nil {
 				t.Fatal(err)
 			}
-			if reads < rounds {
-				t.Errorf("only %d reads", reads)
+			if n := reads.Load(); n < rounds {
+				t.Errorf("only %d reads", n)
 			}
 			return
 		default:
 		}
 		if _, err := e.ListChats(ctx, &v1.ListChatsRequest{}); err != nil {
-			t.Fatalf("read %d: %v", reads, err)
+			t.Fatalf("read %d: %v", reads.Load(), err)
 		}
 	}
 }

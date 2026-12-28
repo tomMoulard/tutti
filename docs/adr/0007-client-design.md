@@ -6,9 +6,11 @@ The state of a message is its shape. A sent message is solid, a message on its w
 
 The chat list, the workflows, the analysis, and the settings are pages with one navigation. On a large screen, the list stays beside the page, and the user can fold it. On a phone, each page uses the complete screen. A dialog is only for one short decision.
 
-The client shows no control for a function that the server does not have. The design contains more functions than the server: threads, activity, reactions, attachments, notifications, sections with a name, and rules for one network.
+The client shows no control for a function that the server does not have. The design also shows a calendar, read receipts, link previews, and different AI models. The server has none of them, so the client does not show them.
 
 Each action has one entry in `actions.ts`. The keyboard, quick access, and the Shortcuts page read the same list, so a new action appears in all three.
+
+A thread opens beside the chat on a wide screen, and in the place of the chat on a small one. A reply on a network with threads goes to the thread. On other networks, the reply shows its question.
 
 A gesture never sends a message. The swipe that changes the network is off by default, because a wrong network is the worst mistake in this product.
 

@@ -48,7 +48,11 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 	if r.FromAddress == "" {
 		return nil, invalid("from_address is missing")
 	}
-	e, err := n.Receive(connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}, r.GroupId, r.Body)
+	m := connector.MessageReceived{Body: r.Body, ReplyTo: r.ReplyTo, At: time.Now()}
+	for _, f := range r.Files {
+		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data})
+	}
+	e, err := n.ReceiveMessage(connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}, r.GroupId, m)
 	if err != nil {
 		return nil, invalid("%w", err)
 	}
@@ -92,6 +96,28 @@ func (s *FakeService) DeleteReceived(_ context.Context, r *tuttiv1.DeleteReceive
 	return &tuttiv1.DeleteReceivedResponse{}, nil
 }
 
+// ReactReceived implements the API.
+func (s *FakeService) ReactReceived(_ context.Context, r *tuttiv1.ReactReceivedRequest) (*tuttiv1.ReactReceivedResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.Emit(connector.ReactionChanged{
+		ConversationID: r.ConversationId, ExternalID: r.ExternalId, From: &connector.Contact{Address: r.FromAddress, Name: r.FromName},
+		Emoji: r.Emoji, Removed: r.Removed, At: time.Now(),
+	})
+	return &tuttiv1.ReactReceivedResponse{}, nil
+}
+
+// MissCall implements the API.
+func (s *FakeService) MissCall(ctx context.Context, r *tuttiv1.MissCallRequest) (*tuttiv1.MissCallResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	return &tuttiv1.MissCallResponse{}, n.EndCall(ctx, r.CallId)
+}
+
 // SetBehavior implements the API.
 func (s *FakeService) SetBehavior(_ context.Context, r *tuttiv1.SetBehaviorRequest) (*tuttiv1.SetBehaviorResponse, error) {
 	n, err := s.network(r.Network)
@@ -108,6 +134,7 @@ func (s *FakeService) ListSent(context.Context, *tuttiv1.ListSentRequest) (*tutt
 	for _, m := range s.log.All() {
 		res.Messages = append(res.Messages, &tuttiv1.SentMessage{
 			Network: m.Network, ConversationId: m.ConversationID, To: m.To, Body: m.Body, Group: m.Group,
+			ExternalId: m.ExternalID, ReplyTo: m.ReplyTo, FileNames: m.Files,
 		})
 	}
 	return res, nil
@@ -139,9 +166,31 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prompt := in.Messages[1].Content
+	system := in.Messages[0].Content
 	n := strings.Count(prompt, "\n[2")
 	answer := fmt.Sprintf("Fake analysis of %d messages.", n)
 	switch {
+	case strings.Contains(system, "Answer only yes or no"):
+		answer = "Yes."
+		if strings.Contains(prompt, "impossible") {
+			answer = "No."
+		}
+	case strings.Contains(system, "Find the answer"):
+		answer = "The fake LLM found it."
+	case strings.Contains(system, "You are the assistant"):
+		answer = fmt.Sprintf("Fake answer from %d messages.", n)
+		if question := prompt[strings.LastIndex(prompt, "User: "):]; strings.Contains(question, "workflow for ") {
+			_, name, _ := strings.Cut(question, "workflow for ")
+			answer = "I made a workflow.\n```workflow\n" + fmt.Sprintf(
+				`{"name": "Fake workflow", "person": %q, "instructions": "Say hello", "trigger": "message", "steps": [{"kind": "find", "text": "The plan"}]}`,
+				name) + "\n```"
+		}
+	case strings.Contains(prompt, "Change the draft: "):
+		_, change, _ := strings.Cut(prompt, "Change the draft: ")
+		change, _, _ = strings.Cut(change, "\n")
+		answer = "Fake draft, " + strings.ToLower(change) + "."
+	case strings.HasPrefix(prompt, "The time is") && !strings.Contains(prompt, "Instructions: "):
+		answer = fmt.Sprintf("Fake draft from %d messages.", n)
 	case strings.Contains(prompt, "Instructions: stay silent"):
 		answer = skipAnswer
 	case strings.Contains(prompt, "Instructions: "):

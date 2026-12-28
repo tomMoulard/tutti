@@ -79,7 +79,15 @@ export const test = base.extend<{ hub: Hub; simulated: boolean }>({
       });
       const url = `http://${addr}`;
       const call: Call = async (method, body = {}) => {
-        const service = ["Receive", "CreateGroup", "SetBehavior", "ListSent", "ReceiveCall"].includes(method)
+        const service = [
+          "Receive",
+          "CreateGroup",
+          "SetBehavior",
+          "ListSent",
+          "ReceiveCall",
+          "MissCall",
+          "ReactReceived",
+        ].includes(method)
           ? "FakeService"
           : "TuttiService";
         const res = await fetch(`${url}/tutti.v1.${service}/${method}`, {

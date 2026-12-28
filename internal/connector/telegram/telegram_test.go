@@ -1,0 +1,303 @@
+package telegram
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gotd/td/bin"
+	"github.com/gotd/td/telegram"
+	"github.com/gotd/td/telegram/downloader"
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+)
+
+const me, alice, bob = 1, 2, 3
+
+// server answers the requests of the connector as Telegram does. Each request
+// and each answer goes through the binary format of the protocol.
+type server struct {
+	mu       sync.Mutex
+	handler  telegram.UpdateHandler
+	pts, id  int
+	messages []*tg.Message // Newest first.
+	parts    map[int64][]byte
+	requests []any
+	files    map[int64][]byte
+	flood    bool
+}
+
+func user(id int64, name string) *tg.User {
+	u := &tg.User{ID: id, FirstName: name, AccessHash: id * 10, Self: id == me}
+	u.SetFlags()
+	return u
+}
+
+func users() []tg.UserClass {
+	service := user(serviceUser, "Telegram")
+	return []tg.UserClass{user(me, "Tom"), user(alice, "Alice"), user(bob, "Bob"), service}
+}
+
+func (s *server) dial(ctx context.Context, h telegram.UpdateHandler, fn func(context.Context, *tg.Client, downloader.Client) error) error {
+	s.mu.Lock()
+	s.handler = h
+	s.mu.Unlock()
+	api := tg.NewClient(s)
+	return fn(ctx, api, api)
+}
+
+// add stores a message and tells the connector.
+func (s *server) add(m *tg.Message) int {
+	s.mu.Lock()
+	s.id++
+	s.pts++
+	m.ID, m.Date = s.id, int(time.Now().Unix())
+	s.messages = append([]*tg.Message{m}, s.messages...)
+	u := &tg.UpdateNewMessage{Message: m, Pts: s.pts, PtsCount: 1}
+	s.mu.Unlock()
+	s.push(u)
+	return m.ID
+}
+
+func (s *server) push(u ...tg.UpdateClass) {
+	s.mu.Lock()
+	h := s.handler
+	s.mu.Unlock()
+	go func() { _ = h.Handle(context.Background(), &tg.Updates{Updates: u, Users: users()}) }()
+}
+
+func (s *server) Invoke(_ context.Context, in bin.Encoder, out bin.Decoder) error {
+	answer, err := s.answer(in)
+	if err != nil {
+		return err
+	}
+	var b bin.Buffer
+	if err := answer.Encode(&b); err != nil {
+		return err
+	}
+	return out.Decode(&b)
+}
+
+func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
+	s.mu.Lock()
+	s.requests = append(s.requests, in)
+	s.mu.Unlock()
+	switch r := in.(type) {
+	case *tg.UsersGetUsersRequest:
+		return &tg.UserClassVector{Elems: users()[:1]}, nil
+	case *tg.ContactsGetContactsRequest:
+		return &tg.ContactsContacts{Users: users()[1:3]}, nil
+	case *tg.UpdatesGetStateRequest:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return &tg.UpdatesState{Pts: s.pts, Date: int(time.Now().Unix()), Seq: 0}, nil
+	case *tg.UpdatesGetDifferenceRequest:
+		return &tg.UpdatesDifferenceEmpty{Date: int(time.Now().Unix())}, nil
+	case *tg.MessagesGetDialogsRequest:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.flood {
+			s.flood = false
+			return nil, tgerr.New(420, "FLOOD_WAIT_0")
+		}
+		read := 1 // Alice read nothing after the first message.
+		return &tg.MessagesDialogs{Dialogs: []tg.DialogClass{
+			&tg.Dialog{Peer: &tg.PeerUser{UserID: alice}, ReadInboxMaxID: read}, &tg.Dialog{Peer: &tg.PeerUser{UserID: serviceUser}},
+		}, Users: users()}, nil
+	case *tg.MessagesGetHistoryRequest:
+		return s.find(func(m *tg.Message) bool {
+			return conversationID(m.PeerID) == userPrefix+strconv.FormatInt(r.Peer.(*tg.InputPeerUser).UserID, 10)
+		}), nil
+	case *tg.MessagesGetMessagesRequest:
+		return s.find(func(m *tg.Message) bool { return m.ID == r.ID[0].(*tg.InputMessageID).ID }), nil
+	case *tg.MessagesSendMessageRequest:
+		m := &tg.Message{Out: true, PeerID: peerOf(r.Peer), Message: r.Message}
+		if q, ok := r.ReplyTo.(*tg.InputReplyToMessage); ok {
+			m.SetReplyTo(&tg.MessageReplyHeader{ReplyToMsgID: q.ReplyToMsgID})
+		}
+		return &tg.UpdateShortSentMessage{Out: true, ID: s.add(m), Pts: s.pts, PtsCount: 1}, nil
+	case *tg.UploadSaveFilePartRequest:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.parts[r.FileID] = append(s.parts[r.FileID], r.Bytes...)
+		return &tg.BoolBox{Bool: &tg.BoolTrue{}}, nil
+	case *tg.MessagesSendMediaRequest:
+		media := r.Media.(*tg.InputMediaUploadedDocument)
+		id := media.File.(*tg.InputFile).ID
+		s.mu.Lock()
+		s.files[id] = s.parts[id]
+		s.mu.Unlock()
+		doc := &tg.MessageMediaDocument{}
+		doc.SetDocument(&tg.Document{ID: id, MimeType: media.MimeType, Size: int64(len(s.files[id])), Attributes: media.Attributes})
+		m := &tg.Message{Out: true, PeerID: peerOf(r.Peer), Message: r.Message}
+		m.SetMedia(doc)
+		if q, ok := r.ReplyTo.(*tg.InputReplyToMessage); ok {
+			m.SetReplyTo(&tg.MessageReplyHeader{ReplyToMsgID: q.ReplyToMsgID})
+		}
+		n := s.add(m)
+		return &tg.Updates{Updates: []tg.UpdateClass{&tg.UpdateMessageID{ID: n, RandomID: r.RandomID}}}, nil
+	case *tg.UploadGetFileRequest:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		data := s.files[r.Location.(*tg.InputDocumentFileLocation).ID]
+		return &tg.UploadFile{Type: &tg.StorageFileUnknown{}, Bytes: data[min(int(r.Offset), len(data)):]}, nil
+	case *tg.MessagesSendReactionRequest:
+		list := tg.MessageReactions{}
+		var recent []tg.MessagePeerReaction
+		for _, x := range r.Reaction {
+			recent = append(recent, tg.MessagePeerReaction{My: true, PeerID: &tg.PeerUser{UserID: me}, Reaction: x})
+		}
+		list.SetRecentReactions(recent)
+		s.push(&tg.UpdateMessageReactions{Peer: peerOf(r.Peer), MsgID: r.MsgID, Reactions: list})
+		return &tg.Updates{}, nil
+	case *tg.MessagesCreateChatRequest:
+		return &tg.MessagesInvitedUsers{Updates: &tg.Updates{Chats: []tg.ChatClass{
+			&tg.Chat{ID: 77, Title: r.Title, Photo: &tg.ChatPhotoEmpty{}},
+		}}}, nil
+	case *tg.MessagesGetFullChatRequest:
+		return &tg.MessagesChatFull{Users: users(), FullChat: &tg.ChatFull{ID: 77, Participants: &tg.ChatParticipants{
+			ChatID: 77, Participants: []tg.ChatParticipantClass{&tg.ChatParticipant{UserID: me}, &tg.ChatParticipant{UserID: alice}, &tg.ChatParticipant{UserID: bob}},
+		}}}, nil
+	}
+	return nil, errors.New("the test server does not know this request")
+}
+
+func (s *server) find(ok func(*tg.Message) bool) *tg.MessagesMessages {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := &tg.MessagesMessages{Users: users()}
+	for _, m := range s.messages {
+		if ok(m) {
+			out.Messages = append(out.Messages, m)
+		}
+	}
+	return out
+}
+
+func peerOf(p tg.InputPeerClass) tg.PeerClass {
+	switch p := p.(type) {
+	case *tg.InputPeerUser:
+		return &tg.PeerUser{UserID: p.UserID}
+	case *tg.InputPeerChat:
+		return &tg.PeerChat{ChatID: p.ChatID}
+	}
+	return nil
+}
+
+func newServer() *server {
+	return &server{parts: map[int64][]byte{}, files: map[int64][]byte{}, handler: telegram.UpdateHandlerFunc(func(context.Context, tg.UpdatesClass) error { return nil })}
+}
+
+// listen runs a connector and returns its events.
+func listen(t *testing.T, c *Connector) func() connector.Event {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	events, done := make(chan connector.Event, 64), make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = c.Run(ctx, func(_ context.Context, e connector.Event) error { events <- e; return nil })
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	return func() connector.Event {
+		t.Helper()
+		select {
+		case e := <-events:
+			return e
+		case <-time.After(10 * time.Second):
+			t.Fatal("no event")
+			return nil
+		}
+	}
+}
+
+func from(id int64, text string) *tg.Message {
+	return &tg.Message{PeerID: &tg.PeerUser{UserID: id}, Message: text}
+}
+
+func TestContract(t *testing.T) {
+	contracttest.Run(t, newConnector(newServer().dial), strconv.Itoa(alice))
+}
+
+func TestHistoryAndNews(t *testing.T) {
+	s := newServer()
+	s.flood = true
+	s.add(from(alice, "old"))
+	s.add(from(alice, "new"))
+	s.add(from(serviceUser, "Your login code is 12345"))
+	next := listen(t, newConnector(s.dial))
+	if _, ok := next().(connector.Connected); !ok {
+		t.Fatal("the first event is not Connected")
+	}
+	old, unread := next().(connector.MessageReceived), next().(connector.MessageReceived)
+	if old.Body != "old" || !old.Seen || old.Sender.Name != "Alice" || unread.Body != "new" || unread.Seen {
+		t.Errorf("history = %+v, %+v", old, unread)
+	}
+	time.Sleep(100 * time.Millisecond) // The manager starts after the history.
+	forwarded := from(alice, "look")
+	forwarded.SetFwdFrom(tg.MessageFwdHeader{FromName: "Ines"})
+	id := s.add(forwarded)
+	if m := next().(connector.MessageReceived); m.ForwardedFrom != "Ines" || m.ExternalID != strconv.Itoa(id) {
+		t.Errorf("message = %+v", m)
+	}
+	s.push(&tg.UpdateDeleteMessages{Messages: []int{id}, Pts: s.pts, PtsCount: 0})
+	if m, ok := next().(connector.MessageDeleted); !ok || m.ConversationID != "user:2" || m.ExternalID != strconv.Itoa(id) {
+		t.Errorf("deletion = %+v", m)
+	}
+}
+
+func TestReactions(t *testing.T) {
+	c := newConnector(newServer().dial)
+	c.remember(users(), nil)
+	var got []connector.ReactionChanged
+	sink := func(_ context.Context, e connector.Event) error {
+		got = append(got, e.(connector.ReactionChanged))
+		return nil
+	}
+	set := func(emoji ...string) {
+		list := tg.MessageReactions{}
+		var recent []tg.MessagePeerReaction
+		for _, e := range emoji {
+			recent = append(recent, tg.MessagePeerReaction{PeerID: &tg.PeerUser{UserID: alice}, Reaction: &tg.ReactionEmoji{Emoticon: e}})
+		}
+		list.SetRecentReactions(recent)
+		if err := c.react(t.Context(), sink, "user:2", 5, list); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("👍")
+	set("👍")
+	set("🎉")
+	set()
+	want := []string{"👍 false", "🎉 false", "👍 true", "🎉 true"}
+	var text []string
+	for _, e := range got {
+		if e.From == nil || e.From.Address != "2" {
+			t.Errorf("from = %+v", e.From)
+		}
+		text = append(text, e.Emoji+" "+strconv.FormatBool(e.Removed))
+	}
+	if !slices.Equal(text, want) {
+		t.Errorf("events = %v, want %v", text, want)
+	}
+}
+
+func TestExplain(t *testing.T) {
+	if err := explain(tgerr.New(400, "PHONE_CODE_INVALID")); !errors.Is(err, connector.ErrLogin) || err.Error() != "the network refused the login: the code is wrong" {
+		t.Errorf("error = %v", err)
+	}
+	if err := explain(errors.New("no route")); errors.Is(err, connector.ErrLogin) {
+		t.Error("a network problem is not a login problem")
+	}
+	for _, l := range []Login{{}, {APIID: 1, APIHash: "x", Phone: "0600000000"}} {
+		if _, err := Start(t.Context(), l); !errors.Is(err, connector.ErrLogin) {
+			t.Errorf("%+v: %v", l, err)
+		}
+	}
+}

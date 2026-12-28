@@ -88,7 +88,11 @@ func (h *Hub) transcript(messages []*tuttiv1.Message, loc *time.Location) string
 		if m.Network != "" {
 			via = " via " + core.Label(m.Network)
 		}
-		fmt.Fprintf(&b, "[%s%s] %s: %s\n", m.SentAt.AsTime().In(loc).Format("2006-01-02 15:04"), via, name, m.Body)
+		body := m.Body
+		for _, f := range m.Attachments {
+			body = strings.TrimSpace(body + " [File: " + f.Name + "]")
+		}
+		fmt.Fprintf(&b, "[%s%s] %s: %s\n", m.SentAt.AsTime().In(loc).Format("2006-01-02 15:04"), via, name, body)
 	}
 	return b.String()
 }

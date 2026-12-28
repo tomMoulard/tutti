@@ -3,8 +3,10 @@ package email
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/mail"
 	"slices"
@@ -41,7 +43,8 @@ type Connector struct {
 
 	mu      sync.Mutex
 	threads map[string]thread
-	ready   chan struct{} // Closed after the first complete read.
+	byID    map[string]thread // By the ID of a mail, for an answer to an older mail.
+	ready   chan struct{}     // Closed after the first complete read.
 	once    sync.Once
 }
 
@@ -50,7 +53,7 @@ var _ connector.Connector = (*Connector)(nil)
 // New creates a connector for a login that Prepare completed.
 func New(l Login) *Connector {
 	return &Connector{
-		login: l, interval: interval, wake: make(chan struct{}, 1), threads: map[string]thread{}, ready: make(chan struct{}),
+		login: l, interval: interval, wake: make(chan struct{}, 1), threads: map[string]thread{}, byID: map[string]thread{}, ready: make(chan struct{}),
 	}
 }
 
@@ -59,7 +62,12 @@ func (*Connector) Network() string { return "email" }
 
 // Capabilities implements connector.Connector. A mail to many people is a
 // group that exists, but a mail server cannot create an empty group.
-func (*Connector) Capabilities() connector.Capabilities { return connector.Capabilities{} }
+func (*Connector) Capabilities() connector.Capabilities {
+	return connector.Capabilities{Files: true, Replies: true, Threads: true}
+}
+
+// React implements connector.Connector.
+func (*Connector) React(context.Context, connector.Reaction) error { return connector.ErrUnsupported }
 
 // OpenDirect implements connector.Connector.
 func (*Connector) OpenDirect(_ context.Context, address string) (string, error) {
@@ -97,6 +105,9 @@ func (c *Connector) remember(conversationID string, t thread) {
 	if old, ok := c.threads[conversationID]; !ok || !t.at.Before(old.at) {
 		c.threads[conversationID] = t
 	}
+	if n := len(t.references); n > 0 {
+		c.byID[t.references[n-1]] = t
+	}
 }
 
 // afterQuestion returns the time of a mail. An answer always comes after the
@@ -128,6 +139,13 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 	}
 	c.mu.Lock()
 	last := c.threads[m.ConversationID]
+	if m.ReplyTo != "" {
+		question, ok := c.byID[m.ReplyTo]
+		if !ok { // It is older than the last month.
+			question = thread{subject: last.subject, references: []string{m.ReplyTo}}
+		}
+		last = question
+	}
 	c.mu.Unlock()
 	now := time.Now()
 	id, raw, err := compose(c.login, m, last, now)
@@ -333,7 +351,7 @@ var headerSection = &imap.FetchItemBodySection{
 
 func (c *Connector) readBatch(ctx context.Context, client *imapclient.Client, f *folder, uids []imap.UID, sink connector.Sink) error {
 	mails, err := client.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{
-		UID: true, Envelope: true, InternalDate: true, BodySection: []*imap.FetchItemBodySection{headerSection},
+		UID: true, Flags: true, Envelope: true, InternalDate: true, BodySection: []*imap.FetchItemBodySection{headerSection},
 		BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
 	}).Collect()
 	if err != nil {
@@ -350,11 +368,23 @@ func (c *Connector) readBatch(ctx context.Context, client *imapclient.Client, f 
 			continue
 		}
 		e.at = c.afterQuestion(conv.ID, e)
-		text, err := readBody(client, m, e)
+		p := partsOf(m.BodyStructure)
+		text, err := readBody(client, m, e, p)
 		if err != nil {
 			return err
 		}
-		event := connector.MessageReceived{Conversation: conv, ExternalID: e.id, Body: text, At: e.at}
+		event := connector.MessageReceived{
+			Conversation: conv, ExternalID: e.id, Body: text, At: e.at, InChat: true, Seen: slices.Contains(m.Flags, imap.FlagSeen),
+		}
+		if n := len(e.references); n > 0 {
+			event.ReplyTo = e.references[n-1]
+		}
+		for _, x := range p.files {
+			if x.Remote, err = (remote{f.name, f.validity, m.UID, x.path, x.encoding}).String(); err != nil {
+				return err
+			}
+			event.Files = append(event.Files, x.File)
+		}
 		if e.fromMe {
 			event.Ref = refOf(e.id)
 		} else {
@@ -394,8 +424,60 @@ func readEnvelope(m *imapclient.FetchMessageBuffer, f *folder) envelope {
 	return e
 }
 
-func readBody(client *imapclient.Client, m *imapclient.FetchMessageBuffer, e envelope) (string, error) {
-	p := partsOf(m.BodyStructure)
+// remote is the place of a file on the server.
+type remote struct {
+	Folder   string
+	Validity uint32
+	UID      imap.UID
+	Path     []int
+	Encoding string
+}
+
+func (r remote) String() (string, error) {
+	text, err := json.Marshal(r)
+	return string(text), err
+}
+
+// Download implements connector.Connector.
+func (c *Connector) Download(ctx context.Context, place string) ([]byte, error) {
+	var r remote
+	if err := json.Unmarshal([]byte(place), &r); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // Closes the connection.
+	client, err := c.login.dialIMAP(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = client.Close() }()
+	state, err := client.Select(r.Folder, &imap.SelectOptions{ReadOnly: true}).Wait()
+	if err != nil {
+		return nil, err
+	}
+	gone := errors.New("the mail is not on the server anymore")
+	if state.UIDValidity != r.Validity {
+		return nil, gone
+	}
+	section := &imap.FetchItemBodySection{Part: r.Path, Peek: true}
+	got, err := client.Fetch(imap.UIDSetNum(r.UID), &imap.FetchOptions{UID: true, BodySection: []*imap.FetchItemBodySection{section}}).Collect()
+	if err != nil {
+		return nil, err
+	}
+	if len(got) == 0 || len(got[0].BodySection) == 0 {
+		return nil, gone
+	}
+	var h message.Header
+	h.SetContentType("application/octet-stream", nil)
+	h.Set("Content-Transfer-Encoding", r.Encoding)
+	e, err := message.New(h, bytes.NewReader(got[0].BodySection[0].Bytes))
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(e.Body)
+}
+
+func readBody(client *imapclient.Client, m *imapclient.FetchMessageBuffer, e envelope, p parts) (string, error) {
 	fetch := func(part *imap.BodyStructureSinglePart, path []int) (string, error) {
 		if part == nil {
 			return "", nil
@@ -417,7 +499,7 @@ func readBody(client *imapclient.Client, m *imapclient.FetchMessageBuffer, e env
 			return "", err
 		}
 	}
-	return body(e, plain, htmlText, p.files), nil
+	return body(e, plain, htmlText, len(p.files) > 0), nil
 }
 
 // deliver repeats the event until the hub accepts it.

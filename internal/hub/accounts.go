@@ -14,6 +14,7 @@ import (
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
+	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
@@ -196,24 +197,49 @@ func (h *Hub) attachSaved(ctx context.Context) error {
 		return err
 	}
 	for _, row := range rows {
-		if row.Network != "email" {
-			continue
-		}
-		var login email.Login
-		text, err := h.secrets.Open(row.Login, loginContext(row.Network))
-		if err == nil {
-			err = json.Unmarshal([]byte(text), &login)
-		}
+		c, address, err := h.openLogin(row)
 		if err != nil {
 			// The other networks must work, so the user connects this one again.
 			slog.Error("cannot read a saved login, connect the account again", "network", row.Network, "error", err)
 			continue
 		}
-		if err := h.attach(ctx, email.New(login), login.Address, row.Login); err != nil {
+		if err := h.attach(ctx, c, address, row.Login); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// openLogin makes the connector of a saved login.
+func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
+	text, err := h.secrets.Open(row.Login, loginContext(row.Network))
+	if err != nil {
+		return nil, "", err
+	}
+	switch row.Network {
+	case "email":
+		var login email.Login
+		err := json.Unmarshal([]byte(text), &login)
+		return email.New(login), login.Address, err
+	case "telegram":
+		var login telegram.Login
+		err := json.Unmarshal([]byte(text), &login)
+		return telegram.New(login), login.Phone, err
+	}
+	return nil, "", errors.New("this version cannot connect the network")
+}
+
+// saveLogin encrypts a login and starts its network.
+func (h *Hub) saveLogin(ctx context.Context, c connector.Connector, address string, login any) error {
+	text, err := json.Marshal(login)
+	if err != nil {
+		return err
+	}
+	h.links.change.Lock()
+	defer h.links.change.Unlock()
+	err = h.attach(ctx, c, address, h.secrets.Seal(string(text), loginContext(c.Network())))
+	h.bus.account()
+	return err
 }
 
 // ListAccounts implements the API.
@@ -223,7 +249,7 @@ func (h *Hub) ListAccounts(context.Context, *tuttiv1.ListAccountsRequest) (*tutt
 	res := &tuttiv1.ListAccountsResponse{}
 	for _, n := range core.Networks {
 		a := &tuttiv1.Account{Network: n.ID, Label: n.Label, State: tuttiv1.AccountState_ACCOUNT_STATE_UNAVAILABLE}
-		if n.ID == "email" {
+		if n.ID == "email" || n.ID == "telegram" {
 			a.State = tuttiv1.AccountState_ACCOUNT_STATE_DISCONNECTED
 		}
 		if x := h.links.all[n.ID]; x != nil {
@@ -236,40 +262,86 @@ func (h *Hub) ListAccounts(context.Context, *tuttiv1.ListAccountsRequest) (*tutt
 
 // ConnectAccount implements the API.
 func (h *Hub) ConnectAccount(ctx context.Context, r *tuttiv1.ConnectAccountRequest) (*tuttiv1.ConnectAccountResponse, error) {
-	in := r.GetEmail()
-	if in == nil {
-		return nil, invalid("the login is missing")
-	}
 	if h.simulated {
 		return nil, precondition("this hub uses simulated networks: start Tutti with \"make run\" to connect a real account")
 	}
+	var next tuttiv1.LoginStep
+	var err error
+	switch {
+	case r.GetEmail() != nil:
+		err = h.connectEmail(ctx, r.GetEmail())
+	case r.GetTelegram() != nil:
+		next, err = h.connectTelegram(ctx, r.GetTelegram())
+	default:
+		return nil, invalid("the login is missing")
+	}
+	var known *connect.Error
+	if err != nil && !errors.As(err, &known) {
+		code := connect.CodeUnavailable
+		if errors.Is(err, connector.ErrLogin) {
+			code = connect.CodeInvalidArgument
+		}
+		err = connect.NewError(code, err)
+	}
+	return &tuttiv1.ConnectAccountResponse{Next: next}, err
+}
+
+func (h *Hub) connectEmail(ctx context.Context, in *tuttiv1.EmailLogin) error {
 	if in.Password == "" {
-		return nil, invalid("the password is missing")
+		return invalid("the password is missing")
 	}
 	login, err := email.Prepare(ctx, email.Login{
 		Address: in.Address, Password: in.Password, IMAP: in.ImapServer, SMTP: in.SmtpServer, Name: strings.TrimSpace(in.Name),
 	})
 	if err != nil {
-		return nil, invalid("%w", err)
+		return invalid("%w", err)
 	}
 	if err := email.Check(ctx, login); err != nil {
-		if errors.Is(err, connector.ErrLogin) {
-			return nil, invalid("%w", err)
+		return err
+	}
+	return h.saveLogin(ctx, email.New(login), login.Address, login)
+}
+
+// connectTelegram needs two or three requests: the phone number, the code that
+// Telegram sends, and the password when the account has one.
+func (h *Hub) connectTelegram(ctx context.Context, in *tuttiv1.TelegramLogin) (tuttiv1.LoginStep, error) {
+	const complete, code, password = tuttiv1.LoginStep_LOGIN_STEP_UNSPECIFIED, tuttiv1.LoginStep_LOGIN_STEP_CODE, tuttiv1.LoginStep_LOGIN_STEP_PASSWORD
+	h.telegramMu.Lock()
+	defer h.telegramMu.Unlock()
+	if in.Code == "" && in.Password == "" {
+		p, err := telegram.Start(ctx, telegram.Login{APIID: int(in.ApiId), APIHash: in.ApiHash, Phone: in.Phone})
+		if err != nil {
+			return complete, err
 		}
-		return nil, connect.NewError(connect.CodeUnavailable, err)
+		h.telegram = p
+		return code, nil
 	}
-	text, err := json.Marshal(login) //nolint:gosec // The next lines encrypt it.
+	if h.telegram == nil {
+		return complete, precondition("ask for a code first")
+	}
+	if in.Code != "" {
+		if err := h.telegram.Code(ctx, in.Code); err != nil {
+			if !errors.Is(err, telegram.ErrPassword) {
+				return complete, err
+			}
+			if in.Password == "" {
+				return password, nil
+			}
+		} else {
+			in.Password = ""
+		}
+	}
+	if in.Password != "" {
+		if err := h.telegram.Password(ctx, in.Password); err != nil {
+			return complete, err
+		}
+	}
+	login, err := h.telegram.Login()
 	if err != nil {
-		return nil, err
+		return complete, err
 	}
-	h.links.change.Lock()
-	defer h.links.change.Unlock()
-	sealed := h.secrets.Seal(string(text), loginContext("email"))
-	if err := h.attach(ctx, email.New(login), login.Address, sealed); err != nil {
-		return nil, err
-	}
-	h.bus.account()
-	return &tuttiv1.ConnectAccountResponse{}, nil
+	h.telegram = nil
+	return complete, h.saveLogin(ctx, telegram.New(login), login.Phone, login)
 }
 
 // DisconnectAccount implements the API.

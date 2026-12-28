@@ -103,6 +103,29 @@ export function Count(props: { value: number; next?: boolean }) {
   );
 }
 
+/** The number of new messages. */
+export function Badge(props: { value: number }) {
+  const t = useTheme();
+  if (props.value === 0) return null;
+  return (
+    <View
+      style={{
+        minWidth: 20,
+        height: 20,
+        paddingHorizontal: 6,
+        borderRadius: 10,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: t.ink,
+      }}
+    >
+      <T size={11 / t.scale} bold color={t.onInk} style={{ lineHeight: 15 }}>
+        {props.value > 99 ? "99+" : props.value}
+      </T>
+    </View>
+  );
+}
+
 function initials(name: string): string {
   if (/^\+?[\d\s().-]+$/.test(name)) return "?";
   const words = name.split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w));
@@ -889,7 +912,13 @@ export function Column(props: { children: ReactNode; width?: number }) {
 }
 
 /** A dialog on a large screen, and a sheet from the bottom on a phone. */
-export function Sheet(props: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet(props: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  /** Stays below the part that scrolls. */
+  footer?: ReactNode;
+}) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   return (
@@ -952,6 +981,9 @@ export function Sheet(props: { title: string; onClose: () => void; children: Rea
           <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 10, gap: 18 }}>
             {props.children}
           </ScrollView>
+          {props.footer && (
+            <View style={{ padding: 16, borderTopWidth: 1, borderColor: t.line }}>{props.footer}</View>
+          )}
         </View>
       </View>
     </Modal>

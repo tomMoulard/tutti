@@ -1,0 +1,238 @@
+package hub
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protojson"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+// chatExtras fills the parts of a chat in the list that are not in its row.
+type chatExtras struct {
+	flags    map[string]db.ChatFlag
+	unread   map[string]int32
+	failed   map[string]bool
+	sections []core.Section
+}
+
+func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag) (chatExtras, error) {
+	x := chatExtras{flags: flags, unread: map[string]int32{}, failed: map[string]bool{}}
+	unread, err := h.q.ListUnreadCounts(ctx, ownerID)
+	if err != nil {
+		return x, err
+	}
+	for _, r := range unread {
+		x.unread[r.ChatID] = r.Unread
+	}
+	failed, err := h.q.ListFailedChats(ctx, ownerID)
+	if err != nil {
+		return x, err
+	}
+	for _, id := range failed {
+		x.failed[id] = true
+	}
+	sections, err := h.q.ListSections(ctx, ownerID)
+	for _, s := range sections {
+		x.sections = append(x.sections, core.Section{ID: s.ID, Networks: s.Networks})
+	}
+	return x, err
+}
+
+func (x chatExtras) fill(c *tuttiv1.Chat, ids ...string) error {
+	byHand := false
+	for _, id := range ids {
+		c.Unread += x.unread[id]
+		c.Failed = c.Failed || x.failed[id]
+		if f := x.flags[id]; f.SectionByHand && !byHand {
+			byHand, c.SectionId = true, value(f.SectionID)
+		}
+	}
+	if !byHand {
+		c.SectionId = core.SectionOf(x.sections, c.Networks)
+	}
+	var err error
+	c.Options, err = readChatOptions(x.flags[ids[0]])
+	return err
+}
+
+func readChatOptions(f db.ChatFlag) (*tuttiv1.ChatOptions, error) {
+	out := &tuttiv1.ChatOptions{}
+	if len(f.Options) == 0 {
+		return out, nil
+	}
+	err := protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(f.Options, out)
+	return out, err
+}
+
+func (h *Hub) chatOptions(ctx context.Context, chatID string) (*tuttiv1.ChatOptions, error) {
+	flags, err := h.chatFlags(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return readChatOptions(flags[chatID])
+}
+
+// SetChatOptions implements the API.
+func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsRequest) (*tuttiv1.SetChatOptionsResponse, error) {
+	o := r.Options
+	if o == nil || tuttiv1.AssistantLevel_name[int32(o.Assistant)] == "" {
+		return nil, invalid("the options are missing or unknown")
+	}
+	if _, ok := core.FindNetwork(o.ReplyBy); o.ReplyBy != "" && !ok {
+		return nil, invalid("unknown network %q", o.ReplyBy)
+	}
+	if r.GetTeamId() != "" && o.Assistant > tuttiv1.AssistantLevel_ASSISTANT_LEVEL_DRAFT {
+		return nil, invalid("in a team, the assistant writes only when you ask for it")
+	}
+	text, err := protojson.Marshal(o)
+	if err != nil {
+		return nil, err
+	}
+	err = h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
+		return q.SetChatOptions(ctx, db.SetChatOptionsParams{OwnerID: ownerID, ChatID: id, Options: text})
+	})
+	return &tuttiv1.SetChatOptionsResponse{}, err
+}
+
+func protoSection(s db.Section) *tuttiv1.Section {
+	return &tuttiv1.Section{Id: s.ID, Name: s.Name, Emoji: s.Emoji, Networks: s.Networks}
+}
+
+// ListSections implements the API.
+func (h *Hub) ListSections(ctx context.Context, _ *tuttiv1.ListSectionsRequest) (*tuttiv1.ListSectionsResponse, error) {
+	rows, err := h.q.ListSections(ctx, ownerID)
+	res := &tuttiv1.ListSectionsResponse{}
+	for _, s := range rows {
+		res.Sections = append(res.Sections, protoSection(s))
+	}
+	return res, err
+}
+
+// SaveSection implements the API.
+func (h *Hub) SaveSection(ctx context.Context, r *tuttiv1.SaveSectionRequest) (*tuttiv1.SaveSectionResponse, error) {
+	name := strings.TrimSpace(r.Section.GetName())
+	if name == "" || len(name) > 100 || len(r.Section.GetEmoji()) > 64 {
+		return nil, invalid("the section needs a name of 1 to 100 characters")
+	}
+	for _, n := range r.Section.Networks {
+		if _, ok := core.FindNetwork(n); !ok {
+			return nil, invalid("unknown network %q", n)
+		}
+	}
+	id := r.Section.Id
+	if id == "" {
+		id = newID()
+	}
+	s, err := h.q.SaveSection(ctx, db.SaveSectionParams{
+		ID: id, OwnerID: ownerID, Name: name, Emoji: r.Section.Emoji, Networks: list(r.Section.Networks),
+	})
+	if err != nil {
+		return nil, found(err, "section")
+	}
+	h.bus.directory()
+	return &tuttiv1.SaveSectionResponse{Section: protoSection(s)}, nil
+}
+
+// DeleteSection implements the API.
+func (h *Hub) DeleteSection(ctx context.Context, r *tuttiv1.DeleteSectionRequest) (*tuttiv1.DeleteSectionResponse, error) {
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if err := q.ReleaseSection(ctx, db.ReleaseSectionParams{OwnerID: ownerID, SectionID: &r.SectionId}); err != nil {
+			return err
+		}
+		n, err := q.DeleteSection(ctx, db.DeleteSectionParams{OwnerID: ownerID, ID: r.SectionId})
+		if err == nil && n == 0 {
+			err = found(pgx.ErrNoRows, "section")
+		}
+		return err
+	})
+	h.bus.directory()
+	return &tuttiv1.DeleteSectionResponse{}, err
+}
+
+// OrderSections implements the API.
+func (h *Hub) OrderSections(ctx context.Context, r *tuttiv1.OrderSectionsRequest) (*tuttiv1.OrderSectionsResponse, error) {
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		for i, id := range r.SectionIds {
+			if err := q.OrderSection(ctx, db.OrderSectionParams{OwnerID: ownerID, ID: id, Position: int32(i)}); err != nil { //nolint:gosec // A short list.
+				return err
+			}
+		}
+		return nil
+	})
+	h.bus.directory()
+	return &tuttiv1.OrderSectionsResponse{}, err
+}
+
+// SetChatSection implements the API.
+func (h *Hub) SetChatSection(ctx context.Context, r *tuttiv1.SetChatSectionRequest) (*tuttiv1.SetChatSectionResponse, error) {
+	p := db.SetChatSectionParams{OwnerID: ownerID}
+	if !r.Automatic {
+		p.SectionByHand, p.SectionID = true, optional(r.SectionId)
+	}
+	err := h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
+		p.ChatID = id
+		return q.SetChatSection(ctx, p)
+	})
+	return &tuttiv1.SetChatSectionResponse{}, err
+}
+
+const (
+	maxUndoSeconds = 60
+	maxWords       = 50
+)
+
+func checkQuiet(q *tuttiv1.QuietHours) error {
+	if q.GetStartMinute() < 0 || q.GetStartMinute() >= 24*60 || q.GetEndMinute() < 0 || q.GetEndMinute() >= 24*60 {
+		return invalid("the quiet hours must be times of one day")
+	}
+	return nil
+}
+
+func knownLevel(l tuttiv1.AssistantLevel) bool { return tuttiv1.AssistantLevel_name[int32(l)] != "" }
+
+// checkSettings refuses values that the other parts of the hub cannot use.
+func checkSettings(s *tuttiv1.Settings) error {
+	if s.UndoSendSeconds < 0 || s.UndoSendSeconds > maxUndoSeconds {
+		return invalid("the time to undo must be 0 to %d seconds", maxUndoSeconds)
+	}
+	if _, err := time.LoadLocation(s.TimeZone); err != nil {
+		return invalid("unknown time zone %q", s.TimeZone)
+	}
+	n := s.Notifications
+	if err := checkQuiet(n.GetQuiet()); err != nil {
+		return err
+	}
+	if len(n.GetWords()) > maxWords {
+		return invalid("there are too many words")
+	}
+	for kind := range n.GetWays() {
+		known := false
+		for _, k := range core.NewsKinds {
+			known = known || string(k) == kind
+		}
+		if !known {
+			return invalid("unknown notification %q", kind)
+		}
+	}
+	if a := s.Assistant; a != nil && (!knownLevel(a.Level) || a.MaxMessagesADay < 0 || a.MaxMessagesADay > 1000) {
+		return invalid("the assistant can send 0 to 1000 messages a day")
+	}
+	for id, rule := range s.NetworkRules {
+		if _, ok := core.FindNetwork(id); !ok {
+			return invalid("unknown network %q", id)
+		}
+		if n := rule.GetUndoSendSeconds(); n < 0 || n > maxUndoSeconds || !knownLevel(rule.Assistant) || len(rule.ReplyLanguage) > 50 {
+			return invalid("a rule of %s is not valid", core.Label(id))
+		}
+		if err := checkQuiet(rule.Quiet); err != nil {
+			return err
+		}
+	}
+	return nil
+}

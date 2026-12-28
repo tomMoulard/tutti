@@ -69,6 +69,42 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		t.Errorf("the echo does not identify the sent message: %+v", echo)
 	}
 
+	file := connector.File{Name: "contract.txt", MediaType: "text/plain", Size: 4, Data: []byte("data")}
+	if c.Capabilities().Files {
+		if _, err := c.Send(ctx, connector.Outgoing{Ref: "ref-2", ConversationID: conv, Body: "file", Files: []connector.File{file}, ReplyTo: echo.ExternalID}); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := next(t).(connector.MessageReceived)
+		if !ok || len(got.Files) != 1 || got.Files[0].Name != file.Name {
+			t.Fatalf("the echo of a file = %+v", got)
+		}
+		if c.Capabilities().Replies && got.ReplyTo != echo.ExternalID {
+			t.Errorf("reply to %q, want %q", got.ReplyTo, echo.ExternalID)
+		}
+		data := got.Files[0].Data
+		if data == nil {
+			if data, err = c.Download(ctx, got.Files[0].Remote); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if string(data) != "data" {
+			t.Errorf("content = %q", data)
+		}
+	}
+	err = c.React(ctx, connector.Reaction{ConversationID: conv, ExternalID: echo.ExternalID, Emoji: "👍"})
+	switch {
+	case !c.Capabilities().Reactions:
+		if !errors.Is(err, connector.ErrUnsupported) {
+			t.Errorf("React error = %v, want ErrUnsupported", err)
+		}
+	case err != nil:
+		t.Errorf("React = %v", err)
+	default:
+		if e, ok := next(t).(connector.ReactionChanged); !ok || e.From != nil || e.Emoji != "👍" || e.ExternalID != echo.ExternalID {
+			t.Errorf("reaction = %+v", e)
+		}
+	}
+
 	group, err := c.CreateGroup(ctx, "Contract", []string{address})
 	switch {
 	case c.Capabilities().Groups && (err != nil || group == ""):

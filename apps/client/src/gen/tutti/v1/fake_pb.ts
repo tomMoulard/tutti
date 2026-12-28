@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file tutti/v1/fake.proto.
  */
 export const file_tutti_v1_fake: GenFile = /*@__PURE__*/
-  fileDesc("ChN0dXR0aS92MS9mYWtlLnByb3RvEgh0dXR0aS52MSKSAQoOUmVjZWl2ZVJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRIUCgxmcm9tX2FkZHJlc3MYAiABKAkSEQoJZnJvbV9uYW1lGAMgASgJEhIKCmZyb21fcGhvbmUYBCABKAkSEgoKZnJvbV9lbWFpbBgFIAEoCRIMCgRib2R5GAYgASgJEhAKCGdyb3VwX2lkGAcgASgJIj8KD1JlY2VpdmVSZXNwb25zZRIXCg9jb252ZXJzYXRpb25faWQYASABKAkSEwoLZXh0ZXJuYWxfaWQYAiABKAkiLAoLRmFrZUNvbnRhY3QSDwoHYWRkcmVzcxgBIAEoCRIMCgRuYW1lGAIgASgJIlwKEkNyZWF0ZUdyb3VwUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEg0KBXRpdGxlGAIgASgJEiYKB21lbWJlcnMYAyADKAsyFS50dXR0aS52MS5GYWtlQ29udGFjdCInChNDcmVhdGVHcm91cFJlc3BvbnNlEhAKCGdyb3VwX2lkGAEgASgJImIKE0VkaXRSZWNlaXZlZFJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRIXCg9jb252ZXJzYXRpb25faWQYAiABKAkSEwoLZXh0ZXJuYWxfaWQYAyABKAkSDAoEYm9keRgEIAEoCSIWChRFZGl0UmVjZWl2ZWRSZXNwb25zZSJWChVEZWxldGVSZWNlaXZlZFJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRIXCg9jb252ZXJzYXRpb25faWQYAiABKAkSEwoLZXh0ZXJuYWxfaWQYAyABKAkiGAoWRGVsZXRlUmVjZWl2ZWRSZXNwb25zZSJoChJTZXRCZWhhdmlvclJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRISCgpzZW5kX2Vycm9yGAIgASgJEi0KCnNlbmRfZGVsYXkYAyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iFQoTU2V0QmVoYXZpb3JSZXNwb25zZSJgCgtTZW50TWVzc2FnZRIPCgduZXR3b3JrGAEgASgJEhcKD2NvbnZlcnNhdGlvbl9pZBgCIAEoCRIKCgJ0bxgDIAMoCRIMCgRib2R5GAQgASgJEg0KBWdyb3VwGAUgASgIIhEKD0xpc3RTZW50UmVxdWVzdCI7ChBMaXN0U2VudFJlc3BvbnNlEicKCG1lc3NhZ2VzGAEgAygLMhUudHV0dGkudjEuU2VudE1lc3NhZ2UiTgoSUmVjZWl2ZUNhbGxSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSFAoMZnJvbV9hZGRyZXNzGAIgASgJEhEKCWZyb21fbmFtZRgDIAEoCSImChNSZWNlaXZlQ2FsbFJlc3BvbnNlEg8KB2NhbGxfaWQYASABKAkymAQKC0Zha2VTZXJ2aWNlEj4KB1JlY2VpdmUSGC50dXR0aS52MS5SZWNlaXZlUmVxdWVzdBoZLnR1dHRpLnYxLlJlY2VpdmVSZXNwb25zZRJKCgtDcmVhdGVHcm91cBIcLnR1dHRpLnYxLkNyZWF0ZUdyb3VwUmVxdWVzdBodLnR1dHRpLnYxLkNyZWF0ZUdyb3VwUmVzcG9uc2USTQoMRWRpdFJlY2VpdmVkEh0udHV0dGkudjEuRWRpdFJlY2VpdmVkUmVxdWVzdBoeLnR1dHRpLnYxLkVkaXRSZWNlaXZlZFJlc3BvbnNlElMKDkRlbGV0ZVJlY2VpdmVkEh8udHV0dGkudjEuRGVsZXRlUmVjZWl2ZWRSZXF1ZXN0GiAudHV0dGkudjEuRGVsZXRlUmVjZWl2ZWRSZXNwb25zZRJKCgtTZXRCZWhhdmlvchIcLnR1dHRpLnYxLlNldEJlaGF2aW9yUmVxdWVzdBodLnR1dHRpLnYxLlNldEJlaGF2aW9yUmVzcG9uc2USQQoITGlzdFNlbnQSGS50dXR0aS52MS5MaXN0U2VudFJlcXVlc3QaGi50dXR0aS52MS5MaXN0U2VudFJlc3BvbnNlEkoKC1JlY2VpdmVDYWxsEhwudHV0dGkudjEuUmVjZWl2ZUNhbGxSZXF1ZXN0Gh0udHV0dGkudjEuUmVjZWl2ZUNhbGxSZXNwb25zZUIyWjBnaXRodWIuY29tL3RvbU1vdWxhcmQvdHV0dGkvZ2VuL3R1dHRpL3YxO3R1dHRpdjFiBnByb3RvMw", [file_google_protobuf_duration]);
+  fileDesc("ChN0dXR0aS92MS9mYWtlLnByb3RvEgh0dXR0aS52MSLHAQoOUmVjZWl2ZVJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRIUCgxmcm9tX2FkZHJlc3MYAiABKAkSEQoJZnJvbV9uYW1lGAMgASgJEhIKCmZyb21fcGhvbmUYBCABKAkSEgoKZnJvbV9lbWFpbBgFIAEoCRIMCgRib2R5GAYgASgJEhAKCGdyb3VwX2lkGAcgASgJEhAKCHJlcGx5X3RvGAggASgJEiEKBWZpbGVzGAkgAygLMhIudHV0dGkudjEuRmFrZUZpbGUiOgoIRmFrZUZpbGUSDAoEbmFtZRgBIAEoCRISCgptZWRpYV90eXBlGAIgASgJEgwKBGRhdGEYAyABKAwingEKFFJlYWN0UmVjZWl2ZWRSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSFwoPY29udmVyc2F0aW9uX2lkGAIgASgJEhMKC2V4dGVybmFsX2lkGAMgASgJEhQKDGZyb21fYWRkcmVzcxgEIAEoCRIRCglmcm9tX25hbWUYBSABKAkSDQoFZW1vamkYBiABKAkSDwoHcmVtb3ZlZBgHIAEoCCIXChVSZWFjdFJlY2VpdmVkUmVzcG9uc2UiPwoPUmVjZWl2ZVJlc3BvbnNlEhcKD2NvbnZlcnNhdGlvbl9pZBgBIAEoCRITCgtleHRlcm5hbF9pZBgCIAEoCSIsCgtGYWtlQ29udGFjdBIPCgdhZGRyZXNzGAEgASgJEgwKBG5hbWUYAiABKAkiXAoSQ3JlYXRlR3JvdXBSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSDQoFdGl0bGUYAiABKAkSJgoHbWVtYmVycxgDIAMoCzIVLnR1dHRpLnYxLkZha2VDb250YWN0IicKE0NyZWF0ZUdyb3VwUmVzcG9uc2USEAoIZ3JvdXBfaWQYASABKAkiYgoTRWRpdFJlY2VpdmVkUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEhcKD2NvbnZlcnNhdGlvbl9pZBgCIAEoCRITCgtleHRlcm5hbF9pZBgDIAEoCRIMCgRib2R5GAQgASgJIhYKFEVkaXRSZWNlaXZlZFJlc3BvbnNlIlYKFURlbGV0ZVJlY2VpdmVkUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEhcKD2NvbnZlcnNhdGlvbl9pZBgCIAEoCRITCgtleHRlcm5hbF9pZBgDIAEoCSIYChZEZWxldGVSZWNlaXZlZFJlc3BvbnNlImgKElNldEJlaGF2aW9yUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEhIKCnNlbmRfZXJyb3IYAiABKAkSLQoKc2VuZF9kZWxheRgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiIVChNTZXRCZWhhdmlvclJlc3BvbnNlIpsBCgtTZW50TWVzc2FnZRIPCgduZXR3b3JrGAEgASgJEhcKD2NvbnZlcnNhdGlvbl9pZBgCIAEoCRIKCgJ0bxgDIAMoCRIMCgRib2R5GAQgASgJEg0KBWdyb3VwGAUgASgIEhMKC2V4dGVybmFsX2lkGAYgASgJEhAKCHJlcGx5X3RvGAcgASgJEhIKCmZpbGVfbmFtZXMYCCADKAkiEQoPTGlzdFNlbnRSZXF1ZXN0IjsKEExpc3RTZW50UmVzcG9uc2USJwoIbWVzc2FnZXMYASADKAsyFS50dXR0aS52MS5TZW50TWVzc2FnZSIzCg9NaXNzQ2FsbFJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRIPCgdjYWxsX2lkGAIgASgJIhIKEE1pc3NDYWxsUmVzcG9uc2UiTgoSUmVjZWl2ZUNhbGxSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSFAoMZnJvbV9hZGRyZXNzGAIgASgJEhEKCWZyb21fbmFtZRgDIAEoCSImChNSZWNlaXZlQ2FsbFJlc3BvbnNlEg8KB2NhbGxfaWQYASABKAkyrQUKC0Zha2VTZXJ2aWNlEj4KB1JlY2VpdmUSGC50dXR0aS52MS5SZWNlaXZlUmVxdWVzdBoZLnR1dHRpLnYxLlJlY2VpdmVSZXNwb25zZRJKCgtDcmVhdGVHcm91cBIcLnR1dHRpLnYxLkNyZWF0ZUdyb3VwUmVxdWVzdBodLnR1dHRpLnYxLkNyZWF0ZUdyb3VwUmVzcG9uc2USTQoMRWRpdFJlY2VpdmVkEh0udHV0dGkudjEuRWRpdFJlY2VpdmVkUmVxdWVzdBoeLnR1dHRpLnYxLkVkaXRSZWNlaXZlZFJlc3BvbnNlElMKDkRlbGV0ZVJlY2VpdmVkEh8udHV0dGkudjEuRGVsZXRlUmVjZWl2ZWRSZXF1ZXN0GiAudHV0dGkudjEuRGVsZXRlUmVjZWl2ZWRSZXNwb25zZRJQCg1SZWFjdFJlY2VpdmVkEh4udHV0dGkudjEuUmVhY3RSZWNlaXZlZFJlcXVlc3QaHy50dXR0aS52MS5SZWFjdFJlY2VpdmVkUmVzcG9uc2USSgoLU2V0QmVoYXZpb3ISHC50dXR0aS52MS5TZXRCZWhhdmlvclJlcXVlc3QaHS50dXR0aS52MS5TZXRCZWhhdmlvclJlc3BvbnNlEkEKCExpc3RTZW50EhkudHV0dGkudjEuTGlzdFNlbnRSZXF1ZXN0GhoudHV0dGkudjEuTGlzdFNlbnRSZXNwb25zZRJBCghNaXNzQ2FsbBIZLnR1dHRpLnYxLk1pc3NDYWxsUmVxdWVzdBoaLnR1dHRpLnYxLk1pc3NDYWxsUmVzcG9uc2USSgoLUmVjZWl2ZUNhbGwSHC50dXR0aS52MS5SZWNlaXZlQ2FsbFJlcXVlc3QaHS50dXR0aS52MS5SZWNlaXZlQ2FsbFJlc3BvbnNlQjJaMGdpdGh1Yi5jb20vdG9tTW91bGFyZC90dXR0aS9nZW4vdHV0dGkvdjE7dHV0dGl2MWIGcHJvdG8z", [file_google_protobuf_duration]);
 
 /**
  * @generated from message tutti.v1.ReceiveRequest
@@ -54,6 +54,18 @@ export type ReceiveRequest = Message<"tutti.v1.ReceiveRequest"> & {
    * @generated from field: string group_id = 7;
    */
   groupId: string;
+
+  /**
+   * The external ID of the message that this one answers.
+   *
+   * @generated from field: string reply_to = 8;
+   */
+  replyTo: string;
+
+  /**
+   * @generated from field: repeated tutti.v1.FakeFile files = 9;
+   */
+  files: FakeFile[];
 };
 
 /**
@@ -62,6 +74,93 @@ export type ReceiveRequest = Message<"tutti.v1.ReceiveRequest"> & {
  */
 export const ReceiveRequestSchema: GenMessage<ReceiveRequest> = /*@__PURE__*/
   messageDesc(file_tutti_v1_fake, 0);
+
+/**
+ * @generated from message tutti.v1.FakeFile
+ */
+export type FakeFile = Message<"tutti.v1.FakeFile"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string media_type = 2;
+   */
+  mediaType: string;
+
+  /**
+   * @generated from field: bytes data = 3;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message tutti.v1.FakeFile.
+ * Use `create(FakeFileSchema)` to create a new message.
+ */
+export const FakeFileSchema: GenMessage<FakeFile> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_fake, 1);
+
+/**
+ * @generated from message tutti.v1.ReactReceivedRequest
+ */
+export type ReactReceivedRequest = Message<"tutti.v1.ReactReceivedRequest"> & {
+  /**
+   * @generated from field: string network = 1;
+   */
+  network: string;
+
+  /**
+   * @generated from field: string conversation_id = 2;
+   */
+  conversationId: string;
+
+  /**
+   * @generated from field: string external_id = 3;
+   */
+  externalId: string;
+
+  /**
+   * @generated from field: string from_address = 4;
+   */
+  fromAddress: string;
+
+  /**
+   * @generated from field: string from_name = 5;
+   */
+  fromName: string;
+
+  /**
+   * @generated from field: string emoji = 6;
+   */
+  emoji: string;
+
+  /**
+   * @generated from field: bool removed = 7;
+   */
+  removed: boolean;
+};
+
+/**
+ * Describes the message tutti.v1.ReactReceivedRequest.
+ * Use `create(ReactReceivedRequestSchema)` to create a new message.
+ */
+export const ReactReceivedRequestSchema: GenMessage<ReactReceivedRequest> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_fake, 2);
+
+/**
+ * @generated from message tutti.v1.ReactReceivedResponse
+ */
+export type ReactReceivedResponse = Message<"tutti.v1.ReactReceivedResponse"> & {
+};
+
+/**
+ * Describes the message tutti.v1.ReactReceivedResponse.
+ * Use `create(ReactReceivedResponseSchema)` to create a new message.
+ */
+export const ReactReceivedResponseSchema: GenMessage<ReactReceivedResponse> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_fake, 3);
 
 /**
  * @generated from message tutti.v1.ReceiveResponse
@@ -83,7 +182,7 @@ export type ReceiveResponse = Message<"tutti.v1.ReceiveResponse"> & {
  * Use `create(ReceiveResponseSchema)` to create a new message.
  */
 export const ReceiveResponseSchema: GenMessage<ReceiveResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 1);
+  messageDesc(file_tutti_v1_fake, 4);
 
 /**
  * @generated from message tutti.v1.FakeContact
@@ -105,7 +204,7 @@ export type FakeContact = Message<"tutti.v1.FakeContact"> & {
  * Use `create(FakeContactSchema)` to create a new message.
  */
 export const FakeContactSchema: GenMessage<FakeContact> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 2);
+  messageDesc(file_tutti_v1_fake, 5);
 
 /**
  * @generated from message tutti.v1.CreateGroupRequest
@@ -132,7 +231,7 @@ export type CreateGroupRequest = Message<"tutti.v1.CreateGroupRequest"> & {
  * Use `create(CreateGroupRequestSchema)` to create a new message.
  */
 export const CreateGroupRequestSchema: GenMessage<CreateGroupRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 3);
+  messageDesc(file_tutti_v1_fake, 6);
 
 /**
  * @generated from message tutti.v1.CreateGroupResponse
@@ -149,7 +248,7 @@ export type CreateGroupResponse = Message<"tutti.v1.CreateGroupResponse"> & {
  * Use `create(CreateGroupResponseSchema)` to create a new message.
  */
 export const CreateGroupResponseSchema: GenMessage<CreateGroupResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 4);
+  messageDesc(file_tutti_v1_fake, 7);
 
 /**
  * @generated from message tutti.v1.EditReceivedRequest
@@ -181,7 +280,7 @@ export type EditReceivedRequest = Message<"tutti.v1.EditReceivedRequest"> & {
  * Use `create(EditReceivedRequestSchema)` to create a new message.
  */
 export const EditReceivedRequestSchema: GenMessage<EditReceivedRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 5);
+  messageDesc(file_tutti_v1_fake, 8);
 
 /**
  * @generated from message tutti.v1.EditReceivedResponse
@@ -194,7 +293,7 @@ export type EditReceivedResponse = Message<"tutti.v1.EditReceivedResponse"> & {
  * Use `create(EditReceivedResponseSchema)` to create a new message.
  */
 export const EditReceivedResponseSchema: GenMessage<EditReceivedResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 6);
+  messageDesc(file_tutti_v1_fake, 9);
 
 /**
  * @generated from message tutti.v1.DeleteReceivedRequest
@@ -221,7 +320,7 @@ export type DeleteReceivedRequest = Message<"tutti.v1.DeleteReceivedRequest"> & 
  * Use `create(DeleteReceivedRequestSchema)` to create a new message.
  */
 export const DeleteReceivedRequestSchema: GenMessage<DeleteReceivedRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 7);
+  messageDesc(file_tutti_v1_fake, 10);
 
 /**
  * @generated from message tutti.v1.DeleteReceivedResponse
@@ -234,7 +333,7 @@ export type DeleteReceivedResponse = Message<"tutti.v1.DeleteReceivedResponse"> 
  * Use `create(DeleteReceivedResponseSchema)` to create a new message.
  */
 export const DeleteReceivedResponseSchema: GenMessage<DeleteReceivedResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 8);
+  messageDesc(file_tutti_v1_fake, 11);
 
 /**
  * @generated from message tutti.v1.SetBehaviorRequest
@@ -263,7 +362,7 @@ export type SetBehaviorRequest = Message<"tutti.v1.SetBehaviorRequest"> & {
  * Use `create(SetBehaviorRequestSchema)` to create a new message.
  */
 export const SetBehaviorRequestSchema: GenMessage<SetBehaviorRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 9);
+  messageDesc(file_tutti_v1_fake, 12);
 
 /**
  * @generated from message tutti.v1.SetBehaviorResponse
@@ -276,7 +375,7 @@ export type SetBehaviorResponse = Message<"tutti.v1.SetBehaviorResponse"> & {
  * Use `create(SetBehaviorResponseSchema)` to create a new message.
  */
 export const SetBehaviorResponseSchema: GenMessage<SetBehaviorResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 10);
+  messageDesc(file_tutti_v1_fake, 13);
 
 /**
  * @generated from message tutti.v1.SentMessage
@@ -308,6 +407,21 @@ export type SentMessage = Message<"tutti.v1.SentMessage"> & {
    * @generated from field: bool group = 5;
    */
   group: boolean;
+
+  /**
+   * @generated from field: string external_id = 6;
+   */
+  externalId: string;
+
+  /**
+   * @generated from field: string reply_to = 7;
+   */
+  replyTo: string;
+
+  /**
+   * @generated from field: repeated string file_names = 8;
+   */
+  fileNames: string[];
 };
 
 /**
@@ -315,7 +429,7 @@ export type SentMessage = Message<"tutti.v1.SentMessage"> & {
  * Use `create(SentMessageSchema)` to create a new message.
  */
 export const SentMessageSchema: GenMessage<SentMessage> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 11);
+  messageDesc(file_tutti_v1_fake, 14);
 
 /**
  * @generated from message tutti.v1.ListSentRequest
@@ -328,7 +442,7 @@ export type ListSentRequest = Message<"tutti.v1.ListSentRequest"> & {
  * Use `create(ListSentRequestSchema)` to create a new message.
  */
 export const ListSentRequestSchema: GenMessage<ListSentRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 12);
+  messageDesc(file_tutti_v1_fake, 15);
 
 /**
  * @generated from message tutti.v1.ListSentResponse
@@ -345,7 +459,42 @@ export type ListSentResponse = Message<"tutti.v1.ListSentResponse"> & {
  * Use `create(ListSentResponseSchema)` to create a new message.
  */
 export const ListSentResponseSchema: GenMessage<ListSentResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 13);
+  messageDesc(file_tutti_v1_fake, 16);
+
+/**
+ * @generated from message tutti.v1.MissCallRequest
+ */
+export type MissCallRequest = Message<"tutti.v1.MissCallRequest"> & {
+  /**
+   * @generated from field: string network = 1;
+   */
+  network: string;
+
+  /**
+   * @generated from field: string call_id = 2;
+   */
+  callId: string;
+};
+
+/**
+ * Describes the message tutti.v1.MissCallRequest.
+ * Use `create(MissCallRequestSchema)` to create a new message.
+ */
+export const MissCallRequestSchema: GenMessage<MissCallRequest> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_fake, 17);
+
+/**
+ * @generated from message tutti.v1.MissCallResponse
+ */
+export type MissCallResponse = Message<"tutti.v1.MissCallResponse"> & {
+};
+
+/**
+ * Describes the message tutti.v1.MissCallResponse.
+ * Use `create(MissCallResponseSchema)` to create a new message.
+ */
+export const MissCallResponseSchema: GenMessage<MissCallResponse> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_fake, 18);
 
 /**
  * @generated from message tutti.v1.ReceiveCallRequest
@@ -372,7 +521,7 @@ export type ReceiveCallRequest = Message<"tutti.v1.ReceiveCallRequest"> & {
  * Use `create(ReceiveCallRequestSchema)` to create a new message.
  */
 export const ReceiveCallRequestSchema: GenMessage<ReceiveCallRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 14);
+  messageDesc(file_tutti_v1_fake, 19);
 
 /**
  * @generated from message tutti.v1.ReceiveCallResponse
@@ -389,7 +538,7 @@ export type ReceiveCallResponse = Message<"tutti.v1.ReceiveCallResponse"> & {
  * Use `create(ReceiveCallResponseSchema)` to create a new message.
  */
 export const ReceiveCallResponseSchema: GenMessage<ReceiveCallResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 15);
+  messageDesc(file_tutti_v1_fake, 20);
 
 /**
  * FakeService controls the simulated networks. The hub serves it only when it
@@ -435,6 +584,16 @@ export const FakeService: GenService<{
     output: typeof DeleteReceivedResponseSchema;
   },
   /**
+   * ReactReceived simulates a reaction of another person.
+   *
+   * @generated from rpc tutti.v1.FakeService.ReactReceived
+   */
+  reactReceived: {
+    methodKind: "unary";
+    input: typeof ReactReceivedRequestSchema;
+    output: typeof ReactReceivedResponseSchema;
+  },
+  /**
    * @generated from rpc tutti.v1.FakeService.SetBehavior
    */
   setBehavior: {
@@ -451,6 +610,16 @@ export const FakeService: GenService<{
     methodKind: "unary";
     input: typeof ListSentRequestSchema;
     output: typeof ListSentResponseSchema;
+  },
+  /**
+   * MissCall ends an incoming call before the answer.
+   *
+   * @generated from rpc tutti.v1.FakeService.MissCall
+   */
+  missCall: {
+    methodKind: "unary";
+    input: typeof MissCallRequestSchema;
+    output: typeof MissCallResponseSchema;
   },
   /**
    * @generated from rpc tutti.v1.FakeService.ReceiveCall

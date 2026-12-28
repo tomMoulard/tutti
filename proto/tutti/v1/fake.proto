@@ -15,9 +15,13 @@ service FakeService {
   rpc CreateGroup(CreateGroupRequest) returns (CreateGroupResponse);
   rpc EditReceived(EditReceivedRequest) returns (EditReceivedResponse);
   rpc DeleteReceived(DeleteReceivedRequest) returns (DeleteReceivedResponse);
+  // ReactReceived simulates a reaction of another person.
+  rpc ReactReceived(ReactReceivedRequest) returns (ReactReceivedResponse);
   rpc SetBehavior(SetBehaviorRequest) returns (SetBehaviorResponse);
   // ListSent returns what really left on a network, oldest first.
   rpc ListSent(ListSentRequest) returns (ListSentResponse);
+  // MissCall ends an incoming call before the answer.
+  rpc MissCall(MissCallRequest) returns (MissCallResponse);
   rpc ReceiveCall(ReceiveCallRequest) returns (ReceiveCallResponse);
 }
 
@@ -30,7 +34,25 @@ message ReceiveRequest {
   string body = 6;
   // Empty means the direct conversation with the sender.
   string group_id = 7;
+  // The external ID of the message that this one answers.
+  string reply_to = 8;
+  repeated FakeFile files = 9;
 }
+message FakeFile {
+  string name = 1;
+  string media_type = 2;
+  bytes data = 3;
+}
+message ReactReceivedRequest {
+  string network = 1;
+  string conversation_id = 2;
+  string external_id = 3;
+  string from_address = 4;
+  string from_name = 5;
+  string emoji = 6;
+  bool removed = 7;
+}
+message ReactReceivedResponse {}
 message ReceiveResponse {
   string conversation_id = 1;
   string external_id = 2;
@@ -74,11 +96,19 @@ message SentMessage {
   repeated string to = 3;
   string body = 4;
   bool group = 5;
+  string external_id = 6;
+  string reply_to = 7;
+  repeated string file_names = 8;
 }
 message ListSentRequest {}
 message ListSentResponse {
   repeated SentMessage messages = 1;
 }
+message MissCallRequest {
+  string network = 1;
+  string call_id = 2;
+}
+message MissCallResponse {}
 message ReceiveCallRequest {
   string network = 1;
   string from_address = 2;

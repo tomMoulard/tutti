@@ -407,6 +407,40 @@ func (q *Queries) ListPersonIdentities(ctx context.Context, arg ListPersonIdenti
 	return items, nil
 }
 
+const listPersons = `-- name: ListPersons :many
+SELECT id, name FROM person WHERE owner_id = $1 AND id = ANY ($2::text[]) AND merged_into IS NULL
+`
+
+type ListPersonsParams struct {
+	OwnerID string
+	Ids     []string
+}
+
+type ListPersonsRow struct {
+	ID   string
+	Name string
+}
+
+func (q *Queries) ListPersons(ctx context.Context, arg ListPersonsParams) ([]ListPersonsRow, error) {
+	rows, err := q.db.Query(ctx, listPersons, arg.OwnerID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonsRow{}
+	for rows.Next() {
+		var i ListPersonsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTopicRules = `-- name: ListTopicRules :many
 SELECT owner_id, person_id, network, topic_id FROM topic_rule WHERE owner_id = $1 AND person_id = $2 ORDER BY network
 `

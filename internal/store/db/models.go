@@ -15,6 +15,46 @@ type Account struct {
 	Login   []byte
 }
 
+type Activity struct {
+	ID         string
+	OwnerID    string
+	Kind       string
+	IdentityID *string
+	MessageID  *string
+	CallID     *string
+	Emoji      string
+	Unread     bool
+	CreatedAt  time.Time
+}
+
+type AssistantMessage struct {
+	ID         string
+	OwnerID    string
+	FromMe     bool
+	Body       string
+	WorkflowID *string
+	CreatedAt  time.Time
+}
+
+type Attachment struct {
+	ID         string
+	OwnerID    string
+	MessageID  *string
+	Name       string
+	MediaType  string
+	Size       int64
+	Voice      bool
+	DurationMs int32
+	BlobID     *string
+	Remote     string
+	CreatedAt  time.Time
+}
+
+type Blob struct {
+	ID   string
+	Data []byte
+}
+
 type Call struct {
 	ID          string
 	OwnerID     string
@@ -29,11 +69,15 @@ type Call struct {
 }
 
 type ChatFlag struct {
-	OwnerID  string
-	ChatID   string
-	Pinned   bool
-	Archived bool
-	Hidden   bool
+	OwnerID       string
+	ChatID        string
+	Pinned        bool
+	Archived      bool
+	Hidden        bool
+	Muted         bool
+	SectionByHand bool
+	SectionID     *string
+	Options       []byte
 }
 
 type Contact struct {
@@ -109,11 +153,25 @@ type Message struct {
 	DeletedAt        *time.Time
 	Automated        bool
 	ScheduledAt      *time.Time
+	Unread           bool
+	ReplyToID        *string
+	ThreadID         *string
+	AlsoInChat       bool
+	ForwardedFrom    string
+	Held             bool
 }
 
 type Owner struct {
 	ID   string
 	Name string
+}
+
+type Passkey struct {
+	ID         string
+	OwnerID    string
+	Name       string
+	Credential []byte
+	CreatedAt  time.Time
 }
 
 type Person struct {
@@ -131,6 +189,24 @@ type PersonMerge struct {
 	MergedPersonID string
 	IdentityIds    []string
 	UndoneAt       *time.Time
+}
+
+type Reaction struct {
+	ID         string
+	OwnerID    string
+	MessageID  string
+	IdentityID *string
+	Emoji      string
+	CreatedAt  time.Time
+}
+
+type Section struct {
+	ID       string
+	OwnerID  string
+	Name     string
+	Emoji    string
+	Position int32
+	Networks []string
 }
 
 type Setting struct {
@@ -190,14 +266,20 @@ type Workflow struct {
 	AutoSend          bool
 	Enabled           bool
 	NextRunAt         *time.Time
+	Plan              []byte
 }
 
 type WorkflowRun struct {
 	ID         string
 	OwnerID    string
-	WorkflowID string
+	WorkflowID *string
 	Status     string
 	Body       string
 	Error      string
 	CreatedAt  time.Time
+	PersonID   *string
+	TeamID     *string
+	Network    string
+	MessageID  *string
+	Steps      []byte
 }

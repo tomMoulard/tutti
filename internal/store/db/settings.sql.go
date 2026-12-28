@@ -9,6 +9,27 @@ import (
 	"context"
 )
 
+const createPasskey = `-- name: CreatePasskey :exec
+INSERT INTO passkey (id, owner_id, name, credential) VALUES ($1, $2, $3, $4)
+`
+
+type CreatePasskeyParams struct {
+	ID         string
+	OwnerID    string
+	Name       string
+	Credential []byte
+}
+
+func (q *Queries) CreatePasskey(ctx context.Context, arg CreatePasskeyParams) error {
+	_, err := q.db.Exec(ctx, createPasskey,
+		arg.ID,
+		arg.OwnerID,
+		arg.Name,
+		arg.Credential,
+	)
+	return err
+}
+
 const createSettings = `-- name: CreateSettings :exec
 INSERT INTO settings (owner_id) VALUES ($1) ON CONFLICT DO NOTHING
 `
@@ -16,6 +37,40 @@ INSERT INTO settings (owner_id) VALUES ($1) ON CONFLICT DO NOTHING
 func (q *Queries) CreateSettings(ctx context.Context, ownerID string) error {
 	_, err := q.db.Exec(ctx, createSettings, ownerID)
 	return err
+}
+
+const deletePasskey = `-- name: DeletePasskey :execrows
+DELETE FROM passkey WHERE owner_id = $1 AND id = $2
+`
+
+type DeletePasskeyParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePasskey, arg.OwnerID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSection = `-- name: DeleteSection :execrows
+DELETE FROM section WHERE owner_id = $1 AND id = $2
+`
+
+type DeleteSectionParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) DeleteSection(ctx context.Context, arg DeleteSectionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSection, arg.OwnerID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getSettings = `-- name: GetSettings :one
@@ -34,8 +89,23 @@ func (q *Queries) GetSettings(ctx context.Context, ownerID string) (Setting, err
 	return i, err
 }
 
+const hideChat = `-- name: HideChat :exec
+INSERT INTO chat_flags (owner_id, chat_id, hidden) VALUES ($1, $2, true)
+ON CONFLICT (owner_id, chat_id) DO UPDATE SET hidden = true
+`
+
+type HideChatParams struct {
+	OwnerID string
+	ChatID  string
+}
+
+func (q *Queries) HideChat(ctx context.Context, arg HideChatParams) error {
+	_, err := q.db.Exec(ctx, hideChat, arg.OwnerID, arg.ChatID)
+	return err
+}
+
 const listChatFlags = `-- name: ListChatFlags :many
-SELECT owner_id, chat_id, pinned, archived, hidden FROM chat_flags WHERE owner_id = $1
+SELECT owner_id, chat_id, pinned, archived, hidden, muted, section_by_hand, section_id, options FROM chat_flags WHERE owner_id = $1
 `
 
 func (q *Queries) ListChatFlags(ctx context.Context, ownerID string) ([]ChatFlag, error) {
@@ -53,6 +123,10 @@ func (q *Queries) ListChatFlags(ctx context.Context, ownerID string) ([]ChatFlag
 			&i.Pinned,
 			&i.Archived,
 			&i.Hidden,
+			&i.Muted,
+			&i.SectionByHand,
+			&i.SectionID,
+			&i.Options,
 		); err != nil {
 			return nil, err
 		}
@@ -64,10 +138,137 @@ func (q *Queries) ListChatFlags(ctx context.Context, ownerID string) ([]ChatFlag
 	return items, nil
 }
 
+const listPasskeys = `-- name: ListPasskeys :many
+SELECT id, owner_id, name, credential, created_at FROM passkey WHERE owner_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListPasskeys(ctx context.Context, ownerID string) ([]Passkey, error) {
+	rows, err := q.db.Query(ctx, listPasskeys, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Passkey{}
+	for rows.Next() {
+		var i Passkey
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.Credential,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSections = `-- name: ListSections :many
+SELECT id, owner_id, name, emoji, position, networks FROM section WHERE owner_id = $1 ORDER BY position, id
+`
+
+func (q *Queries) ListSections(ctx context.Context, ownerID string) ([]Section, error) {
+	rows, err := q.db.Query(ctx, listSections, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Section{}
+	for rows.Next() {
+		var i Section
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.Emoji,
+			&i.Position,
+			&i.Networks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const orderSection = `-- name: OrderSection :exec
+UPDATE section SET position = $3 WHERE owner_id = $1 AND id = $2
+`
+
+type OrderSectionParams struct {
+	OwnerID  string
+	ID       string
+	Position int32
+}
+
+func (q *Queries) OrderSection(ctx context.Context, arg OrderSectionParams) error {
+	_, err := q.db.Exec(ctx, orderSection, arg.OwnerID, arg.ID, arg.Position)
+	return err
+}
+
+const releaseSection = `-- name: ReleaseSection :exec
+UPDATE chat_flags SET section_by_hand = false, section_id = NULL WHERE owner_id = $1 AND section_id = $2
+`
+
+type ReleaseSectionParams struct {
+	OwnerID   string
+	SectionID *string
+}
+
+// The chats of a deleted section go where the networks of the sections say.
+func (q *Queries) ReleaseSection(ctx context.Context, arg ReleaseSectionParams) error {
+	_, err := q.db.Exec(ctx, releaseSection, arg.OwnerID, arg.SectionID)
+	return err
+}
+
+const saveSection = `-- name: SaveSection :one
+INSERT INTO section (id, owner_id, name, emoji, networks, position)
+VALUES ($1, $2, $3, $4, $5, (SELECT coalesce(max(position), 0) + 1 FROM section s WHERE s.owner_id = $2))
+ON CONFLICT (id) DO UPDATE SET name = excluded.name, emoji = excluded.emoji, networks = excluded.networks
+WHERE section.owner_id = excluded.owner_id
+RETURNING id, owner_id, name, emoji, position, networks
+`
+
+type SaveSectionParams struct {
+	ID       string
+	OwnerID  string
+	Name     string
+	Emoji    string
+	Networks []string
+}
+
+func (q *Queries) SaveSection(ctx context.Context, arg SaveSectionParams) (Section, error) {
+	row := q.db.QueryRow(ctx, saveSection,
+		arg.ID,
+		arg.OwnerID,
+		arg.Name,
+		arg.Emoji,
+		arg.Networks,
+	)
+	var i Section
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.Emoji,
+		&i.Position,
+		&i.Networks,
+	)
+	return i, err
+}
+
 const setChatFlags = `-- name: SetChatFlags :exec
-INSERT INTO chat_flags (owner_id, chat_id, pinned, archived, hidden) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO chat_flags (owner_id, chat_id, pinned, archived, hidden, muted) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (owner_id, chat_id) DO UPDATE
-SET pinned = excluded.pinned, archived = excluded.archived, hidden = excluded.hidden
+SET pinned = excluded.pinned, archived = excluded.archived, hidden = excluded.hidden, muted = excluded.muted
 `
 
 type SetChatFlagsParams struct {
@@ -76,6 +277,7 @@ type SetChatFlagsParams struct {
 	Pinned   bool
 	Archived bool
 	Hidden   bool
+	Muted    bool
 }
 
 func (q *Queries) SetChatFlags(ctx context.Context, arg SetChatFlagsParams) error {
@@ -85,6 +287,46 @@ func (q *Queries) SetChatFlags(ctx context.Context, arg SetChatFlagsParams) erro
 		arg.Pinned,
 		arg.Archived,
 		arg.Hidden,
+		arg.Muted,
+	)
+	return err
+}
+
+const setChatOptions = `-- name: SetChatOptions :exec
+INSERT INTO chat_flags (owner_id, chat_id, options) VALUES ($1, $2, $3)
+ON CONFLICT (owner_id, chat_id) DO UPDATE SET options = excluded.options
+`
+
+type SetChatOptionsParams struct {
+	OwnerID string
+	ChatID  string
+	Options []byte
+}
+
+func (q *Queries) SetChatOptions(ctx context.Context, arg SetChatOptionsParams) error {
+	_, err := q.db.Exec(ctx, setChatOptions, arg.OwnerID, arg.ChatID, arg.Options)
+	return err
+}
+
+const setChatSection = `-- name: SetChatSection :exec
+INSERT INTO chat_flags (owner_id, chat_id, section_by_hand, section_id) VALUES ($1, $2, $3, $4)
+ON CONFLICT (owner_id, chat_id) DO UPDATE
+SET section_by_hand = excluded.section_by_hand, section_id = excluded.section_id
+`
+
+type SetChatSectionParams struct {
+	OwnerID       string
+	ChatID        string
+	SectionByHand bool
+	SectionID     *string
+}
+
+func (q *Queries) SetChatSection(ctx context.Context, arg SetChatSectionParams) error {
+	_, err := q.db.Exec(ctx, setChatSection,
+		arg.OwnerID,
+		arg.ChatID,
+		arg.SectionByHand,
+		arg.SectionID,
 	)
 	return err
 }
@@ -101,6 +343,35 @@ type SetPassphraseParams struct {
 
 func (q *Queries) SetPassphrase(ctx context.Context, arg SetPassphraseParams) error {
 	_, err := q.db.Exec(ctx, setPassphrase, arg.OwnerID, arg.PassphraseSalt, arg.PassphraseHash)
+	return err
+}
+
+const setTimeZone = `-- name: SetTimeZone :exec
+UPDATE settings SET options = options || jsonb_build_object('timeZone', $2::text) WHERE owner_id = $1
+`
+
+type SetTimeZoneParams struct {
+	OwnerID  string
+	TimeZone string
+}
+
+func (q *Queries) SetTimeZone(ctx context.Context, arg SetTimeZoneParams) error {
+	_, err := q.db.Exec(ctx, setTimeZone, arg.OwnerID, arg.TimeZone)
+	return err
+}
+
+const updatePasskey = `-- name: UpdatePasskey :exec
+UPDATE passkey SET credential = $3 WHERE owner_id = $1 AND id = $2
+`
+
+type UpdatePasskeyParams struct {
+	OwnerID    string
+	ID         string
+	Credential []byte
+}
+
+func (q *Queries) UpdatePasskey(ctx context.Context, arg UpdatePasskeyParams) error {
+	_, err := q.db.Exec(ctx, updatePasskey, arg.OwnerID, arg.ID, arg.Credential)
 	return err
 }
 

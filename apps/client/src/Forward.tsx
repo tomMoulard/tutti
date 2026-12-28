@@ -1,0 +1,199 @@
+import { useState } from "react";
+import { Pressable, View } from "react-native";
+import { api, useAction, useLive } from "./api";
+import { ChangeKind, type Chat, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
+import { Search, Send } from "./icons";
+import { chatKey } from "./prefs";
+import { useTheme } from "./theme";
+import { day, time } from "./time";
+import {
+  Avatar,
+  Card,
+  CheckBox,
+  ErrorText,
+  Field,
+  IconButton,
+  Net,
+  type Press,
+  Select,
+  Sheet,
+  SwitchRow,
+  T,
+} from "./ui";
+
+/** Sends a copy of a message to other chats. */
+export function ForwardSheet(props: { message: Message; networks: Network[]; onClose: () => void }) {
+  const t = useTheme();
+  const { message: m, networks } = props;
+  const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () => api.listChats({}));
+  const [search, setSearch] = useState("");
+  // The network of each selected chat. A team has an empty text.
+  const [to, setTo] = useState<Record<string, string>>({});
+  const [sayAuthor, setSayAuthor] = useState(!m.fromMe);
+  const [comment, setComment] = useState("");
+  const [clientId] = useState(() => `forward-${m.id}-${Date.now().toString(36)}`);
+  const { run, error, busy } = useAction();
+  const files = m.attachments.length > 0;
+  const label = (id: string) => networks.find((n) => n.id === id)?.label ?? id;
+  const usable = (c: Chat) =>
+    c.networks.filter((id) => networks.some((n) => n.id === id && (!files || n.canSendFiles)));
+  const words = search.trim().toLowerCase();
+  const all = data?.chats ?? [];
+  const shown = all
+    .filter((c) => (words ? c.title.toLowerCase().includes(words) : c.lastAt))
+    .slice(0, words ? 20 : 8);
+  const chosen = all.filter((c) => to[chatKey(c)] !== undefined);
+  // A chat that the user selected stays visible during a search.
+  const rows = [...chosen, ...shown.filter((c) => to[chatKey(c)] === undefined)];
+  const place = (c: Chat) => {
+    const network = to[chatKey(c)];
+    return network ? `${c.title} by ${label(network)}` : c.title;
+  };
+  const toggle = (c: Chat) => {
+    const next = { ...to };
+    if (next[chatKey(c)] !== undefined) delete next[chatKey(c)];
+    else if (c.target.case === "teamId") next[chatKey(c)] = "";
+    else {
+      const can = usable(c);
+      next[chatKey(c)] = can.includes(c.lastNetwork) ? c.lastNetwork : (can[0] ?? "");
+    }
+    setTo(next);
+  };
+  const send = () =>
+    void run(() =>
+      api.forwardMessage({
+        messageId: m.id,
+        sayAuthor,
+        comment: comment.trim(),
+        clientId,
+        targets: chosen.map((c) =>
+          c.target.case === "teamId"
+            ? { teamId: c.target.value }
+            : { personId: c.target.value, network: to[chatKey(c)] },
+        ),
+      }),
+    ).then((ok) => ok && props.onClose());
+  const count = chosen.length === 1 ? "1 chat" : `${chosen.length} chats`;
+  return (
+    <Sheet
+      title="Forward"
+      onClose={props.onClose}
+      footer={
+        <View style={{ gap: 8 }}>
+          <ErrorText text={error} />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T size={14} weight="medium">
+                {chosen.length > 0 ? `Forward to ${count}` : "Select one chat or more"}
+              </T>
+              <T size={13} muted lines={2}>
+                {chosen.map(place).join(", ")}
+              </T>
+            </View>
+            <IconButton
+              solid
+              round
+              label="Forward the message"
+              icon={Send}
+              disabled={busy || chosen.length === 0}
+              onPress={send}
+            />
+          </View>
+        </View>
+      }
+    >
+      <View style={{ backgroundColor: t.panel, borderRadius: 16, padding: 14, gap: 4 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {m.network !== "" && <Net network={m.network} />}
+          <T size={13} muted>
+            {m.fromMe ? "You" : m.senderName}, {day(m.sentAt)} at {time(m.sentAt)}
+          </T>
+        </View>
+        {m.body !== "" && <T lines={4}>{m.body}</T>}
+        {files && (
+          <T size={14} muted>
+            {m.attachments.map((a) => a.name).join(", ")}
+          </T>
+        )}
+      </View>
+      <Field
+        label="Find a person or a team"
+        hideLabel
+        icon={Search}
+        placeholder="Search people and teams"
+        value={search}
+        onChangeText={setSearch}
+      />
+      <Card>
+        {rows.map((c) => {
+          const key = chatKey(c);
+          const on = to[key] !== undefined;
+          const person = c.target.case === "personId";
+          const can = usable(c);
+          const off = person && can.length === 0;
+          return (
+            <View key={key} style={{ flexDirection: "row", alignItems: "center", paddingRight: 10 }}>
+              <Pressable
+                role="checkbox"
+                aria-label={`${c.title}, ${c.networks.map(label).join(" and ")}`}
+                aria-checked={on}
+                disabled={off}
+                onPress={() => toggle(c)}
+                style={({ hovered }: Press) => ({
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: 56,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  paddingHorizontal: 14,
+                  opacity: off ? 0.6 : 1,
+                  backgroundColor: hovered && !off ? t.soft : "transparent",
+                })}
+              >
+                <CheckBox on={on} />
+                <Avatar name={c.title} group={!person} size={36} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <T size={14} weight="medium" lines={1}>
+                    {c.title}
+                  </T>
+                  <T size={13} muted lines={1}>
+                    {off
+                      ? `${c.networks.map(label).join(" and ")} cannot carry files`
+                      : c.networks.map(label).join(", ")}
+                  </T>
+                </View>
+              </Pressable>
+              {on && person && (
+                <Select
+                  place
+                  label={`Network for ${c.title}`}
+                  value={to[key]}
+                  onChange={(network) => setTo({ ...to, [key]: network ?? "" })}
+                  options={can.map((n) => ({ label: label(n), value: n as string | undefined, network: n }))}
+                />
+              )}
+            </View>
+          );
+        })}
+      </Card>
+      {!m.fromMe && (
+        <Card>
+          <SwitchRow
+            title={`Say that ${m.senderName} wrote it`}
+            subtitle="Off: it looks like your own message"
+            on={sayAuthor}
+            onChange={setSayAuthor}
+          />
+        </Card>
+      )}
+      <Field
+        label="Add a message"
+        hideLabel
+        placeholder="Add a message"
+        value={comment}
+        onChangeText={setComment}
+      />
+    </Sheet>
+  );
+}

@@ -4,21 +4,34 @@ import { Geist_500Medium } from "@expo-google-fonts/geist/500Medium";
 import { Geist_600SemiBold } from "@expo-google-fonts/geist/600SemiBold";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, useColorScheme, useWindowDimensions, View } from "react-native";
 import { Accounts } from "./Accounts";
+import { ActivityPage } from "./Activity";
 import { AnalysisPage } from "./Analyze";
+import { useWorkflows, waitingRuns } from "./Approval";
+import { AssistantPage } from "./Assistant";
 import { actionList, useActions, useShortcuts } from "./actions";
 import { api, setUnlockToken, startEvents, useLive } from "./api";
 import { CallBar } from "./CallBar";
-import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
-import { PersonChat, TeamChat } from "./ChatScreen";
-import { ChangeKind, type Chat, RunStatus, SettingsSchema, TextSize, Theme } from "./gen/tutti/v1/tutti_pb";
+import { ChatList, ChatRail, groupChats, NavBar, type Place } from "./ChatList";
+import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
+import {
+  ChangeKind,
+  type Chat,
+  type FoundMessage,
+  SettingsSchema,
+  TextSize,
+  Theme,
+} from "./gen/tutti/v1/tutti_pb";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { NewTeamPage } from "./NewTeam";
+import { showCount, startNotifications } from "./notify";
 import { Palette } from "./Palette";
 import { chatKey, PrefsContext, useKept } from "./prefs";
+import { useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
+import { ThreadPanel, ThreadsPage } from "./Threads";
 import { fonts, installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { Button, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
@@ -124,11 +137,20 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   const { data: loaded, error } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () =>
     api.listChats({}),
   );
-  const { data: workflows } = useLive("workflows", [ChangeKind.WORKFLOW, ChangeKind.DIRECTORY], () =>
-    api.listWorkflows({}),
+  const { data: workflows } = useWorkflows();
+  const { data: activity } = useLive(
+    "activity-count",
+    [ChangeKind.ACTIVITY, ChangeKind.CHAT, ChangeKind.DIRECTORY],
+    () => api.listActivity({}),
   );
+  const sections = useSections();
   const [selected, setSelected] = useState<Chat["target"]>();
   const [place, setPlace] = useState<Place>("chats");
+  // What to show first in the chat. The number makes the same place new again.
+  const [focus, setFocus] = useState<Focus & { n: number }>({ n: 0 });
+  // The thread beside the threads and the activity.
+  const [thread, setThread] = useState<string>();
+  const [edit, setEdit] = useState<string>();
   // Undefined on a phone means the list of the settings.
   const [tab, setTab] = useState<Tab>();
   const [sheet, setSheet] = useState<"palette" | "unlock">();
@@ -138,9 +160,8 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
 
   const nets = networks?.networks ?? [];
   const chats = loaded?.chats ?? [];
-  const waiting = (workflows?.workflows ?? [])
-    .flatMap((w) => w.recentRuns)
-    .filter((r) => r.status === RunStatus.WAITING).length;
+  const waiting = waitingRuns(workflows).length;
+  const news = activity?.unread ?? 0;
   const chat = chats.find((c) => c.target.case === selected?.case && c.target.value === selected?.value);
   // A locked chat leaves the list. Its screen must leave too. A team can have
   // a new representative ID after a merge, so it stays open.
@@ -149,15 +170,38 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   const go = (to: Place) => {
     setPlace(to);
     setTab(undefined);
+    setThread(undefined);
+    setEdit(undefined);
   };
-  const openChat = (target: Chat["target"]) => {
+  const openChat = (target: Chat["target"], at: Focus = {}) => {
+    setFocus({ ...at, n: focus.n + 1 });
     setSelected(target);
     setFirst(false);
     go("chats");
   };
   const actions = useMemo(() => actionList(networks?.networks ?? []), [networks]);
   useShortcuts(actions, settings.settings?.shortcuts ?? {});
-  const visible = chats.filter((c) => c.lastAt && !c.flags?.archived);
+  const visible = groupChats(chats, sections)
+    .filter((g) => g.id !== "archived")
+    .flatMap((g) => g.chats);
+  const unread = chats.filter((c) => c.unread > 0 && !c.flags?.muted && !c.flags?.archived).length;
+  useEffect(() => showCount(unread), [unread]);
+  const openLater = useRef(openChat);
+  openLater.current = openChat;
+  useEffect(
+    () =>
+      startNotifications((e) => {
+        if (e.personId) openLater.current({ case: "personId", value: e.personId });
+        else if (e.teamId) openLater.current({ case: "teamId", value: e.teamId });
+      }),
+    [],
+  );
+  // The hub needs the time zone for the quiet hours.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const otherZone = settings.settings?.timeZone !== zone;
+  useEffect(() => {
+    if (otherZone) void api.setTimeZone({ timeZone: zone }).catch(() => undefined);
+  }, [otherZone, zone]);
   const step = (by: number) => {
     const at = visible.findIndex((c) => chat && chatKey(c) === chatKey(chat));
     const to = at < 0 ? (by > 0 ? 0 : visible.length - 1) : (at + by + visible.length) % visible.length;
@@ -173,6 +217,9 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     { id: "analyze", run: () => go("analysis") },
     { id: "workflows", run: () => go("workflows") },
     { id: "settings", run: () => go("settings") },
+    { id: "activity", run: () => go("activity") },
+    { id: "threads", run: () => go("threads") },
+    { id: "assistant", run: () => go("assistant") },
     ...(wide ? [{ id: "fold", run: () => setFolded(!folded) }] : []),
     ...(settings.unlocked
       ? [{ id: "lock", run: lockNow }]
@@ -182,6 +229,15 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   ]);
   const list = {
     chats,
+    sections,
+    news,
+    newThreads: activity?.unreadThreads ?? 0,
+    onMessage: (m: FoundMessage) =>
+      openChat(m.chat as Chat["target"], {
+        messageId: m.message?.id,
+        // The chat does not show each reply, but its thread does.
+        threadId: m.message?.threadId || undefined,
+      }),
     networks: nets,
     place,
     waiting,
@@ -197,10 +253,11 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   const common = {
     networks: nets,
     chat,
+    focus,
     onBack: wide ? undefined : () => setSelected(undefined),
   };
   // A new key on lock and unlock removes the messages from the screen.
-  const key = `${open?.case}/${open?.value}/${settings.unlocked}`;
+  const key = `${open?.case}/${open?.value}/${settings.unlocked}/${focus.n}`;
   const shownTab = tab ?? (wide ? "look" : undefined);
   const firstNetwork = first && place === "chats" && !open;
   // On a phone, a chat, a new team, and a page of the settings use the
@@ -208,7 +265,26 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   const deep =
     (place === "chats" && open !== undefined) ||
     place === "team" ||
+    place === "assistant" ||
+    place === "threads" ||
+    (place === "activity" && thread !== undefined) ||
     (place === "settings" && tab !== undefined);
+
+  const { width } = useWindowDimensions();
+  const both = width >= 1180; // The thread is beside the list, and not in its place.
+  const panel = thread && (
+    <ThreadPanel key={thread} messageId={thread} networks={nets} onClose={() => setThread(undefined)} />
+  );
+  const beside = (content: ReactNode) =>
+    panel && !both ? (
+      panel
+    ) : (
+      <View style={{ flex: 1, flexDirection: "row" }}>
+        <View style={{ flex: 1, minWidth: 0 }}>{content}</View>
+        {panel && <View style={{ width: 420, borderLeftWidth: 1, borderColor: t.line }}>{panel}</View>}
+      </View>
+    );
+  const backToChats = wide ? undefined : () => go("chats");
 
   const page = (
     <View style={{ flex: 1, minWidth: 0 }}>
@@ -227,13 +303,40 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
           onCreated={(value) => openChat({ case: "teamId", value })}
         />
       )}
-      {place === "workflows" && <WorkflowsPage large={!wide} />}
+      {place === "assistant" && (
+        <AssistantPage
+          chats={chats}
+          networks={nets}
+          onBack={backToChats}
+          onSettings={() => {
+            go("settings");
+            setTab("assistant");
+          }}
+          onEdit={(id) => {
+            go("workflows");
+            setEdit(id);
+          }}
+        />
+      )}
+      {place === "threads" &&
+        beside(<ThreadsPage networks={nets} onThread={setThread} onBack={backToChats} />)}
+      {place === "activity" &&
+        beside(
+          <ActivityPage
+            large={!wide}
+            networks={nets}
+            onOpen={(target, threadId) => (threadId ? setThread(threadId) : openChat(target))}
+          />,
+        )}
+      {place === "workflows" && <WorkflowsPage key={edit} edit={edit} large={!wide} />}
       {place === "analysis" && <AnalysisPage large={!wide} networks={nets} />}
       {place === "settings" && shownTab && (
         <SettingsPage
           tab={shownTab}
           current={settings}
           actions={actions}
+          networks={nets}
+          chats={chats}
           onBack={wide ? undefined : () => setTab(undefined)}
         />
       )}
@@ -253,7 +356,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
           {side ? (
             <View style={{ width: 344, borderRightWidth: 1, borderColor: t.line, backgroundColor: t.panel }}>
               {side}
-              <NavBar place={place} waiting={waiting} onPlace={go} />
+              <NavBar place={place} waiting={waiting} news={news} onPlace={go} />
             </View>
           ) : (
             <ChatRail {...list} />
@@ -262,8 +365,8 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
         </View>
       ) : (
         <>
-          {deep || firstNetwork || place === "workflows" || place === "analysis" ? page : side}
-          {!deep && <NavBar place={place} waiting={waiting} onPlace={go} />}
+          {deep || firstNetwork || ["workflows", "analysis", "activity"].includes(place) ? page : side}
+          {!deep && <NavBar place={place} waiting={waiting} news={news} onPlace={go} />}
         </>
       )}
       {sheet === "unlock" && <UnlockSheet minutes={list.minutes} onClose={() => setSheet(undefined)} />}

@@ -23,6 +23,24 @@ service TuttiService {
   // RetryDelivery sends a failed delivery again, on the same network only.
   rpc RetryDelivery(RetryDeliveryRequest) returns (RetryDeliveryResponse);
 
+  // ResendDelivery sends a failed message by a different network of the same
+  // person. The failed message disappears. Only the user can ask for it.
+  rpc ResendDelivery(ResendDeliveryRequest) returns (ResendDeliveryResponse);
+  // ForwardMessage sends a copy of a message to other chats.
+  rpc ForwardMessage(ForwardMessageRequest) returns (ForwardMessageResponse);
+  rpc SetReaction(SetReactionRequest) returns (SetReactionResponse);
+  // MarkRead has no effect on the network. The other person sees nothing.
+  rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+
+  // A thread is a message with its replies.
+  rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
+  // ListThreads gives the threads where you wrote, the newest first.
+  rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
+  // SearchMessages reads the text of all the chats that are not hidden.
+  rpc SearchMessages(SearchMessagesRequest) returns (SearchMessagesResponse);
+  rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
+  rpc MarkActivityRead(MarkActivityReadRequest) returns (MarkActivityReadResponse);
+
   // A scheduled message leaves at send_at. It never leaves more than one hour
   // late: after that, its deliveries fail and the user decides.
   rpc UpdateScheduled(UpdateScheduledRequest) returns (UpdateScheduledResponse);
@@ -63,6 +81,17 @@ service TuttiService {
   // AnalyzeChat sends the selected messages to the LLM endpoint of the user.
   rpc AnalyzeChat(AnalyzeChatRequest) returns (AnalyzeChatResponse);
 
+  // DraftReply writes an answer for the message field. It sends nothing.
+  rpc DraftReply(DraftReplyRequest) returns (DraftReplyResponse);
+  // The assistant reads only the chats where its level is not OFF.
+  rpc AskAssistant(AskAssistantRequest) returns (AskAssistantResponse);
+  rpc ListAssistantMessages(ListAssistantMessagesRequest) returns (ListAssistantMessagesResponse);
+  rpc ClearAssistantMessages(ClearAssistantMessagesRequest) returns (ClearAssistantMessagesResponse);
+
+  // ListRuns is the log of the workflows and of the assistant.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+  rpc StopWorkflows(StopWorkflowsRequest) returns (StopWorkflowsResponse);
+
   rpc ListWorkflows(ListWorkflowsRequest) returns (ListWorkflowsResponse);
   rpc SaveWorkflow(SaveWorkflowRequest) returns (SaveWorkflowResponse);
   rpc DeleteWorkflow(DeleteWorkflowRequest) returns (DeleteWorkflowResponse);
@@ -73,7 +102,29 @@ service TuttiService {
 
   rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
   rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
+  // Changes only the time zone, so that a client can do it at its start without
+  // a loss of a change by a different client.
+  rpc SetTimeZone(SetTimeZoneRequest) returns (SetTimeZoneResponse);
   rpc SetChatFlags(SetChatFlagsRequest) returns (SetChatFlagsResponse);
+
+  rpc SetChatOptions(SetChatOptionsRequest) returns (SetChatOptionsResponse);
+
+  rpc ListSections(ListSectionsRequest) returns (ListSectionsResponse);
+  rpc SaveSection(SaveSectionRequest) returns (SaveSectionResponse);
+  // DeleteSection keeps the chats. They go to a different section.
+  rpc DeleteSection(DeleteSectionRequest) returns (DeleteSectionResponse);
+  rpc OrderSections(OrderSectionsRequest) returns (OrderSectionsResponse);
+  rpc SetChatSection(SetChatSectionRequest) returns (SetChatSectionResponse);
+
+  // A passkey opens the hidden chats with a face, a finger, or the PIN of the
+  // device. The options and the answers are the JSON of the browser.
+  rpc ListPasskeys(ListPasskeysRequest) returns (ListPasskeysResponse);
+  // StartPasskey needs an unlock, because a new key opens the hidden chats.
+  rpc StartPasskey(StartPasskeyRequest) returns (StartPasskeyResponse);
+  rpc FinishPasskey(FinishPasskeyRequest) returns (FinishPasskeyResponse);
+  rpc DeletePasskey(DeletePasskeyRequest) returns (DeletePasskeyResponse);
+  rpc StartPasskeyUnlock(StartPasskeyUnlockRequest) returns (StartPasskeyUnlockResponse);
+  rpc FinishPasskeyUnlock(FinishPasskeyUnlockRequest) returns (FinishPasskeyUnlockResponse);
 
   // Hidden chats need an unlock. Without one, the hub does not list them and
   // returns PERMISSION_DENIED for their content. A client sends the token of
@@ -94,6 +145,10 @@ message Network {
   bool can_call = 4;
   // True when messages on this network usually belong to a company.
   bool work = 5;
+  bool can_send_files = 6;
+  bool can_react = 7;
+  // True when replies form a thread. If not, a reply shows a quote.
+  bool has_threads = 8;
 }
 
 message Identity {
@@ -158,6 +213,50 @@ message Message {
   google.protobuf.Timestamp scheduled_at = 14;
   // True when a workflow wrote the message.
   bool automated = 15;
+  bool unread = 16;
+  repeated Attachment attachments = 17;
+  repeated Reaction reactions = 18;
+  // Set when the message answers a different message.
+  Quote reply_to = 19;
+  // The first message of the thread. Empty for the first message itself.
+  string thread_id = 20;
+  // Set for a message that has replies.
+  ThreadSummary thread = 21;
+  // The author, when the message is a copy of a message from a different chat.
+  string forwarded_from = 22;
+  // True while the message waits because of "undo send". CancelScheduled stops
+  // it.
+  bool held = 23;
+}
+
+// Attachment is a file. "GET /files/{id}" returns its content, and
+// "POST /files?name=..." uploads a file and returns its id as JSON.
+message Attachment {
+  string id = 1;
+  string name = 2;
+  string media_type = 3;
+  int64 size = 4;
+  // True for a recording from the microphone.
+  bool voice = 5;
+  int32 duration_ms = 6;
+}
+message Reaction {
+  string emoji = 1;
+  repeated string names = 2;
+  // True when you are one of the persons.
+  bool mine = 3;
+}
+message Quote {
+  string message_id = 1;
+  string sender_name = 2;
+  bool from_me = 3;
+  string body = 4;
+}
+message ThreadSummary {
+  int32 replies = 1;
+  int32 unread = 2;
+  google.protobuf.Timestamp last_at = 3;
+  repeated string names = 4;
 }
 
 message ListNetworksRequest {}
@@ -202,12 +301,32 @@ message EmailLogin {
   string name = 5;
 }
 
+// The first request has no code. Telegram then sends a code to the app of the
+// user. The second request has the code, and the password when Telegram asks.
+message TelegramLogin {
+  // From https://my.telegram.org. Telegram gives them to each developer.
+  int32 api_id = 1;
+  string api_hash = 2;
+  string phone = 3;
+  string code = 4;
+  string password = 5;
+}
+
 message ConnectAccountRequest {
   oneof login {
     EmailLogin email = 1;
+    TelegramLogin telegram = 2;
   }
 }
-message ConnectAccountResponse {}
+enum LoginStep {
+  // The login is complete.
+  LOGIN_STEP_UNSPECIFIED = 0;
+  LOGIN_STEP_CODE = 1;
+  LOGIN_STEP_PASSWORD = 2;
+}
+message ConnectAccountResponse {
+  LoginStep next = 1;
+}
 
 message DisconnectAccountRequest {
   string network = 1;
@@ -228,6 +347,15 @@ message Chat {
   // only from a group. A client shows such a person only in a search.
   google.protobuf.Timestamp last_at = 7;
   ChatFlags flags = 8;
+  int32 unread = 9;
+  // True when a message of the chat was not sent.
+  bool failed = 10;
+  // Empty when the chat is in no section.
+  string section_id = 11;
+  ChatOptions options = 12;
+  // Who wrote last_body: "You", or the name of a member of a team. Empty when
+  // the person of the chat wrote it.
+  string last_sender = 13;
 }
 
 message ListChatsRequest {}
@@ -239,7 +367,76 @@ message ChatFlags {
   bool pinned = 1;
   bool archived = 2;
   bool hidden = 3;
+  // A muted chat sends no notification.
+  bool muted = 4;
 }
+// What the assistant can do in a chat.
+enum AssistantLevel {
+  // The value of the network, or of the settings. In the settings: off.
+  ASSISTANT_LEVEL_UNSPECIFIED = 0;
+  // The assistant does not read the chat.
+  ASSISTANT_LEVEL_OFF = 1;
+  // It writes an answer when you ask for it, and you send it.
+  ASSISTANT_LEVEL_DRAFT = 2;
+  // It writes an answer to each new message, and you approve it.
+  ASSISTANT_LEVEL_ASK = 3;
+  // It answers in your name.
+  ASSISTANT_LEVEL_ALONE = 4;
+}
+message ChatOptions {
+  // The network that the send selector starts on. Empty means the last one.
+  string reply_by = 1;
+  AssistantLevel assistant = 2;
+  // Tells you about a message also in the quiet hours.
+  bool always_notify = 3;
+}
+message SetChatOptionsRequest {
+  oneof target {
+    string person_id = 1;
+    string team_id = 2;
+  }
+  ChatOptions options = 3;
+}
+message SetChatOptionsResponse {}
+
+message Section {
+  string id = 1;
+  string name = 2;
+  string emoji = 3;
+  // A chat on one of these networks goes here, if you did not move it.
+  repeated string networks = 4;
+}
+message ListSectionsRequest {}
+message ListSectionsResponse {
+  repeated Section sections = 1;
+}
+message SaveSectionRequest {
+  // An empty ID creates a section.
+  Section section = 1;
+}
+message SaveSectionResponse {
+  Section section = 1;
+}
+message DeleteSectionRequest {
+  string section_id = 1;
+}
+message DeleteSectionResponse {}
+message OrderSectionsRequest {
+  // All the sections, the first one first.
+  repeated string section_ids = 1;
+}
+message OrderSectionsResponse {}
+message SetChatSectionRequest {
+  oneof target {
+    string person_id = 1;
+    string team_id = 2;
+  }
+  // Empty means no section.
+  string section_id = 3;
+  // True removes your choice, so that the networks of the sections decide.
+  bool automatic = 4;
+}
+message SetChatSectionResponse {}
 message SetChatFlagsRequest {
   oneof target {
     string person_id = 1;
@@ -281,7 +478,7 @@ enum MessageAction {
   // The default of the gesture.
   MESSAGE_ACTION_UNSPECIFIED = 0;
   MESSAGE_ACTION_NONE = 1;
-  // Puts the text in the composer as a quote.
+  // Answers the message. The text of the settings keeps this older name.
   MESSAGE_ACTION_QUOTE = 2;
   MESSAGE_ACTION_COPY = 3;
   MESSAGE_ACTION_TOPIC = 4;
@@ -299,7 +496,7 @@ message Settings {
   ChatAction chat_swipe_right = 7;
   // Default: archive.
   ChatAction chat_swipe_left = 8;
-  // Default: quote.
+  // Default: answer the message.
   MessageAction message_swipe = 9;
   // Default: copy.
   MessageAction message_double_tap = 10;
@@ -308,6 +505,55 @@ message Settings {
   // The keys of each action that differ from the default, for example
   // "palette": "mod+k". An empty text turns the shortcut off.
   map<string, string> shortcuts = 12;
+  // Holds each message for this time, so that you can stop it. 0 to 60.
+  int32 undo_send_seconds = 13;
+  // Shows the replies of a thread in the chat, and not only in the thread.
+  bool replies_in_chat = 14;
+  NotificationSettings notifications = 15;
+  AssistantSettings assistant = 16;
+  // The values of one network that differ. The key is the ID of the network.
+  map<string, NetworkRules> network_rules = 17;
+  // For example "Europe/Paris". The client writes it.
+  string time_zone = 18;
+}
+message NotifyWay {
+  bool banner = 1;
+  bool sound = 2;
+}
+message NotificationSettings {
+  // The events that differ from the default: "person", "team", "mention",
+  // "reaction", "failed", "assistant", "call".
+  map<string, NotifyWay> ways = 1;
+  google.protobuf.Timestamp paused_until = 2;
+  QuietHours quiet = 3;
+  // No notification from a network of a company on Saturday and Sunday.
+  bool quiet_work_weekend = 4;
+  // A message with one of these words always tells you.
+  repeated string words = 5;
+  // Shows "New message" in place of the text.
+  bool hide_text = 6;
+}
+// Minutes after midnight. The end can be on the next day. Two equal values
+// mean that there are no quiet hours.
+message QuietHours {
+  int32 start_minute = 1;
+  int32 end_minute = 2;
+}
+message AssistantSettings {
+  AssistantLevel level = 1;
+  // The assistant always asks you before it writes about a code, a password, or
+  // money. These two rules are options.
+  bool allow_new_people = 2;
+  // 0 means 20.
+  int32 max_messages_a_day = 3;
+}
+message NetworkRules {
+  optional int32 undo_send_seconds = 1;
+  QuietHours quiet = 2;
+  AssistantLevel assistant = 3;
+  // The language of the answers, for example "German". Empty means the language
+  // of the conversation.
+  string reply_language = 4;
 }
 message GetSettingsRequest {}
 message GetSettingsResponse {
@@ -320,6 +566,11 @@ message UpdateSettingsRequest {
   Settings settings = 1;
 }
 message UpdateSettingsResponse {}
+message SetTimeZoneRequest {
+  // For example "Europe/Paris".
+  string time_zone = 1;
+}
+message SetTimeZoneResponse {}
 message SetPassphraseRequest {
   // Required when a passphrase exists.
   string current = 1;
@@ -355,6 +606,9 @@ message GetPersonChatResponse {
   repeated CallOption call_options = 6;
   // Messages that wait for their time, the next one first.
   repeated Message scheduled = 7;
+  ChatOptions options = 8;
+  // The level of the assistant for the default network.
+  AssistantLevel assistant = 9;
 }
 
 message SendMessageRequest {
@@ -368,6 +622,12 @@ message SendMessageRequest {
   string client_id = 5;
   // Optional. Empty means now.
   google.protobuf.Timestamp send_at = 6;
+  // Files that you uploaded.
+  repeated string attachment_ids = 7;
+  // The message that this one answers. It must be on the same network.
+  string reply_to = 8;
+  // Shows a reply also in the chat, and not only in its thread.
+  bool also_in_chat = 9;
 }
 message SendMessageResponse {
   string message_id = 1;
@@ -392,6 +652,132 @@ message RetryDeliveryRequest {
   string delivery_id = 1;
 }
 message RetryDeliveryResponse {}
+message ResendDeliveryRequest {
+  string delivery_id = 1;
+  string network = 2;
+}
+message ResendDeliveryResponse {
+  string message_id = 1;
+}
+message ForwardTarget {
+  string person_id = 1;
+  // Required for a person.
+  string network = 2;
+  string team_id = 3;
+}
+message ForwardMessageRequest {
+  string message_id = 1;
+  repeated ForwardTarget targets = 2;
+  // Writes the name of the author above the text.
+  bool say_author = 3;
+  // Optional. A second message that you write.
+  string comment = 4;
+  string client_id = 5;
+}
+message ForwardMessageResponse {}
+message SetReactionRequest {
+  string message_id = 1;
+  string emoji = 2;
+  bool remove = 3;
+}
+message SetReactionResponse {}
+message MarkReadRequest {
+  oneof target {
+    string person_id = 1;
+    string team_id = 2;
+    // The first message of a thread.
+    string thread_id = 3;
+  }
+  // The last message that you saw. A newer message stays unread.
+  string last_message_id = 4;
+}
+message MarkReadResponse {}
+
+message GetThreadRequest {
+  // Any message of the thread.
+  string message_id = 1;
+}
+message GetThreadResponse {
+  // The first message, then the replies.
+  repeated Message messages = 1;
+  oneof chat {
+    string person_id = 2;
+    string team_id = 3;
+  }
+  string title = 4;
+}
+message ListThreadsRequest {
+  bool only_unread = 1;
+}
+message ListThreadsResponse {
+  // Each thread has its first message and its last two replies.
+  repeated GetThreadResponse threads = 1;
+}
+
+message SearchMessagesRequest {
+  // Words, and the filters "network:slack", "from:me", and "has:file".
+  string query = 1;
+}
+message FoundMessage {
+  Message message = 1;
+  oneof chat {
+    string person_id = 2;
+    string team_id = 3;
+  }
+  string title = 4;
+}
+message SearchMessagesResponse {
+  // The newest first, 50 at most.
+  repeated FoundMessage messages = 1;
+}
+
+enum ActivityKind {
+  ACTIVITY_KIND_UNSPECIFIED = 0;
+  // A person wrote to you.
+  ACTIVITY_KIND_MESSAGE = 1;
+  // A person wrote your name in a team.
+  ACTIVITY_KIND_MENTION = 2;
+  ACTIVITY_KIND_THREAD = 3;
+  ACTIVITY_KIND_REACTION = 4;
+  ACTIVITY_KIND_FAILED = 5;
+  // You did not answer a call.
+  ACTIVITY_KIND_CALL = 6;
+}
+message Activity {
+  string id = 1;
+  ActivityKind kind = 2;
+  // The name of the person, or an empty text when you did it.
+  string name = 3;
+  string body = 4;
+  string emoji = 5;
+  string network = 6;
+  bool unread = 7;
+  google.protobuf.Timestamp at = 8;
+  oneof chat {
+    string person_id = 9;
+    string team_id = 10;
+  }
+  string title = 11;
+  // Set when the activity is in a thread.
+  string thread_id = 12;
+}
+message ListActivityRequest {
+  // Empty means all.
+  repeated ActivityKind kinds = 1;
+  bool only_unread = 2;
+}
+message ListActivityResponse {
+  // The newest first, 100 at most.
+  repeated Activity items = 1;
+  int32 unread = 2;
+  // The number of threads with new replies.
+  int32 unread_threads = 3;
+}
+message MarkActivityReadRequest {
+  // Empty means all.
+  repeated string ids = 1;
+}
+message MarkActivityReadResponse {}
 
 message ListTopicsRequest {}
 message ListTopicsResponse {
@@ -549,6 +935,9 @@ message SendTeamMessageRequest {
   string client_id = 3;
   // Optional. Empty means now.
   google.protobuf.Timestamp send_at = 4;
+  repeated string attachment_ids = 5;
+  string reply_to = 6;
+  bool also_in_chat = 7;
 }
 message SendTeamMessageResponse {
   string message_id = 1;
@@ -641,6 +1030,93 @@ message AnalyzeChatResponse {
   int32 message_count = 2;
 }
 
+message DraftReplyRequest {
+  oneof target {
+    string person_id = 1;
+    string team_id = 2;
+  }
+  // Required for a person. The LLM reads this network only.
+  string network = 3;
+  // The text in the message field. The LLM changes it.
+  string draft = 4;
+  // What must change, for example "shorter".
+  string change = 5;
+}
+message DraftReplyResponse {
+  string body = 1;
+}
+message AskAssistantRequest {
+  string body = 1;
+}
+message AskAssistantResponse {}
+message AssistantMessage {
+  string id = 1;
+  bool from_me = 2;
+  string body = 3;
+  google.protobuf.Timestamp at = 4;
+  // A workflow that the assistant made. It is off until you turn it on.
+  string workflow_id = 5;
+}
+message ListAssistantMessagesRequest {}
+message ListAssistantMessagesResponse {
+  // Oldest first.
+  repeated AssistantMessage messages = 1;
+}
+message ClearAssistantMessagesRequest {}
+message ClearAssistantMessagesResponse {}
+
+enum TriggerKind {
+  // At random times, see min_interval.
+  TRIGGER_KIND_UNSPECIFIED = 0;
+  // The person writes a message.
+  TRIGGER_KIND_MESSAGE = 1;
+  // You did not answer for the time in no_answer_after.
+  TRIGGER_KIND_NO_ANSWER = 2;
+}
+enum StepKind {
+  STEP_KIND_UNSPECIFIED = 0;
+  // The LLM reads the messages and finds something.
+  STEP_KIND_FIND = 1;
+  // The LLM answers yes or no. "No" follows otherwise.
+  STEP_KIND_CONDITION = 2;
+  // Tutti loads a web address, and the LLM can read the answer.
+  STEP_KIND_WEB = 3;
+}
+message WorkflowStep {
+  StepKind kind = 1;
+  // What to find, the question, or the address.
+  string text = 2;
+  // Only for a condition: what the message says after "no". Empty stops the run.
+  string otherwise = 3;
+}
+message WorkflowPlan {
+  TriggerKind trigger = 1;
+  // Only a message about this starts the workflow. Empty means each message.
+  string about = 2;
+  google.protobuf.Duration no_answer_after = 3;
+  // The steps before the LLM writes the message.
+  repeated WorkflowStep steps = 4;
+}
+enum StepStatus {
+  STEP_STATUS_UNSPECIFIED = 0;
+  STEP_STATUS_DONE = 1;
+  STEP_STATUS_WAITING = 2;
+  STEP_STATUS_FAILED = 3;
+  STEP_STATUS_STOPPED = 4;
+}
+message RunStep {
+  string title = 1;
+  string detail = 2;
+  StepStatus status = 3;
+}
+message ListRunsRequest {}
+message ListRunsResponse {
+  // The newest first, 100 at most.
+  repeated WorkflowRun runs = 1;
+}
+message StopWorkflowsRequest {}
+message StopWorkflowsResponse {}
+
 message Workflow {
   string id = 1;
   string name = 2;
@@ -665,6 +1141,7 @@ message Workflow {
   // Set by the hub.
   google.protobuf.Timestamp next_run_at = 14;
   repeated WorkflowRun recent_runs = 15;
+  WorkflowPlan plan = 16;
 }
 enum RunStatus {
   RUN_STATUS_UNSPECIFIED = 0;
@@ -681,10 +1158,24 @@ message WorkflowRun {
   string body = 3;
   string error = 4;
   google.protobuf.Timestamp created_at = 5;
+  // "Assistant" for an answer of the assistant.
+  string workflow_name = 6;
+  string workflow_id = 7;
+  oneof target {
+    string person_id = 8;
+    string team_id = 9;
+  }
+  string target_name = 10;
+  string network = 11;
+  repeated RunStep steps = 12;
+  // The text of the message that started the run.
+  string source = 13;
 }
 message ListWorkflowsRequest {}
 message ListWorkflowsResponse {
   repeated Workflow workflows = 1;
+  // The answers of the assistant that wait for you. They have no workflow.
+  repeated WorkflowRun waiting = 2;
 }
 message SaveWorkflowRequest {
   // An empty ID creates a workflow.
@@ -714,6 +1205,51 @@ message DismissRunRequest {
 }
 message DismissRunResponse {}
 
+message Passkey {
+  string id = 1;
+  string name = 2;
+  google.protobuf.Timestamp created_at = 3;
+}
+message ListPasskeysRequest {}
+message ListPasskeysResponse {
+  repeated Passkey passkeys = 1;
+}
+message StartPasskeyRequest {}
+message StartPasskeyResponse {
+  string session_id = 1;
+  string options_json = 2;
+}
+message FinishPasskeyRequest {
+  string session_id = 1;
+  string name = 2;
+  string answer_json = 3;
+}
+message FinishPasskeyResponse {}
+message DeletePasskeyRequest {
+  string passkey_id = 1;
+}
+message DeletePasskeyResponse {}
+message StartPasskeyUnlockRequest {}
+message StartPasskeyUnlockResponse {
+  string session_id = 1;
+  string options_json = 2;
+}
+message FinishPasskeyUnlockRequest {
+  string session_id = 1;
+  string answer_json = 2;
+}
+message FinishPasskeyUnlockResponse {
+  string token = 1;
+}
+
+// Notification is what a client shows outside of its window.
+message Notification {
+  string title = 1;
+  string body = 2;
+  bool banner = 3;
+  bool sound = 4;
+}
+
 enum ChangeKind {
   CHANGE_KIND_UNSPECIFIED = 0;
   CHANGE_KIND_READY = 1;
@@ -725,6 +1261,11 @@ enum ChangeKind {
   CHANGE_KIND_WORKFLOW = 5;
   // A network connected, disconnected, or failed.
   CHANGE_KIND_ACCOUNT = 6;
+  // See notification. The IDs are empty for a hidden chat.
+  CHANGE_KIND_NOTIFICATION = 7;
+  // The activity or the unread messages changed.
+  CHANGE_KIND_ACTIVITY = 8;
+  CHANGE_KIND_ASSISTANT = 9;
 }
 message SubscribeRequest {}
 message SubscribeResponse {
@@ -732,4 +1273,5 @@ message SubscribeResponse {
   string person_id = 2;
   string team_id = 3;
   string call_id = 4;
+  Notification notification = 5;
 }

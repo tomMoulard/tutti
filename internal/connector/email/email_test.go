@@ -199,10 +199,37 @@ Content-Transfer-Encoding: base64
 AAAA
 --out--
 `))
-	m := listen(t, New(l))()
-	want := "Été\n\nÀ bientôt & merci\n\nSee this (https://example.com/a)\n[File: plan.pdf]"
+	c := New(l)
+	m := listen(t, c)()
+	want := "Été\n\nÀ bientôt & merci\n\nSee this (https://example.com/a)"
 	if m.Sender.Name != "André" || m.Body != want {
 		t.Errorf("name = %q, body = %q, want %q", m.Sender.Name, m.Body, want)
+	}
+	if len(m.Files) != 1 || m.Files[0].Name != "plan.pdf" || m.Files[0].MediaType != "application/pdf" || m.Seen {
+		t.Fatalf("message = %+v", m)
+	}
+	data, err := c.Download(t.Context(), m.Files[0].Remote)
+	must(t, err)
+	if string(data) != "\x00\x00\x00" {
+		t.Errorf("content = %q", data)
+	}
+}
+
+func TestAnswerToAnOlderMail(t *testing.T) {
+	s, l := start(t)
+	must(t, s.Receive("sam@example.com", "First", "one", ""))
+	must(t, s.Receive("sam@example.com", "Second", "two", ""))
+	c := New(l)
+	next := listen(t, c)
+	first := next()
+	next()
+	_, err := c.Send(t.Context(), connector.Outgoing{Ref: "r1", ConversationID: "direct:sam@example.com", Body: "to one", ReplyTo: first.ExternalID})
+	must(t, err)
+	if raw := s.Sent()[0].Raw; !strings.Contains(raw, "In-Reply-To: <"+first.ExternalID+">") || !strings.Contains(raw, "Subject: Re: First") {
+		t.Errorf("mail = %s", raw)
+	}
+	if echo := next(); echo.ReplyTo != first.ExternalID || !echo.InChat {
+		t.Errorf("echo = %+v", echo)
 	}
 }
 

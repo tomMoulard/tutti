@@ -1,0 +1,373 @@
+package hub
+
+import (
+	"context"
+	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+// news is a possible notification.
+type news struct {
+	kind                      core.NewsKind
+	network, personID, teamID string
+	title, body               string
+}
+
+func newNews(kind core.NewsKind, network, personID, teamID, title, body string) *news {
+	return &news{kind, network, personID, teamID, title, body}
+}
+
+// notify tells the clients to show a notification, when the options of the user
+// permit it. A problem here never stops a message.
+func (h *Hub) notify(ctx context.Context, n news) {
+	if err := h.tryNotify(ctx, n); err != nil && ctx.Err() == nil {
+		slog.Error("notification", "error", err)
+	}
+}
+
+func (h *Hub) tryNotify(ctx context.Context, n news) error {
+	s, err := h.options(ctx)
+	if err != nil {
+		return err
+	}
+	flags, err := h.chatFlags(ctx)
+	if err != nil {
+		return err
+	}
+	chatID := n.teamID
+	if chatID == "" {
+		chatID = n.personID
+	}
+	options, err := h.chatOptions(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	info, _ := core.FindNetwork(n.network)
+	in := core.News{
+		Kind: n.kind, Body: n.body, Work: info.Work, Muted: flags[chatID].Muted, Always: options.AlwaysNotify,
+		Ways: map[core.NewsKind]core.Way{},
+	}
+	if x := s.Notifications; x != nil {
+		for kind, w := range x.Ways {
+			in.Ways[core.NewsKind(kind)] = core.Way{Banner: w.Banner, Sound: w.Sound}
+		}
+		if x.PausedUntil != nil {
+			in.PausedUntil = x.PausedUntil.AsTime()
+		}
+		in.WorkWeekend, in.Words = x.QuietWorkWeekend, x.Words
+	}
+	quiet := s.Notifications.GetQuiet()
+	if rule := s.NetworkRules[n.network]; rule.GetQuiet() != nil {
+		quiet = rule.Quiet
+	}
+	in.Quiet = core.Quiet{Start: int(quiet.GetStartMinute()), End: int(quiet.GetEndMinute())}
+	way := core.Notify(in, time.Now().In(location(s)))
+	if !way.Banner && !way.Sound {
+		return nil
+	}
+	e := &tuttiv1.SubscribeResponse{
+		Kind: tuttiv1.ChangeKind_CHANGE_KIND_NOTIFICATION, PersonId: n.personID, TeamId: n.teamID,
+		Notification: &tuttiv1.Notification{Title: n.title, Body: n.body, Banner: way.Banner, Sound: way.Sound},
+	}
+	if s.Notifications.GetHideText() {
+		e.Notification.Body = "New message"
+	}
+	hidden, err := h.allHidden(ctx)
+	if err != nil {
+		return err
+	}
+	if hidden[n.personID] || hidden[n.teamID] {
+		e.PersonId, e.TeamId, e.Notification.Title, e.Notification.Body = "", "", "Tutti", "New message"
+	}
+	h.bus.publish(e)
+	return nil
+}
+
+// location returns the time zone of the user.
+func location(s *tuttiv1.Settings) *time.Location {
+	if loc, err := time.LoadLocation(s.TimeZone); err == nil && s.TimeZone != "" {
+		return loc
+	}
+	return time.Local
+}
+
+// noteMessage adds a new message to the activity, and starts the workflows and
+// the assistant. It returns the notification to show after the commit.
+func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID, sender string, team *db.Team, files []string) (*news, error) {
+	text := msg.Body
+	if strings.TrimSpace(text) == "" && len(files) > 0 {
+		text = "File: " + files[0]
+	}
+	recent := time.Since(msg.SentAt) < maxLateness
+	kind, n := "message", newNews(core.NewsPerson, network, personID, "", sender, text)
+	if team != nil {
+		kind, n = "", newNews(core.NewsTeam, network, "", team.ID, team.Name, sender+": "+text)
+		if core.Mentions(msg.Body, h.ownerName) {
+			kind, n.kind = "mention", core.NewsMention
+		}
+	}
+	if msg.ThreadID != nil && kind != "mention" {
+		followed := team == nil
+		if !followed {
+			var err error
+			if followed, err = q.IsFollowedThread(ctx, *msg.ThreadID); err != nil {
+				return nil, err
+			}
+		}
+		if followed {
+			kind = "thread"
+			if team != nil {
+				n.kind = core.NewsMention // An answer to you is as important as your name.
+			}
+		}
+	}
+	if kind != "" {
+		err := q.CreateActivity(ctx, db.CreateActivityParams{
+			ID: newID(), OwnerID: ownerID, Kind: kind, IdentityID: msg.SenderIdentityID, MessageID: &msg.ID, CreatedAt: msg.SentAt,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !recent {
+		return nil, nil // Old mail after the first connection tells nothing new.
+	}
+	if err := h.startTriggers(ctx, tx, q, msg, network, personID); err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
+// noteFailed adds a message that did not leave to the activity.
+func (h *Hub) noteFailed(ctx context.Context, messageID string) {
+	err := func() error {
+		m, err := h.message(ctx, messageID)
+		if err != nil {
+			return err
+		}
+		err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+			// A relay can fail on many networks. One line is sufficient.
+			if err := q.DeleteFailedActivity(ctx, db.DeleteFailedActivityParams{OwnerID: ownerID, MessageID: messageID}); err != nil {
+				return err
+			}
+			return q.CreateActivity(ctx, db.CreateActivityParams{
+				ID: newID(), OwnerID: ownerID, Kind: "failed", MessageID: &messageID, CreatedAt: time.Now(),
+			})
+		})
+		if err != nil {
+			return err
+		}
+		h.bus.activity()
+		n := newNews(core.NewsFailed, m.Network, m.personID, m.TeamId, "Not sent", m.Body)
+		return h.tryNotify(ctx, *n)
+	}()
+	if err != nil {
+		slog.Error("note a failed message", "error", err)
+	}
+}
+
+// noteMissedCall adds a call to the activity when it ended before an answer.
+func (h *Hub) noteMissedCall(ctx context.Context, id string) error {
+	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: ownerID, ID: id})
+	if err != nil {
+		return err
+	}
+	if _, declined := h.declined.Load(id); declined || !call.Incoming || call.ConnectedAt != nil || call.State != string(core.Ended) {
+		return nil
+	}
+	err = h.q.CreateActivity(ctx, db.CreateActivityParams{
+		ID: newID(), OwnerID: ownerID, Kind: "call", IdentityID: &call.IdentityID, CallID: &id, CreatedAt: time.Now(),
+	})
+	if err != nil {
+		return err
+	}
+	h.bus.activity()
+	h.notify(ctx, *newNews(core.NewsCall, call.Network, call.PersonID, "", call.PersonName, "Missed call"))
+	return nil
+}
+
+var activityKinds = map[string]tuttiv1.ActivityKind{
+	"message": tuttiv1.ActivityKind_ACTIVITY_KIND_MESSAGE, "mention": tuttiv1.ActivityKind_ACTIVITY_KIND_MENTION,
+	"thread": tuttiv1.ActivityKind_ACTIVITY_KIND_THREAD, "reaction": tuttiv1.ActivityKind_ACTIVITY_KIND_REACTION,
+	"failed": tuttiv1.ActivityKind_ACTIVITY_KIND_FAILED, "call": tuttiv1.ActivityKind_ACTIVITY_KIND_CALL,
+}
+
+// hiddenList is hiddenNow as a parameter for the database.
+func (h *Hub) hiddenList(ctx context.Context) ([]string, error) {
+	hidden, err := h.hiddenNow(ctx)
+	return list(slices.Collect(maps.Keys(hidden))), err
+}
+
+// ListActivity implements the API.
+func (h *Hub) ListActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) (*tuttiv1.ListActivityResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListActivityResponse, error) { return h.listActivity(ctx, r) })
+}
+
+func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) (*tuttiv1.ListActivityResponse, error) {
+	hidden, err := h.hiddenList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kinds := []string{}
+	for name, k := range activityKinds {
+		if slices.Contains(r.Kinds, k) {
+			kinds = append(kinds, name)
+		}
+	}
+	rows, err := h.q.ListActivity(ctx, db.ListActivityParams{OwnerID: ownerID, Kinds: kinds, OnlyUnread: r.OnlyUnread, Hidden: hidden})
+	if err != nil {
+		return nil, err
+	}
+	res := &tuttiv1.ListActivityResponse{}
+	for _, a := range rows {
+		item := &tuttiv1.Activity{
+			Id: a.ID, Kind: activityKinds[a.Kind], Name: a.Name, Body: a.Body, Emoji: a.Emoji, Network: a.Network,
+			Unread: a.Unread, At: timestamppb.New(a.CreatedAt), Title: a.Title, ThreadId: a.ThreadID,
+		}
+		if a.TeamID != nil {
+			item.Chat = &tuttiv1.Activity_TeamId{TeamId: *a.TeamID}
+		} else {
+			item.Chat = &tuttiv1.Activity_PersonId{PersonId: a.PersonID}
+		}
+		res.Items = append(res.Items, item)
+	}
+	if res.Unread, err = h.q.CountUnreadActivity(ctx, db.CountUnreadActivityParams{OwnerID: ownerID, Hidden: hidden}); err != nil {
+		return nil, err
+	}
+	threads, err := h.listThreads(ctx, true)
+	res.UnreadThreads = int32(len(threads)) //nolint:gosec // The query has a limit.
+	return res, err
+}
+
+// MarkActivityRead implements the API.
+func (h *Hub) MarkActivityRead(ctx context.Context, r *tuttiv1.MarkActivityReadRequest) (*tuttiv1.MarkActivityReadResponse, error) {
+	err := h.q.MarkActivityRead(ctx, db.MarkActivityReadParams{OwnerID: ownerID, Ids: list(r.Ids)})
+	h.bus.activity()
+	return &tuttiv1.MarkActivityReadResponse{}, err
+}
+
+// MarkRead implements the API.
+func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv1.MarkReadResponse, error) {
+	last, err := h.visibleMessage(ctx, r.LastMessageId)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	var personID, teamID string
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if r.GetThreadId() != "" {
+			if last.ThreadId != r.GetThreadId() && last.Id != r.GetThreadId() {
+				return invalid("the last message is not in this thread")
+			}
+			personID, teamID = last.personID, last.TeamId
+			ids, err = q.MarkThreadRead(ctx, db.MarkThreadReadParams{OwnerID: ownerID, ThreadID: r.GetThreadId(), LastMessageID: r.LastMessageId})
+		} else {
+			chat, err := h.chatIDs(ctx, r.GetPersonId(), r.GetTeamId())
+			if err != nil {
+				return err
+			}
+			personID, teamID = r.GetPersonId(), r.GetTeamId()
+			teams := []string{}
+			if teamID != "" {
+				teams = chat
+			}
+			s, err := h.options(ctx)
+			if err != nil {
+				return err
+			}
+			ids, err = q.MarkChatRead(ctx, db.MarkChatReadParams{
+				OwnerID: ownerID, TeamIds: teams, PersonID: personID, Replies: s.RepliesInChat, LastMessageID: r.LastMessageId,
+			})
+			if err != nil {
+				return err
+			}
+			if err := q.MarkChatActivityRead(ctx, db.MarkChatActivityReadParams{OwnerID: ownerID, TeamIds: teams, PersonID: personID}); err != nil {
+				return err
+			}
+		}
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		return q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: ownerID, MessageIds: ids})
+	})
+	if err == nil && len(ids) > 0 {
+		h.bus.chat(personID, teamID)
+		h.bus.activity()
+	}
+	return &tuttiv1.MarkReadResponse{}, err
+}
+
+// storeReaction returns false when nothing changed. A nil person is the owner.
+func (h *Hub) storeReaction(ctx context.Context, q *db.Queries, network, messageID string, from *db.Identity, emoji string, removed bool) (bool, error) {
+	var identityID *string
+	if from != nil {
+		identityID = &from.ID
+	}
+	if removed {
+		n, err := q.RemoveReaction(ctx, db.RemoveReactionParams{OwnerID: ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
+		if err == nil && n > 0 && from != nil {
+			err = q.DeleteReactionActivity(ctx, db.DeleteReactionActivityParams{OwnerID: ownerID, MessageID: messageID, IdentityID: from.ID, Emoji: emoji})
+		}
+		return n > 0, err
+	}
+	if h.capabilities(network).OneReaction {
+		err := q.RemoveOtherReactions(ctx, db.RemoveOtherReactionsParams{OwnerID: ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
+		if err != nil {
+			return false, err
+		}
+	}
+	n, err := q.AddReaction(ctx, db.AddReactionParams{ID: newID(), OwnerID: ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
+	return n > 0, err
+}
+
+// SetReaction implements the API. The reaction appears only after the network
+// accepted it.
+func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*tuttiv1.SetReactionResponse, error) {
+	if r.Emoji == "" || len(r.Emoji) > 64 || strings.ContainsAny(r.Emoji, " \n<>&") {
+		return nil, invalid("select an emoji")
+	}
+	m, err := h.visibleMessage(ctx, r.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	places, err := h.q.ListExternalIDs(ctx, db.ListExternalIDsParams{OwnerID: ownerID, ID: r.MessageId})
+	if err != nil {
+		return nil, err
+	}
+	done := ""
+	for _, p := range places {
+		c, err := h.connector(p.Network)
+		if err != nil || !c.Capabilities().Reactions {
+			continue
+		}
+		err = c.React(ctx, connector.Reaction{
+			ConversationID: p.ConversationExternalID, ExternalID: value(p.ExternalID), Emoji: r.Emoji, Remove: r.Remove,
+		})
+		if err != nil {
+			return nil, precondition("%s refused the reaction: %w", core.Label(p.Network), err)
+		}
+		done = p.Network
+	}
+	if done == "" {
+		return nil, precondition("this network has no reactions")
+	}
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		_, err := h.storeReaction(ctx, q, done, r.MessageId, nil, r.Emoji, r.Remove)
+		return err
+	})
+	if err == nil {
+		h.bus.chat(m.personID, m.TeamId)
+	}
+	return &tuttiv1.SetReactionResponse{}, err
+}

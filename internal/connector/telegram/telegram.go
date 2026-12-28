@@ -1,0 +1,901 @@
+package telegram
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gotd/td/session"
+	"github.com/gotd/td/telegram"
+	"github.com/gotd/td/telegram/downloader"
+	"github.com/gotd/td/telegram/updates"
+	"github.com/gotd/td/telegram/uploader"
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+)
+
+const (
+	// At each start, Tutti reads the last messages of the newest chats again.
+	// The hub ignores what it has already.
+	maxChats   = 40
+	maxHistory = 50
+	history    = 30 * 24 * time.Hour
+	// Telegram sends its login codes from this account.
+	serviceUser = 777000
+)
+
+// dial opens a connection and runs fn. A test replaces it.
+type dial func(ctx context.Context, handler telegram.UpdateHandler, fn func(ctx context.Context, api *tg.Client, files downloader.Client) error) error
+
+// Connector is one Telegram account.
+type Connector struct {
+	dial dial
+
+	mu    sync.Mutex
+	api   *tg.Client // Nil when there is no connection.
+	files downloader.Client
+	self  int64
+	users map[int64]*tg.User
+	chats map[int64]*tg.Chat
+	// channels holds the large groups. A channel where only one person writes
+	// is not a chat.
+	channels  map[int64]*tg.Channel
+	members   map[int64][]connector.Contact
+	places    map[int]string      // The conversation of a message, because a deletion does not tell it.
+	reactions map[string][]string // The last known reactions of a message: "person emoji".
+}
+
+var _ connector.Connector = (*Connector)(nil)
+
+// New creates a connector for a complete login.
+func New(l Login) *Connector {
+	storage := &session.StorageMemory{}
+	return newConnector(func(ctx context.Context, handler telegram.UpdateHandler, fn func(context.Context, *tg.Client, downloader.Client) error) error {
+		if err := storage.StoreSession(ctx, l.Session); err != nil {
+			return err
+		}
+		client := newClient(l, storage, handler)
+		return client.Run(ctx, func(ctx context.Context) error {
+			status, err := client.Auth().Status(ctx)
+			if err != nil {
+				return err
+			}
+			if !status.Authorized {
+				return fmt.Errorf("%w: Telegram closed this session, connect the account again", connector.ErrLogin)
+			}
+			files, err := client.FileDC(ctx, client.Config().ThisDC)
+			if err != nil {
+				return err
+			}
+			return fn(ctx, client.API(), tg.NewClient(files))
+		})
+	})
+}
+
+func newConnector(d dial) *Connector {
+	return &Connector{
+		dial: d, users: map[int64]*tg.User{}, chats: map[int64]*tg.Chat{}, channels: map[int64]*tg.Channel{},
+		members: map[int64][]connector.Contact{}, places: map[int]string{}, reactions: map[string][]string{},
+	}
+}
+
+// Network implements connector.Connector.
+func (*Connector) Network() string { return "telegram" }
+
+// Capabilities implements connector.Connector. The calls of Telegram need a
+// separate audio library, so Tutti does not have them.
+func (*Connector) Capabilities() connector.Capabilities {
+	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true}
+}
+
+// PlaceCall implements connector.Connector.
+func (*Connector) PlaceCall(context.Context, string, string) error { return connector.ErrUnsupported }
+
+// AnswerCall implements connector.Connector.
+func (*Connector) AnswerCall(context.Context, string) error { return connector.ErrUnsupported }
+
+// EndCall implements connector.Connector.
+func (*Connector) EndCall(context.Context, string) error { return connector.ErrUnsupported }
+
+const (
+	userPrefix    = "user:"
+	chatPrefix    = "chat:"
+	channelPrefix = "channel:"
+)
+
+func conversationID(p tg.PeerClass) string {
+	switch p := p.(type) {
+	case *tg.PeerUser:
+		return userPrefix + strconv.FormatInt(p.UserID, 10)
+	case *tg.PeerChat:
+		return chatPrefix + strconv.FormatInt(p.ChatID, 10)
+	case *tg.PeerChannel:
+		return channelPrefix + strconv.FormatInt(p.ChannelID, 10)
+	}
+	return ""
+}
+
+// client waits a short time for the connection, for example after a sleep of
+// the computer.
+func (c *Connector) client(ctx context.Context) (*tg.Client, error) {
+	for range 100 {
+		c.mu.Lock()
+		api := c.api
+		c.mu.Unlock()
+		if api != nil {
+			return api, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return nil, errors.New("Telegram is not connected now") //nolint:staticcheck // The name of the network has a capital.
+}
+
+// peer returns the address of a conversation for a request.
+func (c *Connector) peer(id string) (tg.InputPeerClass, error) {
+	kind, number, _ := strings.Cut(id, ":")
+	n, err := strconv.ParseInt(number, 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("unknown conversation %q", id)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch kind + ":" {
+	case userPrefix:
+		if u := c.users[n]; u != nil {
+			return u.AsInputPeer(), nil
+		}
+	case chatPrefix:
+		return &tg.InputPeerChat{ChatID: n}, nil
+	case channelPrefix:
+		if ch := c.channels[n]; ch != nil {
+			return ch.AsInputPeer(), nil
+		}
+	}
+	return nil, errors.New("this chat is not in the last chats of Telegram: open it in Telegram first")
+}
+
+// OpenDirect implements connector.Connector.
+func (*Connector) OpenDirect(_ context.Context, address string) (string, error) {
+	if _, err := strconv.ParseInt(address, 10, 64); err != nil {
+		return "", fmt.Errorf("%q is not a Telegram account", address)
+	}
+	return userPrefix + address, nil
+}
+
+// randomID makes the same number for the same ref, so that Telegram refuses a
+// second copy of a message.
+func randomID(ref string) int64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(ref))
+	return int64(h.Sum64()) //nolint:gosec // Each value is good.
+}
+
+// Send implements connector.Connector.
+func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, error) {
+	if len(m.Files) > 1 {
+		return "", errors.New("Telegram sends one file with each message") //nolint:staticcheck // See client.
+	}
+	api, err := c.client(ctx)
+	if err != nil {
+		return "", err
+	}
+	peer, err := c.peer(m.ConversationID)
+	if err != nil {
+		return "", err
+	}
+	var reply tg.InputReplyToClass
+	if m.ReplyTo != "" {
+		id, err := strconv.Atoi(m.ReplyTo)
+		if err != nil {
+			return "", fmt.Errorf("unknown message %q", m.ReplyTo)
+		}
+		reply = &tg.InputReplyToMessage{ReplyToMsgID: id}
+	}
+	var sent tg.UpdatesClass
+	if len(m.Files) == 0 {
+		r := &tg.MessagesSendMessageRequest{Peer: peer, Message: m.Body, RandomID: randomID(m.Ref)}
+		if reply != nil {
+			r.SetReplyTo(reply)
+		}
+		sent, err = api.MessagesSendMessage(ctx, r)
+	} else {
+		media, uploadErr := upload(ctx, api, m.Files[0])
+		if uploadErr != nil {
+			return "", uploadErr
+		}
+		r := &tg.MessagesSendMediaRequest{Peer: peer, Media: media, Message: m.Body, RandomID: randomID(m.Ref)}
+		if reply != nil {
+			r.SetReplyTo(reply)
+		}
+		sent, err = api.MessagesSendMedia(ctx, r)
+	}
+	if err != nil {
+		return "", err
+	}
+	id := sentID(sent)
+	if id == 0 {
+		return "", nil // Telegram accepted the message, but its number is unknown.
+	}
+	c.mu.Lock()
+	c.places[id] = m.ConversationID
+	c.mu.Unlock()
+	return strconv.Itoa(id), nil
+}
+
+func upload(ctx context.Context, api *tg.Client, f connector.File) (tg.InputMediaClass, error) {
+	file, err := uploader.NewUploader(api).FromBytes(ctx, f.Name, f.Data)
+	if err != nil {
+		return nil, err
+	}
+	const maxPhoto = 10 << 20
+	if (f.MediaType == "image/jpeg" || f.MediaType == "image/png") && len(f.Data) < maxPhoto {
+		return &tg.InputMediaUploadedPhoto{File: file}, nil
+	}
+	attributes := []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: f.Name}}
+	if f.Voice {
+		attributes = append(attributes, &tg.DocumentAttributeAudio{Voice: true, Duration: int(f.Duration / time.Second)})
+	}
+	return &tg.InputMediaUploadedDocument{File: file, MimeType: f.MediaType, Attributes: attributes}, nil
+}
+
+// sentID finds the number of a new message in the answer of Telegram.
+func sentID(u tg.UpdatesClass) int {
+	switch u := u.(type) {
+	case *tg.UpdateShortSentMessage:
+		return u.ID
+	case interface{ GetUpdates() []tg.UpdateClass }:
+		for _, x := range u.GetUpdates() {
+			if x, ok := x.(*tg.UpdateMessageID); ok {
+				return x.ID
+			}
+		}
+	}
+	return 0
+}
+
+// React implements connector.Connector.
+func (c *Connector) React(ctx context.Context, r connector.Reaction) error {
+	api, err := c.client(ctx)
+	if err != nil {
+		return err
+	}
+	peer, err := c.peer(r.ConversationID)
+	if err != nil {
+		return err
+	}
+	id, err := strconv.Atoi(r.ExternalID)
+	if err != nil {
+		return fmt.Errorf("unknown message %q", r.ExternalID)
+	}
+	request := &tg.MessagesSendReactionRequest{Peer: peer, MsgID: id}
+	emoji := []tg.ReactionClass{}
+	if !r.Remove {
+		// Telegram writes the heart without the mark for a color.
+		emoji = append(emoji, &tg.ReactionEmoji{Emoticon: strings.TrimSuffix(r.Emoji, "\ufe0f")})
+	}
+	request.SetReaction(emoji)
+	_, err = api.MessagesSendReaction(ctx, request)
+	if tgerr.Is(err, "REACTION_INVALID") {
+		return errors.New("Telegram does not have this reaction") //nolint:staticcheck // See client.
+	}
+	return err
+}
+
+// CreateGroup implements connector.Connector.
+func (c *Connector) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
+	api, err := c.client(ctx)
+	if err != nil {
+		return "", err
+	}
+	request := &tg.MessagesCreateChatRequest{Title: title}
+	for _, a := range addresses {
+		p, err := c.peer(userPrefix + a)
+		if err != nil {
+			return "", err
+		}
+		if u, ok := p.(*tg.InputPeerUser); ok {
+			request.Users = append(request.Users, &tg.InputUser{UserID: u.UserID, AccessHash: u.AccessHash})
+		}
+	}
+	created, err := api.MessagesCreateChat(ctx, request)
+	if err != nil {
+		return "", err
+	}
+	if len(created.MissingInvitees) > 0 {
+		return "", errors.New("a person does not permit that you add them to a group")
+	}
+	if u, ok := created.Updates.(interface{ GetChats() []tg.ChatClass }); ok {
+		c.remember(nil, u.GetChats())
+		for _, chat := range u.GetChats() {
+			return chatPrefix + strconv.FormatInt(chat.GetID(), 10), nil
+		}
+	}
+	return "", errors.New("Telegram did not give the new group") //nolint:staticcheck // See client.
+}
+
+func (c *Connector) remember(users []tg.UserClass, chats []tg.ChatClass) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, u := range users {
+		// A "min" user has no key that works in a request.
+		if u, ok := u.(*tg.User); ok && (!u.Min || c.users[u.ID] == nil) {
+			c.users[u.ID] = u
+		}
+	}
+	for _, x := range chats {
+		switch x := x.(type) {
+		case *tg.Chat:
+			c.chats[x.ID] = x
+		case *tg.Channel:
+			if !x.Min || c.channels[x.ID] == nil {
+				c.channels[x.ID] = x
+			}
+		}
+	}
+}
+
+func contact(u *tg.User) connector.Contact {
+	out := connector.Contact{Address: strconv.FormatInt(u.ID, 10), Name: strings.TrimSpace(u.FirstName + " " + u.LastName)}
+	if out.Name == "" {
+		out.Name = u.Username
+	}
+	if u.Phone != "" {
+		out.Phone = "+" + strings.TrimPrefix(u.Phone, "+")
+	}
+	return out
+}
+
+// conversation describes the place of a message. ok is false for a place that
+// is not a chat between people.
+func (c *Connector) conversation(ctx context.Context, p tg.PeerClass) (conv connector.Conversation, ok bool) {
+	conv.ID = conversationID(p)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch p := p.(type) {
+	case *tg.PeerUser:
+		u := c.users[p.UserID]
+		if u == nil || u.Bot || u.Self || u.ID == c.self || u.ID == serviceUser {
+			return conv, false
+		}
+		peer := contact(u)
+		conv.Peer = &peer
+		return conv, true
+	case *tg.PeerChat:
+		chat := c.chats[p.ChatID]
+		if chat == nil {
+			return conv, false
+		}
+		conv.Title = chat.Title
+		if _, known := c.members[p.ChatID]; !known && c.api != nil {
+			api := c.api
+			c.mu.Unlock()
+			members := c.readMembers(ctx, api, p.ChatID)
+			c.mu.Lock()
+			c.members[p.ChatID] = members
+		}
+		conv.Members = c.members[p.ChatID]
+		return conv, true
+	case *tg.PeerChannel:
+		ch := c.channels[p.ChannelID]
+		if ch == nil || ch.Broadcast {
+			return conv, false
+		}
+		conv.Title = ch.Title
+		return conv, true
+	}
+	return conv, false
+}
+
+// readMembers returns the people of a small group, or nil after an error. The
+// chat works without the list.
+func (c *Connector) readMembers(ctx context.Context, api *tg.Client, id int64) []connector.Contact {
+	full, err := api.MessagesGetFullChat(ctx, id)
+	if err != nil {
+		return nil
+	}
+	c.remember(full.Users, full.Chats)
+	info, ok := full.FullChat.(*tg.ChatFull)
+	if !ok {
+		return nil
+	}
+	list, ok := info.Participants.(*tg.ChatParticipants)
+	if !ok {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []connector.Contact
+	for _, p := range list.Participants {
+		if u := c.users[p.GetUserID()]; u != nil && u.ID != c.self && !u.Self {
+			out = append(out, contact(u))
+		}
+	}
+	return out
+}
+
+func (c *Connector) user(p tg.PeerClass) *connector.Contact {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch p := p.(type) {
+	case *tg.PeerUser:
+		if u := c.users[p.UserID]; u != nil {
+			out := contact(u)
+			return &out
+		}
+		return &connector.Contact{Address: strconv.FormatInt(p.UserID, 10), Name: "Telegram user"}
+	case *tg.PeerChannel: // An administrator without a name.
+		if ch := c.channels[p.ChannelID]; ch != nil {
+			return &connector.Contact{Address: conversationID(p), Name: ch.Title}
+		}
+	}
+	return nil
+}
+
+// received changes a message of Telegram. ok is false for a message that is
+// not for a chat.
+func (c *Connector) received(ctx context.Context, m *tg.Message) (e connector.MessageReceived, ok bool) {
+	conv, ok := c.conversation(ctx, m.PeerID)
+	if !ok {
+		return e, false
+	}
+	e = connector.MessageReceived{
+		Conversation: conv, ExternalID: strconv.Itoa(m.ID), Body: m.Message, At: time.Unix(int64(m.Date), 0),
+	}
+	if !m.Out {
+		if e.Sender = conv.Peer; e.Sender == nil {
+			from := m.FromID
+			if from == nil {
+				from = m.PeerID
+			}
+			if e.Sender = c.user(from); e.Sender == nil {
+				return e, false
+			}
+		}
+	}
+	if r, ok := m.ReplyTo.(*tg.MessageReplyHeader); ok && r.ReplyToMsgID != 0 && r.ReplyToPeerID == nil {
+		e.ReplyTo = strconv.Itoa(r.ReplyToMsgID)
+	}
+	if f, ok := m.GetFwdFrom(); ok {
+		if e.ForwardedFrom = f.FromName; e.ForwardedFrom == "" && f.FromID != nil {
+			if u := c.user(f.FromID); u != nil {
+				e.ForwardedFrom = u.Name
+			}
+		}
+		if e.ForwardedFrom == "" {
+			e.ForwardedFrom = "Telegram user"
+		}
+	}
+	if f, ok := fileOf(m); ok {
+		place, err := json.Marshal(remote{conv.ID, m.ID})
+		if err != nil {
+			return e, false
+		}
+		f.Remote = string(place)
+		e.Files = []connector.File{f}
+	} else if e.Body == "" {
+		e.Body = "[This message is only in Telegram]"
+	}
+	c.mu.Lock()
+	c.places[m.ID] = conv.ID
+	c.mu.Unlock()
+	return e, true
+}
+
+// remote is the place of a file. The key of a file changes after some hours,
+// so Tutti reads the message again before a download.
+type remote struct {
+	Conversation string
+	Message      int
+}
+
+func fileOf(m *tg.Message) (connector.File, bool) {
+	switch media := m.Media.(type) {
+	case *tg.MessageMediaPhoto:
+		if p, ok := media.Photo.(*tg.Photo); ok {
+			_, size := largest(p)
+			return connector.File{Name: fmt.Sprintf("photo-%d.jpg", m.ID), MediaType: "image/jpeg", Size: int64(size)}, true
+		}
+	case *tg.MessageMediaDocument:
+		d, ok := media.Document.(*tg.Document)
+		if !ok {
+			return connector.File{}, false
+		}
+		f := connector.File{Name: fmt.Sprintf("file-%d", m.ID), MediaType: d.MimeType, Size: d.Size}
+		for _, a := range d.Attributes {
+			switch a := a.(type) {
+			case *tg.DocumentAttributeFilename:
+				f.Name = a.FileName
+			case *tg.DocumentAttributeAudio:
+				if f.Voice, f.Duration = a.Voice, time.Duration(a.Duration)*time.Second; a.Voice {
+					f.Name = fmt.Sprintf("voice-%d.ogg", m.ID)
+				}
+			}
+		}
+		return f, true
+	}
+	return connector.File{}, false
+}
+
+// largest returns the name and the size in bytes of the best copy of a photo.
+func largest(p *tg.Photo) (name string, size int) {
+	for _, s := range p.Sizes {
+		switch s := s.(type) {
+		case *tg.PhotoSize:
+			if s.Size >= size {
+				name, size = s.Type, s.Size
+			}
+		case *tg.PhotoSizeProgressive:
+			if n := slices.Max(append(s.Sizes, 0)); n >= size {
+				name, size = s.Type, n
+			}
+		}
+	}
+	return name, size
+}
+
+// Download implements connector.Connector.
+func (c *Connector) Download(ctx context.Context, place string) ([]byte, error) {
+	var r remote
+	if err := json.Unmarshal([]byte(place), &r); err != nil {
+		return nil, err
+	}
+	api, err := c.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var found tg.MessagesMessagesClass
+	ids := []tg.InputMessageClass{&tg.InputMessageID{ID: r.Message}}
+	if strings.HasPrefix(r.Conversation, channelPrefix) {
+		p, err := c.peer(r.Conversation)
+		if err != nil {
+			return nil, err
+		}
+		ch, ok := p.(*tg.InputPeerChannel)
+		if !ok {
+			return nil, fmt.Errorf("unknown conversation %q", r.Conversation)
+		}
+		found, err = api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
+			Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash}, ID: ids,
+		})
+		if err != nil {
+			return nil, err
+		}
+	} else if found, err = api.MessagesGetMessages(ctx, ids); err != nil {
+		return nil, err
+	}
+	for _, m := range messagesOf(found) {
+		if location := locationOf(m); location != nil {
+			var b bytes.Buffer
+			c.mu.Lock()
+			files := c.files
+			c.mu.Unlock()
+			_, err := downloader.NewDownloader().Download(files, location).Stream(ctx, &b)
+			return b.Bytes(), err
+		}
+	}
+	return nil, errors.New("the file is not on Telegram anymore")
+}
+
+func locationOf(m *tg.Message) tg.InputFileLocationClass {
+	switch media := m.Media.(type) {
+	case *tg.MessageMediaPhoto:
+		if p, ok := media.Photo.(*tg.Photo); ok {
+			name, _ := largest(p)
+			return &tg.InputPhotoFileLocation{ID: p.ID, AccessHash: p.AccessHash, FileReference: p.FileReference, ThumbSize: name}
+		}
+	case *tg.MessageMediaDocument:
+		if d, ok := media.Document.(*tg.Document); ok {
+			return &tg.InputDocumentFileLocation{ID: d.ID, AccessHash: d.AccessHash, FileReference: d.FileReference}
+		}
+	}
+	return nil
+}
+
+func messagesOf(r tg.MessagesMessagesClass) []*tg.Message {
+	var out []*tg.Message
+	if r, ok := r.(interface{ GetMessages() []tg.MessageClass }); ok {
+		for _, m := range r.GetMessages() {
+			if m, ok := m.(*tg.Message); ok {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+// Run implements connector.Connector.
+func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
+	dispatcher := tg.NewUpdateDispatcher()
+	manager := updates.New(updates.Config{Handler: dispatcher})
+	c.listen(dispatcher, sink)
+	err := c.dial(ctx, manager, func(ctx context.Context, api *tg.Client, files downloader.Client) error {
+		me, err := api.UsersGetUsers(ctx, []tg.InputUserClass{&tg.InputUserSelf{}})
+		if err != nil {
+			return err
+		}
+		if len(me) == 0 {
+			return errors.New("Telegram did not tell who you are") //nolint:staticcheck // See client.
+		}
+		c.mu.Lock()
+		c.api, c.files, c.self = api, files, me[0].GetID()
+		c.mu.Unlock()
+		defer func() {
+			c.mu.Lock()
+			c.api, c.files = nil, nil
+			c.mu.Unlock()
+		}()
+		if err := sink(ctx, connector.Connected{}); err != nil {
+			return err
+		}
+		if err := c.readHistory(ctx, api, sink); err != nil {
+			return err
+		}
+		return manager.Run(ctx, api, me[0].GetID(), updates.AuthOptions{Forget: true})
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return explain(err)
+}
+
+// polite repeats a request when Telegram asks to wait.
+func polite[T any](ctx context.Context, fn func() (T, error)) (T, error) {
+	for {
+		out, err := fn()
+		wait, ok := tgerr.AsFloodWait(err)
+		if !ok || wait > 5*time.Minute {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return out, ctx.Err()
+		case <-time.After(wait + time.Second):
+		}
+	}
+}
+
+func (c *Connector) readHistory(ctx context.Context, api *tg.Client, sink connector.Sink) error {
+	contacts, err := polite(ctx, func() (tg.ContactsContactsClass, error) { return api.ContactsGetContacts(ctx, 0) })
+	if err != nil {
+		return err
+	}
+	if list, ok := contacts.(*tg.ContactsContacts); ok {
+		c.remember(list.Users, nil)
+	}
+	result, err := polite(ctx, func() (tg.MessagesDialogsClass, error) {
+		return api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}, Limit: maxChats})
+	})
+	if err != nil {
+		return err
+	}
+	dialogs, ok := result.(interface {
+		GetDialogs() []tg.DialogClass
+		GetUsers() []tg.UserClass
+		GetChats() []tg.ChatClass
+	})
+	if !ok {
+		return nil
+	}
+	c.remember(dialogs.GetUsers(), dialogs.GetChats())
+	for _, x := range dialogs.GetDialogs() {
+		d, ok := x.(*tg.Dialog)
+		if !ok {
+			continue
+		}
+		if _, ok := c.conversation(ctx, d.Peer); !ok {
+			continue
+		}
+		peer, err := c.peer(conversationID(d.Peer))
+		if err != nil {
+			continue
+		}
+		page, err := polite(ctx, func() (tg.MessagesMessagesClass, error) {
+			return api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{Peer: peer, Limit: maxHistory})
+		})
+		if err != nil {
+			return err
+		}
+		if p, ok := page.(interface {
+			GetUsers() []tg.UserClass
+			GetChats() []tg.ChatClass
+		}); ok {
+			c.remember(p.GetUsers(), p.GetChats())
+		}
+		for _, m := range slices.Backward(messagesOf(page)) { // Oldest first.
+			if time.Since(time.Unix(int64(m.Date), 0)) > history {
+				continue
+			}
+			e, ok := c.received(ctx, m)
+			if !ok {
+				continue
+			}
+			e.Seen = m.ID <= d.ReadInboxMaxID
+			if err := deliver(ctx, sink, e); err != nil {
+				return err
+			}
+			if r, ok := m.GetReactions(); ok {
+				if err := c.react(ctx, sink, conversationID(d.Peer), m.ID, r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// listen changes the updates of Telegram to events.
+func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
+	entities := func(e tg.Entities) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for id, u := range e.Users {
+			if !u.Min || c.users[id] == nil {
+				c.users[id] = u
+			}
+		}
+		for id, x := range e.Chats {
+			c.chats[id] = x
+		}
+		for id, x := range e.Channels {
+			if !x.Min || c.channels[id] == nil {
+				c.channels[id] = x
+			}
+		}
+	}
+	receive := func(ctx context.Context, e tg.Entities, m tg.MessageClass) error {
+		entities(e)
+		if service, ok := m.(*tg.MessageService); ok {
+			if chat, ok := service.PeerID.(*tg.PeerChat); ok { // Possibly a new member.
+				c.mu.Lock()
+				delete(c.members, chat.ChatID)
+				c.mu.Unlock()
+			}
+			return nil
+		}
+		message, ok := m.(*tg.Message)
+		if !ok {
+			return nil
+		}
+		event, ok := c.received(ctx, message)
+		if !ok {
+			return nil
+		}
+		return deliver(ctx, sink, event)
+	}
+	edit := func(ctx context.Context, e tg.Entities, m tg.MessageClass) error {
+		entities(e)
+		message, ok := m.(*tg.Message)
+		if !ok || message.EditHide {
+			return nil // Only a reaction or a counter changed.
+		}
+		return deliver(ctx, sink, connector.MessageEdited{
+			ConversationID: conversationID(message.PeerID), ExternalID: strconv.Itoa(message.ID),
+			Body: message.Message, At: time.Unix(int64(message.EditDate), 0),
+		})
+	}
+	remove := func(ctx context.Context, conv string, ids []int) error {
+		for _, id := range ids {
+			place := conv
+			if place == "" {
+				c.mu.Lock()
+				place = c.places[id]
+				c.mu.Unlock()
+			}
+			if place == "" {
+				continue
+			}
+			err := deliver(ctx, sink, connector.MessageDeleted{ConversationID: place, ExternalID: strconv.Itoa(id), At: time.Now()})
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	d.OnNewMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
+		return receive(ctx, e, u.Message)
+	})
+	d.OnNewChannelMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
+		return receive(ctx, e, u.Message)
+	})
+	d.OnEditMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateEditMessage) error {
+		return edit(ctx, e, u.Message)
+	})
+	d.OnEditChannelMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateEditChannelMessage) error {
+		return edit(ctx, e, u.Message)
+	})
+	d.OnDeleteMessages(func(ctx context.Context, _ tg.Entities, u *tg.UpdateDeleteMessages) error {
+		return remove(ctx, "", u.Messages)
+	})
+	d.OnDeleteChannelMessages(func(ctx context.Context, _ tg.Entities, u *tg.UpdateDeleteChannelMessages) error {
+		return remove(ctx, channelPrefix+strconv.FormatInt(u.ChannelID, 10), u.Messages)
+	})
+	d.OnMessageReactions(func(ctx context.Context, e tg.Entities, u *tg.UpdateMessageReactions) error {
+		entities(e)
+		return c.react(ctx, sink, conversationID(u.Peer), u.MsgID, u.Reactions)
+	})
+}
+
+// react compares the reactions with the last known ones, because Telegram
+// always sends the complete list.
+func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string, id int, r tg.MessageReactions) error {
+	now := map[string]connector.ReactionChanged{}
+	add := func(from *connector.Contact, x tg.ReactionClass, date int) {
+		emoji, ok := x.(*tg.ReactionEmoji)
+		if !ok {
+			return // A paid picture has no text.
+		}
+		key := emoji.Emoticon
+		if from != nil {
+			key = from.Address + " " + key
+		}
+		now[key] = connector.ReactionChanged{
+			ConversationID: conv, ExternalID: strconv.Itoa(id), From: from, Emoji: emoji.Emoticon, At: time.Unix(int64(date), 0),
+		}
+	}
+	for _, x := range r.RecentReactions {
+		peer, isUser := x.PeerID.(*tg.PeerUser)
+		c.mu.Lock()
+		mine := x.My || (isUser && peer.UserID == c.self)
+		c.mu.Unlock()
+		if mine {
+			add(nil, x.Reaction, x.Date)
+		} else if from := c.user(x.PeerID); from != nil {
+			add(from, x.Reaction, x.Date)
+		}
+	}
+	key := conv + "/" + strconv.Itoa(id)
+	c.mu.Lock()
+	before := c.reactions[key]
+	c.mu.Unlock()
+	keys := make([]string, 0, len(now))
+	for k, e := range now {
+		keys = append(keys, k)
+		if !slices.Contains(before, k) {
+			if err := deliver(ctx, sink, e); err != nil {
+				return err
+			}
+		}
+	}
+	for _, k := range before {
+		if _, stays := now[k]; stays {
+			continue
+		}
+		e := connector.ReactionChanged{ConversationID: conv, ExternalID: strconv.Itoa(id), Emoji: k, Removed: true, At: time.Now()}
+		if address, emoji, ok := strings.Cut(k, " "); ok {
+			e.From, e.Emoji = &connector.Contact{Address: address}, emoji
+		}
+		if err := deliver(ctx, sink, e); err != nil {
+			return err
+		}
+	}
+	c.mu.Lock()
+	c.reactions[key] = keys
+	c.mu.Unlock()
+	return nil
+}
+
+// deliver repeats the event until the hub accepts it.
+func deliver(ctx context.Context, sink connector.Sink, e connector.Event) error {
+	for wait := 50 * time.Millisecond; sink(ctx, e) != nil; wait = min(2*wait, 10*time.Second) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+	return nil
+}

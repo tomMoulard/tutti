@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Linking, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
-import { type Account, AccountState, ChangeKind } from "./gen/tutti/v1/tutti_pb";
+import { type Account, AccountState, ChangeKind, LoginStep } from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, Field, Net, Row, Section, T } from "./ui";
 
 /** The login of each network. */
@@ -95,7 +95,8 @@ function AccountRow(props: { account: Account }) {
         )}
       </View>
       <ErrorText text={error || a.error} />
-      {form && <EmailForm address={a.address} onClose={() => setForm(false)} />}
+      {form && a.network === "telegram" && <TelegramForm onClose={() => setForm(false)} />}
+      {form && a.network === "email" && <EmailForm address={a.address} onClose={() => setForm(false)} />}
     </View>
   );
 }
@@ -189,6 +190,95 @@ function EmailForm(props: { address: string; onClose: () => void }) {
         />
         <Button kind="quiet" label="Cancel" onPress={props.onClose} />
         {!servers && <Button kind="quiet" label="Enter the servers" onPress={() => setServers(true)} />}
+      </Row>
+      <ErrorText text={error} />
+    </View>
+  );
+}
+
+/** Telegram sends a code to your other devices. The second password is optional there. */
+function TelegramForm(props: { onClose: () => void }) {
+  const [apiId, setApiId] = useState("");
+  const [apiHash, setApiHash] = useState("");
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [step, setStep] = useState<LoginStep>();
+  const { run, error, busy } = useAction();
+  const connect = () =>
+    void run(async () => {
+      const { next } = await api.connectAccount({
+        login: {
+          case: "telegram",
+          value: {
+            apiId: Number(apiId),
+            apiHash: apiHash.trim(),
+            phone: phone.trim(),
+            code: step === undefined ? "" : code.trim(),
+            password,
+          },
+        },
+      });
+      if (next === LoginStep.UNSPECIFIED) props.onClose();
+      else setStep(next);
+    });
+  const ready =
+    step === undefined
+      ? Number(apiId) > 0 && apiHash.trim() && phone.trim()
+      : step === LoginStep.CODE
+        ? code.trim()
+        : password;
+  return (
+    <View style={{ gap: 12 }}>
+      {step === undefined && (
+        <>
+          <T size={13} muted>
+            Telegram gives a free API ID to each person. Create an application on its page, then copy the two
+            values here.
+          </T>
+          <Row>
+            <Button
+              label="Open my.telegram.org"
+              onPress={() => void Linking.openURL("https://my.telegram.org/apps")}
+            />
+          </Row>
+          <Field label="API ID" inputMode="numeric" value={apiId} onChangeText={setApiId} />
+          <Field label="API hash" autoCapitalize="none" value={apiHash} onChangeText={setApiHash} />
+          <Field
+            label="Phone number"
+            placeholder="+33 6 12 34 56 78"
+            inputMode="tel"
+            value={phone}
+            onChangeText={setPhone}
+          />
+        </>
+      )}
+      {step === LoginStep.CODE && (
+        <>
+          <T>Telegram sent a code to your other devices. Enter it here.</T>
+          <Field label="Code" autoFocus inputMode="numeric" value={code} onChangeText={setCode} />
+        </>
+      )}
+      {step === LoginStep.PASSWORD && (
+        <>
+          <T>Your Telegram account has a second password.</T>
+          <Field
+            label="Telegram password"
+            autoFocus
+            secureTextEntry
+            value={password}
+            onChangeText={setPassword}
+          />
+        </>
+      )}
+      <Row>
+        <Button
+          kind="solid"
+          label={busy ? "Connecting" : step === undefined ? "Send the code" : "Continue"}
+          disabled={busy || !ready}
+          onPress={connect}
+        />
+        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
       </Row>
       <ErrorText text={error} />
     </View>

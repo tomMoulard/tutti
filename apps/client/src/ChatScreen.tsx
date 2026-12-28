@@ -1,41 +1,34 @@
 import { type ReactNode, useState } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Linking, ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
 import { useActions } from "./actions";
 import { api, useAction, useLive } from "./api";
-import { Composer, type Quoted } from "./Composer";
+import { ChatOptionsSheet } from "./ChatOptions";
+import { Composer, type Put } from "./Composer";
+import { ForwardSheet } from "./Forward";
 import {
+  AssistantLevel,
   type CallOption,
   CallState,
   ChangeKind,
   type Chat,
   type Message,
   type Network,
+  type Team,
   TeamMode,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Analysis, Archive, Hide, type Icon, More, Person, Phone, Pin, Tag, Workflow } from "./icons";
+import { Analysis, More, Person, Phone, Tag, Workflow } from "./icons";
 import { MessageList } from "./Messages";
 import { PersonPage } from "./PersonPage";
-import { chatKey, toggleFlag } from "./prefs";
+import { chatKey, toggleFlag, usePrefs } from "./prefs";
+import { useMarkRead } from "./read";
+import { ThreadPanel } from "./Threads";
 import { useTheme } from "./theme";
-import {
-  Button,
-  Card,
-  Chip,
-  ErrorText,
-  Header,
-  IconButton,
-  ListRow,
-  Net,
-  type Press,
-  Row,
-  Sheet,
-  T,
-} from "./ui";
+import { Button, Card, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, Sheet, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
 
-type Common = { networks: Network[]; chat?: Chat; onBack?: () => void };
+type Common = { networks: Network[]; chat?: Chat; focus?: Focus; onBack?: () => void };
 
 function toggle(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
@@ -66,42 +59,19 @@ function Problem(props: { text?: string }) {
   ) : null;
 }
 
-/** Pin, archive, and hide, as three large buttons. */
-function FlagTiles(props: { chat?: Chat }) {
+/** What to show first in a chat: one message, or one thread. */
+export type Focus = { messageId?: string; threadId?: string };
+
+/** The thread is beside the chat, or in its place on a small screen. */
+function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
   const t = useTheme();
-  const { run, error } = useAction();
-  const { chat } = props;
-  if (!chat) return null;
-  const f = chat.flags;
-  const tile = (Icon: Icon, label: string, flag: "pinned" | "archived" | "hidden") => (
-    <Pressable
-      role="button"
-      aria-label={label}
-      onPress={() => void run(() => toggleFlag(chat, flag))}
-      style={({ pressed, hovered }: Press) => ({
-        flex: 1,
-        minHeight: 72,
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        borderRadius: 14,
-        backgroundColor: pressed ? t.pressed : hovered ? t.selected : t.soft,
-      })}
-    >
-      <Icon color={t.ink} />
-      <T size={13} weight="medium">
-        {label}
-      </T>
-    </Pressable>
-  );
+  const both = useWindowDimensions().width >= 1180;
+  if (!props.panel) return props.children;
+  if (!both) return props.panel;
   return (
-    <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        {tile(Pin, f?.pinned ? "Unpin" : "Pin", "pinned")}
-        {tile(Archive, f?.archived ? "Unarchive" : "Archive", "archived")}
-        {tile(Hide, f?.hidden ? "Do not hide" : "Hide", "hidden")}
-      </View>
-      <ErrorText text={error} />
+    <View style={{ flex: 1, flexDirection: "row" }}>
+      <View style={{ flex: 1, minWidth: 0 }}>{props.children}</View>
+      <View style={{ width: 400, borderLeftWidth: 1, borderColor: t.line }}>{props.panel}</View>
     </View>
   );
 }
@@ -111,6 +81,7 @@ function flagActions(chat: Chat | undefined, run: (f: () => Promise<unknown>) =>
   if (!chat) return [];
   return [
     { id: "pin", run: () => void run(() => toggleFlag(chat, "pinned")) },
+    { id: "mute", run: () => void run(() => toggleFlag(chat, "muted")) },
     { id: "archive", run: () => void run(() => toggleFlag(chat, "archived")) },
     { id: "hide", run: () => void run(() => toggleFlag(chat, "hidden")) },
   ];
@@ -141,7 +112,16 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
   // The filter buttons stay on the screen while a filter loads.
   const [known, setKnown] = useState({ networks: mine, person: data?.person });
   if (data && data.person !== known.person) setKnown({ networks: mine, person: data.person });
-  const [quote, setQuote] = useState<Quoted>();
+  const [put, setPut] = useState<Put>();
+  const [forward, setForward] = useState<Message>();
+  const [thread, setThread] = useState(props.focus?.threadId);
+  const network = (id: string) => props.networks.find((n) => n.id === id);
+  // A filter hides messages, and a hidden message must stay unread.
+  useMarkRead({ case: "personId", value: personId }, filterKey === "/" ? data?.messages : undefined);
+  const reply = (m: Message) => {
+    if (network(m.network)?.hasThreads) setThread(m.threadId || m.id);
+    else setPut({ reply: { to: m, target: m.network } });
+  };
   const clear = () => {
     setNetworks([]);
     setTopicId("");
@@ -180,7 +160,18 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
     return <WorkflowsPage only={`personId/${personId}`} onBack={() => setPage(undefined)} />;
   }
   return (
-    <View style={{ flex: 1 }}>
+    <WithThread
+      panel={
+        thread && (
+          <ThreadPanel
+            key={thread}
+            messageId={thread}
+            networks={props.networks}
+            onClose={() => setThread(undefined)}
+          />
+        )
+      }
+    >
       <Header
         title={name}
         onBack={props.onBack}
@@ -236,7 +227,15 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
             onMore={() => setLimit(limit + 400)}
             networks={props.networks}
             topics={topics}
-            onQuote={(text) => setQuote({ text })}
+            jump={props.focus?.messageId}
+            canReact={(m) => Boolean(network(m.network)?.canReact)}
+            onReply={reply}
+            onForward={setForward}
+            onThread={setThread}
+            onUndo={(message) => setPut({ undo: { message, target: message.network } })}
+            others={(m) =>
+              mine.filter((n) => n.id !== m.network && (n.canSendFiles || !m.attachments.length))
+            }
           />
         )}
       </View>
@@ -248,11 +247,25 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
           label: n.label,
           network: n.id,
           detail: address(n.id),
+          files: n.canSendFiles,
         }))}
         defaultTarget={data?.defaultNetwork}
         filterKey={filterKey}
-        quote={quote}
+        put={put}
         onSend={({ target, ...m }) => api.sendMessage({ personId, network: target, topicId, ...m })}
+        onDraft={
+          data && data.assistant > AssistantLevel.OFF
+            ? async (target, draft, change) =>
+                (
+                  await api.draftReply({
+                    target: { case: "personId", value: personId },
+                    network: target,
+                    draft,
+                    change,
+                  })
+                ).body
+            : undefined
+        }
       />
       {sheet === "call" && data && (
         <Sheet title={`Call ${name}`} onClose={() => setSheet(undefined)}>
@@ -281,14 +294,18 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
         </Sheet>
       )}
       {sheet === "more" && (
-        <Sheet title={name} onClose={() => setSheet(undefined)}>
-          <FlagTiles chat={props.chat} />
+        <ChatOptionsSheet
+          title={name}
+          chat={props.chat}
+          networks={props.networks}
+          onClose={() => setSheet(undefined)}
+        >
           <Card>
             <ListRow opens icon={Person} title="Person and topics" onPress={() => openPage("person")} />
             <ListRow opens icon={Analysis} title="Analyze with AI" onPress={() => setSheet("analyze")} />
             <ListRow opens icon={Workflow} title="Workflows" onPress={() => openPage("workflows")} />
           </Card>
-        </Sheet>
+        </ChatOptionsSheet>
       )}
       {sheet === "analyze" && (
         <AnalyzeSheet
@@ -301,7 +318,10 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
           onClose={() => setSheet(undefined)}
         />
       )}
-    </View>
+      {forward && (
+        <ForwardSheet message={forward} networks={props.networks} onClose={() => setForward(undefined)} />
+      )}
+    </WithThread>
   );
 }
 
@@ -319,8 +339,12 @@ export function TeamChat(props: Common & { teamId: string }) {
   );
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
-  const [quote, setQuote] = useState<Quoted>();
+  const [put, setPut] = useState<Put>();
+  const [forward, setForward] = useState<Message>();
+  const [thread, setThread] = useState(props.focus?.threadId);
+  const { assistantOn } = usePrefs();
   const { run, error: flagError } = useAction();
+  useMarkRead({ case: "teamId", value: teamId }, filterKey === "" ? data?.messages : undefined);
   const openWorkflows = () => {
     setSheet(undefined);
     setWorkflows(true);
@@ -333,6 +357,16 @@ export function TeamChat(props: Common & { teamId: string }) {
     ...flagActions(props.chat, run),
   ]);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
+  // A relay team can do what one of its networks can do.
+  const some = (id: string, can: (n: Network) => boolean) => {
+    const members: Team["members"] = teams.find((x) => x.id === id)?.members ?? [];
+    return props.networks.some((n) => can(n) && members.some((m) => m.network === n.id));
+  };
+  const reply = (m: Message) => {
+    if (some(m.teamId, (n) => n.hasThreads)) setThread(m.threadId || m.id);
+    else setPut({ reply: { to: m, target: m.teamId } });
+  };
+  const level = props.chat?.options?.assistant || (assistantOn ? AssistantLevel.DRAFT : AssistantLevel.OFF);
   const targets = teams.map((x) => {
     const relay = x.mode === TeamMode.RELAY;
     const network = relay ? "" : (x.members[0]?.network ?? "");
@@ -342,6 +376,7 @@ export function TeamChat(props: Common & { teamId: string }) {
       label: `${relay ? "All networks" : label(network)}: ${x.name}`,
       detail: relay ? "Everyone, each on their own network" : `The group ${x.name}`,
       people: relay ? x.members.length : undefined,
+      files: some(x.id, (n) => n.canSendFiles),
     };
   });
   const members = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))].join(", ");
@@ -355,7 +390,18 @@ export function TeamChat(props: Common & { teamId: string }) {
     return <WorkflowsPage only={only} onBack={() => setWorkflows(false)} />;
   }
   return (
-    <View style={{ flex: 1 }}>
+    <WithThread
+      panel={
+        thread && (
+          <ThreadPanel
+            key={thread}
+            messageId={thread}
+            networks={props.networks}
+            onClose={() => setThread(undefined)}
+          />
+        )
+      }
+    >
       <Header title={name} subtitle={members} onBack={props.onBack}>
         <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
       </Header>
@@ -384,7 +430,12 @@ export function TeamChat(props: Common & { teamId: string }) {
             networks={props.networks}
             placeOf={targets.length > 1 ? placeOf : undefined}
             showSender
-            onQuote={(text) => setQuote({ text })}
+            jump={props.focus?.messageId}
+            canReact={(m) => some(m.teamId, (n) => n.canReact)}
+            onReply={reply}
+            onForward={setForward}
+            onThread={setThread}
+            onUndo={(message) => setPut({ undo: { message, target: message.teamId } })}
           />
         )}
       </View>
@@ -394,12 +445,22 @@ export function TeamChat(props: Common & { teamId: string }) {
         targets={targets}
         defaultTarget={data?.defaultTeamId}
         filterKey={filterKey}
-        quote={quote}
+        put={put}
         onSend={({ target, ...m }) => api.sendTeamMessage({ teamId: target, ...m })}
+        onDraft={
+          level > AssistantLevel.OFF
+            ? async (target, draft, change) =>
+                (await api.draftReply({ target: { case: "teamId", value: target }, draft, change })).body
+            : undefined
+        }
       />
       {sheet === "more" && (
-        <Sheet title={name} onClose={() => setSheet(undefined)}>
-          <FlagTiles chat={props.chat} />
+        <ChatOptionsSheet
+          title={name}
+          chat={props.chat}
+          networks={props.networks}
+          onClose={() => setSheet(undefined)}
+        >
           <Card>
             <ListRow opens icon={Analysis} title="Analyze with AI" onPress={() => setSheet("analyze")} />
             <ListRow opens icon={Workflow} title="Workflows" onPress={openWorkflows} />
@@ -410,7 +471,7 @@ export function TeamChat(props: Common & { teamId: string }) {
               other messages stay private.
             </T>
           ))}
-        </Sheet>
+        </ChatOptionsSheet>
       )}
       {sheet === "analyze" && (
         <AnalyzeSheet
@@ -424,6 +485,9 @@ export function TeamChat(props: Common & { teamId: string }) {
           onClose={() => setSheet(undefined)}
         />
       )}
-    </View>
+      {forward && (
+        <ForwardSheet message={forward} networks={props.networks} onClose={() => setForward(undefined)} />
+      )}
+    </WithThread>
   );
 }

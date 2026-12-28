@@ -13,13 +13,13 @@ const groups = [
 ];
 
 /** The common emoji. The keyboard of the device has all the others. */
-export function EmojiMenu(props: { onPick: (emoji: string) => void }) {
+export function EmojiMenu(props: { onPick: (emoji: string) => void; label?: string; size?: number }) {
   const t = useTheme();
   const { ref, anchor, open, close } = useAnchor();
   return (
     <>
       <View ref={ref}>
-        <IconButton label="Emoji" icon={Emoji} onPress={open} />
+        <IconButton label={props.label ?? "Emoji"} size={props.size} icon={Emoji} onPress={open} />
       </View>
       {anchor && (
         <Popover anchor={anchor} label="Emoji" width={8 * 40 + 14} onClose={close}>

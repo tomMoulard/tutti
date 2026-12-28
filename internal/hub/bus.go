@@ -82,3 +82,7 @@ func (h *Hub) Subscribe(ctx context.Context, _ *tuttiv1.SubscribeRequest, stream
 func (b *bus) account() {
 	b.publish(&tuttiv1.SubscribeResponse{Kind: tuttiv1.ChangeKind_CHANGE_KIND_ACCOUNT})
 }
+
+func (b *bus) activity() {
+	b.publish(&tuttiv1.SubscribeResponse{Kind: tuttiv1.ChangeKind_CHANGE_KIND_ACTIVITY})
+}

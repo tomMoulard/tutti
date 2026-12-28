@@ -84,10 +84,11 @@ func (h *Hub) setCallState(ctx context.Context, id string, state core.CallState,
 	n, err := h.q.SetCallState(ctx, db.SetCallStateParams{
 		State: string(state), Error: message, At: orNow(at), OwnerID: ownerID, ID: id, FromStates: core.StatesBefore(state),
 	})
-	if err == nil && n > 0 {
-		h.callChanged(id)
+	if err != nil || n == 0 {
+		return err
 	}
-	return err
+	h.callChanged(id)
+	return h.noteMissedCall(ctx, id)
 }
 
 // AnswerCall implements the API. The state changes when the network confirms.
@@ -120,6 +121,8 @@ func (h *Hub) EndCall(ctx context.Context, r *tuttiv1.EndCallRequest) (*tuttiv1.
 	if err != nil {
 		return nil, err
 	}
+	h.declined.Store(call.ID, true) // The user saw the call, so it is not a missed call.
+	defer h.declined.Delete(call.ID)
 	endErr := c.EndCall(ctx, call.ID)
 	if err := h.setCallState(ctx, call.ID, core.Ended, "", time.Now()); err != nil {
 		return nil, errors.Join(endErr, err)

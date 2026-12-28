@@ -8,13 +8,14 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Pin and archive a chat | Done |
 | Compact lists, hidden message previews | Done |
 | Hidden chats with a passphrase and auto-lock | Done |
-| Hidden chats with Face ID or fingerprint | Milestone 4, with the phone apps |
-| Notifications, sounds, mute a chat | Milestone 4, with push notifications |
+| Hidden chats with a face, a fingerprint, or a PIN | Done in the browser, with a passkey. The phone apps come in milestone 4. |
+| Notifications, sounds, quiet hours, mute a chat | Done while Tutti is open. Push notifications come in milestone 4. |
+| Photos, files, voice messages, reactions, replies | Done, on each network that has them |
 | Read receipts, last seen, online status | With each connector, from milestone 2 |
 | Disappearing messages, blocked people | With each connector, from milestone 2 |
 | Profile photo, name, and status text | With each connector, from milestone 2 |
 | Linked devices and login | When the hub leaves this computer |
-| Media download, storage use | With attachments, milestone 2 |
+| Automatic media download, storage use | Not planned yet. Tutti downloads a file when you open it. |
 | Wallpaper, starred messages, chat export, language | Not planned yet |
 
 ## More than WhatsApp
@@ -26,7 +27,14 @@ Tutti also has these options for people who use it all day:
 | Quick access: find a person or an action from the keyboard | `mod+k` |
 | A shortcut for each action, which the user can change | See the Shortcuts page |
 | Swipe right and left on a chat | Pin, archive |
-| Swipe right and double tap on a message | Quote, copy |
+| Swipe right and double tap on a message | Reply, copy |
+| Undo send: hold each message for a time | Off |
+| Sections with a name in the chat list | None |
+| A banner and a sound for each kind of event | See the Notifications page |
+| Words that always tell you | None |
+| Different values for one network: undo send, quiet hours, assistant, language of the answers | Same as everywhere |
+| Different values for one person: network of the reply, assistant, always tell me | Same as everywhere |
+| What the assistant can do: off, draft, ask me, on its own | Off |
 | Swipe on the message field to change the network | Off |
 | All the options as text, to edit or to copy to another computer | Advanced page |
 

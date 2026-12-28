@@ -25,9 +25,9 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `proto/tutti/v1/tutti.proto` | The public API. Start here for a new feature. |
 | `proto/tutti/v1/fake.proto` | The control of the simulated networks. |
 | `internal/core/` | The product rules. Pure functions, no I/O. |
-| `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP. |
+| `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP, `telegram/` is the user API of Telegram. |
 | `internal/store/` | The migrations, the queries, and the generated `db/` package. |
-| `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), teams, calls, LLM, workflows, lock. |
+| `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, LLM, workflows, assistant, lock. |
 | `internal/hubtest/` | Starts a complete hub for a Go test. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
 | `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `icons.tsx` the icons. |
@@ -40,12 +40,12 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 1. Never send a message on a network that the user did not select. A failed message stays failed until the user tries again.
 2. Never show or forward a private message in a team. In a direct conversation, only a message with the team tag goes to the team.
 3. Send each delivery one time at most. If the result is unknown, mark it as failed and let the user decide.
-4. Give the LLM only the messages of the active filter, or of the network of the workflow.
+4. Give the LLM only the messages of the active filter, or of the network of the workflow. The assistant reads a chat only where its level is not off, and never a hidden chat.
 5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
 6. Do not import AGPL code in this module. Bridges run as separate processes.
 7. In the client, yellow always means "the next message goes here", and red always means an error or a deletion. Use no other color. A network is an icon.
 
-The linter enforces the import rules. The tests in `internal/hub/hub_test.go` enforce the rules 1 to 5.
+The linter enforces the import rules. The tests in `internal/hub/` enforce the rules 1 to 5.
 
 ## How to add a feature
 

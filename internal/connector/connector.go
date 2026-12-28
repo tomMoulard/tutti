@@ -21,6 +21,30 @@ var ErrLogin = errors.New("the network refused the login")
 type Capabilities struct {
 	Groups bool // CreateGroup works.
 	Calls  bool // PlaceCall, AnswerCall, and EndCall work.
+	Files  bool // Send carries files.
+	// OneFile tells that a message carries one file at most.
+	OneFile bool
+	// Reactions tells that React works.
+	Reactions bool
+	// OneReaction tells that a new reaction replaces the last one.
+	OneReaction bool
+	// Replies tells that the network links a message with its question.
+	Replies bool
+	// Threads tells that the replies to a message are apart from the chat.
+	Threads bool
+}
+
+// File is a file of a message.
+type File struct {
+	Name      string
+	MediaType string
+	Size      int64
+	// Voice is true for a recording from a microphone.
+	Voice    bool
+	Duration time.Duration
+	// Data is nil when Remote tells how to download the file.
+	Data   []byte
+	Remote string
 }
 
 // Contact is a person as the network describes them.
@@ -38,6 +62,15 @@ type Outgoing struct {
 	Ref            string
 	ConversationID string
 	Body           string
+	// ReplyTo is the external ID of the message to answer, or empty.
+	ReplyTo string
+	Files   []File
+}
+
+// Reaction is a change of the reaction of the owner.
+type Reaction struct {
+	ConversationID, ExternalID, Emoji string
+	Remove                            bool
 }
 
 // Connector connects Tutti to one network, for one login. All methods are safe
@@ -60,6 +93,12 @@ type Connector interface {
 	// message is not sent, or its state is unknown.
 	Send(ctx context.Context, m Outgoing) (string, error)
 
+	// React adds or removes a reaction. The network can echo it as an event.
+	React(ctx context.Context, r Reaction) error
+
+	// Download returns the content of a file, from its Remote field.
+	Download(ctx context.Context, remote string) ([]byte, error)
+
 	// CreateGroup returns the ID of the new conversation.
 	CreateGroup(ctx context.Context, title string, addresses []string) (string, error)
 
@@ -73,8 +112,8 @@ type Connector interface {
 // Sink receives the events of a connector.
 type Sink func(ctx context.Context, e Event) error
 
-// Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted, CallReceived,
-// or CallChanged.
+// Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted,
+// ReactionChanged, CallReceived, or CallChanged.
 type Event interface{ event() }
 
 // Connected tells that the login succeeded.
@@ -100,6 +139,25 @@ type MessageReceived struct {
 	Ref        string
 	Body       string
 	At         time.Time
+	// ReplyTo is the external ID of the question, or empty.
+	ReplyTo string
+	// InChat is true when the network shows a reply also outside of its thread.
+	InChat bool
+	// ForwardedFrom is the name of the first author of a forwarded message.
+	ForwardedFrom string
+	Files         []File
+	// Seen is true when the owner read the message in a different app.
+	Seen bool
+}
+
+// ReactionChanged is a new reaction, or a reaction that a person removed.
+type ReactionChanged struct {
+	ConversationID, ExternalID string
+	// From is nil when the owner reacted in the native app.
+	From    *Contact
+	Emoji   string
+	Removed bool
+	At      time.Time
 }
 
 // MessageEdited replaces the text of a message.
@@ -133,5 +191,6 @@ func (Connected) event()       {}
 func (MessageReceived) event() {}
 func (MessageEdited) event()   {}
 func (MessageDeleted) event()  {}
+func (ReactionChanged) event() {}
 func (CallReceived) event()    {}
 func (CallChanged) event()     {}

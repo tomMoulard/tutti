@@ -3,7 +3,9 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,10 +26,24 @@ const maxLateness = time.Hour
 
 const maxBody = 64 << 10
 
+// outgoing is what the user wrote.
+type outgoing struct {
+	body    string
+	topicID string
+	files   []string // The IDs of uploads.
+	replyTo string
+	inChat  bool // Shows a reply also outside of its thread.
+	// forwardedFrom is the author of a copied message, when the user names it.
+	forwardedFrom string
+}
+
 // draft is a message that is ready to go in the queue.
 type draft struct {
 	msg        db.CreateMessageParams
+	files      []string
 	deliveries []draftDelivery
+	// hold is the time to undo the send.
+	hold time.Duration
 }
 
 type draftDelivery struct {
@@ -46,14 +62,102 @@ func checkBody(body string) error {
 	return nil
 }
 
-func (h *Hub) draftToPerson(ctx context.Context, personID, network, body, topicID string) (draft, error) {
+func (o outgoing) check() error {
+	if len(o.files) > maxFiles {
+		return invalid("a message can have %d files", maxFiles)
+	}
+	if len(o.files) > 0 && len(o.body) <= maxBody {
+		return nil // A file needs no text.
+	}
+	return checkBody(o.body)
+}
+
+// envelope is what changes the text of a message on its way to a network.
+type envelope struct {
+	tag           string // Set for a team.
+	sender        string
+	forwardedFrom string
+	question      string
+	files         []string
+}
+
+// wire returns the text for one conversation. A network that cannot show a
+// question or a file gets them as text.
+func (e envelope) wire(caps connector.Capabilities, isGroup bool, body string) string {
+	body = core.ForwardBody(e.forwardedFrom, body)
+	if len(e.files) > 0 && !caps.Files {
+		body = core.FilesNote(body, e.files)
+	}
+	if e.question != "" && !caps.Replies {
+		body = core.QuoteBody(e.question, body)
+	}
+	if e.tag == "" {
+		return body
+	}
+	return core.RelayBody(e.tag, isGroup, e.sender, body)
+}
+
+// prepare fills the parts of a draft that a person and a team have in common.
+// inChat tells if the question is in the same chat.
+func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, inChat func(*tuttiv1.Message, string) error) (envelope, error) {
+	e := envelope{forwardedFrom: o.forwardedFrom}
+	if len(o.files) > 0 {
+		uploads, err := h.q.ListUploads(ctx, db.ListUploadsParams{OwnerID: ownerID, Ids: o.files})
+		if err != nil {
+			return e, err
+		}
+		if len(uploads) != len(o.files) {
+			return e, invalid("a file is missing: add it again")
+		}
+		for _, u := range uploads {
+			e.files = append(e.files, u.Name)
+		}
+		d.files = o.files
+	}
+	d.msg.ForwardedFrom = o.forwardedFrom
+	if o.replyTo == "" {
+		return e, nil
+	}
+	question, err := h.visibleMessage(ctx, o.replyTo)
+	if err != nil {
+		return e, err
+	}
+	if err := inChat(question.Message, question.personID); err != nil {
+		return e, err
+	}
+	d.msg.ReplyToID, d.msg.AlsoInChat = &o.replyTo, o.inChat
+	d.msg.ThreadID = threadOf(question.Id, optional(question.ThreadId), threads)
+	e.question = question.Body
+	return e, nil
+}
+
+// threadOf returns the thread of an answer. On a network without threads, an
+// answer shows only its question.
+func threadOf(questionID string, questionThread *string, threads bool) *string {
+	if questionThread != nil {
+		return questionThread
+	}
+	if threads {
+		return &questionID
+	}
+	return nil
+}
+
+func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o outgoing) (draft, error) {
 	var none draft
-	if err := checkBody(body); err != nil {
+	if err := o.check(); err != nil {
 		return none, err
 	}
 	c, err := h.connector(network)
 	if err != nil {
 		return none, err
+	}
+	caps := c.Capabilities()
+	if len(o.files) > 0 && !caps.Files {
+		return none, precondition("%s cannot send files", core.Label(network))
+	}
+	if len(o.files) > 1 && caps.OneFile {
+		return none, precondition("%s sends one file with each message", core.Label(network))
 	}
 	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: personID})
 	if err != nil {
@@ -70,14 +174,21 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network, body, topicI
 	if err != nil {
 		return none, err
 	}
-	d := draft{
-		msg:        db.CreateMessageParams{ID: newID(), OwnerID: ownerID, ConversationID: &conv.ID, Body: body},
-		deliveries: []draftDelivery{{conv.ID, network, body}},
+	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: ownerID, ConversationID: &conv.ID, Body: o.body}}
+	e, err := h.prepare(ctx, &d, o, caps.Threads, func(q *tuttiv1.Message, id string) error {
+		if q.TeamId != "" || id != personID || q.Network != network {
+			return invalid("the answer must be on the same network and in the same chat as the question")
+		}
+		return nil
+	})
+	if err != nil {
+		return none, err
 	}
-	if topicID == "" {
+	d.deliveries = []draftDelivery{{conv.ID, network, e.wire(caps, false, o.body)}}
+	if o.topicID == "" {
 		return d, nil
 	}
-	if _, err := h.q.GetTopic(ctx, db.GetTopicParams{OwnerID: ownerID, ID: topicID}); err != nil {
+	if _, err := h.q.GetTopic(ctx, db.GetTopicParams{OwnerID: ownerID, ID: o.topicID}); err != nil {
 		return none, found(err, "topic")
 	}
 	rules, err := h.q.ListTopicRules(ctx, db.ListTopicRulesParams{OwnerID: ownerID, PersonID: personID})
@@ -85,11 +196,11 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network, body, topicI
 		return none, err
 	}
 	for _, r := range rules {
-		if r.Network == network && r.TopicID == topicID {
+		if r.Network == network && r.TopicID == o.topicID {
 			return d, nil // The rule gives the same topic.
 		}
 	}
-	d.msg.TopicIsManual, d.msg.TopicID = true, &topicID
+	d.msg.TopicIsManual, d.msg.TopicID = true, &o.topicID
 	return d, nil
 }
 
@@ -104,8 +215,8 @@ func (h *Hub) openDirect(ctx context.Context, q *db.Queries, c connector.Connect
 	})
 }
 
-func (h *Hub) draftToTeam(ctx context.Context, teamID, body string) (draft, error) {
-	if err := checkBody(body); err != nil {
+func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft, error) {
+	if err := o.check(); err != nil {
 		return draft{}, err
 	}
 	team, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: ownerID, ID: teamID})
@@ -116,26 +227,50 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID, body string) (draft, erro
 	if err != nil {
 		return draft{}, err
 	}
-	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: ownerID, TeamID: &teamID, Body: body}}
+	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: ownerID, TeamID: &teamID, Body: o.body}}
+	e, err := h.prepare(ctx, &d, o, h.anyThreads(legs), func(q *tuttiv1.Message, _ string) error {
+		if q.TeamId != teamID {
+			return invalid("the answer must be in the same team as the question")
+		}
+		return nil
+	})
+	if err != nil {
+		return draft{}, err
+	}
+	e.tag = team.Tag
 	for _, leg := range legs {
-		if _, err := h.connector(leg.Network); err != nil {
+		c, err := h.connector(leg.Network)
+		if err != nil {
 			return draft{}, err
 		}
-		d.deliveries = append(d.deliveries, draftDelivery{leg.ConversationID, leg.Network, core.RelayBody(team.Tag, leg.IsGroup, "", body)})
+		if len(o.files) > 1 && c.Capabilities().OneFile {
+			return draft{}, precondition("%s sends one file with each message", core.Label(leg.Network))
+		}
+		d.deliveries = append(d.deliveries, draftDelivery{leg.ConversationID, leg.Network, e.wire(c.Capabilities(), leg.IsGroup, o.body)})
 	}
 	return d, nil
+}
+
+// anyThreads tells if one of the networks of a team has threads. All the
+// answers in the team then go in a thread.
+func (h *Hub) anyThreads(legs []db.ListTeamLegsRow) bool {
+	return slices.ContainsFunc(legs, func(l db.ListTeamLegsRow) bool { return h.capabilities(l.Network).Threads })
 }
 
 // queue stores a message and its jobs in one transaction. With the same client
 // ID, it returns the first message and does nothing else.
 func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clientID string, sendAt *timestamppb.Timestamp) (string, error) {
 	d.msg.ClientID, d.msg.SentAt = optional(clientID), time.Now()
-	if sendAt != nil {
+	switch {
+	case sendAt != nil:
 		at, err := checkSendAt(sendAt)
 		if err != nil {
 			return "", err
 		}
 		d.msg.SentAt, d.msg.ScheduledAt = at, &at
+	case d.hold > 0:
+		at := time.Now().Add(d.hold).Truncate(time.Millisecond)
+		d.msg.ScheduledAt, d.msg.Held = &at, true
 	}
 	id, err := q.CreateMessage(ctx, d.msg)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -144,15 +279,34 @@ func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clie
 	if err != nil {
 		return "", err
 	}
+	if len(d.files) > 0 {
+		n, err := q.AttachFiles(ctx, db.AttachFilesParams{MessageID: id, OwnerID: ownerID, Ids: d.files})
+		if err != nil {
+			return "", err
+		}
+		if int(n) != len(d.files) {
+			return "", invalid("a different message has this file: add it again")
+		}
+	}
+	now := d.msg.ScheduledAt == nil
 	for _, delivery := range d.deliveries {
-		if err := h.queueDelivery(ctx, tx, q, id, delivery, sendAt == nil); err != nil {
+		if err := h.queueDelivery(ctx, tx, q, id, delivery, now); err != nil {
 			return "", err
 		}
 	}
-	if sendAt == nil {
+	if now {
 		return id, nil
 	}
-	return id, h.scheduleRelease(ctx, tx, id, d.msg.SentAt)
+	if d.msg.Held {
+		// The queue looks for its jobs only every few seconds. The job stays
+		// for the case that Tutti stops.
+		time.AfterFunc(d.hold+50*time.Millisecond, func() {
+			if err := h.releaseDue(context.WithoutCancel(ctx), id, *d.msg.ScheduledAt); err != nil {
+				slog.Warn("send a held message, the job queue tries again", "error", err)
+			}
+		})
+	}
+	return id, h.scheduleRelease(ctx, tx, id, *d.msg.ScheduledAt)
 }
 
 func checkSendAt(ts *timestamppb.Timestamp) (time.Time, error) {
@@ -207,13 +361,31 @@ func (h *Hub) messageChanged(ctx context.Context, messageID string) {
 	h.bus.chat(target.PersonID, value(target.TeamID))
 }
 
+// holdTime is how long the user can undo a send.
+func (h *Hub) holdTime(ctx context.Context, network string) (time.Duration, error) {
+	s, err := h.options(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := s.UndoSendSeconds
+	if rule := s.NetworkRules[network]; rule != nil && rule.UndoSendSeconds != nil {
+		n = *rule.UndoSendSeconds
+	}
+	return time.Duration(n) * time.Second, nil
+}
+
 // SendMessage implements the API.
 func (h *Hub) SendMessage(ctx context.Context, r *tuttiv1.SendMessageRequest) (*tuttiv1.SendMessageResponse, error) {
 	if err := h.guard(ctx, r.PersonId); err != nil {
 		return nil, err
 	}
-	d, err := h.draftToPerson(ctx, r.PersonId, r.Network, r.Body, r.TopicId)
+	d, err := h.draftToPerson(ctx, r.PersonId, r.Network, outgoing{
+		body: r.Body, topicID: r.TopicId, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat,
+	})
 	if err != nil {
+		return nil, err
+	}
+	if d.hold, err = h.holdTime(ctx, r.Network); err != nil {
 		return nil, err
 	}
 	id, err := h.send(ctx, d, r.ClientId, r.SendAt)
@@ -225,8 +397,13 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 	if err := h.guard(ctx, r.TeamId); err != nil {
 		return nil, err
 	}
-	d, err := h.draftToTeam(ctx, r.TeamId, r.Body)
+	d, err := h.draftToTeam(ctx, r.TeamId, outgoing{
+		body: r.Body, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat,
+	})
 	if err != nil {
+		return nil, err
+	}
+	if d.hold, err = h.holdTime(ctx, ""); err != nil {
 		return nil, err
 	}
 	id, err := h.send(ctx, d, r.ClientId, r.SendAt)
@@ -237,6 +414,16 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 func (h *Hub) RetryDelivery(ctx context.Context, r *tuttiv1.RetryDeliveryRequest) (*tuttiv1.RetryDeliveryResponse, error) {
 	var messageID string
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		failed, err := q.GetFailedDelivery(ctx, db.GetFailedDeliveryParams{OwnerID: ownerID, ID: r.DeliveryId})
+		if err != nil {
+			return found(err, "failed delivery")
+		}
+		if _, err := h.visibleMessage(ctx, failed.MessageID); err != nil {
+			return err
+		}
+		if err := q.DeleteFailedActivity(ctx, db.DeleteFailedActivityParams{OwnerID: ownerID, MessageID: failed.MessageID}); err != nil {
+			return err
+		}
 		row, err := q.RequeueDelivery(ctx, db.RequeueDeliveryParams{OwnerID: ownerID, ID: r.DeliveryId})
 		if err != nil {
 			return found(err, "failed delivery")
@@ -248,7 +435,143 @@ func (h *Hub) RetryDelivery(ctx context.Context, r *tuttiv1.RetryDeliveryRequest
 		return nil, err
 	}
 	h.messageChanged(ctx, messageID)
+	h.bus.activity()
 	return &tuttiv1.RetryDeliveryResponse{}, nil
+}
+
+// ResendDelivery implements the API. It is the only way to send a message on a
+// different network, and only the user can ask for it.
+func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryRequest) (*tuttiv1.ResendDeliveryResponse, error) {
+	var id string
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		failed, err := q.GetFailedDelivery(ctx, db.GetFailedDeliveryParams{OwnerID: ownerID, ID: r.DeliveryId})
+		if err != nil {
+			return found(err, "failed delivery")
+		}
+		if failed.TeamID != nil {
+			return precondition("a message of a team stays on the networks of the team")
+		}
+		old, err := h.visibleMessage(ctx, failed.MessageID)
+		if err != nil {
+			return err
+		}
+		o := outgoing{body: failed.Body, forwardedFrom: failed.ForwardedFrom}
+		if failed.TopicIsManual {
+			o.topicID = value(failed.TopicID)
+		}
+		if len(old.Attachments) > 0 && !h.capabilities(r.Network).Files {
+			return precondition("%s cannot send files", core.Label(r.Network))
+		}
+		d, err := h.draftToPerson(ctx, old.personID, r.Network, o)
+		if err != nil {
+			return err
+		}
+		if d.files, err = q.DetachFiles(ctx, db.DetachFilesParams{OwnerID: ownerID, MessageID: old.Id}); err != nil {
+			return err
+		}
+		if err := dropMessage(ctx, q, old.Id); err != nil {
+			return err
+		}
+		id, err = h.queue(ctx, tx, q, d, "", nil)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.messageChanged(ctx, id)
+	h.bus.activity()
+	return &tuttiv1.ResendDeliveryResponse{MessageId: id}, nil
+}
+
+func dropMessage(ctx context.Context, q *db.Queries, id string) error {
+	if err := q.DropDeliveries(ctx, id); err != nil {
+		return err
+	}
+	return q.DropMessage(ctx, id)
+}
+
+// ForwardMessage implements the API.
+func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageRequest) (*tuttiv1.ForwardMessageResponse, error) {
+	if len(r.Targets) == 0 || len(r.Targets) > 20 {
+		return nil, invalid("select 1 to 20 chats")
+	}
+	source, err := h.visibleMessage(ctx, r.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	if source.Deleted || source.Notice {
+		return nil, precondition("this message has no text to forward")
+	}
+	author := ""
+	if r.SayAuthor {
+		if author = source.SenderName; source.FromMe {
+			author = h.ownerName
+		}
+	}
+	type item struct {
+		draft    draft
+		clientID string
+	}
+	var items []item
+	for i, t := range r.Targets {
+		if err := h.guard(ctx, t.PersonId, t.TeamId); err != nil {
+			return nil, err
+		}
+		write := func(o outgoing) (d draft, err error) {
+			if t.TeamId != "" {
+				d, err = h.draftToTeam(ctx, t.TeamId, o)
+			} else {
+				d, err = h.draftToPerson(ctx, t.PersonId, t.Network, o)
+			}
+			if err == nil {
+				d.hold, err = h.holdTime(ctx, t.Network)
+			}
+			return d, err
+		}
+		if len(source.Attachments) > 0 && t.TeamId == "" && !h.capabilities(t.Network).Files {
+			return nil, precondition("%s cannot send files", core.Label(t.Network))
+		}
+		files, err := h.copyFiles(ctx, source.Attachments)
+		if err != nil {
+			return nil, err
+		}
+		d, err := write(outgoing{body: source.Body, forwardedFrom: author, files: files})
+		if err != nil {
+			return nil, err
+		}
+		id := ""
+		if r.ClientId != "" {
+			id = fmt.Sprintf("%s/%d", r.ClientId, i)
+		}
+		items = append(items, item{d, id})
+		if strings.TrimSpace(r.Comment) == "" {
+			continue
+		}
+		if d, err = write(outgoing{body: r.Comment}); err != nil {
+			return nil, err
+		}
+		if id != "" {
+			id += "/comment"
+		}
+		items = append(items, item{d, id})
+	}
+	// All the messages leave, or none.
+	ids := make([]string, len(items))
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		for i, x := range items {
+			if ids[i], err = h.queue(ctx, tx, q, x.draft, x.clientID, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		h.messageChanged(ctx, id)
+	}
+	return &tuttiv1.ForwardMessageResponse{}, nil
 }
 
 func sendQueue(network string) string { return "send_" + network }
@@ -279,8 +602,11 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	c, err := h.connector(d.Network)
 	if err == nil {
 		var externalID string
-		externalID, err = c.Send(ctx, connector.Outgoing{Ref: id, ConversationID: d.ConversationExternalID, Body: d.Body})
-		result.ExternalID = optional(externalID)
+		out := connector.Outgoing{Ref: id, ConversationID: d.ConversationExternalID, Body: d.Body}
+		if err = h.addToOutgoing(ctx, &out, d, c.Capabilities()); err == nil {
+			externalID, err = c.Send(ctx, out)
+			result.ExternalID = optional(externalID)
+		}
 	}
 	if err != nil {
 		result.Status, result.Error, result.ExternalID = "failed", err.Error(), nil
@@ -290,7 +616,40 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 		return err
 	}
 	h.messageChanged(ctx, d.MessageID)
+	if result.Status == "failed" {
+		h.noteFailed(ctx, d.MessageID)
+	}
 	return nil
+}
+
+// addToOutgoing adds the files and the question of a message.
+func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow, caps connector.Capabilities) error {
+	if caps.Files {
+		files, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: ownerID, MessageIds: []string{d.MessageID}})
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			data, err := h.fileData(ctx, f.ID)
+			if err != nil {
+				return fmt.Errorf("the file %s: %w", f.Name, err)
+			}
+			out.Files = append(out.Files, connector.File{
+				Name: f.Name, MediaType: f.MediaType, Size: int64(len(data)), Voice: f.Voice,
+				Duration: time.Duration(f.DurationMs) * time.Millisecond, Data: data,
+			})
+		}
+	}
+	if d.ReplyToID == nil || !caps.Replies {
+		return nil
+	}
+	places, err := h.q.ListExternalIDs(ctx, db.ListExternalIDsParams{OwnerID: ownerID, ID: *d.ReplyToID})
+	for _, p := range places {
+		if p.ConversationID == d.ConversationID {
+			out.ReplyTo = value(p.ExternalID)
+		}
+	}
+	return err
 }
 
 // releaseArgs holds the planned time. If the time in the database is different,
@@ -317,22 +676,32 @@ func (w *releaseWorker) Work(ctx context.Context, job *river.Job[releaseArgs]) e
 	if wait := time.Until(job.Args.At); wait > 0 {
 		return river.JobSnooze(wait)
 	}
-	released := false
-	err := w.hub.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		m, err := q.LockScheduled(ctx, job.Args.MessageID)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !m.ScheduledAt.Equal(job.Args.At)) {
+	return w.hub.releaseDue(ctx, job.Args.MessageID, job.Args.At)
+}
+
+// releaseDue sends a message, if its time did not change. The second call for
+// the same message has no effect.
+func (h *Hub) releaseDue(ctx context.Context, id string, at time.Time) error {
+	released, late := false, time.Since(at) > maxLateness
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		m, err := q.LockScheduled(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !m.ScheduledAt.Equal(at)) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
 		released = true
-		return w.hub.release(ctx, tx, q, m, time.Since(job.Args.At) > maxLateness)
+		return h.release(ctx, tx, q, m, late)
 	})
-	if err == nil && released {
-		w.hub.messageChanged(ctx, job.Args.MessageID)
+	if err != nil || !released {
+		return err
 	}
-	return err
+	h.messageChanged(ctx, id)
+	if late {
+		h.noteFailed(ctx, id)
+	}
+	return nil
 }
 
 func (h *Hub) release(ctx context.Context, tx pgx.Tx, q *db.Queries, m db.Message, tooLate bool) error {
@@ -358,9 +727,9 @@ func (h *Hub) release(ctx context.Context, tx pgx.Tx, q *db.Queries, m db.Messag
 
 // changeScheduled runs fn on a message that still waits.
 func (h *Hub) changeScheduled(ctx context.Context, id string, fn func(tx pgx.Tx, q *db.Queries, m db.Message) error) error {
-	target, err := h.q.GetMessageTarget(ctx, db.GetMessageTargetParams{OwnerID: ownerID, ID: id})
+	target, err := h.visibleMessage(ctx, id)
 	if err != nil {
-		return found(err, "message")
+		return err
 	}
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		m, err := q.LockScheduled(ctx, id)
@@ -370,7 +739,7 @@ func (h *Hub) changeScheduled(ctx context.Context, id string, fn func(tx pgx.Tx,
 		return fn(tx, q, m)
 	})
 	if err == nil {
-		h.bus.chat(target.PersonID, value(target.TeamID))
+		h.bus.chat(target.personID, target.TeamId)
 	}
 	return err
 }
@@ -413,17 +782,25 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 	if err != nil {
 		return err
 	}
-	var team db.Team
+	var e envelope
 	if m.TeamID != nil {
-		if team, err = q.GetTeam(ctx, db.GetTeamParams{OwnerID: ownerID, ID: *m.TeamID}); err != nil {
+		team, err := q.GetTeam(ctx, db.GetTeamParams{OwnerID: ownerID, ID: *m.TeamID})
+		if err != nil {
 			return err
 		}
+		e.tag = team.Tag
+	}
+	e.forwardedFrom = m.ForwardedFrom
+	loaded, err := h.loadMessages(ctx, []string{m.ID})
+	if err != nil {
+		return err
+	}
+	e.question = loaded[0].ReplyTo.GetBody()
+	for _, f := range loaded[0].Attachments {
+		e.files = append(e.files, f.Name)
 	}
 	for _, d := range deliveries {
-		body := m.Body
-		if m.TeamID != nil {
-			body = core.RelayBody(team.Tag, d.IsGroup, "", body)
-		}
+		body := e.wire(h.capabilities(d.Network), d.IsGroup, m.Body)
 		if err := q.SetDeliveryBody(ctx, db.SetDeliveryBodyParams{ID: d.ID, Body: body}); err != nil {
 			return err
 		}
@@ -434,10 +811,11 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 // CancelScheduled implements the API.
 func (h *Hub) CancelScheduled(ctx context.Context, r *tuttiv1.CancelScheduledRequest) (*tuttiv1.CancelScheduledResponse, error) {
 	err := h.changeScheduled(ctx, r.MessageId, func(_ pgx.Tx, q *db.Queries, m db.Message) error {
-		if err := q.DropDeliveries(ctx, m.ID); err != nil {
+		// The files are uploads again, so that the user can send them later.
+		if _, err := q.DetachFiles(ctx, db.DetachFilesParams{OwnerID: ownerID, MessageID: m.ID}); err != nil {
 			return err
 		}
-		return q.DropMessage(ctx, m.ID)
+		return dropMessage(ctx, q, m.ID)
 	})
 	return &tuttiv1.CancelScheduledResponse{}, err
 }

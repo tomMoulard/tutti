@@ -36,6 +36,8 @@ func (h *Hub) ingest(ctx context.Context, network string, e connector.Event) err
 			})
 			return row.TeamID, err
 		})
+	case connector.ReactionChanged:
+		return h.ingestReaction(ctx, network, e)
 	case connector.CallReceived:
 		return h.ingestCall(ctx, network, e)
 	case connector.CallChanged:
@@ -52,6 +54,7 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 	}
 	var personID, teamID string
 	var isNew bool
+	var news *news
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		conv, peer, err := h.findConversation(ctx, q, network, e.Conversation)
 		if err != nil {
@@ -89,6 +92,7 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 				}
 			}
 			msg.SenderIdentityID, senderName = &sender.ID, sender.DisplayName
+			msg.Unread = !e.Seen
 		}
 		team, body, err := h.findTeam(ctx, q, conv, e)
 		if err != nil {
@@ -99,6 +103,11 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 		} else {
 			personID = peer.PersonID
 		}
+		msg.ForwardedFrom = e.ForwardedFrom
+		question, err := h.linkAnswer(ctx, q, &msg, network, e)
+		if err != nil {
+			return err
+		}
 		_, err = q.CreateMessage(ctx, msg)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // The event is a repetition.
@@ -107,28 +116,132 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 			return err
 		}
 		isNew = true
+		names := make([]string, len(e.Files))
+		for i, f := range e.Files {
+			names[i] = f.Name
+			if _, err := saveFile(ctx, q, &msg.ID, f); err != nil {
+				return err
+			}
+		}
+		if e.Sender == nil {
+			// The owner answered in the native app, so the owner read the rest.
+			read, err := q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: ownerID, ConversationID: &conv.ID, SentAt: e.At})
+			if err != nil {
+				return err
+			}
+			if err := q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: ownerID, MessageIds: list(read)}); err != nil {
+				return err
+			}
+		} else if !e.Seen {
+			if news, err = h.noteMessage(ctx, tx, q, msg, network, personID, senderName, team, names); err != nil {
+				return err
+			}
+		}
 		if team == nil || core.Mode(team.Mode) != core.Relay {
 			return nil
 		}
-		return h.forward(ctx, tx, q, *team, conv.ID, msg.ID, senderName, body)
+		return h.forward(ctx, tx, q, *team, conv.ID, msg.ID, body, envelope{
+			sender: senderName, forwardedFrom: e.ForwardedFrom, question: question, files: names,
+		})
 	})
 	if err == nil && isNew {
 		h.bus.chat(personID, teamID)
+		h.bus.activity()
+		if news != nil {
+			h.notify(ctx, *news)
+		}
 	}
 	return err
 }
 
+// linkAnswer finds the question that a message answers, and returns its text.
+// An answer never links to a message of a different chat, because its text can
+// be private.
+func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessageParams, network string, e connector.MessageReceived) (string, error) {
+	if e.ReplyTo == "" {
+		return "", nil
+	}
+	question, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{
+		OwnerID: ownerID, ConversationID: msg.ConversationID, ExternalID: e.ReplyTo,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil || value(question.TeamID) != value(msg.TeamID) {
+		return "", err
+	}
+	threads := h.capabilities(network).Threads
+	if msg.TeamID != nil {
+		legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: ownerID, TeamID: *msg.TeamID})
+		if err != nil {
+			return "", err
+		}
+		threads = h.anyThreads(legs)
+	}
+	msg.ReplyToID, msg.AlsoInChat = &question.ID, e.InChat
+	msg.ThreadID = threadOf(question.ID, question.ThreadID, threads)
+	return question.Body, nil
+}
+
+func (h *Hub) ingestReaction(ctx context.Context, network string, e connector.ReactionChanged) error {
+	var personID, teamID string
+	var news *news
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: ownerID, Network: network, ExternalID: e.ConversationID})
+		if err != nil {
+			return err
+		}
+		m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: ownerID, ConversationID: &conv.ID, ExternalID: e.ExternalID})
+		if err != nil {
+			return err
+		}
+		teamID = value(m.TeamID)
+		var from *db.Identity
+		if e.From != nil {
+			if from, err = h.findIdentity(ctx, q, network, *e.From); err != nil {
+				return err
+			}
+			personID = from.PersonID
+		}
+		changed, err := h.storeReaction(ctx, q, network, m.ID, from, e.Emoji, e.Removed)
+		if err != nil || !changed || e.Removed || from == nil || m.SenderIdentityID != nil {
+			return err
+		}
+		err = q.CreateActivity(ctx, db.CreateActivityParams{
+			ID: newID(), OwnerID: ownerID, Kind: "reaction", IdentityID: &from.ID, MessageID: &m.ID, Emoji: e.Emoji, CreatedAt: orNow(e.At),
+		})
+		news = newNews(core.NewsReaction, network, personID, teamID, from.DisplayName, e.Emoji+" "+m.Body)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // Tutti does not have this message.
+	}
+	if err != nil {
+		return err
+	}
+	if teamID != "" {
+		personID = ""
+	}
+	h.bus.chat(personID, teamID)
+	h.bus.activity()
+	if news != nil && time.Since(orNow(e.At)) < maxLateness {
+		h.notify(ctx, *news)
+	}
+	return nil
+}
+
 // forward copies a message to all the other legs of a relay team.
-func (h *Hub) forward(ctx context.Context, tx pgx.Tx, q *db.Queries, team db.Team, fromConv, messageID, sender, body string) error {
+func (h *Hub) forward(ctx context.Context, tx pgx.Tx, q *db.Queries, team db.Team, fromConv, messageID, body string, e envelope) error {
 	legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: ownerID, TeamID: team.ID})
 	if err != nil {
 		return err
 	}
+	e.tag = team.Tag
 	for _, leg := range legs {
 		if leg.ConversationID == fromConv {
 			continue
 		}
-		d := draftDelivery{leg.ConversationID, leg.Network, core.RelayBody(team.Tag, leg.IsGroup, sender, body)}
+		d := draftDelivery{leg.ConversationID, leg.Network, e.wire(h.capabilities(leg.Network), leg.IsGroup, body)}
 		if err := h.queueDelivery(ctx, tx, q, messageID, d, true); err != nil {
 			return err
 		}

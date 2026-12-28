@@ -21,6 +21,7 @@ import (
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/secret"
@@ -60,6 +61,14 @@ type Hub struct {
 
 	// groupMu stops the discovery of a group while CreateTeam creates it.
 	groupMu sync.Mutex
+
+	// declined holds the calls that the user ends now.
+	declined sync.Map
+	passkeys passkeySessions
+
+	// telegram is a login that waits for its code.
+	telegramMu sync.Mutex
+	telegram   *telegram.Pending
 }
 
 var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
@@ -96,6 +105,8 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	river.AddWorker(workers, &sendWorker{hub: h})
 	river.AddWorker(workers, &releaseWorker{hub: h})
 	river.AddWorker(workers, &workflowWorker{hub: h})
+	river.AddWorker(workers, &triggerWorker{hub: h})
+	river.AddWorker(workers, &answerWorker{hub: h})
 	var err error
 	h.jobs, err = river.NewClient(riverpgxv5.New(cfg.Pool), &river.Config{
 		Queues: queues, Workers: workers, Logger: slog.New(warnOnly{slog.Default().Handler()}),
@@ -117,10 +128,19 @@ var errStop = errors.New("the job queue did not stop in time")
 func (h *Hub) run(ctx context.Context) error {
 	// A message or a call that was in progress when the hub stopped has an
 	// unknown result. A second send can duplicate it, so the user decides.
-	err := h.q.FailInterruptedDeliveries(ctx, db.FailInterruptedDeliveriesParams{
+	interrupted, err := h.q.FailInterruptedDeliveries(ctx, db.FailInterruptedDeliveriesParams{
 		OwnerID: ownerID, Error: "Tutti stopped during the send. The message is possibly sent.",
 	})
 	if err != nil {
+		return err
+	}
+	for _, id := range interrupted {
+		h.noteFailed(ctx, id)
+	}
+	if err := h.q.DeleteOldUploads(ctx); err != nil {
+		return err
+	}
+	if err := h.q.DeleteUnusedBlobs(ctx); err != nil {
 		return err
 	}
 	if err := h.q.FailInterruptedCalls(ctx, db.FailInterruptedCallsParams{OwnerID: ownerID, Error: "Tutti stopped during the call."}); err != nil {
@@ -161,10 +181,15 @@ func (h *Hub) connector(network string) (connector.Connector, error) {
 	return l.connector, nil
 }
 
-func (h *Hub) hasGroups(network string) bool {
-	l := h.links.get(network)
-	return l != nil && l.connector.Capabilities().Groups
+// capabilities returns nothing for a network that is not connected.
+func (h *Hub) capabilities(network string) connector.Capabilities {
+	if l := h.links.get(network); l != nil {
+		return l.connector.Capabilities()
+	}
+	return connector.Capabilities{}
 }
+
+func (h *Hub) hasGroups(network string) bool { return h.capabilities(network).Groups }
 
 func newID() string { return uuid.Must(uuid.NewV7()).String() }
 

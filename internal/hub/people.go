@@ -61,6 +61,9 @@ func (h *Hub) SetTopicRule(ctx context.Context, r *tuttiv1.SetTopicRuleRequest) 
 
 // SetMessageTopic implements the API.
 func (h *Hub) SetMessageTopic(ctx context.Context, r *tuttiv1.SetMessageTopicRequest) (*tuttiv1.SetMessageTopicResponse, error) {
+	if _, err := h.visibleMessage(ctx, r.MessageId); err != nil {
+		return nil, err
+	}
 	p := db.SetMessageTopicParams{OwnerID: ownerID, ID: r.MessageId}
 	if !r.UseRule {
 		p.TopicIsManual, p.TopicID = true, optional(r.TopicId)
@@ -177,11 +180,7 @@ func (h *Hub) MergePersons(ctx context.Context, r *tuttiv1.MergePersonsRequest) 
 		}
 		// A merge must never show a hidden chat.
 		if flags[r.MergePersonId].Hidden && !flags[r.KeepPersonId].Hidden {
-			keep := flags[r.KeepPersonId]
-			err := q.SetChatFlags(ctx, db.SetChatFlagsParams{
-				OwnerID: ownerID, ChatID: r.KeepPersonId, Pinned: keep.Pinned, Archived: keep.Archived, Hidden: true,
-			})
-			if err != nil {
+			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: ownerID, ChatID: r.KeepPersonId}); err != nil {
 				return err
 			}
 		}
@@ -244,11 +243,7 @@ func (h *Hub) UndoMerge(ctx context.Context, r *tuttiv1.UndoMergeRequest) (*tutt
 		}
 		// The two chats were hidden as one, so both stay hidden.
 		if flags[m.KeptPersonID].Hidden {
-			f := flags[m.MergedPersonID]
-			err := q.SetChatFlags(ctx, db.SetChatFlagsParams{
-				OwnerID: ownerID, ChatID: m.MergedPersonID, Pinned: f.Pinned, Archived: f.Archived, Hidden: true,
-			})
-			if err != nil {
+			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: ownerID, ChatID: m.MergedPersonID}); err != nil {
 				return err
 			}
 		}

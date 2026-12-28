@@ -159,7 +159,13 @@ func (e envelope) thread() thread {
 type parts struct {
 	text, html         *imap.BodyStructureSinglePart
 	textPath, htmlPath []int
-	files              []string
+	files              []filePart
+}
+
+type filePart struct {
+	connector.File
+	path     []int
+	encoding string
 }
 
 func partsOf(structure imap.BodyStructure) parts {
@@ -179,16 +185,26 @@ func partsOf(structure imap.BodyStructure) parts {
 			p.text, p.textPath = single, slices.Clone(path)
 		case !attached && media == "text/html" && p.html == nil:
 			p.html, p.htmlPath = single, slices.Clone(path)
-		case attached || (single.Filename() != "" && !strings.HasPrefix(media, "image/")):
-			name := clean(single.Filename())
-			if name == "" {
-				name = "no name"
+		case attached || (single.Filename() != "" && (!strings.HasPrefix(media, "image/") || single.ID == "")):
+			// An image with an ID is a part of the text, for example a logo.
+			f := filePart{path: slices.Clone(path), encoding: single.Encoding}
+			f.MediaType, f.Size = media, fileSize(single)
+			if f.Name = clean(single.Filename()); f.Name == "" {
+				f.Name = "no name"
 			}
-			p.files = append(p.files, name)
+			p.files = append(p.files, f)
 		}
 		return false
 	})
 	return p
+}
+
+// fileSize estimates the size of a file. Base64 makes it larger by a third.
+func fileSize(p *imap.BodyStructureSinglePart) int64 {
+	if strings.EqualFold(p.Encoding, "base64") {
+		return int64(p.Size) * 3 / 4
+	}
+	return int64(p.Size)
 }
 
 // decode reads one part of a mail as UTF-8 text.
@@ -205,7 +221,7 @@ func decode(part *imap.BodyStructureSinglePart, raw []byte) string {
 }
 
 // body builds the text of the chat message.
-func body(e envelope, plain, htmlText string, files []string) string {
+func body(e envelope, plain, htmlText string, hasFiles bool) string {
 	text := clean(plain)
 	if text == "" {
 		text = clean(textOf(htmlText))
@@ -215,10 +231,7 @@ func body(e envelope, plain, htmlText string, files []string) string {
 	} else if subject := clean(e.subject); subject != "" {
 		text = strings.TrimSpace(subject + "\n\n" + text)
 	}
-	for _, f := range files {
-		text += "\n[File: " + f + "]"
-	}
-	if text = strings.TrimSpace(text); text == "" {
+	if text = strings.TrimSpace(text); text == "" && !hasFiles {
 		return "[Empty mail]"
 	}
 	return text
@@ -237,12 +250,20 @@ func compose(l Login, m connector.Outgoing, last thread, now time.Time) (id stri
 		to = append(to, &mail.Address{Address: a})
 	}
 	h.SetAddressList("To", to)
+	subject := firstWords(m.Body)
+	if subject == "" && len(m.Files) > 0 {
+		subject = m.Files[0].Name
+	}
 	if n := len(last.references); n > 0 {
 		h.SetMsgIDList("In-Reply-To", last.references[n-1:])
 		h.SetMsgIDList("References", last.references)
 		h.SetSubject(strings.TrimSpace("Re: " + last.subject))
 	} else {
-		h.SetSubject(firstWords(m.Body))
+		h.SetSubject(subject)
+	}
+	if len(m.Files) > 0 {
+		raw, err = composeFiles(h, m)
+		return id, raw, err
 	}
 	h.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
 	h.Set("Content-Transfer-Encoding", "quoted-printable")
@@ -259,6 +280,50 @@ func compose(l Login, m connector.Outgoing, last thread, now time.Time) (id stri
 		return "", nil, err
 	}
 	return id, b.Bytes(), nil
+}
+
+// composeFiles writes a mail with a text and files.
+func composeFiles(h mail.Header, m connector.Outgoing) ([]byte, error) {
+	var b bytes.Buffer
+	w, err := mail.CreateWriter(&b, h)
+	if err != nil {
+		return nil, err
+	}
+	if m.Body != "" {
+		var text mail.InlineHeader
+		text.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
+		text.Set("Content-Transfer-Encoding", "quoted-printable")
+		part, err := w.CreateSingleInline(text)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := io.WriteString(part, strings.ReplaceAll(m.Body, "\n", "\r\n")); err != nil {
+			return nil, err
+		}
+		if err := part.Close(); err != nil {
+			return nil, err
+		}
+	}
+	for _, f := range m.Files {
+		var file mail.AttachmentHeader
+		file.SetContentType(f.MediaType, nil)
+		file.SetFilename(f.Name)
+		file.Set("Content-Transfer-Encoding", "base64")
+		part, err := w.CreateAttachment(file)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := part.Write(f.Data); err != nil {
+			return nil, err
+		}
+		if err := part.Close(); err != nil {
+			return nil, err
+		}
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }
 
 // firstWords is the subject of a new discussion.

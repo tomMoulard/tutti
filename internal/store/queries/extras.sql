@@ -1,0 +1,125 @@
+-- The files, the reactions, and the activity.
+
+-- name: CreateBlob :exec
+INSERT INTO blob (id, data) VALUES ($1, $2);
+
+-- name: GetBlob :one
+SELECT data FROM blob WHERE id = $1;
+
+-- name: CreateAttachment :exec
+INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
+
+-- name: GetAttachment :one
+SELECT a.*, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network
+FROM attachment a
+LEFT JOIN message m ON m.id = a.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE a.owner_id = $1 AND a.id = $2;
+
+-- name: ListAttachments :many
+SELECT * FROM attachment WHERE owner_id = $1 AND message_id = ANY (@message_ids::text[]) ORDER BY id;
+
+-- name: ListUploads :many
+-- Files that no message has yet.
+SELECT * FROM attachment WHERE owner_id = $1 AND id = ANY (@ids::text[]) AND message_id IS NULL;
+
+-- name: AttachFiles :execrows
+UPDATE attachment SET message_id = @message_id::text
+WHERE owner_id = @owner_id AND id = ANY (@ids::text[]) AND message_id IS NULL;
+
+-- name: DetachFiles :many
+UPDATE attachment SET message_id = NULL WHERE owner_id = $1 AND message_id = @message_id::text RETURNING id;
+
+-- name: SetAttachmentBlob :exec
+UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1;
+
+-- name: DeleteAttachments :exec
+DELETE FROM attachment WHERE message_id = @message_id::text;
+
+-- name: DeleteOldUploads :exec
+DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '1 day';
+
+-- name: DeleteUnusedBlobs :exec
+DELETE FROM blob b WHERE NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id);
+
+-- name: AddReaction :execrows
+INSERT INTO reaction (id, owner_id, message_id, identity_id, emoji) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT DO NOTHING;
+
+-- name: RemoveReaction :execrows
+DELETE FROM reaction
+WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NOT DISTINCT FROM sqlc.narg('identity_id')::text AND emoji = @emoji;
+
+-- name: RemoveOtherReactions :exec
+-- Some networks permit one reaction for each person.
+DELETE FROM reaction
+WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NOT DISTINCT FROM sqlc.narg('identity_id')::text AND emoji <> @emoji;
+
+-- name: ListReactions :many
+SELECT r.message_id, r.emoji, r.identity_id, coalesce(i.display_name, '')::text AS name
+FROM reaction r LEFT JOIN identity i ON i.id = r.identity_id
+WHERE r.owner_id = $1 AND r.message_id = ANY (@message_ids::text[])
+ORDER BY r.id;
+
+-- name: CreateActivity :exec
+INSERT INTO activity (id, owner_id, kind, identity_id, message_id, call_id, emoji, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+
+-- name: DeleteFailedActivity :exec
+DELETE FROM activity WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'failed';
+
+-- name: DeleteReactionActivity :exec
+DELETE FROM activity
+WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'reaction' AND identity_id = @identity_id::text AND emoji = @emoji;
+
+-- name: ListActivity :many
+SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name,
+       coalesce(m.body, '')::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,
+       coalesce(c.network, k.network, '')::text AS network,
+       coalesce(peer.person_id, ki.person_id, '')::text AS person_id, k.connected_at,
+       coalesce(t.name, pp.name, ip.name, '')::text AS title
+FROM activity a
+LEFT JOIN identity i ON i.id = a.identity_id
+LEFT JOIN person ip ON ip.id = i.person_id
+LEFT JOIN message m ON m.id = a.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN person pp ON pp.id = peer.person_id
+LEFT JOIN team t ON t.id = m.team_id
+LEFT JOIN call k ON k.id = a.call_id
+LEFT JOIN identity ki ON ki.id = k.identity_id
+WHERE a.owner_id = @owner_id
+  AND (cardinality(@kinds::text[]) = 0 OR a.kind = ANY (@kinds::text[]))
+  AND (a.unread OR NOT @only_unread::boolean)
+  AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
+ORDER BY a.created_at DESC, a.id DESC LIMIT 100;
+
+-- name: CountUnreadActivity :one
+SELECT count(*)::integer FROM activity a
+LEFT JOIN message m ON m.id = a.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN call k ON k.id = a.call_id
+LEFT JOIN identity ki ON ki.id = k.identity_id
+WHERE a.owner_id = @owner_id AND a.unread
+  AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[]);
+
+-- name: MarkActivityRead :exec
+UPDATE activity SET unread = false
+WHERE owner_id = $1 AND unread AND (cardinality(@ids::text[]) = 0 OR id = ANY (@ids::text[]));
+
+-- name: MarkMessageActivityRead :exec
+UPDATE activity SET unread = false
+WHERE owner_id = $1 AND unread AND kind <> 'failed' AND message_id = ANY (@message_ids::text[]);
+
+-- name: MarkChatActivityRead :exec
+-- The reactions and the calls of a chat are visible when the user opens it.
+UPDATE activity a SET unread = false
+WHERE a.owner_id = @owner_id AND a.unread AND a.kind IN ('reaction', 'call') AND (
+    a.message_id IN (
+        SELECT m.id FROM message m LEFT JOIN conversation c ON c.id = m.conversation_id
+        LEFT JOIN identity i ON i.id = c.identity_id
+        WHERE m.team_id = ANY (@team_ids::text[]) OR (m.team_id IS NULL AND i.person_id = @person_id))
+    OR a.call_id IN (SELECT k.id FROM call k JOIN identity i ON i.id = k.identity_id WHERE i.person_id = @person_id));

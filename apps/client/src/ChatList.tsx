@@ -1,12 +1,19 @@
-import { type ComponentRef, type ReactNode, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, type TextInput, View } from "react-native";
 import { useActions } from "./actions";
-import { useAction } from "./api";
-import { type Chat, ChatAction, type Network } from "./gen/tutti/v1/tutti_pb";
+import { api, useAction } from "./api";
+import {
+  type Chat,
+  ChatAction,
+  type FoundMessage,
+  type Network,
+  type Section,
+} from "./gen/tutti/v1/tutti_pb";
 import { lockNow } from "./Hidden";
 import {
   Analysis,
   Archive,
+  Bell,
   Chats,
   Down,
   Fold,
@@ -14,31 +21,44 @@ import {
   type Icon,
   Lock,
   More,
+  Mute,
   Next,
   Pin,
   Plus,
   Search,
   Settings,
+  Thread,
   Unlock,
   Workflow,
 } from "./icons";
 import { Keys } from "./Palette";
-import { chatKey, flagOf, toggleFlag, useKept, usePrefs } from "./prefs";
+import { chatKey, type Flag, flagOf, toggleFlag, useKept, usePrefs } from "./prefs";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { useTheme } from "./theme";
 import { whenShort } from "./time";
-import { Avatar, Count, ErrorText, Field, IconButton, Net, type Press, T } from "./ui";
+import { Avatar, Badge, Count, ErrorText, Field, IconButton, Net, type Press, T } from "./ui";
 
-export type Place = "chats" | "workflows" | "analysis" | "settings" | "team";
+export type Place =
+  "chats" | "assistant" | "threads" | "activity" | "workflows" | "analysis" | "settings" | "team";
 
 const places: { id: Place; label: string; icon: Icon }[] = [
   { id: "chats", label: "Chats", icon: Chats },
+  { id: "activity", label: "Activity", icon: Bell },
   { id: "workflows", label: "Workflows", icon: Workflow },
   { id: "analysis", label: "Analysis", icon: Analysis },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
-type Nav = { place: Place; waiting: number; onPlace: (p: Place) => void };
+type Nav = {
+  place: Place;
+  /** The messages that wait for an approval. */
+  waiting: number;
+  /** The new lines in the activity. */
+  news: number;
+  onPlace: (p: Place) => void;
+};
+
+const inChats = (p: Place) => ["chats", "team", "assistant", "threads"].includes(p);
 
 /** The navigation below the chat list. A folded list shows it as a column. */
 export function NavBar(props: Nav & { column?: boolean }) {
@@ -58,7 +78,8 @@ export function NavBar(props: Nav & { column?: boolean }) {
       }}
     >
       {places.map((p) => {
-        const on = p.id === props.place || (p.id === "chats" && props.place === "team");
+        const on = p.id === props.place || (p.id === "chats" && inChats(props.place));
+        const dot = (p.id === "workflows" && props.waiting > 0) || (p.id === "activity" && props.news > 0);
         const color = on ? t.ink : t.muted;
         return (
           <Pressable
@@ -86,7 +107,7 @@ export function NavBar(props: Nav & { column?: boolean }) {
           >
             <View>
               <p.icon color={props.column ? t.ink : color} />
-              {p.id === "workflows" && props.waiting > 0 && (
+              {dot && (
                 <View
                   style={{
                     position: "absolute",
@@ -116,6 +137,10 @@ export function NavBar(props: Nav & { column?: boolean }) {
 
 type ListProps = Nav & {
   chats: Chat[];
+  sections: Section[];
+  /** The threads with new replies. */
+  newThreads: number;
+  onMessage: (m: FoundMessage) => void;
   networks: Network[];
   selected?: string;
   /** Undefined when the user has no passphrase. */
@@ -134,20 +159,31 @@ function LockButton(props: Pick<ListProps, "lock" | "onUnlock">) {
   return props.lock && <IconButton label="Show hidden chats" icon={Lock} onPress={props.onUnlock} />;
 }
 
-/** The chats in the order of the screen, without the archive. */
-function sections(chats: Chat[]) {
+type Group = { id: string; title: string; emoji?: string; chats: Chat[] };
+
+/** The chats in the order of the screen. */
+export function groupChats(chats: Chat[], sections: Section[]): Group[] {
   const active = chats.filter((c) => c.lastAt && !c.flags?.archived);
-  return {
-    pinned: active.filter((c) => c.flags?.pinned),
-    others: active.filter((c) => !c.flags?.pinned),
-    archived: chats.filter((c) => c.lastAt && c.flags?.archived),
-  };
+  const loose = active.filter((c) => !c.flags?.pinned);
+  const known = new Set(sections.map((s) => s.id));
+  const groups: Group[] = [
+    { id: "pinned", title: "Pinned", emoji: "📌", chats: active.filter((c) => c.flags?.pinned) },
+    ...sections.map((s) => ({
+      id: s.id,
+      title: s.name,
+      emoji: s.emoji,
+      chats: loose.filter((c) => c.sectionId === s.id),
+    })),
+    { id: "others", title: "Everything else", chats: loose.filter((c) => !known.has(c.sectionId)) },
+    { id: "archived", title: "Archived", chats: chats.filter((c) => c.lastAt && c.flags?.archived) },
+  ];
+  return groups.filter((g) => g.chats.length > 0);
 }
 
 /** The folded list: one column of people. */
 export function ChatRail(props: ListProps) {
   const t = useTheme();
-  const { pinned, others } = sections(props.chats);
+  const groups = groupChats(props.chats, props.sections).filter((g) => g.id !== "archived");
   const label = props.waiting === 1 ? "1 message waits" : `${props.waiting} messages wait`;
   const item = (name: string, on: boolean, onPress: () => void, content: ReactNode) => (
     <Pressable
@@ -173,12 +209,19 @@ export function ChatRail(props: ListProps) {
         c.title,
         props.selected === chatKey(c),
         () => props.onSelect(c),
-        <Avatar
-          name={c.title}
-          group={c.target.case === "teamId"}
-          size={40}
-          selected={props.selected === chatKey(c)}
-        />,
+        <View>
+          <Avatar
+            name={c.title}
+            group={c.target.case === "teamId"}
+            size={40}
+            selected={props.selected === chatKey(c)}
+          />
+          {c.unread > 0 && !c.flags?.muted && (
+            <View style={{ position: "absolute", top: -5, right: -7 }}>
+              <Badge value={c.unread} />
+            </View>
+          )}
+        </View>,
       )}
     </View>
   );
@@ -196,15 +239,16 @@ export function ChatRail(props: ListProps) {
           item(
             `Assistant, ${label}`,
             false,
-            () => props.onPlace("workflows"),
+            () => props.onPlace("assistant"),
             <Avatar name="A I" group size={40} />,
           )}
         <View role="list" aria-label="Chats" style={{ gap: 2, alignItems: "center" }}>
-          {pinned.map(row)}
-          {pinned.length > 0 && others.length > 0 && (
-            <View style={{ width: 28, height: 1, marginVertical: 5, backgroundColor: t.edge }} />
-          )}
-          {others.map(row)}
+          {groups.map((g, i) => (
+            <View key={g.id} style={{ gap: 2, alignItems: "center" }}>
+              {i > 0 && <View style={{ width: 28, height: 1, marginVertical: 5, backgroundColor: t.edge }} />}
+              {g.chats.map(row)}
+            </View>
+          ))}
         </View>
       </ScrollView>
       <NavBar column {...props} />
@@ -224,7 +268,8 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const text = search.trim().toLowerCase();
   // A person without messages is not a chat yet, but a search finds them.
   const found = text ? props.chats.filter((c) => c.title.toLowerCase().includes(text)) : [];
-  const { pinned, others, archived } = sections(props.chats);
+  const groups = groupChats(props.chats, props.sections);
+  const messages = useSearch(text);
   const rows = (chats: Chat[]) =>
     chats.map((c) => (
       <ChatRow
@@ -236,19 +281,18 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         onFlag={(flag) => void run(() => toggleFlag(c, flag))}
       />
     ));
-  const section = (id: string, title: string, chats: Chat[], emoji?: string) =>
-    chats.length > 0 && (
-      <>
-        <SectionHead
-          title={title}
-          emoji={emoji}
-          count={chats.length}
-          closed={closed[id] ?? false}
-          onPress={() => setClosed({ ...closed, [id]: !closed[id] })}
-        />
-        {!closed[id] && rows(chats)}
-      </>
-    );
+  const group = (g: Group) => (
+    <View key={g.id} style={{ gap: 2 }}>
+      <SectionHead
+        title={g.title}
+        emoji={g.emoji}
+        count={g.chats.length}
+        closed={closed[g.id] ?? false}
+        onPress={() => setClosed({ ...closed, [g.id]: !closed[g.id] })}
+      />
+      {!closed[g.id] && rows(g.chats)}
+    </View>
+  );
   return (
     <View style={{ flex: 1, minHeight: 0, backgroundColor: props.wide ? t.panel : t.surface }}>
       <View
@@ -276,7 +320,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           label="Find a chat"
           hideLabel
           icon={Search}
-          placeholder="Search people and teams"
+          placeholder="People and messages"
           value={search}
           onChangeText={setSearch}
           right={
@@ -289,45 +333,72 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         <ErrorText text={props.error ?? error} />
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16, gap: 2 }}>
-        {props.waiting > 0 && !text && (
-          <Pressable
-            role="button"
-            aria-label="Assistant"
-            onPress={() => props.onPlace("workflows")}
-            style={({ hovered }: Press) => ({
-              ...rowStyle,
-              backgroundColor: hovered ? t.hover : "transparent",
-            })}
-          >
-            <Avatar name="A I" group />
-            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-              <T weight="medium">Assistant</T>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                <Count value={props.waiting} />
-                <T size={14} muted lines={1} style={{ flex: 1 }}>
-                  {props.waiting === 1
-                    ? "message waits for your approval"
-                    : "messages wait for your approval"}
-                </T>
-              </View>
-            </View>
-          </Pressable>
+        {!text && (
+          <>
+            <PlaceRow
+              label="Assistant"
+              on={props.place === "assistant"}
+              left={<Avatar name="A I" group selected={props.place === "assistant"} />}
+              onPress={() => props.onPlace("assistant")}
+            >
+              {props.waiting > 0 && (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                  <Count value={props.waiting} />
+                  <T size={14} muted lines={1} style={{ flex: 1 }}>
+                    {props.waiting === 1
+                      ? "message waits for your approval"
+                      : "messages wait for your approval"}
+                  </T>
+                </View>
+              )}
+            </PlaceRow>
+            <PlaceRow
+              label="Threads"
+              on={props.place === "threads"}
+              left={<Thread color={t.ink} />}
+              badge={props.newThreads}
+              onPress={() => props.onPlace("threads")}
+            />
+            <PlaceRow
+              label="Activity"
+              on={props.place === "activity"}
+              left={<Bell color={t.ink} />}
+              badge={props.news}
+              onPress={() => props.onPlace("activity")}
+            />
+          </>
         )}
         <View role="list" aria-label="Chats" style={{ gap: 2 }}>
           {text ? (
             rows(found)
           ) : (
             <>
-              {section("pinned", "Pinned", pinned, "📌")}
               {/* One section alone does not need a title. */}
-              {pinned.length > 0 ? section("others", "Everything else", others) : rows(others)}
-              {section("archived", "Archived", archived)}
+              {groups.map((g) =>
+                g.id === "others" && groups[0] === g ? (
+                  <View key={g.id} style={{ gap: 2 }}>
+                    {rows(g.chats)}
+                  </View>
+                ) : (
+                  group(g)
+                ),
+              )}
             </>
           )}
         </View>
-        {(text ? found : [...pinned, ...others, ...archived]).length === 0 && (
+        {messages.length > 0 && (
+          <View role="list" aria-label="Found messages" style={{ gap: 2 }}>
+            <T size={13} weight="medium" muted style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
+              Messages
+            </T>
+            {messages.map((m) => (
+              <FoundRow key={m.message?.id} found={m} onPress={() => props.onMessage(m)} />
+            ))}
+          </View>
+        )}
+        {(text ? [...found, ...messages] : groups).length === 0 && (
           <T muted style={{ padding: 12 }}>
-            {text ? "No one matches this search." : "No chats yet."}
+            {text ? "Nothing matches this search." : "No chats yet."}
           </T>
         )}
       </ScrollView>
@@ -360,6 +431,95 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           </Pressable>
         </View>
       )}
+    </View>
+  );
+}
+
+/** A page above the chats. */
+function PlaceRow(props: {
+  label: string;
+  on: boolean;
+  left: ReactNode;
+  badge?: number;
+  onPress: () => void;
+  children?: ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      role="button"
+      aria-label={props.label}
+      aria-current={props.on ? "page" : undefined}
+      onPress={props.onPress}
+      style={({ pressed, hovered }: Press) => ({
+        ...rowStyle,
+        minHeight: 48,
+        backgroundColor: pressed ? t.pressed : props.on ? t.selected : hovered ? t.hover : "transparent",
+      })}
+    >
+      <View style={{ width: 46, alignItems: "center" }}>{props.left}</View>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <T weight="medium">{props.label}</T>
+        {props.children}
+      </View>
+      <Badge value={props.badge ?? 0} />
+    </Pressable>
+  );
+}
+
+/** Finds the text in all the messages, a moment after the last key. */
+function useSearch(text: string): FoundMessage[] {
+  const [found, setFound] = useState<{ text: string; messages: FoundMessage[] }>();
+  useEffect(() => {
+    if (text.length < 2) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      api.searchMessages({ query: text }).then(
+        (r) => current && setFound({ text, messages: r.messages }),
+        () => undefined, // The hub is not there. The list says it.
+      );
+    }, 200);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [text]);
+  return text.length > 1 && found ? found.messages : [];
+}
+
+function FoundRow(props: { found: FoundMessage; onPress: () => void }) {
+  const t = useTheme();
+  const { message: m, title } = props.found;
+  if (!m) return null;
+  const files = m.attachments.map((a) => a.name).join(", ");
+  return (
+    <View role="listitem">
+      <Pressable
+        role="button"
+        aria-label={`${title}: ${m.body || files}`}
+        onPress={props.onPress}
+        style={({ pressed, hovered }: Press) => ({
+          gap: 2,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          borderRadius: 14,
+          backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
+        })}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+          {m.network !== "" && <Net network={m.network} size={18} />}
+          <T size={14} weight="medium" lines={1} style={{ flex: 1 }}>
+            {title}
+          </T>
+          <T size={13} muted>
+            {whenShort(m.sentAt)}
+          </T>
+        </View>
+        <T size={14} muted lines={2}>
+          {m.fromMe ? "You: " : ""}
+          {m.body || files}
+        </T>
+      </Pressable>
     </View>
   );
 }
@@ -425,13 +585,13 @@ function ChatRow(props: {
   selected: boolean;
   networks: Network[];
   onPress: () => void;
-  onFlag: (flag: "pinned" | "archived" | "hidden") => void;
+  onFlag: (flag: Flag) => void;
 }) {
   const t = useTheme();
   const { chat: c } = props;
   const labels = c.networks.map((n) => props.networks.find((x) => x.id === n)?.label ?? n);
   const { compact, hidePreviews, swipeRight, swipeLeft } = usePrefs();
-  const preview = hidePreviews ? "" : c.lastBody;
+  const preview = hidePreviews ? "" : `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
   const side = (action: ChatAction): SwipeSide | undefined => {
     const flag = flagOf[action];
     const look = swipes[action as keyof typeof swipes];
@@ -443,7 +603,7 @@ function ChatRow(props: {
       <Swipe right={side(swipeRight)} left={side(swipeLeft)}>
         <Pressable
           role="button"
-          aria-label={`${c.title}, ${labels.join(" and ")}`}
+          aria-label={`${c.title}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}`}
           aria-current={props.selected ? "true" : undefined}
           onPress={() => !justSwiped() && props.onPress()}
           style={({ pressed, hovered }: Press) => ({
@@ -467,9 +627,10 @@ function ChatRow(props: {
           />
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <T weight="medium" lines={1} style={{ flex: 1 }}>
+              <T weight="medium" bold={c.unread > 0} lines={1} style={{ flex: 1 }}>
                 {c.title}
               </T>
+              {c.flags?.muted && <Mute size={15} color={t.muted} />}
               <T size={13} muted>
                 {whenShort(c.lastAt)}
               </T>
@@ -478,9 +639,17 @@ function ChatRow(props: {
               {(preview !== "" ? [c.lastNetwork] : c.networks).map((n) => (
                 <Net key={n} network={n} size={compact ? 18 : 21} />
               ))}
-              <T size={14} muted lines={1} style={{ flex: 1 }}>
-                {preview || labels.join(", ")}
+              <T
+                size={14}
+                muted={c.unread === 0}
+                danger={c.failed}
+                weight={c.unread > 0 ? "medium" : "regular"}
+                lines={1}
+                style={{ flex: 1 }}
+              >
+                {c.failed ? "Not sent. Open to retry." : preview || labels.join(", ")}
               </T>
+              <Badge value={c.unread} />
             </View>
           </View>
         </Pressable>

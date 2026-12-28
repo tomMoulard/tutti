@@ -56,6 +56,31 @@ const (
 	// TuttiServiceRetryDeliveryProcedure is the fully-qualified name of the TuttiService's
 	// RetryDelivery RPC.
 	TuttiServiceRetryDeliveryProcedure = "/tutti.v1.TuttiService/RetryDelivery"
+	// TuttiServiceResendDeliveryProcedure is the fully-qualified name of the TuttiService's
+	// ResendDelivery RPC.
+	TuttiServiceResendDeliveryProcedure = "/tutti.v1.TuttiService/ResendDelivery"
+	// TuttiServiceForwardMessageProcedure is the fully-qualified name of the TuttiService's
+	// ForwardMessage RPC.
+	TuttiServiceForwardMessageProcedure = "/tutti.v1.TuttiService/ForwardMessage"
+	// TuttiServiceSetReactionProcedure is the fully-qualified name of the TuttiService's SetReaction
+	// RPC.
+	TuttiServiceSetReactionProcedure = "/tutti.v1.TuttiService/SetReaction"
+	// TuttiServiceMarkReadProcedure is the fully-qualified name of the TuttiService's MarkRead RPC.
+	TuttiServiceMarkReadProcedure = "/tutti.v1.TuttiService/MarkRead"
+	// TuttiServiceGetThreadProcedure is the fully-qualified name of the TuttiService's GetThread RPC.
+	TuttiServiceGetThreadProcedure = "/tutti.v1.TuttiService/GetThread"
+	// TuttiServiceListThreadsProcedure is the fully-qualified name of the TuttiService's ListThreads
+	// RPC.
+	TuttiServiceListThreadsProcedure = "/tutti.v1.TuttiService/ListThreads"
+	// TuttiServiceSearchMessagesProcedure is the fully-qualified name of the TuttiService's
+	// SearchMessages RPC.
+	TuttiServiceSearchMessagesProcedure = "/tutti.v1.TuttiService/SearchMessages"
+	// TuttiServiceListActivityProcedure is the fully-qualified name of the TuttiService's ListActivity
+	// RPC.
+	TuttiServiceListActivityProcedure = "/tutti.v1.TuttiService/ListActivity"
+	// TuttiServiceMarkActivityReadProcedure is the fully-qualified name of the TuttiService's
+	// MarkActivityRead RPC.
+	TuttiServiceMarkActivityReadProcedure = "/tutti.v1.TuttiService/MarkActivityRead"
 	// TuttiServiceUpdateScheduledProcedure is the fully-qualified name of the TuttiService's
 	// UpdateScheduled RPC.
 	TuttiServiceUpdateScheduledProcedure = "/tutti.v1.TuttiService/UpdateScheduled"
@@ -126,6 +151,22 @@ const (
 	// TuttiServiceAnalyzeChatProcedure is the fully-qualified name of the TuttiService's AnalyzeChat
 	// RPC.
 	TuttiServiceAnalyzeChatProcedure = "/tutti.v1.TuttiService/AnalyzeChat"
+	// TuttiServiceDraftReplyProcedure is the fully-qualified name of the TuttiService's DraftReply RPC.
+	TuttiServiceDraftReplyProcedure = "/tutti.v1.TuttiService/DraftReply"
+	// TuttiServiceAskAssistantProcedure is the fully-qualified name of the TuttiService's AskAssistant
+	// RPC.
+	TuttiServiceAskAssistantProcedure = "/tutti.v1.TuttiService/AskAssistant"
+	// TuttiServiceListAssistantMessagesProcedure is the fully-qualified name of the TuttiService's
+	// ListAssistantMessages RPC.
+	TuttiServiceListAssistantMessagesProcedure = "/tutti.v1.TuttiService/ListAssistantMessages"
+	// TuttiServiceClearAssistantMessagesProcedure is the fully-qualified name of the TuttiService's
+	// ClearAssistantMessages RPC.
+	TuttiServiceClearAssistantMessagesProcedure = "/tutti.v1.TuttiService/ClearAssistantMessages"
+	// TuttiServiceListRunsProcedure is the fully-qualified name of the TuttiService's ListRuns RPC.
+	TuttiServiceListRunsProcedure = "/tutti.v1.TuttiService/ListRuns"
+	// TuttiServiceStopWorkflowsProcedure is the fully-qualified name of the TuttiService's
+	// StopWorkflows RPC.
+	TuttiServiceStopWorkflowsProcedure = "/tutti.v1.TuttiService/StopWorkflows"
 	// TuttiServiceListWorkflowsProcedure is the fully-qualified name of the TuttiService's
 	// ListWorkflows RPC.
 	TuttiServiceListWorkflowsProcedure = "/tutti.v1.TuttiService/ListWorkflows"
@@ -148,9 +189,48 @@ const (
 	// TuttiServiceUpdateSettingsProcedure is the fully-qualified name of the TuttiService's
 	// UpdateSettings RPC.
 	TuttiServiceUpdateSettingsProcedure = "/tutti.v1.TuttiService/UpdateSettings"
+	// TuttiServiceSetTimeZoneProcedure is the fully-qualified name of the TuttiService's SetTimeZone
+	// RPC.
+	TuttiServiceSetTimeZoneProcedure = "/tutti.v1.TuttiService/SetTimeZone"
 	// TuttiServiceSetChatFlagsProcedure is the fully-qualified name of the TuttiService's SetChatFlags
 	// RPC.
 	TuttiServiceSetChatFlagsProcedure = "/tutti.v1.TuttiService/SetChatFlags"
+	// TuttiServiceSetChatOptionsProcedure is the fully-qualified name of the TuttiService's
+	// SetChatOptions RPC.
+	TuttiServiceSetChatOptionsProcedure = "/tutti.v1.TuttiService/SetChatOptions"
+	// TuttiServiceListSectionsProcedure is the fully-qualified name of the TuttiService's ListSections
+	// RPC.
+	TuttiServiceListSectionsProcedure = "/tutti.v1.TuttiService/ListSections"
+	// TuttiServiceSaveSectionProcedure is the fully-qualified name of the TuttiService's SaveSection
+	// RPC.
+	TuttiServiceSaveSectionProcedure = "/tutti.v1.TuttiService/SaveSection"
+	// TuttiServiceDeleteSectionProcedure is the fully-qualified name of the TuttiService's
+	// DeleteSection RPC.
+	TuttiServiceDeleteSectionProcedure = "/tutti.v1.TuttiService/DeleteSection"
+	// TuttiServiceOrderSectionsProcedure is the fully-qualified name of the TuttiService's
+	// OrderSections RPC.
+	TuttiServiceOrderSectionsProcedure = "/tutti.v1.TuttiService/OrderSections"
+	// TuttiServiceSetChatSectionProcedure is the fully-qualified name of the TuttiService's
+	// SetChatSection RPC.
+	TuttiServiceSetChatSectionProcedure = "/tutti.v1.TuttiService/SetChatSection"
+	// TuttiServiceListPasskeysProcedure is the fully-qualified name of the TuttiService's ListPasskeys
+	// RPC.
+	TuttiServiceListPasskeysProcedure = "/tutti.v1.TuttiService/ListPasskeys"
+	// TuttiServiceStartPasskeyProcedure is the fully-qualified name of the TuttiService's StartPasskey
+	// RPC.
+	TuttiServiceStartPasskeyProcedure = "/tutti.v1.TuttiService/StartPasskey"
+	// TuttiServiceFinishPasskeyProcedure is the fully-qualified name of the TuttiService's
+	// FinishPasskey RPC.
+	TuttiServiceFinishPasskeyProcedure = "/tutti.v1.TuttiService/FinishPasskey"
+	// TuttiServiceDeletePasskeyProcedure is the fully-qualified name of the TuttiService's
+	// DeletePasskey RPC.
+	TuttiServiceDeletePasskeyProcedure = "/tutti.v1.TuttiService/DeletePasskey"
+	// TuttiServiceStartPasskeyUnlockProcedure is the fully-qualified name of the TuttiService's
+	// StartPasskeyUnlock RPC.
+	TuttiServiceStartPasskeyUnlockProcedure = "/tutti.v1.TuttiService/StartPasskeyUnlock"
+	// TuttiServiceFinishPasskeyUnlockProcedure is the fully-qualified name of the TuttiService's
+	// FinishPasskeyUnlock RPC.
+	TuttiServiceFinishPasskeyUnlockProcedure = "/tutti.v1.TuttiService/FinishPasskeyUnlock"
 	// TuttiServiceSetPassphraseProcedure is the fully-qualified name of the TuttiService's
 	// SetPassphrase RPC.
 	TuttiServiceSetPassphraseProcedure = "/tutti.v1.TuttiService/SetPassphrase"
@@ -176,6 +256,22 @@ type TuttiServiceClient interface {
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
 	// RetryDelivery sends a failed delivery again, on the same network only.
 	RetryDelivery(context.Context, *v1.RetryDeliveryRequest) (*v1.RetryDeliveryResponse, error)
+	// ResendDelivery sends a failed message by a different network of the same
+	// person. The failed message disappears. Only the user can ask for it.
+	ResendDelivery(context.Context, *v1.ResendDeliveryRequest) (*v1.ResendDeliveryResponse, error)
+	// ForwardMessage sends a copy of a message to other chats.
+	ForwardMessage(context.Context, *v1.ForwardMessageRequest) (*v1.ForwardMessageResponse, error)
+	SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error)
+	// MarkRead has no effect on the network. The other person sees nothing.
+	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// A thread is a message with its replies.
+	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
+	// ListThreads gives the threads where you wrote, the newest first.
+	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
+	// SearchMessages reads the text of all the chats that are not hidden.
+	SearchMessages(context.Context, *v1.SearchMessagesRequest) (*v1.SearchMessagesResponse, error)
+	ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error)
+	MarkActivityRead(context.Context, *v1.MarkActivityReadRequest) (*v1.MarkActivityReadResponse, error)
 	// A scheduled message leaves at send_at. It never leaves more than one hour
 	// late: after that, its deliveries fail and the user decides.
 	UpdateScheduled(context.Context, *v1.UpdateScheduledRequest) (*v1.UpdateScheduledResponse, error)
@@ -209,6 +305,15 @@ type TuttiServiceClient interface {
 	SetLlmSettings(context.Context, *v1.SetLlmSettingsRequest) (*v1.SetLlmSettingsResponse, error)
 	// AnalyzeChat sends the selected messages to the LLM endpoint of the user.
 	AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error)
+	// DraftReply writes an answer for the message field. It sends nothing.
+	DraftReply(context.Context, *v1.DraftReplyRequest) (*v1.DraftReplyResponse, error)
+	// The assistant reads only the chats where its level is not OFF.
+	AskAssistant(context.Context, *v1.AskAssistantRequest) (*v1.AskAssistantResponse, error)
+	ListAssistantMessages(context.Context, *v1.ListAssistantMessagesRequest) (*v1.ListAssistantMessagesResponse, error)
+	ClearAssistantMessages(context.Context, *v1.ClearAssistantMessagesRequest) (*v1.ClearAssistantMessagesResponse, error)
+	// ListRuns is the log of the workflows and of the assistant.
+	ListRuns(context.Context, *v1.ListRunsRequest) (*v1.ListRunsResponse, error)
+	StopWorkflows(context.Context, *v1.StopWorkflowsRequest) (*v1.StopWorkflowsResponse, error)
 	ListWorkflows(context.Context, *v1.ListWorkflowsRequest) (*v1.ListWorkflowsResponse, error)
 	SaveWorkflow(context.Context, *v1.SaveWorkflowRequest) (*v1.SaveWorkflowResponse, error)
 	DeleteWorkflow(context.Context, *v1.DeleteWorkflowRequest) (*v1.DeleteWorkflowResponse, error)
@@ -218,7 +323,26 @@ type TuttiServiceClient interface {
 	DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error)
 	GetSettings(context.Context, *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error)
 	UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error)
+	// Changes only the time zone, so that a client can do it at its start without
+	// a loss of a change by a different client.
+	SetTimeZone(context.Context, *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error)
 	SetChatFlags(context.Context, *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error)
+	SetChatOptions(context.Context, *v1.SetChatOptionsRequest) (*v1.SetChatOptionsResponse, error)
+	ListSections(context.Context, *v1.ListSectionsRequest) (*v1.ListSectionsResponse, error)
+	SaveSection(context.Context, *v1.SaveSectionRequest) (*v1.SaveSectionResponse, error)
+	// DeleteSection keeps the chats. They go to a different section.
+	DeleteSection(context.Context, *v1.DeleteSectionRequest) (*v1.DeleteSectionResponse, error)
+	OrderSections(context.Context, *v1.OrderSectionsRequest) (*v1.OrderSectionsResponse, error)
+	SetChatSection(context.Context, *v1.SetChatSectionRequest) (*v1.SetChatSectionResponse, error)
+	// A passkey opens the hidden chats with a face, a finger, or the PIN of the
+	// device. The options and the answers are the JSON of the browser.
+	ListPasskeys(context.Context, *v1.ListPasskeysRequest) (*v1.ListPasskeysResponse, error)
+	// StartPasskey needs an unlock, because a new key opens the hidden chats.
+	StartPasskey(context.Context, *v1.StartPasskeyRequest) (*v1.StartPasskeyResponse, error)
+	FinishPasskey(context.Context, *v1.FinishPasskeyRequest) (*v1.FinishPasskeyResponse, error)
+	DeletePasskey(context.Context, *v1.DeletePasskeyRequest) (*v1.DeletePasskeyResponse, error)
+	StartPasskeyUnlock(context.Context, *v1.StartPasskeyUnlockRequest) (*v1.StartPasskeyUnlockResponse, error)
+	FinishPasskeyUnlock(context.Context, *v1.FinishPasskeyUnlockRequest) (*v1.FinishPasskeyUnlockResponse, error)
 	// Hidden chats need an unlock. Without one, the hub does not list them and
 	// returns PERMISSION_DENIED for their content. A client sends the token of
 	// Unlock in the "Tutti-Unlock" header.
@@ -287,6 +411,60 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceRetryDeliveryProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("RetryDelivery")),
+			connect.WithClientOptions(opts...),
+		),
+		resendDelivery: connect.NewClient[v1.ResendDeliveryRequest, v1.ResendDeliveryResponse](
+			httpClient,
+			baseURL+TuttiServiceResendDeliveryProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ResendDelivery")),
+			connect.WithClientOptions(opts...),
+		),
+		forwardMessage: connect.NewClient[v1.ForwardMessageRequest, v1.ForwardMessageResponse](
+			httpClient,
+			baseURL+TuttiServiceForwardMessageProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ForwardMessage")),
+			connect.WithClientOptions(opts...),
+		),
+		setReaction: connect.NewClient[v1.SetReactionRequest, v1.SetReactionResponse](
+			httpClient,
+			baseURL+TuttiServiceSetReactionProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetReaction")),
+			connect.WithClientOptions(opts...),
+		),
+		markRead: connect.NewClient[v1.MarkReadRequest, v1.MarkReadResponse](
+			httpClient,
+			baseURL+TuttiServiceMarkReadProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("MarkRead")),
+			connect.WithClientOptions(opts...),
+		),
+		getThread: connect.NewClient[v1.GetThreadRequest, v1.GetThreadResponse](
+			httpClient,
+			baseURL+TuttiServiceGetThreadProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetThread")),
+			connect.WithClientOptions(opts...),
+		),
+		listThreads: connect.NewClient[v1.ListThreadsRequest, v1.ListThreadsResponse](
+			httpClient,
+			baseURL+TuttiServiceListThreadsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListThreads")),
+			connect.WithClientOptions(opts...),
+		),
+		searchMessages: connect.NewClient[v1.SearchMessagesRequest, v1.SearchMessagesResponse](
+			httpClient,
+			baseURL+TuttiServiceSearchMessagesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SearchMessages")),
+			connect.WithClientOptions(opts...),
+		),
+		listActivity: connect.NewClient[v1.ListActivityRequest, v1.ListActivityResponse](
+			httpClient,
+			baseURL+TuttiServiceListActivityProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListActivity")),
+			connect.WithClientOptions(opts...),
+		),
+		markActivityRead: connect.NewClient[v1.MarkActivityReadRequest, v1.MarkActivityReadResponse](
+			httpClient,
+			baseURL+TuttiServiceMarkActivityReadProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("MarkActivityRead")),
 			connect.WithClientOptions(opts...),
 		),
 		updateScheduled: connect.NewClient[v1.UpdateScheduledRequest, v1.UpdateScheduledResponse](
@@ -445,6 +623,42 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("AnalyzeChat")),
 			connect.WithClientOptions(opts...),
 		),
+		draftReply: connect.NewClient[v1.DraftReplyRequest, v1.DraftReplyResponse](
+			httpClient,
+			baseURL+TuttiServiceDraftReplyProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DraftReply")),
+			connect.WithClientOptions(opts...),
+		),
+		askAssistant: connect.NewClient[v1.AskAssistantRequest, v1.AskAssistantResponse](
+			httpClient,
+			baseURL+TuttiServiceAskAssistantProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("AskAssistant")),
+			connect.WithClientOptions(opts...),
+		),
+		listAssistantMessages: connect.NewClient[v1.ListAssistantMessagesRequest, v1.ListAssistantMessagesResponse](
+			httpClient,
+			baseURL+TuttiServiceListAssistantMessagesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListAssistantMessages")),
+			connect.WithClientOptions(opts...),
+		),
+		clearAssistantMessages: connect.NewClient[v1.ClearAssistantMessagesRequest, v1.ClearAssistantMessagesResponse](
+			httpClient,
+			baseURL+TuttiServiceClearAssistantMessagesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ClearAssistantMessages")),
+			connect.WithClientOptions(opts...),
+		),
+		listRuns: connect.NewClient[v1.ListRunsRequest, v1.ListRunsResponse](
+			httpClient,
+			baseURL+TuttiServiceListRunsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListRuns")),
+			connect.WithClientOptions(opts...),
+		),
+		stopWorkflows: connect.NewClient[v1.StopWorkflowsRequest, v1.StopWorkflowsResponse](
+			httpClient,
+			baseURL+TuttiServiceStopWorkflowsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("StopWorkflows")),
+			connect.WithClientOptions(opts...),
+		),
 		listWorkflows: connect.NewClient[v1.ListWorkflowsRequest, v1.ListWorkflowsResponse](
 			httpClient,
 			baseURL+TuttiServiceListWorkflowsProcedure,
@@ -493,10 +707,88 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("UpdateSettings")),
 			connect.WithClientOptions(opts...),
 		),
+		setTimeZone: connect.NewClient[v1.SetTimeZoneRequest, v1.SetTimeZoneResponse](
+			httpClient,
+			baseURL+TuttiServiceSetTimeZoneProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetTimeZone")),
+			connect.WithClientOptions(opts...),
+		),
 		setChatFlags: connect.NewClient[v1.SetChatFlagsRequest, v1.SetChatFlagsResponse](
 			httpClient,
 			baseURL+TuttiServiceSetChatFlagsProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("SetChatFlags")),
+			connect.WithClientOptions(opts...),
+		),
+		setChatOptions: connect.NewClient[v1.SetChatOptionsRequest, v1.SetChatOptionsResponse](
+			httpClient,
+			baseURL+TuttiServiceSetChatOptionsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetChatOptions")),
+			connect.WithClientOptions(opts...),
+		),
+		listSections: connect.NewClient[v1.ListSectionsRequest, v1.ListSectionsResponse](
+			httpClient,
+			baseURL+TuttiServiceListSectionsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListSections")),
+			connect.WithClientOptions(opts...),
+		),
+		saveSection: connect.NewClient[v1.SaveSectionRequest, v1.SaveSectionResponse](
+			httpClient,
+			baseURL+TuttiServiceSaveSectionProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SaveSection")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteSection: connect.NewClient[v1.DeleteSectionRequest, v1.DeleteSectionResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteSectionProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteSection")),
+			connect.WithClientOptions(opts...),
+		),
+		orderSections: connect.NewClient[v1.OrderSectionsRequest, v1.OrderSectionsResponse](
+			httpClient,
+			baseURL+TuttiServiceOrderSectionsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("OrderSections")),
+			connect.WithClientOptions(opts...),
+		),
+		setChatSection: connect.NewClient[v1.SetChatSectionRequest, v1.SetChatSectionResponse](
+			httpClient,
+			baseURL+TuttiServiceSetChatSectionProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetChatSection")),
+			connect.WithClientOptions(opts...),
+		),
+		listPasskeys: connect.NewClient[v1.ListPasskeysRequest, v1.ListPasskeysResponse](
+			httpClient,
+			baseURL+TuttiServiceListPasskeysProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListPasskeys")),
+			connect.WithClientOptions(opts...),
+		),
+		startPasskey: connect.NewClient[v1.StartPasskeyRequest, v1.StartPasskeyResponse](
+			httpClient,
+			baseURL+TuttiServiceStartPasskeyProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("StartPasskey")),
+			connect.WithClientOptions(opts...),
+		),
+		finishPasskey: connect.NewClient[v1.FinishPasskeyRequest, v1.FinishPasskeyResponse](
+			httpClient,
+			baseURL+TuttiServiceFinishPasskeyProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("FinishPasskey")),
+			connect.WithClientOptions(opts...),
+		),
+		deletePasskey: connect.NewClient[v1.DeletePasskeyRequest, v1.DeletePasskeyResponse](
+			httpClient,
+			baseURL+TuttiServiceDeletePasskeyProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeletePasskey")),
+			connect.WithClientOptions(opts...),
+		),
+		startPasskeyUnlock: connect.NewClient[v1.StartPasskeyUnlockRequest, v1.StartPasskeyUnlockResponse](
+			httpClient,
+			baseURL+TuttiServiceStartPasskeyUnlockProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("StartPasskeyUnlock")),
+			connect.WithClientOptions(opts...),
+		),
+		finishPasskeyUnlock: connect.NewClient[v1.FinishPasskeyUnlockRequest, v1.FinishPasskeyUnlockResponse](
+			httpClient,
+			baseURL+TuttiServiceFinishPasskeyUnlockProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("FinishPasskeyUnlock")),
 			connect.WithClientOptions(opts...),
 		),
 		setPassphrase: connect.NewClient[v1.SetPassphraseRequest, v1.SetPassphraseResponse](
@@ -536,6 +828,15 @@ type tuttiServiceClient struct {
 	getPersonChat          *connect.Client[v1.GetPersonChatRequest, v1.GetPersonChatResponse]
 	sendMessage            *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
 	retryDelivery          *connect.Client[v1.RetryDeliveryRequest, v1.RetryDeliveryResponse]
+	resendDelivery         *connect.Client[v1.ResendDeliveryRequest, v1.ResendDeliveryResponse]
+	forwardMessage         *connect.Client[v1.ForwardMessageRequest, v1.ForwardMessageResponse]
+	setReaction            *connect.Client[v1.SetReactionRequest, v1.SetReactionResponse]
+	markRead               *connect.Client[v1.MarkReadRequest, v1.MarkReadResponse]
+	getThread              *connect.Client[v1.GetThreadRequest, v1.GetThreadResponse]
+	listThreads            *connect.Client[v1.ListThreadsRequest, v1.ListThreadsResponse]
+	searchMessages         *connect.Client[v1.SearchMessagesRequest, v1.SearchMessagesResponse]
+	listActivity           *connect.Client[v1.ListActivityRequest, v1.ListActivityResponse]
+	markActivityRead       *connect.Client[v1.MarkActivityReadRequest, v1.MarkActivityReadResponse]
 	updateScheduled        *connect.Client[v1.UpdateScheduledRequest, v1.UpdateScheduledResponse]
 	cancelScheduled        *connect.Client[v1.CancelScheduledRequest, v1.CancelScheduledResponse]
 	listTopics             *connect.Client[v1.ListTopicsRequest, v1.ListTopicsResponse]
@@ -562,6 +863,12 @@ type tuttiServiceClient struct {
 	getLlmSettings         *connect.Client[v1.GetLlmSettingsRequest, v1.GetLlmSettingsResponse]
 	setLlmSettings         *connect.Client[v1.SetLlmSettingsRequest, v1.SetLlmSettingsResponse]
 	analyzeChat            *connect.Client[v1.AnalyzeChatRequest, v1.AnalyzeChatResponse]
+	draftReply             *connect.Client[v1.DraftReplyRequest, v1.DraftReplyResponse]
+	askAssistant           *connect.Client[v1.AskAssistantRequest, v1.AskAssistantResponse]
+	listAssistantMessages  *connect.Client[v1.ListAssistantMessagesRequest, v1.ListAssistantMessagesResponse]
+	clearAssistantMessages *connect.Client[v1.ClearAssistantMessagesRequest, v1.ClearAssistantMessagesResponse]
+	listRuns               *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
+	stopWorkflows          *connect.Client[v1.StopWorkflowsRequest, v1.StopWorkflowsResponse]
 	listWorkflows          *connect.Client[v1.ListWorkflowsRequest, v1.ListWorkflowsResponse]
 	saveWorkflow           *connect.Client[v1.SaveWorkflowRequest, v1.SaveWorkflowResponse]
 	deleteWorkflow         *connect.Client[v1.DeleteWorkflowRequest, v1.DeleteWorkflowResponse]
@@ -570,7 +877,20 @@ type tuttiServiceClient struct {
 	dismissRun             *connect.Client[v1.DismissRunRequest, v1.DismissRunResponse]
 	getSettings            *connect.Client[v1.GetSettingsRequest, v1.GetSettingsResponse]
 	updateSettings         *connect.Client[v1.UpdateSettingsRequest, v1.UpdateSettingsResponse]
+	setTimeZone            *connect.Client[v1.SetTimeZoneRequest, v1.SetTimeZoneResponse]
 	setChatFlags           *connect.Client[v1.SetChatFlagsRequest, v1.SetChatFlagsResponse]
+	setChatOptions         *connect.Client[v1.SetChatOptionsRequest, v1.SetChatOptionsResponse]
+	listSections           *connect.Client[v1.ListSectionsRequest, v1.ListSectionsResponse]
+	saveSection            *connect.Client[v1.SaveSectionRequest, v1.SaveSectionResponse]
+	deleteSection          *connect.Client[v1.DeleteSectionRequest, v1.DeleteSectionResponse]
+	orderSections          *connect.Client[v1.OrderSectionsRequest, v1.OrderSectionsResponse]
+	setChatSection         *connect.Client[v1.SetChatSectionRequest, v1.SetChatSectionResponse]
+	listPasskeys           *connect.Client[v1.ListPasskeysRequest, v1.ListPasskeysResponse]
+	startPasskey           *connect.Client[v1.StartPasskeyRequest, v1.StartPasskeyResponse]
+	finishPasskey          *connect.Client[v1.FinishPasskeyRequest, v1.FinishPasskeyResponse]
+	deletePasskey          *connect.Client[v1.DeletePasskeyRequest, v1.DeletePasskeyResponse]
+	startPasskeyUnlock     *connect.Client[v1.StartPasskeyUnlockRequest, v1.StartPasskeyUnlockResponse]
+	finishPasskeyUnlock    *connect.Client[v1.FinishPasskeyUnlockRequest, v1.FinishPasskeyUnlockResponse]
 	setPassphrase          *connect.Client[v1.SetPassphraseRequest, v1.SetPassphraseResponse]
 	unlock                 *connect.Client[v1.UnlockRequest, v1.UnlockResponse]
 	lock                   *connect.Client[v1.LockRequest, v1.LockResponse]
@@ -643,6 +963,87 @@ func (c *tuttiServiceClient) SendMessage(ctx context.Context, req *v1.SendMessag
 // RetryDelivery calls tutti.v1.TuttiService.RetryDelivery.
 func (c *tuttiServiceClient) RetryDelivery(ctx context.Context, req *v1.RetryDeliveryRequest) (*v1.RetryDeliveryResponse, error) {
 	response, err := c.retryDelivery.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ResendDelivery calls tutti.v1.TuttiService.ResendDelivery.
+func (c *tuttiServiceClient) ResendDelivery(ctx context.Context, req *v1.ResendDeliveryRequest) (*v1.ResendDeliveryResponse, error) {
+	response, err := c.resendDelivery.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ForwardMessage calls tutti.v1.TuttiService.ForwardMessage.
+func (c *tuttiServiceClient) ForwardMessage(ctx context.Context, req *v1.ForwardMessageRequest) (*v1.ForwardMessageResponse, error) {
+	response, err := c.forwardMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetReaction calls tutti.v1.TuttiService.SetReaction.
+func (c *tuttiServiceClient) SetReaction(ctx context.Context, req *v1.SetReactionRequest) (*v1.SetReactionResponse, error) {
+	response, err := c.setReaction.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// MarkRead calls tutti.v1.TuttiService.MarkRead.
+func (c *tuttiServiceClient) MarkRead(ctx context.Context, req *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
+	response, err := c.markRead.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetThread calls tutti.v1.TuttiService.GetThread.
+func (c *tuttiServiceClient) GetThread(ctx context.Context, req *v1.GetThreadRequest) (*v1.GetThreadResponse, error) {
+	response, err := c.getThread.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListThreads calls tutti.v1.TuttiService.ListThreads.
+func (c *tuttiServiceClient) ListThreads(ctx context.Context, req *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error) {
+	response, err := c.listThreads.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SearchMessages calls tutti.v1.TuttiService.SearchMessages.
+func (c *tuttiServiceClient) SearchMessages(ctx context.Context, req *v1.SearchMessagesRequest) (*v1.SearchMessagesResponse, error) {
+	response, err := c.searchMessages.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListActivity calls tutti.v1.TuttiService.ListActivity.
+func (c *tuttiServiceClient) ListActivity(ctx context.Context, req *v1.ListActivityRequest) (*v1.ListActivityResponse, error) {
+	response, err := c.listActivity.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// MarkActivityRead calls tutti.v1.TuttiService.MarkActivityRead.
+func (c *tuttiServiceClient) MarkActivityRead(ctx context.Context, req *v1.MarkActivityReadRequest) (*v1.MarkActivityReadResponse, error) {
+	response, err := c.markActivityRead.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -883,6 +1284,60 @@ func (c *tuttiServiceClient) AnalyzeChat(ctx context.Context, req *v1.AnalyzeCha
 	return nil, err
 }
 
+// DraftReply calls tutti.v1.TuttiService.DraftReply.
+func (c *tuttiServiceClient) DraftReply(ctx context.Context, req *v1.DraftReplyRequest) (*v1.DraftReplyResponse, error) {
+	response, err := c.draftReply.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AskAssistant calls tutti.v1.TuttiService.AskAssistant.
+func (c *tuttiServiceClient) AskAssistant(ctx context.Context, req *v1.AskAssistantRequest) (*v1.AskAssistantResponse, error) {
+	response, err := c.askAssistant.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListAssistantMessages calls tutti.v1.TuttiService.ListAssistantMessages.
+func (c *tuttiServiceClient) ListAssistantMessages(ctx context.Context, req *v1.ListAssistantMessagesRequest) (*v1.ListAssistantMessagesResponse, error) {
+	response, err := c.listAssistantMessages.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ClearAssistantMessages calls tutti.v1.TuttiService.ClearAssistantMessages.
+func (c *tuttiServiceClient) ClearAssistantMessages(ctx context.Context, req *v1.ClearAssistantMessagesRequest) (*v1.ClearAssistantMessagesResponse, error) {
+	response, err := c.clearAssistantMessages.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListRuns calls tutti.v1.TuttiService.ListRuns.
+func (c *tuttiServiceClient) ListRuns(ctx context.Context, req *v1.ListRunsRequest) (*v1.ListRunsResponse, error) {
+	response, err := c.listRuns.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// StopWorkflows calls tutti.v1.TuttiService.StopWorkflows.
+func (c *tuttiServiceClient) StopWorkflows(ctx context.Context, req *v1.StopWorkflowsRequest) (*v1.StopWorkflowsResponse, error) {
+	response, err := c.stopWorkflows.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ListWorkflows calls tutti.v1.TuttiService.ListWorkflows.
 func (c *tuttiServiceClient) ListWorkflows(ctx context.Context, req *v1.ListWorkflowsRequest) (*v1.ListWorkflowsResponse, error) {
 	response, err := c.listWorkflows.CallUnary(ctx, connect.NewRequest(req))
@@ -955,9 +1410,126 @@ func (c *tuttiServiceClient) UpdateSettings(ctx context.Context, req *v1.UpdateS
 	return nil, err
 }
 
+// SetTimeZone calls tutti.v1.TuttiService.SetTimeZone.
+func (c *tuttiServiceClient) SetTimeZone(ctx context.Context, req *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error) {
+	response, err := c.setTimeZone.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // SetChatFlags calls tutti.v1.TuttiService.SetChatFlags.
 func (c *tuttiServiceClient) SetChatFlags(ctx context.Context, req *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error) {
 	response, err := c.setChatFlags.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetChatOptions calls tutti.v1.TuttiService.SetChatOptions.
+func (c *tuttiServiceClient) SetChatOptions(ctx context.Context, req *v1.SetChatOptionsRequest) (*v1.SetChatOptionsResponse, error) {
+	response, err := c.setChatOptions.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListSections calls tutti.v1.TuttiService.ListSections.
+func (c *tuttiServiceClient) ListSections(ctx context.Context, req *v1.ListSectionsRequest) (*v1.ListSectionsResponse, error) {
+	response, err := c.listSections.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SaveSection calls tutti.v1.TuttiService.SaveSection.
+func (c *tuttiServiceClient) SaveSection(ctx context.Context, req *v1.SaveSectionRequest) (*v1.SaveSectionResponse, error) {
+	response, err := c.saveSection.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteSection calls tutti.v1.TuttiService.DeleteSection.
+func (c *tuttiServiceClient) DeleteSection(ctx context.Context, req *v1.DeleteSectionRequest) (*v1.DeleteSectionResponse, error) {
+	response, err := c.deleteSection.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// OrderSections calls tutti.v1.TuttiService.OrderSections.
+func (c *tuttiServiceClient) OrderSections(ctx context.Context, req *v1.OrderSectionsRequest) (*v1.OrderSectionsResponse, error) {
+	response, err := c.orderSections.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetChatSection calls tutti.v1.TuttiService.SetChatSection.
+func (c *tuttiServiceClient) SetChatSection(ctx context.Context, req *v1.SetChatSectionRequest) (*v1.SetChatSectionResponse, error) {
+	response, err := c.setChatSection.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListPasskeys calls tutti.v1.TuttiService.ListPasskeys.
+func (c *tuttiServiceClient) ListPasskeys(ctx context.Context, req *v1.ListPasskeysRequest) (*v1.ListPasskeysResponse, error) {
+	response, err := c.listPasskeys.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// StartPasskey calls tutti.v1.TuttiService.StartPasskey.
+func (c *tuttiServiceClient) StartPasskey(ctx context.Context, req *v1.StartPasskeyRequest) (*v1.StartPasskeyResponse, error) {
+	response, err := c.startPasskey.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// FinishPasskey calls tutti.v1.TuttiService.FinishPasskey.
+func (c *tuttiServiceClient) FinishPasskey(ctx context.Context, req *v1.FinishPasskeyRequest) (*v1.FinishPasskeyResponse, error) {
+	response, err := c.finishPasskey.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeletePasskey calls tutti.v1.TuttiService.DeletePasskey.
+func (c *tuttiServiceClient) DeletePasskey(ctx context.Context, req *v1.DeletePasskeyRequest) (*v1.DeletePasskeyResponse, error) {
+	response, err := c.deletePasskey.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// StartPasskeyUnlock calls tutti.v1.TuttiService.StartPasskeyUnlock.
+func (c *tuttiServiceClient) StartPasskeyUnlock(ctx context.Context, req *v1.StartPasskeyUnlockRequest) (*v1.StartPasskeyUnlockResponse, error) {
+	response, err := c.startPasskeyUnlock.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// FinishPasskeyUnlock calls tutti.v1.TuttiService.FinishPasskeyUnlock.
+func (c *tuttiServiceClient) FinishPasskeyUnlock(ctx context.Context, req *v1.FinishPasskeyUnlockRequest) (*v1.FinishPasskeyUnlockResponse, error) {
+	response, err := c.finishPasskeyUnlock.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -1010,6 +1582,22 @@ type TuttiServiceHandler interface {
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
 	// RetryDelivery sends a failed delivery again, on the same network only.
 	RetryDelivery(context.Context, *v1.RetryDeliveryRequest) (*v1.RetryDeliveryResponse, error)
+	// ResendDelivery sends a failed message by a different network of the same
+	// person. The failed message disappears. Only the user can ask for it.
+	ResendDelivery(context.Context, *v1.ResendDeliveryRequest) (*v1.ResendDeliveryResponse, error)
+	// ForwardMessage sends a copy of a message to other chats.
+	ForwardMessage(context.Context, *v1.ForwardMessageRequest) (*v1.ForwardMessageResponse, error)
+	SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error)
+	// MarkRead has no effect on the network. The other person sees nothing.
+	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// A thread is a message with its replies.
+	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
+	// ListThreads gives the threads where you wrote, the newest first.
+	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
+	// SearchMessages reads the text of all the chats that are not hidden.
+	SearchMessages(context.Context, *v1.SearchMessagesRequest) (*v1.SearchMessagesResponse, error)
+	ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error)
+	MarkActivityRead(context.Context, *v1.MarkActivityReadRequest) (*v1.MarkActivityReadResponse, error)
 	// A scheduled message leaves at send_at. It never leaves more than one hour
 	// late: after that, its deliveries fail and the user decides.
 	UpdateScheduled(context.Context, *v1.UpdateScheduledRequest) (*v1.UpdateScheduledResponse, error)
@@ -1043,6 +1631,15 @@ type TuttiServiceHandler interface {
 	SetLlmSettings(context.Context, *v1.SetLlmSettingsRequest) (*v1.SetLlmSettingsResponse, error)
 	// AnalyzeChat sends the selected messages to the LLM endpoint of the user.
 	AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error)
+	// DraftReply writes an answer for the message field. It sends nothing.
+	DraftReply(context.Context, *v1.DraftReplyRequest) (*v1.DraftReplyResponse, error)
+	// The assistant reads only the chats where its level is not OFF.
+	AskAssistant(context.Context, *v1.AskAssistantRequest) (*v1.AskAssistantResponse, error)
+	ListAssistantMessages(context.Context, *v1.ListAssistantMessagesRequest) (*v1.ListAssistantMessagesResponse, error)
+	ClearAssistantMessages(context.Context, *v1.ClearAssistantMessagesRequest) (*v1.ClearAssistantMessagesResponse, error)
+	// ListRuns is the log of the workflows and of the assistant.
+	ListRuns(context.Context, *v1.ListRunsRequest) (*v1.ListRunsResponse, error)
+	StopWorkflows(context.Context, *v1.StopWorkflowsRequest) (*v1.StopWorkflowsResponse, error)
 	ListWorkflows(context.Context, *v1.ListWorkflowsRequest) (*v1.ListWorkflowsResponse, error)
 	SaveWorkflow(context.Context, *v1.SaveWorkflowRequest) (*v1.SaveWorkflowResponse, error)
 	DeleteWorkflow(context.Context, *v1.DeleteWorkflowRequest) (*v1.DeleteWorkflowResponse, error)
@@ -1052,7 +1649,26 @@ type TuttiServiceHandler interface {
 	DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error)
 	GetSettings(context.Context, *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error)
 	UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error)
+	// Changes only the time zone, so that a client can do it at its start without
+	// a loss of a change by a different client.
+	SetTimeZone(context.Context, *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error)
 	SetChatFlags(context.Context, *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error)
+	SetChatOptions(context.Context, *v1.SetChatOptionsRequest) (*v1.SetChatOptionsResponse, error)
+	ListSections(context.Context, *v1.ListSectionsRequest) (*v1.ListSectionsResponse, error)
+	SaveSection(context.Context, *v1.SaveSectionRequest) (*v1.SaveSectionResponse, error)
+	// DeleteSection keeps the chats. They go to a different section.
+	DeleteSection(context.Context, *v1.DeleteSectionRequest) (*v1.DeleteSectionResponse, error)
+	OrderSections(context.Context, *v1.OrderSectionsRequest) (*v1.OrderSectionsResponse, error)
+	SetChatSection(context.Context, *v1.SetChatSectionRequest) (*v1.SetChatSectionResponse, error)
+	// A passkey opens the hidden chats with a face, a finger, or the PIN of the
+	// device. The options and the answers are the JSON of the browser.
+	ListPasskeys(context.Context, *v1.ListPasskeysRequest) (*v1.ListPasskeysResponse, error)
+	// StartPasskey needs an unlock, because a new key opens the hidden chats.
+	StartPasskey(context.Context, *v1.StartPasskeyRequest) (*v1.StartPasskeyResponse, error)
+	FinishPasskey(context.Context, *v1.FinishPasskeyRequest) (*v1.FinishPasskeyResponse, error)
+	DeletePasskey(context.Context, *v1.DeletePasskeyRequest) (*v1.DeletePasskeyResponse, error)
+	StartPasskeyUnlock(context.Context, *v1.StartPasskeyUnlockRequest) (*v1.StartPasskeyUnlockResponse, error)
+	FinishPasskeyUnlock(context.Context, *v1.FinishPasskeyUnlockRequest) (*v1.FinishPasskeyUnlockResponse, error)
 	// Hidden chats need an unlock. Without one, the hub does not list them and
 	// returns PERMISSION_DENIED for their content. A client sends the token of
 	// Unlock in the "Tutti-Unlock" header.
@@ -1117,6 +1733,60 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceRetryDeliveryProcedure,
 		svc.RetryDelivery,
 		connect.WithSchema(tuttiServiceMethods.ByName("RetryDelivery")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceResendDeliveryHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceResendDeliveryProcedure,
+		svc.ResendDelivery,
+		connect.WithSchema(tuttiServiceMethods.ByName("ResendDelivery")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceForwardMessageHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceForwardMessageProcedure,
+		svc.ForwardMessage,
+		connect.WithSchema(tuttiServiceMethods.ByName("ForwardMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSetReactionHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetReactionProcedure,
+		svc.SetReaction,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetReaction")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceMarkReadHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceMarkReadProcedure,
+		svc.MarkRead,
+		connect.WithSchema(tuttiServiceMethods.ByName("MarkRead")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceGetThreadHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetThreadProcedure,
+		svc.GetThread,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetThread")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListThreadsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListThreadsProcedure,
+		svc.ListThreads,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListThreads")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSearchMessagesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSearchMessagesProcedure,
+		svc.SearchMessages,
+		connect.WithSchema(tuttiServiceMethods.ByName("SearchMessages")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListActivityHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListActivityProcedure,
+		svc.ListActivity,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListActivity")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceMarkActivityReadHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceMarkActivityReadProcedure,
+		svc.MarkActivityRead,
+		connect.WithSchema(tuttiServiceMethods.ByName("MarkActivityRead")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceUpdateScheduledHandler := connect.NewUnaryHandlerSimple(
@@ -1275,6 +1945,42 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("AnalyzeChat")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceDraftReplyHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDraftReplyProcedure,
+		svc.DraftReply,
+		connect.WithSchema(tuttiServiceMethods.ByName("DraftReply")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceAskAssistantHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceAskAssistantProcedure,
+		svc.AskAssistant,
+		connect.WithSchema(tuttiServiceMethods.ByName("AskAssistant")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListAssistantMessagesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListAssistantMessagesProcedure,
+		svc.ListAssistantMessages,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListAssistantMessages")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceClearAssistantMessagesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceClearAssistantMessagesProcedure,
+		svc.ClearAssistantMessages,
+		connect.WithSchema(tuttiServiceMethods.ByName("ClearAssistantMessages")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListRunsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListRunsProcedure,
+		svc.ListRuns,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListRuns")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceStopWorkflowsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceStopWorkflowsProcedure,
+		svc.StopWorkflows,
+		connect.WithSchema(tuttiServiceMethods.ByName("StopWorkflows")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceListWorkflowsHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceListWorkflowsProcedure,
 		svc.ListWorkflows,
@@ -1323,10 +2029,88 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("UpdateSettings")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceSetTimeZoneHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetTimeZoneProcedure,
+		svc.SetTimeZone,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetTimeZone")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceSetChatFlagsHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceSetChatFlagsProcedure,
 		svc.SetChatFlags,
 		connect.WithSchema(tuttiServiceMethods.ByName("SetChatFlags")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSetChatOptionsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetChatOptionsProcedure,
+		svc.SetChatOptions,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetChatOptions")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListSectionsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListSectionsProcedure,
+		svc.ListSections,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListSections")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSaveSectionHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSaveSectionProcedure,
+		svc.SaveSection,
+		connect.WithSchema(tuttiServiceMethods.ByName("SaveSection")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteSectionHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteSectionProcedure,
+		svc.DeleteSection,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteSection")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceOrderSectionsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceOrderSectionsProcedure,
+		svc.OrderSections,
+		connect.WithSchema(tuttiServiceMethods.ByName("OrderSections")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSetChatSectionHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetChatSectionProcedure,
+		svc.SetChatSection,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetChatSection")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListPasskeysHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListPasskeysProcedure,
+		svc.ListPasskeys,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListPasskeys")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceStartPasskeyHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceStartPasskeyProcedure,
+		svc.StartPasskey,
+		connect.WithSchema(tuttiServiceMethods.ByName("StartPasskey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceFinishPasskeyHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceFinishPasskeyProcedure,
+		svc.FinishPasskey,
+		connect.WithSchema(tuttiServiceMethods.ByName("FinishPasskey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeletePasskeyHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeletePasskeyProcedure,
+		svc.DeletePasskey,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeletePasskey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceStartPasskeyUnlockHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceStartPasskeyUnlockProcedure,
+		svc.StartPasskeyUnlock,
+		connect.WithSchema(tuttiServiceMethods.ByName("StartPasskeyUnlock")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceFinishPasskeyUnlockHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceFinishPasskeyUnlockProcedure,
+		svc.FinishPasskeyUnlock,
+		connect.WithSchema(tuttiServiceMethods.ByName("FinishPasskeyUnlock")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceSetPassphraseHandler := connect.NewUnaryHandlerSimple(
@@ -1371,6 +2155,24 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSendMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceRetryDeliveryProcedure:
 			tuttiServiceRetryDeliveryHandler.ServeHTTP(w, r)
+		case TuttiServiceResendDeliveryProcedure:
+			tuttiServiceResendDeliveryHandler.ServeHTTP(w, r)
+		case TuttiServiceForwardMessageProcedure:
+			tuttiServiceForwardMessageHandler.ServeHTTP(w, r)
+		case TuttiServiceSetReactionProcedure:
+			tuttiServiceSetReactionHandler.ServeHTTP(w, r)
+		case TuttiServiceMarkReadProcedure:
+			tuttiServiceMarkReadHandler.ServeHTTP(w, r)
+		case TuttiServiceGetThreadProcedure:
+			tuttiServiceGetThreadHandler.ServeHTTP(w, r)
+		case TuttiServiceListThreadsProcedure:
+			tuttiServiceListThreadsHandler.ServeHTTP(w, r)
+		case TuttiServiceSearchMessagesProcedure:
+			tuttiServiceSearchMessagesHandler.ServeHTTP(w, r)
+		case TuttiServiceListActivityProcedure:
+			tuttiServiceListActivityHandler.ServeHTTP(w, r)
+		case TuttiServiceMarkActivityReadProcedure:
+			tuttiServiceMarkActivityReadHandler.ServeHTTP(w, r)
 		case TuttiServiceUpdateScheduledProcedure:
 			tuttiServiceUpdateScheduledHandler.ServeHTTP(w, r)
 		case TuttiServiceCancelScheduledProcedure:
@@ -1423,6 +2225,18 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSetLlmSettingsHandler.ServeHTTP(w, r)
 		case TuttiServiceAnalyzeChatProcedure:
 			tuttiServiceAnalyzeChatHandler.ServeHTTP(w, r)
+		case TuttiServiceDraftReplyProcedure:
+			tuttiServiceDraftReplyHandler.ServeHTTP(w, r)
+		case TuttiServiceAskAssistantProcedure:
+			tuttiServiceAskAssistantHandler.ServeHTTP(w, r)
+		case TuttiServiceListAssistantMessagesProcedure:
+			tuttiServiceListAssistantMessagesHandler.ServeHTTP(w, r)
+		case TuttiServiceClearAssistantMessagesProcedure:
+			tuttiServiceClearAssistantMessagesHandler.ServeHTTP(w, r)
+		case TuttiServiceListRunsProcedure:
+			tuttiServiceListRunsHandler.ServeHTTP(w, r)
+		case TuttiServiceStopWorkflowsProcedure:
+			tuttiServiceStopWorkflowsHandler.ServeHTTP(w, r)
 		case TuttiServiceListWorkflowsProcedure:
 			tuttiServiceListWorkflowsHandler.ServeHTTP(w, r)
 		case TuttiServiceSaveWorkflowProcedure:
@@ -1439,8 +2253,34 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceGetSettingsHandler.ServeHTTP(w, r)
 		case TuttiServiceUpdateSettingsProcedure:
 			tuttiServiceUpdateSettingsHandler.ServeHTTP(w, r)
+		case TuttiServiceSetTimeZoneProcedure:
+			tuttiServiceSetTimeZoneHandler.ServeHTTP(w, r)
 		case TuttiServiceSetChatFlagsProcedure:
 			tuttiServiceSetChatFlagsHandler.ServeHTTP(w, r)
+		case TuttiServiceSetChatOptionsProcedure:
+			tuttiServiceSetChatOptionsHandler.ServeHTTP(w, r)
+		case TuttiServiceListSectionsProcedure:
+			tuttiServiceListSectionsHandler.ServeHTTP(w, r)
+		case TuttiServiceSaveSectionProcedure:
+			tuttiServiceSaveSectionHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteSectionProcedure:
+			tuttiServiceDeleteSectionHandler.ServeHTTP(w, r)
+		case TuttiServiceOrderSectionsProcedure:
+			tuttiServiceOrderSectionsHandler.ServeHTTP(w, r)
+		case TuttiServiceSetChatSectionProcedure:
+			tuttiServiceSetChatSectionHandler.ServeHTTP(w, r)
+		case TuttiServiceListPasskeysProcedure:
+			tuttiServiceListPasskeysHandler.ServeHTTP(w, r)
+		case TuttiServiceStartPasskeyProcedure:
+			tuttiServiceStartPasskeyHandler.ServeHTTP(w, r)
+		case TuttiServiceFinishPasskeyProcedure:
+			tuttiServiceFinishPasskeyHandler.ServeHTTP(w, r)
+		case TuttiServiceDeletePasskeyProcedure:
+			tuttiServiceDeletePasskeyHandler.ServeHTTP(w, r)
+		case TuttiServiceStartPasskeyUnlockProcedure:
+			tuttiServiceStartPasskeyUnlockHandler.ServeHTTP(w, r)
+		case TuttiServiceFinishPasskeyUnlockProcedure:
+			tuttiServiceFinishPasskeyUnlockHandler.ServeHTTP(w, r)
 		case TuttiServiceSetPassphraseProcedure:
 			tuttiServiceSetPassphraseHandler.ServeHTTP(w, r)
 		case TuttiServiceUnlockProcedure:
@@ -1488,6 +2328,42 @@ func (UnimplementedTuttiServiceHandler) SendMessage(context.Context, *v1.SendMes
 
 func (UnimplementedTuttiServiceHandler) RetryDelivery(context.Context, *v1.RetryDeliveryRequest) (*v1.RetryDeliveryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RetryDelivery is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ResendDelivery(context.Context, *v1.ResendDeliveryRequest) (*v1.ResendDeliveryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ResendDelivery is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ForwardMessage(context.Context, *v1.ForwardMessageRequest) (*v1.ForwardMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ForwardMessage is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetReaction is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MarkRead is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetThread is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListThreads is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SearchMessages(context.Context, *v1.SearchMessagesRequest) (*v1.SearchMessagesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SearchMessages is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListActivity is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) MarkActivityRead(context.Context, *v1.MarkActivityReadRequest) (*v1.MarkActivityReadResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MarkActivityRead is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) UpdateScheduled(context.Context, *v1.UpdateScheduledRequest) (*v1.UpdateScheduledResponse, error) {
@@ -1594,6 +2470,30 @@ func (UnimplementedTuttiServiceHandler) AnalyzeChat(context.Context, *v1.Analyze
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.AnalyzeChat is not implemented"))
 }
 
+func (UnimplementedTuttiServiceHandler) DraftReply(context.Context, *v1.DraftReplyRequest) (*v1.DraftReplyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DraftReply is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) AskAssistant(context.Context, *v1.AskAssistantRequest) (*v1.AskAssistantResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.AskAssistant is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListAssistantMessages(context.Context, *v1.ListAssistantMessagesRequest) (*v1.ListAssistantMessagesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListAssistantMessages is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ClearAssistantMessages(context.Context, *v1.ClearAssistantMessagesRequest) (*v1.ClearAssistantMessagesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ClearAssistantMessages is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListRuns(context.Context, *v1.ListRunsRequest) (*v1.ListRunsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListRuns is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) StopWorkflows(context.Context, *v1.StopWorkflowsRequest) (*v1.StopWorkflowsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.StopWorkflows is not implemented"))
+}
+
 func (UnimplementedTuttiServiceHandler) ListWorkflows(context.Context, *v1.ListWorkflowsRequest) (*v1.ListWorkflowsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListWorkflows is not implemented"))
 }
@@ -1626,8 +2526,60 @@ func (UnimplementedTuttiServiceHandler) UpdateSettings(context.Context, *v1.Upda
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.UpdateSettings is not implemented"))
 }
 
+func (UnimplementedTuttiServiceHandler) SetTimeZone(context.Context, *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetTimeZone is not implemented"))
+}
+
 func (UnimplementedTuttiServiceHandler) SetChatFlags(context.Context, *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetChatFlags is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SetChatOptions(context.Context, *v1.SetChatOptionsRequest) (*v1.SetChatOptionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetChatOptions is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListSections(context.Context, *v1.ListSectionsRequest) (*v1.ListSectionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListSections is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SaveSection(context.Context, *v1.SaveSectionRequest) (*v1.SaveSectionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SaveSection is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteSection(context.Context, *v1.DeleteSectionRequest) (*v1.DeleteSectionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteSection is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) OrderSections(context.Context, *v1.OrderSectionsRequest) (*v1.OrderSectionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.OrderSections is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SetChatSection(context.Context, *v1.SetChatSectionRequest) (*v1.SetChatSectionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetChatSection is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListPasskeys(context.Context, *v1.ListPasskeysRequest) (*v1.ListPasskeysResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListPasskeys is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) StartPasskey(context.Context, *v1.StartPasskeyRequest) (*v1.StartPasskeyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.StartPasskey is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) FinishPasskey(context.Context, *v1.FinishPasskeyRequest) (*v1.FinishPasskeyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.FinishPasskey is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeletePasskey(context.Context, *v1.DeletePasskeyRequest) (*v1.DeletePasskeyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeletePasskey is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) StartPasskeyUnlock(context.Context, *v1.StartPasskeyUnlockRequest) (*v1.StartPasskeyUnlockResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.StartPasskeyUnlock is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) FinishPasskeyUnlock(context.Context, *v1.FinishPasskeyUnlockRequest) (*v1.FinishPasskeyUnlockResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.FinishPasskeyUnlock is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) SetPassphrase(context.Context, *v1.SetPassphraseRequest) (*v1.SetPassphraseResponse, error) {

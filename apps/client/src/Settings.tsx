@@ -1,17 +1,22 @@
-import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
+import { create, equals, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Accounts } from "./Accounts";
+import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
 import { api, setUnlockToken, useAction, useLive } from "./api";
+import { ChatOptionsSheet } from "./ChatOptions";
 import {
   ChangeKind,
+  type Chat,
   ChatAction,
   Density,
   type GetSettingsResponse,
   MessageAction,
   MessageSchema,
+  type Network,
+  NotificationSettingsSchema,
   type Settings,
   SettingsSchema,
   TextSize,
@@ -19,6 +24,8 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { lockNow, UnlockForm } from "./Hidden";
 import {
+  Bell,
+  Bot,
   Chats,
   Draft,
   Gesture,
@@ -26,16 +33,20 @@ import {
   type Icon,
   Keyboard,
   Look as LookIcon,
+  Move,
   Person,
   Search,
   Settings as SettingsIcon,
-  Workflow,
 } from "./icons";
 import { Bubble } from "./Messages";
 import { Keys } from "./Palette";
 import { People } from "./People";
+import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
 import { usePrefs } from "./prefs";
+import { NetworkTable, Notifications, PauseButton, undoOptions } from "./Rules";
+import { SectionsSheet } from "./Sections";
 import { useTheme } from "./theme";
+import { when } from "./time";
 import {
   Button,
   Card,
@@ -57,7 +68,17 @@ import {
 } from "./ui";
 
 export type Tab =
-  "networks" | "look" | "chats" | "gestures" | "keys" | "people" | "assistant" | "privacy" | "advanced";
+  | "networks"
+  | "look"
+  | "chats"
+  | "notifications"
+  | "rules"
+  | "gestures"
+  | "keys"
+  | "people"
+  | "assistant"
+  | "privacy"
+  | "advanced";
 type Change = Partial<Omit<Settings, "$typeName" | "$unknown">>;
 type Set = (change: Change) => void;
 
@@ -80,15 +101,22 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "chats",
     title: "Chats and messages",
-    text: "Sending, previews",
-    words: "enter key send hide preview list",
+    text: "Sending, previews, sections",
+    words: "enter key send hide preview list undo thread reply group",
     icon: Draft,
+  },
+  {
+    id: "notifications",
+    title: "Notifications",
+    text: "Banner, sound, quiet hours",
+    words: "words mute pause night weekend alert",
+    icon: Bell,
   },
   {
     id: "gestures",
     title: "Gestures",
     text: "Swipe, double tap",
-    words: "pin archive quote copy topic network",
+    words: "pin archive reply copy topic network",
     icon: Gesture,
   },
   {
@@ -106,17 +134,24 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     icon: Person,
   },
   {
+    id: "rules",
+    title: "Rules by network",
+    text: "Different values for each network",
+    words: "language person undo quiet assistant",
+    icon: Move,
+  },
+  {
     id: "assistant",
     title: "Assistant",
-    text: "The LLM of the analysis and the workflows",
-    words: "ai endpoint model api key",
-    icon: Workflow,
+    text: "What it can do, and your LLM",
+    words: "ai endpoint model api key permission level stop",
+    icon: Bot,
   },
   {
     id: "privacy",
     title: "Privacy and data",
     text: "Hidden chats, passphrase, lock",
-    words: "hide unlock password",
+    words: "hide unlock password passkey face finger touch id",
     icon: Hide,
   },
   {
@@ -226,7 +261,9 @@ export function SettingsMenu(props: { wide: boolean; tab?: Tab; onTab: (tab: Tab
 /** The options of a page that "Reset this page" sets to their default. */
 const defaults: Partial<Record<Tab, Change>> = {
   look: { theme: Theme.UNSPECIFIED, textSize: TextSize.UNSPECIFIED, density: Density.UNSPECIFIED },
-  chats: { enterIsSend: false, hidePreviews: false },
+  chats: { enterIsSend: false, hidePreviews: false, undoSendSeconds: 0, repliesInChat: false },
+  notifications: { notifications: undefined },
+  rules: { networkRules: {} },
   gestures: {
     chatSwipeRight: ChatAction.UNSPECIFIED,
     chatSwipeLeft: ChatAction.UNSPECIFIED,
@@ -237,20 +274,29 @@ const defaults: Partial<Record<Tab, Change>> = {
   keys: { shortcuts: {} },
 };
 
+const none = create(NotificationSettingsSchema);
+
 function isChanged(s: Settings, start: Change): boolean {
-  return Object.entries(start).some(
-    ([name, value]) => JSON.stringify(s[name as keyof Settings]) !== JSON.stringify(value),
-  );
+  return Object.entries(start).some(([name, value]) => {
+    const now = s[name as keyof Settings];
+    if (name === "notifications")
+      return Boolean(now) && !equals(NotificationSettingsSchema, s.notifications ?? none, none);
+    if (name === "networkRules" || name === "shortcuts") return Object.keys(now ?? {}).length > 0;
+    return now !== value;
+  });
 }
 
 export function SettingsPage(props: {
   tab: Tab;
   current: GetSettingsResponse;
   actions: ActionInfo[];
+  networks: Network[];
+  chats: Chat[];
   onBack?: () => void;
 }) {
   const { tab } = props;
   const { run, error } = useAction();
+  const [sheet, setSheet] = useState<Chat | "sections">();
   const s = props.current.settings;
   const info = pages.find((p) => p.id === tab);
   if (!s || !info) return null;
@@ -259,12 +305,13 @@ export function SettingsPage(props: {
   return (
     <View style={{ flex: 1 }}>
       <Header title={info.title} subtitle={info.text} onBack={props.onBack}>
+        {tab === "notifications" && <PauseButton settings={s} set={set} />}
         {start && isChanged(s, start) && (
           <Button kind="quiet" label="Reset this page" onPress={() => set(start)} />
         )}
       </Header>
       {/* The key puts each page at its top. */}
-      <Page key={tab} max={tab === "look" ? 1120 : 720}>
+      <Page key={tab} max={tab === "look" || tab === "rules" ? 1120 : 720}>
         <Column>
           <ErrorText text={error} />
           {tab === "networks" && <Accounts />}
@@ -278,6 +325,27 @@ export function SettingsPage(props: {
                   on={s.enterIsSend}
                   onChange={(enterIsSend) => set({ enterIsSend })}
                 />
+                <OptionRow title="Undo send" subtitle="Holds each message for this time">
+                  <Select
+                    label="Undo send"
+                    value={s.undoSendSeconds}
+                    onChange={(undoSendSeconds) => set({ undoSendSeconds })}
+                    options={undoOptions(s.undoSendSeconds)}
+                  />
+                </OptionRow>
+                <SwitchRow
+                  title="Show the replies in the chat"
+                  subtitle="And not only in their thread"
+                  on={s.repliesInChat}
+                  onChange={(repliesInChat) => set({ repliesInChat })}
+                />
+                <OptionRow title="Sections" subtitle="Groups in the chat list">
+                  <Button
+                    label="Organize"
+                    hint="Organize the sections"
+                    onPress={() => setSheet("sections")}
+                  />
+                </OptionRow>
                 <SwitchRow
                   title="Hide message previews"
                   subtitle="The list shows the networks in place of the last message"
@@ -290,10 +358,26 @@ export function SettingsPage(props: {
           {tab === "gestures" && <Gestures settings={s} set={set} />}
           {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
           {tab === "people" && <People />}
-          {tab === "assistant" && <Llm />}
+          {tab === "notifications" && <Notifications settings={s} set={set} />}
+          {tab === "rules" && (
+            <NetworkTable
+              settings={s}
+              set={set}
+              networks={props.networks}
+              chats={props.chats}
+              onChat={setSheet}
+            />
+          )}
+          {tab === "assistant" && (
+            <>
+              <Llm />
+              <AssistantOptions settings={s} set={set} networks={props.networks} chats={props.chats} />
+            </>
+          )}
           {tab === "privacy" && (
             <HiddenChats current={props.current} onAutoLock={(autoLockMinutes) => set({ autoLockMinutes })} />
           )}
+          {tab === "privacy" && props.current.hasPassphrase && <Passkeys unlocked={props.current.unlocked} />}
           {tab === "advanced" && <AsText settings={s} />}
         </Column>
         {tab === "look" && (
@@ -304,6 +388,17 @@ export function SettingsPage(props: {
           </Column>
         )}
       </Page>
+      {sheet === "sections" && (
+        <SectionsSheet chats={props.chats} networks={props.networks} onClose={() => setSheet(undefined)} />
+      )}
+      {sheet && sheet !== "sections" && (
+        <ChatOptionsSheet
+          title={sheet.title}
+          chat={sheet}
+          networks={props.networks}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
     </View>
   );
 }
@@ -377,7 +472,7 @@ function Sample() {
       style={{ pointerEvents: "none", padding: 16, borderRadius: 16, borderWidth: 1, borderColor: t.line }}
     >
       {samples.map((m) => (
-        <Bubble key={m.id} message={m} first last networks={[]} onQuote={() => undefined} />
+        <Bubble key={m.id} message={m} first last networks={[]} />
       ))}
     </View>
   );
@@ -391,7 +486,7 @@ const chatActions = [
 ];
 const messageActions = [
   { label: "Nothing", value: MessageAction.NONE },
-  { label: "Quote", value: MessageAction.QUOTE },
+  { label: "Reply", value: MessageAction.QUOTE },
   { label: "Copy", value: MessageAction.COPY },
   { label: "Topic", value: MessageAction.TOPIC },
 ];
@@ -641,6 +736,67 @@ function HiddenChats(props: { current: GetSettingsResponse; onAutoLock: (minutes
   );
 }
 
+/** A face, a finger, or a PIN in place of the passphrase. */
+function Passkeys(props: { unlocked: boolean }) {
+  const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], () => api.listPasskeys({}));
+  const [name, setName] = useState("");
+  const { run, error, busy } = useAction();
+  const passkeys = data?.passkeys ?? [];
+  const can = canUsePasskeys() && !needsLocalhost();
+  return (
+    <Section
+      title="Face, fingerprint, or PIN"
+      note="A passkey unlocks the hidden chats in place of the passphrase. Your device keeps your face and your finger."
+    >
+      <Card>
+        {passkeys.map((p) => (
+          <ListRow
+            key={p.id}
+            title={p.name}
+            subtitle={`Added ${when(p.createdAt)}`}
+            right={
+              <Button
+                kind="quiet"
+                danger
+                label="Remove"
+                hint={`Remove ${p.name}`}
+                disabled={busy}
+                onPress={() => void run(() => api.deletePasskey({ passkeyId: p.id }))}
+              />
+            }
+          />
+        ))}
+        <View style={{ padding: 16, gap: 12 }}>
+          {can && props.unlocked ? (
+            <>
+              <Field
+                label="Name of this device"
+                placeholder="For example: my Mac"
+                value={name}
+                onChangeText={setName}
+              />
+              <Button
+                label="Add a passkey"
+                disabled={busy || !name.trim()}
+                onPress={() => void run(() => addPasskey(name.trim())).then((ok) => ok && setName(""))}
+              />
+            </>
+          ) : (
+            <T size={14} muted>
+              {can
+                ? "Unlock the hidden chats first. Then you can add a passkey."
+                : needsLocalhost()
+                  ? `A browser refuses a passkey at this address. Open Tutti at http://localhost:${location.port} to add one.`
+                  : "This browser has no passkeys."}
+            </T>
+          )}
+          <ErrorText text={error} />
+        </View>
+      </Card>
+    </Section>
+  );
+}
+
 function Llm() {
   const { data, reload } = useLive("llm", [ChangeKind.READY], () => api.getLlmSettings({}));
   const [url, setUrl] = useState<string>();
@@ -653,7 +809,7 @@ function Llm() {
   return (
     <Section
       title="Your LLM"
-      note="Use an endpoint with the OpenAI chat format. Tutti sends messages to it only when you analyze a chat or turn on a workflow."
+      note="Use an endpoint with the OpenAI chat format. Tutti sends messages to it only when you ask for it, when you turn on a workflow, or when you permit the assistant."
     >
       <Card padded>
         <Field

@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { api, setUnlockToken, useAction } from "./api";
+import { api, setUnlockToken, useAction, useLive } from "./api";
+import { ChangeKind } from "./gen/tutti/v1/tutti_pb";
+import { canUsePasskeys, needsLocalhost, unlockWithPasskey } from "./passkeys";
 import { Button, ErrorText, Field, Sheet, T } from "./ui";
 
 /** Hides the chats again. The token must go even if the hub does not answer. */
@@ -8,10 +10,12 @@ export function lockNow() {
   void api.lock({}).then(forget, forget);
 }
 
-/** Asks for the passphrase. */
+/** Asks for the passphrase, or for a passkey. */
 export function UnlockForm(props: { onDone?: () => void; focus?: boolean }) {
   const [passphrase, setPassphrase] = useState("");
   const { run, error, busy } = useAction();
+  const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], () => api.listPasskeys({}));
+  const passkey = canUsePasskeys() && !needsLocalhost() && (data?.passkeys.length ?? 0) > 0;
   const unlock = () =>
     void run(async () => setUnlockToken((await api.unlock({ passphrase })).token)).then((ok) => {
       setPassphrase("");
@@ -29,6 +33,14 @@ export function UnlockForm(props: { onDone?: () => void; focus?: boolean }) {
       />
       <ErrorText text={error} />
       <Button wide kind="solid" label="Unlock" disabled={busy || !passphrase} onPress={unlock} />
+      {passkey && (
+        <Button
+          wide
+          label="Use your face, finger, or PIN"
+          disabled={busy}
+          onPress={() => void run(unlockWithPasskey).then((ok) => ok && props.onDone?.())}
+        />
+      )}
     </>
   );
 }

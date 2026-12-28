@@ -22,6 +22,27 @@ func (q *Queries) ClaimDelivery(ctx context.Context, id string) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const countOwnMessages = `-- name: CountOwnMessages :one
+SELECT count(*) FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = $1 AND i.person_id = $2 AND c.network = $3 AND m.sender_identity_id IS NULL
+  AND m.scheduled_at IS NULL AND NOT m.notice
+`
+
+type CountOwnMessagesParams struct {
+	OwnerID  string
+	PersonID string
+	Network  string
+}
+
+func (q *Queries) CountOwnMessages(ctx context.Context, arg CountOwnMessagesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOwnMessages, arg.OwnerID, arg.PersonID, arg.Network)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createDelivery = `-- name: CreateDelivery :exec
 INSERT INTO delivery (id, owner_id, message_id, conversation_id, body)
 VALUES ($1, $2, $3, $4, $5)
@@ -48,8 +69,9 @@ func (q *Queries) CreateDelivery(ctx context.Context, arg CreateDeliveryParams) 
 
 const createMessage = `-- name: CreateMessage :one
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
-                     client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                     client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 ON CONFLICT DO NOTHING
 RETURNING id
 `
@@ -69,6 +91,12 @@ type CreateMessageParams struct {
 	SentAt           time.Time
 	ScheduledAt      *time.Time
 	Automated        bool
+	Unread           bool
+	ReplyToID        *string
+	ThreadID         *string
+	AlsoInChat       bool
+	ForwardedFrom    string
+	Held             bool
 }
 
 // Returns no row when the message exists already.
@@ -88,6 +116,12 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (s
 		arg.SentAt,
 		arg.ScheduledAt,
 		arg.Automated,
+		arg.Unread,
+		arg.ReplyToID,
+		arg.ThreadID,
+		arg.AlsoInChat,
+		arg.ForwardedFrom,
+		arg.Held,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -174,8 +208,9 @@ func (q *Queries) EditMessage(ctx context.Context, arg EditMessageParams) (EditM
 	return i, err
 }
 
-const failInterruptedDeliveries = `-- name: FailInterruptedDeliveries :exec
+const failInterruptedDeliveries = `-- name: FailInterruptedDeliveries :many
 UPDATE delivery SET status = 'failed', error = $2 WHERE owner_id = $1 AND status = 'sending'
+RETURNING message_id
 `
 
 type FailInterruptedDeliveriesParams struct {
@@ -184,9 +219,24 @@ type FailInterruptedDeliveriesParams struct {
 }
 
 // The hub calls this at startup. It is unknown if these messages left.
-func (q *Queries) FailInterruptedDeliveries(ctx context.Context, arg FailInterruptedDeliveriesParams) error {
-	_, err := q.db.Exec(ctx, failInterruptedDeliveries, arg.OwnerID, arg.Error)
-	return err
+func (q *Queries) FailInterruptedDeliveries(ctx context.Context, arg FailInterruptedDeliveriesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, failInterruptedDeliveries, arg.OwnerID, arg.Error)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var message_id string
+		if err := rows.Scan(&message_id); err != nil {
+			return nil, err
+		}
+		items = append(items, message_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const failMessageDeliveries = `-- name: FailMessageDeliveries :exec
@@ -243,6 +293,43 @@ func (q *Queries) FindMessageByClientID(ctx context.Context, arg FindMessageByCl
 	return id, err
 }
 
+const findMessageByExternalID = `-- name: FindMessageByExternalID :one
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body FROM message m
+WHERE m.owner_id = $1 AND m.conversation_id = $2 AND m.external_id = $3::text
+UNION ALL
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body FROM delivery d JOIN message m ON m.id = d.message_id
+WHERE d.owner_id = $1 AND d.conversation_id = $2 AND d.external_id = $3::text
+LIMIT 1
+`
+
+type FindMessageByExternalIDParams struct {
+	OwnerID        string
+	ConversationID *string
+	ExternalID     string
+}
+
+type FindMessageByExternalIDRow struct {
+	ID               string
+	TeamID           *string
+	ThreadID         *string
+	SenderIdentityID *string
+	Body             string
+}
+
+// A message of the network, or a message that Tutti sent there.
+func (q *Queries) FindMessageByExternalID(ctx context.Context, arg FindMessageByExternalIDParams) (FindMessageByExternalIDRow, error) {
+	row := q.db.QueryRow(ctx, findMessageByExternalID, arg.OwnerID, arg.ConversationID, arg.ExternalID)
+	var i FindMessageByExternalIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.ThreadID,
+		&i.SenderIdentityID,
+		&i.Body,
+	)
+	return i, err
+}
+
 const finishDelivery = `-- name: FinishDelivery :exec
 UPDATE delivery SET status = $2, external_id = $3, error = $4 WHERE id = $1
 `
@@ -265,7 +352,7 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 }
 
 const getDelivery = `-- name: GetDelivery :one
-SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, c.network, c.external_id AS conversation_external_id, m.team_id,
+SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, c.network, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id,
        coalesce(i.person_id, '')::text AS person_id
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -286,6 +373,7 @@ type GetDeliveryRow struct {
 	Network                string
 	ConversationExternalID string
 	TeamID                 *string
+	ReplyToID              *string
 	PersonID               string
 }
 
@@ -304,7 +392,43 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, e
 		&i.Network,
 		&i.ConversationExternalID,
 		&i.TeamID,
+		&i.ReplyToID,
 		&i.PersonID,
+	)
+	return i, err
+}
+
+const getFailedDelivery = `-- name: GetFailedDelivery :one
+SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from FROM delivery d JOIN message m ON m.id = d.message_id
+WHERE d.owner_id = $1 AND d.id = $2 AND d.status = 'failed' FOR UPDATE OF d
+`
+
+type GetFailedDeliveryParams struct {
+	OwnerID string
+	ID      string
+}
+
+type GetFailedDeliveryRow struct {
+	ID            string
+	MessageID     string
+	TeamID        *string
+	Body          string
+	TopicIsManual bool
+	TopicID       *string
+	ForwardedFrom string
+}
+
+func (q *Queries) GetFailedDelivery(ctx context.Context, arg GetFailedDeliveryParams) (GetFailedDeliveryRow, error) {
+	row := q.db.QueryRow(ctx, getFailedDelivery, arg.OwnerID, arg.ID)
+	var i GetFailedDeliveryRow
+	err := row.Scan(
+		&i.ID,
+		&i.MessageID,
+		&i.TeamID,
+		&i.Body,
+		&i.TopicIsManual,
+		&i.TopicID,
+		&i.ForwardedFrom,
 	)
 	return i, err
 }
@@ -334,6 +458,125 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 	return i, err
 }
 
+const getMessages = `-- name: GetMessages :many
+SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, coalesce(c.network, '')::text AS network, coalesce(i.display_name, '')::text AS sender_name,
+       coalesce(peer.person_id, '')::text AS person_id,
+       coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
+       coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
+       coalesce(qi.display_name, '')::text AS quote_name
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+LEFT JOIN topic_rule r ON m.team_id IS NULL AND r.person_id = peer.person_id AND r.network = c.network
+LEFT JOIN message q ON q.id = m.reply_to_id
+LEFT JOIN identity qi ON qi.id = q.sender_identity_id
+WHERE m.owner_id = $1 AND m.id = ANY ($2::text[])
+`
+
+type GetMessagesParams struct {
+	OwnerID string
+	Ids     []string
+}
+
+type GetMessagesRow struct {
+	ID               string
+	OwnerID          string
+	ConversationID   *string
+	TeamID           *string
+	SenderIdentityID *string
+	ExternalID       *string
+	ClientID         *string
+	Body             string
+	Notice           bool
+	TopicIsManual    bool
+	TopicID          *string
+	SentAt           time.Time
+	EditedAt         *time.Time
+	DeletedAt        *time.Time
+	Automated        bool
+	ScheduledAt      *time.Time
+	Unread           bool
+	ReplyToID        *string
+	ThreadID         *string
+	AlsoInChat       bool
+	ForwardedFrom    string
+	Held             bool
+	Network          string
+	SenderName       string
+	PersonID         string
+	Topic            string
+	QuoteBody        string
+	QuoteFromMe      bool
+	QuoteName        string
+}
+
+// All that a screen shows of a message, in no order.
+func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]GetMessagesRow, error) {
+	rows, err := q.db.Query(ctx, getMessages, arg.OwnerID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetMessagesRow{}
+	for rows.Next() {
+		var i GetMessagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.ConversationID,
+			&i.TeamID,
+			&i.SenderIdentityID,
+			&i.ExternalID,
+			&i.ClientID,
+			&i.Body,
+			&i.Notice,
+			&i.TopicIsManual,
+			&i.TopicID,
+			&i.SentAt,
+			&i.EditedAt,
+			&i.DeletedAt,
+			&i.Automated,
+			&i.ScheduledAt,
+			&i.Unread,
+			&i.ReplyToID,
+			&i.ThreadID,
+			&i.AlsoInChat,
+			&i.ForwardedFrom,
+			&i.Held,
+			&i.Network,
+			&i.SenderName,
+			&i.PersonID,
+			&i.Topic,
+			&i.QuoteBody,
+			&i.QuoteFromMe,
+			&i.QuoteName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const hasNewerMessage = `-- name: HasNewerMessage :one
+SELECT EXISTS (
+    SELECT 1 FROM message m JOIN message n ON n.conversation_id = m.conversation_id AND n.id > m.id
+    WHERE m.id = $1 AND n.sent_at >= m.sent_at
+)
+`
+
+// True when a later message exists in the conversation, from any person.
+func (q *Queries) HasNewerMessage(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasNewerMessage, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasSendingDelivery = `-- name: HasSendingDelivery :one
 SELECT EXISTS (
     SELECT 1 FROM delivery WHERE owner_id = $1 AND conversation_id = $2 AND status = 'sending'
@@ -347,6 +590,20 @@ type HasSendingDeliveryParams struct {
 
 func (q *Queries) HasSendingDelivery(ctx context.Context, arg HasSendingDeliveryParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasSendingDelivery, arg.OwnerID, arg.ConversationID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const isFollowedThread = `-- name: IsFollowedThread :one
+SELECT EXISTS (
+    SELECT 1 FROM message m
+    WHERE (m.id = $1::text OR m.thread_id = $1::text) AND m.sender_identity_id IS NULL
+)
+`
+
+func (q *Queries) IsFollowedThread(ctx context.Context, threadID string) (bool, error) {
+	row := q.db.QueryRow(ctx, isFollowedThread, threadID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -457,13 +714,160 @@ func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) 
 	return items, nil
 }
 
+const listExternalIDs = `-- name: ListExternalIDs :many
+SELECT c.id AS conversation_id, c.network, c.external_id AS conversation_external_id, x.external_id
+FROM (
+    SELECT m.conversation_id, m.external_id FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
+    UNION
+    SELECT d.conversation_id, d.external_id FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2 AND d.external_id IS NOT NULL
+) x
+JOIN conversation c ON c.id = x.conversation_id
+`
+
+type ListExternalIDsParams struct {
+	OwnerID string
+	ID      string
+}
+
+type ListExternalIDsRow struct {
+	ConversationID         string
+	Network                string
+	ConversationExternalID string
+	ExternalID             *string
+}
+
+// The places where a message is on the networks.
+func (q *Queries) ListExternalIDs(ctx context.Context, arg ListExternalIDsParams) ([]ListExternalIDsRow, error) {
+	rows, err := q.db.Query(ctx, listExternalIDs, arg.OwnerID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExternalIDsRow{}
+	for rows.Next() {
+		var i ListExternalIDsRow
+		if err := rows.Scan(
+			&i.ConversationID,
+			&i.Network,
+			&i.ConversationExternalID,
+			&i.ExternalID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFailedChats = `-- name: ListFailedChats :many
+SELECT DISTINCT coalesce(m.team_id, i.person_id)::text AS chat_id
+FROM delivery d
+JOIN message m ON m.id = d.message_id
+JOIN conversation c ON c.id = d.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE d.owner_id = $1 AND d.status = 'failed' AND NOT EXISTS (
+    SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
+    WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at)
+`
+
+// A message that failed is old news when a later message of the owner left.
+func (q *Queries) ListFailedChats(ctx context.Context, ownerID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listFailedChats, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var chat_id string
+		if err := rows.Scan(&chat_id); err != nil {
+			return nil, err
+		}
+		items = append(items, chat_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFollowedThreads = `-- name: ListFollowedThreads :many
+SELECT t.id FROM message t
+JOIN LATERAL (
+    SELECT max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
+    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL
+) x ON x.last_at IS NOT NULL
+WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+  AND (x.unread OR NOT $2::boolean)
+ORDER BY x.last_at DESC LIMIT 50
+`
+
+type ListFollowedThreadsParams struct {
+	OwnerID    string
+	OnlyUnread bool
+}
+
+// The threads of a direct conversation, and the threads of a team where the
+// owner wrote.
+func (q *Queries) ListFollowedThreads(ctx context.Context, arg ListFollowedThreadsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listFollowedThreads, arg.OwnerID, arg.OnlyUnread)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLatestMessages = `-- name: ListLatestMessages :many
+SELECT m.id FROM message m
+WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 600
+`
+
+// For the assistant. The hub removes the chats that it must not read.
+func (q *Queries) ListLatestMessages(ctx context.Context, ownerID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listLatestMessages, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonChats = `-- name: ListPersonChats :many
 SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, p.created_at)::timestamptz AS last_at,
-       (m.sent_at IS NOT NULL)::boolean AS has_messages
+       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me
 FROM person p
 LEFT JOIN LATERAL (
-    SELECT msg.body, c.network, msg.sent_at
+    SELECT coalesce(nullif(msg.body, ''),
+                    (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
+           c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me
     FROM identity i
     JOIN conversation c ON c.identity_id = i.id
     JOIN message msg ON msg.conversation_id = c.id AND msg.team_id IS NULL AND msg.scheduled_at IS NULL
@@ -480,6 +884,7 @@ type ListPersonChatsRow struct {
 	Network     string
 	LastAt      time.Time
 	HasMessages bool
+	FromMe      bool
 }
 
 func (q *Queries) ListPersonChats(ctx context.Context, ownerID string) ([]ListPersonChatsRow, error) {
@@ -498,6 +903,7 @@ func (q *Queries) ListPersonChats(ctx context.Context, ownerID string) ([]ListPe
 			&i.Network,
 			&i.LastAt,
 			&i.HasMessages,
+			&i.FromMe,
 		); err != nil {
 			return nil, err
 		}
@@ -510,55 +916,40 @@ func (q *Queries) ListPersonChats(ctx context.Context, ownerID string) ([]ListPe
 }
 
 const listPersonMessages = `-- name: ListPersonMessages :many
-SELECT m.id, c.network, m.sender_identity_id, coalesce(i.display_name, '')::text AS sender_name,
-       m.body, m.notice, m.topic_is_manual, m.sent_at, m.edited_at, m.deleted_at, m.scheduled_at, m.automated,
-       coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic_id
+SELECT m.id
 FROM message m
 JOIN conversation c ON c.id = m.conversation_id
 JOIN identity peer ON peer.id = c.identity_id
-LEFT JOIN identity i ON i.id = m.sender_identity_id
 LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
 WHERE m.owner_id = $1 AND peer.person_id = $2 AND m.team_id IS NULL
   AND (m.scheduled_at IS NOT NULL) = $3::boolean
-  AND (cardinality($4::text[]) = 0 OR c.network = ANY ($4::text[]))
-  AND ($5::text = ''
-       OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = $5::text)
+  AND ($4::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND (cardinality($5::text[]) = 0 OR c.network = ANY ($5::text[]))
+  AND ($6::text = ''
+       OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = $6::text)
 ORDER BY m.sent_at DESC, m.id DESC
-LIMIT $6
+LIMIT $7
 `
 
 type ListPersonMessagesParams struct {
 	OwnerID   string
 	PersonID  string
 	Scheduled bool
+	Replies   bool
 	Networks  []string
 	TopicID   string
 	MaxRows   int32
 }
 
-type ListPersonMessagesRow struct {
-	ID               string
-	Network          string
-	SenderIdentityID *string
-	SenderName       string
-	Body             string
-	Notice           bool
-	TopicIsManual    bool
-	SentAt           time.Time
-	EditedAt         *time.Time
-	DeletedAt        *time.Time
-	ScheduledAt      *time.Time
-	Automated        bool
-	TopicID          string
-}
-
 // The direct messages of all identities of one person. A manual topic wins over
-// the rule for the network.
-func (q *Queries) ListPersonMessages(ctx context.Context, arg ListPersonMessagesParams) ([]ListPersonMessagesRow, error) {
+// the rule for the network. The replies of a thread are in the thread only,
+// unless the user wants them in the chat.
+func (q *Queries) ListPersonMessages(ctx context.Context, arg ListPersonMessagesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listPersonMessages,
 		arg.OwnerID,
 		arg.PersonID,
 		arg.Scheduled,
+		arg.Replies,
 		arg.Networks,
 		arg.TopicID,
 		arg.MaxRows,
@@ -567,27 +958,13 @@ func (q *Queries) ListPersonMessages(ctx context.Context, arg ListPersonMessages
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListPersonMessagesRow{}
+	items := []string{}
 	for rows.Next() {
-		var i ListPersonMessagesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Network,
-			&i.SenderIdentityID,
-			&i.SenderName,
-			&i.Body,
-			&i.Notice,
-			&i.TopicIsManual,
-			&i.SentAt,
-			&i.EditedAt,
-			&i.DeletedAt,
-			&i.ScheduledAt,
-			&i.Automated,
-			&i.TopicID,
-		); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -635,11 +1012,15 @@ func (q *Queries) ListQueuedDeliveries(ctx context.Context, messageID string) ([
 
 const listTeamChats = `-- name: ListTeamChats :many
 SELECT t.id, t.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
-       coalesce(m.sent_at, t.created_at)::timestamptz AS last_at
+       coalesce(m.sent_at, t.created_at)::timestamptz AS last_at,
+       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.sender, '')::text AS sender
 FROM team t
 LEFT JOIN LATERAL (
-    SELECT msg.body, c.network, msg.sent_at
+    SELECT coalesce(nullif(msg.body, ''),
+                    (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
+           c.network, msg.sent_at, p.name AS sender
     FROM message msg LEFT JOIN conversation c ON c.id = msg.conversation_id
+    LEFT JOIN identity i ON i.id = msg.sender_identity_id LEFT JOIN person p ON p.id = i.person_id
     WHERE msg.team_id = t.id AND msg.scheduled_at IS NULL
     ORDER BY msg.sent_at DESC, msg.id DESC LIMIT 1
 ) m ON true
@@ -647,11 +1028,13 @@ WHERE t.owner_id = $1
 `
 
 type ListTeamChatsRow struct {
-	ID      string
-	Name    string
-	Body    string
-	Network string
-	LastAt  time.Time
+	ID          string
+	Name        string
+	Body        string
+	Network     string
+	LastAt      time.Time
+	HasMessages bool
+	Sender      string
 }
 
 func (q *Queries) ListTeamChats(ctx context.Context, ownerID string) ([]ListTeamChatsRow, error) {
@@ -669,6 +1052,8 @@ func (q *Queries) ListTeamChats(ctx context.Context, ownerID string) ([]ListTeam
 			&i.Body,
 			&i.Network,
 			&i.LastAt,
+			&i.HasMessages,
+			&i.Sender,
 		); err != nil {
 			return nil, err
 		}
@@ -681,67 +1066,119 @@ func (q *Queries) ListTeamChats(ctx context.Context, ownerID string) ([]ListTeam
 }
 
 const listTeamMessages = `-- name: ListTeamMessages :many
-SELECT m.id, m.team_id, coalesce(c.network, '')::text AS network, m.sender_identity_id,
-       coalesce(i.display_name, '')::text AS sender_name,
-       m.body, m.notice, m.sent_at, m.edited_at, m.deleted_at, m.scheduled_at, m.automated
+SELECT m.id
 FROM message m
-LEFT JOIN conversation c ON c.id = m.conversation_id
-LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE m.owner_id = $1 AND m.team_id = ANY ($2::text[])
   AND (m.scheduled_at IS NOT NULL) = $3::boolean
+  AND ($4::boolean OR m.thread_id IS NULL OR m.also_in_chat)
 ORDER BY m.sent_at DESC, m.id DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListTeamMessagesParams struct {
 	OwnerID   string
 	TeamIds   []string
 	Scheduled bool
+	Replies   bool
 	MaxRows   int32
 }
 
-type ListTeamMessagesRow struct {
-	ID               string
-	TeamID           *string
-	Network          string
-	SenderIdentityID *string
-	SenderName       string
-	Body             string
-	Notice           bool
-	SentAt           time.Time
-	EditedAt         *time.Time
-	DeletedAt        *time.Time
-	ScheduledAt      *time.Time
-	Automated        bool
-}
-
-func (q *Queries) ListTeamMessages(ctx context.Context, arg ListTeamMessagesParams) ([]ListTeamMessagesRow, error) {
+func (q *Queries) ListTeamMessages(ctx context.Context, arg ListTeamMessagesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listTeamMessages,
 		arg.OwnerID,
 		arg.TeamIds,
 		arg.Scheduled,
+		arg.Replies,
 		arg.MaxRows,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListTeamMessagesRow{}
+	items := []string{}
 	for rows.Next() {
-		var i ListTeamMessagesRow
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listThreadMessages = `-- name: ListThreadMessages :many
+SELECT m.id FROM message m
+WHERE m.owner_id = $1 AND (m.id = $2::text OR m.thread_id = $2::text) AND m.scheduled_at IS NULL
+ORDER BY (m.id = $2::text) DESC, m.sent_at, m.id
+`
+
+type ListThreadMessagesParams struct {
+	OwnerID  string
+	ThreadID string
+}
+
+// The first message and its replies, oldest first.
+func (q *Queries) ListThreadMessages(ctx context.Context, arg ListThreadMessagesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listThreadMessages, arg.OwnerID, arg.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listThreadSummaries = `-- name: ListThreadSummaries :many
+SELECT m.thread_id, count(*)::integer AS replies, (count(*) FILTER (WHERE m.unread))::integer AS unread,
+       max(m.sent_at)::timestamptz AS last_at,
+       (array_agg(DISTINCT i.display_name) FILTER (WHERE i.id IS NOT NULL))::text[] AS names
+FROM message m
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+WHERE m.owner_id = $1 AND m.thread_id = ANY ($2::text[]) AND m.scheduled_at IS NULL
+GROUP BY m.thread_id
+`
+
+type ListThreadSummariesParams struct {
+	OwnerID string
+	Ids     []string
+}
+
+type ListThreadSummariesRow struct {
+	ThreadID *string
+	Replies  int32
+	Unread   int32
+	LastAt   time.Time
+	Names    []string
+}
+
+func (q *Queries) ListThreadSummaries(ctx context.Context, arg ListThreadSummariesParams) ([]ListThreadSummariesRow, error) {
+	rows, err := q.db.Query(ctx, listThreadSummaries, arg.OwnerID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListThreadSummariesRow{}
+	for rows.Next() {
+		var i ListThreadSummariesRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.TeamID,
-			&i.Network,
-			&i.SenderIdentityID,
-			&i.SenderName,
-			&i.Body,
-			&i.Notice,
-			&i.SentAt,
-			&i.EditedAt,
-			&i.DeletedAt,
-			&i.ScheduledAt,
-			&i.Automated,
+			&i.ThreadID,
+			&i.Replies,
+			&i.Unread,
+			&i.LastAt,
+			&i.Names,
 		); err != nil {
 			return nil, err
 		}
@@ -753,8 +1190,42 @@ func (q *Queries) ListTeamMessages(ctx context.Context, arg ListTeamMessagesPara
 	return items, nil
 }
 
+const listUnreadCounts = `-- name: ListUnreadCounts :many
+SELECT coalesce(m.team_id, i.person_id)::text AS chat_id, count(*)::integer AS unread
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = $1 AND m.unread
+GROUP BY 1
+`
+
+type ListUnreadCountsRow struct {
+	ChatID string
+	Unread int32
+}
+
+func (q *Queries) ListUnreadCounts(ctx context.Context, ownerID string) ([]ListUnreadCountsRow, error) {
+	rows, err := q.db.Query(ctx, listUnreadCounts, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnreadCountsRow{}
+	for rows.Next() {
+		var i ListUnreadCountsRow
+		if err := rows.Scan(&i.ChatID, &i.Unread); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockScheduled = `-- name: LockScheduled :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
 `
 
 func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error) {
@@ -777,12 +1248,129 @@ func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error)
 		&i.DeletedAt,
 		&i.Automated,
 		&i.ScheduledAt,
+		&i.Unread,
+		&i.ReplyToID,
+		&i.ThreadID,
+		&i.AlsoInChat,
+		&i.ForwardedFrom,
+		&i.Held,
 	)
 	return i, err
 }
 
+const markChatRead = `-- name: MarkChatRead :many
+UPDATE message m SET unread = false
+WHERE m.owner_id = $1 AND m.unread
+  AND (m.team_id = ANY ($2::text[])
+       OR (m.team_id IS NULL AND m.conversation_id IN (
+           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = $3)))
+  AND ($4::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = $5)
+RETURNING m.id
+`
+
+type MarkChatReadParams struct {
+	OwnerID       string
+	TeamIds       []string
+	PersonID      string
+	Replies       bool
+	LastMessageID string
+}
+
+func (q *Queries) MarkChatRead(ctx context.Context, arg MarkChatReadParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, markChatRead,
+		arg.OwnerID,
+		arg.TeamIds,
+		arg.PersonID,
+		arg.Replies,
+		arg.LastMessageID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markConversationRead = `-- name: MarkConversationRead :many
+UPDATE message SET unread = false
+WHERE owner_id = $1 AND conversation_id = $2 AND unread AND sent_at <= $3
+RETURNING id
+`
+
+type MarkConversationReadParams struct {
+	OwnerID        string
+	ConversationID *string
+	SentAt         time.Time
+}
+
+// The owner answered with the native app, so the owner read the conversation.
+func (q *Queries) MarkConversationRead(ctx context.Context, arg MarkConversationReadParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, markConversationRead, arg.OwnerID, arg.ConversationID, arg.SentAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markThreadRead = `-- name: MarkThreadRead :many
+UPDATE message m SET unread = false
+WHERE m.owner_id = $1 AND m.unread AND (m.id = $2::text OR m.thread_id = $2::text)
+  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = $3)
+RETURNING m.id
+`
+
+type MarkThreadReadParams struct {
+	OwnerID       string
+	ThreadID      string
+	LastMessageID string
+}
+
+func (q *Queries) MarkThreadRead(ctx context.Context, arg MarkThreadReadParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, markThreadRead, arg.OwnerID, arg.ThreadID, arg.LastMessageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const releaseScheduled = `-- name: ReleaseScheduled :exec
-UPDATE message SET scheduled_at = NULL, sent_at = $2 WHERE id = $1
+UPDATE message SET scheduled_at = NULL, held = false, sent_at = $2 WHERE id = $1
 `
 
 type ReleaseScheduledParams struct {
@@ -817,6 +1405,60 @@ func (q *Queries) RequeueDelivery(ctx context.Context, arg RequeueDeliveryParams
 	var i RequeueDeliveryRow
 	err := row.Scan(&i.Network, &i.MessageID)
 	return i, err
+}
+
+const searchMessages = `-- name: SearchMessages :many
+SELECT m.id FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND (m.body ILIKE ALL ($2::text[])
+       OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.name ILIKE ALL ($2::text[])))
+  AND (cardinality($3::text[]) = 0 OR c.network = ANY ($3::text[]))
+  AND (NOT $4::boolean OR m.sender_identity_id IS NULL)
+  AND ($5::text = '' OR i.display_name ILIKE $5::text)
+  AND (NOT $6::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($7::text[])
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 50
+`
+
+type SearchMessagesParams struct {
+	OwnerID  string
+	Patterns []string
+	Networks []string
+	FromMe   bool
+	FromName string
+	HasFile  bool
+	Hidden   []string
+}
+
+func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, searchMessages,
+		arg.OwnerID,
+		arg.Patterns,
+		arg.Networks,
+		arg.FromMe,
+		arg.FromName,
+		arg.HasFile,
+		arg.Hidden,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setDeliveryBody = `-- name: SetDeliveryBody :exec

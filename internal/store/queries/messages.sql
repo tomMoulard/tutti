@@ -10,8 +10,9 @@ SELECT * FROM conversation WHERE owner_id = $1 AND network = $2 AND external_id 
 -- name: CreateMessage :one
 -- Returns no row when the message exists already.
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
-                     client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                     client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -35,17 +36,16 @@ RETURNING conversation_id;
 
 -- name: ListPersonMessages :many
 -- The direct messages of all identities of one person. A manual topic wins over
--- the rule for the network.
-SELECT m.id, c.network, m.sender_identity_id, coalesce(i.display_name, '')::text AS sender_name,
-       m.body, m.notice, m.topic_is_manual, m.sent_at, m.edited_at, m.deleted_at, m.scheduled_at, m.automated,
-       coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic_id
+-- the rule for the network. The replies of a thread are in the thread only,
+-- unless the user wants them in the chat.
+SELECT m.id
 FROM message m
 JOIN conversation c ON c.id = m.conversation_id
 JOIN identity peer ON peer.id = c.identity_id
-LEFT JOIN identity i ON i.id = m.sender_identity_id
 LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
 WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.team_id IS NULL
   AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean
+  AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
   AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
   AND (@topic_id::text = ''
        OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = @topic_id::text)
@@ -53,24 +53,167 @@ ORDER BY m.sent_at DESC, m.id DESC
 LIMIT @max_rows;
 
 -- name: ListTeamMessages :many
-SELECT m.id, m.team_id, coalesce(c.network, '')::text AS network, m.sender_identity_id,
-       coalesce(i.display_name, '')::text AS sender_name,
-       m.body, m.notice, m.sent_at, m.edited_at, m.deleted_at, m.scheduled_at, m.automated
+SELECT m.id
 FROM message m
-LEFT JOIN conversation c ON c.id = m.conversation_id
-LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE m.owner_id = @owner_id AND m.team_id = ANY (@team_ids::text[])
   AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean
+  AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
 ORDER BY m.sent_at DESC, m.id DESC
 LIMIT @max_rows;
+
+-- name: ListThreadMessages :many
+-- The first message and its replies, oldest first.
+SELECT m.id FROM message m
+WHERE m.owner_id = $1 AND (m.id = @thread_id::text OR m.thread_id = @thread_id::text) AND m.scheduled_at IS NULL
+ORDER BY (m.id = @thread_id::text) DESC, m.sent_at, m.id;
+
+-- name: GetMessages :many
+-- All that a screen shows of a message, in no order.
+SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(i.display_name, '')::text AS sender_name,
+       coalesce(peer.person_id, '')::text AS person_id,
+       coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
+       coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
+       coalesce(qi.display_name, '')::text AS quote_name
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+LEFT JOIN topic_rule r ON m.team_id IS NULL AND r.person_id = peer.person_id AND r.network = c.network
+LEFT JOIN message q ON q.id = m.reply_to_id
+LEFT JOIN identity qi ON qi.id = q.sender_identity_id
+WHERE m.owner_id = $1 AND m.id = ANY (@ids::text[]);
+
+-- name: ListThreadSummaries :many
+SELECT m.thread_id, count(*)::integer AS replies, (count(*) FILTER (WHERE m.unread))::integer AS unread,
+       max(m.sent_at)::timestamptz AS last_at,
+       (array_agg(DISTINCT i.display_name) FILTER (WHERE i.id IS NOT NULL))::text[] AS names
+FROM message m
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+WHERE m.owner_id = $1 AND m.thread_id = ANY (@ids::text[]) AND m.scheduled_at IS NULL
+GROUP BY m.thread_id;
+
+-- name: ListFollowedThreads :many
+-- The threads of a direct conversation, and the threads of a team where the
+-- owner wrote.
+SELECT t.id FROM message t
+JOIN LATERAL (
+    SELECT max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
+    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL
+) x ON x.last_at IS NOT NULL
+WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+  AND (x.unread OR NOT @only_unread::boolean)
+ORDER BY x.last_at DESC LIMIT 50;
+
+-- name: SearchMessages :many
+SELECT m.id FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND (m.body ILIKE ALL (@patterns::text[])
+       OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.name ILIKE ALL (@patterns::text[])))
+  AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
+  AND (NOT @from_me::boolean OR m.sender_identity_id IS NULL)
+  AND (@from_name::text = '' OR i.display_name ILIKE @from_name::text)
+  AND (NOT @has_file::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 50;
+
+-- name: ListLatestMessages :many
+-- For the assistant. The hub removes the chats that it must not read.
+SELECT m.id FROM message m
+WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 600;
+
+-- name: FindMessageByExternalID :one
+-- A message of the network, or a message that Tutti sent there.
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body FROM message m
+WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.external_id = @external_id::text
+UNION ALL
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body FROM delivery d JOIN message m ON m.id = d.message_id
+WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.external_id = @external_id::text
+LIMIT 1;
+
+-- name: ListExternalIDs :many
+-- The places where a message is on the networks.
+SELECT c.id AS conversation_id, c.network, c.external_id AS conversation_external_id, x.external_id
+FROM (
+    SELECT m.conversation_id, m.external_id FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
+    UNION
+    SELECT d.conversation_id, d.external_id FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2 AND d.external_id IS NOT NULL
+) x
+JOIN conversation c ON c.id = x.conversation_id;
+
+-- name: HasNewerMessage :one
+-- True when a later message exists in the conversation, from any person.
+SELECT EXISTS (
+    SELECT 1 FROM message m JOIN message n ON n.conversation_id = m.conversation_id AND n.id > m.id
+    WHERE m.id = $1 AND n.sent_at >= m.sent_at
+);
+
+-- name: CountOwnMessages :one
+SELECT count(*) FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = $1 AND i.person_id = $2 AND c.network = $3 AND m.sender_identity_id IS NULL
+  AND m.scheduled_at IS NULL AND NOT m.notice;
+
+-- name: MarkChatRead :many
+UPDATE message m SET unread = false
+WHERE m.owner_id = @owner_id AND m.unread
+  AND (m.team_id = ANY (@team_ids::text[])
+       OR (m.team_id IS NULL AND m.conversation_id IN (
+           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = @person_id)))
+  AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = @last_message_id)
+RETURNING m.id;
+
+-- name: MarkThreadRead :many
+UPDATE message m SET unread = false
+WHERE m.owner_id = @owner_id AND m.unread AND (m.id = @thread_id::text OR m.thread_id = @thread_id::text)
+  AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = @last_message_id)
+RETURNING m.id;
+
+-- name: MarkConversationRead :many
+-- The owner answered with the native app, so the owner read the conversation.
+UPDATE message SET unread = false
+WHERE owner_id = $1 AND conversation_id = $2 AND unread AND sent_at <= $3
+RETURNING id;
+
+-- name: ListUnreadCounts :many
+SELECT coalesce(m.team_id, i.person_id)::text AS chat_id, count(*)::integer AS unread
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = $1 AND m.unread
+GROUP BY 1;
+
+-- name: ListFailedChats :many
+-- A message that failed is old news when a later message of the owner left.
+SELECT DISTINCT coalesce(m.team_id, i.person_id)::text AS chat_id
+FROM delivery d
+JOIN message m ON m.id = d.message_id
+JOIN conversation c ON c.id = d.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE d.owner_id = $1 AND d.status = 'failed' AND NOT EXISTS (
+    SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
+    WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at);
+
+-- name: IsFollowedThread :one
+SELECT EXISTS (
+    SELECT 1 FROM message m
+    WHERE (m.id = @thread_id::text OR m.thread_id = @thread_id::text) AND m.sender_identity_id IS NULL
+);
 
 -- name: ListPersonChats :many
 SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, p.created_at)::timestamptz AS last_at,
-       (m.sent_at IS NOT NULL)::boolean AS has_messages
+       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me
 FROM person p
 LEFT JOIN LATERAL (
-    SELECT msg.body, c.network, msg.sent_at
+    SELECT coalesce(nullif(msg.body, ''),
+                    (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
+           c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me
     FROM identity i
     JOIN conversation c ON c.identity_id = i.id
     JOIN message msg ON msg.conversation_id = c.id AND msg.team_id IS NULL AND msg.scheduled_at IS NULL
@@ -81,11 +224,15 @@ WHERE p.owner_id = $1 AND p.merged_into IS NULL;
 
 -- name: ListTeamChats :many
 SELECT t.id, t.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
-       coalesce(m.sent_at, t.created_at)::timestamptz AS last_at
+       coalesce(m.sent_at, t.created_at)::timestamptz AS last_at,
+       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.sender, '')::text AS sender
 FROM team t
 LEFT JOIN LATERAL (
-    SELECT msg.body, c.network, msg.sent_at
+    SELECT coalesce(nullif(msg.body, ''),
+                    (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
+           c.network, msg.sent_at, p.name AS sender
     FROM message msg LEFT JOIN conversation c ON c.id = msg.conversation_id
+    LEFT JOIN identity i ON i.id = msg.sender_identity_id LEFT JOIN person p ON p.id = i.person_id
     WHERE msg.team_id = t.id AND msg.scheduled_at IS NULL
     ORDER BY msg.sent_at DESC, msg.id DESC LIMIT 1
 ) m ON true
@@ -117,7 +264,7 @@ WHERE d.owner_id = $1 AND d.message_id = ANY (@message_ids::text[])
 ORDER BY d.id;
 
 -- name: GetDelivery :one
-SELECT d.*, c.network, c.external_id AS conversation_external_id, m.team_id,
+SELECT d.*, c.network, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id,
        coalesce(i.person_id, '')::text AS person_id
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -150,9 +297,10 @@ SELECT EXISTS (
     SELECT 1 FROM delivery WHERE owner_id = $1 AND conversation_id = $2 AND status = 'sending'
 );
 
--- name: FailInterruptedDeliveries :exec
+-- name: FailInterruptedDeliveries :many
 -- The hub calls this at startup. It is unknown if these messages left.
-UPDATE delivery SET status = 'failed', error = $2 WHERE owner_id = $1 AND status = 'sending';
+UPDATE delivery SET status = 'failed', error = $2 WHERE owner_id = $1 AND status = 'sending'
+RETURNING message_id;
 
 -- name: GetMessageTarget :one
 SELECT m.team_id, coalesce(i.person_id, '')::text AS person_id
@@ -169,7 +317,7 @@ UPDATE message SET body = $2, scheduled_at = @send_at::timestamptz, sent_at = @s
 WHERE id = $1;
 
 -- name: ReleaseScheduled :exec
-UPDATE message SET scheduled_at = NULL, sent_at = $2 WHERE id = $1;
+UPDATE message SET scheduled_at = NULL, held = false, sent_at = $2 WHERE id = $1;
 
 -- name: SetDeliveryBody :exec
 UPDATE delivery SET body = $2 WHERE id = $1;
@@ -187,3 +335,7 @@ DELETE FROM delivery WHERE message_id = $1;
 
 -- name: DropMessage :exec
 DELETE FROM message WHERE id = $1;
+
+-- name: GetFailedDelivery :one
+SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from FROM delivery d JOIN message m ON m.id = d.message_id
+WHERE d.owner_id = $1 AND d.id = $2 AND d.status = 'failed' FOR UPDATE OF d;

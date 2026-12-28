@@ -28,6 +28,7 @@ func (h *Hub) ListNetworks(context.Context, *tuttiv1.ListNetworksRequest) (*tutt
 		caps := c.Capabilities()
 		res.Networks = append(res.Networks, &tuttiv1.Network{
 			Id: id, Label: core.Label(id), CanCreateGroup: caps.Groups, CanCall: caps.Calls, Work: info.Work,
+			CanSendFiles: caps.Files, CanReact: caps.Reactions, HasThreads: caps.Threads,
 		})
 	}
 	return res, nil
@@ -39,13 +40,18 @@ func (h *Hub) persons(ctx context.Context, ids []string) (map[string]*tuttiv1.Pe
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]*tuttiv1.Person{}
+	rows, err := h.q.ListPersons(ctx, db.ListPersonsParams{OwnerID: ownerID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*tuttiv1.Person, len(rows))
+	for _, p := range rows {
+		out[p.ID] = &tuttiv1.Person{Id: p.ID, Name: p.Name}
+	}
 	for _, id := range ids {
-		p, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: id})
-		if err != nil {
-			return nil, found(err, "person")
+		if out[id] == nil {
+			return nil, found(pgx.ErrNoRows, "person")
 		}
-		out[id] = &tuttiv1.Person{Id: id, Name: p.Name}
 	}
 	for _, i := range identities {
 		p := out[i.PersonID]
@@ -73,6 +79,7 @@ func protoFlags(flags map[string]db.ChatFlag, ids ...string) *tuttiv1.ChatFlags 
 		out.Pinned = out.Pinned || f.Pinned
 		out.Archived = out.Archived || f.Archived
 		out.Hidden = out.Hidden || f.Hidden
+		out.Muted = out.Muted || f.Muted
 	}
 	return out
 }
@@ -103,6 +110,10 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 	if err != nil {
 		return nil, err
 	}
+	extras, err := h.chatExtras(ctx, flags)
+	if err != nil {
+		return nil, err
+	}
 	res := &tuttiv1.ListChatsResponse{}
 	for _, r := range rows {
 		if hidden[r.ID] {
@@ -114,6 +125,12 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 		}
 		if r.HasMessages {
 			c.LastAt = timestamppb.New(r.LastAt)
+			if r.FromMe {
+				c.LastSender = "You"
+			}
+		}
+		if err := extras.fill(c, r.ID); err != nil {
+			return nil, err
 		}
 		res.Chats = append(res.Chats, c)
 	}
@@ -136,6 +153,10 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 		for _, r := range last {
 			if slices.Contains(chat, r.ID) && r.LastAt.After(lastAt) {
 				lastAt, c.LastBody, c.LastNetwork, c.LastAt = r.LastAt, r.Body, r.Network, timestamppb.New(r.LastAt)
+				c.LastSender = r.Sender
+				if r.Sender == "" && r.HasMessages {
+					c.LastSender = "You"
+				}
 			}
 		}
 		for _, id := range chat {
@@ -144,6 +165,9 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 					c.Networks = append(c.Networks, m.Network)
 				}
 			}
+		}
+		if err := extras.fill(c, chat...); err != nil {
+			return nil, err
 		}
 		res.Chats = append(res.Chats, c)
 	}
@@ -177,48 +201,22 @@ func oldestFirst(messages []*tuttiv1.Message, maxRows int32) ([]*tuttiv1.Message
 	return messages, more
 }
 
-// addDeliveries fills the deliveries of messages.
-func (h *Hub) addDeliveries(ctx context.Context, messages ...*tuttiv1.Message) error {
-	byID := make(map[string]*tuttiv1.Message, len(messages))
-	ids := make([]string, len(messages))
-	for i, m := range messages {
-		byID[m.Id], ids[i] = m, m.Id
-	}
-	rows, err := h.q.ListDeliveries(ctx, db.ListDeliveriesParams{OwnerID: ownerID, MessageIds: ids})
-	if err != nil {
-		return err
-	}
-	status := map[string]tuttiv1.DeliveryStatus{
-		"queued": tuttiv1.DeliveryStatus_DELIVERY_STATUS_QUEUED, "sending": tuttiv1.DeliveryStatus_DELIVERY_STATUS_SENDING,
-		"sent": tuttiv1.DeliveryStatus_DELIVERY_STATUS_SENT, "failed": tuttiv1.DeliveryStatus_DELIVERY_STATUS_FAILED,
-	}
-	for _, r := range rows {
-		m := byID[r.MessageID]
-		m.Deliveries = append(m.Deliveries, &tuttiv1.Delivery{
-			Id: r.ID, Network: r.Network, Recipient: r.Recipient, Status: status[r.Status], Error: r.Error,
-		})
-	}
-	return nil
-}
-
 func (h *Hub) personMessages(ctx context.Context, p db.ListPersonMessagesParams) ([]*tuttiv1.Message, error) {
-	p.OwnerID = ownerID
-	if p.Networks == nil {
-		p.Networks = []string{}
-	}
-	rows, err := h.q.ListPersonMessages(ctx, p)
+	p.OwnerID, p.Networks = ownerID, list(p.Networks)
+	ids, err := h.q.ListPersonMessages(ctx, p)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*tuttiv1.Message, len(rows))
-	for i, r := range rows {
-		out[i] = &tuttiv1.Message{
-			Id: r.ID, Network: r.Network, FromMe: r.SenderIdentityID == nil, SenderName: r.SenderName, Body: r.Body,
-			TopicId: r.TopicID, TopicIsManual: r.TopicIsManual, SentAt: timestamppb.New(r.SentAt), Notice: r.Notice,
-			Edited: r.EditedAt != nil, Deleted: r.DeletedAt != nil, ScheduledAt: timestamp(r.ScheduledAt), Automated: r.Automated,
-		}
+	return h.loadMessages(ctx, ids)
+}
+
+func (h *Hub) teamMessages(ctx context.Context, p db.ListTeamMessagesParams) ([]*tuttiv1.Message, error) {
+	p.OwnerID, p.TeamIds = ownerID, list(p.TeamIds)
+	ids, err := h.q.ListTeamMessages(ctx, p)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	return h.loadMessages(ctx, ids)
 }
 
 // GetPersonChat implements the API.
@@ -235,23 +233,27 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 		return nil, err
 	}
 	res := &tuttiv1.GetPersonChatResponse{Person: persons[r.PersonId]}
+	settings, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if res.Options, err = h.chatOptions(ctx, r.PersonId); err != nil {
+		return nil, err
+	}
 	params := db.ListPersonMessagesParams{
-		PersonID: r.PersonId, Networks: r.Networks, TopicID: r.TopicId, MaxRows: page(r.Limit),
+		PersonID: r.PersonId, Networks: r.Networks, TopicID: r.TopicId, MaxRows: page(r.Limit), Replies: settings.RepliesInChat,
 	}
 	messages, err := h.personMessages(ctx, params)
 	if err != nil {
 		return nil, err
 	}
 	res.Messages, res.HasMore = oldestFirst(messages, params.MaxRows)
-	params.Scheduled, params.MaxRows = true, page(0)
+	params.Scheduled, params.MaxRows, params.Replies = true, page(0), true
 	scheduled, err := h.personMessages(ctx, params)
 	if err != nil {
 		return nil, err
 	}
 	res.Scheduled, _ = oldestFirst(scheduled, params.MaxRows)
-	if err := h.addDeliveries(ctx, slices.Concat(res.Messages, res.Scheduled)...); err != nil {
-		return nil, err
-	}
 
 	rules, err := h.q.ListTopicRules(ctx, db.ListTopicRulesParams{OwnerID: ownerID, PersonID: r.PersonId})
 	if err != nil {
@@ -277,6 +279,10 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 		return nil, err
 	}
 	res.DefaultNetwork = core.DefaultNetwork(available, r.Networks, topicNetworks, last)
+	if by := res.Options.ReplyBy; len(r.Networks) == 0 && len(topicNetworks) == 0 && slices.Contains(available, by) {
+		res.DefaultNetwork = by
+	}
+	res.Assistant = protoLevel(assistantLevel(settings, res.DefaultNetwork, res.Options))
 	res.CallOptions = h.callOptions(res.Person)
 	return res, nil
 }
@@ -307,19 +313,20 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 		}
 	}
 	maxRows := page(r.Limit)
-	messages, err := h.teamMessages(ctx, shown, false, maxRows)
+	settings, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	messages, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, MaxRows: maxRows, Replies: settings.RepliesInChat})
 	if err != nil {
 		return nil, err
 	}
 	res.Messages, res.HasMore = oldestFirst(messages, maxRows)
-	scheduled, err := h.teamMessages(ctx, shown, true, page(0))
+	scheduled, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, Scheduled: true, MaxRows: page(0), Replies: true})
 	if err != nil {
 		return nil, err
 	}
 	res.Scheduled, _ = oldestFirst(scheduled, page(0))
-	if err := h.addDeliveries(ctx, slices.Concat(res.Messages, res.Scheduled)...); err != nil {
-		return nil, err
-	}
 	if len(shown) > 0 {
 		res.DefaultTeamId = shown[0]
 	}
@@ -330,22 +337,4 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 		}
 	}
 	return res, nil
-}
-
-func (h *Hub) teamMessages(ctx context.Context, teamIDs []string, scheduled bool, maxRows int32) ([]*tuttiv1.Message, error) {
-	rows, err := h.q.ListTeamMessages(ctx, db.ListTeamMessagesParams{
-		OwnerID: ownerID, TeamIds: teamIDs, Scheduled: scheduled, MaxRows: maxRows,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*tuttiv1.Message, len(rows))
-	for i, r := range rows {
-		out[i] = &tuttiv1.Message{
-			Id: r.ID, Network: r.Network, FromMe: r.SenderIdentityID == nil, SenderName: r.SenderName, Body: r.Body,
-			SentAt: timestamppb.New(r.SentAt), Notice: r.Notice, Edited: r.EditedAt != nil, Deleted: r.DeletedAt != nil,
-			TeamId: value(r.TeamID), ScheduledAt: timestamp(r.ScheduledAt), Automated: r.Automated,
-		}
-	}
-	return out, nil
 }

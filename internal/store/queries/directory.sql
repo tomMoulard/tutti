@@ -19,6 +19,9 @@ INSERT INTO person (id, owner_id, name) VALUES ($1, $2, $3);
 -- name: GetPerson :one
 SELECT * FROM person WHERE owner_id = $1 AND id = $2 AND merged_into IS NULL;
 
+-- name: ListPersons :many
+SELECT id, name FROM person WHERE owner_id = $1 AND id = ANY (@ids::text[]) AND merged_into IS NULL;
+
 -- name: LockPersons :many
 SELECT * FROM person
 WHERE owner_id = $1 AND id = ANY (@ids::text[]) AND merged_into IS NULL

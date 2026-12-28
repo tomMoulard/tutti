@@ -1,7 +1,12 @@
 package hub
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
+	"time"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -31,8 +36,19 @@ func Seed(ctx context.Context, h *Hub, networks []*fake.Network) error {
 		{"email", contact("emma@example.com", "Emma Rossi"), "Here is the invoice for December."},
 	}
 	for _, m := range messages {
-		if _, err := s.networks[m.network].Receive(m.from, "", m.body); err != nil {
+		n := s.networks[m.network]
+		first := connector.MessageReceived{Body: m.body, At: time.Now()}
+		if m.network == "email" {
+			first.Files = []connector.File{{Name: "Invoice 114.pdf", MediaType: "application/pdf", Data: []byte("%PDF-1.4\n%%EOF\n")}}
+		}
+		e, err := n.ReceiveMessage(m.from, "", first)
+		if err != nil {
 			return err
+		}
+		if m.from.Name == "Carol Diaz" {
+			if err := seedThread(n, e); err != nil {
+				return err
+			}
 		}
 	}
 	// The same people have a group on two networks.
@@ -58,4 +74,37 @@ func Seed(ctx context.Context, h *Hub, networks []*fake.Network) error {
 		_, err = h.CreateTopic(ctx, &tuttiv1.CreateTopicRequest{Name: "Personal"})
 	}
 	return err
+}
+
+// seedThread adds an answer of the owner with a reaction, and a thread with a
+// picture.
+func seedThread(n *fake.Network, first connector.MessageReceived) error {
+	n.Emit(connector.MessageReceived{
+		Conversation: first.Conversation, ExternalID: "seed-answer", Body: "They look great.", At: time.Now(), ReplyTo: first.ExternalID,
+	})
+	n.Emit(connector.ReactionChanged{
+		ConversationID: first.Conversation.ID, ExternalID: "seed-answer", From: first.Sender, Emoji: "🎉", At: time.Now(),
+	})
+	_, err := n.ReceiveMessage(*first.Sender, "", connector.MessageReceived{
+		Body: "Here is the first page. Is the title too large?", At: time.Now(), ReplyTo: first.ExternalID,
+		Files: []connector.File{{Name: "mockup.png", MediaType: "image/png", Data: seedPicture()}},
+	})
+	return err
+}
+
+func seedPicture() []byte {
+	const w, h = 480, 320
+	m := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			c := color.RGBA{uint8(200 - y/4), uint8(210 - x/8), uint8(220 - x/16), 255} //nolint:gosec // The values are 120 to 220.
+			if y < 60 || (x > 40 && x < 260 && y > 110 && y < 140) {
+				c = color.RGBA{40, 42, 46, 255}
+			}
+			m.SetRGBA(x, y, c)
+		}
+	}
+	var b bytes.Buffer
+	_ = png.Encode(&b, m) // A buffer in memory gives no error.
+	return b.Bytes()
 }

@@ -1,0 +1,207 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+const (
+	maxFiles    = 10
+	maxFileSize = 25 << 20
+)
+
+// inlineTypes are the types that a browser shows without a danger. All other
+// types are a download, because a page of a different person could otherwise
+// use the API.
+var inlineTypes = []string{
+	"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
+	"audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm", "audio/wav", "audio/aac",
+	"video/mp4", "video/webm", "application/pdf",
+}
+
+// saveFile stores the content of a file, or its place on the network.
+func saveFile(ctx context.Context, q *db.Queries, messageID *string, f connector.File) (string, error) {
+	p := db.CreateAttachmentParams{
+		ID: newID(), OwnerID: ownerID, MessageID: messageID, Name: cleanName(f.Name), MediaType: cleanType(f.MediaType, f.Name),
+		Size: f.Size, Voice: f.Voice, DurationMs: int32(min(f.Duration/time.Millisecond, 1<<30)), Remote: f.Remote, //nolint:gosec // The limit fits.
+	}
+	if f.Data != nil {
+		id := newID()
+		if err := q.CreateBlob(ctx, db.CreateBlobParams{ID: id, Data: f.Data}); err != nil {
+			return "", err
+		}
+		p.BlobID, p.Size = &id, int64(len(f.Data))
+	}
+	return p.ID, q.CreateAttachment(ctx, p)
+}
+
+// cleanName removes the folders and the control characters of a name.
+func cleanName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, filepath.Base(strings.ReplaceAll(name, `\`, "/")))
+	if r := []rune(name); len(r) > 200 {
+		name = string(r[len(r)-200:])
+	}
+	if name == "" || name == "." || name == "/" {
+		return "file"
+	}
+	return name
+}
+
+func cleanType(mediaType, name string) string {
+	t, _, err := mime.ParseMediaType(mediaType)
+	if err == nil && t != "application/octet-stream" {
+		return t
+	}
+	if t, _, err = mime.ParseMediaType(mime.TypeByExtension(filepath.Ext(name))); err == nil {
+		return t
+	}
+	return "application/octet-stream"
+}
+
+// fileData returns the content of a file. The first call downloads it from the
+// network and keeps it.
+func (h *Hub) fileData(ctx context.Context, id string) ([]byte, error) {
+	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: ownerID, ID: id})
+	if err != nil {
+		return nil, found(err, "file")
+	}
+	if a.BlobID != nil {
+		return h.q.GetBlob(ctx, *a.BlobID)
+	}
+	c, err := h.connector(a.Network)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	data, err := c.Download(ctx, a.Remote)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, err)
+	}
+	blob := newID()
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if err := q.CreateBlob(ctx, db.CreateBlobParams{ID: blob, Data: data}); err != nil {
+			return err
+		}
+		return q.SetAttachmentBlob(ctx, db.SetAttachmentBlobParams{ID: id, BlobID: &blob, Size: int64(len(data))})
+	})
+	return data, err
+}
+
+// copyFiles makes uploads from the files of a message, for a forward.
+func (h *Hub) copyFiles(ctx context.Context, files []*tuttiv1.Attachment) ([]string, error) {
+	var out []string
+	for _, f := range files {
+		if _, err := h.fileData(ctx, f.Id); err != nil {
+			return nil, err
+		}
+		a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: ownerID, ID: f.Id})
+		if err != nil {
+			return nil, err
+		}
+		id := newID()
+		err = h.q.CreateAttachment(ctx, db.CreateAttachmentParams{
+			ID: id, OwnerID: ownerID, Name: a.Name, MediaType: a.MediaType, Size: a.Size, Voice: a.Voice,
+			DurationMs: a.DurationMs, BlobID: a.BlobID,
+		})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func httpError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	switch connect.CodeOf(err) {
+	case connect.CodeNotFound:
+		status = http.StatusNotFound
+	case connect.CodePermissionDenied:
+		status = http.StatusForbidden
+	case connect.CodeFailedPrecondition, connect.CodeUnavailable:
+		status = http.StatusBadGateway
+	}
+	http.Error(w, err.Error(), status)
+}
+
+func (h *Hub) serveFile(w http.ResponseWriter, r *http.Request) {
+	ctx := context.WithValue(r.Context(), tokenKey{}, r.Header.Get(UnlockHeader))
+	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: ownerID, ID: r.PathValue("id")})
+	if err != nil {
+		httpError(w, found(err, "file"))
+		return
+	}
+	if err := h.guard(ctx, a.ChatID); err != nil {
+		httpError(w, err)
+		return
+	}
+	data, err := h.fileData(ctx, a.ID)
+	if err != nil {
+		httpError(w, err)
+		return
+	}
+	disposition, mediaType := "attachment", "application/octet-stream"
+	for _, t := range inlineTypes {
+		if t == a.MediaType {
+			disposition, mediaType = "inline", t
+		}
+	}
+	header := w.Header()
+	header.Set("Content-Type", mediaType)
+	header.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": a.Name}))
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	header.Set("Cache-Control", "no-store")
+	header.Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data)
+}
+
+func (h *Hub) uploadFile(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxFileSize))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, "the file is larger than 25 MB", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if err != nil || len(data) == 0 {
+		http.Error(w, "the file is empty", http.StatusBadRequest)
+		return
+	}
+	query := r.URL.Query()
+	duration, _ := strconv.Atoi(query.Get("duration_ms"))
+	var id string
+	err = h.inTx(r.Context(), func(_ pgx.Tx, q *db.Queries) error {
+		id, err = saveFile(r.Context(), q, nil, connector.File{
+			Name: query.Get("name"), MediaType: r.Header.Get("Content-Type"), Voice: query.Get("voice") == "true",
+			Duration: time.Duration(max(0, duration)) * time.Millisecond, Data: data,
+		})
+		return err
+	})
+	if err != nil {
+		httpError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
+}

@@ -68,7 +68,13 @@ func (h *Hub) checkPassphrase(s db.Setting, passphrase string) error {
 	return nil
 }
 
+// tokenKey holds the token of a request that is not an API call.
+type tokenKey struct{}
+
 func requestToken(ctx context.Context) string {
+	if token, ok := ctx.Value(tokenKey{}).(string); ok {
+		return token
+	}
 	if info, ok := connect.CallInfoForHandlerContext(ctx); ok {
 		return info.RequestHeader().Get(UnlockHeader)
 	}
@@ -104,10 +110,16 @@ func (h *Hub) hiddenNow(ctx context.Context) (map[string]bool, error) {
 }
 
 func (h *Hub) readHidden(ctx context.Context) (map[string]bool, error) {
-	out := map[string]bool{}
 	if ok, err := h.unlocked(ctx); err != nil || ok {
-		return out, err
+		return map[string]bool{}, err
 	}
+	return h.allHidden(ctx)
+}
+
+// allHidden returns the hidden persons and teams, with or without an unlock.
+// A message to all the devices, such as a notification, must use it.
+func (h *Hub) allHidden(ctx context.Context) (map[string]bool, error) {
+	out := map[string]bool{}
 	flags, err := h.chatFlags(ctx)
 	if err != nil {
 		return nil, err
@@ -198,14 +210,19 @@ func (h *Hub) Unlock(ctx context.Context, r *tuttiv1.UnlockRequest) (*tuttiv1.Un
 	if err != nil {
 		return nil, err
 	}
+	return &tuttiv1.UnlockResponse{Token: h.locks.open(autoLock(options))}, nil
+}
+
+// open creates a token.
+func (l *locks) open(valid time.Duration) string {
 	token := rand.Text()
-	h.locks.mu.Lock()
-	defer h.locks.mu.Unlock()
-	if h.locks.tokens == nil {
-		h.locks.tokens = map[string]time.Time{}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.tokens == nil {
+		l.tokens = map[string]time.Time{}
 	}
-	h.locks.tokens[token] = time.Now().Add(autoLock(options))
-	return &tuttiv1.UnlockResponse{Token: token}, nil
+	l.tokens[token] = time.Now().Add(valid)
+	return token
 }
 
 // Lock implements the API. It locks all the devices.
@@ -220,6 +237,14 @@ func readOptions(s db.Setting) (*tuttiv1.Settings, error) {
 	out := &tuttiv1.Settings{}
 	err := protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(s.Options, out)
 	return out, err
+}
+
+func (h *Hub) options(ctx context.Context) (*tuttiv1.Settings, error) {
+	s, err := h.q.GetSettings(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	return readOptions(s)
 }
 
 func autoLock(s *tuttiv1.Settings) time.Duration {
@@ -271,6 +296,9 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 			return nil, invalid("a shortcut has a name or keys that are too long")
 		}
 	}
+	if err := checkSettings(s); err != nil {
+		return nil, err
+	}
 	options, err := protojson.Marshal(s)
 	if err != nil {
 		return nil, err
@@ -280,25 +308,56 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 	return &tuttiv1.UpdateSettingsResponse{}, err
 }
 
-// SetChatFlags implements the API.
-func (h *Hub) SetChatFlags(ctx context.Context, r *tuttiv1.SetChatFlagsRequest) (*tuttiv1.SetChatFlagsResponse, error) {
-	if r.Flags == nil {
-		return nil, invalid("the flags are missing")
+// SetTimeZone implements the API.
+func (h *Hub) SetTimeZone(ctx context.Context, r *tuttiv1.SetTimeZoneRequest) (*tuttiv1.SetTimeZoneResponse, error) {
+	if _, err := time.LoadLocation(r.TimeZone); err != nil || r.TimeZone == "" || r.TimeZone == "Local" {
+		return nil, invalid("unknown time zone %q", r.TimeZone)
 	}
-	ids := []string{r.GetPersonId()}
-	if id := r.GetTeamId(); id != "" {
+	err := h.q.SetTimeZone(ctx, db.SetTimeZoneParams{OwnerID: ownerID, TimeZone: r.TimeZone})
+	h.bus.directory()
+	return &tuttiv1.SetTimeZoneResponse{}, err
+}
+
+// chatIDs returns the IDs that a change of a chat applies to. A chat with the
+// same people on two networks has many teams.
+func (h *Hub) chatIDs(ctx context.Context, personID, teamID string) ([]string, error) {
+	ids := []string{personID}
+	if teamID != "" {
 		dir, err := h.loadTeams(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if ids = dir.chatOf(id); ids == nil {
+		if ids = dir.chatOf(teamID); ids == nil {
 			return nil, found(pgx.ErrNoRows, "team")
 		}
-	} else if _, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: ids[0]}); err != nil {
+	} else if _, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: personID}); err != nil {
 		return nil, found(err, "person")
 	}
-	if err := h.guard(ctx, ids...); err != nil {
-		return nil, err
+	return ids, h.guard(ctx, ids...)
+}
+
+// changeChat runs fn for each ID of a chat, in one transaction.
+func (h *Hub) changeChat(ctx context.Context, personID, teamID string, fn func(q *db.Queries, id string) error) error {
+	ids, err := h.chatIDs(ctx, personID, teamID)
+	if err != nil {
+		return err
+	}
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		for _, id := range ids {
+			if err := fn(q, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	h.bus.directory()
+	return err
+}
+
+// SetChatFlags implements the API.
+func (h *Hub) SetChatFlags(ctx context.Context, r *tuttiv1.SetChatFlagsRequest) (*tuttiv1.SetChatFlagsResponse, error) {
+	if r.Flags == nil {
+		return nil, invalid("the flags are missing")
 	}
 	if r.Flags.Hidden {
 		s, err := h.q.GetSettings(ctx, ownerID)
@@ -309,17 +368,11 @@ func (h *Hub) SetChatFlags(ctx context.Context, r *tuttiv1.SetChatFlagsRequest) 
 			return nil, precondition("set a passphrase before you hide a chat")
 		}
 	}
-	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		for _, id := range ids {
-			err := q.SetChatFlags(ctx, db.SetChatFlagsParams{
-				OwnerID: ownerID, ChatID: id, Pinned: r.Flags.Pinned, Archived: r.Flags.Archived, Hidden: r.Flags.Hidden,
-			})
-			if err != nil {
-				return err
-			}
-		}
-		return nil
+	err := h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
+		return q.SetChatFlags(ctx, db.SetChatFlagsParams{
+			OwnerID: ownerID, ChatID: id, Pinned: r.Flags.Pinned, Archived: r.Flags.Archived,
+			Hidden: r.Flags.Hidden, Muted: r.Flags.Muted,
+		})
 	})
-	h.bus.directory()
 	return &tuttiv1.SetChatFlagsResponse{}, err
 }

@@ -23,6 +23,9 @@ type Sent struct {
 	To             []string
 	Body           string
 	Group          bool
+	ExternalID     string
+	ReplyTo        string
+	Files          []string
 }
 
 // Log records the messages of all the fake networks in order.
@@ -64,6 +67,7 @@ type Network struct {
 	groups   map[string]group
 	contacts map[string]connector.Contact
 	calls    map[string]context.CancelFunc
+	files    map[string][]byte
 }
 
 var _ connector.Connector = (*Network)(nil)
@@ -76,6 +80,7 @@ func New(id string, caps connector.Capabilities, log *Log, answerAfter time.Dura
 		groups:   map[string]group{},
 		contacts: map[string]connector.Contact{},
 		calls:    map[string]context.CancelFunc{},
+		files:    map[string][]byte{},
 	}
 }
 
@@ -83,12 +88,12 @@ func New(id string, caps connector.Capabilities, log *Log, answerAfter time.Dura
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Groups: true, Calls: true},
+		"whatsapp": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true},
 		"sms":      {Calls: true},
-		"telegram": {Groups: true, Calls: true},
-		"email":    {},
-		"slack":    {Groups: true},
-		"teams":    {Groups: true},
+		"telegram": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true},
+		"email":    {Files: true, Replies: true, Threads: true},
+		"slack":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true},
+		"teams":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true},
 	}
 	var out []*Network
 	for _, n := range core.Networks {
@@ -153,7 +158,15 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	if sendErr != "" {
 		return "", errors.New(sendErr)
 	}
-	sent := Sent{Network: n.id, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup}
+	sent := Sent{Network: n.id, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo}
+	if len(m.Files) > 0 && !n.caps.Files {
+		return "", connector.ErrUnsupported
+	}
+	files := make([]connector.File, len(m.Files))
+	for i, f := range m.Files {
+		files[i] = n.store(f)
+		sent.Files = append(sent.Files, f.Name)
+	}
 	conv := connector.Conversation{ID: m.ConversationID}
 	if isGroup {
 		conv.Title, conv.Members = g.title, g.members
@@ -168,12 +181,51 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 		peer := n.contact(address)
 		conv.Peer, sent.To = &peer, []string{address}
 	}
-	n.log.add(sent)
 	id := uuid.NewString()
+	sent.ExternalID = id
+	n.log.add(sent)
 	n.events <- connector.MessageReceived{
 		Conversation: conv, ExternalID: id, Ref: m.Ref, Body: m.Body, At: time.Now(),
+		ReplyTo: m.ReplyTo, Files: files,
 	}
 	return id, nil
+}
+
+// store keeps the content of a file, as the server of a network does.
+func (n *Network) store(f connector.File) connector.File {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	f.Remote, f.Size = uuid.NewString(), int64(len(f.Data))
+	n.files[f.Remote], f.Data = f.Data, nil
+	return f
+}
+
+// Download implements connector.Connector.
+func (n *Network) Download(_ context.Context, remote string) ([]byte, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	data, ok := n.files[remote]
+	if !ok {
+		return nil, errors.New("the file is not on the network")
+	}
+	return data, nil
+}
+
+// React implements connector.Connector.
+func (n *Network) React(_ context.Context, r connector.Reaction) error {
+	if !n.caps.Reactions {
+		return connector.ErrUnsupported
+	}
+	n.mu.Lock()
+	sendErr := n.sendErr
+	n.mu.Unlock()
+	if sendErr != "" {
+		return errors.New(sendErr)
+	}
+	n.events <- connector.ReactionChanged{
+		ConversationID: r.ConversationID, ExternalID: r.ExternalID, Emoji: r.Emoji, Removed: r.Remove, At: time.Now(),
+	}
+	return nil
 }
 
 func (n *Network) contact(address string) connector.Contact {
@@ -225,6 +277,11 @@ func (n *Network) AddGroup(title string, members []connector.Contact) (string, e
 // Receive simulates a message from another person. An empty groupID means the
 // direct conversation.
 func (n *Network) Receive(from connector.Contact, groupID, body string) (connector.MessageReceived, error) {
+	return n.ReceiveMessage(from, groupID, connector.MessageReceived{Body: body, At: time.Now()})
+}
+
+// ReceiveMessage is Receive with files, a question, or a time.
+func (n *Network) ReceiveMessage(from connector.Contact, groupID string, e connector.MessageReceived) (connector.MessageReceived, error) {
 	from = n.remember(from)
 	conv := connector.Conversation{ID: directID(from.Address), Peer: &from}
 	if groupID != "" {
@@ -236,8 +293,9 @@ func (n *Network) Receive(from connector.Contact, groupID, body string) (connect
 		}
 		conv = connector.Conversation{ID: groupID, Title: g.title, Members: g.members}
 	}
-	e := connector.MessageReceived{
-		Conversation: conv, Sender: &from, ExternalID: uuid.NewString(), Body: body, At: time.Now(),
+	e.Conversation, e.Sender, e.ExternalID = conv, &from, uuid.NewString()
+	for i := range e.Files {
+		e.Files[i] = n.store(e.Files[i])
 	}
 	n.events <- e
 	return e, nil
