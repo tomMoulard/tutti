@@ -6,6 +6,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { test as base, expect, type Page } from "@playwright/test";
+import { goCoverage, record } from "./coverage.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const run = promisify(execFile);
@@ -35,7 +36,10 @@ async function freePort(): Promise<number> {
 
 /** Starts the simulated mail server, for a hub with real accounts. */
 export async function startMailServer() {
-  const server = spawn(resolve(root, "bin/mailserver"), { stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn(resolve(root, "bin/cover/mailserver"), {
+    env: { ...process.env, GOCOVERDIR: goCoverage },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   const [line] = await once(server.stdout, "data");
   const login: { address: string; password: string; imap: string; smtp: string } = JSON.parse(String(line));
   return { ...login, stop: () => server.kill("SIGTERM") };
@@ -45,18 +49,21 @@ export async function startMailServer() {
  * Gives each test its own hub, with the example data and simulated networks.
  * With simulated: false, the hub is empty and accepts real accounts.
  */
-export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string }>({
+export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string; web: string }>({
   simulated: [true, { option: true }],
   // The folder of the programs for the networks that are not in the hub.
   bridges: ["", { option: true }],
+  web: ["apps/client/dist-cover", { option: true }],
   // Automatic, so that a test with only a page also has a hub.
   hub: [
-    async ({ page, simulated, bridges }, use, info) => {
+    async ({ page, simulated, bridges, web }, use, info) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
       const addr = `127.0.0.1:${await freePort()}`;
       const args = [
         ...(simulated ? ["-fake", "-seed"] : []),
+        "-web",
+        web,
         "-owner",
         "Tom",
         "-answer-after",
@@ -70,9 +77,10 @@ export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string 
       ];
       const env = {
         ...process.env,
+        GOCOVERDIR: goCoverage,
         TUTTI_DATABASE_URL: `postgres://tutti:tutti@127.0.0.1:55433/${db}?pool_max_conns=8`,
       };
-      const hub = spawn(resolve(root, "bin/hub"), args, {
+      const hub = spawn(resolve(root, "bin/cover/hub"), args, {
         cwd: root,
         env,
         stdio: ["ignore", "ignore", "pipe"],
@@ -82,6 +90,7 @@ export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string 
         log += d;
       });
       const url = `http://${addr}`;
+      const save = record(page);
       const call: Call = async (method, body = {}) => {
         const service = [
           "Receive",
@@ -121,6 +130,7 @@ export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string 
         await page.goto(url);
         await use({ url, call, sent });
       } finally {
+        await save();
         const exit = once(hub, "exit");
         hub.kill("SIGTERM");
         const [code] = await exit;

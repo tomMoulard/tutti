@@ -600,13 +600,16 @@ type sendWorker struct {
 // Work sends one delivery at most one time. Only the user can send it again.
 func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	h, id := w.hub, job.Args.DeliveryID
-	claimed, err := h.q.ClaimDelivery(ctx, id)
-	if err != nil || claimed == 0 {
-		return err
-	}
 	d, err := h.q.GetDelivery(ctx, id)
 	if err != nil {
+		return err // Nothing left, so the queue can try again.
+	}
+	claimed, err := h.q.ClaimDelivery(ctx, id)
+	if err != nil {
 		return err
+	}
+	if claimed == 0 {
+		return w.unfinished(ctx, job.Attempt, d)
 	}
 	result := db.FinishDeliveryParams{ID: id, Status: "sent"}
 	c, err := h.connector(d.Network)
@@ -629,6 +632,23 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	if result.Status == "failed" {
 		h.noteFailed(ctx, d.MessageID)
 	}
+	return nil
+}
+
+// unfinished ends a delivery when the job runs again after an error. The first
+// attempt possibly sent the message, but could not store the result.
+func (w *sendWorker) unfinished(ctx context.Context, attempt int, d db.GetDeliveryRow) error {
+	if attempt < 2 {
+		return nil
+	}
+	n, err := w.hub.q.FailUnfinishedDelivery(ctx, db.FailUnfinishedDeliveryParams{
+		ID: d.ID, Error: "Tutti could not store the result of the send. The message is possibly sent.",
+	})
+	if err != nil || n == 0 {
+		return err
+	}
+	w.hub.messageChanged(ctx, d.MessageID)
+	w.hub.noteFailed(ctx, d.MessageID)
 	return nil
 }
 

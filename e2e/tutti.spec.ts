@@ -609,3 +609,13 @@ test("the next message goes where the last message went", async ({ page, hub }) 
   await expectTarget(page, "WhatsApp");
   await expect.poll(hub.sent).toEqual(["sms:one", "sms:two"]);
 });
+
+test.describe("with the build of the product", () => {
+  test.use({ web: "apps/client/dist" });
+  test("the client starts and sends a message", async ({ page, hub }) => {
+    await page.getByRole("button", { name: /^Bob Chen/ }).click();
+    await page.getByLabel("Message", { exact: true }).fill("Hello");
+    await button(page, "Send by SMS").click();
+    await expect.poll(hub.sent).toEqual(["sms:Hello"]);
+  });
+});

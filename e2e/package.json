@@ -2,6 +2,14 @@
   "name": "@tutti/e2e",
   "private": true,
   "type": "module",
-  "scripts": { "typecheck": "tsc --noEmit", "test": "playwright test" },
-  "devDependencies": { "@playwright/test": "1.66.1", "@types/node": "^26.0.0", "typescript": "7.1.2" }
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^26.0.0",
+    "monocart-coverage-reports": "3.3.3",
+    "typescript": "7.1.2"
+  }
 }

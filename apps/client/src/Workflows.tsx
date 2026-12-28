@@ -65,7 +65,13 @@ export function WorkflowsPage(props: {
         onBack={props.onBack}
       >
         {!props.only && <Button label="Run log" onPress={() => setLog(true)} />}
-        <Button kind="solid" icon={Plus} label="New workflow" onPress={() => setForm(newForm(only))} />
+        <Button
+          kind="solid"
+          icon={Plus}
+          label="New workflow"
+          disabled={Boolean(props.only) && !only} // The chat list still loads.
+          onPress={() => setForm(newForm(only))}
+        />
       </Header>
       <Page max={820}>
         <Column>

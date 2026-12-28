@@ -3,9 +3,11 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: ".",
   outputDir: "test-results",
+  globalSetup: "./setup.ts",
   fullyParallel: true,
   // Each test starts its own hub and database. See hub.ts.
-  workers: 4,
+  // A runner of GitHub has 2 cores.
+  workers: process.env.CI ? 2 : 4,
   timeout: 30_000,
   forbidOnly: !!process.env.CI,
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],

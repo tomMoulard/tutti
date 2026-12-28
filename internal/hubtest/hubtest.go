@@ -32,6 +32,8 @@ type Env struct {
 	Nets map[string]*fake.Network
 	Pool *pgxpool.Pool
 	URL  string
+	// Hub is the server itself, for a call with a fault. See EachFault.
+	Hub *hub.Hub
 	// Contacts is the address book of the next start.
 	Contacts contacts.Reader
 	drivers  []connector.Driver
@@ -93,6 +95,12 @@ func database(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg := pool.Config()
+	pool.Close()
+	cfg.ConnConfig.Tracer = tracer{}
+	if pool, err = pgxpool.NewWithConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(pool.Close)
 	return pool
 }
@@ -108,6 +116,7 @@ func (e *Env) run(connectors []connector.Connector, service *hub.FakeService) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	e.Hub = h
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- h.Run(runCtx) }()

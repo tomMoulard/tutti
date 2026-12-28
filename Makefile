@@ -2,16 +2,28 @@
 MAKEFLAGS += --no-print-directory
 tool = go tool -modfile=tools/$(1)/go.mod
 
-.PHONY: check checks gen gen-buf gen-sql gen-check db node_modules lint-go lint-bridges lint-ts lint-proto type-client type-e2e test build web bin e2e dev fmt
+.PHONY: check check-static check-tests static programs gen gen-buf gen-sql gen-check db node_modules lint-go lint-bridges lint-ts lint-proto type-client type-e2e test build web bin e2e dev fmt
 
 ## check: the only gate. It runs the independent parts at the same time, and
-## then the browser tests alone, because the two compete for the CPU.
+## then the browser tests alone, because the two compete for the CPU. At the
+## end, it makes sure that the tests run 95% of the code.
 check: node_modules
 	$(MAKE) gen-check
-	$(MAKE) -j checks
+	$(MAKE) -j$(JOBS) static programs
 	$(MAKE) e2e-only
+	./scripts/check-coverage.sh
 
-checks: lint-go lint-bridges lint-ts lint-proto type-client type-e2e test test-bridges web bin bridges contacts-app
+## check-static, check-tests: the two halves of the gate, for two small machines.
+check-static: node_modules
+	$(MAKE) gen-check
+	$(MAKE) -j$(JOBS) static
+check-tests: node_modules
+	$(MAKE) -j$(JOBS) programs
+	$(MAKE) e2e-only
+	./scripts/check-coverage.sh
+
+static: lint-go lint-bridges lint-ts lint-proto type-client type-e2e
+programs: test test-bridges web bin bridges web-cover bin-cover contacts-app
 
 node_modules:
 	pnpm install --frozen-lockfile --prefer-offline --silent
@@ -41,9 +53,12 @@ type-client:
 type-e2e:
 	pnpm --filter @tutti/e2e typecheck
 test: db
-	go test -race ./...
+	rm -rf coverage/go-unit && mkdir -p coverage/go-unit
+	go test -race -cover $(coverpkg) ./... -args -test.gocoverdir=$(CURDIR)/coverage/go-unit
+## test-bridges: the tests of the other module. The two profiles become one.
 test-bridges:
-	cd bridges && go test -race ./...
+	mkdir -p coverage
+	cd bridges && go test -race -covermode=atomic -coverpkg=./... -coverprofile=../coverage/bridges.txt ./...
 web:
 	pnpm --filter @tutti/client build
 bin:
@@ -55,6 +70,15 @@ bin:
 bridges:
 	mkdir -p bin/bridges
 	cd bridges && go build -o ../bin/bridges/ ./whatsapp ./sms ./linkedin
+
+## web-cover, bin-cover: the same code, but it counts which statements run. The
+## browser tests use these builds.
+.PHONY: web-cover bin-cover
+coverpkg = -covermode=atomic -coverpkg=./internal/...,./cmd/...
+web-cover:
+	pnpm --filter @tutti/client build:cover
+bin-cover:
+	go build -cover $(coverpkg) -o bin/cover/ ./cmd/hub ./cmd/mailserver
 
 ## contacts-app: the helper that asks for the contacts on a Mac. A new build
 ## makes macOS ask again, so it builds only after a change.
@@ -74,7 +98,7 @@ bin/TuttiContacts.app/Contents/MacOS/tutti-contacts: apps/contacts-mac/main.swif
 e2e-only: db
 	pnpm --filter @tutti/e2e test
 ## e2e: the browser tests with a new build.
-e2e: web bin e2e-only
+e2e: web web-cover bin-cover e2e-only
 
 ## dev: the hub with simulated networks and example data, on port 7800.
 dev: node_modules db web bin

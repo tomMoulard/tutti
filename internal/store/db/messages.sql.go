@@ -253,6 +253,24 @@ func (q *Queries) FailMessageDeliveries(ctx context.Context, arg FailMessageDeli
 	return err
 }
 
+const failUnfinishedDelivery = `-- name: FailUnfinishedDelivery :execrows
+UPDATE delivery SET status = 'failed', error = $2 WHERE id = $1 AND status = 'sending'
+`
+
+type FailUnfinishedDeliveryParams struct {
+	ID    string
+	Error string
+}
+
+// The hub could not store the result of the send, so it is unknown.
+func (q *Queries) FailUnfinishedDelivery(ctx context.Context, arg FailUnfinishedDeliveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failUnfinishedDelivery, arg.ID, arg.Error)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findConversation = `-- name: FindConversation :one
 SELECT id, owner_id, account_id, network, external_id, identity_id FROM conversation WHERE owner_id = $1 AND network = $2 AND external_id = $3
 `

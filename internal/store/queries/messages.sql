@@ -297,6 +297,10 @@ UPDATE delivery SET status = 'sending' WHERE id = $1 AND status = 'queued';
 -- name: FinishDelivery :exec
 UPDATE delivery SET status = $2, external_id = $3, error = $4 WHERE id = $1;
 
+-- name: FailUnfinishedDelivery :execrows
+-- The hub could not store the result of the send, so it is unknown.
+UPDATE delivery SET status = 'failed', error = $2 WHERE id = $1 AND status = 'sending';
+
 -- name: RequeueDelivery :one
 UPDATE delivery d SET status = 'queued', error = ''
 FROM conversation c

@@ -1,0 +1,543 @@
+package hub_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+// world has one example of each thing, for the calls of the fault tests.
+type world struct {
+	*Env
+	t *testing.T
+	// sam has SMS and WhatsApp. team is a relay, and group is a native group.
+	sam, alice, team, group      string
+	question, groupMessage       string
+	topic, section, model        string
+	calendar, workflow, waits    string
+	aliceConv, groupConv, carolP string
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	e, ctx := Start(t), t.Context()
+	w := &world{Env: e, t: t}
+	w.sam = mergedFriend(t, e)
+	team, aliceID, _ := relayTeam(t, e)
+	w.team, w.alice, w.aliceConv = team.Id, aliceID, "direct:+33600000002"
+	w.carolP = personOf(t, e, "Carol")
+	w.groupConv = Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "Office", Members: []*v1.FakeContact{{Address: "U0CAROL", Name: "Carol"}, {Address: "U0ERIN", Name: "Erin"}}}))(t).GroupId
+	w.groupMessage, _ = receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0CAROL", GroupId: w.groupConv, Body: "Hello Tom"})
+	w.group = chatOf(t, e, "Office").GetTeamId()
+	w.question, _ = receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", Body: "Look: " + e.URL + "/fake/page", Files: []*v1.FakeFile{{Name: "a.txt", MediaType: "text/plain", Data: []byte("a")}}})
+	setLLM(t, e, e.URL+"/fake/llm/v1", "sk-test")
+	w.model = Must(e.ListModels(ctx, &v1.ListModelsRequest{}))(t).Models[0].Id
+	w.topic = Must(e.CreateTopic(ctx, &v1.CreateTopicRequest{Name: "Trip"}))(t).Topic.Id
+	Must(e.SetTopicRule(ctx, &v1.SetTopicRuleRequest{PersonId: w.sam, Network: "sms", TopicId: w.topic}))(t)
+	w.section = Must(e.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: "Friends"}}))(t).Section.Id
+	w.calendar = Must(e.AddCalendar(ctx, &v1.AddCalendarRequest{Name: "Work", Url: e.URL + "/fake/calendar.ics"}))(t).Calendar.Id
+	changeSettings(t, e, func(s *v1.Settings) {
+		s.Assistant = &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT, ReadCalendar: true}
+		s.ReadReceipts, s.TypingSignal = true, true
+	})
+	w.workflow = w.newWorkflow(false)
+	w.waits = w.newRun()
+	return w
+}
+
+func (w *world) newWorkflow(auto bool) string {
+	x := workflow(w.sam, auto, "say hi")
+	x.WindowStartMinute, x.WindowEndMinute = 0, 24*60
+	return Must(w.SaveWorkflow(w.t.Context(), &v1.SaveWorkflowRequest{Workflow: x}))(w.t).Workflow.Id
+}
+
+func (w *world) newRun() string {
+	return Must(w.RunWorkflow(w.t.Context(), &v1.RunWorkflowRequest{WorkflowId: w.workflow}))(w.t).Run.Id
+}
+
+func (w *world) id(sql string, args ...any) (id string) {
+	w.t.Helper()
+	if err := w.Pool.QueryRow(w.t.Context(), sql, args...).Scan(&id); err != nil {
+		w.t.Fatalf("%s: %v", sql, err)
+	}
+	return id
+}
+
+func (w *world) exec(sql string, args ...any) {
+	w.t.Helper()
+	if _, err := w.Pool.Exec(w.t.Context(), sql, args...); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// later is a scheduled message with a file and a question.
+func (w *world) later(team bool) string {
+	in := timestamppb.New(time.Now().Add(time.Hour))
+	if team {
+		return Must(w.SendTeamMessage(w.t.Context(), &v1.SendTeamMessageRequest{TeamId: w.team, Body: "later", SendAt: in}))(w.t).MessageId
+	}
+	file, _ := upload(w.t, w.Env, "b.txt", "b")
+	return Must(w.SendMessage(w.t.Context(), &v1.SendMessageRequest{
+		PersonId: w.sam, Network: "whatsapp", Body: "later", SendAt: in, AttachmentIds: []string{file}, ReplyTo: w.question,
+	}))(w.t).MessageId
+}
+
+// failed returns a delivery that failed.
+func (w *world) failed(files bool) string {
+	set := func(problem string) {
+		Must(w.Fake.SetBehavior(w.t.Context(), &v1.SetBehaviorRequest{Network: "whatsapp", SendError: problem}))(w.t)
+	}
+	set("no network")
+	defer set("")
+	r := &v1.SendMessageRequest{PersonId: w.sam, Network: "whatsapp", Body: "fails", TopicId: w.topic}
+	if files {
+		file, _ := upload(w.t, w.Env, "c.txt", "c")
+		r.AttachmentIds = []string{file}
+	}
+	m := Must(w.SendMessage(w.t.Context(), r))(w.t).MessageId
+	var id string
+	w.Eventually("a failed delivery", func() bool {
+		return w.Pool.QueryRow(w.t.Context(), "SELECT id FROM delivery WHERE message_id = $1 AND status = 'failed'", m).Scan(&id) == nil
+	})
+	return id
+}
+
+// run1 makes a call that has no result to look at.
+func run1[Req, Res any](method func(context.Context, *Req) (*Res, error), r *Req) func(context.Context) error {
+	return func(ctx context.Context) error {
+		_, err := method(ctx, r)
+		return err
+	}
+}
+
+// A database problem must reach the user. Nothing can look saved when it is
+// not, and nothing can leave two times.
+func TestEachMethodTellsADatabaseProblem(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	h := w.Hub
+	always := func(call func(context.Context) error) func() func(context.Context) error {
+		return func() func(context.Context) error { return call }
+	}
+	soon := timestamppb.New(time.Now().Add(time.Hour))
+	reads := map[string]func(context.Context) error{
+		"ListAccounts":          run1(h.ListAccounts, &v1.ListAccountsRequest{}),
+		"ListChats":             run1(h.ListChats, &v1.ListChatsRequest{}),
+		"GetPersonChat":         run1(h.GetPersonChat, &v1.GetPersonChatRequest{PersonId: w.sam, TopicId: w.topic}),
+		"GetTeamChat":           run1(h.GetTeamChat, &v1.GetTeamChatRequest{TeamId: w.team}),
+		"GetThread":             run1(h.GetThread, &v1.GetThreadRequest{MessageId: w.groupMessage}),
+		"ListThreads":           run1(h.ListThreads, &v1.ListThreadsRequest{}),
+		"SearchMessages":        run1(h.SearchMessages, &v1.SearchMessagesRequest{Query: "Hello"}),
+		"ListActivity":          run1(h.ListActivity, &v1.ListActivityRequest{}),
+		"ListTopics":            run1(h.ListTopics, &v1.ListTopicsRequest{}),
+		"ListMergeSuggestions":  run1(h.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
+		"ListMerges":            run1(h.ListMerges, &v1.ListMergesRequest{}),
+		"GetContacts":           run1(h.GetContacts, &v1.GetContactsRequest{}),
+		"PreviewTeam":           run1(h.PreviewTeam, &v1.PreviewTeamRequest{Name: "New", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}}),
+		"ListActiveCalls":       run1(h.ListActiveCalls, &v1.ListActiveCallsRequest{}),
+		"ListModels":            run1(h.ListModels, &v1.ListModelsRequest{}),
+		"TestModel":             run1(h.TestModel, &v1.TestModelRequest{ModelId: w.model}),
+		"ListCalendars":         run1(h.ListCalendars, &v1.ListCalendarsRequest{}),
+		"ListEvents":            run1(h.ListEvents, &v1.ListEventsRequest{}),
+		"AnalyzeChat":           run1(h.AnalyzeChat, &v1.AnalyzeChatRequest{Target: &v1.AnalyzeChatRequest_PersonId{PersonId: w.sam}}),
+		"AnalyzeChat of a team": run1(h.AnalyzeChat, &v1.AnalyzeChatRequest{Target: &v1.AnalyzeChatRequest_TeamId{TeamId: w.group}}),
+		"DraftReply":            run1(h.DraftReply, &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: w.sam}, Network: "sms"}),
+		"ListAssistantMessages": run1(h.ListAssistantMessages, &v1.ListAssistantMessagesRequest{}),
+		"ListRuns":              run1(h.ListRuns, &v1.ListRunsRequest{}),
+		"ListWorkflows":         run1(h.ListWorkflows, &v1.ListWorkflowsRequest{}),
+		"GetSettings":           run1(h.GetSettings, &v1.GetSettingsRequest{}),
+		"ListSections":          run1(h.ListSections, &v1.ListSectionsRequest{}),
+		"ListPasskeys":          run1(h.ListPasskeys, &v1.ListPasskeysRequest{}),
+		"TranslateMessage":      run1(h.TranslateMessage, &v1.TranslateMessageRequest{MessageId: w.question}),
+	}
+	// These can run again with the same values.
+	changes := map[string]func(context.Context) error{
+		"SetTopicRule":           run1(h.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: w.sam, Network: "whatsapp", TopicId: w.topic}),
+		"SetTopicRule removes":   run1(h.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: w.sam, Network: "whatsapp"}),
+		"SetMessageTopic":        run1(h.SetMessageTopic, &v1.SetMessageTopicRequest{MessageId: w.question, TopicId: w.topic}),
+		"SetTimeZone":            run1(h.SetTimeZone, &v1.SetTimeZoneRequest{TimeZone: "Europe/Paris"}),
+		"SetChatFlags":           run1(h.SetChatFlags, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: w.sam}, Flags: &v1.ChatFlags{Pinned: true}}),
+		"SetChatOptions":         run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: w.team}, Options: &v1.ChatOptions{AlwaysNotify: true}}),
+		"SetChatSection":         run1(h.SetChatSection, &v1.SetChatSectionRequest{Target: &v1.SetChatSectionRequest_PersonId{PersonId: w.sam}, SectionId: w.section}),
+		"SaveSection":            run1(h.SaveSection, &v1.SaveSectionRequest{Section: &v1.Section{Id: w.section, Name: "Friends"}}),
+		"OrderSections":          run1(h.OrderSections, &v1.OrderSectionsRequest{SectionIds: []string{w.section}}),
+		"SaveModel":              run1(h.SaveModel, &v1.SaveModelRequest{Model: &v1.Model{Id: w.model, Name: "Fake", BaseUrl: w.URL + "/fake/llm/v1", Model: "fake"}}),
+		"UseModel":               run1(h.UseModel, &v1.UseModelRequest{ModelId: w.model}),
+		"SetReminder":            run1(h.SetReminder, &v1.SetReminderRequest{MessageId: w.question, At: soon}),
+		"SetReminder removes":    run1(h.SetReminder, &v1.SetReminderRequest{MessageId: w.question}),
+		"SetReaction":            run1(h.SetReaction, &v1.SetReactionRequest{MessageId: w.question, Emoji: "👍"}),
+		"MarkActivityRead":       run1(h.MarkActivityRead, &v1.MarkActivityReadRequest{}),
+		"ImportContacts":         run1(h.ImportContacts, &v1.ImportContactsRequest{}),
+		"DeleteContacts":         run1(h.DeleteContacts, &v1.DeleteContactsRequest{}),
+		"ClearAssistantMessages": run1(h.ClearAssistantMessages, &v1.ClearAssistantMessagesRequest{}),
+		"AskAssistant":           run1(h.AskAssistant, &v1.AskAssistantRequest{Body: "Hello"}),
+		"SaveWorkflow": run1(h.SaveWorkflow, &v1.SaveWorkflowRequest{Workflow: func() *v1.Workflow {
+			x := workflow(w.sam, false, "say hi")
+			x.Id, x.Plan = w.workflow, &v1.WorkflowPlan{ModelId: w.model}
+			return x
+		}()}),
+		"StopWorkflows":        run1(h.StopWorkflows, &v1.StopWorkflowsRequest{}),
+		"SetTyping":            run1(h.SetTyping, &v1.SetTypingRequest{PersonId: w.sam, Network: "whatsapp"}),
+		"SetTyping in a group": run1(h.SetTyping, &v1.SetTypingRequest{TeamId: w.group}),
+	}
+	for _, calls := range []map[string]func(context.Context) error{reads, changes} {
+		for name, call := range calls {
+			t.Run(name, func(t *testing.T) {
+				hidden := []string{"GetMessageTarget"} // It only tells the clients to load the chat again.
+				if name == "AskAssistant" {
+					// The answer tells the problem of a workflow in its text.
+					hidden = append(hidden, "GetPerson")
+				}
+				EachFault(t, always(call), hidden...)
+			})
+		}
+	}
+	if s := w.Sent(); len(s) != 3 { // The notices of the relay team.
+		t.Errorf("a call without a message sent %v", s)
+	}
+
+	// The others need new data for each try.
+	ctx := t.Context()
+	steps := map[string]func() func(context.Context) error{
+		"GetLinkPreview": func() func(context.Context) error {
+			w.exec("DELETE FROM link_preview")
+			m := Must(h.SendMessage(ctx, &v1.SendMessageRequest{PersonId: w.sam, Network: "sms", Body: w.URL + "/fake/page"}))(t).MessageId
+			return run1(h.GetLinkPreview, &v1.GetLinkPreviewRequest{MessageId: m})
+		},
+		"MarkRead": func() func(context.Context) error {
+			m, _ := receive(t, w.Env, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", Body: "unread"})
+			return run1(h.MarkRead, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: w.sam}, LastMessageId: m})
+		},
+		"MarkRead of a team": func() func(context.Context) error {
+			m, _ := receive(t, w.Env, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0CAROL", GroupId: w.groupConv, Body: "unread"})
+			return run1(h.MarkRead, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_TeamId{TeamId: w.group}, LastMessageId: m})
+		},
+		"MarkRead of a thread": func() func(context.Context) error {
+			return run1(h.MarkRead, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_ThreadId{ThreadId: w.groupMessage}, LastMessageId: w.groupMessage})
+		},
+		"SendMessage": func() func(context.Context) error {
+			file, _ := upload(t, w.Env, "d.txt", "d")
+			return run1(h.SendMessage, &v1.SendMessageRequest{PersonId: w.sam, Network: "whatsapp", Body: "x", AttachmentIds: []string{file}, ReplyTo: w.question, TopicId: w.topic})
+		},
+		"SendMessage later": func() func(context.Context) error {
+			return run1(h.SendMessage, &v1.SendMessageRequest{PersonId: w.sam, Network: "sms", Body: "x", SendAt: soon, TopicId: w.topic})
+		},
+		"SendTeamMessage": func() func(context.Context) error {
+			file, _ := upload(t, w.Env, "e.txt", "e")
+			return run1(h.SendTeamMessage, &v1.SendTeamMessageRequest{TeamId: w.group, Body: "x", AttachmentIds: []string{file}, ReplyTo: w.groupMessage})
+		},
+		"ForwardMessage": func() func(context.Context) error {
+			return run1(h.ForwardMessage, &v1.ForwardMessageRequest{
+				MessageId: w.question, SayAuthor: true, Comment: "see", ClientId: "",
+				Targets: []*v1.ForwardTarget{{PersonId: w.alice, Network: "whatsapp"}, {TeamId: w.group}},
+			})
+		},
+		"UpdateScheduled": func() func(context.Context) error {
+			return run1(h.UpdateScheduled, &v1.UpdateScheduledRequest{MessageId: w.later(false), Body: "new", SendAt: timestamppb.New(time.Now().Add(2 * time.Hour))})
+		},
+		"UpdateScheduled now": func() func(context.Context) error {
+			return run1(h.UpdateScheduled, &v1.UpdateScheduledRequest{MessageId: w.later(true), Body: "new", SendNow: true})
+		},
+		"CancelScheduled": func() func(context.Context) error {
+			return run1(h.CancelScheduled, &v1.CancelScheduledRequest{MessageId: w.later(false)})
+		},
+		"RetryDelivery": func() func(context.Context) error {
+			return run1(h.RetryDelivery, &v1.RetryDeliveryRequest{DeliveryId: w.failed(false)})
+		},
+		"ResendDelivery": func() func(context.Context) error {
+			return run1(h.ResendDelivery, &v1.ResendDeliveryRequest{DeliveryId: w.failed(false), Network: "sms"})
+		},
+		"CreateTopic": func() func(context.Context) error {
+			return run1(h.CreateTopic, &v1.CreateTopicRequest{Name: time.Now().String()})
+		},
+		"CreateTeam": func() func(context.Context) error {
+			return run1(h.CreateTeam, &v1.CreateTeamRequest{Name: "New", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}, AcceptRelay: true})
+		},
+		"CreateTeam as a group": func() func(context.Context) error {
+			return run1(h.CreateTeam, &v1.CreateTeamRequest{Name: "Group", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.alice}}})
+		},
+		"MergePersons": func() func(context.Context) error {
+			a := w.Receive("telegram", "@a"+time.Now().String(), "A", "a")
+			b := w.Receive("telegram", "@b"+time.Now().String(), "B", "b")
+			return run1(h.MergePersons, &v1.MergePersonsRequest{KeepPersonId: a, MergePersonId: b})
+		},
+		"UndoMerge": func() func(context.Context) error {
+			a := w.Receive("telegram", "@c"+time.Now().String(), "C", "c")
+			b := w.Receive("telegram", "@d"+time.Now().String(), "D", "d")
+			Must(h.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: a, MergePersonId: b}))(t)
+			return run1(h.UndoMerge, &v1.UndoMergeRequest{MergeId: w.id("SELECT id FROM person_merge WHERE merged_person_id = $1", b)})
+		},
+		"DismissMergeSuggestion": func() func(context.Context) error {
+			return run1(h.DismissMergeSuggestion, &v1.DismissMergeSuggestionRequest{PersonId: w.sam, OtherPersonId: w.alice})
+		},
+		"StartCall": func() func(context.Context) error {
+			w.exec("UPDATE call SET state = 'ended'") // Only one call at a time.
+			return run1(h.StartCall, &v1.StartCallRequest{PersonId: w.sam, Network: "whatsapp"})
+		},
+		"AnswerCall": func() func(context.Context) error { return run1(h.AnswerCall, &v1.AnswerCallRequest{CallId: w.call()}) },
+		"EndCall":    func() func(context.Context) error { return run1(h.EndCall, &v1.EndCallRequest{CallId: w.call()}) },
+		"GetCall":    func() func(context.Context) error { return run1(h.GetCall, &v1.GetCallRequest{CallId: w.call()}) },
+		"DeleteModel": func() func(context.Context) error {
+			m := Must(h.SaveModel(ctx, &v1.SaveModelRequest{Model: &v1.Model{Name: "Old", BaseUrl: "http://localhost:1/v1", Model: "old"}}))(t).Model.Id
+			return run1(h.DeleteModel, &v1.DeleteModelRequest{ModelId: m})
+		},
+		"AddCalendar": func() func(context.Context) error {
+			return run1(h.AddCalendar, &v1.AddCalendarRequest{Name: "Other", Url: w.URL + "/fake/calendar.ics"})
+		},
+		"DeleteCalendar": func() func(context.Context) error {
+			c := Must(h.AddCalendar(ctx, &v1.AddCalendarRequest{Name: "Other", Url: w.URL + "/fake/calendar.ics"}))(t).Calendar.Id
+			return run1(h.DeleteCalendar, &v1.DeleteCalendarRequest{CalendarId: c})
+		},
+		"DeleteSection": func() func(context.Context) error {
+			s := Must(h.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: "Old"}}))(t).Section.Id
+			return run1(h.DeleteSection, &v1.DeleteSectionRequest{SectionId: s})
+		},
+		"DeleteWorkflow": func() func(context.Context) error {
+			return run1(h.DeleteWorkflow, &v1.DeleteWorkflowRequest{WorkflowId: w.newWorkflow(false)})
+		},
+		"ApproveRun": func() func(context.Context) error {
+			return run1(h.ApproveRun, &v1.ApproveRunRequest{RunId: w.newRun(), Body: "Yes"})
+		},
+		"DismissRun": func() func(context.Context) error {
+			return run1(h.DismissRun, &v1.DismissRunRequest{RunId: w.newRun()})
+		},
+		"UpdateSettings": func() func(context.Context) error {
+			s := Must(h.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
+			return run1(h.UpdateSettings, &v1.UpdateSettingsRequest{Settings: s})
+		},
+	}
+	for name, prepare := range steps {
+		t.Run(name, func(t *testing.T) {
+			hidden := []string{"GetMessageTarget"}
+			if strings.HasPrefix(name, "MarkRead") {
+				hidden = append(hidden, "GetSettings", "ListReadPlaces") // Only the receipt is missing.
+			}
+			EachFault(t, prepare, hidden...)
+		})
+	}
+	t.Run("RunWorkflow", func(t *testing.T) {
+		// A run that fails is in the log of the workflow, with its reason.
+		EachFault(t, always(run1(h.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: w.workflow})),
+			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries")
+	})
+}
+
+func (w *world) call() string {
+	id := Must(w.Fake.ReceiveCall(w.t.Context(), &v1.ReceiveCallRequest{Network: "whatsapp", FromAddress: "+33600000001"}))(w.t).CallId
+	w.Eventually("a call", func() bool {
+		_, err := w.GetCall(w.t.Context(), &v1.GetCallRequest{CallId: id})
+		return err == nil
+	})
+	return id
+}
+
+// A network delivers an event again after an error. Thus an event with a
+// database problem gives an error, and the second try stores it one time.
+func TestEachEventTellsADatabaseProblem(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	setAssistant(t, w.Env, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_ASK})
+	trigger := workflow(w.alice, false, "say hi")
+	trigger.Network, trigger.Plan = "whatsapp", &v1.WorkflowPlan{Trigger: v1.TriggerKind_TRIGGER_KIND_MESSAGE}
+	Must(w.SaveWorkflow(t.Context(), &v1.SaveWorkflowRequest{Workflow: trigger}))(t)
+	people := []connector.Contact{{Address: "U0CAROL", Name: "Carol"}, {Address: "U0ERIN", Name: "Erin"}}
+	peer := &connector.Contact{Address: "+33600000002", Name: "Alice"}
+	direct := connector.Conversation{ID: w.aliceConv, Peer: peer}
+	office := connector.Conversation{ID: w.groupConv, Title: "Office", Members: people}
+	n := 0
+	unique := func(prefix string) string { n++; return prefix + time.Now().Format("150405.000000000") }
+	external := func(message string) string { return w.id("SELECT external_id FROM message WHERE id = $1", message) }
+	first, _ := receive(t, w.Env, alice("first"))
+	own := unique("own")
+	if err := w.Hub.Ingest(t.Context(), "whatsapp", connector.MessageReceived{Conversation: direct, ExternalID: own, Body: "from my phone", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	groupFirst := external(w.groupMessage)
+	events := map[string]struct {
+		network string
+		event   func() connector.Event
+		hidden  []string
+	}{
+		"a new person": {network: "telegram", event: func() connector.Event {
+			c := &connector.Contact{Address: unique("@"), Name: "New"}
+			return connector.MessageReceived{Conversation: connector.Conversation{ID: "direct:" + c.Address, Peer: c}, Sender: c, ExternalID: unique("m"), Body: "hi", At: time.Now(), Files: []connector.File{{Name: "x.txt", Data: []byte("x")}}}
+		}},
+		"an answer of a person": {network: "whatsapp", event: func() connector.Event {
+			return connector.MessageReceived{Conversation: direct, Sender: peer, ExternalID: unique("m"), Body: "hi", At: time.Now(), ReplyTo: external(first)}
+		}},
+		"a message for the relay": {network: "whatsapp", event: func() connector.Event {
+			return connector.MessageReceived{Conversation: direct, Sender: peer, ExternalID: unique("m"), Body: "#trip hi", At: time.Now()}
+		}},
+		"a message from my phone": {network: "whatsapp", event: func() connector.Event {
+			return connector.MessageReceived{Conversation: direct, ExternalID: unique("m"), Body: "me", At: time.Now()}
+		}},
+		"a new group": {network: "slack", event: func() connector.Event {
+			return connector.MessageReceived{Conversation: connector.Conversation{ID: unique("group:"), Members: people}, Sender: &people[0], ExternalID: unique("m"), Body: "hi", At: time.Now()}
+		}},
+		"an answer in a group": {network: "slack", event: func() connector.Event {
+			return connector.MessageReceived{Conversation: office, Sender: &people[1], ExternalID: unique("m"), Body: "yes", At: time.Now(), ReplyTo: groupFirst}
+		}},
+		"a change": {network: "whatsapp", event: func() connector.Event {
+			return connector.MessageEdited{ConversationID: w.aliceConv, ExternalID: external(first), Body: "first!", At: time.Now()}
+		}},
+		"a deletion": {network: "whatsapp", event: func() connector.Event {
+			m, _ := receive(t, w.Env, alice("gone"))
+			return connector.MessageDeleted{ConversationID: w.aliceConv, ExternalID: external(m), At: time.Now()}
+		}},
+		"a reaction": {network: "whatsapp", event: func() connector.Event {
+			return connector.ReactionChanged{ConversationID: w.aliceConv, ExternalID: own, From: peer, Emoji: unique("🎉"), At: time.Now()}
+		}},
+		"a receipt": {network: "whatsapp", event: func() connector.Event {
+			return connector.MessagesRead{ConversationID: w.aliceConv, ExternalID: own, At: time.Now()}
+		}},
+		"read on my phone": {network: "whatsapp", event: func() connector.Event {
+			m, _ := receive(t, w.Env, alice("unread"))
+			return connector.MessagesRead{ConversationID: w.aliceConv, ExternalID: external(m), ByOwner: true}
+		}},
+		"typing": {network: "whatsapp", event: func() connector.Event {
+			return connector.Typing{ConversationID: w.aliceConv, From: *peer}
+		}, hidden: []string{"FindConversation", "FindIdentity", "ListChatFlags"}}, // Not important enough for a second try.
+		"typing in a group": {network: "slack", event: func() connector.Event {
+			return connector.Typing{ConversationID: w.groupConv, From: people[0]}
+		}, hidden: []string{"FindConversation", "ListTeamsOfConversation", "ListChatFlags"}},
+		"a call": {network: "whatsapp", event: func() connector.Event {
+			return connector.CallReceived{CallID: unique("call"), From: *peer}
+		}},
+		"a missed call": {network: "whatsapp", event: func() connector.Event {
+			id := unique("call")
+			if err := w.Hub.Ingest(t.Context(), "whatsapp", connector.CallReceived{CallID: id, From: *peer}); err != nil {
+				t.Fatal(err)
+			}
+			return connector.CallChanged{CallID: id, State: "ended", At: time.Now()}
+		}, hidden: []string{"GetSettings", "ListChatFlags"}}, // Only the notification is missing.
+	}
+	for name, x := range events {
+		t.Run(name, func(t *testing.T) {
+			EachFault(t, func() func(context.Context) error {
+				e := x.event()
+				return func(ctx context.Context) error {
+					err := w.Hub.Ingest(ctx, x.network, e)
+					if err != nil {
+						// The second try works.
+						if err := w.Hub.Ingest(t.Context(), x.network, e); err != nil {
+							t.Errorf("second try: %v", err)
+						}
+					}
+					return err
+				}
+			}, x.hidden...)
+		})
+	}
+	var double int
+	err := w.Pool.QueryRow(t.Context(), "SELECT count(*) FROM (SELECT 1 FROM message WHERE external_id IS NOT NULL GROUP BY conversation_id, external_id HAVING count(*) > 1) x").Scan(&double)
+	if err != nil || double > 0 {
+		t.Errorf("%d messages are there two times (%v)", double, err)
+	}
+}
+
+// A job runs again after an error. It must finish then, and it must never send
+// a message two times.
+func TestEachJobTellsADatabaseProblem(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ctx := t.Context()
+	t.Run("send", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			body := "job " + time.Now().String()
+			// The queue does not see this message, so only this test sends it.
+			m := Must(w.SendMessage(ctx, &v1.SendMessageRequest{PersonId: w.sam, Network: "whatsapp", Body: body, SendAt: timestamppb.New(time.Now().Add(time.Hour)), ReplyTo: w.question}))(t).MessageId
+			d := w.id("SELECT id FROM delivery WHERE message_id = $1", m)
+			w.exec("UPDATE message SET scheduled_at = NULL WHERE id = $1", m)
+			return func(ctx context.Context) error {
+				err := w.Hub.WorkSend(ctx, d, 1)
+				if err == nil {
+					return nil
+				}
+				if err := w.Hub.WorkSend(t.Context(), d, 2); err != nil {
+					t.Errorf("second try: %v", err)
+				}
+				status := w.id("SELECT status FROM delivery WHERE id = $1", d)
+				times := 0
+				for _, s := range w.Sent() {
+					if s == "whatsapp:"+body {
+						times++
+					}
+				}
+				if times > 1 || status == "sending" || (status == "sent" && times == 0) {
+					t.Errorf("sent %d times, and the state is %q", times, status)
+				}
+				return err
+			}
+		}, "ListAttachments", "ListExternalIDs", "GetMessageTarget") // The message has the error, or the message left.
+	})
+	t.Run("release", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			m, at := w.later(true), time.Now().Add(-time.Second).Truncate(time.Millisecond)
+			w.exec("UPDATE message SET scheduled_at = $2 WHERE id = $1", m, at)
+			return func(ctx context.Context) error { return w.Hub.WorkRelease(ctx, m, at) }
+		})
+	})
+	t.Run("release too late", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			m, at := w.later(false), time.Now().Add(-48*time.Hour).Truncate(time.Millisecond)
+			w.exec("UPDATE message SET scheduled_at = $2 WHERE id = $1", m, at)
+			return func(ctx context.Context) error { return w.Hub.WorkRelease(ctx, m, at) }
+		})
+	})
+	t.Run("remind", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			at := time.Now().Add(-time.Second).Truncate(time.Millisecond)
+			w.exec("UPDATE message SET remind_at = $2 WHERE id = $1", w.question, at)
+			return func(ctx context.Context) error { return w.Hub.WorkRemind(ctx, w.question, at) }
+		})
+	})
+	auto := w.newWorkflow(true)
+	t.Run("workflow", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			at := time.Now().Add(-time.Second).Truncate(time.Millisecond)
+			w.exec("UPDATE workflow SET next_run_at = $2 WHERE id = $1", auto, at)
+			return func(ctx context.Context) error { return w.Hub.WorkWorkflow(ctx, auto, at) }
+		})
+	})
+	t.Run("trigger", func(t *testing.T) {
+		// After the start of the run, its log has the problem.
+		x := workflow(w.sam, false, "say hi")
+		x.WindowStartMinute, x.WindowEndMinute = 0, 24*60
+		x.Plan = &v1.WorkflowPlan{Trigger: v1.TriggerKind_TRIGGER_KIND_NO_ANSWER, NoAnswerAfter: durationpb.New(time.Hour), About: "lunch"}
+		id := Must(w.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: x}))(t).Workflow.Id
+		m, _ := receive(t, w.Env, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", Body: "lunch?"})
+		if err := w.Hub.WorkTrigger(ctx, id, m); err != nil {
+			t.Error(err)
+		}
+		failed := 0
+		for at := 1; at < 4; at++ {
+			if err := w.Hub.WorkTrigger(WithFault(ctx, at), id, m); err != nil {
+				failed++
+			}
+		}
+		if failed != 3 {
+			t.Errorf("%d of the first three queries gave an error", failed)
+		}
+	})
+	t.Run("answer", func(t *testing.T) {
+		setAssistant(t, w.Env, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_ALONE})
+		m, _ := receive(t, w.Env, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", Body: "dinner?"})
+		if err := w.Hub.Answer(ctx, m); err != nil {
+			t.Error(err)
+		}
+		for at := 1; at < 6; at++ {
+			before := len(w.Sent())
+			if err := w.Hub.Answer(WithFault(ctx, at), m); err == nil && len(w.Sent()) > before {
+				t.Errorf("query %d failed, and the answer left", at)
+			}
+		}
+	})
+}

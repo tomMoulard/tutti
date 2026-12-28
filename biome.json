@@ -6,6 +6,7 @@
       "e2e/**/*.ts",
       "!**/src/gen",
       "!**/dist",
+      "!**/dist-cover",
       "!**/node_modules",
       "!**/.expo"
     ]
