@@ -33,6 +33,7 @@ import {
   Bell,
   Bot,
   Chats,
+  Download,
   Draft,
   Gesture,
   Hide,
@@ -76,6 +77,7 @@ import {
   SwitchRow,
   T,
 } from "./ui";
+import { VersionPage } from "./Version";
 import { ViewsSheet } from "./Views";
 
 export type Tab =
@@ -90,7 +92,8 @@ export type Tab =
   | "people"
   | "assistant"
   | "privacy"
-  | "advanced";
+  | "advanced"
+  | "version";
 type Change = Partial<Omit<Settings, "$typeName" | "$unknown">>;
 /** A function gets the newest values, for a change of a part of an option. */
 type Set = (change: Change | ((now: Settings) => Change)) => void;
@@ -182,6 +185,13 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     text: "All the options as text, export",
     words: "configuration json file copy export backup zip",
     icon: SettingsIcon,
+  },
+  {
+    id: "version",
+    title: "Version",
+    text: "The version of the app, updates",
+    words: "about update upgrade latest new release build number reload refresh",
+    icon: Download,
   },
 ];
 
@@ -496,6 +506,7 @@ export function SettingsPage(props: {
             <HiddenChats current={props.current} onAutoLock={(autoLockMinutes) => set({ autoLockMinutes })} />
           )}
           {tab === "privacy" && props.current.hasPassphrase && <Passkeys unlocked={props.current.unlocked} />}
+          {tab === "version" && <VersionPage />}
           {tab === "advanced" && <AsText settings={s} />}
           {tab === "advanced" && <Export locked={props.current.hasPassphrase && !props.current.unlocked} />}
         </Column>

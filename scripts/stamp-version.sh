@@ -1,0 +1,14 @@
+#!/bin/sh
+# Writes the version in the page of a web build, for "Version" in the settings.
+# The build number is the number of commits, so a newer one is larger.
+# Usage: scripts/stamp-version.sh FOLDER
+set -eu
+page="$1/index.html"
+cd "$(dirname "$page")"
+version="0.1.$(git rev-list --count HEAD)"
+code="$(git rev-parse --short HEAD)"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || code="$code with changes"
+date="$(git show -s --format=%cI HEAD)"
+sed "s|</head>|<meta name=\"tutti-version\" content=\"$version\" data-code=\"$code\" data-date=\"$date\" /></head>|" index.html >index.html.new
+mv index.html.new index.html
+grep -q tutti-version index.html

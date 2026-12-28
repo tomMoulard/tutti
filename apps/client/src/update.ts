@@ -3,6 +3,35 @@ import { hasDrafts } from "./Composer";
 const scriptsOf = (page: Document) =>
   [...page.querySelectorAll("script[src]")].map((s) => s.getAttribute("src")).join();
 
+export type Version = { name: string; code: string; date: string };
+
+/** scripts/stamp-version.sh writes the version in the page. */
+function versionOf(page: Document): Version {
+  const meta = page.querySelector<HTMLMetaElement>('meta[name="tutti-version"]');
+  return {
+    name: meta?.content ?? "without a number",
+    code: meta?.dataset.code ?? "unknown",
+    date: meta?.dataset.date ?? "",
+  };
+}
+
+/** The version that this device runs. */
+export const thisVersion = () => versionOf(document);
+
+/** Gets the version of the hub. Undefined when the hub gives no complete page. */
+export async function look(): Promise<{ version: Version; isNew: boolean } | undefined> {
+  try {
+    const r = await fetch("/", { cache: "no-store" });
+    if (!r.ok) return;
+    const page = new DOMParser().parseFromString(await r.text(), "text/html");
+    const scripts = scriptsOf(page);
+    // During a build, the page has no script for a moment.
+    return scripts ? { version: versionOf(page), isNew: scripts !== scriptsOf(document) } : undefined;
+  } catch {
+    return; // The hub does not answer.
+  }
+}
+
 /** True while a reload can lose something that the user wrote. */
 function isBusy() {
   if (hasDrafts() || document.querySelector('[role="dialog"], [role="menu"], [aria-label="Recording"]'))
@@ -19,14 +48,8 @@ let waits = false;
  */
 export async function update() {
   if (typeof document === "undefined" || waits) return;
-  try {
-    const r = await fetch("/", { cache: "no-store" });
-    const next = r.ok ? scriptsOf(new DOMParser().parseFromString(await r.text(), "text/html")) : "";
-    // During a build, the page is absent or has no script for a moment.
-    if (!next || next === scriptsOf(document) || waits) return;
-  } catch {
-    return; // The hub does not answer. The next connection looks again.
-  }
+  // Without an answer, the next connection looks again.
+  if (!(await look())?.isNew || waits) return;
   waits = true;
   const reload = () => {
     if (isBusy()) return;

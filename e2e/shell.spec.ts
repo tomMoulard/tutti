@@ -138,3 +138,32 @@ test("a new version of the web app opens without a click, but not while the user
   await expect.poll(isOld, { timeout: 8000 }).toBe(false);
   await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
 });
+
+test("the settings show the version, and load the latest one", async ({ page, hub }, info) => {
+  await openSettings(page, "Version");
+  await expect(page.getByText(/^Tutti 0\.1\.\d+$/)).toBeVisible();
+  const status = page.getByRole("status").filter({ hasText: "version" });
+  await expect(status).toHaveText("You have the latest version.");
+
+  await page.route("**/", (r) => r.abort());
+  await button(page, "Look for a new version").click();
+  await expect(page.getByText("Tutti does not answer.")).toBeVisible();
+  await page.unroute("**/");
+
+  // The hub now has a page with a different script and a different version.
+  await page.route("**/", async (r) => {
+    const answer = await r.fetch();
+    const body = (await answer.text())
+      .replace("</body>", '<script src="/new.js"></script></body>')
+      .replace(/content="0\.1\.\d+"/, 'content="0.1.9999"');
+    await r.fulfill({ response: answer, body });
+  });
+  await button(page, "Look for a new version").click();
+  await expect(page.getByText(/^Tutti 0\.1\.9999 is ready/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("version.png") });
+  await button(page, "Load the latest version").click();
+  await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  await openSettings(page, "Version");
+  await expect(page.getByText("Tutti 0.1.9999", { exact: true })).toBeVisible();
+  expect(await hub.sent()).toEqual([]);
+});
