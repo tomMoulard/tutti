@@ -1,0 +1,473 @@
+package slack
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/slack-go/slack"
+	"github.com/slack-go/slack/slackevents"
+	"github.com/slack-go/slack/socketmode"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+)
+
+const (
+	// At each start, Tutti reads the last messages again. The hub ignores what
+	// it has already. Slack permits about 50 requests in one minute.
+	maxChats   = 40
+	maxHistory = 50
+	history    = 30 * 24 * time.Hour
+)
+
+// Connector is one Slack account.
+type Connector struct {
+	api *slack.Client
+	// host is where the files of Slack are.
+	host string
+
+	mu    sync.Mutex
+	self  string
+	users map[string]connector.Contact
+	chats map[string]connector.Conversation
+}
+
+var _ connector.Connector = (*Connector)(nil)
+
+func newConnector(api *slack.Client, address string) *Connector {
+	c := &Connector{api: api, host: ".slack.com", users: map[string]connector.Contact{}, chats: map[string]connector.Conversation{}}
+	if u, err := url.Parse(address); err == nil && u.Host != "" {
+		c.host = u.Host
+	}
+	return c
+}
+
+// Network implements connector.Connector.
+func (*Connector) Network() string { return "slack" }
+
+// Capabilities implements connector.Connector. An app cannot tell Slack that
+// the person types, and Slack does not tell who read a message.
+func (*Connector) Capabilities() connector.Capabilities {
+	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true}
+}
+
+// PlaceCall implements connector.Connector.
+func (*Connector) PlaceCall(context.Context, string, string) error { return connector.ErrUnsupported }
+
+// AnswerCall implements connector.Connector.
+func (*Connector) AnswerCall(context.Context, string) error { return connector.ErrUnsupported }
+
+// EndCall implements connector.Connector.
+func (*Connector) EndCall(context.Context, string) error { return connector.ErrUnsupported }
+
+// MarkRead implements connector.Connector.
+func (*Connector) MarkRead(context.Context, string, string) error { return connector.ErrUnsupported }
+
+// Typing implements connector.Connector.
+func (*Connector) Typing(context.Context, string) error { return connector.ErrUnsupported }
+
+// patient repeats a request that only reads, when Slack asks to wait.
+func patient[T any](ctx context.Context, request func() (T, error)) (T, error) {
+	for {
+		out, err := request()
+		var limit *slack.RateLimitedError
+		if !errors.As(err, &limit) {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return out, ctx.Err()
+		case <-time.After(limit.RetryAfter):
+		}
+	}
+}
+
+// OpenDirect implements connector.Connector.
+func (c *Connector) OpenDirect(ctx context.Context, address string) (string, error) {
+	return c.open(ctx, []string{address})
+}
+
+// CreateGroup implements connector.Connector. A group message of Slack has no
+// title.
+func (c *Connector) CreateGroup(ctx context.Context, _ string, addresses []string) (string, error) {
+	return c.open(ctx, addresses)
+}
+
+func (c *Connector) open(ctx context.Context, users []string) (string, error) {
+	ch, _, _, err := c.api.OpenConversationContext(ctx, &slack.OpenConversationParameters{Users: users})
+	if err != nil {
+		return "", explain(err)
+	}
+	return ch.ID, nil
+}
+
+// Send implements connector.Connector.
+func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, error) {
+	switch len(m.Files) {
+	case 0:
+		options := []slack.MsgOption{slack.MsgOptionText(writeText(m.Body), false), slack.MsgOptionTS(m.ReplyTo)}
+		_, id, err := c.api.PostMessageContext(ctx, m.ConversationID, options...)
+		return id, explain(err)
+	case 1:
+	default:
+		return "", errors.New("a Slack message can have one file only")
+	}
+	f := m.Files[0]
+	sent, err := c.api.UploadFileContext(ctx, slack.UploadFileParameters{
+		Reader: bytes.NewReader(f.Data), FileSize: len(f.Data), Filename: f.Name, Title: f.Name,
+		InitialComment: writeText(m.Body), Channel: m.ConversationID, ThreadTimestamp: m.ReplyTo,
+	})
+	if err != nil {
+		return "", explain(err)
+	}
+	// Slack makes the message of a file some moments later.
+	for range 40 {
+		file, _, _, err := c.api.GetFileInfoContext(ctx, sent.ID, 0, 0)
+		if err == nil {
+			for _, place := range []map[string][]slack.ShareFileInfo{file.Shares.Private, file.Shares.Public} {
+				if in := place[m.ConversationID]; len(in) > 0 {
+					return in[0].Ts, nil
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	return "", errors.New("the file is on Slack, but Slack does not tell where the message is: look at Slack before you send it again")
+}
+
+// React implements connector.Connector.
+func (c *Connector) React(ctx context.Context, r connector.Reaction) error {
+	change, same := c.api.AddReactionContext, "already_reacted"
+	if r.Remove {
+		change, same = c.api.RemoveReactionContext, "no_reaction"
+	}
+	err := change(ctx, nameOf(r.Emoji), slack.NewRefToMessage(r.ConversationID, r.ExternalID))
+	var known slack.SlackErrorResponse
+	if errors.As(err, &known) && known.Err == same {
+		return nil
+	}
+	return explain(err)
+}
+
+// Download implements connector.Connector. The request has the token of the
+// person, so it goes to Slack only.
+func (c *Connector) Download(ctx context.Context, remote string) ([]byte, error) {
+	u, err := url.Parse(remote)
+	if err != nil || (u.Host != c.host && (u.Scheme != "https" || !strings.HasSuffix(u.Host, c.host))) {
+		return nil, errors.New("the file is not at Slack")
+	}
+	var b bytes.Buffer
+	err = c.api.GetFileContext(ctx, remote, &b)
+	return b.Bytes(), explain(err)
+}
+
+// Run implements connector.Connector.
+func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
+	me, err := patient(ctx, func() (*slack.AuthTestResponse, error) { return c.api.AuthTestContext(ctx) })
+	if err != nil {
+		return explain(err)
+	}
+	c.mu.Lock()
+	c.self = me.UserID
+	c.mu.Unlock()
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	client := socketmode.New(c.api)
+	ended := make(chan error, 2)
+	go func() { ended <- client.RunContext(ctx) }()
+	// Both sources can give a message, and the hub keeps one.
+	first := true
+	for {
+		select {
+		case err := <-ended:
+			return explain(err)
+		case e := <-client.Events:
+			switch e.Type {
+			case socketmode.EventTypeConnected:
+				if !first {
+					continue
+				}
+				first = false
+				if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
+					return err
+				}
+				go func() {
+					if err := c.readHistory(ctx, sink); err != nil {
+						ended <- fmt.Errorf("read the last messages: %w", err)
+					}
+				}()
+			case socketmode.EventTypeConnectionError:
+				// The hub shows the problem and tries again later.
+				if x, ok := e.Data.(*slack.ConnectionErrorEvent); ok {
+					return explain(x.ErrorObj)
+				}
+			case socketmode.EventTypeEventsAPI:
+				// Slack waits three seconds only, so the answer goes first.
+				if err := client.AckCtx(ctx, e.Request.EnvelopeID, nil); err != nil {
+					return err
+				}
+				if x, ok := e.Data.(slackevents.EventsAPIEvent); ok {
+					if err := c.receive(ctx, sink, x.InnerEvent.Data); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+}
+
+func timeOf(ts string) time.Time {
+	seconds, part, _ := strings.Cut(ts, ".")
+	s, err := strconv.ParseInt(seconds, 10, 64)
+	if err != nil {
+		return time.Now()
+	}
+	us, _ := strconv.ParseInt(part, 10, 64)
+	return time.Unix(s, us*1000)
+}
+
+func (c *Connector) receive(ctx context.Context, sink connector.Sink, data any) error {
+	var event connector.Event
+	switch e := data.(type) {
+	case *slackevents.MessageEvent:
+		switch e.SubType {
+		case slack.MsgSubTypeMessageChanged:
+			if e.Message == nil || e.Message.Edited == nil {
+				return nil // For example a new preview of a link.
+			}
+			text, err := c.text(ctx, e.Message.Text)
+			if err != nil {
+				return err
+			}
+			event = connector.MessageEdited{ConversationID: e.Channel, ExternalID: e.Message.Timestamp, Body: text, At: timeOf(e.EventTimeStamp)}
+		case slack.MsgSubTypeMessageDeleted:
+			event = connector.MessageDeleted{ConversationID: e.Channel, ExternalID: e.DeletedTimeStamp, At: timeOf(e.EventTimeStamp)}
+		default:
+			if e.Message == nil {
+				return nil
+			}
+			return c.deliverMessage(ctx, sink, e.Channel, *e.Message, "")
+		}
+	case *slackevents.ReactionAddedEvent:
+		return c.reaction(ctx, sink, e.Item, e.User, e.Reaction, e.EventTimestamp, false)
+	case *slackevents.ReactionRemovedEvent:
+		return c.reaction(ctx, sink, e.Item, e.User, e.Reaction, e.EventTimestamp, true)
+	default:
+		return nil
+	}
+	return connector.Deliver(ctx, sink, event)
+}
+
+func (c *Connector) reaction(ctx context.Context, sink connector.Sink, item slackevents.Item, user, name, at string, removed bool) error {
+	if item.Type != "message" {
+		return nil
+	}
+	e := connector.ReactionChanged{ConversationID: item.Channel, ExternalID: item.Timestamp, Emoji: emojiOf(name), Removed: removed, At: timeOf(at)}
+	if user != c.self {
+		from, err := c.user(ctx, user)
+		if err != nil {
+			return err
+		}
+		e.From = &from
+	}
+	return connector.Deliver(ctx, sink, e)
+}
+
+// normal holds the kinds of messages that a person writes.
+var normal = []string{"", slack.MsgSubTypeFileShare, slack.MsgSubTypeThreadBroadcast, slack.MsgSubTypeMeMessage}
+
+func (c *Connector) deliverMessage(ctx context.Context, sink connector.Sink, channel string, m slack.Msg, lastRead string) error {
+	if !slices.Contains(normal, m.SubType) || m.User == "" || m.BotID != "" && m.User != c.self {
+		return nil
+	}
+	conv, err := c.conversation(ctx, channel)
+	if err != nil {
+		return err
+	}
+	body, err := c.text(ctx, m.Text)
+	if err != nil {
+		return err
+	}
+	e := connector.MessageReceived{
+		Conversation: conv, ExternalID: m.Timestamp, Body: body, At: timeOf(m.Timestamp),
+		InChat: m.SubType == slack.MsgSubTypeThreadBroadcast, Mentioned: strings.Contains(m.Text, "<@"+c.self+">"),
+		Seen: lastRead != "" && m.Timestamp <= lastRead,
+	}
+	if m.ThreadTimestamp != m.Timestamp {
+		e.ReplyTo = m.ThreadTimestamp
+	}
+	if m.User != c.self {
+		sender, err := c.user(ctx, m.User)
+		if err != nil {
+			return err
+		}
+		e.Sender = &sender
+	}
+	for _, f := range m.Files {
+		if f.URLPrivateDownload == "" {
+			continue // Another program holds the file, or somebody deleted it.
+		}
+		e.Files = append(e.Files, connector.File{
+			Name: f.Name, MediaType: f.Mimetype, Size: int64(f.Size),
+			Duration: time.Duration(f.DurationMs) * time.Millisecond, Remote: f.URLPrivateDownload,
+		})
+	}
+	if e.Body == "" && len(e.Files) == 0 {
+		e.Body = "[This message is only in Slack]"
+	}
+	return connector.Deliver(ctx, sink, e)
+}
+
+func (c *Connector) text(ctx context.Context, s string) (string, error) {
+	var first error
+	out := readText(s, func(id string) string {
+		u, err := c.user(ctx, id)
+		if err != nil && first == nil {
+			first = err
+		}
+		return u.Name
+	})
+	return out, first
+}
+
+func (c *Connector) user(ctx context.Context, id string) (connector.Contact, error) {
+	c.mu.Lock()
+	known, ok := c.users[id]
+	c.mu.Unlock()
+	if ok {
+		return known, nil
+	}
+	u, err := patient(ctx, func() (*slack.User, error) { return c.api.GetUserInfoContext(ctx, id) })
+	contact := connector.Contact{Address: id, Name: id}
+	var refused slack.SlackErrorResponse
+	switch {
+	case errors.As(err, &refused): // For example a person of a different company.
+	case err != nil:
+		return contact, err
+	default:
+		contact.Email, contact.Phone = u.Profile.Email, u.Profile.Phone
+		for _, name := range []string{u.Profile.DisplayName, u.Profile.RealName, u.RealName, u.Name} {
+			if name != "" {
+				contact.Name = name
+				break
+			}
+		}
+	}
+	c.mu.Lock()
+	c.users[id] = contact
+	c.mu.Unlock()
+	return contact, nil
+}
+
+func (c *Connector) conversation(ctx context.Context, id string) (connector.Conversation, error) {
+	c.mu.Lock()
+	known, ok := c.chats[id]
+	c.mu.Unlock()
+	if ok {
+		return known, nil
+	}
+	ch, err := patient(ctx, func() (*slack.Channel, error) {
+		return c.api.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: id})
+	})
+	if err != nil {
+		return known, explain(err)
+	}
+	conv := connector.Conversation{ID: id}
+	if ch.IsIM {
+		peer, err := c.user(ctx, ch.User)
+		if err != nil {
+			return conv, err
+		}
+		conv.Peer = &peer
+	} else {
+		if !ch.IsMpIM {
+			conv.Title = "#" + ch.Name
+		}
+		// A large channel has thousands of people, and the first ones are enough.
+		people, err := patient(ctx, func() ([]string, error) {
+			list, _, err := c.api.GetUsersInConversationContext(ctx, &slack.GetUsersInConversationParameters{ChannelID: id, Limit: 50})
+			return list, err
+		})
+		if err != nil {
+			return conv, explain(err)
+		}
+		for _, p := range people {
+			if p == c.self {
+				continue
+			}
+			member, err := c.user(ctx, p)
+			if err != nil {
+				return conv, err
+			}
+			conv.Members = append(conv.Members, member)
+		}
+	}
+	c.mu.Lock()
+	c.chats[id] = conv
+	c.mu.Unlock()
+	return conv, nil
+}
+
+// readHistory gives the last messages of the direct conversations and of the
+// groups. The channels start with their next message, because they can be very
+// large.
+func (c *Connector) readHistory(ctx context.Context, sink connector.Sink) error {
+	chats, err := patient(ctx, func() ([]slack.Channel, error) {
+		list, _, err := c.api.GetConversationsForUserContext(ctx, &slack.GetConversationsForUserParameters{
+			Types: []string{"im", "mpim"}, Limit: 200, ExcludeArchived: true,
+		})
+		return list, err
+	})
+	if err != nil {
+		return explain(err)
+	}
+	oldest := fmt.Sprintf("%d.000000", time.Now().Add(-history).Unix())
+	for _, ch := range chats[:min(len(chats), maxChats)] {
+		page, err := patient(ctx, func() (*slack.GetConversationHistoryResponse, error) {
+			return c.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{ChannelID: ch.ID, Limit: maxHistory, Oldest: oldest})
+		})
+		if err != nil {
+			return explain(err)
+		}
+		if len(page.Messages) == 0 {
+			continue
+		}
+		info, err := patient(ctx, func() (*slack.Channel, error) {
+			return c.api.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: ch.ID})
+		})
+		if err != nil {
+			return explain(err)
+		}
+		for _, m := range slices.Backward(page.Messages) { // The oldest first.
+			all := []slack.Message{m}
+			if m.ReplyCount > 0 {
+				all, err = patient(ctx, func() ([]slack.Message, error) {
+					list, _, _, err := c.api.GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{
+						ChannelID: ch.ID, Timestamp: m.Timestamp, Limit: maxHistory,
+					})
+					return list, err
+				})
+				if err != nil {
+					return explain(err)
+				}
+			}
+			for _, x := range all {
+				if err := c.deliverMessage(ctx, sink, ch.ID, x.Msg, info.LastRead); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}

@@ -1,0 +1,516 @@
+package teams
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"mime"
+	"net/http"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+)
+
+const (
+	history    = 30 * 24 * time.Hour
+	maxHistory = 40 // Chats that Tutti reads at the start.
+	// An edit or a reaction does not move a chat to the top of the list, so
+	// Tutti also reads one of the last chats at each look.
+	lively = 10
+)
+
+// poll is the time between two looks. Microsoft gives news only to a server
+// with a public address.
+var poll = 5 * time.Second
+
+type person struct {
+	ID        string `json:"id"`
+	Name      string `json:"displayName"`
+	Principal string `json:"userPrincipalName"`
+}
+
+type member struct {
+	User  string `json:"userId"`
+	Name  string `json:"displayName"`
+	Email string `json:"email"`
+}
+
+type chatInfo struct {
+	ID     string `json:"id"`
+	Kind   string `json:"chatType"`
+	Topic  string `json:"topic"`
+	Tenant string `json:"tenantId"`
+	Last   *struct {
+		At time.Time `json:"createdDateTime"`
+	} `json:"lastMessagePreview"`
+	View struct {
+		Read time.Time `json:"lastMessageReadDateTime"`
+	} `json:"viewpoint"`
+}
+
+type identity struct {
+	User *person `json:"user"`
+}
+
+type attachment struct {
+	ID          string `json:"id"`
+	ContentType string `json:"contentType"`
+	ContentURL  string `json:"contentUrl,omitempty"`
+	Content     string `json:"content,omitempty"`
+	Name        string `json:"name,omitempty"`
+}
+
+type body struct {
+	ContentType string `json:"contentType"`
+	Content     string `json:"content"`
+}
+
+type reaction struct {
+	Kind string    `json:"reactionType"`
+	At   time.Time `json:"createdDateTime"`
+	User identity  `json:"user"`
+}
+
+type message struct {
+	ID          string       `json:"id"`
+	Kind        string       `json:"messageType"`
+	Created     time.Time    `json:"createdDateTime"`
+	Modified    time.Time    `json:"lastModifiedDateTime"`
+	Edited      *time.Time   `json:"lastEditedDateTime"`
+	Deleted     *time.Time   `json:"deletedDateTime"`
+	From        *identity    `json:"from"`
+	Body        body         `json:"body"`
+	Attachments []attachment `json:"attachments"`
+	Mentions    []struct {
+		Mentioned identity `json:"mentioned"`
+	} `json:"mentions"`
+	Reactions []reaction `json:"reactions"`
+}
+
+type page[T any] struct {
+	Value []T    `json:"value"`
+	Next  string `json:"@odata.nextLink"`
+}
+
+// known is what Tutti told the hub about a message.
+type known struct {
+	edited    time.Time
+	deleted   bool
+	reactions map[string]reaction
+}
+
+type chat struct {
+	info     chatInfo
+	conv     connector.Conversation
+	people   map[string]connector.Contact
+	last     time.Time // The time of the last message in the list of the chats.
+	since    time.Time // The last change that Tutti read.
+	messages map[string]*known
+}
+
+// Connector is one Teams account.
+type Connector struct {
+	graph *graph
+	mu    sync.Mutex
+	me    person
+	chats map[string]*chat
+}
+
+var _ connector.Connector = (*Connector)(nil)
+
+// Network implements connector.Connector.
+func (*Connector) Network() string { return "teams" }
+
+// Capabilities implements connector.Connector. Graph does not tell who read a
+// message, but it can tell Teams that the owner read a chat.
+func (*Connector) Capabilities() connector.Capabilities {
+	return connector.Capabilities{Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true}
+}
+
+// Typing implements connector.Connector.
+func (*Connector) Typing(context.Context, string) error { return connector.ErrUnsupported }
+
+// PlaceCall implements connector.Connector.
+func (*Connector) PlaceCall(context.Context, string, string) error { return connector.ErrUnsupported }
+
+// AnswerCall implements connector.Connector.
+func (*Connector) AnswerCall(context.Context, string) error { return connector.ErrUnsupported }
+
+// EndCall implements connector.Connector.
+func (*Connector) EndCall(context.Context, string) error { return connector.ErrUnsupported }
+
+func chatPath(id string) string { return "/chats/" + url.PathEscape(id) }
+func messagePath(chat, id string) string {
+	return chatPath(chat) + "/messages/" + url.PathEscape(id)
+}
+
+func (c *Connector) self(ctx context.Context) (person, error) {
+	c.mu.Lock()
+	me := c.me
+	c.mu.Unlock()
+	if me.ID != "" {
+		return me, nil
+	}
+	if err := c.graph.read(ctx, "/me", &me); err != nil {
+		return me, err
+	}
+	c.mu.Lock()
+	c.me = me
+	c.mu.Unlock()
+	return me, nil
+}
+
+func (c *Connector) newChat(ctx context.Context, kind, topic string, users []string) (string, error) {
+	me, err := c.self(ctx)
+	if err != nil {
+		return "", err
+	}
+	members := []map[string]any{}
+	for _, u := range append([]string{me.ID}, users...) {
+		members = append(members, map[string]any{
+			"@odata.type": "#microsoft.graph.aadUserConversationMember", "roles": []string{"owner"},
+			"user@odata.bind": c.graph.api + "/users('" + strings.ReplaceAll(u, "'", "''") + "')",
+		})
+	}
+	in := map[string]any{"chatType": kind, "members": members}
+	if topic != "" {
+		in["topic"] = topic
+	}
+	var out chatInfo
+	err = c.graph.call(ctx, http.MethodPost, "/chats", in, &out)
+	return out.ID, err
+}
+
+// OpenDirect implements connector.Connector. For two people, Graph returns the
+// chat that exists.
+func (c *Connector) OpenDirect(ctx context.Context, address string) (string, error) {
+	return c.newChat(ctx, "oneOnOne", "", []string{address})
+}
+
+// CreateGroup implements connector.Connector.
+func (c *Connector) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
+	return c.newChat(ctx, "group", title, addresses)
+}
+
+// Send implements connector.Connector.
+func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, error) {
+	content := writeText(m.Body)
+	var files []attachment
+	for _, f := range m.Files {
+		a, err := c.upload(ctx, m.ConversationID, f)
+		if err != nil {
+			return "", err
+		}
+		files = append(files, a)
+		content += `<attachment id="` + a.ID + `"></attachment>`
+	}
+	in := map[string]any{"body": body{"html", content}}
+	if len(files) > 0 {
+		in["attachments"] = files
+	}
+	target := chatPath(m.ConversationID) + "/messages"
+	if m.ReplyTo != "" {
+		target += "/replyWithQuote"
+		in = map[string]any{"messageIds": []string{m.ReplyTo}, "replyMessage": in}
+	}
+	var out message
+	if err := c.graph.call(ctx, http.MethodPost, target, in, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", errors.New("no answer tells if the message left: look at Teams before you send it again")
+	}
+	return out.ID, nil
+}
+
+var tag = regexp.MustCompile(`[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}`)
+
+// upload puts a file in the OneDrive of the user, as Teams does, and lets the
+// people of the chat read it.
+func (c *Connector) upload(ctx context.Context, chatID string, f connector.File) (attachment, error) {
+	ch, err := c.chat(ctx, chatID)
+	if err != nil {
+		return attachment{}, err
+	}
+	name := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`"*:<>?/\|#%`, r) {
+			return '_'
+		}
+		return r
+	}, f.Name)
+	data, err := c.graph.do(ctx, http.MethodPut, "/me/drive/root:/Tutti/"+url.PathEscape(name)+":/content?@microsoft.graph.conflictBehavior=rename",
+		cmp.Or(f.MediaType, "application/octet-stream"), f.Data)
+	if err != nil {
+		return attachment{}, err
+	}
+	var item struct{ ID, ETag, Name, WebURL string }
+	if err := json.Unmarshal(data, &item); err != nil {
+		return attachment{}, err
+	}
+	id := tag.FindString(item.ETag)
+	if id == "" {
+		return attachment{}, errors.New("OneDrive gave no ID for the file")
+	}
+	recipients := []map[string]string{}
+	for _, p := range ch.people {
+		if p.Email != "" && p.Address != c.me.ID {
+			recipients = append(recipients, map[string]string{"email": p.Email})
+		}
+	}
+	if len(recipients) > 0 {
+		err = c.graph.call(ctx, http.MethodPost, "/me/drive/items/"+url.PathEscape(item.ID)+"/invite", map[string]any{
+			"recipients": recipients, "roles": []string{"read"}, "requireSignIn": true, "sendInvitation": false,
+		}, nil)
+	}
+	return attachment{ID: id, ContentType: "reference", ContentURL: item.WebURL, Name: item.Name}, err
+}
+
+// React implements connector.Connector.
+func (c *Connector) React(ctx context.Context, r connector.Reaction) error {
+	action := "/setReaction"
+	if r.Remove {
+		action = "/unsetReaction"
+	}
+	return c.graph.call(ctx, http.MethodPost, messagePath(r.ConversationID, r.ExternalID)+action, map[string]string{"reactionType": r.Emoji}, nil)
+}
+
+// MarkRead implements connector.Connector.
+func (c *Connector) MarkRead(ctx context.Context, conversationID, _ string) error {
+	ch, err := c.chat(ctx, conversationID)
+	if err != nil {
+		return err
+	}
+	return c.graph.call(ctx, http.MethodPost, chatPath(conversationID)+"/markChatReadForUser", map[string]any{
+		"user": map[string]string{"id": c.me.ID, "tenantId": ch.info.Tenant},
+	}, nil)
+}
+
+// Download implements connector.Connector. The token goes to Graph only: Graph
+// itself finds a file of SharePoint.
+func (c *Connector) Download(ctx context.Context, remote string) ([]byte, error) {
+	if !strings.HasPrefix(remote, c.graph.api+"/") {
+		remote = "/shares/u!" + base64.RawURLEncoding.EncodeToString([]byte(remote)) + "/driveItem/content"
+	}
+	return c.graph.do(ctx, http.MethodGet, remote, "", nil)
+}
+
+// chat returns a chat with its people.
+func (c *Connector) chat(ctx context.Context, id string) (*chat, error) {
+	c.mu.Lock()
+	ch := c.chats[id]
+	c.mu.Unlock()
+	if ch != nil {
+		return ch, nil
+	}
+	me, err := c.self(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ch = &chat{conv: connector.Conversation{ID: id}, people: map[string]connector.Contact{}, messages: map[string]*known{}, since: time.Now().Add(-history)}
+	if err := c.graph.read(ctx, chatPath(id), &ch.info); err != nil {
+		return nil, err
+	}
+	var members page[member]
+	if err := c.graph.read(ctx, chatPath(id)+"/members", &members); err != nil {
+		return nil, err
+	}
+	for _, m := range members.Value {
+		if m.User == "" {
+			continue
+		}
+		p := connector.Contact{Address: m.User, Name: cmp.Or(m.Name, m.Email, "Teams user"), Email: m.Email}
+		ch.people[m.User] = p
+		if m.User == me.ID {
+			continue
+		}
+		if ch.info.Kind == "oneOnOne" {
+			ch.conv.Peer = &p
+		} else {
+			ch.conv.Members = append(ch.conv.Members, p)
+		}
+	}
+	if ch.info.Kind != "oneOnOne" {
+		ch.conv.Title = ch.info.Topic
+	} else if ch.conv.Peer == nil {
+		ch.conv.Peer = &connector.Contact{Address: me.ID, Name: me.Name} // The chat with yourself.
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if other := c.chats[id]; other != nil {
+		return other, nil
+	}
+	c.chats[id] = ch
+	return ch, nil
+}
+
+// Run implements connector.Connector.
+func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
+	if _, err := c.self(ctx); err != nil {
+		return err
+	}
+	if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
+		return err
+	}
+	for turn := 0; ; turn++ {
+		var list page[chatInfo]
+		query := url.Values{"$expand": {"lastMessagePreview"}, "$orderby": {"lastMessagePreview/createdDateTime desc"}, "$top": {"50"}}
+		if err := c.graph.read(ctx, "/me/chats?"+query.Encode(), &list); err != nil {
+			return err
+		}
+		for i, info := range list.Value[:min(len(list.Value), maxHistory)] {
+			if info.Last == nil || time.Since(info.Last.At) > history {
+				continue
+			}
+			ch, err := c.chat(ctx, info.ID)
+			if err != nil {
+				return err
+			}
+			if !info.Last.At.After(ch.last) && i != turn%lively {
+				continue
+			}
+			ch.info.View = info.View
+			if err := c.news(ctx, sink, ch); err != nil {
+				return err
+			}
+			ch.last = info.Last.At
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(poll):
+		}
+	}
+}
+
+// news gives the changes of one chat since the last look.
+func (c *Connector) news(ctx context.Context, sink connector.Sink, ch *chat) error {
+	query := url.Values{
+		"$orderby": {"lastModifiedDateTime desc"}, "$top": {"50"},
+		"$filter": {"lastModifiedDateTime gt " + ch.since.UTC().Format("2006-01-02T15:04:05.000Z")},
+	}
+	var all []message
+	for next := chatPath(ch.conv.ID) + "/messages?" + query.Encode(); next != "" && len(all) < 500; {
+		var p page[message]
+		if err := c.graph.read(ctx, next, &p); err != nil {
+			return err
+		}
+		all, next = append(all, p.Value...), p.Next
+	}
+	slices.SortFunc(all, func(a, b message) int { return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID)) })
+	since := ch.since
+	for _, m := range all {
+		if m.Modified.After(since) {
+			since = m.Modified
+		}
+		for _, e := range c.events(ch, m) {
+			if err := connector.Deliver(ctx, sink, e); err != nil {
+				return err
+			}
+		}
+	}
+	ch.since = since
+	return nil
+}
+
+func (ch *chat) contact(p *person) *connector.Contact {
+	if known, ok := ch.people[p.ID]; ok {
+		return &known
+	}
+	return &connector.Contact{Address: p.ID, Name: cmp.Or(p.Name, "Teams user")}
+}
+
+// events compares a message with what the hub knows.
+func (c *Connector) events(ch *chat, m message) []connector.Event {
+	if m.Kind != "message" || m.From == nil || m.From.User == nil {
+		return nil // For example "Alice joined the chat", or a robot.
+	}
+	var out []connector.Event
+	k := ch.messages[m.ID]
+	if k == nil {
+		if m.Deleted != nil {
+			return nil
+		}
+		k = &known{reactions: map[string]reaction{}}
+		ch.messages[m.ID] = k
+		out = append(out, c.received(ch, m))
+	}
+	switch {
+	case m.Deleted != nil && !k.deleted:
+		k.deleted = true
+		return append(out, connector.MessageDeleted{ConversationID: ch.conv.ID, ExternalID: m.ID, At: *m.Deleted})
+	case m.Edited != nil && m.Edited.After(k.edited):
+		k.edited = *m.Edited
+		text, _ := readText(m.Body.ContentType, m.Body.Content)
+		out = append(out, connector.MessageEdited{ConversationID: ch.conv.ID, ExternalID: m.ID, Body: text, At: *m.Edited})
+	}
+	now := map[string]reaction{}
+	change := func(r reaction, removed bool, at time.Time) {
+		e := connector.ReactionChanged{ConversationID: ch.conv.ID, ExternalID: m.ID, Emoji: emojiOf(r.Kind), Removed: removed, At: at}
+		if r.User.User.ID != c.me.ID {
+			e.From = ch.contact(r.User.User)
+		}
+		out = append(out, e)
+	}
+	for _, r := range m.Reactions {
+		if r.User.User == nil || r.Kind == "custom" {
+			continue
+		}
+		key := r.User.User.ID + " " + r.Kind
+		now[key] = r
+		if _, ok := k.reactions[key]; !ok {
+			change(r, false, r.At)
+		}
+	}
+	for key, r := range k.reactions {
+		if _, ok := now[key]; !ok {
+			change(r, true, m.Modified)
+		}
+	}
+	k.reactions = now
+	return out
+}
+
+func (c *Connector) received(ch *chat, m message) connector.MessageReceived {
+	text, pictures := readText(m.Body.ContentType, m.Body.Content)
+	e := connector.MessageReceived{
+		Conversation: ch.conv, ExternalID: m.ID, Body: text, At: m.Created,
+		Seen: !m.Created.After(ch.info.View.Read),
+	}
+	if m.From.User.ID != c.me.ID {
+		e.Sender = ch.contact(m.From.User)
+	}
+	for _, x := range m.Mentions {
+		e.Mentioned = e.Mentioned || (x.Mentioned.User != nil && x.Mentioned.User.ID == c.me.ID)
+	}
+	for _, p := range pictures {
+		e.Files = append(e.Files, connector.File{Name: "picture.png", MediaType: "image/png", Remote: p})
+	}
+	for _, a := range m.Attachments {
+		switch a.ContentType {
+		case "reference":
+			e.Files = append(e.Files, connector.File{
+				Name: cmp.Or(a.Name, path.Base(a.ContentURL)), Remote: a.ContentURL,
+				MediaType: cmp.Or(mime.TypeByExtension(path.Ext(a.Name)), "application/octet-stream"),
+			})
+		case "messageReference":
+			var quote struct {
+				ID string `json:"messageId"`
+			}
+			if json.Unmarshal([]byte(a.Content), &quote) == nil && quote.ID != "" {
+				e.ReplyTo = quote.ID
+			}
+		}
+	}
+	if e.Body == "" && len(e.Files) == 0 {
+		e.Body = "[This message is only in Teams]"
+	}
+	return e
+}

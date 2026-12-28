@@ -1,0 +1,415 @@
+package slack
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+)
+
+type object = map[string]any
+
+// server is a small Slack.
+type server struct {
+	*httptest.Server
+	mu      sync.Mutex
+	socket  *websocket.Conn
+	last    int
+	history []object
+	files   map[string]object
+	busy    bool   // The next request gets "too many requests".
+	refuse  string // The code of an error for each request.
+	upload  string
+	queue   []object // The events before the app listens.
+}
+
+func start(t *testing.T) *server {
+	t.Helper()
+	s := &server{files: map[string]object{}}
+	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *server) driver() Driver { return Driver{API: s.URL + "/api/"} }
+
+func (s *server) connect(t *testing.T) connector.Connector {
+	t.Helper()
+	c, err := s.driver().Open(json.RawMessage(`{"User": "xoxp-1", "App": "xapp-1"}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func (s *server) ts() string {
+	s.last++
+	return fmt.Sprintf("%d.%06d", time.Now().Unix(), s.last)
+}
+
+// emit sends an event to the app. The caller holds the lock.
+func (s *server) emit(event object) {
+	e := object{
+		"envelope_id": fmt.Sprint("e", s.last), "type": "events_api",
+		"payload": object{"type": "event_callback", "event": event},
+	}
+	if s.socket == nil {
+		s.queue = append(s.queue, e)
+		return
+	}
+	_ = s.socket.WriteJSON(e)
+}
+
+func (s *server) say(user, channel, text string, more object) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := object{"type": "message", "user": user, "channel": channel, "text": text, "ts": s.ts()}
+	for k, v := range more {
+		m[k] = v
+	}
+	s.emit(m)
+	return m["ts"].(string)
+}
+
+func (s *server) serve(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	if name == "socket" {
+		up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		s.mu.Lock()
+		s.socket = conn
+		_ = conn.WriteJSON(object{"type": "hello"})
+		for _, e := range s.queue {
+			_ = conn.WriteJSON(e)
+		}
+		s.mu.Unlock()
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}
+	if strings.HasPrefix(r.URL.Path, "/files/") {
+		_, _ = w.Write([]byte("data"))
+		return
+	}
+	_ = r.ParseMultipartForm(1 << 20)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if name == "upload" {
+		f, _, err := r.FormFile("file")
+		if err == nil {
+			data, _ := io.ReadAll(f)
+			s.upload = string(data)
+		}
+		return
+	}
+	if s.busy {
+		s.busy = false
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	out := object{"ok": true}
+	if s.refuse != "" {
+		out = object{"ok": false, "error": s.refuse}
+	} else if err := s.answer(name, r, out); err != "" {
+		out = object{"ok": false, "error": err}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *server) answer(name string, r *http.Request, out object) string {
+	form := r.Form.Get
+	switch name {
+	case "auth.test":
+		out["user_id"], out["user"], out["team"] = "ME", "tom", "Acme"
+	case "apps.connections.open":
+		out["url"] = "ws" + strings.TrimPrefix(s.URL, "http") + "/socket"
+	case "conversations.open":
+		if strings.Contains(form("users"), ",") {
+			out["channel"] = object{"id": "G1"}
+		} else {
+			out["channel"] = object{"id": "D-" + form("users")}
+		}
+	case "conversations.info":
+		switch id := form("channel"); {
+		case strings.HasPrefix(id, "D-"):
+			out["channel"] = object{"id": id, "is_im": true, "user": id[2:], "last_read": "1"}
+		case id == "C1":
+			out["channel"] = object{"id": id, "name": "general", "is_channel": true}
+		case id == "G1":
+			out["channel"] = object{"id": id, "is_mpim": true}
+		default:
+			return "channel_not_found"
+		}
+	case "conversations.members":
+		out["members"] = []string{"ME", "ALICE", "GHOST"}
+	case "users.info":
+		if form("user") == "GHOST" {
+			return "user_not_found"
+		}
+		out["user"] = object{"id": form("user"), "profile": object{"display_name": "Alice", "email": "alice@example.com", "phone": "+33600000002"}}
+	case "users.conversations":
+		out["channels"] = []object{{"id": "D-ALICE", "is_im": true}, {"id": "D-BOB", "is_im": true}}
+	case "conversations.history":
+		if form("channel") == "D-ALICE" {
+			out["messages"] = s.history
+		}
+	case "conversations.replies":
+		out["messages"] = []object{
+			{"type": "message", "user": "ALICE", "text": "question", "ts": form("ts"), "thread_ts": form("ts")},
+			{"type": "message", "user": "ME", "text": "answer", "ts": "100.000009", "thread_ts": form("ts")},
+		}
+	case "chat.postMessage":
+		m := object{"type": "message", "user": "ME", "channel": form("channel"), "text": form("text"), "ts": s.ts()}
+		if t := form("thread_ts"); t != "" {
+			m["thread_ts"] = t
+		}
+		out["ts"], out["channel"] = m["ts"], form("channel")
+		s.emit(m)
+	case "files.getUploadURLExternal":
+		id := fmt.Sprint("F", len(s.files)+1)
+		s.files[id] = object{"id": id, "name": form("filename"), "url_private_download": s.URL + "/files/" + id}
+		out["file_id"], out["upload_url"] = id, s.URL+"/upload"
+	case "files.completeUploadExternal":
+		var list []object
+		_ = json.Unmarshal([]byte(form("files")), &list)
+		id := list[0]["id"].(string)
+		m := object{"type": "message", "subtype": "file_share", "user": "ME", "channel": form("channel_id"), "text": form("initial_comment"), "ts": s.ts(), "files": []object{s.files[id]}}
+		if t := form("thread_ts"); t != "" {
+			m["thread_ts"] = t
+		}
+		s.files[id]["shares"] = object{"private": object{form("channel_id"): []object{{"ts": m["ts"]}}}}
+		out["files"] = []object{{"id": id}}
+		s.emit(m)
+	case "files.info":
+		out["file"] = s.files[form("file")]
+	case "reactions.add", "reactions.remove":
+		if form("name") == "eyes" {
+			return "already_reacted"
+		}
+		kind := map[string]string{"reactions.add": "reaction_added", "reactions.remove": "reaction_removed"}[name]
+		s.emit(object{"type": kind, "user": "ME", "reaction": form("name"), "event_ts": s.ts(), "item": object{"type": "message", "channel": form("channel"), "ts": form("timestamp")}})
+	default:
+		return "unknown_method"
+	}
+	return ""
+}
+
+func TestContract(t *testing.T) {
+	t.Parallel()
+	contracttest.Run(t, start(t).connect(t), "ALICE")
+}
+
+// listen runs a connector and returns its events.
+func listen(t *testing.T, c connector.Connector) func() connector.Event {
+	t.Helper()
+	events := make(chan connector.Event, 64)
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = c.Run(ctx, func(_ context.Context, e connector.Event) error { events <- e; return nil })
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	next := func() connector.Event {
+		select {
+		case e := <-events:
+			return e
+		case <-time.After(10 * time.Second):
+			t.Fatal("no event")
+			return nil
+		}
+	}
+	if _, ok := next().(connector.Connected); !ok {
+		t.Fatal("not connected")
+	}
+	return next
+}
+
+func TestEvents(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	next := listen(t, s.connect(t))
+	message := func() connector.MessageReceived {
+		m, ok := next().(connector.MessageReceived)
+		if !ok {
+			t.Fatal("not a message")
+		}
+		return m
+	}
+	s.say("ALICE", "D-ALICE", "hi &lt;you&gt; <@ME> :tada: <https://example.com|the page>", nil)
+	m := message()
+	if m.Body != "hi <you> @Alice 🎉 the page (https://example.com)" || !m.Mentioned || m.Sender.Email != "alice@example.com" || m.Conversation.Peer.Name != "Alice" {
+		t.Errorf("message = %+v", m)
+	}
+	// These are not messages of a person.
+	s.say("ALICE", "D-ALICE", "joined", object{"subtype": "channel_join"})
+	s.say("ROBOT", "D-ALICE", "beep", object{"bot_id": "B1"})
+	root := s.say("ALICE", "C1", "in the channel", nil)
+	if m := message(); m.Conversation.Title != "#general" || len(m.Conversation.Members) != 2 || m.Conversation.Members[1].Name != "GHOST" {
+		t.Errorf("channel = %+v", m)
+	}
+	s.say("ALICE", "C1", "for all", object{"thread_ts": root, "subtype": "thread_broadcast"})
+	if m := message(); m.ReplyTo != root || !m.InChat {
+		t.Errorf("reply = %+v", m)
+	}
+	s.say("ALICE", "G1", "", object{"files": []object{{"id": "F1"}}})
+	if m := message(); m.Body != "[This message is only in Slack]" || m.Conversation.Title != "" {
+		t.Errorf("empty message = %+v", m)
+	}
+	emit := func(e object) { s.mu.Lock(); s.emit(e); s.mu.Unlock() }
+	emit(object{"type": "message", "subtype": "message_changed", "channel": "C1", "message": object{"ts": root, "text": "preview"}})
+	emit(object{"type": "message", "subtype": "message_changed", "channel": "C1", "message": object{"ts": root, "text": "better", "edited": object{"ts": "2.0"}}})
+	if e, ok := next().(connector.MessageEdited); !ok || e.Body != "better" || e.ExternalID != root {
+		t.Errorf("edit = %+v", e)
+	}
+	emit(object{"type": "reaction_added", "user": "ALICE", "reaction": "+1::skin-tone-2", "item": object{"type": "message", "channel": "C1", "ts": root}})
+	if e, ok := next().(connector.ReactionChanged); !ok || e.Emoji != "👍" || e.From.Name != "Alice" {
+		t.Errorf("reaction = %+v", e)
+	}
+	emit(object{"type": "reaction_removed", "user": "ALICE", "reaction": "acme", "item": object{"type": "file"}})
+	emit(object{"type": "message", "subtype": "message_deleted", "channel": "C1", "deleted_ts": root})
+	if e, ok := next().(connector.MessageDeleted); !ok || e.ExternalID != root {
+		t.Errorf("deletion = %+v", e)
+	}
+}
+
+func TestHistory(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	s.busy = true
+	s.history = []object{
+		{"type": "message", "user": "ALICE", "text": "newest", "ts": "200.000001"},
+		{"type": "message", "user": "ALICE", "text": "question", "ts": "0.500000", "thread_ts": "0.500000", "reply_count": 1},
+	}
+	next := listen(t, s.connect(t))
+	var got []string
+	for range 3 {
+		m, _ := next().(connector.MessageReceived)
+		got = append(got, fmt.Sprint(m.Body, " ", m.Seen, " ", m.ReplyTo, " ", m.Sender == nil))
+	}
+	want := "question true  false|answer false 0.500000 true|newest false  false"
+	if strings.Join(got, "|") != want {
+		t.Errorf("history = %q", got)
+	}
+}
+
+func TestSendProblems(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := s.connect(t)
+	ctx := t.Context()
+	if g, err := c.CreateGroup(ctx, "Trip", []string{"ALICE", "BOB"}); g != "G1" || err != nil {
+		t.Errorf("group = %q, %v", g, err)
+	}
+	if err := c.React(ctx, connector.Reaction{ConversationID: "C1", ExternalID: "1.0", Emoji: "👀"}); err != nil {
+		t.Errorf("the same reaction = %v", err)
+	}
+	if err := c.React(ctx, connector.Reaction{ConversationID: "C1", ExternalID: "1.0", Emoji: "👍", Remove: true}); err != nil {
+		t.Error(err)
+	}
+	if _, err := c.Send(ctx, connector.Outgoing{ConversationID: "C1", Files: make([]connector.File, 2)}); err == nil {
+		t.Error("two files left")
+	}
+	// The token of the person never goes to a different server.
+	for _, bad := range []string{"https://example.com/x", "http://files.slack.com/x", "https://evilslack.com/x", ":"} {
+		if _, err := c.Download(ctx, bad); err == nil {
+			t.Errorf("download from %s", bad)
+		}
+	}
+	real, _ := Driver{}.Open(json.RawMessage(`{}`), nil)
+	if _, err := real.Download(ctx, "http://files.slack.com/x"); err == nil {
+		t.Error("a download without encryption")
+	}
+	s.mu.Lock()
+	s.refuse = "token_revoked"
+	s.mu.Unlock()
+	if err := c.Run(ctx, nil); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("error = %v", err)
+	}
+	for _, f := range []connector.File{{}, {Name: "a", Data: []byte("a")}} {
+		m := connector.Outgoing{ConversationID: "C1", Body: "x"}
+		if f.Name != "" {
+			m.Files = []connector.File{f}
+		}
+		if _, err := c.Send(ctx, m); !errors.Is(err, connector.ErrLogin) {
+			t.Errorf("error = %v", err)
+		}
+	}
+	if _, err := c.OpenDirect(ctx, "ALICE"); err == nil {
+		t.Error("no error")
+	}
+}
+
+func TestLogin(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	d := s.driver()
+	ctx := t.Context()
+	if d.Network() != "slack" || len(d.Form().Fields) != 2 {
+		t.Error("form")
+	}
+	if _, err := d.Start(ctx, map[string]string{"user": "xoxb-1", "app": "xapp-1"}); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("a robot token = %v", err)
+	}
+	good := map[string]string{"user": "xoxp-1", "app": "xapp-1"}
+	p, err := d.Start(ctx, good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step, err := p.Next(ctx, connector.Step{}); err != nil || step.Address != "tom in Acme" || step.Kind != connector.StepDone {
+		t.Errorf("step = %+v, %v", step, err)
+	}
+	for code, login := range map[string]bool{"invalid_auth": true, "strange": false} {
+		s.refuse = code
+		if _, err := d.Start(ctx, good); err == nil || errors.Is(err, connector.ErrLogin) != login {
+			t.Errorf("%s = %v", code, err)
+		}
+	}
+	if _, err := d.Open(json.RawMessage("["), nil); err == nil {
+		t.Error("a wrong login opens")
+	}
+}
+
+func TestText(t *testing.T) {
+	t.Parallel()
+	name := func(id string) string { return "N" + id }
+	for in, want := range map[string]string{
+		"<#C1|general> <!here> <!subteam^S1|@devs> :nothing_x:": "#general @here @devs :nothing_x:",
+		"<mailto:a@b.c|a@b.c> <https://x.y>":                    "a@b.c https://x.y",
+		"a &amp; b":                                             "a & b",
+	} {
+		if got := readText(in, name); got != want {
+			t.Errorf("%q = %q, want %q", in, got, want)
+		}
+	}
+	if got := writeText("a < b & c"); got != "a &lt; b &amp; c" {
+		t.Errorf("text = %q", got)
+	}
+	for e, want := range map[string]string{"👍": "+1", "🚀": "rocket", ":acme:": "acme"} {
+		if got := nameOf(e); got != want {
+			t.Errorf("%s = %q", e, got)
+		}
+	}
+	if emojiOf("acme") != ":acme:" || !timeOf("12.000005").Equal(time.Unix(12, 5000)) || time.Since(timeOf("x")) > time.Minute {
+		t.Error("emoji or time")
+	}
+}
