@@ -8,7 +8,7 @@ import type { GetSessionResponse, User } from "./gen/tutti/v1/users_pb";
 import { keepFor } from "./prefs";
 import { shell } from "./shell";
 import { installWebStyles, makeTheme, ThemeContext } from "./theme";
-import { Button, ErrorText, Field, T } from "./ui";
+import { Button, ErrorText, Field, Segments, T } from "./ui";
 import { startUpdates } from "./update";
 
 const UserContext = createContext<User | undefined>(undefined);
@@ -86,8 +86,8 @@ export function Welcome(props: { title: string; text: string }) {
 
 function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
   const { first } = props;
-  const [joins, setJoins] = useState(false);
-  const isNew = first || joins;
+  // Without an account, nobody can log in yet.
+  const [isNew, setNew] = useState(first);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
@@ -98,7 +98,7 @@ function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
     if (isNew && password !== again) return setProblem("The two passwords are different.");
     setProblem("");
     void run(async () => {
-      const act = first ? users.setUp : joins ? users.signUp : users.logIn;
+      const act = !isNew ? users.logIn : first ? users.setUp : users.signUp;
       const { user } = await act({ name, password });
       if (user) props.onDone(user);
     });
@@ -115,13 +115,27 @@ function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
             {isNew ? "Create your account" : "Log in to Tutti"}
           </T>
           <T muted>
-            {first
+            {isNew && first
               ? "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other users."
-              : joins
+              : isNew
                 ? "Connect your own networks. Use the same account on your other devices to find the same chats there."
                 : "Your chats and settings are the same on all your devices."}
           </T>
         </View>
+        <Segments
+          tabs
+          value={isNew}
+          onChange={(v) => {
+            setNew(v);
+            setProblem("");
+            setAgain("");
+          }}
+          options={[
+            { label: "Log in", value: false },
+            { label: "Sign up", value: true },
+          ]}
+        />
+        {first && !isNew && <T size={14}>This Tutti has no account yet. Sign up to create the first one.</T>}
         <Field
           label="Name"
           autoFocus
@@ -159,18 +173,6 @@ function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
           disabled={busy || !name.trim() || !password}
           onPress={enter}
         />
-        {!first && (
-          <Button
-            wide
-            kind="quiet"
-            label={joins ? "I have an account" : "Create an account"}
-            onPress={() => {
-              setJoins(!joins);
-              setProblem("");
-              setAgain("");
-            }}
-          />
-        )}
       </View>
     </ScrollView>
   );

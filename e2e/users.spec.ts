@@ -17,6 +17,9 @@ async function setUp(page: Page) {
 
 test("the first user gets the chats, and logs in again after a log out", async ({ page }, info) => {
   await expect(page.getByText("Create your account")).toBeVisible();
+  await page.getByRole("tab", { name: "Log in" }).click();
+  await expect(page.getByText("This Tutti has no account yet.")).toBeVisible();
+  await page.getByRole("tab", { name: "Sign up" }).click();
   await field(page, "Name").fill(user.name);
   await field(page, "Password").fill(user.password);
   await field(page, "Password again").fill("something else");
@@ -101,7 +104,7 @@ test("a visitor creates an account, and finds the same data on a second device",
   await setUp(page);
   await openSettings(page, "Your account");
   await button(page, "Log out").click();
-  await button(page, "Create an account").click();
+  await page.getByRole("tab", { name: "Sign up" }).click();
   await page.screenshot({ path: info.outputPath("sign-up.png") });
   await field(page, "Name").fill("Eve");
   await field(page, "Password").fill("password of Eve");
@@ -113,8 +116,8 @@ test("a visitor creates an account, and finds the same data on a second device",
   const phone = await context.newPage();
   const save = record(phone);
   await phone.goto(hub.url);
-  await button(phone, "Create an account").click();
-  await button(phone, "I have an account").click();
+  await phone.getByRole("tab", { name: "Sign up" }).click();
+  await phone.getByRole("tab", { name: "Log in" }).click();
   await field(phone, "Name").fill("Eve");
   await field(phone, "Password").fill("password of Eve");
   await button(phone, "Log in").click();
