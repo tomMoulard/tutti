@@ -433,7 +433,7 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 				t.Fatal(err)
 			}
 			return connector.CallChanged{CallID: id, State: "ended", At: time.Now()}
-		}, hidden: []string{"GetSettings", "ListChatFlags"}}, // Only the notification is missing.
+		}, hidden: []string{"GetSettings", "ListChatFlags", "ListSections"}}, // Only the notification is missing.
 	}
 	for name, x := range events {
 		t.Run(name, func(t *testing.T) {

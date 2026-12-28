@@ -2977,7 +2977,9 @@ type Chat struct {
 	Options   *ChatOptions `protobuf:"bytes,12,opt,name=options,proto3" json:"options,omitempty"`
 	// Who wrote last_body: "You", or the name of a member of a team. Empty when
 	// the person of the chat wrote it.
-	LastSender    string `protobuf:"bytes,13,opt,name=last_sender,json=lastSender,proto3" json:"last_sender,omitempty"`
+	LastSender string `protobuf:"bytes,13,opt,name=last_sender,json=lastSender,proto3" json:"last_sender,omitempty"`
+	// True when you selected the section, and not a rule of the section.
+	SectionByHand bool `protobuf:"varint,14,opt,name=section_by_hand,json=sectionByHand,proto3" json:"section_by_hand,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3112,6 +3114,13 @@ func (x *Chat) GetLastSender() string {
 		return x.LastSender
 	}
 	return ""
+}
+
+func (x *Chat) GetSectionByHand() bool {
+	if x != nil {
+		return x.SectionByHand
+	}
+	return false
 }
 
 type isChat_Target interface {
@@ -3726,7 +3735,9 @@ type Section struct {
 	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Emoji string                 `protobuf:"bytes,3,opt,name=emoji,proto3" json:"emoji,omitempty"`
 	// A chat on one of these networks goes here, if you did not move it.
-	Networks      []string `protobuf:"bytes,4,rep,name=networks,proto3" json:"networks,omitempty"`
+	Networks []string `protobuf:"bytes,4,rep,name=networks,proto3" json:"networks,omitempty"`
+	// No notification from 22:00 to 07:00, and on Saturday and Sunday.
+	Quiet         bool `protobuf:"varint,5,opt,name=quiet,proto3" json:"quiet,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3789,6 +3800,13 @@ func (x *Section) GetNetworks() []string {
 	return nil
 }
 
+func (x *Section) GetQuiet() bool {
+	if x != nil {
+		return x.Quiet
+	}
+	return false
+}
+
 type ListSectionsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -3826,8 +3844,10 @@ func (*ListSectionsRequest) Descriptor() ([]byte, []int) {
 }
 
 type ListSectionsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Sections      []*Section             `protobuf:"bytes,1,rep,name=sections,proto3" json:"sections,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Sections []*Section             `protobuf:"bytes,1,rep,name=sections,proto3" json:"sections,omitempty"`
+	// How many sections come before the pinned chats.
+	PinnedAt      int32 `protobuf:"varint,2,opt,name=pinned_at,json=pinnedAt,proto3" json:"pinned_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3867,6 +3887,13 @@ func (x *ListSectionsResponse) GetSections() []*Section {
 		return x.Sections
 	}
 	return nil
+}
+
+func (x *ListSectionsResponse) GetPinnedAt() int32 {
+	if x != nil {
+		return x.PinnedAt
+	}
+	return 0
 }
 
 type SaveSectionRequest struct {
@@ -4040,7 +4067,8 @@ func (*DeleteSectionResponse) Descriptor() ([]byte, []int) {
 
 type OrderSectionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// All the sections, the first one first.
+	// All the sections, the first one first. "pinned" is the place of the
+	// pinned chats. Without it, their place does not change.
 	SectionIds    []string `protobuf:"bytes,1,rep,name=section_ids,json=sectionIds,proto3" json:"section_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -14806,7 +14834,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\aqr_code\x18\x04 \x01(\fR\x06qrCode\"4\n" +
 	"\x18DisconnectAccountRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\"\x1b\n" +
-	"\x19DisconnectAccountResponse\"\xbd\x03\n" +
+	"\x19DisconnectAccountResponse\"\xe5\x03\n" +
 	"\x04Chat\x12\x1d\n" +
 	"\tperson_id\x18\x01 \x01(\tH\x00R\bpersonId\x12\x19\n" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x12\x14\n" +
@@ -14823,7 +14851,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"section_id\x18\v \x01(\tR\tsectionId\x12/\n" +
 	"\aoptions\x18\f \x01(\v2\x15.tutti.v1.ChatOptionsR\aoptions\x12\x1f\n" +
 	"\vlast_sender\x18\r \x01(\tR\n" +
-	"lastSenderB\b\n" +
+	"lastSender\x12&\n" +
+	"\x0fsection_by_hand\x18\x0e \x01(\bR\rsectionByHandB\b\n" +
 	"\x06target\"\x12\n" +
 	"\x10ListChatsRequest\"9\n" +
 	"\x11ListChatsResponse\x12$\n" +
@@ -14861,15 +14890,17 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x12/\n" +
 	"\aoptions\x18\x03 \x01(\v2\x15.tutti.v1.ChatOptionsR\aoptionsB\b\n" +
 	"\x06target\"\x18\n" +
-	"\x16SetChatOptionsResponse\"_\n" +
+	"\x16SetChatOptionsResponse\"u\n" +
 	"\aSection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
 	"\x05emoji\x18\x03 \x01(\tR\x05emoji\x12\x1a\n" +
-	"\bnetworks\x18\x04 \x03(\tR\bnetworks\"\x15\n" +
-	"\x13ListSectionsRequest\"E\n" +
+	"\bnetworks\x18\x04 \x03(\tR\bnetworks\x12\x14\n" +
+	"\x05quiet\x18\x05 \x01(\bR\x05quiet\"\x15\n" +
+	"\x13ListSectionsRequest\"b\n" +
 	"\x14ListSectionsResponse\x12-\n" +
-	"\bsections\x18\x01 \x03(\v2\x11.tutti.v1.SectionR\bsections\"A\n" +
+	"\bsections\x18\x01 \x03(\v2\x11.tutti.v1.SectionR\bsections\x12\x1b\n" +
+	"\tpinned_at\x18\x02 \x01(\x05R\bpinnedAt\"A\n" +
 	"\x12SaveSectionRequest\x12+\n" +
 	"\asection\x18\x01 \x01(\v2\x11.tutti.v1.SectionR\asection\"B\n" +
 	"\x13SaveSectionResponse\x12+\n" +

@@ -1,5 +1,6 @@
 import { type ReactNode, useRef } from "react";
 import { Animated, type GestureResponderEvent, PanResponder, View, type ViewStyle } from "react-native";
+import { isDragging } from "./drag";
 import type { Icon } from "./icons";
 import { useTheme } from "./theme";
 import { T } from "./ui";
@@ -33,6 +34,7 @@ export function Swipe(props: {
       onMoveShouldSetPanResponderCapture: (e: GestureResponderEvent, g) => {
         const { type } = e.nativeEvent as typeof e.nativeEvent & { type?: string };
         const { right, left, touchOnly } = latest.current;
+        if (isDragging()) return false;
         if (touchOnly && type?.startsWith("mouse")) return false;
         if (Math.abs(g.dx) < start || Math.abs(g.dx) < 2 * Math.abs(g.dy)) return false;
         return Boolean(g.dx > 0 ? right : left);

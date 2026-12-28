@@ -75,6 +75,9 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	if s.Notifications.GetQuietWhenBusy() {
 		in.Busy = h.busyNow(ctx, location(s))
 	}
+	if in.QuietSection, err = h.inQuietSection(ctx, n, flags); err != nil {
+		return err
+	}
 	way := core.Notify(in, time.Now().In(location(s)))
 	if !way.Banner && !way.Sound {
 		return nil

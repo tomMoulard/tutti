@@ -1,18 +1,14 @@
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, type TextInput, View } from "react-native";
+import { Pressable, ScrollView, type TextInput, View, type ViewStyle } from "react-native";
 import { useActions } from "./actions";
 import { api, useAction } from "./api";
-import {
-  type Chat,
-  ChatAction,
-  type FoundMessage,
-  type Network,
-  type Section,
-} from "./gen/tutti/v1/tutti_pb";
+import { type Grab, idBelow, useGrab } from "./drag";
+import { type Chat, ChatAction, type FoundMessage, type Network } from "./gen/tutti/v1/tutti_pb";
 import { lockNow } from "./Hidden";
 import {
   Analysis,
   Archive,
+  ArrowDown,
   Bell,
   Chats,
   Down,
@@ -26,6 +22,7 @@ import {
   Pin,
   Plus,
   Search,
+  Send,
   Settings,
   Thread,
   Unlock,
@@ -33,10 +30,35 @@ import {
 } from "./icons";
 import { Keys } from "./Palette";
 import { chatKey, type Flag, flagOf, toggleFlag, useKept, usePrefs } from "./prefs";
+import {
+  allGroups,
+  type Group,
+  groupChats,
+  moveGroup,
+  orderOf,
+  others,
+  putChat,
+  type Sections,
+  SectionsSheet,
+} from "./Sections";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
 import { useTheme } from "./theme";
 import { whenShort } from "./time";
-import { Avatar, Badge, Chip, Count, ErrorText, Field, IconButton, Net, type Press, T } from "./ui";
+import {
+  Avatar,
+  Badge,
+  Chip,
+  Count,
+  ErrorText,
+  Field,
+  IconButton,
+  MenuRow,
+  Net,
+  Popover,
+  type Press,
+  T,
+  useAnchor,
+} from "./ui";
 import { readView } from "./viewRule";
 
 export type Place =
@@ -138,7 +160,7 @@ export function NavBar(props: Nav & { column?: boolean }) {
 
 type ListProps = Nav & {
   chats: Chat[];
-  sections: Section[];
+  sections: Sections;
   /** The threads with new replies. */
   newThreads: number;
   onMessage: (m: FoundMessage) => void;
@@ -158,27 +180,6 @@ function LockButton(props: Pick<ListProps, "lock" | "onUnlock">) {
   if (props.lock === "open")
     return <IconButton solid label="Lock hidden chats" icon={Unlock} onPress={lockNow} />;
   return props.lock && <IconButton label="Show hidden chats" icon={Lock} onPress={props.onUnlock} />;
-}
-
-type Group = { id: string; title: string; emoji?: string; chats: Chat[] };
-
-/** The chats in the order of the screen. */
-export function groupChats(chats: Chat[], sections: Section[]): Group[] {
-  const active = chats.filter((c) => c.lastAt && !c.flags?.archived);
-  const loose = active.filter((c) => !c.flags?.pinned);
-  const known = new Set(sections.map((s) => s.id));
-  const groups: Group[] = [
-    { id: "pinned", title: "Pinned", emoji: "📌", chats: active.filter((c) => c.flags?.pinned) },
-    ...sections.map((s) => ({
-      id: s.id,
-      title: s.name,
-      emoji: s.emoji,
-      chats: loose.filter((c) => c.sectionId === s.id),
-    })),
-    { id: "others", title: "Everything else", chats: loose.filter((c) => !known.has(c.sectionId)) },
-    { id: "archived", title: "Archived", chats: chats.filter((c) => c.lastAt && c.flags?.archived) },
-  ];
-  return groups.filter((g) => g.chats.length > 0);
 }
 
 /** The folded list: one column of people. */
@@ -272,34 +273,70 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   // A person without messages is not a chat yet, but a search finds them.
   const found = text ? props.chats.filter((c) => c.title.toLowerCase().includes(text)) : [];
   const test = view && readView(view.query).test;
-  const groups = groupChats(
-    test ? props.chats.filter((c) => test(c, props.sections)) : props.chats,
+  const [drag, setDrag] = useState<{ chat: Chat; from: string; over?: string }>();
+  const [organize, setOrganize] = useState<string>();
+  const ghost = useRef<ComponentRef<typeof View>>(null);
+  const groups = allGroups(
+    test ? props.chats.filter((c) => test(c, props.sections.sections)) : props.chats,
     props.sections,
-  );
+    // An empty section shows its title while a chat looks for a place.
+  ).filter((g) => g.chats.length > 0 || (drag && g.id !== "archived"));
+  const grabOf = (chat: Chat, from: string): Grab => ({
+    row: true,
+    onStart: () => setDrag({ chat, from }),
+    onMove: (at) => {
+      moveTo(ghost.current, at);
+      const over = idBelow(at, dropPrefix);
+      setDrag((now) => (now && now.over !== over ? { ...now, over } : now));
+    },
+    onEnd: (at) => {
+      const to = at && idBelow(at, dropPrefix);
+      setDrag(undefined);
+      if (to && to !== from) void run(() => putChat(chat, to));
+    },
+  });
+  const order = orderOf(props.sections);
   const messages = useSearch(text);
-  const rows = (chats: Chat[]) =>
+  const rows = (chats: Chat[], from?: string) =>
     chats.map((c) => (
       <ChatRow
         key={chatKey(c)}
         chat={c}
         selected={props.selected === chatKey(c)}
         networks={props.networks}
+        grab={from && from !== "archived" ? grabOf(c, from) : undefined}
+        lifted={drag && chatKey(drag.chat) === chatKey(c)}
         onPress={() => props.onSelect(c)}
         onFlag={(flag) => void run(() => toggleFlag(c, flag))}
       />
     ));
-  const group = (g: Group) => (
-    <View key={g.id} style={{ gap: 2 }}>
-      <SectionHead
-        title={g.title}
-        emoji={g.emoji}
-        count={g.chats.length}
-        closed={closed[g.id] ?? false}
-        onPress={() => setClosed({ ...closed, [g.id]: !closed[g.id] })}
-      />
-      {!closed[g.id] && rows(g.chats)}
-    </View>
-  );
+  const group = (g: Group, title: boolean) => {
+    const at = order.indexOf(g.id);
+    const over = drag && drag.over === g.id && drag.from !== g.id;
+    return (
+      <View
+        key={g.id}
+        id={g.id === "archived" ? undefined : `${dropPrefix}${g.id}`}
+        style={{ gap: 2, borderRadius: 14, boxShadow: over ? `inset 0 0 0 2px ${t.ink}` : undefined }}
+      >
+        {title && (
+          <SectionHead
+            group={g}
+            closed={closed[g.id] ?? false}
+            onPress={() => setClosed({ ...closed, [g.id]: !closed[g.id] })}
+            onUp={at > 0 ? () => void run(() => moveGroup(props.sections, g.id, -1)) : undefined}
+            onDown={
+              at >= 0 && at < order.length - 1
+                ? () => void run(() => moveGroup(props.sections, g.id, 1))
+                : undefined
+            }
+            onOrganize={() => setOrganize(g.id)}
+          />
+        )}
+        {!closed[g.id] && rows(g.chats, g.id)}
+      </View>
+    );
+  };
   return (
     <View style={{ flex: 1, minHeight: 0, backgroundColor: props.wide ? t.panel : t.surface }}>
       <View
@@ -397,15 +434,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           ) : (
             <>
               {/* One section alone does not need a title. */}
-              {groups.map((g) =>
-                g.id === "others" && groups[0] === g ? (
-                  <View key={g.id} style={{ gap: 2 }}>
-                    {rows(g.chats)}
-                  </View>
-                ) : (
-                  group(g)
-                ),
-              )}
+              {groups.map((g) => group(g, g.id !== others || groups[0] !== g))}
             </>
           )}
         </View>
@@ -454,8 +483,56 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           </Pressable>
         </View>
       )}
+      {drag && (
+        <View
+          ref={ghost}
+          aria-hidden
+          style={
+            {
+              position: "fixed",
+              top: 0,
+              left: 0,
+              zIndex: 10,
+              pointerEvents: "none",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              maxWidth: 260,
+              padding: 6,
+              paddingRight: 14,
+              borderRadius: 14,
+              backgroundColor: t.surface,
+              boxShadow: `0 0 0 2px ${t.ink}, 0 8px 24px ${t.shadow}`,
+              opacity: 0, // Until the first move gives its place.
+            } as unknown as ViewStyle
+          }
+        >
+          <Avatar name={drag.chat.title} group={drag.chat.target.case === "teamId"} size={32} />
+          <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
+            {drag.chat.title}
+          </T>
+        </View>
+      )}
+      {organize && (
+        <SectionsSheet
+          chats={props.chats}
+          networks={props.networks}
+          start={organize}
+          onClose={() => setOrganize(undefined)}
+        />
+      )}
     </View>
   );
+}
+
+const dropPrefix = "chats-of-";
+
+/** Moves the label of a dragged chat without a new render of the list. */
+function moveTo(view: unknown, at: { x: number; y: number }) {
+  const style = (view as HTMLElement | null)?.style;
+  if (!style) return;
+  style.transform = `translate(${at.x + 12}px, ${at.y - 22}px)`;
+  style.opacity = "1";
 }
 
 /** A page above the chats. */
@@ -548,42 +625,99 @@ function FoundRow(props: { found: FoundMessage; onPress: () => void }) {
 }
 
 function SectionHead(props: {
-  title: string;
-  emoji?: string;
-  count: number;
+  group: Group;
   closed: boolean;
   onPress: () => void;
+  /** Absent when the section cannot move there. */
+  onUp?: () => void;
+  onDown?: () => void;
+  onOrganize: () => void;
 }) {
   const t = useTheme();
-  const Arrow = props.closed ? Next : Down;
+  const { group: g, closed } = props;
+  const menu = useAnchor();
+  const Arrow = closed ? Next : Down;
+  const quiet = g.id === "archived"; // The user put these chats away.
+  const unread = quiet ? 0 : g.chats.reduce((n, c) => n + (c.flags?.muted ? 0 : c.unread), 0);
+  const failed = !quiet && g.chats.some((c) => c.failed);
+  const news = `${failed ? ", not sent" : ""}${unread > 0 ? `, ${unread} unread` : ""}`;
+  const act = (run: () => void) => () => {
+    menu.close();
+    run();
+  };
   return (
-    <Pressable
-      role="button"
-      aria-label={`${props.title} chats`}
-      aria-expanded={!props.closed}
-      onPress={props.onPress}
-      style={({ pressed, hovered }: Press) => ({
-        minHeight: 36,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 7,
-        marginTop: 4,
-        paddingHorizontal: 10,
-        borderRadius: 10,
-        backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
-      })}
-    >
-      <Arrow size={14} color={t.muted} />
-      {props.emoji && <T size={13}>{props.emoji}</T>}
-      <T size={13} weight="medium" muted style={{ flex: 1 }}>
-        {props.title}
-      </T>
-      {props.closed && (
-        <T size={13} muted>
-          {props.count}
+    <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
+      <Pressable
+        role="button"
+        aria-label={`${g.title} chats${closed ? news : ""}`}
+        aria-expanded={!closed}
+        onPress={props.onPress}
+        style={({ pressed, hovered }: Press) => ({
+          flex: 1,
+          minWidth: 0,
+          minHeight: 36,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 7,
+          paddingLeft: 10,
+          paddingRight: 6,
+          borderRadius: 10,
+          backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
+        })}
+      >
+        <Arrow size={14} color={t.muted} />
+        {g.emoji ? <T size={13}>{g.emoji}</T> : null}
+        <T size={13} weight="medium" muted lines={1} style={{ flex: 1 }}>
+          {g.title}
         </T>
+        {closed && failed && <FailedMark />}
+        {closed && <Badge value={unread} />}
+        {closed && !failed && unread === 0 && (
+          <T size={13} muted>
+            {g.chats.length}
+          </T>
+        )}
+      </Pressable>
+      {!quiet && (
+        <View ref={menu.ref} {...{ dataSet: { reveal: "" } }}>
+          <IconButton label={`Menu of ${g.title}`} icon={More} size={36} onPress={menu.open} />
+        </View>
       )}
-    </Pressable>
+      {menu.anchor && (
+        <Popover anchor={menu.anchor} label={g.title} width={230} onClose={menu.close}>
+          {props.onUp && <MenuRow label="Move up" left={<Send color={t.ink} />} onPress={act(props.onUp)} />}
+          {props.onDown && (
+            <MenuRow label="Move down" left={<ArrowDown color={t.ink} />} onPress={act(props.onDown)} />
+          )}
+          <MenuRow
+            label="Organize sections"
+            left={<Settings color={t.ink} />}
+            onPress={act(props.onOrganize)}
+          />
+        </Popover>
+      )}
+    </View>
+  );
+}
+
+/** A message of the closed section was not sent. */
+function FailedMark() {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 18,
+        height: 18,
+        borderRadius: 9,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: t.dangerFill,
+      }}
+    >
+      <T size={12 / t.scale} bold color="#FFFFFF" style={{ lineHeight: 18 }}>
+        !
+      </T>
+    </View>
   );
 }
 
@@ -607,11 +741,16 @@ function ChatRow(props: {
   chat: Chat;
   selected: boolean;
   networks: Network[];
+  /** Lets the mouse take the chat to a different section. */
+  grab?: Grab;
+  /** True while the mouse has the chat. */
+  lifted?: boolean;
   onPress: () => void;
   onFlag: (flag: Flag) => void;
 }) {
   const t = useTheme();
   const { chat: c } = props;
+  const grab = useGrab<ComponentRef<typeof View>>(props.grab);
   const labels = c.networks.map((n) => props.networks.find((x) => x.id === n)?.label ?? n);
   const { compact, hidePreviews, longPreviews, swipeRight, swipeLeft } = usePrefs();
   const preview = hidePreviews ? "" : `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
@@ -622,7 +761,7 @@ function ChatRow(props: {
     return { label: c.flags?.[flag] ? look.on : look.off, icon: look.icon, run: () => props.onFlag(flag) };
   };
   return (
-    <View role="listitem">
+    <View ref={grab} role="listitem" style={{ opacity: props.lifted ? 0.4 : 1 }}>
       <Swipe right={side(swipeRight)} left={side(swipeLeft)}>
         <Pressable
           role="button"

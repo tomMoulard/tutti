@@ -52,6 +52,9 @@ func (q Quiet) Contains(t time.Time) bool {
 	return m >= q.Start || m < q.End
 }
 
+// Night is the time when a quiet section is silent.
+var Night = Quiet{Start: 22 * 60, End: 7 * 60}
+
 // News is something that happened, with the options that apply to it.
 type News struct {
 	Kind NewsKind
@@ -66,7 +69,10 @@ type News struct {
 	Quiet       Quiet
 	Busy        bool // The calendar says so, and the user wants no notification then.
 	WorkWeekend bool // No notification from work on a weekend.
-	Words       []string
+	// QuietSection is true when the section of the chat is silent at night and
+	// on weekends.
+	QuietSection bool
+	Words        []string
 }
 
 // Notify tells how a notification appears at a time. The location of now is
@@ -94,7 +100,8 @@ func Notify(n News, now time.Time) Way {
 		return Way{Banner: true, Sound: true}
 	}
 	weekend := now.Weekday() == time.Saturday || now.Weekday() == time.Sunday
-	if n.Busy || n.Quiet.Contains(now) || (n.WorkWeekend && n.Work && weekend) {
+	if n.Busy || n.Quiet.Contains(now) || (n.WorkWeekend && n.Work && weekend) ||
+		(n.QuietSection && (weekend || Night.Contains(now))) {
 		return Way{}
 	}
 	return way

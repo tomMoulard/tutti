@@ -32,7 +32,8 @@ Tutti also has these options for people who use it all day:
 | Swipe right and left on a chat | Pin, archive |
 | Swipe right and double tap on a message | Reply, copy |
 | Undo send: hold each message for a time | Off |
-| Sections with a name in the chat list | None |
+| Sections with a name in the chat list. The mouse moves a chat to a section, and changes the order | None |
+| Mute a section from 22:00 to 07:00, and on Saturday and Sunday | Off |
 | A banner and a sound for each kind of event | See the Notifications page |
 | Words that always tell you | None |
 | Filters: tabs above the chat list, each with a rule such as `unread network:slack not:muted` | None |

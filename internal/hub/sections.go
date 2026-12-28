@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,7 +41,7 @@ func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag) (cha
 	}
 	sections, err := h.q.ListSections(ctx, h.ownerID)
 	for _, s := range sections {
-		x.sections = append(x.sections, core.Section{ID: s.ID, Networks: s.Networks})
+		x.sections = append(x.sections, core.Section{ID: s.ID, Networks: s.Networks, Quiet: s.Quiet})
 	}
 	return x, err
 }
@@ -51,7 +52,7 @@ func (x chatExtras) fill(c *tuttiv1.Chat, ids ...string) error {
 		c.Unread += x.unread[id]
 		c.Failed = c.Failed || x.failed[id]
 		if f := x.flags[id]; f.SectionByHand && !byHand {
-			byHand, c.SectionId = true, value(f.SectionID)
+			byHand, c.SectionByHand, c.SectionId = true, true, value(f.SectionID)
 		}
 	}
 	if !byHand {
@@ -108,7 +109,42 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 }
 
 func protoSection(s db.Section) *tuttiv1.Section {
-	return &tuttiv1.Section{Id: s.ID, Name: s.Name, Emoji: s.Emoji, Networks: s.Networks}
+	return &tuttiv1.Section{Id: s.ID, Name: s.Name, Emoji: s.Emoji, Networks: s.Networks, Quiet: s.Quiet}
+}
+
+// pinnedID is the place of the pinned chats in the order of the sections.
+const pinnedID = "pinned"
+
+// inQuietSection tells if the chat of a notification is in a section that is
+// silent at night and on weekends.
+func (h *Hub) inQuietSection(ctx context.Context, n news, flags map[string]db.ChatFlag) (bool, error) {
+	sections, err := h.q.ListSections(ctx, h.ownerID)
+	if err != nil || !slices.ContainsFunc(sections, func(s db.Section) bool { return s.Quiet }) {
+		return false, err
+	}
+	extras, err := h.chatExtras(ctx, flags)
+	if err != nil {
+		return false, err
+	}
+	c, ids := &tuttiv1.Chat{}, []string{n.personID}
+	if n.teamID == "" {
+		persons, err := h.persons(ctx, ids)
+		if err != nil {
+			return false, err
+		}
+		c.Networks = h.personNetworks(persons[n.personID])
+	} else {
+		dir, err := h.loadTeams(ctx)
+		if err != nil {
+			return false, err
+		}
+		ids = dir.chatOf(n.teamID)
+		c.Networks = dir.networks(ids)
+	}
+	if err := extras.fill(c, ids...); err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(extras.sections, func(s core.Section) bool { return s.Quiet && s.ID == c.SectionId }), nil
 }
 
 // ListSections implements the API.
@@ -117,6 +153,9 @@ func (h *Hub) ListSections(ctx context.Context, _ *tuttiv1.ListSectionsRequest) 
 	res := &tuttiv1.ListSectionsResponse{}
 	for _, s := range rows {
 		res.Sections = append(res.Sections, protoSection(s))
+	}
+	if err == nil {
+		res.PinnedAt, err = h.q.CountSectionsBeforePinned(ctx, h.ownerID)
 	}
 	return res, err
 }
@@ -137,7 +176,7 @@ func (h *Hub) SaveSection(ctx context.Context, r *tuttiv1.SaveSectionRequest) (*
 		id = newID()
 	}
 	s, err := h.q.SaveSection(ctx, db.SaveSectionParams{
-		ID: id, OwnerID: h.ownerID, Name: name, Emoji: r.Section.Emoji, Networks: list(r.Section.Networks),
+		ID: id, OwnerID: h.ownerID, Name: name, Emoji: r.Section.Emoji, Networks: list(r.Section.Networks), Quiet: r.Section.Quiet,
 	})
 	if err != nil {
 		return nil, found(err, "section")
@@ -166,7 +205,14 @@ func (h *Hub) DeleteSection(ctx context.Context, r *tuttiv1.DeleteSectionRequest
 func (h *Hub) OrderSections(ctx context.Context, r *tuttiv1.OrderSectionsRequest) (*tuttiv1.OrderSectionsResponse, error) {
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
 		for i, id := range r.SectionIds {
-			if err := q.OrderSection(ctx, db.OrderSectionParams{OwnerID: h.ownerID, ID: id, Position: int32(i)}); err != nil { //nolint:gosec // A short list.
+			at := int32(i) //nolint:gosec // A short list.
+			var err error
+			if id == pinnedID {
+				err = q.OrderPinned(ctx, db.OrderPinnedParams{ID: h.ownerID, PinnedPosition: at})
+			} else {
+				err = q.OrderSection(ctx, db.OrderSectionParams{OwnerID: h.ownerID, ID: id, Position: at})
+			}
+			if err != nil {
 				return err
 			}
 		}

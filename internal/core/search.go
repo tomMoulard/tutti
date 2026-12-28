@@ -76,6 +76,7 @@ func escapeLike(s string) string {
 type Section struct {
 	ID       string
 	Networks []string
+	Quiet    bool // Silent at night and on weekends.
 }
 
 // SectionOf returns the section of a chat that the user did not move.

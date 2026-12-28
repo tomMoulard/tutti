@@ -194,10 +194,11 @@ type MessageTranslation struct {
 }
 
 type Owner struct {
-	ID           string
-	Name         string
-	PasswordSalt []byte
-	PasswordHash []byte
+	ID             string
+	Name           string
+	PasswordSalt   []byte
+	PasswordHash   []byte
+	PinnedPosition int32
 }
 
 type Passkey struct {
@@ -241,6 +242,7 @@ type Section struct {
 	Emoji    string
 	Position int32
 	Networks []string
+	Quiet    bool
 }
 
 type Session struct {

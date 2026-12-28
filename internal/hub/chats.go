@@ -160,13 +160,7 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 				}
 			}
 		}
-		for _, id := range chat {
-			for _, m := range dir.teams[id].Members {
-				if !slices.Contains(c.Networks, m.Network) {
-					c.Networks = append(c.Networks, m.Network)
-				}
-			}
-		}
+		c.Networks = dir.networks(chat)
 		if err := extras.fill(c, chat...); err != nil {
 			return nil, err
 		}

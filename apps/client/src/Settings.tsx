@@ -53,7 +53,7 @@ import { People } from "./People";
 import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
 import { chatKey, readLanguages, usePrefs } from "./prefs";
 import { languages, NetworkTable, Notifications, PauseButton, undoOptions } from "./Rules";
-import { SectionsSheet } from "./Sections";
+import { allGroups, SectionsSheet, useSections } from "./Sections";
 import { saveFile } from "./shell";
 import { useTheme } from "./theme";
 import { when } from "./time";
@@ -352,6 +352,11 @@ export function SettingsPage(props: {
   const { tab } = props;
   const { run, error } = useAction();
   const [sheet, setSheet] = useState<Chat | "sections" | "views">();
+  const groups = allGroups(props.chats, useSections());
+  const groupNames = groups
+    .filter((g) => g.id !== "archived")
+    .map((g) => g.title)
+    .join(", ");
   const s = props.current.settings;
   const info = pages.find((p) => p.id === tab);
   if (!s || !info) return null;
@@ -455,7 +460,7 @@ export function SettingsPage(props: {
                 <OptionRow title="Filters" subtitle="Tabs above the chat list">
                   <Button label="Edit" hint="Edit the filters" onPress={() => setSheet("views")} />
                 </OptionRow>
-                <OptionRow title="Sections" subtitle="Groups in the chat list">
+                <OptionRow title="Sections" subtitle={groupNames}>
                   <Button
                     label="Organize"
                     hint="Organize the sections"

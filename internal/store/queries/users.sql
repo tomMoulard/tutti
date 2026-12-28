@@ -37,3 +37,6 @@ DELETE FROM session WHERE owner_id = $1 AND token_hash IS DISTINCT FROM sqlc.nar
 
 -- name: DeleteOldSessions :exec
 DELETE FROM session WHERE created_at <= @before::timestamptz;
+
+-- name: OrderPinned :exec
+UPDATE owner SET pinned_position = $2 WHERE id = $1;

@@ -9,6 +9,18 @@ import (
 	"context"
 )
 
+const countSectionsBeforePinned = `-- name: CountSectionsBeforePinned :one
+SELECT count(*)::integer FROM section s JOIN owner o ON o.id = s.owner_id
+WHERE s.owner_id = $1 AND s.position < o.pinned_position
+`
+
+func (q *Queries) CountSectionsBeforePinned(ctx context.Context, ownerID string) (int32, error) {
+	row := q.db.QueryRow(ctx, countSectionsBeforePinned, ownerID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createPasskey = `-- name: CreatePasskey :exec
 INSERT INTO passkey (id, owner_id, name, credential) VALUES ($1, $2, $3, $4)
 `
@@ -169,7 +181,7 @@ func (q *Queries) ListPasskeys(ctx context.Context, ownerID string) ([]Passkey, 
 }
 
 const listSections = `-- name: ListSections :many
-SELECT id, owner_id, name, emoji, position, networks FROM section WHERE owner_id = $1 ORDER BY position, id
+SELECT id, owner_id, name, emoji, position, networks, quiet FROM section WHERE owner_id = $1 ORDER BY position, id
 `
 
 func (q *Queries) ListSections(ctx context.Context, ownerID string) ([]Section, error) {
@@ -188,6 +200,7 @@ func (q *Queries) ListSections(ctx context.Context, ownerID string) ([]Section, 
 			&i.Emoji,
 			&i.Position,
 			&i.Networks,
+			&i.Quiet,
 		); err != nil {
 			return nil, err
 		}
@@ -230,11 +243,15 @@ func (q *Queries) ReleaseSection(ctx context.Context, arg ReleaseSectionParams) 
 }
 
 const saveSection = `-- name: SaveSection :one
-INSERT INTO section (id, owner_id, name, emoji, networks, position)
-VALUES ($1, $2, $3, $4, $5, (SELECT coalesce(max(position), 0) + 1 FROM section s WHERE s.owner_id = $2))
-ON CONFLICT (id) DO UPDATE SET name = excluded.name, emoji = excluded.emoji, networks = excluded.networks
+INSERT INTO section (id, owner_id, name, emoji, networks, quiet, position)
+VALUES ($1, $2, $3, $4, $5, $6, (
+    SELECT greatest(o.pinned_position, (SELECT coalesce(max(s.position), 0) FROM section s WHERE s.owner_id = $2)) + 1
+    FROM owner o WHERE o.id = $2
+))
+ON CONFLICT (id) DO UPDATE
+SET name = excluded.name, emoji = excluded.emoji, networks = excluded.networks, quiet = excluded.quiet
 WHERE section.owner_id = excluded.owner_id
-RETURNING id, owner_id, name, emoji, position, networks
+RETURNING id, owner_id, name, emoji, position, networks, quiet
 `
 
 type SaveSectionParams struct {
@@ -243,6 +260,7 @@ type SaveSectionParams struct {
 	Name     string
 	Emoji    string
 	Networks []string
+	Quiet    bool
 }
 
 func (q *Queries) SaveSection(ctx context.Context, arg SaveSectionParams) (Section, error) {
@@ -252,6 +270,7 @@ func (q *Queries) SaveSection(ctx context.Context, arg SaveSectionParams) (Secti
 		arg.Name,
 		arg.Emoji,
 		arg.Networks,
+		arg.Quiet,
 	)
 	var i Section
 	err := row.Scan(
@@ -261,6 +280,7 @@ func (q *Queries) SaveSection(ctx context.Context, arg SaveSectionParams) (Secti
 		&i.Emoji,
 		&i.Position,
 		&i.Networks,
+		&i.Quiet,
 	)
 	return i, err
 }

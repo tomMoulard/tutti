@@ -3,6 +3,7 @@ package hub_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -556,7 +557,7 @@ func TestSectionsAndOptions(t *testing.T) {
 	person := personOf(t, e, "Carol")
 	target := &v1.SetChatSectionRequest_PersonId{PersonId: person}
 	Must(e.SetChatSection(ctx, &v1.SetChatSectionRequest{Target: target, SectionId: friends.Id}))(t)
-	if chatOf(t, e, "Carol").SectionId != friends.Id {
+	if c := chatOf(t, e, "Carol"); c.SectionId != friends.Id || !c.SectionByHand {
 		t.Error("the chat did not move")
 	}
 	Must(e.SetChatSection(ctx, &v1.SetChatSectionRequest{Target: target}))(t)
@@ -568,7 +569,23 @@ func TestSectionsAndOptions(t *testing.T) {
 	if chatOf(t, e, "Carol").SectionId != work.Id {
 		t.Error("the rule of the section does not apply")
 	}
+	pinnedAt := func(want int32, ids ...string) {
+		t.Helper()
+		if len(ids) > 0 {
+			Must(e.OrderSections(ctx, &v1.OrderSectionsRequest{SectionIds: ids}))(t)
+		}
+		if got := Must(e.ListSections(ctx, &v1.ListSectionsRequest{}))(t).PinnedAt; got != want {
+			t.Errorf("the pinned chats are at %d, want %d", got, want)
+		}
+	}
+	pinnedAt(0)
+	pinnedAt(1, friends.Id, "pinned", work.Id)
+	pinnedAt(2, friends.Id, work.Id, "pinned")
+	late := save(&v1.Section{Name: "Late"})
+	pinnedAt(2) // A new section goes to the end.
+	Must(e.DeleteSection(ctx, &v1.DeleteSectionRequest{SectionId: late.Id}))(t)
 	Must(e.DeleteSection(ctx, &v1.DeleteSectionRequest{SectionId: work.Id}))(t)
+	pinnedAt(1)
 	list := Must(e.ListSections(ctx, &v1.ListSectionsRequest{}))(t).Sections
 	if len(list) != 1 || chatOf(t, e, "Carol").SectionId != "" {
 		t.Errorf("sections = %v", list)
@@ -592,6 +609,48 @@ func TestSectionsAndOptions(t *testing.T) {
 	}
 	if err := options(&v1.ChatOptions{ReplyBy: "fax"}); err == nil {
 		t.Error("an unknown network was accepted")
+	}
+}
+
+func TestQuietSection(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("first"))
+	Must(e.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: "Work", Networks: []string{"whatsapp"}, Quiet: true}}))(t)
+	next := notifications(t, e)
+	// The section is silent at night, so find a time zone for each case.
+	at := func(hour int) {
+		t.Helper()
+		offset := (time.Now().UTC().Hour() - hour + 24) % 24
+		if offset > 12 {
+			offset -= 24
+		}
+		changeSettings(t, e, func(s *v1.Settings) { s.TimeZone = fmt.Sprintf("Etc/GMT%+d", offset) })
+	}
+	at(2)
+	receive(t, e, alice("at night"))
+	if n := next(); len(n) != 0 {
+		t.Errorf("a quiet section sent %v", n)
+	}
+	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000009", FromName: "Zoe", Body: "at night"})
+	if n := next(); len(n) != 1 {
+		t.Errorf("a chat of no section sent %v", n)
+	}
+	changeSettings(t, e, func(s *v1.Settings) {
+		s.Notifications = &v1.NotificationSettings{Ways: map[string]*v1.NotifyWay{"team": {Banner: true}}}
+	})
+	group := func(network, address string) *v1.ReceiveRequest {
+		id := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: network, Title: "Trip " + network, Members: []*v1.FakeContact{{Address: address, Name: "Zoe"}}}))(t).GroupId
+		return &v1.ReceiveRequest{Network: network, FromAddress: address, FromName: "Zoe", Body: "in the team", GroupId: id}
+	}
+	receive(t, e, group("whatsapp", "+33600000009"))
+	if n := next(); len(n) != 0 {
+		t.Errorf("a team of a quiet section sent %v", n)
+	}
+	receive(t, e, group("slack", "U0ZOE"))
+	if n := next(); len(n) != 1 {
+		t.Errorf("a team of no section sent %v", n)
 	}
 }
 

@@ -20,7 +20,7 @@ export function ViewsSheet(props: {
   onClose: () => void;
 }) {
   const { views } = props;
-  const sections = useSections();
+  const { sections } = useSections();
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const now = readView(query);

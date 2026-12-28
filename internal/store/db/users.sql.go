@@ -134,7 +134,7 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 }
 
 const findOwnerByName = `-- name: FindOwnerByName :one
-SELECT id, name, password_salt, password_hash FROM owner WHERE lower(name) = lower($1::text) AND password_hash IS NOT NULL
+SELECT id, name, password_salt, password_hash, pinned_position FROM owner WHERE lower(name) = lower($1::text) AND password_hash IS NOT NULL
 `
 
 func (q *Queries) FindOwnerByName(ctx context.Context, name string) (Owner, error) {
@@ -145,6 +145,7 @@ func (q *Queries) FindOwnerByName(ctx context.Context, name string) (Owner, erro
 		&i.Name,
 		&i.PasswordSalt,
 		&i.PasswordHash,
+		&i.PinnedPosition,
 	)
 	return i, err
 }
@@ -172,7 +173,7 @@ func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) (FindS
 }
 
 const getOwner = `-- name: GetOwner :one
-SELECT id, name, password_salt, password_hash FROM owner WHERE id = $1
+SELECT id, name, password_salt, password_hash, pinned_position FROM owner WHERE id = $1
 `
 
 func (q *Queries) GetOwner(ctx context.Context, id string) (Owner, error) {
@@ -183,12 +184,13 @@ func (q *Queries) GetOwner(ctx context.Context, id string) (Owner, error) {
 		&i.Name,
 		&i.PasswordSalt,
 		&i.PasswordHash,
+		&i.PinnedPosition,
 	)
 	return i, err
 }
 
 const listOwners = `-- name: ListOwners :many
-SELECT id, name, password_salt, password_hash FROM owner ORDER BY lower(name)
+SELECT id, name, password_salt, password_hash, pinned_position FROM owner ORDER BY lower(name)
 `
 
 func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
@@ -205,6 +207,7 @@ func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
 			&i.Name,
 			&i.PasswordSalt,
 			&i.PasswordHash,
+			&i.PinnedPosition,
 		); err != nil {
 			return nil, err
 		}
@@ -214,6 +217,20 @@ func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const orderPinned = `-- name: OrderPinned :exec
+UPDATE owner SET pinned_position = $2 WHERE id = $1
+`
+
+type OrderPinnedParams struct {
+	ID             string
+	PinnedPosition int32
+}
+
+func (q *Queries) OrderPinned(ctx context.Context, arg OrderPinnedParams) error {
+	_, err := q.db.Exec(ctx, orderPinned, arg.ID, arg.PinnedPosition)
+	return err
 }
 
 const setPassword = `-- name: SetPassword :execrows

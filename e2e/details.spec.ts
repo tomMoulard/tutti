@@ -717,11 +717,25 @@ test("sections move, close, and go away", async ({ page }) => {
   await button(page, "Move Job down").click();
   await expect(button(page, "Move Job down")).toBeDisabled();
   await button(page, "Change Job").click();
+  await button(page, "Add a network").click();
   await button(page, "Chats from Slack").click();
+  await expect(button(page, "Chats from Slack")).toHaveAttribute("aria-pressed", "true");
   await button(page, "Chats from Slack").click();
   await expect(button(page, "Chats from Slack")).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+  await button(page, "Rename, mute or delete Job").click();
+  await button(page, "Rename").click();
+  await sheet.getByLabel("Emoji").fill("💼");
+  await sheet.getByLabel("Section name").fill("Office");
+  await button(page, "Save section").click();
+  await expect(button(page, "Change Office")).toContainText("💼");
+  await button(page, "Rename, mute or delete Office").click();
+  await button(page, "Rename").click();
+  await button(page, "Cancel").click();
+  await expect(button(page, "Save section")).toHaveCount(0);
+  await button(page, "Rename, mute or delete Office").click();
   await button(page, "Delete section").click();
-  await expect(button(page, "Change Job")).toHaveCount(0);
+  await expect(button(page, "Change Office")).toHaveCount(0);
 });
 
 test("a filter knows each of its words", async ({ page, hub }) => {

@@ -203,6 +203,11 @@ export function installWebStyles(t: Theme) {
     input:focus-visible, textarea:focus-visible { outline: none; }
     textarea { field-sizing: content; }
     * { scrollbar-width: thin; scrollbar-color: ${t.edge} transparent; }
+    /* The menu of a section. A touch screen always shows it. */
+    @media (hover: hover) {
+      [data-reveal] { opacity: 0; }
+      *:hover > [data-reveal], [data-reveal]:focus-within { opacity: 1; }
+    }
     /* The toolbar of a message covers the message above it. */
     [role="toolbar"] { opacity: 0; pointer-events: none; }
     [role="log"] > :hover, [role="log"] > :focus-within { z-index: 1; }
@@ -216,5 +221,11 @@ export function installWebStyles(t: Theme) {
     @media (prefers-reduced-motion: no-preference) {
       [role="log"] [aria-busy="true"] { opacity: 1; animation: tutti-pulse 450ms ease-in-out infinite alternate; }
       [role="button"], [role="switch"], [role="link"] { transition: background-color 120ms; }
+      [data-sheet] { transition: opacity 200ms; }
+      [data-sheet="slide"] > [role="dialog"] { transition: transform 250ms cubic-bezier(0.2, 0.6, 0.35, 1); }
+      @starting-style {
+        [data-sheet] { opacity: 0; }
+        [data-sheet="slide"] > [role="dialog"] { transform: translateY(100%); }
+      }
     }`;
 }

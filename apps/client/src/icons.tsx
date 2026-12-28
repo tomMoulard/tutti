@@ -98,6 +98,7 @@ export const Globe = icon(
 );
 export const Close = path("M5 5l10 10M15 5L5 15");
 export const Copy = path("M5 3h6.5L15 6.5V17H5zM11.5 3v3.5H15");
+export const ArrowDown = path("M10 4v11.5M5 10.5l5 5 5-5");
 export const Down = path("M5 8l5 5 5-5");
 export const Download = path("M10 3.5v9M6 9l4 4 4-4M4 16.5h12");
 export const Draft = path("M4 5h12M4 9h7M4 13h4M11 16.5l.6-2.6 4-4 2 2-4 4z");
@@ -117,6 +118,9 @@ export const Fold = icon(
   </>,
 );
 export const Gesture = path("M11.5 5l4.5 4.5-4.5 4.5M16 9.5H9a5 5 0 0 0-5 5");
+export const Grip = icon(
+  [5, 10, 15].flatMap((y) => [7.5, 12.5].map((x) => <Circle key={`${x}/${y}`} cx={x} cy={y} r={0.8} />)),
+);
 export const Hide = path("M3 10s2.5-4.5 7-4.5S17 10 17 10s-2.5 4.5-7 4.5S3 10 3 10zM4 16L16 4");
 export const Keyboard = path(
   "M4 8a6.3 6.3 0 0 1 11.5-1.5M16 3.5v3.3h-3.3M16 12a6.3 6.3 0 0 1-11.5 1.5M4 16.5v-3.3h3.3",
@@ -190,6 +194,7 @@ export const Tag = icon(
     <Circle cx={7} cy={8} r={0.6} />
   </>,
 );
+export const Trash = path("M4 5.5h12M8 5.5V3.5h4v2M5.5 5.5l.8 11h7.4l.8-11");
 export const Unlock = icon(
   <>
     <Rect x={4.5} y={9} width={11} height={8} rx={2} />

@@ -337,18 +337,23 @@ export function Segments<V>(props: {
   options: { label: string; value: V }[];
   value: V;
   onChange: (v: V) => void;
+  /** The choice shows a different form, and is not a value. */
+  tabs?: boolean;
 }) {
   const t = useTheme();
   return (
-    <View style={{ flexDirection: "row", backgroundColor: t.soft, borderRadius: 13, padding: 3, gap: 2 }}>
+    <View
+      role={props.tabs ? "tablist" : undefined}
+      style={{ flexDirection: "row", backgroundColor: t.soft, borderRadius: 13, padding: 3, gap: 2 }}
+    >
       {props.options.map((o) => {
         const on = o.value === props.value;
         return (
           <Pressable
             key={o.label}
-            role="button"
+            role={props.tabs ? "tab" : "button"}
             aria-label={o.label}
-            aria-pressed={on}
+            {...(props.tabs ? { "aria-selected": on } : { "aria-pressed": on })}
             onPress={() => props.onChange(o.value)}
             style={({ pressed, hovered }: Press) => ({
               flexGrow: 1,
@@ -926,12 +931,17 @@ export function Sheet(props: {
   children: ReactNode;
   /** Stays below the part that scrolls. */
   footer?: ReactNode;
+  /** The largest width on a large screen. */
+  width?: number;
 }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   return (
-    <Modal transparent animationType={phone ? "slide" : "fade"} onRequestClose={props.onClose}>
+    // The animation of Modal ends late, and the dialog then takes the Escape
+    // key from a menu that opened above it. So the styles of theme.ts move it.
+    <Modal transparent animationType="none" onRequestClose={props.onClose}>
       <View
+        {...{ dataSet: { sheet: phone ? "slide" : "fade" } }}
         style={{
           flex: 1,
           alignItems: "center",
@@ -955,7 +965,7 @@ export function Sheet(props: {
             borderBottomLeftRadius: phone ? 0 : 20,
             borderBottomRightRadius: phone ? 0 : 20,
             width: "100%",
-            maxWidth: 480,
+            maxWidth: props.width ?? 480,
             maxHeight: "90%",
           }}
         >

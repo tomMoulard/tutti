@@ -33,6 +33,19 @@ func (d teamDirectory) chatOf(teamID string) []string {
 	return nil
 }
 
+// networks returns the networks of all the members of a chat.
+func (d teamDirectory) networks(chat []string) []string {
+	var out []string
+	for _, id := range chat {
+		for _, m := range d.teams[id].GetMembers() {
+			if !slices.Contains(out, m.Network) {
+				out = append(out, m.Network)
+			}
+		}
+	}
+	return out
+}
+
 func (h *Hub) loadTeams(ctx context.Context) (teamDirectory, error) {
 	return snapshot(ctx, h, h.readTeams)
 }

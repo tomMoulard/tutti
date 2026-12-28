@@ -38,9 +38,13 @@ SET section_by_hand = excluded.section_by_hand, section_id = excluded.section_id
 SELECT * FROM section WHERE owner_id = $1 ORDER BY position, id;
 
 -- name: SaveSection :one
-INSERT INTO section (id, owner_id, name, emoji, networks, position)
-VALUES ($1, $2, $3, $4, $5, (SELECT coalesce(max(position), 0) + 1 FROM section s WHERE s.owner_id = $2))
-ON CONFLICT (id) DO UPDATE SET name = excluded.name, emoji = excluded.emoji, networks = excluded.networks
+INSERT INTO section (id, owner_id, name, emoji, networks, quiet, position)
+VALUES ($1, $2, $3, $4, $5, $6, (
+    SELECT greatest(o.pinned_position, (SELECT coalesce(max(s.position), 0) FROM section s WHERE s.owner_id = $2)) + 1
+    FROM owner o WHERE o.id = $2
+))
+ON CONFLICT (id) DO UPDATE
+SET name = excluded.name, emoji = excluded.emoji, networks = excluded.networks, quiet = excluded.quiet
 WHERE section.owner_id = excluded.owner_id
 RETURNING *;
 
@@ -53,6 +57,10 @@ DELETE FROM section WHERE owner_id = $1 AND id = $2;
 
 -- name: OrderSection :exec
 UPDATE section SET position = $3 WHERE owner_id = $1 AND id = $2;
+
+-- name: CountSectionsBeforePinned :one
+SELECT count(*)::integer FROM section s JOIN owner o ON o.id = s.owner_id
+WHERE s.owner_id = $1 AND s.position < o.pinned_position;
 
 -- name: ListPasskeys :many
 SELECT * FROM passkey WHERE owner_id = $1 ORDER BY id;

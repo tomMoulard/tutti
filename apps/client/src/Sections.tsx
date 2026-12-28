@@ -1,78 +1,240 @@
-import { useState } from "react";
-import { View } from "react-native";
+import { type ComponentRef, useEffect, useState } from "react";
+import { type LayoutRectangle, Pressable, View, type ViewStyle } from "react-native";
 import { api, useAction, useLive } from "./api";
+import { useGrab } from "./drag";
 import { ChangeKind, type Chat, type Section as ChatSection, type Network } from "./gen/tutti/v1/tutti_pb";
-import { Down, Pencil, Up } from "./icons";
-import { Button, Card, Chip, ErrorText, Field, IconButton, ListRow, Row, Select, Sheet, T } from "./ui";
+import { ArrowDown, Bell, Grip, More, Mute, Pencil, Plus, Search, Send, Trash } from "./icons";
+import { chatKey, toggleFlag, useKept } from "./prefs";
+import { useTheme } from "./theme";
+import {
+  Avatar,
+  Button,
+  Card,
+  CheckBox,
+  ErrorText,
+  Field,
+  IconButton,
+  ListRow,
+  MenuRow,
+  Net,
+  OptionRow,
+  Popover,
+  type Press,
+  Row,
+  Section,
+  Select,
+  Sheet,
+  SwitchRow,
+  T,
+  useAnchor,
+} from "./ui";
 
-export const useSections = () =>
-  useLive("sections", [ChangeKind.DIRECTORY], () => api.listSections({})).data?.sections ?? [];
+/** The pinned chats and the other chats are groups too, but nobody made them. */
+export const pinned = "pinned";
+export const others = "others";
+
+export type Group = { id: string; title: string; emoji?: string; chats: Chat[] };
+export type Sections = { sections: ChatSection[]; pinnedAt: number };
+
+const none: Sections = { sections: [], pinnedAt: 0 };
+export const useSections = (): Sections =>
+  useLive("sections", [ChangeKind.DIRECTORY], () => api.listSections({})).data ?? none;
+
+/** All the groups in the order of the screen, also the empty ones. */
+export function allGroups(chats: Chat[], { sections, pinnedAt }: Sections): Group[] {
+  const active = chats.filter((c) => c.lastAt && !c.flags?.archived);
+  const loose = active.filter((c) => !c.flags?.pinned);
+  const known = new Set(sections.map((s) => s.id));
+  const groups: Group[] = sections.map((s) => ({
+    id: s.id,
+    title: s.name,
+    emoji: s.emoji,
+    chats: loose.filter((c) => c.sectionId === s.id),
+  }));
+  groups.splice(pinnedAt, 0, {
+    id: pinned,
+    title: "Pinned",
+    emoji: "📌",
+    chats: active.filter((c) => c.flags?.pinned),
+  });
+  return [
+    ...groups,
+    { id: others, title: "Everything else", chats: loose.filter((c) => !known.has(c.sectionId)) },
+    { id: "archived", title: "Archived", chats: chats.filter((c) => c.lastAt && c.flags?.archived) },
+  ];
+}
+
+/** The groups with a chat. */
+export const groupChats = (chats: Chat[], sections: Sections) =>
+  allGroups(chats, sections).filter((g) => g.chats.length > 0);
+
+/** The IDs that the user can put in a different order. */
+export const orderOf = (sections: Sections) =>
+  allGroups([], sections)
+    .map((g) => g.id)
+    .filter((id) => id !== others && id !== "archived");
+
+function moved(order: string[], from: number, to: number): string[] {
+  const ids = [...order];
+  ids.splice(to, 0, ...ids.splice(from, 1));
+  return ids;
+}
+
+export const moveGroup = (sections: Sections, id: string, by: number) => {
+  const order = orderOf(sections);
+  const from = order.indexOf(id);
+  return api.orderSections({ sectionIds: moved(order, from, from + by) });
+};
+
+const targetOf = (c: Chat) => c.target as { case: "personId"; value: string };
+
+/** Puts a chat in a group, as a drag does. */
+export async function putChat(chat: Chat, group: string) {
+  if (group === pinned) {
+    if (!chat.flags?.pinned) await toggleFlag(chat, "pinned");
+    return;
+  }
+  const sectionId = group === others ? "" : group;
+  if (chat.sectionId !== sectionId) await api.setChatSection({ target: targetOf(chat), sectionId });
+  if (chat.flags?.pinned) await toggleFlag(chat, "pinned");
+}
+
+const words = (all: string[]) =>
+  all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
 
 /** Makes the sections of the chat list. */
-export function SectionsSheet(props: { chats: Chat[]; networks: Network[]; onClose: () => void }) {
-  const sections = useSections();
+export function SectionsSheet(props: {
+  chats: Chat[];
+  networks: Network[];
+  /** The group to show first. */
+  start?: string;
+  onClose: () => void;
+}) {
+  const t = useTheme();
+  const live = useSections();
+  const { sections } = live;
+  const [closed] = useKept<Record<string, boolean>>("closed-sections", {});
   const [name, setName] = useState("");
-  const [open, setOpen] = useState<string>();
+  const [picked, setPicked] = useState(props.start);
+  const [renames, setRenames] = useState(false);
   const { run, error, busy } = useAction();
+  const saved = orderOf(live);
+  // The new order shows immediately. The list loads again a moment later.
+  const [wanted, setWanted] = useState<string[]>();
+  const savedKey = saved.join();
+  useEffect(() => setWanted(undefined), [savedKey]);
+  const order = wanted?.length === saved.length ? wanted : saved;
+  const [heights, setHeights] = useState<Record<string, number>>({});
+  const [drag, setDrag] = useState<{ from: number; to: number; dy: number }>();
+
+  const all = allGroups(props.chats, live);
+  const groups = order.flatMap((id) => all.find((g) => g.id === id) ?? []);
+  const rest = all.find((g) => g.id === others);
+  const now = groups.find((g) => g.id === picked);
+  const section = sections.find((s) => s.id === picked);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
-  const about = (s: ChatSection) => {
-    const n = props.chats.filter((c) => c.lastAt && c.sectionId === s.id).length;
-    const count = n === 1 ? "1 chat" : `${n} chats`;
-    return s.networks.length > 0 ? `${count}. ${s.networks.map(label).join(" and ")} chats go here.` : count;
+  const about = (g: Group) => {
+    const s = sections.find((x) => x.id === g.id);
+    const count = g.chats.length === 1 ? "1 chat" : `${g.chats.length} chats`;
+    const more = [
+      s && s.networks.length > 0 && `New ${words(s.networks.map(label))} chats go here.`,
+      closed[g.id] && "Closed.",
+      g.id === others && "Always last.",
+    ].filter(Boolean);
+    return more.length > 0 ? `${count}. ${more.join(" ")}` : count;
   };
-  const move = (at: number, by: number) => {
-    const ids = sections.map((s) => s.id);
-    const [id] = ids.splice(at, 1);
-    if (id) ids.splice(at + by, 0, id);
-    void run(() => api.orderSections({ sectionIds: ids }));
+  const move = (from: number, to: number) => {
+    if (from === to) return;
+    const sectionIds = moved(order, from, to);
+    setWanted(sectionIds);
+    void run(() => api.orderSections({ sectionIds })).then((ok) => ok || setWanted(undefined));
   };
-  const add = () =>
-    void run(() => api.saveSection({ section: { name: name.trim() } })).then((ok) => ok && setName(""));
-  const now = sections.find((s) => s.id === open);
+  const pick = (id: string) => {
+    setPicked(id);
+    setRenames(false);
+  };
+  const add = () => {
+    let id = "";
+    void run(async () => {
+      id = (await api.saveSection({ section: { name: name.trim() } })).section?.id ?? "";
+    }).then((ok) => {
+      if (!ok) return;
+      setName("");
+      pick(id);
+    });
+  };
+  /** The row where the dragged one goes, after a move of dy points. */
+  const place = (from: number, dy: number) => {
+    const height = (i: number) => heights[order[i] ?? ""] ?? 60;
+    let to = from;
+    let left = Math.abs(dy);
+    const by = Math.sign(dy);
+    while (order[to + by] && left > height(to + by) / 2) {
+      to += by;
+      left -= height(to);
+    }
+    return to;
+  };
+  /** How far a row goes to make space for the dragged one. */
+  const shift = (i: number) => {
+    if (!drag) return 0;
+    const { from, to, dy } = drag;
+    if (i === from) return dy;
+    const height = heights[order[from] ?? ""] ?? 60;
+    if (from < i && i <= to) return -height;
+    return to <= i && i < from ? height : 0;
+  };
   return (
-    <Sheet title="Sections" onClose={props.onClose}>
+    <Sheet title="Sections" width={540} onClose={props.onClose}>
       <ErrorText text={error} />
       <T size={14} muted>
-        A section groups chats in the list. The pinned chats are always first.
+        Drag a section to move it. Drag a chat onto a section to put it there.
       </T>
-      {sections.length > 0 && (
-        <Card>
-          {sections.map((s, i) => (
-            <ListRow
-              key={s.id}
-              left={<T size={18}>{s.emoji || "•"}</T>}
-              title={s.name}
-              subtitle={about(s)}
-              right={
-                <Row gap={0} wrap={false}>
-                  <IconButton
-                    label={`Move ${s.name} up`}
-                    icon={Up}
-                    size={38}
-                    disabled={busy || i === 0}
-                    onPress={() => move(i, -1)}
-                  />
-                  <IconButton
-                    label={`Move ${s.name} down`}
-                    icon={Down}
-                    size={38}
-                    disabled={busy || i === sections.length - 1}
-                    onPress={() => move(i, 1)}
-                  />
-                  <IconButton
-                    label={`Change ${s.name}`}
-                    icon={Pencil}
-                    size={38}
-                    active={open === s.id}
-                    onPress={() => setOpen(open === s.id ? undefined : s.id)}
-                  />
-                </Row>
-              }
-            />
-          ))}
-        </Card>
-      )}
-      {now && <Edit key={now.id} section={now} networks={props.networks} onDone={() => setOpen(undefined)} />}
+      <View
+        role="list"
+        aria-label="Order of the sections"
+        style={{ borderWidth: 1, borderColor: t.line, borderRadius: 16, backgroundColor: t.surface }}
+      >
+        {groups.map((g, i) => (
+          <GroupRow
+            key={g.id}
+            group={g}
+            about={about(g)}
+            section={sections.find((s) => s.id === g.id)}
+            picked={g.id === picked}
+            lifted={drag?.from === i}
+            shift={shift(i)}
+            moves={drag !== undefined}
+            busy={busy}
+            first={i === 0}
+            last={i === groups.length - 1}
+            onSize={(r) => setHeights((old) => ({ ...old, [g.id]: r.height }))}
+            onPick={() => pick(g.id)}
+            onMove={(by) => move(i, i + by)}
+            onRename={() => {
+              setPicked(g.id);
+              setRenames(true);
+            }}
+            onDelete={() => void run(() => api.deleteSection({ sectionId: g.id }))}
+            onQuiet={(s) => void run(() => api.saveSection({ section: { ...s, quiet: !s.quiet } }))}
+            onDrag={(dy) => setDrag({ from: i, to: place(i, dy), dy })}
+            onDrop={(dy) => {
+              setDrag(undefined);
+              if (dy !== undefined) move(i, place(i, dy));
+            }}
+          />
+        ))}
+        {rest && (
+          <View role="listitem" style={rowStyle}>
+            <View style={{ flex: 1, paddingLeft: 68 }}>
+              <T weight="medium">{rest.title}</T>
+              <T size={13} muted>
+                {about(rest)}
+              </T>
+            </View>
+          </View>
+        )}
+      </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Field
           label="Name of a new section"
@@ -82,81 +244,354 @@ export function SectionsSheet(props: { chats: Chat[]; networks: Network[]; onClo
           onChangeText={setName}
           onSubmitEditing={() => name.trim() && add()}
         />
-        <Button label="Add" hint="Add the section" disabled={busy || !name.trim()} onPress={add} />
+        <Button
+          label="Add"
+          icon={Plus}
+          hint="Add the section"
+          disabled={busy || !name.trim()}
+          onPress={add}
+        />
       </View>
+      {section && renames && (
+        <Rename
+          key={`rename-${section.id}`}
+          section={section}
+          run={run}
+          busy={busy}
+          onDone={() => setRenames(false)}
+        />
+      )}
+      {now && (
+        <Content
+          key={now.id}
+          group={now}
+          section={section}
+          chats={props.chats}
+          networks={props.networks}
+          run={run}
+        />
+      )}
     </Sheet>
   );
 }
 
-function Edit(props: { section: ChatSection; networks: Network[]; onDone: () => void }) {
+const rowStyle: ViewStyle = {
+  minHeight: 60,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 10,
+  paddingLeft: 10,
+  paddingRight: 6,
+  paddingVertical: 6,
+};
+
+function GroupRow(props: {
+  group: Group;
+  about: string;
+  section?: ChatSection;
+  picked: boolean;
+  lifted: boolean;
+  shift: number;
+  /** True while the user drags a row. */
+  moves: boolean;
+  busy: boolean;
+  first: boolean;
+  last: boolean;
+  onSize: (r: LayoutRectangle) => void;
+  onPick: () => void;
+  onMove: (by: number) => void;
+  onRename: () => void;
+  onDelete: () => void;
+  onQuiet: (s: ChatSection) => void;
+  onDrag: (dy: number) => void;
+  onDrop: (dy?: number) => void;
+}) {
+  const t = useTheme();
+  const { group: g, section: s } = props;
+  const menu = useAnchor();
+  const [from, setFrom] = useState(0);
+  const grip = useGrab<ComponentRef<typeof View>>({
+    onStart: (p) => setFrom(p.y),
+    onMove: (at, start) => props.onDrag(at.y - start.y),
+    onEnd: (at) => props.onDrop(at && at.y - from),
+  });
+  const act = (run: () => void) => () => {
+    menu.close();
+    run();
+  };
+  const strong = props.picked || props.lifted;
+  return (
+    <View
+      role="listitem"
+      onLayout={(e) => props.onSize(e.nativeEvent.layout)}
+      style={[
+        rowStyle,
+        {
+          borderBottomWidth: 1,
+          borderColor: strong ? "transparent" : t.line,
+          borderRadius: strong ? 14 : 0,
+          zIndex: props.lifted ? 2 : strong ? 1 : 0,
+          backgroundColor: strong ? t.surface : undefined,
+          boxShadow: props.lifted
+            ? `0 0 0 2px ${t.ink}, 0 8px 24px ${t.shadow}`
+            : strong
+              ? `0 0 0 2px ${t.ink}`
+              : undefined,
+          transform: [{ translateY: props.shift }],
+        },
+        props.moves && !props.lifted && ({ transition: "transform 120ms" } as ViewStyle),
+      ]}
+    >
+      <View
+        ref={grip}
+        aria-hidden
+        style={
+          { width: 24, height: 44, alignItems: "center", justifyContent: "center", ...grab } as ViewStyle
+        }
+      >
+        <Grip color={t.muted} />
+      </View>
+      <Pressable
+        role="button"
+        aria-label={`Change ${g.title}`}
+        aria-pressed={props.picked}
+        onPress={props.onPick}
+        style={({ hovered }: Press) => ({
+          flex: 1,
+          minWidth: 0,
+          minHeight: 44,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          borderRadius: 10,
+          backgroundColor: hovered ? t.soft : undefined,
+        })}
+      >
+        <T size={18} style={{ width: 24, textAlign: "center" }}>
+          {g.emoji || "•"}
+        </T>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T weight="medium" lines={1}>
+            {g.title}
+          </T>
+          <T size={13} muted>
+            {props.about}
+          </T>
+        </View>
+      </Pressable>
+      <Row gap={0} wrap={false}>
+        <IconButton
+          label={`Move ${g.title} up`}
+          icon={Send}
+          size={40}
+          disabled={props.busy || props.first}
+          onPress={() => props.onMove(-1)}
+        />
+        <IconButton
+          label={`Move ${g.title} down`}
+          icon={ArrowDown}
+          size={40}
+          disabled={props.busy || props.last}
+          onPress={() => props.onMove(1)}
+        />
+        {/* Nobody can rename or delete the pinned chats. */}
+        <View ref={menu.ref} style={{ width: 40 }}>
+          {s && (
+            <IconButton
+              label={`Rename, mute or delete ${g.title}`}
+              icon={More}
+              size={40}
+              onPress={menu.open}
+            />
+          )}
+        </View>
+      </Row>
+      {menu.anchor && s && (
+        <Popover anchor={menu.anchor} label={g.title} width={260} onClose={menu.close}>
+          <MenuRow label="Rename" left={<Pencil color={t.ink} />} onPress={act(props.onRename)} />
+          <MenuRow
+            label={s.quiet ? "Unmute at night and on weekends" : "Mute at night and on weekends"}
+            left={s.quiet ? <Bell color={t.ink} /> : <Mute color={t.ink} />}
+            onPress={act(() => props.onQuiet(s))}
+          />
+          <MenuRow
+            label="Delete section"
+            detail="The chats stay in the list"
+            left={<Trash color={t.danger} />}
+            onPress={act(props.onDelete)}
+          />
+        </Popover>
+      )}
+    </View>
+  );
+}
+
+// Without this, a finger on the handle scrolls the panel.
+const grab = { cursor: "grab", touchAction: "none" };
+
+type Run = (f: () => Promise<unknown>) => Promise<boolean>;
+
+function Rename(props: { section: ChatSection; run: Run; busy: boolean; onDone: () => void }) {
   const { section: s } = props;
   const [name, setName] = useState(s.name);
   const [emoji, setEmoji] = useState(s.emoji);
-  const [networks, setNetworks] = useState(s.networks);
-  const { run, error, busy } = useAction();
+  const save = () =>
+    void props
+      .run(() => api.saveSection({ section: { ...s, name: name.trim(), emoji: emoji.trim() } }))
+      .then((ok) => ok && props.onDone());
   return (
-    <View role="region" aria-label={`Section ${s.name}`} style={{ gap: 14 }}>
+    <View role="region" aria-label={`Rename ${s.name}`} style={{ gap: 12 }}>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ width: 130 }}>
           <Field label="Emoji" value={emoji} onChangeText={setEmoji} />
         </View>
-        <Field label="Section name" value={name} onChangeText={setName} />
-      </View>
-      <View style={{ gap: 6 }}>
-        <T size={14} weight="medium">
-          New chats from
-        </T>
-        <Row gap={6}>
-          {props.networks.map((n) => (
-            <Chip
-              key={n.id}
-              label={n.label}
-              hint={`Chats from ${n.label}`}
-              network={n.id}
-              selected={networks.includes(n.id)}
-              onPress={() =>
-                setNetworks(
-                  networks.includes(n.id) ? networks.filter((x) => x !== n.id) : [...networks, n.id],
-                )
-              }
-            />
-          ))}
-        </Row>
-        <T size={13} muted>
-          A chat that you move yourself stays where you put it.
-        </T>
+        <Field
+          label="Section name"
+          autoFocus
+          value={name}
+          onChangeText={setName}
+          onSubmitEditing={() => name.trim() && save()}
+        />
       </View>
       <Row>
-        <Button
-          kind="solid"
-          label="Save section"
-          disabled={busy || !name.trim()}
-          onPress={() =>
-            void run(() =>
-              api.saveSection({ section: { id: s.id, name: name.trim(), emoji: emoji.trim(), networks } }),
-            ).then((ok) => ok && props.onDone())
-          }
-        />
-        <Button
-          kind="quiet"
-          danger
-          label="Delete section"
-          disabled={busy}
-          onPress={() =>
-            void run(() => api.deleteSection({ sectionId: s.id })).then((ok) => ok && props.onDone())
-          }
-        />
+        <Button kind="solid" label="Save section" disabled={props.busy || !name.trim()} onPress={save} />
+        <Button kind="quiet" label="Cancel" onPress={props.onDone} />
       </Row>
-      <ErrorText text={error} />
     </View>
+  );
+}
+
+/** What goes in a group: the chats, the networks, and when it is silent. */
+function Content(props: {
+  group: Group;
+  section?: ChatSection;
+  chats: Chat[];
+  networks: Network[];
+  run: Run;
+}) {
+  const { group: g, section: s, run } = props;
+  const [picks, setPicks] = useState(false);
+  const menu = useAnchor();
+  const byHand = props.chats.filter((c) => (s ? c.sectionByHand && c.sectionId === s.id : c.flags?.pinned));
+  const save = (change: Partial<ChatSection>) =>
+    s && void run(() => api.saveSection({ section: { ...s, ...change } }));
+  return (
+    <Section title={`What goes in ${g.title}`} note="A chat you move by hand stays where you put it.">
+      <Card>
+        <OptionRow title="Chats you put here" subtitle={byHand.map((c) => c.title).join(", ") || "None"}>
+          <Button kind="quiet" label="Change" hint="Change the chats" onPress={() => setPicks(true)} />
+        </OptionRow>
+        {s && (
+          <OptionRow title="New chats from">
+            <Row gap={6}>
+              {s.networks.map((n) => (
+                <Net key={n} network={n} />
+              ))}
+              <View ref={menu.ref}>
+                <IconButton label="Add a network" icon={Plus} onPress={menu.open} />
+              </View>
+            </Row>
+          </OptionRow>
+        )}
+        {s && (
+          <SwitchRow
+            title="Mute at night and on weekends"
+            subtitle="From 22:00 to 07:00, and on Saturday and Sunday"
+            on={s.quiet}
+            onChange={(quiet) => save({ quiet })}
+          />
+        )}
+      </Card>
+      {menu.anchor && s && (
+        <Popover anchor={menu.anchor} label="New chats from" width={240} onClose={menu.close}>
+          {props.networks.map((n) => {
+            const on = s.networks.includes(n.id);
+            return (
+              <MenuRow
+                key={n.id}
+                label={n.label}
+                hint={`Chats from ${n.label}`}
+                left={<Net network={n.id} />}
+                selected={on}
+                onPress={() =>
+                  save({ networks: on ? s.networks.filter((x) => x !== n.id) : [...s.networks, n.id] })
+                }
+              />
+            );
+          })}
+        </Popover>
+      )}
+      {picks && (
+        <PickChats
+          title={`Chats in ${g.title}`}
+          chats={props.chats.filter((c) => c.lastAt)}
+          picked={new Set(byHand.map(chatKey))}
+          onClose={() => setPicks(false)}
+          onPick={(c, on) =>
+            run(() =>
+              s
+                ? api.setChatSection(
+                    on ? { target: targetOf(c), sectionId: s.id } : { target: targetOf(c), automatic: true },
+                  )
+                : toggleFlag(c, "pinned"),
+            )
+          }
+        />
+      )}
+    </Section>
+  );
+}
+
+function PickChats(props: {
+  title: string;
+  chats: Chat[];
+  picked: Set<string>;
+  onPick: (c: Chat, on: boolean) => void;
+  onClose: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const text = search.trim().toLowerCase();
+  return (
+    <Sheet title={props.title} onClose={props.onClose}>
+      <Field
+        label="Find a chat for the section"
+        hideLabel
+        icon={Search}
+        placeholder="Find a chat"
+        value={search}
+        onChangeText={setSearch}
+      />
+      <Card>
+        {props.chats
+          .filter((c) => c.title.toLowerCase().includes(text))
+          .map((c) => {
+            const on = props.picked.has(chatKey(c));
+            return (
+              <ListRow
+                key={chatKey(c)}
+                left={
+                  <>
+                    <CheckBox on={on} />
+                    <Avatar name={c.title} size={36} group={c.target.case === "teamId"} />
+                  </>
+                }
+                title={c.title}
+                hint={`Put ${c.title} here`}
+                selected={on}
+                onPress={() => props.onPick(c, !on)}
+              />
+            );
+          })}
+      </Card>
+    </Sheet>
   );
 }
 
 /** Moves one chat to a section. */
 export function SectionSelect(props: { chat: Chat; run: (f: () => Promise<unknown>) => unknown }) {
-  const sections = useSections();
+  const { sections } = useSections();
   const { chat } = props;
-  const target = chat.target as { case: "personId"; value: string };
+  const target = targetOf(chat);
   return (
     <Select
       label="Section"

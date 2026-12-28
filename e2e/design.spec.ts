@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { record } from "./coverage.ts";
 import {
   button,
@@ -246,7 +246,7 @@ test("a failed message can leave by a different network, after a click", async (
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
-test("sections group the chats", async ({ page }) => {
+test("sections group the chats", async ({ page }, info) => {
   await openSettings(page, "Chats and messages");
   await button(page, "Organize the sections").click();
   const sheet = page.getByRole("dialog", { name: "Sections" });
@@ -258,9 +258,11 @@ test("sections group the chats", async ({ page }) => {
   await button(page, "Move Family up").click();
   await expect(button(page, "Move Family up")).toBeDisabled();
   await button(page, "Change Job").click();
+  await button(page, "Add a network").click();
   await button(page, "Chats from Slack").click();
-  await button(page, "Save section").click();
-  await expect(sheet).toContainText("Slack chats go here.");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toContainText("New Slack chats go here.");
+  await page.screenshot({ path: info.outputPath("sections.png") });
   await sheet.getByRole("button", { name: "Close" }).click();
   await button(page, "Chats").click();
   await expect(page.getByRole("button", { name: /^Job/ })).toBeVisible();
@@ -275,6 +277,119 @@ test("sections group the chats", async ({ page }) => {
     .getByRole("listitem")
     .evaluateAll((all) => all.map((x) => x.textContent ?? ""));
   expect(names[0]).toContain("Bob Chen");
+});
+
+/** The titles of the groups in the chat list, in their order. */
+const titles = (page: Page) =>
+  page
+    .getByRole("list", { name: chats })
+    .getByRole("button", { name: / chats(,|$)/ })
+    .evaluateAll((all) => all.map((x) => x.getAttribute("aria-label")));
+
+/** Moves the mouse slowly, as a person does. */
+async function dragTo(page: Page, from: Locator, to: Locator | { dy: number }, drop = true) {
+  const a = await from.boundingBox();
+  if (!a) throw new Error("nothing to drag");
+  const at = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y + 12);
+  // The empty sections appear now, so the target has a new place.
+  const b = "dy" in to ? undefined : await to.boundingBox();
+  const end = "dy" in to ? { x: at.x, y: at.y + to.dy } : b && { x: b.x + 60, y: b.y + b.height / 2 };
+  if (!end) throw new Error("no place to drop");
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  if (drop) await page.mouse.up();
+}
+
+test("the mouse moves chats and sections", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 1360, height: 1100 }); // All the rows are visible.
+  await hub.call("SaveSection", { section: { name: "Work", emoji: "💼", networks: ["slack"] } });
+  await hub.call("SaveSection", { section: { name: "Family", emoji: "🏠" } });
+  await expect.poll(() => titles(page)).toEqual(["Work chats", "Everything else chats"]);
+  const bob = page.getByRole("button", { name: row("Bob Chen") });
+  const group = (name: string) => page.getByRole("button", { name: `${name} chats` });
+  // Escape stops the drag, and nothing moves.
+  await dragTo(page, bob, group("Work"), false);
+  await expect(group("Family")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("drag.png") });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(group("Family")).toHaveCount(0);
+
+  await dragTo(page, bob, group("Family"));
+  await expect.poll(() => titles(page)).toEqual(["Work chats", "Family chats", "Everything else chats"]);
+  await dragTo(page, bob, group("Pinned"));
+  await expect.poll(() => titles(page)).toEqual(["Pinned chats", "Work chats", "Everything else chats"]);
+  await dragTo(page, bob, group("Everything else"));
+  await expect.poll(() => titles(page)).toEqual(["Work chats", "Everything else chats"]);
+  await dragTo(page, bob, group("Family"));
+  await expect(group("Family")).toBeVisible();
+  // The drag did not open the chat.
+  await expect(page.getByRole("log")).toHaveCount(0);
+
+  await group("Family").hover();
+  await button(page, "Menu of Family").click();
+  await button(page, "Move up").click();
+  await expect.poll(() => titles(page)).toEqual(["Family chats", "Work chats", "Everything else chats"]);
+  await group("Family").hover();
+  await button(page, "Menu of Family").click();
+  await button(page, "Move down").click();
+  await expect.poll(() => titles(page)).toEqual(["Work chats", "Family chats", "Everything else chats"]);
+
+  await group("Family").hover();
+  await button(page, "Menu of Family").click();
+  await button(page, "Organize sections").click();
+  const sheet = page.getByRole("dialog", { name: "Sections" });
+  await expect(sheet).toContainText("What goes in Family");
+  await expect(sheet).toContainText("Bob Chen");
+  const rows = sheet.getByRole("list").getByRole("button", { name: /^Change / });
+  await expect(rows).toHaveText([/Pinned/, /Work/, /Family/]);
+  const grip = sheet.getByRole("listitem").filter({ hasText: "Family" }).locator("[aria-hidden]").first();
+  await dragTo(page, grip, { dy: -130 }, false);
+  await page.screenshot({ path: info.outputPath("panel.png") });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(rows).toHaveText([/Pinned/, /Work/, /Family/]);
+  await dragTo(page, grip, { dy: -130 });
+  await expect(rows).toHaveText([/Family/, /Pinned/, /Work/]);
+  await dragTo(page, grip, { dy: 70 });
+  await expect(rows).toHaveText([/Pinned/, /Family/, /Work/]);
+
+  await button(page, "Change the chats").click();
+  const pick = page.getByRole("dialog", { name: "Chats in Family" });
+  await pick.getByLabel("Find a chat for the section").fill("carol");
+  await button(page, "Put Carol Diaz here").click();
+  await expect(button(page, "Put Carol Diaz here")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Put Carol Diaz here").click();
+  await expect(button(page, "Put Carol Diaz here")).toHaveAttribute("aria-pressed", "false");
+  await pick.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("switch", { name: "Mute at night and on weekends" }).click();
+  await expect(page.getByRole("switch", { name: "Mute at night and on weekends" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await button(page, "Rename, mute or delete Family").click();
+  await button(page, "Unmute at night and on weekends").click();
+  await expect(page.getByRole("switch", { name: "Mute at night and on weekends" })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+  await button(page, "Change Pinned").click();
+  await button(page, "Change the chats").click();
+  await button(page, "Put Dan Okafor here").click();
+  await expect(button(page, "Put Dan Okafor here")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a closed section tells what is new", async ({ page, hub }) => {
+  await hub.call("SaveSection", { section: { name: "Work", networks: ["slack"] } });
+  await page.getByRole("button", { name: "Work chats" }).click();
+  await expect(page.getByRole("button", { name: /^Work chats, \d+ unread$/ })).toBeVisible();
+  const { chats: all } = await hub.call("ListChats");
+  const carol = all.find((c: Json) => c.title === "Carol Diaz").personId;
+  await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
+  await hub.call("SendMessage", { personId: carol, network: "slack", body: "Hello" });
+  await expect(page.getByRole("button", { name: /^Work chats, not sent/ })).toBeVisible();
 });
 
 test("notifications and rules by network", async ({ page, hub }) => {

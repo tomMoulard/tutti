@@ -28,7 +28,7 @@ func TestParseSearch(t *testing.T) {
 }
 
 func TestSectionOf(t *testing.T) {
-	sections := []Section{{"work", []string{"slack", "teams"}}, {"mail", []string{"email"}}}
+	sections := []Section{{ID: "work", Networks: []string{"slack", "teams"}}, {ID: "mail", Networks: []string{"email"}}}
 	for want, networks := range map[string][]string{"work": {"email", "slack"}, "mail": {"email"}, "": {"sms"}} {
 		if got := SectionOf(sections, networks); got != want {
 			t.Errorf("%v = %q, want %q", networks, got, want)
@@ -56,6 +56,10 @@ func TestNotify(t *testing.T) {
 		"pause wins":        {News{Kind: NewsPerson, PausedUntil: monday.Add(time.Hour), Body: "urgent", Words: []string{"urgent"}}, monday, none},
 		"work on a weekend": {News{Kind: NewsPerson, Work: true, WorkWeekend: true}, saturday, none},
 		"friend, weekend":   {News{Kind: NewsPerson, WorkWeekend: true}, saturday, all},
+		"section, weekend":  {News{Kind: NewsPerson, QuietSection: true}, saturday, none},
+		"section, night":    {News{Kind: NewsPerson, QuietSection: true}, monday, none},
+		"section, day":      {News{Kind: NewsPerson, QuietSection: true}, monday.Add(-11 * time.Hour), all},
+		"section, always":   {News{Kind: NewsPerson, QuietSection: true, Always: true}, saturday, all},
 		"failed at night":   {News{Kind: NewsFailed, Quiet: night}, monday, all},
 	} {
 		if got := Notify(c.news, c.at); got != c.want {

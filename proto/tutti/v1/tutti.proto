@@ -439,6 +439,8 @@ message Chat {
   // Who wrote last_body: "You", or the name of a member of a team. Empty when
   // the person of the chat wrote it.
   string last_sender = 13;
+  // True when you selected the section, and not a rule of the section.
+  bool section_by_hand = 14;
 }
 
 message ListChatsRequest {}
@@ -524,10 +526,14 @@ message Section {
   string emoji = 3;
   // A chat on one of these networks goes here, if you did not move it.
   repeated string networks = 4;
+  // No notification from 22:00 to 07:00, and on Saturday and Sunday.
+  bool quiet = 5;
 }
 message ListSectionsRequest {}
 message ListSectionsResponse {
   repeated Section sections = 1;
+  // How many sections come before the pinned chats.
+  int32 pinned_at = 2;
 }
 message SaveSectionRequest {
   // An empty ID creates a section.
@@ -541,7 +547,8 @@ message DeleteSectionRequest {
 }
 message DeleteSectionResponse {}
 message OrderSectionsRequest {
-  // All the sections, the first one first.
+  // All the sections, the first one first. "pinned" is the place of the
+  // pinned chats. Without it, their place does not change.
   repeated string section_ids = 1;
 }
 message OrderSectionsResponse {}
