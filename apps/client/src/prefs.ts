@@ -33,6 +33,7 @@ export function usePrefs() {
     textEmoji: s.textEmoji,
     views: s.views,
     languages: readLanguages(s),
+    autoTranslate: s.autoTranslate,
     assistantOn: (s.assistant?.level ?? 0) > AssistantLevel.OFF,
     shortcuts: s.shortcuts,
     swipeRight: s.chatSwipeRight || ChatAction.PIN,

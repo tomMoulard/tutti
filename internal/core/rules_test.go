@@ -2,6 +2,7 @@ package core
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -141,6 +142,19 @@ func TestWindowWait(t *testing.T) {
 	for h, want := range map[int]time.Duration{6: 2 * time.Hour, 12: 0, 21: 11 * time.Hour} {
 		if got := w.Wait(at(h)); got != want {
 			t.Errorf("at %d: %v", h, got)
+		}
+	}
+}
+
+func TestCanTranslate(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]bool{
+		"bonjour": true, "好": true, "see https://example.com": true,
+		"": false, "👍 !": false, "https://example.com/a": false, "@alice 12:30": false, "k": false,
+		strings.Repeat("mot ", 1001): false,
+	} {
+		if got := CanTranslate(text); got != want {
+			t.Errorf("CanTranslate(%.30q) = %v", text, got)
 		}
 	}
 }

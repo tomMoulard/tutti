@@ -443,3 +443,66 @@ func TestOldMessagesGetThreadsAndActivity(t *testing.T) {
 		t.Errorf("activity = %v", a)
 	}
 }
+
+func TestAutoTranslate(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	person := func() string { return personOf(t, e, "Alice") }
+	translate := func(id string) (*v1.TranslateMessageResponse, error) {
+		return e.TranslateMessage(ctx, &v1.TranslateMessageRequest{MessageId: id, Automatic: true})
+	}
+	french, _ := receive(t, e, alice("bonjour"))
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	_, err := translate(french)
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	changeSettings(t, e, func(s *v1.Settings) { s.AutoTranslate = true })
+	if m := last(t, e, person()); m.Translation != nil {
+		t.Errorf("a translation that nobody asked for: %v", m.Translation)
+	}
+	if r := Must(translate(french))(t); r.Body != "Translation of: bonjour" || r.Language != "English" {
+		t.Errorf("translation = %v", r)
+	}
+	if m := last(t, e, person()); m.Translation.GetBody() != "Translation of: bonjour" {
+		t.Errorf("stored = %v", m.Translation)
+	}
+	english, _ := receive(t, e, alice("good morning"))
+	if r := Must(translate(english))(t); r.Body != "" {
+		t.Errorf("a language that the user reads = %v", r)
+	}
+	if m := last(t, e, person()); m.Translation == nil || m.Translation.Body != "" {
+		t.Errorf("stored = %v", m.Translation)
+	}
+	link, _ := receive(t, e, alice("https://example.com/bonjour"))
+	if r := Must(translate(link))(t); r.Body != "" {
+		t.Errorf("a link = %v", r)
+	}
+
+	// The model gets a message one time only, and no message of a hidden chat.
+	setLLM(t, e, "http://127.0.0.1:1", "")
+	if r := Must(translate(french))(t); r.Body == "" {
+		t.Error("the stored translation is lost")
+	}
+	new, _ := receive(t, e, alice("bonjour encore"))
+	_, err = translate(new)
+	wantCode(t, err, connect.CodeUnavailable)
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	hide := &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person()}, Flags: &v1.ChatFlags{Hidden: true}}
+	Must(e.SetChatFlags(ctx, hide))(t)
+	_, err = translate(new)
+	wantCode(t, err, connect.CodePermissionDenied)
+	token := Must(e.Unlock(ctx, &v1.UnlockRequest{Passphrase: "open sesame"}))(t).Token
+	ctx, info := connect.NewClientContext(ctx)
+	info.RequestHeader().Set("Tutti-Unlock", token)
+	_, err = e.TranslateMessage(ctx, &v1.TranslateMessageRequest{MessageId: new, Automatic: true})
+	wantCode(t, err, connect.CodePermissionDenied)
+
+	// Other languages or an edit make the old translation wrong.
+	hide.Flags.Hidden = false
+	Must(e.SetChatFlags(ctx, hide))(t)
+	changeSettings(t, e, func(s *v1.Settings) { s.Languages = []string{"German", "Italian"} })
+	if r := Must(translate(french))(t); r.Language != "German" {
+		t.Errorf("translation = %v", r)
+	}
+}

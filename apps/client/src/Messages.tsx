@@ -20,6 +20,7 @@ import { RemindSheet } from "./Remind";
 import { Swipe } from "./Swipe";
 import { type Theme, useTheme } from "./theme";
 import { day, time, whenLater } from "./time";
+import { type Translated, useTranslation } from "./translate";
 import {
   Avatar,
   Badge,
@@ -282,7 +283,10 @@ export function Bubble(
   const [sheet, setSheet] = useState(false);
   const [copied, setCopied] = useState(false);
   const [remind, setRemind] = useState(false);
-  const [translation, setTranslation] = useState<{ body: string; language: string }>();
+  const [chosen, setChosen] = useState<Translated>();
+  const article = useRef<ComponentRef<typeof View>>(null);
+  const automatic = useTranslation(m, article);
+  const translation = chosen ?? automatic.translation;
   const lastTap = useRef(0);
   const { compact, messageSwipe, doubleTap, languages } = usePrefs();
   const { run, error } = useAction();
@@ -344,6 +348,7 @@ export function Bubble(
   return (
     <Swipe touchOnly right={swipe}>
       <View
+        ref={article}
         role="article"
         style={{
           alignSelf: mine ? "flex-end" : "flex-start",
@@ -472,6 +477,11 @@ export function Bubble(
               </View>
             )}
           </View>
+          {automatic.error && !translation && (
+            <T size={12} muted>
+              No translation: {automatic.error}
+            </T>
+          )}
           {translation && !m.deleted && (
             <View
               role="region"
@@ -620,7 +630,7 @@ export function Bubble(
                     onPress={() => {
                       setSheet(false);
                       void run(async () =>
-                        setTranslation(await api.translateMessage({ messageId: m.id, language })),
+                        setChosen(await api.translateMessage({ messageId: m.id, language })),
                       );
                     }}
                   />

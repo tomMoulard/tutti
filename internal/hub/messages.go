@@ -50,7 +50,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		}
 	}
 	for _, fill := range []func(context.Context, []string, map[string]*tuttiv1.Message) error{
-		h.addDeliveries, h.addAttachments, h.addReactions, h.addThreads,
+		h.addDeliveries, h.addAttachments, h.addReactions, h.addThreads, h.addTranslations,
 	} {
 		if err := fill(ctx, ids, byID); err != nil {
 			return nil, err

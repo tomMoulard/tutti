@@ -389,6 +389,12 @@ export function SettingsPage(props: {
                   onChange={(textEmoji) => set({ textEmoji })}
                 />
                 <Languages value={readLanguages(s)} onChange={(x) => set({ languages: x, language: "" })} />
+                <SwitchRow
+                  title="Translate the messages automatically"
+                  subtitle={`Into ${readLanguages(s)[0]}, when you do not read their language. Your model gets each received message that you look at, but never one of a hidden chat.`}
+                  on={s.autoTranslate}
+                  onChange={(autoTranslate) => set({ autoTranslate })}
+                />
               </Card>
             </Section>
           )}
@@ -588,6 +594,7 @@ const samples = [
     id: "1",
     network: "whatsapp",
     body: "Can you send me the door code?",
+    translation: {},
     sentAt: sampleTime,
   }),
   create(MessageSchema, {

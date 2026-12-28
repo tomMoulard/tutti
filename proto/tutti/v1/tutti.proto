@@ -262,6 +262,13 @@ message Message {
   google.protobuf.Timestamp read_at = 24;
   // Set while a reminder waits.
   google.protobuf.Timestamp remind_at = 25;
+  // The automatic translation. Its body is empty when the user reads the
+  // language of the message. Not set when no translation was made.
+  Translation translation = 26;
+}
+message Translation {
+  string body = 1;
+  string language = 2;
 }
 
 // Attachment is a file. "GET /files/{id}" returns its content, and
@@ -628,6 +635,9 @@ message Settings {
   // The picture behind the messages of each chat.
   Background background = 31;
   Colors colors = 32;
+  // Translates each received message that the user looks at, when it is in a
+  // different language. The model never gets a message of a hidden chat.
+  bool auto_translate = 33;
 }
 // The colors of the app, for example "#1A2B3C". An empty color comes from the
 // theme.
@@ -833,8 +843,12 @@ message TranslateMessageRequest {
   string message_id = 1;
   // One of the languages that the user reads. Empty means the first one.
   string language = 2;
+  // The client asks and not the user. The hub refuses this when the option is
+  // off, and it keeps the result.
+  bool automatic = 3;
 }
 message TranslateMessageResponse {
+  // Empty when an automatic translation is not necessary.
   string body = 1;
   string language = 2;
 }

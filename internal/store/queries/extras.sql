@@ -147,3 +147,12 @@ LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
 WHERE m.owner_id = @owner_id AND m.id > @after_id AND NOT coalesce(m.team_id, i.person_id, '') = ANY (@hidden::text[])
 ORDER BY m.id LIMIT 500;
+
+-- name: SaveTranslation :exec
+INSERT INTO message_translation (message_id, owner_id, languages, source, body)
+VALUES ($1, $2, $3, md5(@original::text), $4)
+ON CONFLICT (message_id) DO UPDATE SET languages = excluded.languages, source = excluded.source, body = excluded.body;
+
+-- name: ListTranslations :many
+SELECT t.message_id, t.body FROM message_translation t JOIN message m ON m.id = t.message_id
+WHERE t.owner_id = $1 AND t.message_id = ANY (@message_ids::text[]) AND t.languages = $2 AND t.source = md5(m.body);

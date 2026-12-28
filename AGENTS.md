@@ -27,7 +27,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `internal/core/` | The product rules. Pure functions, no I/O. |
 | `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP, `telegram/` is the user API of Telegram. |
 | `internal/store/` | The migrations, the queries, and the generated `db/` package. |
-| `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, pictures between devices (`pictures.go`), export, workflows, assistant, lock. |
+| `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, translations (`translate.go`), pictures between devices (`pictures.go`), export, workflows, assistant, lock. |
 | `internal/hubtest/` | Starts a complete hub for a Go test. |
 | `internal/webpage/`, `internal/calendar/` | Read a web page for a link preview, and an iCal calendar. `webpage` refuses the private addresses of the network. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
@@ -41,7 +41,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 1. Never send a message on a network that the user did not select. A failed message stays failed until the user tries again.
 2. Never show or forward a private message in a team. In a direct conversation, only a message with the team tag goes to the team.
 3. Send each delivery one time at most. If the result is unknown, mark it as failed and let the user decide.
-4. Give the LLM only the messages of the active filter, or of the network of the workflow. The assistant reads a chat only where its level is not off, and never a hidden chat.
+4. Give the LLM only the messages of the active filter, or of the network of the workflow. A translation gives it one message at a time. The assistant reads a chat only where its level is not off, and never a hidden chat.
 5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
 6. Do not import AGPL code in this module. Bridges run as separate processes.
 7. In the client, the highlight color (`t.signal`, yellow at the start) always means "the next message goes here", and red always means an error or a deletion. Take each color and each font from the theme, because the user can change them. A network is an icon.

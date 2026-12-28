@@ -177,3 +177,30 @@ test("the clock, the emoji, the last chat, and the export follow the user", asyn
   expect(file.suggestedFilename()).toMatch(/^tutti-.*\.zip$/);
   expect((await readFile(await file.path())).subarray(0, 2).toString()).toBe("PK");
 });
+
+test("the messages in a different language have a translation", async ({ page, hub }) => {
+  const receive = (body: string) =>
+    hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
+  const translations = messages(page).getByRole("region", { name: "Translation" });
+  await receive("Bonjour Tom");
+  await openSettings(page, "Chats and messages");
+  await page.getByRole("switch", { name: "Translate the messages automatically" }).click();
+  await button(page, "Chats").click();
+  await page.getByRole("button", { name: row("Bob Chen") }).click();
+  // The user has no model yet.
+  await expect(messages(page).getByText(/^No translation: /)).toHaveCount(1);
+  await expect(translations).toHaveCount(0);
+
+  await hub.call("SaveModel", {
+    model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
+    apiKey: "sk-test",
+  });
+  await page.reload();
+  await page.getByRole("button", { name: row("Bob Chen") }).click();
+  await expect(translations).toHaveCount(1);
+  await expect(translations).toContainText("Translation of: Bonjour Tom");
+  await expect(translations).toContainText("In English, by the model");
+  await receive("Bonjour encore");
+  await expect(translations).toHaveCount(2);
+  await expect(messages(page).getByText(/^No translation: /)).toHaveCount(0);
+});

@@ -564,6 +564,42 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 	return items, nil
 }
 
+const listTranslations = `-- name: ListTranslations :many
+SELECT t.message_id, t.body FROM message_translation t JOIN message m ON m.id = t.message_id
+WHERE t.owner_id = $1 AND t.message_id = ANY ($3::text[]) AND t.languages = $2 AND t.source = md5(m.body)
+`
+
+type ListTranslationsParams struct {
+	OwnerID    string
+	Languages  string
+	MessageIds []string
+}
+
+type ListTranslationsRow struct {
+	MessageID string
+	Body      string
+}
+
+func (q *Queries) ListTranslations(ctx context.Context, arg ListTranslationsParams) ([]ListTranslationsRow, error) {
+	rows, err := q.db.Query(ctx, listTranslations, arg.OwnerID, arg.Languages, arg.MessageIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranslationsRow{}
+	for rows.Next() {
+		var i ListTranslationsRow
+		if err := rows.Scan(&i.MessageID, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUploads = `-- name: ListUploads :many
 SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
 `
@@ -727,6 +763,31 @@ func (q *Queries) SaveLinkPreview(ctx context.Context, arg SaveLinkPreviewParams
 		arg.Description,
 		arg.Image,
 		arg.ImageType,
+	)
+	return err
+}
+
+const saveTranslation = `-- name: SaveTranslation :exec
+INSERT INTO message_translation (message_id, owner_id, languages, source, body)
+VALUES ($1, $2, $3, md5($5::text), $4)
+ON CONFLICT (message_id) DO UPDATE SET languages = excluded.languages, source = excluded.source, body = excluded.body
+`
+
+type SaveTranslationParams struct {
+	MessageID string
+	OwnerID   string
+	Languages string
+	Body      string
+	Original  string
+}
+
+func (q *Queries) SaveTranslation(ctx context.Context, arg SaveTranslationParams) error {
+	_, err := q.db.Exec(ctx, saveTranslation,
+		arg.MessageID,
+		arg.OwnerID,
+		arg.Languages,
+		arg.Body,
+		arg.Original,
 	)
 	return err
 }

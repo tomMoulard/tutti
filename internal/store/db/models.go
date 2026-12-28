@@ -185,6 +185,14 @@ type Message struct {
 	RemindAt         *time.Time
 }
 
+type MessageTranslation struct {
+	MessageID string
+	OwnerID   string
+	Languages string
+	Source    string
+	Body      string
+}
+
 type Owner struct {
 	ID   string
 	Name string
