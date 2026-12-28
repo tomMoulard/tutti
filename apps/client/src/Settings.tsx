@@ -5,7 +5,7 @@ import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Accounts } from "./Accounts";
 import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
-import { api, download, setUnlockToken, useAction, useLive } from "./api";
+import { api, download, inOrder, setUnlockToken, useAction, useLive } from "./api";
 import { Calendars } from "./Calendars";
 import { ChatOptionsSheet } from "./ChatOptions";
 import {
@@ -89,7 +89,8 @@ export type Tab =
   | "privacy"
   | "advanced";
 type Change = Partial<Omit<Settings, "$typeName" | "$unknown">>;
-type Set = (change: Change) => void;
+/** A function gets the newest values, for a change of a part of an option. */
+type Set = (change: Change | ((now: Settings) => Change)) => void;
 
 /** The pages, with more words for the search. */
 const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }[] = [
@@ -334,7 +335,15 @@ export function SettingsPage(props: {
   const s = props.current.settings;
   const info = pages.find((p) => p.id === tab);
   if (!s || !info) return null;
-  const set: Set = (change) => void run(() => api.updateSettings({ settings: { ...s, ...change } }));
+  const set: Set = (change) =>
+    void run(() =>
+      inOrder(async () => {
+        // The values on the screen can be older than the last save.
+        const now = (await api.getSettings({})).settings ?? s;
+        const values = typeof change === "function" ? change(now) : change;
+        await api.updateSettings({ settings: { ...now, ...values } });
+      }),
+    );
   const start = defaults[tab];
   return (
     <View style={{ flex: 1 }}>
@@ -568,7 +577,7 @@ function Look(props: { settings: Settings; set: Set }) {
           />
         </Card>
       </Section>
-      <ColorsSection value={s.colors} onChange={(colors) => set({ colors })} />
+      <ColorsSection value={s.colors} onChange={(change) => set((now) => ({ colors: change(now.colors) }))} />
     </>
   );
 }

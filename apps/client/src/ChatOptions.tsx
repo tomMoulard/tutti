@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
-import { api, useAction } from "./api";
+import { api, inOrder, useAction } from "./api";
 import { AssistantLevel, type Background, type Chat, Font, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Bell, Hide, type Icon, Mute, Pin } from "./icons";
 import { BackgroundRow, FontRow } from "./look";
@@ -56,7 +56,9 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
     const options = { ...now, ...change };
     setNow(options);
     void run(() =>
-      api.setChatOptions({ target: chat.target as { case: "personId"; value: string }, options }),
+      inOrder(() =>
+        api.setChatOptions({ target: chat.target as { case: "personId"; value: string }, options }),
+      ),
     );
   };
   const mine = props.networks.filter((n) => chat.networks.includes(n.id));

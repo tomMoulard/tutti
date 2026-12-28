@@ -255,18 +255,12 @@ const colorNames: { name: ColorName; title: string; subtitle?: string }[] = [
   { name: "otherMessages", title: "Messages from others" },
 ];
 
-export function ColorsSection(props: { value?: Colors; onChange: (colors: Colors) => void }) {
+export function ColorsSection(props: {
+  value?: Colors;
+  onChange: (change: (now?: Colors) => Colors) => void;
+}) {
   const t = useTheme();
   const value = props.value ?? create(ColorsSchema);
-  // Two quick changes must not lose the first one, so the second one starts from it.
-  const latest = useRef(value);
-  useEffect(() => {
-    latest.current = props.value ?? create(ColorsSchema);
-  }, [props.value]);
-  const change = (colors: Colors) => {
-    latest.current = colors;
-    props.onChange(colors);
-  };
   const same = (p: Palette) => colorNames.every(({ name }) => (p[name] ?? "") === value[name]);
   const current: Record<ColorName, string> = {
     highlight: t.signal,
@@ -288,7 +282,7 @@ export function ColorsSection(props: { value?: Colors; onChange: (colors: Colors
             key={p.name}
             {...p}
             on={same(p.colors)}
-            onPress={() => change(create(ColorsSchema, p.colors))}
+            onPress={() => props.onChange(() => create(ColorsSchema, p.colors))}
           />
         ))}
       </Row>
@@ -300,7 +294,7 @@ export function ColorsSection(props: { value?: Colors; onChange: (colors: Colors
             subtitle={subtitle}
             value={value[name]}
             shown={current[name]}
-            onChange={(hex) => change({ ...latest.current, [name]: hex })}
+            onChange={(hex) => props.onChange((now) => ({ ...(now ?? create(ColorsSchema)), [name]: hex }))}
           />
         ))}
       </Card>

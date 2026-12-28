@@ -43,6 +43,14 @@ export function setUnlockToken(token: string) {
   notify(ChangeKind.READY);
 }
 
+let lastSave: Promise<unknown> = Promise.resolve();
+/** Runs the saves one after the other, so an old value never arrives last. */
+export function inOrder<T>(save: () => Promise<T>): Promise<T> {
+  const next = lastSave.then(save, save);
+  lastSave = next;
+  return next;
+}
+
 export function errorText(e: unknown): string {
   return ConnectError.from(e).rawMessage;
 }
