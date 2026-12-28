@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -34,6 +36,14 @@ var (
 	carol = types.NewJID("902", types.HiddenUserServer) // Her number is not known.
 	group = types.NewJID("123", types.GroupServer)
 )
+
+// A closed port, so that no test speaks to WhatsApp.
+func TestMain(m *testing.M) {
+	for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY"} {
+		_ = os.Setenv(name, "http://127.0.0.1:1")
+	}
+	os.Exit(m.Run())
+}
 
 // fakePhone is a WhatsApp server that sends each message back.
 type fakePhone struct {
@@ -474,5 +484,46 @@ func TestDevices(t *testing.T) {
 	}
 	if _, err := (driver{}).Open(json.RawMessage("["), nil); err == nil {
 		t.Error("a wrong login opens")
+	}
+}
+
+// Without a network, the login must end and tell the reason.
+func TestLoginWithoutANetwork(t *testing.T) {
+	t.Setenv(bridge.DataVariable, t.TempDir())
+	p, err := driver{}.Start(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if step, err := p.Next(t.Context(), connector.Step{}); err == nil {
+		t.Errorf("step = %+v", step)
+	}
+}
+
+func TestDatabaseProblems(t *testing.T) {
+	t.Setenv(bridge.DataVariable, filepath.Join(t.TempDir(), "missing"))
+	if _, err := (driver{}).Start(t.Context(), nil); err == nil {
+		t.Error("a login without a folder works")
+	}
+	if _, err := (driver{}).Open(json.RawMessage(`{"Device": "1:2@s.whatsapp.net"}`), nil); err == nil {
+		t.Error("a connector without a folder works")
+	}
+	w, _ := start(t)
+	ctx := t.Context()
+	exec := func(query string) {
+		if _, err := w.history.db.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO tutti_message VALUES ('" + alice.String() + "', 'x', 'a:b:c@x', 'hi', 1, 0)")
+	if err := w.MarkRead(ctx, alice.String(), "x"); err == nil {
+		t.Error("a wrong author works")
+	}
+	exec("DROP TABLE tutti_message")
+	if err := w.MarkRead(ctx, alice.String(), "x"); err == nil {
+		t.Error("a receipt without the database works")
+	}
+	if _, err := w.history.unseen(ctx, alice, time.Now()); err == nil {
+		t.Error("no database")
 	}
 }

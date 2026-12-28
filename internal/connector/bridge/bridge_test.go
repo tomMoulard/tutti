@@ -110,6 +110,7 @@ func TestContract(t *testing.T) {
 type piped struct {
 	*remote
 	d connector.Driver
+	t *testing.T
 }
 
 func (p piped) Run(ctx context.Context, sink connector.Sink) error {
@@ -131,7 +132,9 @@ func (p piped) Run(ctx context.Context, sink connector.Sink) error {
 	go func() { _ = hub.read(ctx, toHub) }()
 	defer func() {
 		_ = fromHub.Close()
-		<-served
+		if err := <-served; err != nil && ctx.Err() == nil {
+			p.t.Errorf("the program = %v", err)
+		}
 		_ = fromBridge.Close()
 	}()
 	if err := hub.call(ctx, "open", p.login, nil); err != nil {
@@ -145,7 +148,7 @@ func (p piped) Run(ctx context.Context, sink connector.Sink) error {
 func TestContractInOneProcess(t *testing.T) {
 	t.Parallel()
 	c := open(t, driver(t), `"secret"`, nil).(*remote)
-	contracttest.Run(t, piped{c, example{}}, "+33600000001")
+	contracttest.Run(t, piped{c, example{}, t}, "+33600000001")
 }
 
 func TestLoginInOneProcess(t *testing.T) {

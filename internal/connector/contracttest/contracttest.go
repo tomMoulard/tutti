@@ -129,6 +129,11 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		if !errors.Is(err, connector.ErrUnsupported) {
 			t.Errorf("PlaceCall error = %v, want ErrUnsupported", err)
 		}
+		for _, err := range []error{c.AnswerCall(ctx, "call-1"), c.EndCall(ctx, "call-1")} {
+			if err == nil {
+				t.Error("a call without calls works")
+			}
+		}
 		return
 	}
 	if err != nil {

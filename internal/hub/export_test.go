@@ -1,7 +1,9 @@
 package hub
 
 import (
+	"archive/zip"
 	"context"
+	"io"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -42,3 +44,16 @@ func (h *Hub) WorkTrigger(ctx context.Context, workflow, message string) error {
 }
 
 func (h *Hub) Answer(ctx context.Context, message string) error { return h.answer(ctx, message) }
+
+// Export writes the file of all the messages.
+func (h *Hub) Export(ctx context.Context, out io.Writer, hidden []string) error {
+	return h.export(ctx, zip.NewWriter(out), hidden)
+}
+
+// FileData returns the content of a file.
+func (h *Hub) FileData(ctx context.Context, id string) ([]byte, error) { return h.fileData(ctx, id) }
+
+// WorkAnswer does the job of the assistant.
+func (h *Hub) WorkAnswer(ctx context.Context, message string) error {
+	return (&answerWorker{hub: h}).Work(ctx, job(1, answerArgs{message}))
+}

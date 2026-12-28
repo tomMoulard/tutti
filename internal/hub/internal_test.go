@@ -1,0 +1,104 @@
+package hub
+
+import (
+	"errors"
+	"log/slog"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+)
+
+func TestNameAndTypeOfAFile(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		`C:\Users\x\plan.pdf`: "plan.pdf", "../../etc/passwd": "passwd", "a\x00b\n.txt": "ab.txt", "": "file", "/": "file",
+		strings.Repeat("a", 300) + ".txt": strings.Repeat("a", 196) + ".txt",
+	} {
+		if got := cleanName(in); got != want {
+			t.Errorf("cleanName(%q) = %q", in, got)
+		}
+	}
+	for in, want := range map[[2]string]string{
+		{"image/png; x=1", "a"}: "image/png", {"", "a.png"}: "image/png", {"application/octet-stream", "a.unknown"}: "application/octet-stream",
+	} {
+		if got := cleanType(in[0], in[1]); got != want {
+			t.Errorf("cleanType(%q) = %q", in, got)
+		}
+	}
+	for code, want := range map[connect.Code]int{
+		connect.CodeNotFound: 404, connect.CodePermissionDenied: 403, connect.CodeUnavailable: 502, connect.CodeInternal: 500,
+	} {
+		w := httptest.NewRecorder()
+		if httpError(w, connect.NewError(code, errors.New("no"))); w.Code != want {
+			t.Errorf("%s = %d", code, w.Code)
+		}
+	}
+}
+
+func TestLimitsOfANetwork(t *testing.T) {
+	t.Parallel()
+	caps := connector.Capabilities{OneFile: true, NoCaption: true}
+	for _, x := range []struct {
+		files int
+		text  string
+		good  bool
+	}{{0, "text", true}, {1, "", true}, {2, "", false}, {1, "text", false}} {
+		if err := checkFiles("imessage", caps, x.files, x.text); (err == nil) != x.good {
+			t.Errorf("%+v = %v", x, err)
+		}
+	}
+}
+
+func TestRuleOfANetwork(t *testing.T) {
+	t.Parallel()
+	no := false
+	s := &tuttiv1.Settings{TypingSignal: true, ReadReceipts: true, NetworkRules: map[string]*tuttiv1.NetworkRules{
+		"slack": {TypingSignal: &no, ReadReceipts: &no, ReplyLanguage: "German"},
+	}}
+	if sendsTyping(s, "slack") || !sendsTyping(s, "sms") || sendsReceipts(s, "slack") || !sendsReceipts(s, "sms") {
+		t.Error("the rule of the network does not win")
+	}
+	if languageRule(s, "slack") != "in German" || languageRule(s, "sms") != "in the language of the conversation" {
+		t.Error("the language of the network does not win")
+	}
+	if list, more := oldestFirst([]*tuttiv1.Message{{Id: "3"}, {Id: "2"}, {Id: "1"}}, 3); !more || len(list) != 2 || list[0].Id != "2" {
+		t.Errorf("messages = %v, %v", list, more)
+	}
+	if page(0) != defaultLimit+1 || page(9999) != defaultLimit+1 || page(2) != 3 {
+		t.Error("the limit of a page")
+	}
+}
+
+func TestQuietLog(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	l := slog.New(warnOnly{slog.NewTextHandler(&out, nil)}).With("a", 1).WithGroup("g")
+	l.Info("routine")
+	l.Warn("problem")
+	if s := out.String(); strings.Contains(s, "routine") || !strings.Contains(s, "problem") {
+		t.Errorf("log = %s", s)
+	}
+}
+
+// A client that does not read its events must not stop the hub.
+func TestSlowClient(t *testing.T) {
+	t.Parallel()
+	h := &Hub{}
+	ch, stop := h.bus.subscribe()
+	defer stop()
+	for range cap(ch) + 5 {
+		h.bus.directory()
+	}
+	n := 0
+	for range ch {
+		n++
+	}
+	if n != cap(ch) {
+		t.Errorf("%d events", n)
+	}
+}

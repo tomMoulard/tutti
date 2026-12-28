@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,15 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/contracttest"
 )
+
+// A closed port, so that no test speaks to Google.
+func TestMain(m *testing.M) {
+	var err error
+	if settings, err = settings.WithProxy("http://127.0.0.1:1"); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
 
 // fakePhone is a phone that shows each message that it sends.
 type fakePhone struct {
@@ -468,5 +478,18 @@ func TestOpen(t *testing.T) {
 	}
 	if _, err := (driver{}).Open(json.RawMessage("["), nil); err == nil {
 		t.Error("a wrong login opens")
+	}
+}
+
+// Without a network, the login must end and tell the reason.
+func TestLoginWithoutANetwork(t *testing.T) {
+	t.Parallel()
+	p, err := driver{}.Start(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if step, err := p.Next(t.Context(), connector.Step{}); err == nil {
+		t.Errorf("step = %+v", step)
 	}
 }

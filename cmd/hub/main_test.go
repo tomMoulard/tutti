@@ -1,0 +1,84 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+// start runs the program with these arguments.
+func start(ctx context.Context, args ...string) error {
+	flag.CommandLine = flag.NewFlagSet("hub", flag.ContinueOnError)
+	os.Args = append([]string{"hub"}, args...)
+	return run(ctx)
+}
+
+//nolint:paralleltest // The arguments and the variables belong to the process.
+func TestStart(t *testing.T) {
+	e := hubtest.StartReal(t)
+	t.Setenv("TUTTI_DATABASE_URL", e.Pool.Config().ConnString())
+	key := filepath.Join(t.TempDir(), "secret.key")
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close() //nolint:errcheck // The end of the test.
+	short := filepath.Join(t.TempDir(), "short.key")
+	if err := os.WriteFile(short, []byte("short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for want, args := range map[string][]string{
+		"add -fake":                {"-seed"},
+		"not on this computer":     {"-addr", "0.0.0.0:7800"},
+		"the secret key has":       {"-key-file", short},
+		"address already in use":   {"-key-file", key, "-addr", busy.Addr().String()},
+		"bind: address already in": {"-key-file", key, "-fake", "-addr", busy.Addr().String()},
+	} {
+		if err := start(t.Context(), args...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v = %v", args, err)
+		}
+	}
+
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	_ = free.Close()
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+	go func() { ended <- start(ctx, "-key-file", key, "-fake", "-seed", "-web", "", "-addr", address) }()
+	e.Eventually("the hub answers", func() bool {
+		res, err := http.Post("http://"+address+"/tutti.v1.TuttiService/ListChats", "application/json", strings.NewReader("{}"))
+		if err != nil {
+			return false
+		}
+		defer res.Body.Close() //nolint:errcheck // The status is enough.
+		return res.StatusCode == http.StatusOK
+	})
+	stop()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Errorf("a normal stop = %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("the hub does not stop")
+	}
+
+	t.Setenv("TUTTI_DATABASE_URL", "postgres://a:b@127.0.0.1:1/x")
+	if err := start(t.Context()); err == nil {
+		t.Error("the hub starts without a database")
+	}
+	if env("TUTTI_DATABASE_URL", "x") == "x" || env("TUTTI_NOTHING", "x") != "x" {
+		t.Error("the variables")
+	}
+}

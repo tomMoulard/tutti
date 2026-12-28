@@ -31,8 +31,11 @@ type driver struct{}
 func (driver) Network() string      { return "sms" }
 func (driver) Form() connector.Form { return connector.Form{} } // The hub has it.
 
+// settings are variable, so that a test never speaks to Google.
+var settings = exhttp.SensibleClientSettings
+
 func newClient(auth *libgm.AuthData) *libgm.Client {
-	return libgm.NewClient(auth, nil, zerolog.Nop(), exhttp.SensibleClientSettings)
+	return libgm.NewClient(auth, nil, zerolog.Nop(), settings)
 }
 
 const (

@@ -32,14 +32,14 @@ func channels() []tg.ChatClass {
 
 // known returns a connector that knows the people and the groups. answer gets
 // each request before the server of the other tests.
-func known(answer func(bin.Encoder) (bin.Encoder, error)) (*Connector, *server) {
+func known(answer func(bin.Encoder) (bin.Encoder, error)) *Connector {
 	s := newServer()
 	s.before = answer
 	c := newConnector(s.dial)
 	c.api, c.self = tg.NewClient(s), me
 	c.files = c.api
 	c.remember(users(), channels())
-	return c, s
+	return c
 }
 
 func at(m *tg.Message, id int, peer tg.PeerClass, from int64) *tg.Message {
@@ -51,7 +51,7 @@ func at(m *tg.Message, id int, peer tg.PeerClass, from int64) *tg.Message {
 }
 
 func TestGroupsAndChannels(t *testing.T) {
-	c, _ := known(nil)
+	c := known(nil)
 	ctx := t.Context()
 	small, large := &tg.PeerChat{ChatID: climbing}, &tg.PeerChannel{ChannelID: office}
 	e, ok := c.received(ctx, at(&tg.Message{Message: "Sunday?"}, 1, small, alice))
@@ -107,7 +107,7 @@ func TestMembersOfAGroup(t *testing.T) {
 		"a closed list":    {FullChat: &tg.ChatFull{Participants: &tg.ChatParticipantsForbidden{}}},
 		"an error":         nil,
 	} {
-		c, _ := known(func(in bin.Encoder) (bin.Encoder, error) {
+		c := known(func(in bin.Encoder) (bin.Encoder, error) {
 			if _, ok := in.(*tg.MessagesGetFullChatRequest); !ok {
 				return nil, nil
 			}
@@ -133,7 +133,7 @@ func photo() *tg.MessageMediaPhoto {
 func TestFiles(t *testing.T) {
 	var sent tg.InputMediaClass
 	var message *tg.Message
-	c, _ := known(func(in bin.Encoder) (bin.Encoder, error) {
+	c := known(func(in bin.Encoder) (bin.Encoder, error) {
 		switch r := in.(type) {
 		case *tg.MessagesSendMediaRequest:
 			sent = r.Media
@@ -189,7 +189,7 @@ func TestFiles(t *testing.T) {
 // Telegram refuses a request. The user must see it, and nothing can look sent.
 func TestRefusedRequests(t *testing.T) {
 	refused := tgerr.New(400, "TEST")
-	c, _ := known(func(bin.Encoder) (bin.Encoder, error) { return nil, refused })
+	c := known(func(bin.Encoder) (bin.Encoder, error) { return nil, refused })
 	message := connector.Outgoing{ConversationID: "user:2", Body: "x"}
 	file := connector.Outgoing{ConversationID: "user:2", Files: []connector.File{{Name: "a", Data: []byte("x")}}}
 	calls := func(c *Connector) map[string]func(context.Context) error {
@@ -234,7 +234,7 @@ func TestRefusedRequests(t *testing.T) {
 }
 
 func TestWrongAddresses(t *testing.T) {
-	c, _ := known(nil)
+	c := known(nil)
 	ctx := t.Context()
 	for _, id := range []string{"user:x", "user:500", "channel:500", "other:1"} {
 		_, send := c.Send(ctx, connector.Outgoing{ConversationID: id, Body: "x"})
@@ -270,7 +270,7 @@ func TestWrongAddresses(t *testing.T) {
 func TestSpecialAnswers(t *testing.T) {
 	var answer bin.Encoder
 	var problem error
-	c, _ := known(func(bin.Encoder) (bin.Encoder, error) { return answer, problem })
+	c := known(func(bin.Encoder) (bin.Encoder, error) { return answer, problem })
 	ctx := t.Context()
 	problem = tgerr.New(400, "REACTION_INVALID")
 	if err := c.React(ctx, connector.Reaction{ConversationID: "user:2", ExternalID: "1", Emoji: "x"}); err == nil || !strings.Contains(err.Error(), "does not have this reaction") {
@@ -310,7 +310,7 @@ func TestSpecialAnswers(t *testing.T) {
 
 // TestUpdates gives each update to the connector, as the library does.
 func TestUpdates(t *testing.T) {
-	c, _ := known(nil)
+	c := known(nil)
 	ctx := t.Context()
 	var got []connector.Event
 	var problem error

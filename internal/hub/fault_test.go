@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -156,6 +157,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"GetSettings":           run1(h.GetSettings, &v1.GetSettingsRequest{}),
 		"ListSections":          run1(h.ListSections, &v1.ListSectionsRequest{}),
 		"ListPasskeys":          run1(h.ListPasskeys, &v1.ListPasskeysRequest{}),
+		"the export":            func(ctx context.Context) error { return h.Export(ctx, io.Discard, nil) },
 		"TranslateMessage":      run1(h.TranslateMessage, &v1.TranslateMessageRequest{MessageId: w.question}),
 	}
 	// These can run again with the same values.
@@ -308,6 +310,20 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		},
 		"DismissRun": func() func(context.Context) error {
 			return run1(h.DismissRun, &v1.DismissRunRequest{RunId: w.newRun()})
+		},
+		"SetPassphrase": func() func(context.Context) error {
+			w.exec("UPDATE settings SET passphrase_hash = NULL")
+			return run1(h.SetPassphrase, &v1.SetPassphraseRequest{New: "correct horse"})
+		},
+		"Unlock": func() func(context.Context) error {
+			w.exec("UPDATE settings SET passphrase_hash = NULL")
+			Must(h.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "correct horse"}))(t)
+			return run1(h.Unlock, &v1.UnlockRequest{Passphrase: "correct horse"})
+		},
+		"the content of a file": func() func(context.Context) error {
+			m, _ := receive(t, w.Env, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", Body: "file", Files: []*v1.FakeFile{{Name: "x.txt", MediaType: "text/plain", Data: []byte("x")}}})
+			id := w.id("SELECT id FROM attachment WHERE message_id = $1", m)
+			return func(ctx context.Context) error { _, err := h.FileData(ctx, id); return err }
 		},
 		"UpdateSettings": func() func(context.Context) error {
 			s := Must(h.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings

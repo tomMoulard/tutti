@@ -21,6 +21,8 @@ import (
 
 func TestMain(m *testing.M) {
 	readWait = time.Millisecond
+	// A closed port, so that no test speaks to LinkedIn.
+	_ = os.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	os.Exit(m.Run())
 }
 
@@ -462,5 +464,25 @@ func TestLogin(t *testing.T) {
 		if _, err := (driver{}).Open(json.RawMessage(wrong), nil); err == nil {
 			t.Errorf("%s opens", wrong)
 		}
+	}
+}
+
+// Without a network, the login must end and tell the reason.
+func TestLoginWithoutANetwork(t *testing.T) {
+	t.Parallel()
+	p, err := driver{}.Start(t.Context(), map[string]string{"li_at": "a", "jsessionid": "ajax:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	// The library tries again for a minute, so the user stops the login.
+	short, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer stop()
+	for range 2 {
+		if step, err := p.Next(short, connector.Step{}); err == nil {
+			t.Errorf("step = %+v", step)
+		}
+		p.Close()
+		short = t.Context()
 	}
 }
