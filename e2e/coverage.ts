@@ -14,7 +14,7 @@ export const report = () =>
     outputDir,
     name: "Tutti client",
     logging: "error",
-    reports: [["html"], ["json-summary"], ["text", { skipFull: true }]],
+    reports: [["html"], ["json-summary"], ["json"], ["text", { skipFull: true }]],
     cleanCache: false,
   });
 

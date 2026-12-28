@@ -1,0 +1,1031 @@
+import type { Page } from "@playwright/test";
+import {
+  button,
+  expect,
+  expectTarget,
+  type Hub,
+  type Json,
+  messages,
+  openMerged,
+  openSettings,
+  sendWith,
+  test,
+} from "./hub.ts";
+
+const field = "Message";
+const chats = "Chats";
+const row = (name: string) => new RegExp(`^${name}`);
+
+/** Selects a value in a menu, and waits until the hub has it. */
+async function select(page: Page, label: string, option: string) {
+  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
+  await page.getByRole("menu", { name: label }).getByRole("button", { name: option, exact: true }).click();
+  await expect(button(page, `${label}: ${option}`)).toBeVisible();
+}
+
+const flip = async (page: Page, name: string) => {
+  const one = page.getByRole("switch", { name, exact: true });
+  const before = await one.getAttribute("aria-checked");
+  await one.click();
+  await expect(one).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
+};
+
+const press = async (page: Page, name: string) => {
+  await button(page, name).click();
+  await expect(button(page, name)).toHaveAttribute("aria-pressed", "true");
+};
+
+const addModel = (hub: Hub) =>
+  hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
+
+const open = (page: Page, name: string) =>
+  page
+    .getByRole("list", { name: chats })
+    .getByRole("button", { name: row(name) })
+    .click();
+
+/** The keyboard of this computer must not change the result. */
+const plainKeyboard = async (page: Page) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "keyboard", { value: undefined }));
+  await page.reload();
+};
+
+const permitDrafts = async (hub: Hub) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_DRAFT" } },
+  });
+};
+
+/** Keeps the addresses that the app opens, so that no test loads a real page. */
+const stopLinks = async (page: Page) => {
+  await page.addInitScript(() => {
+    const opened: string[] = [];
+    Object.assign(window, { opened, open: (url: string) => void opened.push(url) });
+  });
+  await page.reload();
+  return () => page.evaluate(() => (window as Json).opened as string[]);
+};
+
+test("each option of the look, the chats, and the gestures stays", async ({ page, hub }) => {
+  await openSettings(page, "Appearance");
+  await press(page, "Large");
+  await press(page, "Compact");
+  await press(page, "24 h");
+  await flip(page, "High contrast");
+  await select(page, "Font", "Serif");
+  await button(page, "Chats and messages").click();
+  for (const name of [
+    "Enter key sends",
+    "Show the replies in the chat",
+    "Change :) into an emoji",
+    "Open the last chat at the start",
+    "Hide message previews",
+    "Long message previews",
+  ]) {
+    await flip(page, name);
+  }
+  await press(page, "French");
+  // One language always stays.
+  await button(page, "English").click();
+  await expect(button(page, "English")).toHaveAttribute("aria-pressed", "false");
+  await button(page, "French").click();
+  await expect(button(page, "French")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Gestures").click();
+  await select(page, "Swipe right", "Hide");
+  await select(page, "Message swipe right", "Topic");
+  await select(page, "Double tap", "Reply");
+  await flip(page, "Swipe to change the network");
+  const { settings } = await hub.call("GetSettings");
+  expect(settings).toMatchObject({
+    textSize: "TEXT_SIZE_LARGE",
+    density: "DENSITY_COMPACT",
+    clock: "CLOCK_24",
+    highContrast: true,
+    repliesInChat: true,
+    textEmoji: true,
+    openLastChat: true,
+    hidePreviews: true,
+    longPreviews: true,
+    languages: ["French"],
+    chatSwipeRight: "CHAT_ACTION_HIDE",
+    messageSwipe: "MESSAGE_ACTION_TOPIC",
+    messageDoubleTap: "MESSAGE_ACTION_QUOTE",
+    composerSwipe: true,
+  });
+  expect(settings.enterIsSend ?? false).toBe(false);
+});
+
+test("the notifications and the table of the networks keep each choice", async ({ page, hub }) => {
+  await openSettings(page, "Notifications");
+  await flip(page, "Weekend, for the networks of a company");
+  await flip(page, "While your calendar says busy");
+  await flip(page, "Hide the text");
+  await page.getByLabel("Add a word").fill("urgent");
+  await page.getByLabel("Add a word").press("Enter");
+  await button(page, "Remove the word urgent").click();
+  await expect(button(page, "Remove the word urgent")).toHaveCount(0);
+  await button(page, "Pause for 1 hour").click();
+  await page.getByRole("button", { name: /^Paused until/ }).click();
+  await expect(button(page, "Pause for 1 hour")).toBeVisible();
+
+  await button(page, "Rules by network").click();
+  await select(page, "Read receipts everywhere", "On");
+  await select(page, "Undo send everywhere", "10 s");
+  await select(page, "Quiet hours everywhere", "20:00 to 08:00");
+  await select(page, "Quiet hours for Slack", "Never");
+  await select(page, "Assistant for Email", "Ask me");
+  await select(page, "Assistant for Email", "Same");
+  await button(page, "Add a person or a team: Add a person or a team").click();
+  await button(page, "Bob Chen").last().click();
+  const sheet = page.getByRole("dialog", { name: "Bob Chen" });
+  await sheet.getByRole("switch", { name: "Always tell me" }).click();
+  await sheet.getByRole("button", { name: "Mute", exact: true }).click();
+  await expect(sheet.getByRole("button", { name: "Unmute", exact: true })).toBeVisible();
+  await sheet.getByRole("button", { name: "Assistant in this chat: As in the settings" }).click();
+  await page
+    .getByRole("menu", { name: "Assistant in this chat" })
+    .getByRole("button", { name: "Draft", exact: true })
+    .click();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText("Assistant: Draft. Always tells you. Muted")).toBeVisible();
+  await button(page, "Edit Bob Chen").click();
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  const { settings } = await hub.call("GetSettings");
+  expect(settings).toMatchObject({ readReceipts: true, undoSendSeconds: 10 });
+  expect(settings.notifications).toMatchObject({
+    quietWorkWeekend: true,
+    quietWhenBusy: true,
+    hideText: true,
+    quiet: { startMinute: 1200, endMinute: 480 },
+  });
+  expect(settings.networkRules).toEqual({ slack: { quiet: {} } });
+  // The text configuration permits a time that is not in the menu.
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, notifications: { quiet: { startMinute: 1, endMinute: 2 } } },
+  });
+  await expect(button(page, "Quiet hours everywhere: 00:01 to 00:02")).toBeVisible();
+});
+
+test("the assistant has a limit for each network, person, and day", async ({ page, hub }) => {
+  await addModel(hub);
+  await openSettings(page, "Assistant");
+  await select(page, "Assistant for Slack", "On its own");
+  await select(page, "Messages in a day", "5");
+  await flip(page, "Writes to someone new");
+  await button(page, "Add a person or a team: Add a person or a team").click();
+  await button(page, "Bob Chen").last().click();
+  await expect(button(page, "Assistant for Bob Chen: Off")).toBeVisible();
+  await select(page, "Assistant for Bob Chen", "Draft");
+  await button(page, "Assistant for Bob Chen: Draft").click();
+  await button(page, "Remove").click();
+  await expect(page.getByRole("button", { name: /^Assistant for Bob Chen/ })).toHaveCount(0);
+  const { settings } = await hub.call("GetSettings");
+  expect(settings.networkRules).toEqual({ slack: { assistant: "ASSISTANT_LEVEL_ALONE" } });
+  expect(settings.assistant).toEqual({ maxMessagesADay: 5, allowNewPeople: true });
+  await button(page, "Stop the assistant").click();
+  await button(page, "Start it again").click();
+  await expect(button(page, "Stop the assistant")).toBeVisible();
+
+  await page.getByLabel("Name of the calendar").fill("Work");
+  await page.getByLabel("Private address in the iCal format").fill(`${hub.url}/fake/calendar.ics`);
+  await page.getByLabel("Private address in the iCal format").press("Enter");
+  await flip(page, "The assistant can use my free and busy times");
+  await button(page, "Remove the calendar Work").click();
+  await expect(button(page, "Remove the calendar Work")).toHaveCount(0);
+
+  // A model can change, and go away.
+  await button(page, "Change Fake").click();
+  await page.getByLabel("Endpoint").fill("http://127.0.0.1:1/v1");
+  await page.getByLabel("API key").fill("x");
+  await page.getByLabel("API key").press("Enter");
+  await expect(page.getByText(/^Tutti cannot get the list of models/)).toBeVisible();
+  await page.getByLabel("Model", { exact: true }).fill("other");
+  await button(page, "Save the model").click();
+  await expect(page.getByText(/^other\. It has a key/)).toBeVisible();
+  await button(page, "Change Fake").click();
+  await button(page, "Delete the model").click();
+  await expect(button(page, "Change Fake")).toHaveCount(0);
+  await button(page, "Add a key for Claude").click();
+  await expect(page.getByLabel("Endpoint")).toHaveValue(/^https:/);
+});
+
+test("the keyboard opens each page and each option of a chat", async ({ page, hub }) => {
+  await addModel(hub);
+  await plainKeyboard(page);
+  await openMerged(page, "Sam Rivera");
+  await expectTarget(page, "WhatsApp");
+  const keys = (k: string) => page.keyboard.press(k);
+  const close = async (dialog: string | RegExp) => {
+    const d = page.getByRole("dialog", { name: dialog });
+    await expect(d).toBeVisible();
+    await d.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(d).toHaveCount(0);
+  };
+  await keys("Alt+c");
+  await close("Call Sam Rivera");
+  await keys("Alt+o");
+  await close("Sam Rivera");
+  await keys("Alt+y");
+  await close("Analyze with AI");
+  await keys("Alt+l");
+  await close("Send later");
+  await keys("Alt+n");
+  await expectTarget(page, "SMS");
+  await keys("Alt+m");
+  await expect(page.getByLabel(field, { exact: true })).toBeFocused();
+  const chooser = page.waitForEvent("filechooser");
+  await keys("Alt+f");
+  await chooser;
+  await keys("Alt+Shift+2");
+  await expect(button(page, "Show only SMS")).toHaveAttribute("aria-pressed", "true");
+  await expect(messages(page)).not.toContainText("The client accepted");
+  await keys("Alt+0");
+  await expect(messages(page)).toContainText("The client accepted");
+  await keys("Alt+i");
+  await expect(page.getByRole("heading", { name: "Person and topics" })).toBeVisible();
+  await button(page, "Back").click();
+  await keys("Alt+w");
+  await expect(page.getByText(/^Sam Rivera, /)).toBeVisible();
+  await button(page, "Back").click();
+  const flags = async () => {
+    const { chats: all } = await hub.call("ListChats");
+    return all.find((c: Json) => c.title === "Sam Rivera")?.flags ?? {};
+  };
+  await keys("Alt+p");
+  await expect.poll(flags).toMatchObject({ pinned: true });
+  await keys("Alt+s");
+  await expect.poll(flags).toMatchObject({ muted: true });
+  await keys("Alt+e");
+  await expect.poll(flags).toMatchObject({ archived: true });
+  await expect(button(page, "Archived chats")).toBeVisible();
+  await keys("Alt+e");
+  await expect.poll(async () => Boolean((await flags()).archived)).toBe(false);
+  // A chat cannot hide without a passphrase.
+  await keys("Alt+h");
+  await expect(page.getByRole("alert")).toContainText("passphrase");
+
+  await keys("Alt+ArrowDown");
+  await expect(page.getByRole("heading", { name: "Sam Rivera" })).toHaveCount(0);
+  await keys("Alt+ArrowUp");
+  await expect(page.getByRole("heading", { name: "Sam Rivera" })).toBeVisible();
+  for (const [k, title] of [
+    ["Alt+a", "Activity"],
+    ["Alt+d", "Threads"],
+    ["Alt+x", "Assistant"],
+    ["Alt+t", "New team"],
+    ["Alt+w", "Workflows"],
+    ["Alt+y", "Analysis"],
+  ] as const) {
+    await keys(k);
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  }
+  await keys("Alt+g");
+  await expect(page.getByRole("heading", { name: "Sam Rivera" })).toBeVisible();
+  await keys("Alt+b");
+  await expect(page.getByLabel("Find a chat")).toHaveCount(0);
+  await keys("Alt+b");
+  await keys("/");
+  await expect(page.getByLabel("Find a chat")).toBeFocused();
+  // The menu of the list has the same way.
+  await keys("ControlOrMeta+k");
+  await page.getByLabel("Find a person or an action").fill("sam rivera");
+  await button(page, "Sam Rivera").last().click();
+  await expect(page.getByRole("heading", { name: "Sam Rivera" })).toBeVisible();
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a team has a filter, an analysis, workflows, and a call to order", async ({ page, hub }) => {
+  await addModel(hub);
+  await permitDrafts(hub);
+  await plainKeyboard(page);
+  // Alice exists on three networks. After the merges, the two groups are one team.
+  for (;;) {
+    const [s] = (await hub.call("ListMergeSuggestions")).suggestions ?? [];
+    if (!s) break;
+    await hub.call("MergePersons", { keepPersonId: s.keep.id, mergePersonId: s.merge.id });
+  }
+  await expect(page.getByRole("button", { name: row("Climbing") })).toHaveCount(1);
+  await open(page, "Climbing");
+  const only = page.getByRole("button", { name: /^Show only Telegram/ });
+  await only.click();
+  await expect(messages(page)).not.toContainText("Who comes on Sunday?");
+  await button(page, "More").click();
+  await button(page, "Analyze with AI").click();
+  await expect(page.getByText(/^Tutti sends the messages of Telegram/)).toBeVisible();
+  await button(page, "Open questions").click();
+  await button(page, "Analyze").click();
+  await expect(page.getByText(/^Fake analysis of/)).toBeVisible();
+  await button(page, "Close").click();
+  await page.keyboard.press("Alt+0");
+  await expect(messages(page)).toContainText("Who comes on Sunday?");
+  await page.keyboard.press("Alt+y");
+  await button(page, "Close").click();
+  await page.keyboard.press("Alt+o");
+  await button(page, "Close").click();
+  await page.keyboard.press("Alt+w");
+  await expect(page.getByRole("heading", { name: "Workflows", exact: true })).toBeVisible();
+  await button(page, "Back").click();
+
+  // An answer in a group stays in its group, and the user can stop it.
+  const question = messages(page).getByRole("article").filter({ hasText: "Who comes on Sunday?" });
+  await question.hover();
+  await question.getByRole("button", { name: "Reply" }).click();
+  await expect(page.getByRole("group", { name: "Answers" })).toContainText("Who comes on Sunday?");
+  await button(page, "Do not answer this message").click();
+  await expect(page.getByRole("group", { name: "Answers" })).toHaveCount(0);
+  await question.hover();
+  await question.getByRole("button", { name: "Forward" }).click();
+  await page.getByRole("dialog", { name: "Forward" }).getByRole("button", { name: "Close" }).click();
+  await button(page, "Draft a reply").click();
+  await expect(page.getByLabel(field, { exact: true })).toHaveValue(/^Fake draft/);
+  expect(await hub.sent()).toEqual([]);
+
+  // A held message of a team comes back too.
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, undoSendSeconds: 60 } });
+  await page.getByLabel(field, { exact: true }).fill("I come");
+  await page.getByLabel(field, { exact: true }).press("Enter");
+  await button(page, "Undo the message").click();
+  await expect(page.getByLabel(field, { exact: true })).toHaveValue("I come");
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a workflow changes in the editor and in its list", async ({ page, hub }) => {
+  await addModel(hub);
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Workflows").click();
+  await button(page, "New workflow").click();
+  await page.getByLabel("Name", { exact: true }).fill("Hello");
+  await button(page, "Chat: Select a chat").click();
+  await page.getByRole("menu").getByRole("button", { name: "Sam Rivera", exact: true }).click();
+  for (const [name, value] of [
+    ["Shortest time (hours)", "3"],
+    ["Longest time (hours)", "2"],
+    ["Not before", "09:00"],
+    ["Not after", "21:00"],
+  ] as const) {
+    await page.getByLabel(name).fill(value);
+  }
+  await button(page, "AI: Write a message").click();
+  await page.getByLabel("Instructions for the LLM").fill("Say hello");
+  await button(page, "Save workflow").click();
+  await expect(page.getByText("Enter the times.")).toBeVisible();
+  await page.getByLabel("Longest time (hours)").fill("4");
+  await select(page, "Start", "No answer");
+  await page.getByLabel("Hours without an answer from you").fill("0");
+  await expect(page.getByText("Enter the time without an answer.")).toBeVisible();
+  await page.getByLabel("Hours without an answer from you").fill("5");
+  await page.getByLabel("Only when the message is about").fill("lunch");
+
+  // Two steps change places, and one goes away.
+  await button(page, "Yes or no").click();
+  await expect(page.getByText("Complete this step.")).toBeVisible();
+  await page.getByLabel("Question", { exact: true }).fill("Is it far?");
+  await button(page, "Look at the calendar").click();
+  await button(page, "Move the step up").click();
+  await expect(button(page, "Move the step up")).toBeDisabled();
+  await button(page, "Move the step down").click();
+  await expect(button(page, "Move the step down")).toBeDisabled();
+  await button(page, "Remove the step").click();
+  await page.getByRole("button", { name: /Is it far\?/ }).click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Is it far?");
+  await button(page, "AI: Say hello").click();
+  await press(page, "The new message");
+  await page.getByRole("button", { name: "You: Ask me before it goes" }).click();
+  await press(page, "Send alone");
+  await expect(page.getByText(/you do not see the message before it leaves/)).toBeVisible();
+  await press(page, "Ask me first");
+  await page.getByRole("button", { name: /^Send: By / }).click();
+  await press(page, "Write by SMS");
+  await button(page, "Save workflow").click();
+  const card = page.getByRole("region", { name: "Hello", exact: true });
+  await expect(card).toContainText("I do not answer Sam Rivera for 5 h about lunch");
+
+  await button(page, "Details of Hello").click();
+  await card.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Hello again");
+  await button(page, "Save workflow").click();
+  await button(page, "Run now").click();
+  const again = page.getByRole("region", { name: "Hello again", exact: true });
+  await page
+    .getByRole("region", { name: "Hello again waits" })
+    .getByRole("button", { name: "Do not send" })
+    .click();
+  await button(page, "Details of Hello again").click();
+  await expect(again).toContainText(/Refused|refused/);
+  await flip(page, "Hello again is on");
+  await expect(again).toContainText("Off");
+  await again.getByRole("button", { name: "Delete" }).click();
+  await expect(again).toHaveCount(0);
+  expect(await hub.sent()).toEqual([]);
+});
+
+const pixel =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+test("photos, files, and sounds that arrive", async ({ page, hub }) => {
+  const image = (name: string) => ({ name, mediaType: "image/png", data: pixel });
+  const receive = (files: Json[], body = "") =>
+    hub.call("Receive", {
+      network: "whatsapp",
+      fromAddress: "+33600000001",
+      fromName: "Sam Rivera",
+      body,
+      files,
+    });
+  await receive([image("one.png"), image("two.png")]);
+  await openMerged(page, "Sam Rivera");
+  const photo = page.getByRole("dialog");
+  await button(page, "Open one.png").click();
+  await expect(photo).toHaveAccessibleName("one.png");
+  await page.keyboard.press("ArrowRight");
+  await expect(photo).toHaveAccessibleName("two.png");
+  await page.keyboard.press("ArrowLeft");
+  await expect(photo).toHaveAccessibleName("one.png");
+  await photo.getByRole("button", { name: "Open two.png" }).click();
+  await expect(photo).toHaveAccessibleName("two.png");
+  const download = page.waitForEvent("download");
+  await photo.getByRole("button", { name: "Save the file" }).click();
+  expect((await download).suggestedFilename()).toBe("two.png");
+  await photo.getByRole("button", { name: "Reply" }).click();
+  await expect(photo).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Answers" })).toBeVisible();
+
+  // One second of silence, and a file with its size.
+  const wav = Buffer.alloc(8044);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(8036, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(8000, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(8000, 40);
+  wav.fill(128, 44);
+  await receive([
+    { name: "song.wav", mediaType: "audio/wav", data: wav.toString("base64") },
+    { name: "small.txt", mediaType: "text/plain", data: Buffer.from("a").toString("base64") },
+    { name: "large.bin", mediaType: "application/x", data: Buffer.alloc(1_500_000).toString("base64") },
+  ]);
+  await expect(button(page, "Save small.txt")).toContainText("1 B");
+  await expect(button(page, "Save large.bin")).toContainText("1.5 MB");
+  const song = page.getByRole("group", { name: "song.wav" });
+  await song.getByRole("button", { name: "Play" }).click();
+  await expect(song.getByRole("button", { name: "Pause" })).toBeVisible();
+  await song.getByRole("button", { name: "Pause" }).click();
+  await expect(song.getByRole("button", { name: "Play" })).toBeVisible();
+  for (const speed of ["1.5x", "2x", "1x"]) {
+    await song.getByRole("button", { name: /^Speed/ }).click();
+    await expect(button(page, `Speed: ${speed}`)).toBeVisible();
+  }
+  await song.getByRole("button", { name: "Play" }).click();
+  await expect(song.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect(song.getByRole("button", { name: "Play" })).toBeVisible();
+
+  // Each file tells its own problem.
+  await page.route("**/files/*", (r) => r.fulfill({ status: 502, body: "the phone is offline" }));
+  await receive([
+    image("three.png"),
+    { name: "bad.wav", mediaType: "audio/wav", data: wav.toString("base64") },
+    { name: "bad.pdf", mediaType: "application/pdf", data: "YQ==" },
+  ]);
+  await expect(button(page, "Open three.png")).toContainText("the phone is offline");
+  await button(page, "Open three.png").click();
+  await expect(photo.getByRole("alert")).toContainText("the phone is offline");
+  await photo.getByRole("button", { name: "Close" }).click();
+  await button(page, "Save bad.pdf").click();
+  await page.getByRole("group", { name: "bad.wav" }).getByRole("button", { name: "Play" }).click();
+  await expect(messages(page).getByRole("alert")).toHaveCount(3);
+});
+
+test("files come from the clipboard and from a drag, and one can fail", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  await sendWith(page, "WhatsApp");
+  const files = page.getByRole("list", { name: "Files" });
+  const give = (kind: "paste" | "drop", name?: string) =>
+    page.getByLabel(field, { exact: true }).evaluate(
+      (el, [type, file]) => {
+        const data = new DataTransfer();
+        if (file) data.items.add(new File(["x"], file, { type: "text/plain" }));
+        el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true }));
+        el.dispatchEvent(
+          type === "paste"
+            ? new ClipboardEvent("paste", { clipboardData: data, bubbles: true })
+            : new DragEvent("drop", { dataTransfer: data, bubbles: true }),
+        );
+      },
+      [kind, name],
+    );
+  await give("paste"); // Text only, so the browser does its work.
+  await expect(files).toHaveCount(0);
+  await give("paste", "pasted.txt");
+  await expect(files).toContainText("pasted.txt");
+  await give("drop", "dropped.txt");
+  await expect(files.getByRole("listitem")).toHaveCount(2);
+  await button(page, "Remove pasted.txt").click();
+  await expect(files.getByRole("listitem")).toHaveCount(1);
+  await page.route("**/files?*", (r) => r.fulfill({ status: 413, body: "the file is too large" }));
+  await give("drop", "huge.txt");
+  await expect(files).toContainText("the file is too large");
+  await expect(button(page, "Send by WhatsApp")).toBeDisabled();
+  await button(page, "Remove huge.txt").click();
+
+  // A file alone can also leave later.
+  await page.keyboard.press("Alt+l");
+  const later = page.getByRole("dialog", { name: "Send later" });
+  await expect(later).toContainText("dropped.txt");
+  await later.getByRole("button", { name: "Pick a date and time" }).click();
+  await later.getByLabel("Date and time", { exact: true }).fill("2099-01-31 09:30");
+  await later.getByRole("button", { name: /^Send by WhatsApp, / }).click();
+  const scheduled = page.getByRole("region", { name: "Scheduled" });
+  await expect(scheduled).toContainText("dropped.txt");
+  await scheduled.getByRole("button", { name: "Edit" }).click();
+  await scheduled.getByRole("button", { name: "Cancel the change" }).click();
+  await scheduled.getByRole("button", { name: "Cancel the message" }).click();
+  await expect(scheduled).toHaveCount(0);
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a voice message can stop, and needs the microphone", async ({ page }) => {
+  await open(page, "Dan Okafor");
+  await button(page, "Record a voice message").click();
+  const recording = page.getByRole("group", { name: "Recording" });
+  await expect(recording).toContainText("0:01");
+  await button(page, "Cancel the recording").click();
+  await expect(recording).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Files" })).toHaveCount(0);
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error("no"));
+  });
+  await button(page, "Record a voice message").click();
+  await expect(recording).toContainText("Tutti cannot use the microphone");
+});
+
+test("the user changes a draft with their own words", async ({ page, hub }) => {
+  await addModel(hub);
+  await permitDrafts(hub);
+  await open(page, "Bob Chen");
+  const text = page.getByLabel(field, { exact: true });
+  await expect(button(page, "Draft a reply")).toBeVisible();
+  await page.keyboard.press("Alt+r");
+  await expect(text).toHaveValue(/^Fake draft/);
+  await button(page, "Change the draft").click();
+  await button(page, "Close the changes").click();
+  await expect(page.getByRole("region", { name: "Change the draft" })).toHaveCount(0);
+  for (const send of ["Enter", "click"]) {
+    await button(page, "Change the draft").click();
+    await page.getByLabel("What should change?").fill("say that I can call");
+    if (send === "Enter") await page.getByLabel("What should change?").press("Enter");
+    else await button(page, "Rewrite").click();
+    await expect(page.getByRole("region", { name: "Change the draft" })).toHaveCount(0);
+  }
+  await expect(text).toHaveValue(/^Fake draft/);
+  expect(await hub.sent()).toEqual([]);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("a hold on a message opens its actions", async ({ page, context, hub }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openSettings(page, "People");
+    await page
+      .getByRole("region", { name: "Same person: Sam Rivera" })
+      .getByRole("button", { name: "Merge", exact: true })
+      .click();
+    await expect(page.getByRole("region", { name: "Same person: Sam Rivera" })).toHaveCount(0);
+    await button(page, "Back").click();
+    await button(page, chats).click();
+    await open(page, "Sam Rivera");
+    const client = messages(page).getByText("The client accepted");
+    const sheet = page.getByRole("dialog", { name: "Message", exact: true });
+    const hold = async () => {
+      await client.click({ delay: 900 });
+      await expect(sheet).toBeVisible();
+    };
+    await hold();
+    await sheet.getByRole("button", { name: "React with 👍" }).click();
+    await expect(button(page, "👍 from You")).toBeVisible();
+    await hold();
+    await sheet.getByRole("button", { name: /^Copy the text/ }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("The client accepted");
+    await hold();
+    await sheet.getByRole("button", { name: /^Topic/ }).click();
+    await button(page, "Move to Work").click();
+    await expect(messages(page)).toContainText("Work");
+    await hold();
+    await sheet.getByRole("button", { name: /^Topic/ }).click();
+    await button(page, "No topic").click();
+    await expect(messages(page).getByText(/, Work/)).toHaveCount(0);
+    await hold();
+    await sheet.getByRole("button", { name: /^Topic/ }).click();
+    await button(page, "Use the rule").click();
+    await hold();
+    await sheet.getByRole("button", { name: /^Reply/ }).click();
+    await expect(page.getByRole("group", { name: "Answers" })).toContainText("The client accepted");
+    await hold();
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(await hub.sent()).toEqual([]);
+
+    // The filter by topic, and the way back to the list.
+    await page.getByRole("heading", { name: "Sam Rivera" }).click();
+    await expect(page.getByRole("heading", { name: "Person and topics" })).toBeVisible();
+    await button(page, "Back").click();
+    await button(page, "Back").click();
+    await expect(page.getByRole("list", { name: chats })).toBeVisible();
+    await button(page, "New team").click();
+    await button(page, "Back").click();
+    await expect(page.getByRole("list", { name: chats })).toBeVisible();
+  });
+});
+
+test("the page of a person merges, splits, and adds a topic", async ({ page }) => {
+  await open(page, "Bob Chen");
+  await page.keyboard.press("Alt+i");
+  await page.getByLabel("New topic").fill("Trains");
+  await button(page, "Add topic").click();
+  await select(page, "Topic for SMS", "Trains");
+  await page.getByLabel("Find a person").fill("carol");
+  await button(page, "Merge Carol Diaz into Bob Chen").click();
+  await expect(button(page, "Topic for Slack: No topic")).toBeVisible();
+  await button(page, "Undo the merge of Carol Diaz").click();
+  await expect(button(page, "Topic for Slack: No topic")).toHaveCount(0);
+  await button(page, "Back").click();
+  await button(page, "Show only the topic Trains").click();
+  await expect(messages(page)).toContainText("in the train");
+  await page.keyboard.press("Alt+0");
+  await expect(button(page, "Show only the topic Trains")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("the threads: answer, forward, and read all", async ({ page, hub }) => {
+  await hub.call("CreateGroup", {
+    network: "slack",
+    title: "Design",
+    members: [{ address: "U0CAROL", name: "Carol Diaz" }],
+  });
+  await button(page, "Threads").click();
+  const card = page.getByRole("region", { name: "Thread in Carol Diaz" });
+  const page1 = card.getByRole("article").filter({ hasText: "Here is the first page" });
+  await page1.hover();
+  await page1.getByRole("button", { name: "Forward" }).click();
+  await page.getByRole("dialog", { name: "Forward" }).getByRole("button", { name: "Close" }).click();
+  await button(page, "Reply in the thread of Carol Diaz").click();
+  await card.getByLabel("Reply in this thread").fill("Smaller, please");
+  await card.getByRole("button", { name: "Reply by Slack" }).click();
+  await expect(card.getByRole("log")).toContainText("Smaller, please");
+  await expect.poll(hub.sent).toEqual(["slack:Smaller, please"]);
+  await expect(page.getByText(/new repl(y|ies)$/)).toBeVisible();
+  await button(page, "Mark all as read").click();
+  await expect(page.getByText("No new replies")).toBeVisible();
+  await button(page, "Unread").click();
+  await expect(page.getByText("You read all the replies to you.")).toBeVisible();
+  await button(page, "Yours").click();
+  await expect(card).toBeVisible();
+  // A long thread shows its last messages, and opens beside the list.
+  const [first] = (await hub.call("ListThreads")).threads;
+  const root = first.messages[0].id;
+  for (let i = 0; i < 6; i++) {
+    await hub.call("SendMessage", {
+      personId: first.chat?.personId ?? first.personId,
+      network: "slack",
+      body: `Answer ${i}`,
+      replyTo: root,
+    });
+  }
+  await button(page, "Show all the replies").click();
+  await expect(page.getByRole("region", { name: "Thread", exact: true })).toContainText("Answer 0");
+});
+
+test("sections move, close, and go away", async ({ page }) => {
+  await openSettings(page, "Chats and messages");
+  await button(page, "Organize the sections").click();
+  const sheet = page.getByRole("dialog", { name: "Sections" });
+  for (const name of ["Job", "Family"]) {
+    await sheet.getByLabel("Name of a new section").fill(name);
+    await sheet.getByLabel("Name of a new section").press("Enter");
+    await expect(button(page, `Change ${name}`)).toBeVisible();
+  }
+  await button(page, "Move Job down").click();
+  await expect(button(page, "Move Job down")).toBeDisabled();
+  await button(page, "Change Job").click();
+  await button(page, "Chats from Slack").click();
+  await button(page, "Chats from Slack").click();
+  await expect(button(page, "Chats from Slack")).toHaveAttribute("aria-pressed", "false");
+  await button(page, "Delete section").click();
+  await expect(button(page, "Change Job")).toHaveCount(0);
+});
+
+test("a filter knows each of its words", async ({ page, hub }) => {
+  const send = (network: string, fromAddress: string, body: string) =>
+    hub.call("Receive", { network, fromAddress, body });
+  await send("sms", "+33600000003", "Again");
+  await hub.call("SaveSection", { section: { name: "Close friends", networks: ["telegram"] } });
+  const { chats: all } = await hub.call("ListChats");
+  const id = (title: string) => all.find((c: Json) => c.title === title).personId;
+  await hub.call("SetChatFlags", { personId: id("Dan Okafor"), flags: { pinned: true, muted: true } });
+  await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
+  await hub.call("SendMessage", { personId: id("Carol Diaz"), network: "slack", body: "Hello" });
+  await openSettings(page, "Chats and messages");
+  await button(page, "Edit the filters").click();
+  const rule = page.getByLabel("Rule", { exact: true });
+  const count = async (text: string, chats: RegExp) => {
+    await rule.fill(text);
+    await expect(page.getByText(chats)).toBeVisible();
+  };
+  await count("unread person", /^It shows [1-9]\d* chats? now/);
+  await count("pinned muted", /^It shows 1 chat now/);
+  await count("failed", /^It shows 1 chat now/);
+  await count("waiting carol", /^It shows 0 chats now/);
+  await count("team", /^It shows 2 chats now/);
+  await count("section:close-friends dan", /^It shows 1 chat now/);
+  await count("since:7d bob", /^It shows 1 chat now/);
+  await count("since:soon", /^Tutti does not know "since:soon"/);
+  await count("not:", /^Tutti does not know "not:"/);
+  await button(page, "Start with This week").click();
+  await button(page, "Add the filter").click();
+  await button(page, "Start with Work").click();
+  await button(page, "Add the filter").click();
+  await button(page, "Move Work up").click();
+  await expect(button(page, "Move Work up")).toBeDisabled();
+  await button(page, "Remove Work").click();
+  await expect(button(page, "Remove Work")).toHaveCount(0);
+});
+
+test("the assistant answers an example, and forgets", async ({ page, hub }) => {
+  await addModel(hub);
+  await permitDrafts(hub);
+  await button(page, "Assistant").click();
+  const talk = page.getByRole("log", { name: "Conversation with the assistant" });
+  await page.getByText("Ask about your messages").locator("..").getByRole("button").first().click();
+  await expect(talk.getByRole("article")).toHaveCount(2);
+  const ask = page.getByLabel("Ask the assistant");
+  await ask.fill("make a workflow for Bob Chen");
+  await ask.press("Shift+Enter");
+  await ask.press("Enter");
+  const proposal = page.getByRole("region", { name: "Workflow Fake workflow" });
+  await proposal.getByRole("button", { name: "Turn it on" }).click();
+  await proposal.getByRole("button", { name: "Turn it off" }).click();
+  await expect(proposal).toContainText("Off until you turn it on");
+  const { workflows } = await hub.call("ListWorkflows");
+  await hub.call("DeleteWorkflow", { workflowId: workflows[0].id });
+  await expect(talk).toContainText("This workflow does not exist now.");
+  // A question that failed comes back in the field.
+  await page.route("**/AskAssistant", (r) => r.abort());
+  await ask.fill("And now?");
+  await button(page, "Send to the assistant").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(ask).toHaveValue("And now?");
+  await button(page, "Clear the conversation").click();
+  await expect(talk.getByRole("article")).toHaveCount(0);
+});
+
+test("the analysis reads only the selected networks", async ({ page, hub }) => {
+  await button(page, "Analysis").click();
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Analysis").click();
+  await button(page, "Chat: Select a chat").click();
+  await page.getByRole("menu").getByRole("button", { name: "Sam Rivera", exact: true }).click();
+  await expect(page.getByText("To use this, add a model in Settings, Assistant.")).toBeVisible();
+  await addModel(hub);
+  await press(page, "Read only SMS");
+  await expect(page.getByText(/^Tutti sends the messages of SMS/)).toBeVisible();
+  await button(page, "Read only SMS").click();
+  await button(page, "Open questions").click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue(/nobody/);
+  await button(page, "Open questions").click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("");
+});
+
+test("a click on a banner opens its chat", async ({ page, hub }) => {
+  await page.addInitScript(() => {
+    const shown: { onclick?: () => void; title: string }[] = [];
+    class Fake {
+      static permission = "default";
+      static requestPermission = async () => {
+        Fake.permission = "granted";
+        return "granted";
+      };
+      onclick?: () => void;
+      title: string;
+      constructor(title: string) {
+        this.title = title;
+        shown.push(this);
+      }
+      close() {}
+    }
+    Object.assign(window, { Notification: Fake, shown });
+    document.hasFocus = () => false;
+  });
+  await page.reload();
+  await openSettings(page, "Notifications");
+  await button(page, "Permit notifications").click();
+  await expect(button(page, "Permit notifications")).toHaveCount(0);
+  const clickLast = async (title: string) => {
+    await expect.poll(() => page.evaluate(() => (window as Json).shown.at(-1)?.title)).toContain(title);
+    await page.evaluate(() => (window as Json).shown.at(-1).onclick());
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  };
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "two" });
+  await clickLast("Bob Chen");
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, notifications: { ways: { team: { banner: true, sound: true } } } },
+  });
+  const team = await hub.call("CreateGroup", {
+    network: "slack",
+    title: "Design",
+    members: [{ address: "U0CAROL", name: "Carol Diaz" }],
+  });
+  await hub.call("Receive", {
+    network: "slack",
+    fromAddress: "U0CAROL",
+    fromName: "Carol Diaz",
+    groupId: team.groupId ?? team.id,
+    body: "Hello",
+  });
+  await clickLast("Design");
+});
+
+test("the days of old messages have a name", async ({ page }) => {
+  const day = 24 * 3600_000;
+  await open(page, "Bob Chen");
+  await expect(messages(page)).toContainText("in the train");
+  for (const [days, text] of [
+    [1, /Yesterday/],
+    [3, /day, /],
+    [400, /20\d\d|day/],
+  ] as const) {
+    await page.clock.setFixedTime(Date.now() + days * day);
+    await page.reload();
+    await open(page, "Bob Chen");
+    await expect(messages(page)).toContainText(text);
+  }
+});
+
+test("the hidden chats lock after a time, and tell the problems of a passkey", async ({ page, hub }) => {
+  await page.goto(hub.url.replace("127.0.0.1", "localhost"));
+  await page.clock.install();
+  await openSettings(page, "Privacy and data");
+  await page.getByLabel("New passphrase").fill("open sesame");
+  await button(page, "Set passphrase").click();
+  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
+  await button(page, "Unlock").click();
+  await press(page, "1 min");
+  await page.getByLabel("Name of this device").fill("my Mac");
+  for (const [name, text] of [
+    ["NotAllowedError", "You canceled the passkey."],
+    ["InvalidStateError", "This device already has a passkey for Tutti."],
+    ["Other", "broken"],
+  ] as const) {
+    await page.evaluate((n) => {
+      navigator.credentials.create = () => Promise.reject(new DOMException("broken", n));
+    }, name);
+    await button(page, "Add a passkey").click();
+    await expect(page.getByRole("alert")).toContainText(text);
+  }
+  await page.evaluate(() => {
+    navigator.credentials.create = () => Promise.resolve(null);
+  });
+  await button(page, "Add a passkey").click();
+  await expect(page.getByRole("alert")).toContainText("The device gave no passkey.");
+  await page.getByLabel("Current passphrase").fill("wrong");
+  await page.getByLabel("New passphrase").fill("open sesame 2");
+  await button(page, "Change passphrase").click();
+  await expect(page.getByRole("alert").first()).toContainText("passphrase is wrong");
+  await page.clock.runFor(61_000);
+  await expect(button(page, "Lock now")).toHaveCount(0);
+  await page.keyboard.press("Alt+u");
+  await page.getByLabel("Passphrase", { exact: true }).last().fill("open sesame");
+  await page.getByRole("dialog").getByRole("button", { name: "Unlock", exact: true }).click();
+  await expect(button(page, "Lock now")).toBeVisible();
+  await page.keyboard.press("Alt+Shift+L");
+  await expect(button(page, "Lock now")).toHaveCount(0);
+});
+
+test("the shortcuts and the text of the options can go back", async ({ page }) => {
+  await openSettings(page, "Shortcuts");
+  const call = button(page, "Change the keys of Call");
+  const change = async (key: string) => {
+    await call.click();
+    await expect(call).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press(key);
+    await expect(call).toHaveAttribute("aria-pressed", "false");
+  };
+  await change("Escape");
+  await expect(call).toContainText("C");
+  await change("Backspace");
+  await expect(call).toContainText("None");
+  await change("Alt+c");
+  await expect(call).not.toContainText("None");
+  await expect(button(page, "Reset this page")).toHaveCount(0);
+  await button(page, "Advanced").click();
+  const text = page.getByLabel("Configuration", { exact: true });
+  const before = await text.inputValue();
+  await text.fill("{}");
+  await button(page, "Cancel").click();
+  await expect(text).toHaveValue(before);
+});
+
+test("the app says that the hub is not there, and comes back", async ({ page, hub }) => {
+  await open(page, "Bob Chen");
+  await page.route("**/tutti.v1.*/**", (r) => r.abort());
+  await page.getByLabel(field, { exact: true }).fill("Hello");
+  await button(page, "Send by SMS").click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await expect(page.getByLabel(field, { exact: true })).toHaveValue("Hello");
+  await page.unroute("**/tutti.v1.*/**");
+  await button(page, "Send by SMS").click();
+  await expect.poll(hub.sent).toEqual(["sms:Hello"]);
+});
+
+test("a link opens the page of its preview", async ({ page, hub }) => {
+  const opened = await stopLinks(page);
+  await open(page, "Bob Chen");
+  await page.getByLabel(field, { exact: true }).fill(`Look: ${hub.url}/fake/page`);
+  await button(page, "Send by SMS").click();
+  await page.getByRole("link", { name: /^Two rooms/ }).click();
+  expect(await opened()).toEqual([`${hub.url}/fake/page`]);
+});
+
+test.describe("with real accounts", () => {
+  test.use({ simulated: false });
+
+  // The browser answers in place of the hub, so nothing goes to a real network.
+  const answer = (page: Page, steps: Json[]) =>
+    page.route("**/ConnectAccount", (r) => {
+      const step = steps.shift();
+      if (step?.error) {
+        return r.fulfill({ status: 503, json: { code: "unavailable", message: step.error } });
+      }
+      return r.fulfill({ json: step ?? {} });
+    });
+
+  test("Telegram asks for a code and for the second password", async ({ page }) => {
+    const opened = await stopLinks(page);
+    const account = page.getByRole("region", { name: "Telegram account" });
+    await account.getByRole("button", { name: "Connect Telegram" }).click();
+    await button(page, "Open my.telegram.org").click();
+    await answer(page, [
+      { error: "offline" },
+      { next: "LOGIN_STEP_CODE" },
+      { next: "LOGIN_STEP_PASSWORD" },
+      {},
+    ]);
+    await page.getByLabel("API ID").fill("12345");
+    await page.getByLabel("API hash").fill("0123456789abcdef");
+    await page.getByLabel("Phone number").fill("+33600000000");
+    await button(page, "Send the code").click();
+    await expect(account.getByRole("alert")).toContainText("offline");
+    await button(page, "Send the code").click();
+    await page.getByLabel("Code", { exact: true }).fill("12345");
+    await button(page, "Continue").click();
+    await page.getByLabel("Telegram password").fill("secret");
+    await button(page, "Continue").click();
+    await expect(account.getByRole("button", { name: "Connect Telegram" })).toBeVisible();
+    expect(await opened()).toEqual(["https://my.telegram.org/apps"]);
+  });
+
+  test("a network shows its own form, and a page with a code", async ({ page }) => {
+    const opened = await stopLinks(page);
+    const slack = page.getByRole("region", { name: "Slack account" });
+    await slack.getByRole("button", { name: "Connect Slack" }).click();
+    const fields = slack.getByRole("textbox");
+    await expect(fields.first()).toBeVisible();
+    for (const one of await slack.locator("input").all()) await one.fill("x");
+    await slack.getByRole("button").first().click();
+    await slack.getByRole("button", { name: "Cancel" }).click();
+    const teams = page.getByRole("region", { name: "Teams account" });
+    await teams.getByRole("button", { name: /^Connect / }).click();
+    for (const one of await teams.locator("input").all()) await one.fill("x");
+    await answer(page, [
+      { next: "LOGIN_STEP_OPEN", text: "ABCD-1234", url: "https://login.example.com/device" },
+      { error: "the code is too old" },
+    ]);
+    await teams
+      .getByRole("button", { name: /^(Get|Log|Connect|Start|Show)/ })
+      .last()
+      .click();
+    await expect(teams).toContainText("the code is too old");
+    expect((await opened()).length).toBeGreaterThan(0);
+  });
+
+  test("an email account has help for its app password", async ({ page }) => {
+    const opened = await stopLinks(page);
+    const account = page.getByRole("region", { name: "Email account" });
+    await account.getByRole("button", { name: "Connect Email" }).click();
+    await page.getByLabel("Email address").fill("someone@gmail.com");
+    await button(page, "Create a Google app password").click();
+    expect(await opened()).toEqual(["https://myaccount.google.com/apppasswords"]);
+    await button(page, "Cancel").click();
+    await expect(page.getByLabel("Email address")).toHaveCount(0);
+  });
+});
