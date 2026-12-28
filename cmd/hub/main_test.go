@@ -37,7 +37,7 @@ func TestStart(t *testing.T) {
 	}
 	for want, args := range map[string][]string{
 		"add -fake":                {"-seed"},
-		"the access key in":        {"-key-file", key, "-access-key-file", short, "-addr", "0.0.0.0:0"},
+		"not on this computer":     {"-addr", "0.0.0.0:7800"},
 		"the secret key has":       {"-key-file", short},
 		"address already in use":   {"-key-file", key, "-addr", busy.Addr().String()},
 		"bind: address already in": {"-key-file", key, "-fake", "-addr", busy.Addr().String()},

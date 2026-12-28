@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -55,8 +56,7 @@ func realNetworks(programs, data string) []connector.Driver {
 }
 
 func run(ctx context.Context) error {
-	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on, for example 0.0.0.0:7800 for the devices on your Wi-Fi")
-	access := flag.String("access-key-file", env("TUTTI_ACCESS_KEY_FILE", ".tutti/access.key"), "file that holds the key that other devices need")
+	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on, this computer only")
 	owner := flag.String("owner", env("TUTTI_OWNER", "Me"), "your name, as other people see it in a relay team")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
 	keyFile := flag.String("key-file", env("TUTTI_KEY_FILE", ".tutti/secret.key"), "file that holds the encryption key")
@@ -70,6 +70,9 @@ func run(ctx context.Context) error {
 	if *seed && !*fakes {
 		return errors.New("example data needs simulated networks: add -fake")
 	}
+	if !hub.IsLoopback(*addr) {
+		return fmt.Errorf("%s is not on this computer: the API has no login yet, so the hub refuses to start", *addr)
+	}
 	pool, err := store.Open(ctx, env("TUTTI_DATABASE_URL", "postgres://tutti:tutti@127.0.0.1:55433/tutti"))
 	if err != nil {
 		return err
@@ -78,13 +81,6 @@ func run(ctx context.Context) error {
 	secrets, err := secret.LoadBox(*keyFile)
 	if err != nil {
 		return err
-	}
-	accessKey := ""
-	if !hub.IsLoopback(*addr) {
-		if accessKey, err = hub.LoadAccessKey(*access); err != nil {
-			return err
-		}
-		slog.Info("other devices can connect with the access key", "file", *access)
 	}
 	var networks []*fake.Network
 	var connectors []connector.Connector
@@ -115,7 +111,7 @@ func run(ctx context.Context) error {
 		}
 	}
 	server := &http.Server{
-		Addr: *addr, Handler: hub.Handler(h, service, *web, accessKey), ReadHeaderTimeout: 10 * time.Second,
+		Addr: *addr, Handler: hub.Handler(h, service, *web), ReadHeaderTimeout: 10 * time.Second,
 	}
 	failed, hubDone := make(chan error, 1), make(chan error, 1)
 	go func() { hubDone <- h.Run(ctx) }()

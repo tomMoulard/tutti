@@ -107,17 +107,10 @@ dev: node_modules db web bin
 ## run: the hub with your real accounts, on port 7801. It has its own database,
 ## which "docker compose down -v" does not delete.
 .PHONY: run
-ADDR = 127.0.0.1:7801
 run: node_modules web bin bridges contacts-app
 	docker compose -f compose.live.yaml up -d --wait --quiet-pull
 	TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti \
-		./bin/hub -addr $(ADDR) -key-file .tutti/live.key -access-key-file .tutti/live.access
-
-## run-wifi: the same, and the devices on your Wi-Fi can open it with the key in
-## .tutti/live.access.
-.PHONY: run-wifi
-run-wifi: ADDR = 0.0.0.0:7801
-run-wifi: run
+		./bin/hub -addr 127.0.0.1:7801 -key-file .tutti/live.key
 
 ## fmt: formats all the code.
 fmt:
