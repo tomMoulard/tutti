@@ -1,0 +1,235 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+)
+
+// DataVariable names the folder where a bridge can keep its files.
+const DataVariable = "TUTTI_BRIDGE_DATA"
+
+// Driver is a network in a separate program.
+type Driver struct {
+	Name         string
+	Login        connector.Form
+	Capabilities connector.Capabilities
+	// Program is the path of the program, and Data is its folder.
+	Program, Data string
+}
+
+var _ connector.Driver = Driver{}
+
+// Installed tells if the program exists.
+func (d Driver) Installed() bool {
+	info, err := os.Stat(d.Program)
+	return err == nil && !info.IsDir()
+}
+
+// Network implements connector.Driver.
+func (d Driver) Network() string { return d.Name }
+
+// Form implements connector.Driver.
+func (d Driver) Form() connector.Form { return d.Login }
+
+// operate starts the program, and stops it when run returns.
+func (d Driver) operate(ctx context.Context, h handler, run func(ctx context.Context, p *peer) error) error {
+	if err := os.MkdirAll(d.Data, 0o700); err != nil {
+		return err
+	}
+	program, err := filepath.Abs(d.Program)
+	if err != nil {
+		return err
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := exec.CommandContext(ctx, program) //nolint:gosec // The program is a part of Tutti.
+	// The bridge gets no variable of the hub, because they can hold secrets.
+	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH"), DataVariable + "=" + d.Data}
+	cmd.Stderr = os.Stderr
+	cmd.WaitDelay = 5 * time.Second
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	// The end of its input tells the bridge to stop in the normal way.
+	cmd.Cancel = in.Close
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("the bridge for %s does not start: %w", d.Name, err)
+	}
+	p := newPeer(in, h)
+	read := make(chan error, 1)
+	go func() { read <- p.read(ctx, out) }()
+	err = run(ctx, p)
+	stop()
+	readErr := <-read
+	waitErr := cmd.Wait()
+	if errors.Is(err, errClosed) {
+		return fmt.Errorf("the bridge for %s stopped: %w", d.Name, errors.Join(readErr, waitErr))
+	}
+	return err
+}
+
+// Start implements connector.Driver.
+func (d Driver) Start(_ context.Context, values map[string]string) (*connector.Pending, error) {
+	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (done connector.Step, err error) {
+		err = d.operate(ctx, func(_ context.Context, method string, data json.RawMessage) (any, error) {
+			if method != "step" {
+				return nil, fmt.Errorf("unknown method %q", method)
+			}
+			return with(data, only(func(s connector.Step) error { show(s); return nil }))
+		}, func(ctx context.Context, p *peer) error { return p.call(ctx, "login", values, &done) })
+		return done, err
+	}), nil
+}
+
+// Open implements connector.Driver.
+func (d Driver) Open(login json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {
+	return &remote{driver: d, login: login, save: save}, nil
+}
+
+// remote is a connector in a separate program.
+type remote struct {
+	driver Driver
+	save   func(json.RawMessage) error
+
+	mu    sync.Mutex
+	login json.RawMessage
+	peer  *peer // Nil when the program does not run.
+}
+
+func (r *remote) Network() string                      { return r.driver.Name }
+func (r *remote) Capabilities() connector.Capabilities { return r.driver.Capabilities }
+
+func (r *remote) set(p *peer) {
+	r.mu.Lock()
+	r.peer = p
+	r.mu.Unlock()
+}
+
+func (r *remote) Run(ctx context.Context, sink connector.Sink) error {
+	handle := func(ctx context.Context, method string, data json.RawMessage) (any, error) {
+		switch method {
+		case "event":
+			return with(data, only(func(m message) error {
+				e, err := decodeEvent(m)
+				if err != nil {
+					return err
+				}
+				return sink(ctx, e)
+			}))
+		case "save":
+			r.mu.Lock()
+			r.login = data
+			r.mu.Unlock()
+			return nil, r.save(data)
+		}
+		return nil, fmt.Errorf("unknown method %q", method)
+	}
+	return r.driver.operate(ctx, handle, func(ctx context.Context, p *peer) error {
+		r.mu.Lock()
+		login := r.login
+		r.mu.Unlock()
+		if err := p.call(ctx, "open", login, nil); err != nil {
+			return err
+		}
+		r.set(p)
+		defer r.set(nil)
+		return p.call(ctx, "run", nil, nil)
+	})
+}
+
+func (r *remote) call(ctx context.Context, method string, params, result any) error {
+	// Wait a short time, for example after a sleep of the computer.
+	for range 100 {
+		r.mu.Lock()
+		p := r.peer
+		r.mu.Unlock()
+		if p != nil {
+			return p.call(ctx, method, params, result)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("%s is not connected now", r.driver.Name)
+}
+
+func (r *remote) OpenDirect(ctx context.Context, address string) (id string, err error) {
+	err = r.call(ctx, "direct", address, &id)
+	return id, err
+}
+
+func (r *remote) Send(ctx context.Context, m connector.Outgoing) (id string, err error) {
+	err = r.call(ctx, "send", m, &id)
+	return id, err
+}
+
+func (r *remote) React(ctx context.Context, x connector.Reaction) error {
+	if !r.driver.Capabilities.Reactions {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "react", x, nil)
+}
+
+func (r *remote) MarkRead(ctx context.Context, conversationID, externalID string) error {
+	if !r.driver.Capabilities.Receipts {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "read", readParams{conversationID, externalID}, nil)
+}
+
+func (r *remote) Typing(ctx context.Context, conversationID string) error {
+	if !r.driver.Capabilities.Typing {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "typing", conversationID, nil)
+}
+
+func (r *remote) Download(ctx context.Context, place string) (data []byte, err error) {
+	err = r.call(ctx, "download", place, &data)
+	return data, err
+}
+
+func (r *remote) CreateGroup(ctx context.Context, title string, addresses []string) (id string, err error) {
+	if !r.driver.Capabilities.Groups {
+		return "", connector.ErrUnsupported
+	}
+	err = r.call(ctx, "group", groupParams{title, addresses}, &id)
+	return id, err
+}
+
+func (r *remote) PlaceCall(ctx context.Context, callID, address string) error {
+	if !r.driver.Capabilities.Calls {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "place", callParams{callID, address}, nil)
+}
+
+func (r *remote) AnswerCall(ctx context.Context, callID string) error {
+	if !r.driver.Capabilities.Calls {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "answer", callID, nil)
+}
+
+func (r *remote) EndCall(ctx context.Context, callID string) error {
+	if !r.driver.Capabilities.Calls {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "end", callID, nil)
+}

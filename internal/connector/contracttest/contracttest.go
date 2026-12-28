@@ -15,7 +15,7 @@ import (
 // reach, and that answers calls.
 func Run(t *testing.T, c connector.Connector, address string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	events := make(chan connector.Event, 64)
 	failed := false
@@ -71,7 +71,11 @@ func Run(t *testing.T, c connector.Connector, address string) {
 
 	file := connector.File{Name: "contract.txt", MediaType: "text/plain", Size: 4, Data: []byte("data")}
 	if c.Capabilities().Files {
-		if _, err := c.Send(ctx, connector.Outgoing{Ref: "ref-2", ConversationID: conv, Body: "file", Files: []connector.File{file}, ReplyTo: echo.ExternalID}); err != nil {
+		body := "file"
+		if c.Capabilities().NoCaption {
+			body = ""
+		}
+		if _, err := c.Send(ctx, connector.Outgoing{Ref: "ref-2", ConversationID: conv, Body: body, Files: []connector.File{file}, ReplyTo: echo.ExternalID}); err != nil {
 			t.Fatal(err)
 		}
 		got, ok := next(t).(connector.MessageReceived)

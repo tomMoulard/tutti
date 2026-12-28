@@ -10,6 +10,10 @@ RETURNING *;
 -- name: SetAccountLogin :exec
 UPDATE account SET login = sqlc.narg('login') WHERE owner_id = @owner_id AND network = @network;
 
+-- name: ReplaceAccountLogin :exec
+-- It never adds a login that the owner deleted.
+UPDATE account SET login = @login WHERE owner_id = @owner_id AND network = @network AND login IS NOT NULL;
+
 -- name: ListAccountLogins :many
 SELECT * FROM account WHERE owner_id = $1 AND login IS NOT NULL;
 

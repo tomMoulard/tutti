@@ -60,6 +60,8 @@ const marks: Record<string, I.Icon> = {
   email: I.Email,
   slack: I.Slack,
   teams: I.Group,
+  imessage: I.IMessage,
+  linkedin: I.LinkedIn,
   phone: I.Phone,
 };
 

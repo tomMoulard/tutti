@@ -24,6 +24,8 @@ type Capabilities struct {
 	Files  bool // Send carries files.
 	// OneFile tells that a message carries one file at most.
 	OneFile bool
+	// NoCaption tells that a message carries a file or a text, not both.
+	NoCaption bool
 	// Reactions tells that React works.
 	Reactions bool
 	// OneReaction tells that a new reaction replaces the last one.
@@ -124,6 +126,18 @@ type Connector interface {
 
 // Sink receives the events of a connector.
 type Sink func(ctx context.Context, e Event) error
+
+// Deliver repeats an event until the hub accepts it.
+func Deliver(ctx context.Context, sink Sink, e Event) error {
+	for wait := 50 * time.Millisecond; sink(ctx, e) != nil; wait = min(2*wait, 10*time.Second) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+	return nil
+}
 
 // Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted,
 // ReactionChanged, MessagesRead, Typing, CallReceived, or CallChanged.

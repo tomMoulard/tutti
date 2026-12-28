@@ -153,8 +153,8 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if len(o.files) > 0 && !caps.Files {
 		return none, precondition("%s cannot send files", core.Label(network))
 	}
-	if len(o.files) > 1 && caps.OneFile {
-		return none, precondition("%s sends one file with each message", core.Label(network))
+	if err := checkFiles(network, caps, len(o.files), o.body); err != nil {
+		return none, err
 	}
 	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: personID})
 	if err != nil {
@@ -240,12 +240,25 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 		if err != nil {
 			return draft{}, err
 		}
-		if len(o.files) > 1 && c.Capabilities().OneFile {
-			return draft{}, precondition("%s sends one file with each message", core.Label(leg.Network))
+		text := e.wire(c.Capabilities(), leg.IsGroup, o.body)
+		if err := checkFiles(leg.Network, c.Capabilities(), len(o.files), text); err != nil {
+			return draft{}, err
 		}
-		d.deliveries = append(d.deliveries, draftDelivery{leg.ConversationID, leg.Network, e.wire(c.Capabilities(), leg.IsGroup, o.body)})
+		d.deliveries = append(d.deliveries, draftDelivery{leg.ConversationID, leg.Network, text})
 	}
 	return d, nil
+}
+
+// checkFiles tells if one message of the network can have these files and this
+// text.
+func checkFiles(network string, caps connector.Capabilities, files int, text string) error {
+	switch {
+	case files > 1 && caps.OneFile:
+		return precondition("%s sends one file with each message", core.Label(network))
+	case files > 0 && caps.NoCaption && text != "":
+		return precondition("%s cannot send a file and a text in one message: send the file first, then the text", core.Label(network))
+	}
+	return nil
 }
 
 // anyThreads tells if one of the networks of a team has threads. All the

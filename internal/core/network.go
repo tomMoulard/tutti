@@ -21,6 +21,9 @@ var Networks = []NetworkInfo{
 	{ID: "sms", Label: "SMS", CallLabel: "Phone", handoff: func(a string) string {
 		return "tel:" + url.PathEscape(a)
 	}},
+	{ID: "imessage", Label: "Apple Messages", CallLabel: "Phone", handoff: func(a string) string {
+		return "tel:" + url.PathEscape(a)
+	}},
 	{ID: "telegram", Label: "Telegram", CallLabel: "Telegram"},
 	{ID: "email", Label: "Email"},
 	{ID: "slack", Label: "Slack", CallLabel: "Slack", Work: true, handoff: func(a string) string {
@@ -29,6 +32,7 @@ var Networks = []NetworkInfo{
 	{ID: "teams", Label: "Teams", CallLabel: "Teams", Work: true, handoff: func(a string) string {
 		return "https://teams.microsoft.com/l/call/0/0?users=" + url.QueryEscape(a)
 	}},
+	{ID: "linkedin", Label: "LinkedIn"},
 }
 
 // FindNetwork returns the network with this ID.

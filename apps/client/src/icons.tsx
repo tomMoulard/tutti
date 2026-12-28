@@ -39,6 +39,15 @@ export const Email = icon(
     <Path d="M3.3 5.8L10 11l6.7-5.2" />
   </>,
 );
+export const IMessage = path(
+  "M10 3.8c4 0 7 2.4 7 5.6S14 15 10 15c-.8 0-1.6-.1-2.3-.3L4.4 16l.7-2.6C3.8 12.4 3 11 3 9.4c0-3.2 3-5.6 7-5.6z",
+);
+export const LinkedIn = icon(
+  <>
+    <Rect x={3} y={3} width={14} height={14} rx={2.4} />
+    <Path d="M6.7 9v4.6M6.7 6.5h.01M9.8 13.6V9M9.8 11c0-1.3.8-2 1.9-2s1.7.7 1.7 2v2.6" />
+  </>,
+);
 export const Slack = path("M8 3.5L6.5 16.5M13.5 3.5L12 16.5M4 7.5h13M3 12.5h13");
 export const Group = icon(
   <>

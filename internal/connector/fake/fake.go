@@ -109,6 +109,8 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 		"email":    {Files: true, Replies: true, Threads: true},
 		"slack":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true},
 		"teams":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true},
+		"imessage": {Files: true, OneFile: true, NoCaption: true},
+		"linkedin": {Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
 	}
 	var out []*Network
 	for _, n := range core.Networks {

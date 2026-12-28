@@ -1,0 +1,134 @@
+package connector
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+)
+
+// Form tells what a login needs. The client shows it, so a new network needs
+// no new screen.
+type Form struct {
+	// Help is one or two sentences before the fields.
+	Help string
+	// Warning tells about a danger for the account. It can be empty.
+	Warning string
+	// Links are pages where the user gets the values.
+	Links  []Link
+	Fields []Field
+	// Action is the text of the button, for example "Show the QR code".
+	Action string
+}
+
+// Link is a page to open in a browser.
+type Link struct{ Label, URL string }
+
+// Field is one value that the user enters.
+type Field struct {
+	Key, Label, Placeholder string
+	Secret, Optional        bool
+}
+
+// StepKind tells what the user must do now.
+type StepKind string
+
+// The steps of a login.
+const (
+	// StepScan shows Text as a QR code.
+	StepScan StepKind = "scan"
+	// StepOpen asks the user to open URL and to enter Text there.
+	StepOpen StepKind = "open"
+	// StepConfirm asks the user to confirm Text on the phone.
+	StepConfirm StepKind = "confirm"
+	// StepDone has the complete login.
+	StepDone StepKind = "done"
+)
+
+// Step is one step of a login.
+type Step struct {
+	Kind      StepKind
+	Text, URL string
+	// Login is the secret to store, and Address is the name of the account.
+	Login   json.RawMessage
+	Address string
+}
+
+// Driver logs in to one network.
+type Driver interface {
+	Network() string
+	Form() Form
+	// Start begins a login with the values of the form.
+	Start(ctx context.Context, values map[string]string) (*Pending, error)
+	// Open makes a connector from a stored login. The connector calls save when
+	// the login changes, for example after the network gives a new token.
+	Open(login json.RawMessage, save func(json.RawMessage) error) (Connector, error)
+}
+
+const loginLife = 10 * time.Minute
+
+// Pending is a login that waits for the user.
+type Pending struct {
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	step   Step
+	err    error
+	change chan struct{}
+}
+
+// Begin runs a login that needs more than one step. run calls show for each
+// step, and returns the last one.
+func Begin(run func(ctx context.Context, show func(Step)) (Step, error)) *Pending {
+	ctx, cancel := context.WithTimeout(context.Background(), loginLife)
+	p := &Pending{cancel: cancel, change: make(chan struct{})}
+	go func() {
+		defer cancel()
+		step, err := run(ctx, func(s Step) { p.set(s, nil) })
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = errors.New("the login took too long: start again")
+		}
+		p.set(step, err)
+	}()
+	return p
+}
+
+// Done returns a login that needs no more steps.
+func Done(login any, address string) (*Pending, error) {
+	text, err := json.Marshal(login)
+	p := &Pending{cancel: func() {}, change: make(chan struct{})}
+	p.set(Step{Kind: StepDone, Login: text, Address: address}, err)
+	return p, err
+}
+
+func (p *Pending) set(s Step, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.step, p.err = s, err
+	close(p.change)
+	p.change = make(chan struct{})
+}
+
+// Next returns the present step. If it is the same as last, Next waits for a
+// change until ctx ends, and then returns it again.
+func (p *Pending) Next(ctx context.Context, last Step) (Step, error) {
+	for {
+		p.mu.Lock()
+		step, err, change := p.step, p.err, p.change
+		p.mu.Unlock()
+		if err != nil || (step.Kind != "" && (step.Kind != last.Kind || step.Text != last.Text)) {
+			return step, err
+		}
+		select {
+		case <-change:
+		case <-ctx.Done():
+			if step.Kind == "" {
+				return step, errors.New("the network does not answer")
+			}
+			return step, nil
+		}
+	}
+}
+
+// Close stops the login.
+func (p *Pending) Close() { p.cancel() }

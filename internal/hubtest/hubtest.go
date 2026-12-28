@@ -34,6 +34,7 @@ type Env struct {
 	URL  string
 	// Contacts is the address book of the next start.
 	Contacts contacts.Reader
+	drivers  []connector.Driver
 	t        *testing.T
 	stop     func()
 }
@@ -52,10 +53,11 @@ func Start(t *testing.T) *Env {
 	return e
 }
 
-// StartReal starts a hub without networks, as for a new user.
-func StartReal(t *testing.T) *Env {
+// StartReal starts a hub without accounts, as for a new user. The drivers are
+// the networks that it can connect.
+func StartReal(t *testing.T, drivers ...connector.Driver) *Env {
 	t.Helper()
-	e := &Env{Pool: database(t), t: t}
+	e := &Env{Pool: database(t), drivers: drivers, t: t}
 	e.run(nil, nil)
 	return e
 }
@@ -102,7 +104,7 @@ func (e *Env) run(connectors []connector.Connector, service *hub.FakeService) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.New(ctx, hub.Config{Pool: e.Pool, Connectors: connectors, OwnerName: "Tom", Secrets: box, Contacts: e.Contacts})
+	h, err := hub.New(ctx, hub.Config{Pool: e.Pool, Connectors: connectors, Drivers: e.drivers, OwnerName: "Tom", Secrets: box, Contacts: e.Contacts})
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -38,8 +38,10 @@ type Config struct {
 	// Connectors are simulated networks. With them, the hub connects no real
 	// account, so that example data never mixes with real people.
 	Connectors []connector.Connector
-	OwnerName  string
-	Secrets    *secret.Box
+	// Drivers log in to the networks that have a form.
+	Drivers   []connector.Driver
+	OwnerName string
+	Secrets   *secret.Box
 	// Contacts reads the address book. It is nil when there is none.
 	Contacts contacts.Reader
 }
@@ -76,6 +78,9 @@ type Hub struct {
 	// telegram is a login that waits for its code.
 	telegramMu sync.Mutex
 	telegram   *telegram.Pending
+
+	drivers map[string]connector.Driver
+	logins  logins
 }
 
 var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
@@ -86,6 +91,10 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerName: cfg.OwnerName, secrets: cfg.Secrets,
 		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4),
+	}
+	h.drivers = map[string]connector.Driver{}
+	for _, d := range cfg.Drivers {
+		h.drivers[d.Network()] = d
 	}
 	if err := h.q.UpsertOwner(ctx, db.UpsertOwnerParams{ID: ownerID, Name: cfg.OwnerName}); err != nil {
 		return nil, err

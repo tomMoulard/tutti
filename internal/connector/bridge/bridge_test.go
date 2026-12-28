@@ -1,0 +1,241 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+	"github.com/tomMoulard/tutti/internal/connector/fake"
+)
+
+var caps = connector.Capabilities{Groups: true, Calls: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true}
+
+// example is the network of the test program.
+type example struct{}
+
+func (example) Network() string      { return "whatsapp" }
+func (example) Form() connector.Form { return connector.Form{} }
+
+func (example) Start(_ context.Context, values map[string]string) (*connector.Pending, error) {
+	switch values["phone"] {
+	case "":
+		return nil, fmt.Errorf("%w: the phone number is missing", connector.ErrLogin)
+	case "crash":
+		os.Exit(3)
+	case "now":
+		return connector.Done("secret", "+1")
+	}
+	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (connector.Step, error) {
+		for i := range 3 {
+			show(connector.Step{Kind: connector.StepScan, Text: fmt.Sprint("code ", i)})
+			select {
+			case <-time.After(100 * time.Millisecond):
+			case <-ctx.Done():
+				return connector.Step{}, ctx.Err()
+			}
+		}
+		return connector.Step{Kind: connector.StepDone, Login: json.RawMessage(`"secret"`), Address: values["phone"]}, nil
+	}), nil
+}
+
+func (example) Open(login json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {
+	n := fake.New("whatsapp", caps, &fake.Log{}, time.Millisecond)
+	switch string(login) {
+	case `"secret"`:
+		return n, nil
+	case `"old"`:
+		return saver{n, save}, nil
+	}
+	return nil, fmt.Errorf("%w: log in again", connector.ErrLogin)
+}
+
+// saver gets a new token when it starts.
+type saver struct {
+	connector.Connector
+	save func(json.RawMessage) error
+}
+
+func (s saver) Run(context.Context, connector.Sink) error {
+	if err := s.save(json.RawMessage(`"new"`)); err != nil {
+		return err
+	}
+	return errors.New("the end")
+}
+
+// The test program is also the bridge program.
+func TestMain(m *testing.M) {
+	if os.Getenv(DataVariable) != "" {
+		if err := Serve(context.Background(), example{}, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func driver(t *testing.T) Driver {
+	t.Helper()
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Driver{Name: "whatsapp", Capabilities: caps, Program: program, Data: t.TempDir()}
+}
+
+func open(t *testing.T, d Driver, login string, save func(json.RawMessage) error) connector.Connector {
+	t.Helper()
+	c, err := d.Open(json.RawMessage(login), save)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestContract(t *testing.T) {
+	t.Parallel()
+	contracttest.Run(t, open(t, driver(t), `"secret"`, nil), "+33600000001")
+}
+
+func TestContractWithoutCapabilities(t *testing.T) {
+	t.Parallel()
+	d := driver(t)
+	d.Capabilities = connector.Capabilities{Files: true, Replies: true}
+	c := open(t, d, `"secret"`, nil)
+	contracttest.Run(t, c, "+33600000001")
+	for _, err := range []error{c.AnswerCall(t.Context(), "x"), c.EndCall(t.Context(), "x")} {
+		if !errors.Is(err, connector.ErrUnsupported) {
+			t.Errorf("error = %v", err)
+		}
+	}
+}
+
+func TestLoginSteps(t *testing.T) {
+	t.Parallel()
+	p, err := driver(t).Start(t.Context(), map[string]string{"phone": "+33"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	var step connector.Step
+	var seen []string
+	for step.Kind != connector.StepDone {
+		if step, err = p.Next(t.Context(), step); err != nil {
+			t.Fatal(err)
+		}
+		seen = append(seen, step.Text)
+	}
+	if step.Address != "+33" || string(step.Login) != `"secret"` || seen[0] != "code 0" {
+		t.Errorf("step = %+v after %v", step, seen)
+	}
+	short, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if again, err := p.Next(short, step); err != nil || again.Kind != connector.StepDone {
+		t.Errorf("the same step = %+v, %v", again, err)
+	}
+}
+
+func TestLoginProblems(t *testing.T) {
+	t.Parallel()
+	for phone, want := range map[string]string{"": "the phone number is missing", "crash": "stopped", "now": ""} {
+		p, err := driver(t).Start(t.Context(), map[string]string{"phone": phone})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = p.Next(t.Context(), connector.Step{})
+		if (want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: error = %v", phone, err)
+		}
+		if phone == "" && !errors.Is(err, connector.ErrLogin) {
+			t.Errorf("the error lost its kind: %v", err)
+		}
+	}
+}
+
+func TestSaveAndRefusedLogin(t *testing.T) {
+	t.Parallel()
+	saved := ""
+	c := open(t, driver(t), `"old"`, func(l json.RawMessage) error { saved = string(l); return nil })
+	nothing := func(context.Context, connector.Event) error { return nil }
+	if err := c.Run(t.Context(), nothing); err == nil || !strings.Contains(err.Error(), "the end") || saved != `"new"` {
+		t.Errorf("error = %v, saved %s", err, saved)
+	}
+	// The next start uses the new login. The network refuses it.
+	if err := c.Run(t.Context(), nothing); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("error = %v", err)
+	}
+	short, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if _, err := c.OpenDirect(short, "+33"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a call without a program = %v", err)
+	}
+}
+
+func TestMissingProgram(t *testing.T) {
+	t.Parallel()
+	d := driver(t)
+	if !d.Installed() || d.Network() != "whatsapp" || d.Form().Action != "" {
+		t.Errorf("driver = %+v", d)
+	}
+	d.Program += "-nothing"
+	if d.Installed() {
+		t.Error("a missing program is installed")
+	}
+	if err := open(t, d, `"secret"`, nil).Run(t.Context(), nil); err == nil {
+		t.Error("a missing program runs")
+	}
+}
+
+func TestProtocolProblems(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := &server{driver: example{}}
+	var out strings.Builder
+	s.peer = newPeer(&out, s.handle)
+	if _, err := s.handle(ctx, "send", nil); err == nil {
+		t.Error("a call without a login works")
+	}
+	if _, err := s.handle(ctx, "open", json.RawMessage(`"secret"`)); err != nil {
+		t.Fatal(err)
+	}
+	for method, data := range map[string]string{"nothing": "1", "send": "[", "login": "3"} {
+		if _, err := s.handle(ctx, method, json.RawMessage(data)); err == nil {
+			t.Errorf("%s %s works", method, data)
+		}
+	}
+	if err := s.peer.read(ctx, strings.NewReader("no json\n")); err == nil {
+		t.Error("a wrong line works")
+	}
+	if err := s.peer.call(ctx, "x", nil, nil); !errors.Is(err, errClosed) {
+		t.Errorf("a call after the end = %v", err)
+	}
+	if _, err := decodeEvent(message{Type: "Nothing"}); err == nil {
+		t.Error("an unknown event works")
+	}
+	if _, err := decodeEvent(message{Type: "Typing", Data: json.RawMessage("[")}); err == nil {
+		t.Error("a wrong event works")
+	}
+}
+
+func TestKnown(t *testing.T) {
+	t.Parallel()
+	programs, data := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(programs, "sms"), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got := Known(programs, data)
+	if len(got) != 1 || got[0].Network() != "sms" || got[0].Form().Action == "" || got[0].(Driver).Data != filepath.Join(data, "sms") {
+		t.Errorf("known = %+v", got)
+	}
+	if !Capabilities("whatsapp").Replies || Capabilities("email").Files {
+		t.Error("wrong capabilities")
+	}
+}

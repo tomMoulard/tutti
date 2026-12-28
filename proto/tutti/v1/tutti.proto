@@ -325,6 +325,8 @@ message Account {
   string address = 4;
   string error = 5;
   bool simulated = 6;
+  // Empty for a network with its own login message.
+  LoginForm login_form = 7;
 }
 
 message ListAccountsRequest {}
@@ -358,16 +360,55 @@ message ConnectAccountRequest {
   oneof login {
     EmailLogin email = 1;
     TelegramLogin telegram = 2;
+    FormLogin form = 3;
   }
+}
+// The login of a network that has a login_form.
+message FormLogin {
+  string network = 1;
+  // The values of the fields, by key.
+  map<string, string> values = 2;
+  // True asks for the next step of the login that is in progress. The answer
+  // comes when the step changes, or after some seconds.
+  bool wait = 3;
+}
+message LoginForm {
+  message Link {
+    string label = 1;
+    string url = 2;
+  }
+  message Field {
+    string key = 1;
+    string label = 2;
+    string placeholder = 3;
+    bool secret = 4;
+    bool optional = 5;
+  }
+  string help = 1;
+  // A danger for the account of the user. It can be empty.
+  string warning = 2;
+  repeated Link links = 3;
+  repeated Field fields = 4;
+  string action = 5;
 }
 enum LoginStep {
   // The login is complete.
   LOGIN_STEP_UNSPECIFIED = 0;
   LOGIN_STEP_CODE = 1;
   LOGIN_STEP_PASSWORD = 2;
+  // Scan the QR code with the phone.
+  LOGIN_STEP_SCAN = 3;
+  // Open the page, and enter the text there.
+  LOGIN_STEP_OPEN = 4;
+  // Confirm the text on the phone.
+  LOGIN_STEP_CONFIRM = 5;
 }
 message ConnectAccountResponse {
   LoginStep next = 1;
+  string text = 2;
+  string url = 3;
+  // The QR code as a PNG picture.
+  bytes qr_code = 4;
 }
 
 message DisconnectAccountRequest {

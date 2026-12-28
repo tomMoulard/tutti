@@ -653,6 +653,22 @@ func (q *Queries) PickIdentity(ctx context.Context, arg PickIdentityParams) (Ide
 	return i, err
 }
 
+const replaceAccountLogin = `-- name: ReplaceAccountLogin :exec
+UPDATE account SET login = $1 WHERE owner_id = $2 AND network = $3 AND login IS NOT NULL
+`
+
+type ReplaceAccountLoginParams struct {
+	Login   []byte
+	OwnerID string
+	Network string
+}
+
+// It never adds a login that the owner deleted.
+func (q *Queries) ReplaceAccountLogin(ctx context.Context, arg ReplaceAccountLoginParams) error {
+	_, err := q.db.Exec(ctx, replaceAccountLogin, arg.Login, arg.OwnerID, arg.Network)
+	return err
+}
+
 const resolvePerson = `-- name: ResolvePerson :one
 WITH RECURSIVE chain AS (
     SELECT p.id, p.merged_into FROM person p WHERE p.owner_id = $1 AND p.id = $2

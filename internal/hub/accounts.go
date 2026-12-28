@@ -226,6 +226,14 @@ func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
 		err := json.Unmarshal([]byte(text), &login)
 		return telegram.New(login), login.Phone, err
 	}
+	if d := h.drivers[row.Network]; d != nil {
+		var saved formLogin
+		if err := json.Unmarshal([]byte(text), &saved); err != nil {
+			return nil, "", err
+		}
+		c, err := d.Open(saved.Login, h.keepLogin(row.Network, saved.Address))
+		return c, saved.Address, err
+	}
 	return nil, "", errors.New("this version cannot connect the network")
 }
 
@@ -249,7 +257,9 @@ func (h *Hub) ListAccounts(context.Context, *tuttiv1.ListAccountsRequest) (*tutt
 	res := &tuttiv1.ListAccountsResponse{}
 	for _, n := range core.Networks {
 		a := &tuttiv1.Account{Network: n.ID, Label: n.Label, State: tuttiv1.AccountState_ACCOUNT_STATE_UNAVAILABLE}
-		if n.ID == "email" || n.ID == "telegram" {
+		if d := h.drivers[n.ID]; d != nil {
+			a.State, a.LoginForm = tuttiv1.AccountState_ACCOUNT_STATE_DISCONNECTED, protoForm(d.Form())
+		} else if n.ID == "email" || n.ID == "telegram" {
 			a.State = tuttiv1.AccountState_ACCOUNT_STATE_DISCONNECTED
 		}
 		if x := h.links.all[n.ID]; x != nil {
@@ -265,13 +275,15 @@ func (h *Hub) ConnectAccount(ctx context.Context, r *tuttiv1.ConnectAccountReque
 	if h.simulated {
 		return nil, precondition("this hub uses simulated networks: start Tutti with \"make run\" to connect a real account")
 	}
-	var next tuttiv1.LoginStep
+	res := &tuttiv1.ConnectAccountResponse{}
 	var err error
 	switch {
 	case r.GetEmail() != nil:
 		err = h.connectEmail(ctx, r.GetEmail())
 	case r.GetTelegram() != nil:
-		next, err = h.connectTelegram(ctx, r.GetTelegram())
+		res.Next, err = h.connectTelegram(ctx, r.GetTelegram())
+	case r.GetForm() != nil:
+		res, err = h.connectForm(ctx, r.GetForm())
 	default:
 		return nil, invalid("the login is missing")
 	}
@@ -283,7 +295,7 @@ func (h *Hub) ConnectAccount(ctx context.Context, r *tuttiv1.ConnectAccountReque
 		}
 		err = connect.NewError(code, err)
 	}
-	return &tuttiv1.ConnectAccountResponse{Next: next}, err
+	return res, err
 }
 
 func (h *Hub) connectEmail(ctx context.Context, in *tuttiv1.EmailLogin) error {
@@ -352,6 +364,7 @@ func (h *Hub) DisconnectAccount(ctx context.Context, r *tuttiv1.DisconnectAccoun
 	if _, ok := core.FindNetwork(r.Network); !ok {
 		return nil, invalid("unknown network %q", r.Network)
 	}
+	h.logins.set(r.Network, nil)
 	h.links.change.Lock()
 	defer h.links.change.Unlock()
 	if err := h.q.SetAccountLogin(ctx, db.SetAccountLoginParams{OwnerID: ownerID, Network: r.Network}); err != nil {

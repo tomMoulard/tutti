@@ -1,8 +1,16 @@
-import { useState } from "react";
-import { Linking, View } from "react-native";
+import { base64Encode } from "@bufbuild/protobuf/wire";
+import { useEffect, useRef, useState } from "react";
+import { Image, Linking, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
-import { type Account, AccountState, ChangeKind, LoginStep } from "./gen/tutti/v1/tutti_pb";
+import {
+  type Account,
+  AccountState,
+  ChangeKind,
+  type ConnectAccountResponse,
+  type LoginForm,
+  LoginStep,
+} from "./gen/tutti/v1/tutti_pb";
 import { Button, Card, ErrorText, Field, Net, Row, Section, T } from "./ui";
 
 /** The login of each network. */
@@ -96,6 +104,9 @@ function AccountRow(props: { account: Account }) {
       </View>
       <ErrorText text={error || a.error} />
       {form && a.network === "telegram" && <TelegramForm onClose={() => setForm(false)} />}
+      {form && a.loginForm && (
+        <NetworkForm network={a.network} label={a.label} form={a.loginForm} onClose={() => setForm(false)} />
+      )}
       {form && a.network === "email" && <EmailForm address={a.address} onClose={() => setForm(false)} />}
     </View>
   );
@@ -192,6 +203,113 @@ function EmailForm(props: { address: string; onClose: () => void }) {
         {!servers && <Button kind="quiet" label="Enter the servers" onPress={() => setServers(true)} />}
       </Row>
       <ErrorText text={error} />
+    </View>
+  );
+}
+
+/** The login of a network that describes its own form. */
+function NetworkForm(props: { network: string; label: string; form: LoginForm; onClose: () => void }) {
+  const { form, network, onClose } = props;
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [step, setStep] = useState<ConnectAccountResponse>();
+  const { run, error, busy } = useAction();
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  // The login needs the phone or a browser, so this waits for each next step.
+  const connect = () =>
+    void run(async () => {
+      let wait = false;
+      while (open.current) {
+        const next = await api.connectAccount({ login: { case: "form", value: { network, values, wait } } });
+        if (next.next === LoginStep.UNSPECIFIED) {
+          onClose();
+          return;
+        }
+        setStep(next);
+        wait = true;
+      }
+    }).then((ok) => ok || setStep(undefined));
+  const ready = form.fields.every((f) => f.optional || values[f.key]?.trim());
+  return (
+    <View style={{ gap: 12 }}>
+      {step ? (
+        <StepView step={step} label={props.label} />
+      ) : (
+        <>
+          <T size={14}>{form.help}</T>
+          {form.warning !== "" && (
+            <T size={14} weight="medium">
+              {form.warning}
+            </T>
+          )}
+          {form.links.length > 0 && (
+            <Row>
+              {form.links.map((l) => (
+                <Button key={l.url} label={l.label} onPress={() => void Linking.openURL(l.url)} />
+              ))}
+            </Row>
+          )}
+          {form.fields.map((f) => (
+            <Field
+              key={f.key}
+              label={f.label}
+              placeholder={f.placeholder}
+              autoCapitalize="none"
+              secureTextEntry={f.secret}
+              value={values[f.key] ?? ""}
+              onChangeText={(x) => setValues({ ...values, [f.key]: x })}
+            />
+          ))}
+        </>
+      )}
+      <Row>
+        {!step && (
+          <Button
+            kind="solid"
+            label={busy ? "Please wait" : form.action}
+            disabled={busy || !ready}
+            onPress={connect}
+          />
+        )}
+        <Button kind="quiet" label="Cancel" onPress={onClose} />
+      </Row>
+      <ErrorText text={error} />
+    </View>
+  );
+}
+
+function StepView(props: { step: ConnectAccountResponse; label: string }) {
+  const { step, label } = props;
+  if (step.next === LoginStep.SCAN) {
+    return (
+      <View style={{ gap: 12, alignItems: "flex-start" }}>
+        <T>Scan this code with {label} on your phone. The code changes after some seconds.</T>
+        <Image
+          aria-label="QR code"
+          source={{ uri: `data:image/png;base64,${base64Encode(step.qrCode)}` }}
+          style={{ width: 280, height: 280, borderRadius: 12 }}
+        />
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 12, alignItems: "flex-start" }}>
+      <T>
+        {step.next === LoginStep.OPEN
+          ? "Open the page, enter this code, and log in there. Tutti continues after it."
+          : "Confirm this on your phone:"}
+      </T>
+      <T size={26} weight="semibold" style={{ userSelect: "text" }}>
+        {step.text}
+      </T>
+      {step.url !== "" && (
+        <Button kind="solid" label="Open the page" onPress={() => void Linking.openURL(step.url)} />
+      )}
     </View>
   );
 }

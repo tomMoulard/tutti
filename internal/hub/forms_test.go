@@ -1,0 +1,146 @@
+package hub_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/fake"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+// scanDriver is a network that shows a code, and then needs a confirmation.
+type scanDriver struct {
+	mu     sync.Mutex
+	opened []string
+	save   func(json.RawMessage) error
+	next   chan error
+}
+
+func (*scanDriver) Network() string { return "slack" }
+
+func (*scanDriver) Form() connector.Form {
+	return connector.Form{
+		Help: "help", Warning: "warning", Action: "Go", Links: []connector.Link{{Label: "page", URL: "https://example.com"}},
+		Fields: []connector.Field{{Key: "token", Label: "Token", Secret: true}, {Key: "team", Label: "Team", Optional: true}},
+	}
+}
+
+func (d *scanDriver) Start(_ context.Context, values map[string]string) (*connector.Pending, error) {
+	if values["token"] == "wrong" {
+		return nil, errors.New("the token is wrong")
+	}
+	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (connector.Step, error) {
+		for _, s := range []connector.Step{{Kind: connector.StepScan, Text: "code"}, {Kind: connector.StepOpen, Text: "ABC", URL: "https://example.com/device"}} {
+			show(s)
+			select {
+			case err := <-d.next:
+				if err != nil {
+					return connector.Step{}, err
+				}
+			case <-ctx.Done():
+				return connector.Step{}, ctx.Err()
+			}
+		}
+		return connector.Step{Kind: connector.StepDone, Login: json.RawMessage(`"first"`), Address: "tom"}, nil
+	}), nil
+}
+
+func (d *scanDriver) Open(login json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.opened, d.save = append(d.opened, string(login)), save
+	nets, _ := fake.Defaults(time.Millisecond)
+	for _, n := range nets {
+		if n.Network() == "slack" {
+			return n, nil
+		}
+	}
+	return nil, errors.New("no network")
+}
+
+func (d *scanDriver) all() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return strings.Join(d.opened, " ")
+}
+
+func TestFormLogin(t *testing.T) {
+	d := &scanDriver{next: make(chan error, 1)}
+	e := StartReal(t, d)
+	account := func() *v1.Account {
+		for _, a := range Must(e.ListAccounts(t.Context(), &v1.ListAccountsRequest{}))(t).Accounts {
+			if a.Network == "slack" {
+				return a
+			}
+		}
+		t.Fatal("no account")
+		return nil
+	}
+	do := func(token string, wait bool) (*v1.ConnectAccountResponse, error) {
+		return e.ConnectAccount(t.Context(), &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Form{
+			Form: &v1.FormLogin{Network: "slack", Values: map[string]string{"token": token}, Wait: wait},
+		}})
+	}
+	f := account().LoginForm
+	if f.GetHelp() != "help" || f.Warning != "warning" || f.Action != "Go" || len(f.Links) != 1 || len(f.Fields) != 2 || !f.Fields[0].Secret || !f.Fields[1].Optional {
+		t.Errorf("form = %v", f)
+	}
+	for name, token := range map[string]string{"an empty value": " ", "a wrong value": "wrong"} {
+		if _, err := do(token, false); err == nil {
+			t.Errorf("%s works", name)
+		}
+	}
+	if _, err := do("", true); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("a wait without a login = %v", err)
+	}
+	if _, err := e.ConnectAccount(t.Context(), &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Form{Form: &v1.FormLogin{Network: "linkedin"}}}); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("a network without a driver = %v", err)
+	}
+
+	step := Must(do("good", false))(t)
+	if step.Next != v1.LoginStep_LOGIN_STEP_SCAN || !strings.HasPrefix(string(step.QrCode), "\x89PNG") || step.Text != "" {
+		t.Fatalf("first step = %v", step)
+	}
+	d.next <- errors.New("the phone refused")
+	if _, err := do("", true); err == nil || !strings.Contains(err.Error(), "the phone refused") {
+		t.Errorf("a refused login = %v", err)
+	}
+
+	Must(do("good", false))(t)
+	d.next <- nil
+	if step = Must(do("", true))(t); step.Next != v1.LoginStep_LOGIN_STEP_OPEN || step.Text != "ABC" || step.Url == "" {
+		t.Fatalf("second step = %v", step)
+	}
+	d.next <- nil
+	if step = Must(do("", true))(t); step.Next != v1.LoginStep_LOGIN_STEP_UNSPECIFIED {
+		t.Fatalf("last step = %v", step)
+	}
+	e.Eventually("the account is connected", func() bool { return account().State == v1.AccountState_ACCOUNT_STATE_CONNECTED })
+	if a := account(); a.Address != "tom" {
+		t.Errorf("account = %v", a)
+	}
+
+	// The network changes the login, and the next start uses the new one.
+	d.mu.Lock()
+	save := d.save
+	d.mu.Unlock()
+	if err := save(json.RawMessage(`"second"`)); err != nil {
+		t.Fatal(err)
+	}
+	e.Restart()
+	e.Eventually("the account connects again", func() bool { return account().State == v1.AccountState_ACCOUNT_STATE_CONNECTED })
+	if got := d.all(); got != `"first" "second"` {
+		t.Errorf("logins = %s", got)
+	}
+	Must(e.DisconnectAccount(t.Context(), &v1.DisconnectAccountRequest{Network: "slack"}))(t)
+	e.Eventually("the account is not connected", func() bool { return account().State == v1.AccountState_ACCOUNT_STATE_DISCONNECTED })
+}

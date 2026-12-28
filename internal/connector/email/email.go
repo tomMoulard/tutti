@@ -397,7 +397,7 @@ func (c *Connector) readBatch(ctx context.Context, client *imapclient.Client, f 
 			event.Sender = &e.from
 		}
 		c.remember(conv.ID, e.thread())
-		if err := deliver(ctx, sink, event); err != nil {
+		if err := connector.Deliver(ctx, sink, event); err != nil {
 			return err
 		}
 	}
@@ -506,16 +506,4 @@ func readBody(client *imapclient.Client, m *imapclient.FetchMessageBuffer, e env
 		}
 	}
 	return body(e, plain, htmlText, len(p.files) > 0), nil
-}
-
-// deliver repeats the event until the hub accepts it.
-func deliver(ctx context.Context, sink connector.Sink, e connector.Event) error {
-	for wait := 50 * time.Millisecond; sink(ctx, e) != nil; wait = min(2*wait, 10*time.Second) {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
-	return nil
 }

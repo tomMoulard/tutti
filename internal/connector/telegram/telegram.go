@@ -516,7 +516,7 @@ func (c *Connector) read(ctx context.Context, sink connector.Sink, conv string, 
 	if id == 0 {
 		return nil
 	}
-	return deliver(ctx, sink, connector.MessagesRead{ConversationID: conv, ExternalID: strconv.Itoa(id), ByOwner: byOwner, At: time.Now()})
+	return connector.Deliver(ctx, sink, connector.MessagesRead{ConversationID: conv, ExternalID: strconv.Itoa(id), ByOwner: byOwner, At: time.Now()})
 }
 
 // MarkRead implements connector.Connector. Telegram also marks the messages as
@@ -787,7 +787,7 @@ func (c *Connector) readHistory(ctx context.Context, api *tg.Client, sink connec
 				continue
 			}
 			e.Seen = m.ID <= d.ReadInboxMaxID
-			if err := deliver(ctx, sink, e); err != nil {
+			if err := connector.Deliver(ctx, sink, e); err != nil {
 				return err
 			}
 			if r, ok := m.GetReactions(); ok {
@@ -840,7 +840,7 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 		if !ok {
 			return nil
 		}
-		return deliver(ctx, sink, event)
+		return connector.Deliver(ctx, sink, event)
 	}
 	edit := func(ctx context.Context, e tg.Entities, m tg.MessageClass) error {
 		entities(e)
@@ -848,7 +848,7 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 		if !ok || message.EditHide {
 			return nil // Only a reaction or a counter changed.
 		}
-		return deliver(ctx, sink, connector.MessageEdited{
+		return connector.Deliver(ctx, sink, connector.MessageEdited{
 			ConversationID: conversationID(message.PeerID), ExternalID: strconv.Itoa(message.ID),
 			Body: message.Message, At: time.Unix(int64(message.EditDate), 0),
 		})
@@ -864,7 +864,7 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 			if place == "" {
 				continue
 			}
-			err := deliver(ctx, sink, connector.MessageDeleted{ConversationID: place, ExternalID: strconv.Itoa(id), At: time.Now()})
+			err := connector.Deliver(ctx, sink, connector.MessageDeleted{ConversationID: place, ExternalID: strconv.Itoa(id), At: time.Now()})
 			if err != nil {
 				return err
 			}
@@ -964,7 +964,7 @@ func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string,
 	for k, e := range now {
 		keys = append(keys, k)
 		if !slices.Contains(before, k) {
-			if err := deliver(ctx, sink, e); err != nil {
+			if err := connector.Deliver(ctx, sink, e); err != nil {
 				return err
 			}
 		}
@@ -977,24 +977,12 @@ func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string,
 		if address, emoji, ok := strings.Cut(k, " "); ok {
 			e.From, e.Emoji = &connector.Contact{Address: address}, emoji
 		}
-		if err := deliver(ctx, sink, e); err != nil {
+		if err := connector.Deliver(ctx, sink, e); err != nil {
 			return err
 		}
 	}
 	c.mu.Lock()
 	c.reactions[key] = keys
 	c.mu.Unlock()
-	return nil
-}
-
-// deliver repeats the event until the hub accepts it.
-func deliver(ctx context.Context, sink connector.Sink, e connector.Event) error {
-	for wait := 50 * time.Millisecond; sink(ctx, e) != nil; wait = min(2*wait, 10*time.Second) {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
 	return nil
 }

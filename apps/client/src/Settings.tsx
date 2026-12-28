@@ -98,7 +98,7 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     id: "networks",
     title: "Networks",
     text: "The accounts that you connect",
-    words: "login account email whatsapp sms slack telegram teams disconnect",
+    words: "login account email whatsapp sms imessage slack telegram teams linkedin disconnect",
     icon: Chats,
   },
   {
