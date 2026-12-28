@@ -1,158 +1,206 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
-import {
-  ChangeKind,
-  type Chat,
-  type Network,
-  type PreviewTeamResponse,
-  TeamMode,
-} from "./gen/tutti/v1/tutti_pb";
-import { Check } from "./icons";
+import { ChangeKind, type Chat, type Network, TeamMode } from "./gen/tutti/v1/tutti_pb";
+import { Search } from "./icons";
 import { useTheme } from "./theme";
-import { Avatar, Button, Card, Chip, ErrorText, Field, Glyph, ListRow, Row, Section, Sheet, T } from "./ui";
+import {
+  Avatar,
+  Button,
+  Card,
+  CheckBox,
+  Column,
+  ErrorText,
+  Field,
+  Header,
+  ListRow,
+  Net,
+  Page,
+  Row,
+  Section,
+  Select,
+  T,
+} from "./ui";
 
-export function NewTeamSheet(props: {
+type PersonChat = Chat & { target: { case: "personId"; value: string } };
+
+export function NewTeamPage(props: {
   networks: Network[];
-  onClose: () => void;
+  onBack: () => void;
   onCreated: (teamId: string) => void;
 }) {
   const t = useTheme();
   const { data } = useLive("chats", [ChangeKind.DIRECTORY], () => api.listChats({}));
   const [name, setName] = useState("");
+  const [search, setSearch] = useState("");
+  // A long list pushes the preview off the screen of a phone.
+  const [all, setAll] = useState(false);
   // The key is a person ID. The value is a network, or empty for automatic.
   const [members, setMembers] = useState<Record<string, string>>({});
-  const [preview, setPreview] = useState<PreviewTeamResponse>();
   const { run, error, busy } = useAction();
-  const people = (data?.chats ?? []).filter(
-    (c): c is Chat & { target: { case: "personId"; value: string } } => c.target.case === "personId",
-  );
+  const people = (data?.chats ?? []).filter((c): c is PersonChat => c.target.case === "personId");
+  const text = search.trim().toLowerCase();
+  const shown = people.filter((c) => c.target.value in members || c.title.toLowerCase().includes(text));
   const input = {
     name,
     members: Object.entries(members).map(([personId, network]) => ({ personId, network })),
   };
-  const change = (next: Record<string, string>) => {
-    setMembers(next);
-    setPreview(undefined); // The preview must always show the real result.
-  };
+  const complete = name.trim() !== "" && input.members.length > 1;
+  // The key has all the input, so the preview always shows the real result.
+  const { data: preview, error: previewError } = useLive(
+    JSON.stringify(input),
+    [ChangeKind.DIRECTORY],
+    async () => (complete ? api.previewTeam(input) : undefined),
+  );
+  const relay = preview?.mode === TeamMode.RELAY;
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
+  const create = () =>
+    void run(async () => {
+      const r = await api.createTeam({ ...input, acceptRelay: relay });
+      if (r.team) props.onCreated(r.team.id);
+    });
   return (
-    <Sheet title="New team" onClose={props.onClose}>
-      <Card padded>
-        <Field
-          label="Team name"
-          value={name}
-          onChangeText={(v) => {
-            setName(v);
-            setPreview(undefined);
-          }}
-        />
-      </Card>
-      <Section title="Members">
-        <Card>
-          {people.map((c) => {
-            const id = c.target.value;
-            const selected = id in members;
-            const places = c.networks.map(label).join(", ");
-            return (
-              <View key={id}>
-                <ListRow
-                  left={<Avatar name={c.title} networks={c.networks} size={38} />}
-                  title={c.title}
-                  subtitle={places}
-                  hint={`Member ${c.title}, ${places}`}
-                  selected={selected}
-                  right={
-                    <View
-                      style={{
-                        width: 24,
-                        height: 24,
-                        borderRadius: 12,
-                        borderWidth: selected ? 0 : 2,
-                        borderColor: t.line,
-                        backgroundColor: selected ? t.ink : "transparent",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {selected && <Check size={15} color={t.onInk} strokeWidth={3} />}
-                    </View>
-                  }
-                  onPress={() => {
-                    const { [id]: _, ...rest } = members;
-                    change(selected ? rest : { ...members, [id]: "" });
-                  }}
-                />
-                {selected && c.networks.length > 1 && (
-                  <View style={{ paddingLeft: 64, paddingRight: 14, paddingBottom: 12 }}>
-                    <Row gap={6}>
-                      {["", ...c.networks].map((n) => (
-                        <Chip
-                          key={n}
-                          label={n ? label(n) : "Automatic"}
-                          hint={`Reach ${c.title} by ${n ? label(n) : "automatic choice"}`}
-                          network={n || undefined}
-                          selected={members[id] === n}
-                          onPress={() => change({ ...members, [id]: n })}
-                        />
-                      ))}
-                    </Row>
-                  </View>
-                )}
-              </View>
-            );
-          })}
-        </Card>
-      </Section>
-      {!preview && (
-        <Button
-          kind="solid"
-          label="Preview"
-          disabled={busy || !name.trim() || input.members.length < 2}
-          onPress={() => void run(async () => setPreview(await api.previewTeam(input)))}
-        />
-      )}
-      {preview && (
-        <Section title={preview.mode === TeamMode.RELAY ? "Relay between networks" : "One real group"}>
-          <T>
-            {preview.mode === TeamMode.RELAY
-              ? "The members do not share a network, so Tutti copies the messages between them."
-              : `Tutti creates a group on ${label(preview.members[0]?.network ?? "")}.`}
-          </T>
-          {preview.warnings.map((w) => (
-            <T key={w} bold>
-              {w}
-            </T>
-          ))}
-          {preview.notices.length > 0 && (
-            <Card>
-              {preview.notices.map((n) => (
-                <View key={`${n.network}${n.recipient}`} style={{ padding: 14, gap: 4 }}>
-                  <Row gap={6}>
-                    <Glyph network={n.network} />
-                    <T size={13} muted>
-                      {n.recipient} receives by {label(n.network)}:
-                    </T>
-                  </Row>
-                  <T size={14}>{n.body}</T>
-                </View>
-              ))}
-            </Card>
-          )}
-          <Button
-            kind="solid"
-            disabled={busy}
-            label={preview.mode === TeamMode.RELAY ? "Send these messages and start" : "Create group"}
-            onPress={() =>
-              void run(async () => {
-                const r = await api.createTeam({ ...input, acceptRelay: preview.mode === TeamMode.RELAY });
-                if (r.team) props.onCreated(r.team.id);
-              })
-            }
+    <View style={{ flex: 1 }}>
+      <Header title="New team" onBack={props.onBack} />
+      <Page>
+        <Column>
+          <Field
+            label="Team name"
+            placeholder="For example, Studio move"
+            value={name}
+            onChangeText={setName}
           />
-        </Section>
-      )}
-      <ErrorText text={error} />
-    </Sheet>
+          <Section title="People" note="Each person can stay on their own network.">
+            <Card>
+              <View style={{ padding: 12 }}>
+                <Field
+                  label="Find a person"
+                  hideLabel
+                  icon={Search}
+                  placeholder="Find a person"
+                  value={search}
+                  onChangeText={setSearch}
+                />
+              </View>
+              {(all || text ? shown : shown.filter((c, i) => i < 8 || c.target.value in members)).map((c) => {
+                const id = c.target.value;
+                const selected = id in members;
+                const places = c.networks.map(label).join(", ");
+                return (
+                  <View
+                    key={id}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      backgroundColor: selected ? t.soft : "transparent",
+                    }}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <ListRow
+                        left={
+                          <>
+                            <CheckBox on={selected} />
+                            <Avatar name={c.title} size={40} />
+                          </>
+                        }
+                        title={c.title}
+                        subtitle={places}
+                        hint={`Member ${c.title}, ${places}`}
+                        selected={selected}
+                        onPress={() => {
+                          const { [id]: _, ...rest } = members;
+                          setMembers(selected ? rest : { ...members, [id]: "" });
+                        }}
+                      />
+                    </View>
+                    {selected && c.networks.length > 1 && (
+                      <View style={{ paddingHorizontal: 12 }}>
+                        <Select
+                          label={`Network for ${c.title}`}
+                          value={members[id] ?? ""}
+                          onChange={(n) => setMembers({ ...members, [id]: n })}
+                          options={[
+                            { label: "Automatic", value: "" },
+                            ...c.networks.map((n) => ({ label: label(n), value: n, network: n })),
+                          ]}
+                        />
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+              {!all && !text && shown.length > 8 && (
+                <ListRow opens title={`Show all ${shown.length} people`} onPress={() => setAll(true)} />
+              )}
+            </Card>
+          </Section>
+        </Column>
+        <Column>
+          <Section
+            title="Preview"
+            note={
+              !preview
+                ? "Enter a name and select two people or more."
+                : relay
+                  ? "These people do not share a network, so Tutti copies the messages between them."
+                  : `Tutti creates a group on ${label(preview.members[0]?.network ?? "")}.`
+            }
+          >
+            {preview && (
+              <>
+                {preview.warnings.map((w) => (
+                  <View key={w} style={{ padding: 14, borderRadius: 16, backgroundColor: t.soft }}>
+                    <T weight="medium">{w}</T>
+                  </View>
+                ))}
+                <Card>
+                  {preview.members.map((m) => (
+                    <ListRow
+                      key={m.personId}
+                      left={<Net network={m.network} next />}
+                      title={m.name}
+                      subtitle={`By ${label(m.network)}`}
+                    />
+                  ))}
+                </Card>
+                {preview.notices.length > 0 && (
+                  <Section title="First message" note="Each person gets it when you start the team.">
+                    {preview.notices.map((n) => (
+                      <View key={`${n.network}${n.recipient}`} style={{ gap: 4 }}>
+                        <Row gap={7}>
+                          <Net network={n.network} next />
+                          <T size={13} muted>
+                            To {n.recipient} by {label(n.network)}
+                          </T>
+                        </Row>
+                        <View
+                          style={{
+                            borderRadius: 16,
+                            borderWidth: 1.5,
+                            borderColor: t.strong,
+                            paddingHorizontal: 14,
+                            paddingVertical: 10,
+                          }}
+                        >
+                          <T>{n.body}</T>
+                        </View>
+                      </View>
+                    ))}
+                  </Section>
+                )}
+                <Button
+                  wide
+                  kind="solid"
+                  disabled={busy}
+                  label={relay ? "Send these messages and start" : "Create group"}
+                  onPress={create}
+                />
+              </>
+            )}
+            <ErrorText text={error || previewError} />
+          </Section>
+        </Column>
+      </Page>
+    </View>
   );
 }

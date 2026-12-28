@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { Linking, ScrollView, View } from "react-native";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
 import { useActions } from "./actions";
 import { api, useAction, useLive } from "./api";
@@ -14,13 +14,26 @@ import {
   TeamMode,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Analyze, Archive, Back, Hide, More, Next, Person, Phone, Pin, Repeat, Tag } from "./icons";
+import { Analysis, Archive, Hide, type Icon, More, Person, Phone, Pin, Tag, Workflow } from "./icons";
 import { MessageList } from "./Messages";
-import { PersonSheet } from "./PersonSheet";
-import { toggleFlag } from "./prefs";
+import { PersonPage } from "./PersonPage";
+import { chatKey, toggleFlag } from "./prefs";
 import { useTheme } from "./theme";
-import { Avatar, Card, Chip, ErrorText, Glyph, IconButton, ListRow, Section, Sheet, T } from "./ui";
-import { WorkflowSheet } from "./Workflows";
+import {
+  Button,
+  Card,
+  Chip,
+  ErrorText,
+  Header,
+  IconButton,
+  ListRow,
+  Net,
+  type Press,
+  Row,
+  Sheet,
+  T,
+} from "./ui";
+import { WorkflowsPage } from "./Workflows";
 
 type Common = { networks: Network[]; chat?: Chat; onBack?: () => void };
 
@@ -28,90 +41,68 @@ function toggle(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 }
 
-function Header(props: {
-  title: string;
-  subtitle: string;
-  networks: string[];
-  group?: boolean;
-  onBack?: () => void;
-  /** The buttons on the right side. */
-  actions: ReactNode;
-  /** The filters. They have their own line. */
-  children?: ReactNode;
-}) {
-  const t = useTheme();
-  return (
-    <View style={{ backgroundColor: t.surface, borderBottomWidth: 1, borderColor: t.line }}>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          paddingLeft: props.onBack ? 4 : 16,
-          paddingRight: 12,
-          paddingVertical: 10,
-        }}
-      >
-        {props.onBack && <IconButton label="Back" icon={Back} onPress={props.onBack} />}
-        <Avatar name={props.title} networks={props.networks} size={42} group={props.group} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="bold" size={17} lines={1} heading>
-            {props.title}
-          </T>
-          <T size={13} muted lines={1}>
-            {props.subtitle}
-          </T>
-        </View>
-        {props.actions}
-      </View>
-      {props.children}
-    </View>
-  );
-}
-
 /** The filters scroll to the side, so that the header keeps its height. */
 function Filters(props: { children: ReactNode }) {
+  const t = useTheme();
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0 }}
-      contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingBottom: 10 }}
+      style={{ flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderColor: t.line }}
+      contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 8 }}
     >
-      <View role="group" aria-label="Show" style={{ flexDirection: "row", gap: 6 }}>
+      <View role="group" aria-label="Show" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         {props.children}
       </View>
     </ScrollView>
   );
 }
 
-/** Pin, archive, and hide. */
-function FlagRows(props: { chat?: Chat }) {
+function Problem(props: { text?: string }) {
+  return props.text ? (
+    <View style={{ paddingHorizontal: 28, paddingVertical: 10 }}>
+      <ErrorText text={props.text} />
+    </View>
+  ) : null;
+}
+
+/** Pin, archive, and hide, as three large buttons. */
+function FlagTiles(props: { chat?: Chat }) {
+  const t = useTheme();
   const { run, error } = useAction();
   const { chat } = props;
   if (!chat) return null;
   const f = chat.flags;
+  const tile = (Icon: Icon, label: string, flag: "pinned" | "archived" | "hidden") => (
+    <Pressable
+      role="button"
+      aria-label={label}
+      onPress={() => void run(() => toggleFlag(chat, flag))}
+      style={({ pressed, hovered }: Press) => ({
+        flex: 1,
+        minHeight: 72,
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+        borderRadius: 14,
+        backgroundColor: pressed ? t.pressed : hovered ? t.selected : t.soft,
+      })}
+    >
+      <Icon color={t.ink} />
+      <T size={13} weight="medium">
+        {label}
+      </T>
+    </Pressable>
+  );
   return (
-    <Section>
-      <Card>
-        <ListRow
-          icon={Pin}
-          title={f?.pinned ? "Unpin" : "Pin"}
-          onPress={() => void run(() => toggleFlag(chat, "pinned"))}
-        />
-        <ListRow
-          icon={Archive}
-          title={f?.archived ? "Unarchive" : "Archive"}
-          onPress={() => void run(() => toggleFlag(chat, "archived"))}
-        />
-        <ListRow
-          icon={Hide}
-          title={f?.hidden ? "Do not hide" : "Hide"}
-          onPress={() => void run(() => toggleFlag(chat, "hidden"))}
-        />
-      </Card>
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        {tile(Pin, f?.pinned ? "Unpin" : "Pin", "pinned")}
+        {tile(Archive, f?.archived ? "Unarchive" : "Archive", "archived")}
+        {tile(Hide, f?.hidden ? "Do not hide" : "Hide", "hidden")}
+      </View>
       <ErrorText text={error} />
-    </Section>
+    </View>
   );
 }
 
@@ -125,8 +116,6 @@ function flagActions(chat: Chat | undefined, run: (f: () => Promise<unknown>) =>
   ];
 }
 
-const next = <Next size={18} color="#8A919C" />;
-
 /** The hub returns a call that failed at once, with the reason. */
 async function startCall(personId: string, option: CallOption) {
   const { call } = await api.startCall({ personId, network: option.network });
@@ -138,7 +127,8 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
   const [networks, setNetworks] = useState<string[]>([]);
   const [topicId, setTopicId] = useState("");
   const [limit, setLimit] = useState(200);
-  const [sheet, setSheet] = useState<"call" | "more" | "analyze" | "person" | "workflows">();
+  const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
+  const [page, setPage] = useState<"person" | "workflows">();
   const filterKey = `${networks.join()}/${topicId}`;
   const { data, error } = useLive(
     `${personId}/${filterKey}/${limit}`,
@@ -149,76 +139,94 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const mine = props.networks.filter((n) => data?.person?.identities.some((i) => i.network === n.id));
   // The filter buttons stay on the screen while a filter loads.
-  const [known, setKnown] = useState(mine);
-  if (data && known.map((n) => n.id).join() !== mine.map((n) => n.id).join()) setKnown(mine);
+  const [known, setKnown] = useState({ networks: mine, person: data?.person });
+  if (data && data.person !== known.person) setKnown({ networks: mine, person: data.person });
   const [quote, setQuote] = useState<Quoted>();
   const clear = () => {
     setNetworks([]);
     setTopicId("");
   };
+  const openPage = (to: typeof page) => {
+    setSheet(undefined);
+    setPage(to);
+  };
   useActions([
     ...(data && data.callOptions.length > 0 ? [{ id: "call", run: () => setSheet("call") }] : []),
     { id: "more", run: () => setSheet("more") },
-    { id: "person", run: () => setSheet("person") },
+    { id: "person", run: () => openPage("person") },
     { id: "analyze", run: () => setSheet("analyze") },
-    { id: "workflows", run: () => setSheet("workflows") },
+    { id: "workflows", run: () => openPage("workflows") },
     ...(filterKey === "/" ? [] : [{ id: "clear-filters", run: clear }]),
-    ...(known.length > 1
-      ? known.map((n) => ({ id: `show:${n.id}`, run: () => setNetworks(toggle(networks, n.id)) }))
+    ...(known.networks.length > 1
+      ? known.networks.map((n) => ({
+          id: `show:${n.id}`,
+          run: () => setNetworks(toggle(networks, n.id)),
+        }))
       : []),
     ...flagActions(props.chat, run),
   ]);
+  const name = props.chat?.title ?? known.person?.name ?? "";
+  const address = (network: string) => {
+    const all = known.person?.identities.filter((i) => i.network === network) ?? [];
+    return all.length > 1 ? "The address with the latest message" : (all[0]?.address ?? "");
+  };
 
+  if (page === "person" && data) {
+    return (
+      <PersonPage chat={data} networks={props.networks} topics={topics} onBack={() => setPage(undefined)} />
+    );
+  }
+  if (page === "workflows") {
+    return <WorkflowsPage only={`personId/${personId}`} onBack={() => setPage(undefined)} />;
+  }
   return (
     <View style={{ flex: 1 }}>
       <Header
-        title={props.chat?.title ?? data?.person?.name ?? ""}
-        subtitle={known.map((n) => n.label).join(" and ")}
-        networks={known.map((n) => n.id)}
+        title={name}
         onBack={props.onBack}
-        actions={
-          <>
-            <IconButton
-              label="Call"
-              icon={Phone}
-              disabled={!data || data.callOptions.length === 0}
-              onPress={() => setSheet("call")}
-            />
-            <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
-          </>
+        onTitle={() => openPage("person")}
+        below={
+          <Row gap={4} wrap={false}>
+            {known.networks.map((n) => (
+              <Net key={n.id} network={n.id} />
+            ))}
+          </Row>
         }
       >
-        {(known.length > 1 || topics.length > 0) && (
-          <Filters>
-            {known.length > 1 &&
-              known.map((n) => (
-                <Chip
-                  key={n.id}
-                  label={n.label}
-                  hint={`Show only ${n.label}`}
-                  network={n.id}
-                  selected={networks.includes(n.id)}
-                  onPress={() => setNetworks(toggle(networks, n.id))}
-                />
-              ))}
-            {topics.map((x) => (
+        <IconButton
+          label="Call"
+          icon={Phone}
+          disabled={!data || data.callOptions.length === 0}
+          onPress={() => setSheet("call")}
+        />
+        <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
+      </Header>
+      {(known.networks.length > 1 || topics.length > 0) && (
+        <Filters>
+          {known.networks.length > 1 &&
+            known.networks.map((n) => (
               <Chip
-                key={x.id}
-                label={x.name}
-                hint={`Show only the topic ${x.name}`}
-                icon={Tag}
-                selected={topicId === x.id}
-                onPress={() => setTopicId(topicId === x.id ? "" : x.id)}
+                key={n.id}
+                label={n.label}
+                hint={`Show only ${n.label}`}
+                network={n.id}
+                selected={networks.includes(n.id)}
+                onPress={() => setNetworks(toggle(networks, n.id))}
               />
             ))}
-          </Filters>
-        )}
-        {(error ?? callError) && (
-          <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
-            <ErrorText text={error ?? callError} />
-          </View>
-        )}
-      </Header>
+          {topics.map((x) => (
+            <Chip
+              key={x.id}
+              label={x.name}
+              hint={`Show only the topic ${x.name}`}
+              icon={Tag}
+              selected={topicId === x.id}
+              onPress={() => setTopicId(topicId === x.id ? "" : x.id)}
+            />
+          ))}
+        </Filters>
+      )}
+      <Problem text={error ?? callError} />
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
@@ -233,50 +241,53 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
         )}
       </View>
       <Composer
-        targets={known.map((n) => ({ id: n.id, label: n.label, network: n.id }))}
+        draftKey={personId}
+        to={name}
+        targets={known.networks.map((n) => ({
+          id: n.id,
+          label: n.label,
+          network: n.id,
+          detail: address(n.id),
+        }))}
         defaultTarget={data?.defaultNetwork}
         filterKey={filterKey}
         quote={quote}
         onSend={({ target, ...m }) => api.sendMessage({ personId, network: target, topicId, ...m })}
       />
       {sheet === "call" && data && (
-        <Sheet title="Call with" onClose={() => setSheet(undefined)}>
+        <Sheet title={`Call ${name}`} onClose={() => setSheet(undefined)}>
           <Card>
-            {data.callOptions.map((o) => (
+            {data.callOptions.map((o, i) => (
               <ListRow
                 key={o.network}
-                left={<Glyph network={o.network} size={20} />}
+                // The phone uses the address of the SMS network.
+                left={<Net network={o.label === "Phone" ? "phone" : o.network} />}
                 title={o.label}
-                hint={`Call with ${o.label}`}
-                subtitle={o.inApp ? "Call inside Tutti" : `The call continues in ${o.label}`}
-                right={next}
-                onPress={() => {
-                  setSheet(undefined);
-                  void run(() => (o.inApp ? startCall(personId, o) : Linking.openURL(o.handoffUrl)));
-                }}
+                subtitle={o.inApp ? "In Tutti" : `The call continues in ${o.label}`}
+                right={
+                  <Button
+                    label="Call"
+                    kind={i === 0 ? "solid" : "soft"}
+                    hint={`Call with ${o.label}`}
+                    onPress={() => {
+                      setSheet(undefined);
+                      void run(() => (o.inApp ? startCall(personId, o) : Linking.openURL(o.handoffUrl)));
+                    }}
+                  />
+                }
               />
             ))}
           </Card>
         </Sheet>
       )}
       {sheet === "more" && (
-        <Sheet title="Chat options" onClose={() => setSheet(undefined)}>
+        <Sheet title={name} onClose={() => setSheet(undefined)}>
+          <FlagTiles chat={props.chat} />
           <Card>
-            <ListRow
-              icon={Analyze}
-              title="Analyze with AI"
-              right={next}
-              onPress={() => setSheet("analyze")}
-            />
-            <ListRow icon={Repeat} title="Workflows" right={next} onPress={() => setSheet("workflows")} />
-            <ListRow
-              icon={Person}
-              title="Person and topics"
-              right={next}
-              onPress={() => setSheet("person")}
-            />
+            <ListRow opens icon={Person} title="Person and topics" onPress={() => openPage("person")} />
+            <ListRow opens icon={Analysis} title="Analyze with AI" onPress={() => setSheet("analyze")} />
+            <ListRow opens icon={Workflow} title="Workflows" onPress={() => openPage("workflows")} />
           </Card>
-          <FlagRows chat={props.chat} />
         </Sheet>
       )}
       {sheet === "analyze" && (
@@ -290,21 +301,6 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
           onClose={() => setSheet(undefined)}
         />
       )}
-      {sheet === "person" && data && (
-        <PersonSheet
-          chat={data}
-          networks={props.networks}
-          topics={topics}
-          onClose={() => setSheet(undefined)}
-        />
-      )}
-      {sheet === "workflows" && (
-        <WorkflowSheet
-          target={{ case: "personId", value: personId }}
-          networks={known}
-          onClose={() => setSheet(undefined)}
-        />
-      )}
     </View>
   );
 }
@@ -313,7 +309,8 @@ export function TeamChat(props: Common & { teamId: string }) {
   const { teamId } = props;
   const [only, setOnly] = useState<string[]>([]);
   const [limit, setLimit] = useState(200);
-  const [sheet, setSheet] = useState<"more" | "analyze" | "workflows">();
+  const [sheet, setSheet] = useState<"more" | "analyze">();
+  const [workflows, setWorkflows] = useState(false);
   const filterKey = only.join();
   const { data, error } = useLive(
     `${teamId}/${filterKey}/${limit}`,
@@ -324,10 +321,14 @@ export function TeamChat(props: Common & { teamId: string }) {
   if (data && teams !== data.teams) setTeams(data.teams);
   const [quote, setQuote] = useState<Quoted>();
   const { run, error: flagError } = useAction();
+  const openWorkflows = () => {
+    setSheet(undefined);
+    setWorkflows(true);
+  };
   useActions([
     { id: "more", run: () => setSheet("more") },
     { id: "analyze", run: () => setSheet("analyze") },
-    { id: "workflows", run: () => setSheet("workflows") },
+    { id: "workflows", run: openWorkflows },
     ...(only.length > 0 ? [{ id: "clear-filters", run: () => setOnly([]) }] : []),
     ...flagActions(props.chat, run),
   ]);
@@ -335,42 +336,44 @@ export function TeamChat(props: Common & { teamId: string }) {
   const targets = teams.map((x) => {
     const relay = x.mode === TeamMode.RELAY;
     const network = relay ? "" : (x.members[0]?.network ?? "");
-    return { id: x.id, network, label: `${relay ? "All networks" : label(network)}: ${x.name}` };
+    return {
+      id: x.id,
+      network,
+      label: `${relay ? "All networks" : label(network)}: ${x.name}`,
+      detail: relay ? "Everyone, each on their own network" : `The group ${x.name}`,
+      people: relay ? x.members.length : undefined,
+    };
   });
   const members = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))].join(", ");
   const placeOf = (m: Message) =>
     m.network ? label(m.network) : (targets.find((x) => x.id === m.teamId)?.label ?? "");
+  const name = props.chat?.title ?? data?.title ?? "";
+  const relays = teams.filter((x) => x.mode === TeamMode.RELAY);
 
+  if (workflows) {
+    const only = props.chat ? chatKey(props.chat) : `teamId/${teamId}`;
+    return <WorkflowsPage only={only} onBack={() => setWorkflows(false)} />;
+  }
   return (
     <View style={{ flex: 1 }}>
-      <Header
-        group
-        title={props.chat?.title ?? data?.title ?? ""}
-        subtitle={members}
-        networks={[...new Set(teams.flatMap((x) => x.members.map((m) => m.network)))]}
-        onBack={props.onBack}
-        actions={<IconButton label="More" icon={More} onPress={() => setSheet("more")} />}
-      >
-        {targets.length > 1 && (
-          <Filters>
-            {targets.map((x) => (
-              <Chip
-                key={x.id}
-                label={x.label}
-                hint={`Show only ${x.label}`}
-                network={x.network}
-                selected={only.includes(x.id)}
-                onPress={() => setOnly(toggle(only, x.id))}
-              />
-            ))}
-          </Filters>
-        )}
-        {(error ?? flagError) && (
-          <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
-            <ErrorText text={error ?? flagError} />
-          </View>
-        )}
+      <Header title={name} subtitle={members} onBack={props.onBack}>
+        <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
       </Header>
+      {targets.length > 1 && (
+        <Filters>
+          {targets.map((x) => (
+            <Chip
+              key={x.id}
+              label={x.label}
+              hint={`Show only ${x.label}`}
+              network={x.network || undefined}
+              selected={only.includes(x.id)}
+              onPress={() => setOnly(toggle(only, x.id))}
+            />
+          ))}
+        </Filters>
+      )}
+      <Problem text={error ?? flagError} />
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
@@ -379,13 +382,15 @@ export function TeamChat(props: Common & { teamId: string }) {
             hasMore={data.hasMore}
             onMore={() => setLimit(limit + 400)}
             networks={props.networks}
-            placeOf={placeOf}
+            placeOf={targets.length > 1 ? placeOf : undefined}
             showSender
             onQuote={(text) => setQuote({ text })}
           />
         )}
       </View>
       <Composer
+        draftKey={teamId}
+        to="the team"
         targets={targets}
         defaultTarget={data?.defaultTeamId}
         filterKey={filterKey}
@@ -393,25 +398,18 @@ export function TeamChat(props: Common & { teamId: string }) {
         onSend={({ target, ...m }) => api.sendTeamMessage({ teamId: target, ...m })}
       />
       {sheet === "more" && (
-        <Sheet title="Chat options" onClose={() => setSheet(undefined)}>
+        <Sheet title={name} onClose={() => setSheet(undefined)}>
+          <FlagTiles chat={props.chat} />
           <Card>
-            <ListRow
-              icon={Analyze}
-              title="Analyze with AI"
-              right={next}
-              onPress={() => setSheet("analyze")}
-            />
-            <ListRow icon={Repeat} title="Workflows" right={next} onPress={() => setSheet("workflows")} />
+            <ListRow opens icon={Analysis} title="Analyze with AI" onPress={() => setSheet("analyze")} />
+            <ListRow opens icon={Workflow} title="Workflows" onPress={openWorkflows} />
           </Card>
-          <FlagRows chat={props.chat} />
-          {teams
-            .filter((x) => x.mode === TeamMode.RELAY)
-            .map((x) => (
-              <T key={x.id} size={13} muted>
-                {x.name}: members on SMS or email start a message with #{x.tag} to write to the team. Their
-                other messages stay private.
-              </T>
-            ))}
+          {relays.map((x) => (
+            <T key={x.id} size={14} muted>
+              {x.name}: members on SMS or email start a message with #{x.tag} to write to the team. Their
+              other messages stay private.
+            </T>
+          ))}
         </Sheet>
       )}
       {sheet === "analyze" && (
@@ -423,13 +421,6 @@ export function TeamChat(props: Common & { teamId: string }) {
           ask={(question) =>
             api.analyzeChat({ target: { case: "teamId", value: teamId }, onlyTeamIds: only, question })
           }
-          onClose={() => setSheet(undefined)}
-        />
-      )}
-      {sheet === "workflows" && (
-        <WorkflowSheet
-          target={{ case: "teamId", value: teamId }}
-          networks={[]}
           onClose={() => setSheet(undefined)}
         />
       )}

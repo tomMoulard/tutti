@@ -1,8 +1,9 @@
-import { fromJsonString, toJsonString } from "@bufbuild/protobuf";
+import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Accounts } from "./Accounts";
-import { type ActionInfo, keysOf, keysOfEvent } from "./actions";
+import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
 import { api, setUnlockToken, useAction, useLive } from "./api";
 import {
   ChangeKind,
@@ -10,102 +11,332 @@ import {
   Density,
   type GetSettingsResponse,
   MessageAction,
+  MessageSchema,
   type Settings,
   SettingsSchema,
   TextSize,
   Theme,
 } from "./gen/tutti/v1/tutti_pb";
+import { lockNow, UnlockForm } from "./Hidden";
+import {
+  Chats,
+  Draft,
+  Gesture,
+  Hide,
+  type Icon,
+  Keyboard,
+  Look as LookIcon,
+  Person,
+  Search,
+  Settings as SettingsIcon,
+  Workflow,
+} from "./icons";
+import { Bubble } from "./Messages";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
-import { Button, Card, ErrorText, Field, Glyph, Row, Section, Segments, Sheet, SwitchRow, T } from "./ui";
+import {
+  Button,
+  Card,
+  Column,
+  ErrorText,
+  Field,
+  Header,
+  ListRow,
+  Net,
+  OptionRow,
+  Page,
+  type Press,
+  Row,
+  Section,
+  Segments,
+  Select,
+  SwitchRow,
+  T,
+} from "./ui";
 
-export type Tab = "accounts" | "look" | "gestures" | "keys" | "people" | "privacy" | "expert";
-type Set = (change: Partial<Omit<Settings, "$typeName" | "$unknown">>) => void;
+export type Tab =
+  "networks" | "look" | "chats" | "gestures" | "keys" | "people" | "assistant" | "privacy" | "advanced";
+type Change = Partial<Omit<Settings, "$typeName" | "$unknown">>;
+type Set = (change: Change) => void;
 
-export function SettingsSheet(props: {
+/** The pages, with more words for the search. */
+const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }[] = [
+  {
+    id: "networks",
+    title: "Networks",
+    text: "The accounts that you connect",
+    words: "login account email whatsapp sms slack telegram teams disconnect",
+    icon: Chats,
+  },
+  {
+    id: "look",
+    title: "Appearance",
+    text: "Theme, text size, density",
+    words: "dark light large small compact comfortable font",
+    icon: LookIcon,
+  },
+  {
+    id: "chats",
+    title: "Chats and messages",
+    text: "Sending, previews",
+    words: "enter key send hide preview list",
+    icon: Draft,
+  },
+  {
+    id: "gestures",
+    title: "Gestures",
+    text: "Swipe, double tap",
+    words: "pin archive quote copy topic network",
+    icon: Gesture,
+  },
+  {
+    id: "keys",
+    title: "Shortcuts",
+    text: "The keys of each action",
+    words: "keyboard quick access",
+    icon: Keyboard,
+  },
+  {
+    id: "people",
+    title: "People",
+    text: "Merge the chats of one person",
+    words: "contacts same person split undo suggestion",
+    icon: Person,
+  },
+  {
+    id: "assistant",
+    title: "Assistant",
+    text: "The LLM of the analysis and the workflows",
+    words: "ai endpoint model api key",
+    icon: Workflow,
+  },
+  {
+    id: "privacy",
+    title: "Privacy and data",
+    text: "Hidden chats, passphrase, lock",
+    words: "hide unlock password",
+    icon: Hide,
+  },
+  {
+    id: "advanced",
+    title: "Advanced",
+    text: "All the options as text",
+    words: "configuration json file copy",
+    icon: SettingsIcon,
+  },
+];
+
+/** The list of the pages. It takes the place of the chat list. */
+export function SettingsMenu(props: { wide: boolean; tab?: Tab; onTab: (tab: Tab) => void }) {
+  const t = useTheme();
+  const [search, setSearch] = useState("");
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = pages.filter((p) => {
+    const all = `${p.title} ${p.text} ${p.words}`.toLowerCase();
+    return words.every((w) => all.includes(w));
+  });
+  return (
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <View
+        style={{
+          minHeight: 44,
+          justifyContent: "center",
+          paddingHorizontal: 20,
+          paddingTop: props.wide ? 14 : 18,
+          paddingBottom: 6,
+        }}
+      >
+        <T bold size={props.wide ? 20 : 26} heading>
+          Settings
+        </T>
+      </View>
+      <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+        <Field
+          label="Search the settings"
+          hideLabel
+          icon={Search}
+          placeholder="Search the settings"
+          value={search}
+          onChangeText={setSearch}
+        />
+      </View>
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: props.wide ? 8 : 16, paddingBottom: 16, gap: 2 }}
+      >
+        {props.wide ? (
+          found.map((p) => (
+            <Pressable
+              key={p.id}
+              role="button"
+              aria-label={p.title}
+              aria-current={p.id === props.tab ? "page" : undefined}
+              onPress={() => props.onTab(p.id)}
+              style={({ pressed, hovered }: Press) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 14,
+                minHeight: 60,
+                paddingHorizontal: 14,
+                paddingVertical: 6,
+                borderRadius: 14,
+                backgroundColor: pressed
+                  ? t.pressed
+                  : p.id === props.tab
+                    ? t.selected
+                    : hovered
+                      ? t.hover
+                      : "transparent",
+              })}
+            >
+              <p.icon color={t.ink} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T weight="medium">{p.title}</T>
+                <T size={13} muted lines={1}>
+                  {p.text}
+                </T>
+              </View>
+            </Pressable>
+          ))
+        ) : (
+          <Card>
+            {found.map((p) => (
+              <ListRow
+                key={p.id}
+                opens
+                icon={p.icon}
+                title={p.title}
+                subtitle={p.text}
+                onPress={() => props.onTab(p.id)}
+              />
+            ))}
+          </Card>
+        )}
+        {found.length === 0 && (
+          <T muted style={{ padding: 12 }}>
+            No setting matches this search.
+          </T>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+/** The options of a page that "Reset this page" sets to their default. */
+const defaults: Partial<Record<Tab, Change>> = {
+  look: { theme: Theme.UNSPECIFIED, textSize: TextSize.UNSPECIFIED, density: Density.UNSPECIFIED },
+  chats: { enterIsSend: false, hidePreviews: false },
+  gestures: {
+    chatSwipeRight: ChatAction.UNSPECIFIED,
+    chatSwipeLeft: ChatAction.UNSPECIFIED,
+    messageSwipe: MessageAction.UNSPECIFIED,
+    messageDoubleTap: MessageAction.UNSPECIFIED,
+    composerSwipe: false,
+  },
+  keys: { shortcuts: {} },
+};
+
+function isChanged(s: Settings, start: Change): boolean {
+  return Object.entries(start).some(
+    ([name, value]) => JSON.stringify(s[name as keyof Settings]) !== JSON.stringify(value),
+  );
+}
+
+export function SettingsPage(props: {
+  tab: Tab;
   current: GetSettingsResponse;
   actions: ActionInfo[];
-  tab?: Tab;
-  onClose: () => void;
+  onBack?: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>(props.tab ?? "look");
+  const { tab } = props;
   const { run, error } = useAction();
   const s = props.current.settings;
-  if (!s) return null;
+  const info = pages.find((p) => p.id === tab);
+  if (!s || !info) return null;
   const set: Set = (change) => void run(() => api.updateSettings({ settings: { ...s, ...change } }));
+  const start = defaults[tab];
   return (
-    <Sheet title="Settings" onClose={props.onClose}>
-      <Segments
-        wrap
-        value={tab}
-        onChange={setTab}
-        options={[
-          { label: "Accounts", value: "accounts" },
-          { label: "Look", value: "look" },
-          { label: "Touch", value: "gestures" },
-          { label: "Keys", value: "keys" },
-          { label: "People", value: "people" },
-          { label: "Privacy", value: "privacy" },
-          { label: "Expert", value: "expert" },
-        ]}
-      />
-      <ErrorText text={error} />
-      {tab === "accounts" && <Accounts />}
-      {tab === "look" && <Look settings={s} set={set} />}
-      {tab === "gestures" && <Gestures settings={s} set={set} />}
-      {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
-      {tab === "people" && <People />}
-      {tab === "privacy" && (
-        <>
-          <Section title="Chat list">
-            <Card>
-              <SwitchRow
-                title="Hide message previews"
-                subtitle="The list shows the networks in place of the last message"
-                on={s.hidePreviews}
-                onChange={(hidePreviews) => set({ hidePreviews })}
-              />
-            </Card>
-          </Section>
-          <HiddenChats current={props.current} onAutoLock={(autoLockMinutes) => set({ autoLockMinutes })} />
-        </>
-      )}
-      {tab === "expert" && (
-        <>
-          <Llm />
-          <AsText settings={s} />
-        </>
-      )}
-    </Sheet>
+    <View style={{ flex: 1 }}>
+      <Header title={info.title} subtitle={info.text} onBack={props.onBack}>
+        {start && isChanged(s, start) && (
+          <Button kind="quiet" label="Reset this page" onPress={() => set(start)} />
+        )}
+      </Header>
+      {/* The key puts each page at its top. */}
+      <Page key={tab} max={tab === "look" ? 1120 : 720}>
+        <Column>
+          <ErrorText text={error} />
+          {tab === "networks" && <Accounts />}
+          {tab === "look" && <Look settings={s} set={set} />}
+          {tab === "chats" && (
+            <Section title="Messages">
+              <Card>
+                <SwitchRow
+                  title="Enter key sends"
+                  subtitle="Press Shift and Enter for a new line"
+                  on={s.enterIsSend}
+                  onChange={(enterIsSend) => set({ enterIsSend })}
+                />
+                <SwitchRow
+                  title="Hide message previews"
+                  subtitle="The list shows the networks in place of the last message"
+                  on={s.hidePreviews}
+                  onChange={(hidePreviews) => set({ hidePreviews })}
+                />
+              </Card>
+            </Section>
+          )}
+          {tab === "gestures" && <Gestures settings={s} set={set} />}
+          {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
+          {tab === "people" && <People />}
+          {tab === "assistant" && <Llm />}
+          {tab === "privacy" && (
+            <HiddenChats current={props.current} onAutoLock={(autoLockMinutes) => set({ autoLockMinutes })} />
+          )}
+          {tab === "advanced" && <AsText settings={s} />}
+        </Column>
+        {tab === "look" && (
+          <Column>
+            <Section title="Preview">
+              <Sample />
+            </Section>
+          </Column>
+        )}
+      </Page>
+    </View>
   );
 }
 
 function Look(props: { settings: Settings; set: Set }) {
   const { settings: s, set } = props;
+  const phone = useWindowDimensions().width < 600;
   return (
-    <>
-      <Section title="Appearance">
-        <Card padded>
+    <Section title="Theme and text">
+      <Card>
+        <OptionRow title="Theme">
           <Segments
             value={s.theme}
             onChange={(theme) => set({ theme })}
             options={[
-              { label: "Same as device", value: Theme.UNSPECIFIED },
+              { label: phone ? "Device" : "Same as device", value: Theme.UNSPECIFIED },
               { label: "Light", value: Theme.LIGHT },
               { label: "Dark", value: Theme.DARK },
             ]}
           />
+        </OptionRow>
+        <OptionRow title="Text size">
           <Segments
             value={s.textSize}
             onChange={(textSize) => set({ textSize })}
             options={[
-              { label: "Small text", value: TextSize.SMALL },
-              { label: "Medium text", value: TextSize.UNSPECIFIED },
-              { label: "Large text", value: TextSize.LARGE },
+              { label: "Small", value: TextSize.SMALL },
+              { label: "Medium", value: TextSize.UNSPECIFIED },
+              { label: "Large", value: TextSize.LARGE },
             ]}
           />
+        </OptionRow>
+        <OptionRow title="Density">
           <Segments
             value={s.density}
             onChange={(density) => set({ density })}
@@ -114,19 +345,41 @@ function Look(props: { settings: Settings; set: Set }) {
               { label: "Compact", value: Density.COMPACT },
             ]}
           />
-        </Card>
-      </Section>
-      <Section title="Writing">
-        <Card>
-          <SwitchRow
-            title="Enter key sends"
-            subtitle="Press Shift and Enter for a new line"
-            on={s.enterIsSend}
-            onChange={(enterIsSend) => set({ enterIsSend })}
-          />
-        </Card>
-      </Section>
-    </>
+        </OptionRow>
+      </Card>
+    </Section>
+  );
+}
+
+const sampleTime = timestampFromDate(new Date(2027, 0, 5, 9, 42));
+const samples = [
+  create(MessageSchema, {
+    id: "1",
+    network: "whatsapp",
+    body: "Can you send me the door code?",
+    sentAt: sampleTime,
+  }),
+  create(MessageSchema, {
+    id: "2",
+    network: "whatsapp",
+    fromMe: true,
+    body: "Sure, at 17:30.",
+    sentAt: sampleTime,
+  }),
+];
+
+/** Two messages that show the options immediately. */
+function Sample() {
+  const t = useTheme();
+  return (
+    <View
+      aria-hidden
+      style={{ pointerEvents: "none", padding: 16, borderRadius: 16, borderWidth: 1, borderColor: t.line }}
+    >
+      {samples.map((m) => (
+        <Bubble key={m.id} message={m} first last networks={[]} onQuote={() => undefined} />
+      ))}
+    </View>
   );
 }
 
@@ -149,7 +402,7 @@ function Gestures(props: { settings: Settings; set: Set }) {
   return (
     <>
       <Section title="On a chat in the list" note="With a mouse, hold the button and move to the side.">
-        <Card padded>
+        <Card>
           <Choice
             title="Swipe right"
             options={chatActions}
@@ -165,7 +418,7 @@ function Gestures(props: { settings: Settings; set: Set }) {
         </Card>
       </Section>
       <Section title="On a message" note="A swipe on a message needs a touch screen.">
-        <Card padded>
+        <Card>
           <Choice
             title="Swipe right"
             name="Message swipe right"
@@ -185,7 +438,7 @@ function Gestures(props: { settings: Settings; set: Set }) {
         <Card>
           <SwitchRow
             title="Swipe to change the network"
-            subtitle="Look at the color before you send"
+            subtitle="Look at the yellow icon before you send"
             on={s.composerSwipe}
             onChange={(composerSwipe) => set({ composerSwipe })}
           />
@@ -203,13 +456,11 @@ function Choice<V>(props: {
   value: V;
   onChange: (v: V) => void;
 }) {
+  const name = props.name ?? props.title;
   return (
-    <View role="group" aria-label={props.name ?? props.title} style={{ gap: 6 }}>
-      <T size={13} weight="medium" muted>
-        {props.title}
-      </T>
-      <Segments options={props.options} value={props.value} onChange={props.onChange} />
-    </View>
+    <OptionRow title={props.title} name={name}>
+      <Select label={name} options={props.options} value={props.value} onChange={props.onChange} />
+    </OptionRow>
   );
 }
 
@@ -231,6 +482,7 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: Set 
   };
   useEffect(() => {
     if (!recording) return;
+    pauseShortcuts(true);
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -239,7 +491,10 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: Set 
       else if (keys) save(recording, keys === "backspace" || keys === "delete" ? "" : keys);
     };
     document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
+    return () => {
+      pauseShortcuts(false);
+      document.removeEventListener("keydown", onKey, true);
+    };
   });
   return (
     <Section
@@ -257,23 +512,23 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: Set 
               aria-label={`Change the keys of ${a.label}`}
               aria-pressed={recording === a.id}
               onPress={() => setRecording(a.id)}
-              style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
+              style={({ hovered }: Press) => ({
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 10,
-                minHeight: 44,
-                paddingHorizontal: 14,
-                backgroundColor: recording === a.id ? t.raised : hovered ? t.hover : "transparent",
+                minHeight: 48,
+                paddingHorizontal: 16,
+                backgroundColor: recording === a.id ? t.selected : hovered ? t.soft : "transparent",
               })}
             >
-              {a.network && <Glyph network={a.network} size={15} />}
+              {a.network && <Net network={a.network} />}
               <View style={{ flex: 1, minWidth: 0 }}>
-                <T size={14} lines={1}>
+                <T weight="medium" lines={1}>
                   {a.label}
                 </T>
               </View>
               {recording === a.id ? (
-                <T size={13} weight="semibold">
+                <T size={13} bold>
                   Press the keys
                 </T>
               ) : keys ? (
@@ -287,9 +542,6 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: Set 
           );
         })}
       </Card>
-      {Object.keys(shortcuts).length > 0 && (
-        <Button label="Use the default keys" onPress={() => set({ shortcuts: {} })} />
-      )}
     </Section>
   );
 }
@@ -340,85 +592,49 @@ function HiddenChats(props: { current: GetSettingsResponse; onAutoLock: (minutes
   const { hasPassphrase, unlocked, settings } = props.current;
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
-  const [passphrase, setPassphrase] = useState("");
   const { run, error, busy } = useAction();
   return (
     <Section
       title="Hidden chats"
       note="A hidden chat disappears until you enter the passphrase. If you forget the passphrase, the app cannot show the chat again."
     >
-      <Card padded>
-        {hasPassphrase && !unlocked && (
-          <Row>
-            <Field
-              label="Passphrase"
-              hideLabel
-              placeholder="Passphrase"
-              secureTextEntry
-              value={passphrase}
-              onChangeText={setPassphrase}
-            />
-            <Button
-              label="Unlock"
-              disabled={busy || !passphrase}
-              onPress={() =>
-                void run(async () => setUnlockToken((await api.unlock({ passphrase })).token)).then(() =>
-                  setPassphrase(""),
-                )
-              }
-            />
-          </Row>
-        )}
-        {unlocked && (
-          <Button
-            label="Lock now"
-            onPress={() => void run(() => api.lock({})).then(() => setUnlockToken(""))}
-          />
-        )}
-        {hasPassphrase && (
-          <View style={{ gap: 6 }}>
-            <T size={13} weight="medium" muted>
-              Lock after
-            </T>
+      {hasPassphrase && (
+        <Card>
+          <View style={{ padding: 16, gap: 12 }}>
+            {unlocked ? <Button label="Lock now" onPress={lockNow} /> : <UnlockForm />}
+          </View>
+          <OptionRow title="Lock after" subtitle="Without a touch or a key">
             <Segments
               value={settings?.autoLockMinutes ?? 0}
               onChange={props.onAutoLock}
               options={[1, 5, 15, 60].map((m) => ({ label: `${m} min`, value: m }))}
             />
-          </View>
+          </OptionRow>
+        </Card>
+      )}
+      <Card padded>
+        {hasPassphrase && (
+          <Field label="Current passphrase" secureTextEntry value={current} onChangeText={setCurrent} />
         )}
-        <Row>
-          {hasPassphrase && (
-            <Field
-              label="Current passphrase"
-              hideLabel
-              placeholder="Current passphrase"
-              secureTextEntry
-              value={current}
-              onChangeText={setCurrent}
-            />
-          )}
-          <Field
-            label="New passphrase"
-            hideLabel
-            placeholder="New passphrase"
-            secureTextEntry
-            value={next}
-            onChangeText={setNext}
-          />
-          <Button
-            label={hasPassphrase ? "Change passphrase" : "Set passphrase"}
-            disabled={busy || next.length < 6}
-            onPress={() =>
-              void run(() => api.setPassphrase({ current, new: next })).then((ok) => {
-                if (!ok) return;
-                setCurrent("");
-                setNext("");
-                setUnlockToken("");
-              })
-            }
-          />
-        </Row>
+        <Field
+          label="New passphrase"
+          placeholder="6 characters or more"
+          secureTextEntry
+          value={next}
+          onChangeText={setNext}
+        />
+        <Button
+          label={hasPassphrase ? "Change passphrase" : "Set passphrase"}
+          disabled={busy || next.length < 6}
+          onPress={() =>
+            void run(() => api.setPassphrase({ current, new: next })).then((ok) => {
+              if (!ok) return;
+              setCurrent("");
+              setNext("");
+              setUnlockToken("");
+            })
+          }
+        />
         <ErrorText text={error} />
       </Card>
     </Section>
@@ -436,7 +652,7 @@ function Llm() {
   const modelName = model ?? data?.model ?? "";
   return (
     <Section
-      title="AI (LLM)"
+      title="Your LLM"
       note="Use an endpoint with the OpenAI chat format. Tutti sends messages to it only when you analyze a chat or turn on a workflow."
     >
       <Card padded>

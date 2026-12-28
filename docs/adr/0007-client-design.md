@@ -1,8 +1,14 @@
 # 7. Client design
 
-The interface is neutral, and a color always means a network. The ring around a person has one arc for each network that you share. A sent message and the message field have the color of the network that carries the text. Thus the user sees the target before they send.
+The interface is black, white, and gray, with two colors. Yellow marks the place where the next message goes. Red marks an error or a deletion. A network is an icon and never a color, because a person cannot remember twelve colors. The message field also shows the address, so the user sees the exact target before they send.
 
-Each action has one entry in `actions.ts`. The keyboard, quick access, and the Keys tab read the same list, so a new action appears in all three.
+The state of a message is its shape. A sent message is solid, a message on its way has an outline, a scheduled message has a dashed outline, and a failed message has a red outline.
+
+The chat list, the workflows, the analysis, and the settings are pages with one navigation. On a large screen, the list stays beside the page, and the user can fold it. On a phone, each page uses the complete screen. A dialog is only for one short decision.
+
+The client shows no control for a function that the server does not have. The design contains more functions than the server: threads, activity, reactions, attachments, notifications, sections with a name, and rules for one network.
+
+Each action has one entry in `actions.ts`. The keyboard, quick access, and the Shortcuts page read the same list, so a new action appears in all three.
 
 A gesture never sends a message. The swipe that changes the network is off by default, because a wrong network is the worst mistake in this product.
 

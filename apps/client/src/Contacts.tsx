@@ -30,7 +30,6 @@ export function Contacts(props: { onlyQuestion?: boolean }) {
         )}
         <Row>
           <Button
-            small
             kind={data.count > 0 ? "soft" : "solid"}
             label={busy ? "Waiting for your answer" : data.count > 0 ? "Update contacts" : "Use my contacts"}
             disabled={busy}
@@ -38,7 +37,6 @@ export function Contacts(props: { onlyQuestion?: boolean }) {
           />
           {data.count > 0 && (
             <Button
-              small
               kind="quiet"
               label="Remove contacts"
               disabled={busy}

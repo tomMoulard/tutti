@@ -1,4 +1,4 @@
-import { Children, type ComponentRef, type ReactNode, type Ref, useState } from "react";
+import { Children, type ComponentRef, type ReactNode, type Ref, useRef, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -11,12 +11,11 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import Svg, { Circle } from "react-native-svg";
 import * as I from "./icons";
-import { fonts, networkColor, networkFill, useTheme } from "./theme";
+import { fonts, onSignal, useTheme } from "./theme";
 
 /** React Native for the web adds `hovered`. The phone apps do not have it. */
-type Press = { pressed: boolean; hovered?: boolean };
+export type Press = { pressed: boolean; hovered?: boolean };
 
 export function T(props: {
   children: ReactNode;
@@ -41,8 +40,8 @@ export function T(props: {
         {
           color,
           fontSize: size,
-          lineHeight: Math.round(size * (size > 18 ? 1.25 : 1.42)),
-          letterSpacing: size > 18 ? -0.3 : 0,
+          lineHeight: Math.round(size * (size > 18 ? 1.25 : 1.4)),
+          letterSpacing: size > 18 ? size * -0.02 : 0,
           fontFamily: fonts[props.weight ?? (props.bold ? "semibold" : "regular")],
         },
         props.style,
@@ -53,95 +52,92 @@ export function T(props: {
   );
 }
 
-const glyphs: Record<string, I.LucideIcon> = {
-  whatsapp: I.Bubble,
-  sms: I.Text,
-  telegram: I.Plane,
-  email: I.Mail,
-  slack: I.Hash,
-  teams: I.Work,
+const marks: Record<string, I.Icon> = {
+  whatsapp: I.WhatsApp,
+  sms: I.Sms,
+  telegram: I.Telegram,
+  email: I.Email,
+  slack: I.Slack,
+  teams: I.Group,
+  phone: I.Phone,
 };
 
-/** The small symbol of a network. A relay team has the group symbol. */
-export function Glyph(props: { network: string; size?: number; color?: string }) {
+/** The icon of a network. "next" means that the next message goes there. */
+export function Net(props: { network: string; next?: boolean; on?: boolean; size?: number }) {
   const t = useTheme();
-  const Icon = glyphs[props.network] ?? I.Group;
+  const size = props.size ?? 21;
+  const Mark = marks[props.network] ?? I.Group;
   return (
-    <Icon size={props.size ?? 14} strokeWidth={2.25} color={props.color ?? networkColor(t, props.network)} />
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size * 0.29,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: props.next ? t.signal : props.on ? t.ink : t.tile,
+      }}
+    >
+      <Mark size={size * 0.76} strokeWidth={1.7} color={props.next ? onSignal : props.on ? t.onInk : t.ink} />
+    </View>
   );
 }
 
-/** A ring with one arc for each network. */
-export function Ring(props: { networks: string[]; size: number; stroke: number }) {
+/** A small number. On `signal`, it is the number of people who get a message. */
+export function Count(props: { value: number; next?: boolean }) {
   const t = useTheme();
-  const { networks, size, stroke } = props;
-  const r = (size - stroke) / 2;
-  const around = 2 * Math.PI * r;
-  const arc = around / Math.max(networks.length, 1);
-  const gap = networks.length > 1 ? Math.min(stroke * 1.1, size * 0.06) : 0;
   return (
-    <Svg width={size} height={size} style={{ transform: [{ rotate: "-90deg" }] }}>
-      {(networks.length > 0 ? networks : [""]).map((n, i) => (
-        <Circle
-          key={n}
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke={n ? networkColor(t, n) : t.line}
-          strokeWidth={stroke}
-          strokeDasharray={[arc - gap, around - arc + gap]}
-          strokeDashoffset={-(arc * i + gap / 2)}
-        />
-      ))}
-    </Svg>
+    <View
+      style={{
+        minWidth: 25,
+        paddingHorizontal: 5,
+        borderRadius: 4,
+        alignItems: "center",
+        backgroundColor: props.next ? t.signal : t.tile,
+      }}
+    >
+      <T size={11} bold color={props.next ? onSignal : t.ink} style={{ lineHeight: 17 * t.scale }}>
+        {props.value}
+      </T>
+    </View>
   );
 }
 
 function initials(name: string): string {
+  if (/^\+?[\d\s().-]+$/.test(name)) return "?";
   const words = name.split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w));
   const first = [...(words[0] ?? "?")][0] ?? "?";
   const last = words.length > 1 ? ([...(words.at(-1) ?? "")][0] ?? "") : "";
   return (first + last).toUpperCase();
 }
 
-/** The person is the main object. The ring shows where you can reach them. */
-export function Avatar(props: { name: string; networks: string[]; size?: number; group?: boolean }) {
+/** A circle for a person, and a rounded square for a team. */
+export function Avatar(props: {
+  name: string;
+  size?: number;
+  group?: boolean;
+  /** On a selected row, the usual background is not visible. */
+  selected?: boolean;
+}) {
   const t = useTheme();
   const size = props.size ?? 46;
-  const stroke = size >= 40 ? 2.5 : 2;
-  const inner = size - stroke * 4;
   return (
-    <View aria-hidden style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-      <View style={{ position: "absolute", top: 0, left: 0 }}>
-        <Ring networks={props.networks} size={size} stroke={stroke} />
-      </View>
-      <View
-        style={{
-          width: inner,
-          height: inner,
-          borderRadius: inner / 2,
-          backgroundColor: t.raised,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {props.group ? (
-          <I.Group size={inner * 0.48} color={t.ink} strokeWidth={2} />
-        ) : (
-          <T size={(inner * 0.36) / t.scale} bold>
-            {initials(props.name)}
-          </T>
-        )}
-      </View>
+    <View
+      aria-hidden
+      style={{
+        width: size,
+        height: size,
+        borderRadius: props.group ? size * 0.26 : size / 2,
+        backgroundColor: props.selected ? t.surface : t.tile,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <T size={(size * 0.3) / t.scale} bold>
+        {initials(props.name)}
+      </T>
     </View>
   );
-}
-
-/** The mark of Tutti: all the networks in one ring. */
-export function Mark(props: { size: number }) {
-  const t = useTheme();
-  return <Ring networks={Object.keys(t.networks)} size={props.size} stroke={props.size * 0.2} />;
 }
 
 export function Button(props: {
@@ -149,39 +145,67 @@ export function Button(props: {
   onPress: () => void;
   /** Read by a screen reader in place of the label. */
   hint?: string;
-  /** "light" is for a button on a colored background. */
-  kind?: "solid" | "soft" | "quiet" | "light";
-  icon?: I.LucideIcon;
+  kind?: "solid" | "soft" | "quiet" | "light" | "danger";
+  icon?: I.Icon;
+  /** Shows the icon of a network. */
+  network?: string;
+  /** True when the button sends to this network. */
+  next?: boolean;
+  /** Red text. The kind "danger" has a red background. */
   danger?: boolean;
   disabled?: boolean;
-  small?: boolean;
+  /** Uses the complete width. */
+  wide?: boolean;
 }) {
   const t = useTheme();
-  const kind = props.kind ?? "soft";
-  const ink = props.danger ? t.danger : t.ink;
-  const color = kind === "solid" ? t.onInk : kind === "light" ? "#15181D" : ink;
-  const back = { solid: t.ink, soft: t.raised, quiet: "transparent", light: "#FFFFFF" }[kind];
+  const { kind = "soft", disabled } = props;
+  const look = {
+    solid: { rest: t.ink, over: t.inkHover, down: t.inkHover, edge: t.ink, color: t.onInk },
+    soft: { rest: t.soft, over: t.selected, down: t.pressed, edge: "transparent", color: t.ink },
+    quiet: { rest: "transparent", over: t.soft, down: t.pressed, edge: "transparent", color: t.ink },
+    light: { rest: t.surface, over: t.soft, down: t.pressed, edge: t.edge, color: t.ink },
+    danger: {
+      rest: t.dangerFill,
+      over: t.dangerFill,
+      down: t.dangerFill,
+      edge: "transparent",
+      color: "#FFFFFF",
+    },
+  }[kind];
+  const color = disabled ? t.muted : props.danger ? t.danger : look.color;
   const Icon = props.icon;
   return (
     <Pressable
       role="button"
       aria-label={props.hint ?? props.label}
-      disabled={props.disabled}
+      disabled={disabled}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
-        minHeight: props.small ? 32 : 40,
+        minHeight: 44,
+        width: props.wide ? "100%" : "auto",
         flexDirection: "row",
-        gap: 7,
+        gap: 8,
         alignItems: "center",
         justifyContent: "center",
-        paddingHorizontal: props.small ? 12 : 16,
-        borderRadius: 20,
-        backgroundColor: kind === "quiet" && hovered ? t.hover : back,
-        opacity: props.disabled ? 0.4 : pressed ? 0.7 : hovered && kind !== "quiet" ? 0.86 : 1,
+        paddingHorizontal: 16,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: disabled ? "transparent" : look.edge,
+        backgroundColor: disabled
+          ? kind === "quiet"
+            ? "transparent"
+            : t.soft
+          : pressed
+            ? look.down
+            : hovered
+              ? look.over
+              : look.rest,
+        opacity: disabled ? 0.75 : 1,
       })}
     >
-      {Icon && <Icon size={16} color={color} strokeWidth={2.25} />}
-      <T size={props.small ? 13 : 14} weight="semibold" color={color} lines={1}>
+      {Icon && <Icon color={color} />}
+      {props.network !== undefined && <Net network={props.network} next={props.next && !disabled} />}
+      <T weight="medium" color={color} lines={1} style={{ flexShrink: 1 }}>
         {props.label}
       </T>
     </Pressable>
@@ -190,52 +214,59 @@ export function Button(props: {
 
 export function IconButton(props: {
   label: string;
-  icon: I.LucideIcon;
+  icon: I.Icon;
   onPress: () => void;
   disabled?: boolean;
   size?: number;
-  /** A background. The icon is then white. */
-  fill?: string;
+  solid?: boolean;
+  round?: boolean;
   active?: boolean;
 }) {
   const t = useTheme();
-  const size = props.size ?? 40;
+  const size = props.size ?? 44;
   const Icon = props.icon;
+  const { solid, disabled } = props;
   return (
     <Pressable
       role="button"
       aria-label={props.label}
-      disabled={props.disabled}
+      disabled={disabled}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
         width: size,
         height: size,
-        borderRadius: size / 2,
+        borderRadius: props.round ? size / 2 : 12,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: props.fill ?? (hovered || props.active ? t.raised : "transparent"),
-        opacity: props.disabled ? 0.35 : pressed ? 0.7 : 1,
+        backgroundColor: solid
+          ? disabled
+            ? t.soft
+            : hovered || pressed
+              ? t.inkHover
+              : t.ink
+          : pressed
+            ? t.pressed
+            : (hovered && !disabled) || props.active
+              ? t.soft
+              : "transparent",
       })}
     >
-      <Icon size={Math.round(size * 0.5)} color={props.fill ? "#FFFFFF" : t.ink} strokeWidth={2} />
+      <Icon color={disabled ? t.strong : solid ? t.onInk : t.ink} />
     </Pressable>
   );
 }
 
-/** One choice of a small set, for example a network or a topic. */
+/** One choice of a small set, for example a topic. */
 export function Chip(props: {
   label: string;
   hint?: string;
   selected: boolean;
   onPress: () => void;
-  /** Undefined when the choice is not a place. */
   network?: string;
-  icon?: I.LucideIcon;
+  icon?: I.Icon;
 }) {
   const t = useTheme();
-  const place = props.network !== undefined;
-  const fill = place ? networkFill(t, props.network ?? "") : t.ink;
-  const color = props.selected ? (place ? "#FFFFFF" : t.onInk) : t.ink;
+  const height = 36;
   const Icon = props.icon;
   return (
     <Pressable
@@ -244,20 +275,27 @@ export function Chip(props: {
       aria-pressed={props.selected}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
-        minHeight: 32,
+        minHeight: height,
         maxWidth: 260,
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
+        gap: 7,
         paddingHorizontal: 12,
-        borderRadius: 16,
-        backgroundColor: props.selected ? fill : t.raised,
-        opacity: pressed ? 0.7 : hovered ? 0.86 : 1,
+        borderRadius: height / 2,
+        borderWidth: 1,
+        borderColor: props.selected ? t.ink : t.edge,
+        backgroundColor: props.selected ? t.ink : pressed ? t.pressed : hovered ? t.soft : t.surface,
       })}
     >
-      {place && <Glyph network={props.network ?? ""} color={props.selected ? color : undefined} />}
-      {Icon && <Icon size={14} color={props.selected ? color : t.muted} strokeWidth={2.25} />}
-      <T size={13} weight={props.selected ? "semibold" : "medium"} color={color} lines={1}>
+      {props.network !== undefined && <Net network={props.network} size={20} />}
+      {Icon && <Icon size={16} color={props.selected ? t.onInk : t.ink} />}
+      <T
+        size={14}
+        weight="medium"
+        color={props.selected ? t.onInk : t.ink}
+        lines={1}
+        style={{ flexShrink: 1 }}
+      >
         {props.label}
       </T>
     </Pressable>
@@ -269,21 +307,10 @@ export function Segments<V>(props: {
   options: { label: string; value: V }[];
   value: V;
   onChange: (v: V) => void;
-  /** Uses more lines when the options do not fit on one. */
-  wrap?: boolean;
 }) {
   const t = useTheme();
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: props.wrap ? "wrap" : "nowrap",
-        backgroundColor: t.raised,
-        borderRadius: 12,
-        padding: 3,
-        gap: 2,
-      }}
-    >
+    <View style={{ flexDirection: "row", backgroundColor: t.soft, borderRadius: 13, padding: 3, gap: 2 }}>
       {props.options.map((o) => {
         const on = o.value === props.value;
         return (
@@ -293,21 +320,18 @@ export function Segments<V>(props: {
             aria-label={o.label}
             aria-pressed={on}
             onPress={() => props.onChange(o.value)}
-            style={({ pressed }) => ({
+            style={({ pressed, hovered }: Press) => ({
               flexGrow: 1,
-              flexShrink: props.wrap ? 0 : 1,
-              flexBasis: props.wrap ? "auto" : 0,
-              minWidth: 0,
-              minHeight: 34,
-              paddingHorizontal: props.wrap ? 12 : 2,
-              borderRadius: 9,
+              flexShrink: 1,
+              minHeight: 40,
+              paddingHorizontal: 13,
+              borderRadius: 10,
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: on ? (t.dark ? "#454A54" : t.surface) : "transparent",
-              opacity: pressed ? 0.7 : 1,
+              backgroundColor: on ? t.thumb : pressed || hovered ? t.pressed : "transparent",
             })}
           >
-            <T size={13} weight={on ? "semibold" : "medium"} color={on ? t.ink : t.muted} lines={1}>
+            <T size={14} weight="medium" lines={1}>
               {o.label}
             </T>
           </Pressable>
@@ -321,17 +345,18 @@ export function Field(
   props: TextInputProps & {
     label: string;
     hideLabel?: boolean;
-    icon?: I.LucideIcon;
+    icon?: I.Icon;
+    right?: ReactNode;
     ref?: Ref<ComponentRef<typeof TextInput>>;
   },
 ) {
   const t = useTheme();
   const [focus, setFocus] = useState(false);
-  const { label, hideLabel, style, icon: Icon, ...rest } = props;
+  const { label, hideLabel, style, icon: Icon, right, ...rest } = props;
   return (
     <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
       {!hideLabel && (
-        <T size={13} weight="medium" muted>
+        <T size={14} weight="medium">
           {label}
         </T>
       )}
@@ -339,15 +364,18 @@ export function Field(
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 8,
-          paddingHorizontal: 12,
+          gap: 10,
+          minHeight: 46,
+          paddingLeft: 14,
+          paddingRight: right ? 8 : 14,
           borderRadius: 12,
-          borderWidth: 1.5,
-          borderColor: focus ? t.ink : "transparent",
-          backgroundColor: t.raised,
+          borderWidth: 1,
+          borderColor: focus ? t.ink : Icon ? t.line : t.edge,
+          boxShadow: focus ? `0 0 0 1px ${t.ink}` : undefined,
+          backgroundColor: t.surface,
         }}
       >
-        {Icon && <Icon size={16} color={t.muted} strokeWidth={2.25} />}
+        {Icon && <Icon color={t.muted} />}
         <TextInput
           aria-label={label}
           placeholderTextColor={t.muted}
@@ -358,7 +386,7 @@ export function Field(
               flex: 1,
               minWidth: 0,
               color: t.ink,
-              paddingVertical: 9,
+              paddingVertical: 11,
               fontSize: 15 * t.scale,
               fontFamily: fonts.regular,
             },
@@ -366,6 +394,7 @@ export function Field(
           ]}
           {...rest}
         />
+        {right}
       </View>
     </View>
   );
@@ -387,25 +416,25 @@ export function Row(props: { children: ReactNode; gap?: number; wrap?: boolean; 
   );
 }
 
-/** A titled group. The explanation is below the group, as in phone settings. */
+/** A title, a line of help, and one card. */
 export function Section(props: { title?: string; note?: string; children: ReactNode }) {
   return (
-    <View style={{ gap: 8 }}>
-      {props.title && (
-        <View style={{ paddingHorizontal: 4 }}>
-          <T bold size={14} heading>
-            {props.title}
-          </T>
+    <View style={{ gap: 10 }}>
+      {(props.title || props.note) && (
+        <View style={{ gap: 2 }}>
+          {props.title && (
+            <T bold heading>
+              {props.title}
+            </T>
+          )}
+          {props.note && (
+            <T size={14} muted>
+              {props.note}
+            </T>
+          )}
         </View>
       )}
       {props.children}
-      {props.note && (
-        <View style={{ paddingHorizontal: 4 }}>
-          <T size={13} muted>
-            {props.note}
-          </T>
-        </View>
-      )}
     </View>
   );
 }
@@ -413,15 +442,16 @@ export function Section(props: { title?: string; note?: string; children: ReactN
 /** A surface with a line between its children. */
 export function Card(props: { children: ReactNode; padded?: boolean; style?: ViewStyle }) {
   const t = useTheme();
-  if (props.padded) {
-    return (
-      <View style={[{ backgroundColor: t.surface, borderRadius: 16, padding: 14, gap: 12 }, props.style]}>
-        {props.children}
-      </View>
-    );
-  }
+  const box: ViewStyle = {
+    backgroundColor: t.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: t.line,
+    overflow: "hidden",
+  };
+  if (props.padded) return <View style={[box, { padding: 16, gap: 14 }, props.style]}>{props.children}</View>;
   return (
-    <View style={[{ backgroundColor: t.surface, borderRadius: 16, overflow: "hidden" }, props.style]}>
+    <View style={[box, props.style]}>
       {Children.toArray(props.children).map((child, i) => (
         <View key={i} style={{ borderTopWidth: i > 0 ? 1 : 0, borderColor: t.line }}>
           {child}
@@ -436,9 +466,11 @@ export function ListRow(props: {
   subtitle?: string;
   hint?: string;
   left?: ReactNode;
-  icon?: I.LucideIcon;
+  icon?: I.Icon;
   right?: ReactNode;
   selected?: boolean;
+  /** Shows an arrow, because the row opens something. */
+  opens?: boolean;
   onPress?: () => void;
 }) {
   const t = useTheme();
@@ -446,26 +478,27 @@ export function ListRow(props: {
   const content = (
     <>
       {props.left}
-      {Icon && <Icon size={19} color={t.ink} strokeWidth={2} />}
+      {Icon && <Icon color={t.ink} />}
       <View style={{ flex: 1, minWidth: 0 }}>
         <T weight="medium" lines={1}>
           {props.title}
         </T>
         {props.subtitle && (
-          <T size={13} muted lines={2}>
+          <T size={14} muted lines={2}>
             {props.subtitle}
           </T>
         )}
       </View>
       {props.right}
+      {props.opens && <I.Next color={t.ink} />}
     </>
   );
   const style: ViewStyle = {
-    minHeight: 50,
+    minHeight: 60,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 8,
   };
   if (!props.onPress) return <View style={style}>{content}</View>;
@@ -477,11 +510,71 @@ export function ListRow(props: {
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
         ...style,
-        backgroundColor: hovered ? t.hover : "transparent",
-        opacity: pressed ? 0.7 : 1,
+        backgroundColor: pressed ? t.pressed : hovered || props.selected ? t.soft : "transparent",
       })}
     >
       {content}
+    </Pressable>
+  );
+}
+
+/** One option: its name on the left, and its control on the right. */
+export function OptionRow(props: {
+  title: string;
+  subtitle?: string;
+  /** Read by a screen reader when the title alone is not clear. */
+  name?: string;
+  children: ReactNode;
+}) {
+  return (
+    <View
+      role="group"
+      aria-label={props.name ?? props.title}
+      style={{
+        minHeight: 60,
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        columnGap: 12,
+        rowGap: 8,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+      }}
+    >
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 130 }}>
+        <T weight="medium">{props.title}</T>
+        {props.subtitle && (
+          <T size={14} muted>
+            {props.subtitle}
+          </T>
+        )}
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
+export function Switch(props: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      role="switch"
+      aria-label={props.label}
+      aria-checked={props.on}
+      onPress={() => props.onChange(!props.on)}
+      hitSlop={8}
+      style={{
+        width: 48,
+        height: 28,
+        borderRadius: 14,
+        padding: 3,
+        alignItems: props.on ? "flex-end" : "flex-start",
+        backgroundColor: props.on ? t.ink : t.strong,
+      }}
+    >
+      <View
+        style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: props.on ? t.onInk : "#FFFFFF" }}
+      />
     </Pressable>
   );
 }
@@ -492,51 +585,307 @@ export function SwitchRow(props: {
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
+  return (
+    <OptionRow title={props.title} subtitle={props.subtitle}>
+      <Switch label={props.title} on={props.on} onChange={props.onChange} />
+    </OptionRow>
+  );
+}
+
+/** The box of a list where you can select more than one row. */
+export function CheckBox(props: { on: boolean }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 8,
+        borderWidth: 1.5,
+        borderColor: props.on ? t.ink : t.strong,
+        backgroundColor: props.on ? t.ink : t.surface,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {props.on && <I.Check size={15} color={t.onInk} strokeWidth={2} />}
+    </View>
+  );
+}
+
+export type Anchor = { x: number; y: number; width: number; height: number };
+
+/** Finds the place of a button, so that a menu can open beside it. */
+export function useAnchor() {
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  const [anchor, setAnchor] = useState<Anchor>();
+  return {
+    ref,
+    anchor,
+    open: () => ref.current?.measureInWindow((x, y, width, height) => setAnchor({ x, y, width, height })),
+    close: () => setAnchor(undefined),
+  };
+}
+
+/** A small window beside a button. It opens on the side that has more space. */
+export function Popover(props: {
+  anchor: Anchor;
+  label: string;
+  width: number;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const t = useTheme();
+  const screen = useWindowDimensions();
+  const { anchor: a } = props;
+  const width = Math.min(props.width, screen.width - 16);
+  const left = Math.max(8, Math.min(a.x, screen.width - width - 8));
+  const above = a.y > screen.height - a.y - a.height;
+  const place = above ? { bottom: screen.height - a.y + 6 } : { top: a.y + a.height + 6 };
+  return (
+    <Modal transparent animationType="none" onRequestClose={props.onClose}>
+      <Pressable aria-hidden tabIndex={-1} onPress={props.onClose} style={{ flex: 1, cursor: "auto" }} />
+      <View
+        role="menu"
+        aria-label={props.label}
+        style={{
+          position: "absolute",
+          left,
+          width,
+          ...place,
+          maxHeight: (above ? a.y : screen.height - a.y - a.height) - 16,
+          padding: 6,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: t.edge,
+          backgroundColor: t.surface,
+          boxShadow: `0 12px 32px ${t.shadow}`,
+        }}
+      >
+        <ScrollView keyboardShouldPersistTaps="handled">{props.children}</ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+export function MenuRow(props: {
+  label: string;
+  hint?: string;
+  detail?: string;
+  left?: ReactNode;
+  selected?: boolean;
+  onPress: () => void;
+}) {
   const t = useTheme();
   return (
     <Pressable
-      role="switch"
-      aria-label={props.title}
-      aria-checked={props.on}
-      onPress={() => props.onChange(!props.on)}
+      role="button"
+      aria-label={props.hint ?? props.label}
+      aria-pressed={props.selected}
+      onPress={props.onPress}
+      style={({ pressed, hovered }: Press) => ({
+        minHeight: 48,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 12,
+        backgroundColor: pressed ? t.pressed : hovered || props.selected ? t.soft : "transparent",
+      })}
     >
-      <ListRow
-        title={props.title}
-        subtitle={props.subtitle}
-        right={
-          <View
-            style={{
-              width: 44,
-              height: 26,
-              borderRadius: 13,
-              padding: 3,
-              alignItems: props.on ? "flex-end" : "flex-start",
-              backgroundColor: props.on ? t.ink : t.raised,
-            }}
-          >
-            <View
-              style={{
-                width: 20,
-                height: 20,
-                borderRadius: 10,
-                backgroundColor: props.on ? t.onInk : t.muted,
+      {props.left}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T size={14} weight="medium" lines={1}>
+          {props.label}
+        </T>
+        {props.detail && (
+          <T size={13} muted lines={1}>
+            {props.detail}
+          </T>
+        )}
+      </View>
+      {props.selected && <I.Check color={t.ink} />}
+    </Pressable>
+  );
+}
+
+/** One choice of a longer list. The button shows the present choice. */
+export function Select<V>(props: {
+  label: string;
+  options: { label: string; hint?: string; value: V; network?: string }[];
+  value: V;
+  onChange: (v: V) => void;
+  /** Shows only the network, because the next message goes there. */
+  place?: boolean;
+}) {
+  const t = useTheme();
+  const { ref, anchor, open, close } = useAnchor();
+  const now = props.options.find((o) => o.value === props.value);
+  return (
+    <>
+      <Pressable
+        ref={ref}
+        role="button"
+        aria-label={`${props.label}: ${now?.label ?? ""}`}
+        aria-haspopup="menu"
+        onPress={open}
+        style={({ pressed, hovered }: Press) => ({
+          minHeight: 44,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingLeft: 14,
+          paddingRight: 10,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: t.edge,
+          backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
+        })}
+      >
+        {props.place && now?.network ? (
+          <Net network={now.network} next />
+        ) : (
+          <T size={14} weight="medium" lines={1}>
+            {now?.label ?? ""}
+          </T>
+        )}
+        <I.Down size={16} color={t.ink} />
+      </Pressable>
+      {anchor && (
+        <Popover anchor={anchor} label={props.label} width={Math.max(anchor.width, 220)} onClose={close}>
+          {props.options.map((o) => (
+            <MenuRow
+              key={o.label}
+              label={o.label}
+              hint={o.hint}
+              left={o.network && <Net network={o.network} next={props.place && o.value === props.value} />}
+              selected={o.value === props.value}
+              onPress={() => {
+                close();
+                props.onChange(o.value);
               }}
             />
-          </View>
-        }
-      />
-    </Pressable>
+          ))}
+        </Popover>
+      )}
+    </>
   );
 }
 
 export function ErrorText(props: { text?: string }) {
   return props.text ? (
     <View role="alert">
-      <T danger size={14} weight="medium">
+      <T danger size={14}>
         {props.text}
       </T>
     </View>
   ) : null;
+}
+
+/** The top of each screen: the title, one line below it, and the buttons. */
+export function Header(props: {
+  title: string;
+  subtitle?: string;
+  /** Replaces the subtitle. */
+  below?: ReactNode;
+  onBack?: () => void;
+  /** Makes the title a link. */
+  onTitle?: () => void;
+  /** The first screen of a tab on a phone has a large title. */
+  large?: boolean;
+  children?: ReactNode;
+}) {
+  const t = useTheme();
+  const title = (
+    <>
+      <T bold size={props.large ? 26 : 17} lines={1} heading>
+        {props.title}
+      </T>
+      {props.below ??
+        (props.subtitle ? (
+          <T size={13} muted lines={1}>
+            {props.subtitle}
+          </T>
+        ) : null)}
+    </>
+  );
+  return (
+    <View
+      style={{
+        minHeight: 68,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingLeft: props.onBack ? 8 : props.large ? 20 : 28,
+        paddingRight: props.large ? 12 : 20,
+        paddingVertical: 10,
+        borderBottomWidth: props.large ? 0 : 1,
+        borderColor: t.line,
+        backgroundColor: t.surface,
+      }}
+    >
+      {props.onBack && <IconButton label="Back" icon={I.Back} onPress={props.onBack} />}
+      {props.onTitle ? (
+        <Pressable
+          role="link"
+          aria-label={props.title}
+          onPress={props.onTitle}
+          style={({ hovered }: Press) => ({
+            flex: 1,
+            minWidth: 0,
+            gap: 2,
+            borderRadius: 10,
+            backgroundColor: hovered ? t.soft : "transparent",
+          })}
+        >
+          {title}
+        </Pressable>
+      ) : (
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>{title}</View>
+      )}
+      {props.children}
+    </View>
+  );
+}
+
+/** The body of a screen. The columns go below each other on a phone. */
+export function Page(props: { children: ReactNode; max?: number }) {
+  const phone = useWindowDimensions().width < 600;
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: phone ? 16 : 28, paddingBottom: 48 }}>
+      <View
+        style={{
+          width: "100%",
+          maxWidth: props.max ?? 1120,
+          alignSelf: "center",
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "flex-start",
+          gap: 28,
+        }}
+      >
+        {props.children}
+      </View>
+    </ScrollView>
+  );
+}
+
+export function Column(props: { children: ReactNode; width?: number }) {
+  return (
+    <View
+      style={{
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: props.width ?? 320,
+        minWidth: 0,
+        maxWidth: "100%",
+        gap: 28,
+      }}
+    >
+      {props.children}
+    </View>
+  );
 }
 
 /** A dialog on a large screen, and a sheet from the bottom on a phone. */
@@ -563,17 +912,28 @@ export function Sheet(props: { title: string; onClose: () => void; children: Rea
           role="dialog"
           aria-label={props.title}
           style={{
-            backgroundColor: t.canvas,
-            borderTopLeftRadius: 24,
-            borderTopRightRadius: 24,
-            borderBottomLeftRadius: phone ? 0 : 24,
-            borderBottomRightRadius: phone ? 0 : 24,
+            backgroundColor: t.surface,
+            borderTopLeftRadius: 20,
+            borderTopRightRadius: 20,
+            borderBottomLeftRadius: phone ? 0 : 20,
+            borderBottomRightRadius: phone ? 0 : 20,
             width: "100%",
             maxWidth: 480,
             maxHeight: "90%",
-            boxShadow: "0 24px 64px #00000040",
           }}
         >
+          {phone && (
+            <View
+              style={{
+                alignSelf: "center",
+                width: 36,
+                height: 4,
+                marginTop: 8,
+                borderRadius: 2,
+                backgroundColor: t.edge,
+              }}
+            />
+          )}
           <View
             style={{
               flexDirection: "row",
@@ -581,16 +941,15 @@ export function Sheet(props: { title: string; onClose: () => void; children: Rea
               justifyContent: "space-between",
               paddingLeft: 20,
               paddingRight: 12,
-              paddingTop: 14,
-              paddingBottom: 6,
+              paddingTop: phone ? 4 : 12,
             }}
           >
-            <T weight="bold" size={20} heading lines={1}>
+            <T bold size={17} heading lines={1}>
               {props.title}
             </T>
             <IconButton label="Close" icon={I.Close} onPress={props.onClose} />
           </View>
-          <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 10, paddingBottom: 24, gap: 24 }}>
+          <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 10, gap: 18 }}>
             {props.children}
           </ScrollView>
         </View>

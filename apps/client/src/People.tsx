@@ -2,8 +2,7 @@ import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
 import { ChangeKind, type MergeSuggestion, type Person } from "./gen/tutti/v1/tutti_pb";
-import { useTheme } from "./theme";
-import { Avatar, Button, Card, ErrorText, ListRow, Row, Section, T } from "./ui";
+import { Button, Card, ErrorText, ListRow, Net, Row, Section, T } from "./ui";
 
 /** The merges: what Tutti suggests, and what the user did. */
 export function People() {
@@ -17,7 +16,10 @@ export function People() {
   return (
     <>
       <Contacts />
-      <Section title="Same person?" note="Merge two entries of one person to get one chat. You can undo it.">
+      <Section
+        title="Is this the same person?"
+        note="Merge two entries of one person to get one chat. You can undo it."
+      >
         <Card>
           {suggestions.map((s) => (
             <Suggestion key={`${s.keep?.id}/${s.merge?.id}`} suggestion={s} />
@@ -39,8 +41,7 @@ export function People() {
                 title={m.mergedName}
                 right={
                   <Button
-                    small
-                    label="Undo merge"
+                    label="Split"
                     hint={`Undo the merge of ${m.mergedName}`}
                     onPress={() => void run(() => api.undoMerge({ mergeId: m.id }))}
                   />
@@ -58,37 +59,36 @@ export function People() {
 const networks = (p: Person) => [...new Set(p.identities.map((i) => i.network))];
 
 function Suggestion(props: { suggestion: MergeSuggestion }) {
-  const t = useTheme();
   const { run, error, busy } = useAction();
   const { keep, merge, reason } = props.suggestion;
   if (!keep || !merge) return null;
   const title = keep.name === merge.name ? keep.name : `${keep.name} and ${merge.name}`;
   return (
-    <View role="region" aria-label={`Same person: ${title}`} style={{ padding: 14, gap: 12 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <View style={{ flexDirection: "row" }}>
-          <Avatar name={keep.name} networks={networks(keep)} size={38} />
-          <View style={{ marginLeft: -10, borderRadius: 19, backgroundColor: t.surface }}>
-            <Avatar name={merge.name} networks={networks(merge)} size={38} />
+    <View role="region" aria-label={`Same person: ${title}`} style={{ padding: 16, gap: 12 }}>
+      <View style={{ gap: 6 }}>
+        <T weight="medium">{title}</T>
+        {[keep, merge].map((p) => (
+          <View key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+            {networks(p).map((n) => (
+              <Net key={n} network={n} />
+            ))}
+            <T size={14} muted lines={1} style={{ flex: 1 }}>
+              {p.name}, {p.identities.map((i) => i.address).join(", ")}
+            </T>
           </View>
-        </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="medium">{title}</T>
-          <T size={13} muted>
-            {reason}
-          </T>
-        </View>
+        ))}
+        <T size={14} muted>
+          {reason}
+        </T>
       </View>
       <Row>
         <Button
-          small
           kind="solid"
           label="Merge"
           disabled={busy}
           onPress={() => void run(() => api.mergePersons({ keepPersonId: keep.id, mergePersonId: merge.id }))}
         />
         <Button
-          small
           label="Not the same"
           disabled={busy}
           onPress={() =>

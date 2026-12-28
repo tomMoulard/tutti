@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import { api } from "./api";
 import {
   type Chat,
@@ -27,6 +27,26 @@ export function usePrefs() {
     messageSwipe: s.messageSwipe || MessageAction.QUOTE,
     doubleTap: s.messageDoubleTap || MessageAction.COPY,
   };
+}
+
+export const chatKey = (c: Chat) => `${c.target.case}/${c.target.value}`;
+
+/** A choice that belongs to this device, such as a folded list. */
+export function useKept<V>(name: string, start: V): [V, (v: V) => void] {
+  const [value, setValue] = useState<V>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(`tutti-${name}`) ?? "") as V;
+    } catch {
+      return start; // Nothing is there, or the device has no such storage.
+    }
+  });
+  return [
+    value,
+    (v) => {
+      setValue(v);
+      if (typeof localStorage !== "undefined") localStorage.setItem(`tutti-${name}`, JSON.stringify(v));
+    },
+  ];
 }
 
 type Flag = "pinned" | "archived" | "hidden";

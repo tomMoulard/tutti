@@ -29,8 +29,11 @@ export function actionList(networks: Network[]): ActionInfo[] {
     { id: "pin", label: "Pin or unpin the chat", keys: "alt+p" },
     { id: "archive", label: "Archive or unarchive the chat", keys: "alt+e" },
     { id: "hide", label: "Hide or show the chat", keys: "alt+h" },
+    { id: "chats", label: "Show the chats", keys: "alt+g" },
+    { id: "fold", label: "Fold or open the chat list", keys: "alt+b" },
     { id: "new-team", label: "New team", keys: "alt+t" },
     { id: "settings", label: "Settings", keys: "mod+," },
+    { id: "unlock", label: "Show the hidden chats", keys: "alt+u" },
     { id: "lock", label: "Lock the hidden chats", keys: "alt+shift+l" },
     ...networks.map((n, i) => ({
       id: `send:${n.id}`,
@@ -133,6 +136,13 @@ export function keyLabels(keys: string): string[] {
   return keys ? keys.split("+").map((k) => symbols[k] ?? k.toUpperCase()) : [];
 }
 
+let paused = false;
+
+/** Stops the shortcuts while the user selects new keys. */
+export function pauseShortcuts(on: boolean) {
+  paused = on;
+}
+
 /** Runs the action of the pressed keys. */
 export function useShortcuts(list: ActionInfo[], changed: Record<string, string>) {
   const ref = useRef({ list, changed });
@@ -140,7 +150,8 @@ export function useShortcuts(list: ActionInfo[], changed: Record<string, string>
   useEffect(() => {
     if (typeof document === "undefined") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || document.querySelector('[role="dialog"]')) return;
+      if (paused || e.defaultPrevented || e.isComposing) return;
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       const keys = keysOfEvent(e);
       const typing = (e.target as HTMLElement | null)?.matches?.("input, textarea");
       // Without Ctrl, Command, or Alt, the key is a part of the text.

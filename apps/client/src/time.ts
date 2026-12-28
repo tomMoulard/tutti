@@ -1,5 +1,9 @@
 import { type Timestamp, timestampDate } from "@bufbuild/protobuf/wkt";
 
+export function time(ts: Timestamp | undefined): string {
+  return ts ? timestampDate(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+}
+
 export function when(ts: Timestamp | undefined): string {
   if (!ts) return "";
   const d = timestampDate(ts);
@@ -14,6 +18,12 @@ export function whenShort(ts: Timestamp | undefined): string {
   const d = timestampDate(ts);
   if (d.toDateString() === new Date().toDateString()) return when(ts);
   return d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+/** The year is necessary only when it is not the present one. */
+function dateOf(d: Date): Intl.DateTimeFormatOptions {
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return { day: "numeric", month: "short", year };
 }
 
 export function day(ts: Timestamp | undefined): string {
@@ -34,12 +44,24 @@ function at(days: number, hour: number): Date {
 }
 
 export function laterChoices(): { label: string; date: Date }[] {
-  const toMonday = (8 - new Date().getDay()) % 7 || 7;
+  const now = new Date();
+  const toMonday = (8 - now.getDay()) % 7 || 7;
   return [
-    { label: "In 1 hour", date: new Date(Date.now() + 3600_000) },
-    { label: "Tomorrow 9:00", date: at(1, 9) },
-    { label: "Monday 9:00", date: at(toMonday, 9) },
+    { label: "In 1 hour", date: new Date(now.getTime() + 3600_000) },
+    ...(now.getHours() < 17 ? [{ label: "Tonight", date: at(0, 18) }] : []),
+    { label: "Tomorrow morning", date: at(1, 8) },
+    // On a Sunday, tomorrow is Monday.
+    ...(toMonday > 1 ? [{ label: "Monday morning", date: at(toMonday, 8) }] : []),
   ];
+}
+
+/** For example "Tue 08:00", or "31 Jan, 08:00" for a time after this week. */
+export function whenLater(d: Date): string {
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === new Date().toDateString()) return time;
+  const soon = d.getTime() - Date.now() < 6 * 24 * 3600_000;
+  const date = d.toLocaleDateString([], soon ? { weekday: "short" } : dateOf(d));
+  return `${date} ${time}`;
 }
 
 /** Reads "2027-01-31 09:30" in the time zone of the device. */

@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { type Call, CallState, ChangeKind, type Network } from "./gen/tutti/v1/tutti_pb";
-import { Phone } from "./icons";
-import { networkFill, useTheme } from "./theme";
-import { Button, ErrorText, Glyph, T } from "./ui";
+import { useTheme } from "./theme";
+import { Avatar, Button, ErrorText, T } from "./ui";
 
 export function CallBar(props: { networks: Network[] }) {
   const { data } = useLive("calls", [ChangeKind.CALL], () => api.listActiveCalls({}));
@@ -17,6 +16,8 @@ export function CallBar(props: { networks: Network[] }) {
   );
 }
 
+const two = (n: number) => String(n).padStart(2, "0");
+
 function ActiveCall(props: { call: Call; networks: Network[] }) {
   const t = useTheme();
   const { call: c } = props;
@@ -27,54 +28,58 @@ function ActiveCall(props: { call: Call; networks: Network[] }) {
     return () => clearInterval(timer);
   }, []);
   const ringing = c.state === CallState.RINGING;
+  const incoming = ringing && c.incoming;
   const seconds = c.connectedAt ? Math.max(0, Math.floor(now / 1000 - Number(c.connectedAt.seconds))) : 0;
-  const state = ringing
-    ? c.incoming
-      ? "Incoming call"
-      : "Ringing"
-    : `Connected ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  const label = props.networks.find((n) => n.id === c.network)?.label ?? c.network;
+  const network = props.networks.find((n) => n.id === c.network)?.label ?? c.network;
+  const title = incoming ? `${c.personName} calls you` : ringing ? `Calling ${c.personName}` : c.personName;
+  const detail = incoming
+    ? `By ${network}`
+    : ringing
+      ? `By ${network}, ringing`
+      : `${network}, ${two(Math.floor(seconds / 60))}:${two(seconds % 60)}`;
+  const color = ringing ? t.ink : t.onInk;
   return (
-    <View role="region" aria-label="Call" style={{ backgroundColor: networkFill(t, c.network) }}>
+    <View role="region" aria-label="Call" style={{ padding: 8, gap: 8 }}>
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 12,
-          paddingHorizontal: 16,
+          paddingLeft: 16,
+          paddingRight: 12,
           paddingVertical: 10,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: ringing ? t.edge : t.ink,
+          backgroundColor: ringing ? t.surface : t.ink,
         }}
       >
-        <Glyph network={c.network} size={22} color="#FFFFFF" />
+        <Avatar name={c.personName} size={40} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T bold color="#FFFFFF" lines={1}>
-            {c.personName} · {label}
+          <T bold color={color} lines={1}>
+            {title}
           </T>
-          <T size={13} color="#FFFFFF" lines={1}>
-            {state} (simulated, no sound)
+          <T size={13} color={ringing ? t.muted : color} lines={1}>
+            {detail} (simulated, no sound)
           </T>
         </View>
-        {ringing && c.incoming && (
+        <Button
+          kind={incoming ? "soft" : "danger"}
+          label={incoming ? "Decline" : "End"}
+          hint={incoming ? "Decline" : "End call"}
+          disabled={busy}
+          onPress={() => void run(() => api.endCall({ callId: c.id }))}
+        />
+        {incoming && (
           <Button
-            kind="light"
-            icon={Phone}
+            kind="solid"
             label="Answer"
             disabled={busy}
             onPress={() => void run(() => api.answerCall({ callId: c.id }))}
           />
         )}
-        <Button
-          kind="light"
-          label={ringing && c.incoming ? "Decline" : "End call"}
-          disabled={busy}
-          onPress={() => void run(() => api.endCall({ callId: c.id }))}
-        />
       </View>
-      {error && (
-        <View style={{ backgroundColor: t.surface, padding: 12 }}>
-          <ErrorText text={error} />
-        </View>
-      )}
+      <ErrorText text={error} />
     </View>
   );
 }

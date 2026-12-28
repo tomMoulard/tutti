@@ -30,7 +30,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), teams, calls, LLM, workflows, lock. |
 | `internal/hubtest/` | Starts a complete hub for a Go test. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
-| `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors. |
+| `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `icons.tsx` the icons. |
 | `internal/contacts/`, `apps/contacts-mac/` | Reads the contacts of a Mac, for better merge suggestions. |
 | `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. |
 | `docs/` | The decisions, the settings list, and the steps that need a human. |
@@ -43,7 +43,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 4. Give the LLM only the messages of the active filter, or of the network of the workflow.
 5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
 6. Do not import AGPL code in this module. Bridges run as separate processes.
-7. In the client, a color always means a network. The only exception is red for an error or a deletion.
+7. In the client, yellow always means "the next message goes here", and red always means an error or a deletion. Use no other color. A network is an icon.
 
 The linter enforces the import rules. The tests in `internal/hub/hub_test.go` enforce the rules 1 to 5.
 
@@ -53,7 +53,7 @@ The linter enforces the import rules. The tests in `internal/hub/hub_test.go` en
 2. Put the decision logic in `internal/core/` with a table test.
 3. Add the method in `internal/hub/` and a test that uses `hubtest.Start`.
 4. Add the screen in `apps/client/src/` and a browser test.
-5. If the user can do it from the keyboard, add it to `actionList` in `apps/client/src/actions.ts` and to `useActions` in its screen. Quick access and the Keys tab then show it.
+5. If the user can do it from the keyboard, add it to `actionList` in `apps/client/src/actions.ts` and to `useActions` in its screen. Quick access and the Shortcuts page then show it.
 6. Run `make check`.
 
 A new option for the user is one field in the `Settings` message. The database keeps the message as JSON, so an option needs no migration. The default must be the zero value.

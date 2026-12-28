@@ -1,10 +1,10 @@
 import { type ReactNode, useRef } from "react";
 import { Animated, type GestureResponderEvent, PanResponder, View, type ViewStyle } from "react-native";
-import type { LucideIcon } from "./icons";
+import type { Icon } from "./icons";
 import { useTheme } from "./theme";
 import { T } from "./ui";
 
-export type SwipeSide = { label: string; icon: LucideIcon; run: () => void };
+export type SwipeSide = { label: string; icon: Icon; run: () => void };
 
 const start = 10;
 const enough = 50;
@@ -71,8 +71,8 @@ export function Swipe(props: {
           }),
         }}
       >
-        <side.icon size={18} color={t.ink} strokeWidth={2.25} />
-        <T size={11} weight="semibold" lines={1}>
+        <side.icon color={t.ink} />
+        <T size={12} weight="medium" lines={1}>
           {side.label}
         </T>
       </Animated.View>

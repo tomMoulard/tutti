@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, TextInput, type TextInputKeyPressEvent, View } from "react-native";
 import { type ActionInfo, findAction, keyLabels, keysOf } from "./actions";
 import type { Chat, Network } from "./gen/tutti/v1/tutti_pb";
-import { Quick, Search } from "./icons";
+import { Next, Search } from "./icons";
 import { usePrefs } from "./prefs";
 import { fonts, useTheme } from "./theme";
-import { Avatar, Glyph, T } from "./ui";
+import { Avatar, Net, type Press, T } from "./ui";
 
 /** The keys of a shortcut, as small keyboard keys. */
 export function Keys(props: { keys: string }) {
@@ -21,13 +21,13 @@ export function Keys(props: { keys: string }) {
             paddingHorizontal: 5,
             borderRadius: 6,
             borderWidth: 1,
-            borderColor: t.line,
+            borderColor: t.edge,
             backgroundColor: t.surface,
             alignItems: "center",
             justifyContent: "center",
           }}
         >
-          <T size={11 / t.scale} weight="semibold" muted>
+          <T size={12 / t.scale} weight="medium" muted>
             {k}
           </T>
         </View>
@@ -137,7 +137,7 @@ export function Palette(props: {
             borderRadius: 20,
             overflow: "hidden",
             backgroundColor: t.surface,
-            boxShadow: "0 24px 64px #00000050",
+            boxShadow: `0 24px 64px ${t.shadow}`,
           }}
         >
           <View
@@ -150,7 +150,7 @@ export function Palette(props: {
               borderColor: t.line,
             }}
           >
-            <Search size={18} color={t.muted} strokeWidth={2.25} />
+            <Search color={t.muted} />
             <TextInput
               autoFocus
               aria-label="Find a person or an action"
@@ -171,53 +171,61 @@ export function Palette(props: {
                 fontFamily: fonts.regular,
               }}
             />
+            <Keys keys="escape" />
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 8 }}>
             {items.map((item, i) => (
-              <Pressable
-                key={item.id}
-                id={`palette-${i}`}
-                role="button"
-                aria-label={item.label}
-                aria-selected={i === selected}
-                onPress={() => choose(item)}
-                style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  minHeight: 44,
-                  paddingHorizontal: 10,
-                  borderRadius: 12,
-                  backgroundColor: i === selected ? t.raised : hovered ? t.hover : "transparent",
-                  opacity: pressed ? 0.7 : 1,
-                })}
-              >
-                <View style={{ width: 32, alignItems: "center" }}>
-                  {item.chat ? (
-                    <Avatar
-                      name={item.label}
-                      networks={item.chat.networks}
-                      group={item.chat.target.case === "teamId"}
-                      size={32}
-                    />
-                  ) : item.action?.network ? (
-                    <Glyph network={item.action.network} size={17} />
-                  ) : (
-                    <Quick size={16} color={t.muted} strokeWidth={2} />
-                  )}
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <T weight="medium" lines={1}>
-                    {item.label}
-                  </T>
-                </View>
-                {item.detail !== "" && (
-                  <T size={13} muted lines={1}>
-                    {item.detail}
+              <Fragment key={item.id}>
+                {/* The best match is first, so a search has no groups. */}
+                {!query.trim() && Boolean(item.chat) !== Boolean(items[i - 1]?.chat) && (
+                  <T size={13} weight="medium" muted style={{ paddingHorizontal: 10, paddingVertical: 8 }}>
+                    {item.chat ? "Chats" : "Actions"}
                   </T>
                 )}
-                {item.action && <Keys keys={keysOf(item.action, shortcuts)} />}
-              </Pressable>
+                <Pressable
+                  id={`palette-${i}`}
+                  role="button"
+                  aria-label={item.label}
+                  aria-selected={i === selected}
+                  onPress={() => choose(item)}
+                  style={({ pressed, hovered }: Press) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    minHeight: 44,
+                    paddingHorizontal: 10,
+                    borderRadius: 12,
+                    backgroundColor: pressed
+                      ? t.pressed
+                      : i === selected
+                        ? t.selected
+                        : hovered
+                          ? t.soft
+                          : "transparent",
+                  })}
+                >
+                  <View style={{ width: 32, alignItems: "center" }}>
+                    {item.chat ? (
+                      <Avatar name={item.label} group={item.chat.target.case === "teamId"} size={32} />
+                    ) : item.action?.network ? (
+                      <Net network={item.action.network} />
+                    ) : (
+                      <Next size={16} color={t.muted} />
+                    )}
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <T weight="medium" lines={1}>
+                      {item.label}
+                    </T>
+                  </View>
+                  {item.detail !== "" && (
+                    <T size={13} muted lines={1}>
+                      {item.detail}
+                    </T>
+                  )}
+                  {item.action && <Keys keys={keysOf(item.action, shortcuts)} />}
+                </Pressable>
+              </Fragment>
             ))}
             {items.length === 0 && (
               <View style={{ padding: 20, alignItems: "center" }}>

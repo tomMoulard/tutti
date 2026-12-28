@@ -24,10 +24,10 @@ Tutti also has these options for people who use it all day:
 | Option | Default |
 |---|---|
 | Quick access: find a person or an action from the keyboard | `mod+k` |
-| A shortcut for each action, which the user can change | See the Keys tab |
+| A shortcut for each action, which the user can change | See the Shortcuts page |
 | Swipe right and left on a chat | Pin, archive |
 | Swipe right and double tap on a message | Quote, copy |
 | Swipe on the message field to change the network | Off |
-| All the options as text, to edit or to copy to another computer | Expert tab |
+| All the options as text, to edit or to copy to another computer | Advanced page |
 
 `mod` is Command on a Mac and Ctrl on other computers. The `tutti` command changes the same options with `GetSettings` and `UpdateSettings`.

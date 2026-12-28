@@ -3,10 +3,13 @@ import { Linking, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
 import { type Account, AccountState, ChangeKind } from "./gen/tutti/v1/tutti_pb";
-import { Button, Card, ErrorText, Field, Glyph, Row, Section, T } from "./ui";
+import { Button, Card, ErrorText, Field, Net, Row, Section, T } from "./ui";
 
 /** The login of each network. */
-export function Accounts() {
+export function Accounts(props: {
+  /** Without a title, for a screen that has its own. */
+  bare?: boolean;
+}) {
   const { data, error } = useLive("accounts", [ChangeKind.ACCOUNT], () => api.listAccounts({}));
   const later = (a: Account) => Number(a.state === AccountState.UNAVAILABLE);
   const accounts = (data?.accounts ?? []).toSorted((a, b) => later(a) - later(b));
@@ -15,7 +18,7 @@ export function Accounts() {
   return (
     <>
       <Section
-        title="Your accounts"
+        title={props.bare ? undefined : "Your accounts"}
         note={
           simulated
             ? 'These networks are simulated, so you cannot connect a real account here. Start Tutti with "make run" to use your real accounts.'
@@ -57,12 +60,16 @@ function AccountRow(props: { account: Account }) {
   const available = !a.simulated && a.state !== AccountState.UNAVAILABLE;
   const active = available && a.state !== AccountState.DISCONNECTED;
   return (
-    <View role="region" aria-label={`${a.label} account`} style={{ padding: 14, gap: 12 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 34 }}>
-        <Glyph network={a.network} size={18} />
+    <View
+      role="region"
+      aria-label={`${a.label} account`}
+      style={{ paddingHorizontal: 16, paddingVertical: 8, gap: 12 }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
+        <Net network={a.network} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <T weight="medium">{a.label}</T>
-          <T size={13} muted>
+          <T size={14} muted>
             {stateText(a)}
           </T>
         </View>
@@ -70,7 +77,6 @@ function AccountRow(props: { account: Account }) {
           <Row>
             {(!active || a.state === AccountState.FAILED) && (
               <Button
-                small
                 kind="solid"
                 label={active ? "Log in again" : "Connect"}
                 hint={active ? `Log in again to ${a.label}` : `Connect ${a.label}`}
@@ -79,7 +85,6 @@ function AccountRow(props: { account: Account }) {
             )}
             {active && (
               <Button
-                small
                 label="Disconnect"
                 hint={`Disconnect ${a.label}`}
                 disabled={busy}
@@ -147,7 +152,7 @@ function EmailForm(props: { address: string; onClose: () => void }) {
       </T>
       {help && (
         <Row>
-          <Button small label={help.label} onPress={() => void Linking.openURL(help.url)} />
+          <Button label={help.label} onPress={() => void Linking.openURL(help.url)} />
         </Row>
       )}
       {servers && (

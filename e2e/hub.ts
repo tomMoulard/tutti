@@ -123,13 +123,29 @@ export { expect };
 export const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 export const messages = (page: Page) => page.getByRole("log", { name: "Messages" });
 
+/** Opens one page of the settings. */
+export async function openSettings(page: Page, name: string) {
+  await button(page, "Settings").click();
+  await button(page, name).click();
+}
+
+/** Expects that the next message goes to this network. */
+export const expectTarget = (page: Page, label: string) =>
+  expect(button(page, `Next message: ${label}`)).toBeVisible();
+
+/** Selects the network of the next message. */
+export async function sendWith(page: Page, label: string) {
+  await page.getByRole("button", { name: /^Next message: / }).click();
+  await button(page, `Send with ${label}`).click();
+  await expectTarget(page, label);
+}
+
 /** Merges two example persons that have the same name and opens the chat. */
 export async function openMerged(page: Page, name: string) {
-  await button(page, "Settings").click();
-  await button(page, "People").click();
+  await openSettings(page, "People");
   const card = page.getByRole("region", { name: `Same person: ${name}` });
   await card.getByRole("button", { name: "Merge", exact: true }).click();
   await expect(card).toHaveCount(0);
-  await button(page, "Close").click();
+  await button(page, "Chats").click();
   await page.getByRole("button", { name: new RegExp(`^${name}, .* and `) }).click();
 }
