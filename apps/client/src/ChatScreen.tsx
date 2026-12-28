@@ -117,6 +117,9 @@ async function startCall(personId: string, option: CallOption) {
   if (call?.state === CallState.FAILED) throw new Error(`No call by ${option.label}: ${call.error}`);
 }
 
+/** Enough messages to start at the first new one. */
+const firstLimit = (chat?: Chat) => Math.max(200, (chat?.unread ?? 0) + 50);
+
 /** Changes the font and the background for one chat. */
 export function PersonChat(props: ComponentProps<typeof PersonView>) {
   return (
@@ -138,7 +141,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const { personId, topics } = props;
   const [networks, setNetworks] = useState<string[]>([]);
   const [topicId, setTopicId] = useState("");
-  const [limit, setLimit] = useState(200);
+  const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
   const [page, setPage] = useState<"person" | "workflows">();
   const filterKey = `${networks.join()}/${topicId}`;
@@ -372,7 +375,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
 function TeamView(props: Common & { teamId: string }) {
   const { teamId } = props;
   const [only, setOnly] = useState<string[]>([]);
-  const [limit, setLimit] = useState(200);
+  const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"more" | "analyze">();
   const [workflows, setWorkflows] = useState(false);
   const filterKey = only.join();

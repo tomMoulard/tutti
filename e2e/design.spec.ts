@@ -598,3 +598,39 @@ test("a background stays on the devices, and moves when two of them are online",
   await expect(await openBob(other)).toBeVisible();
   await second.close();
 });
+
+test("a chat with new messages opens at the first new one", async ({ page, hub }) => {
+  const list = page.getByRole("list", { name: chats });
+  const bob = list.getByRole("button", { name: row("Bob Chen") });
+  const say = async (from: number, to: number) => {
+    for (let i = from; i <= to; i++) {
+      await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: `Line ${i}.` });
+    }
+  };
+  await say(1, 30);
+  await bob.click();
+  // All of them are new, so the view starts at the first message.
+  await expect(messages(page).getByText("New", { exact: true })).toHaveCount(0);
+  await expect(messages(page).getByText("I am in the train")).toBeInViewport();
+  await list.getByRole("button", { name: row("Carol Diaz") }).click();
+  await expect(page.getByRole("heading", { name: "Carol Diaz" })).toBeVisible();
+  // More than one page of messages. Only the order of the first and the last is important.
+  await say(31, 31);
+  await Promise.all(Array.from({ length: 228 }, (_, i) => say(32 + i, 32 + i)));
+  await say(260, 260);
+  await expect(bob).toHaveAccessibleName(/, 230 unread$/, { timeout: 15_000 });
+  await bob.click();
+  await expect(messages(page).getByText("New", { exact: true })).toBeInViewport();
+  await expect(messages(page).getByText("Line 31.", { exact: true })).toBeInViewport();
+  await expect(messages(page).getByText("Line 260.", { exact: true })).not.toBeInViewport();
+  // A new message does not move the view.
+  await say(261, 261);
+  await expect(messages(page).getByText("Line 261.", { exact: true })).toHaveCount(1);
+  await expect(messages(page).getByText("Line 31.", { exact: true })).toBeInViewport();
+  await button(page, "Go to the last message").click();
+  await expect(messages(page).getByText("Line 261.", { exact: true })).toBeInViewport();
+  await expect(button(page, "Go to the last message")).toHaveCount(0);
+  // At the end, a new message moves the view.
+  await say(262, 262);
+  await expect(messages(page).getByText("Line 262.", { exact: true })).toBeInViewport();
+});

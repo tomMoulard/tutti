@@ -95,14 +95,31 @@ export function MessageList(
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
   const [found, setFound] = useState<string>();
   const jumpTo = found === jump ? undefined : jump;
-  // A new last message moves the view.
+  // A change of the layout must not move the view, unless it is at the end.
+  const atEnd = useRef(true);
+  const [away, setAway] = useState(false);
+  const started = useRef(false);
+  const mine = messages.at(-1)?.fromMe;
+  const waiting = props.scheduled.length;
   useEffect(() => {
     // Wait for the layout, or the view stops before the last message.
     const timer = setTimeout(() => {
-      if (!jumpTo) scroll.current?.scrollToEnd({ animated: false });
+      const line =
+        !started.current && firstNew && typeof document !== "undefined"
+          ? document.getElementById(`message-${firstNew}`)
+          : undefined;
+      if (jumpTo) return;
+      if (line) {
+        // The view starts at the first new message. It is at the end when all of them fit.
+        atEnd.current = false;
+        line.scrollIntoView({ block: "start" });
+      } else if (!started.current || atEnd.current || mine || waiting > 0) {
+        scroll.current?.scrollToEnd({ animated: false });
+      }
+      started.current = true;
     }, 0);
     return () => clearTimeout(timer);
-  }, [last, props.scheduled.length]);
+  }, [last, waiting]);
   useEffect(() => {
     if (!jumpTo || typeof document === "undefined") return;
     if (messages.some((m) => m.id === jumpTo)) {
@@ -110,8 +127,6 @@ export function MessageList(
       setFound(jumpTo);
     } else if (hasMore && messages.length < 5000) onMore();
   }, [jumpTo, messages, hasMore, onMore]);
-  // A link preview makes the list longer. The last message must stay visible.
-  const atEnd = useRef(true);
   const held = props.scheduled.filter((m) => m.held);
   const scheduled = props.scheduled.filter((m) => !m.held);
   return (
@@ -122,9 +137,12 @@ export function MessageList(
         scrollEventThrottle={50}
         onScroll={({ nativeEvent: e }) => {
           atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
+          setAway(!atEnd.current);
         }}
         onContentSizeChange={() => {
-          if (atEnd.current && !jump) scroll.current?.scrollToEnd({ animated: false });
+          // A link preview makes the list longer. The last message must stay visible.
+          if (atEnd.current && !jump && (started.current || !firstNew))
+            scroll.current?.scrollToEnd({ animated: false });
         }}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: phone ? 16 : 28 }}
       >
@@ -174,6 +192,15 @@ export function MessageList(
           </View>
         )}
       </ScrollView>
+      {away && (
+        <View style={{ position: "absolute", right: 16, bottom: 12 }}>
+          <Button
+            label="Last message"
+            hint="Go to the last message"
+            onPress={() => scroll.current?.scrollToEnd({ animated: true })}
+          />
+        </View>
+      )}
     </Backdrop>
   );
 }
