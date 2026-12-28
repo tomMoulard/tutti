@@ -13,7 +13,7 @@ import (
 
 // ListTopics implements the API.
 func (h *Hub) ListTopics(ctx context.Context, _ *tuttiv1.ListTopicsRequest) (*tuttiv1.ListTopicsResponse, error) {
-	rows, err := h.q.ListTopics(ctx, ownerID)
+	rows, err := h.q.ListTopics(ctx, h.ownerID)
 	res := &tuttiv1.ListTopicsResponse{}
 	for _, r := range rows {
 		res.Topics = append(res.Topics, &tuttiv1.Topic{Id: r.ID, Name: r.Name})
@@ -27,7 +27,7 @@ func (h *Hub) CreateTopic(ctx context.Context, r *tuttiv1.CreateTopicRequest) (*
 	if name == "" || len(name) > 100 {
 		return nil, invalid("the topic name must have 1 to 100 characters")
 	}
-	t, err := h.q.CreateTopic(ctx, db.CreateTopicParams{ID: newID(), OwnerID: ownerID, Name: name})
+	t, err := h.q.CreateTopic(ctx, db.CreateTopicParams{ID: newID(), OwnerID: h.ownerID, Name: name})
 	if err != nil {
 		return nil, err
 	}
@@ -40,17 +40,17 @@ func (h *Hub) SetTopicRule(ctx context.Context, r *tuttiv1.SetTopicRuleRequest) 
 	if _, err := h.connector(r.Network); err != nil {
 		return nil, err
 	}
-	if _, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: r.PersonId}); err != nil {
+	if _, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: r.PersonId}); err != nil {
 		return nil, found(err, "person")
 	}
 	var err error
 	if r.TopicId == "" {
-		err = h.q.DeleteTopicRule(ctx, db.DeleteTopicRuleParams{OwnerID: ownerID, PersonID: r.PersonId, Network: r.Network})
+		err = h.q.DeleteTopicRule(ctx, db.DeleteTopicRuleParams{OwnerID: h.ownerID, PersonID: r.PersonId, Network: r.Network})
 	} else {
-		if _, err := h.q.GetTopic(ctx, db.GetTopicParams{OwnerID: ownerID, ID: r.TopicId}); err != nil {
+		if _, err := h.q.GetTopic(ctx, db.GetTopicParams{OwnerID: h.ownerID, ID: r.TopicId}); err != nil {
 			return nil, found(err, "topic")
 		}
-		err = h.q.SetTopicRule(ctx, db.SetTopicRuleParams{OwnerID: ownerID, PersonID: r.PersonId, Network: r.Network, TopicID: r.TopicId})
+		err = h.q.SetTopicRule(ctx, db.SetTopicRuleParams{OwnerID: h.ownerID, PersonID: r.PersonId, Network: r.Network, TopicID: r.TopicId})
 	}
 	if err != nil {
 		return nil, err
@@ -64,11 +64,11 @@ func (h *Hub) SetMessageTopic(ctx context.Context, r *tuttiv1.SetMessageTopicReq
 	if _, err := h.visibleMessage(ctx, r.MessageId); err != nil {
 		return nil, err
 	}
-	p := db.SetMessageTopicParams{OwnerID: ownerID, ID: r.MessageId}
+	p := db.SetMessageTopicParams{OwnerID: h.ownerID, ID: r.MessageId}
 	if !r.UseRule {
 		p.TopicIsManual, p.TopicID = true, optional(r.TopicId)
 		if r.TopicId != "" {
-			if _, err := h.q.GetTopic(ctx, db.GetTopicParams{OwnerID: ownerID, ID: r.TopicId}); err != nil {
+			if _, err := h.q.GetTopic(ctx, db.GetTopicParams{OwnerID: h.ownerID, ID: r.TopicId}); err != nil {
 				return nil, found(err, "topic")
 			}
 		}
@@ -92,11 +92,11 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListMergeCandidates(ctx, ownerID)
+	rows, err := h.q.ListMergeCandidates(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
-	fromContacts, err := h.q.ListContactCandidates(ctx, ownerID)
+	fromContacts, err := h.q.ListContactCandidates(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func (h *Hub) DismissMergeSuggestion(ctx context.Context, r *tuttiv1.DismissMerg
 	if _, err := h.persons(ctx, []string{r.PersonId, r.OtherPersonId}); err != nil {
 		return nil, err
 	}
-	err := h.q.DismissMerge(ctx, db.DismissMergeParams{OwnerID: ownerID, A: r.PersonId, B: r.OtherPersonId})
+	err := h.q.DismissMerge(ctx, db.DismissMergeParams{OwnerID: h.ownerID, A: r.PersonId, B: r.OtherPersonId})
 	h.bus.directory()
 	return &tuttiv1.DismissMergeSuggestionResponse{}, err
 }
@@ -164,31 +164,31 @@ func (h *Hub) MergePersons(ctx context.Context, r *tuttiv1.MergePersonsRequest) 
 	}
 	id := newID()
 	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		locked, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: ownerID, Ids: []string{r.KeepPersonId, r.MergePersonId}})
+		locked, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: []string{r.KeepPersonId, r.MergePersonId}})
 		if err != nil {
 			return err
 		}
 		if len(locked) != 2 {
 			return found(pgx.ErrNoRows, "person")
 		}
-		moved, err := q.MoveIdentities(ctx, db.MoveIdentitiesParams{ToPersonID: r.KeepPersonId, OwnerID: ownerID, FromPersonID: r.MergePersonId})
+		moved, err := q.MoveIdentities(ctx, db.MoveIdentitiesParams{ToPersonID: r.KeepPersonId, OwnerID: h.ownerID, FromPersonID: r.MergePersonId})
 		if err != nil {
 			return err
 		}
-		if err := q.CopyTopicRules(ctx, db.CopyTopicRulesParams{ToPersonID: r.KeepPersonId, OwnerID: ownerID, FromPersonID: r.MergePersonId}); err != nil {
+		if err := q.CopyTopicRules(ctx, db.CopyTopicRulesParams{ToPersonID: r.KeepPersonId, OwnerID: h.ownerID, FromPersonID: r.MergePersonId}); err != nil {
 			return err
 		}
 		// A merge must never show a hidden chat.
 		if flags[r.MergePersonId].Hidden && !flags[r.KeepPersonId].Hidden {
-			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: ownerID, ChatID: r.KeepPersonId}); err != nil {
+			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: r.KeepPersonId}); err != nil {
 				return err
 			}
 		}
-		if err := q.SetMergedInto(ctx, db.SetMergedIntoParams{OwnerID: ownerID, ID: r.MergePersonId, MergedInto: &r.KeepPersonId}); err != nil {
+		if err := q.SetMergedInto(ctx, db.SetMergedIntoParams{OwnerID: h.ownerID, ID: r.MergePersonId, MergedInto: &r.KeepPersonId}); err != nil {
 			return err
 		}
 		return q.CreateMerge(ctx, db.CreateMergeParams{
-			ID: id, OwnerID: ownerID, KeptPersonID: r.KeepPersonId, MergedPersonID: r.MergePersonId, IdentityIds: moved,
+			ID: id, OwnerID: h.ownerID, KeptPersonID: r.KeepPersonId, MergedPersonID: r.MergePersonId, IdentityIds: moved,
 		})
 	})
 	if err != nil {
@@ -208,7 +208,7 @@ func (h *Hub) listMerges(ctx context.Context) (*tuttiv1.ListMergesResponse, erro
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListMerges(ctx, ownerID)
+	rows, err := h.q.ListMerges(ctx, h.ownerID)
 	res := &tuttiv1.ListMergesResponse{}
 	for _, r := range rows {
 		if !hidden[r.KeptPersonID] {
@@ -227,14 +227,14 @@ func (h *Hub) UndoMerge(ctx context.Context, r *tuttiv1.UndoMergeRequest) (*tutt
 		return nil, err
 	}
 	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		m, err := q.LockMerge(ctx, db.LockMergeParams{OwnerID: ownerID, ID: r.MergeId})
+		m, err := q.LockMerge(ctx, db.LockMergeParams{OwnerID: h.ownerID, ID: r.MergeId})
 		if err != nil {
 			return found(err, "merge")
 		}
 		if err := h.guard(ctx, m.KeptPersonID); err != nil {
 			return err
 		}
-		kept, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: ownerID, Ids: []string{m.KeptPersonID}})
+		kept, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: []string{m.KeptPersonID}})
 		if err != nil {
 			return err
 		}
@@ -243,17 +243,17 @@ func (h *Hub) UndoMerge(ctx context.Context, r *tuttiv1.UndoMergeRequest) (*tutt
 		}
 		// The two chats were hidden as one, so both stay hidden.
 		if flags[m.KeptPersonID].Hidden {
-			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: ownerID, ChatID: m.MergedPersonID}); err != nil {
+			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: m.MergedPersonID}); err != nil {
 				return err
 			}
 		}
-		if err := q.MoveIdentitiesByID(ctx, db.MoveIdentitiesByIDParams{ToPersonID: m.MergedPersonID, OwnerID: ownerID, Ids: m.IdentityIds}); err != nil {
+		if err := q.MoveIdentitiesByID(ctx, db.MoveIdentitiesByIDParams{ToPersonID: m.MergedPersonID, OwnerID: h.ownerID, Ids: m.IdentityIds}); err != nil {
 			return err
 		}
-		if err := q.SetMergedInto(ctx, db.SetMergedIntoParams{OwnerID: ownerID, ID: m.MergedPersonID}); err != nil {
+		if err := q.SetMergedInto(ctx, db.SetMergedIntoParams{OwnerID: h.ownerID, ID: m.MergedPersonID}); err != nil {
 			return err
 		}
-		return q.MarkMergeUndone(ctx, db.MarkMergeUndoneParams{OwnerID: ownerID, ID: m.ID})
+		return q.MarkMergeUndone(ctx, db.MarkMergeUndoneParams{OwnerID: h.ownerID, ID: m.ID})
 	})
 	if err != nil {
 		return nil, err

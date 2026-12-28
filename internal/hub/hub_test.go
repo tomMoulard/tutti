@@ -722,7 +722,7 @@ func TestOtherOriginsAreRefused(t *testing.T) {
 		r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, e.URL+"/tutti.v1.TuttiService/ListChats", strings.NewReader("{}"))
 		r.Header.Set("Content-Type", "application/json")
 		change(r)
-		res, err := http.DefaultClient.Do(r)
+		res, err := e.HTTP.Do(r)
 		if err != nil {
 			t.Fatal(err)
 		}

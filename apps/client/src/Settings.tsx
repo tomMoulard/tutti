@@ -2,6 +2,7 @@ import { create, equals, fromJsonString, toJsonString } from "@bufbuild/protobuf
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Account } from "./Account";
 import { Accounts } from "./Accounts";
 import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
@@ -78,6 +79,7 @@ import {
 import { ViewsSheet } from "./Views";
 
 export type Tab =
+  | "account"
   | "networks"
   | "look"
   | "chats"
@@ -95,6 +97,13 @@ type Set = (change: Change | ((now: Settings) => Change)) => void;
 
 /** The pages, with more words for the search. */
 const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }[] = [
+  {
+    id: "account",
+    title: "Your account",
+    text: "Password, log out, other users",
+    words: "login logout sign out session user add family name",
+    icon: Person,
+  },
   {
     id: "networks",
     title: "Networks",
@@ -358,6 +367,7 @@ export function SettingsPage(props: {
       <Page key={tab} max={tab === "look" || tab === "rules" ? 1120 : 720}>
         <Column>
           <ErrorText text={error} />
+          {tab === "account" && <Account />}
           {tab === "networks" && <Accounts />}
           {tab === "look" && <Look settings={s} set={set} />}
           {tab === "chats" && (

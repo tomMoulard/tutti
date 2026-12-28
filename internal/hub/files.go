@@ -35,9 +35,9 @@ var inlineTypes = []string{
 }
 
 // saveFile stores the content of a file, or its place on the network.
-func saveFile(ctx context.Context, q *db.Queries, messageID *string, f connector.File) (string, error) {
+func (h *Hub) saveFile(ctx context.Context, q *db.Queries, messageID *string, f connector.File) (string, error) {
 	p := db.CreateAttachmentParams{
-		ID: newID(), OwnerID: ownerID, MessageID: messageID, Name: cleanName(f.Name), MediaType: cleanType(f.MediaType, f.Name),
+		ID: newID(), OwnerID: h.ownerID, MessageID: messageID, Name: cleanName(f.Name), MediaType: cleanType(f.MediaType, f.Name),
 		Size: f.Size, Voice: f.Voice, DurationMs: int32(min(f.Duration/time.Millisecond, 1<<30)), Remote: f.Remote, //nolint:gosec // The limit fits.
 	}
 	if f.Data != nil {
@@ -81,7 +81,7 @@ func cleanType(mediaType, name string) string {
 // fileData returns the content of a file. The first call downloads it from the
 // network and keeps it.
 func (h *Hub) fileData(ctx context.Context, id string) ([]byte, error) {
-	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: ownerID, ID: id})
+	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: h.ownerID, ID: id})
 	if err != nil {
 		return nil, found(err, "file")
 	}
@@ -115,13 +115,13 @@ func (h *Hub) copyFiles(ctx context.Context, files []*tuttiv1.Attachment) ([]str
 		if _, err := h.fileData(ctx, f.Id); err != nil {
 			return nil, err
 		}
-		a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: ownerID, ID: f.Id})
+		a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: h.ownerID, ID: f.Id})
 		if err != nil {
 			return nil, err
 		}
 		id := newID()
 		err = h.q.CreateAttachment(ctx, db.CreateAttachmentParams{
-			ID: id, OwnerID: ownerID, Name: a.Name, MediaType: a.MediaType, Size: a.Size, Voice: a.Voice,
+			ID: id, OwnerID: h.ownerID, Name: a.Name, MediaType: a.MediaType, Size: a.Size, Voice: a.Voice,
 			DurationMs: a.DurationMs, BlobID: a.BlobID,
 		})
 		if err != nil {
@@ -147,7 +147,7 @@ func httpError(w http.ResponseWriter, err error) {
 
 func (h *Hub) serveFile(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithValue(r.Context(), tokenKey{}, r.Header.Get(UnlockHeader))
-	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: ownerID, ID: r.PathValue("id")})
+	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: h.ownerID, ID: r.PathValue("id")})
 	if err != nil {
 		httpError(w, found(err, "file"))
 		return
@@ -192,7 +192,7 @@ func (h *Hub) uploadFile(w http.ResponseWriter, r *http.Request) {
 	duration, _ := strconv.Atoi(query.Get("duration_ms"))
 	var id string
 	err = h.inTx(r.Context(), func(_ pgx.Tx, q *db.Queries) error {
-		id, err = saveFile(r.Context(), q, nil, connector.File{
+		id, err = h.saveFile(r.Context(), q, nil, connector.File{
 			Name: query.Get("name"), MediaType: r.Header.Get("Content-Type"), Voice: query.Get("voice") == "true",
 			Duration: time.Duration(max(0, duration)) * time.Millisecond, Data: data,
 		})

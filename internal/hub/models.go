@@ -15,7 +15,7 @@ import (
 
 // llmSettings returns a model. An empty ID gives the model in use.
 func (h *Hub) llmSettings(ctx context.Context, id string) (llm.Settings, error) {
-	row, err := h.q.GetModel(ctx, db.GetModelParams{OwnerID: ownerID, ID: id})
+	row, err := h.q.GetModel(ctx, db.GetModelParams{OwnerID: h.ownerID, ID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
 		if id != "" {
 			// A different model is possibly a different company, so Tutti
@@ -29,7 +29,7 @@ func (h *Hub) llmSettings(ctx context.Context, id string) (llm.Settings, error) 
 	}
 	s := llm.Settings{Name: row.Name, BaseURL: row.BaseUrl, Model: row.Model}
 	if len(row.SealedKey) > 0 {
-		if s.APIKey, err = h.secrets.Open(row.SealedKey, ownerID); err != nil {
+		if s.APIKey, err = h.secrets.Open(row.SealedKey, h.ownerID); err != nil {
 			return s, precondition("%w", err)
 		}
 	}
@@ -48,7 +48,7 @@ func protoModel(m db.LlmModel) *tuttiv1.Model {
 
 // ListModels implements the API.
 func (h *Hub) ListModels(ctx context.Context, _ *tuttiv1.ListModelsRequest) (*tuttiv1.ListModelsResponse, error) {
-	rows, err := h.q.ListModels(ctx, ownerID)
+	rows, err := h.q.ListModels(ctx, h.ownerID)
 	res := &tuttiv1.ListModelsResponse{}
 	for _, m := range rows {
 		res.Models = append(res.Models, protoModel(m))
@@ -83,7 +83,7 @@ func endpointURL(s string) string { return strings.TrimRight(strings.TrimSpace(s
 // SaveModel implements the API.
 func (h *Hub) SaveModel(ctx context.Context, r *tuttiv1.SaveModelRequest) (*tuttiv1.SaveModelResponse, error) {
 	p := db.SaveModelParams{
-		ID: r.Model.GetId(), OwnerID: ownerID, Name: strings.TrimSpace(r.Model.GetName()), Model: strings.TrimSpace(r.Model.GetModel()),
+		ID: r.Model.GetId(), OwnerID: h.ownerID, Name: strings.TrimSpace(r.Model.GetName()), Model: strings.TrimSpace(r.Model.GetModel()),
 		BaseUrl: endpointURL(r.Model.GetBaseUrl()), SealedKey: []byte{},
 	}
 	if err := llm.CheckURL(p.BaseUrl); err != nil {
@@ -98,7 +98,7 @@ func (h *Hub) SaveModel(ctx context.Context, r *tuttiv1.SaveModelRequest) (*tutt
 	if p.ID == "" {
 		p.ID = newID()
 	} else {
-		old, err := h.q.GetModel(ctx, db.GetModelParams{OwnerID: ownerID, ID: p.ID})
+		old, err := h.q.GetModel(ctx, db.GetModelParams{OwnerID: h.ownerID, ID: p.ID})
 		if err != nil {
 			return nil, found(err, "model")
 		}
@@ -107,7 +107,7 @@ func (h *Hub) SaveModel(ctx context.Context, r *tuttiv1.SaveModelRequest) (*tutt
 		}
 	}
 	if key := strings.TrimSpace(r.ApiKey); key != "" {
-		p.SealedKey, p.KeyEnd = h.secrets.Seal(key, ownerID), ""
+		p.SealedKey, p.KeyEnd = h.secrets.Seal(key, h.ownerID), ""
 		if len(key) >= 16 {
 			p.KeyEnd = key[len(key)-4:]
 		}
@@ -115,7 +115,7 @@ func (h *Hub) SaveModel(ctx context.Context, r *tuttiv1.SaveModelRequest) (*tutt
 	if err := h.q.SaveModel(ctx, p); err != nil {
 		return nil, err
 	}
-	saved, err := h.q.GetModel(ctx, db.GetModelParams{OwnerID: ownerID, ID: p.ID})
+	saved, err := h.q.GetModel(ctx, db.GetModelParams{OwnerID: h.ownerID, ID: p.ID})
 	h.toolsChanged()
 	return &tuttiv1.SaveModelResponse{Model: protoModel(saved)}, err
 }
@@ -123,7 +123,7 @@ func (h *Hub) SaveModel(ctx context.Context, r *tuttiv1.SaveModelRequest) (*tutt
 // DeleteModel implements the API. If the model was in use, no model is in use
 // after it, because only the user can send messages to a different company.
 func (h *Hub) DeleteModel(ctx context.Context, r *tuttiv1.DeleteModelRequest) (*tuttiv1.DeleteModelResponse, error) {
-	n, err := h.q.DeleteModel(ctx, db.DeleteModelParams{OwnerID: ownerID, ID: r.ModelId})
+	n, err := h.q.DeleteModel(ctx, db.DeleteModelParams{OwnerID: h.ownerID, ID: r.ModelId})
 	if err == nil && n == 0 {
 		err = found(pgx.ErrNoRows, "model")
 	}
@@ -134,10 +134,10 @@ func (h *Hub) DeleteModel(ctx context.Context, r *tuttiv1.DeleteModelRequest) (*
 // UseModel implements the API.
 func (h *Hub) UseModel(ctx context.Context, r *tuttiv1.UseModelRequest) (*tuttiv1.UseModelResponse, error) {
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		if err := q.StopModel(ctx, ownerID); err != nil {
+		if err := q.StopModel(ctx, h.ownerID); err != nil {
 			return err
 		}
-		n, err := q.UseModel(ctx, db.UseModelParams{OwnerID: ownerID, ID: r.ModelId})
+		n, err := q.UseModel(ctx, db.UseModelParams{OwnerID: h.ownerID, ID: r.ModelId})
 		if err == nil && n == 0 {
 			err = found(pgx.ErrNoRows, "model")
 		}

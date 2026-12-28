@@ -25,7 +25,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := h.q.GetMessages(ctx, db.GetMessagesParams{OwnerID: ownerID, Ids: ids})
+	rows, err := h.q.GetMessages(ctx, db.GetMessagesParams{OwnerID: h.ownerID, Ids: ids})
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ var deliveryStatus = map[string]tuttiv1.DeliveryStatus{
 }
 
 func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
-	rows, err := h.q.ListDeliveries(ctx, db.ListDeliveriesParams{OwnerID: ownerID, MessageIds: ids})
+	rows, err := h.q.ListDeliveries(ctx, db.ListDeliveriesParams{OwnerID: h.ownerID, MessageIds: ids})
 	for _, r := range rows {
 		m := byID[r.MessageID]
 		m.Deliveries = append(m.Deliveries, &tuttiv1.Delivery{
@@ -88,7 +88,7 @@ func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*
 }
 
 func (h *Hub) addAttachments(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
-	rows, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: ownerID, MessageIds: ids})
+	rows, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: h.ownerID, MessageIds: ids})
 	for _, r := range rows {
 		m := byID[*r.MessageID]
 		m.Attachments = append(m.Attachments, &tuttiv1.Attachment{
@@ -99,7 +99,7 @@ func (h *Hub) addAttachments(ctx context.Context, ids []string, byID map[string]
 }
 
 func (h *Hub) addReactions(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
-	rows, err := h.q.ListReactions(ctx, db.ListReactionsParams{OwnerID: ownerID, MessageIds: ids})
+	rows, err := h.q.ListReactions(ctx, db.ListReactionsParams{OwnerID: h.ownerID, MessageIds: ids})
 	for _, r := range rows {
 		m := byID[r.MessageID]
 		i := slices.IndexFunc(m.Reactions, func(x *tuttiv1.Reaction) bool { return x.Emoji == r.Emoji })
@@ -117,7 +117,7 @@ func (h *Hub) addReactions(ctx context.Context, ids []string, byID map[string]*t
 }
 
 func (h *Hub) addThreads(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
-	rows, err := h.q.ListThreadSummaries(ctx, db.ListThreadSummariesParams{OwnerID: ownerID, Ids: ids})
+	rows, err := h.q.ListThreadSummaries(ctx, db.ListThreadSummariesParams{OwnerID: h.ownerID, Ids: ids})
 	for _, r := range rows {
 		byID[value(r.ThreadID)].Thread = &tuttiv1.ThreadSummary{
 			Replies: r.Replies, Unread: r.Unread, LastAt: timestamppb.New(r.LastAt), Names: r.Names,

@@ -65,7 +65,7 @@ func (h *Hub) export(ctx context.Context, z *zip.Writer, hidden []string) error 
 		return err
 	}
 	for _, f := range files {
-		a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: ownerID, ID: f})
+		a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: h.ownerID, ID: f})
 		if err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func (h *Hub) exportMessages(ctx context.Context, z *zip.Writer, hidden []string
 	}
 	after, separator := "", "[\n"
 	for {
-		rows, err := h.q.ListExportMessages(ctx, db.ListExportMessagesParams{OwnerID: ownerID, AfterID: after, Hidden: hidden})
+		rows, err := h.q.ListExportMessages(ctx, db.ListExportMessagesParams{OwnerID: h.ownerID, AfterID: after, Hidden: hidden})
 		if err != nil {
 			return nil, err
 		}

@@ -48,20 +48,20 @@ func (h *Hub) StartCall(ctx context.Context, r *tuttiv1.StartCallRequest) (*tutt
 	if !c.Capabilities().Calls {
 		return nil, precondition("%s has no calls inside Tutti: open the native app", core.Label(r.Network))
 	}
-	active, err := h.q.ListActiveCalls(ctx, ownerID)
+	active, err := h.q.ListActiveCalls(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
 	if len(active) > 0 {
 		return nil, precondition("end the current call first")
 	}
-	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: ownerID, PersonID: r.PersonId, Network: r.Network})
+	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: r.PersonId, Network: r.Network})
 	if err != nil {
 		return nil, found(err, core.Label(r.Network)+" address")
 	}
 	id := newID()
 	// The row comes first, because events can arrive before PlaceCall returns.
-	err = h.q.CreateCall(ctx, db.CreateCallParams{ID: id, OwnerID: ownerID, IdentityID: identity.ID, Network: r.Network, StartedAt: time.Now()})
+	err = h.q.CreateCall(ctx, db.CreateCallParams{ID: id, OwnerID: h.ownerID, IdentityID: identity.ID, Network: r.Network, StartedAt: time.Now()})
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func (h *Hub) callChanged(id string) {
 
 func (h *Hub) setCallState(ctx context.Context, id string, state core.CallState, message string, at time.Time) error {
 	n, err := h.q.SetCallState(ctx, db.SetCallStateParams{
-		State: string(state), Error: message, At: orNow(at), OwnerID: ownerID, ID: id, FromStates: core.StatesBefore(state),
+		State: string(state), Error: message, At: orNow(at), OwnerID: h.ownerID, ID: id, FromStates: core.StatesBefore(state),
 	})
 	if err != nil || n == 0 {
 		return err
@@ -93,7 +93,7 @@ func (h *Hub) setCallState(ctx context.Context, id string, state core.CallState,
 
 // AnswerCall implements the API. The state changes when the network confirms.
 func (h *Hub) AnswerCall(ctx context.Context, r *tuttiv1.AnswerCallRequest) (*tuttiv1.AnswerCallResponse, error) {
-	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: ownerID, ID: r.CallId})
+	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: h.ownerID, ID: r.CallId})
 	if err != nil {
 		return nil, found(err, "call")
 	}
@@ -113,7 +113,7 @@ func (h *Hub) AnswerCall(ctx context.Context, r *tuttiv1.AnswerCallRequest) (*tu
 // EndCall implements the API. It also declines an incoming call. The call ends
 // in Tutti even when the network gives an error, so the user is never stuck.
 func (h *Hub) EndCall(ctx context.Context, r *tuttiv1.EndCallRequest) (*tuttiv1.EndCallResponse, error) {
-	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: ownerID, ID: r.CallId})
+	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: h.ownerID, ID: r.CallId})
 	if err != nil {
 		return nil, found(err, "call")
 	}
@@ -156,7 +156,7 @@ func (h *Hub) getCall(ctx context.Context, r *tuttiv1.GetCallRequest) (*tuttiv1.
 	if err != nil {
 		return nil, err
 	}
-	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: ownerID, ID: r.CallId})
+	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: h.ownerID, ID: r.CallId})
 	if err != nil {
 		return nil, found(err, "call")
 	}
@@ -173,7 +173,7 @@ func (h *Hub) listActiveCalls(ctx context.Context) (*tuttiv1.ListActiveCallsResp
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListActiveCalls(ctx, ownerID)
+	rows, err := h.q.ListActiveCalls(ctx, h.ownerID)
 	res := &tuttiv1.ListActiveCallsResponse{}
 	for _, r := range rows {
 		res.Calls = append(res.Calls, protoCall(db.GetCallRow(r), hidden))

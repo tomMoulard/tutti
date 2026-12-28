@@ -53,7 +53,7 @@ func chatOf(t *testing.T, e *Env, title string) *v1.Chat {
 
 func upload(t *testing.T, e *Env, name, content string) (id string, status int) {
 	t.Helper()
-	r, err := http.Post(e.URL+"/files?name="+name, "application/octet-stream", strings.NewReader(content))
+	r, err := e.HTTP.Post(e.URL+"/files?name="+name, "application/octet-stream", strings.NewReader(content))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func download(t *testing.T, e *Env, id, token string) (string, int, http.Header)
 	if token != "" {
 		q.Header.Set("Tutti-Unlock", token)
 	}
-	r, err := http.DefaultClient.Do(q)
+	r, err := e.HTTP.Do(q)
 	if err != nil {
 		t.Fatal(err)
 	}

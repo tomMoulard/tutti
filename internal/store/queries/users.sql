@@ -1,0 +1,39 @@
+-- The users and their devices. Only server.go and users.go use these queries.
+
+-- name: CreateFirstOwner :exec
+INSERT INTO owner (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING;
+
+-- name: GetOwner :one
+SELECT * FROM owner WHERE id = $1;
+
+-- name: ListOwners :many
+SELECT * FROM owner ORDER BY lower(name);
+
+-- name: FindOwnerByName :one
+SELECT * FROM owner WHERE lower(name) = lower(@name::text) AND password_hash IS NOT NULL;
+
+-- name: CreateOwner :exec
+INSERT INTO owner (id, name, password_salt, password_hash) VALUES ($1, $2, $3, $4);
+
+-- name: ClaimOwner :execrows
+-- Only the first request gets the account.
+UPDATE owner SET name = $2, password_salt = $3, password_hash = $4 WHERE id = $1 AND password_hash IS NULL;
+
+-- name: SetPassword :execrows
+UPDATE owner SET password_salt = $2, password_hash = $3 WHERE id = $1;
+
+-- name: CreateSession :exec
+INSERT INTO session (token_hash, owner_id) VALUES ($1, $2);
+
+-- name: FindSession :one
+SELECT o.id, o.name FROM session s JOIN owner o ON o.id = s.owner_id
+WHERE s.token_hash = $1 AND s.created_at > @after::timestamptz;
+
+-- name: DeleteSession :exec
+DELETE FROM session WHERE token_hash = $1;
+
+-- name: DeleteOtherSessions :many
+DELETE FROM session WHERE owner_id = $1 AND token_hash IS DISTINCT FROM sqlc.narg('keep')::bytea RETURNING token_hash;
+
+-- name: DeleteOldSessions :exec
+DELETE FROM session WHERE created_at <= @before::timestamptz;

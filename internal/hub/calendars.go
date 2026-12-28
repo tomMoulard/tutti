@@ -65,7 +65,7 @@ func (h *Hub) loadCalendar(ctx context.Context, row db.Calendar, loc *time.Locat
 		return d
 	}
 	var d calendarData
-	address, err := h.secrets.Open(row.SealedUrl, ownerID)
+	address, err := h.secrets.Open(row.SealedUrl, h.ownerID)
 	if err == nil {
 		now := time.Now().In(loc)
 		d.events, d.skipped, err = calendar.Read(ctx, address, now.Add(-24*time.Hour), now.AddDate(0, 0, calendarDays))
@@ -80,7 +80,7 @@ func (h *Hub) loadCalendar(ctx context.Context, row db.Calendar, loc *time.Locat
 // busy returns the busy times of all the calendars. An error of one calendar is
 // an error of all, because "free" is then possibly false.
 func (h *Hub) busy(ctx context.Context, loc *time.Location) ([]core.Span, error) {
-	rows, err := h.q.ListCalendars(ctx, ownerID)
+	rows, err := h.q.ListCalendars(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func (h *Hub) ListCalendars(ctx context.Context, _ *tuttiv1.ListCalendarsRequest
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListCalendars(ctx, ownerID)
+	rows, err := h.q.ListCalendars(ctx, h.ownerID)
 	res := &tuttiv1.ListCalendarsResponse{}
 	for _, row := range rows {
 		res.Calendars = append(res.Calendars, protoCalendar(row, h.loadCalendar(ctx, row, location(s))))
@@ -168,19 +168,19 @@ func (h *Hub) AddCalendar(ctx context.Context, r *tuttiv1.AddCalendarRequest) (*
 	if name == "" {
 		name = "Calendar"
 	}
-	row := db.Calendar{ID: newID(), Name: name, Host: u.Host, SealedUrl: h.secrets.Seal(u.String(), ownerID)}
+	row := db.Calendar{ID: newID(), Name: name, Host: u.Host, SealedUrl: h.secrets.Seal(u.String(), h.ownerID)}
 	d := h.loadCalendar(ctx, row, location(s))
 	if d.err != nil {
 		return nil, precondition("%w", d.err)
 	}
-	err = h.q.AddCalendar(ctx, db.AddCalendarParams{ID: row.ID, OwnerID: ownerID, Name: row.Name, Host: row.Host, SealedUrl: row.SealedUrl})
+	err = h.q.AddCalendar(ctx, db.AddCalendarParams{ID: row.ID, OwnerID: h.ownerID, Name: row.Name, Host: row.Host, SealedUrl: row.SealedUrl})
 	h.toolsChanged()
 	return &tuttiv1.AddCalendarResponse{Calendar: protoCalendar(row, d)}, err
 }
 
 // DeleteCalendar implements the API.
 func (h *Hub) DeleteCalendar(ctx context.Context, r *tuttiv1.DeleteCalendarRequest) (*tuttiv1.DeleteCalendarResponse, error) {
-	n, err := h.q.DeleteCalendar(ctx, db.DeleteCalendarParams{OwnerID: ownerID, ID: r.CalendarId})
+	n, err := h.q.DeleteCalendar(ctx, db.DeleteCalendarParams{OwnerID: h.ownerID, ID: r.CalendarId})
 	if err == nil && n == 0 {
 		err = found(pgx.ErrNoRows, "calendar")
 	}
@@ -201,7 +201,7 @@ func (h *Hub) ListEvents(ctx context.Context, r *tuttiv1.ListEventsRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListCalendars(ctx, ownerID)
+	rows, err := h.q.ListCalendars(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}

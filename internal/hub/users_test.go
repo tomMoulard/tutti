@@ -1,0 +1,413 @@
+package hub_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/hub"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+	"github.com/tomMoulard/tutti/internal/secret"
+)
+
+const password = "a long password"
+
+// browser returns a device with its own cookies.
+func browser(t *testing.T, e *Env) (*http.Client, tuttiv1connect.UserServiceClient) {
+	t.Helper()
+	c := &http.Client{Jar: Must(cookiejar.New(nil))(t), Transport: &http.Transport{}}
+	t.Cleanup(c.CloseIdleConnections)
+	return c, tuttiv1connect.NewUserServiceClient(c, e.URL)
+}
+
+// setUp creates the first account and a second user, each on a device.
+func setUp(t *testing.T, e *Env) (first, second tuttiv1connect.UserServiceClient, id string) {
+	t.Helper()
+	ctx := t.Context()
+	_, first = browser(t, e)
+	Must(first.SetUp(ctx, &v1.SetUpRequest{Name: " Tom ", Password: password}))(t)
+	id = Must(first.AddUser(ctx, &v1.AddUserRequest{Name: "Ana", Password: password}))(t).User.Id
+	_, second = browser(t, e)
+	Must(second.LogIn(ctx, &v1.LogInRequest{Name: "ANA", Password: password}))(t)
+	return first, second, id
+}
+
+// status reads an address, with a token when it is not empty.
+func status(t *testing.T, c *http.Client, url, token string) int {
+	t.Helper()
+	r := Must(http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil))(t)
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := c.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	return res.StatusCode
+}
+
+func TestFirstAccountKeepsTheData(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	e.Receive("sms", "+33600000001", "Sam", "from before the accounts")
+	c, users := browser(t, e)
+	s := Must(users.GetSession(ctx, &v1.GetSessionRequest{}))(t)
+	if !s.NeedsSetUp || s.User != nil {
+		t.Errorf("session = %v", s)
+	}
+	for _, r := range []*v1.SetUpRequest{
+		{Name: "Tom", Password: "short"},
+		{Name: " ", Password: password},
+		{Name: "a\nb", Password: password},
+		{Name: strings.Repeat("a", 65), Password: password},
+	} {
+		_, err := users.SetUp(ctx, r)
+		wantCode(t, err, connect.CodeInvalidArgument)
+	}
+	u := Must(users.SetUp(ctx, &v1.SetUpRequest{Name: "Thomas", Password: password}))(t).User
+	if !u.Admin || u.Name != "Thomas" {
+		t.Errorf("user = %v", u)
+	}
+	_, err := users.SetUp(ctx, &v1.SetUpRequest{Name: "Eve", Password: password})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+
+	s = Must(users.GetSession(ctx, &v1.GetSessionRequest{}))(t)
+	if s.NeedsSetUp || s.User.GetName() != "Thomas" {
+		t.Errorf("session = %v", s)
+	}
+	api := tuttiv1connect.NewTuttiServiceClient(c, e.URL)
+	if chats := Must(api.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats; len(chats) != 1 {
+		t.Errorf("chats = %v", chats)
+	}
+	// The new name is in the notice of a relay team.
+	sam := e.Receive("sms", "+33600000002", "Bob", "hi")
+	dan := e.Receive("telegram", "@dan", "Dan", "hi")
+	p := Must(api.PreviewTeam(ctx, &v1.PreviewTeamRequest{Name: "Trip", Members: []*v1.TeamMemberInput{{PersonId: sam}, {PersonId: dan}}}))(t)
+	if !strings.Contains(p.String(), "Thomas") {
+		t.Errorf("preview = %v", p)
+	}
+}
+
+func TestNothingWithoutASession(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	_, api := browser(t, e)
+	_, err := tuttiv1connect.NewTuttiServiceClient(http.DefaultClient, e.URL).ListChats(ctx, &v1.ListChatsRequest{})
+	wantCode(t, err, connect.CodeUnauthenticated)
+	_, err = tuttiv1connect.NewFakeServiceClient(http.DefaultClient, e.URL).ListSent(ctx, &v1.ListSentRequest{})
+	wantCode(t, err, connect.CodeUnauthenticated)
+	stream := Must(tuttiv1connect.NewTuttiServiceClient(http.DefaultClient, e.URL).Subscribe(ctx, &v1.SubscribeRequest{}))(t)
+	if stream.Receive() {
+		t.Error("a visitor gets the events")
+	}
+	wantCode(t, stream.Err(), connect.CodeUnauthenticated)
+	for name, call := range map[string]func() error{
+		"ChangePassword": func() error { _, err := api.ChangePassword(ctx, &v1.ChangePasswordRequest{}); return err },
+		"ListUsers":      func() error { _, err := api.ListUsers(ctx, &v1.ListUsersRequest{}); return err },
+		"AddUser":        func() error { _, err := api.AddUser(ctx, &v1.AddUserRequest{}); return err },
+		"ResetPassword":  func() error { _, err := api.ResetPassword(ctx, &v1.ResetPasswordRequest{}); return err },
+	} {
+		if err := call(); connect.CodeOf(err) != connect.CodeUnauthenticated {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	for _, path := range []string{"/export", "/files/x"} {
+		for token, want := range map[string]int{"": http.StatusUnauthorized, "wrong": http.StatusUnauthorized} {
+			if got := status(t, http.DefaultClient, e.URL+path, token); got != want {
+				t.Errorf("%s with %q = %d", path, token, got)
+			}
+		}
+	}
+	// An old session has no effect.
+	if _, err := e.Pool.Exec(ctx, "UPDATE session SET created_at = now() - interval '366 days'"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.ListChats(ctx, &v1.ListChatsRequest{})
+	wantCode(t, err, connect.CodeUnauthenticated)
+}
+
+func TestUsersAreSeparate(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	_, _, id := setUp(t, e)
+	ana := e.As(id)
+
+	sam := e.Receive("sms", "+33600000001", "Sam", "a secret of Tom")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: sam, Network: "sms", Body: "yes"}))(t)
+	e.Eventually("the send of Tom", func() bool { return len(Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages) == 1 })
+	if n := len(Must(ana.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages); n != 0 {
+		t.Errorf("the networks of Ana sent %d messages of Tom", n)
+	}
+
+	// The same person writes to the two users.
+	Must(ana.Fake.Receive(ctx, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", FromName: "Sam", Body: "for Ana"}))(t)
+	var chats []*v1.Chat
+	ana.Eventually("the message for Ana", func() bool {
+		chats = Must(ana.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats
+		return len(chats) == 1
+	})
+	if own := chats[0].GetPersonId(); own == sam || strings.Contains(chats[0].String(), "Tom") {
+		t.Errorf("chat of Ana = %v", chats[0])
+	}
+	// The jobs of a user that was added after the start work too.
+	Must(ana.SendMessage(ctx, &v1.SendMessageRequest{PersonId: chats[0].GetPersonId(), Network: "sms", Body: "from Ana"}))(t)
+	ana.Eventually("the send of Ana", func() bool {
+		return len(Must(ana.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages) == 1
+	})
+	if n := len(Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages); n != 1 {
+		t.Errorf("the networks of Tom sent %d messages", n)
+	}
+
+	// Ana knows the IDs of Tom, and gets nothing with them.
+	m := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: sam}))(t).Messages[0]
+	file, _ := upload(t, e, "a.txt", "a file of Tom")
+	topic := Must(e.CreateTopic(ctx, &v1.CreateTopicRequest{Name: "Work"}))(t).Topic.Id
+	model := Must(e.SaveModel(ctx, &v1.SaveModelRequest{ApiKey: "sk-tom", Model: &v1.Model{Name: "Tom", BaseUrl: e.URL + "/fake/llm/v1", Model: "fake"}}))(t).Model
+	own := chats[0].GetPersonId()
+	for name, err := range map[string]error{
+		"GetPersonChat":    run1(ana.GetPersonChat, &v1.GetPersonChatRequest{PersonId: sam})(ctx),
+		"SendMessage":      run1(ana.SendMessage, &v1.SendMessageRequest{PersonId: sam, Network: "sms", Body: "x"})(ctx),
+		"SendMessage file": run1(ana.SendMessage, &v1.SendMessageRequest{PersonId: own, Network: "email", Body: "x", AttachmentIds: []string{file}})(ctx),
+		"reply":            run1(ana.SendMessage, &v1.SendMessageRequest{PersonId: own, Network: "sms", Body: "x", ReplyTo: m.Id})(ctx),
+		"GetThread":        run1(ana.GetThread, &v1.GetThreadRequest{MessageId: m.Id})(ctx),
+		"SetReaction":      run1(ana.SetReaction, &v1.SetReactionRequest{MessageId: m.Id, Emoji: "👍"})(ctx),
+		"ForwardMessage":   run1(ana.ForwardMessage, &v1.ForwardMessageRequest{MessageId: m.Id, Targets: []*v1.ForwardTarget{{PersonId: own, Network: "sms"}}})(ctx),
+		"MergePersons":     run1(ana.MergePersons, &v1.MergePersonsRequest{KeepPersonId: own, MergePersonId: sam})(ctx),
+		"Dismiss":          run1(ana.DismissMergeSuggestion, &v1.DismissMergeSuggestionRequest{PersonId: own, OtherPersonId: sam})(ctx),
+		"SetTopicRule":     run1(ana.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: own, Network: "sms", TopicId: topic})(ctx),
+		"SetChatFlags":     run1(ana.SetChatFlags, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: sam}, Flags: &v1.ChatFlags{Pinned: true}})(ctx),
+		"SaveModel":        run1(ana.SaveModel, &v1.SaveModelRequest{Model: model})(ctx),
+		"UseModel":         run1(ana.UseModel, &v1.UseModelRequest{ModelId: model.Id})(ctx),
+		"DeleteModel":      run1(ana.DeleteModel, &v1.DeleteModelRequest{ModelId: model.Id})(ctx),
+		"UpdateScheduled":  run1(ana.UpdateScheduled, &v1.UpdateScheduledRequest{MessageId: m.Id, Body: "x"})(ctx),
+		"StartCall":        run1(ana.StartCall, &v1.StartCallRequest{PersonId: sam, Network: "sms"})(ctx),
+	} {
+		if err == nil {
+			t.Errorf("%s works with an ID of a different user", name)
+		}
+	}
+	if got := status(t, ana.HTTP, e.URL+"/files/"+file, ""); got != http.StatusNotFound {
+		t.Errorf("a file of Tom for Ana = %d", got)
+	}
+	for name, got := range map[string]string{
+		"search":   Must(ana.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).String(),
+		"activity": Must(ana.ListActivity(ctx, &v1.ListActivityRequest{}))(t).String(),
+		"topics":   Must(ana.ListTopics(ctx, &v1.ListTopicsRequest{}))(t).String(),
+		"models":   Must(ana.ListModels(ctx, &v1.ListModelsRequest{}))(t).String(),
+	} {
+		if strings.Contains(got, "secret") || strings.Contains(got, "Work") || strings.Contains(got, model.Id) {
+			t.Errorf("%s of Ana = %s", name, got)
+		}
+	}
+}
+
+func TestLogIn(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	first, second, id := setUp(t, e)
+
+	_, err := first.AddUser(ctx, &v1.AddUserRequest{Name: "ana", Password: password})
+	wantCode(t, err, connect.CodeAlreadyExists)
+	_, err = first.AddUser(ctx, &v1.AddUserRequest{Name: "Bob", Password: "short"})
+	wantCode(t, err, connect.CodeInvalidArgument)
+	_, err = first.AddUser(ctx, &v1.AddUserRequest{Password: password})
+	wantCode(t, err, connect.CodeInvalidArgument)
+	if users := Must(first.ListUsers(ctx, &v1.ListUsersRequest{}))(t).Users; len(users) != 2 || users[0].Name != "Ana" || users[0].Admin {
+		t.Errorf("users = %v", users)
+	}
+	for _, err := range []error{
+		run1(second.ListUsers, &v1.ListUsersRequest{})(ctx),
+		run1(second.AddUser, &v1.AddUserRequest{Name: "Eve", Password: password})(ctx),
+		run1(second.ResetPassword, &v1.ResetPasswordRequest{UserId: hub.FirstUser, Password: password})(ctx),
+	} {
+		wantCode(t, err, connect.CodePermissionDenied)
+	}
+
+	// The events of a device end with its session.
+	phone, users := browser(t, e)
+	if got := Must(users.LogIn(ctx, &v1.LogInRequest{Name: "Ana", Password: password}))(t); got.Token != "" || got.User.Id != id {
+		t.Errorf("login = %v", got)
+	}
+	stream := Must(tuttiv1connect.NewTuttiServiceClient(phone, e.URL).Subscribe(ctx, &v1.SubscribeRequest{}))(t)
+	if !stream.Receive() {
+		t.Fatal(stream.Err())
+	}
+	_, err = second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: "wrong password", New: "a new password"})
+	wantCode(t, err, connect.CodePermissionDenied)
+	_, err = second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: password, New: "short"})
+	wantCode(t, err, connect.CodeInvalidArgument)
+	Must(second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: password, New: "a new password"}))(t)
+	for stream.Receive() { //nolint:revive // The events before the end.
+	}
+	if Must(users.GetSession(ctx, &v1.GetSessionRequest{}))(t).User != nil {
+		t.Error("the other device is logged in after a new password")
+	}
+	if Must(second.GetSession(ctx, &v1.GetSessionRequest{}))(t).User == nil {
+		t.Error("the device that changed the password is logged out")
+	}
+
+	Must(first.ResetPassword(ctx, &v1.ResetPasswordRequest{UserId: id, Password: "reset password"}))(t)
+	if Must(second.GetSession(ctx, &v1.GetSessionRequest{}))(t).User != nil {
+		t.Error("the user is logged in after a reset")
+	}
+	_, err = first.ResetPassword(ctx, &v1.ResetPasswordRequest{UserId: hub.FirstUser, Password: password})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	_, err = first.ResetPassword(ctx, &v1.ResetPasswordRequest{UserId: "nobody", Password: password})
+	wantCode(t, err, connect.CodeNotFound)
+
+	token := Must(second.LogIn(ctx, &v1.LogInRequest{Name: "Ana", Password: "reset password", WantToken: true}))(t).Token
+	if token == "" {
+		t.Error("a program gets no token")
+	}
+	Must(second.LogOut(ctx, &v1.LogOutRequest{}))(t)
+	if Must(second.GetSession(ctx, &v1.GetSessionRequest{}))(t).User != nil {
+		t.Error("the session is open after LogOut")
+	}
+
+	for range 5 {
+		_, err := second.LogIn(ctx, &v1.LogInRequest{Name: "nobody", Password: password})
+		wantCode(t, err, connect.CodePermissionDenied)
+	}
+	_, err = second.LogIn(ctx, &v1.LogInRequest{Name: "Tom", Password: password})
+	wantCode(t, err, connect.CodeResourceExhausted)
+
+	// The person who controls the computer gets the first account back.
+	if err := hub.ForgetFirstPassword(ctx, e.Pool); err != nil {
+		t.Fatal(err)
+	}
+	if s := Must(first.GetSession(ctx, &v1.GetSessionRequest{}))(t); !s.NeedsSetUp || s.User != nil {
+		t.Errorf("session = %v", s)
+	}
+	_, err = first.SetUp(ctx, &v1.SetUpRequest{Name: "Ana", Password: password})
+	wantCode(t, err, connect.CodeAlreadyExists)
+	Must(first.SetUp(ctx, &v1.SetUpRequest{Name: "Tom", Password: password}))(t)
+}
+
+func TestUserLimit(t *testing.T) {
+	t.Parallel()
+	e, ctx := StartReal(t), t.Context()
+	first, _, _ := setUp(t, e)
+	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) SELECT 'u' || n, 'u' || n FROM generate_series(1, 18) n"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := first.AddUser(ctx, &v1.AddUserRequest{Name: "Bob", Password: password})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+}
+
+// The accounts tell a problem of the database, and do not hide it.
+func TestUsersWithADatabaseProblem(t *testing.T) {
+	t.Parallel()
+	e, ctx := StartReal(t), t.Context()
+	first, _, id := setUp(t, e)
+	token := func(name string) string {
+		return Must(first.LogIn(ctx, &v1.LogInRequest{Name: name, Password: password, WantToken: true}))(t).Token
+	}
+	api := e.Server.Users()
+	n := 0
+	for name, prepare := range map[string]func() func(context.Context) error{
+		"GetSession": func() func(context.Context) error { return run1(api.GetSession, &v1.GetSessionRequest{}) },
+		"LogIn": func() func(context.Context) error {
+			return run1(api.LogIn, &v1.LogInRequest{Name: "Tom", Password: password})
+		},
+		"LogOut":    func() func(context.Context) error { return run1(api.LogOut, &v1.LogOutRequest{}) },
+		"ListUsers": func() func(context.Context) error { return run1(api.ListUsers, &v1.ListUsersRequest{}) },
+		"ChangePassword": func() func(context.Context) error {
+			return run1(api.ChangePassword, &v1.ChangePasswordRequest{Current: password, New: password})
+		},
+		"ResetPassword": func() func(context.Context) error {
+			return run1(api.ResetPassword, &v1.ResetPasswordRequest{UserId: id, Password: password})
+		},
+		"AddUser": func() func(context.Context) error {
+			n++
+			return run1(api.AddUser, &v1.AddUserRequest{Name: strings.Repeat("x", n), Password: password})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			EachFault(t, func() func(context.Context) error {
+				call, session := prepare(), token("Tom")
+				return func(ctx context.Context) error { return call(hub.WithSession(ctx, session)) }
+			})
+		})
+	}
+	t.Run("GetSession of a visitor", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error { return run1(api.GetSession, &v1.GetSessionRequest{}) })
+	})
+	t.Run("SetUp", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			if err := hub.ForgetFirstPassword(t.Context(), e.Pool); err != nil {
+				t.Fatal(err)
+			}
+			return run1(api.SetUp, &v1.SetUpRequest{Name: "Tom", Password: password})
+		})
+	})
+	t.Run("ForgetFirstPassword", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			return func(ctx context.Context) error { return hub.ForgetFirstPassword(ctx, e.Pool) }
+		})
+	})
+}
+
+func TestServerTellsAProblem(t *testing.T) {
+	t.Parallel()
+	e := StartReal(t)
+	setUp(t, e)
+	cfg := hub.ServerConfig{Pool: e.Pool, Secrets: Must(secret.NewBox(make([]byte, 32)))(t), Networks: func(string) hub.Networks { return hub.Networks{} }}
+	EachFault(t, func() func(context.Context) error {
+		return func(ctx context.Context) error { _, err := hub.NewServer(ctx, cfg); return err }
+	})
+	s := Must(hub.NewServer(t.Context(), cfg))(t)
+	for at := 1; at < 4; at++ {
+		if err := s.Run(WithFault(t.Context(), at)); err == nil {
+			t.Errorf("the server works without query %d", at)
+		}
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer stop()
+	if err := s.Run(ctx); err != nil {
+		t.Errorf("a normal stop = %v", err)
+	}
+	if _, err := s.Hub(t.Context(), "late"); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Errorf("a new user after the end = %v", err)
+	}
+	if err := s.Run(ctx); err != nil {
+		t.Errorf("a stop before the start = %v", err)
+	}
+}
+
+// A query without the owner can read the data of a different user. The queries
+// in this list get their ID from a query with the owner, or from a job.
+func TestEachQueryHasAnOwner(t *testing.T) {
+	t.Parallel()
+	internal := map[string]bool{}
+	for _, name := range strings.Fields(`
+		CreateBlob GetBlob DeleteOldUploads DeleteUnusedBlobs SetAttachmentBlob DeleteAttachments GetLinkPreview SaveLinkPreview
+		CreateContactPoints SetNextRun SetRunSteps LockDueWorkflow HasNewerMessage MarkDeliveriesRead MarkNativeRead ListReadPlaces
+		IsFollowedThread GetDelivery ClaimDelivery FinishDelivery FailUnfinishedDelivery LockScheduled UpdateScheduled ReleaseScheduled
+		SetDeliveryBody FailMessageDeliveries ListQueuedDeliveries DropDeliveries DropMessage`) {
+		internal[name] = true
+	}
+	files := Must(filepath.Glob("../store/queries/*.sql"))(t)
+	owner := regexp.MustCompile(`(?i)owner_id\s*(=|,)|\(owner_id\)`)
+	for _, f := range files {
+		if filepath.Base(f) == "users.sql" {
+			continue
+		}
+		for _, q := range strings.Split(string(Must(os.ReadFile(f))(t)), "-- name: ")[1:] { //nolint:gosec // A file of the repository.
+			name, _, _ := strings.Cut(q, " ")
+			if owner.MatchString(q) == internal[name] {
+				t.Errorf("%s: has the owner = %v, in the list = %v", name, !internal[name], internal[name])
+			}
+		}
+	}
+}

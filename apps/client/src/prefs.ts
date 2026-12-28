@@ -45,11 +45,20 @@ export function usePrefs() {
 
 export const chatKey = (c: Chat) => `${c.target.case}/${c.target.value}`;
 
+let owner = "";
+/**
+ * Separates the choices of the users of one device. The first user keeps the
+ * names from before the accounts.
+ */
+export const keepFor = (user: { id: string; admin: boolean }) => {
+  owner = user.admin ? "" : `${user.id}-`;
+};
+
 /** A choice that belongs to this device, such as a folded list. */
 export function useKept<V>(name: string, start: V): [V, (v: V) => void] {
   const [value, setValue] = useState<V>(() => {
     try {
-      return JSON.parse(localStorage.getItem(`tutti-${name}`) ?? "") as V;
+      return JSON.parse(localStorage.getItem(`tutti-${owner}${name}`) ?? "") as V;
     } catch {
       return start; // Nothing is there, or the device has no such storage.
     }
@@ -58,7 +67,8 @@ export function useKept<V>(name: string, start: V): [V, (v: V) => void] {
     value,
     (v) => {
       setValue(v);
-      if (typeof localStorage !== "undefined") localStorage.setItem(`tutti-${name}`, JSON.stringify(v));
+      if (typeof localStorage !== "undefined")
+        localStorage.setItem(`tutti-${owner}${name}`, JSON.stringify(v));
     },
   ];
 }

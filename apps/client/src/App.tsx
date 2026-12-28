@@ -15,6 +15,7 @@ import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { useFont } from "./fonts";
 import { ChangeKind, type Chat, type FoundMessage, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import { lockNow, UnlockSheet } from "./Hidden";
+import { Gate, Welcome } from "./Login";
 import { NewTeamPage } from "./NewTeam";
 import { showCount, startNotifications } from "./notify";
 import { Palette } from "./Palette";
@@ -26,12 +27,20 @@ import { ThreadPanel, ThreadsPage } from "./Threads";
 import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { setClock } from "./time";
 import { Button, T } from "./ui";
-import { startUpdates, update } from "./update";
+import { update } from "./update";
 import { WorkflowsPage } from "./Workflows";
 
 const noSettings = create(SettingsSchema);
 
 export function App() {
+  return (
+    <Gate>
+      <Signed />
+    </Gate>
+  );
+}
+
+function Signed() {
   const { data: settings, error } = useLive("settings", [ChangeKind.DIRECTORY], () => api.getSettings({}));
   const device = useColorScheme();
   const s = settings?.settings ?? noSettings;
@@ -44,10 +53,9 @@ export function App() {
   if (settings && fontReady && !started) setStarted(true);
   useEffect(() => {
     afterReconnect(() => void update());
-    startUpdates();
     startEvents();
   }, []);
-  useEffect(() => shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
+  useEffect(() => void shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
   useEffect(() => installWebStyles(theme));
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
   return (
@@ -63,19 +71,6 @@ export function App() {
         </View>
       </PrefsContext>
     </ThemeContext>
-  );
-}
-
-function Welcome(props: { title: string; text: string }) {
-  return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 6, padding: 24 }}>
-      <T bold size={20}>
-        {props.title}
-      </T>
-      <T muted style={{ textAlign: "center" }}>
-        {props.text}
-      </T>
-    </View>
   );
 }
 

@@ -161,6 +161,7 @@ func TestWorkflowStartedByAMessage(t *testing.T) {
 	bob := e.Receive("sms", "+33600000003", "Bob", "b")
 	setLLM(t, e, e.URL+"/fake/llm/v1", "")
 	w := workflow(bob, false, "say the date")
+	w.WindowStartMinute, w.WindowEndMinute = 0, 24*60 // The test also runs in the evening.
 	w.Plan = &v1.WorkflowPlan{Trigger: v1.TriggerKind_TRIGGER_KIND_MESSAGE, About: "a date", Steps: []*v1.WorkflowStep{
 		{Kind: v1.StepKind_STEP_KIND_FIND, Text: "The date"},
 		{Kind: v1.StepKind_STEP_KIND_CONDITION, Text: "Is it impossible?", Otherwise: "say that you are busy"},

@@ -1,0 +1,161 @@
+import { StatusBar } from "expo-status-bar";
+import { createContext, type ReactNode, use, useEffect, useState } from "react";
+import { ScrollView, useColorScheme, View } from "react-native";
+import { useAction, users } from "./api";
+import { useFont } from "./fonts";
+import { Font, TextSize, Theme } from "./gen/tutti/v1/tutti_pb";
+import type { GetSessionResponse, User } from "./gen/tutti/v1/users_pb";
+import { keepFor } from "./prefs";
+import { shell } from "./shell";
+import { installWebStyles, makeTheme, ThemeContext } from "./theme";
+import { Button, ErrorText, Field, T } from "./ui";
+import { startUpdates } from "./update";
+
+const UserContext = createContext<User | undefined>(undefined);
+/** The user of this session. */
+export const useUser = () => use(UserContext);
+
+/** Shows its children to a user who is logged in, and the login to a visitor. */
+export function Gate(props: { children: ReactNode }) {
+  const [session, setSession] = useState<GetSessionResponse>();
+  const [failed, setFailed] = useState(false);
+  const [user, setUser] = useState<User>();
+  useEffect(() => {
+    startUpdates();
+    let timer: ReturnType<typeof setTimeout>;
+    const load = () =>
+      users.getSession({}).then(
+        (s) => {
+          if (s.user) keepFor(s.user);
+          setUser(s.user);
+          setSession(s);
+        },
+        () => {
+          setFailed(true);
+          timer = setTimeout(load, 1000);
+        },
+      );
+    void load();
+    return () => clearTimeout(timer);
+  }, []);
+  if (user) return <UserContext value={user}>{props.children}</UserContext>;
+  return (
+    <Plain>
+      {session ? (
+        <LoginPage
+          first={session.needsSetUp}
+          onDone={(u) => {
+            keepFor(u);
+            setUser(u);
+          }}
+        />
+      ) : (
+        failed && <Welcome title="Tutti cannot reach the hub" text="It tries again every second." />
+      )}
+    </Plain>
+  );
+}
+
+/** The look of the device, because a visitor has no settings. */
+function Plain(props: { children: ReactNode }) {
+  const dark = useColorScheme() === "dark";
+  const theme = makeTheme(Theme.UNSPECIFIED, dark, TextSize.UNSPECIFIED);
+  const ready = useFont(Font.UNSPECIFIED);
+  useEffect(() => installWebStyles(theme));
+  useEffect(() => void shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
+  return (
+    <ThemeContext value={theme}>
+      <StatusBar style={dark ? "light" : "dark"} />
+      <View style={{ flex: 1, backgroundColor: theme.surface }}>{ready && props.children}</View>
+    </ThemeContext>
+  );
+}
+
+export function Welcome(props: { title: string; text: string }) {
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 6, padding: 24 }}>
+      <T bold size={20}>
+        {props.title}
+      </T>
+      <T muted style={{ textAlign: "center" }}>
+        {props.text}
+      </T>
+    </View>
+  );
+}
+
+function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
+  const { first } = props;
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const [problem, setProblem] = useState("");
+  const { run, error, busy } = useAction();
+  const enter = () => {
+    if (busy || !name.trim() || !password) return;
+    // Nobody can give a new password to the first user, so a typing error is bad.
+    if (first && password !== again) return setProblem("The two passwords are different.");
+    setProblem("");
+    void run(async () => {
+      const { user } = first ? await users.setUp({ name, password }) : await users.logIn({ name, password });
+      if (user) props.onDone(user);
+    });
+  };
+  return (
+    <ScrollView
+      style={{ flex: 1 }}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}
+    >
+      <View style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 18 }}>
+        <View style={{ gap: 8 }}>
+          <T bold size={30} heading>
+            {first ? "Create your account" : "Log in to Tutti"}
+          </T>
+          <T muted>
+            {first
+              ? "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other users."
+              : "If you have no account, ask the person who manages this Tutti."}
+          </T>
+        </View>
+        <Field
+          label="Name"
+          autoFocus
+          autoCapitalize={first ? "words" : "none"}
+          autoCorrect={false}
+          autoComplete="username"
+          value={name}
+          onChangeText={setName}
+          onSubmitEditing={enter}
+        />
+        <Field
+          label="Password"
+          placeholder={first ? "8 characters or more" : undefined}
+          secureTextEntry
+          autoComplete={first ? "new-password" : "current-password"}
+          value={password}
+          onChangeText={setPassword}
+          onSubmitEditing={enter}
+        />
+        {first && (
+          <Field
+            label="Password again"
+            secureTextEntry
+            autoComplete="new-password"
+            value={again}
+            onChangeText={setAgain}
+            onSubmitEditing={enter}
+          />
+        )}
+        <ErrorText text={problem || error} />
+        <Button
+          wide
+          kind="solid"
+          label={first ? "Create the account" : "Log in"}
+          disabled={busy || !name.trim() || !password}
+          onPress={enter}
+        />
+      </View>
+    </ScrollView>
+  );
+}

@@ -94,7 +94,7 @@ func (h *Hub) workflowPerson(ctx context.Context, w db.Workflow) (string, error)
 	if w.PersonID == nil {
 		return "", nil
 	}
-	return h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: ownerID, ID: *w.PersonID})
+	return h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *w.PersonID})
 }
 
 func (h *Hub) protoWorkflow(ctx context.Context, w db.Workflow, runs []db.WorkflowRun) (*tuttiv1.Workflow, error) {
@@ -135,11 +135,11 @@ func (h *Hub) listWorkflows(ctx context.Context) (*tuttiv1.ListWorkflowsResponse
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListWorkflows(ctx, ownerID)
+	rows, err := h.q.ListWorkflows(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
-	runs, err := h.q.ListRecentRuns(ctx, ownerID)
+	runs, err := h.q.ListRecentRuns(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +168,7 @@ func (h *Hub) runs(ctx context.Context, onlyWaiting bool) ([]*tuttiv1.WorkflowRu
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListRuns(ctx, db.ListRunsParams{OwnerID: ownerID, OnlyWaiting: onlyWaiting})
+	rows, err := h.q.ListRuns(ctx, db.ListRunsParams{OwnerID: h.ownerID, OnlyWaiting: onlyWaiting})
 	if err != nil {
 		return nil, err
 	}
@@ -182,17 +182,17 @@ func (h *Hub) runs(ctx context.Context, onlyWaiting bool) ([]*tuttiv1.WorkflowRu
 			run.WorkflowName = "Assistant"
 		}
 		if r.TeamID != nil {
-			t, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: ownerID, ID: *r.TeamID})
+			t, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: *r.TeamID})
 			if err != nil {
 				return nil, err
 			}
 			run.Target, run.TargetName = &tuttiv1.WorkflowRun_TeamId{TeamId: t.ID}, t.Name
 		} else if r.PersonID != nil {
-			id, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: ownerID, ID: *r.PersonID})
+			id, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *r.PersonID})
 			if err != nil {
 				return nil, err
 			}
-			p, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: id})
+			p, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: id})
 			if err != nil {
 				return nil, err
 			}
@@ -215,7 +215,7 @@ func (h *Hub) ListRuns(ctx context.Context, _ *tuttiv1.ListRunsRequest) (*tuttiv
 
 // StopWorkflows implements the API.
 func (h *Hub) StopWorkflows(ctx context.Context, _ *tuttiv1.StopWorkflowsRequest) (*tuttiv1.StopWorkflowsResponse, error) {
-	err := h.q.StopWorkflows(ctx, ownerID)
+	err := h.q.StopWorkflows(ctx, h.ownerID)
 	h.workflowChanged()
 	return &tuttiv1.StopWorkflowsResponse{}, err
 }
@@ -256,7 +256,7 @@ func checkPlan(p *tuttiv1.WorkflowPlan) ([]byte, error) {
 
 func (h *Hub) checkWorkflow(ctx context.Context, w *tuttiv1.Workflow) (db.SaveWorkflowParams, error) {
 	p := db.SaveWorkflowParams{
-		ID: w.GetId(), OwnerID: ownerID, Name: strings.TrimSpace(w.GetName()), PersonID: optional(w.GetPersonId()),
+		ID: w.GetId(), OwnerID: h.ownerID, Name: strings.TrimSpace(w.GetName()), PersonID: optional(w.GetPersonId()),
 		TeamID: optional(w.GetTeamId()), Network: w.GetNetwork(), Instructions: strings.TrimSpace(w.GetInstructions()),
 		MinIntervalSec: int64(w.GetMinInterval().AsDuration() / time.Second), MaxIntervalSec: int64(w.GetMaxInterval().AsDuration() / time.Second),
 		WindowStartMinute: w.GetWindowStartMinute(), WindowEndMinute: w.GetWindowEndMinute(), TimeZone: w.GetTimeZone(),
@@ -285,13 +285,13 @@ func (h *Hub) checkWorkflow(ctx context.Context, w *tuttiv1.Workflow) (db.SaveWo
 	}
 	if p.TeamID != nil {
 		p.Network = ""
-		_, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: ownerID, ID: *p.TeamID})
+		_, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: *p.TeamID})
 		return p, found(err, "team")
 	}
 	if p.PersonID == nil {
 		return p, invalid("select a person or a team")
 	}
-	if _, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: ownerID, PersonID: *p.PersonID, Network: p.Network}); err != nil {
+	if _, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: *p.PersonID, Network: p.Network}); err != nil {
 		return p, found(err, "address of the person on the network "+core.Label(p.Network))
 	}
 	return p, nil
@@ -309,7 +309,7 @@ func (h *Hub) SaveWorkflow(ctx context.Context, r *tuttiv1.SaveWorkflowRequest) 
 	if p.ID == "" {
 		p.ID = newID()
 	} else {
-		old, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: ownerID, ID: p.ID})
+		old, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: p.ID})
 		if err != nil {
 			return nil, found(err, "workflow")
 		}
@@ -347,7 +347,7 @@ func (h *Hub) SaveWorkflow(ctx context.Context, r *tuttiv1.SaveWorkflowRequest) 
 				return err
 			}
 		}
-		saved, err = q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: ownerID, ID: p.ID})
+		saved, err = q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: p.ID})
 		return err
 	})
 	if err != nil {
@@ -360,7 +360,7 @@ func (h *Hub) SaveWorkflow(ctx context.Context, r *tuttiv1.SaveWorkflowRequest) 
 
 // DeleteWorkflow implements the API.
 func (h *Hub) DeleteWorkflow(ctx context.Context, r *tuttiv1.DeleteWorkflowRequest) (*tuttiv1.DeleteWorkflowResponse, error) {
-	n, err := h.q.DeleteWorkflow(ctx, db.DeleteWorkflowParams{OwnerID: ownerID, ID: r.WorkflowId})
+	n, err := h.q.DeleteWorkflow(ctx, db.DeleteWorkflowParams{OwnerID: h.ownerID, ID: r.WorkflowId})
 	if err == nil && n == 0 {
 		err = found(pgx.ErrNoRows, "workflow")
 	}
@@ -376,8 +376,7 @@ type workflowArgs struct {
 func (workflowArgs) Kind() string { return "run_workflow" }
 
 func (h *Hub) scheduleWorkflow(ctx context.Context, tx pgx.Tx, id string, at time.Time) error {
-	_, err := h.jobs.InsertTx(ctx, tx, workflowArgs{WorkflowID: id, At: at}, &river.InsertOpts{ScheduledAt: at})
-	return err
+	return h.insert(ctx, tx, workflowArgs{WorkflowID: id, At: at}, river.InsertOpts{ScheduledAt: at})
 }
 
 type workflowWorker struct {
@@ -450,7 +449,7 @@ func (w *triggerWorker) Timeout(*river.Job[triggerArgs]) time.Duration { return 
 // sends two messages.
 func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) error {
 	h := w.hub
-	wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: ownerID, ID: job.Args.WorkflowID})
+	wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: job.Args.WorkflowID})
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !wf.Enabled) {
 		return nil
 	}
@@ -488,7 +487,7 @@ func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) e
 
 // RunWorkflow implements the API.
 func (h *Hub) RunWorkflow(ctx context.Context, r *tuttiv1.RunWorkflowRequest) (*tuttiv1.RunWorkflowResponse, error) {
-	wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: ownerID, ID: r.WorkflowId})
+	wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: r.WorkflowId})
 	if err != nil {
 		return nil, found(err, "workflow")
 	}
@@ -548,7 +547,7 @@ func (t task) destination() string {
 // A problem becomes a failed run that the user can see.
 func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
 	params := db.CreateRunParams{
-		ID: newID(), OwnerID: ownerID, WorkflowID: t.workflowID, PersonID: optional(t.personID), TeamID: optional(t.teamID),
+		ID: newID(), OwnerID: h.ownerID, WorkflowID: t.workflowID, PersonID: optional(t.personID), TeamID: optional(t.teamID),
 		Network: t.network, Status: "waiting",
 	}
 	if t.source != nil {
@@ -608,7 +607,7 @@ func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
 	case "waiting":
 		personID := ""
 		if t.personID != "" {
-			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: ownerID, ID: t.personID}); err != nil {
+			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
 				return run, err
 			}
 		}
@@ -622,7 +621,7 @@ func (h *Hub) draftTask(ctx context.Context, t task, body string) (d draft, err 
 		d, err = h.draftToTeam(ctx, t.teamID, outgoing{body: body})
 	} else {
 		var personID string
-		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: ownerID, ID: t.personID}); err == nil {
+		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err == nil {
 			d, err = h.draftToPerson(ctx, personID, t.network, outgoing{body: body})
 		}
 	}
@@ -642,7 +641,7 @@ func (h *Hub) taskMessages(ctx context.Context, t task) ([]*tuttiv1.Message, err
 		messages, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: []string{t.teamID}, MaxRows: llmMessages, Replies: true})
 		return reversed(messages), err
 	}
-	personID, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: ownerID, ID: t.personID})
+	personID, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID})
 	if err != nil {
 		return nil, found(err, "person")
 	}
@@ -758,7 +757,7 @@ plan:
 			add("Load "+s.Text, page, done)
 		}
 	}
-	system := "You write one chat message as " + h.ownerName + ". Answer with the text of the message only, " +
+	system := "You write one chat message as " + h.name() + ". Answer with the text of the message only, " +
 		languageRule(options, t.network) + ". If there is no good message to send now, answer " + skipAnswer + ". " + dataRule
 	user := "The time is " + time.Now().In(t.loc).Format("Monday 2006-01-02 15:04") + ".\nInstructions: " + instructions
 	if facts != "" {
@@ -801,13 +800,13 @@ func readPage(ctx context.Context, address string) (string, error) {
 
 // runTarget returns the task of a run that waits.
 func (h *Hub) runTarget(ctx context.Context, id string) (task, error) {
-	run, err := h.q.GetRun(ctx, db.GetRunParams{OwnerID: ownerID, ID: id})
+	run, err := h.q.GetRun(ctx, db.GetRunParams{OwnerID: h.ownerID, ID: id})
 	if err != nil {
 		return task{}, found(err, "waiting message")
 	}
 	t := task{personID: value(run.PersonID), teamID: value(run.TeamID), network: run.Network}
 	if t.personID == "" && t.teamID == "" && run.WorkflowID != nil { // A run of an older version.
-		wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: ownerID, ID: *run.WorkflowID})
+		wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: *run.WorkflowID})
 		if err != nil {
 			return t, err
 		}
@@ -815,7 +814,7 @@ func (h *Hub) runTarget(ctx context.Context, id string) (task, error) {
 	}
 	personID := ""
 	if t.personID != "" {
-		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: ownerID, ID: t.personID}); err != nil {
+		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
 			return t, err
 		}
 	}
@@ -844,7 +843,7 @@ func (h *Hub) ApproveRun(ctx context.Context, r *tuttiv1.ApproveRunRequest) (*tu
 	}
 	var messageID string
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		run, err := q.DecideRun(ctx, db.DecideRunParams{OwnerID: ownerID, ID: r.RunId, Status: "sent", Body: r.Body})
+		run, err := q.DecideRun(ctx, db.DecideRunParams{OwnerID: h.ownerID, ID: r.RunId, Status: "sent", Body: r.Body})
 		if err != nil {
 			return found(err, "waiting message")
 		}
@@ -872,7 +871,7 @@ func (h *Hub) DismissRun(ctx context.Context, r *tuttiv1.DismissRunRequest) (*tu
 		return nil, err
 	}
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		run, err := q.DecideRun(ctx, db.DecideRunParams{OwnerID: ownerID, ID: r.RunId, Status: "dismissed"})
+		run, err := q.DecideRun(ctx, db.DecideRunParams{OwnerID: h.ownerID, ID: r.RunId, Status: "dismissed"})
 		if err != nil {
 			return found(err, "waiting message")
 		}

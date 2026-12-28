@@ -25,14 +25,14 @@ func (h *Hub) ingest(ctx context.Context, network string, e connector.Event) err
 	case connector.MessageEdited:
 		return h.ingestChange(ctx, network, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
 			row, err := q.EditMessage(ctx, db.EditMessageParams{
-				Body: e.Body, At: &e.At, OwnerID: ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
+				Body: e.Body, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
 			})
 			return row.TeamID, err
 		})
 	case connector.MessageDeleted:
 		return h.ingestChange(ctx, network, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
 			row, err := q.DeleteMessage(ctx, db.DeleteMessageParams{
-				At: &e.At, OwnerID: ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
+				At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
 			})
 			return row.TeamID, err
 		})
@@ -66,7 +66,7 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 		}
 		if e.Sender == nil {
 			own, err := q.IsOwnDelivery(ctx, db.IsOwnDeliveryParams{
-				OwnerID: ownerID, Ref: e.Ref, ConversationID: conv.ID, ExternalID: e.ExternalID,
+				OwnerID: h.ownerID, Ref: e.Ref, ConversationID: conv.ID, ExternalID: e.ExternalID,
 			})
 			if err != nil || own {
 				return err
@@ -74,7 +74,7 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 			// Without a Ref, this can be the echo of a send that is not
 			// recorded yet. Wait until the send finishes.
 			if e.Ref == "" {
-				busy, err := q.HasSendingDelivery(ctx, db.HasSendingDeliveryParams{OwnerID: ownerID, ConversationID: conv.ID})
+				busy, err := q.HasSendingDelivery(ctx, db.HasSendingDeliveryParams{OwnerID: h.ownerID, ConversationID: conv.ID})
 				if err != nil {
 					return err
 				}
@@ -84,7 +84,7 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 			}
 		}
 		msg := db.CreateMessageParams{
-			ID: newID(), OwnerID: ownerID, ConversationID: &conv.ID, ExternalID: &e.ExternalID,
+			ID: newID(), OwnerID: h.ownerID, ConversationID: &conv.ID, ExternalID: &e.ExternalID,
 			Body: e.Body, SentAt: e.At,
 		}
 		senderName := ""
@@ -123,17 +123,17 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 		names := make([]string, len(e.Files))
 		for i, f := range e.Files {
 			names[i] = f.Name
-			if _, err := saveFile(ctx, q, &msg.ID, f); err != nil {
+			if _, err := h.saveFile(ctx, q, &msg.ID, f); err != nil {
 				return err
 			}
 		}
 		if e.Sender == nil {
 			// The owner answered in the native app, so the owner read the rest.
-			read, err := q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: ownerID, ConversationID: &conv.ID, SentAt: e.At})
+			read, err := q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: e.At})
 			if err != nil {
 				return err
 			}
-			if err := q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: ownerID, MessageIds: list(read)}); err != nil {
+			if err := q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: h.ownerID, MessageIds: list(read)}); err != nil {
 				return err
 			}
 		} else if news, err = h.noteMessage(ctx, tx, q, msg, network, personID, senderName, team, names, e.Mentioned); err != nil {
@@ -167,7 +167,7 @@ func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessa
 		return "", nil
 	}
 	question, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{
-		OwnerID: ownerID, ConversationID: msg.ConversationID, ExternalID: e.ReplyTo,
+		OwnerID: h.ownerID, ConversationID: msg.ConversationID, ExternalID: e.ReplyTo,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -177,7 +177,7 @@ func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessa
 	}
 	threads := h.capabilities(network).Threads
 	if msg.TeamID != nil {
-		legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: ownerID, TeamID: *msg.TeamID})
+		legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: *msg.TeamID})
 		if err != nil {
 			return "", err
 		}
@@ -192,11 +192,11 @@ func (h *Hub) ingestReaction(ctx context.Context, network string, e connector.Re
 	var personID, teamID string
 	var news *news
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: ownerID, Network: network, ExternalID: e.ConversationID})
+		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, Network: network, ExternalID: e.ConversationID})
 		if err != nil {
 			return err
 		}
-		m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: ownerID, ConversationID: &conv.ID, ExternalID: e.ExternalID})
+		m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: h.ownerID, ConversationID: &conv.ID, ExternalID: e.ExternalID})
 		if err != nil {
 			return err
 		}
@@ -213,7 +213,7 @@ func (h *Hub) ingestReaction(ctx context.Context, network string, e connector.Re
 			return err
 		}
 		err = q.CreateActivity(ctx, db.CreateActivityParams{
-			ID: newID(), OwnerID: ownerID, Kind: "reaction", IdentityID: &from.ID, MessageID: &m.ID, Emoji: e.Emoji, CreatedAt: orNow(e.At),
+			ID: newID(), OwnerID: h.ownerID, Kind: "reaction", IdentityID: &from.ID, MessageID: &m.ID, Emoji: e.Emoji, CreatedAt: orNow(e.At),
 		})
 		news = newNews(core.NewsReaction, network, personID, teamID, from.DisplayName, e.Emoji+" "+m.Body)
 		return err
@@ -237,7 +237,7 @@ func (h *Hub) ingestReaction(ctx context.Context, network string, e connector.Re
 
 // forward copies a message to all the other legs of a relay team.
 func (h *Hub) forward(ctx context.Context, tx pgx.Tx, q *db.Queries, team db.Team, fromConv, messageID, body string, e envelope) error {
-	legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: ownerID, TeamID: team.ID})
+	legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: team.ID})
 	if err != nil {
 		return err
 	}
@@ -258,7 +258,7 @@ func (h *Hub) forward(ctx context.Context, tx pgx.Tx, q *db.Queries, team db.Tea
 // direct conversation, only a message that starts with the team tag goes to
 // the team. All other messages stay private.
 func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation, e connector.MessageReceived) (*db.Team, string, error) {
-	teams, err := q.ListTeamsOfConversation(ctx, db.ListTeamsOfConversationParams{OwnerID: ownerID, ConversationID: conv.ID})
+	teams, err := q.ListTeamsOfConversation(ctx, db.ListTeamsOfConversationParams{OwnerID: h.ownerID, ConversationID: conv.ID})
 	if err != nil {
 		return nil, "", err
 	}
@@ -281,7 +281,7 @@ func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation,
 		return &teams[0], e.Body, err
 	}
 	// A group that exists on the network and that Tutti sees for the first time.
-	tags, err := q.ListTeamTags(ctx, ownerID)
+	tags, err := q.ListTeamTags(ctx, h.ownerID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -290,11 +290,11 @@ func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation,
 		name = core.Label(conv.Network)
 	}
 	team := db.Team{ID: newID(), Name: name, Mode: string(core.Native), Tag: core.NewTag(name, tags)}
-	err = q.CreateTeam(ctx, db.CreateTeamParams{ID: team.ID, OwnerID: ownerID, Name: name, Mode: team.Mode, Tag: team.Tag})
+	err = q.CreateTeam(ctx, db.CreateTeamParams{ID: team.ID, OwnerID: h.ownerID, Name: name, Mode: team.Mode, Tag: team.Tag})
 	if err != nil {
 		return nil, "", err
 	}
-	err = q.AddTeamLeg(ctx, db.AddTeamLegParams{OwnerID: ownerID, TeamID: team.ID, ConversationID: conv.ID})
+	err = q.AddTeamLeg(ctx, db.AddTeamLegParams{OwnerID: h.ownerID, TeamID: team.ID, ConversationID: conv.ID})
 	if err != nil {
 		return nil, "", err
 	}
@@ -306,7 +306,7 @@ func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, memb
 	if len(members) == 0 {
 		return nil // The network did not give the list.
 	}
-	legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: ownerID, TeamID: team.ID})
+	legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: team.ID})
 	if err != nil {
 		return err
 	}
@@ -317,12 +317,12 @@ func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, memb
 			return err
 		}
 		keep = append(keep, identity.ID)
-		err = q.AddTeamMember(ctx, db.AddTeamMemberParams{OwnerID: ownerID, TeamID: team.ID, IdentityID: identity.ID})
+		err = q.AddTeamMember(ctx, db.AddTeamMemberParams{OwnerID: h.ownerID, TeamID: team.ID, IdentityID: identity.ID})
 		if err != nil {
 			return err
 		}
 	}
-	return q.RemoveOtherTeamMembers(ctx, db.RemoveOtherTeamMembersParams{OwnerID: ownerID, TeamID: team.ID, KeepIdentityIds: keep})
+	return q.RemoveOtherTeamMembers(ctx, db.RemoveOtherTeamMembersParams{OwnerID: h.ownerID, TeamID: team.ID, KeepIdentityIds: keep})
 }
 
 // findConversation returns the stored conversation, and the other person when
@@ -338,7 +338,7 @@ func (h *Hub) findConversation(ctx context.Context, q *db.Queries, network strin
 		identityID = &peer.ID
 	}
 	conv, err := q.UpsertConversation(ctx, db.UpsertConversationParams{
-		ID: newID(), OwnerID: ownerID, AccountID: h.links.account(network), Network: network,
+		ID: newID(), OwnerID: h.ownerID, AccountID: h.links.account(network), Network: network,
 		ExternalID: c.ID, IdentityID: identityID,
 	})
 	return conv, peer, err
@@ -358,10 +358,10 @@ func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c
 			email = core.NormalizeEmail(c.Address)
 		}
 	}
-	identity, err := q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: ownerID, Network: network, Address: c.Address})
+	identity, err := q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: c.Address})
 	if err == nil {
 		if (phone != "" && identity.Phone == "") || (email != "" && identity.Email == "") {
-			err = q.FillIdentityContact(ctx, db.FillIdentityContactParams{Phone: phone, Email: email, OwnerID: ownerID, ID: identity.ID})
+			err = q.FillIdentityContact(ctx, db.FillIdentityContactParams{Phone: phone, Email: email, OwnerID: h.ownerID, ID: identity.ID})
 		}
 		return &identity, err
 	}
@@ -373,11 +373,11 @@ func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c
 		name = c.Address
 	}
 	personID := newID()
-	if err := q.CreatePerson(ctx, db.CreatePersonParams{ID: personID, OwnerID: ownerID, Name: name}); err != nil {
+	if err := q.CreatePerson(ctx, db.CreatePersonParams{ID: personID, OwnerID: h.ownerID, Name: name}); err != nil {
 		return nil, err
 	}
 	identity, err = q.CreateIdentity(ctx, db.CreateIdentityParams{
-		ID: newID(), OwnerID: ownerID, PersonID: personID, Network: network,
+		ID: newID(), OwnerID: h.ownerID, PersonID: personID, Network: network,
 		Address: c.Address, DisplayName: name, Phone: phone, Email: email,
 	})
 	return &identity, err
@@ -386,7 +386,7 @@ func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c
 // ingestChange applies an edit or a deletion. Tutti does not forward changes
 // to the other legs of a relay team.
 func (h *Hub) ingestChange(ctx context.Context, network, convExternalID string, apply func(q *db.Queries, conv string) (*string, error)) error {
-	conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: ownerID, Network: network, ExternalID: convExternalID})
+	conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, Network: network, ExternalID: convExternalID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -411,7 +411,7 @@ func (h *Hub) ingestCall(ctx context.Context, network string, e connector.CallRe
 			return err
 		}
 		return q.CreateCall(ctx, db.CreateCallParams{
-			ID: e.CallID, OwnerID: ownerID, IdentityID: identity.ID, Network: network, Incoming: true, StartedAt: orNow(e.At),
+			ID: e.CallID, OwnerID: h.ownerID, IdentityID: identity.ID, Network: network, Incoming: true, StartedAt: orNow(e.At),
 		})
 	})
 	if err == nil {

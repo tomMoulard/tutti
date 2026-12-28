@@ -117,7 +117,7 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 	kind, n := "message", newNews(core.NewsPerson, network, personID, "", sender, text)
 	if team != nil {
 		kind, n = "", newNews(core.NewsTeam, network, "", team.ID, team.Name, sender+": "+text)
-		if named = core.Mentions(msg.Body, h.ownerName); named || mentioned {
+		if named = core.Mentions(msg.Body, h.name()); named || mentioned {
 			kind, n.kind = "mention", core.NewsMention
 		}
 	}
@@ -138,7 +138,7 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 	}
 	if kind != "" {
 		err := q.CreateActivity(ctx, db.CreateActivityParams{
-			ID: newID(), OwnerID: ownerID, Kind: kind, IdentityID: msg.SenderIdentityID, MessageID: &msg.ID, CreatedAt: msg.SentAt, IsRead: !msg.Unread,
+			ID: newID(), OwnerID: h.ownerID, Kind: kind, IdentityID: msg.SenderIdentityID, MessageID: &msg.ID, CreatedAt: msg.SentAt, IsRead: !msg.Unread,
 		})
 		if err != nil {
 			return nil, err
@@ -162,11 +162,11 @@ func (h *Hub) noteFailed(ctx context.Context, messageID string) {
 		}
 		err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
 			// A relay can fail on many networks. One line is sufficient.
-			if err := q.DeleteFailedActivity(ctx, db.DeleteFailedActivityParams{OwnerID: ownerID, MessageID: messageID}); err != nil {
+			if err := q.DeleteFailedActivity(ctx, db.DeleteFailedActivityParams{OwnerID: h.ownerID, MessageID: messageID}); err != nil {
 				return err
 			}
 			return q.CreateActivity(ctx, db.CreateActivityParams{
-				ID: newID(), OwnerID: ownerID, Kind: "failed", MessageID: &messageID, CreatedAt: time.Now(),
+				ID: newID(), OwnerID: h.ownerID, Kind: "failed", MessageID: &messageID, CreatedAt: time.Now(),
 			})
 		})
 		if err != nil {
@@ -183,7 +183,7 @@ func (h *Hub) noteFailed(ctx context.Context, messageID string) {
 
 // noteMissedCall adds a call to the activity when it ended before an answer.
 func (h *Hub) noteMissedCall(ctx context.Context, id string) error {
-	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: ownerID, ID: id})
+	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: h.ownerID, ID: id})
 	if err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func (h *Hub) noteMissedCall(ctx context.Context, id string) error {
 		return nil
 	}
 	err = h.q.CreateActivity(ctx, db.CreateActivityParams{
-		ID: newID(), OwnerID: ownerID, Kind: "call", IdentityID: &call.IdentityID, CallID: &id, CreatedAt: time.Now(),
+		ID: newID(), OwnerID: h.ownerID, Kind: "call", IdentityID: &call.IdentityID, CallID: &id, CreatedAt: time.Now(),
 	})
 	if err != nil {
 		return err
@@ -230,7 +230,7 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 			kinds = append(kinds, name)
 		}
 	}
-	rows, err := h.q.ListActivity(ctx, db.ListActivityParams{OwnerID: ownerID, Kinds: kinds, OnlyUnread: r.OnlyUnread, Hidden: hidden})
+	rows, err := h.q.ListActivity(ctx, db.ListActivityParams{OwnerID: h.ownerID, Kinds: kinds, OnlyUnread: r.OnlyUnread, Hidden: hidden})
 	if err != nil {
 		return nil, err
 	}
@@ -247,17 +247,17 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 		}
 		res.Items = append(res.Items, item)
 	}
-	if res.Unread, err = h.q.CountUnreadActivity(ctx, db.CountUnreadActivityParams{OwnerID: ownerID, Hidden: hidden}); err != nil {
+	if res.Unread, err = h.q.CountUnreadActivity(ctx, db.CountUnreadActivityParams{OwnerID: h.ownerID, Hidden: hidden}); err != nil {
 		return nil, err
 	}
-	threads, err := h.listThreads(ctx, db.ListThreadsParams{OwnerID: ownerID, OnlyUnread: true, OnlyMine: true})
+	threads, err := h.listThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyUnread: true, OnlyMine: true})
 	res.UnreadThreads = int32(len(threads)) //nolint:gosec // The query has a limit.
 	return res, err
 }
 
 // MarkActivityRead implements the API.
 func (h *Hub) MarkActivityRead(ctx context.Context, r *tuttiv1.MarkActivityReadRequest) (*tuttiv1.MarkActivityReadResponse, error) {
-	err := h.q.MarkActivityRead(ctx, db.MarkActivityReadParams{OwnerID: ownerID, Ids: list(r.Ids)})
+	err := h.q.MarkActivityRead(ctx, db.MarkActivityReadParams{OwnerID: h.ownerID, Ids: list(r.Ids)})
 	h.bus.activity()
 	return &tuttiv1.MarkActivityReadResponse{}, err
 }
@@ -276,7 +276,7 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 				return invalid("the last message is not in this thread")
 			}
 			personID, teamID = last.personID, last.TeamId
-			ids, err = q.MarkThreadRead(ctx, db.MarkThreadReadParams{OwnerID: ownerID, ThreadID: r.GetThreadId(), LastMessageID: r.LastMessageId})
+			ids, err = q.MarkThreadRead(ctx, db.MarkThreadReadParams{OwnerID: h.ownerID, ThreadID: r.GetThreadId(), LastMessageID: r.LastMessageId})
 		} else {
 			chat, err := h.chatIDs(ctx, r.GetPersonId(), r.GetTeamId())
 			if err != nil {
@@ -292,19 +292,19 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 				return err
 			}
 			ids, err = q.MarkChatRead(ctx, db.MarkChatReadParams{
-				OwnerID: ownerID, TeamIds: teams, PersonID: personID, Replies: s.RepliesInChat, LastMessageID: r.LastMessageId,
+				OwnerID: h.ownerID, TeamIds: teams, PersonID: personID, Replies: s.RepliesInChat, LastMessageID: r.LastMessageId,
 			})
 			if err != nil {
 				return err
 			}
-			if err := q.MarkChatActivityRead(ctx, db.MarkChatActivityReadParams{OwnerID: ownerID, TeamIds: teams, PersonID: personID}); err != nil {
+			if err := q.MarkChatActivityRead(ctx, db.MarkChatActivityReadParams{OwnerID: h.ownerID, TeamIds: teams, PersonID: personID}); err != nil {
 				return err
 			}
 		}
 		if err != nil || len(ids) == 0 {
 			return err
 		}
-		return q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: ownerID, MessageIds: ids})
+		return q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: h.ownerID, MessageIds: ids})
 	})
 	if err == nil && len(ids) > 0 {
 		h.bus.chat(personID, teamID)
@@ -321,19 +321,19 @@ func (h *Hub) storeReaction(ctx context.Context, q *db.Queries, network, message
 		identityID = &from.ID
 	}
 	if removed {
-		n, err := q.RemoveReaction(ctx, db.RemoveReactionParams{OwnerID: ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
+		n, err := q.RemoveReaction(ctx, db.RemoveReactionParams{OwnerID: h.ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
 		if err == nil && n > 0 && from != nil {
-			err = q.DeleteReactionActivity(ctx, db.DeleteReactionActivityParams{OwnerID: ownerID, MessageID: messageID, IdentityID: from.ID, Emoji: emoji})
+			err = q.DeleteReactionActivity(ctx, db.DeleteReactionActivityParams{OwnerID: h.ownerID, MessageID: messageID, IdentityID: from.ID, Emoji: emoji})
 		}
 		return n > 0, err
 	}
 	if h.capabilities(network).OneReaction {
-		err := q.RemoveOtherReactions(ctx, db.RemoveOtherReactionsParams{OwnerID: ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
+		err := q.RemoveOtherReactions(ctx, db.RemoveOtherReactionsParams{OwnerID: h.ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
 		if err != nil {
 			return false, err
 		}
 	}
-	n, err := q.AddReaction(ctx, db.AddReactionParams{ID: newID(), OwnerID: ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
+	n, err := q.AddReaction(ctx, db.AddReactionParams{ID: newID(), OwnerID: h.ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
 	return n > 0, err
 }
 
@@ -347,7 +347,7 @@ func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	places, err := h.q.ListExternalIDs(ctx, db.ListExternalIDsParams{OwnerID: ownerID, ID: r.MessageId})
+	places, err := h.q.ListExternalIDs(ctx, db.ListExternalIDsParams{OwnerID: h.ownerID, ID: r.MessageId})
 	if err != nil {
 		return nil, err
 	}

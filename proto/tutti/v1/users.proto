@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package tutti.v1;
+
+option go_package = "github.com/tomMoulard/tutti/gen/tutti/v1;tuttiv1";
+
+// UserService holds the accounts of Tutti. Each user has separate networks,
+// chats, and settings. All the other services need a session. The browser keeps
+// the session in a cookie. A program sends "Authorization: Bearer TOKEN".
+service UserService {
+  // GetSession tells what a client shows first. It needs no session.
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+  // SetUp creates the first account, one time only. The first user manages the
+  // other accounts, and keeps the data from before the accounts.
+  rpc SetUp(SetUpRequest) returns (SetUpResponse);
+  rpc LogIn(LogInRequest) returns (LogInResponse);
+  // LogOut ends the session of this device.
+  rpc LogOut(LogOutRequest) returns (LogOutResponse);
+  // ChangePassword logs out the other devices of the user.
+  rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
+
+  // Only the first user can call these methods.
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
+  rpc AddUser(AddUserRequest) returns (AddUserResponse);
+  // ResetPassword is for a user who forgot the password. It logs out all the
+  // devices of this user.
+  rpc ResetPassword(ResetPasswordRequest) returns (ResetPasswordResponse);
+}
+
+message User {
+  string id = 1;
+  // The name for the login. Other people see it in a relay team.
+  string name = 2;
+  // True for the first user.
+  bool admin = 3;
+}
+
+message GetSessionRequest {}
+message GetSessionResponse {
+  // Absent without a session.
+  User user = 1;
+  // True when nobody created the first account.
+  bool needs_set_up = 2;
+}
+
+message SetUpRequest {
+  string name = 1;
+  string password = 2;
+}
+message SetUpResponse {
+  User user = 1;
+}
+
+message LogInRequest {
+  // Capital letters have no effect.
+  string name = 1;
+  string password = 2;
+  // For a program, which has no cookies.
+  bool want_token = 3;
+}
+message LogInResponse {
+  User user = 1;
+  // Empty without want_token.
+  string token = 2;
+}
+
+message LogOutRequest {}
+message LogOutResponse {}
+
+message ChangePasswordRequest {
+  string current = 1;
+  string new = 2;
+}
+message ChangePasswordResponse {}
+
+message ListUsersRequest {}
+message ListUsersResponse {
+  repeated User users = 1;
+}
+
+message AddUserRequest {
+  string name = 1;
+  string password = 2;
+}
+message AddUserResponse {
+  User user = 1;
+}
+
+message ResetPasswordRequest {
+  string user_id = 1;
+  string password = 2;
+}
+message ResetPasswordResponse {}

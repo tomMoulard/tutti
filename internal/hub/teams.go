@@ -39,7 +39,7 @@ func (h *Hub) loadTeams(ctx context.Context) (teamDirectory, error) {
 
 func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 	d := teamDirectory{teams: map[string]*tuttiv1.Team{}}
-	rows, err := h.q.ListTeams(ctx, ownerID)
+	rows, err := h.q.ListTeams(ctx, h.ownerID)
 	if err != nil {
 		return d, err
 	}
@@ -52,7 +52,7 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 		d.teams[t.ID] = &tuttiv1.Team{Id: t.ID, Name: t.Name, Mode: mode, Tag: t.Tag}
 		people[t.ID] = nil
 	}
-	members, err := h.q.ListTeamMembers(ctx, ownerID)
+	members, err := h.q.ListTeamMembers(ctx, h.ownerID)
 	if err != nil {
 		return d, err
 	}
@@ -79,17 +79,17 @@ func (h *Hub) planTeam(ctx context.Context, name string, inputs []*tuttiv1.TeamM
 	networks := h.links.networks()
 	candidates := make([]core.Candidate, 0, len(inputs))
 	for _, in := range inputs {
-		person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: in.PersonId})
+		person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: in.PersonId})
 		if err != nil {
 			return p, found(err, "person")
 		}
 		c := core.Candidate{PersonID: person.ID, Name: person.Name, Network: in.Network}
-		last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: ownerID, PersonID: person.ID, Networks: networks})
+		last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: person.ID, Networks: networks})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return p, err
 		}
 		for _, network := range networks {
-			identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: ownerID, PersonID: person.ID, Network: network})
+			identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: person.ID, Network: network})
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}
@@ -109,7 +109,7 @@ func (h *Hub) planTeam(ctx context.Context, name string, inputs []*tuttiv1.TeamM
 	if err != nil {
 		return p, invalid("%w", err)
 	}
-	tags, err := h.q.ListTeamTags(ctx, ownerID)
+	tags, err := h.q.ListTeamTags(ctx, h.ownerID)
 	p.Plan, p.tag = plan, core.NewTag(p.name, tags)
 	return p, err
 }
@@ -138,7 +138,7 @@ func (h *Hub) previewTeam(ctx context.Context, r *tuttiv1.PreviewTeamRequest) (*
 				names[i] = m.Name
 			}
 			res.Notices = append(res.Notices, &tuttiv1.TeamNotice{
-				Network: leg.Network, Recipient: strings.Join(names, ", "), Body: p.Notice(h.ownerName, p.name, p.tag, leg),
+				Network: leg.Network, Recipient: strings.Join(names, ", "), Body: p.Notice(h.name(), p.name, p.tag, leg),
 			})
 		}
 	}
@@ -203,23 +203,23 @@ func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tu
 	}
 	teamID := newID()
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		err := q.CreateTeam(ctx, db.CreateTeamParams{ID: teamID, OwnerID: ownerID, Name: p.name, Mode: string(p.Mode), Tag: p.tag})
+		err := q.CreateTeam(ctx, db.CreateTeamParams{ID: teamID, OwnerID: h.ownerID, Name: p.name, Mode: string(p.Mode), Tag: p.tag})
 		if err != nil {
 			return err
 		}
 		for _, m := range p.Members {
-			err := q.AddTeamMember(ctx, db.AddTeamMemberParams{OwnerID: ownerID, TeamID: teamID, IdentityID: m.Address.IdentityID})
+			err := q.AddTeamMember(ctx, db.AddTeamMemberParams{OwnerID: h.ownerID, TeamID: teamID, IdentityID: m.Address.IdentityID})
 			if err != nil {
 				return err
 			}
 		}
 		notice := draft{msg: db.CreateMessageParams{
-			ID: newID(), OwnerID: ownerID, TeamID: &teamID, Notice: true, SentAt: time.Now(),
+			ID: newID(), OwnerID: h.ownerID, TeamID: &teamID, Notice: true, SentAt: time.Now(),
 			Body: "Relay started. Tutti told all the members that it copies the messages.",
 		}}
 		for i, leg := range p.Legs {
 			params := db.UpsertConversationParams{
-				ID: newID(), OwnerID: ownerID, AccountID: h.links.account(leg.Network), Network: leg.Network, ExternalID: external[i],
+				ID: newID(), OwnerID: h.ownerID, AccountID: h.links.account(leg.Network), Network: leg.Network, ExternalID: external[i],
 			}
 			if !leg.Group {
 				params.IdentityID = &leg.Members[0].Address.IdentityID
@@ -228,10 +228,10 @@ func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tu
 			if err != nil {
 				return err
 			}
-			if err := q.AddTeamLeg(ctx, db.AddTeamLegParams{OwnerID: ownerID, TeamID: teamID, ConversationID: conv.ID}); err != nil {
+			if err := q.AddTeamLeg(ctx, db.AddTeamLegParams{OwnerID: h.ownerID, TeamID: teamID, ConversationID: conv.ID}); err != nil {
 				return err
 			}
-			notice.deliveries = append(notice.deliveries, draftDelivery{conv.ID, leg.Network, p.Notice(h.ownerName, p.name, p.tag, leg)})
+			notice.deliveries = append(notice.deliveries, draftDelivery{conv.ID, leg.Network, p.Notice(h.name(), p.name, p.tag, leg)})
 		}
 		if p.Mode == core.Native {
 			return nil

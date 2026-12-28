@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"os"
@@ -10,17 +11,19 @@ import (
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 )
 
-// Handler serves the API, the web client, and the fake services when fakes is
-// not nil. An empty webDir serves no web client. androidApp is the file that a
-// phone can install.
-func Handler(h *Hub, fakes *FakeService, webDir, androidApp string) http.Handler {
+// Handler serves the API, the web client, and the services that a simulated hub
+// calls. An empty webDir serves no web client. androidApp is the file that a
+// phone can install. The files of the client are public, so that a visitor can
+// log in. They hold no data of a user.
+func Handler(s *Server, webDir, androidApp string) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle(tuttiv1connect.NewTuttiServiceHandler(h))
-	mux.HandleFunc("GET /files/{id}", h.serveFile)
-	mux.HandleFunc("POST /files", h.uploadFile)
-	mux.HandleFunc("GET /export", h.serveExport)
-	if fakes != nil {
-		mux.Handle(tuttiv1connect.NewFakeServiceHandler(fakes))
+	mux.Handle(tuttiv1connect.NewUserServiceHandler(accounts{s}))
+	for _, path := range []string{
+		"/" + tuttiv1connect.TuttiServiceName + "/", "/" + tuttiv1connect.FakeServiceName + "/", "GET /files/{id}", "POST /files", "GET /export",
+	} {
+		mux.HandleFunc(path, s.forUser)
+	}
+	if s.simulated {
 		mux.HandleFunc("GET /fake/page", fakePage)
 		mux.HandleFunc("GET /fake/page.png", fakePagePicture)
 		mux.HandleFunc("GET /fake/calendar.ics", fakeCalendar)
@@ -43,8 +46,8 @@ func Handler(h *Hub, fakes *FakeService, webDir, androidApp string) http.Handler
 }
 
 // noOtherSites refuses requests that a web page sends through a DNS name that it
-// controls, and requests from other origins. The API has no login yet, so this
-// is the only protection against other pages in the browser.
+// controls, and requests from other origins. Then it reads the session, but it
+// lets a visitor without one pass.
 func noOtherSites(next http.Handler) http.Handler {
 	next = http.NewCrossOriginProtection().Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +55,7 @@ func noOtherSites(next http.Handler) http.Handler {
 			http.Error(w, "open Tutti with localhost or with the numbers of the address", http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), visitorKey{}, newVisitor(r))))
 	})
 }
 

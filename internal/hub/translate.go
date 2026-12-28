@@ -97,7 +97,7 @@ func (h *Hub) autoTranslate(ctx context.Context, s *tuttiv1.Settings, settings l
 		out.Body = answer
 	}
 	return out, h.q.SaveTranslation(ctx, db.SaveTranslationParams{
-		MessageID: m.Id, OwnerID: ownerID, Languages: strings.Join(read, ","), Original: m.Body, Body: out.Body,
+		MessageID: m.Id, OwnerID: h.ownerID, Languages: strings.Join(read, ","), Original: m.Body, Body: out.Body,
 	})
 }
 
@@ -107,7 +107,7 @@ func (h *Hub) addTranslations(ctx context.Context, ids []string, byID map[string
 		return err
 	}
 	read := readLanguages(s)
-	rows, err := h.q.ListTranslations(ctx, db.ListTranslationsParams{OwnerID: ownerID, MessageIds: ids, Languages: strings.Join(read, ",")})
+	rows, err := h.q.ListTranslations(ctx, db.ListTranslationsParams{OwnerID: h.ownerID, MessageIds: ids, Languages: strings.Join(read, ",")})
 	for _, r := range rows {
 		byID[r.MessageID].Translation = &tuttiv1.Translation{Body: r.Body, Language: read[0]}
 	}

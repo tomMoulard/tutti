@@ -56,7 +56,7 @@ func TestStart(t *testing.T) {
 	ended := make(chan error, 1)
 	go func() { ended <- start(ctx, "-key-file", key, "-fake", "-seed", "-web", "", "-addr", address) }()
 	e.Eventually("the hub answers", func() bool {
-		res, err := http.Post("http://"+address+"/tutti.v1.TuttiService/ListChats", "application/json", strings.NewReader("{}"))
+		res, err := http.Post("http://"+address+"/tutti.v1.UserService/GetSession", "application/json", strings.NewReader("{}"))
 		if err != nil {
 			return false
 		}
@@ -73,6 +73,9 @@ func TestStart(t *testing.T) {
 		t.Error("the hub does not stop")
 	}
 
+	if err := start(t.Context(), "-forget-first-password"); err != nil {
+		t.Error(err)
+	}
 	t.Setenv("TUTTI_DATABASE_URL", "postgres://a:b@127.0.0.1:1/x")
 	if err := start(t.Context()); err == nil {
 		t.Error("the hub starts without a database")

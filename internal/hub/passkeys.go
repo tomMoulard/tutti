@@ -68,11 +68,12 @@ func (p *passkeySessions) take(id string) (webauthn.SessionData, error) {
 
 // keyOwner is the owner for the passkey library.
 type keyOwner struct {
+	id   string
 	name string
 	keys []webauthn.Credential
 }
 
-func (keyOwner) WebAuthnID() []byte                           { return []byte(ownerID) }
+func (o keyOwner) WebAuthnID() []byte                         { return []byte(o.id) }
 func (o keyOwner) WebAuthnName() string                       { return o.name }
 func (o keyOwner) WebAuthnDisplayName() string                { return o.name }
 func (o keyOwner) WebAuthnCredentials() []webauthn.Credential { return o.keys }
@@ -100,8 +101,8 @@ func relyingParty(ctx context.Context) (*webauthn.WebAuthn, error) {
 }
 
 func (h *Hub) keyOwner(ctx context.Context) (keyOwner, []db.Passkey, error) {
-	rows, err := h.q.ListPasskeys(ctx, ownerID)
-	o := keyOwner{name: h.ownerName}
+	rows, err := h.q.ListPasskeys(ctx, h.ownerID)
+	o := keyOwner{id: h.ownerID, name: h.name()}
 	for _, r := range rows {
 		var c webauthn.Credential
 		if err := json.Unmarshal(r.Credential, &c); err != nil {
@@ -122,7 +123,7 @@ func (h *Hub) needUnlock(ctx context.Context) error {
 
 // ListPasskeys implements the API.
 func (h *Hub) ListPasskeys(ctx context.Context, _ *tuttiv1.ListPasskeysRequest) (*tuttiv1.ListPasskeysResponse, error) {
-	rows, err := h.q.ListPasskeys(ctx, ownerID)
+	rows, err := h.q.ListPasskeys(ctx, h.ownerID)
 	res := &tuttiv1.ListPasskeysResponse{}
 	for _, r := range rows {
 		res.Passkeys = append(res.Passkeys, &tuttiv1.Passkey{Id: r.ID, Name: r.Name, CreatedAt: timestamppb.New(r.CreatedAt)})
@@ -188,14 +189,14 @@ func (h *Hub) FinishPasskey(ctx context.Context, r *tuttiv1.FinishPasskeyRequest
 	if err != nil {
 		return nil, err
 	}
-	err = h.q.CreatePasskey(ctx, db.CreatePasskeyParams{ID: newID(), OwnerID: ownerID, Name: name, Credential: text})
+	err = h.q.CreatePasskey(ctx, db.CreatePasskeyParams{ID: newID(), OwnerID: h.ownerID, Name: name, Credential: text})
 	h.bus.directory()
 	return &tuttiv1.FinishPasskeyResponse{}, err
 }
 
 // DeletePasskey implements the API.
 func (h *Hub) DeletePasskey(ctx context.Context, r *tuttiv1.DeletePasskeyRequest) (*tuttiv1.DeletePasskeyResponse, error) {
-	n, err := h.q.DeletePasskey(ctx, db.DeletePasskeyParams{OwnerID: ownerID, ID: r.PasskeyId})
+	n, err := h.q.DeletePasskey(ctx, db.DeletePasskeyParams{OwnerID: h.ownerID, ID: r.PasskeyId})
 	if err == nil && n == 0 {
 		err = found(pgx.ErrNoRows, "passkey")
 	}
@@ -254,7 +255,7 @@ func (h *Hub) FinishPasskeyUnlock(ctx context.Context, r *tuttiv1.FinishPasskeyU
 		if err != nil {
 			return nil, err
 		}
-		if err := h.q.UpdatePasskey(ctx, db.UpdatePasskeyParams{OwnerID: ownerID, ID: rows[i].ID, Credential: text}); err != nil {
+		if err := h.q.UpdatePasskey(ctx, db.UpdatePasskeyParams{OwnerID: h.ownerID, ID: rows[i].ID, Credential: text}); err != nil {
 			return nil, err
 		}
 	}

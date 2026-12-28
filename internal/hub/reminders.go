@@ -36,13 +36,13 @@ func (w *remindWorker) Work(ctx context.Context, job *river.Job[remindArgs]) err
 func (h *Hub) remind(ctx context.Context, id string, at time.Time) error {
 	due := false
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		n, err := q.EndReminder(ctx, db.EndReminderParams{OwnerID: ownerID, ID: id, At: at})
+		n, err := q.EndReminder(ctx, db.EndReminderParams{OwnerID: h.ownerID, ID: id, At: at})
 		if err != nil || n == 0 {
 			return err
 		}
 		due = true
 		return q.CreateActivity(ctx, db.CreateActivityParams{
-			ID: newID(), OwnerID: ownerID, Kind: "reminder", MessageID: &id, CreatedAt: time.Now(),
+			ID: newID(), OwnerID: h.ownerID, Kind: "reminder", MessageID: &id, CreatedAt: time.Now(),
 		})
 	})
 	if err != nil || !due {
@@ -78,11 +78,10 @@ func (h *Hub) SetReminder(ctx context.Context, r *tuttiv1.SetReminderRequest) (*
 		at = &t
 	}
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		if err := q.SetReminder(ctx, db.SetReminderParams{OwnerID: ownerID, ID: r.MessageId, At: at}); err != nil || at == nil {
+		if err := q.SetReminder(ctx, db.SetReminderParams{OwnerID: h.ownerID, ID: r.MessageId, At: at}); err != nil || at == nil {
 			return err
 		}
-		_, err := h.jobs.InsertTx(ctx, tx, remindArgs{MessageID: r.MessageId, At: *at}, &river.InsertOpts{ScheduledAt: *at})
-		return err
+		return h.insert(ctx, tx, remindArgs{MessageID: r.MessageId, At: *at}, river.InsertOpts{ScheduledAt: *at})
 	})
 	if err == nil {
 		h.messageChanged(ctx, r.MessageId)

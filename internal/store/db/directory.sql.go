@@ -766,18 +766,3 @@ func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (A
 	)
 	return i, err
 }
-
-const upsertOwner = `-- name: UpsertOwner :exec
-INSERT INTO owner (id, name) VALUES ($1, $2)
-ON CONFLICT (id) DO UPDATE SET name = excluded.name
-`
-
-type UpsertOwnerParams struct {
-	ID   string
-	Name string
-}
-
-func (q *Queries) UpsertOwner(ctx context.Context, arg UpsertOwnerParams) error {
-	_, err := q.db.Exec(ctx, upsertOwner, arg.ID, arg.Name)
-	return err
-}

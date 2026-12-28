@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -29,8 +30,10 @@ import (
 	"github.com/tomMoulard/tutti/internal/webpage"
 )
 
-// Milestone 1 has one owner. The schema supports many.
-const ownerID = "me"
+// FirstUser is the ID of the user who created the first account. This user
+// manages the others, and owns the computer: only this user can connect the
+// Messages app and the contacts of the Mac.
+const FirstUser = "me"
 
 // Config is the input of New.
 type Config struct {
@@ -39,21 +42,24 @@ type Config struct {
 	// account, so that example data never mixes with real people.
 	Connectors []connector.Connector
 	// Drivers log in to the networks that have a form.
-	Drivers   []connector.Driver
-	OwnerName string
-	Secrets   *secret.Box
+	Drivers []connector.Driver
+	// OwnerID is the user of this hub. The user is in the database.
+	OwnerID string
+	Secrets *secret.Box
 	// Contacts reads the address book. It is nil when there is none.
 	Contacts contacts.Reader
 }
 
-// Hub implements tuttiv1connect.TuttiServiceHandler.
+// Hub implements tuttiv1connect.TuttiServiceHandler for one user. Each user has
+// a separate hub, so it never sees the data of a different user. See Server.
 type Hub struct {
 	pool      *pgxpool.Pool
 	q         *db.Queries
 	jobs      *river.Client[pgx.Tx]
 	simulated bool
 	links     links
-	ownerName string
+	ownerID   string
+	ownerName atomic.Pointer[string]
 	secrets   *secret.Box
 	contacts  contacts.Reader
 	bus       bus
@@ -88,7 +94,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 // New prepares a hub. Call Run to start it.
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
-		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerName: cfg.OwnerName, secrets: cfg.Secrets,
+		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
 		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4),
 	}
@@ -96,17 +102,19 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	for _, d := range cfg.Drivers {
 		h.drivers[d.Network()] = d
 	}
-	if err := h.q.UpsertOwner(ctx, db.UpsertOwnerParams{ID: ownerID, Name: cfg.OwnerName}); err != nil {
+	owner, err := h.q.GetOwner(ctx, h.ownerID)
+	if err != nil {
 		return nil, err
 	}
-	if err := h.q.CreateSettings(ctx, ownerID); err != nil {
+	h.ownerName.Store(&owner.Name)
+	if err := h.q.CreateSettings(ctx, h.ownerID); err != nil {
 		return nil, err
 	}
-	queues := map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}}
+	queues := map[string]river.QueueConfig{h.queueName(river.QueueDefault): {MaxWorkers: 4}}
 	for _, n := range core.Networks {
 		// One worker per network keeps the messages in order. A slow network
 		// does not block the others.
-		queues[sendQueue(n.ID)] = river.QueueConfig{MaxWorkers: 1}
+		queues[h.queueName(sendQueue(n.ID))] = river.QueueConfig{MaxWorkers: 1}
 	}
 	for _, c := range cfg.Connectors {
 		if err := h.attach(ctx, c, "", nil); err != nil {
@@ -125,8 +133,9 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	river.AddWorker(workers, &triggerWorker{hub: h})
 	river.AddWorker(workers, &answerWorker{hub: h})
 	river.AddWorker(workers, &remindWorker{hub: h})
-	var err error
 	h.jobs, err = river.NewClient(riverpgxv5.New(cfg.Pool), &river.Config{
+		// Each user has a client, and two clients must not have the same ID.
+		ID:     "tutti_" + newID(),
 		Queues: queues, Workers: workers, Logger: slog.New(warnOnly{slog.Default().Handler()}),
 		RescueStuckJobsAfter: 5 * time.Minute,
 	})
@@ -147,7 +156,7 @@ func (h *Hub) run(ctx context.Context) error {
 	// A message or a call that was in progress when the hub stopped has an
 	// unknown result. A second send can duplicate it, so the user decides.
 	interrupted, err := h.q.FailInterruptedDeliveries(ctx, db.FailInterruptedDeliveriesParams{
-		OwnerID: ownerID, Error: "Tutti stopped during the send. The message is possibly sent.",
+		OwnerID: h.ownerID, Error: "Tutti stopped during the send. The message is possibly sent.",
 	})
 	if err != nil {
 		return err
@@ -155,13 +164,7 @@ func (h *Hub) run(ctx context.Context) error {
 	for _, id := range interrupted {
 		h.noteFailed(ctx, id)
 	}
-	if err := h.q.DeleteOldUploads(ctx); err != nil {
-		return err
-	}
-	if err := h.q.DeleteUnusedBlobs(ctx); err != nil {
-		return err
-	}
-	if err := h.q.FailInterruptedCalls(ctx, db.FailInterruptedCallsParams{OwnerID: ownerID, Error: "Tutti stopped during the call."}); err != nil {
+	if err := h.q.FailInterruptedCalls(ctx, db.FailInterruptedCallsParams{OwnerID: h.ownerID, Error: "Tutti stopped during the call."}); err != nil {
 		return err
 	}
 	if err := h.jobs.Start(ctx); err != nil {
@@ -208,6 +211,29 @@ func (h *Hub) capabilities(network string) connector.Capabilities {
 }
 
 func (h *Hub) hasGroups(network string) bool { return h.capabilities(network).Groups }
+
+// name returns the name of the user.
+func (h *Hub) name() string { return *h.ownerName.Load() }
+
+// queueName returns the name of a job queue of this user. The first user has the
+// names from before the accounts, so the old jobs still run.
+func (h *Hub) queueName(name string) string {
+	if h.ownerID == FirstUser {
+		return name
+	}
+	return name + "_" + h.ownerID
+}
+
+// insert adds a job to a queue of this user. A job in the queue of a different
+// user would run with the wrong hub.
+func (h *Hub) insert(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts river.InsertOpts) error {
+	if opts.Queue == "" {
+		opts.Queue = river.QueueDefault
+	}
+	opts.Queue = h.queueName(opts.Queue)
+	_, err := h.jobs.InsertTx(ctx, tx, args, &opts)
+	return err
+}
 
 func newID() string { return uuid.Must(uuid.NewV7()).String() }
 

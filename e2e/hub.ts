@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { test as base, expect, type Page } from "@playwright/test";
+import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { goCoverage, record } from "./coverage.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -16,7 +16,16 @@ type Json = any;
 type Call = (method: string, body?: object) => Promise<Json>;
 
 export type { Json };
-export type Hub = { url: string; call: Call; sent: () => Promise<string[]> };
+export type Hub = {
+  url: string;
+  call: Call;
+  sent: () => Promise<string[]>;
+  /** Logs in all the pages of a context as the first user. */
+  logIn: (context: BrowserContext) => Promise<void>;
+};
+
+/** The first user of each hub. */
+export const user = { name: "Tom", password: "a long password" };
 
 function sql(statement: string) {
   return run("docker", ["compose", "exec", "-T", "postgres", "psql", "-U", "tutti", "-qc", statement], {
@@ -47,16 +56,24 @@ export async function startMailServer() {
 
 /**
  * Gives each test its own hub, with the example data and simulated networks.
- * With simulated: false, the hub is empty and accepts real accounts.
+ * With simulated: false, the hub is empty and accepts real accounts. With
+ * signedIn: false, the hub has no user.
  */
-export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string; web: string }>({
+export const test = base.extend<{
+  hub: Hub;
+  simulated: boolean;
+  signedIn: boolean;
+  bridges: string;
+  web: string;
+}>({
   simulated: [true, { option: true }],
+  signedIn: [true, { option: true }],
   // The folder of the programs for the networks that are not in the hub.
   bridges: ["", { option: true }],
   web: ["apps/client/dist-cover", { option: true }],
   // Automatic, so that a test with only a page also has a hub.
   hub: [
-    async ({ page, simulated, bridges, web }, use, info) => {
+    async ({ page, simulated, signedIn, bridges, web }, use, info) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
       const addr = `127.0.0.1:${await freePort()}`;
@@ -64,8 +81,6 @@ export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string;
         ...(simulated ? ["-fake", "-seed"] : []),
         "-web",
         web,
-        "-owner",
-        "Tom",
         "-answer-after",
         "500ms",
         "-addr",
@@ -91,6 +106,7 @@ export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string;
       });
       const url = `http://${addr}`;
       const save = record(page);
+      let cookie = "";
       const call: Call = async (method, body = {}) => {
         const service = [
           "Receive",
@@ -105,30 +121,46 @@ export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string;
           "ListSignals",
         ].includes(method)
           ? "FakeService"
-          : "TuttiService";
+          : method === "SetUp" || method === "GetSession"
+            ? "UserService"
+            : "TuttiService";
         const res = await fetch(`${url}/tutti.v1.${service}/${method}`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Cookie: cookie },
           body: JSON.stringify(body),
         });
+        cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
         if (!res.ok) throw new Error(`${method}: ${await res.text()}`);
         return res.json();
       };
       const sent = async () =>
         ((await call("ListSent")).messages ?? []).map((m: Json) => `${m.network}:${m.body}`);
+      const logIn = async (context: BrowserContext) => {
+        const [name = "", value = ""] = cookie.split("=");
+        // Some tests open the hub with its name.
+        const places = [url, url.replace("127.0.0.1", "localhost")];
+        await context.addCookies(places.map((u) => ({ name, value, url: u })));
+      };
       try {
         await expect
           .poll(
-            async () =>
-              call("ListChats").then(
-                (r) => r.chats?.length ?? 0,
-                () => -1,
+            () =>
+              call("GetSession").then(
+                () => true,
+                () => false,
               ),
             { timeout: 15_000 },
           )
-          .toBe(simulated ? 12 : 0);
+          .toBe(true);
+        if (signedIn) {
+          await call("SetUp", user);
+          await logIn(page.context());
+          await expect
+            .poll(async () => (await call("ListChats")).chats?.length ?? 0, { timeout: 15_000 })
+            .toBe(simulated ? 12 : 0);
+        }
         await page.goto(url);
-        await use({ url, call, sent });
+        await use({ url, call, sent, logIn });
       } finally {
         await save();
         const exit = once(hub, "exit");

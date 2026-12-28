@@ -172,12 +172,12 @@ func (h *Hub) operate(ctx context.Context, x *link) {
 
 // attach stores the login, when there is one, and starts the network.
 func (h *Hub) attach(ctx context.Context, c connector.Connector, address string, sealed []byte) error {
-	account, err := h.q.UpsertAccount(ctx, db.UpsertAccountParams{ID: newID(), OwnerID: ownerID, Network: c.Network()})
+	account, err := h.q.UpsertAccount(ctx, db.UpsertAccountParams{ID: newID(), OwnerID: h.ownerID, Network: c.Network()})
 	if err != nil {
 		return err
 	}
 	if sealed != nil {
-		err := h.q.SetAccountLogin(ctx, db.SetAccountLoginParams{OwnerID: ownerID, Network: c.Network(), Login: sealed})
+		err := h.q.SetAccountLogin(ctx, db.SetAccountLoginParams{OwnerID: h.ownerID, Network: c.Network(), Login: sealed})
 		if err != nil {
 			return err
 		}
@@ -188,11 +188,11 @@ func (h *Hub) attach(ctx context.Context, c connector.Connector, address string,
 	return nil
 }
 
-func loginContext(network string) string { return ownerID + "/account/" + network }
+func (h *Hub) loginContext(network string) string { return h.ownerID + "/account/" + network }
 
 // attachSaved connects the accounts of the last run.
 func (h *Hub) attachSaved(ctx context.Context) error {
-	rows, err := h.q.ListAccountLogins(ctx, ownerID)
+	rows, err := h.q.ListAccountLogins(ctx, h.ownerID)
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func (h *Hub) attachSaved(ctx context.Context) error {
 
 // openLogin makes the connector of a saved login.
 func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
-	text, err := h.secrets.Open(row.Login, loginContext(row.Network))
+	text, err := h.secrets.Open(row.Login, h.loginContext(row.Network))
 	if err != nil {
 		return nil, "", err
 	}
@@ -245,7 +245,7 @@ func (h *Hub) saveLogin(ctx context.Context, c connector.Connector, address stri
 	}
 	h.links.change.Lock()
 	defer h.links.change.Unlock()
-	err = h.attach(ctx, c, address, h.secrets.Seal(string(text), loginContext(c.Network())))
+	err = h.attach(ctx, c, address, h.secrets.Seal(string(text), h.loginContext(c.Network())))
 	h.bus.account()
 	return err
 }
@@ -367,7 +367,7 @@ func (h *Hub) DisconnectAccount(ctx context.Context, r *tuttiv1.DisconnectAccoun
 	h.logins.set(r.Network, nil)
 	h.links.change.Lock()
 	defer h.links.change.Unlock()
-	if err := h.q.SetAccountLogin(ctx, db.SetAccountLoginParams{OwnerID: ownerID, Network: r.Network}); err != nil {
+	if err := h.q.SetAccountLogin(ctx, db.SetAccountLoginParams{OwnerID: h.ownerID, Network: r.Network}); err != nil {
 		return nil, err
 	}
 	h.links.set(r.Network, nil)

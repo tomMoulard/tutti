@@ -86,7 +86,7 @@ func (h *Hub) unlocked(ctx context.Context) (bool, error) {
 	if token == "" {
 		return false, nil
 	}
-	s, err := h.q.GetSettings(ctx, ownerID)
+	s, err := h.q.GetSettings(ctx, h.ownerID)
 	if err != nil {
 		return false, err
 	}
@@ -96,7 +96,7 @@ func (h *Hub) unlocked(ctx context.Context) (bool, error) {
 
 // chatFlags returns the flags by person ID or team ID.
 func (h *Hub) chatFlags(ctx context.Context) (map[string]db.ChatFlag, error) {
-	rows, err := h.q.ListChatFlags(ctx, ownerID)
+	rows, err := h.q.ListChatFlags(ctx, h.ownerID)
 	out := make(map[string]db.ChatFlag, len(rows))
 	for _, r := range rows {
 		out[r.ChatID] = r
@@ -170,7 +170,7 @@ func (h *Hub) SetPassphrase(ctx context.Context, r *tuttiv1.SetPassphraseRequest
 	if len([]rune(r.New)) < minPassphrase {
 		return nil, invalid("the passphrase needs %d characters or more", minPassphrase)
 	}
-	s, err := h.q.GetSettings(ctx, ownerID)
+	s, err := h.q.GetSettings(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +182,7 @@ func (h *Hub) SetPassphrase(ctx context.Context, r *tuttiv1.SetPassphraseRequest
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt) // Never returns an error.
 	err = h.q.SetPassphrase(ctx, db.SetPassphraseParams{
-		OwnerID: ownerID, PassphraseSalt: salt, PassphraseHash: hashPassphrase(r.New, salt),
+		OwnerID: h.ownerID, PassphraseSalt: salt, PassphraseHash: hashPassphrase(r.New, salt),
 	})
 	h.lockAll()
 	return &tuttiv1.SetPassphraseResponse{}, err
@@ -196,7 +196,7 @@ func (h *Hub) lockAll() {
 
 // Unlock implements the API.
 func (h *Hub) Unlock(ctx context.Context, r *tuttiv1.UnlockRequest) (*tuttiv1.UnlockResponse, error) {
-	s, err := h.q.GetSettings(ctx, ownerID)
+	s, err := h.q.GetSettings(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +240,7 @@ func readOptions(s db.Setting) (*tuttiv1.Settings, error) {
 }
 
 func (h *Hub) options(ctx context.Context) (*tuttiv1.Settings, error) {
-	s, err := h.q.GetSettings(ctx, ownerID)
+	s, err := h.q.GetSettings(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func unknownChoice(s *tuttiv1.Settings) (name string) {
 
 // GetSettings implements the API.
 func (h *Hub) GetSettings(ctx context.Context, _ *tuttiv1.GetSettingsRequest) (*tuttiv1.GetSettingsResponse, error) {
-	s, err := h.q.GetSettings(ctx, ownerID)
+	s, err := h.q.GetSettings(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +303,7 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 	if err != nil {
 		return nil, err
 	}
-	err = h.q.UpdateSettings(ctx, db.UpdateSettingsParams{OwnerID: ownerID, Options: options})
+	err = h.q.UpdateSettings(ctx, db.UpdateSettingsParams{OwnerID: h.ownerID, Options: options})
 	h.bus.directory()
 	return &tuttiv1.UpdateSettingsResponse{}, err
 }
@@ -313,7 +313,7 @@ func (h *Hub) SetTimeZone(ctx context.Context, r *tuttiv1.SetTimeZoneRequest) (*
 	if _, err := time.LoadLocation(r.TimeZone); err != nil || r.TimeZone == "" || r.TimeZone == "Local" {
 		return nil, invalid("unknown time zone %q", r.TimeZone)
 	}
-	err := h.q.SetTimeZone(ctx, db.SetTimeZoneParams{OwnerID: ownerID, TimeZone: r.TimeZone})
+	err := h.q.SetTimeZone(ctx, db.SetTimeZoneParams{OwnerID: h.ownerID, TimeZone: r.TimeZone})
 	h.bus.directory()
 	return &tuttiv1.SetTimeZoneResponse{}, err
 }
@@ -330,7 +330,7 @@ func (h *Hub) chatIDs(ctx context.Context, personID, teamID string) ([]string, e
 		if ids = dir.chatOf(teamID); ids == nil {
 			return nil, found(pgx.ErrNoRows, "team")
 		}
-	} else if _, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: personID}); err != nil {
+	} else if _, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID}); err != nil {
 		return nil, found(err, "person")
 	}
 	return ids, h.guard(ctx, ids...)
@@ -360,7 +360,7 @@ func (h *Hub) SetChatFlags(ctx context.Context, r *tuttiv1.SetChatFlagsRequest) 
 		return nil, invalid("the flags are missing")
 	}
 	if r.Flags.Hidden {
-		s, err := h.q.GetSettings(ctx, ownerID)
+		s, err := h.q.GetSettings(ctx, h.ownerID)
 		if err != nil {
 			return nil, err
 		}
@@ -370,7 +370,7 @@ func (h *Hub) SetChatFlags(ctx context.Context, r *tuttiv1.SetChatFlagsRequest) 
 	}
 	err := h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
 		return q.SetChatFlags(ctx, db.SetChatFlagsParams{
-			OwnerID: ownerID, ChatID: id, Pinned: r.Flags.Pinned, Archived: r.Flags.Archived,
+			OwnerID: h.ownerID, ChatID: id, Pinned: r.Flags.Pinned, Archived: r.Flags.Archived,
 			Hidden: r.Flags.Hidden, Muted: r.Flags.Muted,
 		})
 	})

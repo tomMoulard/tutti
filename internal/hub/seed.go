@@ -15,7 +15,7 @@ import (
 
 // Seed adds example people and messages when there are no chats.
 func Seed(ctx context.Context, h *Hub, networks []*fake.Network) error {
-	chats, err := h.q.ListPersonChats(ctx, ownerID)
+	chats, err := h.q.ListPersonChats(ctx, h.ownerID)
 	if err != nil || len(chats) > 0 {
 		return err
 	}

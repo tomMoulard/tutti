@@ -30,6 +30,10 @@ Examples:
 
 A list of texts accepts commas: networks=sms,whatsapp
 TUTTI_URL is the address of the hub (default http://127.0.0.1:7800).
+TUTTI_TOKEN is your session. The first two commands create the first account
+and print a token:
+  tutti SetUp name=Tom password="a long password"
+  tutti LogIn name=Tom password="a long password" wantToken=true
 TUTTI_UNLOCK is the token of Unlock, to see the hidden chats.
 `
 
@@ -43,6 +47,7 @@ func main() {
 func services() []protoreflect.ServiceDescriptor {
 	return []protoreflect.ServiceDescriptor{
 		tuttiv1.File_tutti_v1_tutti_proto.Services().Get(0),
+		tuttiv1.File_tutti_v1_users_proto.Services().Get(0),
 		tuttiv1.File_tutti_v1_fake_proto.Services().Get(0),
 	}
 }
@@ -97,6 +102,9 @@ func call(m protoreflect.MethodDescriptor, args []string, out io.Writer, getenv 
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if token := getenv("TUTTI_TOKEN"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	if token := getenv("TUTTI_UNLOCK"); token != "" {
 		req.Header.Set("Tutti-Unlock", token)
 	}

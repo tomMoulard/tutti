@@ -163,7 +163,7 @@ func TestPasskeyRefusesABadAnswer(t *testing.T) {
 	e := Start(t)
 	// A passkey needs a name in the address, as in a browser.
 	named := strings.Replace(e.URL, "127.0.0.1", "localhost", 1)
-	e.TuttiServiceClient = tuttiv1connect.NewTuttiServiceClient(http.DefaultClient, named)
+	e.TuttiServiceClient = tuttiv1connect.NewTuttiServiceClient(e.HTTP, named)
 	Must(e.SetPassphrase(t.Context(), &v1.SetPassphraseRequest{New: "open sesame"}))(t)
 	token := Must(e.Unlock(t.Context(), &v1.UnlockRequest{Passphrase: "open sesame"}))(t).Token
 	from := func(origin string) context.Context {
@@ -180,7 +180,7 @@ func TestPasskeyRefusesABadAnswer(t *testing.T) {
 	wantCode(t, err, notNow)
 	_, err = e.FinishPasskey(from(""), &v1.FinishPasskeyRequest{Name: "Mac"})
 	wantCode(t, err, notNow)
-	number := tuttiv1connect.NewTuttiServiceClient(http.DefaultClient, e.URL)
+	number := tuttiv1connect.NewTuttiServiceClient(e.HTTP, e.URL)
 	_, err = number.StartPasskey(from(e.URL), &v1.StartPasskeyRequest{})
 	wantCode(t, err, notNow)
 	finish := func(name, session, answer string) error {

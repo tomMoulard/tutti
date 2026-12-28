@@ -17,7 +17,7 @@ type located struct {
 }
 
 func (h *Hub) message(ctx context.Context, id string) (located, error) {
-	target, err := h.q.GetMessageTarget(ctx, db.GetMessageTargetParams{OwnerID: ownerID, ID: id})
+	target, err := h.q.GetMessageTarget(ctx, db.GetMessageTargetParams{OwnerID: h.ownerID, ID: id})
 	if err != nil {
 		return located{}, found(err, "message")
 	}
@@ -46,10 +46,10 @@ func (h *Hub) visibleMessage(ctx context.Context, id string) (located, error) {
 // chatTitle returns the name of the chat of a message.
 func (h *Hub) chatTitle(ctx context.Context, m located) (string, error) {
 	if m.TeamId != "" {
-		t, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: ownerID, ID: m.TeamId})
+		t, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: m.TeamId})
 		return t.Name, err
 	}
-	p, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: m.personID})
+	p, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: m.personID})
 	return p.Name, err
 }
 
@@ -67,7 +67,7 @@ func (h *Hub) getThread(ctx context.Context, messageID string) (*tuttiv1.GetThre
 	if id == "" {
 		id = m.Id
 	}
-	ids, err := h.q.ListThreadMessages(ctx, db.ListThreadMessagesParams{OwnerID: ownerID, ThreadID: id})
+	ids, err := h.q.ListThreadMessages(ctx, db.ListThreadMessagesParams{OwnerID: h.ownerID, ThreadID: id})
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (h *Hub) getThread(ctx context.Context, messageID string) (*tuttiv1.GetThre
 // ListThreads implements the API.
 func (h *Hub) ListThreads(ctx context.Context, r *tuttiv1.ListThreadsRequest) (*tuttiv1.ListThreadsResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListThreadsResponse, error) {
-		ids, err := h.listThreads(ctx, db.ListThreadsParams{OwnerID: ownerID, OnlyUnread: r.OnlyUnread, OnlyMine: r.OnlyMine || r.OnlyUnread})
+		ids, err := h.listThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyUnread: r.OnlyUnread, OnlyMine: r.OnlyMine || r.OnlyUnread})
 		if err != nil {
 			return nil, err
 		}
@@ -148,7 +148,7 @@ func (h *Hub) searchMessages(ctx context.Context, query string) (*tuttiv1.Search
 		return nil, err
 	}
 	ids, err := h.q.SearchMessages(ctx, db.SearchMessagesParams{
-		OwnerID: ownerID, Patterns: s.Patterns(), Networks: list(s.Networks), FromMe: s.FromMe,
+		OwnerID: h.ownerID, Patterns: s.Patterns(), Networks: list(s.Networks), FromMe: s.FromMe,
 		FromName: s.FromPattern(), HasFile: s.HasFile, Hidden: hidden,
 	})
 	if err != nil {

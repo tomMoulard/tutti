@@ -28,7 +28,7 @@ func (h *Hub) transcript(messages []*tuttiv1.Message, loc *time.Location) string
 		}
 		name := m.SenderName
 		if m.FromMe {
-			name = h.ownerName
+			name = h.name()
 		}
 		via := ""
 		if m.Network != "" {
@@ -74,7 +74,7 @@ func (h *Hub) AnalyzeChat(ctx context.Context, r *tuttiv1.AnalyzeChatRequest) (*
 		return nil, precondition("there are no messages to analyze")
 	}
 	answer, err := llm.Complete(ctx, settings,
-		"You analyze a chat for "+h.ownerName+". Answer in the language of the question. "+dataRule,
+		"You analyze a chat for "+h.name()+". Answer in the language of the question. "+dataRule,
 		"Messages:\n"+text+"\nQuestion: "+question)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, err)

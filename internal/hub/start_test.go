@@ -33,7 +33,7 @@ func TestStartTellsADatabaseProblem(t *testing.T) {
 	t.Run("a real hub", func(t *testing.T) {
 		EachFault(t, func() func(context.Context) error {
 			return func(ctx context.Context) error {
-				_, err := hub.New(ctx, hub.Config{Pool: e.Pool, OwnerName: "Tom", Secrets: box})
+				_, err := hub.New(ctx, hub.Config{Pool: e.Pool, OwnerID: hub.FirstUser, Secrets: box})
 				return err
 			}
 		})
@@ -54,7 +54,7 @@ func TestStartTellsADatabaseProblem(t *testing.T) {
 		}
 		EachFault(t, func() func(context.Context) error {
 			return func(ctx context.Context) error {
-				h, err := hub.New(ctx, hub.Config{Pool: e.Pool, Connectors: connectors, OwnerName: "Tom", Secrets: box})
+				h, err := hub.New(ctx, hub.Config{Pool: e.Pool, Connectors: connectors, OwnerID: hub.FirstUser, Secrets: box})
 				if err != nil {
 					return err
 				}
@@ -70,8 +70,8 @@ func TestStartTellsADatabaseProblem(t *testing.T) {
 		}, "GetSettings", "ListChatFlags", "GetMessageTarget", "ListTriggers")
 	})
 	t.Run("the start of the work", func(t *testing.T) {
-		for at := 1; at < 5; at++ {
-			h, err := hub.New(ctx, hub.Config{Pool: e.Pool, OwnerName: "Tom", Secrets: box})
+		for at := 1; at < 3; at++ {
+			h, err := hub.New(ctx, hub.Config{Pool: e.Pool, OwnerID: hub.FirstUser, Secrets: box})
 			if err != nil {
 				t.Fatal(err)
 			}

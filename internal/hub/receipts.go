@@ -63,14 +63,14 @@ func (h *Hub) sendReceipts(ctx context.Context, ids []string) {
 func (h *Hub) ingestRead(ctx context.Context, network string, e connector.MessagesRead) error {
 	var personID, teamID string
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: ownerID, Network: network, ExternalID: e.ConversationID})
+		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, Network: network, ExternalID: e.ConversationID})
 		if err != nil {
 			return err
 		}
-		m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: ownerID, ConversationID: &conv.ID, ExternalID: e.ExternalID})
+		m, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: h.ownerID, ConversationID: &conv.ID, ExternalID: e.ExternalID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// A fast receipt can arrive before the end of the send.
-			busy, busyErr := q.HasSendingDelivery(ctx, db.HasSendingDeliveryParams{OwnerID: ownerID, ConversationID: conv.ID})
+			busy, busyErr := q.HasSendingDelivery(ctx, db.HasSendingDeliveryParams{OwnerID: h.ownerID, ConversationID: conv.ID})
 			if busyErr != nil {
 				return busyErr
 			}
@@ -83,7 +83,7 @@ func (h *Hub) ingestRead(ctx context.Context, network string, e connector.Messag
 		}
 		teamID = value(m.TeamID)
 		if teamID == "" && conv.IdentityID != nil {
-			target, err := q.GetMessageTarget(ctx, db.GetMessageTargetParams{OwnerID: ownerID, ID: m.ID})
+			target, err := q.GetMessageTarget(ctx, db.GetMessageTargetParams{OwnerID: h.ownerID, ID: m.ID})
 			if err != nil {
 				return err
 			}
@@ -91,11 +91,11 @@ func (h *Hub) ingestRead(ctx context.Context, network string, e connector.Messag
 		}
 		at := orNow(e.At)
 		if e.ByOwner {
-			read, err := q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: ownerID, ConversationID: &conv.ID, SentAt: m.SentAt})
+			read, err := q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: m.SentAt})
 			if err != nil {
 				return err
 			}
-			return q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: ownerID, MessageIds: list(read)})
+			return q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: h.ownerID, MessageIds: list(read)})
 		}
 		if err := q.MarkDeliveriesRead(ctx, db.MarkDeliveriesReadParams{At: at, ConversationID: conv.ID, LastMessageID: m.ID}); err != nil {
 			return err
@@ -119,7 +119,7 @@ func (h *Hub) ingestRead(ctx context.Context, network string, e connector.Messag
 // error never makes the network repeat it.
 func (h *Hub) ingestTyping(ctx context.Context, network string, e connector.Typing) error {
 	err := func() error {
-		conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: ownerID, Network: network, ExternalID: e.ConversationID})
+		conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, Network: network, ExternalID: e.ConversationID})
 		if err != nil {
 			return err
 		}
@@ -127,13 +127,13 @@ func (h *Hub) ingestTyping(ctx context.Context, network string, e connector.Typi
 		if conv.IdentityID != nil {
 			// In a direct conversation, the text is private until it has the
 			// tag of a team. Thus the signal is only in the chat of the person.
-			identity, err := h.q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: ownerID, Network: network, Address: e.From.Address})
+			identity, err := h.q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: e.From.Address})
 			if err != nil {
 				return err
 			}
 			out.PersonId = identity.PersonID
 		} else {
-			teams, err := h.q.ListTeamsOfConversation(ctx, db.ListTeamsOfConversationParams{OwnerID: ownerID, ConversationID: conv.ID})
+			teams, err := h.q.ListTeamsOfConversation(ctx, db.ListTeamsOfConversationParams{OwnerID: h.ownerID, ConversationID: conv.ID})
 			if err != nil || len(teams) == 0 {
 				return err
 			}
@@ -173,7 +173,7 @@ func (h *Hub) SetTyping(ctx context.Context, r *tuttiv1.SetTypingRequest) (*tutt
 		}
 	}
 	if r.TeamId != "" {
-		legs, err := h.q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: ownerID, TeamID: r.TeamId})
+		legs, err := h.q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: r.TeamId})
 		for _, leg := range legs {
 			if leg.IsGroup && permitted(leg.Network) {
 				signal(leg.Network, leg.ExternalID)
@@ -181,7 +181,7 @@ func (h *Hub) SetTyping(ctx context.Context, r *tuttiv1.SetTypingRequest) (*tutt
 		}
 		return res, err
 	}
-	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: ownerID, PersonID: r.PersonId, Network: r.Network})
+	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: r.PersonId, Network: r.Network})
 	if err != nil {
 		return nil, found(err, "address of the person on this network")
 	}

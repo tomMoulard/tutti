@@ -37,11 +37,11 @@ func (h *Hub) ListNetworks(context.Context, *tuttiv1.ListNetworksRequest) (*tutt
 
 // persons loads persons with their identities, in the order of ids.
 func (h *Hub) persons(ctx context.Context, ids []string) (map[string]*tuttiv1.Person, error) {
-	identities, err := h.q.ListPersonIdentities(ctx, db.ListPersonIdentitiesParams{OwnerID: ownerID, PersonIds: ids})
+	identities, err := h.q.ListPersonIdentities(ctx, db.ListPersonIdentitiesParams{OwnerID: h.ownerID, PersonIds: ids})
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListPersons(ctx, db.ListPersonsParams{OwnerID: ownerID, Ids: ids})
+	rows, err := h.q.ListPersons(ctx, db.ListPersonsParams{OwnerID: h.ownerID, Ids: ids})
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListPersonChats(ctx, ownerID)
+	rows, err := h.q.ListPersonChats(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +139,7 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 	if err != nil {
 		return nil, err
 	}
-	last, err := h.q.ListTeamChats(ctx, ownerID)
+	last, err := h.q.ListTeamChats(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func oldestFirst(messages []*tuttiv1.Message, maxRows int32) ([]*tuttiv1.Message
 }
 
 func (h *Hub) personMessages(ctx context.Context, p db.ListPersonMessagesParams) ([]*tuttiv1.Message, error) {
-	p.OwnerID, p.Networks = ownerID, list(p.Networks)
+	p.OwnerID, p.Networks = h.ownerID, list(p.Networks)
 	ids, err := h.q.ListPersonMessages(ctx, p)
 	if err != nil {
 		return nil, err
@@ -212,7 +212,7 @@ func (h *Hub) personMessages(ctx context.Context, p db.ListPersonMessagesParams)
 }
 
 func (h *Hub) teamMessages(ctx context.Context, p db.ListTeamMessagesParams) ([]*tuttiv1.Message, error) {
-	p.OwnerID, p.TeamIds = ownerID, list(p.TeamIds)
+	p.OwnerID, p.TeamIds = h.ownerID, list(p.TeamIds)
 	ids, err := h.q.ListTeamMessages(ctx, p)
 	if err != nil {
 		return nil, err
@@ -256,7 +256,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	}
 	res.Scheduled, _ = oldestFirst(scheduled, params.MaxRows)
 
-	rules, err := h.q.ListTopicRules(ctx, db.ListTopicRulesParams{OwnerID: ownerID, PersonID: r.PersonId})
+	rules, err := h.q.ListTopicRules(ctx, db.ListTopicRulesParams{OwnerID: h.ownerID, PersonID: r.PersonId})
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +275,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if len(limit) == 0 {
 		limit = available
 	}
-	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: ownerID, PersonID: r.PersonId, Networks: limit})
+	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: r.PersonId, Networks: limit})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}

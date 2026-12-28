@@ -19,7 +19,7 @@ import (
 // GetContacts implements the API. It returns no names, because a contact can
 // belong to a hidden chat.
 func (h *Hub) GetContacts(ctx context.Context, _ *tuttiv1.GetContactsRequest) (*tuttiv1.GetContactsResponse, error) {
-	info, err := h.q.GetContactInfo(ctx, ownerID)
+	info, err := h.q.GetContactInfo(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -67,10 +67,10 @@ func (h *Hub) ImportContacts(ctx context.Context, _ *tuttiv1.ImportContactsReque
 		}
 	}
 	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		if err := q.DeleteContacts(ctx, ownerID); err != nil {
+		if err := q.DeleteContacts(ctx, h.ownerID); err != nil {
 			return err
 		}
-		if err := q.CreateContacts(ctx, db.CreateContactsParams{Ids: ids, OwnerID: ownerID, Names: names}); err != nil {
+		if err := q.CreateContacts(ctx, db.CreateContactsParams{Ids: ids, OwnerID: h.ownerID, Names: names}); err != nil {
 			return err
 		}
 		return q.CreateContactPoints(ctx, db.CreateContactPointsParams{ContactIds: owners, PointValues: points})
@@ -84,7 +84,7 @@ func (h *Hub) ImportContacts(ctx context.Context, _ *tuttiv1.ImportContactsReque
 
 // DeleteContacts implements the API.
 func (h *Hub) DeleteContacts(ctx context.Context, _ *tuttiv1.DeleteContactsRequest) (*tuttiv1.DeleteContactsResponse, error) {
-	if err := h.q.DeleteContacts(ctx, ownerID); err != nil {
+	if err := h.q.DeleteContacts(ctx, h.ownerID); err != nil {
 		return nil, err
 	}
 	h.bus.directory()

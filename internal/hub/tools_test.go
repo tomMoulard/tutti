@@ -360,7 +360,7 @@ func TestExport(t *testing.T) {
 	export := func(token string) string {
 		req := Must(http.NewRequestWithContext(ctx, http.MethodGet, e.URL+"/export", nil))(t)
 		req.Header.Set("Tutti-Unlock", token)
-		res, err := http.DefaultClient.Do(req)
+		res, err := e.HTTP.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

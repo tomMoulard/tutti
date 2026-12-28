@@ -75,7 +75,7 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	system := "You write one chat message as " + h.ownerName + ". Answer with the text of the message only, " +
+	system := "You write one chat message as " + h.name() + ". Answer with the text of the message only, " +
 		languageRule(s, r.Network) + ". " + dataRule
 	user := "The time is " + time.Now().In(loc).Format("Monday 2006-01-02 15:04") + ".\n" + busy
 	if draft := strings.TrimSpace(r.Draft); draft != "" {
@@ -138,7 +138,7 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 	}
 	_, err = h.runTask(ctx, task{
 		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s),
-		instructions: "Answer the last message in a helpful and short way. Never promise something that " + h.ownerName +
+		instructions: "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
 			" did not say in these messages. If no answer is necessary, or if you do not know the answer, stay silent.",
 		autoSend: level == core.LevelAlone,
 		mustAsk:  func(ctx context.Context, body string) (string, error) { return h.mustAsk(ctx, s, m, body) },
@@ -154,7 +154,7 @@ func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body 
 		return "It is about a code, a password, or money.", nil
 	}
 	if !s.Assistant.GetAllowNewPeople() {
-		n, err := h.q.CountOwnMessages(ctx, db.CountOwnMessagesParams{OwnerID: ownerID, PersonID: m.personID, Network: m.Network})
+		n, err := h.q.CountOwnMessages(ctx, db.CountOwnMessagesParams{OwnerID: h.ownerID, PersonID: m.personID, Network: m.Network})
 		if err != nil {
 			return "", err
 		}
@@ -168,7 +168,7 @@ func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body 
 	}
 	now := time.Now().In(location(s))
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	n, err := h.q.CountSentRuns(ctx, db.CountSentRunsParams{OwnerID: ownerID, CreatedAt: midnight})
+	n, err := h.q.CountSentRuns(ctx, db.CountSentRunsParams{OwnerID: h.ownerID, CreatedAt: midnight})
 	if err == nil && n >= limit {
 		return fmt.Sprintf("It sent %d messages today already.", n), nil
 	}
@@ -177,8 +177,8 @@ func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body 
 
 // onceAt starts a job one time only. The queue looks for jobs with a start time
 // each 5 seconds, so a job that starts now has none.
-func onceAt(at time.Time) *river.InsertOpts {
-	o := &river.InsertOpts{MaxAttempts: 1}
+func onceAt(at time.Time) river.InsertOpts {
+	o := river.InsertOpts{MaxAttempts: 1}
 	if at.After(time.Now()) {
 		o.ScheduledAt = at
 	}
@@ -202,12 +202,12 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 			if h.simulated {
 				at = now // A test does not wait.
 			}
-			if _, err := h.jobs.InsertTx(ctx, tx, answerArgs{msg.ID}, onceAt(at)); err != nil {
+			if err := h.insert(ctx, tx, answerArgs{msg.ID}, onceAt(at)); err != nil {
 				return err
 			}
 		}
 	}
-	workflows, err := q.ListTriggeredWorkflows(ctx, db.ListTriggeredWorkflowsParams{OwnerID: ownerID, TeamID: msg.TeamID, Network: network})
+	workflows, err := q.ListTriggeredWorkflows(ctx, db.ListTriggeredWorkflowsParams{OwnerID: h.ownerID, TeamID: msg.TeamID, Network: network})
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 		if plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER {
 			at = msg.SentAt.Add(plan.NoAnswerAfter.AsDuration())
 		}
-		_, err = h.jobs.InsertTx(ctx, tx, triggerArgs{WorkflowID: w.ID, MessageID: msg.ID}, onceAt(at))
+		err = h.insert(ctx, tx, triggerArgs{WorkflowID: w.ID, MessageID: msg.ID}, onceAt(at))
 		if err != nil {
 			return err
 		}
@@ -241,7 +241,7 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 
 // ListAssistantMessages implements the API.
 func (h *Hub) ListAssistantMessages(ctx context.Context, _ *tuttiv1.ListAssistantMessagesRequest) (*tuttiv1.ListAssistantMessagesResponse, error) {
-	rows, err := h.q.ListAssistantMessages(ctx, ownerID)
+	rows, err := h.q.ListAssistantMessages(ctx, h.ownerID)
 	res := &tuttiv1.ListAssistantMessagesResponse{}
 	for _, m := range rows {
 		res.Messages = append(res.Messages, &tuttiv1.AssistantMessage{
@@ -257,7 +257,7 @@ func (h *Hub) assistantChanged() {
 
 // ClearAssistantMessages implements the API.
 func (h *Hub) ClearAssistantMessages(ctx context.Context, _ *tuttiv1.ClearAssistantMessagesRequest) (*tuttiv1.ClearAssistantMessagesResponse, error) {
-	err := h.q.ClearAssistantMessages(ctx, ownerID)
+	err := h.q.ClearAssistantMessages(ctx, h.ownerID)
 	h.assistantChanged()
 	return &tuttiv1.ClearAssistantMessagesResponse{}, err
 }
@@ -311,11 +311,11 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if err != nil {
 		return nil, err
 	}
-	history, err := h.q.ListAssistantMessages(ctx, ownerID)
+	history, err := h.q.ListAssistantMessages(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
 	}
-	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: ownerID, FromMe: true, Body: r.Body})
+	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body})
 	if err != nil {
 		return nil, err
 	}
@@ -331,8 +331,8 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 		user.WriteString(who + ": " + m.Body + "\n")
 	}
 	user.WriteString("User: " + r.Body)
-	answer, err := llm.Complete(ctx, settings, fmt.Sprintf(assistantPrompt, h.ownerName, dataRule, h.ownerName), user.String())
-	reply := db.CreateAssistantMessageParams{ID: newID(), OwnerID: ownerID, Body: strings.TrimSpace(answer)}
+	answer, err := llm.Complete(ctx, settings, fmt.Sprintf(assistantPrompt, h.name(), dataRule, h.name()), user.String())
+	reply := db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: strings.TrimSpace(answer)}
 	if err != nil {
 		reply.Body = "The LLM gave an error: " + err.Error()
 	} else if text, block, ok := splitProposal(answer); ok {
@@ -368,7 +368,7 @@ func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[strin
 	if err != nil {
 		return nil, "", err
 	}
-	ids, err := h.q.ListLatestMessages(ctx, ownerID)
+	ids, err := h.q.ListLatestMessages(ctx, h.ownerID)
 	if err != nil {
 		return nil, "", err
 	}

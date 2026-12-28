@@ -24,21 +24,21 @@ type chatExtras struct {
 
 func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag) (chatExtras, error) {
 	x := chatExtras{flags: flags, unread: map[string]int32{}, failed: map[string]bool{}}
-	unread, err := h.q.ListUnreadCounts(ctx, ownerID)
+	unread, err := h.q.ListUnreadCounts(ctx, h.ownerID)
 	if err != nil {
 		return x, err
 	}
 	for _, r := range unread {
 		x.unread[r.ChatID] = r.Unread
 	}
-	failed, err := h.q.ListFailedChats(ctx, ownerID)
+	failed, err := h.q.ListFailedChats(ctx, h.ownerID)
 	if err != nil {
 		return x, err
 	}
 	for _, id := range failed {
 		x.failed[id] = true
 	}
-	sections, err := h.q.ListSections(ctx, ownerID)
+	sections, err := h.q.ListSections(ctx, h.ownerID)
 	for _, s := range sections {
 		x.sections = append(x.sections, core.Section{ID: s.ID, Networks: s.Networks})
 	}
@@ -102,7 +102,7 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 		return nil, err
 	}
 	err = h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
-		return q.SetChatOptions(ctx, db.SetChatOptionsParams{OwnerID: ownerID, ChatID: id, Options: text})
+		return q.SetChatOptions(ctx, db.SetChatOptionsParams{OwnerID: h.ownerID, ChatID: id, Options: text})
 	})
 	return &tuttiv1.SetChatOptionsResponse{}, err
 }
@@ -113,7 +113,7 @@ func protoSection(s db.Section) *tuttiv1.Section {
 
 // ListSections implements the API.
 func (h *Hub) ListSections(ctx context.Context, _ *tuttiv1.ListSectionsRequest) (*tuttiv1.ListSectionsResponse, error) {
-	rows, err := h.q.ListSections(ctx, ownerID)
+	rows, err := h.q.ListSections(ctx, h.ownerID)
 	res := &tuttiv1.ListSectionsResponse{}
 	for _, s := range rows {
 		res.Sections = append(res.Sections, protoSection(s))
@@ -137,7 +137,7 @@ func (h *Hub) SaveSection(ctx context.Context, r *tuttiv1.SaveSectionRequest) (*
 		id = newID()
 	}
 	s, err := h.q.SaveSection(ctx, db.SaveSectionParams{
-		ID: id, OwnerID: ownerID, Name: name, Emoji: r.Section.Emoji, Networks: list(r.Section.Networks),
+		ID: id, OwnerID: h.ownerID, Name: name, Emoji: r.Section.Emoji, Networks: list(r.Section.Networks),
 	})
 	if err != nil {
 		return nil, found(err, "section")
@@ -149,10 +149,10 @@ func (h *Hub) SaveSection(ctx context.Context, r *tuttiv1.SaveSectionRequest) (*
 // DeleteSection implements the API.
 func (h *Hub) DeleteSection(ctx context.Context, r *tuttiv1.DeleteSectionRequest) (*tuttiv1.DeleteSectionResponse, error) {
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		if err := q.ReleaseSection(ctx, db.ReleaseSectionParams{OwnerID: ownerID, SectionID: &r.SectionId}); err != nil {
+		if err := q.ReleaseSection(ctx, db.ReleaseSectionParams{OwnerID: h.ownerID, SectionID: &r.SectionId}); err != nil {
 			return err
 		}
-		n, err := q.DeleteSection(ctx, db.DeleteSectionParams{OwnerID: ownerID, ID: r.SectionId})
+		n, err := q.DeleteSection(ctx, db.DeleteSectionParams{OwnerID: h.ownerID, ID: r.SectionId})
 		if err == nil && n == 0 {
 			err = found(pgx.ErrNoRows, "section")
 		}
@@ -166,7 +166,7 @@ func (h *Hub) DeleteSection(ctx context.Context, r *tuttiv1.DeleteSectionRequest
 func (h *Hub) OrderSections(ctx context.Context, r *tuttiv1.OrderSectionsRequest) (*tuttiv1.OrderSectionsResponse, error) {
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
 		for i, id := range r.SectionIds {
-			if err := q.OrderSection(ctx, db.OrderSectionParams{OwnerID: ownerID, ID: id, Position: int32(i)}); err != nil { //nolint:gosec // A short list.
+			if err := q.OrderSection(ctx, db.OrderSectionParams{OwnerID: h.ownerID, ID: id, Position: int32(i)}); err != nil { //nolint:gosec // A short list.
 				return err
 			}
 		}
@@ -178,7 +178,7 @@ func (h *Hub) OrderSections(ctx context.Context, r *tuttiv1.OrderSectionsRequest
 
 // SetChatSection implements the API.
 func (h *Hub) SetChatSection(ctx context.Context, r *tuttiv1.SetChatSectionRequest) (*tuttiv1.SetChatSectionResponse, error) {
-	p := db.SetChatSectionParams{OwnerID: ownerID}
+	p := db.SetChatSectionParams{OwnerID: h.ownerID}
 	if !r.Automatic {
 		p.SectionByHand, p.SectionID = true, optional(r.SectionId)
 	}

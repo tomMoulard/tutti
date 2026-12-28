@@ -1,7 +1,3 @@
--- name: UpsertOwner :exec
-INSERT INTO owner (id, name) VALUES ($1, $2)
-ON CONFLICT (id) DO UPDATE SET name = excluded.name;
-
 -- name: UpsertAccount :one
 INSERT INTO account (id, owner_id, network) VALUES ($1, $2, $3)
 ON CONFLICT (owner_id, network) DO UPDATE SET network = excluded.network

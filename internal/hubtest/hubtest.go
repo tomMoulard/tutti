@@ -4,6 +4,7 @@ package hubtest
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -32,11 +33,19 @@ type Env struct {
 	Nets map[string]*fake.Network
 	Pool *pgxpool.Pool
 	URL  string
-	// Hub is the server itself, for a call with a fault. See EachFault.
-	Hub *hub.Hub
+	// Hub is the hub of the user, for a call with a fault. See EachFault.
+	Hub    *hub.Hub
+	Server *hub.Server
+	// HTTP sends its requests with the session of the user.
+	HTTP *http.Client
+	// Token is the session of the user, who is the first one and has no
+	// password. See As for a different user.
+	Token string
 	// Contacts is the address book of the next start.
 	Contacts contacts.Reader
 	drivers  []connector.Driver
+	log      *fake.Log
+	fakes    []*fake.Network
 	t        *testing.T
 	stop     func()
 }
@@ -45,13 +54,11 @@ type Env struct {
 func Start(t *testing.T) *Env {
 	t.Helper()
 	nets, log := fake.Defaults(20 * time.Millisecond)
-	e := &Env{Nets: map[string]*fake.Network{}, Pool: database(t), Contacts: contacts.Simulated, t: t}
-	var connectors []connector.Connector
+	e := &Env{Nets: map[string]*fake.Network{}, Pool: database(t), Contacts: contacts.Simulated, t: t, fakes: nets, log: log}
 	for _, n := range nets {
 		e.Nets[n.Network()] = n
-		connectors = append(connectors, n)
 	}
-	e.run(connectors, hub.NewFakeService(nets, log))
+	e.run()
 	return e
 }
 
@@ -60,7 +67,7 @@ func Start(t *testing.T) *Env {
 func StartReal(t *testing.T, drivers ...connector.Driver) *Env {
 	t.Helper()
 	e := &Env{Pool: database(t), drivers: drivers, t: t}
-	e.run(nil, nil)
+	e.run()
 	return e
 }
 
@@ -68,7 +75,7 @@ func StartReal(t *testing.T, drivers ...connector.Driver) *Env {
 func (e *Env) Restart() {
 	e.t.Helper()
 	e.stop()
-	e.run(nil, nil)
+	e.run()
 }
 
 func database(t *testing.T) *pgxpool.Pool {
@@ -105,22 +112,64 @@ func database(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func (e *Env) run(connectors []connector.Connector, service *hub.FakeService) {
+// networks gives the networks of the test to the first user, and new ones to
+// the others.
+func (e *Env) networks(owner string) hub.Networks {
+	n := hub.Networks{Simulated: e.fakes, Log: e.log, Drivers: e.drivers, Contacts: e.Contacts}
+	if owner != hub.FirstUser && e.fakes != nil {
+		n.Simulated, n.Log = fake.Defaults(20 * time.Millisecond)
+	}
+	return n
+}
+
+// session adds a session to each request.
+type session struct {
+	token string
+	next  http.RoundTripper
+}
+
+func (s session) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+s.token)
+	return s.next.RoundTrip(r)
+}
+
+// As returns the environment of a different user of the same server.
+func (e *Env) As(ownerID string) *Env {
+	e.t.Helper()
+	other, ctx := *e, context.Background()
+	var err error
+	if other.Token, err = e.Server.OpenSession(ctx, ownerID); err != nil {
+		e.t.Fatal(err)
+	}
+	if other.Hub, err = e.Server.Hub(ctx, ownerID); err != nil {
+		e.t.Fatal(err)
+	}
+	other.HTTP = &http.Client{Transport: session{other.Token, http.DefaultTransport}}
+	other.TuttiServiceClient = tuttiv1connect.NewTuttiServiceClient(other.HTTP, e.URL)
+	other.Fake = tuttiv1connect.NewFakeServiceClient(other.HTTP, e.URL)
+	return &other
+}
+
+func (e *Env) run() {
 	e.t.Helper()
 	ctx := context.Background()
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.New(ctx, hub.Config{Pool: e.Pool, Connectors: connectors, Drivers: e.drivers, OwnerName: "Tom", Secrets: box, Contacts: e.Contacts})
+	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
+		e.t.Fatal(err)
+	}
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks})
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	e.Hub = h
+	e.Server = h
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- h.Run(runCtx) }()
-	server := httptest.NewServer(hub.Handler(h, service, "", ""))
+	server := httptest.NewServer(hub.Handler(h, "", ""))
 	e.stop = sync.OnceFunc(func() {
 		server.CloseClientConnections()
 		server.Close()
@@ -131,8 +180,8 @@ func (e *Env) run(connectors []connector.Connector, service *hub.FakeService) {
 	})
 	e.t.Cleanup(e.stop)
 	e.URL = server.URL
-	e.TuttiServiceClient = tuttiv1connect.NewTuttiServiceClient(server.Client(), server.URL)
-	e.Fake = tuttiv1connect.NewFakeServiceClient(server.Client(), server.URL)
+	first := e.As(hub.FirstUser)
+	e.Hub, e.Token, e.HTTP, e.TuttiServiceClient, e.Fake = first.Hub, first.Token, first.HTTP, first.TuttiServiceClient, first.Fake
 }
 
 // Eventually waits until check returns true.

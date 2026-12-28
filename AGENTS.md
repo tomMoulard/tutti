@@ -16,7 +16,8 @@ Tutti puts all your messages and calls in one app. The person is the main object
 | `make db` | Starts Postgres on port 55433. The tests need it. |
 | `make e2e` | Builds, then runs the browser tests only. |
 | `./scripts/check-coverage.sh -v` | After `make check`: shows the Go lines that no test runs. For the client, open `coverage/client/index.html`. |
-| `./bin/tutti help` | Lists all the API methods. The command prints JSON. |
+| `./bin/tutti help` | Lists all the API methods, and how to get a session. The command prints JSON. |
+| `./bin/hub -forget-first-password` | For a lost password: the next visitor creates the first account again and gets its data. Needs the same database variable as the hub. |
 
 You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its build tools). The other tools are pinned in `tools/`.
 
@@ -25,19 +26,20 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 | Path | Content |
 |---|---|
 | `proto/tutti/v1/tutti.proto` | The public API. Start here for a new feature. |
+| `proto/tutti/v1/users.proto` | The accounts and the sessions. The only API without a login. |
 | `proto/tutti/v1/fake.proto` | The control of the simulated networks. |
 | `internal/core/` | The product rules. Pure functions, no I/O. |
 | `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP, `telegram/` is the user API of Telegram (`telegramtest/` is a server with the same protocol), `slack/` and `teams/` use the official APIs, `applemessages/` uses the Messages app of a Mac, `bridge/` starts the programs of `bridges/`. |
 | `bridges/` | A separate Go module with one program for each of WhatsApp, SMS (Google Messages), and LinkedIn. The libraries have the GPL or the AGPL license, so the hub cannot import them. |
 | `internal/store/` | The migrations, the queries, and the generated `db/` package. |
-| `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, translations (`translate.go`), pictures between devices (`pictures.go`), export, workflows, assistant, lock. |
+| `internal/hub/` | The server: users and sessions (`users.go`), one hub for each user (`server.go`), events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, translations (`translate.go`), pictures between devices (`pictures.go`), export, workflows, assistant, lock. |
 | `internal/hubtest/` | Starts a complete hub for a Go test. `EachFault` makes each database query of a call fail, one after the other. |
 | `internal/webpage/`, `internal/calendar/` | Read a web page for a link preview, and an iCal calendar. `webpage` refuses the private addresses of the network. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
-| `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `fonts.ts` the fonts, `look.tsx` the background and the options of the look, `pictures.ts` the pictures that stay on the device, `icons.tsx` the icons. |
+| `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `fonts.ts` the fonts, `look.tsx` the background and the options of the look, `pictures.ts` the pictures that stay on the device, `icons.tsx` the icons, `Login.tsx` the login. |
 | `apps/android/` | The Android app. It is only a window for the web app of the hub, so a change in `apps/client/` needs no new install. `src/shell.ts` of the client holds the methods that the two share. |
 | `internal/contacts/`, `apps/contacts-mac/` | Reads the contacts of a Mac, for better merge suggestions. |
-| `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. `shell.spec.ts` acts as the Android app. `details.spec.ts` has the options, the shortcuts, and the problems. `bridges/` holds a simulated bridge. |
+| `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. `users.spec.ts` has the login, and all the other tests are logged in. `shell.spec.ts` acts as the Android app. `details.spec.ts` has the options, the shortcuts, and the problems. `bridges/` holds a simulated bridge. |
 | `docs/` | The decisions, the settings list, and the steps that need a human. |
 
 ## Rules that you must keep
@@ -47,10 +49,11 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 3. Send each delivery one time at most. If the result is unknown, mark it as failed and let the user decide.
 4. Give the LLM only the messages of the active filter, or of the network of the workflow. A translation gives it one message at a time. The assistant reads a chat only where its level is not off, and never a hidden chat.
 5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
-6. Do not import GPL or AGPL code in this module. It belongs in `bridges/`, and runs as a separate process.
-7. In the client, the highlight color (`t.signal`, yellow at the start) always means "the next message goes here", and red always means an error or a deletion. Take each color and each font from the theme, because the user can change them. A network is an icon.
+6. Never mix two users. A `Hub` belongs to one user, so give `h.ownerID` to each query, add each job with `h.insert`, and keep no data of a user outside the `Hub`. Only the first user gets the Messages app and the contacts of the Mac.
+7. Do not import GPL or AGPL code in this module. It belongs in `bridges/`, and runs as a separate process.
+8. In the client, the highlight color (`t.signal`, yellow at the start) always means "the next message goes here", and red always means an error or a deletion. Take each color and each font from the theme, because the user can change them. A network is an icon.
 
-The linter enforces the import rules. The tests in `internal/hub/` enforce the rules 1 to 5.
+The linter enforces the import rules. The tests in `internal/hub/` enforce the rules 1 to 6.
 
 ## How to add a feature
 

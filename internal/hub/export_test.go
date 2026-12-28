@@ -9,6 +9,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
 )
 
@@ -56,4 +57,12 @@ func (h *Hub) FileData(ctx context.Context, id string) ([]byte, error) { return 
 // WorkAnswer does the job of the assistant.
 func (h *Hub) WorkAnswer(ctx context.Context, message string) error {
 	return (&answerWorker{hub: h}).Work(ctx, job(1, answerArgs{message}))
+}
+
+// Users returns the API of the accounts, for a call with a fault.
+func (s *Server) Users() tuttiv1connect.UserServiceHandler { return accounts{s} }
+
+// WithSession adds the token of a user to a direct call.
+func WithSession(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, visitorKey{}, visitor{token: token})
 }

@@ -2,14 +2,27 @@ import { Code, ConnectError, createClient, type Interceptor } from "@connectrpc/
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChangeKind, type SubscribeResponse, TuttiService } from "./gen/tutti/v1/tutti_pb";
+import { UserService } from "./gen/tutti/v1/users_pb";
 
 // The token stays in memory only, so a reload locks the hidden chats.
 let unlockToken = "";
 
 const addUnlock: Interceptor = (next) => (req) => {
   if (unlockToken) req.header.set("Tutti-Unlock", unlockToken);
-  return next(req);
+  return next(req).catch((e) => {
+    checkSession(e);
+    throw e;
+  });
 };
+
+/**
+ * Loads the page again when the session ended, for example after a new
+ * password on a different device. The page then asks for the login, and
+ * nothing of the user stays in its memory.
+ */
+function checkSession(e: unknown) {
+  if (ConnectError.from(e).code === Code.Unauthenticated) location.reload();
+}
 
 // The hub serves this page, so its address is the address of the page.
 const baseUrl = typeof location === "undefined" ? "http://127.0.0.1:7800" : location.origin;
@@ -20,11 +33,14 @@ export async function download(path: string, init: RequestInit = {}): Promise<Re
   const headers = new Headers(init.headers);
   if (unlockToken) headers.set("Tutti-Unlock", unlockToken);
   const r = await fetch(`${baseUrl}${path}`, { ...init, headers });
+  if (r.status === 401) location.reload();
   if (!r.ok) throw new Error((await r.text()).trim());
   return r;
 }
 
 export const api = createClient(TuttiService, createConnectTransport({ baseUrl, interceptors: [addUnlock] }));
+/** The accounts. A visitor without a session can call it. */
+export const users = createClient(UserService, createConnectTransport({ baseUrl }));
 
 type Listener = (kind: ChangeKind) => void;
 const listeners = new Set<Listener>();
@@ -126,8 +142,9 @@ export function startEvents() {
           if (e.notification) showNotification(e);
           else notify(e.kind);
         }
-      } catch {
+      } catch (e) {
         // The hub stopped or the network failed. Try again below.
+        checkSession(e);
       }
       await new Promise((r) => setTimeout(r, 1000));
     }

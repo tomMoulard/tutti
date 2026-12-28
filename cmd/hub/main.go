@@ -43,10 +43,14 @@ func env(name, fallback string) string {
 	return fallback
 }
 
-// realNetworks returns the networks that this computer can connect.
-func realNetworks(programs, data string) []connector.Driver {
+// realNetworks returns the networks that a user can connect on this computer.
+// The Messages app has the messages of the person who owns the Mac, so the
+// other users do not get it. Each user has a folder for the bridges.
+func realNetworks(owner, programs, data string) []connector.Driver {
 	out := []connector.Driver{slack.Driver{}, teams.Driver{}}
-	if runtime.GOOS == "darwin" {
+	if owner != hub.FirstUser {
+		data = filepath.Join(data, owner)
+	} else if runtime.GOOS == "darwin" {
 		if d, err := applemessages.New(); err == nil {
 			out = append(out, d)
 		}
@@ -56,7 +60,6 @@ func realNetworks(programs, data string) []connector.Driver {
 
 func run(ctx context.Context) error {
 	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on")
-	owner := flag.String("owner", env("TUTTI_OWNER", "Me"), "your name, as other people see it in a relay team")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
 	android := flag.String("android-app", "bin/Tutti.apk", "Android app that a phone downloads at /tutti.apk")
 	keyFile := flag.String("key-file", env("TUTTI_KEY_FILE", ".tutti/secret.key"), "file that holds the encryption key")
@@ -64,6 +67,7 @@ func run(ctx context.Context) error {
 	fakes := flag.Bool("fake", false, "use simulated networks, and no real account")
 	seed := flag.Bool("seed", false, "add example people and messages to an empty database, needs -fake")
 	bridges := flag.String("bridges", "bin/bridges", "folder of the programs for WhatsApp, SMS, and LinkedIn")
+	forget := flag.Bool("forget-first-password", false, "let the next visitor create the first account again, with its data, then stop")
 	answer := flag.Duration("answer-after", 2*time.Second, "time before a simulated person answers a call")
 	flag.Parse()
 
@@ -75,40 +79,30 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
+	if *forget {
+		return hub.ForgetFirstPassword(ctx, pool)
+	}
 	secrets, err := secret.LoadBox(*keyFile)
 	if err != nil {
 		return err
 	}
-	var networks []*fake.Network
-	var connectors []connector.Connector
-	var service *hub.FakeService
-	addressBook := contacts.Mac(*helper)
-	if *fakes {
-		var log *fake.Log
-		networks, log = fake.Defaults(*answer)
-		for _, n := range networks {
-			connectors = append(connectors, n)
+	networks := func(owner string) hub.Networks {
+		if *fakes {
+			simulated, log := fake.Defaults(*answer)
+			return hub.Networks{Simulated: simulated, Log: log, Contacts: contacts.Simulated}
 		}
-		addressBook = contacts.Simulated
-		service = hub.NewFakeService(networks, log)
+		n := hub.Networks{Drivers: realNetworks(owner, *bridges, filepath.Join(filepath.Dir(*keyFile), "bridges"))}
+		if owner == hub.FirstUser {
+			n.Contacts = contacts.Mac(*helper)
+		}
+		return n
 	}
-	var drivers []connector.Driver
-	if !*fakes {
-		drivers = realNetworks(*bridges, filepath.Join(filepath.Dir(*keyFile), "bridges"))
-	}
-	h, err := hub.New(ctx, hub.Config{
-		Pool: pool, Connectors: connectors, Drivers: drivers, OwnerName: *owner, Secrets: secrets, Contacts: addressBook,
-	})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed})
 	if err != nil {
 		return err
 	}
-	if *seed {
-		if err := hub.Seed(ctx, h, networks); err != nil {
-			return err
-		}
-	}
 	server := &http.Server{
-		Addr: *addr, Handler: hub.Handler(h, service, *web, *android), ReadHeaderTimeout: 10 * time.Second,
+		Addr: *addr, Handler: hub.Handler(h, *web, *android), ReadHeaderTimeout: 10 * time.Second,
 	}
 	failed, hubDone := make(chan error, 1), make(chan error, 1)
 	go func() { hubDone <- h.Run(ctx) }()

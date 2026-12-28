@@ -18,7 +18,7 @@ func cli(t *testing.T, e *hubtest.Env, args ...string) object {
 	t.Helper()
 	var out bytes.Buffer
 	if err := run(args, &out, func(name string) string {
-		return map[string]string{"TUTTI_URL": e.URL}[name]
+		return map[string]string{"TUTTI_URL": e.URL, "TUTTI_TOKEN": e.Token}[name]
 	}); err != nil {
 		t.Fatalf("tutti %s: %v", strings.Join(args, " "), err)
 	}

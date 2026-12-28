@@ -19,6 +19,10 @@ An agent cannot do these steps. The simulated networks need no step.
 | 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |
 | 5 | LinkedIn: copy the two cookies of your browser. LinkedIn does not permit this and can close the account. |
 
+To start, open Tutti and create the first account. It gets the chats and the networks that are in Tutti already. Then add the other users in Settings, "Your account".
+
+If you forget the password of the first account, run `TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti ./bin/hub -forget-first-password` on the computer of the hub. Then open Tutti at once and create the account again, because the next visitor gets its data. The first user gives a new password to each other user in the settings.
+
 To use the AI functions with a real model, create an API key at the provider. Then add the model in Settings, Assistant.
 
 To use your calendar, copy its private address in the iCal format from the calendar service. Then add it in Settings, Assistant. Each person with this address can read your calendar, so do not share it.

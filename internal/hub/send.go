@@ -102,7 +102,7 @@ func (e envelope) wire(caps connector.Capabilities, isGroup bool, body string) s
 func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, inChat func(*tuttiv1.Message, string) error) (envelope, error) {
 	e := envelope{forwardedFrom: o.forwardedFrom}
 	if len(o.files) > 0 {
-		uploads, err := h.q.ListUploads(ctx, db.ListUploadsParams{OwnerID: ownerID, Ids: o.files})
+		uploads, err := h.q.ListUploads(ctx, db.ListUploadsParams{OwnerID: h.ownerID, Ids: o.files})
 		if err != nil {
 			return e, err
 		}
@@ -156,11 +156,11 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err := checkFiles(network, caps, len(o.files), o.body); err != nil {
 		return none, err
 	}
-	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: ownerID, ID: personID})
+	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID})
 	if err != nil {
 		return none, found(err, "person")
 	}
-	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: ownerID, PersonID: personID, Network: network})
+	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: personID, Network: network})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, precondition("%s has no %s address", person.Name, core.Label(network))
 	}
@@ -171,7 +171,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, err
 	}
-	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: ownerID, ConversationID: &conv.ID, Body: o.body}}
+	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, ConversationID: &conv.ID, Body: o.body}}
 	e, err := h.prepare(ctx, &d, o, caps.Threads, func(q *tuttiv1.Message, id string) error {
 		if q.TeamId != "" || id != personID || q.Network != network {
 			return invalid("the answer must be on the same network and in the same chat as the question")
@@ -185,10 +185,10 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if o.topicID == "" {
 		return d, nil
 	}
-	if _, err := h.q.GetTopic(ctx, db.GetTopicParams{OwnerID: ownerID, ID: o.topicID}); err != nil {
+	if _, err := h.q.GetTopic(ctx, db.GetTopicParams{OwnerID: h.ownerID, ID: o.topicID}); err != nil {
 		return none, found(err, "topic")
 	}
-	rules, err := h.q.ListTopicRules(ctx, db.ListTopicRulesParams{OwnerID: ownerID, PersonID: personID})
+	rules, err := h.q.ListTopicRules(ctx, db.ListTopicRulesParams{OwnerID: h.ownerID, PersonID: personID})
 	if err != nil {
 		return none, err
 	}
@@ -207,7 +207,7 @@ func (h *Hub) openDirect(ctx context.Context, q *db.Queries, c connector.Connect
 		return db.Conversation{}, connect.NewError(connect.CodeUnavailable, err)
 	}
 	return q.UpsertConversation(ctx, db.UpsertConversationParams{
-		ID: newID(), OwnerID: ownerID, AccountID: h.links.account(c.Network()), Network: c.Network(),
+		ID: newID(), OwnerID: h.ownerID, AccountID: h.links.account(c.Network()), Network: c.Network(),
 		ExternalID: externalID, IdentityID: &identity.ID,
 	})
 }
@@ -216,15 +216,15 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 	if err := o.check(); err != nil {
 		return draft{}, err
 	}
-	team, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: ownerID, ID: teamID})
+	team, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: teamID})
 	if err != nil {
 		return draft{}, found(err, "team")
 	}
-	legs, err := h.q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: ownerID, TeamID: teamID})
+	legs, err := h.q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: teamID})
 	if err != nil {
 		return draft{}, err
 	}
-	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: ownerID, TeamID: &teamID, Body: o.body}}
+	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, TeamID: &teamID, Body: o.body}}
 	e, err := h.prepare(ctx, &d, o, h.anyThreads(legs), func(q *tuttiv1.Message, _ string) error {
 		if q.TeamId != teamID {
 			return invalid("the answer must be in the same team as the question")
@@ -284,13 +284,13 @@ func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clie
 	}
 	id, err := q.CreateMessage(ctx, d.msg)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return q.FindMessageByClientID(ctx, db.FindMessageByClientIDParams{OwnerID: ownerID, ClientID: &clientID})
+		return q.FindMessageByClientID(ctx, db.FindMessageByClientIDParams{OwnerID: h.ownerID, ClientID: &clientID})
 	}
 	if err != nil {
 		return "", err
 	}
 	if len(d.files) > 0 {
-		n, err := q.AttachFiles(ctx, db.AttachFilesParams{MessageID: id, OwnerID: ownerID, Ids: d.files})
+		n, err := q.AttachFiles(ctx, db.AttachFilesParams{MessageID: id, OwnerID: h.ownerID, Ids: d.files})
 		if err != nil {
 			return "", err
 		}
@@ -333,7 +333,7 @@ func checkSendAt(ts *timestamppb.Timestamp) (time.Time, error) {
 func (h *Hub) queueDelivery(ctx context.Context, tx pgx.Tx, q *db.Queries, messageID string, d draftDelivery, now bool) error {
 	id := newID()
 	err := q.CreateDelivery(ctx, db.CreateDeliveryParams{
-		ID: id, OwnerID: ownerID, MessageID: messageID, ConversationID: d.conversationID, Body: d.body,
+		ID: id, OwnerID: h.ownerID, MessageID: messageID, ConversationID: d.conversationID, Body: d.body,
 	})
 	if err != nil || !now {
 		return err
@@ -342,8 +342,7 @@ func (h *Hub) queueDelivery(ctx context.Context, tx pgx.Tx, q *db.Queries, messa
 }
 
 func (h *Hub) enqueueSend(ctx context.Context, tx pgx.Tx, deliveryID, network string) error {
-	_, err := h.jobs.InsertTx(ctx, tx, sendArgs{DeliveryID: deliveryID}, &river.InsertOpts{Queue: sendQueue(network)})
-	return err
+	return h.insert(ctx, tx, sendArgs{DeliveryID: deliveryID}, river.InsertOpts{Queue: sendQueue(network)})
 }
 
 // send queues a draft in its own transaction and tells the clients.
@@ -360,7 +359,7 @@ func (h *Hub) send(ctx context.Context, d draft, clientID string, sendAt *timest
 
 // messageChanged tells the clients which chat to load again.
 func (h *Hub) messageChanged(ctx context.Context, messageID string) {
-	target, err := h.q.GetMessageTarget(ctx, db.GetMessageTargetParams{OwnerID: ownerID, ID: messageID})
+	target, err := h.q.GetMessageTarget(ctx, db.GetMessageTargetParams{OwnerID: h.ownerID, ID: messageID})
 	if err != nil {
 		slog.Error("find the chat of a message", "error", err)
 		return
@@ -424,17 +423,17 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 func (h *Hub) RetryDelivery(ctx context.Context, r *tuttiv1.RetryDeliveryRequest) (*tuttiv1.RetryDeliveryResponse, error) {
 	var messageID string
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		failed, err := q.GetFailedDelivery(ctx, db.GetFailedDeliveryParams{OwnerID: ownerID, ID: r.DeliveryId})
+		failed, err := q.GetFailedDelivery(ctx, db.GetFailedDeliveryParams{OwnerID: h.ownerID, ID: r.DeliveryId})
 		if err != nil {
 			return found(err, "failed delivery")
 		}
 		if _, err := h.visibleMessage(ctx, failed.MessageID); err != nil {
 			return err
 		}
-		if err := q.DeleteFailedActivity(ctx, db.DeleteFailedActivityParams{OwnerID: ownerID, MessageID: failed.MessageID}); err != nil {
+		if err := q.DeleteFailedActivity(ctx, db.DeleteFailedActivityParams{OwnerID: h.ownerID, MessageID: failed.MessageID}); err != nil {
 			return err
 		}
-		row, err := q.RequeueDelivery(ctx, db.RequeueDeliveryParams{OwnerID: ownerID, ID: r.DeliveryId})
+		row, err := q.RequeueDelivery(ctx, db.RequeueDeliveryParams{OwnerID: h.ownerID, ID: r.DeliveryId})
 		if err != nil {
 			return found(err, "failed delivery")
 		}
@@ -454,7 +453,7 @@ func (h *Hub) RetryDelivery(ctx context.Context, r *tuttiv1.RetryDeliveryRequest
 func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryRequest) (*tuttiv1.ResendDeliveryResponse, error) {
 	var id string
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		failed, err := q.GetFailedDelivery(ctx, db.GetFailedDeliveryParams{OwnerID: ownerID, ID: r.DeliveryId})
+		failed, err := q.GetFailedDelivery(ctx, db.GetFailedDeliveryParams{OwnerID: h.ownerID, ID: r.DeliveryId})
 		if err != nil {
 			return found(err, "failed delivery")
 		}
@@ -476,7 +475,7 @@ func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryReque
 		if err != nil {
 			return err
 		}
-		if d.files, err = q.DetachFiles(ctx, db.DetachFilesParams{OwnerID: ownerID, MessageID: old.Id}); err != nil {
+		if d.files, err = q.DetachFiles(ctx, db.DetachFilesParams{OwnerID: h.ownerID, MessageID: old.Id}); err != nil {
 			return err
 		}
 		if err := dropMessage(ctx, q, old.Id); err != nil {
@@ -515,7 +514,7 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 	author := ""
 	if r.SayAuthor {
 		if author = source.SenderName; source.FromMe {
-			author = h.ownerName
+			author = h.name()
 		}
 	}
 	type item struct {
@@ -655,7 +654,7 @@ func (w *sendWorker) unfinished(ctx context.Context, attempt int, d db.GetDelive
 // addToOutgoing adds the files and the question of a message.
 func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow, caps connector.Capabilities) error {
 	if caps.Files {
-		files, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: ownerID, MessageIds: []string{d.MessageID}})
+		files, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: h.ownerID, MessageIds: []string{d.MessageID}})
 		if err != nil {
 			return err
 		}
@@ -673,7 +672,7 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 	if d.ReplyToID == nil || !caps.Replies {
 		return nil
 	}
-	places, err := h.q.ListExternalIDs(ctx, db.ListExternalIDsParams{OwnerID: ownerID, ID: *d.ReplyToID})
+	places, err := h.q.ListExternalIDs(ctx, db.ListExternalIDsParams{OwnerID: h.ownerID, ID: *d.ReplyToID})
 	for _, p := range places {
 		if p.ConversationID == d.ConversationID {
 			out.ReplyTo = value(p.ExternalID)
@@ -692,8 +691,7 @@ type releaseArgs struct {
 func (releaseArgs) Kind() string { return "release_scheduled" }
 
 func (h *Hub) scheduleRelease(ctx context.Context, tx pgx.Tx, messageID string, at time.Time) error {
-	_, err := h.jobs.InsertTx(ctx, tx, releaseArgs{MessageID: messageID, At: at}, &river.InsertOpts{ScheduledAt: at})
-	return err
+	return h.insert(ctx, tx, releaseArgs{MessageID: messageID, At: at}, river.InsertOpts{ScheduledAt: at})
 }
 
 type releaseWorker struct {
@@ -814,7 +812,7 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 	}
 	var e envelope
 	if m.TeamID != nil {
-		team, err := q.GetTeam(ctx, db.GetTeamParams{OwnerID: ownerID, ID: *m.TeamID})
+		team, err := q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: *m.TeamID})
 		if err != nil {
 			return err
 		}
@@ -842,7 +840,7 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 func (h *Hub) CancelScheduled(ctx context.Context, r *tuttiv1.CancelScheduledRequest) (*tuttiv1.CancelScheduledResponse, error) {
 	err := h.changeScheduled(ctx, r.MessageId, func(_ pgx.Tx, q *db.Queries, m db.Message) error {
 		// The files are uploads again, so that the user can send them later.
-		if _, err := q.DetachFiles(ctx, db.DetachFilesParams{OwnerID: ownerID, MessageID: m.ID}); err != nil {
+		if _, err := q.DetachFiles(ctx, db.DetachFilesParams{OwnerID: h.ownerID, MessageID: m.ID}); err != nil {
 			return err
 		}
 		return dropMessage(ctx, q, m.ID)

@@ -338,85 +338,94 @@ test("a banner shows only while the user looks at a different window", async ({ 
   await expect.poll(() => page.evaluate(() => (window as Json).shown)).toEqual(["Bob Chen: two"]);
 });
 
-test("the assistant answers, drafts, and stops", async ({ page, hub }) => {
-  await button(page, "Assistant").click();
-  await button(page, "Open the settings").click();
-  await expect(button(page, "Add a key for Claude")).toBeVisible();
-  await useLlm(hub);
-  await button(page, "Assistant everywhere: Draft").click();
-  await button(page, "Draft").last().click();
-  await button(page, "Chats").click();
-  await button(page, "Assistant").click();
-  await page.getByLabel("Ask the assistant").fill("make a workflow for Bob Chen");
-  await button(page, "Send to the assistant").click();
-  const proposal = page.getByRole("region", { name: "Workflow Fake workflow" });
-  await expect(proposal).toContainText("Off until you turn it on");
-  await expect(proposal).toContainText("Bob Chen writes");
-  await proposal.getByRole("button", { name: "Turn it on" }).click();
-  await expect(proposal).toContainText("It is on");
-  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "What is the plan?" });
-  const waits = page.getByRole("region", { name: "Fake workflow waits" });
-  await expect(waits).toContainText("Fake workflow wants to write to Bob Chen");
-  expect(await hub.sent()).toEqual([]);
-  await waits.getByRole("button", { name: "Do not send" }).click();
-  await expect(waits).toHaveCount(0);
-  await proposal.getByRole("button", { name: "Change the steps" }).click();
-  await expect(button(page, "AI: The plan")).toBeVisible();
-  await button(page, "Back").click();
+test.describe("workflows between 08:00 and 20:00", () => {
+  // In this time zone it is about noon, so the test also works in the evening.
+  const hours = 12 - new Date().getUTCHours();
+  test.use({ timezoneId: `Etc/GMT${hours > 0 ? "-" : "+"}${Math.abs(hours)}` });
 
-  await page.getByRole("button", { name: row("Bob Chen") }).click();
-  const text = page.getByLabel(field, { exact: true });
-  await button(page, "Draft a reply").click();
-  await expect(text).toHaveValue("Fake draft from 2 messages.");
-  await button(page, "Change the draft").click();
-  await button(page, "Shorter").click();
-  await expect(text).toHaveValue("Fake draft, shorter.");
-  await button(page, "Remove the draft").click();
-  await expect(text).toHaveValue("");
-  expect(await hub.sent()).toEqual([]);
+  test("the assistant answers, drafts, and stops", async ({ page, hub }) => {
+    await button(page, "Assistant").click();
+    await button(page, "Open the settings").click();
+    await expect(button(page, "Add a key for Claude")).toBeVisible();
+    await useLlm(hub);
+    await button(page, "Assistant everywhere: Draft").click();
+    await button(page, "Draft").last().click();
+    await button(page, "Chats").click();
+    await button(page, "Assistant").click();
+    await page.getByLabel("Ask the assistant").fill("make a workflow for Bob Chen");
+    await button(page, "Send to the assistant").click();
+    const proposal = page.getByRole("region", { name: "Workflow Fake workflow" });
+    await expect(proposal).toContainText("Off until you turn it on");
+    await expect(proposal).toContainText("Bob Chen writes");
+    await proposal.getByRole("button", { name: "Turn it on" }).click();
+    await expect(proposal).toContainText("It is on");
+    await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "What is the plan?" });
+    const waits = page.getByRole("region", { name: "Fake workflow waits" });
+    await expect(waits).toContainText("Fake workflow wants to write to Bob Chen");
+    expect(await hub.sent()).toEqual([]);
+    await waits.getByRole("button", { name: "Do not send" }).click();
+    await expect(waits).toHaveCount(0);
+    await proposal.getByRole("button", { name: "Change the steps" }).click();
+    await expect(button(page, "AI: The plan")).toBeVisible();
+    await button(page, "Back").click();
 
-  await openSettings(page, "Assistant");
-  await button(page, "Stop the assistant").click();
-  await expect(page.getByText("You stopped the assistant")).toBeVisible();
-  await button(page, "Chats").click();
-  await expect(button(page, "Add files")).toBeVisible();
-  await expect(button(page, "Draft a reply")).toHaveCount(0);
-});
+    await page.getByRole("button", { name: row("Bob Chen") }).click();
+    const text = page.getByLabel(field, { exact: true });
+    await button(page, "Draft a reply").click();
+    await expect(text).toHaveValue("Fake draft from 2 messages.");
+    await button(page, "Change the draft").click();
+    await button(page, "Shorter").click();
+    await expect(text).toHaveValue("Fake draft, shorter.");
+    await button(page, "Remove the draft").click();
+    await expect(text).toHaveValue("");
+    expect(await hub.sent()).toEqual([]);
 
-test("the workflow editor adds steps, and the log shows each one", async ({ page, hub }) => {
-  await useLlm(hub);
-  await button(page, "Workflows").click();
-  await button(page, "New workflow").click();
-  await button(page, "Save workflow").click();
-  await expect(page.getByText("Give the workflow a name.")).toBeVisible();
-  await page.getByLabel("Name", { exact: true }).fill("Meetings");
-  await button(page, "Chat: Select a chat").click();
-  await button(page, "Bob Chen").last().click();
-  await button(page, "Message arrives").click();
-  await page.getByLabel("Only when the message is about").fill("a meeting");
-  await button(page, "Read and find").click();
-  await page.getByLabel("What to find").fill("the date");
-  await button(page, "Yes or no").click();
-  await page.getByLabel("Question", { exact: true }).fill("Is it impossible?");
-  await page.getByLabel("If no, what to write").fill("Ask for a date");
-  await button(page, "AI: Write a message").click();
-  await page.getByLabel("Instructions for the LLM").fill("Say yes");
-  await button(page, "Save workflow").click();
-  await expect(page.getByRole("region", { name: "Meetings" })).toContainText(
-    "Bob Chen writes about a meeting",
-  );
+    await openSettings(page, "Assistant");
+    await button(page, "Stop the assistant").click();
+    await expect(page.getByText("You stopped the assistant")).toBeVisible();
+    await button(page, "Chats").click();
+    await expect(button(page, "Add files")).toBeVisible();
+    await expect(button(page, "Draft a reply")).toHaveCount(0);
+  });
 
-  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Can we meet?" });
-  await expect(page.getByRole("region", { name: "Meetings waits" })).toBeVisible();
-  await button(page, "Run log").click();
-  const run = page.getByRole("region", { name: "Run of Meetings" });
-  await expect(run).toContainText("Find: the date");
-  await expect(run).toContainText("No: Ask for a date");
-  await run.getByRole("button", { name: "Do not send" }).click();
-  await expect(run).toContainText("because you refused it");
-  await button(page, "Stop all workflows").click();
-  await button(page, "Back").click();
-  await expect(page.getByRole("switch", { name: "Meetings is on" })).toHaveAttribute("aria-checked", "false");
+  test("the workflow editor adds steps, and the log shows each one", async ({ page, hub }) => {
+    await useLlm(hub);
+    await button(page, "Workflows").click();
+    await button(page, "New workflow").click();
+    await button(page, "Save workflow").click();
+    await expect(page.getByText("Give the workflow a name.")).toBeVisible();
+    await page.getByLabel("Name", { exact: true }).fill("Meetings");
+    await button(page, "Chat: Select a chat").click();
+    await button(page, "Bob Chen").last().click();
+    await button(page, "Message arrives").click();
+    await page.getByLabel("Only when the message is about").fill("a meeting");
+    await button(page, "Read and find").click();
+    await page.getByLabel("What to find").fill("the date");
+    await button(page, "Yes or no").click();
+    await page.getByLabel("Question", { exact: true }).fill("Is it impossible?");
+    await page.getByLabel("If no, what to write").fill("Ask for a date");
+    await button(page, "AI: Write a message").click();
+    await page.getByLabel("Instructions for the LLM").fill("Say yes");
+    await button(page, "Save workflow").click();
+    await expect(page.getByRole("region", { name: "Meetings" })).toContainText(
+      "Bob Chen writes about a meeting",
+    );
+
+    await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Can we meet?" });
+    await expect(page.getByRole("region", { name: "Meetings waits" })).toBeVisible();
+    await button(page, "Run log").click();
+    const run = page.getByRole("region", { name: "Run of Meetings" });
+    await expect(run).toContainText("Find: the date");
+    await expect(run).toContainText("No: Ask for a date");
+    await run.getByRole("button", { name: "Do not send" }).click();
+    await expect(run).toContainText("because you refused it");
+    await button(page, "Stop all workflows").click();
+    await button(page, "Back").click();
+    await expect(page.getByRole("switch", { name: "Meetings is on" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
 });
 
 test("a passkey unlocks the hidden chats", async ({ page, context, hub }) => {
@@ -584,6 +593,7 @@ test("a background stays on the devices, and moves when two of them are online",
   // The first device goes offline, so the second one cannot have the picture.
   await page.goto("about:blank");
   const second = await browser.newContext();
+  await hub.logIn(second);
   const other = await second.newPage();
   const saveOther = record(other);
   const shown = await openBob(other);
