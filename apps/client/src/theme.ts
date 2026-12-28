@@ -1,9 +1,10 @@
 import { createContext, useContext } from "react";
-import { TextSize, Theme as Wanted } from "./gen/tutti/v1/tutti_pb";
+import { type Colors, Font, TextSize, Theme as Wanted } from "./gen/tutti/v1/tutti_pb";
 
 // The interface is black, white, and gray. Two colors have one meaning each:
 // `signal` marks where the next message goes, and `danger` marks an error or
-// a deletion. A network is an icon, never a color.
+// a deletion. A network is an icon, never a color. The user can select other
+// colors, but each color keeps its meaning.
 const light = {
   dark: false,
   /** The chat list. */
@@ -88,27 +89,107 @@ const contrast = (t: typeof light): Partial<typeof light> =>
         danger: "#8A1610",
       };
 
-/** The icon on `signal`, in both themes. */
-export const onSignal = "#18191B";
+const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 
-export type Theme = typeof light & { scale: number };
+/** Mixes a part of `b` (0 to 1) into `a`. */
+export function mix(a: string, b: string, part: number): string {
+  const to = channels(b);
+  const out = channels(a).map((x, i) => Math.round(x + ((to[i] ?? 0) - x) * part));
+  return `#${out.map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
 
-export function makeTheme(wanted: Wanted, deviceIsDark: boolean, size: TextSize, high = false): Theme {
+/** The brightness of a color, 0 to 1, as WCAG defines it. */
+function luminance(hex: string): number {
+  const [r = 0, g = 0, b = 0] = channels(hex).map((x) => {
+    const v = x / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** The contrast of two colors, 1 to 21. A text needs 4.5. */
+export function contrastOf(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/** Black or white, the one that is easier to read on a color. */
+const readable = (on: string) =>
+  contrastOf(on, light.ink) >= contrastOf(on, "#FFFFFF") ? light.ink : "#FFFFFF";
+
+/** All the grays of the app, from its background and its text. */
+function shades(surface: string, ink: string, high: boolean) {
+  const at = (part: number) => mix(surface, ink, part);
+  return {
+    dark: luminance(surface) < 0.2,
+    surface,
+    ink,
+    panel: at(0.03),
+    soft: at(0.08),
+    thumb: at(luminance(surface) < 0.2 ? 0.22 : 0),
+    tile: at(0.13),
+    hover: at(0.06),
+    selected: at(0.12),
+    pressed: at(0.15),
+    line: at(high ? 0.4 : 0.12),
+    edge: at(high ? 0.65 : 0.27),
+    strong: at(high ? 0.8 : 0.55),
+    muted: at(high ? 0.88 : 0.7),
+    inkHover: at(0.85),
+    onInk: readable(ink),
+  };
+}
+
+export type Theme = typeof light & {
+  scale: number;
+  font: Font;
+  /** The text on `signal`. */
+  onSignal: string;
+  mine: string;
+  onMine: string;
+  theirs: string;
+  onTheirs: string;
+  /** True above a background picture. */
+  picture: boolean;
+};
+
+export function makeTheme(
+  wanted: Wanted,
+  deviceIsDark: boolean,
+  size: TextSize,
+  high = false,
+  colors?: Colors,
+  font = Font.UNSPECIFIED,
+): Theme {
   const isDark = wanted === Wanted.UNSPECIFIED ? deviceIsDark : wanted !== Wanted.LIGHT;
-  const colors = wanted === Wanted.BLACK ? black : isDark ? dark : light;
-  const scale = size === TextSize.SMALL ? 0.9 : size === TextSize.LARGE ? 1.2 : 1;
-  return { ...colors, ...(high ? contrast(colors) : {}), scale };
+  let t = wanted === Wanted.BLACK ? black : isDark ? dark : light;
+  if (high) t = { ...t, ...contrast(t) };
+  if (colors?.background || colors?.text) {
+    const surface = colors.background || t.surface;
+    const own = shades(surface, colors.text || (colors.background ? readable(surface) : t.ink), high);
+    // The two reds and the shadow follow the brightness of the background.
+    t = { ...(own.dark ? dark : light), ...own };
+  }
+  const signal = colors?.highlight || t.signal;
+  const mine = colors?.myMessages || t.ink;
+  const theirs = colors?.otherMessages || t.soft;
+  return {
+    ...t,
+    panel: colors?.list || t.panel,
+    signal,
+    onSignal: readable(signal),
+    mine,
+    onMine: colors?.myMessages ? readable(mine) : t.onInk,
+    theirs,
+    onTheirs: colors?.otherMessages ? readable(theirs) : t.ink,
+    font,
+    picture: false,
+    scale: size === TextSize.SMALL ? 0.9 : size === TextSize.LARGE ? 1.2 : 1,
+  };
 }
 
 export const ThemeContext = createContext<Theme>(makeTheme(Wanted.LIGHT, false, TextSize.UNSPECIFIED));
 export const useTheme = () => useContext(ThemeContext);
-
-/** The font has one file for each weight, so a weight is a font family. */
-export const fonts = {
-  regular: "Geist_400Regular",
-  medium: "Geist_500Medium",
-  semibold: "Geist_600SemiBold",
-};
 
 /** The styles that React Native cannot express. They apply to the web only. */
 export function installWebStyles(t: Theme) {

@@ -15,12 +15,13 @@ import {
   Recorder,
   useUploads,
 } from "./files";
+import { fontStyle } from "./fonts";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { Attach, Check, Clock, Close, Down, Draft, Mic, Move, Pencil, Redo, Send as SendIcon } from "./icons";
 import { QuoteBox } from "./Messages";
 import { usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
-import { fonts, useTheme } from "./theme";
+import { useTheme } from "./theme";
 import { laterChoices, parseLocal, whenLater } from "./time";
 import {
   Button,
@@ -372,7 +373,7 @@ export function Composer(props: {
             placeholderTextColor={t.muted}
             style={{
               color: t.ink,
-              fontFamily: fonts.regular,
+              ...fontStyle(t.font),
               fontSize: 15 * t.scale,
               lineHeight: 22 * t.scale,
               paddingHorizontal: 14,

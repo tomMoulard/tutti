@@ -14,6 +14,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Check, Clock, Copy, Forward, Globe, More, Next, Reply, Tag } from "./icons";
 import { LinkCard } from "./LinkCard";
+import { Backdrop } from "./look";
 import { usePrefs } from "./prefs";
 import { RemindSheet } from "./Remind";
 import { Swipe } from "./Swipe";
@@ -114,64 +115,66 @@ export function MessageList(
   const held = props.scheduled.filter((m) => m.held);
   const scheduled = props.scheduled.filter((m) => !m.held);
   return (
-    <ScrollView
-      ref={scroll}
-      style={{ flex: 1 }}
-      scrollEventThrottle={50}
-      onScroll={({ nativeEvent: e }) => {
-        atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
-      }}
-      onContentSizeChange={() => {
-        if (atEnd.current && !jump) scroll.current?.scrollToEnd({ animated: false });
-      }}
-      contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: phone ? 16 : 28 }}
-    >
-      {props.hasMore && (
-        <View style={{ alignItems: "center", paddingBottom: 12 }}>
-          <Button label="Show older messages" onPress={props.onMore} />
-        </View>
-      )}
-      <View role="log" aria-label="Messages">
-        {messages.map((m, i) => {
-          const before = messages[i - 1];
-          const next = messages[i + 1];
-          return (
-            <View key={m.id} id={`message-${m.id}`}>
-              {day(before?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
-              {m.id === firstNew && i > 0 && <Separator text="New" />}
-              <Bubble
-                message={m}
-                first={!sameGroup(before, m)}
-                // A message with its own state shows it, also inside a group.
-                last={
-                  !sameGroup(m, next) ||
-                  !m.readAt !== !next?.readAt ||
-                  m.edited ||
-                  state(m) !== (next && state(next))
-                }
-                found={m.id === found}
-                {...props}
-              />
-            </View>
-          );
-        })}
-        {held.map((m) => (
-          <Bubble key={m.id} message={m} first last {...props} />
-        ))}
-      </View>
-      {messages.length + held.length === 0 && (
-        <T muted style={{ textAlign: "center", padding: 16 }}>
-          No messages here.
-        </T>
-      )}
-      {scheduled.length > 0 && (
-        <View role="region" aria-label="Scheduled" style={{ gap: 14, paddingTop: 14 }}>
-          {scheduled.map((m) => (
-            <Scheduled key={m.id} message={m} {...props} />
+    <Backdrop>
+      <ScrollView
+        ref={scroll}
+        style={{ flex: 1 }}
+        scrollEventThrottle={50}
+        onScroll={({ nativeEvent: e }) => {
+          atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
+        }}
+        onContentSizeChange={() => {
+          if (atEnd.current && !jump) scroll.current?.scrollToEnd({ animated: false });
+        }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: phone ? 16 : 28 }}
+      >
+        {props.hasMore && (
+          <View style={{ alignItems: "center", paddingBottom: 12 }}>
+            <Button label="Show older messages" onPress={props.onMore} />
+          </View>
+        )}
+        <View role="log" aria-label="Messages">
+          {messages.map((m, i) => {
+            const before = messages[i - 1];
+            const next = messages[i + 1];
+            return (
+              <View key={m.id} id={`message-${m.id}`}>
+                {day(before?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
+                {m.id === firstNew && i > 0 && <Separator text="New" />}
+                <Bubble
+                  message={m}
+                  first={!sameGroup(before, m)}
+                  // A message with its own state shows it, also inside a group.
+                  last={
+                    !sameGroup(m, next) ||
+                    !m.readAt !== !next?.readAt ||
+                    m.edited ||
+                    state(m) !== (next && state(next))
+                  }
+                  found={m.id === found}
+                  {...props}
+                />
+              </View>
+            );
+          })}
+          {held.map((m) => (
+            <Bubble key={m.id} message={m} first last {...props} />
           ))}
         </View>
-      )}
-    </ScrollView>
+        {messages.length + held.length === 0 && (
+          <T muted style={{ textAlign: "center", padding: 16 }}>
+            No messages here.
+          </T>
+        )}
+        {scheduled.length > 0 && (
+          <View role="region" aria-label="Scheduled" style={{ gap: 14, paddingTop: 14 }}>
+            {scheduled.map((m) => (
+              <Scheduled key={m.id} message={m} {...props} />
+            ))}
+          </View>
+        )}
+      </ScrollView>
+    </Backdrop>
   );
 }
 
@@ -209,15 +212,16 @@ function progress(m: Message): string {
 }
 
 function bubble(t: Theme, m: Message): ViewStyle {
-  const base: ViewStyle = { borderWidth: 1.5, borderColor: "transparent", backgroundColor: t.soft };
-  if (m.deleted) return { ...base, borderColor: t.line, backgroundColor: "transparent" };
+  const base: ViewStyle = { borderWidth: 1.5, borderColor: "transparent", backgroundColor: t.theirs };
+  if (m.deleted)
+    return { ...base, borderColor: t.line, backgroundColor: t.picture ? t.surface : "transparent" };
   if (!m.fromMe) return base;
   if (m.held) return { ...base, borderColor: t.strong, backgroundColor: t.surface };
   if (m.deliveries.some((d) => d.status === DeliveryStatus.FAILED)) {
     return { ...base, borderColor: t.danger, backgroundColor: t.surface };
   }
   if (state(m) !== undefined) return { ...base, borderColor: t.strong, backgroundColor: t.surface };
-  return { ...base, backgroundColor: t.ink };
+  return { ...base, backgroundColor: t.mine };
 }
 
 /** The place of a message: its network, or the number of people in a relay. */
@@ -309,7 +313,7 @@ export function Bubble(
       : undefined;
   const swipe = side && !m.deleted && !m.held ? { ...side, run: () => act(messageSwipe) } : undefined;
   const look = bubble(t, m);
-  const color = m.deleted ? t.muted : look.backgroundColor === t.ink ? t.onInk : t.ink;
+  const color = m.deleted ? t.muted : !mine ? t.onTheirs : look.backgroundColor === t.mine ? t.onMine : t.ink;
   return (
     <Swipe touchOnly right={swipe}>
       <View

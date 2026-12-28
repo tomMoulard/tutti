@@ -31,7 +31,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `internal/hubtest/` | Starts a complete hub for a Go test. |
 | `internal/webpage/`, `internal/calendar/` | Read a web page for a link preview, and an iCal calendar. `webpage` refuses the private addresses of the network. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
-| `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `icons.tsx` the icons. |
+| `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `fonts.ts` the fonts, `look.tsx` the background and the options of the look, `icons.tsx` the icons. |
 | `internal/contacts/`, `apps/contacts-mac/` | Reads the contacts of a Mac, for better merge suggestions. |
 | `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. |
 | `docs/` | The decisions, the settings list, and the steps that need a human. |
@@ -44,7 +44,7 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 4. Give the LLM only the messages of the active filter, or of the network of the workflow. The assistant reads a chat only where its level is not off, and never a hidden chat.
 5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
 6. Do not import AGPL code in this module. Bridges run as separate processes.
-7. In the client, yellow always means "the next message goes here", and red always means an error or a deletion. Use no other color. A network is an icon.
+7. In the client, the highlight color (`t.signal`, yellow at the start) always means "the next message goes here", and red always means an error or a deletion. Take each color and each font from the theme, because the user can change them. A network is an icon.
 
 The linter enforces the import rules. The tests in `internal/hub/` enforce the rules 1 to 5.
 

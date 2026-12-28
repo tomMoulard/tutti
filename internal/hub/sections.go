@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,6 +91,12 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	}
 	if r.GetTeamId() != "" && o.Assistant > tuttiv1.AssistantLevel_ASSISTANT_LEVEL_DRAFT {
 		return nil, invalid("in a team, the assistant writes only when you ask for it")
+	}
+	if tuttiv1.Font_name[int32(o.Font)] == "" {
+		return nil, invalid("unknown font")
+	}
+	if err := h.checkBackground(ctx, o.Background); err != nil {
+		return nil, err
 	}
 	text, err := protojson.Marshal(o)
 	if err != nil {
@@ -196,6 +204,42 @@ func checkQuiet(q *tuttiv1.QuietHours) error {
 
 func knownLevel(l tuttiv1.AssistantLevel) bool { return tuttiv1.AssistantLevel_name[int32(l)] != "" }
 
+// checkBackground accepts a picture that the user uploaded. A file of a message
+// can be in a hidden chat, so it cannot be a background.
+func (h *Hub) checkBackground(ctx context.Context, b *tuttiv1.Background) error {
+	if b == nil {
+		return nil
+	}
+	if b.Fade < 0 || b.Fade > 90 {
+		return invalid("the color can cover 0 to 90 percent of the picture")
+	}
+	if b.FileId == "" {
+		return nil
+	}
+	files, err := h.q.ListUploads(ctx, db.ListUploadsParams{OwnerID: ownerID, Ids: []string{b.FileId}})
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return invalid("this hub does not have the picture of the background: select it again")
+	}
+	if !strings.HasPrefix(files[0].MediaType, "image/") || !slices.Contains(inlineTypes, files[0].MediaType) {
+		return invalid("the background must be a PNG, JPEG, GIF, WebP, or AVIF picture")
+	}
+	return nil
+}
+
+var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+
+func checkColors(c *tuttiv1.Colors) error {
+	for _, x := range []string{c.GetHighlight(), c.GetBackground(), c.GetList(), c.GetText(), c.GetMyMessages(), c.GetOtherMessages()} {
+		if x != "" && !hexColor.MatchString(x) {
+			return invalid("a color looks like #1A2B3C, not %q", x)
+		}
+	}
+	return nil
+}
+
 // checkSettings refuses values that the other parts of the hub cannot use.
 const maxViews = 20
 
@@ -225,6 +269,9 @@ func checkSettings(s *tuttiv1.Settings) error {
 	}
 	if len(s.Language) > 50 {
 		return invalid("the name of the language is too long")
+	}
+	if err := checkColors(s.Colors); err != nil {
+		return err
 	}
 	n := s.Notifications
 	if err := checkQuiet(n.GetQuiet()); err != nil {

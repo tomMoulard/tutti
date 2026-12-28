@@ -15,3 +15,7 @@ A thread opens beside the chat on a wide screen, and in the place of the chat on
 A gesture never sends a message. The swipe that changes the network is off by default, because a wrong network is the worst mistake in this product.
 
 The font files and the icons are in the build. The client loads nothing from another server.
+
+## Change: the colors and the fonts of the user
+
+The user can select the colors of six parts of the app. The meaning stays: one color marks the place where the next message goes, and red marks an error or a deletion. The user cannot change red. The app calculates all its grays from the background and the text, and it warns when the text is hard to read. Each chat can have its own font and its own picture. All the fonts are files of the app, so the app never asks a different server for them.

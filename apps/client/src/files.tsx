@@ -10,7 +10,8 @@ import { ErrorText, IconButton, type Press, T } from "./ui";
 
 export const maxFiles = 10;
 
-const isPhoto = (a: Attachment) => /^image\/(png|jpeg|gif|webp|avif)$/.test(a.mediaType);
+export const isPicture = (type: string) => /^image\/(png|jpeg|gif|webp|avif)$/.test(type);
+const isPhoto = (a: Attachment) => isPicture(a.mediaType);
 const isSound = (a: Attachment) => a.voice || a.mediaType.startsWith("audio/");
 
 export function sizeText(bytes: bigint | number): string {
@@ -47,7 +48,7 @@ function fileUrl(id: string): Promise<string> {
   return url;
 }
 
-function useFileUrl(id: string) {
+export function useFileUrl(id: string) {
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
     let current = true;
@@ -383,6 +384,17 @@ export type Pending = { key: string; file: Attachment; error?: string };
 let nextKey = 0;
 
 /** Uploads the files that the user selects, and keeps them for the message. */
+/** Gives a file to the hub, and returns its ID. */
+export async function uploadFile(data: Blob, query = new URLSearchParams()): Promise<string> {
+  if (data instanceof File) query.set("name", data.name);
+  const answer = await files(`?${query}`, {
+    method: "POST",
+    body: data,
+    headers: { "Content-Type": data.type || "application/octet-stream" },
+  });
+  return ((await answer.json()) as { id: string }).id;
+}
+
 export function useUploads(start: Pending[]) {
   const [list, setList] = useState(start);
   const add = (chosen: { name: string; type: string; size: number; data: Blob }[], voiceMs?: number) => {
@@ -404,17 +416,10 @@ export function useUploads(start: Pending[]) {
         query.set("voice", "true");
         query.set("duration_ms", String(file.durationMs));
       }
-      files(`?${query}`, {
-        method: "POST",
-        body: c.data,
-        headers: { "Content-Type": c.type || "application/octet-stream" },
-      })
-        .then((r) => r.json())
-        .then(
-          ({ id }: { id: string }) =>
-            setList((old) => old.map((p) => (p.key === key ? { ...p, file: { ...p.file, id } } : p))),
-          (e) => setList((old) => old.map((p) => (p.key === key ? { ...p, error: errorText(e) } : p))),
-        );
+      uploadFile(c.data, query).then(
+        (id) => setList((old) => old.map((p) => (p.key === key ? { ...p, file: { ...p.file, id } } : p))),
+        (e) => setList((old) => old.map((p) => (p.key === key ? { ...p, error: errorText(e) } : p))),
+      );
     }
   };
   return {
@@ -435,10 +440,11 @@ export function useUploads(start: Pending[]) {
 /** Opens the file window of the browser. The phone apps do not have it yet. */
 export const canPickFiles = Platform.OS === "web";
 
-export function pickFiles(onPick: (files: FileList | null) => void) {
+export function pickFiles(onPick: (files: FileList | null) => void, only = "") {
   const input = document.createElement("input");
   input.type = "file";
-  input.multiple = true;
+  input.multiple = only === "";
+  input.accept = only;
   input.onchange = () => onPick(input.files);
   input.click();
 }

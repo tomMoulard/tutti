@@ -1,8 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import { Geist_400Regular } from "@expo-google-fonts/geist/400Regular";
-import { Geist_500Medium } from "@expo-google-fonts/geist/500Medium";
-import { Geist_600SemiBold } from "@expo-google-fonts/geist/600SemiBold";
-import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, useColorScheme, useWindowDimensions, View } from "react-native";
@@ -16,6 +12,7 @@ import { api, setUnlockToken, startEvents, useLive } from "./api";
 import { CallBar } from "./CallBar";
 import { ChatList, ChatRail, groupChats, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
+import { useFont } from "./fonts";
 import { ChangeKind, type Chat, type FoundMessage, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { NewTeamPage } from "./NewTeam";
@@ -25,7 +22,7 @@ import { chatKey, PrefsContext, useKept } from "./prefs";
 import { useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ThreadPanel, ThreadsPage } from "./Threads";
-import { fonts, installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
+import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { setClock } from "./time";
 import { Button, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
@@ -36,14 +33,13 @@ export function App() {
   const { data: settings, error } = useLive("settings", [ChangeKind.DIRECTORY], () => api.getSettings({}));
   const device = useColorScheme();
   const s = settings?.settings ?? noSettings;
-  const theme = makeTheme(s.theme, device === "dark", s.textSize, s.highContrast);
+  const theme = makeTheme(s.theme, device === "dark", s.textSize, s.highContrast, s.colors, s.font);
   setClock(s.clock);
   const unlocked = settings?.unlocked ?? false;
-  const [fontsReady, fontError] = useFonts({
-    [fonts.regular]: Geist_400Regular,
-    [fonts.medium]: Geist_500Medium,
-    [fonts.semibold]: Geist_600SemiBold,
-  });
+  const fontReady = useFont(s.font);
+  // A new font replaces the old one when it is ready.
+  const [started, setStarted] = useState(false);
+  if (settings && fontReady && !started) setStarted(true);
   useEffect(startEvents, []);
   useEffect(() => installWebStyles(theme));
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
@@ -55,7 +51,7 @@ export function App() {
           {error && !settings ? (
             <Welcome title="Tutti cannot reach the hub" text="It tries again every second." />
           ) : (
-            settings && (fontsReady || fontError) && <Main settings={settings} />
+            settings && started && <Main settings={settings} />
           )}
         </View>
       </PrefsContext>

@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, TextInput, type TextInputKeyPressEvent, View } from "react-native";
 import { type ActionInfo, findAction, keyLabels, keysOf } from "./actions";
+import { fontStyle } from "./fonts";
 import type { Chat, Network } from "./gen/tutti/v1/tutti_pb";
 import { Next, Search } from "./icons";
 import { usePrefs } from "./prefs";
-import { fonts, useTheme } from "./theme";
+import { useTheme } from "./theme";
 import { Avatar, Net, type Press, T } from "./ui";
 
 /** The keys of a shortcut, as small keyboard keys. */
@@ -168,7 +169,7 @@ export function Palette(props: {
                 paddingVertical: 17,
                 color: t.ink,
                 fontSize: 17 * t.scale,
-                fontFamily: fonts.regular,
+                ...fontStyle(t.font),
               }}
             />
             <Keys keys="escape" />

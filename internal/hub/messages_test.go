@@ -666,3 +666,63 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 		t.Errorf("sent %v", e.Sent())
 	}
 }
+
+func TestLook(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, carol("c"))
+	person := personOf(t, e, "Carol")
+	picture, _ := upload(t, e, "sea.png", "picture")
+	text, _ := upload(t, e, "plan.pdf", "text")
+	options := func(o *v1.ChatOptions) error {
+		_, err := e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: o})
+		return err
+	}
+	if err := options(&v1.ChatOptions{Font: v1.Font_FONT_SERIF, Background: &v1.Background{FileId: picture, Fade: 50}}); err != nil {
+		t.Fatal(err)
+	}
+	if o := chatOf(t, e, "Carol").Options; o.Font != v1.Font_FONT_SERIF || o.Background.FileId != picture || o.Background.Fade != 50 {
+		t.Errorf("options = %v", o)
+	}
+	for name, o := range map[string]*v1.ChatOptions{
+		"font":       {Font: 99},
+		"fade":       {Background: &v1.Background{FileId: picture, Fade: 100}},
+		"no picture": {Background: &v1.Background{FileId: text}},
+		"unknown":    {Background: &v1.Background{FileId: "nothing"}},
+	} {
+		if options(o) == nil {
+			t.Errorf("%s: a wrong value was accepted", name)
+		}
+	}
+	settings := func(change func(*v1.Settings)) error {
+		s := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
+		change(s)
+		_, err := e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s})
+		return err
+	}
+	if err := settings(func(s *v1.Settings) {
+		s.Font, s.Colors, s.Background = v1.Font_FONT_MONO, &v1.Colors{MyMessages: "#0b5C8A"}, &v1.Background{FileId: picture}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings(func(s *v1.Settings) { s.Colors = &v1.Colors{List: "red; } body {"} }); err == nil {
+		t.Error("a text that is not a color was accepted")
+	}
+	if err := settings(func(s *v1.Settings) { s.Background = &v1.Background{FileId: text} }); err == nil {
+		t.Error("a background that is not a picture was accepted")
+	}
+	// The cleanup keeps a background, and removes a file that nothing uses.
+	unused, _ := upload(t, e, "old.png", "old")
+	if _, err := e.Pool.Exec(ctx, "UPDATE attachment SET created_at = now() - interval '2 days'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings(func(s *v1.Settings) { s.Background = nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.Restart()
+	e.Eventually("the hub removes the old file", func() bool { _, status, _ := download(t, e, unused, ""); return status == http.StatusNotFound })
+	if _, status, _ := download(t, e, picture, ""); status != http.StatusOK {
+		t.Errorf("the background of the chat is gone: %d", status)
+	}
+}

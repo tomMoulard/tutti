@@ -2,12 +2,13 @@ import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { ScrollView, TextInput, View } from "react-native";
 import { Approval, useWorkflows, waitingRuns } from "./Approval";
 import { api, useAction, useLive } from "./api";
+import { fontStyle } from "./fonts";
 import { ChangeKind, type Chat, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
 import { Bot, Send, Settings as SettingsIcon } from "./icons";
 import { Separator } from "./Messages";
 import { useModels } from "./Models";
 import { chatKey, usePrefs } from "./prefs";
-import { fonts, useTheme } from "./theme";
+import { useTheme } from "./theme";
 import { day, time } from "./time";
 import { Button, Card, Chip, ErrorText, Header, IconButton, Row, T } from "./ui";
 import { summary } from "./WorkflowEditor";
@@ -139,7 +140,7 @@ export function AssistantPage(props: {
               minHeight: 48,
               maxHeight: 160,
               padding: 14,
-              fontFamily: fonts.regular,
+              ...fontStyle(t.font),
               fontSize: 15 * t.scale,
               color: t.ink,
             }}
@@ -207,10 +208,10 @@ function Said(props: { body: string; fromMe: boolean; at: string }) {
           paddingHorizontal: 14,
           paddingVertical: 10,
           borderRadius: 18,
-          backgroundColor: fromMe ? t.ink : t.soft,
+          backgroundColor: fromMe ? t.mine : t.theirs,
         }}
       >
-        <T color={fromMe ? t.onInk : t.ink}>{props.body}</T>
+        <T color={fromMe ? t.onMine : t.onTheirs}>{props.body}</T>
       </View>
       {props.at !== "" && (
         <T size={13} muted style={{ paddingHorizontal: 8 }}>

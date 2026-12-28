@@ -11,8 +11,9 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { fontStyle, type Weight } from "./fonts";
 import * as I from "./icons";
-import { fonts, onSignal, useTheme } from "./theme";
+import { useTheme } from "./theme";
 
 /** React Native for the web adds `hovered`. The phone apps do not have it. */
 export type Press = { pressed: boolean; hovered?: boolean };
@@ -20,7 +21,7 @@ export type Press = { pressed: boolean; hovered?: boolean };
 export function T(props: {
   children: ReactNode;
   size?: number;
-  weight?: keyof typeof fonts;
+  weight?: Weight;
   bold?: boolean;
   muted?: boolean;
   danger?: boolean;
@@ -42,7 +43,7 @@ export function T(props: {
           fontSize: size,
           lineHeight: Math.round(size * (size > 18 ? 1.25 : 1.4)),
           letterSpacing: size > 18 ? size * -0.02 : 0,
-          fontFamily: fonts[props.weight ?? (props.bold ? "semibold" : "regular")],
+          ...fontStyle(t.font, props.weight ?? (props.bold ? "semibold" : "regular")),
         },
         props.style,
       ]}
@@ -78,7 +79,11 @@ export function Net(props: { network: string; next?: boolean; on?: boolean; size
         backgroundColor: props.next ? t.signal : props.on ? t.ink : t.tile,
       }}
     >
-      <Mark size={size * 0.76} strokeWidth={1.7} color={props.next ? onSignal : props.on ? t.onInk : t.ink} />
+      <Mark
+        size={size * 0.76}
+        strokeWidth={1.7}
+        color={props.next ? t.onSignal : props.on ? t.onInk : t.ink}
+      />
     </View>
   );
 }
@@ -96,7 +101,7 @@ export function Count(props: { value: number; next?: boolean }) {
         backgroundColor: props.next ? t.signal : t.tile,
       }}
     >
-      <T size={11} bold color={props.next ? onSignal : t.ink} style={{ lineHeight: 17 * t.scale }}>
+      <T size={11} bold color={props.next ? t.onSignal : t.ink} style={{ lineHeight: 17 * t.scale }}>
         {props.value}
       </T>
     </View>
@@ -411,7 +416,7 @@ export function Field(
               color: t.ink,
               paddingVertical: 11,
               fontSize: 15 * t.scale,
-              fontFamily: fonts.regular,
+              ...fontStyle(t.font),
             },
             style,
           ]}

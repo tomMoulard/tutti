@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { Linking, ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
 import { useActions } from "./actions";
@@ -19,6 +19,7 @@ import {
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
 import { Analysis, More, Person, Phone, Tag, Workflow } from "./icons";
+import { ChatLook } from "./look";
 import { MessageList } from "./Messages";
 import { PersonPage } from "./PersonPage";
 import { chatKey, toggleFlag, usePrefs } from "./prefs";
@@ -116,7 +117,24 @@ async function startCall(personId: string, option: CallOption) {
   if (call?.state === CallState.FAILED) throw new Error(`No call by ${option.label}: ${call.error}`);
 }
 
-export function PersonChat(props: Common & { personId: string; topics: Topic[] }) {
+/** Changes the font and the background for one chat. */
+export function PersonChat(props: ComponentProps<typeof PersonView>) {
+  return (
+    <ChatLook options={props.chat?.options}>
+      <PersonView {...props} />
+    </ChatLook>
+  );
+}
+
+export function TeamChat(props: ComponentProps<typeof TeamView>) {
+  return (
+    <ChatLook options={props.chat?.options}>
+      <TeamView {...props} />
+    </ChatLook>
+  );
+}
+
+function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const { personId, topics } = props;
   const [networks, setNetworks] = useState<string[]>([]);
   const [topicId, setTopicId] = useState("");
@@ -351,7 +369,7 @@ export function PersonChat(props: Common & { personId: string; topics: Topic[] }
   );
 }
 
-export function TeamChat(props: Common & { teamId: string }) {
+function TeamView(props: Common & { teamId: string }) {
   const { teamId } = props;
   const [only, setOnly] = useState<string[]>([]);
   const [limit, setLimit] = useState(200);

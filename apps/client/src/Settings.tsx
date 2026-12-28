@@ -10,11 +10,13 @@ import { Calendars } from "./Calendars";
 import { ChatOptionsSheet } from "./ChatOptions";
 import {
   AssistantSettingsSchema,
+  type Background,
   ChangeKind,
   type Chat,
   ChatAction,
   Clock,
   Density,
+  Font,
   type GetSettingsResponse,
   MessageAction,
   MessageSchema,
@@ -41,6 +43,7 @@ import {
   Search,
   Settings as SettingsIcon,
 } from "./icons";
+import { BackgroundRow, ColorsSection, FontRow } from "./look";
 import { Bubble } from "./Messages";
 import { Models } from "./Models";
 import { Keys } from "./Palette";
@@ -100,8 +103,9 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "look",
     title: "Appearance",
-    text: "Theme, text size, density",
-    words: "dark light black large small compact comfortable font clock hours contrast",
+    text: "Theme, colors, font, background",
+    words:
+      "color palette wallpaper picture background dark light black large small compact comfortable font clock hours contrast",
     icon: LookIcon,
   },
   {
@@ -273,6 +277,9 @@ const defaults: Partial<Record<Tab, Change>> = {
     density: Density.UNSPECIFIED,
     clock: Clock.CLOCK_UNSPECIFIED,
     highContrast: false,
+    font: Font.UNSPECIFIED,
+    background: undefined,
+    colors: undefined,
   },
   // The filters stay, because the user wrote them.
   chats: {
@@ -501,60 +508,68 @@ function Look(props: { settings: Settings; set: Set }) {
   const { settings: s, set } = props;
   const phone = useWindowDimensions().width < 600;
   return (
-    <Section title="Theme and text">
-      <Card>
-        <OptionRow title="Theme">
-          <Segments
-            value={s.theme}
-            onChange={(theme) => set({ theme })}
-            options={[
-              { label: phone ? "Device" : "Same as device", value: Theme.UNSPECIFIED },
-              { label: "Light", value: Theme.LIGHT },
-              { label: "Dark", value: Theme.DARK },
-              { label: "Black", value: Theme.BLACK },
-            ]}
+    <>
+      <Section title="Theme and text">
+        <Card>
+          <OptionRow title="Theme">
+            <Segments
+              value={s.theme}
+              onChange={(theme) => set({ theme })}
+              options={[
+                { label: phone ? "Device" : "Same as device", value: Theme.UNSPECIFIED },
+                { label: "Light", value: Theme.LIGHT },
+                { label: "Dark", value: Theme.DARK },
+                { label: "Black", value: Theme.BLACK },
+              ]}
+            />
+          </OptionRow>
+          <OptionRow title="Text size">
+            <Segments
+              value={s.textSize}
+              onChange={(textSize) => set({ textSize })}
+              options={[
+                { label: "Small", value: TextSize.SMALL },
+                { label: "Medium", value: TextSize.UNSPECIFIED },
+                { label: "Large", value: TextSize.LARGE },
+              ]}
+            />
+          </OptionRow>
+          <OptionRow title="Density">
+            <Segments
+              value={s.density}
+              onChange={(density) => set({ density })}
+              options={[
+                { label: "Comfortable", value: Density.UNSPECIFIED },
+                { label: "Compact", value: Density.COMPACT },
+              ]}
+            />
+          </OptionRow>
+          <OptionRow title="Clock">
+            <Segments
+              value={s.clock}
+              onChange={(clock) => set({ clock })}
+              options={[
+                { label: phone ? "Device" : "Same as device", value: Clock.CLOCK_UNSPECIFIED },
+                { label: "24 h", value: Clock.CLOCK_24 },
+                { label: "12 h", value: Clock.CLOCK_12 },
+              ]}
+            />
+          </OptionRow>
+          <SwitchRow
+            title="High contrast"
+            subtitle="Stronger lines and clearer gray text"
+            on={s.highContrast}
+            onChange={(highContrast) => set({ highContrast })}
           />
-        </OptionRow>
-        <OptionRow title="Text size">
-          <Segments
-            value={s.textSize}
-            onChange={(textSize) => set({ textSize })}
-            options={[
-              { label: "Small", value: TextSize.SMALL },
-              { label: "Medium", value: TextSize.UNSPECIFIED },
-              { label: "Large", value: TextSize.LARGE },
-            ]}
+          <FontRow value={s.font} onChange={(font) => set({ font })} />
+          <BackgroundRow
+            value={s.background}
+            onChange={(background) => set({ background: background as Background })}
           />
-        </OptionRow>
-        <OptionRow title="Density">
-          <Segments
-            value={s.density}
-            onChange={(density) => set({ density })}
-            options={[
-              { label: "Comfortable", value: Density.UNSPECIFIED },
-              { label: "Compact", value: Density.COMPACT },
-            ]}
-          />
-        </OptionRow>
-        <OptionRow title="Clock">
-          <Segments
-            value={s.clock}
-            onChange={(clock) => set({ clock })}
-            options={[
-              { label: phone ? "Device" : "Same as device", value: Clock.CLOCK_UNSPECIFIED },
-              { label: "24 h", value: Clock.CLOCK_24 },
-              { label: "12 h", value: Clock.CLOCK_12 },
-            ]}
-          />
-        </OptionRow>
-        <SwitchRow
-          title="High contrast"
-          subtitle="Stronger lines and clearer gray text"
-          on={s.highContrast}
-          onChange={(highContrast) => set({ highContrast })}
-        />
-      </Card>
-    </Section>
+        </Card>
+      </Section>
+      <ColorsSection value={s.colors} onChange={(colors) => set({ colors })} />
+    </>
   );
 }
 

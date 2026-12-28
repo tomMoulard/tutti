@@ -1,8 +1,9 @@
 import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
 import { api, useAction } from "./api";
-import { AssistantLevel, type Chat, type Network } from "./gen/tutti/v1/tutti_pb";
+import { AssistantLevel, type Background, type Chat, Font, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Bell, Hide, type Icon, Mute, Pin } from "./icons";
+import { BackgroundRow, FontRow } from "./look";
 import { type Flag, toggleFlag } from "./prefs";
 import { SectionSelect } from "./Sections";
 import { useTheme } from "./theme";
@@ -48,6 +49,8 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
     replyBy: o?.replyBy ?? "",
     assistant: o?.assistant ?? AssistantLevel.UNSPECIFIED,
     alwaysNotify: o?.alwaysNotify ?? false,
+    font: o?.font ?? Font.UNSPECIFIED,
+    background: o?.background as Pick<Background, "fileId" | "fade"> | undefined,
   });
   const set = (change: Partial<typeof now>) => {
     const options = { ...now, ...change };
@@ -97,6 +100,8 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
         <OptionRow title="Section">
           <SectionSelect chat={chat} run={run} />
         </OptionRow>
+        <FontRow chat value={now.font} onChange={(font) => set({ font })} />
+        <BackgroundRow chat value={now.background} onChange={(background) => set({ background })} />
       </Card>
     </Section>
   );

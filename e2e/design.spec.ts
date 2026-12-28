@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
   button,
   expect,
@@ -483,4 +484,76 @@ test("the new pages fit a phone", async ({ page, hub }) => {
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
   await fits();
+});
+
+/** A small picture with two colors. */
+const picture = (page: Page) =>
+  page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const x = c.getContext("2d");
+    if (!x) return "";
+    x.fillStyle = "#1177AA";
+    x.fillRect(0, 0, 64, 64);
+    x.fillStyle = "#EE8844";
+    x.fillRect(0, 32, 64, 32);
+    return c.toDataURL("image/png").split(",")[1] ?? "";
+  });
+
+test("a chat has its own font and picture, and the app has its own colors", async ({ page, hub }, info) => {
+  const style = (name: string) =>
+    messages(page)
+      .getByRole("article")
+      .first()
+      .getByText(/\w/)
+      .first()
+      .evaluate((e, n) => getComputedStyle(e).getPropertyValue(n), name);
+  await openMerged(page, "Sam Rivera");
+  await expect.poll(() => style("font-family")).toContain("Geist");
+  await button(page, "More").click();
+  await page.getByRole("button", { name: /^Font/ }).click();
+  await page.getByText("Serif", { exact: true }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await button(page, "Select a background picture").click();
+  const buffer = Buffer.from(await picture(page), "base64");
+  await (await chooser).setFiles({ name: "sea.png", mimeType: "image/png", buffer });
+  await button(page, "Faint").click();
+  await expect(button(page, "Faint")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Close").click();
+  await expect(page.getByRole("img", { name: "Background" })).toBeVisible();
+  await expect.poll(() => style("font-family")).toContain("Lora");
+  await page.screenshot({ path: info.outputPath("picture.png") });
+  // The other chats do not change.
+  await page
+    .getByRole("list", { name: chats })
+    .getByRole("button", { name: row("Bob Chen") })
+    .click();
+  await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Background" })).toHaveCount(0);
+  await expect.poll(() => style("font-family")).toContain("Geist");
+
+  await openSettings(page, "Appearance");
+  await button(page, "Colors Ocean").click();
+  await expect(button(page, "Colors Ocean")).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: info.outputPath("colors.png"), fullPage: true });
+  const mine = page.getByLabel("Color code: My messages");
+  await expect(mine).toHaveValue("#0B5C8A");
+  await mine.fill("#aa0066");
+  await page.getByLabel("Color code: Text and buttons").fill("#F5FAFD");
+  await expect(page.getByText("The text is hard to read")).toBeVisible();
+  await expect
+    .poll(async () => (await hub.call("GetSettings")).settings.colors)
+    .toMatchObject({ myMessages: "#AA0066", text: "#F5FAFD" });
+  await button(page, "Colors Midnight").click();
+  await expect(page.getByText("The text is hard to read")).toHaveCount(0);
+  await button(page, "Chats").click();
+  await page
+    .getByRole("list", { name: chats })
+    .getByRole("button", { name: row("Sam Rivera") })
+    .click();
+  await sendWith(page, "WhatsApp");
+  await page.getByLabel(field, { exact: true }).fill("In my colors");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(messages(page)).toContainText("In my colors");
+  await page.screenshot({ path: info.outputPath("midnight.png") });
 });

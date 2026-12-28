@@ -18,7 +18,8 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Profile photo, name, and status text | With each connector, from milestone 2 |
 | Linked devices and login | When the hub leaves this computer |
 | Automatic media download, storage use | Not planned yet. Tutti downloads a file when you open it. |
-| Wallpaper, starred messages, language of the app | Not planned yet |
+| Wallpaper, for all the chats and for one chat | Done |
+| Starred messages, language of the app | Not planned yet |
 
 ## More than WhatsApp
 
@@ -39,6 +40,8 @@ Tutti also has these options for people who use it all day:
 | Languages that you read, for the translation of a message with the model | English |
 | More than one model, and a model for each workflow | None |
 | A calendar, for quiet hours, workflows, and the assistant | None |
+| Font of the app, and of one chat | Geist |
+| Colors of the app: seven palettes, or your own color for six parts | Same as the theme |
 | Black theme, high contrast, 24-hour or 12-hour clock | Off, same as the device |
 | Two lines of the last message, open the last chat at the start, `:)` into an emoji | Off |
 | Speed of a voice message | 1x |
