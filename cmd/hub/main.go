@@ -10,11 +10,17 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/applemessages"
+	"github.com/tomMoulard/tutti/internal/connector/bridge"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/connector/slack"
+	"github.com/tomMoulard/tutti/internal/connector/teams"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/secret"
@@ -38,6 +44,17 @@ func env(name, fallback string) string {
 	return fallback
 }
 
+// realNetworks returns the networks that this computer can connect.
+func realNetworks(programs, data string) []connector.Driver {
+	out := []connector.Driver{slack.Driver{}, teams.Driver{}}
+	if runtime.GOOS == "darwin" {
+		if d, err := applemessages.New(); err == nil {
+			out = append(out, d)
+		}
+	}
+	return append(out, bridge.Known(programs, data)...)
+}
+
 func run(ctx context.Context) error {
 	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on, this computer only")
 	owner := flag.String("owner", env("TUTTI_OWNER", "Me"), "your name, as other people see it in a relay team")
@@ -46,6 +63,7 @@ func run(ctx context.Context) error {
 	helper := flag.String("contacts-app", "bin/TuttiContacts.app", "app that reads the contacts on a Mac")
 	fakes := flag.Bool("fake", false, "use simulated networks, and no real account")
 	seed := flag.Bool("seed", false, "add example people and messages to an empty database, needs -fake")
+	bridges := flag.String("bridges", "bin/bridges", "folder of the programs for WhatsApp, SMS, and LinkedIn")
 	answer := flag.Duration("answer-after", 2*time.Second, "time before a simulated person answers a call")
 	flag.Parse()
 
@@ -77,7 +95,13 @@ func run(ctx context.Context) error {
 		addressBook = contacts.Simulated
 		service = hub.NewFakeService(networks, log)
 	}
-	h, err := hub.New(ctx, hub.Config{Pool: pool, Connectors: connectors, OwnerName: *owner, Secrets: secrets, Contacts: addressBook})
+	var drivers []connector.Driver
+	if !*fakes {
+		drivers = realNetworks(*bridges, filepath.Join(filepath.Dir(*keyFile), "bridges"))
+	}
+	h, err := hub.New(ctx, hub.Config{
+		Pool: pool, Connectors: connectors, Drivers: drivers, OwnerName: *owner, Secrets: secrets, Contacts: addressBook,
+	})
 	if err != nil {
 		return err
 	}

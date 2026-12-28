@@ -1,0 +1,478 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waAdv"
+	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
+	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/tomMoulard/tutti/bridges/internal/files"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/bridge"
+	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+)
+
+var (
+	me    = types.NewJID("33700000000", types.DefaultUserServer)
+	mine  = types.NewJID("900", types.HiddenUserServer)
+	alice = types.NewJID("33600000001", types.DefaultUserServer)
+	lid   = types.NewJID("901", types.HiddenUserServer) // Alice.
+	carol = types.NewJID("902", types.HiddenUserServer) // Her number is not known.
+	group = types.NewJID("123", types.GroupServer)
+)
+
+// fakePhone is a WhatsApp server that sends each message back.
+type fakePhone struct {
+	*whatsmeow.Client // It makes a call of a method that is not here fail.
+
+	mu      sync.Mutex
+	handler whatsmeow.EventHandler
+	n       int
+	files   map[string][]byte
+	sent    []*waE2E.Message
+	read    []string
+	fail    error
+}
+
+func (p *fakePhone) AddEventHandler(h whatsmeow.EventHandler) uint32 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.handler = h
+	return 1
+}
+
+func (p *fakePhone) emit(e any) {
+	for range 1000 { // Run sets the handler, maybe after the first request.
+		p.mu.Lock()
+		h := p.handler
+		p.mu.Unlock()
+		if h != nil {
+			h(e)
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (p *fakePhone) Connect() error {
+	if p.fail != nil {
+		return p.fail
+	}
+	go p.emit(&events.Connected{})
+	return nil
+}
+func (*fakePhone) Disconnect()                 {}
+func (*fakePhone) own() (types.JID, types.JID) { return me, mine }
+func (p *fakePhone) GenerateMessageID() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.n++
+	return fmt.Sprint("M", p.n)
+}
+
+func (*fakePhone) numberOf(_ context.Context, jid types.JID) types.JID {
+	if jid == lid {
+		return alice
+	}
+	return types.EmptyJID
+}
+
+func (*fakePhone) nameOf(_ context.Context, jid types.JID) string {
+	return map[types.JID]string{alice: "Alice"}[jid]
+}
+
+func (p *fakePhone) SendMessage(_ context.Context, to types.JID, m *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+	if p.fail != nil {
+		return whatsmeow.SendResponse{}, p.fail
+	}
+	id := "reaction"
+	if len(extra) > 0 {
+		id = extra[0].ID
+	}
+	p.mu.Lock()
+	p.sent = append(p.sent, m)
+	p.mu.Unlock()
+	go p.emit(message(to, me, id, m))
+	return whatsmeow.SendResponse{ID: id}, nil
+}
+
+func (p *fakePhone) BuildReaction(chat, sender types.JID, id, text string) *waE2E.Message {
+	return &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{
+		Key: &waCommon.MessageKey{ID: &id, RemoteJID: proto.String(chat.String()), Participant: proto.String(sender.String())}, Text: &text,
+	}}
+}
+
+func (p *fakePhone) Upload(_ context.Context, data []byte, _ whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
+	path := "/" + p.GenerateMessageID()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.files[path] = data
+	return whatsmeow.UploadResponse{DirectPath: path, FileLength: uint64(len(data))}, nil
+}
+
+func (p *fakePhone) DownloadAny(_ context.Context, m *waE2E.Message) ([]byte, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.files[m.GetDocumentMessage().GetDirectPath()+m.GetImageMessage().GetDirectPath()], nil
+}
+
+func (p *fakePhone) MarkRead(_ context.Context, ids []string, _ time.Time, chat, sender types.JID, _ ...types.ReceiptType) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.read = append(p.read, fmt.Sprint(chat.User, " ", sender.User, " ", strings.Join(ids, ",")))
+	return nil
+}
+
+func (*fakePhone) IsOnWhatsApp(_ context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error) {
+	if phones[0] == "+33600000001" {
+		return []types.IsOnWhatsAppResponse{{JID: lid, PhoneNumber: alice, IsIn: true}}, nil
+	}
+	return []types.IsOnWhatsAppResponse{{IsIn: false}}, nil
+}
+
+func (*fakePhone) CreateGroup(_ context.Context, r whatsmeow.ReqCreateGroup) (*types.GroupInfo, error) {
+	out := &types.GroupInfo{JID: group}
+	if r.Name == "refused" {
+		out.Participants = []types.GroupParticipant{{JID: r.Participants[0], Error: 403}}
+	}
+	return out, nil
+}
+
+func (*fakePhone) GetGroupInfo(_ context.Context, jid types.JID) (*types.GroupInfo, error) {
+	if jid != group {
+		return nil, errors.New("not in this group")
+	}
+	return &types.GroupInfo{JID: group, GroupName: types.GroupName{Name: "Climbing"}, Participants: []types.GroupParticipant{
+		{JID: mine, PhoneNumber: me}, {JID: lid, PhoneNumber: alice}, {JID: carol, DisplayName: "+1∙∙∙80"},
+	}}, nil
+}
+
+func (*fakePhone) ParseWebMessage(chat types.JID, m *waWeb.WebMessageInfo) (*events.Message, error) {
+	sender := chat
+	if m.GetKey().GetFromMe() {
+		sender = me
+	}
+	e := message(chat, sender, m.GetKey().GetID(), m.GetMessage())
+	e.Info.Timestamp = time.Unix(int64(m.GetMessageTimestamp()), 0) //nolint:gosec // A time of this test.
+	return e, nil
+}
+
+func message(chat, sender types.JID, id string, m *waE2E.Message) *events.Message {
+	return &events.Message{Message: m, Info: types.MessageInfo{ID: id, Timestamp: time.Now(), PushName: "push", MessageSource: types.MessageSource{
+		Chat: chat, Sender: sender, IsFromMe: sender.User == me.User, IsGroup: chat.Server == types.GroupServer,
+	}}}
+}
+
+func text(s string) *waE2E.Message { return &waE2E.Message{Conversation: &s} }
+
+func start(t *testing.T) (*whatsApp, *fakePhone) {
+	t.Helper()
+	db, err := files.Database(t.Context(), t.TempDir(), "x.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	h, err := newHistory(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &fakePhone{files: map[string][]byte{}}
+	return newConnector(p, h), p
+}
+
+func TestContract(t *testing.T) {
+	t.Parallel()
+	w, _ := start(t)
+	contracttest.Run(t, w, "+33600000001")
+}
+
+func one[E connector.Event](t *testing.T, all []connector.Event) E {
+	t.Helper()
+	if len(all) == 1 {
+		if e, ok := all[0].(E); ok {
+			return e
+		}
+	}
+	var none E
+	t.Errorf("events = %+v, want one %T", all, none)
+	return none
+}
+
+func TestMessages(t *testing.T) {
+	t.Parallel()
+	w, p := start(t)
+	ctx := t.Context()
+	// The hidden ID and the number of a person are the same conversation.
+	first := one[connector.MessageReceived](t, w.translate(ctx, message(lid, lid, "A", text("hi"))))
+	if first.Conversation.ID != alice.String() || first.Sender.Address != "+33600000001" || first.Sender.Name != "Alice" || first.Conversation.Peer.Phone != "+33600000001" {
+		t.Errorf("message = %+v", first)
+	}
+	reply := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("yes @900"), ContextInfo: &waE2E.ContextInfo{
+		StanzaID: proto.String("M0"), Participant: proto.String(mine.String()),
+	}}}
+	in := one[connector.MessageReceived](t, w.translate(ctx, message(group, carol, "B", reply)))
+	if in.Conversation.Title != "Climbing" || len(in.Conversation.Members) != 2 || !in.Mentioned || in.ReplyTo != "M0" || in.Sender.Address != carol.String() || in.Sender.Name != "push" {
+		t.Errorf("group = %+v", in)
+	}
+	w.translate(ctx, &events.GroupInfo{JID: group})
+	if len(w.groups) != 0 {
+		t.Error("a change of the group has no effect")
+	}
+	other := one[connector.MessageReceived](t, w.translate(ctx, message(types.NewJID("9", types.GroupServer), alice, "C", text("x"))))
+	if other.Conversation.Title != "WhatsApp group" || len(other.Conversation.Members) != 1 {
+		t.Errorf("an unknown group = %+v", other)
+	}
+	if e := one[connector.MessageReceived](t, w.translate(ctx, message(alice, me, "D", text("from the phone")))); e.Sender != nil || e.Conversation.Peer.Name != "Alice" {
+		t.Errorf("mine = %+v", e)
+	}
+
+	key := &waCommon.MessageKey{ID: proto.String("A")}
+	edit := &waE2E.ProtocolMessage{Key: key, Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), EditedMessage: text("hello")}
+	if e := one[connector.MessageEdited](t, w.translate(ctx, message(lid, lid, "E", &waE2E.Message{ProtocolMessage: edit}))); e.Body != "hello" || e.ExternalID != "A" {
+		t.Errorf("edit = %+v", e)
+	}
+	revoke := &waE2E.ProtocolMessage{Key: key, Type: waE2E.ProtocolMessage_REVOKE.Enum()}
+	if e := one[connector.MessageDeleted](t, w.translate(ctx, message(lid, lid, "F", &waE2E.Message{ProtocolMessage: revoke}))); e.ExternalID != "A" {
+		t.Errorf("deletion = %+v", e)
+	}
+	if e := one[connector.ReactionChanged](t, w.translate(ctx, message(lid, lid, "G", p.BuildReaction(alice, me, "A", "")))); !e.Removed || e.From.Name != "Alice" {
+		t.Errorf("reaction = %+v", e)
+	}
+	for name, raw := range map[string]any{
+		"the keys of a device": message(lid, lid, "H", &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_APP_STATE_SYNC_KEY_SHARE.Enum()}}),
+		"the status page":      message(types.StatusBroadcastJID, alice, "I", text("status")),
+		"an empty message":     message(alice, alice, "J", &waE2E.Message{}),
+		"a delivery":           &events.Receipt{MessageIDs: []string{"A"}},
+		"an unknown receipt":   &events.Receipt{MessageIDs: []string{"none"}, Type: types.ReceiptTypeRead},
+		"a different event":    &events.Presence{},
+	} {
+		if got := w.translate(ctx, raw); len(got) != 0 {
+			t.Errorf("%s = %+v", name, got)
+		}
+	}
+}
+
+func TestReceipts(t *testing.T) {
+	t.Parallel()
+	w, p := start(t)
+	ctx := t.Context()
+	for i, sender := range []types.JID{alice, carol, alice} {
+		e := message(group, sender, fmt.Sprint("G", i), text("x"))
+		e.Info.Timestamp = time.Unix(int64(1000+i), 0)
+		w.translate(ctx, e)
+	}
+	if err := w.MarkRead(ctx, group.String(), "G1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.MarkRead(ctx, group.String(), "G2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.read, "|"); len(p.read) != 3 || !strings.Contains(got, "123 902 G1") || p.read[2] != "123 33600000001 G2" {
+		t.Errorf("read = %s", got)
+	}
+	id, err := w.Send(ctx, connector.Outgoing{ConversationID: alice.String(), Body: "seen?"})
+	_ = err // The handler of this test is empty.
+	source := types.MessageSource{Chat: lid, Sender: lid}
+	if e := one[connector.MessagesRead](t, w.translate(ctx, &events.Receipt{MessageSource: source, MessageIDs: []string{id}, Type: types.ReceiptTypeRead})); e.ByOwner || e.ConversationID != alice.String() || e.ExternalID != id {
+		t.Errorf("read = %+v", e)
+	}
+	source = types.MessageSource{Chat: group, Sender: me, IsFromMe: true, IsGroup: true}
+	if e := one[connector.MessagesRead](t, w.translate(ctx, &events.Receipt{MessageSource: source, MessageIDs: []string{"G2"}, Type: types.ReceiptTypeRead})); !e.ByOwner {
+		t.Errorf("read on the phone = %+v", e)
+	}
+}
+
+func TestHistory(t *testing.T) {
+	t.Parallel()
+	w, _ := start(t)
+	old := func(id string, age time.Duration, fromMe bool) *waHistorySync.HistorySyncMsg {
+		return &waHistorySync.HistorySyncMsg{Message: &waWeb.WebMessageInfo{
+			Key: &waCommon.MessageKey{ID: &id, FromMe: &fromMe}, Message: text(id), MessageTimestamp: proto.Uint64(uint64(time.Now().Add(-age).Unix())), //nolint:gosec // A time of this test.
+		}}
+	}
+	data := &waHistorySync.HistorySync{Conversations: []*waHistorySync.Conversation{
+		{ID: proto.String(alice.String()), UnreadCount: proto.Uint32(1), Messages: []*waHistorySync.HistorySyncMsg{
+			old("new", time.Minute, false), old("mine", time.Hour, true), old("seen", 2*time.Hour, false), old("too old", 40*24*time.Hour, false),
+		}},
+		{ID: proto.String("a:b:c@x")},
+	}}
+	var got []string
+	for _, e := range w.translate(t.Context(), &events.HistorySync{Data: data}) {
+		m := e.(connector.MessageReceived)
+		got = append(got, fmt.Sprint(m.Body, " ", m.Seen))
+	}
+	if strings.Join(got, "|") != "seen true|mine true|new false" {
+		t.Errorf("history = %q", got)
+	}
+}
+
+func TestFiles(t *testing.T) {
+	t.Parallel()
+	w, _ := start(t)
+	ctx := t.Context()
+	quote := &waE2E.ContextInfo{StanzaID: proto.String("Q")}
+	for _, tt := range []struct {
+		file          connector.File
+		caption, name string
+		body          string
+	}{
+		{connector.File{Name: "a.png", MediaType: "image/png"}, "look", "picture.png", "look"},
+		{connector.File{Name: "a.mp4", MediaType: "video/mp4"}, "", "video.mp4", ""},
+		{connector.File{Name: "a.ogg", MediaType: "audio/ogg; codecs=opus", Voice: true, Duration: 3 * time.Second}, "", "sound.ogg", ""},
+		// A sound has no text, so it leaves as a document.
+		{connector.File{Name: "a.ogg", MediaType: "audio/ogg"}, "listen", "a.ogg", "listen"},
+		{connector.File{Name: "a.pdf", MediaType: "application/pdf"}, "", "a.pdf", ""},
+	} {
+		tt.file.Data = []byte("data")
+		m, err := w.media(ctx, tt.file, tt.caption, quote)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, info, f := content(m)
+		if body != tt.body || info.GetStanzaID() != "Q" || f == nil || f.Name != tt.name || f.MediaType != tt.file.MediaType || f.Voice != tt.file.Voice || f.Size != 4 || f.Duration != tt.file.Duration {
+			t.Errorf("%s = %q %+v", tt.file.Name, body, f)
+		}
+	}
+	for want, m := range map[string]*waE2E.Message{
+		"Home\nhttps://www.openstreetmap.org/?mlat=1.500000&mlon=2.000000": {LocationMessage: &waE2E.LocationMessage{
+			Name: proto.String("Home"), DegreesLatitude: proto.Float64(1.5), DegreesLongitude: proto.Float64(2),
+		}},
+		"[Contact: Bob]":            {ContactMessage: &waE2E.ContactMessage{DisplayName: proto.String("Bob")}},
+		"[Poll in WhatsApp: When?]": {PollCreationMessageV3: &waE2E.PollCreationMessage{Name: proto.String("When?")}},
+	} {
+		if body, _, _ := content(m); body != want {
+			t.Errorf("content = %q, want %q", body, want)
+		}
+	}
+	if _, _, f := content(&waE2E.Message{StickerMessage: &waE2E.StickerMessage{}}); f == nil || f.MediaType != "image/webp" {
+		t.Errorf("sticker = %+v", f)
+	}
+}
+
+func TestProblems(t *testing.T) {
+	t.Parallel()
+	w, p := start(t)
+	ctx := t.Context()
+	nothing := func(context.Context, connector.Event) error { return nil }
+	for raw, login := range map[any]bool{
+		&events.LoggedOut{}: true, &events.TemporaryBan{Expire: time.Hour}: true, &events.ClientOutdated{}: false, &events.StreamReplaced{}: false,
+	} {
+		done := make(chan error)
+		go func() {
+			done <- w.Run(ctx, func(context.Context, connector.Event) error { go p.emit(raw); return nil })
+		}()
+		if err := <-done; err == nil || errors.Is(err, connector.ErrLogin) != login {
+			t.Errorf("%T = %v", raw, err)
+		}
+	}
+	p.fail = errors.New("no network")
+	if err := w.Run(ctx, nothing); !errors.Is(err, p.fail) {
+		t.Errorf("error = %v", err)
+	}
+	if _, err := w.Send(ctx, connector.Outgoing{ConversationID: alice.String(), Body: "x"}); !errors.Is(err, p.fail) || len(p.sent) != 0 {
+		t.Errorf("error = %v", err)
+	}
+	for name, err := range map[string]error{
+		"an unknown question": second(w.Send(ctx, connector.Outgoing{ConversationID: alice.String(), ReplyTo: "none"})),
+		"an unknown message":  w.React(ctx, connector.Reaction{ConversationID: alice.String(), ExternalID: "none"}),
+		"an unknown receipt":  w.MarkRead(ctx, alice.String(), "none"),
+		"a wrong chat":        second(w.Send(ctx, connector.Outgoing{ConversationID: "a:b:c@x"})),
+		"a wrong chat 2":      w.React(ctx, connector.Reaction{ConversationID: "a:b:c@x"}),
+		"a wrong chat 3":      w.MarkRead(ctx, "a:b:c@x", ""),
+		"no WhatsApp":         second(w.OpenDirect(ctx, "+1")),
+		"a refused member":    second(w.CreateGroup(ctx, "refused", []string{"+33600000001"})),
+		"a wrong member":      second(w.CreateGroup(ctx, "x", []string{"+1"})),
+		"a wrong file":        second(w.Download(ctx, "%")),
+		"a wrong file 2":      second(w.Download(ctx, "AAAA")),
+	} {
+		if err == nil {
+			t.Errorf("%s works", name)
+		}
+	}
+	if id, err := w.OpenDirect(ctx, carol.String()); err != nil || id != carol.String() {
+		t.Errorf("a person without a number = %q, %v", id, err)
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
+func TestPair(t *testing.T) {
+	t.Parallel()
+	for last, want := range map[string]string{
+		"success": "", "timeout": "no phone", "err-client-outdated": "update Tutti", "passkey-request": "passkey", "error": "boom", "err-other": "err-other", "": "stopped",
+	} {
+		codes := make(chan whatsmeow.QRChannelItem, 2)
+		codes <- whatsmeow.QRChannelItem{Event: "code", Code: "1@x"}
+		if last != "" {
+			item := whatsmeow.QRChannelItem{Event: last}
+			if last == "error" {
+				item.Error = errors.New("boom")
+			}
+			codes <- item
+		}
+		close(codes)
+		shown := ""
+		err := pair(codes, func(s connector.Step) { shown = s.Text })
+		if shown != "1@x" || (err == nil) != (want == "") || (err != nil && !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q = %v after %q", last, err, shown)
+		}
+	}
+}
+
+func TestDevices(t *testing.T) {
+	t.Setenv(bridge.DataVariable, t.TempDir())
+	ctx := t.Context()
+	if (driver{}).Network() != "whatsapp" || (driver{}).Form().Action != "" {
+		t.Error("driver")
+	}
+	c, _, err := devices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []types.JID{types.NewADJID("1", 0, 3), types.NewADJID("33700000000", 0, 4)} {
+		d := c.NewDevice()
+		d.ID, d.LID = &id, types.NewADJID("9", 1, uint8(id.Device)) //nolint:gosec // A small number.
+		d.Account = &waAdv.ADVSignedDeviceIdentity{
+			Details: []byte("x"), AccountSignature: make([]byte, 64), AccountSignatureKey: make([]byte, 32), DeviceSignature: make([]byte, 64),
+		}
+		if err := c.PutDevice(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step, err := finish(ctx, c, types.NewADJID("33700000000", 0, 4))
+	if err != nil || step.Address != "+33700000000" {
+		t.Fatalf("step = %+v, %v", step, err)
+	}
+	if all, err := c.GetAllDevices(ctx); err != nil || len(all) != 1 {
+		t.Errorf("devices = %v, %v", all, err)
+	}
+	conn, err := driver{}.Open(step.Login, nil)
+	if err != nil || conn.Network() != "whatsapp" {
+		t.Fatalf("connector = %v, %v", conn, err)
+	}
+	number, _ := conn.(*whatsApp).phone.own()
+	if number.User != "33700000000" || conn.(*whatsApp).phone.nameOf(ctx, alice) != "" || !conn.(*whatsApp).phone.numberOf(ctx, lid).IsEmpty() {
+		t.Error("the client has no device")
+	}
+	gone, _ := json.Marshal(login{types.NewADJID("5", 0, 1)})
+	if _, err := (driver{}).Open(gone, nil); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("a removed device = %v", err)
+	}
+	if _, err := (driver{}).Open(json.RawMessage("["), nil); err == nil {
+		t.Error("a wrong login opens")
+	}
+}

@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+// A simulated bridge. It speaks the protocol of internal/connector/bridge, so a
+// browser test can connect a network without a phone.
+let last = 0;
+const write = (line) => process.stdout.write(`${JSON.stringify(line)}\n`);
+const call = (method, data) => write({ id: ++last, method, data });
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+const sam = { Address: "+33600000001", Phone: "+33600000001", Name: "Sam Rivera" };
+const conversation = { ID: "sam", Peer: sam };
+const event = (Type, Data) => call("event", { type: Type, data: Data });
+const received = (ExternalID, Body) =>
+  event("MessageReceived", { Conversation: conversation, Sender: sam, ExternalID, Body, At: new Date() });
+
+const methods = {
+  async login() {
+    for (const Text of ["code 1", "code 2"]) {
+      call("step", { Kind: "scan", Text });
+      await wait(700);
+    }
+    return { Kind: "done", Login: { device: 1 }, Address: "+33700000000" };
+  },
+  async open() {},
+  async run() {
+    event("Connected", {});
+    received("hello", "Hello from the phone");
+    await new Promise(() => {}); // Until the hub stops the program.
+  },
+  async direct() {
+    return conversation.ID;
+  },
+  async send(m) {
+    setTimeout(() => received(`answer ${m.Ref}`, `You wrote: ${m.Body}`), 100);
+    return m.Ref;
+  },
+};
+
+let rest = "";
+process.stdin.on("data", (chunk) => {
+  const lines = (rest + chunk).split("\n");
+  rest = lines.pop();
+  for (const line of lines) {
+    const { id, method, data } = JSON.parse(line);
+    if (!method) continue; // An answer of the hub.
+    const run = methods[method] ?? (async () => {});
+    run(data).then((result) => write({ id, data: result ?? null }));
+  }
+});
+process.stdin.on("end", () => process.exit(0));

@@ -1,0 +1,85 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"go.mau.fi/whatsmeow/types"
+)
+
+// history remembers who wrote each message. WhatsApp needs the author for an
+// answer, a reaction, and a receipt.
+type history struct{ db *sql.DB }
+
+type entry struct {
+	id     string
+	chat   types.JID
+	sender types.JID // Empty for a message of the owner.
+	text   string
+	at     time.Time
+}
+
+func newHistory(ctx context.Context, db *sql.DB) (*history, error) {
+	_, err := db.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS tutti_message (
+			chat TEXT NOT NULL, id TEXT NOT NULL, sender TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL,
+			seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat, id)
+		);
+		CREATE INDEX IF NOT EXISTS tutti_message_unseen ON tutti_message (chat, at) WHERE seen = 0;`)
+	return &history{db}, err
+}
+
+func (h *history) add(ctx context.Context, e entry, seen bool) error {
+	text := []rune(e.text)
+	_, err := h.db.ExecContext(ctx, `INSERT INTO tutti_message (chat, id, sender, body, at, seen) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		e.chat.String(), e.id, e.sender.String(), string(text[:min(len(text), 500)]), e.at.Unix(), seen || e.sender.IsEmpty())
+	return err
+}
+
+func (h *history) get(ctx context.Context, chat types.JID, id string) (entry, error) {
+	e := entry{id: id, chat: chat}
+	var at int64
+	var sender string
+	err := h.db.QueryRowContext(ctx, `SELECT sender, body, at FROM tutti_message WHERE chat = ? AND id = ?`, chat.String(), id).Scan(&sender, &e.text, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return e, errors.New("the bridge does not know this message")
+	}
+	if err != nil {
+		return e, err
+	}
+	e.at = time.Unix(at, 0)
+	if sender != "" {
+		e.sender, err = types.ParseJID(sender)
+	}
+	return e, err
+}
+
+// unseen returns the messages of other people up to a time, by author.
+func (h *history) unseen(ctx context.Context, chat types.JID, until time.Time) (map[types.JID][]string, error) {
+	rows, err := h.db.QueryContext(ctx, `SELECT sender, id FROM tutti_message WHERE chat = ? AND at <= ? AND seen = 0 ORDER BY at DESC LIMIT 200`,
+		chat.String(), until.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // Err reports the problem.
+	out := map[types.JID][]string{}
+	for rows.Next() {
+		var sender, id string
+		if err := rows.Scan(&sender, &id); err != nil {
+			return nil, err
+		}
+		jid, err := types.ParseJID(sender)
+		if err != nil {
+			return nil, err
+		}
+		out[jid] = append(out[jid], id)
+	}
+	return out, rows.Err()
+}
+
+func (h *history) markSeen(ctx context.Context, chat types.JID, until time.Time) error {
+	_, err := h.db.ExecContext(ctx, `UPDATE tutti_message SET seen = 1 WHERE chat = ? AND at <= ? AND seen = 0`, chat.String(), until.Unix())
+	return err
+}

@@ -1,0 +1,13 @@
+# Bridges
+
+Each folder is one program that connects the hub to one network. The hub starts it. [docs/adr/0011-bridges.md](../docs/adr/0011-bridges.md) explains the reason.
+
+These programs contain libraries with a copyleft license. If you give a program to another person, its license applies to the complete program:
+
+| Program | Library | License |
+|---|---|---|
+| `whatsapp` | whatsmeow (MPL 2.0) with libsignal | GPL 3.0 |
+| `sms` | libgm of mautrix-gmessages | AGPL 3.0 |
+| `linkedin` | linkedingo of mautrix-linkedin | AGPL 3.0 |
+
+Never import these libraries in the module of the hub. The linter refuses it.

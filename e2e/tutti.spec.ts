@@ -512,6 +512,32 @@ test.describe("with real accounts", () => {
   });
 });
 
+test.describe("with a network in a separate program", () => {
+  test.use({ simulated: false, bridges: "bridges" });
+
+  test("the user scans a QR code, gets a message, and answers", async ({ page }) => {
+    const account = page.getByRole("region", { name: "WhatsApp account" });
+    await account.getByRole("button", { name: "Connect WhatsApp" }).click();
+    await expect(account).toContainText("This connection is not official.");
+    await button(page, "Show the QR code").click();
+    const code = account.getByRole("img", { name: "QR code" });
+    await expect(code).toBeVisible();
+    // The picture is a background here, so this compares what the user sees.
+    const first = await code.screenshot();
+    await expect.poll(async () => (await code.screenshot()).equals(first)).toBe(false);
+    await expect(account).toContainText("Connected as +33700000000");
+    await button(page, "Open your chats").click();
+    await page.getByRole("button", { name: /^Sam Rivera/ }).click();
+    await expect(messages(page)).toContainText("Hello from the phone");
+    await page.getByLabel("Message", { exact: true }).fill("Hello Tutti");
+    await button(page, "Send by WhatsApp").click();
+    await expect(messages(page)).toContainText("You wrote: Hello Tutti");
+    await openSettings(page, "Networks");
+    await account.getByRole("button", { name: "Disconnect WhatsApp" }).click();
+    await expect(account).toContainText("Not connected");
+  });
+});
+
 test("a simulated hub accepts no real account", async ({ page }) => {
   await openSettings(page, "Networks");
   await expect(page.getByRole("region", { name: "Email account" })).toContainText("Simulated");

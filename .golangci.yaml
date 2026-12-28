@@ -22,8 +22,8 @@ linters:
             - { pkg: github.com/tomMoulard/tutti/internal/hub, desc: "a connector knows only the contract and core" }
             - { pkg: github.com/tomMoulard/tutti/internal/store, desc: "only the hub uses the database" }
             - { pkg: github.com/tomMoulard/tutti/gen, desc: "a connector does not know the public API" }
-        license:
-          files: ["**/*.go"]
+        license: # The programs in bridges/ are a separate module.
+          files: ["**/*.go", "!**/bridges/**/*.go"]
           deny:
             - { pkg: go.mau.fi/mautrix, desc: "AGPL: run bridges as separate processes" }
             - { pkg: github.com/mautrix, desc: "AGPL: run bridges as separate processes" }

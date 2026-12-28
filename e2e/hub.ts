@@ -45,11 +45,13 @@ export async function startMailServer() {
  * Gives each test its own hub, with the example data and simulated networks.
  * With simulated: false, the hub is empty and accepts real accounts.
  */
-export const test = base.extend<{ hub: Hub; simulated: boolean }>({
+export const test = base.extend<{ hub: Hub; simulated: boolean; bridges: string }>({
   simulated: [true, { option: true }],
+  // The folder of the programs for the networks that are not in the hub.
+  bridges: ["", { option: true }],
   // Automatic, so that a test with only a page also has a hub.
   hub: [
-    async ({ page, simulated }, use, info) => {
+    async ({ page, simulated, bridges }, use, info) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
       const addr = `127.0.0.1:${await freePort()}`;
@@ -63,6 +65,8 @@ export const test = base.extend<{ hub: Hub; simulated: boolean }>({
         addr,
         "-key-file",
         info.outputPath("secret.key"),
+        "-bridges",
+        resolve(root, "e2e", bridges),
       ];
       const env = {
         ...process.env,

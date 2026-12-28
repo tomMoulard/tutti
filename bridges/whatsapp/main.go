@@ -1,0 +1,156 @@
+// Command whatsapp connects Tutti to WhatsApp, as a linked device of a phone.
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/tomMoulard/tutti/bridges/internal/files"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/bridge"
+)
+
+func main() {
+	if err := bridge.Serve(context.Background(), driver{}, os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "whatsapp:", err)
+		os.Exit(1)
+	}
+}
+
+// login names the device. Its keys are in the database of the bridge.
+type login struct{ Device types.JID }
+
+type driver struct{}
+
+func (driver) Network() string      { return "whatsapp" }
+func (driver) Form() connector.Form { return connector.Form{} } // The hub has it.
+
+// devices opens the database with the keys.
+func devices(ctx context.Context) (*sqlstore.Container, *history, error) {
+	db, err := files.Database(ctx, files.Folder(), "whatsapp.db")
+	if err != nil {
+		return nil, nil, err
+	}
+	c := sqlstore.NewWithDB(db, "sqlite3", waLog.Noop)
+	if err := c.Upgrade(ctx); err != nil {
+		return nil, nil, err
+	}
+	h, err := newHistory(ctx, db)
+	return c, h, err
+}
+
+func (driver) Start(ctx context.Context, _ map[string]string) (*connector.Pending, error) {
+	container, _, err := devices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (connector.Step, error) {
+		defer container.Close() //nolint:errcheck // The program ends after the login.
+		// The phone shows this name in the list of its devices.
+		store.DeviceProps.Os = proto.String("Tutti")
+		cli := whatsmeow.NewClient(container.NewDevice(), waLog.Noop)
+		// The phone sends the old messages on the next connection. The
+		// connector must get them, and not this login.
+		cli.DisableLoginAutoReconnect = true
+		ready := make(chan struct{})
+		cli.AddEventHandler(func(e any) {
+			if _, ok := e.(*events.ManualLoginReconnect); ok {
+				close(ready)
+			}
+		})
+		codes, err := cli.GetQRChannel(ctx)
+		if err != nil {
+			return connector.Step{}, err
+		}
+		if err := cli.Connect(); err != nil {
+			return connector.Step{}, err
+		}
+		defer cli.Disconnect()
+		if err := pair(codes, show); err != nil {
+			return connector.Step{}, err
+		}
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			return connector.Step{}, ctx.Err()
+		case <-time.After(15 * time.Second): // The keys are already in the database.
+		}
+		id := *cli.Store.ID
+		return finish(ctx, container, id)
+	}), nil
+}
+
+// pair shows each code until the phone accepts one.
+func pair(codes <-chan whatsmeow.QRChannelItem, show func(connector.Step)) error {
+	for item := range codes {
+		switch item.Event {
+		case whatsmeow.QRChannelEventCode:
+			show(connector.Step{Kind: connector.StepScan, Text: item.Code})
+		case whatsmeow.QRChannelSuccess.Event:
+			return nil
+		case whatsmeow.QRChannelTimeout.Event:
+			return errors.New("no phone scanned the code: start again")
+		case whatsmeow.QRChannelClientOutdated.Event:
+			return errors.New("WhatsApp refuses this version of the bridge: update Tutti")
+		case whatsmeow.QRChannelEventPasskeyRequest:
+			return errors.New("WhatsApp asks for a passkey, and Tutti cannot give one yet")
+		default:
+			return fmt.Errorf("the phone did not link: %w", cmp.Or(item.Error, errors.New(item.Event)))
+		}
+	}
+	return errors.New("the login stopped: start again")
+}
+
+// finish forgets the old devices. Each login makes a new one.
+func finish(ctx context.Context, c *sqlstore.Container, id types.JID) (connector.Step, error) {
+	all, err := c.GetAllDevices(ctx)
+	if err != nil {
+		return connector.Step{}, err
+	}
+	for _, d := range all {
+		if *d.ID != id {
+			if err := c.DeleteDevice(ctx, d); err != nil {
+				return connector.Step{}, err
+			}
+		}
+	}
+	text, err := json.Marshal(login{id})
+	return connector.Step{Kind: connector.StepDone, Login: text, Address: "+" + id.User}, err
+}
+
+func (driver) Open(data json.RawMessage, _ func(json.RawMessage) error) (connector.Connector, error) {
+	var l login
+	if err := json.Unmarshal(data, &l); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	container, h, err := devices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	device, err := container.GetDevice(ctx, l.Device)
+	if err != nil {
+		return nil, err
+	}
+	if device == nil {
+		return nil, fmt.Errorf("%w: the phone removed this device, so link it again", connector.ErrLogin)
+	}
+	cli := whatsmeow.NewClient(device, waLog.Noop)
+	// WhatsApp repeats an event until the hub accepts it.
+	cli.SynchronousAck = true
+	return newConnector(client{cli}, h), nil
+}

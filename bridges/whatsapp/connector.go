@@ -1,0 +1,572 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/bridge"
+)
+
+// oldest is the age of the old messages that Tutti takes from the phone.
+const oldest = 30 * 24 * time.Hour
+
+// phone is the part of the WhatsApp library that the connector uses. A test
+// replaces it.
+type phone interface {
+	AddEventHandler(handler whatsmeow.EventHandler) uint32
+	Connect() error
+	Disconnect()
+	SendMessage(ctx context.Context, to types.JID, message *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error)
+	GenerateMessageID() types.MessageID
+	BuildReaction(chat, sender types.JID, id types.MessageID, reaction string) *waE2E.Message
+	Upload(ctx context.Context, data []byte, kind whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
+	DownloadAny(ctx context.Context, msg *waE2E.Message) ([]byte, error)
+	MarkRead(ctx context.Context, ids []types.MessageID, at time.Time, chat, sender types.JID, extra ...types.ReceiptType) error
+	IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
+	CreateGroup(ctx context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error)
+	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
+	ParseWebMessage(chat types.JID, m *waWeb.WebMessageInfo) (*events.Message, error)
+
+	own() (number, hidden types.JID)
+	numberOf(ctx context.Context, hidden types.JID) types.JID
+	nameOf(ctx context.Context, jid types.JID) string
+}
+
+type client struct{ *whatsmeow.Client }
+
+func (c client) own() (types.JID, types.JID) {
+	return c.Store.GetJID().ToNonAD(), c.Store.GetLID().ToNonAD()
+}
+
+func (c client) numberOf(ctx context.Context, hidden types.JID) types.JID {
+	number, _ := c.Store.LIDs.GetPNForLID(ctx, hidden)
+	return number.ToNonAD()
+}
+
+func (c client) nameOf(ctx context.Context, jid types.JID) string {
+	i, _ := c.Store.Contacts.GetContact(ctx, jid)
+	return cmp.Or(i.FullName, i.FirstName, i.BusinessName, i.PushName)
+}
+
+type whatsApp struct {
+	phone   phone
+	history *history
+
+	mu     sync.Mutex
+	groups map[types.JID]connector.Conversation
+}
+
+var _ connector.Connector = (*whatsApp)(nil)
+
+func newConnector(p phone, h *history) *whatsApp {
+	return &whatsApp{phone: p, history: h, groups: map[types.JID]connector.Conversation{}}
+}
+
+func (*whatsApp) Network() string { return "whatsapp" }
+
+// Capabilities must be the same as in bridge.Known. WhatsApp tells who writes
+// only to a device that is online, and then the phone stops its notifications.
+// Thus there is no typing signal.
+func (*whatsApp) Capabilities() connector.Capabilities { return bridge.Capabilities("whatsapp") }
+
+func (*whatsApp) Typing(context.Context, string) error { return connector.ErrUnsupported }
+
+func (*whatsApp) PlaceCall(context.Context, string, string) error { return connector.ErrUnsupported }
+
+func (*whatsApp) AnswerCall(context.Context, string) error { return connector.ErrUnsupported }
+
+func (*whatsApp) EndCall(context.Context, string) error { return connector.ErrUnsupported }
+
+// person returns the phone number of a person. WhatsApp also uses a hidden ID.
+func (w *whatsApp) person(ctx context.Context, jid, other types.JID) types.JID {
+	jid, other = jid.ToNonAD(), other.ToNonAD()
+	if jid.Server != types.HiddenUserServer {
+		return jid
+	}
+	if other.Server == types.DefaultUserServer {
+		return other
+	}
+	if number := w.phone.numberOf(ctx, jid); !number.IsEmpty() {
+		return number
+	}
+	return jid
+}
+
+func (w *whatsApp) contact(ctx context.Context, jid types.JID, name string) connector.Contact {
+	c := connector.Contact{Address: jid.String(), Name: cmp.Or(w.phone.nameOf(ctx, jid), name)}
+	if jid.Server == types.DefaultUserServer {
+		c.Phone = "+" + jid.User
+		c.Address = c.Phone
+	}
+	c.Name = cmp.Or(c.Name, c.Phone, "WhatsApp user")
+	return c
+}
+
+func (w *whatsApp) conversation(ctx context.Context, chat types.JID, name string) (connector.Conversation, error) {
+	if chat.Server != types.GroupServer {
+		peer := w.contact(ctx, chat, name)
+		return connector.Conversation{ID: chat.String(), Peer: &peer}, nil
+	}
+	w.mu.Lock()
+	known, ok := w.groups[chat]
+	w.mu.Unlock()
+	if ok {
+		return known, nil
+	}
+	info, err := w.phone.GetGroupInfo(ctx, chat)
+	if err != nil {
+		return known, err
+	}
+	me, hidden := w.phone.own()
+	known = connector.Conversation{ID: chat.String(), Title: info.Name}
+	for _, p := range info.Participants {
+		jid := w.person(ctx, p.JID, p.PhoneNumber)
+		if jid != me && jid != hidden {
+			known.Members = append(known.Members, w.contact(ctx, jid, p.DisplayName))
+		}
+	}
+	w.mu.Lock()
+	w.groups[chat] = known
+	w.mu.Unlock()
+	return known, nil
+}
+
+func (w *whatsApp) OpenDirect(ctx context.Context, address string) (string, error) {
+	if strings.Contains(address, "@") {
+		jid, err := types.ParseJID(address)
+		return jid.String(), err
+	}
+	found, err := w.phone.IsOnWhatsApp(ctx, []string{address})
+	if err != nil {
+		return "", err
+	}
+	if len(found) == 0 || !found[0].IsIn {
+		return "", fmt.Errorf("%s does not use WhatsApp", address)
+	}
+	return w.person(ctx, found[0].JID, found[0].PhoneNumber).String(), nil
+}
+
+func (w *whatsApp) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
+	name := []rune(title)
+	req := whatsmeow.ReqCreateGroup{Name: string(name[:min(len(name), 25)])} // The limit of WhatsApp.
+	for _, a := range addresses {
+		id, err := w.OpenDirect(ctx, a)
+		if err != nil {
+			return "", err
+		}
+		jid, err := types.ParseJID(id)
+		if err != nil {
+			return "", err
+		}
+		req.Participants = append(req.Participants, jid)
+	}
+	info, err := w.phone.CreateGroup(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range info.Participants {
+		if p.Error != 0 {
+			return "", fmt.Errorf("WhatsApp made the group, but it refused %s: add this person on the phone", w.person(ctx, p.JID, p.PhoneNumber).User)
+		}
+	}
+	return info.JID.String(), nil
+}
+
+func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, error) {
+	chat, err := types.ParseJID(m.ConversationID)
+	if err != nil {
+		return "", err
+	}
+	quote, err := w.quote(ctx, chat, m.ReplyTo)
+	if err != nil {
+		return "", err
+	}
+	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: &m.Body, ContextInfo: quote}}
+	if len(m.Files) > 0 {
+		if msg, err = w.media(ctx, m.Files[0], m.Body, quote); err != nil {
+			return "", err
+		}
+	}
+	id := w.phone.GenerateMessageID()
+	// The phone can show the message before the answer of the server.
+	if err := w.history.add(ctx, entry{id: id, chat: chat, text: m.Body, at: time.Now()}, true); err != nil {
+		return "", err
+	}
+	_, err = w.phone.SendMessage(ctx, chat, msg, whatsmeow.SendRequestExtra{ID: id})
+	return id, err
+}
+
+func (w *whatsApp) quote(ctx context.Context, chat types.JID, id string) (*waE2E.ContextInfo, error) {
+	if id == "" {
+		return nil, nil
+	}
+	q, err := w.history.get(ctx, chat, id)
+	if err != nil {
+		return nil, err
+	}
+	if q.sender.IsEmpty() {
+		q.sender, _ = w.phone.own()
+	}
+	return &waE2E.ContextInfo{
+		StanzaID: &id, Participant: proto.String(q.sender.String()), QuotedMessage: &waE2E.Message{Conversation: &q.text},
+	}, nil
+}
+
+// optional keeps an empty text out of a message.
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func (w *whatsApp) media(ctx context.Context, f connector.File, caption string, quote *waE2E.ContextInfo) (*waE2E.Message, error) {
+	kind := whatsmeow.MediaDocument
+	major, _, _ := strings.Cut(f.MediaType, "/")
+	switch {
+	case f.MediaType == "image/jpeg" || f.MediaType == "image/png":
+		kind = whatsmeow.MediaImage
+	case f.MediaType == "video/mp4":
+		kind = whatsmeow.MediaVideo
+	case major == "audio" && caption == "": // A sound has no place for a text.
+		kind = whatsmeow.MediaAudio
+	}
+	up, err := w.phone.Upload(ctx, f.Data, kind)
+	if err != nil {
+		return nil, err
+	}
+	text := optional(caption)
+	switch kind {
+	case whatsmeow.MediaImage:
+		return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+			Caption: text, Mimetype: &f.MediaType, ContextInfo: quote, URL: &up.URL, DirectPath: &up.DirectPath,
+			MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
+		}}, nil
+	case whatsmeow.MediaVideo:
+		return &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+			Caption: text, Mimetype: &f.MediaType, ContextInfo: quote, URL: &up.URL, DirectPath: &up.DirectPath,
+			MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
+		}}, nil
+	case whatsmeow.MediaAudio:
+		// WhatsApp plays only this format as a voice message.
+		voice := f.Voice && strings.HasPrefix(f.MediaType, "audio/ogg")
+		return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+			PTT: &voice, Seconds: proto.Uint32(uint32(f.Duration.Seconds())), Mimetype: &f.MediaType, ContextInfo: quote, URL: &up.URL, DirectPath: &up.DirectPath,
+			MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
+		}}, nil
+	}
+	return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+		Caption: text, FileName: &f.Name, Title: &f.Name, Mimetype: &f.MediaType, ContextInfo: quote, URL: &up.URL, DirectPath: &up.DirectPath,
+		MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
+	}}, nil
+}
+
+func (w *whatsApp) React(ctx context.Context, r connector.Reaction) error {
+	chat, err := types.ParseJID(r.ConversationID)
+	if err != nil {
+		return err
+	}
+	m, err := w.history.get(ctx, chat, r.ExternalID)
+	if err != nil {
+		return err
+	}
+	if r.Remove {
+		r.Emoji = ""
+	}
+	_, err = w.phone.SendMessage(ctx, chat, w.phone.BuildReaction(chat, m.sender, r.ExternalID, r.Emoji))
+	return err
+}
+
+func (w *whatsApp) MarkRead(ctx context.Context, conversationID, externalID string) error {
+	chat, err := types.ParseJID(conversationID)
+	if err != nil {
+		return err
+	}
+	m, err := w.history.get(ctx, chat, externalID)
+	if err != nil {
+		return err
+	}
+	unseen, err := w.history.unseen(ctx, chat, m.at)
+	if err != nil {
+		return err
+	}
+	for sender, ids := range unseen {
+		if err := w.phone.MarkRead(ctx, ids, time.Now(), chat, sender); err != nil {
+			return err
+		}
+	}
+	return w.history.markSeen(ctx, chat, m.at)
+}
+
+func (w *whatsApp) Download(ctx context.Context, remote string) ([]byte, error) {
+	data, err := base64.RawURLEncoding.DecodeString(remote)
+	if err != nil {
+		return nil, err
+	}
+	var m waE2E.Message
+	if err := proto.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	return w.phone.DownloadAny(ctx, &m)
+}
+
+func (w *whatsApp) Run(ctx context.Context, sink connector.Sink) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	give := func(e connector.Event) { _ = connector.Deliver(ctx, sink, e) }
+	connected := make(chan struct{})
+	var once sync.Once
+	w.phone.AddEventHandler(func(raw any) {
+		if _, ok := raw.(*events.Connected); ok {
+			once.Do(func() { give(connector.Connected{}); close(connected) })
+			return
+		}
+		if err := problem(raw); err != nil {
+			stop(err)
+			return
+		}
+		// The first event of the hub must be Connected.
+		select {
+		case <-connected:
+		case <-ctx.Done():
+			return
+		}
+		for _, e := range w.translate(ctx, raw) {
+			give(e)
+		}
+	})
+	if err := w.phone.Connect(); err != nil {
+		return err
+	}
+	defer w.phone.Disconnect()
+	<-ctx.Done()
+	return context.Cause(ctx)
+}
+
+// problem returns the error of an event that ends the connection.
+func problem(raw any) error {
+	switch e := raw.(type) {
+	case *events.LoggedOut:
+		return fmt.Errorf("%w: the phone removed this device, so link it again", connector.ErrLogin)
+	case *events.TemporaryBan:
+		return fmt.Errorf("%w: WhatsApp blocks this account for %s: %s", connector.ErrLogin, e.Expire, e.Code)
+	case *events.ClientOutdated:
+		return errors.New("WhatsApp refuses this version of the bridge: update Tutti")
+	case *events.StreamReplaced:
+		return errors.New("a different program uses the same device")
+	}
+	return nil
+}
+
+func (w *whatsApp) translate(ctx context.Context, raw any) []connector.Event {
+	switch e := raw.(type) {
+	case *events.Message:
+		return w.message(ctx, e, false)
+	case *events.HistorySync:
+		return w.old(ctx, e)
+	case *events.GroupInfo:
+		w.mu.Lock()
+		delete(w.groups, e.JID)
+		w.mu.Unlock()
+	case *events.Receipt:
+		return w.receipt(ctx, e)
+	}
+	return nil
+}
+
+func (w *whatsApp) receipt(ctx context.Context, e *events.Receipt) []connector.Event {
+	own := e.IsFromMe && e.Type == types.ReceiptTypeRead || e.Type == types.ReceiptTypeReadSelf
+	if !own && e.Type != types.ReceiptTypeRead {
+		return nil
+	}
+	chat := w.person(ctx, e.Chat, e.RecipientAlt)
+	if !own && !e.IsGroup {
+		chat = w.person(ctx, e.Chat, e.SenderAlt)
+	}
+	var last entry
+	for _, id := range e.MessageIDs {
+		if m, err := w.history.get(ctx, chat, id); err == nil && !m.at.Before(last.at) {
+			last = m
+		}
+	}
+	if last.id == "" {
+		return nil
+	}
+	if own {
+		_ = w.history.markSeen(ctx, chat, last.at)
+	}
+	return []connector.Event{connector.MessagesRead{ConversationID: chat.String(), ExternalID: last.id, ByOwner: own, At: e.Timestamp}}
+}
+
+// old gives the messages that the phone sends after the login.
+func (w *whatsApp) old(ctx context.Context, e *events.HistorySync) []connector.Event {
+	var out []connector.Event
+	for _, c := range e.Data.GetConversations() {
+		chat, err := types.ParseJID(c.GetID())
+		if err != nil {
+			continue
+		}
+		unread := int(c.GetUnreadCount())
+		var chatEvents []connector.Event
+		for _, m := range c.GetMessages() { // The newest message is first.
+			msg, err := w.phone.ParseWebMessage(chat, m.GetMessage())
+			if err != nil || time.Since(msg.Info.Timestamp) > oldest {
+				continue
+			}
+			seen := unread <= 0
+			if !msg.Info.IsFromMe {
+				unread--
+			}
+			chatEvents = append(w.message(ctx, msg, seen), chatEvents...)
+		}
+		out = append(out, chatEvents...)
+	}
+	return out
+}
+
+func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool) []connector.Event {
+	i := e.Info
+	if i.Chat.Server != types.GroupServer && i.Chat.Server != types.DefaultUserServer && i.Chat.Server != types.HiddenUserServer {
+		return nil // The status page, a channel, or a list.
+	}
+	chat, author := i.Chat, types.EmptyJID
+	if !i.IsFromMe {
+		author = w.person(ctx, i.Sender, i.SenderAlt)
+	}
+	if !i.IsGroup {
+		other := i.SenderAlt
+		if i.IsFromMe {
+			other = i.RecipientAlt
+		}
+		chat = w.person(ctx, i.Chat, other)
+	}
+	var from *connector.Contact
+	if !author.IsEmpty() {
+		c := w.contact(ctx, author, i.PushName)
+		from = &c
+	}
+	m := e.Message
+	if r := m.GetReactionMessage(); r != nil {
+		return w.reaction(chat, from, r, i.Timestamp)
+	}
+	if p := m.GetProtocolMessage(); p != nil {
+		id := p.GetKey().GetID()
+		switch p.GetType() {
+		case waE2E.ProtocolMessage_REVOKE:
+			return []connector.Event{connector.MessageDeleted{ConversationID: chat.String(), ExternalID: id, At: i.Timestamp}}
+		case waE2E.ProtocolMessage_MESSAGE_EDIT:
+			body, _, _ := content(p.GetEditedMessage())
+			return []connector.Event{connector.MessageEdited{ConversationID: chat.String(), ExternalID: id, Body: body, At: i.Timestamp}}
+		}
+		return nil // Keys and settings of the devices.
+	}
+	body, info, file := content(m)
+	if body == "" && file == nil {
+		return nil
+	}
+	conv, err := w.conversation(ctx, chat, i.PushName)
+	if err != nil {
+		conv = connector.Conversation{ID: chat.String(), Title: "WhatsApp group"}
+		if from != nil {
+			conv.Members = []connector.Contact{*from}
+		}
+	}
+	if i.IsFromMe && conv.Peer != nil {
+		conv.Peer.Name = cmp.Or(w.phone.nameOf(ctx, chat), conv.Peer.Phone, conv.Peer.Name) // The push name is mine.
+	}
+	// Without this entry, an answer to the message fails. The message itself is more important.
+	_ = w.history.add(ctx, entry{id: i.ID, chat: chat, sender: author, text: body, at: i.Timestamp}, seen)
+	out := connector.MessageReceived{
+		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Seen: seen,
+	}
+	if file != nil {
+		out.Files = []connector.File{*file}
+	}
+	me, hidden := w.phone.own()
+	for _, id := range append(info.GetMentionedJID(), info.GetParticipant()) {
+		if jid, err := types.ParseJID(id); err == nil && !jid.IsEmpty() && (jid.ToNonAD() == me || jid.ToNonAD() == hidden) {
+			out.Mentioned = i.IsGroup && from != nil
+		}
+	}
+	return []connector.Event{out}
+}
+
+func (w *whatsApp) reaction(chat types.JID, from *connector.Contact, r *waE2E.ReactionMessage, at time.Time) []connector.Event {
+	return []connector.Event{connector.ReactionChanged{
+		ConversationID: chat.String(), ExternalID: r.GetKey().GetID(), From: from, Emoji: r.GetText(), Removed: r.GetText() == "", At: at,
+	}}
+}
+
+// content returns the text, the details, and the file of a message.
+func content(m *waE2E.Message) (body string, info *waE2E.ContextInfo, file *connector.File) {
+	name := func(kind, mediaType string) string {
+		_, sub, _ := strings.Cut(mediaType, "/")
+		sub, _, _ = strings.Cut(sub, ";")
+		return kind + "." + cmp.Or(sub, "bin")
+	}
+	keep := func(part *waE2E.Message, f connector.File) *connector.File {
+		data, err := proto.Marshal(part)
+		if err != nil {
+			return nil
+		}
+		f.Remote = base64.RawURLEncoding.EncodeToString(data)
+		return &f
+	}
+	switch {
+	case m.GetConversation() != "":
+		return m.GetConversation(), nil, nil
+	case m.GetExtendedTextMessage() != nil:
+		x := m.GetExtendedTextMessage()
+		return x.GetText(), x.GetContextInfo(), nil
+	case m.GetImageMessage() != nil:
+		x := m.GetImageMessage()
+		return x.GetCaption(), x.GetContextInfo(), keep(&waE2E.Message{ImageMessage: x}, connector.File{
+			Name: name("picture", x.GetMimetype()), MediaType: x.GetMimetype(), Size: int64(x.GetFileLength()), //nolint:gosec // The size of a file.
+		})
+	case m.GetVideoMessage() != nil:
+		x := m.GetVideoMessage()
+		return x.GetCaption(), x.GetContextInfo(), keep(&waE2E.Message{VideoMessage: x}, connector.File{
+			Name: name("video", x.GetMimetype()), MediaType: x.GetMimetype(), Size: int64(x.GetFileLength()), //nolint:gosec // The size of a file.
+		})
+	case m.GetAudioMessage() != nil:
+		x := m.GetAudioMessage()
+		return "", x.GetContextInfo(), keep(&waE2E.Message{AudioMessage: x}, connector.File{
+			Name: name("sound", x.GetMimetype()), MediaType: x.GetMimetype(), Size: int64(x.GetFileLength()), //nolint:gosec // The size of a file.
+			Voice: x.GetPTT(), Duration: time.Duration(x.GetSeconds()) * time.Second,
+		})
+	case m.GetDocumentMessage() != nil:
+		x := m.GetDocumentMessage()
+		return x.GetCaption(), x.GetContextInfo(), keep(&waE2E.Message{DocumentMessage: x}, connector.File{
+			Name: cmp.Or(x.GetFileName(), x.GetTitle(), "file"), MediaType: x.GetMimetype(), Size: int64(x.GetFileLength()), //nolint:gosec // The size of a file.
+		})
+	case m.GetStickerMessage() != nil:
+		x := m.GetStickerMessage()
+		return "", x.GetContextInfo(), keep(&waE2E.Message{StickerMessage: x}, connector.File{
+			Name: "sticker.webp", MediaType: cmp.Or(x.GetMimetype(), "image/webp"), Size: int64(x.GetFileLength()), //nolint:gosec // The size of a file.
+		})
+	case m.GetLocationMessage() != nil:
+		x := m.GetLocationMessage()
+		text := fmt.Sprintf("https://www.openstreetmap.org/?mlat=%.6f&mlon=%.6f", x.GetDegreesLatitude(), x.GetDegreesLongitude())
+		return strings.TrimSpace(x.GetName() + "\n" + text), x.GetContextInfo(), nil
+	case m.GetContactMessage() != nil:
+		return "[Contact: " + m.GetContactMessage().GetDisplayName() + "]", m.GetContactMessage().GetContextInfo(), nil
+	case m.GetPollCreationMessage() != nil || m.GetPollCreationMessageV2() != nil || m.GetPollCreationMessageV3() != nil:
+		p := cmp.Or(m.GetPollCreationMessage(), m.GetPollCreationMessageV2(), m.GetPollCreationMessageV3())
+		return "[Poll in WhatsApp: " + p.GetName() + "]", p.GetContextInfo(), nil
+	}
+	return "", nil, nil
+}

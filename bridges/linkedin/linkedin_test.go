@@ -1,0 +1,466 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"go.mau.fi/mautrix-linkedin/pkg/linkedingo"
+	"go.mau.fi/util/jsontime"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+)
+
+func TestMain(m *testing.M) {
+	readWait = time.Millisecond
+	os.Exit(m.Run())
+}
+
+type (
+	page  = linkedingo.CollectionResponse[linkedingo.MessageMetadata, linkedingo.Message]
+	chats = linkedingo.CollectionResponse[linkedingo.ConversationSyncMetadata, linkedingo.Conversation]
+)
+
+// fakeSite is a LinkedIn that shows each message that it gets.
+type fakeSite struct {
+	mu       sync.Mutex
+	handlers linkedingo.Handlers
+	n        int
+	list     []linkedingo.Conversation
+	messages []linkedingo.Message
+	lost     bool // LinkedIn accepts a message, but gives no ID.
+	state    linkedingo.ConversationState
+	files    map[string][]byte
+	kinds    []linkedingo.MediaUploadType
+	reads    int
+	running  chan struct{}
+	once     sync.Once
+	link     error // The problem of the connection.
+	err      error
+}
+
+func direct() linkedingo.Conversation {
+	return linkedingo.Conversation{
+		EntityURN: linkedingo.NewURN("urn:li:msg_conversation:(urn:li:fsd_profile:ME,1)"), ConversationParticipants: []linkedingo.MessagingParticipant{member("ME", "Me"), member("ALICE", "Alice")},
+		State: linkedingo.ConversationStatePending, LastActivityAt: jsontime.UnixMilli{Time: time.Now()},
+	}
+}
+
+func member(id, name string) linkedingo.MessagingParticipant {
+	return linkedingo.MessagingParticipant{EntityURN: linkedingo.NewURN("urn:li:msg_messagingParticipant:urn:li:fsd_profile:" + id), ParticipantType: linkedingo.ParticipantType{
+		Member: &linkedingo.MemberParticipantInfo{FirstName: words(name)},
+	}}
+}
+
+func words(s string) linkedingo.AttributedText { return linkedingo.AttributedText{Text: s} }
+
+func message(id, from, body string) linkedingo.Message {
+	return linkedingo.Message{
+		EntityURN: linkedingo.NewURN("urn:li:msg_message:" + id), Sender: member(from, strings.ToLower(from)), Body: words(body), Conversation: direct(), DeliveredAt: jsontime.UnixMilli{Time: time.Now()},
+	}
+}
+
+func start(change func(*fakeSite)) (*linkedIn, *fakeSite) {
+	s := &fakeSite{running: make(chan struct{}), files: map[string][]byte{}, list: []linkedingo.Conversation{direct()}}
+	if change != nil {
+		change(s)
+	}
+	return newConnector("ME", func(h linkedingo.Handlers) site { s.handlers = h; return s }), s
+}
+
+func (s *fakeSite) emit(topic string, d linkedingo.DecoratedEventData) {
+	<-s.running // Run sets the handlers.
+	s.handlers.DecoratedEvent(context.Background(), &linkedingo.DecoratedEvent{Topic: linkedingo.NewURN("urn:li-realtime:" + topic + ":x"), Payload: linkedingo.DecoratedEventPayload{Data: d}})
+}
+
+func (s *fakeSite) RealtimeConnect(ctx context.Context) error {
+	s.once.Do(func() { close(s.running) })
+	go func() {
+		if s.link != nil {
+			s.handlers.TransientDisconnect(ctx, s.link)
+			return
+		}
+		s.handlers.ClientConnection(ctx, nil)
+		s.handlers.TransientDisconnect(ctx, errors.New("a short problem"))
+	}()
+	return nil
+}
+func (*fakeSite) RealtimeDisconnect() {}
+func (s *fakeSite) GetCurrentUserProfile(context.Context) (*linkedingo.UserProfile, error) {
+	p := &linkedingo.UserProfile{}
+	if !s.lost {
+		p.MiniProfile = linkedingo.MiniProfile{FirstName: "Ada", LastName: "Byron", EntityURN: linkedingo.NewURN("urn:li:fs_miniProfile:ME")}
+	}
+	return p, s.err
+}
+
+func (s *fakeSite) GetConversationsBySyncToken(context.Context) (*chats, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reads++
+	return &chats{Elements: s.list}, s.err
+}
+
+func (s *fakeSite) GetMessagesBefore(context.Context, linkedingo.URN, time.Time, int) (*page, error) {
+	if s.messages == nil {
+		return nil, s.link
+	}
+	return &page{Elements: s.messages}, nil
+}
+
+func (s *fakeSite) SendMessage(_ context.Context, chat linkedingo.URN, body linkedingo.SendMessageBody, content []linkedingo.SendRenderContent, _ string, state linkedingo.ConversationState) (*linkedingo.MessageSentResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.n++
+	s.state = state
+	if s.err != nil || s.lost {
+		return &linkedingo.MessageSentResponse{}, s.err
+	}
+	m := message(fmt.Sprint(s.n), "ME", body.Text)
+	m.Conversation.EntityURN, m.Conversation.ConversationParticipants = chat, nil
+	for _, c := range content {
+		if c.File != nil {
+			m.RenderContent = append(m.RenderContent, linkedingo.RenderContent{File: &linkedingo.FileAttachment{Name: c.File.Name, URL: "https://x/" + c.File.AssetURN.ID()}})
+		}
+	}
+	go s.emit("messagesTopic", linkedingo.DecoratedEventData{DecoratedMessage: &linkedingo.DecoratedMessage{Result: m}})
+	return &linkedingo.MessageSentResponse{Data: m}, nil
+}
+
+func (s *fakeSite) react(id linkedingo.URN, emoji string, added bool) error {
+	go s.emit("messageReactionSummariesTopic", reaction(id, "ME", emoji, added))
+	return nil
+}
+
+func reaction(id linkedingo.URN, from, emoji string, added bool) linkedingo.DecoratedEventData {
+	return linkedingo.DecoratedEventData{DecoratedReactionSummary: &linkedingo.DecoratedReactionSummary{Result: linkedingo.RealtimeReactionSummary{
+		ReactionAdded: added, Actor: member(from, "Alice"), Message: linkedingo.Message{EntityURN: id}, ReactionSummary: linkedingo.ReactionSummary{Emoji: emoji},
+	}}}
+}
+
+func (s *fakeSite) SendReaction(_ context.Context, id linkedingo.URN, emoji string) error {
+	return s.react(id, emoji, true)
+}
+
+func (s *fakeSite) RemoveReaction(_ context.Context, id linkedingo.URN, emoji string) error {
+	return s.react(id, emoji, false)
+}
+
+func (s *fakeSite) MarkConversationRead(context.Context, ...linkedingo.URN) (*linkedingo.MarkThreadReadResponse, error) {
+	return nil, s.err
+}
+func (*fakeSite) StartTyping(context.Context, linkedingo.URN) error { return nil }
+
+func (s *fakeSite) UploadMedia(_ context.Context, kind linkedingo.MediaUploadType, _, _ string, _ int, r io.Reader) (linkedingo.URN, error) {
+	data, err := io.ReadAll(r)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.n++
+	s.files[fmt.Sprint("https://x/f", s.n)] = data
+	s.kinds = append(s.kinds, kind)
+	return linkedingo.NewURN(fmt.Sprint("urn:li:asset:f", s.n)), errors.Join(err, s.err)
+}
+
+func (s *fakeSite) Download(_ context.Context, w io.Writer, url string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.files[url] == nil {
+		return errors.New("404")
+	}
+	_, err := w.Write(s.files[url])
+	return err
+}
+
+func TestContract(t *testing.T) {
+	t.Parallel()
+	l, s := start(nil)
+	contracttest.Run(t, l, "ALICE")
+	if s.state != linkedingo.ConversationStateAccepted {
+		t.Errorf("state = %q", s.state)
+	}
+}
+
+// text is the events in one line.
+func text(all []connector.Event) string {
+	who := func(c *connector.Contact) string {
+		if c == nil {
+			return "me"
+		}
+		return c.Name
+	}
+	var out []string
+	for _, e := range all {
+		switch e := e.(type) {
+		case connector.MessageReceived:
+			title := e.Conversation.Title
+			if e.Conversation.Peer != nil {
+				title = e.Conversation.Peer.Name
+			}
+			out = append(out, fmt.Sprintf("%s to %s: %s %t", who(e.Sender), title, e.Body, e.Seen))
+		case connector.MessageEdited:
+			out = append(out, "edited "+e.Body)
+		case connector.MessageDeleted:
+			out = append(out, "deleted "+e.ExternalID)
+		case connector.ReactionChanged:
+			out = append(out, fmt.Sprint(who(e.From), " ", e.Emoji, " ", !e.Removed))
+		case connector.MessagesRead:
+			out = append(out, fmt.Sprint("read ", e.ExternalID, " ", e.ByOwner))
+		case connector.Typing:
+			out = append(out, e.From.Name+" types")
+		}
+	}
+	return strings.Join(out, " | ")
+}
+
+func TestEvents(t *testing.T) {
+	t.Parallel()
+	l, _ := start(nil)
+	received := func(m linkedingo.Message, change func(*linkedingo.Message)) linkedingo.DecoratedEventData {
+		if change != nil {
+			change(&m)
+		}
+		return linkedingo.DecoratedEventData{DecoratedMessage: &linkedingo.DecoratedMessage{Result: m}}
+	}
+	as := func(f linkedingo.MessageBodyRenderFormat) func(*linkedingo.Message) {
+		return func(m *linkedingo.Message) { m.MessageBodyRenderFormat = f }
+	}
+	chat := func(read bool) linkedingo.DecoratedEventData {
+		c := direct()
+		c.Read = read
+		return linkedingo.DecoratedEventData{DecoratedConversation: &linkedingo.DecoratedConversation{Result: c}}
+	}
+	types := func(who string) linkedingo.DecoratedEventData {
+		return linkedingo.DecoratedEventData{DecoratedTypingIndicator: &linkedingo.DecoratedTypingIndicator{Result: linkedingo.RealtimeTypingIndicator{TypingParticipant: member(who, who), Conversation: direct()}}}
+	}
+	seen := func(id, who string) linkedingo.DecoratedEventData {
+		return linkedingo.DecoratedEventData{DecoratedSeenReceipt: &linkedingo.DecoratedSeenReceipt{Result: linkedingo.SeenReceipt{Message: message(id, "ME", ""), SeenByParticipant: member(who, who)}}}
+	}
+	first := message("a", "ALICE", "").EntityURN
+	for i, tt := range []struct {
+		data linkedingo.DecoratedEventData
+		want string
+	}{
+		{chat(false), ""},
+		{chat(true), ""}, // Tutti has no message of this chat.
+		{received(message("a", "ALICE", "hi"), nil), "alice to Alice: hi false"},
+		{received(message("b", "ME", "yes"), nil), "me to Alice: yes false"},
+		{received(message("a", "ALICE", "hello"), as(linkedingo.MessageBodyRenderFormatEdited)), "alice to Alice: hello false | edited hello"},
+		{received(message("a", "ALICE", ""), as(linkedingo.MessageBodyRenderFormatRecalled)), "deleted urn:li:msg_message:a"},
+		{received(message("c", "ALICE", "joined"), as(linkedingo.MessageBodyRenderFormatSystem)), ""},
+		{received(message("d", "ALICE", "x"), func(m *linkedingo.Message) { m.Conversation = linkedingo.Conversation{} }), ""},
+		{received(message("e", "BOB", "x"), func(m *linkedingo.Message) {
+			m.Conversation = linkedingo.Conversation{GroupChat: true, EntityURN: linkedingo.NewURN("urn:li:msg_conversation:g")}
+		}), "bob to LinkedIn group: x false"},
+		{chat(false), ""},
+		{chat(true), "read urn:li:msg_message:a true"},
+		{types("ALICE"), "ALICE types"},
+		{types("ME"), ""},
+		{seen("b", "ALICE"), "read urn:li:msg_message:b false"},
+		{seen("b", "ME"), "read urn:li:msg_message:b true"},
+		{seen("none", "ALICE"), ""},
+		{reaction(first, "ALICE", "👍", true), "Alice 👍 true"},
+		{reaction(first, "ME", "👍", false), "me 👍 false"},
+		{reaction(linkedingo.NewURN("urn:li:msg_message:none"), "ALICE", "👍", true), ""},
+		{linkedingo.DecoratedEventData{}, ""},
+	} {
+		if got := text(l.translate(tt.data)); got != tt.want {
+			t.Errorf("%d = %q, want %q", i, got, tt.want)
+		}
+	}
+	for want, p := range map[string]linkedingo.ParticipantType{
+		"Acme":            {Organization: &linkedingo.OrganizationParticipantInfo{Name: words("Acme")}},
+		"Someone":         {Custom: &linkedingo.CustomParticipantInfo{Name: words("Someone")}},
+		"Robot":           {Agent: &linkedingo.AgentParticipantInfo{Name: words("Robot")}},
+		"LinkedIn member": {},
+	} {
+		if got := l.contact(linkedingo.MessagingParticipant{ParticipantType: p}).Name; got != want {
+			t.Errorf("name = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestContent(t *testing.T) {
+	t.Parallel()
+	vector := &linkedingo.VectorImage{RootURL: "https://x/", Artifacts: []linkedingo.VectorArtifact{{Height: 1, FileIdentifyingURLPathSegment: "small"}, {Height: 2, FileIdentifyingURLPathSegment: "large"}}}
+	stream := func(url string, size int) linkedingo.ProgressiveDownloadMetadata {
+		return linkedingo.ProgressiveDownloadMetadata{Size: size, StreamingLocations: []linkedingo.StreamingLocation{{URL: url}}}
+	}
+	for i, tt := range []struct {
+		content linkedingo.RenderContent
+		want    string
+	}{
+		{linkedingo.RenderContent{File: &linkedingo.FileAttachment{URL: "https://x/a", ByteSize: 3}}, "file application/octet-stream https://x/a 3"},
+		{linkedingo.RenderContent{File: &linkedingo.FileAttachment{}}, "[A file that is only on LinkedIn]"},
+		{linkedingo.RenderContent{VectorImage: vector}, "picture.jpg image/jpeg https://x/large 0"},
+		{linkedingo.RenderContent{Audio: &linkedingo.AudioMetadata{URL: "https://x/s"}}, "sound.m4a audio/mp4 https://x/s 0"},
+		{linkedingo.RenderContent{ExternalMedia: &linkedingo.ExternalMedia{Media: linkedingo.ExternalProxyImage{URL: "https://x/g"}}}, "animation.gif image/gif https://x/g 0"},
+		{linkedingo.RenderContent{Video: &linkedingo.VideoPlayMetadata{ProgressiveStreams: []linkedingo.ProgressiveDownloadMetadata{stream("https://x/1", 9), stream("https://x/2", 5)}}}, "video.mp4 video/mp4 https://x/1 9"},
+		{linkedingo.RenderContent{ForwardedMessage: &linkedingo.ForwardedMessage{ForwardedBody: words("old")}}, "old"},
+		{linkedingo.RenderContent{HostURNData: &linkedingo.HostURNData{HostURN: linkedingo.NewURN("urn:li:activity:7")}}, "https://www.linkedin.com/feed/update/urn:li:activity:7"},
+		{linkedingo.RenderContent{RepliedMessageContent: &linkedingo.RepliedMessage{OriginalMessage: message("q", "ME", "")}}, "[This message is only on LinkedIn] answers urn:li:msg_message:q"},
+		{linkedingo.RenderContent{}, "[This message is only on LinkedIn]"},
+	} {
+		got, files, question := content(linkedingo.Message{RenderContent: []linkedingo.RenderContent{tt.content}})
+		for _, f := range files {
+			got += fmt.Sprint(f.Name, " ", f.MediaType, " ", f.Remote, " ", f.Size)
+		}
+		if question != "" {
+			got += " answers " + question
+		}
+		if got != tt.want {
+			t.Errorf("%d = %q, want %q", i, got, tt.want)
+		}
+	}
+}
+
+func TestHistory(t *testing.T) {
+	t.Parallel()
+	l, s := start(func(s *fakeSite) {
+		c := direct()
+		c.LastReadAt.Time = time.Now().Add(-time.Hour)
+		old := direct()
+		old.LastActivityAt.Time = time.Now().Add(-2 * oldest)
+		s.list = []linkedingo.Conversation{c, old}
+		for i, age := range []time.Duration{time.Minute, 2 * time.Hour, 2 * oldest} {
+			m := message(fmt.Sprint(i), "ALICE", fmt.Sprint(i))
+			m.DeliveredAt.Time = time.Now().Add(-age)
+			s.messages = append(s.messages, m)
+		}
+	})
+	saved := 0
+	l.save = func() error {
+		if saved++; saved == 2 {
+			return errors.New("no disk")
+		}
+		return nil
+	}
+	var got []connector.Event
+	err := l.Run(t.Context(), func(_ context.Context, e connector.Event) error {
+		if _, ok := e.(connector.MessageReceived); ok {
+			if got = append(got, e); len(got) == 2 {
+				go s.emit(linkedingo.RealtimeEventTopicConversations, linkedingo.DecoratedEventData{}) // It asks for the changes.
+			}
+		}
+		return nil
+	})
+	if text(got) != "alice to Alice: 1 true | alice to Alice: 0 false" || s.reads != 2 || err == nil || err.Error() != "no disk" {
+		t.Errorf("history = %q after %d reads, %v", text(got), s.reads, err)
+	}
+}
+
+func TestProblems(t *testing.T) {
+	t.Parallel()
+	problem := errors.New("problem")
+	nothing := func(context.Context, connector.Event) error { return nil }
+	l, _ := start(func(s *fakeSite) { s.link = problem })
+	if err := l.Run(t.Context(), nothing); !errors.Is(err, problem) || errors.Is(err, connector.ErrLogin) {
+		t.Errorf("no connection = %v", err)
+	}
+	l, _ = start(func(s *fakeSite) { s.err = problem })
+	if err := l.Run(t.Context(), nothing); !errors.Is(err, problem) {
+		t.Errorf("no chats = %v", err)
+	}
+	l, s := start(nil)
+	if err := l.Run(t.Context(), func(ctx context.Context, _ connector.Event) error {
+		go s.handlers.BadCredentials(ctx, problem)
+		return nil
+	}); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("a closed session = %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	l, s = start(nil)
+	if _, err := l.OpenDirect(ctx, "ALICE"); !errors.Is(err, context.Canceled) {
+		t.Errorf("no list = %v", err)
+	}
+	close(l.ready)
+	if _, err := l.OpenDirect(t.Context(), "BOB"); err == nil || !strings.Contains(err.Error(), "on LinkedIn first") {
+		t.Errorf("no chat = %v", err)
+	}
+	for _, f := range []connector.File{{MediaType: "image/png"}, {MediaType: "audio/mp4", Voice: true}, {MediaType: "audio/ogg", Voice: true}} {
+		if _, err := l.Send(t.Context(), connector.Outgoing{ConversationID: "c", Files: []connector.File{f}}); err != nil {
+			t.Error(err)
+		}
+	}
+	if fmt.Sprint(s.kinds) != "[MESSAGING_PHOTO_ATTACHMENT VOICE_MESSAGE MESSAGING_FILE_ATTACHMENT]" || s.state != "" {
+		t.Errorf("kinds = %v, state %q", s.kinds, s.state)
+	}
+	s.lost = true
+	if _, err := l.Send(t.Context(), connector.Outgoing{ConversationID: "c"}); err == nil || !strings.Contains(err.Error(), "look at LinkedIn") {
+		t.Errorf("no ID = %v", err)
+	}
+	if err := l.React(t.Context(), connector.Reaction{Remove: true}); err != nil {
+		t.Error(err)
+	}
+	s.err = problem
+	for name, err := range map[string]error{
+		"send": second(l.Send(t.Context(), connector.Outgoing{})), "file": second(l.Send(t.Context(), connector.Outgoing{Files: []connector.File{{}}})), "read": l.MarkRead(t.Context(), "c", ""),
+	} {
+		if !errors.Is(err, problem) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	for _, address := range []string{"http://x/f1", "file:///etc/passwd", "https://x/none", "%"} {
+		if _, err := l.Download(t.Context(), address); err == nil {
+			t.Errorf("%s works", address)
+		}
+	}
+	if _, err := (&limited{left: 1}).Write([]byte("ab")); err == nil {
+		t.Error("a large file works")
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
+func TestLogin(t *testing.T) {
+	t.Parallel()
+	if (driver{}).Network() != "linkedin" || (driver{}).Form().Action != "" {
+		t.Error("driver")
+	}
+	for _, fields := range []map[string]string{{}, {"li_at": "a"}, {"li_at": "a; b=c", "jsessionid": "x"}} {
+		if _, err := (driver{}).Start(t.Context(), fields); err == nil {
+			t.Errorf("%v works", fields)
+		}
+	}
+	jar, err := cookies(map[string]string{"li_at": " AQE ", "jsessionid": `"ajax:123"`})
+	if err != nil || jar.GetCookie("li_at") != "AQE" || jar.GetCookie("JSESSIONID") != "ajax:123" {
+		t.Fatalf("cookies = %v", err)
+	}
+	_, s := start(nil)
+	step, err := connect(t.Context(), jar, s)
+	if err != nil || step.Address != "Ada Byron" {
+		t.Fatalf("step = %+v, %v", step, err)
+	}
+	s.lost = true
+	if _, err := connect(t.Context(), jar, s); err == nil {
+		t.Error("a login without a person works")
+	}
+	s.err = errors.New("401")
+	if _, err := connect(t.Context(), jar, s); err == nil {
+		t.Error("wrong cookies work")
+	}
+
+	saved := 0
+	c, err := driver{}.Open(step.Login, func(json.RawMessage) error { saved++; return nil })
+	if err != nil || c.Network() != "linkedin" {
+		t.Fatal(err)
+	}
+	l := c.(*linkedIn)
+	if err := l.save(); err != nil || saved != 0 {
+		t.Errorf("save = %v, %d times without a change", err, saved)
+	}
+	for _, wrong := range []string{"[", "{}"} {
+		if _, err := (driver{}).Open(json.RawMessage(wrong), nil); err == nil {
+			t.Errorf("%s opens", wrong)
+		}
+	}
+}

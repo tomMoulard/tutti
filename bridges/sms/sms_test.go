@@ -1,0 +1,472 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"go.mau.fi/mautrix-gmessages/pkg/libgm"
+	"go.mau.fi/mautrix-gmessages/pkg/libgm/events"
+	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+)
+
+// fakePhone is a phone that shows each message that it sends.
+type fakePhone struct {
+	mu        sync.Mutex
+	handler   libgm.EventHandler
+	n         int
+	chats     map[string]*gmproto.Conversation
+	messages  map[string]*gmproto.Message
+	files     map[string][]byte
+	history   []*gmproto.Message
+	status    gmproto.MessageStatusType // Of the next message. 0 means that it leaves.
+	answer    gmproto.SendMessageResponse_Status
+	refuse    bool
+	read      string
+	err, link error
+}
+
+func newPhone() *fakePhone {
+	return &fakePhone{
+		chats: map[string]*gmproto.Conversation{"g": groupChat()}, messages: map[string]*gmproto.Message{}, files: map[string][]byte{},
+		answer: gmproto.SendMessageResponse_SUCCESS,
+	}
+}
+
+func person(id, number, name string, me bool) *gmproto.Participant {
+	return &gmproto.Participant{ID: &gmproto.SmallInfo{Number: number, ParticipantID: id}, FullName: name, IsMe: me}
+}
+
+func groupChat() *gmproto.Conversation {
+	return &gmproto.Conversation{ConversationID: "g", IsGroupChat: true, Participants: []*gmproto.Participant{
+		person("1", "+33700000000", "Me", true), person("2", "+33600000001", "Alice", false), person("3", "36000", "", false),
+	}}
+}
+
+func (p *fakePhone) SetEventHandler(h libgm.EventHandler) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.handler = h
+}
+func (p *fakePhone) Connect(context.Context) error { return p.link }
+func (*fakePhone) Disconnect()                     {}
+
+func (p *fakePhone) fail(err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.err = err
+}
+
+func (p *fakePhone) problem() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.err
+}
+
+func (p *fakePhone) emit(e any) {
+	for range 1000 { // Run sets the handler, maybe after the first request.
+		p.mu.Lock()
+		h := p.handler
+		p.mu.Unlock()
+		if h != nil {
+			h(e)
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (p *fakePhone) ListConversations(context.Context, *gmproto.ListConversationsRequest) (*gmproto.ListConversationsResponse, error) {
+	if err := p.problem(); err != nil {
+		return nil, err
+	}
+	if p.history == nil {
+		return &gmproto.ListConversationsResponse{}, nil
+	}
+	now, before := groupChat(), groupChat()
+	now.Unread, now.LastMessageTimestamp = true, time.Now().UnixMicro()
+	before.ConversationID = "old"
+	return &gmproto.ListConversationsResponse{Conversations: []*gmproto.Conversation{now, before}}, nil
+}
+
+func (p *fakePhone) GetConversation(_ context.Context, id string) (*gmproto.Conversation, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.chats[id], p.err
+}
+
+func (p *fakePhone) GetOrCreateConversation(_ context.Context, r *gmproto.GetOrCreateConversationRequest) (*gmproto.GetOrCreateConversationResponse, error) {
+	if err := p.problem(); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(r.GetNumbers()) > 1 && !r.GetCreateRCSGroup() {
+		return &gmproto.GetOrCreateConversationResponse{Status: gmproto.GetOrCreateConversationResponse_CREATE_RCS}, nil
+	}
+	number := r.GetNumbers()[0].GetNumber()
+	if number == "nobody" {
+		return &gmproto.GetOrCreateConversationResponse{}, nil
+	}
+	c := &gmproto.Conversation{ConversationID: "c" + number, Name: r.GetRCSGroupName(), IsGroupChat: r.GetCreateRCSGroup(), Participants: []*gmproto.Participant{
+		person("1", "+33700000000", "Me", true), person("2", number, "Alice", false),
+	}}
+	p.chats[c.GetConversationID()] = c
+	return &gmproto.GetOrCreateConversationResponse{Conversation: c, Status: gmproto.GetOrCreateConversationResponse_SUCCESS}, nil
+}
+
+func (p *fakePhone) FetchMessages(context.Context, string, int64, *gmproto.Cursor) (*gmproto.ListMessagesResponse, error) {
+	return &gmproto.ListMessagesResponse{Messages: p.history}, nil
+}
+
+func (p *fakePhone) SendMessage(_ context.Context, r *gmproto.SendMessageRequest) (*gmproto.SendMessageResponse, error) {
+	if err := p.problem(); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	p.n++
+	m := &gmproto.Message{
+		MessageID: fmt.Sprint("m", p.n), TmpID: r.GetTmpID(), ConversationID: r.GetConversationID(), ParticipantID: "1", Timestamp: time.Now().UnixMicro(),
+		MessageInfo: r.GetMessagePayload().GetMessageInfo(), MessageStatus: status(gmproto.MessageStatusType_OUTGOING_SENDING),
+	}
+	p.messages[m.GetMessageID()] = m
+	end := *status(gmproto.MessageStatusType_OUTGOING_COMPLETE)
+	if p.status != 0 {
+		end.Status = p.status
+	}
+	answer := p.answer
+	p.mu.Unlock()
+	if answer == gmproto.SendMessageResponse_SUCCESS {
+		go func() {
+			p.emit(&libgm.WrappedMessage{Message: m})
+			p.emit(&libgm.WrappedMessage{Message: &gmproto.Message{
+				MessageID: m.MessageID, TmpID: m.TmpID, ConversationID: m.ConversationID, ParticipantID: "1", Timestamp: m.Timestamp, MessageInfo: m.MessageInfo, MessageStatus: &end,
+			}})
+		}()
+	}
+	return &gmproto.SendMessageResponse{Status: answer}, nil
+}
+
+func (p *fakePhone) SendReaction(_ context.Context, r *gmproto.SendReactionRequest) (*gmproto.SendReactionResponse, error) {
+	if p.refuse {
+		return &gmproto.SendReactionResponse{}, nil
+	}
+	p.mu.Lock()
+	m := p.messages[r.GetMessageID()]
+	p.mu.Unlock()
+	changed := &gmproto.Message{
+		MessageID: m.MessageID, ConversationID: m.ConversationID, ParticipantID: "1", Timestamp: m.Timestamp, MessageInfo: m.MessageInfo,
+		MessageStatus: status(gmproto.MessageStatusType_OUTGOING_COMPLETE),
+	}
+	if r.GetAction() == gmproto.SendReactionRequest_ADD {
+		changed.Reactions = []*gmproto.ReactionEntry{{Data: r.GetReactionData(), ParticipantIDs: []string{"1"}}}
+	}
+	go p.emit(&libgm.WrappedMessage{Message: changed})
+	return &gmproto.SendReactionResponse{Success: true}, nil
+}
+
+func (p *fakePhone) MarkRead(_ context.Context, chat, message string) error {
+	p.read = chat + " " + message
+	return nil
+}
+func (*fakePhone) SetTyping(context.Context, string, bool, *gmproto.SIMPayload) error { return nil }
+
+func (p *fakePhone) UploadMedia(_ context.Context, data []byte, name, mediaType string) (*gmproto.MediaContent, error) {
+	if err := p.problem(); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.files[name] = data
+	return &gmproto.MediaContent{MediaID: name, MediaName: name, MimeType: mediaType, Size: int64(len(data)), DecryptionKey: []byte("key")}, nil
+}
+
+func (p *fakePhone) DownloadMedia(_ context.Context, id string, key []byte) (io.ReadCloser, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if string(key) != "key" {
+		return nil, errors.New("a wrong key")
+	}
+	return io.NopCloser(bytes.NewReader(p.files[id])), nil
+}
+
+func status(s gmproto.MessageStatusType) *gmproto.MessageStatus {
+	return &gmproto.MessageStatus{Status: s}
+}
+
+func words(s string) []*gmproto.MessageInfo {
+	return []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: s}}}}
+}
+
+func incoming(id, body string) *gmproto.Message {
+	return &gmproto.Message{
+		MessageID: id, ConversationID: "g", ParticipantID: "2", Timestamp: time.Now().UnixMicro(), MessageInfo: words(body), MessageStatus: status(gmproto.MessageStatusType_INCOMING_COMPLETE),
+	}
+}
+
+func TestContract(t *testing.T) {
+	t.Parallel()
+	contracttest.Run(t, newConnector(newPhone()), "+33600000001")
+}
+
+// get is the events of one change, in text.
+func get(t *testing.T, s *sms, raw any) string {
+	t.Helper()
+	if m, ok := raw.(*gmproto.Message); ok {
+		raw = &libgm.WrappedMessage{Message: m}
+	}
+	who := func(c *connector.Contact) string {
+		if c == nil {
+			return "me"
+		}
+		return c.Name
+	}
+	var out []string
+	for _, e := range s.translate(t.Context(), raw) {
+		switch e := e.(type) {
+		case connector.MessageReceived:
+			out = append(out, fmt.Sprintf("%s in %s: %s, %d files, answer to %q", who(e.Sender), e.Conversation.Title, e.Body, len(e.Files), e.ReplyTo))
+		case connector.ReactionChanged:
+			out = append(out, fmt.Sprint(who(e.From), " ", e.Emoji, " ", !e.Removed))
+		case connector.MessagesRead:
+			out = append(out, fmt.Sprint("read ", e.ExternalID, " ", e.ByOwner))
+		case connector.MessageDeleted:
+			out = append(out, "deleted "+e.ExternalID)
+		case connector.Typing:
+			out = append(out, e.From.Name+" types")
+		}
+	}
+	return strings.Join(out, " | ")
+}
+
+func TestEvents(t *testing.T) {
+	t.Parallel()
+	s := newConnector(newPhone())
+	like := func(m *gmproto.Message, who ...string) *gmproto.Message {
+		m.Reactions = []*gmproto.ReactionEntry{{Data: gmproto.MakeReactionData("👍"), ParticipantIDs: who}, {Data: &gmproto.ReactionData{}}}
+		return m
+	}
+	with := func(m *gmproto.Message, change func(m *gmproto.Message)) *gmproto.Message { change(m); return m }
+	state := func(id string, to gmproto.MessageStatusType) *gmproto.Message {
+		return with(incoming(id, "x"), func(m *gmproto.Message) { m.MessageStatus = status(to) })
+	}
+	media := func(id string, to gmproto.MessageStatusType, f *gmproto.MediaContent) *gmproto.Message {
+		return with(state(id, to), func(m *gmproto.Message) {
+			m.MessageInfo = []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MediaContent{MediaContent: f}}}
+		})
+	}
+	chat := func(unread bool) *gmproto.Conversation {
+		c := groupChat()
+		c.Unread, c.LatestMessageID = unread, "a"
+		return c
+	}
+	subject := "Hello"
+	for i, tt := range []struct {
+		raw  any
+		want string
+	}{
+		{with(incoming("a", "hi"), func(m *gmproto.Message) { m.ReplyMessage = &gmproto.ReplyMessage{MessageID: "q"} }), `Alice in SMS group: hi, 0 files, answer to "q"`},
+		{incoming("a", "hi"), ""},
+		{like(incoming("a", "hi"), "2", "1", "9"), "Alice 👍 true | me 👍 true"},
+		{like(incoming("a", "hi"), "2"), "me 👍 false"},
+		{with(incoming("b", ""), func(m *gmproto.Message) { m.Subject, m.ParticipantID = &subject, "3" }), `36000 in SMS group: Hello, 0 files, answer to ""`},
+		{incoming("c", ""), `Alice in SMS group: [This message is only on the phone], 0 files, answer to ""`},
+		// The phone downloads the picture, so the first event has no file.
+		{media("d", gmproto.MessageStatusType_INCOMING_AUTO_DOWNLOADING, &gmproto.MediaContent{}), ""},
+		{media("d", gmproto.MessageStatusType_INCOMING_COMPLETE, &gmproto.MediaContent{MediaID: "f", MimeType: "image/png"}), `Alice in SMS group: , 1 files, answer to ""`},
+		{media("e", gmproto.MessageStatusType_INCOMING_DOWNLOAD_FAILED, &gmproto.MediaContent{}), `Alice in SMS group: [A file that is only on the phone], 0 files, answer to ""`},
+		{state("a", gmproto.MessageStatusType_MESSAGE_DELETED), "deleted a"},
+		{state("a", gmproto.MessageStatusType_MESSAGE_DELETED), ""},
+		{state("none", gmproto.MessageStatusType_MESSAGE_DELETED), ""},
+		{state("f", gmproto.MessageStatusType_TOMBSTONE_PARTICIPANT_JOINED), ""},
+		// A message that the owner wrote on the phone.
+		{state("g", gmproto.MessageStatusType_OUTGOING_SENDING), ""},
+		{state("g", gmproto.MessageStatusType_OUTGOING_FAILED_GENERIC), ""},
+		{state("g", gmproto.MessageStatusType_OUTGOING_DELIVERED), `me in SMS group: x, 0 files, answer to ""`},
+		{state("g", gmproto.MessageStatusType_OUTGOING_DISPLAYED), "read g false"},
+		{state("g", gmproto.MessageStatusType_OUTGOING_DISPLAYED), ""},
+		{with(incoming("h", "x"), func(m *gmproto.Message) { m.ParticipantID = "9" }), ""},
+		{with(incoming("i", "x"), func(m *gmproto.Message) { m.ConversationID = "none" }), ""},
+		{chat(true), ""},
+		{chat(false), "read a true"},
+		{chat(false), ""},
+		{&gmproto.TypingData{ConversationID: "g", Type: gmproto.TypingTypes_STARTED_TYPING, User: &gmproto.User{Number: "+33600000001"}}, "Alice types"},
+		{&gmproto.TypingData{ConversationID: "g", Type: gmproto.TypingTypes_STARTED_TYPING}, ""},
+		{&gmproto.TypingData{ConversationID: "none", Type: gmproto.TypingTypes_STARTED_TYPING}, ""},
+		{&gmproto.TypingData{ConversationID: "g"}, ""},
+	} {
+		if got := get(t, s, tt.raw); got != tt.want {
+			t.Errorf("%d = %q, want %q", i, got, tt.want)
+		}
+	}
+}
+
+func TestHistory(t *testing.T) {
+	t.Parallel()
+	p := newPhone()
+	for i, age := range []time.Duration{time.Minute, time.Hour, 60 * 24 * time.Hour} {
+		m := incoming(fmt.Sprint(i), "x")
+		m.Timestamp = time.Now().Add(-age).UnixMicro()
+		p.history = append(p.history, m)
+	}
+	s := newConnector(p)
+	saved := 0
+	s.save = func() error { saved++; return errors.New("no disk") }
+	var got []string
+	err := s.Run(t.Context(), func(_ context.Context, e connector.Event) error {
+		if m, ok := e.(connector.MessageReceived); ok {
+			if got = append(got, fmt.Sprint(m.ExternalID, " ", m.Seen)); len(got) == 2 {
+				go p.emit(&events.AuthTokenRefreshed{})
+			}
+		}
+		return nil
+	})
+	if strings.Join(got, "|") != "1 true|0 false" || saved != 1 || err == nil || err.Error() != "no disk" {
+		t.Errorf("history = %q, saved %d times, %v", got, saved, err)
+	}
+}
+
+func TestSendProblems(t *testing.T) { //nolint:paralleltest // It changes sendWait.
+	old := sendWait
+	sendWait = 50 * time.Millisecond
+	defer func() { sendWait = old }()
+	p := newPhone()
+	s := newConnector(p)
+	go func() { _ = s.Run(t.Context(), func(context.Context, connector.Event) error { return nil }) }()
+	send := func(files ...connector.File) string {
+		_, err := s.Send(t.Context(), connector.Outgoing{ConversationID: "g", Body: "x", Files: files})
+		return fmt.Sprint(err)
+	}
+	p.emit(nil) // It waits for Run.
+	p.status = gmproto.MessageStatusType_OUTGOING_FAILED_GENERIC
+	if err := send(); !strings.Contains(err, "did not send the message: OUTGOING_FAILED_GENERIC") {
+		t.Errorf("failure = %s", err)
+	}
+	p.status = gmproto.MessageStatusType_OUTGOING_SENDING
+	if err := send(); !strings.Contains(err, "look at the phone") {
+		t.Errorf("no answer = %s", err)
+	}
+	p.answer = gmproto.SendMessageResponse_FAILURE_4
+	if err := send(); !strings.Contains(err, "FAILURE_4") {
+		t.Errorf("refused = %s", err)
+	}
+	p.refuse = true
+	if err := s.React(t.Context(), connector.Reaction{ConversationID: "g", ExternalID: "m1", Remove: true}); err == nil {
+		t.Error("a refused reaction works")
+	}
+	if err := s.MarkRead(t.Context(), "g", "m1"); err != nil || p.read != "g m1" {
+		t.Errorf("read = %q, %v", p.read, err)
+	}
+	p.fail(errors.New("offline"))
+	for name, err := range map[string]error{
+		"text": errors.New(send()), "file": errors.New(send(connector.File{Name: "a"})),
+		"unknown chat": s.Typing(t.Context(), "none"), "unknown chat 2": s.React(t.Context(), connector.Reaction{ConversationID: "none"}),
+		"unknown chat 3": second(s.Send(t.Context(), connector.Outgoing{ConversationID: "none"})), "new chat": second(s.OpenDirect(t.Context(), "+1")),
+	} {
+		if err == nil || err.Error() != "offline" {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	p.fail(nil)
+	for name, err := range map[string]error{
+		"nobody": second(s.OpenDirect(t.Context(), "nobody")), "unknown": s.Typing(t.Context(), "none"),
+		"file": second(s.Download(t.Context(), "a %")), "file 2": second(s.Download(t.Context(), "a")),
+	} {
+		if err == nil {
+			t.Errorf("%s works", name)
+		}
+	}
+	if id, err := s.CreateGroup(t.Context(), "Climbing", []string{"+1", "+2"}); err != nil || s.chats[id].GetName() != "Climbing" {
+		t.Errorf("group = %q, %v", id, err)
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
+func TestEnds(t *testing.T) {
+	t.Parallel()
+	other := errors.New("other")
+	for i, tt := range []struct {
+		raw   any
+		link  error
+		login bool
+	}{
+		{&gmproto.RevokePairData{}, nil, true},
+		{&events.GaiaLoggedOut{}, nil, true},
+		{&events.ListenFatalError{Error: events.ErrInvalidCredentials}, nil, true},
+		{&events.ListenFatalError{Error: other}, nil, false},
+		{&events.PingFailed{Error: events.ErrRequestedEntityNotFound}, nil, true},
+		{nil, events.ErrInvalidCredentials, true},
+		{nil, other, false},
+	} {
+		p := newPhone()
+		p.link = tt.link
+		err := newConnector(p).Run(t.Context(), func(context.Context, connector.Event) error {
+			go func() {
+				p.emit(&events.PingFailed{Error: other}) // One failure is not the end.
+				p.emit(tt.raw)
+			}()
+			return nil
+		})
+		if err == nil || errors.Is(err, connector.ErrLogin) != tt.login {
+			t.Errorf("%d = %v", i, err)
+		}
+	}
+	p := newPhone()
+	p.err = other
+	if err := newConnector(p).Run(t.Context(), func(context.Context, connector.Event) error { return nil }); !errors.Is(err, other) {
+		t.Errorf("no history = %v", err)
+	}
+}
+
+func TestPair(t *testing.T) {
+	t.Parallel()
+	var shown []string
+	show := func(s connector.Step) { shown = append(shown, s.Text) }
+	paired := make(chan *gmproto.PairedData, 1)
+	refresh := func() (string, error) { paired <- nil; return "second", nil }
+	if err := pair(t.Context(), "first", refresh, time.Millisecond, paired, show); err != nil || strings.Join(shown, " ") != "first second" {
+		t.Errorf("pair = %v, %q", err, shown)
+	}
+	next := func() (string, error) { return "x", nil }
+	if err := pair(t.Context(), "x", next, 0, nil, show); err == nil || !strings.Contains(err.Error(), "no phone") {
+		t.Errorf("nobody scans = %v", err)
+	}
+	if err := pair(t.Context(), "x", func() (string, error) { return "", errors.New("offline") }, 0, nil, show); err == nil {
+		t.Error("no code")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := pair(ctx, "x", next, time.Hour, nil, show); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancel = %v", err)
+	}
+}
+
+func TestOpen(t *testing.T) {
+	t.Parallel()
+	text, err := json.Marshal(libgm.NewAuthData())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved json.RawMessage
+	c, err := driver{}.Open(text, func(m json.RawMessage) error { saved = m; return nil })
+	if err != nil || c.Network() != "sms" || (driver{}).Network() != "sms" || (driver{}).Form().Action != "" {
+		t.Fatalf("connector = %v, %v", c, err)
+	}
+	if err := c.(*sms).save(); err != nil || !bytes.Equal(saved, text) {
+		t.Errorf("save = %v", err)
+	}
+	if _, err := (driver{}).Open(json.RawMessage("["), nil); err == nil {
+		t.Error("a wrong login opens")
+	}
+}
