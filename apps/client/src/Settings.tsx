@@ -10,7 +10,7 @@ import { Calendars } from "./Calendars";
 import { ChatOptionsSheet } from "./ChatOptions";
 import {
   AssistantSettingsSchema,
-  type Background,
+  BackgroundSchema,
   ChangeKind,
   type Chat,
   ChatAction,
@@ -564,7 +564,7 @@ function Look(props: { settings: Settings; set: Set }) {
           <FontRow value={s.font} onChange={(font) => set({ font })} />
           <BackgroundRow
             value={s.background}
-            onChange={(background) => set({ background: background as Background })}
+            onChange={(background) => set({ background: background && create(BackgroundSchema, background) })}
           />
         </Card>
       </Section>

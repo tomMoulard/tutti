@@ -2,9 +2,10 @@ import { create } from "@bufbuild/protobuf";
 import { createContext, createElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, View } from "react-native";
 import { useAction } from "./api";
-import { canPickFiles, isPicture, pickFiles, uploadFile, useFileUrl } from "./files";
+import { canPickFiles, pickFiles } from "./files";
 import { fontOptions, useFont } from "./fonts";
 import { type Background, type ChatOptions, type Colors, ColorsSchema, Font } from "./gen/tutti/v1/tutti_pb";
+import { savePicture, usePicture } from "./pictures";
 import { PrefsContext } from "./prefs";
 import { contrastOf, ThemeContext, useTheme } from "./theme";
 import {
@@ -21,7 +22,7 @@ import {
   T,
 } from "./ui";
 
-type Picture = Pick<Background, "fileId" | "fade">;
+type Picture = Pick<Background, "pictureId" | "fade">;
 
 const BackgroundContext = createContext<Picture | undefined>(undefined);
 
@@ -43,7 +44,7 @@ export function ChatLook(props: { options?: ChatOptions; children: ReactNode }) 
 /** The messages, on the background of the chat. */
 export function Backdrop(props: { children: ReactNode }) {
   const picture = useContext(BackgroundContext);
-  return picture?.fileId ? (
+  return picture?.pictureId ? (
     <OnPicture picture={picture}>{props.children}</OnPicture>
   ) : (
     <View style={{ flex: 1 }}>{props.children}</View>
@@ -54,7 +55,7 @@ const cover = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as 
 
 function OnPicture(props: { picture: Picture; children: ReactNode }) {
   const t = useTheme();
-  const { url } = useFileUrl(props.picture.fileId);
+  const { url } = usePicture(props.picture.pictureId);
   return (
     <View style={{ flex: 1 }}>
       {url && (
@@ -105,32 +106,36 @@ export function BackgroundRow(props: {
   const { value, onChange } = props;
   const app = useContext(PrefsContext).background;
   const { run, error, busy } = useAction();
+  const { missing } = usePicture(value?.pictureId ?? "");
   const choose = () =>
     pickFiles((list) => {
       const file = list?.[0];
       if (!file) return;
       void run(async () => {
-        if (!isPicture(file.type)) throw new Error("Select a PNG, JPEG, GIF, WebP, or AVIF picture.");
-        onChange({ fileId: await uploadFile(file), fade: value?.fade || 50 });
+        onChange({ pictureId: await savePicture(file), fade: value?.fade || 50 });
       });
     }, "image/png,image/jpeg,image/gif,image/webp,image/avif");
   return (
     <View>
       <OptionRow
         title="Background picture"
-        subtitle={props.chat ? "Only you see it" : "In each chat without its own picture"}
+        subtitle={
+          missing
+            ? "The picture is on your other device. It comes here when Tutti is open on both."
+            : `${props.chat ? "Only for this chat" : "In each chat without its own picture"}. It stays on your devices.`
+        }
       >
         <Row>
-          {value?.fileId ? <Thumb id={value.fileId} /> : null}
+          {value?.pictureId ? <Thumb id={value.pictureId} /> : null}
           {canPickFiles && (
             <Button
-              label={busy ? "Please wait" : value?.fileId ? "Change" : "Select a picture"}
+              label={busy ? "Please wait" : value?.pictureId ? "Change" : "Select a picture"}
               hint="Select a background picture"
               disabled={busy}
               onPress={choose}
             />
           )}
-          {value?.fileId ? (
+          {value?.pictureId ? (
             <Button
               kind="quiet"
               label="Remove"
@@ -139,18 +144,18 @@ export function BackgroundRow(props: {
             />
           ) : (
             props.chat &&
-            app?.fileId && (
+            app?.pictureId && (
               // An empty picture hides the one of the app.
               <Button
                 kind="quiet"
                 label={value ? "Use the one of the app" : "No picture here"}
-                onPress={() => onChange(value ? undefined : { fileId: "", fade: 0 })}
+                onPress={() => onChange(value ? undefined : { pictureId: "", fade: 0 })}
               />
             )
           )}
         </Row>
       </OptionRow>
-      {value?.fileId ? (
+      {value?.pictureId ? (
         <OptionRow title="Strength of the picture">
           <Segments value={value.fade} onChange={(fade) => onChange({ ...value, fade })} options={fades} />
         </OptionRow>
@@ -166,7 +171,7 @@ export function BackgroundRow(props: {
 
 function Thumb(props: { id: string }) {
   const t = useTheme();
-  const { url } = useFileUrl(props.id);
+  const { url } = usePicture(props.id);
   return (
     <View style={{ width: 52, height: 40, borderRadius: 10, overflow: "hidden", backgroundColor: t.tile }}>
       {url && <Image source={{ uri: url }} resizeMode="cover" style={{ width: "100%", height: "100%" }} />}

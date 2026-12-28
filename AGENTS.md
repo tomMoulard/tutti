@@ -27,11 +27,11 @@ You need Go, Node, pnpm, and Docker. The other tools are pinned in `tools/`.
 | `internal/core/` | The product rules. Pure functions, no I/O. |
 | `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP, `telegram/` is the user API of Telegram. |
 | `internal/store/` | The migrations, the queries, and the generated `db/` package. |
-| `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, export, workflows, assistant, lock. |
+| `internal/hub/` | The server: events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, pictures between devices (`pictures.go`), export, workflows, assistant, lock. |
 | `internal/hubtest/` | Starts a complete hub for a Go test. |
 | `internal/webpage/`, `internal/calendar/` | Read a web page for a link preview, and an iCal calendar. `webpage` refuses the private addresses of the network. |
 | `cmd/hub/`, `cmd/tutti/` | The server and the command line client. |
-| `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `fonts.ts` the fonts, `look.tsx` the background and the options of the look, `icons.tsx` the icons. |
+| `apps/client/` | The Expo client. `src/gen/` is generated. `ui.tsx` holds the controls, `theme.ts` the colors, `fonts.ts` the fonts, `look.tsx` the background and the options of the look, `pictures.ts` the pictures that stay on the device, `icons.tsx` the icons. |
 | `internal/contacts/`, `apps/contacts-mac/` | Reads the contacts of a Mac, for better merge suggestions. |
 | `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. |
 | `docs/` | The decisions, the settings list, and the steps that need a human. |

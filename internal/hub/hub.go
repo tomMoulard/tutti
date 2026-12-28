@@ -55,6 +55,7 @@ type Hub struct {
 	secrets   *secret.Box
 	contacts  contacts.Reader
 	bus       bus
+	pictures  pictures
 	locks     locks
 
 	// contactsMu allows one question to the user at a time.

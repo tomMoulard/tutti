@@ -64,6 +64,12 @@ func (h *Hub) Subscribe(ctx context.Context, _ *tuttiv1.SubscribeRequest, stream
 	if err := stream.Send(&tuttiv1.SubscribeResponse{Kind: tuttiv1.ChangeKind_CHANGE_KIND_READY}); err != nil {
 		return err
 	}
+	// This device can have a picture that a different device waits for.
+	for _, id := range h.pictures.wanted() {
+		if err := stream.Send(&tuttiv1.SubscribeResponse{PictureWanted: id}); err != nil {
+			return err
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():

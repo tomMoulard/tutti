@@ -270,6 +270,11 @@ const (
 	TuttiServiceLockProcedure = "/tutti.v1.TuttiService/Lock"
 	// TuttiServiceSubscribeProcedure is the fully-qualified name of the TuttiService's Subscribe RPC.
 	TuttiServiceSubscribeProcedure = "/tutti.v1.TuttiService/Subscribe"
+	// TuttiServiceGetPictureProcedure is the fully-qualified name of the TuttiService's GetPicture RPC.
+	TuttiServiceGetPictureProcedure = "/tutti.v1.TuttiService/GetPicture"
+	// TuttiServiceGivePictureProcedure is the fully-qualified name of the TuttiService's GivePicture
+	// RPC.
+	TuttiServiceGivePictureProcedure = "/tutti.v1.TuttiService/GivePicture"
 )
 
 // TuttiServiceClient is a client for the tutti.v1.TuttiService service.
@@ -403,6 +408,11 @@ type TuttiServiceClient interface {
 	// Subscribe tells the client what to load again. The first event is always
 	// CHANGE_KIND_READY. After a disconnect, the client loads everything again.
 	Subscribe(context.Context, *v1.SubscribeRequest) (*connect.ServerStreamForClient[v1.SubscribeResponse], error)
+	// Asks the other devices for a picture, and waits some seconds for one. The
+	// hub passes the picture on and does not store it.
+	GetPicture(context.Context, *v1.GetPictureRequest) (*v1.GetPictureResponse, error)
+	// Answers a picture_wanted event.
+	GivePicture(context.Context, *v1.GivePictureRequest) (*v1.GivePictureResponse, error)
 }
 
 // NewTuttiServiceClient constructs a client for the tutti.v1.TuttiService service. By default, it
@@ -938,6 +948,18 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("Subscribe")),
 			connect.WithClientOptions(opts...),
 		),
+		getPicture: connect.NewClient[v1.GetPictureRequest, v1.GetPictureResponse](
+			httpClient,
+			baseURL+TuttiServiceGetPictureProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetPicture")),
+			connect.WithClientOptions(opts...),
+		),
+		givePicture: connect.NewClient[v1.GivePictureRequest, v1.GivePictureResponse](
+			httpClient,
+			baseURL+TuttiServiceGivePictureProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GivePicture")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -1030,6 +1052,8 @@ type tuttiServiceClient struct {
 	unlock                 *connect.Client[v1.UnlockRequest, v1.UnlockResponse]
 	lock                   *connect.Client[v1.LockRequest, v1.LockResponse]
 	subscribe              *connect.Client[v1.SubscribeRequest, v1.SubscribeResponse]
+	getPicture             *connect.Client[v1.GetPictureRequest, v1.GetPictureResponse]
+	givePicture            *connect.Client[v1.GivePictureRequest, v1.GivePictureResponse]
 }
 
 // ListNetworks calls tutti.v1.TuttiService.ListNetworks.
@@ -1811,6 +1835,24 @@ func (c *tuttiServiceClient) Subscribe(ctx context.Context, req *v1.SubscribeReq
 	return c.subscribe.CallServerStream(ctx, connect.NewRequest(req))
 }
 
+// GetPicture calls tutti.v1.TuttiService.GetPicture.
+func (c *tuttiServiceClient) GetPicture(ctx context.Context, req *v1.GetPictureRequest) (*v1.GetPictureResponse, error) {
+	response, err := c.getPicture.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GivePicture calls tutti.v1.TuttiService.GivePicture.
+func (c *tuttiServiceClient) GivePicture(ctx context.Context, req *v1.GivePictureRequest) (*v1.GivePictureResponse, error) {
+	response, err := c.givePicture.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // TuttiServiceHandler is an implementation of the tutti.v1.TuttiService service.
 type TuttiServiceHandler interface {
 	ListNetworks(context.Context, *v1.ListNetworksRequest) (*v1.ListNetworksResponse, error)
@@ -1942,6 +1984,11 @@ type TuttiServiceHandler interface {
 	// Subscribe tells the client what to load again. The first event is always
 	// CHANGE_KIND_READY. After a disconnect, the client loads everything again.
 	Subscribe(context.Context, *v1.SubscribeRequest, *connect.ServerStream[v1.SubscribeResponse]) error
+	// Asks the other devices for a picture, and waits some seconds for one. The
+	// hub passes the picture on and does not store it.
+	GetPicture(context.Context, *v1.GetPictureRequest) (*v1.GetPictureResponse, error)
+	// Answers a picture_wanted event.
+	GivePicture(context.Context, *v1.GivePictureRequest) (*v1.GivePictureResponse, error)
 }
 
 // NewTuttiServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -2473,6 +2520,18 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("Subscribe")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceGetPictureHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetPictureProcedure,
+		svc.GetPicture,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetPicture")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceGivePictureHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGivePictureProcedure,
+		svc.GivePicture,
+		connect.WithSchema(tuttiServiceMethods.ByName("GivePicture")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/tutti.v1.TuttiService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case TuttiServiceListNetworksProcedure:
@@ -2649,6 +2708,10 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceLockHandler.ServeHTTP(w, r)
 		case TuttiServiceSubscribeProcedure:
 			tuttiServiceSubscribeHandler.ServeHTTP(w, r)
+		case TuttiServiceGetPictureProcedure:
+			tuttiServiceGetPictureHandler.ServeHTTP(w, r)
+		case TuttiServiceGivePictureProcedure:
+			tuttiServiceGivePictureHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -3004,4 +3067,12 @@ func (UnimplementedTuttiServiceHandler) Lock(context.Context, *v1.LockRequest) (
 
 func (UnimplementedTuttiServiceHandler) Subscribe(context.Context, *v1.SubscribeRequest, *connect.ServerStream[v1.SubscribeResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.Subscribe is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetPicture(context.Context, *v1.GetPictureRequest) (*v1.GetPictureResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetPicture is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GivePicture(context.Context, *v1.GivePictureRequest) (*v1.GivePictureResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GivePicture is not implemented"))
 }

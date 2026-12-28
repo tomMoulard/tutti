@@ -673,23 +673,21 @@ func TestLook(t *testing.T) {
 	ctx := t.Context()
 	receive(t, e, carol("c"))
 	person := personOf(t, e, "Carol")
-	picture, _ := upload(t, e, "sea.png", "picture")
-	text, _ := upload(t, e, "plan.pdf", "text")
+	picture := strings.Repeat("0a", 16)
 	options := func(o *v1.ChatOptions) error {
 		_, err := e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: o})
 		return err
 	}
-	if err := options(&v1.ChatOptions{Font: v1.Font_FONT_SERIF, Background: &v1.Background{FileId: picture, Fade: 50}}); err != nil {
+	if err := options(&v1.ChatOptions{Font: v1.Font_FONT_SERIF, Background: &v1.Background{PictureId: picture, Fade: 50}}); err != nil {
 		t.Fatal(err)
 	}
-	if o := chatOf(t, e, "Carol").Options; o.Font != v1.Font_FONT_SERIF || o.Background.FileId != picture || o.Background.Fade != 50 {
+	if o := chatOf(t, e, "Carol").Options; o.Font != v1.Font_FONT_SERIF || o.Background.PictureId != picture || o.Background.Fade != 50 {
 		t.Errorf("options = %v", o)
 	}
 	for name, o := range map[string]*v1.ChatOptions{
-		"font":       {Font: 99},
-		"fade":       {Background: &v1.Background{FileId: picture, Fade: 100}},
-		"no picture": {Background: &v1.Background{FileId: text}},
-		"unknown":    {Background: &v1.Background{FileId: "nothing"}},
+		"font":    {Font: 99},
+		"fade":    {Background: &v1.Background{PictureId: picture, Fade: 100}},
+		"picture": {Background: &v1.Background{PictureId: "../../etc"}},
 	} {
 		if options(o) == nil {
 			t.Errorf("%s: a wrong value was accepted", name)
@@ -702,27 +700,81 @@ func TestLook(t *testing.T) {
 		return err
 	}
 	if err := settings(func(s *v1.Settings) {
-		s.Font, s.Colors, s.Background = v1.Font_FONT_MONO, &v1.Colors{MyMessages: "#0b5C8A"}, &v1.Background{FileId: picture}
+		s.Font, s.Colors, s.Background = v1.Font_FONT_MONO, &v1.Colors{MyMessages: "#0b5C8A"}, &v1.Background{PictureId: picture}
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := settings(func(s *v1.Settings) { s.Colors = &v1.Colors{List: "red; } body {"} }); err == nil {
 		t.Error("a text that is not a color was accepted")
 	}
-	if err := settings(func(s *v1.Settings) { s.Background = &v1.Background{FileId: text} }); err == nil {
-		t.Error("a background that is not a picture was accepted")
+	if err := settings(func(s *v1.Settings) { s.Background = &v1.Background{PictureId: "x"} }); err == nil {
+		t.Error("a background with a wrong ID was accepted")
 	}
-	// The cleanup keeps a background, and removes a file that nothing uses.
-	unused, _ := upload(t, e, "old.png", "old")
-	if _, err := e.Pool.Exec(ctx, "UPDATE attachment SET created_at = now() - interval '2 days'"); err != nil {
-		t.Fatal(err)
+}
+
+func TestPicturesPassBetweenDevices(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	id := strings.Repeat("0a", 16)
+	png := []byte("\x89PNG\r\n\x1a\n picture")
+	got := make(chan []byte, 2)
+	ask := func() {
+		r, err := e.GetPicture(ctx, &v1.GetPictureRequest{PictureId: id})
+		if err != nil {
+			t.Error(err)
+			got <- nil
+			return
+		}
+		got <- r.Data
 	}
-	if err := settings(func(s *v1.Settings) { s.Background = nil }); err != nil {
-		t.Fatal(err)
+	give := func(id string, data []byte) error {
+		_, err := e.GivePicture(ctx, &v1.GivePictureRequest{PictureId: id, Data: data})
+		return err
 	}
-	e.Restart()
-	e.Eventually("the hub removes the old file", func() bool { _, status, _ := download(t, e, unused, ""); return status == http.StatusNotFound })
-	if _, status, _ := download(t, e, picture, ""); status != http.StatusOK {
-		t.Errorf("the background of the chat is gone: %d", status)
+	// wants waits until a device hears that a different device wants the picture.
+	wants := func() {
+		t.Helper()
+		listen, stop := context.WithTimeout(ctx, 10*time.Second)
+		defer stop()
+		stream := Must(e.Subscribe(listen, &v1.SubscribeRequest{}))(t)
+		for stream.Receive() {
+			if stream.Msg().PictureWanted == id {
+				return
+			}
+		}
+		t.Fatal("no device heard the question")
+	}
+	go ask()
+	go ask()
+	wants() // This device comes after the question.
+	if err := give(strings.Repeat("0b", 16), png); err != nil {
+		t.Error(err)
+	}
+	if err := give(id, []byte("<script>")); err == nil {
+		t.Error("a page passed as a picture")
+	}
+	if err := give(id, append(png, make([]byte, 8<<20)...)); err == nil {
+		t.Error("a very large picture passed")
+	}
+	for received := 0; received < 2; {
+		if err := give(id, png); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case data := <-got:
+			if string(data) != string(png) {
+				t.Errorf("picture = %q", data)
+			}
+			received++
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if _, err := e.GetPicture(ctx, &v1.GetPictureRequest{PictureId: "x"}); err == nil {
+		t.Error("a wrong ID was accepted")
+	}
+	var stored int
+	if err := e.Pool.QueryRow(ctx, "SELECT (SELECT count(*) FROM blob) + (SELECT count(*) FROM attachment)").Scan(&stored); err != nil || stored != 0 {
+		t.Errorf("the hub stored %d files, %v", stored, err)
 	}
 }

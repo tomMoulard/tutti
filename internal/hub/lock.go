@@ -299,9 +299,6 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 	if err := checkSettings(s); err != nil {
 		return nil, err
 	}
-	if err := h.checkBackground(ctx, s.Background); err != nil {
-		return nil, err
-	}
 	options, err := protojson.Marshal(s)
 	if err != nil {
 		return nil, err

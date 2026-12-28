@@ -157,6 +157,11 @@ service TuttiService {
   // Subscribe tells the client what to load again. The first event is always
   // CHANGE_KIND_READY. After a disconnect, the client loads everything again.
   rpc Subscribe(SubscribeRequest) returns (stream SubscribeResponse);
+  // Asks the other devices for a picture, and waits some seconds for one. The
+  // hub passes the picture on and does not store it.
+  rpc GetPicture(GetPictureRequest) returns (GetPictureResponse);
+  // Answers a picture_wanted event.
+  rpc GivePicture(GivePictureRequest) returns (GivePictureResponse);
 }
 
 message Network {
@@ -436,12 +441,26 @@ enum Font {
 }
 // The picture behind the messages.
 message Background {
-  // A picture from POST /files. Tutti keeps it while a chat or the settings use
-  // it. Empty means no picture.
-  string file_id = 1;
+  reserved 1;
+  // The name that the first device gave to the picture: 32 characters, 0 to 9
+  // and a to f. The picture itself is only on the devices of the user. Empty
+  // means no picture.
+  string picture_id = 3;
   // How much of the picture the color of the app covers. 0 to 90 percent.
   int32 fade = 2;
 }
+message GetPictureRequest {
+  string picture_id = 1;
+}
+message GetPictureResponse {
+  // PNG, JPEG, or WebP. 8 MB at most.
+  bytes data = 1;
+}
+message GivePictureRequest {
+  string picture_id = 1;
+  bytes data = 2;
+}
+message GivePictureResponse {}
 message SetChatOptionsRequest {
   oneof target {
     string person_id = 1;
@@ -1517,6 +1536,9 @@ message SubscribeResponse {
   string call_id = 4;
   Notification notification = 5;
   Typing typing = 6;
+  // A different device wants this picture. A device that has it calls
+  // GivePicture.
+  string picture_wanted = 7;
 }
 // Typing is a person who writes to you now.
 message Typing {

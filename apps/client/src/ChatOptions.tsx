@@ -50,7 +50,7 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
     assistant: o?.assistant ?? AssistantLevel.UNSPECIFIED,
     alwaysNotify: o?.alwaysNotify ?? false,
     font: o?.font ?? Font.UNSPECIFIED,
-    background: o?.background as Pick<Background, "fileId" | "fade"> | undefined,
+    background: o?.background as Pick<Background, "pictureId" | "fade"> | undefined,
   });
   const set = (change: Partial<typeof now>) => {
     const options = { ...now, ...change };

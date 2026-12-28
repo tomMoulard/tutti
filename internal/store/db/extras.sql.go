@@ -185,12 +185,9 @@ func (q *Queries) DeleteFailedActivity(ctx context.Context, arg DeleteFailedActi
 }
 
 const deleteOldUploads = `-- name: DeleteOldUploads :exec
-DELETE FROM attachment a WHERE a.message_id IS NULL AND a.created_at < now() - interval '1 day'
-  AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.owner_id = a.owner_id AND s.options -> 'background' ->> 'fileId' = a.id)
-  AND NOT EXISTS (SELECT 1 FROM chat_flags f WHERE f.owner_id = a.owner_id AND f.options -> 'background' ->> 'fileId' = a.id)
+DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '1 day'
 `
 
-// A background has no message, but the settings or a chat use it.
 func (q *Queries) DeleteOldUploads(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteOldUploads)
 	return err

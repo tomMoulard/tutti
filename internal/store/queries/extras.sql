@@ -39,10 +39,7 @@ UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1;
 DELETE FROM attachment WHERE message_id = @message_id::text;
 
 -- name: DeleteOldUploads :exec
--- A background has no message, but the settings or a chat use it.
-DELETE FROM attachment a WHERE a.message_id IS NULL AND a.created_at < now() - interval '1 day'
-  AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.owner_id = a.owner_id AND s.options -> 'background' ->> 'fileId' = a.id)
-  AND NOT EXISTS (SELECT 1 FROM chat_flags f WHERE f.owner_id = a.owner_id AND f.options -> 'background' ->> 'fileId' = a.id);
+DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '1 day';
 
 -- name: DeleteUnusedBlobs :exec
 DELETE FROM blob b WHERE NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id);

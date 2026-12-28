@@ -82,6 +82,12 @@ export const onNotification = (show: typeof showNotification) => {
   showNotification = show;
 };
 
+let givePicture: (id: string) => void = () => undefined;
+/** Sets what happens when a different device wants a picture. */
+export const onPictureWanted = (give: typeof givePicture) => {
+  givePicture = give;
+};
+
 let started = false;
 
 /** Listens to the hub for ever. After a disconnect, all the data loads again. */
@@ -95,6 +101,10 @@ export function startEvents() {
           const chat = e.personId || e.teamId;
           if (e.typing) {
             setWriter(chat, { name: e.typing.name, network: e.typing.network });
+            continue;
+          }
+          if (e.pictureWanted) {
+            givePicture(e.pictureWanted);
             continue;
           }
           // The message arrived, so the person does not write now.

@@ -18,7 +18,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Profile photo, name, and status text | With each connector, from milestone 2 |
 | Linked devices and login | When the hub leaves this computer |
 | Automatic media download, storage use | Not planned yet. Tutti downloads a file when you open it. |
-| Wallpaper, for all the chats and for one chat | Done |
+| Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
 | Starred messages, language of the app | Not planned yet |
 
 ## More than WhatsApp

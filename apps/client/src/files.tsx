@@ -10,8 +10,7 @@ import { ErrorText, IconButton, type Press, T } from "./ui";
 
 export const maxFiles = 10;
 
-export const isPicture = (type: string) => /^image\/(png|jpeg|gif|webp|avif)$/.test(type);
-const isPhoto = (a: Attachment) => isPicture(a.mediaType);
+const isPhoto = (a: Attachment) => /^image\/(png|jpeg|gif|webp|avif)$/.test(a.mediaType);
 const isSound = (a: Attachment) => a.voice || a.mediaType.startsWith("audio/");
 
 export function sizeText(bytes: bigint | number): string {
@@ -48,7 +47,7 @@ function fileUrl(id: string): Promise<string> {
   return url;
 }
 
-export function useFileUrl(id: string) {
+function useFileUrl(id: string) {
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
     let current = true;
@@ -385,8 +384,7 @@ let nextKey = 0;
 
 /** Uploads the files that the user selects, and keeps them for the message. */
 /** Gives a file to the hub, and returns its ID. */
-export async function uploadFile(data: Blob, query = new URLSearchParams()): Promise<string> {
-  if (data instanceof File) query.set("name", data.name);
+async function uploadFile(data: Blob, query: URLSearchParams): Promise<string> {
   const answer = await files(`?${query}`, {
     method: "POST",
     body: data,

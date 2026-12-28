@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -95,7 +94,7 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	if tuttiv1.Font_name[int32(o.Font)] == "" {
 		return nil, invalid("unknown font")
 	}
-	if err := h.checkBackground(ctx, o.Background); err != nil {
+	if err := checkBackground(o.Background); err != nil {
 		return nil, err
 	}
 	text, err := protojson.Marshal(o)
@@ -204,27 +203,14 @@ func checkQuiet(q *tuttiv1.QuietHours) error {
 
 func knownLevel(l tuttiv1.AssistantLevel) bool { return tuttiv1.AssistantLevel_name[int32(l)] != "" }
 
-// checkBackground accepts a picture that the user uploaded. A file of a message
-// can be in a hidden chat, so it cannot be a background.
-func (h *Hub) checkBackground(ctx context.Context, b *tuttiv1.Background) error {
-	if b == nil {
-		return nil
-	}
-	if b.Fade < 0 || b.Fade > 90 {
+var pictureID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func checkBackground(b *tuttiv1.Background) error {
+	if b.GetFade() < 0 || b.GetFade() > 90 {
 		return invalid("the color can cover 0 to 90 percent of the picture")
 	}
-	if b.FileId == "" {
-		return nil
-	}
-	files, err := h.q.ListUploads(ctx, db.ListUploadsParams{OwnerID: ownerID, Ids: []string{b.FileId}})
-	if err != nil {
-		return err
-	}
-	if len(files) == 0 {
-		return invalid("this hub does not have the picture of the background: select it again")
-	}
-	if !strings.HasPrefix(files[0].MediaType, "image/") || !slices.Contains(inlineTypes, files[0].MediaType) {
-		return invalid("the background must be a PNG, JPEG, GIF, WebP, or AVIF picture")
+	if id := b.GetPictureId(); id != "" && !pictureID.MatchString(id) {
+		return invalid("the picture has a wrong ID")
 	}
 	return nil
 }
@@ -271,6 +257,9 @@ func checkSettings(s *tuttiv1.Settings) error {
 		return invalid("the name of the language is too long")
 	}
 	if err := checkColors(s.Colors); err != nil {
+		return err
+	}
+	if err := checkBackground(s.Background); err != nil {
 		return err
 	}
 	n := s.Notifications

@@ -557,3 +557,44 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   await expect(messages(page)).toContainText("In my colors");
   await page.screenshot({ path: info.outputPath("midnight.png") });
 });
+
+test("a background stays on the devices, and moves when two of them are online", async ({
+  page,
+  hub,
+  browser,
+}) => {
+  test.slow(); // The hub waits for a device.
+  const first = page.context();
+  await openSettings(page, "Appearance");
+  const chooser = page.waitForEvent("filechooser");
+  await button(page, "Select a background picture").click();
+  const buffer = Buffer.from(await picture(page), "base64");
+  await (await chooser).setFiles({ name: "sea.png", mimeType: "image/png", buffer });
+  await expect(button(page, "Remove the background picture")).toBeVisible();
+  const openBob = async (p: Page) => {
+    await p.goto(hub.url);
+    await p
+      .getByRole("list", { name: chats })
+      .getByRole("button", { name: row("Bob Chen") })
+      .click();
+    await expect(messages(p)).toContainText("in the train");
+    return p.getByRole("img", { name: "Background" });
+  };
+  // The first device goes offline, so the second one cannot have the picture.
+  await page.goto("about:blank");
+  const second = await browser.newContext();
+  const other = await second.newPage();
+  const shown = await openBob(other);
+  await expect(shown).toHaveCount(0);
+  await openSettings(other, "Appearance");
+  await expect(other.getByText("The picture is on your other device.")).toBeVisible();
+  await button(other, "Chats").click();
+  // Both are online now.
+  const back = await first.newPage();
+  await expect(await openBob(back)).toBeVisible();
+  await expect(shown).toBeVisible();
+  // The second device has its own copy, also without the first one.
+  await first.close();
+  await expect(await openBob(other)).toBeVisible();
+  await second.close();
+});
