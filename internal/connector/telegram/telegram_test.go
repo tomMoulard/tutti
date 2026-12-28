@@ -32,6 +32,9 @@ type server struct {
 	requests []any
 	files    map[int64][]byte
 	flood    bool
+	// before answers a request in place of the server. Nil gives the request to
+	// the server.
+	before func(bin.Encoder) (bin.Encoder, error)
 }
 
 func user(id int64, name string) *tg.User {
@@ -89,6 +92,11 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 	s.mu.Lock()
 	s.requests = append(s.requests, in)
 	s.mu.Unlock()
+	if s.before != nil {
+		if out, err := s.before(in); out != nil || err != nil {
+			return out, err
+		}
+	}
 	switch r := in.(type) {
 	case *tg.UsersGetUsersRequest:
 		return &tg.UserClassVector{Elems: users()[:1]}, nil

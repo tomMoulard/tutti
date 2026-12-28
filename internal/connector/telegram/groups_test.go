@@ -1,0 +1,452 @@
+package telegram
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gotd/td/bin"
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+)
+
+const (
+	climbing = 77 // A small group.
+	office   = 88 // A large group.
+	news     = 99 // A channel where only one person writes.
+)
+
+func group() *tg.Chat {
+	return &tg.Chat{ID: climbing, Title: "Climbing", Photo: &tg.ChatPhotoEmpty{}}
+}
+
+func channels() []tg.ChatClass {
+	large := &tg.Channel{ID: office, Title: "Office", Megagroup: true, Photo: &tg.ChatPhotoEmpty{}}
+	large.SetAccessHash(5)
+	return []tg.ChatClass{group(), large, &tg.Channel{ID: news, Title: "News", Broadcast: true, Photo: &tg.ChatPhotoEmpty{}}}
+}
+
+// known returns a connector that knows the people and the groups. answer gets
+// each request before the server of the other tests.
+func known(answer func(bin.Encoder) (bin.Encoder, error)) (*Connector, *server) {
+	s := newServer()
+	s.before = answer
+	c := newConnector(s.dial)
+	c.api, c.self = tg.NewClient(s), me
+	c.files = c.api
+	c.remember(users(), channels())
+	return c, s
+}
+
+func at(m *tg.Message, id int, peer tg.PeerClass, from int64) *tg.Message {
+	m.ID, m.PeerID, m.Date = id, peer, int(time.Now().Unix())
+	if from != 0 {
+		m.SetFromID(&tg.PeerUser{UserID: from})
+	}
+	return m
+}
+
+func TestGroupsAndChannels(t *testing.T) {
+	c, _ := known(nil)
+	ctx := t.Context()
+	small, large := &tg.PeerChat{ChatID: climbing}, &tg.PeerChannel{ChannelID: office}
+	e, ok := c.received(ctx, at(&tg.Message{Message: "Sunday?"}, 1, small, alice))
+	if !ok || e.Conversation.Title != "Climbing" || len(e.Conversation.Members) != 2 || e.Sender.Name != "Alice" {
+		t.Errorf("group = %+v, %v", e, ok)
+	}
+	e, ok = c.received(ctx, at(&tg.Message{Message: "Hello"}, 2, large, bob))
+	if !ok || e.Conversation.ID != "channel:88" || e.Conversation.Title != "Office" || e.Sender.Name != "Bob" {
+		t.Errorf("large group = %+v, %v", e, ok)
+	}
+	// An administrator can write in the name of the group.
+	if e, ok = c.received(ctx, at(&tg.Message{Message: "Rules"}, 3, large, 0)); !ok || e.Sender.Name != "Office" {
+		t.Errorf("message of the group = %+v, %v", e, ok)
+	}
+	// A person that the network did not describe.
+	if e, ok = c.received(ctx, at(&tg.Message{Message: "Who?"}, 4, large, 500)); !ok || e.Sender.Name != "Telegram user" {
+		t.Errorf("message of an unknown person = %+v, %v", e, ok)
+	}
+	for _, p := range []tg.PeerClass{&tg.PeerChannel{ChannelID: news}, &tg.PeerChannel{ChannelID: 1}, &tg.PeerChat{ChatID: 1}, &tg.PeerUser{UserID: serviceUser}, nil} {
+		if _, ok := c.received(ctx, at(&tg.Message{Message: "x"}, 5, p, alice)); ok {
+			t.Errorf("%v is a chat", p)
+		}
+	}
+	if _, ok := c.received(ctx, at(&tg.Message{Message: "x", FromID: &tg.PeerChannel{ChannelID: 1}}, 6, small, 0)); ok {
+		t.Error("a message without an author works")
+	}
+
+	// The author of a forwarded message, when it has no name.
+	for id, want := range map[int64]string{alice: "Alice", 0: "Telegram user"} {
+		m, h := at(&tg.Message{Message: "look"}, 7, small, bob), tg.MessageFwdHeader{}
+		if id != 0 {
+			h.SetFromID(&tg.PeerUser{UserID: id})
+		}
+		m.SetFwdFrom(h)
+		if e, _ := c.received(ctx, m); e.ForwardedFrom != want {
+			t.Errorf("forwarded from %q, want %q", e.ForwardedFrom, want)
+		}
+	}
+	if e, _ := c.received(ctx, at(&tg.Message{Media: &tg.MessageMediaGeo{Geo: &tg.GeoPointEmpty{}}}, 8, small, bob)); e.Body != "[This message is only in Telegram]" {
+		t.Errorf("a place = %q", e.Body)
+	}
+
+	// The names of a person.
+	u := &tg.User{ID: 9, Username: "ines", Phone: "33600000009"}
+	if x := contact(u); x.Name != "ines" || x.Phone != "+33600000009" {
+		t.Errorf("contact = %+v", x)
+	}
+}
+
+func TestMembersOfAGroup(t *testing.T) {
+	for name, full := range map[string]*tg.MessagesChatFull{
+		"a different kind": {FullChat: &tg.ChannelFull{ChatPhoto: &tg.PhotoEmpty{}, ExportedInvite: &tg.ChatInvitePublicJoinRequests{}}},
+		"a closed list":    {FullChat: &tg.ChatFull{Participants: &tg.ChatParticipantsForbidden{}}},
+		"an error":         nil,
+	} {
+		c, _ := known(func(in bin.Encoder) (bin.Encoder, error) {
+			if _, ok := in.(*tg.MessagesGetFullChatRequest); !ok {
+				return nil, nil
+			}
+			if full == nil {
+				return nil, tgerr.New(400, "CHAT_ID_INVALID")
+			}
+			return full, nil
+		})
+		if e, ok := c.received(t.Context(), at(&tg.Message{Message: "x"}, 1, &tg.PeerChat{ChatID: climbing}, alice)); !ok || e.Conversation.Members != nil {
+			t.Errorf("%s: %+v, %v", name, e, ok)
+		}
+	}
+}
+
+func photo() *tg.MessageMediaPhoto {
+	m := &tg.MessageMediaPhoto{}
+	m.SetPhoto(&tg.Photo{ID: 5, FileReference: []byte("x"), Sizes: []tg.PhotoSizeClass{
+		&tg.PhotoSize{Type: "m", Size: 10}, &tg.PhotoSizeProgressive{Type: "y", Sizes: []int{5, 30}}, &tg.PhotoSizeEmpty{Type: "s"},
+	}})
+	return m
+}
+
+func TestFiles(t *testing.T) {
+	var sent tg.InputMediaClass
+	var message *tg.Message
+	c, _ := known(func(in bin.Encoder) (bin.Encoder, error) {
+		switch r := in.(type) {
+		case *tg.MessagesSendMediaRequest:
+			sent = r.Media
+			return &tg.Updates{}, nil
+		case *tg.ChannelsGetMessagesRequest, *tg.MessagesGetMessagesRequest:
+			if message == nil {
+				return &tg.MessagesMessages{}, nil
+			}
+			return &tg.MessagesMessages{Messages: []tg.MessageClass{message}}, nil
+		case *tg.UploadGetFileRequest:
+			if l, ok := r.Location.(*tg.InputPhotoFileLocation); !ok || l.ThumbSize != "y" {
+				t.Errorf("location = %#v", r.Location)
+			}
+			return &tg.UploadFile{Type: &tg.StorageFileJpeg{}, Bytes: []byte("picture")[min(7, int(r.Offset)):]}, nil
+		}
+		return nil, nil
+	})
+	ctx := t.Context()
+	id, err := c.Send(ctx, connector.Outgoing{ConversationID: "user:2", Files: []connector.File{{Name: "a.png", MediaType: "image/png", Data: []byte("x")}}})
+	if _, ok := sent.(*tg.InputMediaUploadedPhoto); !ok || id != "" || err != nil {
+		t.Errorf("a photo is %T with the number %q, %v", sent, id, err)
+	}
+	_, err = c.Send(ctx, connector.Outgoing{ConversationID: "user:2", Files: []connector.File{{Name: "v.ogg", MediaType: "audio/ogg", Data: []byte("x"), Voice: true, Duration: 3 * time.Second}}})
+	if d, ok := sent.(*tg.InputMediaUploadedDocument); !ok || err != nil || len(d.Attributes) != 2 {
+		t.Errorf("a voice message is %#v, %v", sent, err)
+	}
+
+	large := &tg.PeerChannel{ChannelID: office}
+	message = at(&tg.Message{Media: photo()}, 9, large, bob)
+	e, ok := c.received(ctx, message)
+	if !ok || len(e.Files) != 1 || e.Files[0].Size != 30 || e.Files[0].Name != "photo-9.jpg" {
+		t.Fatalf("a photo = %+v, %v", e, ok)
+	}
+	if data, err := c.Download(ctx, e.Files[0].Remote); err != nil || string(data) != "picture" {
+		t.Errorf("download = %q, %v", data, err)
+	}
+	for _, media := range []tg.MessageMediaClass{&tg.MessageMediaPhoto{}, &tg.MessageMediaDocument{}, &tg.MessageMediaEmpty{}} {
+		message = at(&tg.Message{Media: media}, 9, large, bob)
+		if _, ok := fileOf(message); ok {
+			t.Errorf("%T is a file", media)
+		}
+		if _, err := c.Download(ctx, e.Files[0].Remote); err == nil {
+			t.Errorf("download of %T works", media)
+		}
+	}
+	for _, place := range []string{"[", `{"Conversation":"channel:1"}`, `{"Conversation":"channel:x"}`} {
+		if _, err := c.Download(ctx, place); err == nil {
+			t.Errorf("download of %s works", place)
+		}
+	}
+}
+
+// Telegram refuses a request. The user must see it, and nothing can look sent.
+func TestRefusedRequests(t *testing.T) {
+	refused := tgerr.New(400, "TEST")
+	c, _ := known(func(bin.Encoder) (bin.Encoder, error) { return nil, refused })
+	message := connector.Outgoing{ConversationID: "user:2", Body: "x"}
+	file := connector.Outgoing{ConversationID: "user:2", Files: []connector.File{{Name: "a", Data: []byte("x")}}}
+	calls := func(c *Connector) map[string]func(context.Context) error {
+		return map[string]func(context.Context) error{
+			"send": func(ctx context.Context) error { _, err := c.Send(ctx, message); return err },
+			"file": func(ctx context.Context) error { _, err := c.Send(ctx, file); return err },
+			"react": func(ctx context.Context) error {
+				return c.React(ctx, connector.Reaction{ConversationID: "user:2", ExternalID: "1", Emoji: "x"})
+			},
+			"group":    func(ctx context.Context) error { _, err := c.CreateGroup(ctx, "x", []string{"2"}); return err },
+			"read":     func(ctx context.Context) error { return c.MarkRead(ctx, "user:2", "1") },
+			"read all": func(ctx context.Context) error { return c.MarkRead(ctx, "channel:88", "1") },
+			"typing":   func(ctx context.Context) error { return c.Typing(ctx, "user:2") },
+			"download": func(ctx context.Context) error {
+				_, err := c.Download(ctx, `{"Conversation":"user:2","Message":1}`)
+				return err
+			},
+			"photo": func(ctx context.Context) error {
+				_, err := c.Download(ctx, `{"Conversation":"channel:88","Message":1}`)
+				return err
+			},
+		}
+	}
+	for name, call := range calls(c) {
+		if err := call(t.Context()); !tgerr.Is(err, "TEST") {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	away := newConnector(nil) // Without a connection.
+	short, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	for name, call := range calls(away) {
+		if err := call(short); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s without a connection = %v", name, err)
+		}
+	}
+	for _, err := range []error{c.PlaceCall(short, "", ""), c.AnswerCall(short, ""), c.EndCall(short, "")} {
+		if !errors.Is(err, connector.ErrUnsupported) {
+			t.Errorf("a call = %v", err)
+		}
+	}
+}
+
+func TestWrongAddresses(t *testing.T) {
+	c, _ := known(nil)
+	ctx := t.Context()
+	for _, id := range []string{"user:x", "user:500", "channel:500", "other:1"} {
+		_, send := c.Send(ctx, connector.Outgoing{ConversationID: id, Body: "x"})
+		for name, err := range map[string]error{
+			"send": send, "react": c.React(ctx, connector.Reaction{ConversationID: id, ExternalID: "1"}),
+			"read": c.MarkRead(ctx, id, "1"), "typing": c.Typing(ctx, id),
+		} {
+			if err == nil {
+				t.Errorf("%s to %s works", name, id)
+			}
+		}
+	}
+	_, reply := c.Send(ctx, connector.Outgoing{ConversationID: "user:2", Body: "x", ReplyTo: "x"})
+	_, files := c.Send(ctx, connector.Outgoing{ConversationID: "user:2", Files: make([]connector.File, 2)})
+	_, direct := c.OpenDirect(ctx, "alice")
+	_, group := c.CreateGroup(ctx, "x", []string{"500"})
+	for name, err := range map[string]error{
+		"answer": reply, "two files": files, "direct": direct, "group": group,
+		"react": c.React(ctx, connector.Reaction{ConversationID: "user:2", ExternalID: "x"}), "read": c.MarkRead(ctx, "user:2", "x"),
+	} {
+		if err == nil {
+			t.Errorf("%s works", name)
+		}
+	}
+	if id := conversationID(nil); id != "" {
+		t.Errorf("no place = %q", id)
+	}
+	if err := c.MarkRead(ctx, "chat:77", "1"); err != nil {
+		t.Errorf("a small group = %v", err)
+	}
+}
+
+func TestSpecialAnswers(t *testing.T) {
+	var answer bin.Encoder
+	var problem error
+	c, _ := known(func(bin.Encoder) (bin.Encoder, error) { return answer, problem })
+	ctx := t.Context()
+	problem = tgerr.New(400, "REACTION_INVALID")
+	if err := c.React(ctx, connector.Reaction{ConversationID: "user:2", ExternalID: "1", Emoji: "x"}); err == nil || !strings.Contains(err.Error(), "does not have this reaction") {
+		t.Errorf("reaction = %v", err)
+	}
+	problem = nil
+	for _, x := range []*tg.MessagesInvitedUsers{
+		{Updates: &tg.Updates{}, MissingInvitees: []tg.MissingInvitee{{UserID: 2}}},
+		{Updates: &tg.Updates{}},
+	} {
+		answer = x
+		if _, err := c.CreateGroup(ctx, "x", []string{"2"}); err == nil {
+			t.Errorf("%v is a group", x)
+		}
+	}
+	answer = &tg.MessagesAffectedMessages{}
+	if err := c.MarkRead(ctx, "user:2", "1"); err != nil {
+		t.Error(err)
+	}
+	if out, err := polite(ctx, func() (int, error) { return 0, tgerr.New(420, "FLOOD_WAIT_9999") }); err == nil {
+		t.Errorf("a very long wait = %d", out)
+	}
+	short, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	if _, err := polite(short, func() (int, error) { return 0, tgerr.New(420, "FLOOD_WAIT_5") }); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a wait after the end = %v", err)
+	}
+	for code, want := range map[error]string{
+		tgerr.New(420, "FLOOD_WAIT_7"):          "wait 7s",
+		tgerr.New(401, "AUTH_KEY_UNREGISTERED"): "closed this session",
+	} {
+		if err := explain(code); !errors.Is(err, connector.ErrLogin) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v = %v", code, err)
+		}
+	}
+}
+
+// TestUpdates gives each update to the connector, as the library does.
+func TestUpdates(t *testing.T) {
+	c, _ := known(nil)
+	ctx := t.Context()
+	var got []connector.Event
+	var problem error
+	d := tg.NewUpdateDispatcher()
+	c.listen(d, func(_ context.Context, e connector.Event) error { got = append(got, e); return problem })
+	give := func(u tg.UpdateClass) error {
+		return d.Handle(ctx, &tg.Updates{Updates: []tg.UpdateClass{u}, Users: users(), Chats: channels()})
+	}
+	small, large, person := &tg.PeerChat{ChatID: climbing}, &tg.PeerChannel{ChannelID: office}, &tg.PeerUser{UserID: alice}
+	text := func(id int, p tg.PeerClass) *tg.Message {
+		return at(&tg.Message{Message: "x", EditDate: 5}, id, p, alice)
+	}
+	quiet := text(1, small)
+	quiet.EditHide = true
+	reactions := tg.MessageReactions{}
+	reactions.SetRecentReactions([]tg.MessagePeerReaction{
+		{PeerID: person, Reaction: &tg.ReactionEmoji{Emoticon: "👍"}},
+		{PeerID: &tg.PeerUser{UserID: me}, Reaction: &tg.ReactionEmoji{Emoticon: "🎉"}},
+		{PeerID: person, Reaction: &tg.ReactionPaid{}},
+	})
+	typing := &tg.SendMessageTypingAction{}
+	steps := []struct {
+		update tg.UpdateClass
+		events int
+	}{
+		{&tg.UpdateNewMessage{Message: text(1, small)}, 1},
+		{&tg.UpdateNewChannelMessage{Message: text(2, large)}, 1},
+		{&tg.UpdateNewMessage{Message: text(3, &tg.PeerChat{ChatID: 1})}, 0},
+		{&tg.UpdateNewMessage{Message: &tg.MessageEmpty{ID: 4}}, 0},
+		{&tg.UpdateNewMessage{Message: &tg.MessageService{ID: 5, PeerID: small, Action: &tg.MessageActionChatEditTitle{Title: "x"}}}, 0},
+		{&tg.UpdateEditMessage{Message: text(1, small)}, 1},
+		{&tg.UpdateEditMessage{Message: quiet}, 0},
+		{&tg.UpdateEditChannelMessage{Message: text(2, large)}, 1},
+		{&tg.UpdateReadHistoryInbox{Peer: small, MaxID: 1}, 1},
+		{&tg.UpdateReadHistoryOutbox{Peer: small, MaxID: 1}, 1},
+		{&tg.UpdateReadHistoryOutbox{Peer: person, MaxID: 1}, 0},
+		{&tg.UpdateReadChannelInbox{ChannelID: office, MaxID: 2}, 1},
+		{&tg.UpdateReadChannelOutbox{ChannelID: office, MaxID: 2}, 1},
+		{&tg.UpdateChatUserTyping{ChatID: climbing, FromID: person, Action: typing}, 1},
+		{&tg.UpdateChannelUserTyping{ChannelID: office, FromID: person, Action: typing}, 1},
+		{&tg.UpdateChannelUserTyping{ChannelID: office, FromID: &tg.PeerChannel{ChannelID: 1}, Action: typing}, 0},
+		{&tg.UpdateUserTyping{UserID: alice, Action: &tg.SendMessageCancelAction{}}, 0},
+		{&tg.UpdateMessageReactions{Peer: small, MsgID: 1, Reactions: reactions}, 2},
+		{&tg.UpdateMessageReactions{Peer: small, MsgID: 1}, 2},
+		{&tg.UpdateDeleteChannelMessages{ChannelID: office, Messages: []int{2}}, 1},
+		{&tg.UpdateDeleteMessages{Messages: []int{1, 900}}, 1},
+	}
+	for _, x := range steps {
+		got = nil
+		if err := give(x.update); err != nil || len(got) != x.events {
+			t.Errorf("%T: %d events, want %d (%v)", x.update, len(got), x.events, err)
+		}
+	}
+	// The hub refuses an event, so the library must know it.
+	problem = connector.ErrLogin
+	short, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	ctx = short
+	for _, x := range steps {
+		if _, deletion := x.update.(*tg.UpdateDeleteMessages); x.events > 0 && !deletion {
+			if m, ok := x.update.(*tg.UpdateMessageReactions); ok && len(m.Reactions.RecentReactions) == 0 {
+				continue // Nothing changed, because the hub never got the reaction.
+			}
+			if err := give(x.update); err == nil {
+				t.Errorf("%T hides the problem", x.update)
+			}
+		}
+	}
+}
+
+// The start reads the last messages. Each problem ends it, so that the hub
+// tries again.
+func TestStartProblems(t *testing.T) {
+	refused := tgerr.New(400, "TEST")
+	dialogs := &tg.MessagesDialogs{Users: users(), Chats: channels(), Dialogs: []tg.DialogClass{
+		&tg.DialogFolder{Peer: &tg.PeerUser{UserID: alice}}, &tg.Dialog{Peer: &tg.PeerChannel{ChannelID: news}}, &tg.Dialog{Peer: &tg.PeerChat{ChatID: climbing}, ReadOutboxMaxID: 2},
+	}}
+	mine := at(&tg.Message{Message: "x"}, 2, &tg.PeerChat{ChatID: climbing}, alice)
+	list := tg.MessageReactions{}
+	list.SetRecentReactions([]tg.MessagePeerReaction{{PeerID: &tg.PeerUser{UserID: alice}, Reaction: &tg.ReactionEmoji{Emoticon: "👍"}}})
+	mine.SetReactions(list)
+	old := at(&tg.Message{Message: "old"}, 1, &tg.PeerChat{ChatID: climbing}, alice)
+	old.Date = 5
+	normal := func(in bin.Encoder) bin.Encoder {
+		switch in.(type) {
+		case *tg.MessagesGetDialogsRequest:
+			return dialogs
+		case *tg.MessagesGetHistoryRequest:
+			return &tg.MessagesMessages{Messages: []tg.MessageClass{mine, old}, Users: users(), Chats: channels()}
+		}
+		return nil
+	}
+	run := func(answer func(bin.Encoder) (bin.Encoder, error), stop int) (events []connector.Event, err error) {
+		s := newServer()
+		s.before = answer
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		end := errors.New("the end")
+		err = newConnector(s.dial).Run(ctx, func(_ context.Context, e connector.Event) error {
+			if events = append(events, e); len(events) == stop {
+				cancel()
+				return end
+			}
+			return nil
+		})
+		return events, err
+	}
+	good := func(in bin.Encoder) (bin.Encoder, error) { return normal(in), nil }
+	// Connected, the message, its reaction, and the receipt.
+	for stop := 1; stop <= 4; stop++ {
+		events, err := run(good, stop)
+		if err == nil || len(events) != stop {
+			t.Errorf("stop at %d: %d events, %v", stop, len(events), err)
+		}
+	}
+	for name, is := range map[string]func(bin.Encoder) bool{
+		"me":       func(in bin.Encoder) bool { _, ok := in.(*tg.UsersGetUsersRequest); return ok },
+		"contacts": func(in bin.Encoder) bool { _, ok := in.(*tg.ContactsGetContactsRequest); return ok },
+		"dialogs":  func(in bin.Encoder) bool { _, ok := in.(*tg.MessagesGetDialogsRequest); return ok },
+		"history":  func(in bin.Encoder) bool { _, ok := in.(*tg.MessagesGetHistoryRequest); return ok },
+	} {
+		if _, err := run(func(in bin.Encoder) (bin.Encoder, error) {
+			if is(in) {
+				return nil, refused
+			}
+			return normal(in), nil
+		}, 0); !tgerr.Is(err, "TEST") {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	if _, err := run(func(in bin.Encoder) (bin.Encoder, error) {
+		if _, ok := in.(*tg.UsersGetUsersRequest); ok {
+			return &tg.UserClassVector{}, nil
+		}
+		return normal(in), nil
+	}, 0); err == nil {
+		t.Error("an account without a person works")
+	}
+}

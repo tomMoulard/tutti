@@ -37,11 +37,15 @@ type Pending struct {
 	hash    string
 }
 
+// Options is the base of each connection. Its zero value uses the servers of
+// Telegram. See telegramtest.
+var Options telegram.Options
+
 func newClient(l Login, storage session.Storage, handler telegram.UpdateHandler) *telegram.Client {
-	return telegram.NewClient(l.APIID, l.APIHash, telegram.Options{
-		SessionStorage: storage, UpdateHandler: handler,
-		Device: telegram.DeviceConfig{DeviceModel: "Tutti", SystemVersion: "1", AppVersion: "1"},
-	})
+	o := Options
+	o.SessionStorage, o.UpdateHandler = storage, handler
+	o.Device = telegram.DeviceConfig{DeviceModel: "Tutti", SystemVersion: "1", AppVersion: "1"}
+	return telegram.NewClient(l.APIID, l.APIHash, o)
 }
 
 func (p *Pending) run(ctx context.Context, fn func(ctx context.Context, a *auth.Client) error) error {
