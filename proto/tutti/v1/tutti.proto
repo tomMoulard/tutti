@@ -588,6 +588,15 @@ enum Clock {
   CLOCK_12 = 2;
 }
 // ChatView is a saved filter of the chat list.
+// A tab of the activity with a name, for example "Clients".
+message ActivityTab {
+  string name = 1;
+  // Empty means all.
+  repeated ActivityKind kinds = 2;
+  // Empty means all.
+  repeated string networks = 3;
+  bool only_unread = 4;
+}
 message ChatView {
   string name = 1;
   // Words that must all be true, for example "unread network:slack,teams".
@@ -738,6 +747,8 @@ message Settings {
   bool new_email = 58;
   // Plays a video without a click and without its sound.
   bool autoplay = 59;
+  // The tabs that the user added to the activity. 20 at most.
+  repeated ActivityTab activity_tabs = 60;
 }
 enum DateStyle {
   // Same as the device.
@@ -1086,6 +1097,10 @@ message ListActivityRequest {
   // Empty means all.
   repeated ActivityKind kinds = 1;
   bool only_unread = 2;
+  // Empty means all.
+  repeated string networks = 3;
+  // A part of the text, of the name of the person, or of the title of the chat.
+  string text = 4;
 }
 message ListActivityResponse {
   // The newest first, 100 at most.
@@ -1097,6 +1112,8 @@ message ListActivityResponse {
 message MarkActivityReadRequest {
   // Empty means all.
   repeated string ids = 1;
+  // Makes the lines new again. This needs ids.
+  bool unread = 2;
 }
 message MarkActivityReadResponse {}
 

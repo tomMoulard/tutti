@@ -342,6 +342,45 @@ func TestActivity(t *testing.T) {
 	}
 }
 
+func TestFindInTheActivity(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	e.Receive("sms", "+33600000003", "Bob", "Lunch on Friday?")
+	e.Receive("whatsapp", "+33600000002", "Alice", "100% ready")
+	bodies := func(r *v1.ListActivityRequest) string {
+		all := []string{}
+		for _, a := range Must(e.ListActivity(ctx, r))(t).Items {
+			all = append(all, a.Body)
+		}
+		return strings.Join(all, "|")
+	}
+	for _, x := range []struct {
+		r    *v1.ListActivityRequest
+		want string
+	}{
+		{&v1.ListActivityRequest{Text: " LUNCH "}, "Lunch on Friday?"},
+		{&v1.ListActivityRequest{Text: "alice"}, "100% ready"},
+		{&v1.ListActivityRequest{Text: "0%"}, "100% ready"},
+		{&v1.ListActivityRequest{Text: "nothing"}, ""},
+		{&v1.ListActivityRequest{Networks: []string{"sms", "email"}}, "Lunch on Friday?"},
+		{&v1.ListActivityRequest{Networks: []string{"sms"}, Text: "alice"}, ""},
+	} {
+		if got := bodies(x.r); got != x.want {
+			t.Errorf("%v: %q, want %q", x.r, got, x.want)
+		}
+	}
+	id := activity(t, e).Items[0].Id
+	Must(e.MarkActivityRead(ctx, &v1.MarkActivityReadRequest{}))(t)
+	Must(e.MarkActivityRead(ctx, &v1.MarkActivityReadRequest{Ids: []string{id}, Unread: true}))(t)
+	if a := activity(t, e); a.Unread != 1 || !a.Items[0].Unread {
+		t.Errorf("unread = %d", a.Unread)
+	}
+	if _, err := e.MarkActivityRead(ctx, &v1.MarkActivityReadRequest{Unread: true}); err == nil {
+		t.Error("all the lines are new again")
+	}
+}
+
 // notifications collects what a client shows outside of its window.
 func notifications(t *testing.T, e *Env) func() []*v1.SubscribeResponse {
 	t.Helper()

@@ -93,6 +93,8 @@ LEFT JOIN identity ki ON ki.id = k.identity_id
 WHERE a.owner_id = @owner_id
   AND (cardinality(@kinds::text[]) = 0 OR a.kind = ANY (@kinds::text[]))
   AND (a.unread OR NOT @only_unread::boolean)
+  AND (cardinality(@networks::text[]) = 0 OR coalesce(c.network, k.network, '') = ANY (@networks::text[]))
+  AND (@words::text = '' OR strpos(lower(concat_ws(E'\n', m.body, ip.name, coalesce(t.name, pp.name))), lower(@words)) > 0)
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
 ORDER BY a.created_at DESC, a.id DESC LIMIT 100;
 
@@ -107,8 +109,8 @@ WHERE a.owner_id = @owner_id AND a.unread
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[]);
 
 -- name: MarkActivityRead :exec
-UPDATE activity SET unread = false
-WHERE owner_id = $1 AND unread AND (cardinality(@ids::text[]) = 0 OR id = ANY (@ids::text[]));
+UPDATE activity SET unread = @unread
+WHERE owner_id = $1 AND unread <> @unread AND (cardinality(@ids::text[]) = 0 OR id = ANY (@ids::text[]));
 
 -- name: MarkMessageActivityRead :exec
 UPDATE activity SET unread = false

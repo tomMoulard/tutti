@@ -192,7 +192,7 @@ test("the activity shows what is new and opens it", async ({ page, hub }) => {
   await expect(page.getByRole("region", { name: "Thread", exact: true })).toContainText("new mockups");
   await button(page, "Close the thread").click();
   await button(page, "Mark all as read").click();
-  await expect(page.getByText("Nothing new")).toBeVisible();
+  await expect(button(page, "Mark all as read")).toBeDisabled();
   await button(page, "Unread").click();
   await expect(list.getByRole("listitem")).toHaveCount(0);
 });

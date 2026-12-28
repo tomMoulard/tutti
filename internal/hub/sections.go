@@ -314,6 +314,14 @@ func checkSettings(s *tuttiv1.Settings) error {
 			return invalid("a filter needs a short name and a rule")
 		}
 	}
+	if len(s.ActivityTabs) > maxViews {
+		return invalid("there are more than %d tabs", maxViews)
+	}
+	for _, t := range s.ActivityTabs {
+		if strings.TrimSpace(t.Name) == "" || len(t.Name) > 60 {
+			return invalid("a tab needs a short name")
+		}
+	}
 	if len(s.Language) > 50 {
 		return invalid("the name of the language is too long")
 	}

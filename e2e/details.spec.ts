@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import {
   button,
+  dialog,
   expect,
   expectTarget,
   type Hub,
@@ -995,7 +996,7 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   await expect(button(page, "Lock now")).toHaveCount(0);
   await page.keyboard.press("Alt+u");
   await page.getByLabel("Passphrase", { exact: true }).last().fill("open sesame");
-  await page.getByRole("dialog").getByRole("button", { name: "Unlock", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Unlock", exact: true }).click();
   await expect(button(page, "Lock now")).toBeVisible();
   await page.keyboard.press("Alt+Shift+L");
   await expect(button(page, "Lock now")).toHaveCount(0);

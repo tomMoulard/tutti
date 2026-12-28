@@ -1,5 +1,15 @@
 import type { Page } from "@playwright/test";
-import { button, expect, type Hub, type Json, messages, openSettings, sendWith, test } from "./hub.ts";
+import {
+  button,
+  dialog,
+  expect,
+  type Hub,
+  type Json,
+  messages,
+  openSettings,
+  sendWith,
+  test,
+} from "./hub.ts";
 
 const field = "Message";
 const row = (name: string) => new RegExp(`^${name}`);
@@ -111,7 +121,7 @@ test("the first message on a network waits for an answer", async ({ page, hub })
   await text.fill("Hello Zoe");
   await expect(text).toHaveAttribute("spellcheck", "false");
   await button(page, "Send by WhatsApp").click();
-  await expect(page.getByRole("dialog")).toContainText("Your first message by WhatsApp");
+  await expect(dialog(page)).toContainText("Your first message by WhatsApp");
   await button(page, "Cancel").click();
   expect(await hub.sent()).toEqual([]);
   await button(page, "Send by WhatsApp").click();

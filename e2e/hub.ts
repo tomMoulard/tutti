@@ -181,6 +181,8 @@ export const test = base.extend<{
 export { expect };
 
 export const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
+/** The open sheet. The window around it is a dialog too, but it has no name. */
+export const dialog = (page: Page) => page.locator('[role="dialog"][aria-label]');
 export const messages = (page: Page) => page.getByRole("log", { name: "Messages" });
 
 /** Opens one page of the settings. */

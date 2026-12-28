@@ -372,7 +372,9 @@ LEFT JOIN identity ki ON ki.id = k.identity_id
 WHERE a.owner_id = $1
   AND (cardinality($2::text[]) = 0 OR a.kind = ANY ($2::text[]))
   AND (a.unread OR NOT $3::boolean)
-  AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY ($4::text[])
+  AND (cardinality($4::text[]) = 0 OR coalesce(c.network, k.network, '') = ANY ($4::text[]))
+  AND ($5::text = '' OR strpos(lower(concat_ws(E'\n', m.body, ip.name, coalesce(t.name, pp.name))), lower($5)) > 0)
+  AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY ($6::text[])
 ORDER BY a.created_at DESC, a.id DESC LIMIT 100
 `
 
@@ -380,6 +382,8 @@ type ListActivityParams struct {
 	OwnerID    string
 	Kinds      []string
 	OnlyUnread bool
+	Networks   []string
+	Words      string
 	Hidden     []string
 }
 
@@ -404,6 +408,8 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 		arg.OwnerID,
 		arg.Kinds,
 		arg.OnlyUnread,
+		arg.Networks,
+		arg.Words,
 		arg.Hidden,
 	)
 	if err != nil {
@@ -643,17 +649,18 @@ func (q *Queries) ListUploads(ctx context.Context, arg ListUploadsParams) ([]Att
 }
 
 const markActivityRead = `-- name: MarkActivityRead :exec
-UPDATE activity SET unread = false
-WHERE owner_id = $1 AND unread AND (cardinality($2::text[]) = 0 OR id = ANY ($2::text[]))
+UPDATE activity SET unread = $2
+WHERE owner_id = $1 AND unread <> $2 AND (cardinality($3::text[]) = 0 OR id = ANY ($3::text[]))
 `
 
 type MarkActivityReadParams struct {
 	OwnerID string
+	Unread  bool
 	Ids     []string
 }
 
 func (q *Queries) MarkActivityRead(ctx context.Context, arg MarkActivityReadParams) error {
-	_, err := q.db.Exec(ctx, markActivityRead, arg.OwnerID, arg.Ids)
+	_, err := q.db.Exec(ctx, markActivityRead, arg.OwnerID, arg.Unread, arg.Ids)
 	return err
 }
 

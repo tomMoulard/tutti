@@ -62,6 +62,8 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"languages":      {bad, set(func(s *v1.Settings) { s.Languages = make([]string, 21) })},
 		"empty language": {bad, set(func(s *v1.Settings) { s.Languages = []string{" "} })},
 		"old language":   {bad, set(func(s *v1.Settings) { s.Language = long })},
+		"many tabs":      {bad, set(func(s *v1.Settings) { s.ActivityTabs = make([]*v1.ActivityTab, 21) })},
+		"empty tab":      {bad, set(func(s *v1.Settings) { s.ActivityTabs = []*v1.ActivityTab{{}} })},
 		"many filters":   {bad, set(func(s *v1.Settings) { s.Views = make([]*v1.ChatView, 21) })},
 		"empty filter":   {bad, set(func(s *v1.Settings) { s.Views = []*v1.ChatView{{Name: "x"}} })},
 		"quiet hours":    {bad, set(func(s *v1.Settings) { s.Notifications = &v1.NotificationSettings{Quiet: quiet} })},

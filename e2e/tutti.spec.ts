@@ -1,5 +1,6 @@
 import {
   button,
+  dialog,
   expect,
   expectTarget,
   type Json,
@@ -268,7 +269,7 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await button(page, "Close").click();
 
   await button(page, "More").click();
-  await page.getByRole("dialog").getByRole("button", { name: "Workflows" }).click();
+  await dialog(page).getByRole("button", { name: "Workflows" }).click();
   await button(page, "New workflow").click();
   await page.getByLabel("Name", { exact: true }).fill("Check in");
   await button(page, "AI: Write a message").click();

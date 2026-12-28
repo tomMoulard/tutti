@@ -241,7 +241,7 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 			kinds = append(kinds, name)
 		}
 	}
-	rows, err := h.q.ListActivity(ctx, db.ListActivityParams{OwnerID: h.ownerID, Kinds: kinds, OnlyUnread: r.OnlyUnread, Hidden: hidden})
+	rows, err := h.q.ListActivity(ctx, db.ListActivityParams{OwnerID: h.ownerID, Kinds: kinds, OnlyUnread: r.OnlyUnread, Hidden: hidden, Networks: list(r.Networks), Words: strings.TrimSpace(r.Text)})
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +268,10 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 
 // MarkActivityRead implements the API.
 func (h *Hub) MarkActivityRead(ctx context.Context, r *tuttiv1.MarkActivityReadRequest) (*tuttiv1.MarkActivityReadResponse, error) {
-	err := h.q.MarkActivityRead(ctx, db.MarkActivityReadParams{OwnerID: h.ownerID, Ids: list(r.Ids)})
+	if r.Unread && len(r.Ids) == 0 {
+		return nil, invalid("select the lines that are new again")
+	}
+	err := h.q.MarkActivityRead(ctx, db.MarkActivityReadParams{OwnerID: h.ownerID, Ids: list(r.Ids), Unread: r.Unread})
 	h.bus.activity()
 	return &tuttiv1.MarkActivityReadResponse{}, err
 }

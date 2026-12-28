@@ -359,6 +359,13 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
           <ActivityPage
             large={!wide}
             networks={nets}
+            settings={options}
+            thread={thread}
+            onAssistant={() => go("assistant")}
+            onSettings={() => {
+              go("settings");
+              setTab("notifications");
+            }}
             onOpen={(target, threadId) => (threadId ? setThread(threadId) : openChat(target))}
           />,
         )}

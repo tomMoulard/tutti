@@ -63,6 +63,7 @@ Tutti also has these options for people who use it all day:
 | Remove the place from a JPEG photo before it leaves | On |
 | Videos play by themselves, without sound | Off |
 | Lines of the last message: 0, 1, or 2 | 1 |
+| Your own tabs in the activity: a name, the kinds, the networks, only what is new | None |
 | Open the last chat at the start, `:)` into an emoji, no correction of the spelling | Off |
 | Speed of a voice message | 1x |
 | Different values for one network: read receipts, typing signal, undo send, quiet hours, assistant, language of the answers | Same as everywhere |
