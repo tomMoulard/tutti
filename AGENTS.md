@@ -9,6 +9,7 @@ Tutti puts all your messages and calls in one app. The person is the main object
 | `make check` | The only gate. Generated code, linters, types, Go tests, builds, browser tests, then the coverage. It fails when the tests run less than 95% of the statements of Go or of the client. |
 | `make dev` | Starts the hub with simulated networks and example data on http://127.0.0.1:7800. |
 | `make run` | Starts the hub with real accounts and a separate database on http://127.0.0.1:7801. Never use it for tests. |
+| `make run-wifi` | The same as `make run`, and the devices on the Wi-Fi can open it with the key in `.tutti/live.access`. |
 | `./bin/mailserver` | Starts a simulated mail server and prints its login, to try a real email account. |
 | `make gen` | Generates the Go, TypeScript, and SQL code again. Run it after a change in `proto/` or `internal/store/`. |
 | `make fmt` | Formats all the code. |

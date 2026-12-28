@@ -22,3 +22,5 @@ An agent cannot do these steps. The simulated networks need no step.
 To use the AI functions with a real model, create an API key at the provider. Then add the model in Settings, Assistant.
 
 To use your calendar, copy its private address in the iCal format from the calendar service. Then add it in Settings, Assistant. Each person with this address can read your calendar, so do not share it.
+
+To use Tutti on your phone, run `make run-wifi`. Then open the Wi-Fi address of the computer with the port 7801, and enter the key from `.tutti/live.access`. The connection has no encryption, so use it only on a Wi-Fi that you trust.
