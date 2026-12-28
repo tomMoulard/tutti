@@ -57,14 +57,17 @@ func readMac(ctx context.Context, app string) (Book, error) {
 	file := filepath.Join(dir, "contacts.json")
 	// "open" starts the app as its own program. Thus macOS asks for Tutti, and
 	// not for the terminal that started the hub.
-	if out, err := exec.CommandContext(ctx, "/usr/bin/open", "-W", "-n", "-a", app, "--args", file).CombinedOutput(); err != nil { //nolint:gosec // The operator selects the path.
-		if ctx.Err() != nil {
-			return Book{}, errors.New("nobody answered the question about the contacts")
-		}
-		return Book{}, fmt.Errorf("cannot start the contacts helper: %w: %s", err, out)
+	out, startErr := exec.CommandContext(ctx, "/usr/bin/open", "-W", "-n", "-a", app, "--args", file).CombinedOutput() //nolint:gosec // The operator selects the path.
+	if ctx.Err() != nil {
+		return Book{}, errors.New("nobody answered the question about the contacts")
 	}
+	// When the helper ends before "open" waits for it, "open" fails. The answer
+	// is complete then, so it is more important than the error.
 	raw, err := os.ReadFile(file) //nolint:gosec // The path is ours.
-	if err != nil {
+	switch {
+	case err != nil && startErr != nil:
+		return Book{}, fmt.Errorf("cannot start the contacts helper: %w: %s", startErr, out)
+	case err != nil:
 		return Book{}, errors.New("the contacts helper gave no answer")
 	}
 	var answer struct {

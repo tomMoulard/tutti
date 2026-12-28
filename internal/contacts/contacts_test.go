@@ -1,10 +1,12 @@
 package contacts
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -37,6 +39,30 @@ func TestMac(t *testing.T) {
 	}
 	if _, err := Mac(helper(t, `{"region":"FR","contacts":[],"denied":true,"error":"no"}`))(t.Context()); !errors.Is(err, ErrDenied) {
 		t.Errorf("error = %v, want ErrDenied", err)
+	}
+	if _, err := Mac(helper(t, `{"denied":false,"error":"broken"}`))(t.Context()); err == nil || err.Error() != "broken" {
+		t.Errorf("error = %v, want broken", err)
+	}
+	if _, err := Mac(helper(t, `[`))(t.Context()); err == nil {
+		t.Error("an answer that is not valid works")
+	}
+	broken := helper(t, "")
+	if err := os.WriteFile(filepath.Join(broken, "Contents", "MacOS", "run"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Mac(broken)(t.Context()); err == nil {
+		t.Error("no answer works")
+	}
+	if err := os.RemoveAll(filepath.Join(broken, "Contents")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Mac(broken)(t.Context()); err == nil || !strings.Contains(err.Error(), "cannot start") {
+		t.Errorf("a broken app = %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Mac(helper(t, "{}"))(ctx); err == nil || !strings.Contains(err.Error(), "nobody answered") {
+		t.Errorf("a cancelled question = %v", err)
 	}
 	if Mac(filepath.Join(t.TempDir(), "missing.app")) != nil {
 		t.Error("a missing app gives a reader")
