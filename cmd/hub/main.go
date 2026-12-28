@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -56,7 +55,7 @@ func realNetworks(programs, data string) []connector.Driver {
 }
 
 func run(ctx context.Context) error {
-	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on, this computer only")
+	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on")
 	owner := flag.String("owner", env("TUTTI_OWNER", "Me"), "your name, as other people see it in a relay team")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
 	keyFile := flag.String("key-file", env("TUTTI_KEY_FILE", ".tutti/secret.key"), "file that holds the encryption key")
@@ -69,9 +68,6 @@ func run(ctx context.Context) error {
 
 	if *seed && !*fakes {
 		return errors.New("example data needs simulated networks: add -fake")
-	}
-	if !hub.IsLoopback(*addr) {
-		return fmt.Errorf("%s is not on this computer: the API has no login yet, so the hub refuses to start", *addr)
 	}
 	pool, err := store.Open(ctx, env("TUTTI_DATABASE_URL", "postgres://tutti:tutti@127.0.0.1:55433/tutti"))
 	if err != nil {

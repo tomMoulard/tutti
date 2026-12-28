@@ -29,29 +29,28 @@ func Handler(h *Hub, fakes *FakeService, webDir string) http.Handler {
 	if webDir != "" {
 		mux.Handle("/", http.FileServerFS(os.DirFS(filepath.Clean(webDir))))
 	}
-	return localOnly(mux)
+	return noOtherSites(mux)
 }
 
-// localOnly refuses requests that a web page sends through a DNS name that it
+// noOtherSites refuses requests that a web page sends through a DNS name that it
 // controls, and requests from other origins. The API has no login yet, so this
 // is the only protection against other pages in the browser.
-func localOnly(next http.Handler) http.Handler {
+func noOtherSites(next http.Handler) http.Handler {
 	next = http.NewCrossOriginProtection().Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !IsLoopback(r.Host) {
-			http.Error(w, "Tutti answers only on this computer", http.StatusForbidden)
+		if !isAddress(r.Host) {
+			http.Error(w, "open Tutti with localhost or with the numbers of the address", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// IsLoopback tells if a host, with or without a port, is this computer.
-func IsLoopback(hostport string) bool {
+// isAddress tells if a host, with or without a port, is not a DNS name.
+func isAddress(hostport string) bool {
 	host, _, err := net.SplitHostPort(hostport)
 	if err != nil {
 		host = strings.Trim(hostport, "[]")
 	}
-	ip := net.ParseIP(host)
-	return host == "localhost" || (ip != nil && ip.IsLoopback())
+	return host == "localhost" || net.ParseIP(host) != nil
 }
