@@ -302,6 +302,8 @@ test("quick access opens a chat and runs an action", async ({ page }) => {
 test("shortcuts select the network, and the user can change them", async ({ page, hub }) => {
   await openMerged(page, "Sam Rivera");
   const field = page.getByLabel("Message", { exact: true });
+  // The shortcut needs the networks of the chat.
+  await expect(button(page, "Send with SMS")).toBeVisible();
   await field.fill("on my way");
   await page.keyboard.press("Alt+2");
   await expect(button(page, "Send with SMS")).toHaveAttribute("aria-pressed", "true");
