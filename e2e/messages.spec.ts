@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, messages, test } from "./hub.ts";
+import { button, dialog, expect, type Json, messages, test } from "./hub.ts";
 
 const row = (name: string) => new RegExp(`^${name}`);
 
@@ -81,6 +81,8 @@ test("a pinned message stays at the top of its chat", async ({ page, hub }) => {
   await button(page, "2 pinned messages").click();
   const list = page.getByRole("dialog", { name: "Pinned messages" });
   await list.getByRole("button", { name: "Unpin Line 29." }).click();
+  // The list moves up.
+  await expect(list).not.toContainText("Line 29.");
   await list
     .getByRole("button", { name: /I am in the train/ })
     .first()
@@ -176,13 +178,18 @@ test("a search shows a message and leaves the older ones unread", async ({ page,
   }
   const bob = page.getByRole("list", { name: "Chats" }).getByRole("button", { name: row("Bob Chen") });
   await expect(bob).toHaveAccessibleName(/, 61 unread$/);
+  // The results of the search are in the place of the list.
+  const unread = async () => {
+    const { chats } = await hub.call("ListChats");
+    return chats.find((c: Json) => c.title === "Bob Chen").unread ?? 0;
+  };
   await page.getByLabel("Find a chat").fill("Line 40.");
   await page.getByRole("button", { name: /Line 40\./ }).click();
   await expect(bubble(page, "Line 40.")).toBeInViewport();
   await expect(button(page, "Go to the last message")).toHaveText("Last message, 61 new");
   // A report takes 250 ms.
   await page.waitForTimeout(600);
-  await expect(bob).toHaveAccessibleName(/, 61 unread$/);
+  expect(await unread()).toBe(61);
   await button(page, "Go to the last message").click();
-  await expect(bob).toHaveAccessibleName(/SMS$/);
+  await expect.poll(unread).toBe(0);
 });
