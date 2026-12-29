@@ -87,7 +87,7 @@ func (q *Queries) GetTeam(ctx context.Context, arg GetTeamParams) (Team, error) 
 }
 
 const listTeamLegs = `-- name: ListTeamLegs :many
-SELECT l.conversation_id, c.network, c.external_id, (c.identity_id IS NULL)::boolean AS is_group
+SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group
 FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
 WHERE l.owner_id = $1 AND l.team_id = $2
 ORDER BY l.conversation_id
@@ -101,6 +101,7 @@ type ListTeamLegsParams struct {
 type ListTeamLegsRow struct {
 	ConversationID string
 	Network        string
+	AccountID      string
 	ExternalID     string
 	IsGroup        bool
 }
@@ -117,6 +118,7 @@ func (q *Queries) ListTeamLegs(ctx context.Context, arg ListTeamLegsParams) ([]L
 		if err := rows.Scan(
 			&i.ConversationID,
 			&i.Network,
+			&i.AccountID,
 			&i.ExternalID,
 			&i.IsGroup,
 		); err != nil {

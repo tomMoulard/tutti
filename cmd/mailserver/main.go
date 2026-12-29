@@ -14,7 +14,11 @@ import (
 )
 
 func main() {
-	const address, password = "me@example.com", "simulated"
+	const password = "simulated"
+	address := "me@example.com"
+	if len(os.Args) > 1 {
+		address = os.Args[1]
+	}
 	s, err := mailtest.Start(address, password)
 	if err != nil {
 		log.Fatal(err)

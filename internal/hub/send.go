@@ -35,6 +35,8 @@ type outgoing struct {
 	inChat  bool // Shows a reply also outside of its thread.
 	// forwardedFrom is the author of a copied message, when the user names it.
 	forwardedFrom string
+	// accountID is the account that the user selected.
+	accountID string
 }
 
 // draft is a message that is ready to go in the queue.
@@ -145,11 +147,20 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err := o.check(); err != nil {
 		return none, err
 	}
-	c, err := h.connector(network)
+	if o.accountID == "" && o.replyTo != "" {
+		question, err := h.visibleMessage(ctx, o.replyTo)
+		if err != nil {
+			return none, err
+		}
+		if question.Network == network {
+			o.accountID = question.AccountId
+		}
+	}
+	from, err := h.pickLink(ctx, personID, network, o.accountID)
 	if err != nil {
 		return none, err
 	}
-	caps := c.Capabilities()
+	caps := from.connector.Capabilities()
 	if len(o.files) > 0 && !caps.Files {
 		return none, precondition("%s cannot send files", core.Label(network))
 	}
@@ -167,7 +178,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, err
 	}
-	conv, err := h.openDirect(ctx, h.q, c, identity)
+	conv, err := h.openDirect(ctx, h.q, from, identity)
 	if err != nil {
 		return none, err
 	}
@@ -175,6 +186,9 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	e, err := h.prepare(ctx, &d, o, caps.Threads, func(q *tuttiv1.Message, id string) error {
 		if q.TeamId != "" || id != personID || q.Network != network {
 			return invalid("the answer must be on the same network and in the same chat as the question")
+		}
+		if q.AccountId != from.accountID {
+			return invalid("the answer must leave from the account that has the question")
 		}
 		return nil
 	})
@@ -201,13 +215,13 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	return d, nil
 }
 
-func (h *Hub) openDirect(ctx context.Context, q *db.Queries, c connector.Connector, identity db.Identity) (db.Conversation, error) {
-	externalID, err := c.OpenDirect(ctx, identity.Address)
+func (h *Hub) openDirect(ctx context.Context, q *db.Queries, x *link, identity db.Identity) (db.Conversation, error) {
+	externalID, err := x.connector.OpenDirect(ctx, identity.Address)
 	if err != nil {
 		return db.Conversation{}, connect.NewError(connect.CodeUnavailable, err)
 	}
 	return q.UpsertConversation(ctx, db.UpsertConversationParams{
-		ID: newID(), OwnerID: h.ownerID, AccountID: h.links.account(c.Network()), Network: c.Network(),
+		ID: newID(), OwnerID: h.ownerID, AccountID: x.accountID, Network: x.network,
 		ExternalID: externalID, IdentityID: &identity.ID,
 	})
 }
@@ -236,12 +250,12 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 	}
 	e.tag = team.Tag
 	for _, leg := range legs {
-		c, err := h.connector(leg.Network)
+		x, err := h.linkOf(leg.AccountID, leg.Network)
 		if err != nil {
 			return draft{}, err
 		}
-		text := e.wire(c.Capabilities(), leg.IsGroup, o.body)
-		if err := checkFiles(leg.Network, c.Capabilities(), len(o.files), text); err != nil {
+		text := e.wire(x.connector.Capabilities(), leg.IsGroup, o.body)
+		if err := checkFiles(leg.Network, x.connector.Capabilities(), len(o.files), text); err != nil {
 			return draft{}, err
 		}
 		d.deliveries = append(d.deliveries, draftDelivery{leg.ConversationID, leg.Network, text})
@@ -389,7 +403,8 @@ func (h *Hub) SendMessage(ctx context.Context, r *tuttiv1.SendMessageRequest) (*
 		return nil, err
 	}
 	d, err := h.draftToPerson(ctx, r.PersonId, r.Network, outgoing{
-		body: r.Body, topicID: r.TopicId, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat,
+		accountID: r.AccountId,
+		body:      r.Body, topicID: r.TopicId, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat,
 	})
 	if err != nil {
 		return nil, err
@@ -640,12 +655,12 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 		return w.unfinished(ctx, job.Attempt, d)
 	}
 	result := db.FinishDeliveryParams{ID: id, Status: "sent"}
-	c, err := h.connector(d.Network)
+	x, err := h.linkOf(d.AccountID, d.Network)
 	if err == nil {
 		var externalID string
 		out := connector.Outgoing{Ref: id, ConversationID: d.ConversationExternalID, Body: d.Body}
-		if err = h.addToOutgoing(ctx, &out, d, c.Capabilities()); err == nil {
-			externalID, err = c.Send(ctx, out)
+		if err = h.addToOutgoing(ctx, &out, d, x.connector.Capabilities()); err == nil {
+			externalID, err = x.connector.Send(ctx, out)
 			result.ExternalID = optional(externalID)
 		}
 	}

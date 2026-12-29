@@ -13,6 +13,7 @@ type Account struct {
 	OwnerID string
 	Network string
 	Login   []byte
+	Address string
 }
 
 type Activity struct {
@@ -76,6 +77,7 @@ type Call struct {
 	StartedAt   time.Time
 	ConnectedAt *time.Time
 	EndedAt     *time.Time
+	AccountID   *string
 }
 
 type ChatFlag struct {

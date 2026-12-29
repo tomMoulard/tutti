@@ -48,6 +48,7 @@ var all = []Driver{
 				"On the phone, open Google Messages, then your picture, then \"Device pairing\", then \"QR code scanner\", and scan the code.",
 			Warning: "This connection is not official. Google can change it at any time.",
 			Action:  "Show the QR code",
+			Single:  true, // The login has no number, so two phones look the same.
 		},
 		Capabilities: connector.Capabilities{Groups: true, Files: true, OneFile: true, NoCaption: true, Reactions: true, Receipts: true, Typing: true},
 	},

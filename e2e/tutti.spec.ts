@@ -491,6 +491,30 @@ test("the settings suggest a merge, and the user can undo it", async ({ page }) 
   await expect(sam).toHaveCount(2);
 });
 
+test("the user selects which of two accounts sends the message", async ({ page, hub }, info) => {
+  await hub.call("AddAccount", { network: "email", address: "me@work.example" });
+  const receive = (network: string, body: string) =>
+    hub.call("Receive", { network, fromAddress: "eve@example.com", fromName: "Eve Stone", body });
+  await receive("email", "To your home address");
+  await receive("email:me@work.example", "To your work address");
+  await page.getByRole("button", { name: /^Eve Stone/ }).click();
+  // The selector starts on the account of the latest message.
+  await expect(messages(page)).toContainText("to your first account");
+  await expect(messages(page)).toContainText("to me@work.example");
+  await expect(page.getByText("From me@work.example")).toBeVisible();
+  const send = async (body: string) => {
+    await page.getByLabel("Message", { exact: true }).fill(body);
+    await button(page, "Send by Email").click();
+    await expect(messages(page)).toContainText(body);
+  };
+  await send("from work");
+  await page.getByRole("button", { name: /^Next message: / }).click();
+  await page.screenshot({ path: info.outputPath("accounts.png") });
+  await page.getByRole("button", { name: "Send with Email from your first account" }).click();
+  await send("from home");
+  await expect.poll(hub.sent).toEqual(["email:me@work.example:from work", "email:from home"]);
+});
+
 test.describe("with real accounts", () => {
   test.use({ simulated: false });
 
@@ -529,6 +553,35 @@ test.describe("with real accounts", () => {
       await expect(messages(page)).toContainText("I got your mail.");
     } finally {
       mail.stop();
+    }
+  });
+
+  test("the user connects two email accounts, and removes one", async ({ page }) => {
+    const [first, second] = [await startMailServer(), await startMailServer("me@work.example")];
+    try {
+      const connect = async (mail: typeof first) => {
+        await page.getByLabel("Email address").fill(mail.address);
+        await page.getByLabel("App password").fill(mail.password);
+        await button(page, "Enter the servers").click();
+        await page.getByLabel("IMAP server").fill(mail.imap);
+        await page.getByLabel("SMTP server").fill(mail.smtp);
+        await button(page, "Connect account").click();
+      };
+      await button(page, "Connect Email").click();
+      await connect(first);
+      await button(page, "Add another Email account").click();
+      await expect(page.getByLabel("Email address")).toHaveValue("");
+      await connect(second);
+      const home = page.getByRole("region", { name: "Email account me@example.com" });
+      const work = page.getByRole("region", { name: "Email account me@work.example" });
+      await expect(home).toContainText("Connected as me@example.com");
+      await expect(work).toContainText("Connected as me@work.example");
+      await button(page, "Disconnect Email me@example.com").click();
+      await expect(page.getByRole("region", { name: "Email account" })).toHaveCount(1);
+      await expect(page.getByText("Connected as me@work.example")).toBeVisible();
+    } finally {
+      first.stop();
+      second.stop();
     }
   });
 

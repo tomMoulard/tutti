@@ -453,9 +453,9 @@ func TestDevices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []types.JID{types.NewADJID("1", 0, 3), types.NewADJID("33700000000", 0, 4)} {
+	for _, id := range []types.JID{types.NewADJID("1", 0, 3), types.NewADJID("33700000000", 0, 3), types.NewADJID("33700000000", 0, 4)} {
 		d := c.NewDevice()
-		d.ID, d.LID = &id, types.NewADJID("9", 1, uint8(id.Device)) //nolint:gosec // A small number.
+		d.ID, d.LID = &id, types.NewADJID("9"+id.User, 1, uint8(id.Device)) //nolint:gosec // A small number.
 		d.Account = &waAdv.ADVSignedDeviceIdentity{
 			Details: []byte("x"), AccountSignature: make([]byte, 64), AccountSignatureKey: make([]byte, 32), DeviceSignature: make([]byte, 64),
 		}
@@ -467,7 +467,7 @@ func TestDevices(t *testing.T) {
 	if err != nil || step.Address != "+33700000000" {
 		t.Fatalf("step = %+v, %v", step, err)
 	}
-	if all, err := c.GetAllDevices(ctx); err != nil || len(all) != 1 {
+	if all, err := c.GetAllDevices(ctx); err != nil || len(all) != 2 {
 		t.Errorf("devices = %v, %v", all, err)
 	}
 	conn, err := driver{}.Open(step.Login, nil)
@@ -525,5 +525,42 @@ func TestDatabaseProblems(t *testing.T) {
 	}
 	if _, err := w.history.unseen(ctx, alice, time.Now()); err == nil {
 		t.Error("no database")
+	}
+}
+
+// Two accounts in one group see a different author for the same message.
+func TestHistoryOfTwoAccounts(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, err := files.Database(ctx, t.TempDir(), "x.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	first, err := newHistory(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A row from before the second account has no account.
+	if _, err := db.ExecContext(ctx, `INSERT INTO tutti_message (chat, id, sender, body, at) VALUES (?, 'old', '', 'before', 1)`, alice.String()); err != nil {
+		t.Fatal(err)
+	}
+	second := &history{db: db}
+	if err := errors.Join(first.use(ctx, "1"), second.use(ctx, "2")); err != nil {
+		t.Fatal(err)
+	}
+	for h, sender := range map[*history]types.JID{first: {}, second: alice} {
+		if err := h.add(ctx, entry{id: "m", chat: alice, sender: sender, text: "hi", at: time.Unix(2, 0)}, false); err != nil {
+			t.Fatal(err)
+		}
+		if e, err := h.get(ctx, alice, "m"); err != nil || e.sender != sender {
+			t.Errorf("author = %v, %v, want %v", e.sender, err, sender)
+		}
+	}
+	if e, err := first.get(ctx, alice, "old"); err != nil || e.text != "before" {
+		t.Errorf("an old message = %v, %v", e, err)
+	}
+	if _, err := second.get(ctx, alice, "old"); err == nil {
+		t.Error("the second account has the messages of the first one")
 	}
 }

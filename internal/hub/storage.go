@@ -24,21 +24,21 @@ func (h *Hub) GetStorage(ctx context.Context, _ *tuttiv1.GetStorageRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	files, err := h.q.GetFileSpace(ctx, db.GetFileSpaceParams{OwnerID: h.ownerID, Networks: h.links.networks()})
+	files, err := h.q.GetFileSpace(ctx, db.GetFileSpaceParams{OwnerID: h.ownerID, Accounts: h.links.ids()})
 	return &tuttiv1.GetStorageResponse{Messages: messages, Files: files.Files, FileBytes: files.Bytes, FreeBytes: files.Free}, err
 }
 
 // CleanUpFiles implements the API. A file that only Tutti has always stays.
 func (h *Hub) CleanUpFiles(ctx context.Context, _ *tuttiv1.CleanUpFilesRequest) (*tuttiv1.CleanUpFilesResponse, error) {
-	networks := h.links.networks()
+	accounts := h.links.ids()
 	res := &tuttiv1.CleanUpFilesResponse{}
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		space, err := q.GetFileSpace(ctx, db.GetFileSpaceParams{OwnerID: h.ownerID, Networks: networks})
+		space, err := q.GetFileSpace(ctx, db.GetFileSpaceParams{OwnerID: h.ownerID, Accounts: accounts})
 		if err != nil {
 			return err
 		}
 		res.Bytes = space.Free
-		blobs, err := q.ListFreeBlobs(ctx, db.ListFreeBlobsParams{OwnerID: h.ownerID, Networks: networks})
+		blobs, err := q.ListFreeBlobs(ctx, db.ListFreeBlobsParams{OwnerID: h.ownerID, Accounts: accounts})
 		if err != nil {
 			return err
 		}

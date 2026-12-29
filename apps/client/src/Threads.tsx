@@ -15,6 +15,7 @@ import { Check, Close, Next } from "./icons";
 import { Bubble, Separator } from "./Messages";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
+import { accountName } from "./targets";
 import { useTheme } from "./theme";
 import { Avatar, Badge, ErrorText, Header, IconButton, Net, Page, type Press, Select, T } from "./ui";
 
@@ -129,6 +130,7 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
         label: network?.label ?? id,
         network: id,
         detail: `To ${thread.title}`,
+        from: accountName(network, root.accountId),
         files: network?.canSendFiles,
       };
   // An email answers the last mail of the other person. Slack needs the first

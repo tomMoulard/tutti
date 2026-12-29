@@ -88,13 +88,13 @@ func (h *Hub) fileData(ctx context.Context, id string) ([]byte, error) {
 	if a.BlobID != nil {
 		return h.q.GetBlob(ctx, *a.BlobID)
 	}
-	c, err := h.connector(a.Network)
+	x, err := h.linkOf(a.AccountID, a.Network)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	data, err := c.Download(ctx, a.Remote)
+	data, err := x.connector.Download(ctx, a.Remote)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
@@ -16,15 +17,17 @@ import (
 
 // FakeService controls the simulated networks.
 type FakeService struct {
+	hub      *Hub
+	mu       sync.Mutex
 	networks map[string]*fake.Network
 	log      *fake.Log
 }
 
 var _ tuttiv1connect.FakeServiceHandler = (*FakeService)(nil)
 
-// NewFakeService creates the service for these networks.
-func NewFakeService(networks []*fake.Network, log *fake.Log) *FakeService {
-	s := &FakeService{networks: map[string]*fake.Network{}, log: log}
+// newFakeService creates the service for the networks of a hub.
+func newFakeService(h *Hub, networks []*fake.Network, log *fake.Log) *FakeService {
+	s := &FakeService{hub: h, networks: map[string]*fake.Network{}, log: log}
 	for _, n := range networks {
 		s.networks[n.Network()] = n
 	}
@@ -32,11 +35,31 @@ func NewFakeService(networks []*fake.Network, log *fake.Log) *FakeService {
 }
 
 func (s *FakeService) network(id string) (*fake.Network, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	n, ok := s.networks[id]
 	if !ok {
 		return nil, invalid("unknown network %q", id)
 	}
 	return n, nil
+}
+
+// AddAccount implements the API.
+func (s *FakeService) AddAccount(ctx context.Context, r *tuttiv1.AddAccountRequest) (*tuttiv1.AddAccountResponse, error) {
+	first, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	if r.Address == "" {
+		return nil, invalid("the address is missing")
+	}
+	n := first.Second(r.Address)
+	s.mu.Lock()
+	s.networks[r.Network+":"+r.Address] = n
+	s.mu.Unlock()
+	err = s.hub.attach(ctx, n, r.Address, nil)
+	s.hub.bus.account()
+	return &tuttiv1.AddAccountResponse{}, err
 }
 
 // Receive implements the API.

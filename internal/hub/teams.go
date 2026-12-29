@@ -187,21 +187,22 @@ func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tu
 	h.groupMu.Lock()
 	defer h.groupMu.Unlock()
 	// The groups come first, because a network can refuse them.
-	external := make([]string, len(p.Legs))
+	external, from := make([]string, len(p.Legs)), make([]*link, len(p.Legs))
 	var created []string
 	for i, leg := range p.Legs {
-		c, err := h.connector(leg.Network)
+		x, err := h.pickLink(ctx, leg.Members[0].PersonID, leg.Network, "")
 		if err != nil {
 			return nil, err
 		}
+		from[i] = x
 		if leg.Group {
 			addresses := make([]string, len(leg.Members))
 			for j, m := range leg.Members {
 				addresses[j] = m.Address.Address
 			}
-			external[i], err = c.CreateGroup(ctx, p.name, addresses)
+			external[i], err = x.connector.CreateGroup(ctx, p.name, addresses)
 		} else {
-			external[i], err = c.OpenDirect(ctx, leg.Members[0].Address.Address)
+			external[i], err = x.connector.OpenDirect(ctx, leg.Members[0].Address.Address)
 		}
 		if err != nil {
 			err = fmt.Errorf("%s: %w", core.Label(leg.Network), err)
@@ -232,7 +233,7 @@ func (h *Hub) CreateTeam(ctx context.Context, r *tuttiv1.CreateTeamRequest) (*tu
 		}}
 		for i, leg := range p.Legs {
 			params := db.UpsertConversationParams{
-				ID: newID(), OwnerID: h.ownerID, AccountID: h.links.account(leg.Network), Network: leg.Network, ExternalID: external[i],
+				ID: newID(), OwnerID: h.ownerID, AccountID: from[i].accountID, Network: leg.Network, ExternalID: external[i],
 			}
 			if !leg.Group {
 				params.IdentityID = &leg.Members[0].Address.IdentityID

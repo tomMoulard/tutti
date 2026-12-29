@@ -11,8 +11,8 @@ import (
 )
 
 const createCall = `-- name: CreateCall :exec
-INSERT INTO call (id, owner_id, identity_id, network, incoming, state, started_at)
-VALUES ($1, $2, $3, $4, $5, 'ringing', $6)
+INSERT INTO call (id, owner_id, identity_id, network, incoming, state, started_at, account_id)
+VALUES ($1, $2, $3, $4, $5, 'ringing', $6, $7)
 ON CONFLICT (id) DO NOTHING
 `
 
@@ -23,6 +23,7 @@ type CreateCallParams struct {
 	Network    string
 	Incoming   bool
 	StartedAt  time.Time
+	AccountID  *string
 }
 
 func (q *Queries) CreateCall(ctx context.Context, arg CreateCallParams) error {
@@ -33,6 +34,7 @@ func (q *Queries) CreateCall(ctx context.Context, arg CreateCallParams) error {
 		arg.Network,
 		arg.Incoming,
 		arg.StartedAt,
+		arg.AccountID,
 	)
 	return err
 }
@@ -53,7 +55,7 @@ func (q *Queries) FailInterruptedCalls(ctx context.Context, arg FailInterruptedC
 }
 
 const getCall = `-- name: GetCall :one
-SELECT c.id, c.owner_id, c.identity_id, c.network, c.incoming, c.state, c.error, c.started_at, c.connected_at, c.ended_at, i.person_id, p.name AS person_name
+SELECT c.id, c.owner_id, c.identity_id, c.network, c.incoming, c.state, c.error, c.started_at, c.connected_at, c.ended_at, c.account_id, i.person_id, p.name AS person_name
 FROM call c JOIN identity i ON i.id = c.identity_id JOIN person p ON p.id = i.person_id
 WHERE c.owner_id = $1 AND c.id = $2
 `
@@ -74,6 +76,7 @@ type GetCallRow struct {
 	StartedAt   time.Time
 	ConnectedAt *time.Time
 	EndedAt     *time.Time
+	AccountID   *string
 	PersonID    string
 	PersonName  string
 }
@@ -92,6 +95,7 @@ func (q *Queries) GetCall(ctx context.Context, arg GetCallParams) (GetCallRow, e
 		&i.StartedAt,
 		&i.ConnectedAt,
 		&i.EndedAt,
+		&i.AccountID,
 		&i.PersonID,
 		&i.PersonName,
 	)
@@ -99,7 +103,7 @@ func (q *Queries) GetCall(ctx context.Context, arg GetCallParams) (GetCallRow, e
 }
 
 const listActiveCalls = `-- name: ListActiveCalls :many
-SELECT c.id, c.owner_id, c.identity_id, c.network, c.incoming, c.state, c.error, c.started_at, c.connected_at, c.ended_at, i.person_id, p.name AS person_name
+SELECT c.id, c.owner_id, c.identity_id, c.network, c.incoming, c.state, c.error, c.started_at, c.connected_at, c.ended_at, c.account_id, i.person_id, p.name AS person_name
 FROM call c JOIN identity i ON i.id = c.identity_id JOIN person p ON p.id = i.person_id
 WHERE c.owner_id = $1 AND c.state IN ('ringing', 'connected')
 ORDER BY c.id
@@ -116,6 +120,7 @@ type ListActiveCallsRow struct {
 	StartedAt   time.Time
 	ConnectedAt *time.Time
 	EndedAt     *time.Time
+	AccountID   *string
 	PersonID    string
 	PersonName  string
 }
@@ -140,6 +145,7 @@ func (q *Queries) ListActiveCalls(ctx context.Context, ownerID string) ([]ListAc
 			&i.StartedAt,
 			&i.ConnectedAt,
 			&i.EndedAt,
+			&i.AccountID,
 			&i.PersonID,
 			&i.PersonName,
 		); err != nil {

@@ -1,17 +1,29 @@
 -- name: UpsertAccount :one
-INSERT INTO account (id, owner_id, network) VALUES ($1, $2, $3)
-ON CONFLICT (owner_id, network) DO UPDATE SET network = excluded.network
+INSERT INTO account (id, owner_id, network, address) VALUES ($1, $2, $3, $4)
+ON CONFLICT (owner_id, network, address) DO UPDATE SET network = excluded.network
 RETURNING *;
 
+-- name: NameAccount :exec
+-- An account from before the addresses gets its address.
+UPDATE account a SET address = @address
+WHERE a.owner_id = @owner_id AND a.network = @network AND a.address = ''
+  AND NOT EXISTS (SELECT 1 FROM account o WHERE o.owner_id = @owner_id AND o.network = @network AND o.address = @address);
+
 -- name: SetAccountLogin :exec
-UPDATE account SET login = sqlc.narg('login') WHERE owner_id = @owner_id AND network = @network;
+UPDATE account SET login = sqlc.narg('login') WHERE owner_id = @owner_id AND id = @id;
+
+-- name: ForgetLogins :exec
+-- An empty id means each account of the network.
+UPDATE account SET login = NULL
+WHERE owner_id = @owner_id AND network = @network AND (@id::text = '' OR id = @id::text);
 
 -- name: ReplaceAccountLogin :exec
 -- It never adds a login that the owner deleted.
-UPDATE account SET login = @login WHERE owner_id = @owner_id AND network = @network AND login IS NOT NULL;
+UPDATE account SET login = @login
+WHERE owner_id = @owner_id AND network = @network AND address = @address AND login IS NOT NULL;
 
 -- name: ListAccountLogins :many
-SELECT * FROM account WHERE owner_id = $1 AND login IS NOT NULL;
+SELECT * FROM account WHERE owner_id = $1 AND login IS NOT NULL ORDER BY id;
 
 -- name: CreatePerson :exec
 INSERT INTO person (id, owner_id, name) VALUES ($1, $2, $3);
@@ -56,6 +68,16 @@ WHERE i.owner_id = @owner_id AND i.person_id = @person_id AND i.network = @netwo
 ORDER BY (SELECT max(m.sent_at) FROM conversation c JOIN message m ON m.conversation_id = c.id
           WHERE c.identity_id = i.id) DESC NULLS LAST, i.id
 LIMIT 1;
+
+-- name: ListPersonAccounts :many
+-- The account that the latest message with a person used, on each network.
+SELECT DISTINCT ON (c.network) c.network, c.account_id
+FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = @owner_id AND i.person_id = @person_id AND m.scheduled_at IS NULL AND NOT m.notice
+  AND c.account_id = ANY (@accounts::text[])
+ORDER BY c.network, m.sent_at DESC, m.id DESC;
 
 -- name: MoveIdentities :many
 UPDATE identity SET person_id = @to_person_id

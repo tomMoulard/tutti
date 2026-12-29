@@ -11,7 +11,21 @@ import (
 
 // history remembers who wrote each message. WhatsApp needs the author for an
 // answer, a reaction, and a receipt.
-type history struct{ db *sql.DB }
+//
+// Two accounts can be in one group, so each one has its own rows.
+type history struct {
+	db      *sql.DB
+	account string // The phone number of the account.
+}
+
+func (h *history) key(chat types.JID) string { return h.account + "/" + chat.String() }
+
+// use selects the account. It takes the rows from before the other accounts.
+func (h *history) use(ctx context.Context, account string) error {
+	h.account = account
+	_, err := h.db.ExecContext(ctx, `UPDATE tutti_message SET chat = ? || chat WHERE instr(chat, '/') = 0`, account+"/")
+	return err
+}
 
 type entry struct {
 	id     string
@@ -28,13 +42,13 @@ func newHistory(ctx context.Context, db *sql.DB) (*history, error) {
 			seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat, id)
 		);
 		CREATE INDEX IF NOT EXISTS tutti_message_unseen ON tutti_message (chat, at) WHERE seen = 0;`)
-	return &history{db}, err
+	return &history{db: db}, err
 }
 
 func (h *history) add(ctx context.Context, e entry, seen bool) error {
 	text := []rune(e.text)
 	_, err := h.db.ExecContext(ctx, `INSERT INTO tutti_message (chat, id, sender, body, at, seen) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-		e.chat.String(), e.id, e.sender.String(), string(text[:min(len(text), 500)]), e.at.Unix(), seen || e.sender.IsEmpty())
+		h.key(e.chat), e.id, e.sender.String(), string(text[:min(len(text), 500)]), e.at.Unix(), seen || e.sender.IsEmpty())
 	return err
 }
 
@@ -42,7 +56,7 @@ func (h *history) get(ctx context.Context, chat types.JID, id string) (entry, er
 	e := entry{id: id, chat: chat}
 	var at int64
 	var sender string
-	err := h.db.QueryRowContext(ctx, `SELECT sender, body, at FROM tutti_message WHERE chat = ? AND id = ?`, chat.String(), id).Scan(&sender, &e.text, &at)
+	err := h.db.QueryRowContext(ctx, `SELECT sender, body, at FROM tutti_message WHERE chat = ? AND id = ?`, h.key(chat), id).Scan(&sender, &e.text, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, errors.New("the bridge does not know this message")
 	}
@@ -59,7 +73,7 @@ func (h *history) get(ctx context.Context, chat types.JID, id string) (entry, er
 // unseen returns the messages of other people up to a time, by author.
 func (h *history) unseen(ctx context.Context, chat types.JID, until time.Time) (map[types.JID][]string, error) {
 	rows, err := h.db.QueryContext(ctx, `SELECT sender, id FROM tutti_message WHERE chat = ? AND at <= ? AND seen = 0 ORDER BY at DESC LIMIT 200`,
-		chat.String(), until.Unix())
+		h.key(chat), until.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +94,6 @@ func (h *history) unseen(ctx context.Context, chat types.JID, until time.Time) (
 }
 
 func (h *history) markSeen(ctx context.Context, chat types.JID, until time.Time) error {
-	_, err := h.db.ExecContext(ctx, `UPDATE tutti_message SET seen = 1 WHERE chat = ? AND at <= ? AND seen = 0`, chat.String(), until.Unix())
+	_, err := h.db.ExecContext(ctx, `UPDATE tutti_message SET seen = 1 WHERE chat = ? AND at <= ? AND seen = 0`, h.key(chat), until.Unix())
 	return err
 }

@@ -130,7 +130,7 @@ func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 	mux.HandleFunc("POST /files", h.uploadFile)
 	mux.HandleFunc("GET /export", h.serveExport)
 	if h.simulated {
-		mux.Handle(tuttiv1connect.NewFakeServiceHandler(NewFakeService(n.Simulated, n.Log)))
+		mux.Handle(tuttiv1connect.NewFakeServiceHandler(newFakeService(h, n.Simulated, n.Log)))
 	}
 	if s.cfg.Seed {
 		if err := Seed(ctx, h, n.Simulated); err != nil {

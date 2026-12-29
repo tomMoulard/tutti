@@ -32,7 +32,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 	byID := make(map[string]*tuttiv1.Message, len(rows))
 	for _, r := range rows {
 		m := &tuttiv1.Message{
-			Id: r.ID, Network: r.Network, FromMe: r.SenderIdentityID == nil, SenderName: r.SenderName, Body: r.Body,
+			Id: r.ID, Network: r.Network, AccountId: r.AccountID, FromMe: r.SenderIdentityID == nil, SenderName: r.SenderName, Body: r.Body,
 			TopicId: r.Topic, TopicIsManual: r.TopicIsManual, SentAt: timestamppb.New(r.SentAt), Notice: r.Notice,
 			TeamId: value(r.TeamID), Edited: r.EditedAt != nil, Deleted: r.DeletedAt != nil, ScheduledAt: timestamp(r.ScheduledAt),
 			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),

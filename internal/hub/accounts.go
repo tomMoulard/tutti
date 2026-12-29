@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,9 +23,10 @@ import (
 
 const maxRetryWait = 5 * time.Minute
 
-// link is one connected network.
+// link is one connected account.
 type link struct {
 	connector connector.Connector
+	network   string
 	accountID string
 	address   string // Empty for a simulated network.
 
@@ -34,48 +37,72 @@ type link struct {
 	done  chan struct{}
 }
 
-// links holds the connected networks. The user can change them at any time.
+// links holds the connected accounts. The user can change them at any time.
 type links struct {
 	mu  sync.RWMutex
-	all map[string]*link
+	all map[string]*link // By the ID of the account.
 	// start is set while the hub runs.
 	start func(*link)
 	// change allows one connect or disconnect at a time.
 	change sync.Mutex
 }
 
-func (l *links) get(network string) *link {
+func (l *links) get(accountID string) *link {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	return l.all[network]
+	return l.all[accountID]
 }
 
-func (l *links) account(network string) string {
-	if x := l.get(network); x != nil {
-		return x.accountID
+// list returns all the accounts, the oldest first.
+func (l *links) list() []*link {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	var out []*link
+	for _, id := range slices.Sorted(maps.Keys(l.all)) { // An ID starts with its time.
+		out = append(out, l.all[id])
 	}
-	return ""
+	return out
+}
+
+// of returns the accounts of a network, the oldest first.
+func (l *links) of(network string) []*link {
+	return slices.DeleteFunc(l.list(), func(x *link) bool { return x.network != network })
+}
+
+// first returns the oldest account of a network, or nil.
+func (l *links) first(network string) *link {
+	if all := l.of(network); len(all) > 0 {
+		return all[0]
+	}
+	return nil
+}
+
+// ids returns the IDs of the connected accounts.
+func (l *links) ids() []string {
+	out := []string{}
+	for _, x := range l.list() {
+		out = append(out, x.accountID)
+	}
+	return out
 }
 
 // networks returns the connected networks in display order.
 func (l *links) networks() []string {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
 	out := []string{}
 	for _, n := range core.Networks {
-		if l.all[n.ID] != nil {
+		if l.first(n.ID) != nil {
 			out = append(out, n.ID)
 		}
 	}
 	return out
 }
 
-// set replaces the link of a network, or removes it when x is nil. It waits
+// set replaces the link of an account, or removes it when x is nil. It waits
 // until the old link stopped.
-func (l *links) set(network string, x *link) {
+func (l *links) set(accountID string, x *link) {
 	l.mu.Lock()
-	old := l.all[network]
-	delete(l.all, network)
+	old := l.all[accountID]
+	delete(l.all, accountID)
 	var done chan struct{}
 	if old != nil && old.stop != nil {
 		old.stop()
@@ -93,7 +120,7 @@ func (l *links) set(network string, x *link) {
 	if l.all == nil {
 		l.all = map[string]*link{}
 	}
-	l.all[network] = x
+	l.all[accountID] = x
 	if l.start != nil {
 		l.start(x)
 	}
@@ -132,10 +159,16 @@ func (h *Hub) setState(x *link, state tuttiv1.AccountState, err error) {
 	h.bus.account()
 }
 
-// operate keeps one network connected. A problem on one network never stops
+func (l *links) state(x *link) (tuttiv1.AccountState, string) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return x.state, x.err
+}
+
+// operate keeps one account connected. A problem on one account never stops
 // the others.
 func (h *Hub) operate(ctx context.Context, x *link) {
-	network := x.connector.Network()
+	network := x.network
 	wait := time.Second
 	for {
 		err := x.connector.Run(ctx, func(ctx context.Context, e connector.Event) error {
@@ -144,7 +177,7 @@ func (h *Hub) operate(ctx context.Context, x *link) {
 				h.setState(x, tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED, nil)
 				return nil
 			}
-			err := h.ingest(ctx, network, e)
+			err := h.ingest(ctx, x, e)
 			if err != nil && ctx.Err() == nil {
 				slog.Warn("event refused, the connector sends it again", "network", network, "error", err)
 			}
@@ -170,20 +203,26 @@ func (h *Hub) operate(ctx context.Context, x *link) {
 	}
 }
 
-// attach stores the login, when there is one, and starts the network.
+// attach stores the login, when there is one, and starts the account. The same
+// address on the same network is the same account, so its chats continue.
 func (h *Hub) attach(ctx context.Context, c connector.Connector, address string, sealed []byte) error {
-	account, err := h.q.UpsertAccount(ctx, db.UpsertAccountParams{ID: newID(), OwnerID: h.ownerID, Network: c.Network()})
+	network := c.Network()
+	if sealed != nil {
+		if err := h.q.NameAccount(ctx, db.NameAccountParams{OwnerID: h.ownerID, Network: network, Address: address}); err != nil {
+			return err
+		}
+	}
+	account, err := h.q.UpsertAccount(ctx, db.UpsertAccountParams{ID: newID(), OwnerID: h.ownerID, Network: network, Address: address})
 	if err != nil {
 		return err
 	}
 	if sealed != nil {
-		err := h.q.SetAccountLogin(ctx, db.SetAccountLoginParams{OwnerID: h.ownerID, Network: c.Network(), Login: sealed})
-		if err != nil {
+		if err := h.q.SetAccountLogin(ctx, db.SetAccountLoginParams{OwnerID: h.ownerID, ID: account.ID, Login: sealed}); err != nil {
 			return err
 		}
 	}
-	h.links.set(c.Network(), &link{
-		connector: c, accountID: account.ID, address: address, state: tuttiv1.AccountState_ACCOUNT_STATE_CONNECTING,
+	h.links.set(account.ID, &link{
+		connector: c, network: network, accountID: account.ID, address: address, state: tuttiv1.AccountState_ACCOUNT_STATE_CONNECTING,
 	})
 	return nil
 }
@@ -237,7 +276,7 @@ func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
 	return nil, "", errors.New("this version cannot connect the network")
 }
 
-// saveLogin encrypts a login and starts its network.
+// saveLogin encrypts a login and starts its account.
 func (h *Hub) saveLogin(ctx context.Context, c connector.Connector, address string, login any) error {
 	text, err := json.Marshal(login)
 	if err != nil {
@@ -252,20 +291,26 @@ func (h *Hub) saveLogin(ctx context.Context, c connector.Connector, address stri
 
 // ListAccounts implements the API.
 func (h *Hub) ListAccounts(context.Context, *tuttiv1.ListAccountsRequest) (*tuttiv1.ListAccountsResponse, error) {
-	h.links.mu.RLock()
-	defer h.links.mu.RUnlock()
 	res := &tuttiv1.ListAccountsResponse{}
 	for _, n := range core.Networks {
-		a := &tuttiv1.Account{Network: n.ID, Label: n.Label, State: tuttiv1.AccountState_ACCOUNT_STATE_UNAVAILABLE}
+		none := &tuttiv1.Account{Network: n.ID, Label: n.Label, State: tuttiv1.AccountState_ACCOUNT_STATE_UNAVAILABLE}
 		if d := h.drivers[n.ID]; d != nil {
-			a.State, a.LoginForm = tuttiv1.AccountState_ACCOUNT_STATE_DISCONNECTED, protoForm(d.Form())
+			form := d.Form()
+			none.State, none.LoginForm, none.Single = tuttiv1.AccountState_ACCOUNT_STATE_DISCONNECTED, protoForm(form), form.Single
 		} else if n.ID == "email" || n.ID == "telegram" {
-			a.State = tuttiv1.AccountState_ACCOUNT_STATE_DISCONNECTED
+			none.State = tuttiv1.AccountState_ACCOUNT_STATE_DISCONNECTED
 		}
-		if x := h.links.all[n.ID]; x != nil {
-			a.State, a.Address, a.Error, a.Simulated = x.state, x.address, x.err, h.simulated
+		all := h.links.of(n.ID)
+		if len(all) == 0 {
+			res.Accounts = append(res.Accounts, none)
 		}
-		res.Accounts = append(res.Accounts, a)
+		for _, x := range all {
+			state, problem := h.links.state(x)
+			res.Accounts = append(res.Accounts, &tuttiv1.Account{
+				Id: x.accountID, Network: n.ID, Label: n.Label, LoginForm: none.LoginForm, Single: none.Single,
+				State: state, Address: x.address, Error: problem, Simulated: h.simulated,
+			})
+		}
 	}
 	return res, nil
 }
@@ -367,10 +412,66 @@ func (h *Hub) DisconnectAccount(ctx context.Context, r *tuttiv1.DisconnectAccoun
 	h.logins.set(r.Network, nil)
 	h.links.change.Lock()
 	defer h.links.change.Unlock()
-	if err := h.q.SetAccountLogin(ctx, db.SetAccountLoginParams{OwnerID: h.ownerID, Network: r.Network}); err != nil {
+	if err := h.q.ForgetLogins(ctx, db.ForgetLoginsParams{OwnerID: h.ownerID, Network: r.Network, ID: r.AccountId}); err != nil {
 		return nil, err
 	}
-	h.links.set(r.Network, nil)
+	for _, x := range h.links.of(r.Network) {
+		if r.AccountId == "" || r.AccountId == x.accountID {
+			h.links.set(x.accountID, nil)
+		}
+	}
 	h.bus.account()
 	return &tuttiv1.DisconnectAccountResponse{}, nil
+}
+
+// linkOf returns the connected account of a conversation, a file, or a call. It
+// never takes a different account of the same network, because the other person
+// would then see a different sender.
+func (h *Hub) linkOf(accountID, network string) (*link, error) {
+	if x := h.links.get(accountID); x != nil {
+		return x, nil
+	}
+	if _, err := h.connector(network); err != nil {
+		return nil, err
+	}
+	return nil, precondition("your %s account of this conversation is not connected: connect it in the settings", core.Label(network))
+}
+
+// pickLink returns the account that a new message to a person leaves from:
+// the one that the user selected, or the one that the latest message used.
+func (h *Hub) pickLink(ctx context.Context, personID, network, accountID string) (*link, error) {
+	if accountID != "" {
+		x, err := h.linkOf(accountID, network)
+		if err == nil && x.network != network {
+			return nil, invalid("this account is not on %s", core.Label(network))
+		}
+		return x, err
+	}
+	if _, err := h.connector(network); err != nil {
+		return nil, err
+	}
+	last, err := h.lastAccounts(ctx, personID)
+	if err != nil {
+		return nil, err
+	}
+	return h.linkOf(last[network], network)
+}
+
+// lastAccounts returns, for each network, the account that the latest message
+// with a person used. Without a message, it is the oldest account.
+func (h *Hub) lastAccounts(ctx context.Context, personID string) (map[string]string, error) {
+	rows, err := h.q.ListPersonAccounts(ctx, db.ListPersonAccountsParams{OwnerID: h.ownerID, PersonID: personID, Accounts: h.links.ids()})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, x := range h.links.list() {
+		if out[x.network] == "" {
+			out[x.network] = x.accountID
+		}
+	}
+	for _, r := range rows {
+		out[r.Network] = r.AccountID
+	}
+	return out, nil
 }

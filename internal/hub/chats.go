@@ -26,10 +26,14 @@ func (h *Hub) ListNetworks(context.Context, *tuttiv1.ListNetworksRequest) (*tutt
 			continue // It disconnected just now.
 		}
 		caps := c.Capabilities()
+		var accounts []*tuttiv1.OwnAccount
+		for _, x := range h.links.of(id) {
+			accounts = append(accounts, &tuttiv1.OwnAccount{Id: x.accountID, Address: x.address})
+		}
 		res.Networks = append(res.Networks, &tuttiv1.Network{
 			Id: id, Label: core.Label(id), CanCreateGroup: caps.Groups, CanCall: caps.Calls, Work: info.Work,
 			CanSendFiles: caps.Files, CanReact: caps.Reactions, HasThreads: caps.Threads,
-			HasReceipts: caps.Receipts, HasTyping: caps.Typing,
+			HasReceipts: caps.Receipts, HasTyping: caps.Typing, Accounts: accounts,
 		})
 	}
 	return res, nil
@@ -281,6 +285,9 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 		res.DefaultNetwork = by
 	}
 	res.Assistant = protoLevel(assistantLevel(settings, res.DefaultNetwork, res.Options))
+	if res.DefaultAccounts, err = h.lastAccounts(ctx, r.PersonId); err != nil {
+		return nil, err
+	}
 	res.CallOptions = h.callOptions(res.Person)
 	used, err := h.q.ListUsedNetworks(ctx, db.ListUsedNetworksParams{OwnerID: h.ownerID, PersonID: r.PersonId})
 	if err != nil {

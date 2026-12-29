@@ -154,7 +154,7 @@ func (h *Hub) keepLogin(network, address string) func(json.RawMessage) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return h.q.ReplaceAccountLogin(ctx, db.ReplaceAccountLoginParams{
-			OwnerID: h.ownerID, Network: network, Login: h.secrets.Seal(string(text), h.loginContext(network)),
+			OwnerID: h.ownerID, Network: network, Address: address, Login: h.secrets.Seal(string(text), h.loginContext(network)),
 		})
 	}
 }

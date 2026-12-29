@@ -272,17 +272,17 @@ func (q *Queries) FailUnfinishedDelivery(ctx context.Context, arg FailUnfinished
 }
 
 const findConversation = `-- name: FindConversation :one
-SELECT id, owner_id, account_id, network, external_id, identity_id FROM conversation WHERE owner_id = $1 AND network = $2 AND external_id = $3
+SELECT id, owner_id, account_id, network, external_id, identity_id FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_id = $3
 `
 
 type FindConversationParams struct {
 	OwnerID    string
-	Network    string
+	AccountID  string
 	ExternalID string
 }
 
 func (q *Queries) FindConversation(ctx context.Context, arg FindConversationParams) (Conversation, error) {
-	row := q.db.QueryRow(ctx, findConversation, arg.OwnerID, arg.Network, arg.ExternalID)
+	row := q.db.QueryRow(ctx, findConversation, arg.OwnerID, arg.AccountID, arg.ExternalID)
 	var i Conversation
 	err := row.Scan(
 		&i.ID,
@@ -372,7 +372,7 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 }
 
 const getDelivery = `-- name: GetDelivery :one
-SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, c.network, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id,
+SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id,
        coalesce(i.person_id, '')::text AS person_id
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -392,6 +392,7 @@ type GetDeliveryRow struct {
 	ExternalID             *string
 	ReadAt                 *time.Time
 	Network                string
+	AccountID              string
 	ConversationExternalID string
 	TeamID                 *string
 	ReplyToID              *string
@@ -412,6 +413,7 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, e
 		&i.ExternalID,
 		&i.ReadAt,
 		&i.Network,
+		&i.AccountID,
 		&i.ConversationExternalID,
 		&i.TeamID,
 		&i.ReplyToID,
@@ -481,7 +483,7 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 }
 
 const getMessages = `-- name: GetMessages :many
-SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, coalesce(c.network, '')::text AS network, coalesce(i.display_name, '')::text AS sender_name,
+SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
        coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
@@ -528,6 +530,7 @@ type GetMessagesRow struct {
 	RemindAt         *time.Time
 	PinnedAt         *time.Time
 	Network          string
+	AccountID        string
 	SenderName       string
 	PersonID         string
 	Topic            string
@@ -573,6 +576,7 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 			&i.RemindAt,
 			&i.PinnedAt,
 			&i.Network,
+			&i.AccountID,
 			&i.SenderName,
 			&i.PersonID,
 			&i.Topic,
@@ -752,7 +756,7 @@ func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) 
 }
 
 const listExternalIDs = `-- name: ListExternalIDs :many
-SELECT c.id AS conversation_id, c.network, c.external_id AS conversation_external_id, x.external_id
+SELECT c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id, x.external_id
 FROM (
     SELECT m.conversation_id, m.external_id FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
     UNION
@@ -769,6 +773,7 @@ type ListExternalIDsParams struct {
 type ListExternalIDsRow struct {
 	ConversationID         string
 	Network                string
+	AccountID              string
 	ConversationExternalID string
 	ExternalID             *string
 }
@@ -786,6 +791,7 @@ func (q *Queries) ListExternalIDs(ctx context.Context, arg ListExternalIDsParams
 		if err := rows.Scan(
 			&i.ConversationID,
 			&i.Network,
+			&i.AccountID,
 			&i.ConversationExternalID,
 			&i.ExternalID,
 		); err != nil {
@@ -1046,7 +1052,7 @@ func (q *Queries) ListQueuedDeliveries(ctx context.Context, messageID string) ([
 }
 
 const listReadPlaces = `-- name: ListReadPlaces :many
-SELECT DISTINCT ON (c.id) c.network, c.external_id AS conversation_external_id, m.external_id::text AS external_id
+SELECT DISTINCT ON (c.id) c.network, c.account_id, c.external_id AS conversation_external_id, m.external_id::text AS external_id
 FROM message m JOIN conversation c ON c.id = m.conversation_id
 WHERE m.id = ANY ($1::text[]) AND m.external_id IS NOT NULL
 ORDER BY c.id, m.sent_at DESC, m.id DESC
@@ -1054,6 +1060,7 @@ ORDER BY c.id, m.sent_at DESC, m.id DESC
 
 type ListReadPlacesRow struct {
 	Network                string
+	AccountID              string
 	ConversationExternalID string
 	ExternalID             string
 }
@@ -1068,7 +1075,12 @@ func (q *Queries) ListReadPlaces(ctx context.Context, ids []string) ([]ListReadP
 	items := []ListReadPlacesRow{}
 	for rows.Next() {
 		var i ListReadPlacesRow
-		if err := rows.Scan(&i.Network, &i.ConversationExternalID, &i.ExternalID); err != nil {
+		if err := rows.Scan(
+			&i.Network,
+			&i.AccountID,
+			&i.ConversationExternalID,
+			&i.ExternalID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

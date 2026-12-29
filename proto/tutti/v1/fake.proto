@@ -8,7 +8,12 @@ option go_package = "github.com/tomMoulard/tutti/gen/tutti/v1;tuttiv1";
 
 // FakeService controls the simulated networks. The hub serves it only when it
 // starts with fake networks.
+//
+// Each network has one account. AddAccount adds one more, and the network
+// "email:me@example.com" then means the account with this address.
 service FakeService {
+  // AddAccount connects a second account of the user.
+  rpc AddAccount(AddAccountRequest) returns (AddAccountResponse);
   // Receive simulates a message that another person writes.
   rpc Receive(ReceiveRequest) returns (ReceiveResponse);
   // CreateGroup simulates a group that exists on a network already.
@@ -31,6 +36,11 @@ service FakeService {
   rpc ReceiveCall(ReceiveCallRequest) returns (ReceiveCallResponse);
 }
 
+message AddAccountRequest {
+  string network = 1;
+  string address = 2;
+}
+message AddAccountResponse {}
 message ReceiveRequest {
   string network = 1;
   string from_address = 2;

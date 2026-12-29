@@ -1,6 +1,6 @@
 -- name: CreateCall :exec
-INSERT INTO call (id, owner_id, identity_id, network, incoming, state, started_at)
-VALUES ($1, $2, $3, $4, $5, 'ringing', $6)
+INSERT INTO call (id, owner_id, identity_id, network, incoming, state, started_at, account_id)
+VALUES ($1, $2, $3, $4, $5, 'ringing', $6, $7)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: GetCall :one

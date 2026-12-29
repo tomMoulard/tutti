@@ -51,6 +51,8 @@ export type Target = {
   network: string;
   /** The address, or the name of the group. */
   detail: string;
+  /** Your own address, when you have many accounts on the network. */
+  from?: string;
   /** The number of people who get a copy. */
   people?: number;
   /** True when the network carries files. */
@@ -104,6 +106,8 @@ const noDraft: Saved = { text: "", files: [] };
 
 const sendLabel = (x: Target, verb = "Send") =>
   x.people ? `${verb} to ${x.people} people` : `${verb} by ${x.label}`;
+/** Where a message goes. Your own address comes first, because only you select it. */
+const route = (x: Target) => (x.from ? `From ${x.from}` : x.detail);
 const changes = ["Shorter", "Warmer", "More formal", "In French", "Add an emoji"];
 const mark = (x: Target, next: boolean) =>
   x.people ? <Count value={x.people} next={next} /> : <Net network={x.network} next={next} />;
@@ -508,7 +512,7 @@ export function Composer(props: {
                         <Down size={16} color={t.ink} />
                       </View>
                       <T size={13} muted={!noFiles} danger={noFiles} lines={1}>
-                        {noFiles ? `${target.label} cannot carry files` : target.detail}
+                        {noFiles ? `${target.label} cannot carry files` : route(target)}
                       </T>
                     </View>
                   </Pressable>
@@ -594,8 +598,8 @@ export function Composer(props: {
             <MenuRow
               key={x.id}
               label={x.label}
-              hint={`Send with ${x.label}`}
-              detail={x.detail}
+              hint={x.from ? `Send with ${x.label} from ${x.from}` : `Send with ${x.label}`}
+              detail={route(x)}
               left={mark(x, x.id === target.id)}
               selected={x.id === target.id}
               onPress={() => {
@@ -619,7 +623,8 @@ export function Composer(props: {
         <Sheet title={`Your first message by ${target.label}`} onClose={() => setAsks(undefined)}>
           <T>
             You never wrote to {props.to} by {target.label} from Tutti. The message goes to{" "}
-            {target.detail || target.label}.
+            {target.detail || target.label}
+            {target.from ? `, from ${target.from}` : ""}.
           </T>
           <Row end>
             <Button kind="quiet" label="Cancel" onPress={() => setAsks(undefined)} />
@@ -728,7 +733,7 @@ function LaterSheet(props: {
           onPress={() => date && props.onSend(date)}
         />
         <T size={13} muted style={{ textAlign: "center" }}>
-          {props.target.detail}
+          {route(props.target)}
         </T>
       </View>
       <ErrorText text={props.error} />

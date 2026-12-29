@@ -466,11 +466,11 @@ func (h *Hub) SetReaction(ctx context.Context, r *tuttiv1.SetReactionRequest) (*
 	}
 	done := ""
 	for _, p := range places {
-		c, err := h.connector(p.Network)
-		if err != nil || !c.Capabilities().Reactions {
+		x, err := h.linkOf(p.AccountID, p.Network)
+		if err != nil || !x.connector.Capabilities().Reactions {
 			continue
 		}
-		err = c.React(ctx, connector.Reaction{
+		err = x.connector.React(ctx, connector.Reaction{
 			ConversationID: p.ConversationExternalID, ExternalID: value(p.ExternalID), Emoji: r.Emoji, Remove: r.Remove,
 		})
 		if err != nil {

@@ -177,6 +177,12 @@ service TuttiService {
   rpc GivePicture(GivePictureRequest) returns (GivePictureResponse);
 }
 
+// OwnAccount is one connected login of the user.
+message OwnAccount {
+  string id = 1;
+  // Your own address. Empty for a simulated network.
+  string address = 2;
+}
 message Network {
   string id = 1;
   string label = 2;
@@ -191,6 +197,8 @@ message Network {
   // True when persons see that you read their messages, and you see it too.
   bool has_receipts = 9;
   bool has_typing = 10;
+  // Your own accounts on the network, the oldest first.
+  repeated OwnAccount accounts = 11;
 }
 
 message Identity {
@@ -280,6 +288,8 @@ message Message {
   Translation translation = 26;
   bool pinned = 27;
   google.protobuf.Timestamp edited_at = 28;
+  // Your account that has the message. Empty for a message to a team.
+  string account_id = 29;
 }
 message Translation {
   string body = 1;
@@ -345,6 +355,10 @@ message Account {
   bool simulated = 6;
   // Empty for a network with its own login message.
   LoginForm login_form = 7;
+  // Empty when the network has no connected account.
+  string id = 8;
+  // True when the network permits one account only.
+  bool single = 9;
 }
 
 message ListAccountsRequest {}
@@ -431,6 +445,8 @@ message ConnectAccountResponse {
 
 message DisconnectAccountRequest {
   string network = 1;
+  // Empty means all your accounts on the network.
+  string account_id = 2;
 }
 message DisconnectAccountResponse {}
 
@@ -1088,6 +1104,8 @@ message GetPersonChatResponse {
   // The pinned messages of the chat, the last pin first. A filter does not
   // change them.
   repeated Message pinned = 11;
+  // Your account that the latest message used, for each network.
+  map<string, string> default_accounts = 12;
 }
 
 message SendMessageRequest {
@@ -1107,6 +1125,9 @@ message SendMessageRequest {
   string reply_to = 8;
   // Shows a reply also in the chat, and not only in its thread.
   bool also_in_chat = 9;
+  // Your account that sends the message. Empty means the account of the question,
+  // or the one that the latest message with this person used.
+  string account_id = 10;
 }
 message SendMessageResponse {
   string message_id = 1;
@@ -1216,6 +1237,8 @@ message SetTypingRequest {
   // Required for a person.
   string network = 2;
   string team_id = 3;
+  // Your account, as in SendMessageRequest.
+  string account_id = 4;
 }
 message SetTypingResponse {}
 message GetLinkPreviewRequest {
@@ -1531,6 +1554,8 @@ message Call {
 message StartCallRequest {
   string person_id = 1;
   string network = 2;
+  // Your account, as in SendMessageRequest.
+  string account_id = 3;
 }
 message StartCallResponse {
   Call call = 1;

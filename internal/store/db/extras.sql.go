@@ -308,7 +308,8 @@ func (q *Queries) EndReminder(ctx context.Context, arg EndReminderParams) (int64
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network
+SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
+       coalesce(c.account_id, '')::text AS account_id
 FROM attachment a
 LEFT JOIN message m ON m.id = a.message_id
 LEFT JOIN conversation c ON c.id = m.conversation_id
@@ -336,6 +337,7 @@ type GetAttachmentRow struct {
 	Transcript *string
 	ChatID     string
 	Network    string
+	AccountID  string
 }
 
 func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (GetAttachmentRow, error) {
@@ -356,6 +358,7 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (G
 		&i.Transcript,
 		&i.ChatID,
 		&i.Network,
+		&i.AccountID,
 	)
 	return i, err
 }

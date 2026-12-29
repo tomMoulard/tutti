@@ -44,8 +44,8 @@ async function freePort(): Promise<number> {
 }
 
 /** Starts the simulated mail server, for a hub with real accounts. */
-export async function startMailServer() {
-  const server = spawn(resolve(root, "bin/cover/mailserver"), {
+export async function startMailServer(address = "me@example.com") {
+  const server = spawn(resolve(root, "bin/cover/mailserver"), [address], {
     env: { ...process.env, GOCOVERDIR: goCoverage },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -121,6 +121,7 @@ export const test = base.extend<{
         const service = [
           "Receive",
           "CreateGroup",
+          "AddAccount",
           "SetBehavior",
           "ListSent",
           "ReceiveCall",

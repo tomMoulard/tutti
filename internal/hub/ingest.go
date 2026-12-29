@@ -16,34 +16,34 @@ import (
 
 // ingest stores one event. It is idempotent. An error makes the connector
 // deliver the event again.
-func (h *Hub) ingest(ctx context.Context, network string, e connector.Event) error {
+func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 	switch e := e.(type) {
 	case connector.Connected:
 		return nil // The link handles it.
 	case connector.MessageReceived:
-		return h.ingestMessage(ctx, network, e)
+		return h.ingestMessage(ctx, x, e)
 	case connector.MessageEdited:
-		return h.ingestChange(ctx, network, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
+		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
 			row, err := q.EditMessage(ctx, db.EditMessageParams{
 				Body: e.Body, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
 			})
 			return row.TeamID, err
 		})
 	case connector.MessageDeleted:
-		return h.ingestChange(ctx, network, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
+		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
 			row, err := q.DeleteMessage(ctx, db.DeleteMessageParams{
 				At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
 			})
 			return row.TeamID, err
 		})
 	case connector.ReactionChanged:
-		return h.ingestReaction(ctx, network, e)
+		return h.ingestReaction(ctx, x, e)
 	case connector.MessagesRead:
-		return h.ingestRead(ctx, network, e)
+		return h.ingestRead(ctx, x, e)
 	case connector.Typing:
-		return h.ingestTyping(ctx, network, e)
+		return h.ingestTyping(ctx, x, e)
 	case connector.CallReceived:
-		return h.ingestCall(ctx, network, e)
+		return h.ingestCall(ctx, x, e)
 	case connector.CallChanged:
 		return h.setCallState(ctx, e.CallID, e.State, e.Error, e.At)
 	default:
@@ -51,7 +51,8 @@ func (h *Hub) ingest(ctx context.Context, network string, e connector.Event) err
 	}
 }
 
-func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.MessageReceived) error {
+func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageReceived) error {
+	network := x.network
 	if old, err := h.tooOld(ctx, e.At); err != nil || old {
 		return err
 	}
@@ -63,7 +64,7 @@ func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.Mes
 	var isNew bool
 	var news *news
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		conv, peer, err := h.findConversation(ctx, q, network, e.Conversation)
+		conv, peer, err := h.findConversation(ctx, q, x, e.Conversation)
 		if err != nil {
 			return err
 		}
@@ -191,11 +192,12 @@ func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessa
 	return question.Body, nil
 }
 
-func (h *Hub) ingestReaction(ctx context.Context, network string, e connector.ReactionChanged) error {
+func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionChanged) error {
+	network := x.network
 	var personID, teamID string
 	var news *news
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, Network: network, ExternalID: e.ConversationID})
+		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: e.ConversationID})
 		if err != nil {
 			return err
 		}
@@ -330,18 +332,18 @@ func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, memb
 
 // findConversation returns the stored conversation, and the other person when
 // it is direct. It creates what is missing.
-func (h *Hub) findConversation(ctx context.Context, q *db.Queries, network string, c connector.Conversation) (db.Conversation, *db.Identity, error) {
+func (h *Hub) findConversation(ctx context.Context, q *db.Queries, x *link, c connector.Conversation) (db.Conversation, *db.Identity, error) {
 	var peer *db.Identity
 	var identityID *string
 	if c.Peer != nil {
 		var err error
-		if peer, err = h.findIdentity(ctx, q, network, *c.Peer); err != nil {
+		if peer, err = h.findIdentity(ctx, q, x.network, *c.Peer); err != nil {
 			return db.Conversation{}, nil, err
 		}
 		identityID = &peer.ID
 	}
 	conv, err := q.UpsertConversation(ctx, db.UpsertConversationParams{
-		ID: newID(), OwnerID: h.ownerID, AccountID: h.links.account(network), Network: network,
+		ID: newID(), OwnerID: h.ownerID, AccountID: x.accountID, Network: x.network,
 		ExternalID: c.ID, IdentityID: identityID,
 	})
 	return conv, peer, err
@@ -388,8 +390,8 @@ func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c
 
 // ingestChange applies an edit or a deletion. Tutti does not forward changes
 // to the other legs of a relay team.
-func (h *Hub) ingestChange(ctx context.Context, network, convExternalID string, apply func(q *db.Queries, conv string) (*string, error)) error {
-	conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, Network: network, ExternalID: convExternalID})
+func (h *Hub) ingestChange(ctx context.Context, x *link, convExternalID string, apply func(q *db.Queries, conv string) (*string, error)) error {
+	conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: convExternalID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -407,14 +409,15 @@ func (h *Hub) ingestChange(ctx context.Context, network, convExternalID string, 
 	return nil
 }
 
-func (h *Hub) ingestCall(ctx context.Context, network string, e connector.CallReceived) error {
+func (h *Hub) ingestCall(ctx context.Context, x *link, e connector.CallReceived) error {
+	network := x.network
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
 		identity, err := h.findIdentity(ctx, q, network, e.From)
 		if err != nil {
 			return err
 		}
 		return q.CreateCall(ctx, db.CreateCallParams{
-			ID: e.CallID, OwnerID: h.ownerID, IdentityID: identity.ID, Network: network, Incoming: true, StartedAt: orNow(e.At),
+			ID: e.CallID, OwnerID: h.ownerID, IdentityID: identity.ID, Network: network, Incoming: true, StartedAt: orNow(e.At), AccountID: &x.accountID,
 		})
 	})
 	if err == nil {

@@ -72,6 +72,7 @@ type group struct {
 // Network is one simulated network.
 type Network struct {
 	id   string
+	name string // The name in the log.
 	caps connector.Capabilities
 	log  *Log
 	// AnswerAfter is the time before a simulated person answers a call.
@@ -92,13 +93,21 @@ var _ connector.Connector = (*Network)(nil)
 // New creates a network. All networks that share a log appear in one order.
 func New(id string, caps connector.Capabilities, log *Log, answerAfter time.Duration) *Network {
 	return &Network{
-		id: id, caps: caps, log: log, answerAfter: answerAfter,
+		id: id, name: id, caps: caps, log: log, answerAfter: answerAfter,
 		events:   make(chan connector.Event, 256),
 		groups:   map[string]group{},
 		contacts: map[string]connector.Contact{},
 		calls:    map[string]context.CancelFunc{},
 		files:    map[string][]byte{},
 	}
+}
+
+// Second returns a second account on the same network. The log shows it as
+// "network:address".
+func (n *Network) Second(address string) *Network {
+	out := New(n.id, n.caps, n.log, n.answerAfter)
+	out.name += ":" + address
+	return out
 }
 
 // Defaults returns one fake for each network of Tutti.
@@ -177,7 +186,7 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	if sendErr != "" {
 		return "", errors.New(sendErr)
 	}
-	sent := Sent{Network: n.id, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread}
+	sent := Sent{Network: n.name, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread}
 	if len(m.Files) > 0 && !n.caps.Files {
 		return "", connector.ErrUnsupported
 	}
@@ -253,7 +262,7 @@ func (n *Network) MarkRead(_ context.Context, conversationID, _ string) error {
 	if !n.caps.Receipts {
 		return connector.ErrUnsupported
 	}
-	n.log.signal(n.id, "read", conversationID)
+	n.log.signal(n.name, "read", conversationID)
 	return nil
 }
 
@@ -262,7 +271,7 @@ func (n *Network) Typing(_ context.Context, conversationID string) error {
 	if !n.caps.Typing {
 		return connector.ErrUnsupported
 	}
-	n.log.signal(n.id, "typing", conversationID)
+	n.log.signal(n.name, "typing", conversationID)
 	return nil
 }
 

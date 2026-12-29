@@ -44,14 +44,14 @@ func (h *Hub) sendReceipts(ctx context.Context, ids []string) {
 		if !sendsReceipts(s, p.Network) || !h.capabilities(p.Network).Receipts {
 			continue
 		}
-		c, err := h.connector(p.Network)
+		x, err := h.linkOf(p.AccountID, p.Network)
 		if err != nil {
 			continue
 		}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
-			if err := c.MarkRead(ctx, p.ConversationExternalID, p.ExternalID); err != nil {
+			if err := x.connector.MarkRead(ctx, p.ConversationExternalID, p.ExternalID); err != nil {
 				slog.Warn("receipt", "network", p.Network, "error", err)
 			}
 		}()
@@ -60,10 +60,10 @@ func (h *Hub) sendReceipts(ctx context.Context, ids []string) {
 
 // ingestRead stores a receipt of another person, or marks messages as read when
 // the owner read them in the native app.
-func (h *Hub) ingestRead(ctx context.Context, network string, e connector.MessagesRead) error {
+func (h *Hub) ingestRead(ctx context.Context, x *link, e connector.MessagesRead) error {
 	var personID, teamID string
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, Network: network, ExternalID: e.ConversationID})
+		conv, err := q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: e.ConversationID})
 		if err != nil {
 			return err
 		}
@@ -117,9 +117,10 @@ func (h *Hub) ingestRead(ctx context.Context, network string, e connector.Messag
 
 // ingestTyping shows a person who writes. A signal is not important, so an
 // error never makes the network repeat it.
-func (h *Hub) ingestTyping(ctx context.Context, network string, e connector.Typing) error {
+func (h *Hub) ingestTyping(ctx context.Context, x *link, e connector.Typing) error {
+	network := x.network
 	err := func() error {
-		conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, Network: network, ExternalID: e.ConversationID})
+		conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: e.ConversationID})
 		if err != nil {
 			return err
 		}
@@ -165,18 +166,16 @@ func (h *Hub) SetTyping(ctx context.Context, r *tuttiv1.SetTypingRequest) (*tutt
 	}
 	res := &tuttiv1.SetTypingResponse{}
 	permitted := func(network string) bool { return sendsTyping(s, network) && h.capabilities(network).Typing }
-	signal := func(network, conversationID string) {
-		if c, err := h.connector(network); err == nil {
-			if err := c.Typing(ctx, conversationID); err != nil {
-				slog.Warn("typing", "network", network, "error", err)
-			}
+	signal := func(x *link, conversationID string) {
+		if err := x.connector.Typing(ctx, conversationID); err != nil {
+			slog.Warn("typing", "network", x.network, "error", err)
 		}
 	}
 	if r.TeamId != "" {
 		legs, err := h.q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: r.TeamId})
 		for _, leg := range legs {
-			if leg.IsGroup && permitted(leg.Network) {
-				signal(leg.Network, leg.ExternalID)
+			if x := h.links.get(leg.AccountID); x != nil && leg.IsGroup && permitted(leg.Network) {
+				signal(x, leg.ExternalID)
 			}
 		}
 		return res, err
@@ -188,13 +187,13 @@ func (h *Hub) SetTyping(ctx context.Context, r *tuttiv1.SetTypingRequest) (*tutt
 	if !permitted(r.Network) {
 		return res, nil
 	}
-	c, err := h.connector(r.Network)
+	x, err := h.pickLink(ctx, r.PersonId, r.Network, r.AccountId)
 	if err != nil {
 		return nil, err
 	}
-	conversationID, err := c.OpenDirect(ctx, identity.Address)
+	conversationID, err := x.connector.OpenDirect(ctx, identity.Address)
 	if err == nil {
-		signal(r.Network, conversationID)
+		signal(x, conversationID)
 	}
 	return res, nil
 }

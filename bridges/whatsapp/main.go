@@ -114,14 +114,15 @@ func pair(codes <-chan whatsmeow.QRChannelItem, show func(connector.Step)) error
 	return errors.New("the login stopped: start again")
 }
 
-// finish forgets the old devices. Each login makes a new one.
+// finish forgets the old devices of the same phone, because each login makes a
+// new one. The devices of other phones are other accounts.
 func finish(ctx context.Context, c *sqlstore.Container, id types.JID) (connector.Step, error) {
 	all, err := c.GetAllDevices(ctx)
 	if err != nil {
 		return connector.Step{}, err
 	}
 	for _, d := range all {
-		if *d.ID != id {
+		if *d.ID != id && d.ID.User == id.User {
 			if err := c.DeleteDevice(ctx, d); err != nil {
 				return connector.Step{}, err
 			}
@@ -148,6 +149,9 @@ func (driver) Open(data json.RawMessage, _ func(json.RawMessage) error) (connect
 	}
 	if device == nil {
 		return nil, fmt.Errorf("%w: the phone removed this device, so link it again", connector.ErrLogin)
+	}
+	if err := h.use(ctx, l.Device.User); err != nil {
+		return nil, err
 	}
 	cli := whatsmeow.NewClient(device, waLog.Noop)
 	// WhatsApp repeats an event until the hub accepts it.

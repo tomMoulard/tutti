@@ -20,6 +20,8 @@ type Form struct {
 	Fields []Field
 	// Action is the text of the button, for example "Show the QR code".
 	Action string
+	// Single is true when the user can have one account only.
+	Single bool
 }
 
 // Link is a page to open in a browser.

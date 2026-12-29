@@ -46,7 +46,7 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 
 ## Rules that you must keep
 
-1. Never send a message on a network that the user did not select. A failed message stays failed until the user tries again.
+1. Never send a message on a network that the user did not select, or from an account that the user does not see. Use `pickLink` for a new message and `linkOf` for an existing conversation. A failed message stays failed until the user tries again.
 2. Never show or forward a private message in a team. In a direct conversation, only a message with the team tag goes to the team.
 3. Send each delivery one time at most. If the result is unknown, mark it as failed and let the user decide.
 4. Give the LLM only the messages of the active filter, or of the network of the workflow. A translation gives it one message at a time, and nothing when the free translation is on. The assistant reads a chat only where its level is not off. It reads a hidden chat only when the user turned that option on, and only while the hidden chats are open.

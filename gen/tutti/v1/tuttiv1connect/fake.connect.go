@@ -33,6 +33,8 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// FakeServiceAddAccountProcedure is the fully-qualified name of the FakeService's AddAccount RPC.
+	FakeServiceAddAccountProcedure = "/tutti.v1.FakeService/AddAccount"
 	// FakeServiceReceiveProcedure is the fully-qualified name of the FakeService's Receive RPC.
 	FakeServiceReceiveProcedure = "/tutti.v1.FakeService/Receive"
 	// FakeServiceCreateGroupProcedure is the fully-qualified name of the FakeService's CreateGroup RPC.
@@ -66,6 +68,8 @@ const (
 
 // FakeServiceClient is a client for the tutti.v1.FakeService service.
 type FakeServiceClient interface {
+	// AddAccount connects a second account of the user.
+	AddAccount(context.Context, *v1.AddAccountRequest) (*v1.AddAccountResponse, error)
 	// Receive simulates a message that another person writes.
 	Receive(context.Context, *v1.ReceiveRequest) (*v1.ReceiveResponse, error)
 	// CreateGroup simulates a group that exists on a network already.
@@ -99,6 +103,12 @@ func NewFakeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 	baseURL = strings.TrimRight(baseURL, "/")
 	fakeServiceMethods := v1.File_tutti_v1_fake_proto.Services().ByName("FakeService").Methods()
 	return &fakeServiceClient{
+		addAccount: connect.NewClient[v1.AddAccountRequest, v1.AddAccountResponse](
+			httpClient,
+			baseURL+FakeServiceAddAccountProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("AddAccount")),
+			connect.WithClientOptions(opts...),
+		),
 		receive: connect.NewClient[v1.ReceiveRequest, v1.ReceiveResponse](
 			httpClient,
 			baseURL+FakeServiceReceiveProcedure,
@@ -176,6 +186,7 @@ func NewFakeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 
 // fakeServiceClient implements FakeServiceClient.
 type fakeServiceClient struct {
+	addAccount     *connect.Client[v1.AddAccountRequest, v1.AddAccountResponse]
 	receive        *connect.Client[v1.ReceiveRequest, v1.ReceiveResponse]
 	createGroup    *connect.Client[v1.CreateGroupRequest, v1.CreateGroupResponse]
 	editReceived   *connect.Client[v1.EditReceivedRequest, v1.EditReceivedResponse]
@@ -188,6 +199,15 @@ type fakeServiceClient struct {
 	listSignals    *connect.Client[v1.ListSignalsRequest, v1.ListSignalsResponse]
 	missCall       *connect.Client[v1.MissCallRequest, v1.MissCallResponse]
 	receiveCall    *connect.Client[v1.ReceiveCallRequest, v1.ReceiveCallResponse]
+}
+
+// AddAccount calls tutti.v1.FakeService.AddAccount.
+func (c *fakeServiceClient) AddAccount(ctx context.Context, req *v1.AddAccountRequest) (*v1.AddAccountResponse, error) {
+	response, err := c.addAccount.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // Receive calls tutti.v1.FakeService.Receive.
@@ -300,6 +320,8 @@ func (c *fakeServiceClient) ReceiveCall(ctx context.Context, req *v1.ReceiveCall
 
 // FakeServiceHandler is an implementation of the tutti.v1.FakeService service.
 type FakeServiceHandler interface {
+	// AddAccount connects a second account of the user.
+	AddAccount(context.Context, *v1.AddAccountRequest) (*v1.AddAccountResponse, error)
 	// Receive simulates a message that another person writes.
 	Receive(context.Context, *v1.ReceiveRequest) (*v1.ReceiveResponse, error)
 	// CreateGroup simulates a group that exists on a network already.
@@ -329,6 +351,12 @@ type FakeServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	fakeServiceMethods := v1.File_tutti_v1_fake_proto.Services().ByName("FakeService").Methods()
+	fakeServiceAddAccountHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceAddAccountProcedure,
+		svc.AddAccount,
+		connect.WithSchema(fakeServiceMethods.ByName("AddAccount")),
+		connect.WithHandlerOptions(opts...),
+	)
 	fakeServiceReceiveHandler := connect.NewUnaryHandlerSimple(
 		FakeServiceReceiveProcedure,
 		svc.Receive,
@@ -403,6 +431,8 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 	)
 	return "/tutti.v1.FakeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case FakeServiceAddAccountProcedure:
+			fakeServiceAddAccountHandler.ServeHTTP(w, r)
 		case FakeServiceReceiveProcedure:
 			fakeServiceReceiveHandler.ServeHTTP(w, r)
 		case FakeServiceCreateGroupProcedure:
@@ -435,6 +465,10 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 
 // UnimplementedFakeServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedFakeServiceHandler struct{}
+
+func (UnimplementedFakeServiceHandler) AddAccount(context.Context, *v1.AddAccountRequest) (*v1.AddAccountResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.AddAccount is not implemented"))
+}
 
 func (UnimplementedFakeServiceHandler) Receive(context.Context, *v1.ReceiveRequest) (*v1.ReceiveResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.Receive is not implemented"))

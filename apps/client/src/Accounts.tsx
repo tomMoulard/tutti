@@ -35,8 +35,13 @@ export function Accounts(props: {
       >
         <ErrorText text={error} />
         <Card>
-          {accounts.map((a) => (
-            <AccountRow key={a.network} account={a} />
+          {accounts.map((a, i) => (
+            <AccountRow
+              key={a.id || a.network}
+              account={a}
+              many={accounts.some((b) => b !== a && b.network === a.network)}
+              last={accounts[i + 1]?.network !== a.network}
+            />
           ))}
         </Card>
       </Section>
@@ -61,16 +66,19 @@ function stateText(a: Account): string {
   }
 }
 
-function AccountRow(props: { account: Account }) {
+function AccountRow(props: { account: Account; many: boolean; last: boolean }) {
   const a = props.account;
-  const [form, setForm] = useState(false);
+  const [form, setForm] = useState<"login" | "another">();
+  const close = () => setForm(undefined);
+  // The name of a button must tell which account it changes.
+  const name = props.many ? `${a.label} ${a.address}` : a.label;
   const { run, error, busy } = useAction();
   const available = !a.simulated && a.state !== AccountState.UNAVAILABLE;
   const active = available && a.state !== AccountState.DISCONNECTED;
   return (
     <View
       role="region"
-      aria-label={`${a.label} account`}
+      aria-label={props.many ? `${a.label} account ${a.address}` : `${a.label} account`}
       style={{ paddingHorizontal: 16, paddingVertical: 8, gap: 12 }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
@@ -87,27 +95,39 @@ function AccountRow(props: { account: Account }) {
               <Button
                 kind="solid"
                 label={active ? "Log in again" : "Connect"}
-                hint={active ? `Log in again to ${a.label}` : `Connect ${a.label}`}
-                onPress={() => setForm(true)}
+                hint={active ? `Log in again to ${name}` : `Connect ${a.label}`}
+                onPress={() => setForm("login")}
               />
             )}
             {active && (
               <Button
                 label="Disconnect"
-                hint={`Disconnect ${a.label}`}
+                hint={`Disconnect ${name}`}
                 disabled={busy}
-                onPress={() => void run(() => api.disconnectAccount({ network: a.network }))}
+                onPress={() => void run(() => api.disconnectAccount({ network: a.network, accountId: a.id }))}
               />
             )}
           </Row>
         )}
       </View>
       <ErrorText text={error || a.error} />
-      {form && a.network === "telegram" && <TelegramForm onClose={() => setForm(false)} />}
-      {form && a.loginForm && (
-        <NetworkForm network={a.network} label={a.label} form={a.loginForm} onClose={() => setForm(false)} />
+      {active && !form && props.last && !a.single && (
+        <Row>
+          <Button
+            kind="quiet"
+            label="Add another account"
+            hint={`Add another ${a.label} account`}
+            onPress={() => setForm("another")}
+          />
+        </Row>
       )}
-      {form && a.network === "email" && <EmailForm address={a.address} onClose={() => setForm(false)} />}
+      {form && a.network === "telegram" && <TelegramForm onClose={close} />}
+      {form && a.loginForm && (
+        <NetworkForm network={a.network} label={a.label} form={a.loginForm} onClose={close} />
+      )}
+      {form && a.network === "email" && (
+        <EmailForm address={form === "login" ? a.address : ""} onClose={close} />
+      )}
     </View>
   );
 }

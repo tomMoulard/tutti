@@ -19,7 +19,7 @@ func Seed(ctx context.Context, h *Hub, networks []*fake.Network) error {
 	if err != nil || len(chats) > 0 {
 		return err
 	}
-	s := NewFakeService(networks, nil)
+	s := newFakeService(h, networks, nil)
 	contact := func(address, name string) connector.Contact { return connector.Contact{Address: address, Name: name} }
 	messages := []struct {
 		network string

@@ -14,13 +14,18 @@ import (
 
 func mailServer(t *testing.T) (*mailtest.Server, *v1.ConnectAccountRequest) {
 	t.Helper()
-	s, err := mailtest.Start("me@example.com", "app-password-1")
+	return mailServerFor(t, "me@example.com")
+}
+
+func mailServerFor(t *testing.T, address string) (*mailtest.Server, *v1.ConnectAccountRequest) {
+	t.Helper()
+	s, err := mailtest.Start(address, "app-password-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
 	return s, &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Email{Email: &v1.EmailLogin{
-		Address: "me@example.com", Password: "app-password-1", ImapServer: s.IMAP, SmtpServer: s.SMTP, Name: "Tom",
+		Address: address, Password: "app-password-1", ImapServer: s.IMAP, SmtpServer: s.SMTP, Name: "Tom",
 	}}}
 }
 

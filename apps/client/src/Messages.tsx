@@ -97,6 +97,7 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
     a.fromMe === b.fromMe &&
     a.senderName === b.senderName &&
     a.network === b.network &&
+    a.accountId === b.accountId &&
     a.teamId === b.teamId &&
     a.topicId === b.topicId &&
     a.automated === b.automated &&

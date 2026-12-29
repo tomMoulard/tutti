@@ -4,10 +4,10 @@
 SELECT count(*) FROM message WHERE owner_id = $1;
 
 -- name: GetFileSpace :one
--- A blob is free when a connected network can send each of its files again.
+-- A blob is free when a connected account can send each of its files again.
 SELECT count(*) AS files, coalesce(sum(x.size), 0)::bigint AS bytes, coalesce(sum(x.size) FILTER (WHERE x.free), 0)::bigint AS free
 FROM (
-    SELECT octet_length(b.data)::bigint AS size, bool_and(a.remote <> '' AND coalesce(c.network, '') = ANY (@networks::text[])) AS free
+    SELECT octet_length(b.data)::bigint AS size, bool_and(a.remote <> '' AND coalesce(c.account_id, '') = ANY (@accounts::text[])) AS free
     FROM attachment a
     JOIN blob b ON b.id = a.blob_id
     LEFT JOIN message m ON m.id = a.message_id
@@ -23,7 +23,7 @@ LEFT JOIN message m ON m.id = a.message_id
 LEFT JOIN conversation c ON c.id = m.conversation_id
 WHERE a.owner_id = @owner_id AND a.blob_id IS NOT NULL
 GROUP BY a.blob_id
-HAVING bool_and(a.remote <> '' AND coalesce(c.network, '') = ANY (@networks::text[]));
+HAVING bool_and(a.remote <> '' AND coalesce(c.account_id, '') = ANY (@accounts::text[]));
 
 -- name: ForgetBlobs :exec
 UPDATE attachment SET blob_id = NULL WHERE owner_id = @owner_id AND blob_id = ANY (@blobs::text[]);

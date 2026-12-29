@@ -5,7 +5,7 @@ ON CONFLICT (account_id, external_id) DO UPDATE SET external_id = excluded.exter
 RETURNING *;
 
 -- name: FindConversation :one
-SELECT * FROM conversation WHERE owner_id = $1 AND network = $2 AND external_id = $3;
+SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_id = $3;
 
 -- name: CreateMessage :one
 -- Returns no row when the message exists already.
@@ -69,7 +69,7 @@ ORDER BY (m.id = @thread_id::text) DESC, m.sent_at, m.id;
 
 -- name: GetMessages :many
 -- All that a screen shows of a message, in no order.
-SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(i.display_name, '')::text AS sender_name,
+SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
        coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
@@ -136,7 +136,7 @@ LIMIT 1;
 
 -- name: ListExternalIDs :many
 -- The places where a message is on the networks.
-SELECT c.id AS conversation_id, c.network, c.external_id AS conversation_external_id, x.external_id
+SELECT c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id, x.external_id
 FROM (
     SELECT m.conversation_id, m.external_id FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
     UNION
@@ -194,7 +194,7 @@ WHERE m.conversation_id = @conversation_id AND m.sender_identity_id IS NULL AND 
 
 -- name: ListReadPlaces :many
 -- The last of these messages in each conversation.
-SELECT DISTINCT ON (c.id) c.network, c.external_id AS conversation_external_id, m.external_id::text AS external_id
+SELECT DISTINCT ON (c.id) c.network, c.account_id, c.external_id AS conversation_external_id, m.external_id::text AS external_id
 FROM message m JOIN conversation c ON c.id = m.conversation_id
 WHERE m.id = ANY (@ids::text[]) AND m.external_id IS NOT NULL
 ORDER BY c.id, m.sent_at DESC, m.id DESC;
@@ -293,7 +293,7 @@ WHERE d.owner_id = $1 AND d.message_id = ANY (@message_ids::text[])
 ORDER BY d.id;
 
 -- name: GetDelivery :one
-SELECT d.*, c.network, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id,
+SELECT d.*, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id,
        coalesce(i.person_id, '')::text AS person_id
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id

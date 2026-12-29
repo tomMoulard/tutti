@@ -209,6 +209,23 @@ func (q *Queries) FindIdentity(ctx context.Context, arg FindIdentityParams) (Ide
 	return i, err
 }
 
+const forgetLogins = `-- name: ForgetLogins :exec
+UPDATE account SET login = NULL
+WHERE owner_id = $1 AND network = $2 AND ($3::text = '' OR id = $3::text)
+`
+
+type ForgetLoginsParams struct {
+	OwnerID string
+	Network string
+	ID      string
+}
+
+// An empty id means each account of the network.
+func (q *Queries) ForgetLogins(ctx context.Context, arg ForgetLoginsParams) error {
+	_, err := q.db.Exec(ctx, forgetLogins, arg.OwnerID, arg.Network, arg.ID)
+	return err
+}
+
 const getPerson = `-- name: GetPerson :one
 SELECT id, owner_id, name, merged_into, created_at FROM person WHERE owner_id = $1 AND id = $2 AND merged_into IS NULL
 `
@@ -248,7 +265,7 @@ func (q *Queries) GetTopic(ctx context.Context, arg GetTopicParams) (Topic, erro
 }
 
 const listAccountLogins = `-- name: ListAccountLogins :many
-SELECT id, owner_id, network, login FROM account WHERE owner_id = $1 AND login IS NOT NULL
+SELECT id, owner_id, network, login, address FROM account WHERE owner_id = $1 AND login IS NOT NULL ORDER BY id
 `
 
 func (q *Queries) ListAccountLogins(ctx context.Context, ownerID string) ([]Account, error) {
@@ -265,6 +282,7 @@ func (q *Queries) ListAccountLogins(ctx context.Context, ownerID string) ([]Acco
 			&i.OwnerID,
 			&i.Network,
 			&i.Login,
+			&i.Address,
 		); err != nil {
 			return nil, err
 		}
@@ -358,6 +376,48 @@ func (q *Queries) ListMerges(ctx context.Context, ownerID string) ([]ListMergesR
 			&i.KeptName,
 			&i.MergedName,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonAccounts = `-- name: ListPersonAccounts :many
+SELECT DISTINCT ON (c.network) c.network, c.account_id
+FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = $1 AND i.person_id = $2 AND m.scheduled_at IS NULL AND NOT m.notice
+  AND c.account_id = ANY ($3::text[])
+ORDER BY c.network, m.sent_at DESC, m.id DESC
+`
+
+type ListPersonAccountsParams struct {
+	OwnerID  string
+	PersonID string
+	Accounts []string
+}
+
+type ListPersonAccountsRow struct {
+	Network   string
+	AccountID string
+}
+
+// The account that the latest message with a person used, on each network.
+func (q *Queries) ListPersonAccounts(ctx context.Context, arg ListPersonAccountsParams) ([]ListPersonAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listPersonAccounts, arg.OwnerID, arg.PersonID, arg.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonAccountsRow{}
+	for rows.Next() {
+		var i ListPersonAccountsRow
+		if err := rows.Scan(&i.Network, &i.AccountID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -621,6 +681,24 @@ func (q *Queries) MoveIdentitiesByID(ctx context.Context, arg MoveIdentitiesByID
 	return err
 }
 
+const nameAccount = `-- name: NameAccount :exec
+UPDATE account a SET address = $1
+WHERE a.owner_id = $2 AND a.network = $3 AND a.address = ''
+  AND NOT EXISTS (SELECT 1 FROM account o WHERE o.owner_id = $2 AND o.network = $3 AND o.address = $1)
+`
+
+type NameAccountParams struct {
+	Address string
+	OwnerID string
+	Network string
+}
+
+// An account from before the addresses gets its address.
+func (q *Queries) NameAccount(ctx context.Context, arg NameAccountParams) error {
+	_, err := q.db.Exec(ctx, nameAccount, arg.Address, arg.OwnerID, arg.Network)
+	return err
+}
+
 const pickIdentity = `-- name: PickIdentity :one
 SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email FROM identity i
 WHERE i.owner_id = $1 AND i.person_id = $2 AND i.network = $3
@@ -654,18 +732,25 @@ func (q *Queries) PickIdentity(ctx context.Context, arg PickIdentityParams) (Ide
 }
 
 const replaceAccountLogin = `-- name: ReplaceAccountLogin :exec
-UPDATE account SET login = $1 WHERE owner_id = $2 AND network = $3 AND login IS NOT NULL
+UPDATE account SET login = $1
+WHERE owner_id = $2 AND network = $3 AND address = $4 AND login IS NOT NULL
 `
 
 type ReplaceAccountLoginParams struct {
 	Login   []byte
 	OwnerID string
 	Network string
+	Address string
 }
 
 // It never adds a login that the owner deleted.
 func (q *Queries) ReplaceAccountLogin(ctx context.Context, arg ReplaceAccountLoginParams) error {
-	_, err := q.db.Exec(ctx, replaceAccountLogin, arg.Login, arg.OwnerID, arg.Network)
+	_, err := q.db.Exec(ctx, replaceAccountLogin,
+		arg.Login,
+		arg.OwnerID,
+		arg.Network,
+		arg.Address,
+	)
 	return err
 }
 
@@ -692,17 +777,17 @@ func (q *Queries) ResolvePerson(ctx context.Context, arg ResolvePersonParams) (s
 }
 
 const setAccountLogin = `-- name: SetAccountLogin :exec
-UPDATE account SET login = $1 WHERE owner_id = $2 AND network = $3
+UPDATE account SET login = $1 WHERE owner_id = $2 AND id = $3
 `
 
 type SetAccountLoginParams struct {
 	Login   []byte
 	OwnerID string
-	Network string
+	ID      string
 }
 
 func (q *Queries) SetAccountLogin(ctx context.Context, arg SetAccountLoginParams) error {
-	_, err := q.db.Exec(ctx, setAccountLogin, arg.Login, arg.OwnerID, arg.Network)
+	_, err := q.db.Exec(ctx, setAccountLogin, arg.Login, arg.OwnerID, arg.ID)
 	return err
 }
 
@@ -744,25 +829,32 @@ func (q *Queries) SetTopicRule(ctx context.Context, arg SetTopicRuleParams) erro
 }
 
 const upsertAccount = `-- name: UpsertAccount :one
-INSERT INTO account (id, owner_id, network) VALUES ($1, $2, $3)
-ON CONFLICT (owner_id, network) DO UPDATE SET network = excluded.network
-RETURNING id, owner_id, network, login
+INSERT INTO account (id, owner_id, network, address) VALUES ($1, $2, $3, $4)
+ON CONFLICT (owner_id, network, address) DO UPDATE SET network = excluded.network
+RETURNING id, owner_id, network, login, address
 `
 
 type UpsertAccountParams struct {
 	ID      string
 	OwnerID string
 	Network string
+	Address string
 }
 
 func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (Account, error) {
-	row := q.db.QueryRow(ctx, upsertAccount, arg.ID, arg.OwnerID, arg.Network)
+	row := q.db.QueryRow(ctx, upsertAccount,
+		arg.ID,
+		arg.OwnerID,
+		arg.Network,
+		arg.Address,
+	)
 	var i Account
 	err := row.Scan(
 		&i.ID,
 		&i.OwnerID,
 		&i.Network,
 		&i.Login,
+		&i.Address,
 	)
 	return i, err
 }

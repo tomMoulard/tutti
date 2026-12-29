@@ -87,6 +87,7 @@ func (d Driver) Form() connector.Form {
 			Help: "This connects the Messages app of the Mac where Tutti runs, so you get the messages of its owner, and not your own. " +
 				"The Mac shows a question, and its owner must permit it in 90 seconds.",
 			Action: "Ask the owner of the Mac",
+			Single: true,
 		}
 	}
 	return connector.Form{
@@ -97,6 +98,7 @@ func (d Driver) Form() connector.Form {
 			{Label: "Open Full Disk Access", URL: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"},
 		},
 		Action: "Connect Messages",
+		Single: true,
 	}
 }
 

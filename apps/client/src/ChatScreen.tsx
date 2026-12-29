@@ -27,6 +27,7 @@ import { chatKey, toggleFlag, usePrefs } from "./prefs";
 import { useReadUpTo } from "./read";
 import { SelectionBar, useSelection } from "./Selection";
 import { ThreadPanel } from "./Threads";
+import { accountName, readTarget, targetId, targetOf, targetsOf } from "./targets";
 import { useTheme } from "./theme";
 import { Button, Card, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, Sheet, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
@@ -175,7 +176,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   };
   const reply = (m: Message) => {
     if (network(m.network)?.hasThreads) setThread(m.threadId || m.id);
-    else setPut({ reply: { to: m, target: m.network } });
+    else setPut({ reply: { to: m, target: targetOf(props.networks, m) } });
   };
   const clear = () => {
     setNetworks([]);
@@ -306,7 +307,11 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             onReply={reply}
             onForward={(m) => setForward([m])}
             onThread={setThread}
-            onUndo={(message) => setPut({ undo: { message, target: message.network } })}
+            placeOf={(m) => {
+              const name = accountName(network(m.network), m.accountId);
+              return name && `${m.fromMe ? "from" : "to"} ${name}`;
+            }}
+            onUndo={(message) => setPut({ undo: { message, target: targetOf(props.networks, message) } })}
             others={(m) =>
               mine.filter((n) => n.id !== m.network && (n.canSendFiles || !m.attachments.length))
             }
@@ -319,29 +324,27 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       )}
       <Composer
         hidden={Boolean(selection)}
-        onTyping={(network) => tellTyping({ personId, network })}
+        onTyping={(target) => tellTyping({ personId, ...readTarget(target) })}
         draftKey={personId}
         to={name}
-        targets={known.networks.map((n) => ({
-          id: n.id,
-          label: n.label,
-          network: n.id,
-          detail: address(n.id),
-          files: n.canSendFiles,
-          first: data?.newNetworks.includes(n.id),
-        }))}
-        defaultTarget={data?.defaultNetwork}
+        targets={targetsOf(
+          props.networks.filter((n) => known.networks.some((k) => k.id === n.id)),
+          (n) => ({ detail: address(n.id), first: data?.newNetworks.includes(n.id) }),
+        )}
+        defaultTarget={
+          data && targetId(network(data.defaultNetwork), data.defaultAccounts[data.defaultNetwork])
+        }
         filterKey={filterKey}
         put={put}
         messages={data?.messages}
-        onSend={({ target, ...m }) => api.sendMessage({ personId, network: target, topicId, ...m })}
+        onSend={({ target, ...m }) => api.sendMessage({ personId, ...readTarget(target), topicId, ...m })}
         onDraft={
           data && data.assistant > AssistantLevel.OFF
             ? async (target, draft, change) =>
                 (
                   await api.draftReply({
                     target: { case: "personId", value: personId },
-                    network: target,
+                    network: readTarget(target).network,
                     draft,
                     change,
                   })

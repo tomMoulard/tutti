@@ -204,8 +204,10 @@ func (h *Hub) inTx(ctx context.Context, fn func(tx pgx.Tx, q *db.Queries) error)
 	return pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error { return fn(tx, h.q.WithTx(tx)) })
 }
 
+// connector returns the connector of a network, for what is the same for each
+// account. A message, a file, or a call needs linkOf or pickLink.
 func (h *Hub) connector(network string) (connector.Connector, error) {
-	l := h.links.get(network)
+	l := h.links.first(network)
 	if l == nil {
 		if _, ok := core.FindNetwork(network); !ok {
 			return nil, invalid("unknown network %q", network)
@@ -217,7 +219,7 @@ func (h *Hub) connector(network string) (connector.Connector, error) {
 
 // capabilities returns nothing for a network that is not connected.
 func (h *Hub) capabilities(network string) connector.Capabilities {
-	if l := h.links.get(network); l != nil {
+	if l := h.links.first(network); l != nil {
 		return l.connector.Capabilities()
 	}
 	return connector.Capabilities{}

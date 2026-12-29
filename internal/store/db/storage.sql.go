@@ -78,7 +78,7 @@ func (q *Queries) ForgetBlobs(ctx context.Context, arg ForgetBlobsParams) error 
 const getFileSpace = `-- name: GetFileSpace :one
 SELECT count(*) AS files, coalesce(sum(x.size), 0)::bigint AS bytes, coalesce(sum(x.size) FILTER (WHERE x.free), 0)::bigint AS free
 FROM (
-    SELECT octet_length(b.data)::bigint AS size, bool_and(a.remote <> '' AND coalesce(c.network, '') = ANY ($1::text[])) AS free
+    SELECT octet_length(b.data)::bigint AS size, bool_and(a.remote <> '' AND coalesce(c.account_id, '') = ANY ($1::text[])) AS free
     FROM attachment a
     JOIN blob b ON b.id = a.blob_id
     LEFT JOIN message m ON m.id = a.message_id
@@ -89,7 +89,7 @@ FROM (
 `
 
 type GetFileSpaceParams struct {
-	Networks []string
+	Accounts []string
 	OwnerID  string
 }
 
@@ -99,9 +99,9 @@ type GetFileSpaceRow struct {
 	Free  int64
 }
 
-// A blob is free when a connected network can send each of its files again.
+// A blob is free when a connected account can send each of its files again.
 func (q *Queries) GetFileSpace(ctx context.Context, arg GetFileSpaceParams) (GetFileSpaceRow, error) {
-	row := q.db.QueryRow(ctx, getFileSpace, arg.Networks, arg.OwnerID)
+	row := q.db.QueryRow(ctx, getFileSpace, arg.Accounts, arg.OwnerID)
 	var i GetFileSpaceRow
 	err := row.Scan(&i.Files, &i.Bytes, &i.Free)
 	return i, err
@@ -144,16 +144,16 @@ LEFT JOIN message m ON m.id = a.message_id
 LEFT JOIN conversation c ON c.id = m.conversation_id
 WHERE a.owner_id = $1 AND a.blob_id IS NOT NULL
 GROUP BY a.blob_id
-HAVING bool_and(a.remote <> '' AND coalesce(c.network, '') = ANY ($2::text[]))
+HAVING bool_and(a.remote <> '' AND coalesce(c.account_id, '') = ANY ($2::text[]))
 `
 
 type ListFreeBlobsParams struct {
 	OwnerID  string
-	Networks []string
+	Accounts []string
 }
 
 func (q *Queries) ListFreeBlobs(ctx context.Context, arg ListFreeBlobsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listFreeBlobs, arg.OwnerID, arg.Networks)
+	rows, err := q.db.Query(ctx, listFreeBlobs, arg.OwnerID, arg.Accounts)
 	if err != nil {
 		return nil, err
 	}

@@ -15,7 +15,7 @@ import (
 
 // Ingest gives an event to the hub, as a network does.
 func (h *Hub) Ingest(ctx context.Context, network string, e connector.Event) error {
-	return h.ingest(ctx, network, e)
+	return h.ingest(ctx, h.links.first(network), e)
 }
 
 func job[A river.JobArgs](attempt int, args A) *river.Job[A] {

@@ -41,11 +41,11 @@ func (h *Hub) StartCall(ctx context.Context, r *tuttiv1.StartCallRequest) (*tutt
 	if err := h.guard(ctx, r.PersonId); err != nil {
 		return nil, err
 	}
-	c, err := h.connector(r.Network)
+	x, err := h.pickLink(ctx, r.PersonId, r.Network, r.AccountId)
 	if err != nil {
 		return nil, err
 	}
-	if !c.Capabilities().Calls {
+	if !x.connector.Capabilities().Calls {
 		return nil, precondition("%s has no calls inside Tutti: open the native app", core.Label(r.Network))
 	}
 	active, err := h.q.ListActiveCalls(ctx, h.ownerID)
@@ -61,11 +61,11 @@ func (h *Hub) StartCall(ctx context.Context, r *tuttiv1.StartCallRequest) (*tutt
 	}
 	id := newID()
 	// The row comes first, because events can arrive before PlaceCall returns.
-	err = h.q.CreateCall(ctx, db.CreateCallParams{ID: id, OwnerID: h.ownerID, IdentityID: identity.ID, Network: r.Network, StartedAt: time.Now()})
+	err = h.q.CreateCall(ctx, db.CreateCallParams{ID: id, OwnerID: h.ownerID, IdentityID: identity.ID, Network: r.Network, StartedAt: time.Now(), AccountID: &x.accountID})
 	if err != nil {
 		return nil, err
 	}
-	if err := c.PlaceCall(ctx, id, identity.Address); err != nil {
+	if err := x.connector.PlaceCall(ctx, id, identity.Address); err != nil {
 		if err := h.setCallState(ctx, id, core.Failed, err.Error(), time.Now()); err != nil {
 			return nil, err
 		}
@@ -100,11 +100,11 @@ func (h *Hub) AnswerCall(ctx context.Context, r *tuttiv1.AnswerCallRequest) (*tu
 	if !call.Incoming || core.CallState(call.State) != core.Ringing {
 		return nil, precondition("this call does not wait for an answer")
 	}
-	c, err := h.connector(call.Network)
+	x, err := h.linkOf(value(call.AccountID), call.Network)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.AnswerCall(ctx, call.ID); err != nil {
+	if err := x.connector.AnswerCall(ctx, call.ID); err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}
 	return &tuttiv1.AnswerCallResponse{}, nil
@@ -117,13 +117,13 @@ func (h *Hub) EndCall(ctx context.Context, r *tuttiv1.EndCallRequest) (*tuttiv1.
 	if err != nil {
 		return nil, found(err, "call")
 	}
-	c, err := h.connector(call.Network)
+	x, err := h.linkOf(value(call.AccountID), call.Network)
 	if err != nil {
 		return nil, err
 	}
 	h.declined.Store(call.ID, true) // The user saw the call, so it is not a missed call.
 	defer h.declined.Delete(call.ID)
-	endErr := c.EndCall(ctx, call.ID)
+	endErr := x.connector.EndCall(ctx, call.ID)
 	if err := h.setCallState(ctx, call.ID, core.Ended, "", time.Now()); err != nil {
 		return nil, errors.Join(endErr, err)
 	}
