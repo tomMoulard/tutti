@@ -37,8 +37,12 @@ func protoLevel(l core.Level) tuttiv1.AssistantLevel {
 	return tuttiv1.AssistantLevel(l) //nolint:gosec // The levels are 0 to 4.
 }
 
-// languageRule tells the LLM in which language to write.
-func languageRule(s *tuttiv1.Settings, network string) string {
+// languageRule tells the LLM in which language to write. A chat wins over a
+// network.
+func languageRule(s *tuttiv1.Settings, network string, chat *tuttiv1.ChatOptions) string {
+	if l := chat.GetReplyLanguages(); len(l) > 0 {
+		return "in " + strings.Join(l, " or ")
+	}
 	if l := s.NetworkRules[network].GetReplyLanguage(); l != "" {
 		return "in " + l
 	}
@@ -92,7 +96,7 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 		return nil, err
 	}
 	system := "You write one chat message as " + h.name() + ". Answer with the text of the message only, " +
-		languageRule(s, r.Network) + ". " + dataRule
+		languageRule(s, r.Network, options) + ". " + dataRule
 	user := "The time is " + time.Now().In(loc).Format("Monday 2006-01-02 15:04") + ".\n" + busy
 	if draft := strings.TrimSpace(r.Draft); draft != "" {
 		user += "The draft of the message: " + draft + "\n"

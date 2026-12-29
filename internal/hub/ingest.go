@@ -94,7 +94,7 @@ const oldAge = 31 * 24 * time.Hour
 
 func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageReceived, history bool) error {
 	network := x.network
-	if old, err := h.tooOld(ctx, e.At); err != nil || old {
+	if old, err := h.tooOld(ctx, x, e); err != nil || old {
 		return err
 	}
 	if e.Conversation.Peer == nil {

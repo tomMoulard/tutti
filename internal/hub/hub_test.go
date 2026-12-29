@@ -670,9 +670,19 @@ func TestHiddenChats(t *testing.T) {
 	if n := count(withToken); n != 1 {
 		t.Errorf("%d chats after the lock", n)
 	}
-	for range 5 {
+	if at := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).PassphraseSetAt; time.Since(at.AsTime()) > time.Minute {
+		t.Errorf("the passphrase is from %v", at)
+	}
+	const wrong = "This passphrase is not right. "
+	for _, want := range []string{
+		"You can try 4 more times.", "You can try 3 more times.", "You can try 2 more times.", "You can try 1 more time.",
+		"Wait 1 minute, then try again.",
+	} {
 		_, err := e.Unlock(ctx, &v1.UnlockRequest{Passphrase: "guess"})
 		wantCode(t, err, connect.CodePermissionDenied)
+		if !strings.HasSuffix(err.Error(), ": "+wrong+want) {
+			t.Errorf("%v, want %s", err, want)
+		}
 	}
 	_, err := e.Unlock(ctx, &v1.UnlockRequest{Passphrase: "open sesame"})
 	wantCode(t, err, connect.CodeResourceExhausted)

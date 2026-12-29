@@ -282,3 +282,126 @@ func TestDeleteMyData(t *testing.T) {
 	}
 	me.Receive("sms", "+33600000009", "Eve", "hello again")
 }
+
+// A chat wins over its network, and a network wins over the general rule.
+func TestOldMessagesByNetworkAndByChat(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	days := func(n int32) *int32 { return &n }
+	old := func(r *v1.ReceiveRequest) string {
+		id, _ := receive(t, e, r)
+		if _, err := e.Pool.Exec(ctx, "UPDATE message SET sent_at = now() - interval '100 days' WHERE id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	left := func() (bodies []string) {
+		rows := Must(e.Pool.Query(ctx, "SELECT body FROM message ORDER BY body"))(t)
+		return Must(pgx.CollectRows(rows, pgx.RowTo[string]))(t)
+	}
+	want := func(names ...string) {
+		t.Helper()
+		if got := left(); !slices.Equal(got, names) {
+			t.Errorf("left = %v, want %v", got, names)
+		}
+	}
+	group := func(network, title, address string) string {
+		return Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: network, Title: title, Members: []*v1.FakeContact{{Address: address, Name: "Sam"}}}))(t).GroupId
+	}
+	trip := group("whatsapp", "Trip", "+33600000001")
+	file := []*v1.FakeFile{{Name: "a.txt", MediaType: "text/plain", Data: []byte("12345")}}
+	sms := old(&v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", FromName: "Sam", Body: "1 Sam", Files: file})
+	old(&v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000002", FromName: "Bob", Body: "2 Bob"})
+	old(&v1.ReceiveRequest{Network: "slack", FromAddress: "U0CAROL", FromName: "Carol", Body: "3 Carol"})
+	old(&v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", FromName: "Sam", GroupId: trip, Body: "4 Trip"})
+	var id string
+	if err := e.Pool.QueryRow(ctx, "SELECT id FROM attachment WHERE message_id = $1", sms).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	Must(e.Hub.FileData(ctx, id))(t)
+	bob, team := personOf(t, e, "Bob"), chatOf(t, e, "Trip").GetTeamId()
+
+	check := func(r *v1.KeepRule) [2]int64 {
+		t.Helper()
+		s := Must(e.GetStorage(ctx, &v1.GetStorageRequest{Check: r}))(t)
+		return [2]int64{s.OldMessages, s.OldBytes}
+	}
+	for name, x := range map[string]struct {
+		rule *v1.KeepRule
+		want [2]int64
+	}{
+		"all": {&v1.KeepRule{Days: days(90)}, [2]int64{4, 5}}, "long": {&v1.KeepRule{Days: days(365)}, [2]int64{}},
+		"always": {&v1.KeepRule{}, [2]int64{}}, "a network": {&v1.KeepRule{Network: "sms", Days: days(90)}, [2]int64{2, 5}},
+		"a person": {&v1.KeepRule{PersonId: bob, Days: days(90)}, [2]int64{1, 0}},
+		"a team":   {&v1.KeepRule{TeamId: team, Days: days(90)}, [2]int64{1, 0}},
+	} {
+		if got := check(x.rule); got != x.want {
+			t.Errorf("%s: %v, want %v", name, got, x.want)
+		}
+	}
+	want("1 Sam", "2 Bob", "3 Carol", "4 Trip")
+
+	keep := func(target *v1.SetChatOptionsRequest, n *int32) {
+		target.Options = &v1.ChatOptions{KeepDays: n}
+		Must(e.SetChatOptions(ctx, target))(t)
+	}
+	person := &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: bob}}
+	keep(person, days(0))
+	setOptions(ctx, t, e, func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {KeepDays: days(90)}} })
+	want("2 Bob", "3 Carol", "4 Trip")
+	// Without the rule of Bob, his network has the next one.
+	if got := check(&v1.KeepRule{PersonId: bob}); got[0] != 1 {
+		t.Errorf("the check without a rule = %v", got)
+	}
+	keep(&v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: team}}, days(90))
+	want("2 Bob", "3 Carol")
+
+	// The network sends its history again. Each message follows its own rule.
+	at := time.Now().AddDate(0, 0, -100)
+	event := func(network, address, name, chat string) connector.Event {
+		from := connector.Contact{Address: address, Name: name}
+		in := connector.Conversation{ID: chat}
+		if chat == "" {
+			in = connector.Conversation{ID: "direct:" + address, Peer: &from}
+		}
+		return connector.MessageReceived{Conversation: in, Sender: &from, ExternalID: network + name, Body: "again " + name, At: at}
+	}
+	for _, x := range []struct {
+		network string
+		event   connector.Event
+	}{
+		{"sms", event("sms", "+33600000001", "Sam", "")},
+		{"sms", event("sms", "+33600000002", "Bob", "")},
+		{"sms", event("sms", "+33600000008", "New", "")},
+		{"slack", event("slack", "U0CAROL", "Carol", "")},
+		{"whatsapp", event("whatsapp", "+33600000001", "Sam", trip)},
+	} {
+		if err := e.Hub.Ingest(ctx, x.network, x.event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("2 Bob", "3 Carol", "again Bob", "again Carol")
+	for n := 1; n <= 4; n++ {
+		for _, chat := range []string{"", trip} {
+			if err := e.Hub.Ingest(WithFault(ctx, n), "whatsapp", event("whatsapp", "+33600000001", "Sam", chat)); err == nil {
+				t.Errorf("the problem of query %d loses a message", n)
+			}
+		}
+	}
+	keep(person, nil)
+	want("3 Carol", "again Carol")
+
+	EachFault(t, func() func(context.Context) error {
+		return run1(e.Hub.GetStorage, &v1.GetStorageRequest{Check: &v1.KeepRule{TeamId: team, Days: days(90)}})
+	})
+	EachFault(t, func() func(context.Context) error {
+		keep(person, nil)
+		return run1(e.Hub.SetChatOptions, &v1.SetChatOptionsRequest{Target: person.Target, Options: &v1.ChatOptions{KeepDays: days(90)}})
+	})
+	if _, err := e.Pool.Exec(ctx, "UPDATE chat_flags SET options = '[]'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Hub.DeleteOld(ctx); err == nil {
+		t.Error("options that nobody can read delete messages")
+	}
+}

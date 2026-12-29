@@ -527,6 +527,21 @@ func TestUndoSend(t *testing.T) {
 	if got := e.Sent(); !slices.Equal(got, []string{"sms:now", "whatsapp:good"}) {
 		t.Errorf("sent %v", got)
 	}
+
+	// A person wins over the network, and "Off" is a value too.
+	options := func(seconds int32) {
+		Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: &v1.ChatOptions{UndoSendSeconds: &seconds}}))(t)
+	}
+	options(0)
+	send("at once")
+	if c := chat(t, e, person); len(c.Scheduled) != 0 {
+		t.Errorf("scheduled = %v", c.Scheduled)
+	}
+	options(60)
+	send("later")
+	if c := chat(t, e, person); len(c.Scheduled) != 1 {
+		t.Errorf("scheduled = %v", c.Scheduled)
+	}
 }
 
 func TestSendByADifferentNetwork(t *testing.T) {
@@ -809,6 +824,19 @@ func TestQuietSection(t *testing.T) {
 	if n := next(1); len(n) != 1 {
 		t.Errorf("a chat of no section sent %v", n)
 	}
+	// The pinned chats have the same silence.
+	pin := func(pinned bool) {
+		Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: personOf(t, e, "Zoe")}, Flags: &v1.ChatFlags{Pinned: pinned}}))(t)
+	}
+	pin(true)
+	for _, quiet := range []bool{false, true} {
+		changeSettings(t, e, func(s *v1.Settings) { s.QuietPinned = quiet })
+		receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000009", FromName: "Zoe", Body: "at night"})
+		if n := next(); (len(n) == 0) != quiet {
+			t.Errorf("a pinned chat with quiet = %v sent %v", quiet, n)
+		}
+	}
+	pin(false)
 	changeSettings(t, e, func(s *v1.Settings) {
 		s.Notifications = &v1.NotificationSettings{Ways: map[string]*v1.NotifyWay{"team": {Banner: true}}}
 	})
@@ -917,6 +945,10 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			return err
 		},
 		"ListFiles": func() error { _, err := e.ListFiles(ctx, &v1.ListFilesRequest{PersonId: person}); return err },
+		"GetStorage of the chat": func() error {
+			_, err := e.GetStorage(ctx, &v1.GetStorageRequest{Check: &v1.KeepRule{PersonId: person}})
+			return err
+		},
 		"SetChatOptions": func() error {
 			_, err := e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: &v1.ChatOptions{}})
 			return err

@@ -62,18 +62,18 @@ func newPhoneKey(name, text, answer string) ([]byte, error) {
 	return json.Marshal(phoneKey{a.PublicKey, name})
 }
 
-// phoneOpens tells if one of the keys signed the text.
-func phoneOpens(rows []db.Passkey, text, answer string) bool {
+// signerOf returns the key that signed the text, or nil.
+func signerOf(rows []db.Passkey, text, answer string) *db.Passkey {
 	var a phoneAnswer
 	if json.Unmarshal([]byte(answer), &a) != nil {
-		return false
+		return nil
 	}
 	for _, r := range rows {
 		if k := phoneOf(r); k.Phone != nil && signed(k.Phone, text, a.Signature) {
-			return true
+			return &r
 		}
 	}
-	return false
+	return nil
 }
 
 // phoneOf returns the key of a phone. It is empty for a passkey of a browser.

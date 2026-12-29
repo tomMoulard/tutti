@@ -108,6 +108,25 @@ func (q *Queries) GetFileSpace(ctx context.Context, arg GetFileSpaceParams) (Get
 	return i, err
 }
 
+const getSpaceOfMessages = `-- name: GetSpaceOfMessages :one
+SELECT coalesce(sum(octet_length(b.data)), 0)::bigint AS bytes FROM blob b
+WHERE EXISTS (SELECT 1 FROM attachment a WHERE a.owner_id = $1 AND a.blob_id = b.id AND a.message_id = ANY ($2::text[]))
+  AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id AND (a.message_id IS NULL OR a.message_id <> ALL ($2::text[])))
+`
+
+type GetSpaceOfMessagesParams struct {
+	OwnerID  string
+	Messages []string
+}
+
+// A file that another message also has stays.
+func (q *Queries) GetSpaceOfMessages(ctx context.Context, arg GetSpaceOfMessagesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, getSpaceOfMessages, arg.OwnerID, arg.Messages)
+	var bytes int64
+	err := row.Scan(&bytes)
+	return bytes, err
+}
+
 const listBlobsOfMessages = `-- name: ListBlobsOfMessages :many
 SELECT DISTINCT blob_id::text AS id FROM attachment
 WHERE owner_id = $1 AND message_id = ANY ($2::text[]) AND blob_id IS NOT NULL
@@ -174,21 +193,49 @@ func (q *Queries) ListFreeBlobs(ctx context.Context, arg ListFreeBlobsParams) ([
 }
 
 const listOldMessages = `-- name: ListOldMessages :many
-SELECT m.id FROM message m
-WHERE m.owner_id = $1 AND m.sent_at < $2::timestamptz AND m.scheduled_at IS NULL AND m.pinned_at IS NULL AND m.starred_at IS NULL
-  AND NOT EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND r.sent_at >= $2::timestamptz)
-  AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status IN ('queued', 'sending'))
-LIMIT 1000
+SELECT x.id FROM (
+    SELECT m.id, m.sent_at, coalesce(chat.keep_from, net.keep_from, $1::timestamptz) AS keep_from
+    FROM message m
+    LEFT JOIN conversation c ON c.id = m.conversation_id
+    LEFT JOIN identity peer ON peer.id = c.identity_id
+    LEFT JOIN identity one ON one.id = m.only_identity_id
+    LEFT JOIN (SELECT unnest($2::text[]) AS id, unnest($3::timestamptz[]) AS keep_from) AS chat
+        ON chat.id = coalesce(one.person_id, m.team_id, peer.person_id)
+    LEFT JOIN (SELECT unnest($4::text[]) AS id, unnest($5::timestamptz[]) AS keep_from) AS net ON net.id = c.network
+    WHERE m.owner_id = $6 AND m.sent_at < $7::timestamptz
+      AND m.scheduled_at IS NULL AND m.pinned_at IS NULL AND m.starred_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status IN ('queued', 'sending'))
+) x
+WHERE x.sent_at < x.keep_from
+  AND NOT EXISTS (SELECT 1 FROM message r WHERE r.thread_id = x.id AND r.sent_at >= x.keep_from)
+LIMIT $8::integer
 `
 
 type ListOldMessagesParams struct {
-	OwnerID string
-	Before  time.Time
+	Before       time.Time
+	Chats        []string
+	ChatTimes    []time.Time
+	Networks     []string
+	NetworkTimes []time.Time
+	OwnerID      string
+	Latest       time.Time
+	Most         *int32
 }
 
-// A message with a pin or a star stays, and so does the first message of an active thread.
+// The time of a chat wins over the time of a network, and this one wins over
+// the time of all the messages. No message is older than latest. A message with
+// a pin or a star stays, and so does the first message of an active thread.
 func (q *Queries) ListOldMessages(ctx context.Context, arg ListOldMessagesParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listOldMessages, arg.OwnerID, arg.Before)
+	rows, err := q.db.Query(ctx, listOldMessages,
+		arg.Before,
+		arg.Chats,
+		arg.ChatTimes,
+		arg.Networks,
+		arg.NetworkTimes,
+		arg.OwnerID,
+		arg.Latest,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}

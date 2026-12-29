@@ -64,8 +64,11 @@ func TestRuleOfANetwork(t *testing.T) {
 	if sendsTyping(s, "slack") || !sendsTyping(s, "sms") || sendsReceipts(s, "slack") || !sendsReceipts(s, "sms") {
 		t.Error("the rule of the network does not win")
 	}
-	if languageRule(s, "slack") != "in German" || languageRule(s, "sms") != "in the language of the conversation" {
+	if languageRule(s, "slack", nil) != "in German" || languageRule(s, "sms", nil) != "in the language of the conversation" {
 		t.Error("the language of the network does not win")
+	}
+	if got := languageRule(s, "slack", &tuttiv1.ChatOptions{ReplyLanguages: []string{"English", "German"}}); got != "in English or German" {
+		t.Errorf("the languages of the chat = %q", got)
 	}
 	if list, more := oldestFirst([]*tuttiv1.Message{{Id: "3"}, {Id: "2"}, {Id: "1"}}, 3); !more || len(list) != 2 || list[0].Id != "2" {
 		t.Errorf("messages = %v, %v", list, more)

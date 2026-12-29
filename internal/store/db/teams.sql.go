@@ -155,6 +155,37 @@ func (q *Queries) ListMemberIdentities(ctx context.Context, arg ListMemberIdenti
 	return items, nil
 }
 
+const listTeamIDsOfGroup = `-- name: ListTeamIDsOfGroup :many
+SELECT l.team_id FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
+WHERE l.owner_id = $1 AND c.account_id = $2 AND c.external_id = $3
+`
+
+type ListTeamIDsOfGroupParams struct {
+	OwnerID    string
+	AccountID  string
+	ExternalID string
+}
+
+func (q *Queries) ListTeamIDsOfGroup(ctx context.Context, arg ListTeamIDsOfGroupParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTeamIDsOfGroup, arg.OwnerID, arg.AccountID, arg.ExternalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var team_id string
+		if err := rows.Scan(&team_id); err != nil {
+			return nil, err
+		}
+		items = append(items, team_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeamIdentities = `-- name: ListTeamIdentities :many
 SELECT i.id, i.network, i.address
 FROM team_member tm JOIN identity i ON i.id = tm.identity_id

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"regexp"
 	"slices"
@@ -103,6 +104,22 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	if err := checkBackground(o.Background); err != nil {
 		return nil, err
 	}
+	if o.TextPx != 0 && (o.TextPx < minTextPx || o.TextPx > maxTextPx) {
+		return nil, invalid("the size of the text must be %d to %d", minTextPx, maxTextPx)
+	}
+	if n := o.GetUndoSendSeconds(); n < 0 || n > maxUndoSeconds {
+		return nil, invalid("the time to undo must be 0 to %d seconds", maxUndoSeconds)
+	}
+	if err := checkLanguages(o.ReplyLanguages); err != nil {
+		return nil, err
+	}
+	if err := checkKeepDays(o.KeepDays); err != nil {
+		return nil, err
+	}
+	before, err := h.chatOptions(ctx, r.GetPersonId()+r.GetTeamId())
+	if err != nil {
+		return nil, err
+	}
 	text, err := protojson.Marshal(o)
 	if err != nil {
 		return nil, err
@@ -110,6 +127,9 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	err = h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
 		return q.SetChatOptions(ctx, db.SetChatOptionsParams{OwnerID: h.ownerID, ChatID: id, Options: text})
 	})
+	if err == nil && ((before.KeepDays == nil) != (o.KeepDays == nil) || before.GetKeepDays() != o.GetKeepDays()) {
+		err = h.deleteOld(ctx)
+	}
 	return &tuttiv1.SetChatOptionsResponse{}, err
 }
 
@@ -121,8 +141,11 @@ func protoSection(s db.Section) *tuttiv1.Section {
 const pinnedID = "pinned"
 
 // inQuietSection tells if the chat of a notification is in a section that is
-// silent at night and on weekends.
-func (h *Hub) inQuietSection(ctx context.Context, n news, flags map[string]db.ChatFlag) (bool, error) {
+// silent at night and on weekends. The pinned chats are such a section too.
+func (h *Hub) inQuietSection(ctx context.Context, s *tuttiv1.Settings, n news, flags map[string]db.ChatFlag) (bool, error) {
+	if s.QuietPinned && flags[cmp.Or(n.teamID, n.personID)].Pinned {
+		return true, nil
+	}
 	sections, err := h.q.ListSections(ctx, h.ownerID)
 	if err != nil || !slices.ContainsFunc(sections, func(s db.Section) bool { return s.Quiet }) {
 		return false, err
@@ -244,6 +267,8 @@ func (h *Hub) SetChatSection(ctx context.Context, r *tuttiv1.SetChatSectionReque
 const (
 	maxUndoSeconds = 60
 	maxWords       = 50
+	minTextPx      = 12
+	maxTextPx      = 22
 )
 
 func checkQuiet(q *tuttiv1.QuietHours) error {
@@ -278,6 +303,19 @@ func checkColors(c *tuttiv1.Colors) error {
 	return nil
 }
 
+func checkLanguages(list []string) error {
+	if len(list) > 20 {
+		return invalid("20 languages at most")
+	}
+	for _, l := range list {
+		// The model gets this text, so it can only be a name.
+		if n := len(strings.TrimSpace(l)); n == 0 || len(l) > 40 {
+			return invalid("a language needs a name of 1 to 40 characters")
+		}
+	}
+	return nil
+}
+
 // checkSettings refuses values that the other parts of the hub cannot use.
 const maxViews = 20
 
@@ -289,13 +327,13 @@ func checkSettings(s *tuttiv1.Settings) error {
 		name            string
 		value, from, to int32
 	}{
-		{"the size of the text", s.TextPx, 12, 22},
+		{"the size of the text", s.TextPx, minTextPx, maxTextPx},
 		{"the round corners", s.GetCorners(), 0, 24},
 		{"the width of the chat list", s.ListWidth, 280, 460},
 		{"the longest line", s.LineWidth, 360, 960},
 		{"the minutes of a group", s.GetGroupMinutes(), 0, 60},
 		{"the days before the archive", s.ArchiveAfterDays, 0, 365},
-		{"the days before a message goes away", s.KeepDays, minKeepDays, 3650},
+		{"the days before a message goes away", s.KeepDays, minKeepDays, maxKeepDays},
 		{"the minutes before the lock", s.LockMinutes, 1, 60},
 		{"the distance of a swipe", s.SwipeDistance, 15, 60},
 		{"the distance of a long swipe", s.LongSwipe, 40, 90},
@@ -316,14 +354,8 @@ func checkSettings(s *tuttiv1.Settings) error {
 			return invalid("a quick reaction must be one emoji")
 		}
 	}
-	if len(s.Languages) > 20 {
-		return invalid("20 languages at most")
-	}
-	for _, l := range s.Languages {
-		// The model gets this text, so it can only be a name.
-		if n := len(strings.TrimSpace(l)); n == 0 || len(l) > 40 {
-			return invalid("a language needs a name of 1 to 40 characters")
-		}
+	if err := checkLanguages(s.Languages); err != nil {
+		return err
 	}
 	if s.TranslateInto != "" && s.TranslateInto != core.DeviceLanguage && !translate.Known(s.TranslateInto) {
 		return invalid("Tutti does not know the language %q", s.TranslateInto)
@@ -381,6 +413,9 @@ func checkSettings(s *tuttiv1.Settings) error {
 		}
 		if n := rule.GetUndoSendSeconds(); n < 0 || n > maxUndoSeconds || !knownLevel(rule.Assistant) || len(rule.ReplyLanguage) > 50 {
 			return invalid("a rule of %s is not valid", core.Label(id))
+		}
+		if err := checkKeepDays(rule.KeepDays); err != nil {
+			return err
 		}
 		if err := checkQuiet(rule.Quiet); err != nil {
 			return err

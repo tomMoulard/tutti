@@ -37,6 +37,10 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		change(s)
 		return run1(h.UpdateSettings, &v1.UpdateSettingsRequest{Settings: s})
 	}
+	wrong := int32(-1)
+	chatOptions := func(o *v1.ChatOptions) func(context.Context) error {
+		return run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: w.sam}, Options: o})
+	}
 	save := func(change func(*v1.Workflow)) func(context.Context) error {
 		x := workflow(w.sam, false, "say hi")
 		x.Plan = &v1.WorkflowPlan{}
@@ -100,6 +104,13 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"options":          {bad, run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: w.sam}})},
 		"level of a team":  {bad, run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: w.team}, Options: &v1.ChatOptions{Assistant: v1.AssistantLevel_ASSISTANT_LEVEL_ALONE}})},
 		"target of chat":   {bad, run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: w.sam}, Options: &v1.ChatOptions{TranslateInto: "device"}})},
+		"text of a chat":   {bad, chatOptions(&v1.ChatOptions{TextPx: 99})},
+		"undo of a chat":   {bad, chatOptions(&v1.ChatOptions{UndoSendSeconds: &wrong})},
+		"words of a chat":  {bad, chatOptions(&v1.ChatOptions{ReplyLanguages: []string{" "}})},
+		"days of a chat":   {bad, chatOptions(&v1.ChatOptions{KeepDays: &wrong})},
+		"days of rule":     {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {KeepDays: &wrong}} })},
+		"days to check":    {bad, run1(h.GetStorage, &v1.GetStorageRequest{Check: &v1.KeepRule{Days: &wrong}})},
+		"chat to check":    {unknown, run1(h.GetStorage, &v1.GetStorageRequest{Check: &v1.KeepRule{PersonId: missing}})},
 		"chat of options":  {unknown, run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: missing}, Options: &v1.ChatOptions{}})},
 		"flags":            {bad, run1(h.SetChatFlags, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: w.sam}})},
 		"network of group": {bad, run1(h.SaveSection, &v1.SaveSectionRequest{Section: &v1.Section{Name: "x", Networks: []string{"fax"}}})},

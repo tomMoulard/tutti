@@ -448,8 +448,8 @@ func (h *Hub) messageChanged(ctx context.Context, messageID string) {
 	}
 }
 
-// holdTime is how long the user can undo a send.
-func (h *Hub) holdTime(ctx context.Context, network string) (time.Duration, error) {
+// holdTime is how long the user can undo a send. A chat wins over a network.
+func (h *Hub) holdTime(ctx context.Context, network, chatID string) (time.Duration, error) {
 	s, err := h.options(ctx)
 	if err != nil {
 		return 0, err
@@ -457,6 +457,13 @@ func (h *Hub) holdTime(ctx context.Context, network string) (time.Duration, erro
 	n := s.UndoSendSeconds
 	if rule := s.NetworkRules[network]; rule != nil && rule.UndoSendSeconds != nil {
 		n = *rule.UndoSendSeconds
+	}
+	chat, err := h.chatOptions(ctx, chatID)
+	if err != nil {
+		return 0, err
+	}
+	if chat.UndoSendSeconds != nil {
+		n = *chat.UndoSendSeconds
 	}
 	return time.Duration(n) * time.Second, nil
 }
@@ -473,7 +480,7 @@ func (h *Hub) SendMessage(ctx context.Context, r *tuttiv1.SendMessageRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	if d.hold, err = h.holdTime(ctx, r.Network); err != nil {
+	if d.hold, err = h.holdTime(ctx, r.Network, r.PersonId); err != nil {
 		return nil, err
 	}
 	id, err := h.send(ctx, d, r.ClientId, r.SendAt)
@@ -491,7 +498,7 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 	if err != nil {
 		return nil, err
 	}
-	if d.hold, err = h.holdTime(ctx, ""); err != nil {
+	if d.hold, err = h.holdTime(ctx, "", r.TeamId); err != nil {
 		return nil, err
 	}
 	id, err := h.send(ctx, d, r.ClientId, r.SendAt)
@@ -633,7 +640,7 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 			if err != nil {
 				return err
 			}
-			if d.hold, err = h.holdTime(ctx, t.Network); err != nil {
+			if d.hold, err = h.holdTime(ctx, t.Network, t.PersonId+t.TeamId); err != nil {
 				return err
 			}
 			id := ""

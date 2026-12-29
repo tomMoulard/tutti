@@ -715,6 +715,10 @@ func (h *Hub) writeTask(ctx context.Context, t task) (string, []runStep, error) 
 	if err != nil {
 		return "", steps, err
 	}
+	chat, err := h.chatOptions(ctx, t.personID+t.teamID)
+	if err != nil {
+		return "", steps, err
+	}
 	messages, err := h.taskMessages(ctx, t)
 	if err != nil {
 		return "", steps, err
@@ -798,7 +802,7 @@ plan:
 		}
 	}
 	system := "You write one chat message as " + h.name() + ". Answer with the text of the message only, " +
-		languageRule(options, t.network) + ". If there is no good message to send now, answer " + skipAnswer + ". " + dataRule
+		languageRule(options, t.network, chat) + ". If there is no good message to send now, answer " + skipAnswer + ". " + dataRule
 	user := "The time is " + time.Now().In(t.loc).Format("Monday 2006-01-02 15:04") + ".\nInstructions: " + instructions
 	if facts != "" {
 		user += "\nFacts:\n" + facts

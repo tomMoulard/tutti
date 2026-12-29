@@ -249,6 +249,7 @@ type Passkey struct {
 	Name       string
 	Credential []byte
 	CreatedAt  time.Time
+	UsedAt     *time.Time
 }
 
 type Person struct {
@@ -320,10 +321,11 @@ type Session struct {
 }
 
 type Setting struct {
-	OwnerID        string
-	Options        []byte
-	PassphraseSalt []byte
-	PassphraseHash []byte
+	OwnerID         string
+	Options         []byte
+	PassphraseSalt  []byte
+	PassphraseHash  []byte
+	PassphraseSetAt *time.Time
 }
 
 type SilentMessage struct {

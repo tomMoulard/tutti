@@ -132,7 +132,11 @@ func (h *Hub) ListPasskeys(ctx context.Context, _ *tuttiv1.ListPasskeysRequest) 
 	rows, err := h.q.ListPasskeys(ctx, h.ownerID)
 	res := &tuttiv1.ListPasskeysResponse{}
 	for _, r := range rows {
-		res.Passkeys = append(res.Passkeys, &tuttiv1.Passkey{Id: r.ID, Name: r.Name, CreatedAt: timestamppb.New(r.CreatedAt), Phone: phoneOf(r).Phone != nil})
+		k := &tuttiv1.Passkey{Id: r.ID, Name: r.Name, CreatedAt: timestamppb.New(r.CreatedAt), Phone: phoneOf(r).Phone != nil}
+		if r.UsedAt != nil {
+			k.UsedAt = timestamppb.New(*r.UsedAt)
+		}
+		res.Passkeys = append(res.Passkeys, k)
 	}
 	return res, err
 }
@@ -268,8 +272,12 @@ func (h *Hub) FinishPasskeyUnlock(ctx context.Context, r *tuttiv1.FinishPasskeyU
 		if err != nil {
 			return nil, err
 		}
-		if !phoneOpens(rows, session.data.Challenge, r.AnswerJson) {
+		key := signerOf(rows, session.data.Challenge, r.AnswerJson)
+		if key == nil {
 			return nil, connect.NewError(connect.CodePermissionDenied, errWrongKey)
+		}
+		if err := h.q.UpdatePasskey(ctx, db.UpdatePasskeyParams{OwnerID: h.ownerID, ID: key.ID, Credential: key.Credential}); err != nil {
+			return nil, err
 		}
 	} else if err := h.checkPasskey(ctx, session.data, r.AnswerJson); err != nil {
 		return nil, err

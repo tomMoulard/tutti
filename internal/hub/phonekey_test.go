@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -70,7 +71,7 @@ func TestPhoneKeyOpensTheHiddenChats(t *testing.T) {
 	if err := add(open, good); err != nil {
 		t.Fatal(err)
 	}
-	if l := Must(e.ListPasskeys(ctx, &v1.ListPasskeysRequest{}))(t).Passkeys; len(l) != 1 || !l[0].Phone {
+	if l := Must(e.ListPasskeys(ctx, &v1.ListPasskeysRequest{}))(t).Passkeys; len(l) != 1 || !l[0].Phone || l[0].UsedAt != nil {
 		t.Fatalf("keys %v", l)
 	}
 	// A second question to add the phone has a new name. It leaves the first key.
@@ -91,9 +92,16 @@ func TestPhoneKeyOpensTheHiddenChats(t *testing.T) {
 	withPhone, info := connect.NewClientContext(ctx)
 	info.RequestHeader().Set("Tutti-Unlock", token)
 	Must(e.StartPasskey(withPhone, &v1.StartPasskeyRequest{Phone: true}))(t)
+	if l := Must(e.ListPasskeys(ctx, &v1.ListPasskeysRequest{}))(t).Passkeys; time.Since(l[0].UsedAt.AsTime()) > time.Minute {
+		t.Errorf("the last use = %v", l[0].UsedAt)
+	}
+	q := Must(e.StartPasskeyUnlock(ctx, &v1.StartPasskeyUnlockRequest{Phone: true}))(t)
+	if _, err := e.Hub.FinishPasskeyUnlock(WithFault(ctx, 2), &v1.FinishPasskeyUnlockRequest{SessionId: q.SessionId, AnswerJson: good(q.OptionsJson)}); err == nil {
+		t.Error("a database problem opens the hidden chats")
+	}
 
 	// One answer opens one time.
-	q := Must(e.StartPasskeyUnlock(ctx, &v1.StartPasskeyUnlockRequest{Phone: true}))(t)
+	q = Must(e.StartPasskeyUnlock(ctx, &v1.StartPasskeyUnlockRequest{Phone: true}))(t)
 	r := &v1.FinishPasskeyUnlockRequest{SessionId: q.SessionId, AnswerJson: good(q.OptionsJson)}
 	Must(e.FinishPasskeyUnlock(ctx, r))(t)
 	_, err = e.FinishPasskeyUnlock(ctx, r)

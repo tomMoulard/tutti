@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"errors"
+	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/store/db"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // UnlockHeader carries the token of an unlock.
@@ -24,8 +27,11 @@ const UnlockHeader = "Tutti-Unlock"
 const (
 	minPassphrase  = 6
 	maxFailures    = 5
-	failurePenalty = 30 * time.Second
+	failurePenalty = time.Minute
 )
+
+// The lock screen shows this text as it is.
+const waitText = "Wait 1 minute, then try again."
 
 // locks holds the unlock tokens in memory, so a restart locks everything.
 type locks struct {
@@ -55,14 +61,21 @@ func hashPassphrase(passphrase string, salt []byte) []byte {
 func (h *Hub) checkPassphrase(s db.Setting, passphrase string) error {
 	h.locks.mu.Lock()
 	defer h.locks.mu.Unlock()
-	if wait := time.Until(h.locks.retryAt); wait > 0 {
-		return connect.NewError(connect.CodeResourceExhausted, errors.New("too many wrong passphrases, wait 30 seconds"))
+	if time.Now().Before(h.locks.retryAt) {
+		return connect.NewError(connect.CodeResourceExhausted, errors.New(waitText))
 	}
 	if subtle.ConstantTimeCompare(hashPassphrase(passphrase, s.PassphraseSalt), s.PassphraseHash) != 1 {
-		if h.locks.failures++; h.locks.failures >= maxFailures {
+		text := "This passphrase is not right. "
+		switch h.locks.failures++; maxFailures - h.locks.failures {
+		case 0:
 			h.locks.failures, h.locks.retryAt = 0, time.Now().Add(failurePenalty)
+			text += waitText
+		case 1:
+			text += "You can try 1 more time."
+		default:
+			text += fmt.Sprintf("You can try %d more times.", maxFailures-h.locks.failures)
 		}
-		return connect.NewError(connect.CodePermissionDenied, errors.New("the passphrase is wrong"))
+		return connect.NewError(connect.CodePermissionDenied, errors.New(text))
 	}
 	h.locks.failures = 0
 	return nil
@@ -302,10 +315,14 @@ func (h *Hub) GetSettings(ctx context.Context, _ *tuttiv1.GetSettingsRequest) (*
 		return nil, err
 	}
 	unlocked, err := h.unlocked(ctx)
-	return &tuttiv1.GetSettingsResponse{
+	res := &tuttiv1.GetSettingsResponse{
 		Settings: options, HasPassphrase: s.PassphraseHash != nil, Unlocked: unlocked, LocalTranslation: h.translator != "",
 		CanTranscribe: h.transcriber != nil,
-	}, err
+	}
+	if s.PassphraseSetAt != nil {
+		res.PassphraseSetAt = timestamppb.New(*s.PassphraseSetAt)
+	}
+	return res, err
 }
 
 // UpdateSettings implements the API.
@@ -351,7 +368,7 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 	err = h.q.UpdateSettings(ctx, db.UpdateSettingsParams{OwnerID: h.ownerID, Options: options})
 	h.bus.directory()
 	h.photosWanted()
-	if err == nil && s.KeepDays != before.KeepDays {
+	if err == nil && !sameKeepDays(before, s) {
 		err = h.deleteOld(ctx)
 	}
 	if err == nil && networksChanged(before, s) {
@@ -359,6 +376,20 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 		h.bus.account()
 	}
 	return &tuttiv1.UpdateSettingsResponse{}, err
+}
+
+// sameKeepDays is true when the rules for the old messages are equal.
+func sameKeepDays(a, b *tuttiv1.Settings) bool {
+	days := func(s *tuttiv1.Settings) map[string]int32 {
+		out := map[string]int32{"": s.KeepDays}
+		for id, rule := range s.NetworkRules {
+			if rule.KeepDays != nil {
+				out[id] = *rule.KeepDays
+			}
+		}
+		return out
+	}
+	return maps.Equal(days(a), days(b))
 }
 
 // sameLock is true when the lock and the options of the hidden chats are equal.

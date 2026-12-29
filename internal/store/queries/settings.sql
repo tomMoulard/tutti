@@ -11,7 +11,7 @@ UPDATE settings SET options = $2 WHERE owner_id = $1;
 UPDATE settings SET options = options || jsonb_build_object('timeZone', @time_zone::text) WHERE owner_id = $1;
 
 -- name: SetPassphrase :exec
-UPDATE settings SET passphrase_salt = $2, passphrase_hash = $3 WHERE owner_id = $1;
+UPDATE settings SET passphrase_salt = $2, passphrase_hash = $3, passphrase_set_at = now() WHERE owner_id = $1;
 
 -- name: ListChatFlags :many
 SELECT * FROM chat_flags WHERE owner_id = $1;
@@ -69,7 +69,7 @@ SELECT * FROM passkey WHERE owner_id = $1 ORDER BY id;
 INSERT INTO passkey (id, owner_id, name, credential) VALUES ($1, $2, $3, $4);
 
 -- name: UpdatePasskey :exec
-UPDATE passkey SET credential = $3 WHERE owner_id = $1 AND id = $2;
+UPDATE passkey SET credential = $3, used_at = now() WHERE owner_id = $1 AND id = $2;
 
 -- name: DeletePasskey :execrows
 DELETE FROM passkey WHERE owner_id = $1 AND id = $2;

@@ -728,6 +728,14 @@ message ChatOptions {
   // The language for the messages of this chat, also when auto_translate is
   // off. Empty means as in the settings, and "none" means no translation.
   string translate_into = 280;
+  // The values of this chat. They win over the ones of a network. 0 means the
+  // size of the app.
+  int32 text_px = 290;
+  optional int32 undo_send_seconds = 291;
+  // The languages of the answers. Empty means the rule of the network.
+  repeated string reply_languages = 292;
+  // 0 keeps the messages always.
+  optional int32 keep_days = 293;
 }
 enum Font {
   FONT_UNSPECIFIED = 0;
@@ -1111,6 +1119,8 @@ message Settings {
   bool assistant_reads_hidden = 95;
   // The hub deletes a message after this time, 30 to 3650 days. 0 means never.
   int32 keep_days = 96;
+  // The pinned chats are silent at night and on weekends.
+  bool quiet_pinned = 290;
   // Voice messages have no text below them.
   bool no_voice_text = 97;
   // Who gets a reply to an email with many people, before you select.
@@ -1281,14 +1291,31 @@ message NetworkRules {
   string signature = 211;
   // The age of the old messages that Tutti reads. 0 means 30 days.
   int32 import_days = 212;
+  // 0 keeps the messages always.
+  optional int32 keep_days = 290;
 }
-message GetStorageRequest {}
+message GetStorageRequest {
+  // Counts what Tutti deletes with this rule. It changes nothing.
+  KeepRule check = 290;
+}
+// How long Tutti keeps the messages of a chat, or else of a network, or else
+// of all the chats.
+message KeepRule {
+  string person_id = 1;
+  string team_id = 2;
+  string network = 3;
+  // 0 keeps them always. Unset means the wider rule.
+  optional int32 days = 4;
+}
 message GetStorageResponse {
   int64 messages = 1;
   int64 files = 2;
   int64 file_bytes = 3;
   // The part of file_bytes that a connected network can send again.
   int64 free_bytes = 4;
+  // The answer to check.
+  int64 old_messages = 290;
+  int64 old_bytes = 291;
 }
 message CleanUpFilesRequest {}
 message CleanUpFilesResponse {
@@ -1304,6 +1331,8 @@ message GetSettingsResponse {
   bool local_translation = 4;
   // The computer of the hub can write voice messages as text.
   bool can_transcribe = 5;
+  // Unset for a passphrase from before this field.
+  google.protobuf.Timestamp passphrase_set_at = 290;
 }
 message UpdateSettingsRequest {
   Settings settings = 1;
@@ -2480,6 +2509,8 @@ message Passkey {
   google.protobuf.Timestamp created_at = 3;
   // True for a key of the Android app.
   bool phone = 4;
+  // Unset for a passkey that never opened Tutti.
+  google.protobuf.Timestamp used_at = 290;
 }
 message ListPasskeysRequest {}
 message ListPasskeysResponse {

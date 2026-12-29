@@ -75,6 +75,10 @@ DELETE FROM team_leg WHERE owner_id = $1 AND team_id = $2;
 -- name: TeamHasScheduled :one
 SELECT EXISTS (SELECT 1 FROM message WHERE owner_id = $1 AND team_id = $2 AND scheduled_at IS NOT NULL);
 
+-- name: ListTeamIDsOfGroup :many
+SELECT l.team_id FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
+WHERE l.owner_id = @owner_id AND c.account_id = @account_id AND c.external_id = @external_id;
+
 -- name: ListTeamsOfConversation :many
 SELECT t.* FROM team_leg l JOIN team t ON t.id = l.team_id
 WHERE l.owner_id = $1 AND l.conversation_id = $2;

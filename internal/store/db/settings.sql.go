@@ -86,7 +86,7 @@ func (q *Queries) DeleteSection(ctx context.Context, arg DeleteSectionParams) (i
 }
 
 const getSettings = `-- name: GetSettings :one
-SELECT owner_id, options, passphrase_salt, passphrase_hash FROM settings WHERE owner_id = $1
+SELECT owner_id, options, passphrase_salt, passphrase_hash, passphrase_set_at FROM settings WHERE owner_id = $1
 `
 
 func (q *Queries) GetSettings(ctx context.Context, ownerID string) (Setting, error) {
@@ -97,6 +97,7 @@ func (q *Queries) GetSettings(ctx context.Context, ownerID string) (Setting, err
 		&i.Options,
 		&i.PassphraseSalt,
 		&i.PassphraseHash,
+		&i.PassphraseSetAt,
 	)
 	return i, err
 }
@@ -151,7 +152,7 @@ func (q *Queries) ListChatFlags(ctx context.Context, ownerID string) ([]ChatFlag
 }
 
 const listPasskeys = `-- name: ListPasskeys :many
-SELECT id, owner_id, name, credential, created_at FROM passkey WHERE owner_id = $1 ORDER BY id
+SELECT id, owner_id, name, credential, created_at, used_at FROM passkey WHERE owner_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListPasskeys(ctx context.Context, ownerID string) ([]Passkey, error) {
@@ -169,6 +170,7 @@ func (q *Queries) ListPasskeys(ctx context.Context, ownerID string) ([]Passkey, 
 			&i.Name,
 			&i.Credential,
 			&i.CreatedAt,
+			&i.UsedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -352,7 +354,7 @@ func (q *Queries) SetChatSection(ctx context.Context, arg SetChatSectionParams) 
 }
 
 const setPassphrase = `-- name: SetPassphrase :exec
-UPDATE settings SET passphrase_salt = $2, passphrase_hash = $3 WHERE owner_id = $1
+UPDATE settings SET passphrase_salt = $2, passphrase_hash = $3, passphrase_set_at = now() WHERE owner_id = $1
 `
 
 type SetPassphraseParams struct {
@@ -381,7 +383,7 @@ func (q *Queries) SetTimeZone(ctx context.Context, arg SetTimeZoneParams) error 
 }
 
 const updatePasskey = `-- name: UpdatePasskey :exec
-UPDATE passkey SET credential = $3 WHERE owner_id = $1 AND id = $2
+UPDATE passkey SET credential = $3, used_at = now() WHERE owner_id = $1 AND id = $2
 `
 
 type UpdatePasskeyParams struct {

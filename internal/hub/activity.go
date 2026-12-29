@@ -96,7 +96,7 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	if s.Notifications.GetQuietWhenBusy() {
 		in.Busy = h.busyNow(ctx, location(s))
 	}
-	if in.QuietSection, err = h.inQuietSection(ctx, n, flags); err != nil {
+	if in.QuietSection, err = h.inQuietSection(ctx, s, n, flags); err != nil {
 		return err
 	}
 	now := time.Now().In(location(s))
