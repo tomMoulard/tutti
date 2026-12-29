@@ -103,10 +103,21 @@ func (h *Hub) fileData(ctx context.Context, id string) ([]byte, error) {
 		if err := q.CreateBlob(ctx, db.CreateBlobParams{ID: blob, Data: data}); err != nil {
 			return err
 		}
-		return q.SetAttachmentBlob(ctx, db.SetAttachmentBlobParams{ID: id, BlobID: &blob, Size: int64(len(data))})
+		n, err := q.SetAttachmentBlob(ctx, db.SetAttachmentBlobParams{ID: id, BlobID: &blob, Size: int64(len(data))})
+		if err == nil && n == 0 {
+			return errFileKept
+		}
+		return err
 	})
+	if errors.Is(err, errFileKept) {
+		return data, nil
+	}
 	return data, err
 }
+
+// errFileKept ends the transaction of a download without a second copy of the
+// file: a different request for the same file was faster.
+var errFileKept = errors.New("the file is kept already")
 
 // copyFiles makes uploads from the files of a message, for a forward.
 func (h *Hub) copyFiles(ctx context.Context, files []*tuttiv1.Attachment) ([]string, error) {

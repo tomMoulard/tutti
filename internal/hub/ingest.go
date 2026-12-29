@@ -34,14 +34,14 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 				return nil, err
 			}
 			row, err := q.EditMessage(ctx, db.EditMessageParams{
-				Body: body, Mentions: mentions, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
+				Body: body, Mentions: mentions, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
 			})
 			return row.TeamID, err
 		})
 	case connector.MessageDeleted:
 		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
 			row, err := q.DeleteMessage(ctx, db.DeleteMessageParams{
-				At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
+				At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
 			})
 			return row.TeamID, err
 		})
@@ -243,6 +243,9 @@ func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionC
 			}
 			personID = from.PersonID
 		}
+		if teamID != "" {
+			personID = "" // The news of a team opens the team, not the chat of the person.
+		}
 		changed, err := h.storeReaction(ctx, q, network, m.ID, from, e.Emoji, e.Removed)
 		if err != nil || !changed || e.Removed || from == nil || m.SenderIdentityID != nil {
 			return err
@@ -258,9 +261,6 @@ func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionC
 	}
 	if err != nil {
 		return err
-	}
-	if teamID != "" {
-		personID = ""
 	}
 	h.bus.chat(personID, teamID)
 	h.bus.activity()

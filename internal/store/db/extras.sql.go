@@ -216,22 +216,29 @@ func (q *Queries) DeleteOldUploads(ctx context.Context) error {
 
 const deleteReactionActivity = `-- name: DeleteReactionActivity :exec
 DELETE FROM activity
-WHERE owner_id = $1 AND message_id = $2::text AND kind = 'reaction' AND identity_id = $3::text AND emoji = $4
+WHERE owner_id = $1 AND message_id = $2::text AND kind = 'reaction' AND identity_id = $3::text
+  AND ($4::boolean OR (emoji = $5) <> $6::boolean)
 `
 
 type DeleteReactionActivityParams struct {
 	OwnerID    string
 	MessageID  string
 	IdentityID string
+	Every      bool
 	Emoji      string
+	Other      bool
 }
 
+// other removes the lines of all the other reactions of this person on the
+// message, and every removes all the lines.
 func (q *Queries) DeleteReactionActivity(ctx context.Context, arg DeleteReactionActivityParams) error {
 	_, err := q.db.Exec(ctx, deleteReactionActivity,
 		arg.OwnerID,
 		arg.MessageID,
 		arg.IdentityID,
+		arg.Every,
 		arg.Emoji,
+		arg.Other,
 	)
 	return err
 }
@@ -832,7 +839,8 @@ func (q *Queries) RemoveOtherReactions(ctx context.Context, arg RemoveOtherReact
 
 const removeReaction = `-- name: RemoveReaction :execrows
 DELETE FROM reaction
-WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NOT DISTINCT FROM $3::text AND emoji = $4
+WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NOT DISTINCT FROM $3::text
+  AND (emoji = $4 OR $5::boolean)
 `
 
 type RemoveReactionParams struct {
@@ -840,14 +848,18 @@ type RemoveReactionParams struct {
 	MessageID  string
 	IdentityID *string
 	Emoji      string
+	Every      bool
 }
 
+// Some networks do not tell which reaction a person removed: every removes
+// all the reactions of this person on the message.
 func (q *Queries) RemoveReaction(ctx context.Context, arg RemoveReactionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, removeReaction,
 		arg.OwnerID,
 		arg.MessageID,
 		arg.IdentityID,
 		arg.Emoji,
+		arg.Every,
 	)
 	if err != nil {
 		return 0, err
@@ -905,8 +917,8 @@ func (q *Queries) SaveTranslation(ctx context.Context, arg SaveTranslationParams
 	return err
 }
 
-const setAttachmentBlob = `-- name: SetAttachmentBlob :exec
-UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1
+const setAttachmentBlob = `-- name: SetAttachmentBlob :execrows
+UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1 AND blob_id IS NULL
 `
 
 type SetAttachmentBlobParams struct {
@@ -915,9 +927,13 @@ type SetAttachmentBlobParams struct {
 	Size   int64
 }
 
-func (q *Queries) SetAttachmentBlob(ctx context.Context, arg SetAttachmentBlobParams) error {
-	_, err := q.db.Exec(ctx, setAttachmentBlob, arg.ID, arg.BlobID, arg.Size)
-	return err
+// Changes no row when a different request kept the file first.
+func (q *Queries) SetAttachmentBlob(ctx context.Context, arg SetAttachmentBlobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setAttachmentBlob, arg.ID, arg.BlobID, arg.Size)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setReminder = `-- name: SetReminder :exec

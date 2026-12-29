@@ -20,13 +20,35 @@ RETURNING id;
 SELECT id FROM message WHERE owner_id = $1 AND client_id = $2;
 
 -- name: EditMessage :one
+-- A message that Tutti sent has its network ID in the delivery. A change of the
+-- network applies to it only when it left in one conversation and with its own
+-- text: the text of a relay, or of a quote as text, is not the text of the
+-- message. After a first change, the text of the delivery is old.
 UPDATE message SET body = @body, mentions = @mentions, edited_at = @at
-WHERE owner_id = @owner_id AND conversation_id = @conversation_id AND external_id = @external_id AND deleted_at IS NULL
+WHERE message.owner_id = @owner_id AND message.id = (
+    SELECT m.id FROM message m
+    WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.external_id = @external_id::text
+    UNION ALL
+    SELECT m.id FROM delivery d JOIN message m ON m.id = d.message_id
+    WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.external_id = @external_id::text
+      AND m.sender_identity_id IS NULL AND (d.body = m.body OR m.edited_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> d.id)
+    LIMIT 1) AND message.deleted_at IS NULL
 RETURNING id, team_id;
 
 -- name: DeleteMessage :one
+-- A message that Tutti sent in one conversation is deleted with its delivery.
+-- A message of a relay stays, because the other conversations still have it.
 UPDATE message SET body = '', mentions = NULL, deleted_at = @at
-WHERE owner_id = @owner_id AND conversation_id = @conversation_id AND external_id = @external_id
+WHERE message.owner_id = @owner_id AND message.id = (
+    SELECT m.id FROM message m
+    WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.external_id = @external_id::text
+    UNION ALL
+    SELECT m.id FROM delivery d JOIN message m ON m.id = d.message_id
+    WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.external_id = @external_id::text
+      AND m.sender_identity_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> d.id)
+    LIMIT 1)
 RETURNING id, team_id;
 
 -- name: SetMessageTopic :one

@@ -33,8 +33,9 @@ WHERE owner_id = @owner_id AND id = ANY (@ids::text[]) AND message_id IS NULL;
 -- name: DetachFiles :many
 UPDATE attachment SET message_id = NULL WHERE owner_id = $1 AND message_id = @message_id::text RETURNING id;
 
--- name: SetAttachmentBlob :exec
-UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1;
+-- name: SetAttachmentBlob :execrows
+-- Changes no row when a different request kept the file first.
+UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1 AND blob_id IS NULL;
 
 -- name: SetTranscript :exec
 UPDATE attachment SET transcript = @transcript::text WHERE owner_id = @owner_id AND id = @id;
@@ -54,8 +55,11 @@ INSERT INTO reaction (id, owner_id, message_id, identity_id, emoji) VALUES ($1, 
 ON CONFLICT DO NOTHING;
 
 -- name: RemoveReaction :execrows
+-- Some networks do not tell which reaction a person removed: every removes
+-- all the reactions of this person on the message.
 DELETE FROM reaction
-WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NOT DISTINCT FROM sqlc.narg('identity_id')::text AND emoji = @emoji;
+WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NOT DISTINCT FROM sqlc.narg('identity_id')::text
+  AND (emoji = @emoji OR @every::boolean);
 
 -- name: RemoveOtherReactions :exec
 -- Some networks permit one reaction for each person.
@@ -76,8 +80,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOT @is_read::boolean);
 DELETE FROM activity WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'failed';
 
 -- name: DeleteReactionActivity :exec
+-- other removes the lines of all the other reactions of this person on the
+-- message, and every removes all the lines.
 DELETE FROM activity
-WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'reaction' AND identity_id = @identity_id::text AND emoji = @emoji;
+WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'reaction' AND identity_id = @identity_id::text
+  AND (@every::boolean OR (emoji = @emoji) <> @other::boolean);
 
 -- name: ListActivity :many
 SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name, coalesce(i.person_id, '')::text AS sender_id,

@@ -162,7 +162,15 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (s
 
 const deleteMessage = `-- name: DeleteMessage :one
 UPDATE message SET body = '', mentions = NULL, deleted_at = $1
-WHERE owner_id = $2 AND conversation_id = $3 AND external_id = $4
+WHERE message.owner_id = $2 AND message.id = (
+    SELECT m.id FROM message m
+    WHERE m.owner_id = $2 AND m.conversation_id = $3 AND m.external_id = $4::text
+    UNION ALL
+    SELECT m.id FROM delivery d JOIN message m ON m.id = d.message_id
+    WHERE d.owner_id = $2 AND d.conversation_id = $3 AND d.external_id = $4::text
+      AND m.sender_identity_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> d.id)
+    LIMIT 1)
 RETURNING id, team_id
 `
 
@@ -170,7 +178,7 @@ type DeleteMessageParams struct {
 	At             *time.Time
 	OwnerID        string
 	ConversationID *string
-	ExternalID     *string
+	ExternalID     string
 }
 
 type DeleteMessageRow struct {
@@ -178,6 +186,8 @@ type DeleteMessageRow struct {
 	TeamID *string
 }
 
+// A message that Tutti sent in one conversation is deleted with its delivery.
+// A message of a relay stays, because the other conversations still have it.
 func (q *Queries) DeleteMessage(ctx context.Context, arg DeleteMessageParams) (DeleteMessageRow, error) {
 	row := q.db.QueryRow(ctx, deleteMessage,
 		arg.At,
@@ -210,7 +220,15 @@ func (q *Queries) DropMessage(ctx context.Context, id string) error {
 
 const editMessage = `-- name: EditMessage :one
 UPDATE message SET body = $1, mentions = $2, edited_at = $3
-WHERE owner_id = $4 AND conversation_id = $5 AND external_id = $6 AND deleted_at IS NULL
+WHERE message.owner_id = $4 AND message.id = (
+    SELECT m.id FROM message m
+    WHERE m.owner_id = $4 AND m.conversation_id = $5 AND m.external_id = $6::text
+    UNION ALL
+    SELECT m.id FROM delivery d JOIN message m ON m.id = d.message_id
+    WHERE d.owner_id = $4 AND d.conversation_id = $5 AND d.external_id = $6::text
+      AND m.sender_identity_id IS NULL AND (d.body = m.body OR m.edited_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> d.id)
+    LIMIT 1) AND message.deleted_at IS NULL
 RETURNING id, team_id
 `
 
@@ -220,7 +238,7 @@ type EditMessageParams struct {
 	At             *time.Time
 	OwnerID        string
 	ConversationID *string
-	ExternalID     *string
+	ExternalID     string
 }
 
 type EditMessageRow struct {
@@ -228,6 +246,10 @@ type EditMessageRow struct {
 	TeamID *string
 }
 
+// A message that Tutti sent has its network ID in the delivery. A change of the
+// network applies to it only when it left in one conversation and with its own
+// text: the text of a relay, or of a quote as text, is not the text of the
+// message. After a first change, the text of the delivery is old.
 func (q *Queries) EditMessage(ctx context.Context, arg EditMessageParams) (EditMessageRow, error) {
 	row := q.db.QueryRow(ctx, editMessage,
 		arg.Body,

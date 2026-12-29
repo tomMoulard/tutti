@@ -94,6 +94,8 @@ type Network struct {
 	calls    map[string]context.CancelFunc
 	files    map[string][]byte
 	photos   map[string]connector.Photo
+	hold     chan struct{} // Not nil while the downloads wait.
+	waiting  int           // The downloads that started.
 }
 
 var (
@@ -296,8 +298,35 @@ func (n *Network) store(f connector.File) connector.File {
 	return f
 }
 
+// HoldDownloads makes each download wait, as a slow network does. started
+// tells how many downloads began, and release lets them all continue.
+func (n *Network) HoldDownloads() (started func() int, release func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	hold := make(chan struct{})
+	n.hold, n.waiting = hold, 0
+	started = func() int {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return n.waiting
+	}
+	return started, func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.hold = nil
+		close(hold)
+	}
+}
+
 // Download implements connector.Connector.
 func (n *Network) Download(_ context.Context, remote string) ([]byte, error) {
+	n.mu.Lock()
+	hold := n.hold
+	n.waiting++
+	n.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	data, ok := n.files[remote]

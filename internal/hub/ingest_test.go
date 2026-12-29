@@ -1,0 +1,201 @@
+package hub_test
+
+import (
+	"sync"
+	"testing"
+	"time"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+// sendTo sends a message from Tutti and returns what the network got.
+func sendTo(t *testing.T, e *Env, r *v1.SendMessageRequest) *v1.SentMessage {
+	t.Helper()
+	return sentBy(t, e, func() string { return Must(e.SendMessage(t.Context(), r))(t).MessageId })
+}
+
+// sentBy waits until all the copies of a new message left, and returns the last one.
+func sentBy(t *testing.T, e *Env, send func() string) *v1.SentMessage {
+	t.Helper()
+	before := len(Must(e.Fake.ListSent(t.Context(), &v1.ListSentRequest{}))(t).Messages)
+	id := send()
+	var sent *v1.SentMessage
+	e.Eventually("sent", func() bool {
+		var waiting int
+		err := e.Pool.QueryRow(t.Context(), "SELECT count(*) FROM delivery WHERE message_id = $1 AND status <> 'sent'", id).Scan(&waiting)
+		all := Must(e.Fake.ListSent(t.Context(), &v1.ListSentRequest{}))(t).Messages
+		if err != nil || waiting > 0 || len(all) <= before {
+			return false
+		}
+		sent = all[len(all)-1]
+		return true
+	})
+	return sent
+}
+
+// WhatsApp does not tell which reaction a person removed.
+func TestReactionRemovedWithoutEmoji(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	person := e.Receive("whatsapp", "+33600000002", "Alice", "hi")
+	sent := sendTo(t, e, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "I got the job"})
+	alice := &connector.Contact{Address: "+33600000002", Name: "Alice"}
+	react := func(from *connector.Contact, emoji string, removed bool) {
+		t.Helper()
+		err := e.Hub.Ingest(ctx, "whatsapp", connector.ReactionChanged{
+			ConversationID: sent.ConversationId, ExternalID: sent.ExternalId, From: from, Emoji: emoji, Removed: removed, At: time.Now(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines := func() []*v1.Activity {
+		return activity(t, e, v1.ActivityKind_ACTIVITY_KIND_REACTION).Items
+	}
+
+	// A person has one reaction on WhatsApp, so a new one takes the place of
+	// the old one, also in the activity.
+	react(alice, "👍", false)
+	react(alice, "🎉", false)
+	if r := last(t, e, person).Reactions; len(r) != 1 || r[0].Emoji != "🎉" {
+		t.Errorf("reactions after a change = %v", r)
+	}
+	if a := lines(); len(a) != 1 || a[0].Emoji != "🎉" {
+		t.Errorf("activity after a change = %v", a)
+	}
+
+	react(alice, "", true)
+	if r := last(t, e, person).Reactions; len(r) != 0 {
+		t.Errorf("reactions after the removal = %v", r)
+	}
+	if a := lines(); len(a) != 0 {
+		t.Errorf("activity after the removal = %v", a)
+	}
+
+	// The same for a reaction of the owner, removed on the phone.
+	react(nil, "👍", false)
+	react(alice, "👍", false)
+	react(nil, "", true)
+	if r := last(t, e, person).Reactions; len(r) != 1 || r[0].Mine {
+		t.Errorf("reactions after my removal = %v", r)
+	}
+	if a := lines(); len(a) != 1 {
+		t.Errorf("activity after my removal = %v", a)
+	}
+}
+
+// A message that Tutti sent has its network ID in the delivery only.
+func TestChangeOfASentMessage(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	person := e.Receive("whatsapp", "+33600000002", "Alice", "hi")
+	sent := sendTo(t, e, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "see you at 5"})
+	ingest := func(event connector.Event) {
+		t.Helper()
+		if err := e.Hub.Ingest(ctx, "whatsapp", event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, body := range []string{"see you at 6", "see you at 7"} {
+		ingest(connector.MessageEdited{ConversationID: sent.ConversationId, ExternalID: sent.ExternalId, Body: body, At: time.Now()})
+		if m := last(t, e, person); m.Body != body || !m.Edited {
+			t.Errorf("after the change to %q: %v", body, m)
+		}
+	}
+	ingest(connector.MessageDeleted{ConversationID: sent.ConversationId, ExternalID: sent.ExternalId, At: time.Now()})
+	if m := last(t, e, person); m.Body != "" || !m.Deleted {
+		t.Errorf("after the deletion: %v", m)
+	}
+
+	// The network shows a quote as text when it has no replies. This text is
+	// not the text of the message.
+	bob := e.Receive("sms", "+33600000003", "Bob", "when?")
+	question := last(t, e, bob).Id
+	quoted := sendTo(t, e, &v1.SendMessageRequest{PersonId: bob, Network: "sms", Body: "at 5", ReplyTo: question})
+	if quoted.Body == "at 5" {
+		t.Fatalf("the SMS has no quote: %q", quoted.Body)
+	}
+	if err := e.Hub.Ingest(ctx, "sms", connector.MessageEdited{ConversationID: quoted.ConversationId, ExternalID: quoted.ExternalId, Body: quoted.Body + "!", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if m := last(t, e, bob); m.Body != "at 5" || m.Edited {
+		t.Errorf("a quote as text changed the message: %v", m)
+	}
+}
+
+// The other conversations of a relay still have the message.
+func TestChangeInOneLegOfARelay(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	team, _, _ := relayTeam(t, e)
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "at 8"}))(t)
+	e.Eventually("the relay left", func() bool { return len(e.Sent()) == 6 })
+	for _, s := range Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages[3:] {
+		for _, event := range []connector.Event{
+			connector.MessageEdited{ConversationID: s.ConversationId, ExternalID: s.ExternalId, Body: "other", At: time.Now()},
+			connector.MessageDeleted{ConversationID: s.ConversationId, ExternalID: s.ExternalId, At: time.Now()},
+		} {
+			if err := e.Hub.Ingest(ctx, s.Network, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	m := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team.Id}))(t).Messages
+	if got := m[len(m)-1]; got.Body != "at 8" || got.Edited || got.Deleted {
+		t.Errorf("message = %v", got)
+	}
+}
+
+// The notification of a reaction in a team opens the team.
+func TestReactionInATeamOpensTheTeam(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	browser := newPushBrowser(t)
+	browser.save(e, false)
+	changeSettings(t, e, func(s *v1.Settings) {
+		s.Notifications = &v1.NotificationSettings{Ways: map[string]*v1.NotifyWay{"reaction": {Banner: true}}}
+	})
+	g := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "Family", Members: []*v1.FakeContact{{Address: "U0BOB", Name: "Bob"}}}))(t).GroupId
+	receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0BOB", FromName: "Bob", Body: "hello", GroupId: g})
+	team := chatOf(t, e, "Family").GetTeamId()
+	sent := sentBy(t, e, func() string {
+		return Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team, Body: "dinner at 8"}))(t).MessageId
+	})
+	Must(e.Fake.ReactReceived(ctx, &v1.ReactReceivedRequest{
+		Network: "slack", ConversationId: sent.ConversationId, ExternalId: sent.ExternalId, FromAddress: "U0BOB", FromName: "Bob", Emoji: "👍",
+	}))(t)
+	if p := browser.next(); p.Target != "teamId/"+team || p.Title != "Bob" {
+		t.Errorf("notification = %+v", p)
+	}
+}
+
+// Two devices ask for a file that Tutti did not download yet.
+func TestFileDownloadedTwoTimesIsKeptOneTime(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	in := alice("")
+	in.Files = []*v1.FakeFile{{Name: "a.png", MediaType: "image/png", Data: []byte("png")}}
+	receive(t, e, in)
+	file := last(t, e, personOf(t, e, "Alice")).Attachments[0].Id
+	started, release := e.Nets["whatsapp"].HoldDownloads()
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			if data, err := e.Hub.FileData(ctx, file); err != nil || string(data) != "png" {
+				t.Errorf("data = %q, %v", data, err)
+			}
+		})
+	}
+	e.Eventually("the two downloads run", func() bool { return started() == 2 })
+	release()
+	wg.Wait()
+	var blobs int
+	if err := e.Pool.QueryRow(ctx, "SELECT count(*) FROM blob").Scan(&blobs); err != nil || blobs != 1 {
+		t.Errorf("%d copies of the file, %v", blobs, err)
+	}
+	if data, err := e.Hub.FileData(ctx, file); err != nil || string(data) != "png" {
+		t.Errorf("data after = %q, %v", data, err)
+	}
+}

@@ -434,15 +434,27 @@ func (h *Hub) storeReaction(ctx context.Context, q *db.Queries, network, message
 	if from != nil {
 		identityID = &from.ID
 	}
+	one := h.capabilities(network).OneReaction
+	lines := db.DeleteReactionActivityParams{OwnerID: h.ownerID, MessageID: messageID, Emoji: emoji}
+	if from != nil {
+		lines.IdentityID = from.ID
+	}
 	if removed {
-		n, err := q.RemoveReaction(ctx, db.RemoveReactionParams{OwnerID: h.ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
+		// WhatsApp does not tell which reaction a person removed.
+		every := emoji == "" || one
+		n, err := q.RemoveReaction(ctx, db.RemoveReactionParams{OwnerID: h.ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji, Every: every})
 		if err == nil && n > 0 && from != nil {
-			err = q.DeleteReactionActivity(ctx, db.DeleteReactionActivityParams{OwnerID: h.ownerID, MessageID: messageID, IdentityID: from.ID, Emoji: emoji})
+			lines.Every = every
+			err = q.DeleteReactionActivity(ctx, lines)
 		}
 		return n > 0, err
 	}
-	if h.capabilities(network).OneReaction {
+	if one {
 		err := q.RemoveOtherReactions(ctx, db.RemoveOtherReactionsParams{OwnerID: h.ownerID, MessageID: messageID, IdentityID: identityID, Emoji: emoji})
+		if err == nil && from != nil {
+			lines.Other = true
+			err = q.DeleteReactionActivity(ctx, lines)
+		}
 		if err != nil {
 			return false, err
 		}
