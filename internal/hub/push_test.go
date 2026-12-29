@@ -177,3 +177,26 @@ func TestPushEndsWithTheSession(t *testing.T) {
 		t.Errorf("%d devices stay", n)
 	}
 }
+
+// A browser whose session is too old gets no notification, also before the hub
+// deletes the session at its next start.
+func TestPushEndsWithAnOldSession(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	old, other := newPushBrowser(t), newPushBrowser(t)
+	old.save(e.As("me"), false)
+	other.save(e, false)
+	e.Receive("sms", "+33600000001", "Sam", "one")
+	if a, b := old.next(), other.next(); a.Body != "one" || b.Body != "one" {
+		t.Fatalf("notifications = %+v, %+v", a, b)
+	}
+	const age = "UPDATE session SET created_at = now() - interval '366 days' WHERE token_hash = (SELECT session_hash FROM push_device WHERE endpoint = $1)"
+	if _, err := e.Pool.Exec(t.Context(), age, old.url); err != nil {
+		t.Fatal(err)
+	}
+	e.Receive("sms", "+33600000001", "Sam", "two")
+	if p := other.next(); p.Body != "two" {
+		t.Errorf("the other browser got %+v", p)
+	}
+	old.quiet()
+}

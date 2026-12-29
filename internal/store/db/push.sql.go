@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const deleteGonePushDevice = `-- name: DeleteGonePushDevice :exec
@@ -51,11 +52,18 @@ func (q *Queries) ForgetPushAddress(ctx context.Context, endpoint string) error 
 }
 
 const listPushDevices = `-- name: ListPushDevices :many
-SELECT session_hash, owner_id, endpoint, public_key, auth, phone, created_at FROM push_device WHERE owner_id = $1
+SELECT d.session_hash, d.owner_id, d.endpoint, d.public_key, d.auth, d.phone, d.created_at FROM push_device d JOIN session s ON s.token_hash = d.session_hash
+WHERE d.owner_id = $1 AND s.created_at > $2::timestamptz
 `
 
-func (q *Queries) ListPushDevices(ctx context.Context, ownerID string) ([]PushDevice, error) {
-	rows, err := q.db.Query(ctx, listPushDevices, ownerID)
+type ListPushDevicesParams struct {
+	OwnerID string
+	After   time.Time
+}
+
+// A session that is too old gets nothing, also while its row is not deleted.
+func (q *Queries) ListPushDevices(ctx context.Context, arg ListPushDevicesParams) ([]PushDevice, error) {
+	rows, err := q.db.Query(ctx, listPushDevices, arg.OwnerID, arg.After)
 	if err != nil {
 		return nil, err
 	}

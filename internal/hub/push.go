@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -47,7 +48,7 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 	if !n.Banner && !n.Phone {
 		return nil // A sound only.
 	}
-	devices, err := h.q.ListPushDevices(ctx, h.ownerID)
+	devices, err := h.q.ListPushDevices(ctx, db.ListPushDevicesParams{OwnerID: h.ownerID, After: time.Now().Add(-sessionTime)})
 	if err != nil || len(devices) == 0 {
 		return err
 	}

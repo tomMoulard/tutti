@@ -13,7 +13,9 @@ ON CONFLICT (session_hash) DO UPDATE
 SET endpoint = EXCLUDED.endpoint, public_key = EXCLUDED.public_key, auth = EXCLUDED.auth, phone = EXCLUDED.phone;
 
 -- name: ListPushDevices :many
-SELECT * FROM push_device WHERE owner_id = $1;
+-- A session that is too old gets nothing, also while its row is not deleted.
+SELECT d.* FROM push_device d JOIN session s ON s.token_hash = d.session_hash
+WHERE d.owner_id = $1 AND s.created_at > @after::timestamptz;
 
 -- name: DeletePushDevice :exec
 DELETE FROM push_device WHERE owner_id = $1 AND session_hash = $2;
