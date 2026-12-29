@@ -174,7 +174,7 @@ func (e *Env) run() {
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- h.Run(runCtx) }()
-	server := httptest.NewServer(hub.Handler(h, "", ""))
+	server := httptest.NewServer(hub.Handler(h, "", "", hub.Site{}))
 	e.stop = sync.OnceFunc(func() {
 		server.CloseClientConnections()
 		server.Close()

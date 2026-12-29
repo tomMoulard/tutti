@@ -69,26 +69,33 @@ export function isUnreachable(e: unknown): boolean {
   return (code === Code.Unavailable && rawMessage.startsWith("HTTP ")) || (cause ?? e) instanceof TypeError;
 }
 
-// The hub serves this page, so its address is the address of the page.
-const baseUrl = typeof location === "undefined" ? "http://127.0.0.1:7800" : location.origin;
+// The hub serves this page, so its address is the address of the page. On the
+// internet, the API has its own address, and the hub writes it in the page.
+const apiMeta = () => document.querySelector<HTMLMetaElement>('meta[name="tutti-api"]')?.content;
+const baseUrl = typeof location === "undefined" ? "http://127.0.0.1:7800" : (apiMeta() ?? location.origin);
+/** Sends the session also to an API with its own address. */
+const send: typeof fetch = (to, init) => fetch(to, { ...init, credentials: "include" });
 /** Reads or writes a file. It uses the same address and token as the API. */
 export const files = (path: string, init?: RequestInit) => download(`/files${path}`, init);
 
 export async function download(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (unlockToken) headers.set("Tutti-Unlock", unlockToken);
-  const r = await fetch(`${baseUrl}${path}`, { ...init, headers });
+  const r = await send(`${baseUrl}${path}`, { ...init, headers });
   if (r.status === 401) void leave();
   if (!r.ok) throw new Error((await r.text()).trim());
   return r;
 }
 
-export const api = createClient(TuttiService, createConnectTransport({ baseUrl, interceptors: [addUnlock] }));
+export const api = createClient(
+  TuttiService,
+  createConnectTransport({ baseUrl, fetch: send, interceptors: [addUnlock] }),
+);
 type Hub = typeof api;
 const saved: Hub = createClient(TuttiService, savedTransport(false));
 const savedOld: Hub = createClient(TuttiService, savedTransport(true));
 /** The accounts. A visitor without a session can call it. */
-export const users = createClient(UserService, createConnectTransport({ baseUrl }));
+export const users = createClient(UserService, createConnectTransport({ baseUrl, fetch: send }));
 
 type Listener = (kind: ChangeKind) => void;
 const listeners = new Set<Listener>();

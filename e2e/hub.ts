@@ -67,6 +67,7 @@ export const test = base.extend<{
   web: string;
   freeTranslation: boolean;
   voiceText: boolean;
+  split: boolean;
 }>({
   simulated: [true, { option: true }],
   signedIn: [true, { option: true }],
@@ -76,12 +77,16 @@ export const test = base.extend<{
   freeTranslation: [false, { option: true }],
   // Voice messages get a text from the programs of internal/hubtest/voice.
   voiceText: [false, { option: true }],
+  // One address for the page and one for the API, as on the internet.
+  split: [false, { option: true }],
   // Automatic, so that a test with only a page also has a hub.
   hub: [
-    async ({ page, simulated, signedIn, bridges, web, freeTranslation, voiceText }, use, info) => {
+    async ({ page, simulated, signedIn, bridges, web, freeTranslation, voiceText, split }, use, info) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
       const addr = `127.0.0.1:${await freePort()}`;
+      // The two names are one site for a browser, as the names of one domain.
+      const place = (name: string) => `http://${name}.tutti.localhost:${addr.split(":")[1]}`;
       const args = [
         ...(simulated ? ["-fake", "-seed"] : []),
         "-web",
@@ -103,6 +108,7 @@ export const test = base.extend<{
           PATH: `${resolve(root, "internal/hubtest/voice")}:${process.env.PATH}`,
           TUTTI_WHISPER_MODEL: resolve(root, "internal/hubtest/voice/whisper-cli"),
         }),
+        ...(split && { TUTTI_APP_URL: place("app"), TUTTI_API_URL: place("api") }),
         TUTTI_TRANSLATE_URL: freeTranslation ? `http://${addr}/fake` : "",
       };
       const hub = spawn(resolve(root, "bin/cover/hub"), args, {
@@ -132,7 +138,7 @@ export const test = base.extend<{
           "ListSignals",
         ].includes(method)
           ? "FakeService"
-          : method === "SetUp" || method === "GetSession"
+          : ["SetUp", "LogIn", "GetSession"].includes(method)
             ? "UserService"
             : "TuttiService";
         const res = await fetch(`${url}/tutti.v1.${service}/${method}`, {
@@ -170,7 +176,7 @@ export const test = base.extend<{
             .poll(async () => (await call("ListChats")).chats?.length ?? 0, { timeout: 15_000 })
             .toBe(simulated ? 12 : 0);
         }
-        await page.goto(url);
+        await page.goto(split ? place("app") : url);
         await use({ url, call, sent, logIn });
       } finally {
         await save();

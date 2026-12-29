@@ -44,17 +44,27 @@ type visitor struct {
 	token  string
 	cookie string // The name of the cookie for this address.
 	from   string // The address of the device.
+	public bool   // The device uses the address on the internet, with HTTPS.
 }
 
 type visitorKey struct{}
 
 // newVisitor reads the session of a request. All the ports of a computer share
 // their cookies, so the name of the cookie holds the port. Thus the login of
-// the development hub does not replace the login of the real one.
-func newVisitor(r *http.Request) visitor {
+// the development hub does not replace the login of the real one. On the
+// internet, the prefix "__Host-" stops a cookie from a different site of the
+// same domain. There, each connection comes from the proxy, which adds the
+// address of the device at the end of a header.
+func newVisitor(r *http.Request, public bool) visitor {
 	_, port, _ := net.SplitHostPort(r.Host)
-	v := visitor{cookie: "tutti_" + port}
+	v := visitor{cookie: "tutti_" + port, public: public}
 	v.from, _, _ = net.SplitHostPort(r.RemoteAddr)
+	if public {
+		v.cookie = "__Host-tutti"
+		if all := r.Header.Get("X-Forwarded-For"); all != "" {
+			v.from = strings.TrimSpace(all[strings.LastIndex(all, ",")+1:])
+		}
+	}
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		v.token = token
 	} else if c, err := r.Cookie(v.cookie); err == nil {
@@ -216,9 +226,10 @@ func setCookie(ctx context.Context, token string) {
 	if !ok {
 		return
 	}
-	c := http.Cookie{ //nolint:gosec // The hub has no HTTPS, so a "Secure" cookie does not work on the Wi-Fi.
-		Name: visitorOf(ctx).cookie, Value: token, Path: "/", MaxAge: int(sessionTime.Seconds()),
-		HttpOnly: true, SameSite: http.SameSiteStrictMode,
+	v := visitorOf(ctx)
+	c := http.Cookie{ // A hub at home has no HTTPS, so a "Secure" cookie does not work on the Wi-Fi.
+		Name: v.cookie, Value: token, Path: "/", MaxAge: int(sessionTime.Seconds()),
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: v.public,
 	}
 	if token == "" {
 		c.MaxAge = -1

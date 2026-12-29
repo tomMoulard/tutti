@@ -52,6 +52,11 @@ func TestStart(t *testing.T) {
 	}
 	address := free.Addr().String()
 	_ = free.Close()
+	t.Setenv("TUTTI_APP_URL", "https://app.example.com")
+	if err := start(t.Context()); err == nil || !strings.Contains(err.Error(), "two different addresses") {
+		t.Errorf("only one address = %v", err)
+	}
+	t.Setenv("TUTTI_APP_URL", "")
 	ctx, stop := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
 	go func() { ended <- start(ctx, "-key-file", key, "-fake", "-seed", "-web", "", "-addr", address) }()

@@ -78,6 +78,10 @@ func run(ctx context.Context) error {
 	if *seed && !*fakes {
 		return errors.New("example data needs simulated networks: add -fake")
 	}
+	site, err := hub.ParseSite(os.Getenv("TUTTI_APP_URL"), os.Getenv("TUTTI_API_URL"))
+	if err != nil {
+		return err
+	}
 	pool, err := store.Open(ctx, env("TUTTI_DATABASE_URL", "postgres://tutti:tutti@127.0.0.1:55433/tutti"))
 	if err != nil {
 		return err
@@ -109,7 +113,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	server := &http.Server{
-		Addr: *addr, Handler: hub.Handler(h, *web, *android), ReadHeaderTimeout: 10 * time.Second,
+		Addr: *addr, Handler: hub.Handler(h, *web, *android, site), ReadHeaderTimeout: 10 * time.Second,
 	}
 	failed, hubDone := make(chan error, 1), make(chan error, 1)
 	go func() { hubDone <- h.Run(ctx) }()

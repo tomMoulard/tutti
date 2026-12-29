@@ -45,7 +45,7 @@ public final class Main extends Activity {
   static final int NOTIFY = 1;
   private static final int MICROPHONE = 2;
   private static final int FILES = 3;
-  private static final String ORIGIN = "http://localhost:" + Tunnel.PORT;
+  private static final String LOCAL = "http://localhost:" + Tunnel.PORT;
   private static final int LIGHT_BARS =
       WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
           | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -62,6 +62,8 @@ public final class Main extends Activity {
   private boolean failed;
   private long left;
   private String target = "";
+  /** The address of the page. Only a server without HTTPS needs the tunnel. */
+  private String origin = LOCAL;
   private ValueCallback<Uri[]> wantsFiles;
   private PermissionRequest wantsMicrophone;
 
@@ -116,10 +118,15 @@ public final class Main extends Activity {
 
   private void open() {
     Uri u = parse(address());
-    tunnel.to(u.getHost(), u.getPort() < 0 ? 7801 : u.getPort());
+    if ("https".equals(u.getScheme())) {
+      origin = "https://" + u.getHost() + (u.getPort() < 0 ? "" : ":" + u.getPort());
+    } else {
+      origin = LOCAL;
+      tunnel.to(u.getHost(), u.getPort() < 0 ? 7801 : u.getPort());
+    }
     if (page == null) page = newPage();
     failed = false;
-    page.loadUrl(ORIGIN + "/");
+    page.loadUrl(origin + "/");
   }
 
   private WebView newPage() {
@@ -146,7 +153,7 @@ public final class Main extends Activity {
     @Override
     public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
       Uri u = r.getUrl();
-      if (u.toString().startsWith(ORIGIN + "/")) return false;
+      if (u.toString().startsWith(origin + "/")) return false;
       String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
       if (r.isForMainFrame() && !scheme.matches("|intent|file|content|javascript|data|blob|about")) {
         try {
@@ -189,7 +196,7 @@ public final class Main extends Activity {
   private final class Questions extends WebChromeClient {
     @Override
     public void onPermissionRequest(PermissionRequest r) {
-      boolean ours = (ORIGIN + "/").equals(r.getOrigin().toString());
+      boolean ours = (origin + "/").equals(r.getOrigin().toString());
       if (!ours || !Arrays.equals(r.getResources(), new String[] {PermissionRequest.RESOURCE_AUDIO_CAPTURE})) {
         r.deny();
       } else if (shell.may(Manifest.permission.RECORD_AUDIO)) {
@@ -356,7 +363,7 @@ public final class Main extends Activity {
     title.setText("Tutti");
     title.setTextSize(30);
     TextView text = new TextView(this);
-    text.setText(problem.isEmpty() ? "Enter the address of your server, for example 192.168.1.8:7801." : problem);
+    text.setText(problem.isEmpty() ? "Enter the address of your server, for example 192.168.1.8:7801 or https://app.example.com." : problem);
     text.setTextSize(16);
     text.setPadding(0, gap / 2, 0, gap);
     EditText field = new EditText(this);
