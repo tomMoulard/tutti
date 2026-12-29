@@ -124,6 +124,8 @@ test("topics filter by rule and by message", async ({ page }) => {
   await beer.hover();
   await beer.getByRole("button", { name: "More actions" }).click();
   await button(page, "Topic").click();
+  // The mouse is on the next message now, and its toolbar covers the topics.
+  await beer.hover();
   await beer.getByRole("button", { name: "Move to Work" }).click();
   await expect(beer).toContainText(", Work");
 });
@@ -155,6 +157,12 @@ test("a relay team connects three networks", async ({ page, hub }) => {
   await expect
     .poll(async () => (await hub.sent()).slice(3).sort())
     .toEqual(["slack:Alice Martin: at 8?", "sms:[#trip] Alice Martin: at 8?"]);
+
+  // Your message shows each network that carries it.
+  await page.getByLabel("Message", { exact: true }).fill("At nine");
+  await page.getByLabel("Message", { exact: true }).press("Enter");
+  const mine = messages(page).getByRole("article").filter({ hasText: "At nine" });
+  await expect(mine.getByRole("img", { name: "Slack, SMS, WhatsApp" })).toBeVisible();
 });
 
 test("groups with the same people on two networks are one chat", async ({ page, hub }) => {
@@ -293,6 +301,8 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await waiting.getByRole("button", { name: "Send by SMS" }).click();
   await expect.poll(hub.sent).toEqual(["sms:How is your day?"]);
   await expect(waiting).toHaveCount(0);
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  await expect(messages(page)).toContainText("by the workflow Check in");
 
   await button(page, "Analysis").click();
   await button(page, "Chat: Select a chat").click();

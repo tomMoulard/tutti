@@ -15,6 +15,7 @@ import { CallBar } from "./CallBar";
 import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { ContactPage } from "./ContactPage";
+import { StarredSheet } from "./change";
 import { useHighContrast } from "./device";
 import { isHiddenChat } from "./drafts";
 import { useFont } from "./fonts";
@@ -186,7 +187,7 @@ function Main(props: {
   const [edit, setEdit] = useState<string>();
   // Undefined on a phone means the list of the settings.
   const [tab, setTab] = useState<Tab>();
-  const [sheet, setSheet] = useState<"palette" | "unlock">();
+  const [sheet, setSheet] = useState<"palette" | "unlock" | "starred">();
   const [byHand, setByHand] = useKept("folded", false);
   // In a narrow window the list folds by itself, until the user opens it.
   const narrow = wide && width < 1100 && (settings.settings?.autoFold ?? false);
@@ -288,6 +289,7 @@ function Main(props: {
     { id: "settings", run: () => go("settings") },
     { id: "activity", run: () => go("activity") },
     { id: "threads", run: () => go("threads") },
+    { id: "starred", run: () => setSheet("starred") },
     { id: "assistant", run: () => go("assistant") },
     ...(wide ? [{ id: "fold", run: () => setFolded(!folded) }] : []),
     ...(unlocked
@@ -466,6 +468,7 @@ function Main(props: {
             settings={options}
             thread={thread}
             onAssistant={() => go("assistant")}
+            onStarred={() => setSheet("starred")}
             onSettings={() => {
               go("settings");
               setTab("notifications");
@@ -526,6 +529,15 @@ function Main(props: {
       {gestures.view}
       <BackSwipe />
       {sheet === "unlock" && <UnlockSheet minutes={list.minutes} onClose={() => setSheet(undefined)} />}
+      {sheet === "starred" && (
+        <StarredSheet
+          onOpen={(m) => {
+            setSheet(undefined);
+            list.onMessage(m);
+          }}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
       {sheet === "palette" && (
         <Palette
           chats={chats}

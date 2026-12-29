@@ -380,6 +380,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     messageSwipeLeft: MessageAction.UNSPECIFIED,
     messageLongLeft: MessageAction.UNSPECIFIED,
     messageHold: MessageAction.UNSPECIFIED,
+    messageTwoFingers: MessageAction.UNSPECIFIED,
     swipeDistance: 0,
     longSwipe: 0,
     noVibration: false,

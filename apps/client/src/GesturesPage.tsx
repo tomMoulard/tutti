@@ -13,9 +13,12 @@ import {
   Hide,
   type Icon,
   More,
+  Pencil,
   Pin,
   Reply,
+  Star,
   Tag,
+  Trash,
 } from "./icons";
 import { gesturesOf } from "./prefs";
 import type { SetOptions } from "./Settings";
@@ -48,8 +51,11 @@ const onMessage: Option<MessageAction>[] = [
   { label: "Topic", value: MessageAction.TOPIC, icon: Tag },
   { label: "React 👍", value: MessageAction.LIKE, icon: Emoji },
   { label: "Pin", value: MessageAction.PIN, icon: Pin },
+  { label: "Star", value: MessageAction.STAR, icon: Star },
+  { label: "Edit", value: MessageAction.EDIT, icon: Pencil },
+  { label: "Delete", value: MessageAction.DELETE, icon: Trash },
   { label: "Mark as unread", value: MessageAction.UNREAD, icon: Hide },
-  { label: "Select", value: MessageAction.SELECT, icon: Check },
+  { label: "Select many", value: MessageAction.SELECT, icon: Check },
   { label: "All actions", value: MessageAction.MENU, icon: More },
   { label: "Back", value: MessageAction.BACK, icon: Back },
   { label: "Nothing", value: MessageAction.NONE, icon: Close },
@@ -65,8 +71,9 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
     title: string;
     chat: ChatAction;
     setChat: (v: ChatAction) => void;
-    message?: MessageAction;
-    setMessage?: (v: MessageAction) => void;
+    message: MessageAction;
+    setMessage: (v: MessageAction) => void;
+    options?: Option<ChatAction>[];
   }[] = [
     {
       title: "Swipe right",
@@ -114,6 +121,16 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
       title: "Two fingers up",
       chat: chat.twoFingers,
       setChat: (twoFingersUp) => set({ twoFingersUp }),
+      message: message.twoFingers,
+      setMessage: (messageTwoFingers) => set({ messageTwoFingers }),
+      options: [
+        {
+          label: "Next unread",
+          value: ChatAction.NEXT_UNREAD,
+          icon: looks[ChatAction.NEXT_UNREAD]?.icon,
+        },
+        { label: "Nothing", value: ChatAction.NONE, icon: Close },
+      ],
     },
   ];
   const head = (text: string) => (
@@ -164,32 +181,19 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                   <Select
                     wide
                     label={g.title}
-                    options={
-                      g.setMessage
-                        ? onChat
-                        : [
-                            {
-                              label: "Next unread",
-                              value: ChatAction.NEXT_UNREAD,
-                              icon: looks[ChatAction.NEXT_UNREAD]?.icon,
-                            },
-                            { label: "Nothing", value: ChatAction.NONE, icon: Close },
-                          ]
-                    }
+                    options={g.options ?? onChat}
                     value={g.chat}
                     onChange={g.setChat}
                   />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  {g.setMessage && g.message !== undefined && (
-                    <Select
-                      wide
-                      label={`Message ${g.title.toLowerCase()}`}
-                      options={onMessage}
-                      value={g.message}
-                      onChange={g.setMessage}
-                    />
-                  )}
+                  <Select
+                    wide
+                    label={`Message ${g.title.toLowerCase()}`}
+                    options={onMessage}
+                    value={g.message}
+                    onChange={g.setMessage}
+                  />
                 </View>
               </View>
             ))}

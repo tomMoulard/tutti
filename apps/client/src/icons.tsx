@@ -215,6 +215,7 @@ export const Picture = icon(
     <Path d="M3.5 14.5l4-3.6 2.6 2.2 3-3 3.6 3.6" />
   </>,
 );
+export const Star = path("M10 3l2.1 4.5 4.9.6-3.6 3.4.9 4.9-4.3-2.4-4.3 2.4.9-4.9L3 8.1l4.9-.6z");
 export const Tag = icon(
   <>
     <Path d="M3.5 4.5h6l7 7-5 5-7-7z" />

@@ -83,12 +83,13 @@ test("a reaction goes to the network, and a second click removes it", async ({ p
   await expect(mine).toHaveAttribute("aria-pressed", "true");
   await mine.click();
   await expect(mine).toHaveCount(0);
-  // SMS has no reactions.
+  // SMS has no reactions, so the emoji is a message. messages.spec.ts sends it.
   await page.getByRole("button", { name: row("Bob Chen") }).click();
   const train = messages(page).getByRole("article").filter({ hasText: "train" });
   await train.hover();
   await expect(train.getByRole("button", { name: "Remind me" })).toBeVisible();
-  await expect(train.getByRole("button", { name: /^React/ })).toHaveCount(0);
+  await train.getByRole("button", { name: "React with 👌" }).click();
+  await expect(page.getByRole("dialog", { name: "Send 👌 as a reply?" })).toBeVisible();
 });
 
 test("files: send, look at a photo, and refuse a network without files", async ({ page, hub }) => {

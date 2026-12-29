@@ -51,6 +51,7 @@ export function gesturesOf(s: Settings) {
     longLeft: s.messageLongLeft || MessageAction.REMIND,
     double: s.messageDoubleTap || MessageAction.LIKE,
     hold: s.messageHold || MessageAction.MENU,
+    twoFingers: s.messageTwoFingers || MessageAction.SELECT,
   };
   return { chat, message };
 }

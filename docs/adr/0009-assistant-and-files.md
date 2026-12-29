@@ -12,4 +12,6 @@ Undo send holds a message in the hub. A message that the hub gave to a network c
 
 The database keeps the content of the files. The hub downloads a received file from the network when the user opens it. The browser shows only pictures, sounds, videos, and PDF files. All other types are a download, because a page of a different person can otherwise use the API with the rights of the user.
 
-A reply and a thread use the function of the network, and not a quote in the text. The client offers a reaction, a file, or a thread only on a network that has it.
+A reply and a thread use the function of the network, and not a quote in the text. The client offers a file or a thread only on a network that has it. Where a network has no reactions, the emoji leaves as a reply. The client asks first, because this is a real message, and an SMS can cost money.
+
+An edit, or a deletion for everyone, goes first to each network that has the message. Tutti changes its own copy only when all of them accept. If one network refuses, the error tells which networks have the change, and the user can try again. A message that is deleted only in Tutti stays in the database without its text, because the network can give it again with the old messages.

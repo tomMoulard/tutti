@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Json, messages, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, type Json, messages, test } from "./hub.ts";
 
 const row = (name: string) => new RegExp(`^${name}`);
 
@@ -194,4 +194,136 @@ test("a search shows a message and leaves the older ones unread", async ({ page,
   expect(await unread()).toBe(61);
   await button(page, "Go to the last message").click();
   await expect.poll(unread).toBe(0);
+});
+
+const signals = async (hub: Hub) => ((await hub.call("ListSignals")).signals ?? []) as string[];
+const write = async (page: Page, text: string) => {
+  await page.getByLabel("Message", { exact: true }).fill(text);
+  // Nothing leaves while the chat loads.
+  await expect(button(page, /^Send by /)).toBeEnabled();
+  await page.getByLabel("Message", { exact: true }).press("Enter");
+  await expect(bubble(page, text)).toContainText("sent");
+};
+
+test("you change your message, and then delete it for everyone", async ({ page, hub }, info) => {
+  await open(page, "Carol Diaz");
+  await write(page, "See you at nien");
+  await (await actions(page, "at nien")).getByRole("button", { name: "Edit", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "Edit the message" });
+  await edit.getByLabel("New text").fill(" ");
+  await expect(edit.getByRole("button", { name: "Save" })).toBeDisabled();
+  await edit.getByLabel("New text").fill("See you at nine");
+  await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toContainText("Slack refused: offline.");
+  await hub.call("SetBehavior", { network: "slack" });
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(bubble(page, "See you at nine")).toContainText("edited");
+  expect((await signals(hub)).at(-1)).toMatch(/^slack edit .* See you at nine$/);
+
+  await (await actions(page, "See you at nine")).getByRole("button", { name: "Delete" }).click();
+  const ask = page.getByRole("dialog", { name: "Delete this message?" });
+  await expect(ask).toContainText("See you at nine");
+  await page.screenshot({ path: info.outputPath("delete.png") });
+  await ask.getByRole("button", { name: "Delete for everyone" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(messages(page)).toContainText("You deleted this message");
+  await expect(messages(page)).not.toContainText("See you at nine");
+  expect((await signals(hub)).at(-1)).toMatch(/^slack delete /);
+});
+
+test("a message goes away only in Tutti", async ({ page, hub }) => {
+  await open(page, "Bob Chen");
+  const sheet = await actions(page, "I am in the train");
+  await expect(sheet.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Delete" }).click();
+  const ask = page.getByRole("dialog", { name: "Delete this message?" });
+  await expect(ask).toContainText("It goes away only in Tutti.");
+  await expect(ask.getByRole("button", { name: "Delete for everyone" })).toHaveCount(0);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(bubble(page, "I am in the train")).toBeVisible();
+  await (await actions(page, "I am in the train")).getByRole("button", { name: "Delete" }).click();
+  await ask.getByRole("button", { name: "Delete only in Tutti" }).click();
+  await expect(bubble(page, "I am in the train")).toHaveCount(0);
+  expect(await signals(hub)).toEqual([]);
+});
+
+test("a star keeps a message in one list", async ({ page }, info) => {
+  await open(page, "Bob Chen");
+  await (await actions(page, "I am in the train")).getByRole("button", { name: "Star", exact: true }).click();
+  await expect(bubble(page, "I am in the train")).toContainText("starred");
+  await open(page, "Carol Diaz");
+  await page.keyboard.press("Alt+Shift+S");
+  const list = page.getByRole("dialog", { name: "Starred messages" });
+  await expect(list).toContainText("I am in the train");
+  await page.screenshot({ path: info.outputPath("starred.png") });
+  await list.getByRole("button", { name: /^I am in the train/ }).click();
+  await expect(list).toHaveCount(0);
+  await expect(bubble(page, "I am in the train")).toBeInViewport();
+  await page
+    .getByRole("button", { name: /^Activity/ })
+    .first()
+    .click();
+  await button(page, "Starred messages").click();
+  await list.getByRole("button", { name: /^Remove the star of I am in the train/ }).click();
+  await expect(list).toContainText("Give a message a star");
+});
+
+test("an emoji on a network without reactions asks first", async ({ page, hub }) => {
+  await open(page, "Bob Chen");
+  await bubble(page, "I am in the train").hover();
+  await bubble(page, "I am in the train").getByRole("button", { name: "React with 👌" }).click();
+  const ask = page.getByRole("dialog", { name: "Send 👌 as a reply?" });
+  await expect(ask).toContainText("There are no reactions on SMS.");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  expect(await hub.sent()).toEqual([]);
+  await (await actions(page, "I am in the train")).getByRole("button", { name: "React with 👌" }).click();
+  await ask.getByRole("button", { name: "Send 👌 by SMS" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(async () => (await hub.sent()).length).toBe(1);
+  expect((await hub.sent())[0]).toMatch(/^sms:.*👌$/s);
+});
+
+test("a login code has a button, and its sender takes no answer", async ({ page, context, hub }, info) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const from = { network: "sms", fromAddress: "Northbank", fromName: "Northbank" };
+  await hub.call("Receive", { ...from, body: "482 913 is your Northbank code. It is valid for 5 minutes." });
+  await open(page, "Northbank");
+  await button(page, "Copy 482 913").click();
+  await expect(button(page, "Copied. Copy 482 913 again")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("482913");
+  await expect(messages(page)).toContainText("Valid until");
+  await expect(page.getByText("You cannot reply to this sender.")).toBeVisible();
+  await expect(page.getByLabel("Message", { exact: true })).toBeHidden();
+  await expect(button(page, "Call")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("code.png") });
+  const sheet = await actions(page, "482 913");
+  await expect(sheet.getByRole("button", { name: /^(Reply|React)/ })).toHaveCount(0);
+  await button(page, "Close").click();
+  // Without a connection to the clock of the hub, the page moves its own clock.
+  await page.clock.install({ time: Date.now() + 6 * 60_000 });
+  await page.reload();
+  await open(page, "Northbank");
+  await expect(messages(page)).toContainText("code expired");
+  await expect(button(page, "Copy 482 913")).toHaveCount(0);
+});
+
+test("a thread tells that a reply did not leave", async ({ page, hub }) => {
+  await open(page, "Carol Diaz");
+  await bubble(page, "I pushed the new mockups").hover();
+  await bubble(page, "I pushed the new mockups").getByRole("button", { name: "Reply in a thread" }).click();
+  const thread = page.getByRole("region", { name: "Thread", exact: true });
+  await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
+  await thread.getByLabel("Reply in this thread").fill("Nice work");
+  await thread.getByLabel("Reply in this thread").press("Enter");
+  await expect(thread).toContainText("Not sent by Slack");
+  await button(page, "Close the thread").click();
+  await expect(messages(page)).toContainText("Not sent. Open to retry.");
+  await hub.call("SetBehavior", { network: "slack" });
+  await page.getByRole("button", { name: /reply, not sent$|replies, not sent$/ }).click();
+  await button(page, "Retry by Slack").click();
+  await button(page, "Close the thread").click();
+  await expect(messages(page)).toContainText("Last reply at");
 });

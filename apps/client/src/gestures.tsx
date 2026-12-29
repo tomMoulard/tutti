@@ -34,6 +34,8 @@ const done: Partial<Record<ChatAction, { off: string; on: string }>> = {
 
 type Target = Chat["target"];
 const windowName = "chat";
+/** A message gets this event when two fingers go up on it. */
+export const twoFingers = "twofingers";
 
 /**
  * The chat in the address of a new window, as text for readTarget of notify.ts.
@@ -149,8 +151,10 @@ export function useChatGestures(props: {
     const onMove = (e: TouchEvent) => {
       if (from === undefined || e.touches.length !== 2 || from - middle(e) < 70) return;
       from = undefined;
-      if (!document.querySelector('[role="dialog"], [role="menu"]'))
-        latest.current.act(latest.current.onChat.twoFingers);
+      const on = (e.target as Element | null)?.closest?.('[role="log"] [role="article"], [role="checkbox"]');
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (on) on.dispatchEvent(new Event(twoFingers));
+      else latest.current.act(latest.current.onChat.twoFingers);
     };
     document.addEventListener("click", onClick, true);
     document.addEventListener("keydown", onKey, true);

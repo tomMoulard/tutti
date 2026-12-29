@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { api, useAction } from "./api";
+import { summary as text } from "./change";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Next, Pin } from "./icons";
 import { useTheme } from "./theme";
 import { day, time } from "./time";
 import { Card, Count, ErrorText, IconButton, ListRow, type Press, Sheet, T } from "./ui";
-
-const text = (m: Message) => m.body || m.attachments.map((a) => a.name).join(", ");
 
 /** The pinned messages of a chat, below its name. A click shows one in its place. */
 export function PinnedBar(props: { messages: Message[]; onOpen: (m: Message) => void }) {

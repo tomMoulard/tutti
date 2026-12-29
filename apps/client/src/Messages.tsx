@@ -12,6 +12,7 @@ import {
 import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
+import { boldCode, CodeButton, DeleteSheet, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { Attachments, aboutMessage } from "./files";
@@ -24,6 +25,7 @@ import {
   type Team,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
+import { twoFingers } from "./gestures";
 import {
   Back,
   Check,
@@ -36,10 +38,13 @@ import {
   Lock,
   More,
   Next,
+  Pencil,
   Pin,
   Reply,
+  Star,
   Tag,
   Thread,
+  Trash,
 } from "./icons";
 import { LinkCard } from "./LinkCard";
 import { Backdrop } from "./look";
@@ -60,7 +65,6 @@ import {
   Card,
   CheckBox,
   Chip,
-  Count,
   ErrorText,
   Field,
   IconButton,
@@ -80,8 +84,12 @@ export type Common = {
   showSender?: boolean;
   /** True when the network of the message has reactions. */
   canReact?: (m: Message) => boolean;
+  /** False when the person reads no answer. */
+  canReply?: (m: Message) => boolean;
   /** The text goes in the message field. */
   onReply?: (m: Message, text?: string) => void;
+  /** Sends an emoji as a reply, where the network has no reactions. */
+  onEmoji?: (m: Message, emoji: string) => Promise<unknown>;
   /** True when an answer opens a thread. */
   threads?: (m: Message) => boolean;
   onUnread?: (m: Message) => void;
@@ -113,6 +121,7 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
     a.onlyPersonId === b.onlyPersonId &&
     a.topicId === b.topicId &&
     a.automated === b.automated &&
+    a.workflowName === b.workflowName &&
     !a.forwardedFrom === !b.forwardedFrom &&
     !a.thread &&
     (b.sentAt?.seconds ?? 0n) - (a.sentAt?.seconds ?? 0n) < BigInt(minutes) * 60n
@@ -381,13 +390,28 @@ function bubble(t: Theme, m: Message): ViewStyle {
   return { ...base, backgroundColor: t.mine };
 }
 
-/** The place of a message: its network, or the number of people in a relay. */
-function Mark(props: { message: Message }) {
-  const { deliveries } = props.message;
-  // A message to a group has one copy, and a relay has one for each network.
-  const network = props.message.network || (deliveries.length === 1 ? (deliveries[0]?.network ?? "") : "");
-  return network || deliveries.length === 0 ? <Net network={network} /> : <Count value={deliveries.length} />;
+/** The networks of a message. A relay has one or more. */
+const placesOf = (m: Message) =>
+  m.network ? [m.network] : [...new Set(m.deliveries.map((d) => d.network))].sort();
+
+function Mark(props: { message: Message; networks: Network[] }) {
+  const places = placesOf(props.message);
+  const many = places.length > 1;
+  return (
+    <View
+      role={many ? "img" : undefined}
+      aria-label={many ? places.map((n) => label(props.networks, n)).join(", ") : undefined}
+      style={{ flexDirection: "row", gap: 3 }}
+    >
+      {(places.length > 0 ? places : [""]).map((n) => (
+        <Net key={n} network={n} />
+      ))}
+    </View>
+  );
 }
+
+/** The messages below the first one keep the space of its icons. */
+const markWidth = (m: Message) => 28 * Math.max(placesOf(m).length, 1) - 3;
 
 const sides = {
   [MessageAction.QUOTE]: { label: "Reply", icon: Reply },
@@ -398,6 +422,9 @@ const sides = {
   [MessageAction.LIKE]: { label: "React 👍", icon: Emoji },
   [MessageAction.MENU]: { label: "All actions", icon: More },
   [MessageAction.PIN]: { label: "Pin", icon: Pin },
+  [MessageAction.STAR]: { label: "Star", icon: Star },
+  [MessageAction.EDIT]: { label: "Edit", icon: Pencil },
+  [MessageAction.DELETE]: { label: "Delete", icon: Trash },
   [MessageAction.UNREAD]: { label: "Mark as unread", icon: Hide },
   [MessageAction.SELECT]: { label: "Select", icon: Check },
   [MessageAction.BACK]: { label: "Back", icon: Back },
@@ -419,7 +446,9 @@ export function Bubble(
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [remind, setRemind] = useState(false);
+  const [dialog, setDialog] = useState<"remind" | "edit" | "delete">();
+  const [emoji, setEmoji] = useState("");
+  const oldCode = useOldCode(m);
   const [chosen, setChosen] = useState<Translated>();
   const [translates, setTranslates] = useState(false);
   const article = useRef<ComponentRef<typeof View>>(null);
@@ -429,6 +458,13 @@ export function Bubble(
   const { compact, onMessage, times, languages, lines, lineWidth, networkNames, plainText, quickReactions } =
     usePrefs();
   const { run, error } = useAction();
+  const onTwoFingers = useRef(() => {});
+  useEffect(() => {
+    const node = article.current as unknown as HTMLElement | null;
+    const go = () => onTwoFingers.current();
+    node?.addEventListener?.(twoFingers, go);
+    return () => node?.removeEventListener?.(twoFingers, go);
+  }, []);
   const mine = m.fromMe;
   // The style with lines has all the messages on the left, below their names.
   const right = mine && !lines;
@@ -453,21 +489,30 @@ export function Bubble(
     .filter((x) => x.personId !== m.onlyPersonId)
     .map((x) => firstName(x.name));
   const stranger = !mine && props.mail?.members.some((x) => x.new && x.address === m.senderAddress);
-  const failed = m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED);
-  const details = [
+  const failed = m.deleted ? [] : m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED);
+  const onReply = props.canReply?.(m) === false ? undefined : props.onReply;
+  const at = props.inThread ? dayTime(m.sentAt) : time(m.sentAt);
+  const all = [
     props.placeOf?.(m) ?? "",
     networkNames && m.network ? label(props.networks, m.network) : "",
-    props.inThread ? dayTime(m.sentAt) : time(m.sentAt),
+    m.workflowName ? `${at} by the workflow ${m.workflowName}` : at,
+    m.loginCode?.validUntil && oldCode ? "code expired" : "",
     topics?.find((x) => x.id === m.topicId)?.name ?? "",
     m.edited ? (time(m.editedAt) === time(m.sentAt) ? "edited" : `edited ${time(m.editedAt)}`) : "",
     m.pinned ? "pinned" : "",
-    m.automated ? "by a workflow" : "",
+    m.starred ? "starred" : "",
+    m.automated && !m.workflowName ? "by a workflow" : "",
     m.remindAt ? `reminder ${whenLater(timestampDate(m.remindAt))}` : "",
     m.held ? "sending" : mine ? progress(m) : "",
   ].filter(Boolean);
+  const details = m.deleted ? [at] : all;
   const canReact = !m.deleted && !m.held && props.canReact?.(m);
+  // An email with one emoji helps nobody, and a private answer stays private.
+  const canEmoji = props.onEmoji && onReply && m.network !== "email" && !props.mail && !m.onlyPersonId;
+  const canPick = canReact || (!m.deleted && !m.held && canEmoji);
   const react = (emoji: string) => {
     setSheet(false);
+    if (!canReact) return setEmoji(emoji);
     const remove = m.reactions.some((r) => r.mine && r.emoji === emoji);
     void run(() => api.setReaction({ messageId: m.id, emoji, remove }));
   };
@@ -478,11 +523,15 @@ export function Bubble(
     setSheet(false);
     if (action === MessageAction.BACK) goBack();
     if (m.deleted) return;
-    if (action === MessageAction.QUOTE) props.onReply?.(m);
+    if (action === MessageAction.QUOTE) onReply?.(m);
     if (action === MessageAction.TOPIC && topics) setOpen(!open);
     if (action === MessageAction.FORWARD) forward?.();
-    if (action === MessageAction.REMIND && !m.held) setRemind(true);
-    if (action === MessageAction.LIKE && canReact) react("👍");
+    if (action === MessageAction.REMIND && !m.held) setDialog("remind");
+    if (action === MessageAction.EDIT && m.canEdit) setDialog("edit");
+    if (action === MessageAction.DELETE && !m.held) setDialog("delete");
+    if (action === MessageAction.STAR && !m.held)
+      void run(() => api.starMessage({ messageId: m.id, starred: !m.starred }));
+    if (action === MessageAction.LIKE && canPick) react("👍");
     if (action === MessageAction.PIN && !m.held)
       void run(() => api.pinMessage({ messageId: m.id, pinned: !m.pinned }));
     if (action === MessageAction.UNREAD && !mine) props.onUnread?.(m);
@@ -495,6 +544,7 @@ export function Bubble(
       });
     }
   };
+  onTwoFingers.current = () => act(onMessage.twoFingers);
   const onTap = (e: GestureResponderEvent) => {
     const now = Date.now();
     // Two clicks of a mouse select a word, and the other person sees a thumb.
@@ -514,6 +564,8 @@ export function Bubble(
   const swipe = (action: MessageAction) => {
     const side = sides[action as keyof typeof sides];
     const always = action === MessageAction.BACK;
+    if (action === MessageAction.EDIT && !m.canEdit) return;
+    if (action === MessageAction.QUOTE && !onReply) return;
     return side && (always || (!m.deleted && !m.held)) ? { ...side, run: () => act(action) } : undefined;
   };
   const reply = props.threads?.(m)
@@ -555,12 +607,12 @@ export function Bubble(
       >
         <View
           style={{
-            width: 25,
+            width: markWidth(m),
             alignItems: "center",
             paddingTop: named && !lines ? 33 : lines ? 0 : 12,
           }}
         >
-          {first && !props.noMark && <Mark message={m} />}
+          {first && !props.noMark && <Mark message={m} networks={props.networks} />}
         </View>
         <View
           style={{
@@ -607,7 +659,7 @@ export function Bubble(
                 viewer={{
                   ...aboutMessage(m),
                   onForward: forward,
-                  onReply: props.onReply && !m.held ? (text) => props.onReply?.(m, text) : undefined,
+                  onReply: onReply && !m.held ? (text) => onReply(m, text) : undefined,
                 }}
               />
             )}
@@ -633,7 +685,7 @@ export function Bubble(
                 {m.replyTo && !m.deleted && !props.inThread && (
                   <QuoteBox
                     name={m.replyTo.fromMe ? "You" : m.replyTo.senderName}
-                    body={m.replyTo.body}
+                    body={m.replyTo.deleted ? "This message was deleted" : m.replyTo.body}
                     color={color}
                     onPress={props.onThread && (() => props.onThread?.(m.id))}
                   />
@@ -657,11 +709,12 @@ export function Bubble(
                       )}
                     </T>
                   ) : (
-                    text !== "" && <Markdown body={text} color={color} mentions={m.mentions} />
+                    text !== "" && <Markdown body={boldCode(m, text)} color={color} mentions={m.mentions} />
                   )}
                 </View>
               </Pressable>
             )}
+            {!oldCode && <CodeButton message={m} />}
             {!m.deleted && !m.held && <LinkCard message={m} />}
             {!m.deleted && !m.held && (
               <View
@@ -680,7 +733,7 @@ export function Bubble(
                   boxShadow: `0 6px 18px ${t.shadow}`,
                 }}
               >
-                {canReact && (
+                {canPick && (
                   <>
                     {quickReactions.slice(0, 3).map((e) => (
                       <EmojiButton key={e} emoji={e} onPress={() => react(e)} />
@@ -688,9 +741,7 @@ export function Bubble(
                     <EmojiMenu label="Other reaction" size={38} onPick={react} />
                   </>
                 )}
-                {props.onReply && (
-                  <IconButton {...reply} size={38} onPress={() => act(MessageAction.QUOTE)} />
-                )}
+                {onReply && <IconButton {...reply} size={38} onPress={() => act(MessageAction.QUOTE)} />}
                 {forward && <IconButton label="Forward" icon={Forward} size={38} onPress={forward} />}
                 <IconButton
                   label="Remind me"
@@ -766,7 +817,7 @@ export function Bubble(
           {(last || open || m.remindAt || m.pinned || m.reactions.length > 0) && (
             <T size={13} muted style={{ paddingHorizontal: 4 }}>
               {copied ? "copied" : details.join(", ")}
-              {m.onlyPersonId !== "" && (
+              {m.onlyPersonId !== "" && !m.deleted && (
                 <>
                   .{" "}
                   {props.mail
@@ -851,14 +902,14 @@ export function Bubble(
           <Sheet title="Message" onClose={() => setSheet(false)}>
             <View style={{ backgroundColor: t.panel, borderRadius: t.radius, padding: 14, gap: 4 }}>
               <Row>
-                <Mark message={m} />
+                <Mark message={m} networks={props.networks} />
                 <T size={13} muted>
                   {[mine ? "You" : m.senderName, time(m.sentAt)].join(", ")}
                 </T>
               </Row>
-              <T lines={4}>{m.body || m.attachments.map((a) => a.name).join(", ")}</T>
+              <T lines={4}>{summary(m)}</T>
             </View>
-            {canReact && (
+            {canPick && (
               <View style={{ flexDirection: "row", gap: 8 }}>
                 {quickReactions.map((e) => (
                   <EmojiButton key={e} large emoji={e} onPress={() => react(e)} />
@@ -869,7 +920,7 @@ export function Bubble(
               </View>
             )}
             <Card>
-              {props.onReply && (
+              {onReply && (
                 <ListRow icon={reply.icon} title={reply.label} onPress={() => act(MessageAction.QUOTE)} />
               )}
               {forward && <ListRow icon={Forward} title="Forward" onPress={forward} />}
@@ -879,6 +930,12 @@ export function Bubble(
                 onPress={() => act(MessageAction.REMIND)}
               />
               <ListRow icon={Pin} title={m.pinned ? "Unpin" : "Pin"} onPress={() => act(MessageAction.PIN)} />
+              <ListRow
+                icon={Star}
+                title={m.starred ? "Remove the star" : "Star"}
+                onPress={() => act(MessageAction.STAR)}
+              />
+              {m.canEdit && <ListRow icon={Pencil} title="Edit" onPress={() => act(MessageAction.EDIT)} />}
               {m.body !== "" && (
                 <ListRow icon={Copy} title="Copy the text" onPress={() => act(MessageAction.COPY)} />
               )}
@@ -905,10 +962,21 @@ export function Bubble(
                     }}
                   />
                 ))}
+              <ListRow icon={Trash} title="Delete" onPress={() => act(MessageAction.DELETE)} />
             </Card>
           </Sheet>
         )}
-        {remind && <RemindSheet message={m} onClose={() => setRemind(false)} />}
+        {dialog === "remind" && <RemindSheet message={m} onClose={() => setDialog(undefined)} />}
+        {dialog === "edit" && <EditSheet message={m} onClose={() => setDialog(undefined)} />}
+        {dialog === "delete" && <DeleteSheet message={m} onClose={() => setDialog(undefined)} />}
+        {emoji !== "" && props.onEmoji && (
+          <EmojiSheet
+            emoji={emoji}
+            network={props.networks.find((n) => n.id === (m.network || m.deliveries[0]?.network))}
+            onSend={() => props.onEmoji?.(m, emoji) ?? Promise.resolve()}
+            onClose={() => setEmoji("")}
+          />
+        )}
       </View>
     </Swipe>
   );
@@ -981,7 +1049,7 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
   return (
     <Pressable
       role="button"
-      aria-label={`${replies(s.replies)}${s.unread ? `, ${s.unread} new` : ""}`}
+      aria-label={`${replies(s.replies)}${s.unread ? `, ${s.unread} new` : ""}${s.failed ? ", not sent" : ""}`}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
         maxWidth: "100%",
@@ -1004,8 +1072,8 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
       <T size={14} weight="medium">
         {replies(s.replies)}
       </T>
-      <T size={13} muted lines={1} style={{ flexShrink: 1 }}>
-        Last reply at {time(s.lastAt)}
+      <T size={13} muted={!s.failed} danger={s.failed} lines={1} style={{ flexShrink: 1 }}>
+        {s.failed ? "Not sent. Open to retry." : `Last reply at ${time(s.lastAt)}`}
       </T>
       <Badge value={s.unread} />
       <Next size={16} color={t.ink} />
@@ -1025,8 +1093,8 @@ function Scheduled(props: Common & { message: Message }) {
       role="article"
       style={{ alignSelf: "flex-end", maxWidth: "94%", flexDirection: "row-reverse", gap: 8 }}
     >
-      <View style={{ width: 25, alignItems: "center", paddingTop: 12 }}>
-        <Mark message={m} />
+      <View style={{ width: markWidth(m), alignItems: "center", paddingTop: 12 }}>
+        <Mark message={m} networks={props.networks} />
       </View>
       <View style={{ flexShrink: 1, maxWidth: 560, minWidth: 220, gap: 6, alignItems: "flex-end" }}>
         {text === undefined ? (

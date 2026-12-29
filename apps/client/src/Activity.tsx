@@ -26,6 +26,7 @@ import {
   Search,
   Settings as SettingsIcon,
   Sms,
+  Star,
   Thread,
 } from "./icons";
 import { useTheme } from "./theme";
@@ -104,6 +105,7 @@ export function ActivityPage(props: {
   onOpen: (chat: Chat["target"], threadId: string) => void;
   onAssistant: () => void;
   onSettings: () => void;
+  onStarred: () => void;
 }) {
   const t = useTheme();
   const wide = useWindowDimensions().width >= 820;
@@ -173,6 +175,7 @@ export function ActivityPage(props: {
           disabled={!data?.unread}
           onPress={() => void run(() => api.markActivityRead({}))}
         />
+        <IconButton label="Starred messages" icon={Star} onPress={props.onStarred} />
         <IconButton label="Activity settings" icon={SettingsIcon} onPress={props.onSettings} />
       </Header>
       <ScrollView

@@ -180,6 +180,10 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [thread, setThread] = useState(props.focus?.threadId);
   const [threadPut, setThreadPut] = useState<Put>();
   const network = (id: string) => props.networks.find((n) => n.id === id);
+  /** A bank can send an SMS with a name in place of a number, and it reads no answer. */
+  const addresses = known.person?.identities ?? [];
+  const answers = (id: string) => addresses.some((i) => i.network === id && !i.noReply);
+  const silent = addresses.length > 0 && addresses.every((i) => i.noReply);
   const reading = useReadUpTo({ case: "personId", value: personId });
   const { selection, chosen, ...select } = useSelection(data?.messages);
   const markUnread = (m: Message) => {
@@ -188,6 +192,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onBack?.());
   };
   const reply = (m: Message, text?: string) => {
+    if (!answers(m.network)) return;
     if (network(m.network)?.hasThreads) {
       setThread(m.threadId || m.id);
       setThreadPut({ text });
@@ -266,12 +271,14 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           </Row>
         }
       >
-        <IconButton
-          label="Call"
-          icon={Phone}
-          disabled={!data || data.callOptions.length === 0}
-          onPress={() => setSheet("call")}
-        />
+        {!silent && (
+          <IconButton
+            label="Call"
+            icon={Phone}
+            disabled={!data || data.callOptions.length === 0}
+            onPress={() => setSheet("call")}
+          />
+        )}
         <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
       </Header>
       {(known.networks.length > 1 || topics.length > 0) && (
@@ -330,7 +337,18 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             onUnread={markUnread}
             selection={selection}
             onSelect={select.start}
-            canReact={(m) => Boolean(network(m.network)?.canReact)}
+            canReply={(m) => answers(m.network)}
+            canReact={(m) => answers(m.network) && Boolean(network(m.network)?.canReact)}
+            onEmoji={(m, body) =>
+              api.sendMessage({
+                personId,
+                network: m.network,
+                accountId: m.accountId,
+                topicId: m.topicId,
+                body,
+                replyTo: m.id,
+              })
+            }
             threads={(m) => Boolean(network(m.network)?.hasThreads)}
             onReply={reply}
             onForward={(m) => setForward([m])}
@@ -350,13 +368,18 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       {selection && (
         <SelectionBar count={chosen.length} onForward={() => setForward(chosen)} onClose={select.stop} />
       )}
+      {silent && (
+        <T muted style={{ textAlign: "center", padding: 20 }}>
+          You cannot reply to this sender.
+        </T>
+      )}
       <Composer
-        hidden={Boolean(selection)}
+        hidden={Boolean(selection) || silent}
         onTyping={(target) => tellTyping({ personId, ...readTarget(target) })}
         draftKey={personId}
         to={name}
         targets={targetsOf(
-          props.networks.filter((n) => known.networks.some((k) => k.id === n.id)),
+          props.networks.filter((n) => known.networks.some((k) => k.id === n.id) && answers(n.id)),
           (n) => ({ detail: address(n.id), first: data?.newNetworks.includes(n.id) }),
         )}
         defaultTarget={
@@ -602,6 +625,7 @@ function TeamView(props: Common & { teamId: string }) {
             onSelect={select.start}
             threads={(m) => some(m.teamId, (n) => n.hasThreads)}
             canReact={(m) => some(m.teamId, (n) => n.canReact)}
+            onEmoji={(m, body) => api.sendTeamMessage({ teamId: m.teamId, body, replyTo: m.id })}
             onReply={reply}
             onForward={(m) => setForward([m])}
             onThread={setThread}

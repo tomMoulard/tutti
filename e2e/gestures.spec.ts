@@ -45,6 +45,10 @@ test("the page of the gestures has an example that takes a swipe", async ({ page
     if (shot) await page.screenshot({ path: info.outputPath(shot) });
     await page.mouse.up();
   };
+  await expect(button(page, "Message two fingers up: Select many")).toBeVisible();
+  await button(page, "Message long swipe left: Remind me").click();
+  await button(page, "Delete").click();
+  await expect(button(page, "Message long swipe left: Delete")).toBeVisible();
   await drag(130, "swipe.png");
   await expect(page.getByText(/^That was: Draft a reply\./)).toBeVisible();
   await drag(-290);
@@ -237,6 +241,40 @@ test.describe("with a finger", () => {
     await button(page, "Close").click();
     await touch(cdp, [[{ x: box.x + 10, y: box.y + 8 }]], 700);
     await expect(page.getByRole("dialog", { name: "Message" })).toBeVisible();
+    await button(page, "Close").click();
+
+    // Two fingers on a message select it, and the open chat stays.
+    const up = async (body: string) => {
+      const at = await messages(page).getByText(body).boundingBox();
+      if (!at) throw new Error("no message");
+      const pair = (y: number) => [
+        { x: at.x + 5, y },
+        { x: at.x + 45, y },
+      ];
+      await touch(cdp, [pair(at.y + 8), pair(at.y - 40), pair(at.y - 100)]);
+    };
+    await up("Good idea");
+    const bar = page.getByRole("region", { name: "Selection" });
+    await expect(bar).toContainText("1 selected");
+    await up("Good idea");
+    await expect(bar).toContainText("1 selected");
+    await button(page, "Stop the selection").click();
+
+    await change(hub, {
+      messageLongLeft: "MESSAGE_ACTION_DELETE",
+      messageLongRight: "MESSAGE_ACTION_EDIT",
+      messageTwoFingers: "MESSAGE_ACTION_STAR",
+    });
+    await page.waitForTimeout(300);
+    await up("Good idea");
+    await expect(messages(page)).toContainText("starred");
+    // The message of a different person cannot change.
+    await swipe([60, 90, 150, 200, 260, 320]);
+    await expect(dialog(page)).toHaveCount(0);
+    await swipe([330, 300, 240, 180, 120, 70]);
+    await expect(page.getByRole("dialog", { name: "Delete this message?" })).toBeVisible();
+    await button(page, "Delete only in Tutti").click();
+    await expect(text).toHaveCount(0);
   });
 
   test("a swipe on a picture shows the next one of the chat", async ({ page, context, hub }, info) => {

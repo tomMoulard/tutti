@@ -23,7 +23,9 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Voice messages as text | Done, on the computer of Tutti, with whisper.cpp and ffmpeg |
 | Storage use, deletion of old messages, deletion of all the data | Done |
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
-| Starred messages, language of the app | Not planned yet |
+| Starred messages | Done. The list is a button in the activity. |
+| Edit and delete a sent message | Done, on each network that permits it and during its time. Each message can go away only in Tutti. |
+| Language of the app | Not planned yet |
 
 ## More than WhatsApp
 
@@ -38,6 +40,7 @@ Tutti also has these options for people who use it all day:
 | Double tap, hold, and two fingers up on a chat | Call, preview, next unread |
 | Swipe right on a message, short and long | Answer, forward |
 | Swipe left on a message, short and long | Back, remind me |
+| Two fingers up on a message | Select many |
 | Double tap and hold on a message. The mouse selects a word with two clicks, so the thumb is for a finger only | 👍, all actions |
 | Distance of a short and of a long swipe | 30%, 60% |
 | Swipe right on a page, or left in an open chat, where no chat or message takes it. Back is also a choice for each gesture on a message | Back |
