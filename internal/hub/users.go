@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -177,6 +178,10 @@ func (s *Server) seeOpen(ctx context.Context) error {
 	return s.q.SeeSessions(ctx, db.SeeSessionsParams{Open: s.devices.sessions(), Before: time.Now().Add(-seenStep)})
 }
 
+// maxGuessers is the number of devices with a wrong password that the hub
+// keeps in memory.
+const maxGuessers = 1000
+
 // guesses slows down a device that tries passwords.
 type guesses struct {
 	mu sync.Mutex
@@ -197,8 +202,17 @@ func (g *guesses) check(from, account string, right func() bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.by[from] == nil {
-		if len(g.by) >= 1000 || g.by == nil {
+		if g.by == nil {
 			g.by = map[string]*guess{}
+		}
+		if len(g.by) >= maxGuessers {
+			// The devices that wait keep their place. Requests from many
+			// addresses must not end the wait of the others.
+			now := time.Now()
+			maps.DeleteFunc(g.by, func(_ string, x *guess) bool { return !now.Before(x.retryAt) })
+		}
+		if len(g.by) >= maxGuessers {
+			return errManyGuesses
 		}
 		g.by[from] = &guess{failures: map[string]int{}}
 	}

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"strings"
@@ -100,5 +101,32 @@ func TestSlowClient(t *testing.T) {
 	}
 	if n != cap(ch) {
 		t.Errorf("%d events", n)
+	}
+}
+
+// Requests from many addresses must not end the wait of a device that tried
+// too many passwords.
+func TestManyDevicesDoNotEndTheWaitOfAGuesser(t *testing.T) {
+	t.Parallel()
+	var g guesses
+	wrong := func() bool { return false }
+	for range maxFailures {
+		if err := g.check("attacker", "a", wrong); !errors.Is(err, errWrongLogin) {
+			t.Fatalf("a wrong password = %v", err)
+		}
+	}
+	for i := range maxGuessers + 10 {
+		if err := g.check(fmt.Sprint("device ", i), "a", wrong); !errors.Is(err, errWrongLogin) {
+			t.Fatalf("device %d = %v", i, err)
+		}
+	}
+	if err := g.check("attacker", "a", wrong); !errors.Is(err, errManyGuesses) {
+		t.Errorf("the device that must wait = %v", err)
+	}
+	if len(g.by) > maxGuessers {
+		t.Errorf("the memory holds %d devices", len(g.by))
+	}
+	if err := g.check("device 1", "a", func() bool { return true }); err != nil {
+		t.Errorf("the right password = %v", err)
 	}
 }
