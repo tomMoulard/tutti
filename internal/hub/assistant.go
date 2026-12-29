@@ -154,6 +154,10 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 // mustAsk returns the reason why the assistant cannot send an answer on its
 // own, or an empty text.
 func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body string) (string, error) {
+	// The model needs time to write. An answer to an old question is wrong.
+	if newer, err := h.q.HasNewerMessage(ctx, m.Id); err != nil || newer {
+		return "The chat got a newer message while the assistant wrote.", err
+	}
 	if core.Sensitive(body, m.Body) {
 		return "It is about a code, a password, or money.", nil
 	}
