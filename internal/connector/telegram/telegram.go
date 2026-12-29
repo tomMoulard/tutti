@@ -692,9 +692,9 @@ func (c *Connector) Photo(ctx context.Context, r connector.PhotoRequest) (connec
 	if err != nil {
 		return connector.Photo{}, err
 	}
-	number := c.photoID(peer)
-	if number == 0 {
-		return connector.Photo{}, nil
+	number, err := c.photoID(peer)
+	if err != nil || number == 0 {
+		return connector.Photo{}, err
 	}
 	p := connector.Photo{Version: strconv.FormatInt(number, 10)}
 	if p.Version == r.Version {
@@ -713,26 +713,28 @@ func (c *Connector) Photo(ctx context.Context, r connector.PhotoRequest) (connec
 }
 
 // photoID returns the present photo of a person or a group, or 0.
-func (c *Connector) photoID(peer tg.InputPeerClass) int64 {
+func (c *Connector) photoID(peer tg.InputPeerClass) (int64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var group tg.ChatPhotoClass
 	switch p := peer.(type) {
 	case *tg.InputPeerUser:
 		if photo, ok := c.users[p.UserID].Photo.(*tg.UserProfilePhoto); ok {
-			return photo.PhotoID
+			return photo.PhotoID, nil
 		}
 	case *tg.InputPeerChat:
-		if chat := c.chats[p.ChatID]; chat != nil {
-			group = chat.Photo
+		chat := c.chats[p.ChatID]
+		if chat == nil { // The list of the chats is not here yet, or the chat is old.
+			return 0, errors.New("Telegram did not show this group since the start") //nolint:staticcheck // See client.
 		}
+		group = chat.Photo
 	case *tg.InputPeerChannel:
 		group = c.channels[p.ChannelID].Photo
 	}
 	if photo, ok := group.(*tg.ChatPhoto); ok {
-		return photo.PhotoID
+		return photo.PhotoID, nil
 	}
-	return 0
+	return 0, nil
 }
 
 func locationOf(m *tg.Message) tg.InputFileLocationClass {

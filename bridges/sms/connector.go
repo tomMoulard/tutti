@@ -290,8 +290,11 @@ func (s *sms) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Ph
 		}
 	}
 	s.mu.Unlock()
-	if id == "" {
+	switch {
+	case r.Address == "": // A group has no photo.
 		return connector.Photo{}, nil
+	case id == "": // The list of the chats is not here yet, or the chat is old.
+		return connector.Photo{}, errors.New("the phone did not show this person since the start")
 	}
 	res, err := s.phone.GetParticipantThumbnail(ctx, id)
 	if err != nil {

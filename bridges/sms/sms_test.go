@@ -84,11 +84,15 @@ func TestPhoto(t *testing.T) {
 	p := newPhone()
 	s := newConnector(p)
 	s.keep(groupChat())
-	for address, want := range map[string]string{"+33600000001": "jpeg", "36000": "", "+33999999999": "", "": ""} {
+	for address, want := range map[string]string{"+33600000001": "jpeg", "36000": "", "": ""} {
 		got, err := s.Photo(t.Context(), connector.PhotoRequest{Address: address})
 		if err != nil || string(got.Data) != want {
 			t.Errorf("%s: %+v, %v", address, got, err)
 		}
+	}
+	// The hub must keep the photo of a person that the phone did not show yet.
+	if _, err := s.Photo(t.Context(), connector.PhotoRequest{Address: "+33999999999"}); err == nil {
+		t.Error("no error for a person that is not known")
 	}
 	p.fail(errors.New("no phone"))
 	if _, err := s.Photo(t.Context(), connector.PhotoRequest{Address: "36000"}); err == nil {

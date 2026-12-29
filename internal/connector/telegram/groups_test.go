@@ -519,8 +519,8 @@ func TestPhoto(t *testing.T) {
 			t.Errorf("%+v again: %+v, %v", r, p, err)
 		}
 	}
-	if p, err := c.Photo(t.Context(), connector.PhotoRequest{ConversationID: "chat:1"}); err != nil || p.Version != "" {
-		t.Errorf("a group that is not known: %+v, %v", p, err)
+	if _, err := c.Photo(t.Context(), connector.PhotoRequest{ConversationID: "chat:1"}); err == nil {
+		t.Error("no error for a group that is not known")
 	}
 	if _, err := c.Photo(t.Context(), connector.PhotoRequest{Address: "12345"}); err == nil {
 		t.Error("no error for a person that is not known")
