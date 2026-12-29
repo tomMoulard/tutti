@@ -472,7 +472,7 @@ func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) e
 	if err != nil {
 		return err
 	}
-	if plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER || readsTheChat(plan) {
+	if forTheLast(plan) {
 		// An answer, or a newer message, has its own job.
 		if newer, err := h.q.HasNewerMessage(ctx, m.Id); err != nil || newer {
 			return err
@@ -483,6 +483,12 @@ func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) e
 	}
 	h.workflowChanged()
 	return nil
+}
+
+// forTheLast tells that a run for a message is only for the last message of
+// the chat.
+func forTheLast(plan *tuttiv1.WorkflowPlan) bool {
+	return plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER || readsTheChat(plan)
 }
 
 // readsTheChat tells that each run for a message reads the same last messages.
@@ -524,6 +530,9 @@ type task struct {
 	source                    *tuttiv1.Message // The message that started the task, or nil.
 	loc                       *time.Location
 	autoSend                  bool
+	// onlyLast tells that a newer message in the chat of the source stops the
+	// send, because this message has its own run.
+	onlyLast bool
 	// mustAsk returns a reason to wait for the user in spite of autoSend.
 	mustAsk func(ctx context.Context, body string) (string, error)
 }
@@ -540,6 +549,7 @@ func (h *Hub) runWorkflow(ctx context.Context, wf db.Workflow, source *tuttiv1.M
 	return h.runTask(ctx, task{
 		workflowID: &wf.ID, name: wf.Name, personID: value(wf.PersonID), teamID: value(wf.TeamID), network: wf.Network,
 		instructions: wf.Instructions, plan: plan, source: source, loc: loc, autoSend: wf.AutoSend,
+		onlyLast: source != nil && forTheLast(plan),
 	})
 }
 
@@ -576,6 +586,19 @@ func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
 		params.Body = body
 		if !t.autoSend {
 			break
+		}
+		if t.onlyLast {
+			// The model needs time to write. The run of the newer message answers.
+			var newer bool
+			if newer, err = h.q.HasNewerMessage(ctx, t.source.Id); err != nil {
+				fail(err)
+				break
+			}
+			if newer {
+				params.Body, params.Status = "", "skipped"
+				last.Status, last.Detail = tuttiv1.StepStatus_STEP_STATUS_STOPPED, "The chat got a newer message while the workflow wrote."
+				break
+			}
 		}
 		reason := ""
 		if t.mustAsk != nil {
