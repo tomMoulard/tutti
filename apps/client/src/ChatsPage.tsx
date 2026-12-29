@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { EmojiMenu } from "./Emoji";
 import { speeds, useVoiceSpeed } from "./files";
-import { type Chat, ChatOrder, FollowThreads, type Network, type Settings } from "./gen/tutti/v1/tutti_pb";
+import {
+  type Chat,
+  ChatOrder,
+  type ChatView,
+  FollowThreads,
+  type Network,
+  type Settings,
+} from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
 import { reactionsOf } from "./prefs";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
@@ -35,9 +42,14 @@ export function ChatsPage(props: {
   canTranscribe: boolean;
 }) {
   const { settings: s, set, chats, networks } = props;
-  const [sheet, setSheet] = useState<"sections" | { view: number }>();
+  const [sheet, setSheet] = useState<"sections" | { view?: ChatView }>();
   const [speed, setSpeed] = useVoiceSpeed();
   const count = useViewCount(chats);
+  // The list can change while the sheet is open, so a place in it is not enough.
+  const edited = typeof sheet === "object" ? sheet.view : undefined;
+  const at = edited
+    ? s.views.findIndex((v) => v === edited || (v.name === edited.name && v.query === edited.query))
+    : s.views.length;
   const names = allGroups(chats, useSections())
     .filter((g) => g.id !== "archived")
     .map((g) => g.title)
@@ -154,7 +166,7 @@ export function ChatsPage(props: {
                         kind="quiet"
                         label="Edit"
                         hint={`Edit ${v.name}`}
-                        onPress={() => setSheet({ view: i })}
+                        onPress={() => setSheet({ view: v })}
                       />
                     </Row>
                   }
@@ -167,7 +179,7 @@ export function ChatsPage(props: {
               icon={Plus}
               label="New filter"
               disabled={s.views.length >= 20}
-              onPress={() => setSheet({ view: s.views.length })}
+              onPress={() => setSheet({})}
             />
           </Row>
         </Section>
@@ -344,10 +356,10 @@ export function ChatsPage(props: {
       {sheet === "sections" && (
         <SectionsSheet chats={chats} networks={networks} onClose={() => setSheet(undefined)} />
       )}
-      {typeof sheet === "object" && (
+      {typeof sheet === "object" && at >= 0 && (
         <ViewSheet
           views={s.views}
-          at={sheet.view}
+          at={at}
           count={count}
           onChange={(views) => {
             set({ views });
