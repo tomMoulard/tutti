@@ -118,6 +118,8 @@ test("a pinned reply opens its thread", async ({ page, hub }) => {
   await expect(answer).toBeVisible();
 
   // An unread reply closes the thread, and it stays unread.
+  // The page shows the reply before the network has it.
+  await expect.poll(async () => (await hub.call("ListSent")).messages?.[0]?.replyTo).toBeTruthy();
   const { messages: list } = await hub.call("ListSent");
   await hub.call("Receive", {
     network: "slack",
