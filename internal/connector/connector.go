@@ -4,6 +4,8 @@ package connector
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"time"
@@ -96,6 +98,20 @@ type PhotoRequest struct {
 type Photo struct {
 	Data    []byte
 	Version string
+}
+
+// NewPhoto is the answer of a network that gives no version of a photo. The
+// version is then a hash of the data.
+func NewPhoto(data []byte, r PhotoRequest) Photo {
+	if len(data) == 0 {
+		return Photo{}
+	}
+	sum := sha256.Sum256(data)
+	p := Photo{Data: data, Version: hex.EncodeToString(sum[:])}
+	if p.Version == r.Version {
+		p.Data = nil
+	}
+	return p
 }
 
 // Contact is a person as the network describes them.

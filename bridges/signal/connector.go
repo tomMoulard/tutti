@@ -341,6 +341,30 @@ func (s *signal) Download(ctx context.Context, remote string) ([]byte, error) {
 	return content.Data, err
 }
 
+// Photo implements connector.Photographer. The profile comes first, and then the
+// address book of the phone.
+func (s *signal) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
+	places := []map[string]any{{"profile": r.Address}, {"contact": r.Address}}
+	if r.Address == "" {
+		places = []map[string]any{{"groupId": strings.TrimPrefix(r.ConversationID, groupPrefix)}}
+	}
+	for _, place := range places {
+		var content struct{ Data []byte }
+		err := s.call(ctx, "getAvatar", place, &content)
+		var no *problem
+		if errors.As(err, &no) && strings.Contains(no.Message, "Could not find avatar") {
+			continue
+		}
+		if err != nil {
+			return connector.Photo{}, err
+		}
+		if len(content.Data) > 0 {
+			return connector.NewPhoto(content.Data, r), nil
+		}
+	}
+	return connector.Photo{}, nil
+}
+
 // person is a contact in an answer of signal-cli.
 type person struct {
 	UUID, Number, Username, Name, NickName string

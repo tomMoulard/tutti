@@ -179,6 +179,14 @@ func (f *fakeCLI) handle(method string, params map[string]any) (any, error) {
 			return map[string]any{}, nil
 		}
 		return map[string]any{"groupId": "R3JvdXA="}, nil
+	case "getAvatar":
+		if params["contact"] == alice || params["groupId"] == "R3JvdXA=" {
+			return map[string]any{"data": []byte("jpeg")}, nil
+		}
+		if params["profile"] == carol {
+			return nil, &problem{Code: -1, Message: "Failed"}
+		}
+		return nil, &problem{Code: -1, Message: "Could not find avatar"}
 	case "getAttachment", "getSticker":
 		return map[string]any{"data": []byte(fmt.Sprint(method, " ", params["id"], " ", params["packId"], " ", params["stickerId"]))}, nil
 	}
@@ -224,6 +232,22 @@ func TestContract(t *testing.T) {
 	t.Parallel()
 	s, _ := start(t)
 	contracttest.Run(t, s, "+33600000001")
+}
+
+func TestPhoto(t *testing.T) {
+	t.Parallel()
+	s, _ := connected(t)
+	for want, r := range map[string]connector.PhotoRequest{
+		"jpeg": {Address: alice}, "jpeg ": {ConversationID: groupPrefix + "R3JvdXA="}, "": {Address: me},
+	} {
+		p, err := s.Photo(t.Context(), r)
+		if err != nil || string(p.Data) != strings.TrimSpace(want) || (p.Version == "") != (want == "") {
+			t.Errorf("%+v: %+v, %v", r, p, err)
+		}
+	}
+	if _, err := s.Photo(t.Context(), connector.PhotoRequest{Address: carol}); err == nil {
+		t.Error("no error")
+	}
 }
 
 func (s *signal) line(t *testing.T, text string) []connector.Event {

@@ -205,6 +205,15 @@ func (r *remote) FindNumber(ctx context.Context, phone string) (c connector.Cont
 	return c, err
 }
 
+// Photo implements connector.Photographer.
+func (r *remote) Photo(ctx context.Context, x connector.PhotoRequest) (p connector.Photo, err error) {
+	if !r.driver.Capabilities.Photos {
+		return p, connector.ErrUnsupported
+	}
+	err = r.call(ctx, "photo", x, &p)
+	return p, err
+}
+
 func (r *remote) Send(ctx context.Context, m connector.Outgoing) (id string, err error) {
 	err = r.call(ctx, "send", m, &id)
 	return id, err

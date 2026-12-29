@@ -16,7 +16,10 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 )
 
-const scopes = "offline_access User.Read Chat.ReadWrite Files.ReadWrite"
+const (
+	oldScopes = "offline_access User.Read Chat.ReadWrite Files.ReadWrite"
+	scopes    = oldScopes + " User.ReadBasic.All" // For the photos.
+)
 
 // Driver logs in to Teams.
 type Driver struct {
@@ -33,7 +36,7 @@ func (Driver) Network() string { return "teams" }
 func (Driver) Form() connector.Form {
 	return connector.Form{
 		Help: "For an account of a company or a school. Register an app in Microsoft Entra (any name, no redirect address). " +
-			"In \"Authentication\", permit public client flows. In \"API permissions\", add the delegated permissions User.Read, Chat.ReadWrite, and Files.ReadWrite. " +
+			"In \"Authentication\", permit public client flows. In \"API permissions\", add the delegated permissions User.Read, User.ReadBasic.All, Chat.ReadWrite, and Files.ReadWrite. " +
 			"Then copy the Application (client) ID from \"Overview\".",
 		Warning: "A company can ask for the approval of an administrator. Microsoft does not permit this for a personal account.",
 		Links:   []connector.Link{{Label: "Register an app", URL: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"}},
@@ -56,7 +59,7 @@ var guid = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 
 // Start implements connector.Driver.
 func (d Driver) Start(ctx context.Context, values map[string]string) (*connector.Pending, error) {
-	l := Login{Client: values["client"], Tenant: cmp.Or(values["tenant"], "organizations")}
+	l := Login{Client: values["client"], Tenant: cmp.Or(values["tenant"], "organizations"), Scopes: scopes}
 	if !guid.MatchString(l.Client) || (l.Tenant != "organizations" && !guid.MatchString(l.Tenant)) {
 		return nil, fmt.Errorf("%w: an ID has 36 characters, with numbers, letters from a to f, and dashes", connector.ErrLogin)
 	}

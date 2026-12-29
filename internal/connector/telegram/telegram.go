@@ -96,7 +96,7 @@ func (*Connector) Network() string { return "telegram" }
 // Capabilities implements connector.Connector. The calls of Telegram need a
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true}
+	return connector.Capabilities{Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Photos: true}
 }
 
 // PlaceCall implements connector.Connector.
@@ -680,6 +680,59 @@ func (c *Connector) Download(ctx context.Context, place string) ([]byte, error) 
 		}
 	}
 	return nil, errors.New("the file is not on Telegram anymore")
+}
+
+// Photo implements connector.Photographer.
+func (c *Connector) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
+	id := r.ConversationID
+	if r.Address != "" {
+		id = userPrefix + r.Address
+	}
+	peer, err := c.peer(id)
+	if err != nil {
+		return connector.Photo{}, err
+	}
+	number := c.photoID(peer)
+	if number == 0 {
+		return connector.Photo{}, nil
+	}
+	p := connector.Photo{Version: strconv.FormatInt(number, 10)}
+	if p.Version == r.Version {
+		return p, nil
+	}
+	if _, err := c.client(ctx); err != nil {
+		return p, err
+	}
+	c.mu.Lock()
+	files := c.files
+	c.mu.Unlock()
+	var b bytes.Buffer
+	_, err = downloader.NewDownloader().Download(files, &tg.InputPeerPhotoFileLocation{Big: true, Peer: peer, PhotoID: number}).Stream(ctx, &b)
+	p.Data = b.Bytes()
+	return p, err
+}
+
+// photoID returns the present photo of a person or a group, or 0.
+func (c *Connector) photoID(peer tg.InputPeerClass) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var group tg.ChatPhotoClass
+	switch p := peer.(type) {
+	case *tg.InputPeerUser:
+		if photo, ok := c.users[p.UserID].Photo.(*tg.UserProfilePhoto); ok {
+			return photo.PhotoID
+		}
+	case *tg.InputPeerChat:
+		if chat := c.chats[p.ChatID]; chat != nil {
+			group = chat.Photo
+		}
+	case *tg.InputPeerChannel:
+		group = c.channels[p.ChannelID].Photo
+	}
+	if photo, ok := group.(*tg.ChatPhoto); ok {
+		return photo.PhotoID
+	}
+	return 0
 }
 
 func locationOf(m *tg.Message) tg.InputFileLocationClass {

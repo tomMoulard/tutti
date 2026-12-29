@@ -71,6 +71,31 @@ func (p *fakePhone) SetEventHandler(h libgm.EventHandler) {
 func (p *fakePhone) Connect(context.Context) error { return p.link }
 func (*fakePhone) Disconnect()                     {}
 
+func (p *fakePhone) GetParticipantThumbnail(_ context.Context, ids ...string) (*gmproto.GetThumbnailResponse, error) {
+	res := &gmproto.GetThumbnailResponse{}
+	if ids[0] == "2" { // Alice.
+		res.Thumbnail = []*gmproto.GetThumbnailResponse_Thumbnail{{Identifier: "2", Data: &gmproto.ThumbnailData{ImageBuffer: []byte("jpeg")}}}
+	}
+	return res, p.problem()
+}
+
+func TestPhoto(t *testing.T) {
+	t.Parallel()
+	p := newPhone()
+	s := newConnector(p)
+	s.keep(groupChat())
+	for address, want := range map[string]string{"+33600000001": "jpeg", "36000": "", "+33999999999": "", "": ""} {
+		got, err := s.Photo(t.Context(), connector.PhotoRequest{Address: address})
+		if err != nil || string(got.Data) != want {
+			t.Errorf("%s: %+v, %v", address, got, err)
+		}
+	}
+	p.fail(errors.New("no phone"))
+	if _, err := s.Photo(t.Context(), connector.PhotoRequest{Address: "36000"}); err == nil {
+		t.Error("no error")
+	}
+}
+
 func (p *fakePhone) fail(err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

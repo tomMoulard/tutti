@@ -525,3 +525,50 @@ func TestFromCurl(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoto(t *testing.T) {
+	t.Parallel()
+	l, s := start(nil)
+	const root, end = "https://media.licdn.com/alice", "/800.jpg?time=1"
+	s.files[root+end] = []byte("jpeg")
+	photo := func(r connector.PhotoRequest) connector.Photo {
+		t.Helper()
+		p, err := l.Photo(t.Context(), r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	who := connector.PhotoRequest{Address: "ALICE"}
+	if _, err := l.Photo(t.Context(), who); err == nil {
+		t.Error("no error for a person that is not known")
+	}
+	l.contact(member("ALICE", "Alice"))
+	if p := photo(who); p.Version != "" {
+		t.Errorf("no photo = %+v", p)
+	}
+	with := func(root string) {
+		m := member("ALICE", "Alice")
+		m.ParticipantType.Member.ProfilePicture = &linkedingo.VectorImage{RootURL: root, Artifacts: []linkedingo.VectorArtifact{{Height: 800, FileIdentifyingURLPathSegment: end}}}
+		l.contact(m)
+	}
+	with(root)
+	p := photo(who)
+	if string(p.Data) != "jpeg" || p.Version != "/alice/800.jpg" {
+		t.Errorf("photo = %+v", p)
+	}
+	if again := photo(connector.PhotoRequest{Address: "ALICE", Version: p.Version}); again.Data != nil || again.Version != p.Version {
+		t.Errorf("the same photo = %+v", again)
+	}
+	if p := photo(connector.PhotoRequest{ConversationID: "x"}); p.Version != "" {
+		t.Errorf("photo of a group = %+v", p)
+	}
+	with("https://photos.example/alice") // The session of the user goes to LinkedIn only.
+	if p := photo(who); p.Version != "" {
+		t.Errorf("a photo at a different place = %+v", p)
+	}
+	with(root + "/gone")
+	if _, err := l.Photo(t.Context(), who); err == nil {
+		t.Error("no error without a file")
+	}
+}

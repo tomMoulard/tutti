@@ -47,6 +47,7 @@ type phone interface {
 	SetTyping(ctx context.Context, conversation string, typing bool, sim *gmproto.SIMPayload) error
 	UploadMedia(ctx context.Context, data []byte, name, mediaType string) (*gmproto.MediaContent, error)
 	DownloadMedia(ctx context.Context, id string, key []byte) (io.ReadCloser, error)
+	GetParticipantThumbnail(ctx context.Context, ids ...string) (*gmproto.GetThumbnailResponse, error)
 }
 
 // result is the end of one send.
@@ -274,6 +275,34 @@ func (s *sms) Download(ctx context.Context, remote string) ([]byte, error) {
 	var b bytes.Buffer
 	_, err = io.Copy(&b, io.LimitReader(r, 100<<20))
 	return b.Bytes(), err
+}
+
+// Photo implements connector.Photographer. It is the photo that the address book
+// of the phone has.
+func (s *sms) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
+	id := ""
+	s.mu.Lock()
+	for _, c := range s.chats {
+		for _, p := range c.GetParticipants() {
+			if r.Address != "" && contact(p).Address == r.Address {
+				id = p.GetID().GetParticipantID()
+			}
+		}
+	}
+	s.mu.Unlock()
+	if id == "" {
+		return connector.Photo{}, nil
+	}
+	res, err := s.phone.GetParticipantThumbnail(ctx, id)
+	if err != nil {
+		return connector.Photo{}, err
+	}
+	for _, x := range res.GetThumbnail() {
+		if x.GetIdentifier() == id {
+			return connector.NewPhoto(x.GetData().GetImageBuffer(), r), nil
+		}
+	}
+	return connector.Photo{}, nil
 }
 
 // Run implements connector.Connector. The library must not wait for the hub, so

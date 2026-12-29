@@ -33,6 +33,7 @@ func (g *instagram) meet(u *slidetypes.User) {
 	g.people[id] = person{
 		contact: connector.Contact{Address: strconv.FormatInt(id, 10), Name: cmp.Or(name, g.people[id].contact.Name, "Instagram user")},
 		web:     cmp.Or(u.ID, g.people[id].web),
+		photo:   cmp.Or(u.ProfilePicURL, g.people[id].photo),
 	}
 }
 

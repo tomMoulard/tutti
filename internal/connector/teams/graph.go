@@ -2,6 +2,7 @@ package teams
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,9 @@ const maxAnswer = 50 << 20
 // Login is an app of the user, and the token that renews the access.
 type Login struct {
 	Client, Tenant, Refresh string
+	// Scopes is empty for a login from before the photos. Microsoft refuses a
+	// right that the user did not give.
+	Scopes string `json:",omitempty"`
 }
 
 // graph sends requests to Microsoft, and renews the token before it ends.
@@ -100,7 +104,7 @@ func (g *graph) access(ctx context.Context) (string, error) {
 	}
 	var a tokenAnswer
 	err := form(ctx, g.auth+"/"+g.login.Tenant+"/oauth2/v2.0/token", url.Values{
-		"client_id": {g.login.Client}, "grant_type": {"refresh_token"}, "refresh_token": {g.login.Refresh}, "scope": {scopes},
+		"client_id": {g.login.Client}, "grant_type": {"refresh_token"}, "refresh_token": {g.login.Refresh}, "scope": {cmp.Or(g.login.Scopes, oldScopes)},
 	}, &a)
 	if err != nil {
 		return "", fmt.Errorf("log in to Microsoft again: %w", err)

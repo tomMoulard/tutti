@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,6 +59,21 @@ type fakePhone struct {
 	sent    []*waE2E.Message
 	read    []string
 	fail    error
+	photo   string // The address of the photo of Alice.
+}
+
+func (p *fakePhone) GetProfilePictureInfo(_ context.Context, jid types.JID, r *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
+	switch {
+	case p.fail != nil:
+		return nil, p.fail
+	case jid == group:
+		return nil, whatsmeow.ErrProfilePictureUnauthorized
+	case jid != alice || p.photo == "":
+		return nil, whatsmeow.ErrProfilePictureNotSet
+	case r.ExistingID == "7":
+		return nil, nil //nolint:nilnil // The library tells an equal photo so.
+	}
+	return &types.ProfilePictureInfo{ID: "7", URL: p.photo}, nil
 }
 
 func (p *fakePhone) AddEventHandler(h whatsmeow.EventHandler) uint32 {
@@ -209,6 +226,52 @@ func TestContract(t *testing.T) {
 	t.Parallel()
 	w, _ := start(t)
 	contracttest.Run(t, w, "+33600000001")
+}
+
+func TestPhoto(t *testing.T) {
+	t.Parallel()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/alice" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("jpeg"))
+	}))
+	t.Cleanup(s.Close)
+	w, p := start(t)
+	w.photos, p.photo = s.URL+"/", s.URL+"/alice"
+	contracttest.Run(t, w, "+33600000001")
+	photo := func(r connector.PhotoRequest) connector.Photo {
+		t.Helper()
+		got, err := w.Photo(t.Context(), r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := photo(connector.PhotoRequest{Address: "+33600000001"}); string(got.Data) != "jpeg" || got.Version != "7" {
+		t.Errorf("photo = %+v", got)
+	}
+	for _, r := range []connector.PhotoRequest{{Address: carol.String()}, {ConversationID: group.String()}} {
+		if got := photo(r); got.Data != nil || got.Version != "" {
+			t.Errorf("%+v: %+v", r, got)
+		}
+	}
+	for _, address := range []string{"ftp://example.com/alice", s.URL + "/gone", s.URL + "/%zz"} {
+		p.photo = address
+		if _, err := w.Photo(t.Context(), connector.PhotoRequest{Address: "+33600000001"}); err == nil {
+			t.Errorf("%s gives no error", address)
+		}
+	}
+	p.photo = s.URL + "/alice"
+	s.Close()
+	if _, err := w.Photo(t.Context(), connector.PhotoRequest{Address: "+33600000001"}); err == nil || strings.Contains(err.Error(), "alice") {
+		t.Errorf("a lost server: %v", err)
+	}
+	p.fail = errors.New("no")
+	if _, err := w.Photo(t.Context(), connector.PhotoRequest{Address: "+33600000001"}); err == nil {
+		t.Error("no error")
+	}
 }
 
 func one[E connector.Event](t *testing.T, all []connector.Event) E {

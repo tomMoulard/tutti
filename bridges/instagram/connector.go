@@ -61,6 +61,7 @@ type mark struct {
 type person struct {
 	contact connector.Contact
 	web     string // The ID of the profile.
+	photo   string // The address of the photo.
 }
 
 // reaction is what Instagram does not repeat when a person removes it.
@@ -346,6 +347,33 @@ func (g *instagram) Download(ctx context.Context, remote string) ([]byte, error)
 		return nil, fmt.Errorf("the file does not arrive, maybe because its link is too old: %w", err)
 	}
 	return data, nil
+}
+
+// Photo implements connector.Photographer. The end of the address changes with
+// the time, so the start of it is the version.
+func (g *instagram) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
+	if r.Address == "" {
+		return connector.Photo{}, nil
+	}
+	id, err := strconv.ParseInt(r.Address, 10, 64)
+	if err != nil {
+		return connector.Photo{}, err
+	}
+	g.mu.Lock()
+	who, known := g.people[id]
+	g.mu.Unlock()
+	if !known {
+		return connector.Photo{}, errors.New("Instagram did not show this person since the start") //nolint:staticcheck // Instagram is a name.
+	}
+	u, err := url.Parse(who.photo)
+	if err != nil || u.Scheme != "https" {
+		return connector.Photo{}, nil
+	}
+	p := connector.Photo{Version: u.Path}
+	if p.Version != r.Version {
+		p.Data, err = g.Download(ctx, who.photo)
+	}
+	return p, err
 }
 
 func (g *instagram) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {

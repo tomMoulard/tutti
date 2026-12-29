@@ -148,7 +148,7 @@ func (*Connector) Network() string { return "teams" }
 // Capabilities implements connector.Connector. Graph does not tell who read a
 // message, but it can tell Teams that the owner read a chat.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true}
+	return connector.Capabilities{Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true, Photos: true}
 }
 
 // Typing implements connector.Connector.
@@ -319,6 +319,20 @@ func (c *Connector) Download(ctx context.Context, remote string) ([]byte, error)
 		remote = "/shares/u!" + base64.RawURLEncoding.EncodeToString([]byte(remote)) + "/driveItem/content"
 	}
 	return c.graph.do(ctx, http.MethodGet, remote, "", nil)
+}
+
+// Photo implements connector.Photographer. A login from before this method has no
+// permission for the photos, so it gives none. A group has no photo.
+func (c *Connector) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
+	if r.Address == "" {
+		return connector.Photo{}, nil
+	}
+	data, err := c.graph.do(ctx, http.MethodGet, "/users/"+url.PathEscape(r.Address)+"/photos/240x240/$value", "", nil)
+	var no *refused
+	if errors.As(err, &no) && (no.status == http.StatusNotFound || no.status == http.StatusForbidden) {
+		return connector.Photo{}, nil
+	}
+	return connector.NewPhoto(data, r), err
 }
 
 // chat returns a chat with its people.

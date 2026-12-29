@@ -96,6 +96,12 @@ func (s *server) handle(ctx context.Context, method string, data json.RawMessage
 			return nil, connector.ErrUnsupported
 		}
 		return with(data, func(phone string) (connector.Contact, error) { return f.FindNumber(ctx, phone) })
+	case "photo":
+		f, ok := c.(connector.Photographer)
+		if !ok {
+			return nil, connector.ErrUnsupported
+		}
+		return with(data, func(r connector.PhotoRequest) (connector.Photo, error) { return f.Photo(ctx, r) })
 	case "send":
 		return with(data, func(m connector.Outgoing) (string, error) { return c.Send(ctx, m) })
 	case "react":

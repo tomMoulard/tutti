@@ -77,3 +77,18 @@ func TestPublic(t *testing.T) {
 		}
 	}
 }
+
+func TestFile(t *testing.T) {
+	t.Parallel()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("12345")) }))
+	t.Cleanup(s.Close)
+	if data, err := New(true).File(t.Context(), s.URL, 5); err != nil || string(data) != "12345" {
+		t.Errorf("file = %q, %v", data, err)
+	}
+	if _, err := New(true).File(t.Context(), s.URL, 4); err == nil {
+		t.Error("a large file has no error")
+	}
+	if _, err := New(false).File(t.Context(), s.URL, 5); err == nil {
+		t.Error("a private address has no error")
+	}
+}

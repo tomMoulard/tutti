@@ -206,6 +206,8 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			answer(404, object{})
 		}
+	case parts[0] == "users" && parts[1] != "alice":
+		answer(404, object{})
 	case strings.HasSuffix(path, "/$value"):
 		_, _ = w.Write([]byte("png"))
 	case parts[0] != "chats":
@@ -589,5 +591,35 @@ func TestSendProblems(t *testing.T) {
 	down.Close()
 	if _, err := down.driver().Start(ctx, map[string]string{"client": client}); err == nil {
 		t.Error("a login without Microsoft works")
+	}
+}
+
+func TestPhoto(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := s.connect(t, nil)
+	photo := func(address string) connector.Photo {
+		t.Helper()
+		p, err := c.Photo(t.Context(), connector.PhotoRequest{Address: address})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := photo("alice"); string(p.Data) != "png" || p.Version == "" {
+		t.Errorf("photo = %+v", p)
+	}
+	for _, address := range []string{"bob", ""} {
+		if p := photo(address); p.Data != nil || p.Version != "" {
+			t.Errorf("photo of %q = %+v", address, p)
+		}
+	}
+	s.status = 403 // An old login has no right for the photos.
+	if p := photo("alice"); p.Data != nil {
+		t.Errorf("photo without a right = %+v", p)
+	}
+	s.status = 500
+	if _, err := c.Photo(t.Context(), connector.PhotoRequest{Address: "alice"}); err == nil {
+		t.Error("no error")
 	}
 }

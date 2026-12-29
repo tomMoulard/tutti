@@ -59,6 +59,7 @@ type linkedIn struct {
 	of       map[string]string // The chat of each message.
 	last     map[string]string // The last message of each chat.
 	unread   map[string]bool
+	photos   sync.Map      // The address of the photo of each person. It has its own lock.
 	ready    chan struct{} // Closed when the list of the chats is here.
 	once     sync.Once
 }
@@ -184,6 +185,33 @@ func (l *linkedIn) Download(ctx context.Context, remote string) ([]byte, error) 
 		return nil, fmt.Errorf("LinkedIn does not give the file, maybe because its link is too old: %w", err)
 	}
 	return b.Bytes(), nil
+}
+
+// maxPhoto is more than the size of a photo of LinkedIn.
+const maxPhoto = 2 << 20
+
+// Photo implements connector.Photographer. The end of the address changes with
+// the time, so the start of it is the version.
+func (l *linkedIn) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
+	found, known := l.photos.Load(r.Address)
+	address, _ := found.(string)
+	if !known && r.Address != "" {
+		return connector.Photo{}, errors.New("LinkedIn did not show this person since the start")
+	}
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" || !strings.HasSuffix(u.Host, ".licdn.com") {
+		return connector.Photo{}, nil
+	}
+	p := connector.Photo{Version: u.Path}
+	if p.Version == r.Version {
+		return p, nil
+	}
+	b := limited{left: maxPhoto}
+	if err := l.site.Download(ctx, &b, address); err != nil {
+		return connector.Photo{}, fmt.Errorf("LinkedIn does not give the photo: %w", err)
+	}
+	p.Data = b.Bytes()
+	return p, nil
 }
 
 // limited is a buffer that refuses a file that is too large.
@@ -355,6 +383,11 @@ func (l *linkedIn) contact(p linkedingo.MessagingParticipant) connector.Contact 
 	switch {
 	case t.Member != nil:
 		name = strings.TrimSpace(t.Member.FirstName.Text + " " + t.Member.LastName.Text)
+		photo := ""
+		if v := t.Member.ProfilePicture; v != nil {
+			photo = v.GetLargestArtifactURL()
+		}
+		l.photos.Store(p.EntityURN.ID(), photo)
 	case t.Organization != nil:
 		name = t.Organization.Name.Text
 	case t.Custom != nil:

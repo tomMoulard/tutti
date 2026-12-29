@@ -17,6 +17,7 @@ import (
 	"github.com/slack-go/slack/socketmode"
 
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/webpage"
 )
 
 const (
@@ -25,6 +26,7 @@ const (
 	maxChats   = 40
 	maxHistory = 50
 	history    = 30 * 24 * time.Hour
+	maxPhoto   = 2 << 20
 )
 
 // Connector is one Slack account.
@@ -32,6 +34,9 @@ type Connector struct {
 	api *slack.Client
 	// host is where the files of Slack are.
 	host string
+	// photos loads from the public host of the photos, without the token.
+	photos    *webpage.Reader
+	photoHost string
 
 	mu    sync.Mutex
 	self  string
@@ -42,9 +47,9 @@ type Connector struct {
 var _ connector.Connector = (*Connector)(nil)
 
 func newConnector(api *slack.Client, address string) *Connector {
-	c := &Connector{api: api, host: ".slack.com", users: map[string]connector.Contact{}, chats: map[string]connector.Conversation{}}
+	c := &Connector{api: api, host: ".slack.com", photoHost: ".slack-edge.com", photos: webpage.New(address != ""), users: map[string]connector.Contact{}, chats: map[string]connector.Conversation{}}
 	if u, err := url.Parse(address); err == nil && u.Host != "" {
-		c.host = u.Host
+		c.host, c.photoHost = u.Host, u.Host
 	}
 	return c
 }
@@ -55,7 +60,7 @@ func (*Connector) Network() string { return "slack" }
 // Capabilities implements connector.Connector. An app cannot tell Slack that
 // the person types, and Slack does not tell who read a message.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true}
+	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, Photos: true}
 }
 
 // PlaceCall implements connector.Connector.
@@ -170,6 +175,31 @@ func (c *Connector) Download(ctx context.Context, remote string) ([]byte, error)
 	var b bytes.Buffer
 	err = c.api.GetFileContext(ctx, remote, &b)
 	return b.Bytes(), explain(err)
+}
+
+// Photo implements connector.Photographer. A group has no photo. Slack takes the
+// photo of a person without one from a different company, so Tutti ignores it.
+func (c *Connector) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
+	if r.Address == "" {
+		return connector.Photo{}, nil
+	}
+	person, err := patient(ctx, func() (*slack.User, error) { return c.api.GetUserInfoContext(ctx, r.Address) })
+	var refused slack.SlackErrorResponse
+	if errors.As(err, &refused) {
+		return connector.Photo{}, nil
+	}
+	if err != nil {
+		return connector.Photo{}, err
+	}
+	address := person.Profile.Image192
+	if u, err := url.Parse(address); err != nil || !strings.HasSuffix(u.Host, c.photoHost) {
+		return connector.Photo{}, nil
+	}
+	p := connector.Photo{Version: address}
+	if address != r.Version {
+		p.Data, err = c.photos.File(ctx, address, maxPhoto)
+	}
+	return p, err
 }
 
 // Run implements connector.Connector.

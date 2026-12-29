@@ -770,3 +770,43 @@ func TestClient(t *testing.T) {
 		t.Error("an upload with old keys works")
 	}
 }
+
+func TestPhoto(t *testing.T) {
+	t.Parallel()
+	g, s := ready(nil)
+	const address = "https://cdn.example/alice.jpg?time=1"
+	s.files[address] = []byte("jpeg")
+	photo := func(r connector.PhotoRequest) connector.Photo {
+		t.Helper()
+		p, err := g.Photo(t.Context(), r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	who := connector.PhotoRequest{Address: strconv.Itoa(alice)}
+	if p := photo(who); p.Version != "" {
+		t.Errorf("no photo = %+v", p)
+	}
+	with := user(alice, "Alice")
+	with.ProfilePicURL = address
+	g.mu.Lock()
+	g.meet(with)
+	g.mu.Unlock()
+	p := photo(who)
+	if string(p.Data) != "jpeg" || p.Version != "/alice.jpg" {
+		t.Errorf("photo = %+v", p)
+	}
+	if again := photo(connector.PhotoRequest{Address: who.Address, Version: p.Version}); again.Data != nil || again.Version != p.Version {
+		t.Errorf("the same photo = %+v", again)
+	}
+	if p := photo(connector.PhotoRequest{ConversationID: "300"}); p.Version != "" {
+		t.Errorf("photo of a group = %+v", p)
+	}
+	delete(s.files, address)
+	for _, r := range []connector.PhotoRequest{who, {Address: "999"}, {Address: "x"}} {
+		if _, err := g.Photo(t.Context(), r); err == nil {
+			t.Errorf("%+v gives no error", r)
+		}
+	}
+}

@@ -39,6 +39,7 @@ type server struct {
 	secret  bool     // Slack does not tell where a file is.
 	wait    string   // The seconds of "too many requests".
 	queue   []object // The events before the app listens.
+	photo   string   // The address of the photo of each person.
 }
 
 func start(t *testing.T) *server {
@@ -174,7 +175,7 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 		if form("user") == "GHOST" {
 			return "user_not_found"
 		}
-		out["user"] = object{"id": form("user"), "profile": object{"display_name": "Alice", "email": "alice@example.com", "phone": "+33600000002"}}
+		out["user"] = object{"id": form("user"), "profile": object{"display_name": "Alice", "email": "alice@example.com", "phone": "+33600000002", "image_192": s.photo}}
 	case "users.conversations":
 		out["channels"] = []object{{"id": "D-ALICE", "is_im": true}, {"id": "D-BOB", "is_im": true}}
 	case "conversations.history":
@@ -227,7 +228,45 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 
 func TestContract(t *testing.T) {
 	t.Parallel()
-	contracttest.Run(t, start(t).connect(t), "ALICE")
+	s := start(t)
+	s.photo = s.URL + "/files/alice"
+	contracttest.Run(t, s.connect(t), "ALICE")
+}
+
+func TestPhoto(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	s.photo = s.URL + "/files/alice"
+	c := s.connect(t).(connector.Photographer)
+	photo := func(address string) connector.Photo {
+		t.Helper()
+		p, err := c.Photo(t.Context(), connector.PhotoRequest{Address: address})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := photo("ALICE"); string(p.Data) != "data" || p.Version != s.photo {
+		t.Errorf("photo = %+v", p)
+	}
+	if p := photo("GHOST"); p.Data != nil {
+		t.Errorf("photo of nobody = %+v", p)
+	}
+	if p := photo(""); p.Data != nil {
+		t.Errorf("photo of a group = %+v", p)
+	}
+	s.photo = "https://photos.example/alice.png"
+	if p := photo("ALICE"); p.Data != nil || p.Version != "" {
+		t.Errorf("photo of a different company = %+v", p)
+	}
+	s.mu.Lock()
+	s.wait, s.busy = "60", true
+	s.mu.Unlock()
+	ctx, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer stop()
+	if _, err := c.Photo(ctx, connector.PhotoRequest{Address: "ALICE"}); err == nil {
+		t.Error("no error without an answer")
+	}
 }
 
 // listen runs a connector and returns its events.

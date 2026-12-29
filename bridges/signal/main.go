@@ -127,7 +127,7 @@ func (d *driver) Open(data json.RawMessage, _ func(json.RawMessage) error) (conn
 		return nil, err
 	}
 	return newConnector(l.Account, s, func(ctx context.Context, receive func([]byte) error) (cli, error) {
-		p, err := launch(ctx, d.program, receive, "--config", keys, "-a", l.Account, "jsonRpc", "--ignore-stories", "--ignore-avatars")
+		p, err := launch(ctx, d.program, receive, "--config", keys, "-a", l.Account, "jsonRpc", "--ignore-stories")
 		if err != nil {
 			return nil, err
 		}

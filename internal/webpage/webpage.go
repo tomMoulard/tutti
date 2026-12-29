@@ -130,6 +130,15 @@ func (r *Reader) get(ctx context.Context, address string, limit int64) (body []b
 	return body, res.Header.Get("Content-Type"), res.Request.URL, err
 }
 
+// File loads a file. A file that is larger than limit is an error.
+func (r *Reader) File(ctx context.Context, address string, limit int64) ([]byte, error) {
+	data, _, _, err := r.get(ctx, address, limit+1)
+	if err == nil && int64(len(data)) > limit {
+		return nil, errors.New("the file is too large")
+	}
+	return data, err
+}
+
 // Read loads one page. A page without a title is an error.
 func (r *Reader) Read(ctx context.Context, address string) (Page, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)

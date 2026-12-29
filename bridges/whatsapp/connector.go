@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +48,7 @@ type phone interface {
 	own() (number, hidden types.JID)
 	numberOf(ctx context.Context, hidden types.JID) types.JID
 	nameOf(ctx context.Context, jid types.JID) string
+	GetProfilePictureInfo(ctx context.Context, jid types.JID, p *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error)
 }
 
 type client struct{ *whatsmeow.Client }
@@ -67,6 +70,8 @@ func (c client) nameOf(ctx context.Context, jid types.JID) string {
 type whatsApp struct {
 	phone   phone
 	history *history
+	// photos is the start of the address of each photo.
+	photos string
 
 	mu     sync.Mutex
 	groups map[types.JID]connector.Conversation
@@ -79,7 +84,7 @@ var _ connector.Finder = (*whatsApp)(nil)
 var _ connector.Connector = (*whatsApp)(nil)
 
 func newConnector(p phone, h *history) *whatsApp {
-	return &whatsApp{phone: p, history: h, groups: map[types.JID]connector.Conversation{}, members: map[types.JID]map[string]types.JID{}}
+	return &whatsApp{phone: p, history: h, photos: "https://", groups: map[types.JID]connector.Conversation{}, members: map[types.JID]map[string]types.JID{}}
 }
 
 func (*whatsApp) Network() string { return "whatsapp" }
@@ -358,6 +363,46 @@ func (w *whatsApp) Download(ctx context.Context, remote string) ([]byte, error) 
 		return nil, err
 	}
 	return w.phone.DownloadAny(ctx, &m)
+}
+
+// maxPhoto is more than the size of a photo of WhatsApp.
+const maxPhoto = 2 << 20
+
+// Photo implements connector.Photographer. WhatsApp does not tell the person.
+func (w *whatsApp) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
+	var none connector.Photo
+	jid := types.NewJID(strings.TrimPrefix(r.Address, "+"), types.DefaultUserServer)
+	if id := cmp.Or(r.ConversationID, r.Address); strings.Contains(id, "@") {
+		var err error
+		if jid, err = types.ParseJID(id); err != nil {
+			return none, err
+		}
+	}
+	info, err := w.phone.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{ExistingID: r.Version})
+	switch {
+	case errors.Is(err, whatsmeow.ErrProfilePictureNotSet), errors.Is(err, whatsmeow.ErrProfilePictureUnauthorized):
+		return none, nil
+	case err != nil:
+		return none, err
+	case info == nil || info.ID == r.Version:
+		return connector.Photo{Version: r.Version}, nil
+	case !strings.HasPrefix(info.URL, w.photos):
+		return none, errors.New("this photo has no safe address")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.URL, nil)
+	if err != nil {
+		return none, err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return none, errors.New("the photo does not arrive") // The error has the address.
+	}
+	defer res.Body.Close() //nolint:errcheck // Nothing is left to read.
+	if res.StatusCode != http.StatusOK {
+		return none, fmt.Errorf("the photo does not arrive: %s", res.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxPhoto))
+	return connector.Photo{Data: data, Version: info.ID}, err
 }
 
 func (w *whatsApp) Run(ctx context.Context, sink connector.Sink) error {

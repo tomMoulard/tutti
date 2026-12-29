@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -486,5 +487,48 @@ func TestStartProblems(t *testing.T) {
 		return normal(in), nil
 	}, 0); err == nil {
 		t.Error("an account without a person works")
+	}
+}
+
+func TestPhoto(t *testing.T) {
+	var place *tg.InputPeerPhotoFileLocation
+	c := known(func(in bin.Encoder) (bin.Encoder, error) {
+		if r, ok := in.(*tg.UploadGetFileRequest); ok {
+			place, _ = r.Location.(*tg.InputPeerPhotoFileLocation)
+			return &tg.UploadFile{Type: &tg.StorageFileJpeg{}, Bytes: []byte("picture")[min(7, int(r.Offset)):]}, nil
+		}
+		return nil, nil
+	})
+	c.users[alice].Photo = &tg.UserProfilePhoto{PhotoID: 41}
+	c.chats[climbing].Photo = &tg.ChatPhoto{PhotoID: 42}
+	c.channels[office].Photo = &tg.ChatPhoto{PhotoID: 43}
+	for want, r := range map[string]connector.PhotoRequest{
+		"41": {Address: strconv.Itoa(alice)}, "42": {ConversationID: "chat:77"}, "43": {ConversationID: "channel:88"},
+		"": {Address: strconv.Itoa(bob)},
+	} {
+		place = nil
+		p, err := c.Photo(t.Context(), r)
+		if err != nil || p.Version != want || (len(p.Data) > 0) != (want != "") {
+			t.Errorf("%+v: %+v, %v", r, p, err)
+		}
+		if want != "" && (place == nil || !place.Big || strconv.FormatInt(place.PhotoID, 10) != want) {
+			t.Errorf("%+v: place = %+v", r, place)
+		}
+		r.Version = want
+		if p, err := c.Photo(t.Context(), r); err != nil || p.Version != want || p.Data != nil {
+			t.Errorf("%+v again: %+v, %v", r, p, err)
+		}
+	}
+	if p, err := c.Photo(t.Context(), connector.PhotoRequest{ConversationID: "chat:1"}); err != nil || p.Version != "" {
+		t.Errorf("a group that is not known: %+v, %v", p, err)
+	}
+	if _, err := c.Photo(t.Context(), connector.PhotoRequest{Address: "12345"}); err == nil {
+		t.Error("no error for a person that is not known")
+	}
+	c.api = nil
+	ctx, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer stop()
+	if _, err := c.Photo(ctx, connector.PhotoRequest{Address: strconv.Itoa(alice)}); err == nil {
+		t.Error("no error without a connection")
 	}
 }
