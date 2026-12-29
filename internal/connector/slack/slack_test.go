@@ -214,6 +214,17 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 		if s.secret {
 			out["file"] = object{"id": form("file")}
 		}
+	case "chat.update", "chat.delete":
+		if form("ts") == "gone" {
+			return "message_not_found"
+		}
+		e := object{"type": "message", "channel": form("channel"), "ts": s.ts(), "event_ts": s.ts()}
+		if name == "chat.update" {
+			e["subtype"], e["message"] = "message_changed", object{"type": "message", "user": "ME", "text": form("text"), "ts": form("ts"), "edited": object{"user": "ME", "ts": s.ts()}}
+		} else {
+			e["subtype"], e["deleted_ts"] = "message_deleted", form("ts")
+		}
+		s.emit(e)
 	case "reactions.add", "reactions.remove":
 		if form("name") == "eyes" {
 			return "already_reacted"
@@ -371,6 +382,7 @@ func TestSendProblems(t *testing.T) {
 	t.Parallel()
 	s := start(t)
 	c := s.connect(t)
+	editor := c.(connector.Editor)
 	ctx := t.Context()
 	if g, err := c.CreateGroup(ctx, "Trip", []string{"ALICE", "BOB"}); g != "G1" || err != nil {
 		t.Errorf("group = %q, %v", g, err)
@@ -380,6 +392,12 @@ func TestSendProblems(t *testing.T) {
 	}
 	if err := c.React(ctx, connector.Reaction{ConversationID: "C1", ExternalID: "1.0", Emoji: "👍", Remove: true}); err != nil {
 		t.Error(err)
+	}
+	if err := editor.Delete(ctx, "C1", "gone"); err != nil {
+		t.Errorf("a message that is not there = %v", err)
+	}
+	if err := editor.Edit(ctx, connector.Edit{ConversationID: "C1", ExternalID: "gone", Body: "x"}); err == nil {
+		t.Error("a message that is not there has a new text")
 	}
 	if _, err := c.Send(ctx, connector.Outgoing{ConversationID: "C1", Files: make([]connector.File, 2)}); err == nil {
 		t.Error("two files left")
@@ -411,6 +429,9 @@ func TestSendProblems(t *testing.T) {
 	}
 	if _, err := c.OpenDirect(ctx, "ALICE"); err == nil {
 		t.Error("no error")
+	}
+	if err := editor.Delete(ctx, "C1", "1.0"); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("error = %v", err)
 	}
 }
 

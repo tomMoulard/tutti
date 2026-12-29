@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -176,6 +177,20 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/me":
 		answer(200, object{"id": "me", "displayName": "Tom", "userPrincipalName": "tom@acme.example"})
+	case r.Method == http.MethodPatch, strings.HasSuffix(path, "/softDelete"):
+		parts = parts[slices.Index(parts, "chats"):]
+		for _, m := range s.messages[parts[1]] {
+			if m["id"] != parts[3] {
+				continue
+			}
+			m["lastModifiedDateTime"] = s.now()
+			if r.Method == http.MethodPatch {
+				m["body"], m["mentions"], m["lastEditedDateTime"] = in.Body, in.Mentions, s.now()
+			} else {
+				m["deletedDateTime"] = s.now()
+			}
+		}
+		w.WriteHeader(204)
 	case path == "/me/chats":
 		var list []object
 		for id, all := range s.messages {
@@ -481,7 +496,7 @@ func TestMentions(t *testing.T) {
 	if html := writeText(out.Body, out.Mentions); html != `a &amp; <at id="0">Al</at><br><at id="1">everyone</at>` {
 		t.Errorf("html = %s", html)
 	}
-	data, _ := json.Marshal(writeMentions(out))
+	data, _ := json.Marshal(writeMentions(out.ConversationID, out.Body, out.Mentions))
 	want := `[{"id":0,"mentionText":"Al","mentioned":{"user":{"id":"alice","displayName":"Al","userIdentityType":"aadUser"}}},` +
 		`{"id":1,"mentionText":"everyone","mentioned":{"conversation":{"id":"c","displayName":"everyone","conversationIdentityType":"chat"}}}]`
 	if string(data) != want {
@@ -552,6 +567,16 @@ func TestSendProblems(t *testing.T) {
 		}
 	}
 	s := start(t)
+	id := s.say(direct, "me", "x", object{})
+	m := s.messages[direct][0]
+	if err := s.connect(t, nil).Edit(ctx, connector.Edit{ConversationID: direct, ExternalID: id, Body: "@Al", Mentions: []connector.Mention{{Part: core.Part{Length: 3}, Address: "alice"}}}); err != nil || len(m["mentions"].([]object)) != 1 {
+		t.Errorf("edit = %v, %v", m, err)
+	}
+	s.status = 500
+	if err := s.connect(t, nil).Delete(ctx, direct, id); err == nil {
+		t.Error("a deletion without Teams works")
+	}
+	s = start(t)
 	s.busy, s.wait = true, "60"
 	c := s.connect(t, nil)
 	short, stop := context.WithTimeout(ctx, 100*time.Millisecond)

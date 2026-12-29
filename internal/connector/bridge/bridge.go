@@ -226,11 +226,27 @@ func (r *remote) React(ctx context.Context, x connector.Reaction) error {
 	return r.call(ctx, "react", x, nil)
 }
 
+// Edit implements connector.Editor.
+func (r *remote) Edit(ctx context.Context, e connector.Edit) error {
+	if r.driver.Capabilities.EditFor == 0 {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "edit", e, nil)
+}
+
+// Delete implements connector.Editor.
+func (r *remote) Delete(ctx context.Context, conversationID, externalID string) error {
+	if r.driver.Capabilities.DeleteFor == 0 {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "delete", messageParams{conversationID, externalID}, nil)
+}
+
 func (r *remote) MarkRead(ctx context.Context, conversationID, externalID string) error {
 	if !r.driver.Capabilities.Receipts {
 		return connector.ErrUnsupported
 	}
-	return r.call(ctx, "read", readParams{conversationID, externalID}, nil)
+	return r.call(ctx, "read", messageParams{conversationID, externalID}, nil)
 }
 
 func (r *remote) Typing(ctx context.Context, conversationID string) error {

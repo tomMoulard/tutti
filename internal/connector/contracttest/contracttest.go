@@ -138,6 +138,8 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		}
 	}
 
+	checkEditor(ctx, t, c, conv, echo.ExternalID, next)
+
 	if err := c.MarkRead(ctx, conv, echo.ExternalID); errors.Is(err, connector.ErrUnsupported) == c.Capabilities().Receipts {
 		t.Errorf("MarkRead = %v, but Receipts is %v", err, c.Capabilities().Receipts)
 	}
@@ -198,6 +200,54 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		}
 		if e, ok := next(t).(connector.CallChanged); !ok || e.CallID != "call-1" || e.State != want {
 			t.Errorf("call event = %+v, want %s", e, want)
+		}
+	}
+}
+
+// checkEditor changes a message, then deletes it.
+func checkEditor(ctx context.Context, t *testing.T, c connector.Connector, conv, id string, next func(*testing.T) connector.Event) {
+	t.Helper()
+	caps := c.Capabilities()
+	editor, ok := c.(connector.Editor)
+	if !ok {
+		if caps.EditFor > 0 || caps.DeleteFor > 0 {
+			t.Error("the connector has no Edit and no Delete")
+		}
+		return
+	}
+	// A network can give the message again with its new text.
+	change := func() connector.Event {
+		for {
+			e := next(t)
+			if again, ok := e.(connector.MessageReceived); !ok || again.ExternalID != id {
+				return e
+			}
+		}
+	}
+	err := editor.Edit(ctx, connector.Edit{ConversationID: conv, ExternalID: id, Body: "changed"})
+	switch {
+	case caps.EditFor == 0:
+		if !errors.Is(err, connector.ErrUnsupported) {
+			t.Errorf("Edit error = %v, want ErrUnsupported", err)
+		}
+	case err != nil:
+		t.Errorf("Edit = %v", err)
+	default:
+		if e, ok := change().(connector.MessageEdited); !ok || e.ConversationID != conv || e.ExternalID != id || e.Body != "changed" {
+			t.Errorf("edit = %+v", e)
+		}
+	}
+	err = editor.Delete(ctx, conv, id)
+	switch {
+	case caps.DeleteFor == 0:
+		if !errors.Is(err, connector.ErrUnsupported) {
+			t.Errorf("Delete error = %v, want ErrUnsupported", err)
+		}
+	case err != nil:
+		t.Errorf("Delete = %v", err)
+	default:
+		if e, ok := change().(connector.MessageDeleted); !ok || e.ConversationID != conv || e.ExternalID != id {
+			t.Errorf("deletion = %+v", e)
 		}
 	}
 }

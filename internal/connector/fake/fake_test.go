@@ -92,7 +92,7 @@ func TestSimulation(t *testing.T) {
 
 	n.SetBehavior("offline", 0)
 	_, errSend := n.Send(ctx, connector.Outgoing{ConversationID: group, Body: "x"})
-	for _, err := range []error{errSend, n.React(ctx, connector.Reaction{}), n.PlaceCall(ctx, "1", group)} {
+	for _, err := range []error{errSend, n.React(ctx, connector.Reaction{}), n.PlaceCall(ctx, "1", group), n.Edit(ctx, connector.Edit{}), n.Delete(ctx, group, "")} {
 		if err == nil || err.Error() != "offline" {
 			t.Errorf("offline = %v", err)
 		}

@@ -89,6 +89,15 @@ func (s *store) original(ctx context.Context, id string) string {
 	return first
 }
 
+// latest returns the ID of the last edit of a message, or its own ID.
+func (s *store) latest(ctx context.Context, id string) string {
+	last := id
+	if s.db.QueryRowContext(ctx, `SELECT id FROM edit WHERE original = ? ORDER BY length(id) DESC, id DESC LIMIT 1`, id).Scan(&last) != nil {
+		return id
+	}
+	return last
+}
+
 // unseen returns the times of the messages of other people up to a time, by
 // author.
 func (s *store) unseen(ctx context.Context, chat string, until time.Time) (map[string][]int64, error) {

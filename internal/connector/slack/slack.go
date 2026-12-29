@@ -60,7 +60,7 @@ func (*Connector) Network() string { return "slack" }
 // Capabilities implements connector.Connector. An app cannot tell Slack that
 // the person types, and Slack does not tell who read a message.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, Photos: true}
+	return connector.Capabilities{Photos: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
 }
 
 // PlaceCall implements connector.Connector.
@@ -160,6 +160,22 @@ func (c *Connector) React(ctx context.Context, r connector.Reaction) error {
 	err := change(ctx, nameOf(r.Emoji), slack.NewRefToMessage(r.ConversationID, r.ExternalID))
 	var known slack.SlackErrorResponse
 	if errors.As(err, &known) && known.Err == same {
+		return nil
+	}
+	return explain(err)
+}
+
+// Edit implements connector.Editor.
+func (c *Connector) Edit(ctx context.Context, e connector.Edit) error {
+	_, _, _, err := c.api.UpdateMessageContext(ctx, e.ConversationID, e.ExternalID, slack.MsgOptionText(writeText(e.Body, e.Mentions), false))
+	return explain(err)
+}
+
+// Delete implements connector.Editor.
+func (c *Connector) Delete(ctx context.Context, conversationID, externalID string) error {
+	_, _, err := c.api.DeleteMessageContext(ctx, conversationID, externalID)
+	var known slack.SlackErrorResponse
+	if errors.As(err, &known) && known.Err == "message_not_found" {
 		return nil
 	}
 	return explain(err)

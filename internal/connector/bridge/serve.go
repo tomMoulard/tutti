@@ -13,8 +13,8 @@ import (
 
 // The parameters of the calls that have more than one value.
 type (
-	readParams  struct{ ConversationID, ExternalID string }
-	groupParams struct {
+	messageParams struct{ ConversationID, ExternalID string }
+	groupParams   struct {
 		Title     string
 		Addresses []string
 	}
@@ -106,8 +106,17 @@ func (s *server) handle(ctx context.Context, method string, data json.RawMessage
 		return with(data, func(m connector.Outgoing) (string, error) { return c.Send(ctx, m) })
 	case "react":
 		return with(data, only(func(r connector.Reaction) error { return c.React(ctx, r) }))
+	case "edit", "delete":
+		editor, ok := c.(connector.Editor)
+		switch {
+		case !ok:
+			return nil, connector.ErrUnsupported
+		case method == "edit":
+			return with(data, only(func(e connector.Edit) error { return editor.Edit(ctx, e) }))
+		}
+		return with(data, only(func(p messageParams) error { return editor.Delete(ctx, p.ConversationID, p.ExternalID) }))
 	case "read":
-		return with(data, only(func(p readParams) error { return c.MarkRead(ctx, p.ConversationID, p.ExternalID) }))
+		return with(data, only(func(p messageParams) error { return c.MarkRead(ctx, p.ConversationID, p.ExternalID) }))
 	case "typing":
 		return with(data, only(func(id string) error { return c.Typing(ctx, id) }))
 	case "download":

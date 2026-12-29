@@ -70,6 +70,14 @@ func (s *server) add(m *tg.Message) int {
 	return m.ID
 }
 
+// step counts a change of the messages.
+func (s *server) step() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pts++
+	return s.pts
+}
+
 func (s *server) push(u ...tg.UpdateClass) {
 	s.mu.Lock()
 	h := s.handler
@@ -170,6 +178,16 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		list.SetRecentReactions(recent)
 		s.push(&tg.UpdateMessageReactions{Peer: peerOf(r.Peer), MsgID: r.MsgID, Reactions: list})
 		return &tg.Updates{}, nil
+	case *tg.MessagesEditMessageRequest:
+		m := &tg.Message{Out: true, ID: r.ID, PeerID: peerOf(r.Peer), Message: r.Message, EditDate: int(time.Now().Unix())}
+		named(m, r.Entities)
+		s.push(&tg.UpdateEditMessage{Message: m, Pts: s.step(), PtsCount: 1})
+		return &tg.Updates{}, nil
+	case *tg.MessagesDeleteMessagesRequest:
+		s.push(&tg.UpdateDeleteMessages{Messages: r.ID, Pts: s.step(), PtsCount: 1})
+		return &tg.MessagesAffectedMessages{Pts: s.pts}, nil
+	case *tg.ChannelsDeleteMessagesRequest:
+		return &tg.MessagesAffectedMessages{Pts: s.pts}, nil
 	case *tg.MessagesReadHistoryRequest:
 		return &tg.MessagesAffectedMessages{Pts: s.pts}, nil
 	case *tg.MessagesSetTypingRequest:

@@ -39,6 +39,8 @@ type site interface {
 	GetConversationsBySyncToken(ctx context.Context) (*linkedingo.CollectionResponse[linkedingo.ConversationSyncMetadata, linkedingo.Conversation], error)
 	GetMessagesBefore(ctx context.Context, chat linkedingo.URN, before time.Time, count int) (*linkedingo.CollectionResponse[linkedingo.MessageMetadata, linkedingo.Message], error)
 	SendMessage(ctx context.Context, chat linkedingo.URN, body linkedingo.SendMessageBody, content []linkedingo.SendRenderContent, id string, state linkedingo.ConversationState) (*linkedingo.MessageSentResponse, error)
+	EditMessage(ctx context.Context, message linkedingo.URN, body linkedingo.SendMessageBody) error
+	RecallMessage(ctx context.Context, message linkedingo.URN) error
 	SendReaction(ctx context.Context, message linkedingo.URN, emoji string) error
 	RemoveReaction(ctx context.Context, message linkedingo.URN, emoji string) error
 	MarkConversationRead(ctx context.Context, chats ...linkedingo.URN) (*linkedingo.MarkThreadReadResponse, error)
@@ -162,6 +164,16 @@ func (l *linkedIn) React(ctx context.Context, r connector.Reaction) error {
 		return l.site.RemoveReaction(ctx, linkedingo.NewURN(r.ExternalID), r.Emoji)
 	}
 	return l.site.SendReaction(ctx, linkedingo.NewURN(r.ExternalID), r.Emoji)
+}
+
+// Edit implements connector.Editor.
+func (l *linkedIn) Edit(ctx context.Context, e connector.Edit) error {
+	return l.site.EditMessage(ctx, linkedingo.NewURN(e.ExternalID), linkedingo.SendMessageBody{Text: e.Body})
+}
+
+// Delete implements connector.Editor.
+func (l *linkedIn) Delete(ctx context.Context, _, externalID string) error {
+	return l.site.RecallMessage(ctx, linkedingo.NewURN(externalID))
 }
 
 func (l *linkedIn) MarkRead(ctx context.Context, conversationID, _ string) error {

@@ -449,6 +449,26 @@ func TestSending(t *testing.T) {
 	if p := f.params("sendReaction"); p["remove"] != true || p["targetAuthor"] != alice || p["targetTimestamp"] != 1000.0 || fmt.Sprint(p["recipient"]) != "["+alice+"]" {
 		t.Errorf("reaction = %v", p)
 	}
+	// The second change names the first one, and the event has the first ID.
+	_, first, _ := parseID(id)
+	for i, want := range []float64{float64(first), 0} {
+		change := connector.Edit{ConversationID: group, ExternalID: id, Body: "@Al new", Mentions: []connector.Mention{{Part: core.Part{Length: 3}, Address: "+33600000001"}}}
+		if i > 0 {
+			want = f.params("send")["timestamp"].(float64)
+		}
+		if err := s.Edit(ctx, change); err != nil {
+			t.Fatal(err)
+		}
+		if p := f.params("send"); p["editTimestamp"] != want || p["message"] != "@Al new" || fmt.Sprint(p["mention"]) != "[0:3:+33600000001]" {
+			t.Errorf("edit %d = %v, want the time %v", i, p, want)
+		}
+	}
+	if err := s.Delete(ctx, group, id); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.params("remoteDelete"); p["targetTimestamp"] != float64(first) || fmt.Sprint(p["groupId"]) != "[R3JvdXA=]" {
+		t.Errorf("deletion = %v", p)
+	}
 	if _, err := s.CreateGroup(ctx, strings.Repeat("é", 40), []string{carol, "+33600000001"}); err != nil {
 		t.Fatal(err)
 	}
@@ -480,6 +500,8 @@ func TestProblems(t *testing.T) {
 	for name, err := range map[string]error{
 		"a wrong question": second(s.Send(ctx, connector.Outgoing{ConversationID: alice, ReplyTo: "none"})),
 		"a wrong message":  s.React(ctx, connector.Reaction{ConversationID: alice, ExternalID: "1000"}),
+		"a wrong edit":     s.Edit(ctx, connector.Edit{ConversationID: alice, ExternalID: "x"}),
+		"a wrong deletion": s.Delete(ctx, alice, "x"),
 		"a wrong receipt":  s.MarkRead(ctx, alice, "x/y"),
 		"no Signal":        second(s.OpenDirect(ctx, "+1")),
 		"no number":        second(s.FindNumber(ctx, "+1")),
@@ -491,12 +513,14 @@ func TestProblems(t *testing.T) {
 		}
 	}
 	boom := errors.New("boom")
-	for _, method := range []string{"send", "sendReaction", "sendReceipt", "getUserStatus", "listDevices"} {
+	for _, method := range []string{"send", "remoteDelete", "sendReaction", "sendReceipt", "getUserStatus", "listDevices"} {
 		f.fail[method] = boom
 	}
 	for name, err := range map[string]error{
 		"send":    second(s.Send(ctx, connector.Outgoing{ConversationID: alice, Body: "x"})),
 		"react":   s.React(ctx, connector.Reaction{ConversationID: alice, ExternalID: "1000/" + alice}),
+		"edit":    s.Edit(ctx, connector.Edit{ConversationID: alice, ExternalID: "1/" + me}),
+		"delete":  s.Delete(ctx, alice, "1/"+me),
 		"receipt": s.MarkRead(ctx, alice, "1000/"+alice),
 		"direct":  second(s.OpenDirect(ctx, "+1")),
 		"run":     s.Run(ctx, nil),
@@ -529,6 +553,10 @@ func TestProblems(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s works", name)
 		}
+	}
+	delete(f.fail, "send")
+	if err := s.Edit(ctx, connector.Edit{ConversationID: alice, ExternalID: "1/" + me}); err == nil {
+		t.Error("an edit without the database works")
 	}
 	delete(f.fail, "listDevices")
 	if err := s.Run(ctx, func(context.Context, connector.Event) error { return nil }); err == nil {

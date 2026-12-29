@@ -319,6 +319,32 @@ func (g *instagram) React(ctx context.Context, r connector.Reaction) error {
 	return explain(err)
 }
 
+// Edit implements connector.Editor. The names in the new text are plain text,
+// because Instagram takes no mention there.
+func (g *instagram) Edit(ctx context.Context, e connector.Edit) error {
+	if len([]rune(e.Body)) > maxText {
+		return fmt.Errorf("a message on Instagram has %d characters at most", maxText)
+	}
+	c, err := g.existing(ctx, e.ConversationID)
+	if err != nil {
+		return err
+	}
+	_, err = g.site.EditMessage(ctx, &slidetypes.EditMessageRequest{
+		ThreadID: c.short, TargetMessageID: e.ExternalID, Body: slidetypes.SensitiveString{Value: e.Body}, OfflineThreadingID: newID(),
+	})
+	return explain(err)
+}
+
+// Delete implements connector.Editor.
+func (g *instagram) Delete(ctx context.Context, conversationID, externalID string) error {
+	c, err := g.existing(ctx, conversationID)
+	if err != nil {
+		return err
+	}
+	_, err = g.site.UnsendMessage(ctx, &slidetypes.UnsendMessageRequest{MessageID: externalID, SendData: slidetypes.SendData{ThreadID: c.long}})
+	return explain(err)
+}
+
 func (g *instagram) MarkRead(ctx context.Context, conversationID, externalID string) error {
 	c, err := g.existing(ctx, conversationID)
 	if err != nil {

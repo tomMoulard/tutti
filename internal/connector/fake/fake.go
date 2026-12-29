@@ -39,7 +39,8 @@ type Sent struct {
 type Log struct {
 	mu   sync.Mutex
 	sent []Sent
-	// signals holds the receipts and the typing signals.
+	// signals holds the receipts, the typing signals, and the changes of the
+	// messages.
 	signals []string
 }
 
@@ -49,7 +50,8 @@ func (l *Log) signal(network, kind, conversationID string) {
 	l.signals = append(l.signals, network+" "+kind+" "+conversationID)
 }
 
-// Signals returns the receipts and the typing signals that left.
+// Signals returns the receipts, the typing signals, and the changes of the
+// messages that left.
 func (l *Log) Signals() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -94,7 +96,10 @@ type Network struct {
 	photos   map[string]connector.Photo
 }
 
-var _ connector.Connector = (*Network)(nil)
+var (
+	_ connector.Connector = (*Network)(nil)
+	_ connector.Editor    = (*Network)(nil)
+)
 
 // New creates a network. All networks that share a log appear in one order.
 func New(id string, caps connector.Capabilities, log *Log, answerAfter time.Duration) *Network {
@@ -121,17 +126,17 @@ func (n *Network) Second(address string) *Network {
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Photos: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true},
-		"signal":   {Photos: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true},
+		"whatsapp": {Photos: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
+		"signal":   {Photos: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour},
 		"sms":      {Photos: true, Calls: true, Numbers: true},
-		"telegram": {Photos: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true},
+		"telegram": {Photos: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always},
 		"email":    {Files: true, Replies: true, Threads: true},
-		"slack":    {Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true},
-		"teams":    {Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true},
+		"slack":    {Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
+		"teams":    {Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
 		"imessage": {Files: true, OneFile: true, NoCaption: true, Numbers: true},
-		"linkedin": {Photos: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
+		"linkedin": {Photos: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
 		"instagram": {
-			Photos: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true,
+			Photos: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
 		},
 	}
 	var out []*Network
@@ -307,15 +312,47 @@ func (n *Network) React(_ context.Context, r connector.Reaction) error {
 	if !n.caps.Reactions {
 		return connector.ErrUnsupported
 	}
-	n.mu.Lock()
-	sendErr := n.sendErr
-	n.mu.Unlock()
-	if sendErr != "" {
-		return errors.New(sendErr)
+	if err := n.problem(); err != nil {
+		return err
 	}
 	n.events <- connector.ReactionChanged{
 		ConversationID: r.ConversationID, ExternalID: r.ExternalID, Emoji: r.Emoji, Removed: r.Remove, At: time.Now(),
 	}
+	return nil
+}
+
+func (n *Network) problem() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.sendErr != "" {
+		return errors.New(n.sendErr)
+	}
+	return nil
+}
+
+// Edit implements connector.Editor.
+func (n *Network) Edit(_ context.Context, e connector.Edit) error {
+	if n.caps.EditFor == 0 {
+		return connector.ErrUnsupported
+	}
+	if err := n.problem(); err != nil {
+		return err
+	}
+	n.log.signal(n.name, "edit", e.ConversationID+" "+e.Body)
+	n.events <- connector.MessageEdited{ConversationID: e.ConversationID, ExternalID: e.ExternalID, Body: e.Body, Mentions: e.Mentions, At: time.Now()}
+	return nil
+}
+
+// Delete implements connector.Editor.
+func (n *Network) Delete(_ context.Context, conversationID, externalID string) error {
+	if n.caps.DeleteFor == 0 {
+		return connector.ErrUnsupported
+	}
+	if err := n.problem(); err != nil {
+		return err
+	}
+	n.log.signal(n.name, "delete", conversationID)
+	n.events <- connector.MessageDeleted{ConversationID: conversationID, ExternalID: externalID, At: time.Now()}
 	return nil
 }
 

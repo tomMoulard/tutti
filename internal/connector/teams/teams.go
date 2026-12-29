@@ -148,7 +148,7 @@ func (*Connector) Network() string { return "teams" }
 // Capabilities implements connector.Connector. Graph does not tell who read a
 // message, but it can tell Teams that the owner read a chat.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true, Photos: true}
+	return connector.Capabilities{Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
 }
 
 // Typing implements connector.Connector.
@@ -233,7 +233,7 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 		in["attachments"] = files
 	}
 	if len(m.Mentions) > 0 {
-		in["mentions"] = writeMentions(m)
+		in["mentions"] = writeMentions(m.ConversationID, m.Body, m.Mentions)
 	}
 	target := chatPath(m.ConversationID) + "/messages"
 	if m.ReplyTo != "" {
@@ -290,6 +290,24 @@ func (c *Connector) upload(ctx context.Context, chatID string, f connector.File)
 		}, nil)
 	}
 	return attachment{ID: id, ContentType: "reference", ContentURL: item.WebURL, Name: item.Name}, err
+}
+
+// Edit implements connector.Editor.
+func (c *Connector) Edit(ctx context.Context, e connector.Edit) error {
+	in := map[string]any{"body": body{"html", writeText(e.Body, e.Mentions)}}
+	if len(e.Mentions) > 0 {
+		in["mentions"] = writeMentions(e.ConversationID, e.Body, e.Mentions)
+	}
+	return c.graph.call(ctx, http.MethodPatch, messagePath(e.ConversationID, e.ExternalID), in, nil)
+}
+
+// Delete implements connector.Editor.
+func (c *Connector) Delete(ctx context.Context, conversationID, externalID string) error {
+	me, err := c.self(ctx)
+	if err != nil {
+		return err
+	}
+	return c.graph.call(ctx, http.MethodPost, "/users/"+url.PathEscape(me.ID)+messagePath(conversationID, externalID)+"/softDelete", nil, nil)
 }
 
 // React implements connector.Connector.

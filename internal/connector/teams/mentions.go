@@ -46,12 +46,12 @@ func joinNames(text string, mentions []connector.Mention) []connector.Mention {
 	return out
 }
 
-func writeMentions(m connector.Outgoing) []mention {
-	out := make([]mention, len(m.Mentions))
-	for i, x := range m.Mentions {
-		out[i].ID, out[i].Text = i, strings.TrimPrefix(core.TextAt(m.Body, x.Part), "@")
+func writeMentions(chat, text string, mentions []connector.Mention) []mention {
+	out := make([]mention, len(mentions))
+	for i, x := range mentions {
+		out[i].ID, out[i].Text = i, strings.TrimPrefix(core.TextAt(text, x.Part), "@")
 		if x.Everyone {
-			out[i].Mentioned.Conversation = &conversation{ID: m.ConversationID, Name: out[i].Text, Kind: "chat"}
+			out[i].Mentioned.Conversation = &conversation{ID: chat, Name: out[i].Text, Kind: "chat"}
 		} else {
 			out[i].Mentioned.User = &person{ID: x.Address, Name: out[i].Text, Kind: "aadUser"}
 		}

@@ -198,6 +198,18 @@ func (s *fakeSite) SendReaction(_ context.Context, r *slidetypes.CreateReactionR
 	return nil, s.called("%s %s in %s", r.Input.ReactionStatus, r.Input.Emoji, r.Input.ThreadID)
 }
 
+func (s *fakeSite) EditMessage(_ context.Context, r *slidetypes.EditMessageRequest) (*slidetypes.EditMessageResponse, error) {
+	e := &slidetypes.EditMessageEvent{MessageID: r.TargetMessageID, TextBody: r.Body.Value}
+	e.SlideEditHistoryEntry.TimestampMS = at(0)
+	s.emit(e)
+	return nil, s.called("edit %s in %s", r.TargetMessageID, r.ThreadID)
+}
+
+func (s *fakeSite) UnsendMessage(_ context.Context, r *slidetypes.UnsendMessageRequest) (*slidetypes.UnsendMessageResponse, error) {
+	s.emit(&slidetypes.DeleteMessageEvent{MessageID: r.MessageID})
+	return nil, s.called("unsend %s in %s", r.MessageID, r.SendData.ThreadID)
+}
+
 func (s *fakeSite) MarkRead(_ context.Context, r *slidetypes.MarkReadRequest) (*slidetypes.MarkReadResponse, error) {
 	return nil, s.called("read %s in %s", r.Data.MessageID, r.Metadata.IGThreadIGID)
 }
@@ -604,11 +616,14 @@ func TestSendProblems(t *testing.T) {
 	for name, err := range map[string]error{
 		"request": second(g.Send(t.Context(), connector.Outgoing{ConversationID: "20"})), "find": second(g.Send(t.Context(), connector.Outgoing{ConversationID: "55"})),
 		"open": second(g.OpenDirect(t.Context(), "55")), "react": g.React(t.Context(), connector.Reaction{ConversationID: "55"}), "group": second(g.CreateGroup(t.Context(), "", nil)),
-		"person": second(g.profile(t.Context(), 55)),
+		"person": second(g.profile(t.Context(), 55)), "edit": g.Edit(t.Context(), connector.Edit{ConversationID: "55"}), "delete": g.Delete(t.Context(), "55", "m"),
 	} {
 		if !errors.Is(err, s.err) {
 			t.Errorf("%s = %v", name, err)
 		}
+	}
+	if err := g.Edit(t.Context(), connector.Edit{ConversationID: "20", Body: strings.Repeat("x", maxText+1)}); err == nil {
+		t.Error("a long text works")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

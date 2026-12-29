@@ -238,10 +238,15 @@ func TestRefusedRequests(t *testing.T) {
 			"react": func(ctx context.Context) error {
 				return c.React(ctx, connector.Reaction{ConversationID: "user:2", ExternalID: "1", Emoji: "x"})
 			},
-			"group":    func(ctx context.Context) error { _, err := c.CreateGroup(ctx, "x", []string{"2"}); return err },
-			"read":     func(ctx context.Context) error { return c.MarkRead(ctx, "user:2", "1") },
-			"read all": func(ctx context.Context) error { return c.MarkRead(ctx, "channel:88", "1") },
-			"typing":   func(ctx context.Context) error { return c.Typing(ctx, "user:2") },
+			"edit": func(ctx context.Context) error {
+				return c.Edit(ctx, connector.Edit{ConversationID: "user:2", ExternalID: "1", Body: "x"})
+			},
+			"delete":        func(ctx context.Context) error { return c.Delete(ctx, "user:2", "1") },
+			"delete in one": func(ctx context.Context) error { return c.Delete(ctx, "channel:88", "1") },
+			"group":         func(ctx context.Context) error { _, err := c.CreateGroup(ctx, "x", []string{"2"}); return err },
+			"read":          func(ctx context.Context) error { return c.MarkRead(ctx, "user:2", "1") },
+			"read all":      func(ctx context.Context) error { return c.MarkRead(ctx, "channel:88", "1") },
+			"typing":        func(ctx context.Context) error { return c.Typing(ctx, "user:2") },
 			"download": func(ctx context.Context) error {
 				_, err := c.Download(ctx, `{"Conversation":"user:2","Message":1}`)
 				return err
@@ -280,6 +285,7 @@ func TestWrongAddresses(t *testing.T) {
 		for name, err := range map[string]error{
 			"send": send, "react": c.React(ctx, connector.Reaction{ConversationID: id, ExternalID: "1"}),
 			"read": c.MarkRead(ctx, id, "1"), "typing": c.Typing(ctx, id),
+			"edit": c.Edit(ctx, connector.Edit{ConversationID: id, ExternalID: "1"}), "delete": c.Delete(ctx, id, "1"),
 		} {
 			if err == nil {
 				t.Errorf("%s to %s works", name, id)
@@ -300,6 +306,10 @@ func TestWrongAddresses(t *testing.T) {
 	}
 	if id := conversationID(nil); id != "" {
 		t.Errorf("no place = %q", id)
+	}
+	same := known(func(bin.Encoder) (bin.Encoder, error) { return nil, tgerr.New(400, "MESSAGE_NOT_MODIFIED") })
+	if err := same.Edit(ctx, connector.Edit{ConversationID: "user:2", ExternalID: "1", Body: "x"}); err != nil {
+		t.Errorf("the same text = %v", err)
 	}
 	if err := c.MarkRead(ctx, "chat:77", "1"); err != nil {
 		t.Errorf("a small group = %v", err)

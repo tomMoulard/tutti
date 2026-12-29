@@ -159,6 +159,25 @@ func TestContractInOneProcess(t *testing.T) {
 	contracttest.Run(t, piped{c, example{}, t}, "+33600000001")
 }
 
+// plain is a network that cannot change a message.
+type plain struct{ connector.Driver }
+
+func (p plain) Open(login json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {
+	c, err := p.Driver.Open(login, save)
+	return struct{ connector.Connector }{c}, err
+}
+
+func TestNoEditor(t *testing.T) {
+	t.Parallel()
+	c := piped{open(t, driver(t), `"secret"`, nil).(*remote), plain{example{}}, t}
+	go func() { _ = c.Run(t.Context(), func(context.Context, connector.Event) error { return nil }) }()
+	for _, err := range []error{c.Edit(t.Context(), connector.Edit{}), c.Delete(t.Context(), "x", "y")} {
+		if err == nil || err.Error() != connector.ErrUnsupported.Error() {
+			t.Errorf("error = %v", err)
+		}
+	}
+}
+
 func TestLoginInOneProcess(t *testing.T) {
 	t.Parallel()
 	for phone, good := range map[string]bool{"": false, "now": true, "+33": true, "+44": false} {

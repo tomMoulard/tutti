@@ -144,6 +144,19 @@ func (p *fakePhone) BuildReaction(chat, sender types.JID, id, text string) *waE2
 	}}
 }
 
+func change(id string, p *waE2E.ProtocolMessage) *waE2E.Message {
+	p.Key = &waCommon.MessageKey{ID: &id}
+	return &waE2E.Message{ProtocolMessage: p}
+}
+
+func (*fakePhone) BuildEdit(_ types.JID, id string, m *waE2E.Message) *waE2E.Message {
+	return change(id, &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), EditedMessage: m})
+}
+
+func (*fakePhone) BuildRevoke(_, _ types.JID, id string) *waE2E.Message {
+	return change(id, &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_REVOKE.Enum()})
+}
+
 func (p *fakePhone) Upload(_ context.Context, data []byte, _ whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
 	path := "/" + p.GenerateMessageID()
 	p.mu.Lock()
@@ -382,6 +395,17 @@ func TestMentions(t *testing.T) {
 	if _, err := w.Send(ctx, out); err == nil {
 		t.Error("a mention leaves for an unknown group")
 	}
+	change := connector.Edit{ConversationID: out.ConversationID, ExternalID: "M1", Body: out.Body, Mentions: out.Mentions}
+	if err := w.Edit(ctx, change); err == nil {
+		t.Error("a new text leaves for an unknown group")
+	}
+	change.ConversationID = group.String()
+	if err := w.Edit(ctx, change); err != nil {
+		t.Fatal(err)
+	}
+	if x := p.sent[1].GetProtocolMessage().GetEditedMessage().GetExtendedTextMessage(); x.GetText() != "@901 @Bob @901 @all" || len(x.GetContextInfo().GetMentionedJID()) != 1 {
+		t.Errorf("edited = %+v", x)
+	}
 }
 
 func TestReceipts(t *testing.T) {
@@ -535,6 +559,10 @@ func TestProblems(t *testing.T) {
 	for name, err := range map[string]error{
 		"an unknown question": second(w.Send(ctx, connector.Outgoing{ConversationID: alice.String(), ReplyTo: "none"})),
 		"an unknown message":  w.React(ctx, connector.Reaction{ConversationID: alice.String(), ExternalID: "none"}),
+		"an edit":             w.Edit(ctx, connector.Edit{ConversationID: alice.String(), ExternalID: "x"}),
+		"a deletion":          w.Delete(ctx, alice.String(), "x"),
+		"a wrong chat 4":      w.Edit(ctx, connector.Edit{ConversationID: "a:b:c@x"}),
+		"a wrong chat 5":      w.Delete(ctx, "a:b:c@x", ""),
 		"an unknown receipt":  w.MarkRead(ctx, alice.String(), "none"),
 		"a wrong chat":        second(w.Send(ctx, connector.Outgoing{ConversationID: "a:b:c@x"})),
 		"a wrong chat 2":      w.React(ctx, connector.Reaction{ConversationID: "a:b:c@x"}),

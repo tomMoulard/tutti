@@ -37,6 +37,8 @@ type phone interface {
 	SendMessage(ctx context.Context, to types.JID, message *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error)
 	GenerateMessageID() types.MessageID
 	BuildReaction(chat, sender types.JID, id types.MessageID, reaction string) *waE2E.Message
+	BuildEdit(chat types.JID, id types.MessageID, message *waE2E.Message) *waE2E.Message
+	BuildRevoke(chat, sender types.JID, id types.MessageID) *waE2E.Message
 	Upload(ctx context.Context, data []byte, kind whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
 	DownloadAny(ctx context.Context, msg *waE2E.Message) ([]byte, error)
 	MarkRead(ctx context.Context, ids []types.MessageID, at time.Time, chat, sender types.JID, extra ...types.ReceiptType) error
@@ -329,6 +331,31 @@ func (w *whatsApp) React(ctx context.Context, r connector.Reaction) error {
 		r.Emoji = ""
 	}
 	_, err = w.phone.SendMessage(ctx, chat, w.phone.BuildReaction(chat, m.sender, r.ExternalID, r.Emoji))
+	return err
+}
+
+// Edit implements connector.Editor.
+func (w *whatsApp) Edit(ctx context.Context, e connector.Edit) error {
+	chat, err := types.ParseJID(e.ConversationID)
+	if err != nil {
+		return err
+	}
+	body, info, err := w.writeMentions(ctx, chat, connector.Outgoing{Body: e.Body, Mentions: e.Mentions}, nil)
+	if err != nil {
+		return err
+	}
+	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: &body, ContextInfo: info}}
+	_, err = w.phone.SendMessage(ctx, chat, w.phone.BuildEdit(chat, e.ExternalID, msg))
+	return err
+}
+
+// Delete implements connector.Editor.
+func (w *whatsApp) Delete(ctx context.Context, conversationID, externalID string) error {
+	chat, err := types.ParseJID(conversationID)
+	if err != nil {
+		return err
+	}
+	_, err = w.phone.SendMessage(ctx, chat, w.phone.BuildRevoke(chat, types.EmptyJID, externalID))
 	return err
 }
 

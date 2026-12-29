@@ -148,6 +148,22 @@ func reaction(id linkedingo.URN, from, emoji string, added bool) linkedingo.Deco
 	}}}
 }
 
+// change shows a message in a new state.
+func (s *fakeSite) change(id linkedingo.URN, body string, state linkedingo.MessageBodyRenderFormat) error {
+	m := message("", "ME", body)
+	m.EntityURN, m.MessageBodyRenderFormat = id, state
+	go s.emit("messagesTopic", linkedingo.DecoratedEventData{DecoratedMessage: &linkedingo.DecoratedMessage{Result: m}})
+	return s.err
+}
+
+func (s *fakeSite) EditMessage(_ context.Context, id linkedingo.URN, body linkedingo.SendMessageBody) error {
+	return s.change(id, body.Text, linkedingo.MessageBodyRenderFormatEdited)
+}
+
+func (s *fakeSite) RecallMessage(_ context.Context, id linkedingo.URN) error {
+	return s.change(id, "", linkedingo.MessageBodyRenderFormatRecalled)
+}
+
 func (s *fakeSite) SendReaction(_ context.Context, id linkedingo.URN, emoji string) error {
 	return s.react(id, emoji, true)
 }
@@ -406,6 +422,7 @@ func TestProblems(t *testing.T) {
 	s.err = problem
 	for name, err := range map[string]error{
 		"send": second(l.Send(t.Context(), connector.Outgoing{})), "file": second(l.Send(t.Context(), connector.Outgoing{Files: []connector.File{{}}})), "read": l.MarkRead(t.Context(), "c", ""),
+		"edit": l.Edit(t.Context(), connector.Edit{ExternalID: "m"}), "delete": l.Delete(t.Context(), "c", "m"),
 	} {
 		if !errors.Is(err, problem) {
 			t.Errorf("%s = %v", name, err)

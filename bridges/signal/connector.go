@@ -246,16 +246,56 @@ func (s *signal) stamp() int64 {
 	return s.last
 }
 
-func (s *signal) Send(ctx context.Context, m connector.Outgoing) (string, error) {
-	params := target(m.ConversationID)
-	params["message"] = m.Body
+// written returns the parameters of a text.
+func written(conversationID, body string, all []connector.Mention) map[string]any {
+	params := target(conversationID)
+	params["message"] = body
 	var mentions []string // "start:length:person", in UTF-16 units.
-	for _, x := range m.Mentions {
+	for _, x := range all {
 		mentions = append(mentions, fmt.Sprintf("%d:%d:%s", x.Start, x.Length, x.Address))
 	}
 	if mentions != nil {
 		params["mention"] = mentions
 	}
+	return params
+}
+
+// Edit implements connector.Editor. Signal names a message with its last time,
+// so a second change names the first change.
+func (s *signal) Edit(ctx context.Context, e connector.Edit) error {
+	author, timestamp, err := parseID(s.store.latest(ctx, e.ExternalID))
+	if err != nil {
+		return err
+	}
+	params, now := written(e.ConversationID, e.Body, e.Mentions), s.stamp()
+	params["editTimestamp"], params["timestamp"] = timestamp, now
+	if err := s.call(ctx, "send", params, nil); err != nil {
+		return err
+	}
+	if err := s.store.edited(ctx, idOf(author, now), e.ExternalID); err != nil {
+		return err
+	}
+	s.echo(connector.MessageEdited{ConversationID: e.ConversationID, ExternalID: e.ExternalID, Body: e.Body, Mentions: e.Mentions, At: time.UnixMilli(now)})
+	return nil
+}
+
+// Delete implements connector.Editor.
+func (s *signal) Delete(ctx context.Context, conversationID, externalID string) error {
+	_, timestamp, err := parseID(externalID)
+	if err != nil {
+		return err
+	}
+	params := target(conversationID)
+	params["targetTimestamp"] = timestamp
+	if err := s.call(ctx, "remoteDelete", params, nil); err != nil {
+		return err
+	}
+	s.echo(connector.MessageDeleted{ConversationID: conversationID, ExternalID: externalID, At: time.Now()})
+	return nil
+}
+
+func (s *signal) Send(ctx context.Context, m connector.Outgoing) (string, error) {
+	params := written(m.ConversationID, m.Body, m.Mentions)
 	if m.ReplyTo != "" {
 		author, timestamp, err := parseID(m.ReplyTo)
 		if err != nil {

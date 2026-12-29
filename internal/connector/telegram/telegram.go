@@ -96,7 +96,7 @@ func (*Connector) Network() string { return "telegram" }
 // Capabilities implements connector.Connector. The calls of Telegram need a
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Photos: true}
+	return connector.Capabilities{Photos: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always}
 }
 
 // PlaceCall implements connector.Connector.
@@ -295,19 +295,70 @@ func sentID(u tg.UpdatesClass) int {
 	return 0
 }
 
+// message returns the address of a message for a request.
+func (c *Connector) message(conversationID, externalID string) (tg.InputPeerClass, int, error) {
+	peer, err := c.peer(conversationID)
+	if err != nil {
+		return nil, 0, err
+	}
+	id, err := strconv.Atoi(externalID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("unknown message %q", externalID)
+	}
+	return peer, id, nil
+}
+
+// Edit implements connector.Editor.
+func (c *Connector) Edit(ctx context.Context, e connector.Edit) error {
+	api, err := c.client(ctx)
+	if err != nil {
+		return err
+	}
+	peer, id, err := c.message(e.ConversationID, e.ExternalID)
+	if err != nil {
+		return err
+	}
+	r := &tg.MessagesEditMessageRequest{Peer: peer, ID: id}
+	r.SetMessage(e.Body)
+	if mentions := c.writeMentions(e.Mentions); len(mentions) > 0 {
+		r.SetEntities(mentions)
+	}
+	_, err = api.MessagesEditMessage(ctx, r)
+	if tgerr.Is(err, "MESSAGE_NOT_MODIFIED") {
+		return nil
+	}
+	return err
+}
+
+// Delete implements connector.Editor.
+func (c *Connector) Delete(ctx context.Context, conversationID, externalID string) error {
+	api, err := c.client(ctx)
+	if err != nil {
+		return err
+	}
+	peer, id, err := c.message(conversationID, externalID)
+	if err != nil {
+		return err
+	}
+	if ch, ok := peer.(*tg.InputPeerChannel); ok {
+		_, err = api.ChannelsDeleteMessages(ctx, &tg.ChannelsDeleteMessagesRequest{
+			Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash}, ID: []int{id},
+		})
+		return err
+	}
+	_, err = api.MessagesDeleteMessages(ctx, &tg.MessagesDeleteMessagesRequest{Revoke: true, ID: []int{id}})
+	return err
+}
+
 // React implements connector.Connector.
 func (c *Connector) React(ctx context.Context, r connector.Reaction) error {
 	api, err := c.client(ctx)
 	if err != nil {
 		return err
 	}
-	peer, err := c.peer(r.ConversationID)
+	peer, id, err := c.message(r.ConversationID, r.ExternalID)
 	if err != nil {
 		return err
-	}
-	id, err := strconv.Atoi(r.ExternalID)
-	if err != nil {
-		return fmt.Errorf("unknown message %q", r.ExternalID)
 	}
 	request := &tg.MessagesSendReactionRequest{Peer: peer, MsgID: id}
 	emoji := []tg.ReactionClass{}

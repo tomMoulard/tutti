@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
@@ -56,7 +57,14 @@ type Capabilities struct {
 	Everyone bool
 	// Photos tells that the connector is a Photographer.
 	Photos bool
+	// EditFor and DeleteFor tell how long after the message the owner can
+	// change it, or delete it for everyone. The connector is then an Editor.
+	// Zero means never.
+	EditFor, DeleteFor time.Duration
 }
+
+// Always is the time of a network that has no limit.
+const Always time.Duration = math.MaxInt64
 
 // File is a file of a message.
 type File struct {
@@ -112,6 +120,21 @@ func NewPhoto(data []byte, r PhotoRequest) Photo {
 		p.Data = nil
 	}
 	return p
+}
+
+// Editor is a connector that changes the messages that the owner sent.
+type Editor interface {
+	// Edit replaces the text of a message. The network can echo it as an event.
+	Edit(ctx context.Context, e Edit) error
+	// Delete removes a message for everyone. It is not an error if the message
+	// is not there now.
+	Delete(ctx context.Context, conversationID, externalID string) error
+}
+
+// Edit is a new text for a message of the owner.
+type Edit struct {
+	ConversationID, ExternalID, Body string
+	Mentions                         []Mention // See Outgoing.
 }
 
 // Contact is a person as the network describes them.

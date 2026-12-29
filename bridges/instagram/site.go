@@ -32,6 +32,8 @@ type site interface {
 	GetUserForNewDM(ctx context.Context, id int64) (*slidetypes.UserInfoResponse, error)
 	SendMessage(ctx context.Context, r *slidetypes.SendTextRequest) (*slidetypes.SendTextResponse, error)
 	SendMedia(ctx context.Context, r *slidetypes.SendMediaRequest) (*slidetypes.SendMediaResponse, error)
+	EditMessage(ctx context.Context, r *slidetypes.EditMessageRequest) (*slidetypes.EditMessageResponse, error)
+	UnsendMessage(ctx context.Context, r *slidetypes.UnsendMessageRequest) (*slidetypes.UnsendMessageResponse, error)
 	SendReaction(ctx context.Context, r *slidetypes.CreateReactionRequest) (*slidetypes.SendReactionResponse, error)
 	MarkRead(ctx context.Context, r *slidetypes.MarkReadRequest) (*slidetypes.MarkReadResponse, error)
 	SetTyping(ctx context.Context, thread string, typing bool) error
