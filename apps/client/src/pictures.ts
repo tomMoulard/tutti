@@ -65,11 +65,8 @@ async function find(id: string): Promise<Stored | undefined> {
   return picture;
 }
 
-/**
- * Keeps a picture on this device and returns its ID. The new copy fits on a
- * screen, and has no place and no date of the photo.
- */
-export async function savePicture(file: Blob): Promise<string> {
+/** Makes a smaller copy of a picture. It has no place and no date of the photo. */
+export async function shrink(file: Blob, maxSide: number): Promise<Blob> {
   const image = await createImageBitmap(file).catch(() => {
     throw new Error("Tutti cannot read this picture. Select a PNG, JPEG, GIF, WebP, or AVIF picture.");
   });
@@ -81,6 +78,12 @@ export async function savePicture(file: Blob): Promise<string> {
   image.close();
   const copy = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.85));
   if (!copy) throw new Error("Tutti cannot read this picture.");
+  return copy;
+}
+
+/** Keeps a picture on this device and returns its ID. The new copy fits on a screen. */
+export async function savePicture(file: Blob): Promise<string> {
+  const copy = await shrink(file, maxSide);
   const id = [...crypto.getRandomValues(new Uint8Array(16))]
     .map((x) => x.toString(16).padStart(2, "0"))
     .join("");

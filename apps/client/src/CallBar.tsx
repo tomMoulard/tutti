@@ -54,7 +54,7 @@ function ActiveCall(props: { call: Call; networks: Network[] }) {
           backgroundColor: ringing ? t.surface : t.ink,
         }}
       >
-        <Avatar name={c.personName} size={40} />
+        <Avatar name={c.personName} of={{ case: "personId", value: c.personId }} size={40} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <T bold color={color} lines={1}>
             {title}

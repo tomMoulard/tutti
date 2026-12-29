@@ -16,7 +16,8 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Lock of the app, blocked screenshots | Done. The app lock needs a passphrase. Blocked screenshots work in the Android app only. |
 | Last seen, online status | With each connector, from milestone 2 |
 | Disappearing messages, blocked people | With each connector, from milestone 2 |
-| Profile photo, name, and status text | With each connector, from milestone 2 |
+| Profile photo and name | Done. Email and iMessage give no photo, so only your address book has it. Teams needs a new connection for it, because it asks for one more permission. |
+| Status text | With each connector, from milestone 2 |
 | Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
 | Automatic media download | Not planned yet. Tutti downloads a file when you open it. |
 | Voice messages as text | Done, on the computer of Tutti, with whisper.cpp and ffmpeg |
@@ -75,6 +76,7 @@ Tutti also has these options for people who use it all day:
 | Size of the text in pixels, round corners, width of the chat list, longest line of a message | 15, 16, 344, 560 |
 | Density: compact, standard, roomy | Standard |
 | Messages as bubbles or as lines | Bubbles |
+| Contact photo: the photo of the address book, then of the network, or only the initials | Photo, or initials |
 | Name of the network beside the time, icon only when the network changes | Off |
 | Messages of one person stay together for a time | 5 minutes |
 | No movement, style of the dates | Same as the device |

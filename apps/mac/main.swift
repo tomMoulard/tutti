@@ -289,6 +289,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
       var name: String
       var phones: [String]
       var emails: [String]
+      var photo: Data?  // JSON has it as base64.
     }
     struct Book: Encodable {
       var region = Locale.current.region?.identifier ?? ""
@@ -304,6 +305,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
           CNContactOrganizationNameKey as CNKeyDescriptor,
           CNContactPhoneNumbersKey as CNKeyDescriptor,
           CNContactEmailAddressesKey as CNKeyDescriptor,
+          CNContactThumbnailImageDataKey as CNKeyDescriptor,
         ]
         if granted {
           do {
@@ -312,7 +314,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
                 Person(
                   name: CNContactFormatter.string(from: c, style: .fullName) ?? c.organizationName,
                   phones: c.phoneNumbers.map { $0.value.stringValue },
-                  emails: c.emailAddresses.map { $0.value as String }))
+                  emails: c.emailAddresses.map { $0.value as String },
+                  photo: c.thumbnailImageData))
             }
           } catch { book.error = error.localizedDescription }
         } else {

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import {
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -24,6 +25,7 @@ import {
 import { useBack } from "./back";
 import { fontStyle, type Weight } from "./fonts";
 import * as I from "./icons";
+import { type Face, useFace, usePhoto } from "./photos";
 import { useTheme } from "./theme";
 
 /** React Native for the web adds `hovered`. The phone apps do not have it. */
@@ -158,9 +160,16 @@ function initials(name: string): string {
   return (first + last).toUpperCase();
 }
 
-/** A circle for a person, and a rounded square for a team. */
+/**
+ * A circle for a person, and a rounded square for a team. It has the initials
+ * when there is no photo, or until the photo loads.
+ */
 export function Avatar(props: {
   name: string;
+  /** Who has the photo. */
+  of?: Face;
+  /** The photo of a contact that has no chat. */
+  photo?: string;
   /** In place of the first letters. */
   short?: string;
   size?: number;
@@ -170,6 +179,8 @@ export function Avatar(props: {
 }) {
   const t = useTheme();
   const size = props.size ?? 46;
+  const face = useFace(props.of);
+  const url = usePhoto(props.photo) ?? face;
   return (
     <View
       aria-hidden
@@ -180,11 +191,16 @@ export function Avatar(props: {
         backgroundColor: props.selected ? t.surface : t.tile,
         alignItems: "center",
         justifyContent: "center",
+        overflow: "hidden",
       }}
     >
-      <T size={(size * 0.3) / t.scale} bold>
-        {props.short ?? initials(props.name)}
-      </T>
+      {url && !props.short ? (
+        <Image source={{ uri: url }} resizeMode="cover" style={{ width: size, height: size }} />
+      ) : (
+        <T size={(size * 0.3) / t.scale} bold>
+          {props.short ?? initials(props.name)}
+        </T>
+      )}
     </View>
   );
 }

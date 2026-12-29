@@ -188,7 +188,7 @@ export function ForwardSheet(props: {
                 })}
               >
                 <CheckBox on={on} />
-                <Avatar name={c.title} group={!person} size={36} />
+                <Avatar name={c.title} of={c.target} group={!person} size={36} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <T size={14} weight="medium" lines={1}>
                     {c.title}

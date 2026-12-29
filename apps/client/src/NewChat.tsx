@@ -5,6 +5,7 @@ import { addressesOf, contactName } from "./ContactPage";
 import { region } from "./device";
 import { ChangeKind, type Contact, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
+import { usePrefs } from "./prefs";
 import { accountName, targetId } from "./targets";
 import {
   Avatar,
@@ -105,6 +106,7 @@ export function NewChatPage(props: {
   onContact: (contact?: Contact, text?: string) => void;
   onImport: () => void;
 }) {
+  const { initialsOnly } = usePrefs();
   const [text, setText] = useState(props.number);
   const [chosen, setChosen] = useState(props.contactId);
   const { data, error } = useLive("contact-list", [ChangeKind.DIRECTORY], (hub) => hub.listContacts({}));
@@ -171,7 +173,9 @@ export function NewChatPage(props: {
                 {found.slice(0, maxShown).map((c) => (
                   <ListRow
                     key={c.id}
-                    left={<Avatar name={contactName(c) || "?"} size={40} />}
+                    left={
+                      <Avatar name={contactName(c) || "?"} photo={initialsOnly ? "" : c.photoId} size={40} />
+                    }
                     title={contactName(c) || (addressesOf(c)[0] ?? "")}
                     subtitle={addressesOf(c).join(", ")}
                     hint={`Contact ${contactName(c) || addressesOf(c)[0]}`}

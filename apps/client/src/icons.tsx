@@ -202,6 +202,19 @@ export const Settings = icon(
     <Circle cx={8} cy={14} r={2} />
   </>,
 );
+export const Camera = icon(
+  <>
+    <Path d="M3 6.5h3.2L7.6 4.5h4.8l1.4 2H17v9H3z" />
+    <Circle cx={10} cy={10.8} r={2.6} />
+  </>,
+);
+export const Picture = icon(
+  <>
+    <Rect x={3} y={3.5} width={14} height={13} rx={2} />
+    <Circle cx={7.2} cy={7.6} r={1.3} />
+    <Path d="M3.5 14.5l4-3.6 2.6 2.2 3-3 3.6 3.6" />
+  </>,
+);
 export const Tag = icon(
   <>
     <Path d="M3.5 4.5h6l7 7-5 5-7-7z" />

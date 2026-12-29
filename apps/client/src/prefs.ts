@@ -91,6 +91,7 @@ export function usePrefs() {
     lineWidth: s.lineWidth || 560,
     networkOnChange: s.networkOnChange,
     networkNames: s.networkNames,
+    initialsOnly: s.initialsOnly,
     groupMinutes: s.groupMinutes ?? 5,
     chatOrder: s.chatOrder,
     showDrafts: !s.hideDrafts,

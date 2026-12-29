@@ -36,8 +36,11 @@ export function mailLine(m?: Message): string {
     .join(" ");
 }
 
-/** The people of an email, with their faces above each other. */
-export function PeopleAvatar(props: { names: string[]; size?: number; selected?: boolean }) {
+/**
+ * The people of an email, with their faces above each other. The IDs are in the
+ * order of the names.
+ */
+export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: number; selected?: boolean }) {
   const t = useTheme();
   const size = props.size ?? 46;
   const small = Math.round(size * 0.56);
@@ -67,6 +70,7 @@ export function PeopleAvatar(props: { names: string[]; size?: number; selected?:
         >
           <Avatar
             name={props.names[i] ?? ""}
+            of={{ case: "personId", value: props.ids[i] ?? "" }}
             short={i === 2 ? `+${more}` : undefined}
             size={small}
             selected={props.selected}
@@ -257,7 +261,13 @@ export function ReplyLine(props: {
 
 const isAddress = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 
-function PersonLine(props: { name: string; address: string; children: ReactNode; last?: boolean }) {
+function PersonLine(props: {
+  name: string;
+  address: string;
+  personId: string;
+  children: ReactNode;
+  last?: boolean;
+}) {
   const t = useTheme();
   return (
     <View
@@ -270,7 +280,7 @@ function PersonLine(props: { name: string; address: string; children: ReactNode;
         borderColor: t.line,
       }}
     >
-      <Avatar name={props.name} size={34} />
+      <Avatar name={props.name} of={{ case: "personId", value: props.personId }} size={34} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <T weight="medium" size={14} lines={1}>
           {props.name}
@@ -315,10 +325,10 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
         !people.some((p) => p.address === c.email),
     )
     .slice(0, 4)
-    .map((c) => ({ name: c.title, address: c.email }));
+    .map((c) => ({ name: c.title, address: c.email, personId: c.target.value ?? "" }));
   const typed =
     isAddress(words) && !people.some((p) => p.address === words) && !known.some((k) => k.address === words)
-      ? [{ name: words, address: words }]
+      ? [{ name: words, address: words, personId: "" }]
       : [];
   const add = (x: { name: string; address: string }) => {
     const person = { ...x, personId: "", copy: false } as Receiver;
@@ -332,7 +342,7 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
         {people.map((p) => {
           const now = place(p.address);
           return (
-            <PersonLine key={p.address} name={p.name} address={p.address}>
+            <PersonLine key={p.address} name={p.name} address={p.address} personId={p.personId}>
               <View role="group" aria-label={p.name}>
                 <Segments<"to" | "copy" | "out">
                   value={now ? (now.copy ? "copy" : "to") : "out"}
@@ -362,7 +372,7 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
         }}
       />
       {[...known, ...typed].map((x) => (
-        <PersonLine key={x.address} last name={x.name} address={x.address}>
+        <PersonLine key={x.address} last name={x.name} address={x.address} personId={x.personId}>
           <Button kind="quiet" label="Add" hint={`Add ${x.name}`} onPress={() => add(x)} />
         </PersonLine>
       ))}
@@ -409,7 +419,7 @@ export function MailWarning(props: { reply: NonNullable<Reply>; onSend: () => vo
       <Sheet title={`Send to ${list.length} people?`} onClose={props.onClose}>
         <Row gap={6}>
           {list.slice(0, 4).map((p) => (
-            <Avatar key={p.address} name={p.name} size={28} />
+            <Avatar key={p.address} name={p.name} of={{ case: "personId", value: p.personId }} size={28} />
           ))}
           {list.length > 4 && (
             <T size={14} muted>
@@ -441,7 +451,13 @@ export function MailWarning(props: { reply: NonNullable<Reply>; onSend: () => vo
     >
       <View>
         {r.strangers.map((s, i) => (
-          <PersonLine key={s.address} name={s.name} address={s.address} last={i === r.strangers.length - 1}>
+          <PersonLine
+            key={s.address}
+            name={s.name}
+            address={s.address}
+            personId={s.personId}
+            last={i === r.strangers.length - 1}
+          >
             {null}
           </PersonLine>
         ))}

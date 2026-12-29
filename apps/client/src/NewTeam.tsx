@@ -100,7 +100,7 @@ export function NewTeamPage(props: {
                         left={
                           <>
                             <CheckBox on={selected} />
-                            <Avatar name={c.title} size={40} />
+                            <Avatar name={c.title} of={c.target} size={40} />
                           </>
                         }
                         title={c.title}

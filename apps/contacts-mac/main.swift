@@ -8,6 +8,7 @@ struct Contact: Encodable {
   var name: String
   var phones: [String]
   var emails: [String]
+  var photo: Data?  // JSON has it as base64.
 }
 
 struct Book: Encodable {
@@ -23,6 +24,7 @@ func read(_ store: CNContactStore) throws -> [Contact] {
     CNContactOrganizationNameKey as CNKeyDescriptor,
     CNContactPhoneNumbersKey as CNKeyDescriptor,
     CNContactEmailAddressesKey as CNKeyDescriptor,
+    CNContactThumbnailImageDataKey as CNKeyDescriptor,
   ]
   var out: [Contact] = []
   try store.enumerateContacts(with: CNContactFetchRequest(keysToFetch: keys)) { c, _ in
@@ -30,7 +32,8 @@ func read(_ store: CNContactStore) throws -> [Contact] {
       Contact(
         name: CNContactFormatter.string(from: c, style: .fullName) ?? c.organizationName,
         phones: c.phoneNumbers.map { $0.value.stringValue },
-        emails: c.emailAddresses.map { $0.value as String }))
+        emails: c.emailAddresses.map { $0.value as String },
+        photo: c.thumbnailImageData))
   }
   return out
 }

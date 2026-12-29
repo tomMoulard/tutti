@@ -621,11 +621,12 @@ export function useUploads(start: Pending[]) {
 /** Opens the file window of the browser. The phone apps do not have it yet. */
 export const canPickFiles = Platform.OS === "web";
 
-export function pickFiles(onPick: (files: FileList | null) => void, only = "") {
+export function pickFiles(onPick: (files: FileList | null) => void, only = "", camera = false) {
   const input = document.createElement("input");
   input.type = "file";
   input.multiple = only === "";
   input.accept = only;
+  if (camera) input.setAttribute("capture", "environment");
   input.onchange = () => onPick(input.files);
   input.click();
 }

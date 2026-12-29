@@ -286,7 +286,7 @@ function ThreadCard(props: {
   return (
     <View role="region" aria-label={`Thread in ${thread.title}`} style={{ gap: 10 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <Avatar name={thread.title} group={thread.chat.case === "teamId"} size={40} />
+        <Avatar name={thread.title} of={thread.chat} group={thread.chat.case === "teamId"} size={40} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <T weight="medium" lines={1}>
             {thread.title}

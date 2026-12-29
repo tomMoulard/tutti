@@ -113,7 +113,7 @@ export function AssistantOptions(props: {
             {own.map((c) => (
               <ListRow
                 key={chatKey(c)}
-                left={<Avatar name={c.title} group={c.target.case === "teamId"} size={36} />}
+                left={<Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={36} />}
                 title={c.title}
                 right={
                   <Select

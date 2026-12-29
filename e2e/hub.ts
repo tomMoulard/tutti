@@ -161,6 +161,7 @@ export const test = base.extend<{
           "ReadReceived",
           "TypeReceived",
           "ListSignals",
+          "SetProfilePhoto",
         ].includes(method)
           ? "FakeService"
           : ["SetUp", "LogIn", "GetSession"].includes(method)

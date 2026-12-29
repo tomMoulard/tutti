@@ -231,6 +231,17 @@ export function LookPage(props: { settings: Settings; set: SetOptions; freeTrans
               ]}
             />
           </OptionRow>
+          <OptionRow title="Contact photo" subtitle="From the device contacts, then the network">
+            <Select
+              label="Contact photo"
+              value={s.initialsOnly}
+              onChange={(initialsOnly) => set({ initialsOnly })}
+              options={[
+                { label: "Photo, or initials", value: false },
+                { label: "Initials only", value: true },
+              ]}
+            />
+          </OptionRow>
           <OptionRow title="Network icon" subtitle="Beside the messages">
             <Select
               label="Network icon"

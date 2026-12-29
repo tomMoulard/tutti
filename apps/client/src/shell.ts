@@ -34,7 +34,8 @@ export type Shell = {
   readContacts?: () => void;
 };
 
-export type DeviceContact = { name: string; phones: string[]; emails: string[] };
+/** The photo is base64. An older app does not give it. */
+export type DeviceContact = { name: string; phones: string[]; emails: string[]; photo?: string };
 /** The region is the country of the device. It completes the local numbers. */
 export type DeviceBook = { region: string; contacts: DeviceContact[] };
 type BookAnswer = Partial<DeviceBook> & { error?: string };

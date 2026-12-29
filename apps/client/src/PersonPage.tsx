@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { ContactPage } from "./ContactPage";
+import { ContactPhoto } from "./ContactPhoto";
 import { FilesAndLinks } from "./FilesAndLinks";
 import {
   ChangeKind,
@@ -24,6 +25,7 @@ import {
   Net,
   OptionRow,
   Page,
+  type Press,
   Row,
   Section,
   Select,
@@ -50,6 +52,7 @@ export function PersonPage(props: {
   );
   const [edits, setEdits] = useState(false);
   const [finds, setFinds] = useState(false);
+  const [photo, setPhoto] = useState(false);
   const { data: chats } = useLive("chats", [ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   if (!person) return null;
   // The contact that the user made comes before the one of an address book. Two
@@ -85,7 +88,14 @@ export function PersonPage(props: {
       </Header>
       <Page>
         <View style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: 18 }}>
-          <Avatar name={person.name} size={84} />
+          <Pressable
+            role="button"
+            aria-label="Change contact photo"
+            onPress={() => setPhoto(true)}
+            style={({ pressed, hovered }: Press) => ({ opacity: pressed || hovered ? 0.8 : 1 })}
+          >
+            <Avatar name={person.name} of={{ case: "personId", value: person.id }} size={84} />
+          </Pressable>
           <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
             <T bold size={26} heading lines={2}>
               {person.name}
@@ -93,6 +103,7 @@ export function PersonPage(props: {
             {lastAt && <T muted>Last message {dayAt(lastAt).replace("today ", "")}</T>}
           </View>
         </View>
+        {photo && <ContactPhoto person={person} onClose={() => setPhoto(false)} />}
         {error !== "" && (
           <View style={{ width: "100%" }}>
             <ErrorText text={error} />
@@ -183,7 +194,7 @@ export function PersonPage(props: {
                 {found.slice(0, 5).map((c) => (
                   <ListRow
                     key={c.target.value}
-                    left={<Avatar name={c.title} size={40} />}
+                    left={<Avatar name={c.title} of={c.target} size={40} />}
                     title={c.title}
                     right={
                       <Button

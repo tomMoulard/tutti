@@ -89,6 +89,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "When the chat list is folded", "Show no chats");
   await flip(page, "Fold it by itself");
   await press(page, "Lines");
+  await select(page, "Contact photo", "Initials only");
   await select(page, "Network icon", "When it changes");
   await press(page, "Show");
   await select(page, "Group messages sent within", "Never");
@@ -167,6 +168,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     autoFold: true,
     messageLines: true,
     networkOnChange: true,
+    initialsOnly: true,
     networkNames: true,
     groupMinutes: 0,
     noMotion: true,

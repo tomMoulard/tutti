@@ -628,7 +628,12 @@ function Item(props: {
         >
           {/* Both stay on the page. A click gets lost when its target goes away. */}
           <View style={{ position: "absolute", pointerEvents: "none", opacity: boxed ? 0 : 1 }}>
-            <Avatar name={name} size={32} group={own && a.chat.case === "teamId"} />
+            <Avatar
+              name={name}
+              of={own ? a.chat : { case: "personId", value: a.senderId }}
+              size={32}
+              group={own && a.chat.case === "teamId"}
+            />
           </View>
           <View style={{ pointerEvents: "none", opacity: boxed ? 1 : 0 }}>
             <CheckBox on={props.picked} />

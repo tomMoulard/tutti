@@ -676,7 +676,12 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             } as unknown as ViewStyle
           }
         >
-          <Avatar name={drag.chat.title} group={drag.chat.target.case === "teamId"} size={32} />
+          <Avatar
+            name={drag.chat.title}
+            of={drag.chat.target}
+            group={drag.chat.target.case === "teamId"}
+            size={32}
+          />
           <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
             {drag.merge ? `Merge with ${drag.merge.title}` : drag.chat.title}
           </T>
@@ -909,9 +914,9 @@ const named = (c: Chat) => [c.title, ...c.people, c.subject].join(" ").toLowerCa
 function ChatAvatar(props: { chat: Chat; size: number; selected: boolean }) {
   const { chat: c, ...look } = props;
   return c.people.length > 1 ? (
-    <PeopleAvatar names={c.people} {...look} />
+    <PeopleAvatar names={c.people} ids={c.peopleIds} {...look} />
   ) : (
-    <Avatar name={c.title} group={c.target.case === "teamId"} {...look} />
+    <Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} {...look} />
   );
 }
 

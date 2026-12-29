@@ -520,6 +520,9 @@ function TeamView(props: Common & { teamId: string }) {
   // An email has the names of its people. The other groups have their own name.
   const mail = teams.length > 0 && teams.every((x) => x.mail) ? teams[0] : undefined;
   const people = mail ? [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))] : [];
+  const peopleIds = people.map(
+    (n) => teams.flatMap((x) => x.members).find((m) => m.name === n)?.personId ?? "",
+  );
   const name = mail ? peopleTitle(people) : (props.chat?.title ?? data?.title ?? "");
   const writer = useWriter([teamId, ...teams.map((x) => x.id)]);
   const relays = teams.filter((x) => x.mode === TeamMode.RELAY);
@@ -545,7 +548,7 @@ function TeamView(props: Common & { teamId: string }) {
       <Header
         title={name}
         subtitle={mail ? props.chat?.subject || mail.name : members}
-        left={mail && people.length > 1 && <PeopleAvatar names={people} size={40} />}
+        left={mail && people.length > 1 && <PeopleAvatar names={people} ids={peopleIds} size={40} />}
         foot={mail && mailLine(data?.messages.findLast((m) => m.network !== "" && !m.notice))}
         onBack={props.onBack}
       >

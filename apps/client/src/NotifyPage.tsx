@@ -256,7 +256,7 @@ function ReachSheet(props: { chats: Chat[]; onClose: () => void }) {
           <MenuRow
             key={chatKey(c)}
             label={c.title}
-            left={<Avatar name={c.title} group={c.target.case === "teamId"} size={30} />}
+            left={<Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={30} />}
             selected={c.options?.alwaysNotify ?? false}
             onPress={() =>
               void run(() =>

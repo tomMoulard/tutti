@@ -36,6 +36,7 @@ import { countBadge, readTarget, showCount, startNotifications } from "./notify"
 import { OfflineBar } from "./OfflineBar";
 import { useOrder } from "./order";
 import { Palette } from "./Palette";
+import { PhotosContext, usePhotoIds } from "./photos";
 import { chatKey, PrefsContext, useKept } from "./prefs";
 import { groupChats, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
@@ -91,7 +92,11 @@ function Signed() {
             settings &&
             started && (
               <AppLock settings={settings}>
-                {(target) => <Main settings={settings} target={target} />}
+                {(target) => (
+                  <Photos>
+                    <Main settings={settings} target={target} />
+                  </Photos>
+                )}
               </AppLock>
             )
           )}
@@ -100,6 +105,10 @@ function Signed() {
     </ThemeContext>
   );
 }
+
+const Photos = (props: { children: ReactNode }) => (
+  <PhotosContext value={usePhotoIds()}>{props.children}</PhotosContext>
+);
 
 /** The first screen, before a network is connected. */
 function FirstNetwork(props: { connected: boolean; onDone: () => void }) {

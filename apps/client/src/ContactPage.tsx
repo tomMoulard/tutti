@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { api, useAction } from "./api";
+import { ContactPhoto } from "./ContactPhoto";
 import { region } from "./device";
 import type { Contact, Person } from "./gen/tutti/v1/tutti_pb";
-import { Close, Plus } from "./icons";
+import { Camera, Close, Plus } from "./icons";
+import { usePrefs } from "./prefs";
+import { useTheme } from "./theme";
 import {
   Avatar,
   Button,
@@ -50,6 +53,9 @@ export function ContactPage(props: {
   onSaved: (contact?: Contact) => void;
 }) {
   const { contact, person } = props;
+  const t = useTheme();
+  const { initialsOnly } = usePrefs();
+  const [photo, setPhoto] = useState(false);
   const [start] = useState(() => startOf(contact, person, props.text));
   const [first, setFirst] = useState(start.first);
   const [last, setLast] = useState(start.last);
@@ -74,6 +80,7 @@ export function ContactPage(props: {
       });
       props.onSaved(answer.contact);
     });
+  const shown = `${first} ${last}`.trim() || "?";
   const networksOf = (address: string) =>
     uniqueTexts(
       (person?.identities ?? [])
@@ -87,7 +94,34 @@ export function ContactPage(props: {
       </Header>
       <Page max={560}>
         <Column>
-          <Avatar name={`${first} ${last}`.trim() || "?"} size={84} />
+          {person ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
+              <Pressable role="button" aria-label="Change contact photo" onPress={() => setPhoto(true)}>
+                <Avatar name={shown} of={{ case: "personId", value: person.id }} size={84} />
+                <View
+                  style={{
+                    position: "absolute",
+                    right: -4,
+                    bottom: -4,
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    borderWidth: 2,
+                    borderColor: t.surface,
+                    backgroundColor: t.ink,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Camera size={16} color={t.onInk} />
+                </View>
+              </Pressable>
+              <Button label="Change photo" onPress={() => setPhoto(true)} />
+              {photo && <ContactPhoto person={person} onClose={() => setPhoto(false)} />}
+            </View>
+          ) : (
+            <Avatar name={shown} photo={initialsOnly ? "" : contact?.photoId} size={84} />
+          )}
           <Row wrap={false} gap={10}>
             <Field label="First name" autoComplete="off" value={first} onChangeText={setFirst} />
             <Field label="Last name" autoComplete="off" value={last} onChangeText={setLast} />

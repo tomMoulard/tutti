@@ -207,7 +207,12 @@ export function Palette(props: {
                 >
                   <View style={{ width: 32, alignItems: "center" }}>
                     {item.chat ? (
-                      <Avatar name={item.label} group={item.chat.target.case === "teamId"} size={32} />
+                      <Avatar
+                        name={item.label}
+                        of={item.chat.target}
+                        group={item.chat.target.case === "teamId"}
+                        size={32}
+                      />
                     ) : item.action?.network ? (
                       <Net network={item.action.network} />
                     ) : (

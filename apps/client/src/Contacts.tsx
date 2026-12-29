@@ -3,6 +3,7 @@ import { api, useAction, useLive } from "./api";
 import { region } from "./device";
 import { pickFiles } from "./files";
 import { ChangeKind, ContactSource } from "./gen/tutti/v1/tutti_pb";
+import { shrink } from "./pictures";
 import { type DeviceBook, deviceBook, isOldApp, shell } from "./shell";
 import { Button, Card, ErrorText, Row, Section, T } from "./ui";
 import { readCards } from "./vcard";
@@ -16,7 +17,24 @@ type Picker = {
 };
 const picker = () => (navigator as Navigator & { contacts?: Picker }).contacts;
 
-const send = (source: ContactSource, book: DeviceBook) => api.importContacts({ source, ...book });
+const maxSide = 256;
+
+/** Makes the photo small, so that a large address book stays a small message. */
+async function smallPhoto(base64?: string): Promise<Uint8Array | undefined> {
+  if (!base64) return undefined;
+  try {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    return new Uint8Array(await (await shrink(new Blob([bytes]), maxSide)).arrayBuffer());
+  } catch {
+    return undefined; // The browser cannot read it. The contact stays.
+  }
+}
+
+async function send(source: ContactSource, book: DeviceBook) {
+  const contacts = [];
+  for (const c of book.contacts) contacts.push({ ...c, photo: await smallPhoto(c.photo) });
+  return api.importContacts({ source, region: book.region, contacts });
+}
 
 async function readFiles(files: File[]) {
   const all = await Promise.all(files.map(async (f) => readCards(await f.arrayBuffer())));

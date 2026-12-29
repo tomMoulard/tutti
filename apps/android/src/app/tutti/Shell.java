@@ -19,6 +19,7 @@ import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.CancellationSignal;
+import android.os.FileUtils;
 import android.provider.ContactsContract.CommonDataKinds.Email;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.ContactsContract.Data;
@@ -31,7 +32,9 @@ import android.util.Base64;
 import android.view.WindowManager.LayoutParams;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -58,6 +61,9 @@ final class Shell {
   private static final String CHANNEL = "messages";
   private static final String SILENT = "silent";
   private static final String BUTTON = "app.tutti.BUTTON";
+
+  /** The page gets all the contacts in one text, so it has a limit. */
+  private static final int MAX_PHOTOS = 2000;
 
   private record File(Uri uri, OutputStream out) {}
 
@@ -391,7 +397,8 @@ final class Shell {
 
   private JSONObject contacts() throws JSONException {
     Map<Long, JSONObject> people = new LinkedHashMap<>();
-    String[] columns = {Data.CONTACT_ID, Data.DISPLAY_NAME_PRIMARY, Data.MIMETYPE, Data.DATA1};
+    int photos = 0;
+    String[] columns = {Data.CONTACT_ID, Data.DISPLAY_NAME_PRIMARY, Data.MIMETYPE, Data.DATA1, Data.PHOTO_THUMBNAIL_URI};
     String[] kinds = {Phone.CONTENT_ITEM_TYPE, Email.CONTENT_ITEM_TYPE};
     try (Cursor c =
         main.getContentResolver()
@@ -404,6 +411,11 @@ final class Shell {
           String name = c.getString(1);
           person = new JSONObject().put("name", name == null ? "" : name);
           person.put("phones", new JSONArray()).put("emails", new JSONArray());
+          String photo = photos < MAX_PHOTOS ? photo(c.getString(4)) : null;
+          if (photo != null) {
+            person.put("photo", photo);
+            photos++;
+          }
           people.put(c.getLong(0), person);
         }
         person.getJSONArray(Phone.CONTENT_ITEM_TYPE.equals(c.getString(2)) ? "phones" : "emails").put(address);
@@ -417,6 +429,19 @@ final class Shell {
     return new JSONObject()
         .put("region", country.toUpperCase(Locale.ROOT))
         .put("contacts", new JSONArray(people.values()));
+  }
+
+  /** The small photo of a contact as base64, or null. */
+  private String photo(String address) {
+    if (address == null) return null;
+    try (InputStream in = main.getContentResolver().openInputStream(Uri.parse(address))) {
+      if (in == null) return null;
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      FileUtils.copy(in, out);
+      return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+    } catch (IOException | RuntimeException e) {
+      return null;
+    }
   }
 
   boolean may(String permission) {

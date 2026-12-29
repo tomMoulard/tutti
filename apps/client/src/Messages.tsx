@@ -997,8 +997,8 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
       })}
     >
       <View style={{ flexDirection: "row", gap: 2 }}>
-        {s.names.slice(0, 3).map((n) => (
-          <Avatar key={n} name={n} size={24} />
+        {s.names.slice(0, 3).map((n, i) => (
+          <Avatar key={n} name={n} of={{ case: "personId", value: s.personIds[i] ?? "" }} size={24} />
         ))}
       </View>
       <T size={14} weight="medium">

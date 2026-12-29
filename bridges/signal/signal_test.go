@@ -237,12 +237,13 @@ func TestContract(t *testing.T) {
 func TestPhoto(t *testing.T) {
 	t.Parallel()
 	s, _ := connected(t)
-	for want, r := range map[string]connector.PhotoRequest{
-		"jpeg": {Address: alice}, "jpeg ": {ConversationID: groupPrefix + "R3JvdXA="}, "": {Address: me},
-	} {
-		p, err := s.Photo(t.Context(), r)
-		if err != nil || string(p.Data) != strings.TrimSpace(want) || (p.Version == "") != (want == "") {
-			t.Errorf("%+v: %+v, %v", r, p, err)
+	for _, x := range []struct {
+		r    connector.PhotoRequest
+		want string
+	}{{connector.PhotoRequest{Address: alice}, "jpeg"}, {connector.PhotoRequest{ConversationID: group}, "jpeg"}, {connector.PhotoRequest{Address: me}, ""}} {
+		p, err := s.Photo(t.Context(), x.r)
+		if err != nil || string(p.Data) != x.want || (p.Version == "") != (x.want == "") {
+			t.Errorf("%+v: %+v, %v", x.r, p, err)
 		}
 	}
 	if _, err := s.Photo(t.Context(), connector.PhotoRequest{Address: carol}); err == nil {

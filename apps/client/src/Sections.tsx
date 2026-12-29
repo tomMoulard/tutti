@@ -596,7 +596,7 @@ function PickChats(props: {
                 left={
                   <>
                     <CheckBox on={on} />
-                    <Avatar name={c.title} size={36} group={c.target.case === "teamId"} />
+                    <Avatar name={c.title} of={c.target} size={36} group={c.target.case === "teamId"} />
                   </>
                 }
                 title={c.title}

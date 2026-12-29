@@ -52,7 +52,8 @@ const parts = (value: string) => value.split(/(?<!\\);/).map(plain);
 
 /**
  * Reads the names, the phone numbers, and the email addresses of a vCard file,
- * in the versions 2.1, 3, and 4. Nothing else of the file leaves this device.
+ * in the versions 2.1, 3, and 4. The photo is
+ * base64. Nothing else of the file leaves this device.
  */
 export function readCards(data: ArrayBuffer): DeviceContact[] {
   const out: DeviceContact[] = [];
@@ -83,6 +84,12 @@ export function readCards(data: ArrayBuffer): DeviceContact[] {
         break;
       case "EMAIL":
         card?.emails.push(plain(value).replace(/^mailto:/i, ""));
+        break;
+      case "PHOTO":
+        // A photo can also be an address on the internet. Tutti does not open it.
+        if (card && /ENCODING=B|^BASE64|;BASE64/.test(line.params) && value)
+          card.photo = value.replace(/\s/g, "");
+        else if (card && /^data:[^,]*;base64,/i.test(value)) card.photo = value.slice(value.indexOf(",") + 1);
         break;
       case "END":
         if (card) out.push({ ...card, name: card.name || other });

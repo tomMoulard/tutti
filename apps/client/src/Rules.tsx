@@ -283,7 +283,7 @@ export function NetworkTable(
             {people.map((c) => (
               <ListRow
                 key={chatKey(c)}
-                left={<Avatar name={c.title} group={c.target.case === "teamId"} size={36} />}
+                left={<Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={36} />}
                 title={c.title}
                 subtitle={personText(c, networks)}
                 right={<Button label="Edit" hint={`Edit ${c.title}`} onPress={() => props.onChat(c)} />}
