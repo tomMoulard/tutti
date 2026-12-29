@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { type Call, CallState, ChangeKind, type Network } from "./gen/tutti/v1/tutti_pb";
+import { Mic, MicOff, Video } from "./icons";
 import { useTheme } from "./theme";
-import { Avatar, Button, ErrorText, T } from "./ui";
+import { Avatar, Button, ErrorText, IconButton, T } from "./ui";
 
 export function CallBar(props: { networks: Network[] }) {
   const { data } = useLive("calls", [ChangeKind.CALL], (hub) => hub.listActiveCalls({}));
@@ -36,7 +37,7 @@ function ActiveCall(props: { call: Call; networks: Network[] }) {
     ? `By ${network}`
     : ringing
       ? `By ${network}, ringing`
-      : `${network}, ${two(Math.floor(seconds / 60))}:${two(seconds % 60)}`;
+      : `${network}, ${two(Math.floor(seconds / 60))}:${two(seconds % 60)}${c.muted ? ", muted" : ""}`;
   const color = ringing ? t.ink : t.onInk;
   return (
     <View role="region" aria-label="Call" style={{ padding: 8, gap: 8 }}>
@@ -59,10 +60,28 @@ function ActiveCall(props: { call: Call; networks: Network[] }) {
           <T bold color={color} lines={1}>
             {title}
           </T>
-          <T size={13} color={ringing ? t.muted : color} lines={1}>
-            {detail} (simulated, no sound)
+          <T size={13} color={ringing ? t.muted : color}>
+            {detail} (simulated, no sound{c.video ? " and no picture" : ""})
           </T>
         </View>
+        {!ringing && c.canMute && (
+          <IconButton
+            raised
+            label={c.muted ? "Unmute" : "Mute"}
+            icon={c.muted ? Mic : MicOff}
+            disabled={busy}
+            onPress={() => void run(() => api.updateCall({ callId: c.id, muted: !c.muted }))}
+          />
+        )}
+        {!ringing && c.canVideo && (
+          <IconButton
+            raised
+            label={c.video ? "Turn off video" : "Turn on video"}
+            icon={Video}
+            disabled={busy}
+            onPress={() => void run(() => api.updateCall({ callId: c.id, video: !c.video }))}
+          />
+        )}
         <Button
           kind={incoming ? "soft" : "danger"}
           label={incoming ? "Decline" : "End"}

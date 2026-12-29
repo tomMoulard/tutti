@@ -53,6 +53,22 @@ export function day(ts: Timestamp | undefined): string {
   return dateText(d, { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** The title of a group: "Today", "Sunday", or a date for a time before this week. */
+export function dayTitle(ts: Timestamp): string {
+  const name = day(ts);
+  const d = timestampDate(ts);
+  if (/^(Today|Yesterday)$/.test(name) || Date.now() - d.getTime() > 6 * 24 * 3600_000) return name;
+  return d.toLocaleDateString([], { weekday: "long" });
+}
+
+/** The time between two events: "20 seconds", "4 min", or "1 h 5 min". */
+export function howLong(seconds: number): string {
+  if (seconds < 60) return seconds === 1 ? "1 second" : `${seconds} seconds`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+}
+
 /** Inside a sentence: "today", "yesterday", or "on 3 November". */
 export function onDay(ts: Timestamp | undefined): string {
   const name = day(ts);

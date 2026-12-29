@@ -82,6 +82,10 @@ type Call struct {
 	ConnectedAt *time.Time
 	EndedAt     *time.Time
 	AccountID   *string
+	Muted       bool
+	Video       bool
+	HadVideo    bool
+	EndedByMe   bool
 }
 
 type ChatFlag struct {

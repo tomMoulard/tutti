@@ -12,6 +12,7 @@ import { actionList, useActions, useShortcuts } from "./actions";
 import { afterReconnect, api, isUnlocked, setUnlockToken, startEvents, useLive } from "./api";
 import { BackSwipe } from "./back";
 import { CallBar } from "./CallBar";
+import { CallsPage } from "./Calls";
 import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { ContactPage } from "./ContactPage";
@@ -289,6 +290,7 @@ function Main(props: {
     { id: "workflows", run: () => go("workflows") },
     { id: "settings", run: () => go("settings") },
     { id: "activity", run: () => go("activity") },
+    { id: "calls", run: () => go("calls") },
     { id: "threads", run: () => go("threads") },
     { id: "starred", run: () => setSheet("starred") },
     { id: "assistant", run: () => go("assistant") },
@@ -329,6 +331,7 @@ function Main(props: {
     chats,
     sections,
     news,
+    newCalls: activity?.unreadCalls ?? 0,
     newThreads: activity?.unreadThreads ?? 0,
     onMessage: (m: FoundMessage) =>
       openChat(m.chat as Chat["target"], {
@@ -375,6 +378,7 @@ function Main(props: {
     place === "contact" ||
     place === "assistant" ||
     place === "threads" ||
+    place === "calls" ||
     (place === "activity" && thread !== undefined) ||
     (place === "settings" && tab !== undefined);
 
@@ -463,6 +467,9 @@ function Main(props: {
       )}
       {place === "threads" &&
         beside(<ThreadsPage networks={nets} onThread={setThread} onBack={backToChats} />)}
+      {place === "calls" && (
+        <CallsPage onOpen={(value) => openChat({ case: "personId", value })} onBack={backToChats} />
+      )}
       {place === "activity" &&
         beside(
           <ActivityPage

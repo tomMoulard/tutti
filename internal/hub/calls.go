@@ -7,34 +7,56 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
-// callOptions lists the ways to call a person. A network without in-app calls
-// opens its native app.
-func (h *Hub) callOptions(p *tuttiv1.Person) []*tuttiv1.CallOption {
+// callOptions lists the ways to call a person.
+func (h *Hub) callOptions(ctx context.Context, p *tuttiv1.Person) ([]*tuttiv1.CallOption, error) {
+	last, err := h.q.LastCallNetwork(ctx, db.LastCallNetworkParams{OwnerID: h.ownerID, PersonID: p.Id})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
 	var out []*tuttiv1.CallOption
 	p = answerable(p)
 	for _, network := range h.personNetworks(p) {
-		info, _ := core.FindNetwork(network)
 		c, err := h.connector(network)
 		if err != nil {
 			continue // It disconnected just now.
 		}
-		o := &tuttiv1.CallOption{Network: network, Label: info.CallLabel, InApp: c.Capabilities().Calls}
-		if !o.InApp {
-			i := slices.IndexFunc(p.Identities, func(i *tuttiv1.Identity) bool { return i.Network == network })
-			o.HandoffUrl = info.HandoffURL(p.Identities[i].Address)
+		identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: p.Id, Network: network})
+		if err != nil {
+			return nil, err
 		}
-		if o.InApp || o.HandoffUrl != "" {
-			out = append(out, o)
+		o := callOption(c, network, identity.Address)
+		// SMS and Apple Messages open the same phone app with the same number.
+		if o == nil || (!o.InApp && slices.ContainsFunc(out, func(x *tuttiv1.CallOption) bool { return x.HandoffUrl == o.HandoffUrl })) {
+			continue
 		}
+		o.LastUsed = network == last
+		out = append(out, o)
 	}
-	return out
+	return out, nil
+}
+
+// callOption returns the way to call an address. A network without in-app calls
+// opens its native app. It is nil when there is no way.
+func callOption(c connector.Connector, network, address string) *tuttiv1.CallOption {
+	info, _ := core.FindNetwork(network)
+	caps := c.Capabilities()
+	o := &tuttiv1.CallOption{Network: network, Label: info.CallLabel, Address: address, InApp: caps.Calls, CanVideo: caps.Calls && caps.Video}
+	if !o.InApp {
+		o.HandoffUrl = info.HandoffURL(address)
+	}
+	if !o.InApp && o.HandoffUrl == "" {
+		return nil
+	}
+	return o
 }
 
 // StartCall implements the API.
@@ -49,6 +71,9 @@ func (h *Hub) StartCall(ctx context.Context, r *tuttiv1.StartCallRequest) (*tutt
 	if !x.connector.Capabilities().Calls {
 		return nil, precondition("%s has no calls inside Tutti: open the native app", core.Label(r.Network))
 	}
+	if r.Video && !x.connector.Capabilities().Video {
+		return nil, precondition("%s has no video in Tutti", core.Label(r.Network))
+	}
 	active, err := h.q.ListActiveCalls(ctx, h.ownerID)
 	if err != nil {
 		return nil, err
@@ -56,7 +81,7 @@ func (h *Hub) StartCall(ctx context.Context, r *tuttiv1.StartCallRequest) (*tutt
 	if len(active) > 0 {
 		return nil, precondition("end the current call first")
 	}
-	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: r.PersonId, Network: r.Network})
+	identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: r.PersonId, Network: r.Network, Address: r.Address})
 	if err != nil {
 		return nil, found(err, core.Label(r.Network)+" address")
 	}
@@ -72,6 +97,11 @@ func (h *Hub) StartCall(ctx context.Context, r *tuttiv1.StartCallRequest) (*tutt
 		}
 	} else {
 		h.callChanged(id)
+		if r.Video {
+			if err := h.setCallMedia(ctx, x, id, false, true); err != nil {
+				return nil, err
+			}
+		}
 	}
 	res, err := h.GetCall(ctx, &tuttiv1.GetCallRequest{CallId: id})
 	return &tuttiv1.StartCallResponse{Call: res.GetCall()}, err
@@ -122,8 +152,11 @@ func (h *Hub) EndCall(ctx context.Context, r *tuttiv1.EndCallRequest) (*tuttiv1.
 	if err != nil {
 		return nil, err
 	}
-	h.declined.Store(call.ID, true) // The user saw the call, so it is not a missed call.
-	defer h.declined.Delete(call.ID)
+	// The user saw the call, so it is not a missed call. The network can tell
+	// its end at any time from here.
+	if err := h.q.MarkCallEndedByMe(ctx, db.MarkCallEndedByMeParams{OwnerID: h.ownerID, ID: call.ID}); err != nil {
+		return nil, err
+	}
 	endErr := x.connector.EndCall(ctx, call.ID)
 	if err := h.setCallState(ctx, call.ID, core.Ended, "", time.Now()); err != nil {
 		return nil, errors.Join(endErr, err)
@@ -131,7 +164,75 @@ func (h *Hub) EndCall(ctx context.Context, r *tuttiv1.EndCallRequest) (*tuttiv1.
 	return &tuttiv1.EndCallResponse{}, nil
 }
 
-func protoCall(c db.GetCallRow, hidden map[string]bool) *tuttiv1.Call {
+// UpdateCall implements the API.
+func (h *Hub) UpdateCall(ctx context.Context, r *tuttiv1.UpdateCallRequest) (*tuttiv1.UpdateCallResponse, error) {
+	call, err := h.q.GetCall(ctx, db.GetCallParams{OwnerID: h.ownerID, ID: r.CallId})
+	if err != nil {
+		return nil, found(err, "call")
+	}
+	if core.CallState(call.State) != core.Connected {
+		return nil, precondition("this call is not connected")
+	}
+	x, err := h.linkOf(value(call.AccountID), call.Network)
+	if err != nil {
+		return nil, err
+	}
+	muted, video := call.Muted, call.Video
+	if r.Muted != nil {
+		muted = *r.Muted
+	}
+	if r.Video != nil {
+		video = *r.Video
+	}
+	return &tuttiv1.UpdateCallResponse{}, h.setCallMedia(ctx, x, call.ID, muted, video)
+}
+
+func (h *Hub) setCallMedia(ctx context.Context, x *link, id string, muted, video bool) error {
+	caps := x.connector.Capabilities()
+	c, ok := x.connector.(connector.CallController)
+	if !ok || (muted && !caps.Mute) || (video && !caps.Video) {
+		return precondition("a call by %s cannot do this in Tutti", core.Label(x.network))
+	}
+	if err := c.SetCallMedia(ctx, id, muted, video); err != nil {
+		return connect.NewError(connect.CodeUnavailable, err)
+	}
+	n, err := h.q.SetCallMedia(ctx, db.SetCallMediaParams{OwnerID: h.ownerID, ID: id, Muted: muted, Video: video})
+	if n > 0 {
+		h.callChanged(id)
+	}
+	return err
+}
+
+// ListCalls implements the API.
+func (h *Hub) ListCalls(ctx context.Context, r *tuttiv1.ListCallsRequest) (*tuttiv1.ListCallsResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListCallsResponse, error) { return h.listCalls(ctx, r) })
+}
+
+func (h *Hub) listCalls(ctx context.Context, r *tuttiv1.ListCallsRequest) (*tuttiv1.ListCallsResponse, error) {
+	hidden, err := h.hiddenList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.q.ListPastCalls(ctx, db.ListPastCallsParams{OwnerID: h.ownerID, OnlyMissed: r.OnlyMissed, Hidden: hidden})
+	res := &tuttiv1.ListCallsResponse{}
+	for _, row := range rows {
+		c := row.Call
+		past := &tuttiv1.PastCall{
+			Call: h.protoCall(db.GetCallRow{
+				ID: c.ID, PersonID: row.PersonID, PersonName: row.PersonName, Network: c.Network, Incoming: c.Incoming, State: c.State,
+				Error: c.Error, StartedAt: c.StartedAt, ConnectedAt: c.ConnectedAt, EndedAt: c.EndedAt, AccountID: c.AccountID, HadVideo: c.HadVideo,
+			}, nil),
+			Missed: row.Missed, ActivityId: row.ActivityID, AccountId: value(c.AccountID),
+		}
+		if x := h.links.get(value(c.AccountID)); x != nil {
+			past.Back = callOption(x.connector, c.Network, row.Address)
+		}
+		res.Calls = append(res.Calls, past)
+	}
+	return res, err
+}
+
+func (h *Hub) protoCall(c db.GetCallRow, hidden map[string]bool) *tuttiv1.Call {
 	states := map[core.CallState]tuttiv1.CallState{
 		core.Ringing: tuttiv1.CallState_CALL_STATE_RINGING, core.Connected: tuttiv1.CallState_CALL_STATE_CONNECTED,
 		core.Ended: tuttiv1.CallState_CALL_STATE_ENDED, core.Failed: tuttiv1.CallState_CALL_STATE_FAILED,
@@ -139,7 +240,12 @@ func protoCall(c db.GetCallRow, hidden map[string]bool) *tuttiv1.Call {
 	out := &tuttiv1.Call{
 		Id: c.ID, PersonId: c.PersonID, PersonName: c.PersonName, Network: c.Network, Incoming: c.Incoming,
 		State: states[core.CallState(c.State)], Error: c.Error, StartedAt: timestamppb.New(c.StartedAt),
-		ConnectedAt: timestamp(c.ConnectedAt), EndedAt: timestamp(c.EndedAt),
+		ConnectedAt: timestamp(c.ConnectedAt), EndedAt: timestamp(c.EndedAt), Muted: c.Muted,
+		Video: c.Video || (c.EndedAt != nil && c.HadVideo),
+	}
+	if x := h.links.get(value(c.AccountID)); x != nil {
+		caps := x.connector.Capabilities()
+		out.CanMute, out.CanVideo = caps.Mute, caps.Video
 	}
 	if hidden[c.PersonID] { // The phone rings, but the screen does not show who calls.
 		out.PersonId, out.PersonName = "", "Hidden contact"
@@ -161,7 +267,7 @@ func (h *Hub) getCall(ctx context.Context, r *tuttiv1.GetCallRequest) (*tuttiv1.
 	if err != nil {
 		return nil, found(err, "call")
 	}
-	return &tuttiv1.GetCallResponse{Call: protoCall(call, hidden)}, nil
+	return &tuttiv1.GetCallResponse{Call: h.protoCall(call, hidden)}, nil
 }
 
 // ListActiveCalls implements the API.
@@ -177,7 +283,7 @@ func (h *Hub) listActiveCalls(ctx context.Context) (*tuttiv1.ListActiveCallsResp
 	rows, err := h.q.ListActiveCalls(ctx, h.ownerID)
 	res := &tuttiv1.ListActiveCallsResponse{}
 	for _, r := range rows {
-		res.Calls = append(res.Calls, protoCall(db.GetCallRow(r), hidden))
+		res.Calls = append(res.Calls, h.protoCall(db.GetCallRow(r), hidden))
 	}
 	return res, err
 }

@@ -198,6 +198,15 @@ func Run(t *testing.T, c connector.Connector, address string) {
 	}
 	for _, want := range []core.CallState{core.Connected, core.Ended} {
 		if want == core.Ended {
+			caps := c.Capabilities()
+			if control, ok := c.(connector.CallController); caps.Mute || caps.Video {
+				if !ok {
+					t.Fatal("mute or video without a CallController")
+				}
+				if err := control.SetCallMedia(ctx, "call-1", caps.Mute, caps.Video); err != nil {
+					t.Errorf("SetCallMedia: %v", err)
+				}
+			}
 			if err := c.EndCall(ctx, "call-1"); err != nil {
 				t.Fatal(err)
 			}

@@ -126,6 +126,9 @@ func TestSimulation(t *testing.T) {
 	if err := slack.AnswerCall(ctx, "nothing"); err == nil {
 		t.Error("an unknown call starts")
 	}
+	if err := slack.SetCallMedia(ctx, "nothing", true, false); err == nil {
+		t.Error("an unknown call has no sound")
+	}
 	if err := slack.EndCall(ctx, "nothing"); err == nil {
 		t.Error("an unknown call ends")
 	}

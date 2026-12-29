@@ -23,6 +23,7 @@ import {
   Next,
   Group as People,
   Person,
+  Phone,
   Plus,
   Search,
   Send,
@@ -71,6 +72,7 @@ export type Place =
   | "assistant"
   | "threads"
   | "activity"
+  | "calls"
   | "workflows"
   | "analysis"
   | "settings"
@@ -95,7 +97,7 @@ type Nav = {
   onPlace: (p: Place) => void;
 };
 
-const inChats = (p: Place) => ["chats", "team", "new", "assistant", "threads"].includes(p);
+const inChats = (p: Place) => ["chats", "team", "new", "assistant", "threads", "calls"].includes(p);
 
 /** The navigation below the chat list. A folded list shows it as a column. */
 export function NavBar(props: Nav & { column?: boolean }) {
@@ -182,6 +184,8 @@ type ListProps = Nav & {
   sections: Sections;
   /** The threads with new replies. */
   newThreads: number;
+  /** The missed calls that are new. */
+  newCalls: number;
   onMessage: (m: FoundMessage) => void;
   /** The user wants to write to a phone number. */
   onNumber: (phone: string) => void;
@@ -586,6 +590,13 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
               left={<Bell color={t.ink} />}
               badge={props.news}
               onPress={() => props.onPlace("activity")}
+            />
+            <PlaceRow
+              label="Calls"
+              on={props.place === "calls"}
+              left={<Phone color={t.ink} />}
+              badge={props.newCalls}
+              onPress={() => props.onPlace("calls")}
             />
           </>
         )}

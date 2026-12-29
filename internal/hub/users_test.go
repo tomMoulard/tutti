@@ -180,6 +180,11 @@ func TestUsersAreSeparate(t *testing.T) {
 	file, _ := upload(t, e, "a.txt", "a file of Tom")
 	topic := Must(e.CreateTopic(ctx, &v1.CreateTopicRequest{Name: "Work"}))(t).Topic.Id
 	model := Must(e.SaveModel(ctx, &v1.SaveModelRequest{ApiKey: "sk-tom", Model: &v1.Model{Name: "Tom", BaseUrl: e.URL + "/fake/llm/v1", Model: "fake"}}))(t).Model
+	call := Must(e.StartCall(ctx, &v1.StartCallRequest{PersonId: sam, Network: "sms"}))(t).Call.Id
+	Must(e.EndCall(ctx, &v1.EndCallRequest{CallId: call}))(t)
+	if c := Must(ana.ListCalls(ctx, &v1.ListCallsRequest{}))(t).Calls; len(c) != 0 {
+		t.Errorf("Ana sees the calls of Tom: %v", c)
+	}
 	own, account := chats[0].GetPersonId(), accountOf(t, e, "sms", "")
 	Must(ana.LoadOlderMessages(ctx, &v1.LoadOlderMessagesRequest{PersonId: sam}))(t) // It finds no chat.
 	card := Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: &v1.Contact{FirstName: "Work", Note: "secret", Phones: []string{"+33600000001"}}}))(t).Contact
@@ -224,6 +229,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"StartCall":        run1(ana.StartCall, &v1.StartCallRequest{PersonId: sam, Network: "sms"})(ctx),
 		"UpdateAccount":    run1(ana.UpdateAccount, &v1.UpdateAccountRequest{AccountId: account, NewChats: true})(ctx),
 		"RetryAccount":     run1(ana.RetryAccount, &v1.RetryAccountRequest{AccountId: account})(ctx),
+		"UpdateCall":       run1(ana.UpdateCall, &v1.UpdateCallRequest{CallId: call})(ctx),
 	} {
 		if err == nil {
 			t.Errorf("%s works with an ID of a different user", name)

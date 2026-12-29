@@ -285,6 +285,8 @@ export function IconButton(props: {
   disabled?: boolean;
   size?: number;
   solid?: boolean;
+  /** Stays visible on a surface with the color of a solid button. */
+  raised?: boolean;
   round?: boolean;
   active?: boolean;
   /** Runs after a long press. */
@@ -293,7 +295,8 @@ export function IconButton(props: {
   const t = useTheme();
   const size = props.size ?? 44;
   const Icon = props.icon;
-  const { solid, disabled } = props;
+  const { raised, disabled } = props;
+  const solid = props.solid || raised;
   return (
     <Pressable
       role="button"
@@ -310,7 +313,7 @@ export function IconButton(props: {
         backgroundColor: solid
           ? disabled
             ? t.soft
-            : hovered || pressed
+            : (hovered || pressed) !== Boolean(raised)
               ? t.inkHover
               : t.ink
           : pressed

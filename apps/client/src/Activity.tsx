@@ -30,7 +30,7 @@ import {
   Thread,
 } from "./icons";
 import { useTheme } from "./theme";
-import { whenShort } from "./time";
+import { howLong, whenShort } from "./time";
 import {
   Avatar,
   Badge,
@@ -87,7 +87,7 @@ function text(a: Activity): string {
   if (a.kind === ActivityKind.FAILED) return `Not sent: ${a.body}`;
   if (a.kind === ActivityKind.REACTION) return `Reacted to: ${a.body}`;
   if (a.kind === ActivityKind.REMINDER) return `Reminder: ${a.body || "a file"}`;
-  if (a.kind === ActivityKind.CALL) return "Missed call";
+  if (a.kind === ActivityKind.CALL) return `Missed call, ${howLong(a.rangSeconds)}`;
   return a.body;
 }
 

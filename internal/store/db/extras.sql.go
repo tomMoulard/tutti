@@ -426,7 +426,8 @@ const listActivity = `-- name: ListActivity :many
 SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name, coalesce(i.person_id, '')::text AS sender_id,
        coalesce(m.body, '')::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,
        coalesce(c.network, k.network, '')::text AS network,
-       coalesce(peer.person_id, ki.person_id, '')::text AS person_id, k.connected_at,
+       coalesce(peer.person_id, ki.person_id, '')::text AS person_id,
+       coalesce(ceil(extract(epoch FROM k.ended_at - k.started_at)), 0)::integer AS rang_seconds,
        coalesce(t.name, pp.name, ip.name, '')::text AS title
 FROM activity a
 LEFT JOIN identity i ON i.id = a.identity_id
@@ -471,7 +472,7 @@ type ListActivityRow struct {
 	ThreadID    string
 	Network     string
 	PersonID    string
-	ConnectedAt *time.Time
+	RangSeconds int32
 	Title       string
 }
 
@@ -505,7 +506,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 			&i.ThreadID,
 			&i.Network,
 			&i.PersonID,
-			&i.ConnectedAt,
+			&i.RangSeconds,
 			&i.Title,
 		); err != nil {
 			return nil, err

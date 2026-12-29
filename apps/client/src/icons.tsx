@@ -179,6 +179,9 @@ export const Mic = icon(
     <Path d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.7V17" />
   </>,
 );
+export const MicOff = path(
+  "M7.5 8V5.5a2.5 2.5 0 0 1 5 0V10M5 9.5a5 5 0 0 0 8.5 3.5M10 14.5V17M3.5 3.5l13 13",
+);
 export const Mute = path("M5 13.5V9a5 5 0 0 1 8.5-3.6M15 9v4.5l1.3 1.5H6M8.3 17.3h3.4M3.5 3.5l13 13");
 export const Pause = path("M7 5v10M13 5v10");
 export const Redo = path("M4 10a6 6 0 0 1 10.3-4.2M14.8 3v3.2h-3.2M16 10a6 6 0 0 1-10.3 4.2M5.2 17v-3.2h3.2");
@@ -188,6 +191,9 @@ export const Thread = path("M3 4h11v7.5H8L5 14v-2.5H3zM16.5 8v8.5L14 14.5H8.5");
 export const Up = path("M5 12l5-5 5 5");
 export const Move = path("M3 7h13M13 4l3 3-3 3M17 13H4M7 10l-3 3 3 3");
 export const Next = path("M8 5l5 5-5 5");
+export const OtherApp = path("M8 4.5H4.5v11h11V12M11.5 4.5h4v4M15 5l-6 6");
+export const Outgoing = path("M6 14l8-8M8 6h6v6");
+export const Incoming = path("M14 6l-8 8M12 14H6V8");
 export const Pencil = path("M4 16l.8-3.4L13 4.4l2.6 2.6-8.2 8.2zM11.3 6.1l2.6 2.6");
 export const Person = icon(
   <>
@@ -247,6 +253,12 @@ export const Unlock = icon(
   <>
     <Rect x={4.5} y={9} width={11} height={8} rx={2} />
     <Path d="M7 9V6a3 3 0 0 1 5.8-1" />
+  </>,
+);
+export const Video = icon(
+  <>
+    <Rect x={3} y={5.5} width={9.5} height={9} rx={2} />
+    <Path d="M12.5 9L17 6.5v7L12.5 11" />
   </>,
 );
 export const Workflow = icon(

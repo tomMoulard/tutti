@@ -203,6 +203,10 @@ const (
 	// TuttiServiceListActiveCallsProcedure is the fully-qualified name of the TuttiService's
 	// ListActiveCalls RPC.
 	TuttiServiceListActiveCallsProcedure = "/tutti.v1.TuttiService/ListActiveCalls"
+	// TuttiServiceUpdateCallProcedure is the fully-qualified name of the TuttiService's UpdateCall RPC.
+	TuttiServiceUpdateCallProcedure = "/tutti.v1.TuttiService/UpdateCall"
+	// TuttiServiceListCallsProcedure is the fully-qualified name of the TuttiService's ListCalls RPC.
+	TuttiServiceListCallsProcedure = "/tutti.v1.TuttiService/ListCalls"
 	// TuttiServiceListModelsProcedure is the fully-qualified name of the TuttiService's ListModels RPC.
 	TuttiServiceListModelsProcedure = "/tutti.v1.TuttiService/ListModels"
 	// TuttiServiceListEndpointModelsProcedure is the fully-qualified name of the TuttiService's
@@ -458,6 +462,10 @@ type TuttiServiceClient interface {
 	EndCall(context.Context, *v1.EndCallRequest) (*v1.EndCallResponse, error)
 	GetCall(context.Context, *v1.GetCallRequest) (*v1.GetCallResponse, error)
 	ListActiveCalls(context.Context, *v1.ListActiveCallsRequest) (*v1.ListActiveCallsResponse, error)
+	// Changes your microphone and your camera in a connected call.
+	UpdateCall(context.Context, *v1.UpdateCallRequest) (*v1.UpdateCallResponse, error)
+	// The calls that ended.
+	ListCalls(context.Context, *v1.ListCallsRequest) (*v1.ListCallsResponse, error)
 	ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error)
 	// Asks an endpoint which models it has.
 	ListEndpointModels(context.Context, *v1.ListEndpointModelsRequest) (*v1.ListEndpointModelsResponse, error)
@@ -930,6 +938,18 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("ListActiveCalls")),
 			connect.WithClientOptions(opts...),
 		),
+		updateCall: connect.NewClient[v1.UpdateCallRequest, v1.UpdateCallResponse](
+			httpClient,
+			baseURL+TuttiServiceUpdateCallProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("UpdateCall")),
+			connect.WithClientOptions(opts...),
+		),
+		listCalls: connect.NewClient[v1.ListCallsRequest, v1.ListCallsResponse](
+			httpClient,
+			baseURL+TuttiServiceListCallsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListCalls")),
+			connect.WithClientOptions(opts...),
+		),
 		listModels: connect.NewClient[v1.ListModelsRequest, v1.ListModelsResponse](
 			httpClient,
 			baseURL+TuttiServiceListModelsProcedure,
@@ -1304,6 +1324,8 @@ type tuttiServiceClient struct {
 	endCall                *connect.Client[v1.EndCallRequest, v1.EndCallResponse]
 	getCall                *connect.Client[v1.GetCallRequest, v1.GetCallResponse]
 	listActiveCalls        *connect.Client[v1.ListActiveCallsRequest, v1.ListActiveCallsResponse]
+	updateCall             *connect.Client[v1.UpdateCallRequest, v1.UpdateCallResponse]
+	listCalls              *connect.Client[v1.ListCallsRequest, v1.ListCallsResponse]
 	listModels             *connect.Client[v1.ListModelsRequest, v1.ListModelsResponse]
 	listEndpointModels     *connect.Client[v1.ListEndpointModelsRequest, v1.ListEndpointModelsResponse]
 	saveModel              *connect.Client[v1.SaveModelRequest, v1.SaveModelResponse]
@@ -1924,6 +1946,24 @@ func (c *tuttiServiceClient) ListActiveCalls(ctx context.Context, req *v1.ListAc
 	return nil, err
 }
 
+// UpdateCall calls tutti.v1.TuttiService.UpdateCall.
+func (c *tuttiServiceClient) UpdateCall(ctx context.Context, req *v1.UpdateCallRequest) (*v1.UpdateCallResponse, error) {
+	response, err := c.updateCall.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListCalls calls tutti.v1.TuttiService.ListCalls.
+func (c *tuttiServiceClient) ListCalls(ctx context.Context, req *v1.ListCallsRequest) (*v1.ListCallsResponse, error) {
+	response, err := c.listCalls.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ListModels calls tutti.v1.TuttiService.ListModels.
 func (c *tuttiServiceClient) ListModels(ctx context.Context, req *v1.ListModelsRequest) (*v1.ListModelsResponse, error) {
 	response, err := c.listModels.CallUnary(ctx, connect.NewRequest(req))
@@ -2496,6 +2536,10 @@ type TuttiServiceHandler interface {
 	EndCall(context.Context, *v1.EndCallRequest) (*v1.EndCallResponse, error)
 	GetCall(context.Context, *v1.GetCallRequest) (*v1.GetCallResponse, error)
 	ListActiveCalls(context.Context, *v1.ListActiveCallsRequest) (*v1.ListActiveCallsResponse, error)
+	// Changes your microphone and your camera in a connected call.
+	UpdateCall(context.Context, *v1.UpdateCallRequest) (*v1.UpdateCallResponse, error)
+	// The calls that ended.
+	ListCalls(context.Context, *v1.ListCallsRequest) (*v1.ListCallsResponse, error)
 	ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error)
 	// Asks an endpoint which models it has.
 	ListEndpointModels(context.Context, *v1.ListEndpointModelsRequest) (*v1.ListEndpointModelsResponse, error)
@@ -2964,6 +3008,18 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("ListActiveCalls")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceUpdateCallHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceUpdateCallProcedure,
+		svc.UpdateCall,
+		connect.WithSchema(tuttiServiceMethods.ByName("UpdateCall")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListCallsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListCallsProcedure,
+		svc.ListCalls,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListCalls")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceListModelsHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceListModelsProcedure,
 		svc.ListModels,
@@ -3398,6 +3454,10 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceGetCallHandler.ServeHTTP(w, r)
 		case TuttiServiceListActiveCallsProcedure:
 			tuttiServiceListActiveCallsHandler.ServeHTTP(w, r)
+		case TuttiServiceUpdateCallProcedure:
+			tuttiServiceUpdateCallHandler.ServeHTTP(w, r)
+		case TuttiServiceListCallsProcedure:
+			tuttiServiceListCallsHandler.ServeHTTP(w, r)
 		case TuttiServiceListModelsProcedure:
 			tuttiServiceListModelsHandler.ServeHTTP(w, r)
 		case TuttiServiceListEndpointModelsProcedure:
@@ -3759,6 +3819,14 @@ func (UnimplementedTuttiServiceHandler) GetCall(context.Context, *v1.GetCallRequ
 
 func (UnimplementedTuttiServiceHandler) ListActiveCalls(context.Context, *v1.ListActiveCallsRequest) (*v1.ListActiveCallsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListActiveCalls is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) UpdateCall(context.Context, *v1.UpdateCallRequest) (*v1.UpdateCallResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.UpdateCall is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListCalls(context.Context, *v1.ListCallsRequest) (*v1.ListCallsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListCalls is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListModels(context.Context, *v1.ListModelsRequest) (*v1.ListModelsResponse, error) {

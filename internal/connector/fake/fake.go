@@ -104,9 +104,10 @@ type Network struct {
 }
 
 var (
-	_ connector.Connector = (*Network)(nil)
-	_ connector.Editor    = (*Network)(nil)
-	_ connector.Historian = (*Network)(nil)
+	_ connector.Connector      = (*Network)(nil)
+	_ connector.Editor         = (*Network)(nil)
+	_ connector.Historian      = (*Network)(nil)
+	_ connector.CallController = (*Network)(nil)
 )
 
 // New creates a network. All networks that share a log appear in one order.
@@ -135,10 +136,10 @@ func (n *Network) Second(address string) *Network {
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Photos: true, History: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
+		"whatsapp": {Photos: true, History: true, Groups: true, Calls: true, Mute: true, Video: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
 		"signal":   {Photos: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour},
-		"sms":      {Photos: true, History: true, Calls: true, Numbers: true},
-		"telegram": {Photos: true, History: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always},
+		"sms":      {Photos: true, History: true, Calls: true, Mute: true, Numbers: true},
+		"telegram": {Photos: true, History: true, Groups: true, Calls: true, Mute: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always},
 		"email":    {History: true, Files: true, Replies: true, Threads: true},
 		"slack":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
 		"teams":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
@@ -573,6 +574,17 @@ func (n *Network) AnswerCall(_ context.Context, callID string) error {
 		return fmt.Errorf("unknown call %q", callID)
 	}
 	n.events <- connector.CallChanged{CallID: callID, State: core.Connected, At: time.Now()}
+	return nil
+}
+
+// SetCallMedia implements connector.CallController. A simulated call has no
+// sound and no picture, so only the state changes.
+func (n *Network) SetCallMedia(_ context.Context, callID string, _, _ bool) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ok := n.calls[callID]; !ok {
+		return fmt.Errorf("unknown call %q", callID)
+	}
 	return nil
 }
 

@@ -25,7 +25,9 @@ var ErrLogin = errors.New("the network refused the login")
 type Capabilities struct {
 	Groups bool // CreateGroup works.
 	Calls  bool // PlaceCall, AnswerCall, and EndCall work.
-	Files  bool // Send carries files.
+	// Mute and Video tell what the CallController can change in a call.
+	Mute, Video bool
+	Files       bool // Send carries files.
 	// OneFile tells that a message carries one file at most.
 	OneFile bool
 	// NoCaption tells that a message carries a file or a text, not both.
@@ -137,6 +139,12 @@ type Editor interface {
 type Edit struct {
 	ConversationID, ExternalID, Body string
 	Mentions                         []Mention // See Outgoing.
+}
+
+// CallController is a connector that changes the microphone and the camera of
+// the owner in a call.
+type CallController interface {
+	SetCallMedia(ctx context.Context, callID string, muted, video bool) error
 }
 
 // Contact is a person as the network describes them.

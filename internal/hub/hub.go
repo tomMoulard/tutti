@@ -97,8 +97,6 @@ type Hub struct {
 	// groupMu stops the discovery of a group while CreateTeam creates it.
 	groupMu sync.Mutex
 
-	// declined holds the calls that the user ends now.
-	declined sync.Map
 	passkeys passkeySessions
 
 	calendars calendars

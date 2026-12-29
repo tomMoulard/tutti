@@ -98,6 +98,7 @@ const plain = new Set([
   "ListSections",
   "ListActivity",
   "ListPhotos",
+  "ListCalls",
   "ListWorkflows",
   "ListRuns",
   "ListThreads",

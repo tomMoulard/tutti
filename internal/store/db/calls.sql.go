@@ -10,6 +10,23 @@ import (
 	"time"
 )
 
+const countMissedCalls = `-- name: CountMissedCalls :one
+SELECT count(*)::integer FROM activity a JOIN call c ON c.id = a.call_id JOIN identity i ON i.id = c.identity_id
+WHERE a.owner_id = $1 AND a.kind = 'call' AND a.unread AND NOT i.person_id = ANY ($2::text[])
+`
+
+type CountMissedCallsParams struct {
+	OwnerID string
+	Hidden  []string
+}
+
+func (q *Queries) CountMissedCalls(ctx context.Context, arg CountMissedCallsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countMissedCalls, arg.OwnerID, arg.Hidden)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createCall = `-- name: CreateCall :exec
 INSERT INTO call (id, owner_id, identity_id, network, incoming, state, started_at, account_id)
 VALUES ($1, $2, $3, $4, $5, 'ringing', $6, $7)
@@ -55,7 +72,7 @@ func (q *Queries) FailInterruptedCalls(ctx context.Context, arg FailInterruptedC
 }
 
 const getCall = `-- name: GetCall :one
-SELECT c.id, c.owner_id, c.identity_id, c.network, c.incoming, c.state, c.error, c.started_at, c.connected_at, c.ended_at, c.account_id, i.person_id, p.name AS person_name
+SELECT c.id, c.owner_id, c.identity_id, c.network, c.incoming, c.state, c.error, c.started_at, c.connected_at, c.ended_at, c.account_id, c.muted, c.video, c.had_video, c.ended_by_me, i.person_id, p.name AS person_name
 FROM call c JOIN identity i ON i.id = c.identity_id JOIN person p ON p.id = i.person_id
 WHERE c.owner_id = $1 AND c.id = $2
 `
@@ -77,6 +94,10 @@ type GetCallRow struct {
 	ConnectedAt *time.Time
 	EndedAt     *time.Time
 	AccountID   *string
+	Muted       bool
+	Video       bool
+	HadVideo    bool
+	EndedByMe   bool
 	PersonID    string
 	PersonName  string
 }
@@ -96,14 +117,37 @@ func (q *Queries) GetCall(ctx context.Context, arg GetCallParams) (GetCallRow, e
 		&i.ConnectedAt,
 		&i.EndedAt,
 		&i.AccountID,
+		&i.Muted,
+		&i.Video,
+		&i.HadVideo,
+		&i.EndedByMe,
 		&i.PersonID,
 		&i.PersonName,
 	)
 	return i, err
 }
 
+const lastCallNetwork = `-- name: LastCallNetwork :one
+SELECT c.network FROM call c JOIN identity i ON i.id = c.identity_id
+WHERE c.owner_id = $1 AND i.person_id = $2 AND (NOT c.incoming OR c.connected_at IS NOT NULL)
+ORDER BY c.started_at DESC, c.id DESC LIMIT 1
+`
+
+type LastCallNetworkParams struct {
+	OwnerID  string
+	PersonID string
+}
+
+// The network of the last call that the user made or answered.
+func (q *Queries) LastCallNetwork(ctx context.Context, arg LastCallNetworkParams) (string, error) {
+	row := q.db.QueryRow(ctx, lastCallNetwork, arg.OwnerID, arg.PersonID)
+	var network string
+	err := row.Scan(&network)
+	return network, err
+}
+
 const listActiveCalls = `-- name: ListActiveCalls :many
-SELECT c.id, c.owner_id, c.identity_id, c.network, c.incoming, c.state, c.error, c.started_at, c.connected_at, c.ended_at, c.account_id, i.person_id, p.name AS person_name
+SELECT c.id, c.owner_id, c.identity_id, c.network, c.incoming, c.state, c.error, c.started_at, c.connected_at, c.ended_at, c.account_id, c.muted, c.video, c.had_video, c.ended_by_me, i.person_id, p.name AS person_name
 FROM call c JOIN identity i ON i.id = c.identity_id JOIN person p ON p.id = i.person_id
 WHERE c.owner_id = $1 AND c.state IN ('ringing', 'connected')
 ORDER BY c.id
@@ -121,6 +165,10 @@ type ListActiveCallsRow struct {
 	ConnectedAt *time.Time
 	EndedAt     *time.Time
 	AccountID   *string
+	Muted       bool
+	Video       bool
+	HadVideo    bool
+	EndedByMe   bool
 	PersonID    string
 	PersonName  string
 }
@@ -146,6 +194,10 @@ func (q *Queries) ListActiveCalls(ctx context.Context, ownerID string) ([]ListAc
 			&i.ConnectedAt,
 			&i.EndedAt,
 			&i.AccountID,
+			&i.Muted,
+			&i.Video,
+			&i.HadVideo,
+			&i.EndedByMe,
 			&i.PersonID,
 			&i.PersonName,
 		); err != nil {
@@ -157,6 +209,113 @@ func (q *Queries) ListActiveCalls(ctx context.Context, ownerID string) ([]ListAc
 		return nil, err
 	}
 	return items, nil
+}
+
+const listPastCalls = `-- name: ListPastCalls :many
+SELECT c.id, c.owner_id, c.identity_id, c.network, c.incoming, c.state, c.error, c.started_at, c.connected_at, c.ended_at, c.account_id, c.muted, c.video, c.had_video, c.ended_by_me, i.person_id, i.address, p.name AS person_name,
+       (a.id IS NOT NULL)::boolean AS missed, (CASE WHEN a.unread THEN a.id ELSE '' END)::text AS activity_id
+FROM call c JOIN identity i ON i.id = c.identity_id JOIN person p ON p.id = i.person_id
+LEFT JOIN activity a ON a.owner_id = c.owner_id AND a.call_id = c.id AND a.kind = 'call'
+WHERE c.owner_id = $1 AND c.state IN ('ended', 'failed')
+  AND (a.id IS NOT NULL OR NOT $2::boolean)
+  AND NOT i.person_id = ANY ($3::text[])
+ORDER BY c.started_at DESC, c.id DESC LIMIT 200
+`
+
+type ListPastCallsParams struct {
+	OwnerID    string
+	OnlyMissed bool
+	Hidden     []string
+}
+
+type ListPastCallsRow struct {
+	Call       Call
+	PersonID   string
+	Address    string
+	PersonName string
+	Missed     bool
+	ActivityID string
+}
+
+// Only a missed call has a line in the activity.
+func (q *Queries) ListPastCalls(ctx context.Context, arg ListPastCallsParams) ([]ListPastCallsRow, error) {
+	rows, err := q.db.Query(ctx, listPastCalls, arg.OwnerID, arg.OnlyMissed, arg.Hidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPastCallsRow{}
+	for rows.Next() {
+		var i ListPastCallsRow
+		if err := rows.Scan(
+			&i.Call.ID,
+			&i.Call.OwnerID,
+			&i.Call.IdentityID,
+			&i.Call.Network,
+			&i.Call.Incoming,
+			&i.Call.State,
+			&i.Call.Error,
+			&i.Call.StartedAt,
+			&i.Call.ConnectedAt,
+			&i.Call.EndedAt,
+			&i.Call.AccountID,
+			&i.Call.Muted,
+			&i.Call.Video,
+			&i.Call.HadVideo,
+			&i.Call.EndedByMe,
+			&i.PersonID,
+			&i.Address,
+			&i.PersonName,
+			&i.Missed,
+			&i.ActivityID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markCallEndedByMe = `-- name: MarkCallEndedByMe :exec
+UPDATE call SET ended_by_me = true WHERE owner_id = $1 AND id = $2 AND state IN ('ringing', 'connected')
+`
+
+type MarkCallEndedByMeParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) MarkCallEndedByMe(ctx context.Context, arg MarkCallEndedByMeParams) error {
+	_, err := q.db.Exec(ctx, markCallEndedByMe, arg.OwnerID, arg.ID)
+	return err
+}
+
+const setCallMedia = `-- name: SetCallMedia :execrows
+UPDATE call SET muted = $1, video = $2, had_video = had_video OR $2
+WHERE owner_id = $3 AND id = $4 AND state IN ('ringing', 'connected')
+`
+
+type SetCallMediaParams struct {
+	Muted   bool
+	Video   bool
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) SetCallMedia(ctx context.Context, arg SetCallMediaParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setCallMedia,
+		arg.Muted,
+		arg.Video,
+		arg.OwnerID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setCallState = `-- name: SetCallState :execrows

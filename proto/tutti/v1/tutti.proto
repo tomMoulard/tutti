@@ -134,6 +134,10 @@ service TuttiService {
   rpc EndCall(EndCallRequest) returns (EndCallResponse);
   rpc GetCall(GetCallRequest) returns (GetCallResponse);
   rpc ListActiveCalls(ListActiveCallsRequest) returns (ListActiveCallsResponse);
+  // Changes your microphone and your camera in a connected call.
+  rpc UpdateCall(UpdateCallRequest) returns (UpdateCallResponse);
+  // The calls that ended.
+  rpc ListCalls(ListCallsRequest) returns (ListCallsResponse);
 
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
   // Asks an endpoint which models it has.
@@ -1599,6 +1603,8 @@ message Activity {
   string thread_id = 12;
   // The person of name, or empty when you did it.
   string sender_id = 220;
+  // How long a missed call rang.
+  int32 rang_seconds = 260;
 }
 message ListActivityRequest {
   // Empty means all.
@@ -1617,6 +1623,8 @@ message ListActivityResponse {
   int32 unread_threads = 3;
   // The new lines that the dot shows.
   int32 dot = 4;
+  // The missed calls that are new, also when the activity does not show calls.
+  int32 unread_calls = 260;
 }
 message MarkActivityReadRequest {
   // Empty means all.
@@ -1956,6 +1964,12 @@ message CallOption {
   bool in_app = 3;
   // Set when in_app is false. The client opens this address.
   string handoff_url = 4;
+  // The address of the person on the network.
+  string address = 260;
+  // True for the network of your last call with this person.
+  bool last_used = 261;
+  // True when a call in Tutti can start with your camera.
+  bool can_video = 262;
 }
 
 enum CallState {
@@ -1976,12 +1990,23 @@ message Call {
   google.protobuf.Timestamp started_at = 8;
   google.protobuf.Timestamp connected_at = 9;
   google.protobuf.Timestamp ended_at = 10;
+  bool muted = 260;
+  // Your camera is on. In a call that ended, it was on at some time.
+  bool video = 261;
+  // What the network of the call supports.
+  bool can_mute = 262;
+  bool can_video = 263;
 }
 message StartCallRequest {
   string person_id = 1;
   string network = 2;
   // Your account, as in SendMessageRequest.
   string account_id = 3;
+  // Starts with your camera.
+  bool video = 260;
+  // One of the addresses of the person on the network. Empty means the one
+  // with the latest message.
+  string address = 261;
 }
 message StartCallResponse {
   Call call = 1;
@@ -2003,6 +2028,33 @@ message GetCallResponse {
 message ListActiveCallsRequest {}
 message ListActiveCallsResponse {
   repeated Call calls = 1;
+}
+message UpdateCallRequest {
+  string call_id = 1;
+  // Without a value, it does not change.
+  optional bool muted = 2;
+  optional bool video = 3;
+}
+message UpdateCallResponse {}
+message PastCall {
+  Call call = 1;
+  // You did not answer, and you did not decline.
+  bool missed = 2;
+  // The new line of a missed call in the activity, for MarkActivityRead. Empty
+  // when the user saw it.
+  string activity_id = 3;
+  // How to call back: the same network, address, and account. Not set when this
+  // account is not connected, or when the network has no calls.
+  CallOption back = 4;
+  // Your account of the call, for StartCall.
+  string account_id = 5;
+}
+message ListCallsRequest {
+  bool only_missed = 1;
+}
+message ListCallsResponse {
+  // The newest first, 200 at most.
+  repeated PastCall calls = 1;
 }
 
 message Model {

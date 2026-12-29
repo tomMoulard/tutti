@@ -306,7 +306,9 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 			return nil, err
 		}
 	}
-	res.CallOptions = h.callOptions(res.Person)
+	if res.CallOptions, err = h.callOptions(ctx, res.Person); err != nil {
+		return nil, err
+	}
 	used, err := h.q.ListUsedNetworks(ctx, db.ListUsedNetworksParams{OwnerID: h.ownerID, PersonID: r.PersonId})
 	if err != nil {
 		return nil, err

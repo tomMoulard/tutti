@@ -775,6 +775,9 @@ test("a background stays on the devices, and moves when two of them are online",
 
 test("a chat with new messages opens at the first new one", async ({ page, hub }) => {
   test.slow(); // It receives 260 messages.
+  // The test clicks faster than a person, and two clicks at one place are a double tap.
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, chatDoubleTap: "CHAT_ACTION_NONE" } });
   const list = page.getByRole("list", { name: chats });
   const bob = list.getByRole("button", { name: row("Bob Chen") });
   const say = async (from: number, to: number) => {

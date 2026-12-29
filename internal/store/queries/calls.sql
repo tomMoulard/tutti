@@ -25,3 +25,31 @@ WHERE owner_id = @owner_id AND id = @id AND state = ANY (@from_states::text[]);
 -- name: FailInterruptedCalls :exec
 UPDATE call SET state = 'failed', error = $2, ended_at = now()
 WHERE owner_id = $1 AND state IN ('ringing', 'connected');
+
+-- name: SetCallMedia :execrows
+UPDATE call SET muted = @muted, video = @video, had_video = had_video OR @video
+WHERE owner_id = @owner_id AND id = @id AND state IN ('ringing', 'connected');
+
+-- name: MarkCallEndedByMe :exec
+UPDATE call SET ended_by_me = true WHERE owner_id = $1 AND id = $2 AND state IN ('ringing', 'connected');
+
+-- name: LastCallNetwork :one
+-- The network of the last call that the user made or answered.
+SELECT c.network FROM call c JOIN identity i ON i.id = c.identity_id
+WHERE c.owner_id = @owner_id AND i.person_id = @person_id AND (NOT c.incoming OR c.connected_at IS NOT NULL)
+ORDER BY c.started_at DESC, c.id DESC LIMIT 1;
+
+-- name: ListPastCalls :many
+-- Only a missed call has a line in the activity.
+SELECT sqlc.embed(c), i.person_id, i.address, p.name AS person_name,
+       (a.id IS NOT NULL)::boolean AS missed, (CASE WHEN a.unread THEN a.id ELSE '' END)::text AS activity_id
+FROM call c JOIN identity i ON i.id = c.identity_id JOIN person p ON p.id = i.person_id
+LEFT JOIN activity a ON a.owner_id = c.owner_id AND a.call_id = c.id AND a.kind = 'call'
+WHERE c.owner_id = @owner_id AND c.state IN ('ended', 'failed')
+  AND (a.id IS NOT NULL OR NOT @only_missed::boolean)
+  AND NOT i.person_id = ANY (@hidden::text[])
+ORDER BY c.started_at DESC, c.id DESC LIMIT 200;
+
+-- name: CountMissedCalls :one
+SELECT count(*)::integer FROM activity a JOIN call c ON c.id = a.call_id JOIN identity i ON i.id = c.identity_id
+WHERE a.owner_id = @owner_id AND a.kind = 'call' AND a.unread AND NOT i.person_id = ANY (@hidden::text[]);

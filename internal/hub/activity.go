@@ -230,7 +230,7 @@ func (h *Hub) noteMissedCall(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, declined := h.declined.Load(id); declined || !call.Incoming || call.ConnectedAt != nil || call.State != string(core.Ended) {
+	if call.EndedByMe || !call.Incoming || call.ConnectedAt != nil || call.State != string(core.Ended) {
 		return nil
 	}
 	err = h.q.CreateActivity(ctx, db.CreateActivityParams{
@@ -292,6 +292,7 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 		item := &tuttiv1.Activity{
 			Id: a.ID, Kind: activityKinds[a.Kind], Name: a.Name, Body: a.Body, Emoji: a.Emoji, Network: a.Network,
 			Unread: a.Unread, At: timestamppb.New(a.CreatedAt), Title: a.Title, ThreadId: a.ThreadID, SenderId: a.SenderID,
+			RangSeconds: a.RangSeconds,
 		}
 		if a.TeamID != nil {
 			item.Chat = &tuttiv1.Activity_TeamId{TeamId: *a.TeamID}
@@ -307,6 +308,9 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 	res.Unread, res.Dot = count.Unread, count.Unseen
 	if s.ActivityDotByLine {
 		res.Dot = count.Unread
+	}
+	if res.UnreadCalls, err = h.q.CountMissedCalls(ctx, db.CountMissedCallsParams{OwnerID: h.ownerID, Hidden: hidden}); err != nil {
+		return nil, err
 	}
 	res.UnreadThreads, err = h.q.CountUnreadThreads(ctx, db.CountUnreadThreadsParams{OwnerID: h.ownerID, Hidden: hidden})
 	return res, err

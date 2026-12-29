@@ -153,6 +153,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListPhotoChoices":      run1(h.ListPhotoChoices, &v1.ListPhotoChoicesRequest{PersonId: w.sam}),
 		"ListContacts":          run1(h.ListContacts, &v1.ListContactsRequest{}),
 		"PreviewTeam":           run1(h.PreviewTeam, &v1.PreviewTeamRequest{Name: "New", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}}),
+		"ListCalls":             run1(h.ListCalls, &v1.ListCallsRequest{}),
 		"ListActiveCalls":       run1(h.ListActiveCalls, &v1.ListActiveCallsRequest{}),
 		"ListModels":            run1(h.ListModels, &v1.ListModelsRequest{}),
 		"TestModel":             run1(h.TestModel, &v1.TestModelRequest{ModelId: w.model}),
@@ -343,7 +344,13 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		},
 		"AnswerCall": func() func(context.Context) error { return run1(h.AnswerCall, &v1.AnswerCallRequest{CallId: w.call()}) },
 		"EndCall":    func() func(context.Context) error { return run1(h.EndCall, &v1.EndCallRequest{CallId: w.call()}) },
-		"GetCall":    func() func(context.Context) error { return run1(h.GetCall, &v1.GetCallRequest{CallId: w.call()}) },
+		"UpdateCall": func() func(context.Context) error {
+			id := w.call()
+			w.exec("UPDATE call SET state = 'connected' WHERE state = 'ringing'")
+			muted := true
+			return run1(h.UpdateCall, &v1.UpdateCallRequest{CallId: id, Muted: &muted})
+		},
+		"GetCall": func() func(context.Context) error { return run1(h.GetCall, &v1.GetCallRequest{CallId: w.call()}) },
 		"DeleteModel": func() func(context.Context) error {
 			m := Must(h.SaveModel(ctx, &v1.SaveModelRequest{Model: &v1.Model{Name: "Old", BaseUrl: "http://localhost:1/v1", Model: "old"}}))(t).Model.Id
 			return run1(h.DeleteModel, &v1.DeleteModelRequest{ModelId: m})

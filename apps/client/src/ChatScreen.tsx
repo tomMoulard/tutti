@@ -1,15 +1,14 @@
 import { type ComponentProps, type ReactNode, useState } from "react";
-import { Linking, ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
 import { useActions } from "./actions";
 import { api, useAction, useLive, useWriter, type Writer } from "./api";
+import { CallSheet, TeamCallSheet } from "./CallSheet";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
 import { ForwardSheet } from "./Forward";
 import {
   AssistantLevel,
-  type CallOption,
-  CallState,
   ChangeKind,
   type Chat,
   type Message,
@@ -31,7 +30,7 @@ import { SelectionBar, useSelection } from "./Selection";
 import { ThreadPanel } from "./Threads";
 import { accountName, offered, readTarget, targetId, targetOf, targetsOf } from "./targets";
 import { useTheme } from "./theme";
-import { Button, Card, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, Sheet, T } from "./ui";
+import { Card, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
 
 type Common = {
@@ -130,12 +129,6 @@ function WriterLine(props: { writer?: Writer; name?: string }) {
 /** The network can refuse the signal, and that is not a problem for the user. */
 const tellTyping = (r: Parameters<typeof api.setTyping>[0]) => void api.setTyping(r).catch(() => undefined);
 
-/** The hub returns a call that failed at once, with the reason. */
-async function startCall(personId: string, option: CallOption) {
-  const { call } = await api.startCall({ personId, network: option.network });
-  if (call?.state === CallState.FAILED) throw new Error(`No call by ${option.label}: ${call.error}`);
-}
-
 /** Enough messages to start at the first new one. */
 const firstLimit = (chat?: Chat) => Math.max(200, (chat?.unread ?? 0) + 50);
 
@@ -177,7 +170,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const filterKey = `${networks.join()}/${topicId}`;
   const { data, error, old } = useLive(
     `${personId}/${filterKey}/${limit}`,
-    [ChangeKind.CHAT, ChangeKind.DIRECTORY],
+    // The sheet of the calls shows the network of the last call.
+    [ChangeKind.CHAT, ChangeKind.DIRECTORY, ChangeKind.CALL],
     (hub) => hub.getPersonChat({ personId, networks, topicId, limit }),
   );
   const { run, error: callError } = useAction();
@@ -434,30 +428,13 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         }
       />
       {sheet === "call" && data && (
-        <Sheet title={`Call ${name}`} onClose={() => setSheet(undefined)}>
-          <Card>
-            {data.callOptions.map((o, i) => (
-              <ListRow
-                key={o.network}
-                // The phone uses the address of the SMS network.
-                left={<Net network={o.label === "Phone" ? "phone" : o.network} />}
-                title={o.label}
-                subtitle={o.inApp ? "In Tutti" : `The call continues in ${o.label}`}
-                right={
-                  <Button
-                    label="Call"
-                    kind={i === 0 ? "solid" : "soft"}
-                    hint={`Call with ${o.label}`}
-                    onPress={() => {
-                      setSheet(undefined);
-                      void run(() => (o.inApp ? startCall(personId, o) : Linking.openURL(o.handoffUrl)));
-                    }}
-                  />
-                }
-              />
-            ))}
-          </Card>
-        </Sheet>
+        <CallSheet
+          personId={personId}
+          name={name}
+          options={data.callOptions}
+          run={run}
+          onClose={() => setSheet(undefined)}
+        />
       )}
       {sheet === "more" && (
         <ChatOptionsSheet
@@ -500,7 +477,7 @@ function TeamView(props: Common & { teamId: string }) {
   const { teamId } = props;
   const [only, setOnly] = useState<string[]>([]);
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
-  const [sheet, setSheet] = useState<"more" | "analyze">();
+  const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
   const [workflows, setWorkflows] = useState(false);
   const filterKey = only.join();
   const { data, error, old } = useLive(
@@ -536,7 +513,10 @@ function TeamView(props: Common & { teamId: string }) {
     setSheet(undefined);
     setWorkflows(true);
   };
+  // An email has no call.
+  const canCall = teams.some((x) => !x.mail);
   useActions([
+    ...(canCall ? [{ id: "call", run: () => setSheet("call") }] : []),
     { id: "more", run: () => setSheet("more") },
     { id: "analyze", run: () => setSheet("analyze") },
     { id: "workflows", run: openWorkflows },
@@ -609,6 +589,7 @@ function TeamView(props: Common & { teamId: string }) {
         foot={mail && mailLine(data?.messages.findLast((m) => m.network !== "" && !m.notice))}
         onBack={props.onBack}
       >
+        {canCall && <IconButton label="Call" icon={Phone} onPress={() => setSheet("call")} />}
         <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
       </Header>
       {targets.length > 1 && (
@@ -699,6 +680,15 @@ function TeamView(props: Common & { teamId: string }) {
             : undefined
         }
       />
+      {sheet === "call" && (
+        <TeamCallSheet
+          name={name}
+          members={teams.flatMap((x) => x.members)}
+          networks={props.networks}
+          run={run}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
       {sheet === "more" && (
         <ChatOptionsSheet
           title={name}

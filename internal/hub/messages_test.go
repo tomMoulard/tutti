@@ -825,6 +825,10 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 		},
 		"DeleteContact": func() error { _, err := e.DeleteContact(ctx, &v1.DeleteContactRequest{ContactId: secret}); return err },
 		"GetThread":     func() error { _, err := e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}); return err },
+		"StartCall": func() error {
+			_, err := e.StartCall(ctx, &v1.StartCallRequest{PersonId: person, Network: "whatsapp"})
+			return err
+		},
 		"SetReaction": func() error {
 			_, err := e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "👍"})
 			return err

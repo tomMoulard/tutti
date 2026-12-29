@@ -62,9 +62,10 @@ ORDER BY id;
 
 -- name: PickIdentity :one
 -- The address of a person on one network. When there are many, the one with the
--- latest message wins.
+-- latest message wins. An address that is not empty selects one of them.
 SELECT i.* FROM identity i
 WHERE i.owner_id = @owner_id AND i.person_id = @person_id AND i.network = @network
+  AND (@address::text = '' OR i.address = @address)
 ORDER BY (SELECT max(m.sent_at) FROM conversation c JOIN message m ON m.conversation_id = c.id
           WHERE c.identity_id = i.id) DESC NULLS LAST, i.id
 LIMIT 1;
