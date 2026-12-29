@@ -73,7 +73,14 @@ function Problem(props: { text?: string }) {
 }
 
 /** What to show first in a chat: one message, or one thread. */
-export type Focus = { messageId?: string; threadId?: string; files?: File[]; target?: string };
+export type Focus = {
+  messageId?: string;
+  threadId?: string;
+  files?: File[];
+  target?: string;
+  /** A text for the composer. The user reads it, and sends it or not. */
+  text?: string;
+};
 
 /** The thread is beside the chat, or in its place on a small screen. */
 function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
@@ -169,8 +176,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [known, setKnown] = useState({ networks: mine, person: data?.person });
   if (data && data.person !== known.person) setKnown({ networks: mine, person: data.person });
   const [put, setPut] = useState<Put | undefined>(() => {
-    const { files, target } = props.focus ?? {};
-    return files || target ? { files, target } : undefined;
+    const { files, target, text } = props.focus ?? {};
+    return files || target || text ? { files, target, text } : undefined;
   });
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>
@@ -484,7 +491,10 @@ function TeamView(props: Common & { teamId: string }) {
   );
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
-  const [put, setPut] = useState<Put | undefined>(props.focus?.files && { files: props.focus.files });
+  const [put, setPut] = useState<Put | undefined>(() => {
+    const { files, text } = props.focus ?? {};
+    return files || text ? { files, text } : undefined;
+  });
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>
     props.focus?.messageId ? { id: props.focus.messageId } : undefined,

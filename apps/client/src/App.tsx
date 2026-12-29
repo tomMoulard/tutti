@@ -41,7 +41,8 @@ import { PhotosContext, usePhotoIds } from "./photos";
 import { chatKey, PrefsContext, useKept } from "./prefs";
 import { groupChats, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
-import { shell, useShell } from "./shell";
+import { ShareSheet } from "./Share";
+import { shell, useShared, useShell } from "./shell";
 import { ThreadPanel, ThreadsPage } from "./Threads";
 import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { setClock } from "./time";
@@ -387,6 +388,8 @@ function Main(props: {
     return true;
   }, openTarget);
 
+  const [shared, forgetShared] = useShared();
+
   const both = width >= 1180; // The thread is beside the list, and not in its place.
   const panel = thread && (
     <ThreadPanel key={thread} messageId={thread} networks={nets} onClose={() => setThread(undefined)} />
@@ -528,6 +531,19 @@ function Main(props: {
       )}
       {gestures.view}
       <BackSwipe />
+      {shared && (
+        <ShareSheet
+          key={shared.id}
+          shared={shared}
+          chats={chats}
+          networks={nets}
+          onOpen={(target, files) => {
+            openChat(target, { files, text: shared.text });
+            forgetShared();
+          }}
+          onClose={forgetShared}
+        />
+      )}
       {sheet === "unlock" && <UnlockSheet minutes={list.minutes} onClose={() => setSheet(undefined)} />}
       {sheet === "starred" && (
         <StarredSheet

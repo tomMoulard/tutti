@@ -6,7 +6,9 @@ The Android app has no screen of Tutti. It shows the web app that the hub serves
 
 The page looks for a new version when the user comes back to it, and when the hub answers again after a restart. If there is a new version, the page loads again. It waits while the user writes or has a window open. A browser on a computer does the same.
 
-The app adds only the things that a page cannot do in a WebView: notifications, files in Downloads, the file selection, the microphone, the contacts, the back button, and links that open in other apps. `Shell.java` and `apps/client/src/shell.ts` hold the same list of methods. An installed app can be older than the page, so nobody removes a method.
+The app adds only the things that a page cannot do in a WebView: notifications, files in Downloads, the file selection, what other apps share, the microphone, the contacts, the back button, and links that open in other apps. `Shell.java` and `apps/client/src/shell.ts` hold the same list of methods. An installed app can be older than the page, so nobody removes a method.
+
+Other apps of the phone can share a text, a link, pictures, videos, and files with Tutti. The app keeps what was shared and tells the page. The page takes it only after the login and the lock, then asks for the chat in the "Send to" window. The chat opens with the files and the text in the composer, and nothing leaves before the user sends it. A file goes to the page in parts. The app refuses a file above 25 MB, the limit of the hub for an upload (`maxFileSize` in `internal/hub/files.go`), and reads only the addresses that the other app gave. When the user cancels, the app forgets all of it.
 
 The app opens one address only, which `scripts/build-android.sh` writes in it, for example `https://app.tutti.example.com`. It has no form for a different address. A page gets the microphone and the clipboard only with HTTPS or with `localhost`.
 

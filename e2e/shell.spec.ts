@@ -267,6 +267,181 @@ test("a finger on the phone opens the hidden chats", async ({ page, hub }) => {
   await expect(button(page, "Lock now")).toBeVisible();
 });
 
+type SharedFile = { name: string; type: string; data?: string; size?: number; error?: string };
+type Share = { text: string; files: SharedFile[] };
+
+/**
+ * Shares as another app of the phone does. The simulated app keeps what was
+ * shared until the page ends it, and gives a file three bytes at a time.
+ */
+async function useSharing(page: Page, first?: Share) {
+  await page.addInitScript((start) => {
+    const g = globalThis as unknown as {
+      calls: Calls;
+      TuttiShell: Record<string, unknown>;
+      tuttiShared?: () => void;
+      tuttiSharedPart?: (part: object) => void;
+      share: (what: Share) => void;
+    };
+    let id = 0;
+    let now: Share | undefined;
+    const bytes = (f?: SharedFile) => atob(f?.data ?? "");
+    g.share = (what) => {
+      id++;
+      now = what;
+      g.tuttiShared?.();
+    };
+    g.TuttiShell.shared = () =>
+      now
+        ? JSON.stringify({
+            id,
+            text: now.text,
+            files: now.files.map((f) => ({
+              name: f.name,
+              type: f.type,
+              size: f.size ?? bytes(f).length,
+              error: f.error,
+            })),
+          })
+        : "";
+    g.TuttiShell.sharedPart = (of: number, file: number, at: number) => {
+      const f = now?.files[file];
+      const all = bytes(f);
+      const answer =
+        of !== id || f?.data === undefined
+          ? { error: `The phone cannot read ${f?.name}.` }
+          : { data: btoa(all.slice(at, at + 3)), last: at + 3 >= all.length };
+      // The answer of the phone arrives later, from a different thread.
+      setTimeout(() => g.tuttiSharedPart?.({ id: of, file, at, ...answer }), 0);
+    };
+    g.TuttiShell.sharedEnd = (of: number) => {
+      g.calls.push({ name: "sharedEnd", args: [of] });
+      if (of === id) now = undefined;
+    };
+    if (start) g.share(start);
+  }, first);
+  await page.reload();
+}
+
+const share = (page: Page, what: Share) =>
+  page.evaluate((x) => (globalThis as unknown as { share: (what: Share) => void }).share(x), what);
+const sendTo = (page: Page) => page.getByRole("dialog", { name: "Send to" });
+const composer = (page: Page) => page.getByLabel("Message", { exact: true });
+
+test("a photo and a text from another app go to the chat that the user selects, and wait for Send", async ({
+  page,
+  hub,
+}, info) => {
+  await page.setViewportSize({ width: 412, height: 860 });
+  await useShell(page);
+  await useSharing(page);
+  const picture = Buffer.from("a picture of the garden").toString("base64");
+  await share(page, {
+    text: "Look at the garden",
+    files: [
+      { name: "garden.png", type: "image/png", data: picture },
+      {
+        name: "film.mp4",
+        type: "video/mp4",
+        size: 30 << 20,
+        error: "film.mp4 is larger than 25 MB. Tutti cannot send it.",
+      },
+    ],
+  });
+  const sheet = sendTo(page);
+  await expect(sheet).toContainText("garden.png, 23 B");
+  await expect(sheet).toContainText("Look at the garden");
+  await expect(sheet.getByRole("alert")).toHaveText("film.mp4 is larger than 25 MB. Tutti cannot send it.");
+  await expect(sheet.getByRole("status")).toContainText("nothing leaves before you send it");
+  await page.screenshot({ path: info.outputPath("share.png") });
+  // A network without files cannot take the photo.
+  await sheet.getByLabel("Find a person or a team").fill("bob");
+  await expect(sheet).toContainText("SMS cannot carry files");
+  await expect(sheet.getByRole("button", { name: "Bob Chen", exact: true })).toHaveCount(0);
+  await sheet.getByLabel("Find a person or a team").fill("carol");
+  await sheet.getByRole("button", { name: "Carol Diaz", exact: true }).click();
+
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Carol Diaz" })).toBeVisible();
+  await expect(composer(page)).toHaveValue("Look at the garden");
+  const files = page.getByRole("list", { name: "Files" });
+  await expect(files.getByRole("listitem")).toHaveCount(1);
+  await expect(files).toContainText("garden.png");
+  // The app forgets the share, and nothing left.
+  expect(await calls(page, "sharedEnd")).toEqual([[1]]);
+  expect(await hub.sent()).toEqual([]);
+
+  await button(page, "Send by Slack").click();
+  await expect.poll(hub.sent).toEqual(["slack:Look at the garden"]);
+  const { messages: left } = await hub.call("ListSent");
+  expect(left[0].fileNames).toEqual(["garden.png"]);
+  await expect(sendTo(page)).toHaveCount(0);
+});
+
+test("a cancel forgets what another app shared", async ({ page, hub }) => {
+  await useShell(page);
+  await useSharing(page);
+  await share(page, { text: "https://example.com/a-link", files: [] });
+  await expect(sendTo(page)).toContainText("https://example.com/a-link");
+  await sendTo(page).getByRole("button", { name: "Close" }).click();
+  await expect(sendTo(page)).toHaveCount(0);
+  expect(await calls(page, "sharedEnd")).toEqual([[1]]);
+  await open(page, "Bob Chen");
+  await expect(composer(page)).toHaveValue("");
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  await expect(sendTo(page)).toHaveCount(0);
+
+  // The back button of the phone cancels too.
+  await share(page, { text: "second", files: [] });
+  await expect(sendTo(page)).toBeVisible();
+  expect(await back(page)).toBe(true);
+  await expect(sendTo(page)).toHaveCount(0);
+
+  // A file that the phone cannot read leaves nothing to send.
+  await share(page, { text: "", files: [{ name: "gone.pdf", type: "application/pdf", size: -1 }] });
+  await expect(sendTo(page).getByRole("alert")).toHaveText("The phone cannot read gone.pdf.");
+  await expect(sendTo(page)).toContainText("Tutti has nothing to send.");
+  await expect(sendTo(page).getByLabel("Find a person or a team")).toHaveCount(0);
+  await sendTo(page).getByRole("button", { name: "Close" }).click();
+
+  // A text goes to a team too, and it waits there.
+  await share(page, { text: "for the team", files: [] });
+  await sendTo(page).getByRole("button", { name: "Climbing", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Climbing" })).toBeVisible();
+  await expect(composer(page)).toHaveValue("for the team");
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a share waits behind the lock, and a hidden chat is not in its list", async ({ page, hub }) => {
+  const { chats } = await hub.call("ListChats");
+  const bob = chats.find((c: { title: string }) => c.title === "Bob Chen").personId;
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, lockMinutes: 5 } });
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  await hub.call("SetChatFlags", { personId: bob, flags: { hidden: true } });
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.endsWith("last-touch")) localStorage.setItem(k, "1");
+  });
+  await useShell(page);
+  // The share starts the app.
+  await useSharing(page, { text: "after the lock", files: [] });
+  await expect(page.getByRole("region", { name: "Lock", exact: true })).toBeVisible();
+  await expect(sendTo(page)).toHaveCount(0);
+  await expect(page.getByText("after the lock")).toHaveCount(0);
+
+  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
+  await button(page, "Unlock").click();
+  await expect(sendTo(page)).toContainText("after the lock");
+  expect(await calls(page, "sharedEnd")).toEqual([]);
+  // The screen is open, and the hidden chats stay closed.
+  await expect(sendTo(page).getByRole("button", { name: "Carol Diaz", exact: true })).toBeVisible();
+  await sendTo(page).getByLabel("Find a person or a team").fill("bob");
+  await expect(sendTo(page).getByRole("button", { name: "Carol Diaz", exact: true })).toHaveCount(0);
+  await expect(sendTo(page).getByText("Bob Chen")).toHaveCount(0);
+  expect(await hub.sent()).toEqual([]);
+});
+
 test("the home screen of a phone gets a name and an icon", async ({ page, hub }) => {
   const links = await page.locator('link[rel="manifest"], link[rel="apple-touch-icon"]').all();
   expect(links).toHaveLength(2);

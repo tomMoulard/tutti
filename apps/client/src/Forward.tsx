@@ -22,6 +22,30 @@ import {
   T,
 } from "./ui";
 
+/** The networks of a chat that can carry what the user sends. */
+export const carriers = (c: Chat, networks: Network[], files: boolean) =>
+  c.networks.filter((id) => networks.some((n) => n.id === id && (!files || n.canSendFiles)));
+
+/** The search of a sheet that asks for a chat. Without a search, it offers the last chats. */
+export function useChatSearch(chats: Chat[]) {
+  const [search, setSearch] = useState("");
+  const words = search.trim().toLowerCase();
+  const shown = chats
+    .filter((c) => (words ? c.title.toLowerCase().includes(words) : c.lastAt))
+    .slice(0, words ? 20 : 8);
+  const field = (
+    <Field
+      label="Find a person or a team"
+      hideLabel
+      icon={Search}
+      placeholder="Search people and teams"
+      value={search}
+      onChangeText={setSearch}
+    />
+  );
+  return { shown, field };
+}
+
 /** Sends a copy of one message or more to other chats. */
 export function ForwardSheet(props: {
   messages: Message[];
@@ -35,7 +59,6 @@ export function ForwardSheet(props: {
   const [all] = useState(messages);
   const others = [...new Set(all.filter((m) => !m.fromMe).map((m) => m.senderName))];
   const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
-  const [search, setSearch] = useState("");
   // The network of each selected chat. A team has an empty text.
   const [to, setTo] = useState<Record<string, string>>({});
   const { forwardSilent } = usePrefs();
@@ -45,13 +68,9 @@ export function ForwardSheet(props: {
   const { run, error, busy } = useAction();
   const files = all.some((m) => m.attachments.length > 0);
   const label = (id: string) => networks.find((n) => n.id === id)?.label ?? id;
-  const usable = (c: Chat) =>
-    c.networks.filter((id) => networks.some((n) => n.id === id && (!files || n.canSendFiles)));
-  const words = search.trim().toLowerCase();
+  const usable = (c: Chat) => carriers(c, networks, files);
   const chats = data?.chats ?? [];
-  const shown = chats
-    .filter((c) => (words ? c.title.toLowerCase().includes(words) : c.lastAt))
-    .slice(0, words ? 20 : 8);
+  const { shown, field } = useChatSearch(chats);
   const chosen = chats.filter((c) => to[chatKey(c)] !== undefined);
   // A chat that the user selected stays visible during a search.
   const rows = [...chosen, ...shown.filter((c) => to[chatKey(c)] === undefined)];
@@ -152,14 +171,7 @@ export function ForwardSheet(props: {
           And {all.length - 3} more
         </T>
       )}
-      <Field
-        label="Find a person or a team"
-        hideLabel
-        icon={Search}
-        placeholder="Search people and teams"
-        value={search}
-        onChangeText={setSearch}
-      />
+      {field}
       <Card>
         {rows.map((c) => {
           const key = chatKey(c);

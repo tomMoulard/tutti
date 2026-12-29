@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * What the Android app (apps/android) gives to this page. The app is only a
@@ -32,7 +32,19 @@ export type Shell = {
   sign?: (keys: string, text: string, create: boolean) => void;
   /** Asks for the permission, then reads the contacts. The answer arrives in tuttiContacts. */
   readContacts?: () => void;
+  /** What another app shared with Tutti, as JSON, or an empty text. It stays in the app until sharedEnd. */
+  shared?: () => string;
+  /** Asks for the part of a shared file from this byte, because a call has a limit. The answer arrives in tuttiSharedPart. */
+  sharedPart?: (id: number, file: number, at: number) => void;
+  /** The app forgets what was shared. */
+  sharedEnd?: (id: number) => void;
 };
+
+/** A file that Tutti cannot take has an error. The size is -1 when the other app does not tell it. */
+export type SharedFile = { name: string; type: string; size: number; error?: string };
+/** What another app of the phone shared: a text, a link, or files. */
+export type Shared = { id: number; text: string; files: SharedFile[] };
+type SharedPart = { id: number; file: number; at: number; data?: string; last?: boolean; error?: string };
 
 /** The photo is base64. An older app does not give it. */
 export type DeviceContact = { name: string; phones: string[]; emails: string[]; photo?: string };
@@ -50,6 +62,8 @@ type Hooks = {
   tuttiConfirmed?: (ok: boolean) => void;
   tuttiSigned?: (answer: Signed) => void;
   tuttiContacts?: (answer: BookAnswer) => void;
+  tuttiShared?: () => void;
+  tuttiSharedPart?: (part: SharedPart) => void;
 };
 /** What page.js of the Mac app (apps/mac) gives to this page. It can be older too. */
 type MacApp = {
@@ -80,6 +94,50 @@ export function useShell(back: () => boolean, open: (target: string) => void) {
     };
     hooks.tuttiOpen(); // The notification can start the app.
   }, []);
+}
+
+/**
+ * What another app shared, and how to forget it. Only the screen of a user that
+ * is in calls this, so a share waits in the app behind the login and the lock.
+ */
+export function useShared(): [Shared | undefined, () => void] {
+  const [shared, setShared] = useState<Shared>();
+  useEffect(() => {
+    hooks.tuttiShared = () => {
+      const text = shell()?.shared?.();
+      if (text) setShared(JSON.parse(text));
+    };
+    hooks.tuttiShared(); // The share can start the app.
+    return () => {
+      hooks.tuttiShared = undefined;
+    };
+  }, []);
+  const forget = () => {
+    if (shared) shell()?.sharedEnd?.(shared.id);
+    setShared(undefined);
+  };
+  return [shared, forget];
+}
+
+/** Reads one shared file from the app, one part after the other. */
+export function readShared(shared: Shared, file: number): Promise<File> {
+  const about = shared.files[file];
+  return new Promise((done, fail) => {
+    const parts: ArrayBuffer[] = [];
+    let size = 0;
+    const next = () => shell()?.sharedPart?.(shared.id, file, size);
+    hooks.tuttiSharedPart = (part) => {
+      // An answer for an older question of this page is not the next part.
+      if (part.id !== shared.id || part.file !== file || part.at !== size) return;
+      if (part.error) return fail(new Error(part.error));
+      const bytes = Uint8Array.from(atob(part.data ?? ""), (c) => c.charCodeAt(0));
+      parts.push(bytes.buffer);
+      size += bytes.length;
+      if (part.last) done(new File(parts, about?.name ?? "File", { type: about?.type }));
+      else next();
+    };
+    next();
+  });
 }
 
 export function askShellToNotify(app: Shell): Promise<string> {

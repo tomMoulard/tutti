@@ -93,7 +93,10 @@ public final class Main extends Activity {
           .registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
     }
     shell = new Shell(this);
-    if (state == null) readTarget(getIntent());
+    if (state == null) {
+      readTarget(getIntent());
+      shell.share(getIntent());
+    }
     origin = getString(R.string.server);
     open();
   }
@@ -276,6 +279,15 @@ public final class Main extends Activity {
     run("tuttiContacts?.(" + answer + ")");
   }
 
+  /** Another app shared something. The page takes it when the user is in. */
+  void shared() {
+    call("tuttiShared");
+  }
+
+  void sharedPart(JSONObject part) {
+    run("tuttiSharedPart?.(" + part + ")");
+  }
+
   void confirmed(boolean ok) {
     run("tuttiConfirmed?.(" + ok + ")");
   }
@@ -353,6 +365,7 @@ public final class Main extends Activity {
     super.onNewIntent(i);
     readTarget(i);
     if (!target.isEmpty()) call("tuttiOpen");
+    shell.share(i);
   }
 
   @Override
