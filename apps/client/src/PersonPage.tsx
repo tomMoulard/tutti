@@ -33,8 +33,8 @@ export function PersonPage(props: {
   const [name, setName] = useState("");
   const [search, setSearch] = useState("");
   const { run, error } = useAction();
-  const { data: merges } = useLive("merges", [ChangeKind.DIRECTORY], () => api.listMerges({}));
-  const { data: chats } = useLive("chats", [ChangeKind.DIRECTORY], () => api.listChats({}));
+  const { data: merges } = useLive("merges", [ChangeKind.DIRECTORY], (hub) => hub.listMerges({}));
+  const { data: chats } = useLive("chats", [ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   if (!person) return null;
   const found = search.trim()
     ? (chats?.chats ?? []).filter(

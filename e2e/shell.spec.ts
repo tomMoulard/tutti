@@ -178,8 +178,9 @@ test("the settings show the version, and load the latest one", async ({ page, hu
   await expect(page.getByText("Tutti does not answer.")).toBeVisible();
   await page.unroute("**/");
 
-  // The hub now has a page with a different script and a different version.
-  await page.route("**/", async (r) => {
+  // The hub now has a page with a different script and a different version. The
+  // service worker also gets it.
+  await page.context().route("**/", async (r) => {
     const answer = await r.fetch();
     const body = (await answer.text())
       .replace("</body>", '<script src="/new.js"></script></body>')

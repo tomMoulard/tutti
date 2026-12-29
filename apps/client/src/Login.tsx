@@ -3,34 +3,52 @@ import { StatusBar } from "expo-status-bar";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
 import { ScrollView, useColorScheme, View } from "react-native";
 import { touched } from "./AppLock";
-import { useAction, users } from "./api";
+import { leave, useAction, users } from "./api";
 import { useHighContrast } from "./device";
+import { loadDrafts } from "./drafts";
 import { useFont } from "./fonts";
 import { Font, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
-import type { GetSessionResponse, User } from "./gen/tutti/v1/users_pb";
-import { keepFor } from "./prefs";
+import type { GetSessionResponse } from "./gen/tutti/v1/users_pb";
+import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
 import { shell } from "./shell";
 import { installWebStyles, makeTheme, ThemeContext } from "./theme";
 import { Button, ErrorText, Field, Segments, T } from "./ui";
 import { startUpdates } from "./update";
 
-const UserContext = createContext<User | undefined>(undefined);
+const UserContext = createContext<LastUser | undefined>(undefined);
 /** The user of this session. */
 export const useUser = () => use(UserContext);
 
-/** Shows its children to a user who is logged in, and the login to a visitor. */
+/** Prepares what this device keeps for a user. */
+function enter(user: LastUser): LastUser {
+  keepFor(user);
+  setLastUser(user);
+  loadDrafts();
+  return user;
+}
+
+/**
+ * Shows its children to a user who is logged in, and the login to a visitor.
+ * The last user of this device enters before the hub answers. If the session
+ * ended, the data of that user leaves the device.
+ */
 export function Gate(props: { children: ReactNode }) {
   const [session, setSession] = useState<GetSessionResponse>();
   const [failed, setFailed] = useState(false);
-  const [user, setUser] = useState<User>();
+  const [user, setUser] = useState(() => {
+    const last = lastUser();
+    return last && enter(last);
+  });
   useEffect(() => {
     startUpdates();
     let timer: ReturnType<typeof setTimeout>;
     const load = () =>
       users.getSession({}).then(
         (s) => {
-          if (s.user) keepFor(s.user);
-          setUser(s.user);
+          const last = lastUser();
+          if (last && !s.user) return leave();
+          // The same user has the drafts already.
+          if (s.user && last?.id !== s.user.id) setUser(enter(s.user));
           setSession(s);
         },
         () => {
@@ -41,16 +59,21 @@ export function Gate(props: { children: ReactNode }) {
     void load();
     return () => clearTimeout(timer);
   }, []);
-  if (user) return <UserContext value={user}>{props.children}</UserContext>;
+  if (user)
+    return (
+      <UserContext key={user.id} value={user}>
+        {props.children}
+      </UserContext>
+    );
   return (
     <Plain>
       {session ? (
         <LoginPage
           first={session.needsSetUp}
           onDone={(u) => {
-            keepFor(u);
+            const next = enter(u);
             touched(); // The password also opens a locked screen.
-            setUser(u);
+            setUser(next);
           }}
         />
       ) : (
@@ -90,7 +113,7 @@ export function Welcome(props: { title: string; text: string }) {
   );
 }
 
-function LoginPage(props: { first: boolean; onDone: (user: User) => void }) {
+function LoginPage(props: { first: boolean; onDone: (user: LastUser) => void }) {
   const { first } = props;
   // Without an account, nobody can log in yet.
   const [isNew, setNew] = useState(first);

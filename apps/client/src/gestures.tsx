@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { runSoon } from "./actions";
 import { api, useAction, useLive } from "./api";
 import type { Focus } from "./ChatScreen";
-import { hasDraft } from "./Composer";
+import { hasDraft } from "./drafts";
 import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
 import { chatKey, flagOf, usePrefs } from "./prefs";
@@ -45,9 +45,9 @@ export function chatOfWindow(): Target | undefined {
 }
 
 /** Reads the last messages of a chat. It marks nothing as read. */
-async function lastMessages(target: Target, limit: number): Promise<Message[]> {
-  if (target.case === "teamId") return (await api.getTeamChat({ teamId: target.value, limit })).messages;
-  return (await api.getPersonChat({ personId: target.value ?? "", limit })).messages;
+async function lastMessages(target: Target, limit: number, hub = api): Promise<Message[]> {
+  if (target.case === "teamId") return (await hub.getTeamChat({ teamId: target.value, limit })).messages;
+  return (await hub.getPersonChat({ personId: target.value ?? "", limit })).messages;
 }
 
 /** Runs the gestures on the chats, and shows what the user can undo. */
@@ -231,8 +231,8 @@ export function useChatGestures(props: {
 function PeekSheet(props: { chat: Chat; onClose: () => void; onOpen: () => void }) {
   const t = useTheme();
   const { chat } = props;
-  const { data, error } = useLive(`peek/${chatKey(chat)}`, [ChangeKind.CHAT], async () => ({
-    messages: await lastMessages(chat.target, 8),
+  const { data, error } = useLive(`peek/${chatKey(chat)}`, [ChangeKind.CHAT], async (hub) => ({
+    messages: await lastMessages(chat.target, 8, hub),
   }));
   return (
     <Sheet title={chat.title} onClose={props.onClose}>

@@ -6,10 +6,10 @@ import { Button, Card, ErrorText, ListRow, Net, Row, Section, T } from "./ui";
 
 /** The merges: what Tutti suggests, and what the user did. */
 export function People() {
-  const { data, error } = useLive("suggestions", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () =>
-    api.listMergeSuggestions({}),
+  const { data, error } = useLive("suggestions", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
+    hub.listMergeSuggestions({}),
   );
-  const { data: merges } = useLive("merges", [ChangeKind.DIRECTORY], () => api.listMerges({}));
+  const { data: merges } = useLive("merges", [ChangeKind.DIRECTORY], (hub) => hub.listMerges({}));
   const { run, error: undoError } = useAction();
   const suggestions = data?.suggestions ?? [];
   const merged = merges?.merges ?? [];

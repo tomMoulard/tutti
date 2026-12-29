@@ -8,7 +8,7 @@ import { Button, Card, ErrorText, Row, Section, T } from "./ui";
  * after the user gave them.
  */
 export function Contacts(props: { onlyQuestion?: boolean }) {
-  const { data } = useLive("contacts", [ChangeKind.DIRECTORY], () => api.getContacts({}));
+  const { data } = useLive("contacts", [ChangeKind.DIRECTORY], (hub) => hub.getContacts({}));
   const { run, error, busy } = useAction();
   if (!data?.available || (props.onlyQuestion && data.count > 0)) return null;
   const use = () => void run(() => api.importContacts({}));

@@ -1,10 +1,11 @@
 import { create } from "@bufbuild/protobuf";
 import { type ComponentRef, createElement, useEffect, useRef, useState } from "react";
 import { Image, Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
-import { api, errorText, files, onLock } from "./api";
+import { api, errorText, files, isUnlocked, onLock } from "./api";
 import { type Attachment, AttachmentSchema } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Forward, Mic, Pause, Play, Reply, Stop } from "./icons";
 import { useKept, usePrefs } from "./prefs";
+import { savedFile, saveOpened } from "./saved";
 import { saveFile } from "./shell";
 import { useTheme } from "./theme";
 import { later, whenVisible } from "./translate";
@@ -39,12 +40,19 @@ onLock(() => {
   urls.clear();
 });
 
+async function getFile(id: string): Promise<Blob> {
+  const copy = await savedFile(id);
+  if (copy) return copy;
+  const secret = isUnlocked(); // It can be a file of a hidden chat.
+  const file = await (await files(`/${id}`)).blob();
+  if (!secret) void saveOpened(id, file).catch(() => undefined);
+  return file;
+}
+
 function fileUrl(id: string): Promise<string> {
   const known = urls.get(id);
   if (known) return known;
-  const url = files(`/${id}`)
-    .then((r) => r.blob())
-    .then((b) => URL.createObjectURL(b));
+  const url = getFile(id).then((b) => URL.createObjectURL(b));
   urls.set(id, url);
   url.catch(() => urls.delete(id)); // The next try can work.
   return url;

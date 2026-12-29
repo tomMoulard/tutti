@@ -1,11 +1,11 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { onNotification, setUnlockToken, useAction, users } from "./api";
+import { leave, onNotification, setUnlockToken, useAction, users } from "./api";
 import type { GetSettingsResponse } from "./gen/tutti/v1/tutti_pb";
 import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
+import { keptName } from "./kept";
 import { startNotifications } from "./notify";
-import { keptName } from "./prefs";
 import { shell, useShell } from "./shell";
 import { useTheme } from "./theme";
 import { Button, ErrorText, T } from "./ui";
@@ -31,15 +31,16 @@ export function AppLock(props: { settings: GetSettingsResponse; children: (targe
   // A notification that the user touched while the screen was locked.
   const [target, setTarget] = useState("");
   useEffect(() => {
-    if (minutes === 0 || locked || typeof document === "undefined") return;
+    if (locked || typeof document === "undefined") return;
     const look = () => {
-      if (quietFor() <= minutes * 60_000) return;
+      if (minutes === 0 || quietFor() <= minutes * 60_000) return;
       setUnlockToken("");
       setTarget("");
       setLocked(true);
     };
-    // The page is open now, or the user turned the lock on now.
-    touched();
+    // The options of this device can be old, and the hub then turns the lock on.
+    // Thus each touch counts, also without a lock.
+    look();
     const timer = setInterval(look, 5000);
     const onTouch = () => {
       // The timer of a page in the background can be late.
@@ -107,7 +108,7 @@ function LockScreen(props: {
           kind="quiet"
           label="Log out"
           disabled={busy}
-          onPress={() => void run(() => users.logOut({})).then((ok) => ok && location.reload())}
+          onPress={() => void run(() => users.logOut({})).then((ok) => (ok ? leave() : undefined))}
         />
         <ErrorText text={error} />
       </View>

@@ -20,8 +20,8 @@ export const runText: Record<number, string> = {
 /** Each run of each workflow, with its steps. */
 export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
   const t = useTheme();
-  const { data, error } = useLive("runs", [ChangeKind.WORKFLOW, ChangeKind.DIRECTORY], () =>
-    api.listRuns({}),
+  const { data, error } = useLive("runs", [ChangeKind.WORKFLOW, ChangeKind.DIRECTORY], (hub) =>
+    hub.listRuns({}),
   );
   const { run, error: stopError, busy } = useAction();
   const [selected, setSelected] = useState<string>();

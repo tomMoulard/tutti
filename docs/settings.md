@@ -99,6 +99,7 @@ Tutti also has these options for people who use it all day:
 | Voice messages as text | On |
 | Lock Tutti after 1 minute to 1 hour without a touch or a key | Never |
 | Open the locked screen: as the device does, or with the passphrase only | As the device does |
+| Keep a copy on this device, to open Tutti fast and without a connection. Each device has its own choice | On |
 | Blur Tutti in the app switcher | On |
 | Block screenshots in the Android app | Off |
 | Open hidden chats: in the main list, or in their own group | In the main list |

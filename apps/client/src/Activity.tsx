@@ -131,7 +131,7 @@ export function ActivityPage(props: {
   const { data, error } = useLive(
     `activity-page/${JSON.stringify(query)}`,
     [ChangeKind.ACTIVITY, ChangeKind.CHAT, ChangeKind.DIRECTORY],
-    () => api.listActivity(query),
+    (hub) => hub.listActivity(query),
   );
   const { data: workflows } = useWorkflows();
   const { run, error: readError } = useAction();

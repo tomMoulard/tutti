@@ -29,6 +29,7 @@ import { lockNow, UnlockSheet } from "./Hidden";
 import { Gate, Welcome } from "./Login";
 import { NewTeamPage } from "./NewTeam";
 import { countBadge, readTarget, showCount, startNotifications } from "./notify";
+import { OfflineBar } from "./OfflineBar";
 import { useOrder } from "./order";
 import { Palette } from "./Palette";
 import { chatKey, PrefsContext, useKept } from "./prefs";
@@ -53,7 +54,7 @@ export function App() {
 }
 
 function Signed() {
-  const { data: settings, error } = useLive("settings", [ChangeKind.DIRECTORY], () => api.getSettings({}));
+  const { data: settings, error } = useLive("settings", [ChangeKind.DIRECTORY], (hub) => hub.getSettings({}));
   const device = useColorScheme();
   const s = settings?.settings ?? noSettings;
   // Without the programs, no recording asks for a text.
@@ -150,16 +151,16 @@ function Main(props: {
   const t = useTheme();
   const { width } = useWindowDimensions();
   const wide = width >= 820;
-  const { data: networks } = useLive("networks", [ChangeKind.ACCOUNT], () => api.listNetworks({}));
-  const { data: topics } = useLive("topics", [ChangeKind.DIRECTORY], () => api.listTopics({}));
-  const { data: loaded, error } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () =>
-    api.listChats({}),
+  const { data: networks } = useLive("networks", [ChangeKind.ACCOUNT], (hub) => hub.listNetworks({}));
+  const { data: topics } = useLive("topics", [ChangeKind.DIRECTORY], (hub) => hub.listTopics({}));
+  const { data: loaded, error } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
+    hub.listChats({}),
   );
   const { data: workflows } = useWorkflows();
   const { data: activity } = useLive(
     "activity-count",
     [ChangeKind.ACTIVITY, ChangeKind.CHAT, ChangeKind.DIRECTORY],
-    () => api.listActivity({}),
+    (hub) => hub.listActivity({}),
   );
   const sections = useSections();
   const [selected, setSelected] = useState<Chat["target"]>();
@@ -433,6 +434,7 @@ function Main(props: {
     );
   return (
     <View style={{ flex: 1 }}>
+      <OfflineBar />
       <CallBar networks={nets} />
       {wide ? (
         <View style={{ flex: 1, flexDirection: "row" }}>

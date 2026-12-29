@@ -24,6 +24,8 @@ export type Shell = {
   colors: (background: string, dark: boolean) => void;
   /** Stops the pictures of the screen, and hides Tutti in the list of the open apps. */
   cover?: (blockScreenshots: boolean, hideInSwitcher: boolean) => void;
+  /** Asks for a different address of the hub. The page opens without the hub, so it needs this. */
+  changeServer?: () => void;
   /** Asks for the face, the finger, or the PIN of the phone. The answer arrives in tuttiConfirmed. */
   confirm?: () => void;
   /** Signs a text after a face, a finger, or the PIN, with the first of the keys that the phone has. The answer arrives in tuttiSigned. */

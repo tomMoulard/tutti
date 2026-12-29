@@ -104,8 +104,8 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
   const { repliesInChat } = usePrefs();
   const root = thread.messages[0];
   const teamId = root?.teamId ?? "";
-  const { data: team } = useLive(`thread-team/${teamId}`, [ChangeKind.DIRECTORY], async () =>
-    teamId ? (await api.getTeamChat({ teamId, limit: 1 })).teams.find((x) => x.id === teamId) : undefined,
+  const { data: team } = useLive(`thread-team/${teamId}`, [ChangeKind.DIRECTORY], async (hub) =>
+    teamId ? (await hub.getTeamChat({ teamId, limit: 1 })).teams.find((x) => x.id === teamId) : undefined,
   );
   if (!root) return null;
   const relay = team?.mode === TeamMode.RELAY;
@@ -158,8 +158,8 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
 
 /** One thread, beside its chat. */
 export function ThreadPanel(props: { messageId: string; networks: Network[]; onClose: () => void }) {
-  const { data, error } = useLive(`thread/${props.messageId}`, kinds, () =>
-    api.getThread({ messageId: props.messageId }),
+  const { data, error } = useLive(`thread/${props.messageId}`, kinds, (hub) =>
+    hub.getThread({ messageId: props.messageId }),
   );
   const root = data?.messages[0];
   const { run, error: unreadError } = useAction();
@@ -199,8 +199,8 @@ export function ThreadsPage(props: {
   onBack?: () => void;
 }) {
   const [show, setShow] = useState<keyof typeof empty>("all");
-  const { data, error } = useLive(`threads/${show}`, kinds, () =>
-    api.listThreads({ onlyUnread: show === "unread", onlyMine: show === "mine" }),
+  const { data, error } = useLive(`threads/${show}`, kinds, (hub) =>
+    hub.listThreads({ onlyUnread: show === "unread", onlyMine: show === "mine" }),
   );
   const { run, error: readError } = useAction();
   const threads = data?.threads ?? [];

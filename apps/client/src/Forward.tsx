@@ -34,7 +34,7 @@ export function ForwardSheet(props: {
   // The messages of the start. The chat can change below the sheet.
   const [all] = useState(messages);
   const others = [...new Set(all.filter((m) => !m.fromMe).map((m) => m.senderName))];
-  const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () => api.listChats({}));
+  const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   const [search, setSearch] = useState("");
   // The network of each selected chat. A team has an empty text.
   const [to, setTo] = useState<Record<string, string>>({});

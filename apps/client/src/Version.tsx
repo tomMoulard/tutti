@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { hasDrafts } from "./Composer";
+import { hasUnkept } from "./drafts";
 import { Button, Card, ErrorText, ListRow, Section, T } from "./ui";
 import { look, thisVersion, type Version } from "./update";
 
@@ -44,8 +44,10 @@ export function VersionPage() {
           </T>
         </View>
         {state === "failed" && <ErrorText text="Tutti does not answer. Try again later." />}
-        {next && hasDrafts() && (
-          <T size={14}>You have a message that you did not send. The new version removes its text.</T>
+        {next && hasUnkept() && (
+          <T size={14}>
+            You have a message in a hidden chat, or a file that is not ready. The new version removes it.
+          </T>
         )}
         {next ? (
           <Button kind="solid" label="Load the latest version" onPress={() => location.reload()} />

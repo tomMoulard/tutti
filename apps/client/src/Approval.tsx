@@ -13,7 +13,7 @@ import { when } from "./time";
 import { Button, ErrorText, Field, Row, T } from "./ui";
 
 export const useWorkflows = () =>
-  useLive("workflows", [ChangeKind.WORKFLOW, ChangeKind.DIRECTORY], () => api.listWorkflows({}));
+  useLive("workflows", [ChangeKind.WORKFLOW, ChangeKind.DIRECTORY], (hub) => hub.listWorkflows({}));
 
 /** A message of the LLM, with all that a card needs. */
 export type Waits = { run: WorkflowRun; name: string; to?: string; network: string; team: boolean };

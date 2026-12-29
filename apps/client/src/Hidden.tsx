@@ -21,7 +21,7 @@ export function UnlockForm(props: {
 }) {
   const [passphrase, setPassphrase] = useState("");
   const { run, error, busy } = useAction();
-  const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], () => api.listPasskeys({}));
+  const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], (hub) => hub.listPasskeys({}));
   const app = shell();
   const phone = props.screen && !props.passphraseOnly && app?.confirm ? app : undefined;
   const use = (token: string) => {

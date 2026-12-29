@@ -8,7 +8,7 @@ import { Button, Card, ErrorText, Field, ListRow, OptionRow, Row, Section, Selec
 
 /** The models of the user. All the screens share this list. */
 export function useModels() {
-  const { data } = useLive("models", [ChangeKind.TOOLS], () => api.listModels({}));
+  const { data } = useLive("models", [ChangeKind.TOOLS], (hub) => hub.listModels({}));
   return { models: data?.models ?? [], known: Boolean(data), inUse: data?.models.find((m) => m.inUse) };
 }
 

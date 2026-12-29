@@ -1,4 +1,4 @@
-import { hasDrafts } from "./Composer";
+import { hasUnkept } from "./drafts";
 
 const scriptsOf = (page: Document) =>
   [...page.querySelectorAll("script[src]")].map((s) => s.getAttribute("src")).join();
@@ -34,7 +34,7 @@ export async function look(): Promise<{ version: Version; isNew: boolean } | und
 
 /** True while a reload can lose something that the user wrote. */
 function isBusy() {
-  if (hasDrafts() || document.querySelector('[role="dialog"], [role="menu"], [aria-label="Recording"]'))
+  if (hasUnkept() || document.querySelector('[role="dialog"], [role="menu"], [aria-label="Recording"]'))
     return true;
   const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
   return [...fields].some((f) => f.value !== "");
@@ -63,6 +63,9 @@ export async function update() {
 /** Looks for a new version each time the user comes back to the page. */
 export function startUpdates() {
   if (typeof document === "undefined") return;
+  // The worker opens the page without a connection. A browser has it only at a
+  // safe address, for example localhost and the Android app.
+  void navigator.serviceWorker?.register("/notify.js").catch(() => undefined);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void update();
   });

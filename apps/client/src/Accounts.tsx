@@ -18,7 +18,7 @@ export function Accounts(props: {
   /** Without a title, for a screen that has its own. */
   bare?: boolean;
 }) {
-  const { data, error } = useLive("accounts", [ChangeKind.ACCOUNT], () => api.listAccounts({}));
+  const { data, error } = useLive("accounts", [ChangeKind.ACCOUNT], (hub) => hub.listAccounts({}));
   const later = (a: Account) => Number(a.state === AccountState.UNAVAILABLE);
   const accounts = (data?.accounts ?? []).toSorted((a, b) => later(a) - later(b));
   const simulated = accounts.some((a) => a.simulated);

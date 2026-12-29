@@ -47,7 +47,7 @@ export type Sections = {
 
 const none: Sections = { sections: [], pinnedAt: 0 };
 export function useSections(): Sections {
-  const { data = none } = useLive("sections", [ChangeKind.DIRECTORY], () => api.listSections({}));
+  const { data = none } = useLive("sections", [ChangeKind.DIRECTORY], (hub) => hub.listSections({}));
   const { archiveAfterDays: days, hiddenApart } = usePrefs();
   return { ...data, hiddenApart, quietBefore: days ? Date.now() - days * 24 * 3600_000 : undefined };
 }

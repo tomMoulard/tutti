@@ -1,21 +1,13 @@
 import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { type ComponentRef, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, type TextInputKeyPressEvent, View } from "react-native";
 import { useActions } from "./actions";
 import { useAction } from "./api";
 import { ignoreLift } from "./device";
+import { draftOf, keepDraft, type Saved } from "./drafts";
 import { EmojiMenu } from "./Emoji";
 import { withEmoji } from "./emoticons";
-import {
-  canPickFiles,
-  canRecord,
-  maxFiles,
-  type Pending,
-  PendingFiles,
-  pickFiles,
-  Recorder,
-  useUploads,
-} from "./files";
+import { canPickFiles, canRecord, maxFiles, PendingFiles, pickFiles, Recorder, useUploads } from "./files";
 import { fontStyle } from "./fonts";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
 import { Attach, Check, Clock, Close, Down, Draft, Mic, Move, Pencil, Redo, Send as SendIcon } from "./icons";
@@ -81,27 +73,6 @@ export type Outgoing = {
 
 const newClientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
-// A draft stays when the user opens a different page. It is in memory only.
-type Saved = { text: string; picked?: string; files: Pending[]; reply?: Message };
-const drafts = new Map<string, Saved>();
-export const hasDraft = (key: string) => drafts.has(key);
-export const hasDrafts = () => drafts.size > 0;
-const watchers = new Set<() => void>();
-const keep = (key: string, value?: Saved) => {
-  const before = drafts.has(key);
-  if (value) drafts.set(key, value);
-  else drafts.delete(key);
-  if (before !== drafts.has(key)) for (const tell of watchers) tell();
-};
-/** Tells if a message waits in the field of a chat. */
-export const useHasDraft = (key: string) =>
-  useSyncExternalStore(
-    (tell) => {
-      watchers.add(tell);
-      return () => watchers.delete(tell);
-    },
-    () => drafts.has(key),
-  );
 const noDraft: Saved = { text: "", files: [] };
 
 const sendLabel = (x: Target, verb = "Send") =>
@@ -141,7 +112,7 @@ export function Composer(props: {
   const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend } = usePrefs();
   // The first message on a network waits for an answer of the user.
   const [asks, setAsks] = useState<{ date?: Date }>();
-  const [start] = useState(() => drafts.get(props.draftKey) ?? noDraft);
+  const [start] = useState(() => draftOf(props.draftKey) ?? noDraft);
   const [text, setText] = useState(start.text);
   const [picked, setPicked] = useState(start.picked);
   // The next message goes where the last one went. The hub tells the same after
@@ -157,15 +128,15 @@ export function Composer(props: {
   const drafting = useAction();
   const [later, setLater] = useState(false);
   const [focus, setFocus] = useState(false);
-  const clientId = useRef(newClientId());
+  const clientId = useRef(start.clientId ?? newClientId());
   const cursor = useRef(text.length);
   const lastTyping = useRef(0);
   const menu = useAnchor();
   const { run, error, busy } = useAction();
   useEffect(() => {
     if (text || uploads.list.length > 0 || reply) {
-      keep(props.draftKey, { text, picked, files: uploads.list, reply });
-    } else keep(props.draftKey);
+      keepDraft(props.draftKey, { text, picked, files: uploads.list, reply, clientId: clientId.current });
+    } else keepDraft(props.draftKey);
   }, [props.draftKey, text, picked, uploads.list, reply]);
 
   // Only a new filter resets the choice.
@@ -232,7 +203,7 @@ export function Composer(props: {
     });
     if (!ok) return;
     clientId.current = newClientId();
-    keep(props.draftKey);
+    keepDraft(props.draftKey);
     setText("");
     uploads.setList([]);
     setReply(undefined);

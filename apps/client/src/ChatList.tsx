@@ -2,8 +2,8 @@ import { type ComponentRef, type ReactNode, useContext, useEffect, useRef, useSt
 import { Pressable, ScrollView, type TextInput, View, type ViewStyle } from "react-native";
 import { useActions } from "./actions";
 import { api, useAction } from "./api";
-import { useHasDraft } from "./Composer";
 import { ignoreLift, onlyTouch } from "./device";
+import { useHasDraft } from "./drafts";
 import { type Grab, idBelow, useGrab } from "./drag";
 import { type Chat, ChatAction, type FoundMessage, type Network, PullAction } from "./gen/tutti/v1/tutti_pb";
 import { chatActions, MergeSheet } from "./gestures";

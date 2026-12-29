@@ -30,7 +30,7 @@ export function NewTeamPage(props: {
   onCreated: (teamId: string) => void;
 }) {
   const t = useTheme();
-  const { data } = useLive("chats", [ChangeKind.DIRECTORY], () => api.listChats({}));
+  const { data } = useLive("chats", [ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   const [name, setName] = useState("");
   const [search, setSearch] = useState("");
   // A long list pushes the preview off the screen of a phone.
@@ -50,7 +50,7 @@ export function NewTeamPage(props: {
   const { data: preview, error: previewError } = useLive(
     JSON.stringify(input),
     [ChangeKind.DIRECTORY],
-    async () => (complete ? api.previewTeam(input) : undefined),
+    async (hub) => (complete ? hub.previewTeam(input) : undefined),
   );
   const relay = preview?.mode === TeamMode.RELAY;
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;

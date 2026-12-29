@@ -345,7 +345,7 @@ public final class Main extends Activity {
   }
 
   /** The only screen of the app: the address of the server. */
-  private void showForm(String problem) {
+  void showForm(String problem) {
     if (form != null) root.removeView(form);
     int gap = (int) (16 * getResources().getDisplayMetrics().density);
     LinearLayout box = new LinearLayout(this);

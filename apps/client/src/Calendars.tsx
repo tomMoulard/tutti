@@ -10,8 +10,8 @@ const eventTime = (e: Event) =>
 
 /** The calendars that Tutti reads, and what the assistant gets from them. */
 export function Calendars(props: { read: boolean; onRead: (on: boolean) => void }) {
-  const { data } = useLive("calendars", [ChangeKind.TOOLS], () => api.listCalendars({}));
-  const { data: next } = useLive("events", [ChangeKind.TOOLS], () => api.listEvents({}));
+  const { data } = useLive("calendars", [ChangeKind.TOOLS], (hub) => hub.listCalendars({}));
+  const { data: next } = useLive("events", [ChangeKind.TOOLS], (hub) => hub.listEvents({}));
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const { run, error, busy } = useAction();

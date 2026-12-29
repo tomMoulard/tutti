@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useAction, users } from "./api";
+import { leave, useAction, users } from "./api";
 import type { User } from "./gen/tutti/v1/users_pb";
 import { useUser } from "./Login";
 import { Button, Card, ErrorText, Field, ListRow, Section, Sheet, T } from "./ui";
@@ -9,8 +9,7 @@ export function Account() {
   const user = useUser();
   const { run, error, busy } = useAction();
   if (!user) return null;
-  // The new page forgets all the data of the user.
-  const logOut = () => run(() => users.logOut({})).then((ok) => ok && location.reload());
+  const logOut = () => run(() => users.logOut({})).then((ok) => (ok ? leave() : undefined));
   return (
     <>
       <Section title={user.name}>

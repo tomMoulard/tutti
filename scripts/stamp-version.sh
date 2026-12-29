@@ -1,5 +1,6 @@
 #!/bin/sh
-# Writes the version in the page of a web build, for "Version" in the settings.
+# Writes the version in the page of a web build, for "Version" in the settings,
+# and the list of its files, for the service worker (public/notify.js).
 # The build number is the number of commits, so a newer one is larger.
 # Usage: scripts/stamp-version.sh FOLDER
 set -eu
@@ -12,3 +13,4 @@ date="$(git show -s --format=%cI HEAD)"
 sed "s|</head>|<meta name=\"tutti-version\" content=\"$version\" data-code=\"$code\" data-date=\"$date\" /></head>|" index.html >index.html.new
 mv index.html.new index.html
 grep -q tutti-version index.html
+find _expo assets -type f ! -name '*.map' | LC_ALL=C sort | sed 's/.*/"&"/' | paste -sd, - | sed 's/^/[/; s/$/]/' >page-files.json

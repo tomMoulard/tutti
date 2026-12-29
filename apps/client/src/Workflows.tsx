@@ -21,8 +21,10 @@ export function WorkflowsPage(props: {
   edit?: string;
 }) {
   const { data, error } = useWorkflows();
-  const { data: list } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () => api.listChats({}));
-  const { data: known } = useLive("networks", [ChangeKind.ACCOUNT], () => api.listNetworks({}));
+  const { data: list } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
+    hub.listChats({}),
+  );
+  const { data: known } = useLive("networks", [ChangeKind.ACCOUNT], (hub) => hub.listNetworks({}));
   const [form, setForm] = useState<Form>();
   const [edit, setEdit] = useState(props.edit);
   const first = edit && data?.workflows.find((w) => w.id === edit);

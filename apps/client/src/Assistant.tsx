@@ -30,7 +30,9 @@ export function AssistantPage(props: {
 }) {
   const t = useTheme();
   const { enterIsSend, assistantOn } = usePrefs();
-  const { data, error } = useLive("assistant", [ChangeKind.ASSISTANT], () => api.listAssistantMessages({}));
+  const { data, error } = useLive("assistant", [ChangeKind.ASSISTANT], (hub) =>
+    hub.listAssistantMessages({}),
+  );
   const { inUse: ready } = useModels();
   const { data: workflows } = useWorkflows();
   const [text, setText] = useState("");

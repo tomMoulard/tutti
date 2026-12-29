@@ -11,10 +11,11 @@ import {
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { lockNow, UnlockForm } from "./Hidden";
+import { forgetKept } from "./kept";
 import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
 import { forgetPictures } from "./pictures";
-import { forgetKept } from "./prefs";
 import type { SetOptions } from "./Settings";
+import { forgetSaved, keepsData, setKeepsData } from "./saved";
 import { saveFile, shell } from "./shell";
 import { when } from "./time";
 import {
@@ -271,7 +272,7 @@ function Passphrase(props: { has: boolean }) {
 
 /** A face, a finger, or a PIN in place of the passphrase. */
 function Passkeys(props: { unlocked: boolean }) {
-  const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], () => api.listPasskeys({}));
+  const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], (hub) => hub.listPasskeys({}));
   const [name, setName] = useState("");
   const { run, error, busy } = useAction();
   const passkeys = data?.passkeys ?? [];
@@ -337,9 +338,10 @@ function Passkeys(props: { unlocked: boolean }) {
 /** The messages and the files on the computer of the hub. */
 function Storage(props: { settings: Settings; set: SetOptions }) {
   const { keepDays } = props.settings;
-  const { data } = useLive("storage", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () => api.getStorage({}));
+  const { data } = useLive("storage", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.getStorage({}));
   const [wanted, setWanted] = useState<number>();
   const [freed, setFreed] = useState("");
+  const [copies, setCopies] = useState(keepsData);
   const { run, error, busy } = useAction();
   const files = data ? `${data.files} ${data.files === 1n ? "file" : "files"}` : "";
   const cleanUp = async () => {
@@ -352,6 +354,15 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
         <OptionRow title="Stored on" subtitle="Your devices read them from there">
           <T muted>The computer of Tutti</T>
         </OptionRow>
+        <SwitchRow
+          title="Keep a copy on this device"
+          subtitle="Chats open faster, and you can read and write without a connection"
+          on={copies}
+          onChange={(on) => {
+            setCopies(on);
+            void setKeepsData(on);
+          }}
+        />
         <OptionRow title="Keep messages" subtitle={keepDays > 0 ? "Pinned messages stay" : undefined}>
           <Select
             label="Keep messages"
@@ -394,6 +405,7 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
               label="Delete the old messages"
               onPress={() => {
                 props.set({ keepDays: wanted });
+                void forgetSaved(); // The copy has the old messages too.
                 setWanted(undefined);
               }}
             />
@@ -451,6 +463,7 @@ function DeleteSheet(props: { onClose: () => void }) {
   const { run, error, busy } = useAction();
   const erase = async () => {
     await users.deleteMyData({ password });
+    await forgetSaved();
     forgetKept();
     await forgetPictures().catch(() => undefined);
     location.reload(); // The new page has nothing of the old data.

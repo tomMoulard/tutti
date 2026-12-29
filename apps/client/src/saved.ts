@@ -1,0 +1,307 @@
+import {
+  create,
+  type DescMessage,
+  fromBinary,
+  type Message as Proto,
+  toBinary,
+  toJsonString,
+} from "@bufbuild/protobuf";
+import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError, type Transport } from "@connectrpc/connect";
+import type {
+  Chat,
+  GetPersonChatRequest,
+  GetTeamChatRequest,
+  ListNetworksResponse,
+  Message,
+} from "./gen/tutti/v1/tutti_pb";
+import { GetPersonChatResponseSchema, GetTeamChatResponseSchema } from "./gen/tutti/v1/tutti_pb";
+import { keptName, setLastUser } from "./kept";
+
+// This device keeps the last answers of the hub and the files that the user
+// opened. A screen shows them at once, and also without a connection. A hidden
+// chat never comes here: nothing is kept while the hidden chats are open.
+
+const stores = ["answers", "files"] as const;
+type Store = (typeof stores)[number];
+type Saved = { data: Uint8Array; at: number };
+type SavedFile = { type: string; data: ArrayBuffer; used: number };
+
+const maxFile = 25_000_000;
+const maxFiles = 300_000_000;
+/** A chat with fewer messages than this is a part of it, for example a preview. */
+export const completeChat = 200;
+
+let opened: { name: string; db: Promise<IDBDatabase> } | undefined;
+// An answer from before a removal must not come back after it.
+let turn = 0;
+
+function database(): Promise<IDBDatabase> {
+  const name = keptName("saved");
+  if (opened?.name === name) return opened.db;
+  const db = new Promise<IDBDatabase>((resolve, reject) => {
+    const r = indexedDB.open(name, 1);
+    r.onupgradeneeded = () => {
+      for (const s of stores) r.result.createObjectStore(s);
+    };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  opened = { name, db };
+  return db;
+}
+
+async function inStore<T>(
+  store: Store,
+  mode: IDBTransactionMode,
+  use: (s: IDBObjectStore) => IDBRequest<T>,
+): Promise<T | undefined> {
+  if (typeof indexedDB === "undefined") return undefined;
+  const r = use((await database()).transaction(store, mode).objectStore(store));
+  return new Promise((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+const offName = "keep-nothing";
+/** The user can turn it off for a device that other people use. */
+export const keepsData = () =>
+  typeof localStorage !== "undefined" && localStorage.getItem(keptName(offName)) === null;
+
+/** Removes all the messages and files of the user from this device. */
+export async function forgetSaved() {
+  turn++;
+  had.clear();
+  for (const s of stores) await inStore(s, "readwrite", (x) => x.clear()).catch(() => undefined);
+}
+
+/** Removes all that another person must not find here after the log out. */
+export async function forgetUser() {
+  await forgetSaved();
+  if (typeof localStorage !== "undefined") localStorage.removeItem(keptName("drafts"));
+  setLastUser();
+}
+
+export async function setKeepsData(on: boolean) {
+  if (on) localStorage.removeItem(keptName(offName));
+  else localStorage.setItem(keptName(offName), "1");
+  if (!on) await forgetSaved();
+}
+
+// What a screen reads. An answer that is not here has a secret, or no use later.
+const plain = new Set([
+  "GetSettings",
+  "ListNetworks",
+  "ListTopics",
+  "ListChats",
+  "ListSections",
+  "ListActivity",
+  "ListWorkflows",
+  "ListRuns",
+  "ListThreads",
+  "ListMerges",
+  "ListCalendars",
+  "ListEvents",
+  "GetThread",
+]);
+
+/** The name of an answer. Undefined for an answer that the device does not keep. */
+function keyOf(schema: DescMessage, method: string, input: Proto, writes: boolean): string | undefined {
+  if (plain.has(method)) return `${method}/${toJsonString(schema, input)}`;
+  if (method === "GetPersonChat") {
+    const r = input as GetPersonChatRequest;
+    const part = r.networks.length > 0 || r.topicId !== "" || r.limit < completeChat;
+    return writes && (part || !rows?.has(r.personId)) ? undefined : `${method}/${r.personId}`;
+  }
+  if (method === "GetTeamChat") {
+    const r = input as GetTeamChatRequest;
+    const part = r.onlyTeamIds.length > 0 || r.limit < completeChat;
+    return writes && (part || !rows?.has(r.teamId)) ? undefined : `${method}/${r.teamId}`;
+  }
+  return undefined;
+}
+
+type Method = { name: string; input: DescMessage; output: DescMessage };
+
+/** Prepares to keep an answer. The result keeps it, if nothing was removed since. */
+export function keeper(method: Method, input: Proto): ((answer: Proto) => void) | undefined {
+  if (!keepsData()) return undefined;
+  const key = keyOf(method.input, method.name, input, true);
+  if (!key) return undefined;
+  const now = turn;
+  return (answer) => {
+    // The first screen of a new user must not come back later.
+    const empty = method.name === "ListNetworks" && (answer as ListNetworksResponse).networks.length === 0;
+    if (now !== turn || empty) return;
+    const saved: Saved = { data: toBinary(method.output, answer), at: Date.now() };
+    void inStore("answers", "readwrite", (s) => s.put(saved, key)).catch(() => undefined);
+  };
+}
+
+/** True when a chat of this device has all that the list of the hub tells. */
+function isNew(answer: Proto, input: { limit: number }): boolean {
+  const a = answer as Proto & { messages: Message[]; hasMore: boolean };
+  const request = input as GetPersonChatRequest | GetTeamChatRequest;
+  const row = rows?.get("personId" in request ? request.personId : request.teamId);
+  if (!row || (a.hasMore && a.messages.length < request.limit)) return false;
+  const last = a.messages.at(-1)?.sentAt;
+  if (!last || !row.lastAt || timestampMs(last) < timestampMs(row.lastAt)) return false;
+  return row.unread > 0 === a.messages.some((m) => m.unread);
+}
+
+/** Applies the filter of a chat, as the hub does. */
+function filtered(answer: Proto, input: Proto): Proto {
+  if (answer.$typeName === GetPersonChatResponseSchema.typeName) {
+    const a = answer as ReturnType<typeof create<typeof GetPersonChatResponseSchema>>;
+    const { networks, topicId } = input as GetPersonChatRequest;
+    if (networks.length > 0) {
+      a.messages = a.messages.filter((m) => networks.includes(m.network));
+      if (!networks.includes(a.defaultNetwork)) a.defaultNetwork = networks[0] ?? "";
+    }
+    if (topicId) a.messages = a.messages.filter((m) => m.topicId === topicId);
+  }
+  if (answer.$typeName === GetTeamChatResponseSchema.typeName) {
+    const a = answer as ReturnType<typeof create<typeof GetTeamChatResponseSchema>>;
+    const only = (input as GetTeamChatRequest).onlyTeamIds;
+    if (only.length > 0) {
+      a.messages = a.messages.filter((m) => only.includes(m.teamId));
+      if (!only.includes(a.defaultTeamId)) a.defaultTeamId = only[0] ?? "";
+    }
+  }
+  return answer;
+}
+
+/**
+ * Answers each call from this device. It has the same methods as the hub. A
+ * chat with new messages must open at the first one, so without `old` the
+ * device gives only a chat that is complete.
+ */
+export const savedTransport = (old: boolean): Transport => ({
+  async unary(method, _signal, _timeout, _header, input) {
+    const request = create(method.input, input);
+    const key = keepsData() ? keyOf(method.input, method.name, request, false) : undefined;
+    const saved = key && (await inStore<Saved | undefined>("answers", "readonly", (s) => s.get(key)));
+    const answer = saved ? fromBinary(method.output, saved.data) : undefined;
+    const isChat = method.name === "GetPersonChat" || method.name === "GetTeamChat";
+    if (!answer || (isChat && !old && !isNew(answer, request as unknown as { limit: number })))
+      throw new ConnectError("This device has no copy of it.", Code.NotFound);
+    const message = filtered(answer, request) as ReturnType<typeof create<typeof method.output>>;
+    const none = new Headers();
+    return { stream: false, service: method.parent, method, header: none, trailer: none, message };
+  },
+  stream() {
+    return Promise.reject(new ConnectError("a device has no stream", Code.Unimplemented));
+  },
+});
+
+/**
+ * Removes the chats that left the list, for example a chat that the user hid.
+ * The lists, the threads, and the files can have a part of it too.
+ */
+async function forgetOthers(chats: Chat[]) {
+  const ids = new Set(chats.filter((c) => !c.flags?.hidden).map((c) => c.target.value));
+  const keys = ((await inStore("answers", "readonly", (s) => s.getAllKeys())) ?? []).map(String);
+  const isChat = (k: string) => /^Get(Person|Team)Chat\//.test(k);
+  if (!keys.some((k) => isChat(k) && !ids.has(k.split("/")[1]))) return;
+  turn++;
+  for (const k of keys) {
+    const stays = isChat(k) ? ids.has(k.split("/")[1]) : !/^(GetThread|List)/.test(k);
+    if (!stays) await inStore("answers", "readwrite", (s) => s.delete(k));
+  }
+  await inStore("files", "readwrite", (s) => s.clear());
+}
+
+const maxChats = 100;
+const day = 24 * 3600_000;
+// The chats of the last list that the hub gave.
+let rows: Map<string, Chat> | undefined;
+// The state of each chat when it was saved. An event removes it.
+const had = new Map<string, string>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+let works = false;
+
+const stateOf = (c: Chat) => `${c.lastAt?.seconds}.${c.lastAt?.nanos}/${c.unread}`;
+
+/** The hub tells that a chat changed. */
+export const chatChanged = (id: string) => void had.delete(id);
+
+/**
+ * Gets the list of the hub. Without the hidden chats in it, the device then
+ * gets the newest chats, one after the other, before the user opens them.
+ */
+export function chatsAre(chats: Chat[], unlocked: boolean, load: (c: Chat) => Promise<unknown>) {
+  rows = new Map(chats.map((c) => [c.target.value ?? "", c]));
+  if (!keepsData() || typeof indexedDB === "undefined") return;
+  if (unlocked) {
+    if (chats.some((c) => c.flags?.hidden)) void forgetOthers(chats).catch(() => undefined);
+    return;
+  }
+  // The screen comes first.
+  clearTimeout(timer);
+  timer = setTimeout(() => void keepChats(load), 1500);
+}
+
+async function keepChats(load: (c: Chat) => Promise<unknown>) {
+  if (works) return;
+  works = true;
+  try {
+    await forgetOthers([...(rows?.values() ?? [])]);
+    const next = () =>
+      [...(rows?.entries() ?? [])]
+        .filter(([, c]) => c.lastAt)
+        .slice(0, maxChats)
+        .find(([id, c]) => had.get(id) !== stateOf(c));
+    for (let n = next(); n && keepsData(); n = next()) {
+      const [id, c] = n;
+      const known = had.has(id) ? undefined : await savedChat(c);
+      had.set(id, stateOf(c));
+      if (!known) await load(c);
+    }
+  } catch {
+    had.clear(); // The connection failed. The next list starts it again.
+  } finally {
+    works = false;
+  }
+}
+
+/** True when a chat from an earlier visit is complete. */
+async function savedChat(c: Chat): Promise<boolean> {
+  const { case: kind, value = "" } = c.target;
+  const [name, schema] =
+    kind === "teamId"
+      ? (["GetTeamChat", GetTeamChatResponseSchema] as const)
+      : (["GetPersonChat", GetPersonChatResponseSchema] as const);
+  const s = await inStore<Saved | undefined>("answers", "readonly", (x) => x.get(`${name}/${value}`));
+  if (!s || Date.now() - s.at > day) return false;
+  const request = kind === "teamId" ? { teamId: value, limit: 0 } : { personId: value, limit: 0 };
+  return isNew(fromBinary(schema as DescMessage, s.data), request);
+}
+
+/** The file from this device. */
+export async function savedFile(id: string): Promise<Blob | undefined> {
+  if (!keepsData()) return undefined;
+  const f = await inStore<SavedFile | undefined>("files", "readonly", (s) => s.get(id)).catch(
+    () => undefined,
+  );
+  if (!f) return undefined;
+  void inStore("files", "readwrite", (s) => s.put({ ...f, used: Date.now() }, id)).catch(() => undefined);
+  return new Blob([f.data], { type: f.type });
+}
+
+/** Keeps a file that the user opened. The oldest files make place for it. */
+export async function saveOpened(id: string, file: Blob) {
+  if (!keepsData() || file.size > maxFile) return;
+  const now = turn;
+  const data = await file.arrayBuffer();
+  if (now !== turn) return;
+  await inStore("files", "readwrite", (s) => s.put({ type: file.type, data, used: Date.now() }, id));
+  const keys = (await inStore("files", "readonly", (s) => s.getAllKeys())) ?? [];
+  const all = (await inStore<SavedFile[]>("files", "readonly", (s) => s.getAll())) ?? [];
+  let size = 0;
+  const newest = all.map((f, i) => ({ f, key: keys[i] })).sort((a, b) => b.f.used - a.f.used);
+  for (const { f, key } of newest) {
+    size += f.data.byteLength;
+    if (size > maxFiles && key !== undefined) await inStore("files", "readwrite", (s) => s.delete(key));
+  }
+}

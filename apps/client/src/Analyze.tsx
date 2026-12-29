@@ -94,7 +94,7 @@ export function AnalyzeSheet(props: Ask & { onClose: () => void }) {
 
 /** The same question for any chat. */
 export function AnalysisPage(props: { networks: Network[]; large: boolean }) {
-  const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () => api.listChats({}));
+  const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   const [key, setKey] = useState<string>();
   const [only, setOnly] = useState<string[]>([]);
   const chats = (data?.chats ?? []).filter((c) => c.lastAt);

@@ -148,10 +148,10 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
   const [page, setPage] = useState<"person" | "workflows">();
   const filterKey = `${networks.join()}/${topicId}`;
-  const { data, error } = useLive(
+  const { data, error, old } = useLive(
     `${personId}/${filterKey}/${limit}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],
-    () => api.getPersonChat({ personId, networks, topicId, limit }),
+    (hub) => hub.getPersonChat({ personId, networks, topicId, limit }),
   );
   const { run, error: callError } = useAction();
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
@@ -289,6 +289,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
+            // The first answer of the hub can have new messages, so the list starts again.
+            key={String(old)}
             messages={data.messages}
             scheduled={data.scheduled}
             hasMore={data.hasMore}
@@ -422,10 +424,10 @@ function TeamView(props: Common & { teamId: string }) {
   const [sheet, setSheet] = useState<"more" | "analyze">();
   const [workflows, setWorkflows] = useState(false);
   const filterKey = only.join();
-  const { data, error } = useLive(
+  const { data, error, old } = useLive(
     `${teamId}/${filterKey}/${limit}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],
-    () => api.getTeamChat({ teamId, onlyTeamIds: only, limit }),
+    (hub) => hub.getTeamChat({ teamId, onlyTeamIds: only, limit }),
   );
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
@@ -535,6 +537,8 @@ function TeamView(props: Common & { teamId: string }) {
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
+            // The first answer of the hub can have new messages, so the list starts again.
+            key={String(old)}
             messages={data.messages}
             scheduled={data.scheduled}
             hasMore={data.hasMore}

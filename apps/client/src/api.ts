@@ -1,27 +1,72 @@
 import { Code, ConnectError, createClient, type Interceptor } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ChangeKind, type SubscribeResponse, TuttiService } from "./gen/tutti/v1/tutti_pb";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { hiddenChatsAre } from "./drafts";
+import {
+  ChangeKind,
+  type Chat,
+  type ListChatsResponse,
+  type SubscribeResponse,
+  TuttiService,
+} from "./gen/tutti/v1/tutti_pb";
 import { UserService } from "./gen/tutti/v1/users_pb";
+import { chatChanged, chatsAre, completeChat, forgetUser, keeper, savedTransport } from "./saved";
 
 // The token stays in memory only, so a reload locks the hidden chats.
 let unlockToken = "";
+export const isUnlocked = () => unlockToken !== "";
 
-const addUnlock: Interceptor = (next) => (req) => {
-  if (unlockToken) req.header.set("Tutti-Unlock", unlockToken);
-  return next(req).catch((e) => {
+const addUnlock: Interceptor = (next) => async (req) => {
+  const token = unlockToken;
+  if (token) req.header.set("Tutti-Unlock", token);
+  // An answer with a hidden chat never stays on the device. The options have no
+  // chat, and the next start needs them to lock the screen.
+  const secret = token && req.method.name !== "GetSettings";
+  const keep = secret || req.stream ? undefined : keeper(req.method, req.message);
+  try {
+    const res = await next(req);
+    if (!res.stream) {
+      if (req.method.name === "ListChats") listed((res.message as ListChatsResponse).chats, token !== "");
+      keep?.(res.message);
+    }
+    return res;
+  } catch (e) {
     checkSession(e);
     throw e;
-  });
+  }
 };
+
+function listed(chats: Chat[], unlocked: boolean) {
+  if (unlocked) hiddenChatsAre(chats.flatMap((c) => (c.flags?.hidden ? [c.target.value ?? ""] : [])));
+  chatsAre(chats, unlocked, (c) => {
+    const limit = Math.max(completeChat, c.unread + 50);
+    if (c.target.case === "teamId") return api.getTeamChat({ teamId: c.target.value, limit });
+    return api.getPersonChat({ personId: c.target.value ?? "", limit });
+  });
+}
 
 /**
  * Loads the page again when the session ended, for example after a new
  * password on a different device. The page then asks for the login, and
- * nothing of the user stays in its memory.
+ * nothing of the user stays in its memory or on the device.
  */
 function checkSession(e: unknown) {
-  if (ConnectError.from(e).code === Code.Unauthenticated) location.reload();
+  if (ConnectError.from(e).code === Code.Unauthenticated) void leave();
+}
+
+/** Ends the use of this device. The new page forgets all the data of the user. */
+export async function leave() {
+  await forgetUser();
+  location.reload();
+}
+
+/**
+ * True when the hub did not answer. The hub uses the same code for a network
+ * that does not answer, but then it also gives a text.
+ */
+export function isUnreachable(e: unknown): boolean {
+  const { cause, code, rawMessage } = ConnectError.from(e);
+  return (code === Code.Unavailable && rawMessage.startsWith("HTTP ")) || (cause ?? e) instanceof TypeError;
 }
 
 // The hub serves this page, so its address is the address of the page.
@@ -33,12 +78,15 @@ export async function download(path: string, init: RequestInit = {}): Promise<Re
   const headers = new Headers(init.headers);
   if (unlockToken) headers.set("Tutti-Unlock", unlockToken);
   const r = await fetch(`${baseUrl}${path}`, { ...init, headers });
-  if (r.status === 401) location.reload();
+  if (r.status === 401) void leave();
   if (!r.ok) throw new Error((await r.text()).trim());
   return r;
 }
 
 export const api = createClient(TuttiService, createConnectTransport({ baseUrl, interceptors: [addUnlock] }));
+type Hub = typeof api;
+const saved: Hub = createClient(TuttiService, savedTransport(false));
+const savedOld: Hub = createClient(TuttiService, savedTransport(true));
 /** The accounts. A visitor without a session can call it. */
 export const users = createClient(UserService, createConnectTransport({ baseUrl }));
 
@@ -68,7 +116,7 @@ export function inOrder<T>(save: () => Promise<T>): Promise<T> {
 }
 
 export function errorText(e: unknown): string {
-  return ConnectError.from(e).rawMessage;
+  return isUnreachable(e) ? "Tutti cannot reach the hub." : ConnectError.from(e).rawMessage;
 }
 
 export type Writer = { name: string; network: string };
@@ -112,6 +160,34 @@ export const onPictureWanted = (give: typeof givePicture) => {
   givePicture = give;
 };
 
+let offline = false;
+let lost: ReturnType<typeof setTimeout> | undefined;
+const offlineListeners = new Set<() => void>();
+
+/** The hub answers, or it does not. A short pause does not count. */
+function reaches(yes: boolean) {
+  const set = (to: boolean) => {
+    lost = undefined;
+    if (offline === to) return;
+    offline = to;
+    for (const l of offlineListeners) l();
+  };
+  if (yes) {
+    clearTimeout(lost);
+    set(false);
+  } else if (!offline) lost ??= setTimeout(() => set(true), 1500);
+}
+
+/** True while the hub does not answer. */
+export const useOffline = () =>
+  useSyncExternalStore(
+    (l) => {
+      offlineListeners.add(l);
+      return () => offlineListeners.delete(l);
+    },
+    () => offline,
+  );
+
 let started = false;
 let onReconnect: () => void = () => undefined;
 /** Sets what happens when the hub answers again, for example after a restart. */
@@ -123,11 +199,16 @@ export const afterReconnect = (run: typeof onReconnect) => {
 export function startEvents() {
   if (started) return;
   started = true;
+  // A device that loses its network keeps the old connection for a long time.
+  let stream = new AbortController();
+  if (typeof window !== "undefined") window.addEventListener?.("offline", () => stream.abort());
   void (async () => {
     for (let first = true; ; first = false) {
       try {
         let again = !first;
-        for await (const e of api.subscribe({})) {
+        stream = new AbortController();
+        for await (const e of api.subscribe({}, { signal: stream.signal })) {
+          reaches(true);
           if (again) onReconnect();
           again = false;
           const chat = e.personId || e.teamId;
@@ -140,27 +221,34 @@ export function startEvents() {
             continue;
           }
           if (e.notification) showNotification(e);
-          else notify(e.kind);
+          else {
+            if (e.kind === ChangeKind.CHAT) chatChanged(chat);
+            notify(e.kind);
+          }
         }
       } catch (e) {
         // The hub stopped or the network failed. Try again below.
         checkSession(e);
       }
+      reaches(false);
       await new Promise((r) => setTimeout(r, 1000));
     }
   })();
 }
 
-type Loaded<T> = { key: string; data?: T; error?: string };
+type Loaded<T> = { key: string; data?: T; error?: string; old?: boolean };
 
 /**
  * Loads data, and loads it again when the hub reports one of the kinds. When
  * key changes, data is undefined until the new data arrives. Thus a component
  * never mixes the data of one filter with a different filter.
+ *
+ * The data of this device shows first. An old chat shows only when the hub does
+ * not answer, because a chat opens at its first new message.
  */
-export function useLive<T>(key: string, kinds: ChangeKind[], load: () => Promise<T>) {
+export function useLive<T>(key: string, kinds: ChangeKind[], load: (hub: Hub) => Promise<T>) {
   const [state, setState] = useState<Loaded<T>>({ key });
-  const latest = useRef({ key, kinds, load, turn: 0 });
+  const latest = useRef({ key, kinds, load, turn: 0, shown: undefined as string | undefined });
   latest.current.key = key;
   latest.current.kinds = kinds;
   latest.current.load = load;
@@ -169,17 +257,38 @@ export function useLive<T>(key: string, kinds: ChangeKind[], load: () => Promise
     const turn = ++latest.current.turn;
     const forKey = latest.current.key;
     let next: Loaded<T>;
+    const { load: get } = latest.current;
+    let answered = false;
+    const show = async (from: Hub, old = false) => {
+      const data = await get(from).catch(() => undefined);
+      if (data === undefined || answered || turn !== latest.current.turn) return;
+      if (latest.current.shown === forKey) return;
+      latest.current.shown = forKey;
+      setState({ key: forKey, data, old });
+    };
+    if (latest.current.shown !== forKey) void show(saved);
+    const slow = setTimeout(() => void show(savedOld, true), 1500);
     try {
-      next = { key: forKey, data: await latest.current.load() };
+      next = { key: forKey, data: await get(api) };
+      if (turn === latest.current.turn) latest.current.shown = forKey;
     } catch (e) {
-      next = { key: forKey, error: errorText(e) };
+      if (isUnreachable(e)) await show(savedOld, true);
+      const has = latest.current.shown === forKey;
+      // The page tells one time that there is no connection.
+      next = { key: forKey, error: has && isUnreachable(e) ? undefined : errorText(e) };
       // Keep the old data on a network failure, but not for a locked chat.
       if (ConnectError.from(e).code !== Code.PermissionDenied) {
         setState((old) =>
-          turn === latest.current.turn ? { ...next, data: old.key === forKey ? old.data : undefined } : old,
+          turn === latest.current.turn
+            ? { ...next, ...(old.key === forKey && { data: old.data, old: old.old }) }
+            : old,
         );
         return;
       }
+      latest.current.shown = undefined;
+    } finally {
+      answered = true;
+      clearTimeout(slow);
     }
     setState((old) => (turn === latest.current.turn ? next : old));
   }, []);
@@ -197,7 +306,7 @@ export function useLive<T>(key: string, kinds: ChangeKind[], load: () => Promise
   }, [key, reload]);
 
   const current = state.key === key ? state : { key };
-  return { data: current.data, error: current.error, reload };
+  return { data: current.data, error: current.error, old: current.old ?? false, reload };
 }
 
 /** Runs an action and keeps its error text for the screen. */

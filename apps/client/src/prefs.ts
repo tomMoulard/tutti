@@ -12,6 +12,7 @@ import {
   SettingsSchema,
   TapSpeed,
 } from "./gen/tutti/v1/tutti_pb";
+import { keptName } from "./kept";
 
 export const PrefsContext = createContext<Settings>(create(SettingsSchema));
 
@@ -126,28 +127,6 @@ export function usePrefs() {
 }
 
 export const chatKey = (c: Chat) => `${c.target.case}/${c.target.value}`;
-
-let owner = "";
-/**
- * Separates the choices of the users of one device. The first user keeps the
- * names from before the accounts.
- */
-export const keepFor = (user: { id: string; admin: boolean }) => {
-  owner = user.admin ? "" : `${user.id}-`;
-};
-
-/** The name of a value that this device keeps for the user. */
-export const keptName = (name: string) => `tutti-${owner}${name}`;
-
-/** Removes all that this device keeps for the user, and nothing of the others. */
-export function forgetKept() {
-  if (typeof localStorage === "undefined") return;
-  for (const name of Object.keys(localStorage)) {
-    // The ID of a different user is a UUID after the first word.
-    const mine = owner ? name.startsWith(`tutti-${owner}`) : /^tutti-(?![0-9a-f]{8}-[0-9a-f]{4}-)/.test(name);
-    if (mine) localStorage.removeItem(name);
-  }
-}
 
 /** A choice that belongs to this device, such as a folded list. */
 export function useKept<V>(name: string, start: V): [V, (v: V) => void] {

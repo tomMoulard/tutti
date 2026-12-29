@@ -6,7 +6,7 @@ import { useTheme } from "./theme";
 import { Avatar, Button, ErrorText, T } from "./ui";
 
 export function CallBar(props: { networks: Network[] }) {
-  const { data } = useLive("calls", [ChangeKind.CALL], () => api.listActiveCalls({}));
+  const { data } = useLive("calls", [ChangeKind.CALL], (hub) => hub.listActiveCalls({}));
   return (
     <>
       {data?.calls.map((c) => (
