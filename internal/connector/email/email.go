@@ -2,6 +2,7 @@ package email
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -109,7 +110,7 @@ func (c *Connector) signal() {
 func (c *Connector) remember(conversationID string, t thread) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if old, ok := c.threads[conversationID]; !ok || !t.at.Before(old.at) {
+	if old, ok := c.threads[conversationID]; conversationID != "" && (!ok || !t.at.Before(old.at)) {
 		c.threads[conversationID] = t
 	}
 	if n := len(t.references); n > 0 {
@@ -119,19 +120,20 @@ func (c *Connector) remember(conversationID string, t thread) {
 
 // afterQuestion returns the time of a mail. An answer always comes after the
 // mail that it answers, also when the clock of the server is late.
-func (c *Connector) afterQuestion(conversationID string, e envelope) time.Time {
+func (c *Connector) afterQuestion(e envelope) time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	last, n := c.threads[conversationID], len(e.references)
-	if n > 0 && len(last.references) > 0 && last.references[len(last.references)-1] == e.references[n-1] && e.at.Before(last.at) {
-		return last.at.Add(time.Millisecond)
+	if n := len(e.references); n > 0 {
+		if question := c.byID[e.references[n-1]]; e.at.Before(question.at) {
+			return question.at.Add(time.Millisecond)
+		}
 	}
 	return e.at
 }
 
 // Send implements connector.Connector.
 func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, error) {
-	to := receivers(m.ConversationID)
+	_, _, to := envelopeOf(m)
 	if len(to) == 0 {
 		return "", fmt.Errorf("unknown conversation %q", m.ConversationID)
 	}
@@ -149,7 +151,7 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 	if m.ReplyTo != "" {
 		question, ok := c.byID[m.ReplyTo]
 		if !ok { // It is older than the last month.
-			question = thread{subject: last.subject, references: []string{m.ReplyTo}}
+			question = thread{subject: cmp.Or(m.Subject, last.subject), references: []string{m.ReplyTo}}
 		}
 		last = question
 	} else if m.NewThread {
@@ -173,7 +175,11 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 		last.subject = firstWords(m.Body)
 	}
 	chain := append(slices.Clone(last.references), id)
-	c.remember(m.ConversationID, thread{at: now, subject: last.subject, references: chain[max(0, len(chain)-maxChain):]})
+	place := m.ConversationID
+	if len(m.Receivers) > 0 {
+		place = "" // The next mail can have other people, so the hub tells which mail it answers.
+	}
+	c.remember(place, thread{at: now, subject: last.subject, references: chain[max(0, len(chain)-maxChain):]})
 	_ = client.Quit()
 	// The mail left. A failure from here must not look like a failed message.
 	if err := c.keepCopy(ctx, raw, now); err != nil {
@@ -408,7 +414,7 @@ func (c *Connector) readBatch(ctx context.Context, client *imapclient.Client, f 
 		if !ok {
 			continue
 		}
-		e.at = c.afterQuestion(conv.ID, e)
+		e.at = c.afterQuestion(e)
 		p := partsOf(m.BodyStructure)
 		text, err := readBody(client, m, e, p)
 		if err != nil {
@@ -416,6 +422,10 @@ func (c *Connector) readBatch(ctx context.Context, client *imapclient.Client, f 
 		}
 		event := connector.MessageReceived{
 			Conversation: conv, ExternalID: e.id, Body: text, At: e.at, InChat: true, Seen: slices.Contains(m.Flags, imap.FlagSeen),
+			Subject: e.subject,
+		}
+		if conv.Peer == nil {
+			event.Receivers = e.receivers(c.login.Address)
 		}
 		if n := len(e.references); n > 0 {
 			event.ReplyTo = e.references[n-1]
@@ -443,7 +453,7 @@ func readEnvelope(m *imapclient.FetchMessageBuffer, f *folder) envelope {
 	raw := m.Envelope
 	e := envelope{
 		id: clean(raw.MessageID), subject: clean(raw.Subject), at: m.InternalDate, fromMe: f.sent,
-		others: contacts(raw.To, raw.Cc),
+		others: contacts(raw.To, raw.Cc), copies: len(contacts(raw.Cc)),
 	}
 	if e.id == "" {
 		e.id = fallbackID(f.name, f.validity, m.UID)

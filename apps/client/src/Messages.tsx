@@ -16,10 +16,12 @@ import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { Attachments } from "./files";
 import {
+  type Chat,
   DeliveryStatus,
   type Message,
   MessageAction,
   type Network,
+  type Team,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
 import {
@@ -31,6 +33,7 @@ import {
   Forward,
   Globe,
   Hide,
+  Lock,
   More,
   Next,
   Pin,
@@ -40,6 +43,7 @@ import {
 } from "./icons";
 import { LinkCard } from "./LinkCard";
 import { Backdrop } from "./look";
+import { AddedLine, names } from "./mail";
 import { Markdown } from "./markdown";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
@@ -89,6 +93,10 @@ export type Common = {
   others?: (m: Message) => Network[];
   /** True in the thread itself, where a link to the thread has no use. */
   inThread?: boolean;
+  /** The email with many people that this chat shows. */
+  mail?: Team;
+  /** Opens a different chat. */
+  onChat?: (target: Chat["target"]) => void;
 };
 
 /** Messages in one group have the same sender and place, and are close in time. */
@@ -100,6 +108,7 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
     a.network === b.network &&
     a.accountId === b.accountId &&
     a.teamId === b.teamId &&
+    a.onlyPersonId === b.onlyPersonId &&
     a.topicId === b.topicId &&
     a.automated === b.automated &&
     !a.forwardedFrom === !b.forwardedFrom &&
@@ -361,12 +370,16 @@ function bubble(t: Theme, m: Message): ViewStyle {
     return { ...base, borderColor: t.danger, backgroundColor: t.surface };
   }
   if (state(m) !== undefined) return { ...base, borderColor: t.strong, backgroundColor: t.surface };
+  if (m.onlyPersonId)
+    return { ...base, borderColor: t.ink, borderStyle: "dashed", backgroundColor: t.surface };
   return { ...base, backgroundColor: t.mine };
 }
 
 /** The place of a message: its network, or the number of people in a relay. */
 function Mark(props: { message: Message }) {
-  const { network, deliveries } = props.message;
+  const { deliveries } = props.message;
+  // A message to a group has one copy, and a relay has one for each network.
+  const network = props.message.network || (deliveries.length === 1 ? (deliveries[0]?.network ?? "") : "");
   return network || deliveries.length === 0 ? <Net network={network} /> : <Count value={deliveries.length} />;
 }
 
@@ -414,6 +427,8 @@ export function Bubble(
   // The style with lines has all the messages on the left, below their names.
   const right = mine && !lines;
   const named = first && (lines || (props.showSender && !mine));
+  const added = m.notice && /^(.+?) added (.+)$/.exec(m.body);
+  if (added) return <AddedLine by={added[1] ?? ""} who={added[2] ?? ""} />;
   if (m.notice) {
     return (
       <T size={13} muted style={{ textAlign: "center", paddingVertical: 14, paddingHorizontal: 24 }}>
@@ -421,6 +436,17 @@ export function Bubble(
       </T>
     );
   }
+  // The first email of a discussion starts with its subject.
+  const withSubject =
+    m.subject !== "" && !m.deleted && (m.body === m.subject || m.body.startsWith(`${m.subject}\n\n`));
+  const subject = withSubject ? m.subject : "";
+  const text = withSubject ? m.body.slice(m.subject.length).trim() : m.body;
+  const firstName = (name = "") => name.split(" ")[0] ?? "";
+  const onlyName = firstName(m.receivers[0]?.name);
+  const unseen = (props.mail?.members ?? [])
+    .filter((x) => x.personId !== m.onlyPersonId)
+    .map((x) => firstName(x.name));
+  const stranger = !mine && props.mail?.members.some((x) => x.new && x.address === m.senderAddress);
   const failed = m.deliveries.filter((d) => d.status === DeliveryStatus.FAILED);
   const details = [
     props.placeOf?.(m) ?? "",
@@ -542,7 +568,21 @@ export function Bubble(
           {named && (
             <T size={13} bold style={{ paddingHorizontal: 4 }}>
               {mine ? "You" : m.senderName}
+              {stranger && (
+                <T size={13} muted>
+                  {" "}
+                  {m.senderAddress}, new here
+                </T>
+              )}
             </T>
+          )}
+          {m.onlyPersonId !== "" && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
+              <Lock size={14} color={t.ink} />
+              <T size={13} weight="medium">
+                Only {onlyName} {state(m) === undefined && !m.held && !m.scheduledAt ? "got" : "gets"} this
+              </T>
+            </View>
           )}
           {m.forwardedFrom !== "" && !m.deleted && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
@@ -589,15 +629,21 @@ export function Bubble(
                     name={m.replyTo.fromMe ? "You" : m.replyTo.senderName}
                     body={m.replyTo.body}
                     color={color}
+                    onPress={props.onThread && (() => props.onThread?.(m.id))}
                   />
+                )}
+                {subject !== "" && (
+                  <T color={color} weight="medium" style={{ userSelect: textSelect() }}>
+                    {subject}
+                  </T>
                 )}
                 <View aria-busy={translates || automatic.busy || undefined}>
                   {m.deleted || plainText ? (
                     <T color={color} style={{ userSelect: textSelect() }}>
-                      {m.deleted ? (mine ? "You deleted this message" : "This message was deleted") : m.body}
+                      {m.deleted ? (mine ? "You deleted this message" : "This message was deleted") : text}
                     </T>
                   ) : (
-                    <Markdown body={m.body} color={color} />
+                    text !== "" && <Markdown body={text} color={color} />
                   )}
                 </View>
               </Pressable>
@@ -706,6 +752,26 @@ export function Bubble(
           {(last || open || m.remindAt || m.pinned || m.reactions.length > 0) && (
             <T size={13} muted style={{ paddingHorizontal: 4 }}>
               {copied ? "copied" : details.join(", ")}
+              {m.onlyPersonId !== "" && (
+                <>
+                  .{" "}
+                  {props.mail
+                    ? `${unseen.length > 3 ? `The other ${unseen.length}` : names(unseen)} ${unseen.length === 1 ? "does" : "do"} not see it. `
+                    : "From "}
+                  <T
+                    size={13}
+                    onPress={() =>
+                      props.onChat?.(
+                        props.mail
+                          ? { case: "personId", value: m.onlyPersonId }
+                          : { case: "teamId", value: m.teamId },
+                      )
+                    }
+                  >
+                    {props.mail ? `Also in your chat with ${onlyName}` : m.subject}
+                  </T>
+                </>
+              )}
             </T>
           )}
           {open && topics && (
@@ -834,10 +900,15 @@ export function Bubble(
   );
 }
 
-/** The text that a message answers. */
-export function QuoteBox(props: { name: string; body: string; color?: string }) {
+/** The text that a message answers. onPress opens the thread of the two. */
+export function QuoteBox(props: { name: string; body: string; color?: string; onPress?: () => void }) {
   return (
-    <View
+    <Pressable
+      role={props.onPress && "button"}
+      aria-label={props.onPress && `Open the thread of ${props.name}: ${props.body || "File"}`}
+      tabIndex={props.onPress ? undefined : -1}
+      disabled={!props.onPress}
+      onPress={props.onPress}
       style={{
         borderLeftWidth: 2,
         borderColor: props.color,
@@ -852,7 +923,7 @@ export function QuoteBox(props: { name: string; body: string; color?: string }) 
       <T size={13} color={props.color} lines={2}>
         {props.body || "File"}
       </T>
-    </View>
+    </Pressable>
   );
 }
 

@@ -45,6 +45,7 @@ type envelope struct {
 	references []string
 	from       connector.Contact
 	others     []connector.Contact // The receivers.
+	copies     int                 // How many receivers at the end only get a copy.
 	headers    message.Header
 	fromMe     bool // True for a mail in the folder of sent mail.
 }
@@ -125,6 +126,47 @@ func (e envelope) conversation(owner string) (conv connector.Conversation, ok bo
 		title = "Email group"
 	}
 	return connector.Conversation{ID: group + strings.Join(addresses, ","), Title: title, Members: people}, true
+}
+
+// receivers returns who got a mail, each person one time. The owner has no
+// contact.
+func (e envelope) receivers(owner string) []connector.Receiver {
+	var out []connector.Receiver
+	seen := map[string]bool{}
+	for i, p := range e.others {
+		r := connector.Receiver{Contact: &p, Copy: i >= len(e.others)-e.copies}
+		if base(p.Address) == base(owner) {
+			p.Address, r.Contact = "", nil
+		}
+		if !seen[p.Address] {
+			seen[p.Address] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// envelopeOf returns the receivers of a new mail.
+func envelopeOf(m connector.Outgoing) (to, copies []*mail.Address, all []string) {
+	for _, r := range m.Receivers {
+		a := &mail.Address{Name: r.Contact.Name, Address: r.Contact.Address}
+		if a.Name == a.Address {
+			a.Name = ""
+		}
+		all = append(all, a.Address)
+		if r.Copy {
+			copies = append(copies, a)
+		} else {
+			to = append(to, a)
+		}
+	}
+	if len(all) == 0 {
+		all = receivers(m.ConversationID)
+		for _, a := range all {
+			to = append(to, &mail.Address{Address: a})
+		}
+	}
+	return to, copies, all
 }
 
 // receivers returns the addresses of a conversation.
@@ -245,11 +287,9 @@ func compose(l Login, m connector.Outgoing, last thread, now time.Time) (id stri
 	h.SetDate(now)
 	h.SetMessageID(id)
 	h.SetAddressList("From", []*mail.Address{{Name: l.Name, Address: l.Address}})
-	var to []*mail.Address
-	for _, a := range receivers(m.ConversationID) {
-		to = append(to, &mail.Address{Address: a})
-	}
+	to, copies, _ := envelopeOf(m)
 	h.SetAddressList("To", to)
+	h.SetAddressList("Cc", copies)
 	subject := firstWords(m.Body)
 	if subject == "" && len(m.Files) > 0 {
 		subject = m.Files[0].Name

@@ -21,6 +21,7 @@ import {
 import { Analysis, More, Person, Phone, Tag, Workflow } from "./icons";
 import { ChatLook } from "./look";
 import { MessageList } from "./Messages";
+import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { PersonPage } from "./PersonPage";
 import { PinnedBar } from "./Pinned";
 import { chatKey, toggleFlag, usePrefs } from "./prefs";
@@ -32,7 +33,14 @@ import { useTheme } from "./theme";
 import { Button, Card, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, Sheet, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
 
-type Common = { networks: Network[]; chat?: Chat; focus?: Focus; onBack?: () => void };
+type Common = {
+  networks: Network[];
+  chat?: Chat;
+  focus?: Focus;
+  onBack?: () => void;
+  /** Opens a different chat. */
+  onChat?: (target: Chat["target"]) => void;
+};
 
 function toggle(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
@@ -300,6 +308,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             onMore={() => setLimit(limit + 400)}
             networks={props.networks}
             topics={topics}
+            onChat={props.onChat}
             jump={jump}
             // A filter hides messages, and a hidden message must stay unread.
             onSeen={filterKey === "/" ? reading.seen : undefined}
@@ -342,7 +351,9 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         filterKey={filterKey}
         put={put}
         messages={data?.messages}
-        onSend={({ target, ...m }) => api.sendMessage({ personId, ...readTarget(target), topicId, ...m })}
+        onSend={({ target, receivers: _, ...m }) =>
+          api.sendMessage({ personId, ...readTarget(target), topicId, ...m })
+        }
         onDraft={
           data && data.assistant > AssistantLevel.OFF
             ? async (target, draft, change) =>
@@ -482,12 +493,16 @@ function TeamView(props: Common & { teamId: string }) {
       detail: relay ? "Everyone, each on their own network" : `The group ${x.name}`,
       people: relay ? x.members.length : undefined,
       files: some(x.id, (n) => n.canSendFiles),
+      mail: x.mail && x,
     };
   });
   const members = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))].join(", ");
   const placeOf = (m: Message) =>
     m.network ? label(m.network) : (targets.find((x) => x.id === m.teamId)?.label ?? "");
-  const name = props.chat?.title ?? data?.title ?? "";
+  // An email has the names of its people. The other groups have their own name.
+  const mail = teams.length > 0 && teams.every((x) => x.mail) ? teams[0] : undefined;
+  const people = mail ? [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))] : [];
+  const name = mail ? peopleTitle(people) : (props.chat?.title ?? data?.title ?? "");
   const writer = useWriter([teamId, ...teams.map((x) => x.id)]);
   const relays = teams.filter((x) => x.mode === TeamMode.RELAY);
 
@@ -508,7 +523,13 @@ function TeamView(props: Common & { teamId: string }) {
         )
       }
     >
-      <Header title={name} subtitle={members} onBack={props.onBack}>
+      <Header
+        title={name}
+        subtitle={mail ? props.chat?.subject || mail.name : members}
+        left={mail && people.length > 1 && <PeopleAvatar names={people} size={40} />}
+        foot={mail && mailLine(data?.messages.findLast((m) => m.network !== "" && !m.notice))}
+        onBack={props.onBack}
+      >
         <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
       </Header>
       {targets.length > 1 && (
@@ -548,6 +569,8 @@ function TeamView(props: Common & { teamId: string }) {
             onMore={() => setLimit(limit + 400)}
             networks={props.networks}
             placeOf={targets.length > 1 ? placeOf : undefined}
+            mail={mail}
+            onChat={props.onChat}
             showSender
             jump={jump}
             onSeen={filterKey === "" ? reading.seen : undefined}

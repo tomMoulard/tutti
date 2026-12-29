@@ -55,6 +55,10 @@ message ReceiveRequest {
   repeated FakeFile files = 9;
   // The network tells that the message mentions the owner.
   bool mentioned = 10;
+  // For an email with many people. You are always one of the receivers.
+  string subject = 11;
+  repeated FakeContact to = 12;
+  repeated FakeContact copy = 13;
 }
 message FakeFile {
   string name = 1;
@@ -120,6 +124,9 @@ message SentMessage {
   repeated bytes file_data = 9;
   // True for a new conversation on a network with threads.
   bool new_thread = 10;
+  // The addresses of to that only get a copy of an email.
+  repeated string copy = 11;
+  string subject = 12;
 }
 message ListSentRequest {}
 message ListSentResponse {

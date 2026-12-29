@@ -30,6 +30,7 @@ import {
   Unlock,
   Workflow,
 } from "./icons";
+import { PeopleAvatar } from "./mail";
 import { isNumber } from "./NewChat";
 import { Keys } from "./Palette";
 import { chatKey, flagOf, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
@@ -224,12 +225,7 @@ export function ChatRail(props: ListProps) {
         props.selected === chatKey(c),
         () => props.onSelect(c),
         <View>
-          <Avatar
-            name={c.title}
-            group={c.target.case === "teamId"}
-            size={40}
-            selected={props.selected === chatKey(c)}
-          />
+          <ChatAvatar chat={c} size={40} selected={props.selected === chatKey(c)} />
           {c.unread > 0 && !c.flags?.muted && (
             <View style={{ position: "absolute", top: -5, right: -7 }}>
               <Badge value={c.unread} />
@@ -292,7 +288,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   };
   // A person without messages is not a chat yet, but a search finds them.
   const found = text
-    ? props.chats.filter((c) => c.title.toLowerCase().includes(text) && (findHidden || !c.flags?.hidden))
+    ? props.chats.filter((c) => named(c).includes(text) && (findHidden || !c.flags?.hidden))
     : [];
   const test = view && readView(view.query).test;
   const { dragMerges, dropFiles, onChat, pullDown } = usePrefs();
@@ -891,6 +887,18 @@ const rowStyle = {
 
 const rowPrefix = "chat-row-";
 
+/** All the names of a chat, for the search. */
+const named = (c: Chat) => [c.title, ...c.people, c.subject].join(" ").toLowerCase();
+
+function ChatAvatar(props: { chat: Chat; size: number; selected: boolean }) {
+  const { chat: c, ...look } = props;
+  return c.people.length > 1 ? (
+    <PeopleAvatar names={c.people} {...look} />
+  ) : (
+    <Avatar name={c.title} group={c.target.case === "teamId"} {...look} />
+  );
+}
+
 function ChatRow(props: {
   chat: Chat;
   selected: boolean;
@@ -912,7 +920,9 @@ function ChatRow(props: {
   const { onChat, times, trackpad, hoverActions } = usePrefs();
   const [over, setOver] = useState(false);
   const hasDraft = useHasDraft(c.target.value ?? "") && showDrafts;
-  const preview = hidePreviews ? "" : `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
+  const preview = hidePreviews ? "" : c.subject || `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
+  // A message to many people has no network of its own.
+  const network = c.subject ? "email" : c.lastNetwork;
   const nameOf = (action: ChatAction) => {
     const look = chatActions[action];
     const flag = flagOf[action];
@@ -944,7 +954,7 @@ function ChatRow(props: {
       >
         <Pressable
           role="button"
-          aria-label={`${c.title}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}`}
+          aria-label={`${c.title}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}`}
           aria-current={props.selected ? "true" : undefined}
           onPress={() => !justSwiped() && props.onPress()}
           delayLongPress={times.hold}
@@ -971,7 +981,7 @@ function ChatRow(props: {
         >
           {compact ? (
             <>
-              <Net network={c.lastNetwork || c.networks[0] || ""} />
+              <Net network={network || c.networks[0] || ""} />
               <T weight="medium" bold={c.unread > 0} lines={1} style={{ maxWidth: "60%" }}>
                 {c.title}
               </T>
@@ -987,7 +997,7 @@ function ChatRow(props: {
             </>
           ) : (
             <>
-              <Avatar name={c.title} group={c.target.case === "teamId"} size={46} selected={props.selected} />
+              <ChatAvatar chat={c} size={46} selected={props.selected} />
               <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <T weight="medium" bold={c.unread > 0} lines={1} style={{ flex: 1 }}>
@@ -1000,7 +1010,7 @@ function ChatRow(props: {
                   </T>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                  {(preview !== "" ? [c.lastNetwork] : c.networks).map((n) => (
+                  {(preview !== "" ? [network] : c.networks).map((n) => (
                     <Net key={n} network={n} />
                   ))}
                   <T

@@ -124,7 +124,11 @@ type ReceiveRequest struct {
 	ReplyTo string      `protobuf:"bytes,8,opt,name=reply_to,json=replyTo,proto3" json:"reply_to,omitempty"`
 	Files   []*FakeFile `protobuf:"bytes,9,rep,name=files,proto3" json:"files,omitempty"`
 	// The network tells that the message mentions the owner.
-	Mentioned     bool `protobuf:"varint,10,opt,name=mentioned,proto3" json:"mentioned,omitempty"`
+	Mentioned bool `protobuf:"varint,10,opt,name=mentioned,proto3" json:"mentioned,omitempty"`
+	// For an email with many people. You are always one of the receivers.
+	Subject       string         `protobuf:"bytes,11,opt,name=subject,proto3" json:"subject,omitempty"`
+	To            []*FakeContact `protobuf:"bytes,12,rep,name=to,proto3" json:"to,omitempty"`
+	Copy          []*FakeContact `protobuf:"bytes,13,rep,name=copy,proto3" json:"copy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -227,6 +231,27 @@ func (x *ReceiveRequest) GetMentioned() bool {
 		return x.Mentioned
 	}
 	return false
+}
+
+func (x *ReceiveRequest) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *ReceiveRequest) GetTo() []*FakeContact {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *ReceiveRequest) GetCopy() []*FakeContact {
+	if x != nil {
+		return x.Copy
+	}
+	return nil
 }
 
 type FakeFile struct {
@@ -935,7 +960,10 @@ type SentMessage struct {
 	FileNames  []string `protobuf:"bytes,8,rep,name=file_names,json=fileNames,proto3" json:"file_names,omitempty"`
 	FileData   [][]byte `protobuf:"bytes,9,rep,name=file_data,json=fileData,proto3" json:"file_data,omitempty"`
 	// True for a new conversation on a network with threads.
-	NewThread     bool `protobuf:"varint,10,opt,name=new_thread,json=newThread,proto3" json:"new_thread,omitempty"`
+	NewThread bool `protobuf:"varint,10,opt,name=new_thread,json=newThread,proto3" json:"new_thread,omitempty"`
+	// The addresses of to that only get a copy of an email.
+	Copy          []string `protobuf:"bytes,11,rep,name=copy,proto3" json:"copy,omitempty"`
+	Subject       string   `protobuf:"bytes,12,opt,name=subject,proto3" json:"subject,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1038,6 +1066,20 @@ func (x *SentMessage) GetNewThread() bool {
 		return x.NewThread
 	}
 	return false
+}
+
+func (x *SentMessage) GetCopy() []string {
+	if x != nil {
+		return x.Copy
+	}
+	return nil
+}
+
+func (x *SentMessage) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
 }
 
 type ListSentRequest struct {
@@ -1594,7 +1636,7 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\x11AddAccountRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\"\x14\n" +
-	"\x12AddAccountResponse\"\xba\x02\n" +
+	"\x12AddAccountResponse\"\xa6\x03\n" +
 	"\x0eReceiveRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12!\n" +
 	"\ffrom_address\x18\x02 \x01(\tR\vfromAddress\x12\x1b\n" +
@@ -1608,7 +1650,10 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\breply_to\x18\b \x01(\tR\areplyTo\x12(\n" +
 	"\x05files\x18\t \x03(\v2\x12.tutti.v1.FakeFileR\x05files\x12\x1c\n" +
 	"\tmentioned\x18\n" +
-	" \x01(\bR\tmentioned\"Q\n" +
+	" \x01(\bR\tmentioned\x12\x18\n" +
+	"\asubject\x18\v \x01(\tR\asubject\x12%\n" +
+	"\x02to\x18\f \x03(\v2\x15.tutti.v1.FakeContactR\x02to\x12)\n" +
+	"\x04copy\x18\r \x03(\v2\x15.tutti.v1.FakeContactR\x04copy\"Q\n" +
 	"\bFakeFile\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -1656,7 +1701,7 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"send_error\x18\x02 \x01(\tR\tsendError\x128\n" +
 	"\n" +
 	"send_delay\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\tsendDelay\"\x15\n" +
-	"\x13SetBehaviorResponse\"\xa1\x02\n" +
+	"\x13SetBehaviorResponse\"\xcf\x02\n" +
 	"\vSentMessage\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x0e\n" +
@@ -1671,7 +1716,9 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\tfile_data\x18\t \x03(\fR\bfileData\x12\x1d\n" +
 	"\n" +
 	"new_thread\x18\n" +
-	" \x01(\bR\tnewThread\"\x11\n" +
+	" \x01(\bR\tnewThread\x12\x12\n" +
+	"\x04copy\x18\v \x03(\tR\x04copy\x12\x18\n" +
+	"\asubject\x18\f \x01(\tR\asubject\"\x11\n" +
 	"\x0fListSentRequest\"E\n" +
 	"\x10ListSentResponse\x121\n" +
 	"\bmessages\x18\x01 \x03(\v2\x15.tutti.v1.SentMessageR\bmessages\"D\n" +
@@ -1762,40 +1809,42 @@ var file_tutti_v1_fake_proto_goTypes = []any{
 }
 var file_tutti_v1_fake_proto_depIdxs = []int32{
 	3,  // 0: tutti.v1.ReceiveRequest.files:type_name -> tutti.v1.FakeFile
-	7,  // 1: tutti.v1.CreateGroupRequest.members:type_name -> tutti.v1.FakeContact
-	29, // 2: tutti.v1.SetBehaviorRequest.send_delay:type_name -> google.protobuf.Duration
-	16, // 3: tutti.v1.ListSentResponse.messages:type_name -> tutti.v1.SentMessage
-	0,  // 4: tutti.v1.FakeService.AddAccount:input_type -> tutti.v1.AddAccountRequest
-	2,  // 5: tutti.v1.FakeService.Receive:input_type -> tutti.v1.ReceiveRequest
-	8,  // 6: tutti.v1.FakeService.CreateGroup:input_type -> tutti.v1.CreateGroupRequest
-	10, // 7: tutti.v1.FakeService.EditReceived:input_type -> tutti.v1.EditReceivedRequest
-	12, // 8: tutti.v1.FakeService.DeleteReceived:input_type -> tutti.v1.DeleteReceivedRequest
-	4,  // 9: tutti.v1.FakeService.ReactReceived:input_type -> tutti.v1.ReactReceivedRequest
-	14, // 10: tutti.v1.FakeService.SetBehavior:input_type -> tutti.v1.SetBehaviorRequest
-	17, // 11: tutti.v1.FakeService.ListSent:input_type -> tutti.v1.ListSentRequest
-	23, // 12: tutti.v1.FakeService.ReadReceived:input_type -> tutti.v1.ReadReceivedRequest
-	25, // 13: tutti.v1.FakeService.TypeReceived:input_type -> tutti.v1.TypeReceivedRequest
-	27, // 14: tutti.v1.FakeService.ListSignals:input_type -> tutti.v1.ListSignalsRequest
-	19, // 15: tutti.v1.FakeService.MissCall:input_type -> tutti.v1.MissCallRequest
-	21, // 16: tutti.v1.FakeService.ReceiveCall:input_type -> tutti.v1.ReceiveCallRequest
-	1,  // 17: tutti.v1.FakeService.AddAccount:output_type -> tutti.v1.AddAccountResponse
-	6,  // 18: tutti.v1.FakeService.Receive:output_type -> tutti.v1.ReceiveResponse
-	9,  // 19: tutti.v1.FakeService.CreateGroup:output_type -> tutti.v1.CreateGroupResponse
-	11, // 20: tutti.v1.FakeService.EditReceived:output_type -> tutti.v1.EditReceivedResponse
-	13, // 21: tutti.v1.FakeService.DeleteReceived:output_type -> tutti.v1.DeleteReceivedResponse
-	5,  // 22: tutti.v1.FakeService.ReactReceived:output_type -> tutti.v1.ReactReceivedResponse
-	15, // 23: tutti.v1.FakeService.SetBehavior:output_type -> tutti.v1.SetBehaviorResponse
-	18, // 24: tutti.v1.FakeService.ListSent:output_type -> tutti.v1.ListSentResponse
-	24, // 25: tutti.v1.FakeService.ReadReceived:output_type -> tutti.v1.ReadReceivedResponse
-	26, // 26: tutti.v1.FakeService.TypeReceived:output_type -> tutti.v1.TypeReceivedResponse
-	28, // 27: tutti.v1.FakeService.ListSignals:output_type -> tutti.v1.ListSignalsResponse
-	20, // 28: tutti.v1.FakeService.MissCall:output_type -> tutti.v1.MissCallResponse
-	22, // 29: tutti.v1.FakeService.ReceiveCall:output_type -> tutti.v1.ReceiveCallResponse
-	17, // [17:30] is the sub-list for method output_type
-	4,  // [4:17] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	7,  // 1: tutti.v1.ReceiveRequest.to:type_name -> tutti.v1.FakeContact
+	7,  // 2: tutti.v1.ReceiveRequest.copy:type_name -> tutti.v1.FakeContact
+	7,  // 3: tutti.v1.CreateGroupRequest.members:type_name -> tutti.v1.FakeContact
+	29, // 4: tutti.v1.SetBehaviorRequest.send_delay:type_name -> google.protobuf.Duration
+	16, // 5: tutti.v1.ListSentResponse.messages:type_name -> tutti.v1.SentMessage
+	0,  // 6: tutti.v1.FakeService.AddAccount:input_type -> tutti.v1.AddAccountRequest
+	2,  // 7: tutti.v1.FakeService.Receive:input_type -> tutti.v1.ReceiveRequest
+	8,  // 8: tutti.v1.FakeService.CreateGroup:input_type -> tutti.v1.CreateGroupRequest
+	10, // 9: tutti.v1.FakeService.EditReceived:input_type -> tutti.v1.EditReceivedRequest
+	12, // 10: tutti.v1.FakeService.DeleteReceived:input_type -> tutti.v1.DeleteReceivedRequest
+	4,  // 11: tutti.v1.FakeService.ReactReceived:input_type -> tutti.v1.ReactReceivedRequest
+	14, // 12: tutti.v1.FakeService.SetBehavior:input_type -> tutti.v1.SetBehaviorRequest
+	17, // 13: tutti.v1.FakeService.ListSent:input_type -> tutti.v1.ListSentRequest
+	23, // 14: tutti.v1.FakeService.ReadReceived:input_type -> tutti.v1.ReadReceivedRequest
+	25, // 15: tutti.v1.FakeService.TypeReceived:input_type -> tutti.v1.TypeReceivedRequest
+	27, // 16: tutti.v1.FakeService.ListSignals:input_type -> tutti.v1.ListSignalsRequest
+	19, // 17: tutti.v1.FakeService.MissCall:input_type -> tutti.v1.MissCallRequest
+	21, // 18: tutti.v1.FakeService.ReceiveCall:input_type -> tutti.v1.ReceiveCallRequest
+	1,  // 19: tutti.v1.FakeService.AddAccount:output_type -> tutti.v1.AddAccountResponse
+	6,  // 20: tutti.v1.FakeService.Receive:output_type -> tutti.v1.ReceiveResponse
+	9,  // 21: tutti.v1.FakeService.CreateGroup:output_type -> tutti.v1.CreateGroupResponse
+	11, // 22: tutti.v1.FakeService.EditReceived:output_type -> tutti.v1.EditReceivedResponse
+	13, // 23: tutti.v1.FakeService.DeleteReceived:output_type -> tutti.v1.DeleteReceivedResponse
+	5,  // 24: tutti.v1.FakeService.ReactReceived:output_type -> tutti.v1.ReactReceivedResponse
+	15, // 25: tutti.v1.FakeService.SetBehavior:output_type -> tutti.v1.SetBehaviorResponse
+	18, // 26: tutti.v1.FakeService.ListSent:output_type -> tutti.v1.ListSentResponse
+	24, // 27: tutti.v1.FakeService.ReadReceived:output_type -> tutti.v1.ReadReceivedResponse
+	26, // 28: tutti.v1.FakeService.TypeReceived:output_type -> tutti.v1.TypeReceivedResponse
+	28, // 29: tutti.v1.FakeService.ListSignals:output_type -> tutti.v1.ListSignalsResponse
+	20, // 30: tutti.v1.FakeService.MissCall:output_type -> tutti.v1.MissCallResponse
+	22, // 31: tutti.v1.FakeService.ReceiveCall:output_type -> tutti.v1.ReceiveCallResponse
+	19, // [19:32] is the sub-list for method output_type
+	6,  // [6:19] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_tutti_v1_fake_proto_init() }

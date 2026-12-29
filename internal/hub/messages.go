@@ -36,7 +36,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			TopicId: r.Topic, TopicIsManual: r.TopicIsManual, SentAt: timestamppb.New(r.SentAt), Notice: r.Notice,
 			TeamId: value(r.TeamID), Edited: r.EditedAt != nil, Deleted: r.DeletedAt != nil, ScheduledAt: timestamp(r.ScheduledAt),
 			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
-			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt),
+			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, SenderAddress: r.SenderAddress,
 		}
 		if r.ReplyToID != nil {
 			m.ReplyTo = &tuttiv1.Quote{
@@ -51,7 +51,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		}
 	}
 	for _, fill := range []func(context.Context, []string, map[string]*tuttiv1.Message) error{
-		h.addDeliveries, h.addAttachments, h.addReactions, h.addThreads, h.addTranslations,
+		h.addDeliveries, h.addAttachments, h.addReactions, h.addThreads, h.addTranslations, h.addReceivers,
 	} {
 		if err := fill(ctx, ids, byID); err != nil {
 			return nil, err

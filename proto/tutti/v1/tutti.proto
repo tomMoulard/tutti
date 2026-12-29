@@ -309,6 +309,24 @@ message Message {
   google.protobuf.Timestamp edited_at = 28;
   // Your account that has the message. Empty for a message to a team.
   string account_id = 29;
+  // For an email. The body of the first email starts with it.
+  string subject = 30;
+  // The people who got an email with many people.
+  repeated Receiver receivers = 31;
+  // Set for your answer to only one person of an email with many people. The
+  // chat with this person shows it too.
+  string only_person_id = 32;
+  // The address of the sender on the network.
+  string sender_address = 33;
+}
+// Receiver is a person who gets an email.
+message Receiver {
+  // Empty when it is you, or an address that Tutti does not know.
+  string person_id = 1;
+  string name = 2;
+  // Empty when it is you.
+  string address = 3;
+  bool copy = 4;
 }
 message Translation {
   string body = 1;
@@ -512,6 +530,12 @@ message Chat {
   string last_sender = 13;
   // True when you selected the section, and not a rule of the section.
   bool section_by_hand = 14;
+  // For an email with many people: their names, and the subject. The title has
+  // the first names.
+  repeated string people = 15;
+  string subject = 16;
+  // The email address of a person, when there is one.
+  string email = 17;
 }
 
 message ListChatsRequest {}
@@ -926,8 +950,20 @@ message Settings {
   int32 keep_days = 96;
   // Voice messages have no text below them.
   bool no_voice_text = 97;
+  // Who gets a reply to an email with many people, before you select.
+  MailReply mail_reply = 98;
+  // Asks before a reply to more people than this, and before the first reply to
+  // a new person outside your company. 0 means 10, and -1 never asks.
+  int32 warn_people = 99;
 }
 // What a forward from a hidden chat needs.
+enum MailReply {
+  // Everyone in the email.
+  MAIL_REPLY_UNSPECIFIED = 0;
+  MAIL_REPLY_SENDER = 1;
+  // You select for each reply.
+  MAIL_REPLY_ASK = 2;
+}
 enum HiddenForward {
   // A question to the user first.
   HIDDEN_FORWARD_UNSPECIFIED = 0;
@@ -1491,6 +1527,13 @@ message TeamMember {
   string person_id = 1;
   string name = 2;
   string network = 3;
+  string address = 4;
+  // True when the address is not of your company.
+  bool outside = 5;
+  // The person joined the email after its start, and you did not answer since.
+  bool new = 6;
+  // Who added this person. Empty when it was you.
+  string added_by = 7;
 }
 message PreviewTeamRequest {
   string name = 1;
@@ -1526,6 +1569,17 @@ message Team {
   // write to the team. All their other messages stay private.
   string tag = 4;
   repeated TeamMember members = 5;
+  // Set for an email with many people.
+  MailTeam mail = 6;
+}
+message MailTeam {
+  // The people of the last email, first its sender. An answer goes to them when
+  // you do not select others.
+  repeated Receiver everyone = 1;
+  // The address of the sender of the last email. Empty when it was you.
+  string sender_address = 2;
+  // The name of your company, from your address. Empty for a private address.
+  string company = 3;
 }
 // All groups and teams with the same people are one chat, on any network.
 message GetTeamChatRequest {
@@ -1556,6 +1610,9 @@ message SendTeamMessageRequest {
   repeated string attachment_ids = 5;
   string reply_to = 6;
   bool also_in_chat = 7;
+  // Only for an email with many people: who gets this message. The address is
+  // necessary. Empty means everyone of the last email.
+  repeated Receiver receivers = 8;
 }
 message SendTeamMessageResponse {
   string message_id = 1;

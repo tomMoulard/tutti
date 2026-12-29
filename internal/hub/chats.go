@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -128,6 +129,11 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 			Target: &tuttiv1.Chat_PersonId{PersonId: r.ID}, Title: r.Name, Networks: h.personNetworks(persons[r.ID]),
 			LastBody: r.Body, LastNetwork: r.Network, Flags: protoFlags(flags, r.ID),
 		}
+		for _, i := range persons[r.ID].Identities {
+			if core.IsMail(i.Network) && c.Email == "" {
+				c.Email = i.Address
+			}
+		}
 		if r.HasMessages {
 			c.LastAt = timestamppb.New(r.LastAt)
 			if r.FromMe {
@@ -152,11 +158,14 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 			continue
 		}
 		c := &tuttiv1.Chat{
-			Target: &tuttiv1.Chat_TeamId{TeamId: chat[0]}, Title: dir.teams[chat[0]].Name, Flags: protoFlags(flags, chat...),
+			Target: &tuttiv1.Chat_TeamId{TeamId: chat[0]}, Title: dir.title(chat), Flags: protoFlags(flags, chat...), People: dir.mailPeople(chat),
 		}
 		var lastAt time.Time
 		for _, r := range last {
 			if slices.Contains(chat, r.ID) && r.LastAt.After(lastAt) {
+				if c.People != nil {
+					c.Subject = dir.teams[r.ID].Name
+				}
 				lastAt, c.LastBody, c.LastNetwork, c.LastAt = r.LastAt, r.Body, r.Network, timestamppb.New(r.LastAt)
 				c.LastSender = r.Sender
 				if r.Sender == "" && r.HasMessages {
@@ -201,7 +210,7 @@ func oldestFirst(messages []*tuttiv1.Message, maxRows int32) ([]*tuttiv1.Message
 }
 
 func (h *Hub) personMessages(ctx context.Context, p db.ListPersonMessagesParams) ([]*tuttiv1.Message, error) {
-	p.OwnerID, p.Networks = h.ownerID, list(p.Networks)
+	p.OwnerID, p.Networks, p.HiddenTeams = h.ownerID, list(p.Networks), list(p.HiddenTeams)
 	ids, err := h.q.ListPersonMessages(ctx, p)
 	if err != nil {
 		return nil, err
@@ -239,7 +248,12 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if res.Options, err = h.chatOptions(ctx, r.PersonId); err != nil {
 		return nil, err
 	}
+	hidden, err := h.hiddenNow(ctx)
+	if err != nil {
+		return nil, err
+	}
 	params := db.ListPersonMessagesParams{
+		Private: true, HiddenTeams: slices.Collect(maps.Keys(hidden)),
 		PersonID: r.PersonId, Networks: r.Networks, TopicID: r.TopicId, MaxRows: page(r.Limit), Replies: settings.RepliesInChat,
 	}
 	messages, err := h.personMessages(ctx, params)
@@ -318,7 +332,7 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 	if chat == nil {
 		return nil, found(pgx.ErrNoRows, "team")
 	}
-	res := &tuttiv1.GetTeamChatResponse{Title: dir.teams[chat[0]].Name}
+	res := &tuttiv1.GetTeamChatResponse{Title: dir.title(chat)}
 	shown := []string{}
 	for _, id := range chat {
 		res.Teams = append(res.Teams, dir.teams[id])
@@ -331,7 +345,7 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	messages, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, MaxRows: maxRows, Replies: settings.RepliesInChat})
+	messages, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, Private: true, MaxRows: maxRows, Replies: settings.RepliesInChat})
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +353,7 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 	if res.Pinned, err = h.pinned(ctx, "", chat); err != nil {
 		return nil, err
 	}
-	scheduled, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, Scheduled: true, MaxRows: page(0), Replies: true})
+	scheduled, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, Private: true, Scheduled: true, MaxRows: page(0), Replies: true})
 	if err != nil {
 		return nil, err
 	}

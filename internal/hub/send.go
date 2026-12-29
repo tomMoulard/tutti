@@ -38,6 +38,8 @@ type outgoing struct {
 	forwardedFrom string
 	// accountID is the account that the user selected.
 	accountID string
+	// receivers are the people of an email. Empty means everyone.
+	receivers []*tuttiv1.Receiver
 }
 
 // draft is a message that is ready to go in the queue.
@@ -47,6 +49,9 @@ type draft struct {
 	deliveries []draftDelivery
 	// hold is the time to undo the send.
 	hold time.Duration
+	// receivers are the people of an email with many people.
+	receivers []connector.Receiver
+	private   bool // Only one of them gets it.
 }
 
 type draftDelivery struct {
@@ -250,6 +255,9 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 		return draft{}, err
 	}
 	e.tag = team.Tag
+	if err := h.addMailReceivers(ctx, &d, team, o.receivers); err != nil {
+		return draft{}, err
+	}
 	for _, leg := range legs {
 		x, err := h.linkOf(leg.AccountID, leg.Network)
 		if err != nil {
@@ -297,11 +305,18 @@ func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clie
 		at := time.Now().Add(d.hold).Truncate(time.Millisecond)
 		d.msg.ScheduledAt, d.msg.Held = &at, true
 	}
+	identities, err := h.receiverIdentities(ctx, q, &d)
+	if err != nil {
+		return "", err
+	}
 	id, err := q.CreateMessage(ctx, d.msg)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return q.FindMessageByClientID(ctx, db.FindMessageByClientIDParams{OwnerID: h.ownerID, ClientID: &clientID})
 	}
 	if err != nil {
+		return "", err
+	}
+	if err := h.storeReceivers(ctx, q, id, d.receivers, identities); err != nil {
 		return "", err
 	}
 	if len(d.files) > 0 {
@@ -383,6 +398,9 @@ func (h *Hub) messageChanged(ctx context.Context, messageID string) {
 		target.PersonID = ""
 	}
 	h.bus.chat(target.PersonID, value(target.TeamID))
+	if target.OnlyPersonID != "" {
+		h.bus.chat(target.OnlyPersonID, "")
+	}
 }
 
 // holdTime is how long the user can undo a send.
@@ -423,7 +441,7 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 		return nil, err
 	}
 	d, err := h.draftToTeam(ctx, r.TeamId, outgoing{
-		body: r.Body, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat,
+		body: r.Body, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat, receivers: r.Receivers,
 	})
 	if err != nil {
 		return nil, err
@@ -731,12 +749,17 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 			})
 		}
 	}
+	if d.TeamID != nil && core.IsMail(d.Network) {
+		if err := h.addMail(ctx, out, d); err != nil {
+			return err
+		}
+	}
 	if d.ReplyToID == nil || !caps.Replies {
 		return nil
 	}
 	places, err := h.q.ListExternalIDs(ctx, db.ListExternalIDsParams{OwnerID: h.ownerID, ID: *d.ReplyToID})
 	for _, p := range places {
-		if p.ConversationID == d.ConversationID {
+		if p.ConversationID == d.ConversationID || (core.IsMail(d.Network) && p.AccountID == d.AccountID) {
 			out.ReplyTo = value(p.ExternalID)
 		}
 	}

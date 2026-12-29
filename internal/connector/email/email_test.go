@@ -250,10 +250,57 @@ func TestAnswerComesAfterItsQuestion(t *testing.T) {
 	asked := time.Date(2026, 1, 5, 9, 0, 0, 700, time.UTC)
 	c.remember("x", thread{at: asked, references: []string{"q"}})
 	early := asked.Add(-time.Second)
-	if got := c.afterQuestion("x", envelope{at: early, references: []string{"a", "q"}}); !got.After(asked) {
+	if got := c.afterQuestion(envelope{at: early, references: []string{"a", "q"}}); !got.After(asked) {
 		t.Errorf("the answer is at %s", got)
 	}
-	if got := c.afterQuestion("x", envelope{at: early, references: []string{"other"}}); !got.Equal(early) {
+	if got := c.afterQuestion(envelope{at: early, references: []string{"other"}}); !got.Equal(early) {
 		t.Errorf("another mail moved to %s", got)
+	}
+}
+
+// Only the selected people get an answer, and the mail names them.
+func TestSelectedReceivers(t *testing.T) {
+	s, l := start(t)
+	must(t, s.Deliver("INBOX", "From: Bob <bob@example.com>\nTo: me@example.com, Dan <dan@example.com>\nCc: Alice <alice@example.com>, me+x@example.com, dan@example.com\nSubject: Trip\nMessage-ID: <g1@b>\n\nWho comes?"))
+	c := New(l)
+	next := listen(t, c)
+	m := next()
+	var got []string
+	for _, r := range m.Receivers {
+		name := "me"
+		if r.Contact != nil {
+			name = r.Contact.Address
+		}
+		if r.Copy {
+			name += " copy"
+		}
+		got = append(got, name)
+	}
+	if strings.Join(got, ",") != "me,dan@example.com,alice@example.com copy" || m.Subject != "Trip" {
+		t.Errorf("receivers = %v, subject = %q", got, m.Subject)
+	}
+	contact := func(address, name string) *connector.Contact {
+		return &connector.Contact{Address: address, Name: name}
+	}
+	_, err := c.Send(t.Context(), connector.Outgoing{
+		Ref: "r1", ConversationID: m.Conversation.ID, Body: "Me", ReplyTo: "g1@b", Subject: "Trip",
+		Receivers: []connector.Receiver{{Contact: contact("bob@example.com", "Bob")}, {Contact: contact("eve@example.com", "eve@example.com"), Copy: true}},
+	})
+	must(t, err)
+	raw := s.Sent()[0].Raw
+	if to := strings.Join(s.Sent()[0].To, ","); to != "bob@example.com,eve@example.com" {
+		t.Errorf("to = %s", to)
+	}
+	for _, want := range []string{"To: \"Bob\" <bob@example.com>", "Cc: <eve@example.com>", "Subject: Re: Trip", "In-Reply-To: <g1@b>"} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the mail has no %q:\n%s", want, raw)
+		}
+	}
+	// The next mail to everyone does not answer the mail to some of them.
+	next()
+	_, err = c.Send(t.Context(), connector.Outgoing{Ref: "r2", ConversationID: m.Conversation.ID, Body: "All", ReplyTo: "old@b", Subject: "Trip", Receivers: []connector.Receiver{{Contact: contact("bob@example.com", "Bob")}}})
+	must(t, err)
+	if raw := s.Sent()[1].Raw; !strings.Contains(raw, "Subject: Re: Trip") || !strings.Contains(raw, "In-Reply-To: <old@b>") {
+		t.Errorf("mail = %s", raw)
 	}
 }

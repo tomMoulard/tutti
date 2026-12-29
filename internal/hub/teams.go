@@ -65,14 +65,28 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 		d.teams[t.ID] = &tuttiv1.Team{Id: t.ID, Name: t.Name, Mode: mode, Tag: t.Tag}
 		people[t.ID] = nil
 	}
+	own, err := h.readMailTeams(ctx, d)
+	if err != nil {
+		return d, err
+	}
 	members, err := h.q.ListTeamMembers(ctx, h.ownerID)
 	if err != nil {
 		return d, err
 	}
 	for _, m := range members {
 		t := d.teams[m.TeamID]
-		t.Members = append(t.Members, &tuttiv1.TeamMember{PersonId: m.PersonID, Name: m.Name, Network: m.Network})
+		t.Members = append(t.Members, &tuttiv1.TeamMember{
+			PersonId: m.PersonID, Name: m.Name, Network: m.Network, Address: m.Address,
+			Outside: t.Mail != nil && core.IsOutside(own[m.TeamID], m.Address), New: m.IsNew, AddedBy: m.AddedBy,
+		})
 		people[m.TeamID] = append(people[m.TeamID], m.PersonID)
+	}
+	for _, t := range d.teams {
+		if t.Mail != nil && len(t.Mail.Everyone) == 0 { // An email from before Tutti kept the receivers.
+			for _, m := range t.Members {
+				t.Mail.Everyone = append(t.Mail.Everyone, &tuttiv1.Receiver{PersonId: m.PersonId, Name: m.Name, Address: m.Address})
+			}
+		}
 	}
 	d.chats = core.SamePeople(people)
 	return d, nil

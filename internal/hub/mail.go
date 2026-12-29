@@ -1,0 +1,288 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"net/mail"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+const maxReceivers = 25
+
+// An email with many people is a team. Its people can change with each email,
+// so each message has its receivers.
+
+// findMailTeam returns the team of the question that an email answers, when the
+// people are the same, or when some joined or left. An answer to the owner only
+// is private, so it stays in the chat with its sender.
+func (h *Hub) findMailTeam(ctx context.Context, q *db.Queries, x *link, conv db.Conversation, e connector.MessageReceived) (*db.Team, error) {
+	if !core.IsMail(x.network) || e.Conversation.Peer != nil || e.ReplyTo == "" {
+		return nil, nil //nolint:nilnil // No team is a normal answer.
+	}
+	question, err := q.FindMail(ctx, db.FindMailParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: e.ReplyTo})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && question.TeamID == nil) {
+		return nil, nil //nolint:nilnil // The question is not in Tutti, or it is private.
+	}
+	if err != nil {
+		return nil, err
+	}
+	team, err := q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: *question.TeamID})
+	if err != nil || core.Mode(team.Mode) != core.Native {
+		return nil, err
+	}
+	rows, err := q.ListTeamMembers(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	var before, now []string
+	for _, m := range rows {
+		if m.TeamID == team.ID {
+			before = append(before, m.Address)
+		}
+	}
+	for _, m := range e.Conversation.Members {
+		now = append(now, m.Address)
+	}
+	if !core.SameDiscussion(before, now) {
+		return nil, nil //nolint:nilnil // Other people are a different chat.
+	}
+	if len(now) < len(before) {
+		return &team, nil
+	}
+	if err := h.joinMail(ctx, q, team, before, e); err != nil {
+		return nil, err
+	}
+	return &team, q.MoveTeamLeg(ctx, db.MoveTeamLegParams{ConversationID: conv.ID, OwnerID: h.ownerID, TeamID: team.ID})
+}
+
+// joinMail adds the new people of an email, and writes who added them.
+func (h *Hub) joinMail(ctx context.Context, q *db.Queries, team db.Team, before []string, e connector.MessageReceived) error {
+	by, who := "You", (*string)(nil)
+	if e.Sender != nil {
+		sender, err := h.findIdentity(ctx, q, "email", *e.Sender)
+		if err != nil {
+			return err
+		}
+		by, who = sender.DisplayName, &sender.ID
+	}
+	var names []string
+	for _, m := range e.Conversation.Members {
+		if slices.Contains(before, m.Address) {
+			continue
+		}
+		identity, err := h.findIdentity(ctx, q, "email", m)
+		if err != nil {
+			return err
+		}
+		err = q.JoinTeam(ctx, db.JoinTeamParams{OwnerID: h.ownerID, TeamID: team.ID, IdentityID: identity.ID, AddedAt: &e.At, AddedBy: who})
+		if err != nil {
+			return err
+		}
+		names = append(names, identity.DisplayName)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	_, err := q.CreateMessage(ctx, db.CreateMessageParams{
+		ID: newID(), OwnerID: h.ownerID, TeamID: &team.ID, SenderIdentityID: who, Notice: true,
+		Body: by + " added " + core.JoinNames(names), SentAt: e.At.Add(-time.Millisecond),
+	})
+	return err
+}
+
+// storeMail keeps the receivers of an email that arrived, and its subject.
+func (h *Hub) storeMail(ctx context.Context, q *db.Queries, network string, msg db.CreateMessageParams, e connector.MessageReceived) error {
+	if msg.TeamID == nil || len(e.Receivers) == 0 {
+		return nil
+	}
+	identities := make([]*string, len(e.Receivers))
+	for i, r := range e.Receivers {
+		if r.Contact == nil {
+			continue
+		}
+		identity, err := h.findIdentity(ctx, q, network, *r.Contact)
+		if err != nil {
+			return err
+		}
+		identities[i] = &identity.ID
+	}
+	if err := h.storeReceivers(ctx, q, msg.ID, e.Receivers, identities); err != nil {
+		return err
+	}
+	return q.NameMailTeam(ctx, db.NameMailTeamParams{Name: e.Conversation.Title, OwnerID: h.ownerID, ID: *msg.TeamID, At: e.At})
+}
+
+func (h *Hub) storeReceivers(ctx context.Context, q *db.Queries, messageID string, list []connector.Receiver, identities []*string) error {
+	for i, r := range list {
+		err := q.AddReceiver(ctx, db.AddReceiverParams{
+			OwnerID: h.ownerID, MessageID: messageID, Position: int32(i), IdentityID: identities[i], Copy: r.Copy, //nolint:gosec // A small list.
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *Hub) receivers(ctx context.Context, ids []string) (map[string][]*tuttiv1.Receiver, error) {
+	rows, err := h.q.ListReceivers(ctx, db.ListReceiversParams{OwnerID: h.ownerID, MessageIds: ids})
+	out := map[string][]*tuttiv1.Receiver{}
+	for _, r := range rows {
+		out[r.MessageID] = append(out[r.MessageID], &tuttiv1.Receiver{PersonId: r.PersonID, Name: r.Name, Address: r.Address, Copy: r.Copy})
+	}
+	return out, err
+}
+
+func (h *Hub) addReceivers(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
+	receivers, err := h.receivers(ctx, ids)
+	for id, list := range receivers {
+		byID[id].Receivers = list
+	}
+	return err
+}
+
+// readMailTeams adds the people of the last email to each team that is an
+// email. It returns the address of the owner for each of these teams.
+func (h *Hub) readMailTeams(ctx context.Context, d teamDirectory) (map[string]string, error) {
+	own := map[string]string{}
+	rows, err := h.q.ListMailTeams(ctx, h.ownerID)
+	if err != nil || len(rows) == 0 {
+		return own, err
+	}
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i], own[r.TeamID] = r.LastID, r.OwnAddress
+	}
+	receivers, err := h.receivers(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		m := &tuttiv1.MailTeam{Company: core.Company(r.OwnAddress), SenderAddress: r.SenderAddress}
+		d.teams[r.TeamID].Mail = m
+		if len(receivers[r.LastID]) == 0 {
+			continue // readTeams uses the members.
+		}
+		if r.SenderAddress != "" {
+			m.Everyone = append(m.Everyone, &tuttiv1.Receiver{PersonId: r.SenderPersonID, Name: r.SenderName, Address: r.SenderAddress})
+		}
+		for _, x := range receivers[r.LastID] {
+			if x.Address != "" && x.Address != r.SenderAddress {
+				m.Everyone = append(m.Everyone, x)
+			}
+		}
+	}
+	return own, nil
+}
+
+// addMailReceivers selects who gets an email.
+func (h *Hub) addMailReceivers(ctx context.Context, d *draft, team db.Team, chosen []*tuttiv1.Receiver) error {
+	dir, err := h.loadTeams(ctx)
+	if err != nil {
+		return err
+	}
+	of := dir.teams[team.ID].GetMail()
+	if of == nil {
+		if len(chosen) > 0 {
+			return invalid("only an email has receivers")
+		}
+		return nil
+	}
+	if len(chosen) == 0 {
+		chosen = of.Everyone
+	}
+	if len(chosen) > maxReceivers {
+		return invalid("an email can have %d receivers", maxReceivers)
+	}
+	d.msg.Subject = team.Name
+	seen := map[string]bool{}
+	for _, r := range chosen {
+		a, err := mail.ParseAddress(r.Address)
+		if err != nil {
+			return invalid("%q is not an email address", r.Address)
+		}
+		address := strings.ToLower(a.Address)
+		if seen[address] {
+			return invalid("%s is two times in the list", address)
+		}
+		seen[address] = true
+		d.receivers = append(d.receivers, connector.Receiver{Contact: &connector.Contact{Address: address, Name: r.Name}, Copy: r.Copy})
+	}
+	d.private = len(d.receivers) == 1 && len(of.Everyone) > 1
+	return nil
+}
+
+// receiverIdentities finds the people of an email, and adds the new ones.
+func (h *Hub) receiverIdentities(ctx context.Context, q *db.Queries, d *draft) ([]*string, error) {
+	out := make([]*string, len(d.receivers))
+	for i, r := range d.receivers {
+		identity, err := h.findIdentity(ctx, q, "email", *r.Contact)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = &identity.ID
+	}
+	if d.private {
+		d.msg.OnlyIdentityID = out[0]
+	}
+	return out, nil
+}
+
+// addMail adds the people of an email, and the mail that it answers.
+func (h *Hub) addMail(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow) error {
+	all, err := h.receivers(ctx, []string{d.MessageID})
+	if err != nil {
+		return err
+	}
+	if len(all) == 0 {
+		return nil // A relay team, or a mail from before the update.
+	}
+	out.Subject = d.Subject
+	for _, r := range all[d.MessageID] {
+		out.Receivers = append(out.Receivers, connector.Receiver{Contact: &connector.Contact{Address: r.Address, Name: r.Name}, Copy: r.Copy})
+	}
+	if out.NewThread {
+		return nil
+	}
+	last, err := h.q.LastMail(ctx, db.LastMailParams{OwnerID: h.ownerID, TeamID: *d.TeamID, AccountID: d.AccountID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	out.ReplyTo = last
+	return err
+}
+
+// title returns the name of a chat: the people of an email, or the name of a team.
+func (d teamDirectory) title(chat []string) string {
+	if people := d.mailPeople(chat); people != nil {
+		return core.PeopleTitle(people)
+	}
+	return d.teams[chat[0]].Name
+}
+
+// mailPeople returns the names when all the teams of a chat are emails.
+func (d teamDirectory) mailPeople(chat []string) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, id := range chat {
+		if d.teams[id].Mail == nil {
+			return nil
+		}
+		for _, m := range d.teams[id].Members {
+			if !seen[m.PersonId] {
+				seen[m.PersonId] = true
+				names = append(names, m.Name)
+			}
+		}
+	}
+	return names
+}

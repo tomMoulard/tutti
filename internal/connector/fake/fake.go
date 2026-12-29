@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,8 @@ type Sent struct {
 	Files          []string
 	Data           [][]byte // The content of each file.
 	NewThread      bool
+	Copy           []string // The part of To that only gets a copy.
+	Subject        string
 }
 
 // Log records the messages of all the fake networks in order.
@@ -202,7 +205,7 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	if sendErr != "" {
 		return "", errors.New(sendErr)
 	}
-	sent := Sent{Network: n.name, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread}
+	sent := Sent{Network: n.name, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread, Subject: m.Subject}
 	if len(m.Files) > 0 && !n.caps.Files {
 		return "", connector.ErrUnsupported
 	}
@@ -225,6 +228,15 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 		}
 		peer := n.contact(address)
 		conv.Peer, sent.To = &peer, []string{address}
+	}
+	if len(m.Receivers) > 0 {
+		sent.To = nil
+		for _, r := range m.Receivers {
+			sent.To = append(sent.To, r.Contact.Address)
+			if r.Copy {
+				sent.Copy = append(sent.Copy, r.Contact.Address)
+			}
+		}
 	}
 	id := uuid.NewString()
 	sent.ExternalID = id
@@ -372,6 +384,28 @@ func (n *Network) ReceiveMessage(from connector.Contact, groupID string, e conne
 	}
 	n.events <- e
 	return e, nil
+}
+
+// ReceiveMail simulates an email to the owner and to other people. The same
+// people are always the same conversation.
+func (n *Network) ReceiveMail(from connector.Contact, to, copies []connector.Contact, e connector.MessageReceived) (connector.MessageReceived, error) {
+	members := []connector.Contact{n.remember(from)}
+	e.Receivers = []connector.Receiver{{}}
+	for i, c := range slices.Concat(to, copies) {
+		c = n.remember(c)
+		members = append(members, c)
+		e.Receivers = append(e.Receivers, connector.Receiver{Contact: &c, Copy: i >= len(to)})
+	}
+	addresses := make([]string, len(members))
+	for i, m := range members {
+		addresses[i] = m.Address
+	}
+	slices.Sort(addresses)
+	id := "group:" + strings.Join(addresses, ",")
+	n.mu.Lock()
+	n.groups[id] = group{title: e.Subject, members: members}
+	n.mu.Unlock()
+	return n.ReceiveMessage(from, id, e)
 }
 
 // Emit delivers any event, for example to repeat one.

@@ -75,11 +75,29 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 	for _, f := range r.Files {
 		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data})
 	}
-	e, err := n.ReceiveMessage(connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}, r.GroupId, m)
+	from := connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}
+	var e connector.MessageReceived
+	if len(r.To)+len(r.Copy) > 0 {
+		m.InChat = true
+		if m.Subject = r.Subject; r.ReplyTo == "" {
+			m.Body = r.Subject + "\n\n" + r.Body
+		}
+		e, err = n.ReceiveMail(from, fakeContacts(r.To), fakeContacts(r.Copy), m)
+	} else {
+		e, err = n.ReceiveMessage(from, r.GroupId, m)
+	}
 	if err != nil {
 		return nil, invalid("%w", err)
 	}
 	return &tuttiv1.ReceiveResponse{ConversationId: e.Conversation.ID, ExternalId: e.ExternalID}, nil
+}
+
+func fakeContacts(list []*tuttiv1.FakeContact) []connector.Contact {
+	var out []connector.Contact
+	for _, c := range list {
+		out = append(out, connector.Contact{Address: c.Address, Name: c.Name})
+	}
+	return out
 }
 
 // CreateGroup implements the API.
@@ -88,11 +106,7 @@ func (s *FakeService) CreateGroup(_ context.Context, r *tuttiv1.CreateGroupReque
 	if err != nil {
 		return nil, err
 	}
-	var members []connector.Contact
-	for _, m := range r.Members {
-		members = append(members, connector.Contact{Address: m.Address, Name: m.Name})
-	}
-	id, err := n.AddGroup(r.Title, members)
+	id, err := n.AddGroup(r.Title, fakeContacts(r.Members))
 	if err != nil {
 		return nil, invalid("%w", err)
 	}
@@ -208,6 +222,7 @@ func (s *FakeService) ListSent(context.Context, *tuttiv1.ListSentRequest) (*tutt
 		res.Messages = append(res.Messages, &tuttiv1.SentMessage{
 			Network: m.Network, ConversationId: m.ConversationID, To: m.To, Body: m.Body, Group: m.Group,
 			ExternalId: m.ExternalID, ReplyTo: m.ReplyTo, FileNames: m.Files, FileData: m.Data, NewThread: m.NewThread,
+			Copy: m.Copy, Subject: m.Subject,
 		})
 	}
 	return res, nil

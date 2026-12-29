@@ -133,22 +133,31 @@ func (q *Queries) ListTeamLegs(ctx context.Context, arg ListTeamLegsParams) ([]L
 }
 
 const listTeamMembers = `-- name: ListTeamMembers :many
-SELECT tm.team_id, i.person_id, p.name, i.network, i.address
+SELECT tm.team_id, tm.identity_id, i.person_id, p.name, i.network, i.address, coalesce(b.name, '')::text AS added_by,
+       (tm.added_at IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM message m WHERE m.team_id = tm.team_id AND m.sender_identity_id IS NULL AND NOT m.notice
+             AND m.only_identity_id IS NULL AND m.scheduled_at IS NULL AND m.sent_at > tm.added_at))::boolean AS is_new
 FROM team_member tm
 JOIN identity i ON i.id = tm.identity_id
 JOIN person p ON p.id = i.person_id
+LEFT JOIN identity bi ON bi.id = tm.added_by
+LEFT JOIN person b ON b.id = bi.person_id
 WHERE tm.owner_id = $1
 ORDER BY tm.identity_id
 `
 
 type ListTeamMembersRow struct {
-	TeamID   string
-	PersonID string
-	Name     string
-	Network  string
-	Address  string
+	TeamID     string
+	IdentityID string
+	PersonID   string
+	Name       string
+	Network    string
+	Address    string
+	AddedBy    string
+	IsNew      bool
 }
 
+// is_new is true until the owner answers after the person joined.
 func (q *Queries) ListTeamMembers(ctx context.Context, ownerID string) ([]ListTeamMembersRow, error) {
 	rows, err := q.db.Query(ctx, listTeamMembers, ownerID)
 	if err != nil {
@@ -160,10 +169,13 @@ func (q *Queries) ListTeamMembers(ctx context.Context, ownerID string) ([]ListTe
 		var i ListTeamMembersRow
 		if err := rows.Scan(
 			&i.TeamID,
+			&i.IdentityID,
 			&i.PersonID,
 			&i.Name,
 			&i.Network,
 			&i.Address,
+			&i.AddedBy,
+			&i.IsNew,
 		); err != nil {
 			return nil, err
 		}

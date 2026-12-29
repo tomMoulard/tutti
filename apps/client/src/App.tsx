@@ -329,6 +329,7 @@ function Main(props: {
     networks: nets,
     chat,
     focus,
+    onChat: (target: Chat["target"]) => openChat(target),
     onBack: wide ? undefined : () => setSelected(undefined),
   };
   // A new key on lock and unlock removes the messages from the screen.

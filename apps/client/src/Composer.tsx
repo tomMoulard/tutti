@@ -9,9 +9,10 @@ import { EmojiMenu } from "./Emoji";
 import { withEmoji } from "./emoticons";
 import { canPickFiles, canRecord, maxFiles, PendingFiles, pickFiles, Recorder, useUploads } from "./files";
 import { fontStyle } from "./fonts";
-import type { Message } from "./gen/tutti/v1/tutti_pb";
+import type { Message, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
 import { Attach, Check, Clock, Close, Down, Draft, Mic, Move, Pencil, Redo, Send as SendIcon } from "./icons";
 import { QuoteBox } from "./Messages";
+import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
 import { usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useTheme } from "./theme";
@@ -51,6 +52,8 @@ export type Target = {
   files?: boolean;
   /** True when the user never wrote to this person there. */
   first?: boolean;
+  /** Set for an email with many people. */
+  mail?: Team;
 };
 /** What a new object puts in the composer. */
 export type Put = {
@@ -71,6 +74,8 @@ export type Outgoing = {
   attachmentIds: string[];
   replyTo: string;
   alsoInChat: boolean;
+  /** The people of an email. Empty for each other message. */
+  receivers: Receiver[];
 };
 
 const newClientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -105,6 +110,8 @@ export function Composer(props: {
     /** The name of the chat, when the reply can also show there. */
     alsoIn?: string;
   };
+  /** The address of the person that this answers, in an email. */
+  sender?: string;
   /** Tells the network that the user writes. The hub looks at the options. */
   onTyping?: (target: string) => void;
   /** Asks the assistant for a text. Undefined when the assistant is off. */
@@ -166,6 +173,9 @@ export function Composer(props: {
   }, [hasDraft, defaultTarget]);
 
   const target = props.targets.find((x) => x.id === (picked ?? defaultTarget));
+  const mail = useMailReply(target?.mail, props.sender);
+  const people = useAnchor();
+  const [warns, setWarns] = useState<{ date?: Date }>();
   const noFiles = hasFiles && target !== undefined && !target.files;
   const ready =
     defaultTarget !== undefined &&
@@ -174,6 +184,7 @@ export function Composer(props: {
     uploads.ready &&
     uploads.list.length <= maxFiles &&
     !noFiles &&
+    (!mail || mail.ready) &&
     !busy;
   // An answer stays on the network of its question.
   const pick = (id: string) => {
@@ -189,6 +200,12 @@ export function Composer(props: {
       return;
     }
     setAsks(undefined);
+    if (mail?.warning && !sure) {
+      setLater(false);
+      setWarns({ date });
+      return;
+    }
+    setWarns(undefined);
     const sendAt = date && timestampFromDate(date);
     let id = "";
     const ok = await run(async () => {
@@ -200,6 +217,7 @@ export function Composer(props: {
         attachmentIds: uploads.list.map((p) => p.file.id),
         replyTo: reply?.id ?? "",
         alsoInChat: also,
+        receivers: mail?.list ?? [],
       });
       id = answer.messageId;
     });
@@ -212,6 +230,7 @@ export function Composer(props: {
     setWritten(false);
     setChange(undefined);
     setPicked(undefined);
+    mail?.reset();
     if (target.id !== hubTarget) setSent({ to: target.id, before: hubTarget, id });
     setLater(false);
   };
@@ -362,6 +381,7 @@ export function Composer(props: {
           borderColor: focus ? t.ink : t.edge,
         }}
       >
+        {mail && target && <ReplyLine reply={mail} anchor={people.ref} open={people.open} />}
         {reply && (
           <View
             style={{
@@ -405,7 +425,15 @@ export function Composer(props: {
           onSelectionChange={(e) => {
             cursor.current = e.nativeEvent.selection.end;
           }}
-          placeholder={!target ? "Loading" : props.thread ? "Reply in this thread" : `Message to ${props.to}`}
+          placeholder={
+            !target
+              ? "Loading"
+              : mail
+                ? "Reply"
+                : props.thread
+                  ? "Reply in this thread"
+                  : `Message to ${props.to}`
+          }
           placeholderTextColor={t.muted}
           style={{
             color: t.ink,
@@ -457,7 +485,7 @@ export function Composer(props: {
             <View
               style={{ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0, alignItems: "flex-start" }}
             >
-              {target && (
+              {target && (many || !mail) && (
                 <Swipe touchOnly right={swipe(-1)} left={swipe(1)} style={{ maxWidth: "100%" }}>
                   <Pressable
                     ref={menu.ref}
@@ -494,6 +522,7 @@ export function Composer(props: {
               )}
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", marginLeft: "auto" }}>
+              {mail && <IconButton label="Send later" icon={Clock} onPress={() => setLater(true)} />}
               {onDraft && target && (
                 <>
                   <IconButton
@@ -549,7 +578,13 @@ export function Composer(props: {
               <IconButton
                 solid
                 round
-                label={target ? sendLabel(target, props.thread && "Reply") : "Send"}
+                label={
+                  mail?.ready
+                    ? `Send by email to ${mail.who}`
+                    : target && !mail
+                      ? sendLabel(target, props.thread && "Reply")
+                      : "Send"
+                }
                 icon={SendIcon}
                 disabled={!ready}
                 onPress={() => void send()}
@@ -593,6 +628,14 @@ export function Composer(props: {
           />
         </Popover>
       )}
+      {people.anchor && mail && <PeopleSheet reply={mail} anchor={people.anchor} onClose={people.close} />}
+      {warns && mail && (
+        <MailWarning
+          reply={mail}
+          onSend={() => void send(warns.date, true)}
+          onClose={() => setWarns(undefined)}
+        />
+      )}
       {asks && target && (
         <Sheet title={`Your first message by ${target.label}`} onClose={() => setAsks(undefined)}>
           <T>
@@ -615,7 +658,7 @@ export function Composer(props: {
       {later && target && (
         <LaterSheet
           text={text.trim() || uploads.list.map((p) => p.file.name).join(", ")}
-          target={target}
+          target={mail ? { ...target, detail: `To ${mail.who}` } : target}
           disabled={!ready}
           error={error}
           onClose={() => setLater(false)}

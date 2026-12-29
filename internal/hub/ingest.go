@@ -102,17 +102,24 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			msg.SenderIdentityID, senderName = &sender.ID, sender.DisplayName
 			msg.Unread = !e.Seen
 		}
-		team, body, err := h.findTeam(ctx, q, conv, e)
+		team, err := h.findMailTeam(ctx, q, x, conv, e)
 		if err != nil {
 			return err
 		}
+		body := e.Body
+		if team == nil {
+			if team, body, err = h.findTeam(ctx, q, conv, e); err != nil {
+				return err
+			}
+		}
+		msg.Subject = e.Subject
 		if team != nil {
 			msg.TeamID, msg.Body, teamID = &team.ID, body, team.ID
 		} else {
 			personID = peer.PersonID
 		}
 		msg.ForwardedFrom = e.ForwardedFrom
-		question, err := h.linkAnswer(ctx, q, &msg, network, e)
+		question, err := h.linkAnswer(ctx, q, &msg, x, e)
 		if err != nil {
 			return err
 		}
@@ -124,6 +131,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			return err
 		}
 		isNew = true
+		if err := h.storeMail(ctx, q, network, msg, e); err != nil {
+			return err
+		}
 		names := make([]string, len(e.Files))
 		for i, f := range e.Files {
 			names[i] = f.Name
@@ -166,20 +176,25 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 // linkAnswer finds the question that a message answers, and returns its text.
 // An answer never links to a message of a different chat, because its text can
 // be private.
-func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessageParams, network string, e connector.MessageReceived) (string, error) {
+func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessageParams, x *link, e connector.MessageReceived) (string, error) {
 	if e.ReplyTo == "" {
 		return "", nil
 	}
 	question, err := q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{
 		OwnerID: h.ownerID, ConversationID: msg.ConversationID, ExternalID: e.ReplyTo,
 	})
+	if errors.Is(err, pgx.ErrNoRows) && msg.TeamID != nil && core.IsMail(x.network) {
+		var mail db.FindMailRow
+		mail, err = q.FindMail(ctx, db.FindMailParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: e.ReplyTo})
+		question = db.FindMessageByExternalIDRow(mail)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil || value(question.TeamID) != value(msg.TeamID) {
 		return "", err
 	}
-	threads := h.capabilities(network).Threads
+	threads := h.capabilities(x.network).Threads
 	if msg.TeamID != nil {
 		legs, err := q.ListTeamLegs(ctx, db.ListTeamLegsParams{OwnerID: h.ownerID, TeamID: *msg.TeamID})
 		if err != nil {
@@ -280,7 +295,7 @@ func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation,
 		return nil, "", nil
 	}
 	if len(teams) > 0 {
-		if core.Mode(teams[0].Mode) == core.Native {
+		if core.Mode(teams[0].Mode) == core.Native && !core.IsMail(conv.Network) {
 			err = h.syncMembers(ctx, q, teams[0], e.Conversation.Members)
 		}
 		return &teams[0], e.Body, err

@@ -1,0 +1,216 @@
+import type { Page } from "@playwright/test";
+import { button, dialog, expect, type Hub, messages, openSettings, test } from "./hub.ts";
+
+const ines = { address: "ines@northlight.example", name: "Inès Carrel" };
+const camille = { address: "camille@agence.example", name: "Camille Roy" };
+const paul = { address: "paul@girard.example", name: "Paul Girard" };
+type Person = typeof ines;
+
+/** An email of the network comes in. */
+async function receive(hub: Hub, from: Person, more: object): Promise<string> {
+  const { externalId } = await hub.call("Receive", {
+    network: "email:me@northlight.example",
+    fromAddress: from.address,
+    fromName: from.name,
+    ...more,
+  });
+  return externalId;
+}
+
+const change = async (hub: Hub, values: object) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, ...values } });
+};
+const text = (page: Page) => page.getByLabel("Message", { exact: true });
+const line = (page: Page) => page.getByRole("button", { name: /Change people$/ });
+const people = (page: Page) => page.getByRole("dialog", { name: "Who gets this reply" });
+
+/** Opens the chat of an email from Inès, with a copy for Camille. */
+async function openLease(page: Page, hub: Hub) {
+  const id = await receive(hub, ines, {
+    subject: "Lease for rue Oberkampf",
+    body: "Here is the lease.",
+    copy: [camille],
+  });
+  await page.getByRole("button", { name: /^Inès Carrel, Camille Roy: Lease for rue Oberkampf/ }).click();
+  return id;
+}
+
+/** The last email of the user: its text, all the people who get it, and who gets only a copy. */
+const lastSent = async (hub: Hub) => {
+  const m = (await hub.call("ListSent")).messages?.at(-1);
+  return m && [m.body, m.to?.join() ?? "", m.copy?.join() ?? ""];
+};
+
+test.beforeEach(async ({ hub }) => {
+  await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
+});
+
+test("an email with several people is one chat, and each reply shows who gets it", async ({ page, hub }) => {
+  await openLease(page, hub);
+  await expect(page.getByRole("heading", { name: "Inès Carrel, Camille Roy" })).toBeVisible();
+  await expect(page.getByText("From Inès. To you. Copy Camille.")).toBeVisible();
+  await expect(line(page)).toHaveAccessibleName(
+    "This reply goes to Inès and Camille. Everyone in this email. Change people",
+  );
+  await text(page).fill("Thank you both");
+  await button(page, "Send by email to Inès and Camille").click();
+  await expect(messages(page)).toContainText("Thank you both");
+  await expect
+    .poll(() => lastSent(hub))
+    .toEqual(["Thank you both", `${ines.address},${camille.address}`, camille.address]);
+
+  await button(page, "Reply to only Inès").click();
+  await expect(line(page)).toContainText("Camille does not get it");
+  await text(page).fill("Between us");
+  await button(page, "Send by email to Only Inès").click();
+  await expect(messages(page)).toContainText("Only Inès got this");
+  await expect(messages(page)).toContainText("Camille does not see it.");
+  await expect.poll(() => lastSent(hub)).toEqual(["Between us", ines.address, ""]);
+  // The next one goes to everyone again.
+  await expect(line(page)).toContainText("Everyone in this email");
+
+  // The private message is also in the chat with this person.
+  await page.getByRole("link", { name: "Also in your chat with Inès" }).click();
+  await expect(page.getByRole("heading", { name: "Inès Carrel", exact: true })).toBeVisible();
+  await expect(messages(page)).toContainText("Between us");
+  await expect(messages(page)).not.toContainText("Thank you both");
+  await page.getByRole("link", { name: "Lease for rue Oberkampf" }).click();
+  await expect(messages(page)).toContainText("Thank you both");
+});
+
+test("the user changes who gets a reply", async ({ page, hub }) => {
+  await openLease(page, hub);
+  await line(page).click();
+  const of = (name: string) => people(page).getByRole("group", { name });
+  await expect(of("Camille Roy").getByRole("button", { name: "Copy" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await of("Camille Roy").getByRole("button", { name: "To", exact: true }).click();
+  await of("Inès Carrel").getByRole("button", { name: "Copy" }).click();
+  const field = people(page).getByLabel("Add a name or an address");
+  await field.fill("emma");
+  await people(page).getByRole("button", { name: "Add Emma Rossi" }).click();
+  await expect(line(page)).toContainText("Everyone in this email, and more people");
+  await field.fill("nobody");
+  await field.press("Enter");
+  await expect(field).toHaveValue("nobody");
+  await field.fill("Guest@Hotel.example");
+  await field.press("Enter");
+  await expect(of("guest@hotel.example")).toBeVisible();
+  await of("Emma Rossi").getByRole("button", { name: "Out" }).click();
+  await people(page).getByRole("button", { name: "Done" }).click();
+  await text(page).fill("With a guest");
+  await text(page).press("Enter");
+  await expect
+    .poll(() => lastSent(hub))
+    .toEqual(["With a guest", `${ines.address},${camille.address},guest@hotel.example`, ines.address]);
+
+  // Without people, nothing leaves.
+  await line(page).click();
+  await of("Camille Roy").getByRole("button", { name: "Out" }).click();
+  await of("Inès Carrel").getByRole("button", { name: "Out" }).click();
+  await expect(line(page)).toContainText("Nobody");
+  await people(page).getByRole("button", { name: "Select everyone" }).click();
+  await expect(line(page)).toContainText("Inès and Camille");
+  await page.keyboard.press("Escape");
+  await expect(people(page)).toHaveCount(0);
+  await button(page, "Reply to only Inès").click();
+  await button(page, "Reply to everyone").click();
+  await expect(line(page)).toContainText("Everyone in this email");
+});
+
+test("the people of a reply are a sheet on a phone", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLease(page, hub);
+  await line(page).click();
+  await expect(people(page)).toContainText("Only for this reply.");
+});
+
+test("Tutti asks one time before a new person outside the company gets a reply", async ({ page, hub }) => {
+  const replyTo = await openLease(page, hub);
+  await receive(hub, camille, { subject: "Lease", body: "I add Paul.", replyTo, to: [ines], copy: [paul] });
+  await expect(messages(page)).toContainText("Camille Roy added Paul Girard");
+  await expect(line(page)).toContainText("Paul is new here");
+  await text(page).fill("Hello Paul");
+  await text(page).press("Enter");
+  const warning = dialog(page);
+  await expect(warning).toHaveAccessibleName("Paul Girard is outside Northlight");
+  await expect(warning).toContainText("Camille added Paul since your last reply. Paul gets this one too.");
+  await warning.getByRole("button", { name: "Leave Paul out" }).click();
+  await expect(line(page)).toContainText("Paul does not get it");
+  expect(await lastSent(hub)).toBeUndefined();
+  await button(page, "Reply to everyone").click();
+  await text(page).press("Enter");
+  await warning.getByRole("button", { name: "Send to everyone" }).click();
+  await expect.poll(async () => (await lastSent(hub))?.[2]).toBe(paul.address);
+  await expect(line(page)).toContainText("Everyone in this email");
+  await text(page).fill("Hello again");
+  await text(page).press("Enter");
+  await expect.poll(async () => (await lastSent(hub))?.[0]).toBe("Hello again");
+});
+
+test("Tutti asks before a reply to many people", async ({ page, hub }) => {
+  const crowd = Array.from({ length: 12 }, (_, i) => ({
+    name: `Guest${i} Martin`,
+    address: `guest${i}@${i < 3 ? "other" : "northlight"}.example`,
+  }));
+  await receive(hub, ines, { subject: "Offsite in June", body: "Who comes?", to: crowd });
+  await page.getByRole("button", { name: /Offsite in June/ }).click();
+  await expect(page.getByRole("heading", { name: /^\S+ \S+, \S+ \S+ and 11 more$/ })).toBeVisible();
+  await expect(page.getByText("From Inès. To 13 people.")).toBeVisible();
+  await expect(line(page)).toContainText(/^All 13: /);
+  await text(page).fill("I come");
+  await text(page).press("Enter");
+  await expect(dialog(page)).toHaveAccessibleName("Send to 13 people?");
+  await expect(dialog(page)).toContainText("3 of them are outside your company, Northlight.");
+  await dialog(page).getByRole("button", { name: "Change to only Inès" }).click();
+  await expect(line(page)).toContainText("The other 12 do not get it");
+  await button(page, "Reply to everyone").click();
+  await line(page).click();
+  await people(page)
+    .getByRole("group", { name: "Guest0 Martin" })
+    .getByRole("button", { name: "Out" })
+    .click();
+  await expect(line(page)).toContainText(/^12 people: /);
+  await people(page).getByRole("button", { name: "Done" }).click();
+  await text(page).press("Enter");
+  await dialog(page).getByRole("button", { name: "Send to 12 people" }).click();
+  await expect.poll(async () => (await lastSent(hub))?.[1].split(",").length).toBe(12);
+});
+
+test("the options say who gets a reply, and when Tutti asks", async ({ page, hub }) => {
+  await openLease(page, hub);
+  await change(hub, { mailReply: "MAIL_REPLY_SENDER", warnPeople: -1 });
+  await expect(line(page)).toContainText("Only Inès");
+  await change(hub, { mailReply: "MAIL_REPLY_ASK" });
+  await expect(line(page)).toHaveAccessibleName("Who gets this? Change people");
+  await text(page).fill("Not yet");
+  await expect(button(page, "Send")).toBeDisabled();
+  await button(page, "Reply to everyone").click();
+  await button(page, "Send by email to Inès and Camille").click();
+  await expect.poll(async () => (await lastSent(hub))?.[0]).toBe("Not yet");
+  await expect(line(page)).toContainText("Who gets this?");
+  await openSettings(page, "Chats and messages");
+  const pick = async (label: string, from: string, to: string) => {
+    await button(page, `${label}: ${from}`).click();
+    await page.getByRole("menu", { name: label }).getByRole("button", { name: to, exact: true }).click();
+    await expect(button(page, `${label}: ${to}`)).toBeVisible();
+  };
+  await pick("Reply to an email with several people", "Ask me", "Sender only");
+  await pick("Warn before a reply to many people", "Never", "More than 5");
+  const { settings } = await hub.call("GetSettings");
+  expect(settings).toMatchObject({ mailReply: "MAIL_REPLY_SENDER", warnPeople: 5 });
+});
+
+test("a click on the text that a message answers opens the thread", async ({ page, hub }) => {
+  const replyTo = await openLease(page, hub);
+  await receive(hub, camille, { subject: "Lease", body: "We ask for a deposit.", replyTo, to: [ines] });
+  await change(hub, { repliesInChat: true });
+  await page.getByRole("button", { name: /^Open the thread of Inès Carrel/ }).click();
+  const thread = page.getByRole("region", { name: "Thread", exact: true });
+  await expect(thread).toContainText("We ask for a deposit.");
+  // An answer in the thread shows its people too.
+  await expect(thread.getByRole("button", { name: /Change people$/ })).toBeVisible();
+});

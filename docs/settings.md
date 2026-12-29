@@ -46,6 +46,8 @@ Tutti also has these options for people who use it all day:
 | Mouse: swipe with two fingers, middle click, drag a chat onto another, drop a file, point at a chat | On, new window, merge, attach, on |
 | Hold the send button, pull down on the list | Send later, search |
 | Undo send: hold each message for a time | Off |
+| Who gets a reply to an email with several people: everyone, the sender, or a question each time | Everyone |
+| Warn before a reply to many people, or to a new person outside your company | More than 10 people |
 | Sections with a name in the chat list. The mouse moves a chat to a section, and changes the order | None |
 | Mute a section from 22:00 to 07:00, and on Saturday and Sunday | Off |
 | Banner, sound, badge, phone, and watch for each kind of event. A phone uses its own column in place of the banner | See the Notifications page |

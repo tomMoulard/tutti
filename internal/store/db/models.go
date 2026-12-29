@@ -188,6 +188,16 @@ type Message struct {
 	ReadAt           *time.Time
 	RemindAt         *time.Time
 	PinnedAt         *time.Time
+	Subject          string
+	OnlyIdentityID   *string
+}
+
+type MessageReceiver struct {
+	OwnerID    string
+	MessageID  string
+	Position   int32
+	IdentityID *string
+	Copy       bool
 }
 
 type MessageTranslation struct {
@@ -287,6 +297,8 @@ type TeamMember struct {
 	OwnerID    string
 	TeamID     string
 	IdentityID string
+	AddedAt    *time.Time
+	AddedBy    *string
 }
 
 type Topic struct {

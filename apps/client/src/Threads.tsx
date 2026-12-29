@@ -14,6 +14,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Check, Close, Next } from "./icons";
 import { Bubble, Separator } from "./Messages";
+import { names } from "./mail";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { accountName } from "./targets";
@@ -35,10 +36,6 @@ const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 function people(messages: Message[]): string {
   const others = [...new Set(messages.filter((m) => !m.fromMe).map((m) => m.senderName))];
   return names(messages.some((m) => m.fromMe) ? [...others, "you"] : others);
-}
-
-function names(all: string[]): string {
-  return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? "");
 }
 
 /** The messages of a thread. A click on "more" shows the hidden ones. */
@@ -133,6 +130,7 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
         detail: `To ${thread.title}`,
         from: accountName(network, root.accountId),
         files: network?.canSendFiles,
+        mail: team?.mail && team,
       };
   // An email answers the last mail of the other person. Slack needs the first
   // message of the thread.
@@ -148,9 +146,10 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
       defaultTarget={!teamId || team ? target.id : undefined}
       filterKey=""
       thread={{ alsoIn }}
-      onSend={({ target: to, ...m }) =>
+      sender={last?.senderAddress}
+      onSend={({ target: to, receivers, ...m }) =>
         teamId
-          ? api.sendTeamMessage({ ...m, teamId: to, replyTo })
+          ? api.sendTeamMessage({ ...m, receivers, teamId: to, replyTo })
           : api.sendMessage({ ...m, personId: thread.chat.value ?? "", network: to, replyTo })
       }
     />

@@ -11,8 +11,8 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 -- Returns no row when the message exists already.
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -37,25 +37,38 @@ RETURNING conversation_id;
 -- name: ListPersonMessages :many
 -- The direct messages of all identities of one person. A manual topic wins over
 -- the rule for the network. The replies of a thread are in the thread only,
--- unless the user wants them in the chat.
-SELECT m.id
-FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity peer ON peer.id = c.identity_id
-LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
-WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.team_id IS NULL
-  AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean
-  AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
-  AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
-  AND (@topic_id::text = ''
-       OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = @topic_id::text)
-ORDER BY m.sent_at DESC, m.id DESC
+-- unless the user wants them in the chat. private adds the answers to only this
+-- person of an email with many people, but not from the hidden teams.
+SELECT x.id FROM (
+    SELECT m.id, m.sent_at
+    FROM message m
+    JOIN conversation c ON c.id = m.conversation_id
+    JOIN identity peer ON peer.id = c.identity_id
+    LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
+    WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.team_id IS NULL
+      AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean
+      AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+      AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
+      AND (@topic_id::text = ''
+           OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = @topic_id::text)
+    UNION ALL
+    SELECT m.id, m.sent_at
+    FROM message m
+    JOIN identity one ON one.id = m.only_identity_id
+    WHERE @private::boolean AND m.owner_id = @owner_id AND one.person_id = @person_id
+      AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean AND @topic_id::text = ''
+      AND (cardinality(@networks::text[]) = 0 OR one.network = ANY (@networks::text[]))
+      AND NOT m.team_id = ANY (@hidden_teams::text[])
+) x
+ORDER BY x.sent_at DESC, x.id DESC
 LIMIT @max_rows;
 
 -- name: ListTeamMessages :many
+-- private adds the answers to only one person of an email.
 SELECT m.id
 FROM message m
 WHERE m.owner_id = @owner_id AND m.team_id = ANY (@team_ids::text[])
+  AND (@private::boolean OR m.only_identity_id IS NULL)
   AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean
   AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
 ORDER BY m.sent_at DESC, m.id DESC
@@ -70,6 +83,7 @@ ORDER BY (m.id = @thread_id::text) DESC, m.sent_at, m.id;
 -- name: GetMessages :many
 -- All that a screen shows of a message, in no order.
 SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
+       coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
        coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
@@ -78,6 +92,7 @@ FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
+LEFT JOIN identity one ON one.id = m.only_identity_id
 LEFT JOIN topic_rule r ON m.team_id IS NULL AND r.person_id = peer.person_id AND r.network = c.network
 LEFT JOIN message q ON q.id = m.reply_to_id
 LEFT JOIN identity qi ON qi.id = q.sender_identity_id
@@ -293,7 +308,7 @@ WHERE d.owner_id = $1 AND d.message_id = ANY (@message_ids::text[])
 ORDER BY d.id;
 
 -- name: GetDelivery :one
-SELECT d.*, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id,
+SELECT d.*, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
        coalesce(i.person_id, '')::text AS person_id
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -336,10 +351,11 @@ UPDATE delivery SET status = 'failed', error = $2 WHERE owner_id = $1 AND status
 RETURNING message_id;
 
 -- name: GetMessageTarget :one
-SELECT m.team_id, coalesce(i.person_id, '')::text AS person_id
+SELECT m.team_id, coalesce(i.person_id, '')::text AS person_id, coalesce(one.person_id, '')::text AS only_person_id
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
+LEFT JOIN identity one ON one.id = m.only_identity_id
 WHERE m.owner_id = $1 AND m.id = $2;
 
 -- name: LockScheduled :one

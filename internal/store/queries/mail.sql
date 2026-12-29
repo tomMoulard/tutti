@@ -1,0 +1,72 @@
+-- name: AddReceiver :exec
+INSERT INTO message_receiver (owner_id, message_id, position, identity_id, copy) VALUES ($1, $2, $3, $4, $5);
+
+-- name: ListReceivers :many
+SELECT r.message_id, r.identity_id, r.copy, coalesce(i.person_id, '')::text AS person_id,
+       coalesce(p.name, '')::text AS name, coalesce(i.address, '')::text AS address
+FROM message_receiver r
+LEFT JOIN identity i ON i.id = r.identity_id
+LEFT JOIN person p ON p.id = i.person_id
+WHERE r.owner_id = $1 AND r.message_id = ANY (@message_ids::text[])
+ORDER BY r.message_id, r.position;
+
+-- name: FindMail :one
+-- An email of one account. The same discussion can have many conversations,
+-- because each list of people is one conversation.
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+WHERE m.owner_id = @owner_id AND m.external_id = @external_id::text AND c.account_id = @account_id
+UNION ALL
+SELECT m.id, m.team_id, m.thread_id, m.sender_identity_id, m.body, m.sent_at FROM delivery d
+JOIN message m ON m.id = d.message_id
+JOIN conversation c ON c.id = d.conversation_id
+WHERE d.owner_id = @owner_id AND d.external_id = @external_id::text AND c.account_id = @account_id
+LIMIT 1;
+
+-- name: LastMail :one
+-- The email that the next one answers. An answer to one person is not for the others.
+SELECT x.external_id::text AS external_id FROM (
+    SELECT m.external_id, m.sent_at, m.id FROM message m
+    JOIN conversation c ON c.id = m.conversation_id
+    WHERE m.owner_id = @owner_id AND m.team_id = @team_id::text AND m.external_id IS NOT NULL AND c.account_id = @account_id
+    UNION ALL
+    SELECT d.external_id, m.sent_at, m.id FROM delivery d
+    JOIN message m ON m.id = d.message_id
+    JOIN conversation c ON c.id = d.conversation_id
+    WHERE d.owner_id = @owner_id AND m.team_id = @team_id::text AND d.external_id IS NOT NULL
+      AND m.only_identity_id IS NULL AND c.account_id = @account_id
+) x ORDER BY x.sent_at DESC, x.id DESC LIMIT 1;
+
+-- name: ListMailTeams :many
+-- The teams that are emails, with the last email that arrived from the network.
+SELECT l.team_id, a.address AS own_address, coalesce(last.id, '')::text AS last_id,
+       coalesce(p.id, '')::text AS sender_person_id, coalesce(p.name, '')::text AS sender_name, coalesce(i.address, '')::text AS sender_address
+FROM team_leg l
+JOIN team t ON t.id = l.team_id
+JOIN conversation c ON c.id = l.conversation_id
+JOIN account a ON a.id = c.account_id
+LEFT JOIN LATERAL (
+    SELECT m.id, m.sender_identity_id FROM message m
+    WHERE m.team_id = l.team_id AND m.conversation_id IS NOT NULL
+    ORDER BY m.sent_at DESC, m.id DESC LIMIT 1
+) last ON true
+LEFT JOIN identity i ON i.id = last.sender_identity_id
+LEFT JOIN person p ON p.id = i.person_id
+WHERE l.owner_id = $1 AND t.mode = 'native' AND c.network = 'email';
+
+-- name: JoinTeam :exec
+INSERT INTO team_member (owner_id, team_id, identity_id, added_at, added_by)
+VALUES (@owner_id, @team_id, @identity_id, @added_at, @added_by)
+ON CONFLICT DO NOTHING;
+
+-- name: MoveTeamLeg :exec
+-- The next message of the team goes to the larger list of people.
+UPDATE team_leg l SET conversation_id = @conversation_id::text
+WHERE l.owner_id = @owner_id AND l.team_id = @team_id
+  AND NOT EXISTS (SELECT 1 FROM team_leg o WHERE o.conversation_id = @conversation_id::text);
+
+-- name: NameMailTeam :exec
+-- The name of an email is the subject of its last message.
+UPDATE team t SET name = @name
+WHERE t.owner_id = @owner_id AND t.id = @id
+  AND NOT EXISTS (SELECT 1 FROM message m WHERE m.team_id = t.id AND m.conversation_id IS NOT NULL AND m.sent_at > @at);

@@ -346,6 +346,8 @@ const defaults: Partial<Record<Tab, Change>> = {
     hideDrafts: false,
     archiveAfterDays: 0,
     askFirst: false,
+    mailReply: 0,
+    warnPeople: 0,
     noSpelling: false,
     plainText: false,
     forwardSilent: false,

@@ -39,6 +39,8 @@ export function T(props: {
   color?: string;
   lines?: number;
   heading?: boolean;
+  /** Makes the text a link. */
+  onPress?: () => void;
   style?: TextStyle;
 }) {
   const t = useTheme();
@@ -46,7 +48,8 @@ export function T(props: {
   const color = props.color ?? (props.danger ? t.danger : props.muted ? t.muted : t.ink);
   return (
     <Text
-      role={props.heading ? "heading" : undefined}
+      role={props.heading ? "heading" : props.onPress ? "link" : undefined}
+      onPress={props.onPress}
       numberOfLines={props.lines}
       style={[
         {
@@ -56,6 +59,7 @@ export function T(props: {
           letterSpacing: size > 18 ? size * -0.02 : 0,
           ...fontStyle(t.font, props.weight ?? (props.bold ? "semibold" : "regular")),
         },
+        props.onPress && { color: t.ink, textDecorationLine: "underline" },
         props.style,
       ]}
     >
@@ -731,6 +735,8 @@ export function Popover(props: {
   anchor: Anchor;
   label: string;
   width: number;
+  /** It holds a form, and not a list of choices. */
+  dialog?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -745,7 +751,7 @@ export function Popover(props: {
     <Modal transparent animationType="none" onRequestClose={props.onClose}>
       <Pressable aria-hidden tabIndex={-1} onPress={props.onClose} style={{ flex: 1, cursor: "auto" }} />
       <View
-        role="menu"
+        role={props.dialog ? "dialog" : "menu"}
         aria-label={props.label}
         style={{
           position: "absolute",
@@ -900,6 +906,9 @@ export function Header(props: {
   subtitle?: string;
   /** Replaces the subtitle. */
   below?: ReactNode;
+  left?: ReactNode;
+  /** A line below all of it. */
+  foot?: string;
   onBack?: () => void;
   /** Makes the title a link. */
   onTitle?: () => void;
@@ -922,41 +931,58 @@ export function Header(props: {
         ) : null)}
     </>
   );
+  const start = props.onBack ? 8 : props.large ? 20 : 28;
   return (
     <View
       style={{
-        minHeight: 68,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        paddingLeft: props.onBack ? 8 : props.large ? 20 : 28,
-        paddingRight: props.large ? 12 : 20,
-        paddingVertical: 10,
         borderBottomWidth: props.large ? 0 : 1,
         borderColor: t.line,
         backgroundColor: t.surface,
       }}
     >
-      {props.onBack && <IconButton label="Back" icon={I.Back} onPress={props.onBack} />}
-      {props.onTitle ? (
-        <Pressable
-          role="link"
-          aria-label={props.title}
-          onPress={props.onTitle}
-          style={({ hovered }: Press) => ({
-            flex: 1,
-            minWidth: 0,
-            gap: 2,
-            borderRadius: 10,
-            backgroundColor: hovered ? t.soft : "transparent",
-          })}
+      <View
+        style={{
+          minHeight: 68,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          paddingLeft: start,
+          paddingRight: props.large ? 12 : 20,
+          paddingVertical: 10,
+        }}
+      >
+        {props.onBack && <IconButton label="Back" icon={I.Back} onPress={props.onBack} />}
+        {props.left}
+        {props.onTitle ? (
+          <Pressable
+            role="link"
+            aria-label={props.title}
+            onPress={props.onTitle}
+            style={({ hovered }: Press) => ({
+              flex: 1,
+              minWidth: 0,
+              gap: 2,
+              borderRadius: 10,
+              backgroundColor: hovered ? t.soft : "transparent",
+            })}
+          >
+            {title}
+          </Pressable>
+        ) : (
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>{title}</View>
+        )}
+        {props.children}
+      </View>
+      {props.foot ? (
+        <T
+          size={13}
+          muted
+          lines={1}
+          style={{ paddingLeft: Math.max(start, 16), paddingRight: 20, paddingBottom: 10 }}
         >
-          {title}
-        </Pressable>
-      ) : (
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>{title}</View>
-      )}
-      {props.children}
+          {props.foot}
+        </T>
+      ) : null}
     </View>
   );
 }

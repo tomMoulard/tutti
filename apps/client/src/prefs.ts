@@ -96,6 +96,8 @@ export function usePrefs() {
     showDrafts: !s.hideDrafts,
     archiveAfterDays: s.archiveAfterDays,
     askFirst: s.askFirst,
+    mailReply: s.mailReply,
+    warnPeople: s.warnPeople,
     spelling: !s.noSpelling,
     plainText: s.plainText,
     forwardSilent: s.forwardSilent,

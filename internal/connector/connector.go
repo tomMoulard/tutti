@@ -90,6 +90,18 @@ type Outgoing struct {
 	// NewThread starts a new conversation on a network with threads, and does
 	// not answer the last message.
 	NewThread bool
+	// Receivers are the people who get an email, in place of all the people of
+	// the conversation. Empty on the other networks.
+	Receivers []Receiver
+	// Subject is the subject of the discussion, when the network has one.
+	Subject string
+}
+
+// Receiver is a person who gets an email.
+type Receiver struct {
+	// Contact is nil for the owner.
+	Contact *Contact
+	Copy    bool
 }
 
 // Reaction is a change of the reaction of the owner.
@@ -194,6 +206,10 @@ type MessageReceived struct {
 	// ForwardedFrom is the name of the first author of a forwarded message.
 	ForwardedFrom string
 	Files         []File
+	// Subject and Receivers are for an email. Receivers is empty in a direct
+	// conversation.
+	Subject   string
+	Receivers []Receiver
 	// Seen is true when the owner read the message in a different app.
 	Seen bool
 }

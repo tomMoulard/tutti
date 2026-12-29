@@ -6,6 +6,7 @@ import {
   ChatOrder,
   type ChatView,
   FollowThreads,
+  MailReply,
   type Network,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
@@ -227,6 +228,37 @@ export function ChatsPage(props: {
                 options={[
                   { label: "In the newest thread", value: false },
                   { label: "As a new email", value: true },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow
+              title="Reply to an email with several people"
+              subtitle="You can change it for each reply"
+            >
+              <Select
+                label="Reply to an email with several people"
+                value={s.mailReply}
+                onChange={(mailReply) => set({ mailReply })}
+                options={[
+                  { label: "Everyone", value: MailReply.UNSPECIFIED },
+                  { label: "Sender only", value: MailReply.SENDER },
+                  { label: "Ask me", value: MailReply.ASK },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow
+              title="Warn before a reply to many people"
+              subtitle="Also when someone outside your company joins"
+            >
+              <Select
+                label="Warn before a reply to many people"
+                value={s.warnPeople}
+                onChange={(warnPeople) => set({ warnPeople })}
+                options={[
+                  { label: "More than 5", value: 5 },
+                  { label: "More than 10", value: 0 },
+                  { label: "More than 20", value: 20 },
+                  { label: "Never", value: -1 },
                 ]}
               />
             </OptionRow>

@@ -1,0 +1,462 @@
+import { type ComponentRef, type ReactNode, type Ref, useState } from "react";
+import { Pressable, useWindowDimensions, View } from "react-native";
+import { useLive } from "./api";
+import { ChangeKind, MailReply, type Message, type Receiver, type Team } from "./gen/tutti/v1/tutti_pb";
+import { Plus } from "./icons";
+import { usePrefs } from "./prefs";
+import { useTheme } from "./theme";
+import { type Anchor, Avatar, Button, Field, Net, Popover, type Press, Row, Segments, Sheet, T } from "./ui";
+
+/** For example "Noor, Theo and you". */
+export function names(all: string[]): string {
+  return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? "");
+}
+
+const firstName = (name: string) => (name.includes("@") ? name : (name.trim().split(/\s+/)[0] ?? name));
+const firsts = (list: { name: string }[]) => list.map((x) => firstName(x.name));
+
+/** The names at the top of an email. */
+export const peopleTitle = (all: string[]) =>
+  all.length > 3 ? `${all[0]}, ${all[1]} and ${all.length - 2} more` : all.join(", ");
+
+/** For example "From Inès. To you and Theo. Copy Camille." */
+export function mailLine(m?: Message): string {
+  if (!m || m.receivers.length === 0) return "";
+  const list = (copy: boolean) => {
+    const some = m.receivers.filter((r) => r.copy === copy);
+    if (some.length > 5) return `${some.length} people`;
+    return names([
+      ...some.filter((r) => !r.address).map(() => "you"),
+      ...firsts(some.filter((r) => r.address)),
+    ]);
+  };
+  const [to, copy] = [list(false), list(true)];
+  return [`From ${m.fromMe ? "you" : firstName(m.senderName)}.`, to && `To ${to}.`, copy && `Copy ${copy}.`]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** The people of an email, with their faces above each other. */
+export function PeopleAvatar(props: { names: string[]; size?: number; selected?: boolean }) {
+  const t = useTheme();
+  const size = props.size ?? 46;
+  const small = Math.round(size * 0.56);
+  const more = props.names.length > 3 ? props.names.length - 2 : 0;
+  const places = more
+    ? [
+        { left: 0, top: 0 },
+        { right: 0, top: 0 },
+        { left: (size - small) / 2, bottom: 0 },
+      ]
+    : [
+        { left: 0, top: 0 },
+        { right: 0, bottom: 0 },
+      ];
+  return (
+    <View aria-hidden style={{ width: size, height: size }}>
+      {places.map((place, i) => (
+        <View
+          key={JSON.stringify(place)}
+          style={{
+            position: "absolute",
+            ...place,
+            borderRadius: small,
+            borderWidth: 1,
+            borderColor: props.selected ? t.selected : t.surface,
+          }}
+        >
+          <Avatar
+            name={props.names[i] ?? ""}
+            short={i === 2 ? `+${more}` : undefined}
+            size={small}
+            selected={props.selected}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** "Camille added Paul Girard", in the middle of the messages. */
+export function AddedLine(props: { by: string; who: string }) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        paddingVertical: 14,
+        paddingHorizontal: 24,
+      }}
+    >
+      <Avatar name={props.who} size={26} />
+      <T size={14} muted style={{ flexShrink: 1 }}>
+        <T size={14} weight="medium">
+          {props.by}
+        </T>{" "}
+        added{" "}
+        <T size={14} weight="medium">
+          {props.who}
+        </T>
+      </T>
+    </View>
+  );
+}
+
+export type Reply = ReturnType<typeof useMailReply>;
+
+const key = (list: Receiver[]) =>
+  list
+    .map((r) => r.address)
+    .toSorted()
+    .join();
+
+/** Who gets the next answer to an email. sender is the person of the message that it answers. */
+export function useMailReply(team: Team | undefined, sender?: string) {
+  const { mailReply, warnPeople } = usePrefs();
+  const [chosen, setChosen] = useState<{ team: string; list: Receiver[] }>();
+  const mail = team?.mail;
+  if (!team || !mail) return undefined;
+  const everyone = mail.everyone;
+  const one = everyone.find((r) => r.address === (sender || mail.senderAddress));
+  const only = everyone.length > 1 && one ? [{ ...one, copy: false }] : undefined;
+  const start =
+    mailReply === MailReply.UNSPECIFIED || !only
+      ? everyone
+      : mailReply === MailReply.SENDER
+        ? only
+        : undefined;
+  // A choice is for one email only.
+  const list = chosen?.team === team.id ? chosen.list : start;
+  const all = key(list ?? []) === key(everyone);
+  const added = team.members.filter((m) => m.new && list?.some((r) => r.address === m.address));
+  const out = everyone.filter((r) => !list?.some((x) => x.address === r.address));
+  const who = !list
+    ? "Who gets this?"
+    : list.length === 0
+      ? "Nobody"
+      : all && list.length > 4
+        ? `All ${list.length}: ${firsts(list.slice(0, 2)).join(", ")} and ${list.length - 2} more`
+        : list.length > 4
+          ? `${list.length} people: ${firsts(list.slice(0, 2)).join(", ")} and ${list.length - 2} more`
+          : list.length === 1 && everyone.length > 1
+            ? `Only ${firsts(list)[0]}`
+            : names(firsts(list));
+  const why = !list
+    ? ""
+    : out.length > 2
+      ? `The other ${out.length} do not get it`
+      : out.length > 0
+        ? `${names(firsts(out))} ${out.length === 1 ? "does" : "do"} not get it`
+        : all && added.length > 0
+          ? `${names(firsts(added))} ${added.length === 1 ? "is" : "are"} new here`
+          : all
+            ? "Everyone in this email"
+            : "Everyone in this email, and more people";
+  const outside = team.members.filter((m) => m.outside && list?.some((r) => r.address === m.address));
+  const strangers = outside.filter((m) => m.new);
+  const limit = warnPeople || 10;
+  return {
+    team,
+    everyone,
+    only,
+    list,
+    all,
+    who,
+    why,
+    outside,
+    strangers,
+    company: mail.company,
+    ready: Boolean(list?.length),
+    /** The reason to ask before the message leaves. */
+    warning:
+      warnPeople < 0 || !list
+        ? undefined
+        : list.length > limit
+          ? ("many" as const)
+          : strangers.length > 0
+            ? ("outside" as const)
+            : undefined,
+    choose: (next: Receiver[]) => setChosen({ team: team.id, list: next }),
+    reset: () => setChosen(undefined),
+  };
+}
+
+/** The line above the text: who gets the answer. */
+export function ReplyLine(props: {
+  reply: NonNullable<Reply>;
+  open: () => void;
+  anchor: Ref<ComponentRef<typeof View>>;
+}) {
+  const t = useTheme();
+  const { reply: r } = props;
+  const { only } = r;
+  const toOnly = only && (
+    <Button
+      label={`Only ${firsts(only)[0]}`}
+      hint={`Reply to only ${firsts(only)[0]}`}
+      onPress={() => r.choose(only)}
+    />
+  );
+  const toAll = <Button label="Everyone" hint="Reply to everyone" onPress={() => r.choose(r.everyone)} />;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        padding: 6,
+        borderBottomWidth: 1,
+        borderColor: t.line,
+      }}
+    >
+      <Pressable
+        ref={props.anchor}
+        role="button"
+        aria-haspopup="dialog"
+        aria-label={`${r.list ? `This reply goes to ${r.who}. ${r.why}.` : r.who} Change people`}
+        onPress={props.open}
+        style={({ pressed, hovered }: Press) => ({
+          flex: 1,
+          minWidth: 0,
+          minHeight: 44,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          paddingHorizontal: 6,
+          borderRadius: 12,
+          backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
+        })}
+      >
+        <Net network="email" next={r.ready} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T size={14} weight="medium" lines={1}>
+            {r.who}
+          </T>
+          {r.why !== "" && (
+            <T size={13} muted lines={1}>
+              {r.why}
+            </T>
+          )}
+        </View>
+      </Pressable>
+      {!r.list ? (
+        <>
+          {toAll}
+          {toOnly}
+        </>
+      ) : r.all ? (
+        toOnly
+      ) : (
+        toAll
+      )}
+    </View>
+  );
+}
+
+const isAddress = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+
+function PersonLine(props: { name: string; address: string; children: ReactNode; last?: boolean }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        minHeight: 58,
+        borderBottomWidth: props.last ? 0 : 1,
+        borderColor: t.line,
+      }}
+    >
+      <Avatar name={props.name} size={34} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T weight="medium" size={14} lines={1}>
+          {props.name}
+        </T>
+        <T size={13} muted lines={1}>
+          {props.address}
+        </T>
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
+/** Who gets this reply. Each person gets it, gets a copy, or is out. */
+export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; onClose: () => void }) {
+  const { reply: r } = props;
+  const phone = useWindowDimensions().width < 600;
+  const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
+  const [text, setText] = useState("");
+  const list = r.list ?? r.everyone;
+  // A person who is out stays on the screen, so that the user can take them back.
+  const [people, setPeople] = useState(() => [
+    ...r.everyone,
+    ...list.filter((x) => !r.everyone.some((y) => y.address === x.address)),
+  ]);
+  const place = (address: string) => list.find((x) => x.address === address);
+  const change = (p: Receiver, to: "to" | "copy" | "out") => {
+    const next = people.flatMap((x) => {
+      if (x.address === p.address) return to === "out" ? [] : [{ ...x, copy: to === "copy" }];
+      const now = place(x.address);
+      return now ? [now] : [];
+    });
+    r.choose(next);
+  };
+  const words = text.trim().toLowerCase();
+  const known = (data?.chats ?? [])
+    .filter(
+      (c) =>
+        words &&
+        c.email &&
+        (c.title.toLowerCase().includes(words) || c.email.includes(words)) &&
+        !people.some((p) => p.address === c.email),
+    )
+    .slice(0, 4)
+    .map((c) => ({ name: c.title, address: c.email }));
+  const typed =
+    isAddress(words) && !people.some((p) => p.address === words) && !known.some((k) => k.address === words)
+      ? [{ name: words, address: words }]
+      : [];
+  const add = (x: { name: string; address: string }) => {
+    const person = { ...x, personId: "", copy: false } as Receiver;
+    setPeople([...people, person]);
+    r.choose([...list, person]);
+    setText("");
+  };
+  const content = (
+    <View style={{ gap: 10 }}>
+      <View>
+        {people.map((p) => {
+          const now = place(p.address);
+          return (
+            <PersonLine key={p.address} name={p.name} address={p.address}>
+              <View role="group" aria-label={p.name}>
+                <Segments<"to" | "copy" | "out">
+                  value={now ? (now.copy ? "copy" : "to") : "out"}
+                  onChange={(to) => change(p, to)}
+                  options={[
+                    { label: "To", value: "to" },
+                    { label: "Copy", value: "copy" },
+                    { label: "Out", value: "out" },
+                  ]}
+                />
+              </View>
+            </PersonLine>
+          );
+        })}
+      </View>
+      <Field
+        hideLabel
+        label="Add a name or an address"
+        placeholder="Add a name or an address"
+        icon={Plus}
+        autoCapitalize="none"
+        value={text}
+        onChangeText={setText}
+        onSubmitEditing={() => {
+          const first = [...typed, ...known][0];
+          if (first) add(first);
+        }}
+      />
+      {[...known, ...typed].map((x) => (
+        <PersonLine key={x.address} last name={x.name} address={x.address}>
+          <Button kind="quiet" label="Add" hint={`Add ${x.name}`} onPress={() => add(x)} />
+        </PersonLine>
+      ))}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <T size={13} muted style={{ flex: 1 }}>
+          Only for this reply. The next one goes to everyone again.
+        </T>
+        <Button label="Everyone" hint="Select everyone" onPress={() => r.choose(r.everyone)} />
+        <Button kind="solid" label="Done" onPress={props.onClose} />
+      </View>
+    </View>
+  );
+  if (phone) {
+    return (
+      <Sheet title="Who gets this reply" onClose={props.onClose}>
+        {content}
+      </Sheet>
+    );
+  }
+  return (
+    <Popover dialog anchor={props.anchor} label="Who gets this reply" width={560} onClose={props.onClose}>
+      <View style={{ padding: 12, gap: 6 }}>
+        <T weight="medium" heading>
+          Who gets this reply
+        </T>
+        {content}
+      </View>
+    </Popover>
+  );
+}
+
+/** Asks before many people, or a new person outside the company, get an answer. */
+export function MailWarning(props: { reply: NonNullable<Reply>; onSend: () => void; onClose: () => void }) {
+  const { reply: r } = props;
+  const list = r.list ?? [];
+  const [stranger] = r.strangers;
+  const { only } = r;
+  const change = (next: Receiver[]) => {
+    r.choose(next);
+    props.onClose();
+  };
+  if (r.warning === "many" || !stranger) {
+    return (
+      <Sheet title={`Send to ${list.length} people?`} onClose={props.onClose}>
+        <Row gap={6}>
+          {list.slice(0, 4).map((p) => (
+            <Avatar key={p.address} name={p.name} size={28} />
+          ))}
+          {list.length > 4 && (
+            <T size={14} muted>
+              and {list.length - 4} more
+            </T>
+          )}
+        </Row>
+        <T>{r.all ? "Everyone in this email gets your reply." : `${r.why}.`}</T>
+        {r.outside.length > 0 && (
+          <T size={14} muted>
+            {r.outside.length} of them {r.outside.length === 1 ? "is" : "are"} outside your company,{" "}
+            {r.company}.
+          </T>
+        )}
+        <View style={{ gap: 8 }}>
+          <Button wide kind="solid" label={`Send to ${list.length} people`} onPress={props.onSend} />
+          {only && <Button wide label={`Change to only ${firsts(only)[0]}`} onPress={() => change(only)} />}
+        </View>
+      </Sheet>
+    );
+  }
+  const all = names(firsts(r.strangers));
+  const many = r.strangers.length > 1;
+  const without = list.filter((x) => !r.strangers.some((s) => s.address === x.address));
+  return (
+    <Sheet
+      title={`${many ? all : stranger.name} ${many ? "are" : "is"} outside ${r.company}`}
+      onClose={props.onClose}
+    >
+      <View>
+        {r.strangers.map((s, i) => (
+          <PersonLine key={s.address} name={s.name} address={s.address} last={i === r.strangers.length - 1}>
+            {null}
+          </PersonLine>
+        ))}
+      </View>
+      <T>
+        {stranger.addedBy ? firstName(stranger.addedBy) : "You"} added {all} since your last reply. {all}{" "}
+        {many ? "get" : "gets"} this one too.
+      </T>
+      <T size={14} muted>
+        Tutti asks once for each new person.
+      </T>
+      <View style={{ gap: 8 }}>
+        <Button wide kind="solid" label={r.all ? "Send to everyone" : "Send"} onPress={props.onSend} />
+        {without.length > 0 && <Button wide label={`Leave ${all} out`} onPress={() => change(without)} />}
+      </View>
+    </Sheet>
+  );
+}
