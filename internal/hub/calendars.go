@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -60,10 +61,27 @@ func (c *calendars) set(id string, d calendarData) {
 	c.data[id] = d
 }
 
+func (c *calendars) forget(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.data, id)
+}
+
 func (h *Hub) loadCalendar(ctx context.Context, row db.Calendar, loc *time.Location) calendarData {
 	if d, ok := h.calendars.get(row.ID); ok {
 		return d
 	}
+	d := h.readCalendar(ctx, row, loc)
+	// A client that left says nothing about the calendar. A server that is too
+	// slow is an error to keep, or each new message waits for it again.
+	if !errors.Is(ctx.Err(), context.Canceled) {
+		h.calendars.set(row.ID, d)
+	}
+	return d
+}
+
+// readCalendar asks the server of the calendar, and keeps nothing.
+func (h *Hub) readCalendar(ctx context.Context, row db.Calendar, loc *time.Location) calendarData {
 	var d calendarData
 	address, err := h.secrets.Open(row.SealedUrl, h.ownerID)
 	if err == nil {
@@ -71,9 +89,6 @@ func (h *Hub) loadCalendar(ctx context.Context, row db.Calendar, loc *time.Locat
 		d.events, d.skipped, err = calendar.Read(ctx, h.transport, address, now.Add(-24*time.Hour), now.AddDate(0, 0, calendarDays))
 	}
 	d.err, d.at = err, time.Now()
-	if ctx.Err() == nil { // A client that left says nothing about the calendar.
-		h.calendars.set(row.ID, d)
-	}
 	return d
 }
 
@@ -169,11 +184,14 @@ func (h *Hub) AddCalendar(ctx context.Context, r *tuttiv1.AddCalendarRequest) (*
 		name = "Calendar"
 	}
 	row := db.Calendar{ID: newID(), Name: name, Host: u.Host, SealedUrl: h.secrets.Seal(u.String(), h.ownerID)}
-	d := h.loadCalendar(ctx, row, location(s))
+	d := h.readCalendar(ctx, row, location(s))
 	if d.err != nil {
 		return nil, precondition("%w", d.err)
 	}
 	err = h.q.AddCalendar(ctx, db.AddCalendarParams{ID: row.ID, OwnerID: h.ownerID, Name: row.Name, Host: row.Host, SealedUrl: row.SealedUrl})
+	if err == nil { // The memory keeps only a calendar that the database has.
+		h.calendars.set(row.ID, d)
+	}
 	h.toolsChanged()
 	return &tuttiv1.AddCalendarResponse{Calendar: protoCalendar(row, d)}, err
 }
@@ -183,6 +201,9 @@ func (h *Hub) DeleteCalendar(ctx context.Context, r *tuttiv1.DeleteCalendarReque
 	n, err := h.q.DeleteCalendar(ctx, db.DeleteCalendarParams{OwnerID: h.ownerID, ID: r.CalendarId})
 	if err == nil && n == 0 {
 		err = found(pgx.ErrNoRows, "calendar")
+	}
+	if err == nil {
+		h.calendars.forget(r.CalendarId)
 	}
 	h.toolsChanged()
 	return &tuttiv1.DeleteCalendarResponse{}, err

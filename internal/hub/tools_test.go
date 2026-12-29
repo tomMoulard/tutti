@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -283,6 +284,67 @@ func TestCalendar(t *testing.T) {
 		runs := Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows[0].RecentRuns
 		return slices.ContainsFunc(runs, func(r *v1.WorkflowRun) bool { return strings.Contains(r.Error, "add a calendar") })
 	})
+}
+
+// A calendar server that is too slow is an error that the hub keeps, so the
+// next message does not wait for it again. A caller that left tells nothing.
+func TestSlowCalendarIsKept(t *testing.T) {
+	t.Parallel()
+	var hits, slow atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if slow.Load() == 1 {
+			<-r.Context().Done()
+			return
+		}
+		_, _ = w.Write([]byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\nEND:VCALENDAR\r\n"))
+	}))
+	t.Cleanup(server.Close)
+	e, ctx := Start(t), t.Context()
+	Must(e.AddCalendar(ctx, &v1.AddCalendarRequest{Url: server.URL + "/a.ics"}))(t)
+	Must(e.ListCalendars(ctx, &v1.ListCalendarsRequest{}))(t)
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("%d requests for a new calendar", got)
+	}
+	slow.Store(1)
+	e.Restart() // The memory is empty again.
+	list := func(ctx context.Context) string {
+		t.Helper()
+		return Must(e.Hub.ListCalendars(ctx, &v1.ListCalendarsRequest{}))(t).Calendars[0].Error
+	}
+
+	left, leave := context.WithCancel(ctx)
+	time.AfterFunc(100*time.Millisecond, leave)
+	list(left)
+	short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	if got := list(short); got == "" || hits.Load() != 3 {
+		t.Fatalf("a slow server = %q after %d requests", got, hits.Load())
+	}
+	long, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if got := list(long); got == "" || hits.Load() != 3 {
+		t.Errorf("the next call = %q after %d requests", got, hits.Load())
+	}
+}
+
+// The memory holds the events of the calendars that exist, and no others.
+func TestCalendarMemory(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	_, err := e.AddCalendar(ctx, &v1.AddCalendarRequest{Url: e.URL + "/fake/page"})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	if n := e.Hub.KeptCalendars(); n != 0 {
+		t.Errorf("%d calendars stay after a wrong address", n)
+	}
+	c := Must(e.AddCalendar(ctx, &v1.AddCalendarRequest{Url: e.URL + "/fake/calendar.ics"}))(t).Calendar
+	if n := e.Hub.KeptCalendars(); n != 1 {
+		t.Errorf("%d calendars in the memory", n)
+	}
+	Must(e.DeleteCalendar(ctx, &v1.DeleteCalendarRequest{CalendarId: c.Id}))(t)
+	if n := e.Hub.KeptCalendars(); n != 0 {
+		t.Errorf("%d calendars stay after the deletion", n)
+	}
 }
 
 func TestReminder(t *testing.T) {

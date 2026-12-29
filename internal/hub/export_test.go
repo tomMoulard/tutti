@@ -95,3 +95,10 @@ func (h *Hub) FindPhotos(ctx context.Context) error { return h.getPhotos(ctx, ma
 func (h *Hub) InTx(ctx context.Context, fn func(tx pgx.Tx, q *db.Queries) error) error {
 	return h.inTx(ctx, fn)
 }
+
+// KeptCalendars counts the calendars in the memory.
+func (h *Hub) KeptCalendars() int {
+	h.calendars.mu.Lock()
+	defer h.calendars.mu.Unlock()
+	return len(h.calendars.data)
+}
