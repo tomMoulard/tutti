@@ -195,6 +195,17 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, err
 	}
+	if o.replyTo != "" {
+		// An answer goes to the address of the question. The person can have
+		// a second address with a newer message.
+		asked, err := h.q.GetQuestionIdentity(ctx, db.GetQuestionIdentityParams{OwnerID: h.ownerID, ID: o.replyTo})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return none, err
+		}
+		if err == nil && asked.PersonID == personID && asked.Network == network {
+			identity = asked
+		}
+	}
 	if !core.CanReply(network, identity.Address) {
 		return none, precondition("you cannot reply to this sender")
 	}

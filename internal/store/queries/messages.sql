@@ -448,6 +448,13 @@ LEFT JOIN person p ON p.id = i.person_id
 LEFT JOIN team t ON t.id = m.team_id
 WHERE m.owner_id = $1 AND m.id = ANY (@ids::text[]);
 
+-- name: GetQuestionIdentity :one
+-- The address of the direct conversation of a message.
+SELECT i.* FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = $1 AND m.id = $2 AND m.team_id IS NULL;
+
 -- name: LockScheduled :one
 SELECT * FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE;
 

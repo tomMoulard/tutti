@@ -715,6 +715,35 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 	return items, nil
 }
 
+const getQuestionIdentity = `-- name: GetQuestionIdentity :one
+SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = $1 AND m.id = $2 AND m.team_id IS NULL
+`
+
+type GetQuestionIdentityParams struct {
+	OwnerID string
+	ID      string
+}
+
+// The address of the direct conversation of a message.
+func (q *Queries) GetQuestionIdentity(ctx context.Context, arg GetQuestionIdentityParams) (Identity, error) {
+	row := q.db.QueryRow(ctx, getQuestionIdentity, arg.OwnerID, arg.ID)
+	var i Identity
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.PersonID,
+		&i.Network,
+		&i.Address,
+		&i.DisplayName,
+		&i.Phone,
+		&i.Email,
+	)
+	return i, err
+}
+
 const hasNewerMessage = `-- name: HasNewerMessage :one
 SELECT (EXISTS (
     SELECT 1 FROM message m JOIN message n ON n.conversation_id = m.conversation_id AND n.id > m.id
