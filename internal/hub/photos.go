@@ -45,7 +45,8 @@ func (h *Hub) photosWanted() {
 
 // watchPhotos gets the photos of the persons and the groups until ctx ends.
 func (h *Hub) watchPhotos(ctx context.Context) {
-	// Many messages can arrive together, for example after a login.
+	// Many messages can arrive together, for example after a login. A network also
+	// needs a short time to load its chats.
 	gap := 10 * time.Second
 	if h.simulated {
 		gap = 50 * time.Millisecond
@@ -61,10 +62,10 @@ func (h *Hub) watchPhotos(ctx context.Context) {
 			clear(used)
 		case <-h.photoWake:
 		}
+		h.wait(ctx, gap)
 		if err := h.getPhotos(ctx, used); err != nil && ctx.Err() == nil {
 			slog.Error("get the photos", "error", err)
 		}
-		h.wait(ctx, gap)
 	}
 }
 
@@ -200,6 +201,42 @@ func (h *Hub) personPhotos(ctx context.Context, personID string) (map[string][]c
 	return sources, choices, err
 }
 
+// photoFilter tells which persons and teams can show a photo in this request.
+// With a hidden chat, a person needs a direct chat or a group that is not
+// hidden. If not, the photo comes from a hidden group, or from one that the
+// person left.
+func (h *Hub) photoFilter(ctx context.Context) (func(id string) bool, error) {
+	hidden, err := h.hiddenNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(hidden) == 0 {
+		return func(string) bool { return true }, nil
+	}
+	dir, err := h.loadTeams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	direct, err := h.q.ListDirectPersons(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	shown := map[string]bool{"": true} // A contact without a chat.
+	for _, id := range direct {
+		shown[id] = true
+	}
+	for id, team := range dir.teams {
+		if hidden[id] {
+			continue
+		}
+		shown[id] = true
+		for _, m := range team.Members {
+			shown[m.PersonId] = true
+		}
+	}
+	return func(id string) bool { return shown[id] && !hidden[id] }, nil
+}
+
 // ListPhotos implements the API.
 func (h *Hub) ListPhotos(ctx context.Context, _ *tuttiv1.ListPhotosRequest) (*tuttiv1.ListPhotosResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListPhotosResponse, error) {
@@ -208,7 +245,7 @@ func (h *Hub) ListPhotos(ctx context.Context, _ *tuttiv1.ListPhotosRequest) (*tu
 		if err != nil || s.InitialsOnly {
 			return res, err
 		}
-		hidden, err := h.hiddenNow(ctx)
+		visible, err := h.photoFilter(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -217,7 +254,7 @@ func (h *Hub) ListPhotos(ctx context.Context, _ *tuttiv1.ListPhotosRequest) (*tu
 			return nil, err
 		}
 		for id, list := range sources {
-			if hidden[id] {
+			if !visible(id) {
 				continue
 			}
 			if picked, _, _ := core.PickPhoto(list, choices[id]); picked.Photo != "" {
@@ -226,7 +263,7 @@ func (h *Hub) ListPhotos(ctx context.Context, _ *tuttiv1.ListPhotosRequest) (*tu
 		}
 		teams, err := h.q.ListTeamPhotos(ctx, h.ownerID)
 		for _, t := range teams {
-			if !hidden[t.TeamID] {
+			if visible(t.TeamID) {
 				res.Photos = append(res.Photos, &tuttiv1.ChatPhoto{Target: &tuttiv1.ChatPhoto_TeamId{TeamId: t.TeamID}, PhotoId: t.PhotoID})
 			}
 		}
@@ -241,7 +278,7 @@ func (h *Hub) GetPhotos(ctx context.Context, r *tuttiv1.GetPhotosRequest) (*tutt
 		return nil, invalid("ask for 1 to %d photos", maxPhotoRequest)
 	}
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.GetPhotosResponse, error) {
-		hidden, err := h.hiddenNow(ctx)
+		visible, err := h.photoFilter(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -251,7 +288,7 @@ func (h *Hub) GetPhotos(ctx context.Context, r *tuttiv1.GetPhotosRequest) (*tutt
 		}
 		res, seen := &tuttiv1.GetPhotosResponse{}, map[string]bool{}
 		for _, row := range rows {
-			if hidden[row.ChatID] || seen[row.PhotoID] {
+			if seen[row.PhotoID] || slices.ContainsFunc(row.ChatIds, func(id string) bool { return !visible(id) }) {
 				continue
 			}
 			seen[row.PhotoID] = true

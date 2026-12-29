@@ -233,6 +233,18 @@ func (h *Hub) readContacts(ctx context.Context) (*addressBook, error) {
 		b.contacts = append(b.contacts, c)
 	}
 	b.repeated = core.Repeated(cards)
+	// A contact that the user made takes the place of the one in an address book,
+	// so it takes the photo too.
+	photos := map[string]string{}
+	for i, r := range rows {
+		for _, p := range r.Points {
+			if c := b.contacts[i]; c.MadeHere {
+				c.PhotoId = cmp.Or(c.PhotoId, photos[p])
+			} else {
+				photos[p] = cmp.Or(photos[p], r.PhotoID)
+			}
+		}
+	}
 	return b, nil
 }
 

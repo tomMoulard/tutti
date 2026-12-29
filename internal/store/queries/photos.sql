@@ -15,8 +15,18 @@ WHERE p.owner_id = @owner_id AND (@person_id::text = '' OR i.person_id = @person
 GROUP BY i.person_id;
 
 -- name: ListPhotoChoices :many
-SELECT person_id::text AS person_id, coalesce(blob_id, '')::text AS photo_id, follows
-FROM photo WHERE owner_id = @owner_id AND person_id IS NOT NULL AND (@person_id::text = '' OR person_id = @person_id::text);
+-- A merged person keeps its choice for an undo, but does not show it.
+SELECT p.id AS person_id, coalesce(f.blob_id, '')::text AS photo_id, f.follows
+FROM photo f JOIN person p ON p.id = f.person_id
+WHERE f.owner_id = @owner_id AND p.merged_into IS NULL AND (@person_id::text = '' OR p.id = @person_id::text);
+
+-- name: ListDirectPersons :many
+-- The persons with a direct chat. A conversation that only carries a team is not one.
+SELECT DISTINCT i.person_id
+FROM conversation c JOIN identity i ON i.id = c.identity_id
+WHERE c.owner_id = $1
+  AND (NOT EXISTS (SELECT 1 FROM team_leg l WHERE l.conversation_id = c.id)
+       OR EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id AND m.team_id IS NULL));
 
 -- name: ListTeamPhotos :many
 SELECT l.team_id, p.blob_id::text AS photo_id
@@ -25,16 +35,19 @@ WHERE p.owner_id = $1 AND p.blob_id IS NOT NULL
 ORDER BY p.conversation_id;
 
 -- name: GetPhotos :many
--- Each row has one chat that shows the photo, or an empty text for a contact
--- without a chat.
-SELECT p.blob_id::text AS photo_id, coalesce(p.person_id, i.person_id, l.team_id, x.person_id, '')::text AS chat_id
+-- Each row has the chats of one owner of the photo. It is an empty text for an
+-- address of a contact without a chat.
+SELECT p.blob_id::text AS photo_id,
+       array_agg(coalesce(p.person_id, i.person_id, l.team_id, x.person_id, ''))::text[] AS chat_ids
 FROM photo p
+LEFT JOIN person o ON o.id = p.person_id
 LEFT JOIN identity i ON i.id = p.identity_id
 LEFT JOIN team_leg l ON l.conversation_id = p.conversation_id
 LEFT JOIN contact_point cp ON cp.contact_id = p.contact_id
 LEFT JOIN (SELECT a.person_id, a.phone AS value FROM identity a WHERE a.owner_id = @owner_id
            UNION SELECT b.person_id, b.email FROM identity b WHERE b.owner_id = @owner_id) x ON x.value = cp.value
-WHERE p.owner_id = @owner_id AND p.blob_id = ANY (@photos::text[]);
+WHERE p.owner_id = @owner_id AND p.blob_id = ANY (@photos::text[]) AND o.merged_into IS NULL
+GROUP BY p.blob_id, p.identity_id, p.conversation_id, p.contact_id, p.person_id, l.team_id;
 
 -- name: ListOldPhotos :many
 -- The persons and the groups of these accounts that the hub did not look at

@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -291,6 +292,115 @@ func TestPhotoOfAHiddenChat(t *testing.T) {
 	}
 	if got := gray(open, t, e, person); got < 98 {
 		t.Errorf("photo after the unlock = %d", got)
+	}
+}
+
+// wantLocked makes sure that only these persons and teams have a photo without
+// the unlock, and that the other photos are closed.
+func wantLocked(t *testing.T, e *Env, open context.Context, want ...string) {
+	t.Helper()
+	ids := map[string]bool{}
+	for _, p := range Must(e.ListPhotos(t.Context(), &v1.ListPhotosRequest{}))(t).Photos {
+		ids[p.PhotoId] = true
+		if id := p.GetPersonId() + p.GetTeamId(); !slices.Contains(want, id) {
+			t.Errorf("the locked device gets the photo of %s", id)
+		}
+	}
+	if len(ids) != len(want) {
+		t.Errorf("%d photos, want %d", len(ids), len(want))
+	}
+	for _, p := range Must(e.ListPhotos(open, &v1.ListPhotosRequest{}))(t).Photos {
+		got := Must(e.GetPhotos(t.Context(), &v1.GetPhotosRequest{PhotoIds: []string{p.PhotoId}}))(t).Photos
+		if (len(got) == 1) != ids[p.PhotoId] {
+			t.Errorf("%d pictures for %v", len(got), p)
+		}
+	}
+}
+
+func hideChat(t *testing.T, e *Env, open context.Context, r *v1.SetChatFlagsRequest) {
+	t.Helper()
+	r.Flags = &v1.ChatFlags{Hidden: true}
+	Must(e.SetChatFlags(open, r))(t)
+}
+
+func TestPhotosOfAHiddenGroup(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	dan, eve, fay := &v1.FakeContact{Address: "@dan", Name: "Dan"}, &v1.FakeContact{Address: "@eve", Name: "Eve"}, &v1.FakeContact{Address: "@fay", Name: "Fay"}
+	for i, c := range []*v1.FakeContact{dan, eve, fay} {
+		setProfile(t, e, "telegram", c.Address, picture(t, uint8(50*i+50)))
+	}
+	group := func(title string, members ...*v1.FakeContact) string {
+		t.Helper()
+		id := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "telegram", Title: title, Members: members}))(t).GroupId
+		receive(t, e, &v1.ReceiveRequest{Network: "telegram", FromAddress: "@dan", GroupId: id, Body: "Sunday?"})
+		return chatOf(t, e, title).GetTeamId()
+	}
+	climbing := group("Climbing", dan, eve, fay)
+	group("Office", dan, fay)
+	receive(t, e, &v1.ReceiveRequest{Network: "telegram", FromAddress: "@dan", Body: "hello"})
+	people := map[string]string{}
+	for _, m := range Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: climbing}))(t).Teams[0].Members {
+		people[m.Name] = m.PersonId
+	}
+	wantGray(t, e, people["Dan"], 50)
+	wantGray(t, e, people["Eve"], 100)
+	wantGray(t, e, people["Fay"], 150)
+	open := unlocked(t, e)
+	hideChat(t, e, open, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_TeamId{TeamId: climbing}})
+	// Dan has a direct chat, and Fay has another group.
+	wantLocked(t, e, open, people["Dan"], people["Fay"])
+	if got := gray(open, t, e, people["Eve"]); got < 98 {
+		t.Errorf("photo after the unlock = %d", got)
+	}
+}
+
+func TestPhotoOfAMergedPerson(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("hello"))
+	receive(t, e, carol("hello"))
+	old, kept := personOf(t, e, "Alice"), personOf(t, e, "Carol")
+	Must(e.SetPhoto(ctx, &v1.SetPhotoRequest{PersonId: old, Photo: &v1.SetPhotoRequest_Data{Data: picture(t, 10)}}))(t)
+	id := choices(t, e, old).Choices[0].PhotoId
+	merge := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: kept, MergePersonId: old}))(t).MergeId
+	open := unlocked(t, e)
+	hideChat(t, e, open, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: kept}})
+	wantLocked(t, e, open)
+	if got := Must(e.GetPhotos(ctx, &v1.GetPhotosRequest{PhotoIds: []string{id}}))(t).Photos; len(got) != 0 {
+		t.Error("the photo of a merged person is open")
+	}
+	Must(e.UndoMerge(open, &v1.UndoMergeRequest{MergeId: merge}))(t)
+	if got := gray(open, t, e, old); got < 8 || got > 12 {
+		t.Errorf("photo after the undo = %d", got)
+	}
+}
+
+func TestPhotoOfAHiddenContact(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("secret"))
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{
+		{Name: "Alice", Phones: []string{"+33600000002"}, Emails: []string{"alice@home.example"}, Photo: picture(t, 30)},
+		{Name: "Zoe", Phones: []string{"+33600000009"}, Photo: picture(t, 60)},
+	}}))(t)
+	// The contact of the user takes the place of the imported one, with its photo.
+	Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: &v1.Contact{FirstName: "Zoe", LastName: "Petit", Phones: []string{"+33600000009"}}}))(t)
+	photos := map[string]string{}
+	for _, c := range Must(e.ListContacts(ctx, &v1.ListContactsRequest{}))(t).Contacts {
+		photos[c.FirstName+c.LastName] = c.PhotoId
+	}
+	if len(photos) != 2 || photos["Alice"] == "" || photos["ZoePetit"] == "" {
+		t.Fatalf("contacts = %v", photos)
+	}
+	open := unlocked(t, e)
+	hideChat(t, e, open, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: personOf(t, e, "Alice")}})
+	got := Must(e.GetPhotos(ctx, &v1.GetPhotosRequest{PhotoIds: []string{photos["Alice"], photos["ZoePetit"]}}))(t).Photos
+	if len(got) != 1 || got[0].Id != photos["ZoePetit"] {
+		t.Errorf("%d photos", len(got))
 	}
 }
 

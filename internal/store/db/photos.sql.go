@@ -52,14 +52,17 @@ func (q *Queries) ForgetPhotoCheck(ctx context.Context, arg ForgetPhotoCheckPara
 }
 
 const getPhotos = `-- name: GetPhotos :many
-SELECT p.blob_id::text AS photo_id, coalesce(p.person_id, i.person_id, l.team_id, x.person_id, '')::text AS chat_id
+SELECT p.blob_id::text AS photo_id,
+       array_agg(coalesce(p.person_id, i.person_id, l.team_id, x.person_id, ''))::text[] AS chat_ids
 FROM photo p
+LEFT JOIN person o ON o.id = p.person_id
 LEFT JOIN identity i ON i.id = p.identity_id
 LEFT JOIN team_leg l ON l.conversation_id = p.conversation_id
 LEFT JOIN contact_point cp ON cp.contact_id = p.contact_id
 LEFT JOIN (SELECT a.person_id, a.phone AS value FROM identity a WHERE a.owner_id = $1
            UNION SELECT b.person_id, b.email FROM identity b WHERE b.owner_id = $1) x ON x.value = cp.value
-WHERE p.owner_id = $1 AND p.blob_id = ANY ($2::text[])
+WHERE p.owner_id = $1 AND p.blob_id = ANY ($2::text[]) AND o.merged_into IS NULL
+GROUP BY p.blob_id, p.identity_id, p.conversation_id, p.contact_id, p.person_id, l.team_id
 `
 
 type GetPhotosParams struct {
@@ -69,11 +72,11 @@ type GetPhotosParams struct {
 
 type GetPhotosRow struct {
 	PhotoID string
-	ChatID  string
+	ChatIds []string
 }
 
-// Each row has one chat that shows the photo, or an empty text for a contact
-// without a chat.
+// Each row has the chats of one owner of the photo. It is an empty text for an
+// address of a contact without a chat.
 func (q *Queries) GetPhotos(ctx context.Context, arg GetPhotosParams) ([]GetPhotosRow, error) {
 	rows, err := q.db.Query(ctx, getPhotos, arg.OwnerID, arg.Photos)
 	if err != nil {
@@ -83,7 +86,7 @@ func (q *Queries) GetPhotos(ctx context.Context, arg GetPhotosParams) ([]GetPhot
 	items := []GetPhotosRow{}
 	for rows.Next() {
 		var i GetPhotosRow
-		if err := rows.Scan(&i.PhotoID, &i.ChatID); err != nil {
+		if err := rows.Scan(&i.PhotoID, &i.ChatIds); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -125,6 +128,35 @@ func (q *Queries) ListContactPhotos(ctx context.Context, arg ListContactPhotosPa
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDirectPersons = `-- name: ListDirectPersons :many
+SELECT DISTINCT i.person_id
+FROM conversation c JOIN identity i ON i.id = c.identity_id
+WHERE c.owner_id = $1
+  AND (NOT EXISTS (SELECT 1 FROM team_leg l WHERE l.conversation_id = c.id)
+       OR EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id AND m.team_id IS NULL))
+`
+
+// The persons with a direct chat. A conversation that only carries a team is not one.
+func (q *Queries) ListDirectPersons(ctx context.Context, ownerID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listDirectPersons, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var person_id string
+		if err := rows.Scan(&person_id); err != nil {
+			return nil, err
+		}
+		items = append(items, person_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -216,8 +248,9 @@ func (q *Queries) ListOldPhotos(ctx context.Context, arg ListOldPhotosParams) ([
 }
 
 const listPhotoChoices = `-- name: ListPhotoChoices :many
-SELECT person_id::text AS person_id, coalesce(blob_id, '')::text AS photo_id, follows
-FROM photo WHERE owner_id = $1 AND person_id IS NOT NULL AND ($2::text = '' OR person_id = $2::text)
+SELECT p.id AS person_id, coalesce(f.blob_id, '')::text AS photo_id, f.follows
+FROM photo f JOIN person p ON p.id = f.person_id
+WHERE f.owner_id = $1 AND p.merged_into IS NULL AND ($2::text = '' OR p.id = $2::text)
 `
 
 type ListPhotoChoicesParams struct {
@@ -231,6 +264,7 @@ type ListPhotoChoicesRow struct {
 	Follows  string
 }
 
+// A merged person keeps its choice for an undo, but does not show it.
 func (q *Queries) ListPhotoChoices(ctx context.Context, arg ListPhotoChoicesParams) ([]ListPhotoChoicesRow, error) {
 	rows, err := q.db.Query(ctx, listPhotoChoices, arg.OwnerID, arg.PersonID)
 	if err != nil {
