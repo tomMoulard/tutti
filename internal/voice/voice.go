@@ -1,0 +1,85 @@
+// Package voice changes the format of a voice message with ffmpeg. A browser
+// records in WebM, and most networks do not play it.
+package voice
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const timeout = time.Minute
+
+// Converter uses the program ffmpeg of this computer.
+type Converter struct{ ffmpeg string }
+
+// New returns a converter with this program.
+func New(ffmpeg string) *Converter { return &Converter{ffmpeg} }
+
+// Find looks for the program. It returns nil when the program is missing.
+func Find() *Converter {
+	path, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		slog.Warn("voice messages keep the format of the browser", "problem", err)
+		return nil
+	}
+	return New(path)
+}
+
+type format struct {
+	ending string
+	args   []string
+}
+
+var formats = map[string]format{
+	"audio/mp4": {".m4a", []string{"-c:a", "aac", "-b:a", "64k", "-ar", "44100", "-movflags", "+faststart", "-f", "mp4"}},
+	"audio/ogg": {".ogg", []string{"-c:a", "libopus", "-b:a", "32k", "-ar", "48000", "-f", "ogg"}},
+}
+
+// Is tells if two media types are the same without their options, for example
+// "audio/ogg" and "audio/ogg; codecs=opus".
+func Is(a, b string) bool { return base(a) == base(b) }
+
+func base(mediaType string) string {
+	b, _, _ := strings.Cut(mediaType, ";")
+	return strings.TrimSpace(b)
+}
+
+// Convert returns a recording of the user in a different format, and its new
+// name.
+func (c *Converter) Convert(ctx context.Context, name string, data []byte, mediaType string) (string, []byte, error) {
+	to, ok := formats[base(mediaType)]
+	if c == nil || !ok {
+		return "", nil, errors.New("no program writes " + mediaType)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	dir, err := os.MkdirTemp("", "tutti-voice-")
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "out")
+	if err := os.WriteFile(in, data, 0o600); err != nil {
+		return "", nil, err
+	}
+	args := append([]string{
+		"-nostdin", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "matroska,webm,ogg,mov,mp4,m4a,wav,mp3,aac",
+		"-i", in, "-map", "0:a:0", "-map_metadata", "-1", "-ac", "1",
+	}, to.args...)
+	cmd := exec.CommandContext(ctx, c.ffmpeg, append(args, out)...) //nolint:gosec // No argument is from a message.
+	var problem bytes.Buffer
+	cmd.Stderr, cmd.WaitDelay = &problem, time.Second
+	if err := cmd.Run(); err != nil {
+		return "", nil, fmt.Errorf("ffmpeg: %w: %.300s", err, strings.TrimSpace(problem.String()))
+	}
+	changed, err := os.ReadFile(out) //nolint:gosec // The path is from above.
+	return strings.TrimSuffix(name, filepath.Ext(name)) + to.ending, changed, err
+}

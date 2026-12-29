@@ -39,7 +39,7 @@ var all = []Driver{
 			Warning: "This connection is not official. WhatsApp can block an account that uses it. The keys of the device are in a file on this computer, without encryption.",
 			Action:  "Show the QR code",
 		},
-		Capabilities: connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Receipts: true, Numbers: true},
+		Capabilities: connector.Capabilities{Groups: true, VoiceType: "audio/ogg; codecs=opus", Files: true, OneFile: true, Reactions: true, Replies: true, Receipts: true, Numbers: true},
 	},
 	{
 		Name: "sms",
@@ -84,7 +84,7 @@ var all = []Driver{
 			},
 			Action: "Connect LinkedIn",
 		},
-		Capabilities: connector.Capabilities{Files: true, OneFile: true, Reactions: true, Receipts: true, Typing: true},
+		Capabilities: connector.Capabilities{VoiceType: "audio/mp4", Files: true, OneFile: true, Reactions: true, Receipts: true, Typing: true},
 	},
 	{
 		Name: "instagram",
@@ -103,7 +103,7 @@ var all = []Driver{
 			Action: "Connect Instagram",
 		},
 		Capabilities: connector.Capabilities{
-			Groups: true, Files: true, OneFile: true, NoCaption: true, MediaOnly: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
+			Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, MediaOnly: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
 		},
 	},
 }

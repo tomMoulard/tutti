@@ -18,6 +18,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
+	"github.com/tomMoulard/tutti/internal/voice"
 )
 
 // A scheduled message that is later than this does not leave. "I am in front
@@ -715,8 +716,17 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 			if !s.KeepPhotoPlace {
 				data = core.WithoutPlace(data)
 			}
+			name, mediaType := f.Name, f.MediaType
+			if f.Voice && caps.VoiceType != "" && !voice.Is(mediaType, caps.VoiceType) {
+				newName, changed, err := h.voice.Convert(ctx, name, data, caps.VoiceType)
+				if err == nil {
+					name, data, mediaType = newName, changed, caps.VoiceType
+				} else { // The network decides about the first format.
+					slog.Warn("a voice message keeps its format", "network", d.Network, "problem", err)
+				}
+			}
 			out.Files = append(out.Files, connector.File{
-				Name: f.Name, MediaType: f.MediaType, Size: int64(len(data)), Voice: f.Voice,
+				Name: name, MediaType: mediaType, Size: int64(len(data)), Voice: f.Voice,
 				Duration: time.Duration(f.DurationMs) * time.Millisecond, Data: data,
 			})
 		}

@@ -20,7 +20,7 @@ func TestHiddenNumbersAreNoNames(t *testing.T) {
 	if got := reasons(t, e); len(got) != 0 {
 		t.Errorf("suggestions = %v", got)
 	}
-	e.Receive("whatsapp", "39@lid", "Zoé", "x")
+	e.Receive("whatsapp", "39@lid", "Zoé", "it is me")
 	if got := chat(t, e, one).Person.Name; got != "Zoé" {
 		t.Errorf("name = %q", got)
 	}
@@ -69,7 +69,7 @@ func TestStartChat(t *testing.T) {
 	if title(robert) != "Robert Chen" {
 		t.Errorf("the name of the address book = %q", title(robert))
 	}
-	if e.Receive("telegram", "+33600000003", "bobby", "x"); title(robert) != "Robert Chen" {
+	if e.Receive("telegram", "+33600000003", "bobby", "yo"); title(robert) != "Robert Chen" {
 		t.Errorf("the name is now %q", title(robert))
 	}
 

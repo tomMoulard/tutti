@@ -96,7 +96,7 @@ func (*Connector) Network() string { return "telegram" }
 // Capabilities implements connector.Connector. The calls of Telegram need a
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
+	return connector.Capabilities{Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
 }
 
 // PlaceCall implements connector.Connector.

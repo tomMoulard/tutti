@@ -29,6 +29,9 @@ type Capabilities struct {
 	// MediaOnly tells that a file is a picture, a video, or a sound. Send
 	// refuses the other files before it sends something.
 	MediaOnly bool
+	// VoiceType is the media type of a voice message, for example "audio/ogg".
+	// The hub changes a recording to it. Empty means that each type is good.
+	VoiceType string
 	// Reactions tells that React works.
 	Reactions bool
 	// OneReaction tells that a new reaction replaces the last one.

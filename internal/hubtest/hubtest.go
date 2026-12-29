@@ -25,6 +25,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store"
 	"github.com/tomMoulard/tutti/internal/transcribe"
+	"github.com/tomMoulard/tutti/internal/voice"
 )
 
 // Env is a hub that runs.
@@ -48,11 +49,13 @@ type Env struct {
 	Translator string
 	// Transcriber writes voice messages as text after the next start.
 	Transcriber *transcribe.Program
-	drivers     []connector.Driver
-	log         *fake.Log
-	fakes       []*fake.Network
-	t           *testing.T
-	stop        func()
+	// Voice changes the format of a voice message after the next start.
+	Voice   *voice.Converter
+	drivers []connector.Driver
+	log     *fake.Log
+	fakes   []*fake.Network
+	t       *testing.T
+	stop    func()
 }
 
 // Start starts a hub with simulated networks. It stops at the end of the test.
@@ -166,7 +169,7 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice})
 	if err != nil {
 		e.t.Fatal(err)
 	}

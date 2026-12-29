@@ -124,7 +124,7 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 		"imessage": {Files: true, OneFile: true, NoCaption: true, Numbers: true},
 		"linkedin": {Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
 		"instagram": {
-			Groups: true, Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
+			Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
 		},
 	}
 	var out []*Network

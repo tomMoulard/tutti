@@ -387,14 +387,14 @@ test("shortcuts select the network, and the user can change them", async ({ page
   await page.keyboard.press("Alt+1");
   await expect(page.getByRole("alert")).toContainText('"Send with WhatsApp" uses these keys');
   await button(page, "Change the keys of Send with SMS").click();
-  await page.keyboard.press("Alt+j");
+  await page.keyboard.press("Alt+k");
   await expect(button(page, "Reset this page")).toBeVisible();
   await button(page, "Chats").click();
   await page.keyboard.press("Alt+2");
   await expectTarget(page, "WhatsApp");
-  await page.keyboard.press("Alt+j");
+  await page.keyboard.press("Alt+k");
   await expectTarget(page, "SMS");
-  expect((await hub.call("GetSettings")).settings.shortcuts).toEqual({ "send:sms": "alt+j" });
+  expect((await hub.call("GetSettings")).settings.shortcuts).toEqual({ "send:sms": "alt+k" });
   expect(await hub.sent()).toEqual([]);
 });
 
