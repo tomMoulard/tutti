@@ -211,9 +211,7 @@ test("old messages and files go away, after a question", async ({ page, hub }) =
   await button(page, "Chats").click();
   await row(page, "Bob Chen").click();
   const wait = page.waitForEvent("download");
-  await messages(page)
-    .getByRole("button", { name: /a\.txt/ })
-    .click();
+  await messages(page).getByRole("button", { name: "Download a.txt" }).click();
   await wait;
   await openSettings(page, "Privacy and data");
   await button(page, "Clean up").click();
