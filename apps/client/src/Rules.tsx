@@ -84,9 +84,52 @@ export function withRule(s: Settings, network: string, change: Partial<NetworkRu
     rule.typingSignal === undefined &&
     !rule.quiet &&
     !rule.assistant &&
-    rule.replyLanguage === "";
+    rule.replyLanguage === "" &&
+    !hasPageRule(rule);
   return { networkRules: empty ? others : { ...others, [network]: rule } };
 }
+
+const hasPageRule = (r: NetworkRules) => r.hideInComposer || r.signature !== "" || r.importDays !== 0;
+const isSignal = (r: NetworkRules) => r.readReceipts !== undefined || r.typingSignal !== undefined;
+
+/** True when an option on the page of a network is not at its start. */
+export const hasNetworkPage = (s: Settings) =>
+  Object.values(s.networkRules).some((r) => hasPageRule(r) || isSignal(r));
+
+/** Gives each network these values. */
+function change(s: Settings, value: Partial<NetworkRules>) {
+  let now = s;
+  for (const id of Object.keys(s.networkRules)) now = { ...now, ...withRule(now, id, value) };
+  return now.networkRules;
+}
+
+/** Resets the page Networks. The other rules stay. */
+export const clearNetworkPage = (s: Settings) => ({
+  networkOrder: [],
+  networkRules: change(s, {
+    hideInComposer: false,
+    signature: "",
+    importDays: 0,
+    readReceipts: undefined,
+    typingSignal: undefined,
+  }),
+});
+
+/** Resets the page "Rules by network". What only the page Networks shows stays. */
+export const clearRules = (s: Settings) => ({
+  networkRules: change(s, {
+    undoSendSeconds: undefined,
+    readReceipts: undefined,
+    typingSignal: undefined,
+    quiet: undefined,
+    assistant: AssistantLevel.UNSPECIFIED,
+    replyLanguage: "",
+  }),
+});
+
+/** True when a network has a rule of the page "Rules by network". */
+export const hasRules = (s: Settings) =>
+  Object.keys(change(s, { hideInComposer: false, signature: "", importDays: 0 })).length > 0;
 
 const onOff = [
   { label: "Off", value: false },

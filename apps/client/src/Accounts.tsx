@@ -1,137 +1,184 @@
 import { base64Encode } from "@bufbuild/protobuf/wire";
 import { useEffect, useRef, useState } from "react";
-import { Image, Linking, View } from "react-native";
-import { api, useAction, useLive } from "./api";
+import { ActivityIndicator, Image, Linking, View } from "react-native";
+import { api, useAction } from "./api";
 import { Contacts } from "./Contacts";
 import {
   type Account,
   AccountState,
-  ChangeKind,
   type ConnectAccountResponse,
   type LoginForm,
   LoginStep,
 } from "./gen/tutti/v1/tutti_pb";
-import { Button, Card, ErrorText, Field, Net, Row, Section, T } from "./ui";
+import { NameField, stateOf, useAccounts } from "./NetworksPage";
+import { useTheme } from "./theme";
+import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, T } from "./ui";
 
-/** The login of each network. */
-export function Accounts(props: {
-  /** Without a title, for a screen that has its own. */
-  bare?: boolean;
+/** How the user connects an account, for the list of the networks. */
+const ways: Record<string, { first: string; more?: string }> = {
+  whatsapp: { first: "Scan a code with your phone", more: "Scan a code with the phone that has the number" },
+  sms: { first: "Use the number on your phone", more: "From an Android phone, with Google Messages" },
+  telegram: { first: "Sign in with your number", more: "Sign in with another number" },
+  email: { first: "Gmail, Outlook or IMAP" },
+  slack: { first: "Sign in to a workspace", more: "Sign in to another workspace" },
+  teams: { first: "Sign in with your work account", more: "Sign in with another work account" },
+  linkedin: { first: "Sign in with your email and password" },
+  instagram: { first: "Sign in to your account" },
+  signal: { first: "Scan a code with your phone", more: "Scan a code with the phone that has the number" },
+  imessage: { first: "Needs a Mac that is on" },
+};
+const wayOf = (network: string, more: boolean) => {
+  const way = ways[network];
+  return (more && way?.more) || way?.first;
+};
+
+const titles: Record<string, string> = {
+  whatsapp: "Add a WhatsApp number",
+  sms: "Add an SMS number",
+  signal: "Add a Signal number",
+  telegram: "Add a Telegram account",
+  email: "Add an email address",
+  slack: "Add a Slack workspace",
+  teams: "Add a Teams account",
+  linkedin: "Add a LinkedIn account",
+  instagram: "Add an Instagram account",
+  imessage: "Add Apple Messages",
+};
+
+const isConnecting = (a: Account) => a.state === AccountState.CONNECTING;
+
+/** Connects one account: the network, its login, and the wait for its first answer. */
+export function AddAccount(props: {
+  accounts: ReturnType<typeof useAccounts>;
+  /** Without a network, the user selects it first. */
+  network?: string;
+  /** An account that needs a new login. */
+  account?: Account;
+  onClose: () => void;
 }) {
-  const { data, error } = useLive("accounts", [ChangeKind.ACCOUNT], (hub) => hub.listAccounts({}));
-  const later = (a: Account) => Number(a.state === AccountState.UNAVAILABLE);
-  const accounts = (data?.accounts ?? []).toSorted((a, b) => later(a) - later(b));
-  const simulated = accounts.some((a) => a.simulated);
-  const connected = accounts.some((a) => !a.simulated && a.state === AccountState.CONNECTED);
+  const t = useTheme();
+  const { account, onClose } = props;
+  const { all, networks, google } = props.accounts;
+  const [picked, setPicked] = useState(props.network);
+  const [name, setName] = useState("");
+  const [done, setDone] = useState(false);
+  const n = networks.find((x) => x.id === picked);
+  const ready = done && n !== undefined && n.accounts.length > 0 && !n.accounts.some(isConnecting);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (ready) close.current();
+  }, [ready]);
+  if (!n) {
+    return (
+      <Sheet title="Add an account" onClose={onClose}>
+        <Card>
+          {networks
+            .filter((x) => !(x.accounts.length > 0 && x.accounts[0]?.single))
+            .map((x) => (
+              <ListRow
+                key={x.id}
+                left={<Net network={x.id} />}
+                title={x.label}
+                subtitle={wayOf(x.id, x.accounts.length > 0)}
+                opens
+                onPress={() => setPicked(x.id)}
+              />
+            ))}
+        </Card>
+      </Sheet>
+    );
+  }
+  const form = all.find((a) => a.network === n.id)?.loginForm;
+  const title = account || !titles[n.id] ? `Connect ${n.label}` : (titles[n.id] ?? "");
+  const login = { accountName: name, onClose, onDone: () => setDone(true) };
+  return (
+    <Sheet title={title} onClose={onClose}>
+      {done ? (
+        <View
+          role="status"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 14,
+            padding: 16,
+            borderRadius: 16,
+            backgroundColor: t.soft,
+          }}
+        >
+          <ActivityIndicator size="small" color={t.ink} />
+          <View style={{ flex: 1 }}>
+            <T weight="medium">Connecting to {n.id === "email" ? "your email" : n.label}</T>
+            <T size={14} muted>
+              Old messages come next. You can close this window.
+            </T>
+          </View>
+        </View>
+      ) : (
+        <>
+          {!account && <NameField network={n.id} value={name} onChange={setName} />}
+          {n.id === "telegram" && <TelegramForm {...login} />}
+          {n.id === "email" && <EmailForm google={google} address={account?.address ?? ""} {...login} />}
+          {form && <NetworkForm network={n.id} label={n.label} form={form} {...login} />}
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+/** The networks on the first screen, with what each one needs. */
+export function FirstAccounts() {
+  const accounts = useAccounts();
+  const { networks, all, error } = accounts;
+  const [network, setNetwork] = useState<string>();
+  const none = networks.every((n) => n.accounts.length === 0);
   return (
     <>
-      <Section
-        title={props.bare ? undefined : "Your accounts"}
-        note={
-          simulated
-            ? 'These networks are simulated, so you cannot connect a real account here. Start Tutti with "make run" to use your real accounts.'
-            : "Tutti stores each login encrypted, on this computer only."
-        }
-      >
-        <ErrorText text={error} />
-        <Card>
-          {accounts.map((a, i) => (
-            <AccountRow
-              key={a.id || a.network}
-              account={a}
-              google={data?.google}
-              many={accounts.some((b) => b !== a && b.network === a.network)}
-              last={accounts[i + 1]?.network !== a.network}
-            />
-          ))}
-        </Card>
-      </Section>
-      {connected && <Contacts onlyQuestion />}
+      <ErrorText text={error} />
+      <Card>
+        {networks.map((n, i) => {
+          const connected = n.accounts.length > 0;
+          const state = stateOf(n);
+          return (
+            <View key={n.id} role="region" aria-label={n.label}>
+              <ListRow
+                left={<Net network={n.id} />}
+                title={n.label}
+                subtitle={connected ? state.text : wayOf(n.id, false)}
+                danger={state.danger}
+                right={
+                  connected ? (
+                    state.busy && <ActivityIndicator size="small" />
+                  ) : (
+                    <Button
+                      // One clear way to start.
+                      kind={none && i === 0 ? "solid" : "soft"}
+                      label="Connect"
+                      hint={`Connect ${n.label}`}
+                      onPress={() => setNetwork(n.id)}
+                    />
+                  )
+                }
+              />
+            </View>
+          );
+        })}
+      </Card>
+      {all.some((a) => !a.simulated && a.state === AccountState.CONNECTED) && <Contacts onlyQuestion />}
+      {network && <AddAccount accounts={accounts} network={network} onClose={() => setNetwork(undefined)} />}
     </>
   );
 }
 
-function stateText(a: Account): string {
-  if (a.simulated) return "Simulated";
-  switch (a.state) {
-    case AccountState.CONNECTED:
-      return `Connected as ${a.address}`;
-    case AccountState.CONNECTING:
-      return `Connecting ${a.address}`;
-    case AccountState.FAILED:
-      return `Problem with ${a.address}`;
-    case AccountState.DISCONNECTED:
-      return "Not connected";
-    default:
-      return "Not possible yet";
-  }
-}
+/** What each login form gets. */
+type Login = {
+  /** The name of the account in Tutti. Each request of a login has it. */
+  accountName: string;
+  onClose: () => void;
+  onDone: () => void;
+};
 
-function AccountRow(props: { account: Account; google?: boolean; many: boolean; last: boolean }) {
-  const a = props.account;
-  const [form, setForm] = useState<"login" | "another">();
-  const close = () => setForm(undefined);
-  // The name of a button must tell which account it changes.
-  const name = props.many ? `${a.label} ${a.address}` : a.label;
-  const { run, error, busy } = useAction();
-  const available = !a.simulated && a.state !== AccountState.UNAVAILABLE;
-  const active = available && a.state !== AccountState.DISCONNECTED;
-  return (
-    <View
-      role="region"
-      aria-label={props.many ? `${a.label} account ${a.address}` : `${a.label} account`}
-      style={{ paddingHorizontal: 16, paddingVertical: 8, gap: 12 }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
-        <Net network={a.network} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="medium">{a.label}</T>
-          <T size={14} muted>
-            {stateText(a)}
-          </T>
-        </View>
-        {available && !form && (
-          <Row>
-            {(!active || a.state === AccountState.FAILED) && (
-              <Button
-                kind="solid"
-                label={active ? "Log in again" : "Connect"}
-                hint={active ? `Log in again to ${name}` : `Connect ${a.label}`}
-                onPress={() => setForm("login")}
-              />
-            )}
-            {active && (
-              <Button
-                label="Disconnect"
-                hint={`Disconnect ${name}`}
-                disabled={busy}
-                onPress={() => void run(() => api.disconnectAccount({ network: a.network, accountId: a.id }))}
-              />
-            )}
-          </Row>
-        )}
-      </View>
-      <ErrorText text={error || a.error} />
-      {active && !form && props.last && !a.single && (
-        <Row>
-          <Button
-            kind="quiet"
-            label="Add another account"
-            hint={`Add another ${a.label} account`}
-            onPress={() => setForm("another")}
-          />
-        </Row>
-      )}
-      {form && a.network === "telegram" && <TelegramForm onClose={close} />}
-      {form && a.loginForm && (
-        <NetworkForm network={a.network} label={a.label} form={a.loginForm} onClose={close} />
-      )}
-      {form && a.network === "email" && (
-        <EmailForm google={props.google} address={form === "login" ? a.address : ""} onClose={close} />
-      )}
-    </View>
-  );
-}
+const kept = "Your Tutti server keeps it to stay signed in.";
 
 const appPasswords = [
   {
@@ -152,13 +199,8 @@ const appPasswords = [
 ];
 
 /** The sign-in on the page of Google. It ends here, or with a code from that page. */
-function GoogleForm(props: {
-  name: string;
-  address: string;
-  onClose: () => void;
-  onStep: (on: boolean) => void;
-}) {
-  const { name, address, onClose, onStep } = props;
+function GoogleForm(props: Login & { name: string; address: string; onStep: (on: boolean) => void }) {
+  const { name, address, accountName, onClose, onDone, onStep } = props;
   const [step, setStep] = useState<ConnectAccountResponse>();
   const [code, setCode] = useState("");
   const { run, error, busy } = useAction();
@@ -170,7 +212,7 @@ function GoogleForm(props: {
     };
   }, []);
   const ask = (value: { name?: string; address?: string; wait?: boolean; code?: string }) =>
-    api.connectAccount({ login: { case: "google", value } });
+    api.connectAccount({ accountName, login: { case: "google", value } });
   const start = () =>
     void run(async () => {
       let next = await ask({ name, address });
@@ -182,7 +224,7 @@ function GoogleForm(props: {
         next = await ask({ wait: true });
         setStep(next);
       }
-      if (next.next === LoginStep.UNSPECIFIED) onClose();
+      if (open.current && next.next === LoginStep.UNSPECIFIED) onDone();
     }).then((ok) => {
       if (ok) return;
       setStep(undefined);
@@ -203,7 +245,7 @@ function GoogleForm(props: {
             kind="solid"
             label={busy ? "Connecting" : "Connect account"}
             disabled={busy || code.replaceAll(" ", "").length < 6}
-            onPress={() => void run(() => ask({ code })).then((ok) => ok && onClose())}
+            onPress={() => void run(() => ask({ code })).then((ok) => ok && onDone())}
           />
           <Button kind="quiet" label="Cancel" onPress={onClose} />
         </Row>
@@ -235,7 +277,8 @@ function GoogleForm(props: {
   );
 }
 
-function EmailForm(props: { google?: boolean; address: string; onClose: () => void }) {
+function EmailForm(props: Login & { google: boolean; address: string }) {
+  const { accountName, onClose, onDone } = props;
   const [atGoogle, setAtGoogle] = useState(false);
   const [name, setName] = useState("");
   const [address, setAddress] = useState(props.address);
@@ -257,7 +300,14 @@ function EmailForm(props: { google?: boolean; address: string; onClose: () => vo
     <View style={{ gap: 12 }}>
       {!atGoogle && <Field label="Your name, as other people see it" value={name} onChangeText={setName} />}
       {props.google && (
-        <GoogleForm name={name} address={props.address} onClose={props.onClose} onStep={setAtGoogle} />
+        <GoogleForm
+          name={name}
+          address={props.address}
+          accountName={accountName}
+          onClose={onClose}
+          onDone={onDone}
+          onStep={setAtGoogle}
+        />
       )}
       {!atGoogle && (
         <>
@@ -271,7 +321,7 @@ function EmailForm(props: { google?: boolean; address: string; onClose: () => vo
           />
           <Field label="App password" secureTextEntry value={password} onChangeText={setPassword} />
           <T size={13} muted>
-            Most providers need an app password: a second password that you create for one program.
+            Most providers need an app password: a second password that you create for one program. {kept}
           </T>
           {help && (
             <Row>
@@ -305,12 +355,12 @@ function EmailForm(props: { google?: boolean; address: string; onClose: () => vo
               label={busy ? "Connecting" : "Connect account"}
               disabled={busy || !address.trim() || !password}
               onPress={() =>
-                void run(() => api.connectAccount({ login: { case: "email", value: email } })).then(
-                  (ok) => ok && props.onClose(),
-                )
+                void run(() =>
+                  api.connectAccount({ accountName, login: { case: "email", value: email } }),
+                ).then((ok) => ok && onDone())
               }
             />
-            <Button kind="quiet" label="Cancel" onPress={props.onClose} />
+            <Button kind="quiet" label="Cancel" onPress={onClose} />
             {!servers && <Button kind="quiet" label="Enter the servers" onPress={() => setServers(true)} />}
           </Row>
           <ErrorText text={error} />
@@ -321,8 +371,8 @@ function EmailForm(props: { google?: boolean; address: string; onClose: () => vo
 }
 
 /** The login of a network that describes its own form. */
-function NetworkForm(props: { network: string; label: string; form: LoginForm; onClose: () => void }) {
-  const { form, network, onClose } = props;
+function NetworkForm(props: Login & { network: string; label: string; form: LoginForm }) {
+  const { form, network, accountName, onClose, onDone } = props;
   const [values, setValues] = useState<Record<string, string>>({});
   const [step, setStep] = useState<ConnectAccountResponse>();
   const { run, error, busy } = useAction();
@@ -338,9 +388,12 @@ function NetworkForm(props: { network: string; label: string; form: LoginForm; o
     void run(async () => {
       let wait = false;
       while (open.current) {
-        const next = await api.connectAccount({ login: { case: "form", value: { network, values, wait } } });
+        const next = await api.connectAccount({
+          accountName,
+          login: { case: "form", value: { network, values, wait } },
+        });
         if (next.next === LoginStep.UNSPECIFIED) {
-          onClose();
+          onDone();
           return;
         }
         setStep(next);
@@ -378,6 +431,11 @@ function NetworkForm(props: { network: string; label: string; form: LoginForm; o
               onChangeText={(x) => setValues({ ...values, [f.key]: x })}
             />
           ))}
+          {form.fields.some((f) => f.secret) && (
+            <T size={13} muted>
+              {kept}
+            </T>
+          )}
         </>
       )}
       <Row>
@@ -428,7 +486,7 @@ function StepView(props: { step: ConnectAccountResponse; label: string }) {
 }
 
 /** Telegram sends a code to your other devices. The second password is optional there. */
-function TelegramForm(props: { onClose: () => void }) {
+function TelegramForm(props: Login) {
   const [apiId, setApiId] = useState("");
   const [apiHash, setApiHash] = useState("");
   const [phone, setPhone] = useState("");
@@ -439,6 +497,7 @@ function TelegramForm(props: { onClose: () => void }) {
   const connect = () =>
     void run(async () => {
       const { next } = await api.connectAccount({
+        accountName: props.accountName,
         login: {
           case: "telegram",
           value: {
@@ -450,7 +509,7 @@ function TelegramForm(props: { onClose: () => void }) {
           },
         },
       });
-      if (next === LoginStep.UNSPECIFIED) props.onClose();
+      if (next === LoginStep.UNSPECIFIED) props.onDone();
       else setStep(next);
     });
   const ready =

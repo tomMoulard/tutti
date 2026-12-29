@@ -251,3 +251,16 @@ export async function openMerged(page: Page, name: string) {
   await button(page, "Chats").click();
   await page.getByRole("button", { name: new RegExp(`^${name}, .* and `) }).click();
 }
+
+/** Opens the page of one network. */
+export async function openNetwork(page: Page, label: string) {
+  await openSettings(page, "Networks");
+  await page.getByRole("button", { name: new RegExp(`^${label}\\. `) }).click();
+}
+
+/** Disconnects an account on the page of its network. */
+export async function disconnect(page: Page, name: string) {
+  await button(page, `Options for ${name}`).click();
+  await button(page, "Disconnect").click();
+  await expect(button(page, `Options for ${name}`)).toHaveCount(0);
+}

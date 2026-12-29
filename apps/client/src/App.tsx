@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { StatusBar } from "expo-status-bar";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, useColorScheme, useWindowDimensions, View } from "react-native";
-import { Accounts } from "./Accounts";
+import { FirstAccounts } from "./Accounts";
 import { ActivityPage } from "./Activity";
 import { AnalysisPage } from "./Analyze";
 import { AppLock, useCover } from "./AppLock";
@@ -128,11 +128,11 @@ function FirstNetwork(props: { connected: boolean; onDone: () => void }) {
           <T muted>
             {props.connected
               ? "Tutti reads your messages now. You can connect more networks at any time in the settings."
-              : "Tutti puts each person in one chat, on all the networks that you connect."}
+              : "Tutti then shows one chat for each person, with the messages from every network you connect. An icon beside each message shows where it came from."}
           </T>
         </View>
         {props.connected && <Button kind="solid" label="Open your chats" onPress={props.onDone} />}
-        <Accounts bare />
+        <FirstAccounts />
       </View>
     </ScrollView>
   );

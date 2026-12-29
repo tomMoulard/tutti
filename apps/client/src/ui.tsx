@@ -2,6 +2,7 @@ import {
   Children,
   type ComponentRef,
   createElement,
+  isValidElement,
   type ReactNode,
   type Ref,
   useEffect,
@@ -527,7 +528,10 @@ export function Card(props: { children: ReactNode; padded?: boolean; style?: Vie
   return (
     <View style={[box, props.style]}>
       {Children.toArray(props.children).map((child, i) => (
-        <View key={i} style={{ borderTopWidth: i > 0 ? 1 : 0, borderColor: t.line }}>
+        <View
+          key={isValidElement(child) ? child.key : i}
+          style={{ borderTopWidth: i > 0 ? 1 : 0, borderColor: t.line }}
+        >
           {child}
         </View>
       ))}
@@ -543,6 +547,8 @@ export function ListRow(props: {
   icon?: I.Icon;
   right?: ReactNode;
   selected?: boolean;
+  /** The subtitle tells a problem. */
+  danger?: boolean;
   /** Shows an arrow, because the row opens something. */
   opens?: boolean;
   onPress?: () => void;
@@ -558,7 +564,7 @@ export function ListRow(props: {
           {props.title}
         </T>
         {props.subtitle && (
-          <T size={14} muted lines={2}>
+          <T size={14} muted danger={props.danger} lines={2}>
             {props.subtitle}
           </T>
         )}

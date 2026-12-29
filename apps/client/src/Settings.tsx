@@ -2,7 +2,6 @@ import { create, equals, fromJsonString, toJsonString } from "@bufbuild/protobuf
 import { useContext, useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { Account } from "./Account";
-import { Accounts } from "./Accounts";
 import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
 import { api, inOrder, useAction } from "./api";
@@ -51,12 +50,13 @@ import {
 } from "./icons";
 import { LookPage, Sample } from "./LookPage";
 import { Models } from "./Models";
+import { NetworksPage, needsYou, useAccounts } from "./NetworksPage";
 import { NotifyPage, PauseButton } from "./NotifyPage";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
 import { chatKey, PrefsContext } from "./prefs";
-import { NetworkTable } from "./Rules";
+import { clearRules, hasRules, NetworkTable } from "./Rules";
 import { useTheme } from "./theme";
 import {
   Button,
@@ -105,9 +105,9 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "networks",
     title: "Networks",
-    text: "The accounts that you connect",
+    text: "Connect, order and tune each network",
     words:
-      "login account email whatsapp signal sms imessage slack telegram teams linkedin instagram disconnect",
+      "login account order signature import history older composer receipts typing name email whatsapp signal sms imessage slack telegram teams linkedin instagram disconnect",
     icon: Chats,
   },
   {
@@ -203,7 +203,15 @@ export function SettingsMenu(props: {
   const t = useTheme();
   const s = useContext(PrefsContext);
   const changes = Object.values(defaults).reduce((n, start) => n + changedOf(s, start).length, 0);
-  const textOf = (p: { id: Tab; text: string }) => (p.id === "keys" ? `${props.commands} commands` : p.text);
+  const { networks } = useAccounts();
+  const connected = networks.filter((n) => n.accounts.length > 0);
+  const broken = connected.filter(needsYou).length;
+  const textOf = (p: { id: Tab; text: string }) => {
+    if (p.id === "keys") return `${props.commands} commands`;
+    if (p.id !== "networks" || connected.length === 0) return p.text;
+    const count = `${connected.length} ${connected.length === 1 ? "network" : "networks"}`;
+    return broken > 0 ? `${count}, ${broken} ${broken === 1 ? "needs" : "need"} you` : count;
+  };
   const [search, setSearch] = useState("");
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const found = pages.filter((p) => {
@@ -305,6 +313,7 @@ export function SettingsMenu(props: {
 
 /** The options of a page that "Reset this page" sets to their default. */
 const defaults: Partial<Record<Tab, Change>> = {
+  networks: { networkOrder: [] },
   look: {
     theme: Theme.UNSPECIFIED,
     textSize: TextSize.UNSPECIFIED,
@@ -451,13 +460,30 @@ export function SettingsPage(props: {
         await api.updateSettings({ settings: { ...now, ...values } });
       }),
     );
+  if (tab === "networks")
+    return (
+      <NetworksPage
+        settings={s}
+        set={set}
+        known={props.networks}
+        title={info.title}
+        text={info.text}
+        error={error}
+        onBack={props.onBack}
+      />
+    );
   const start = defaults[tab];
+  const changed = start && (tab === "rules" ? hasRules(s) : isChanged(s, start));
   return (
     <View style={{ flex: 1 }}>
       <Header title={info.title} subtitle={info.text} onBack={props.onBack}>
         {tab === "notifications" && <PauseButton settings={s} set={set} />}
-        {start && isChanged(s, start) && (
-          <Button kind="quiet" label="Reset this page" onPress={() => set(start)} />
+        {changed && (
+          <Button
+            kind="quiet"
+            label="Reset this page"
+            onPress={() => set(tab === "rules" ? clearRules : start)}
+          />
         )}
       </Header>
       {/* The key puts each page at its top. */}
@@ -502,7 +528,6 @@ export function SettingsPage(props: {
         ) : (
           <Column>
             <ErrorText text={error} />
-            {tab === "networks" && <Accounts />}
             {tab === "look" && (
               <LookPage settings={s} set={set} freeTranslation={props.current.localTranslation} />
             )}

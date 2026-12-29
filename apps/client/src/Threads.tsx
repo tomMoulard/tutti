@@ -132,6 +132,7 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[];
         detail: `To ${thread.title}`,
         from: accountName(network, root.accountId),
         files: network?.canSendFiles,
+        signature: network?.signature,
         mail: team?.mail && team,
         names: choicesOf(team, props.networks),
       };

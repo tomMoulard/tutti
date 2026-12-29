@@ -1156,8 +1156,8 @@ test.describe("with real accounts", () => {
 
   test("Telegram asks for a code and for the second password", async ({ page }) => {
     const opened = await stopLinks(page);
-    const account = page.getByRole("region", { name: "Telegram account" });
-    await account.getByRole("button", { name: "Connect Telegram" }).click();
+    const account = page.getByRole("dialog", { name: "Add a Telegram account" });
+    await button(page, "Connect Telegram").click();
     await button(page, "Open my.telegram.org").click();
     await answer(page, [
       { error: "offline" },
@@ -1175,21 +1175,25 @@ test.describe("with real accounts", () => {
     await button(page, "Continue").click();
     await page.getByLabel("Telegram password").fill("secret");
     await button(page, "Continue").click();
-    await expect(account.getByRole("button", { name: "Connect Telegram" })).toBeVisible();
+    // The browser answered, so the hub has no account and this waits.
+    await expect(account).toContainText("Connecting to Telegram");
+    await expect(account).toContainText("Old messages come next. You can close this window.");
+    await account.getByRole("button", { name: "Close" }).click();
+    await expect(button(page, "Connect Telegram")).toBeVisible();
     expect(await opened()).toEqual(["https://my.telegram.org/apps"]);
   });
 
   test("a network shows its own form, and a page with a code", async ({ page }) => {
     const opened = await stopLinks(page);
-    const slack = page.getByRole("region", { name: "Slack account" });
-    await slack.getByRole("button", { name: "Connect Slack" }).click();
+    const slack = page.getByRole("dialog", { name: "Add a Slack workspace" });
+    await button(page, "Connect Slack").click();
     const fields = slack.getByRole("textbox");
     await expect(fields.first()).toBeVisible();
     for (const one of await slack.locator("input").all()) await one.fill("x");
-    await slack.getByRole("button").first().click();
+    await slack.getByRole("button", { name: /^Open/ }).first().click();
     await slack.getByRole("button", { name: "Cancel" }).click();
-    const teams = page.getByRole("region", { name: "Teams account" });
-    await teams.getByRole("button", { name: /^Connect / }).click();
+    const teams = page.getByRole("dialog", { name: "Add a Teams account" });
+    await button(page, "Connect Teams").click();
     for (const one of await teams.locator("input").all()) await one.fill("x");
     await answer(page, [
       { next: "LOGIN_STEP_OPEN", text: "ABCD-1234", url: "https://login.example.com/device" },
@@ -1205,12 +1209,11 @@ test.describe("with real accounts", () => {
 
   test("an email account has help for its app password", async ({ page }) => {
     const opened = await stopLinks(page);
-    const account = page.getByRole("region", { name: "Email account" });
-    await account.getByRole("button", { name: "Connect Email" }).click();
-    await page.getByLabel("Email address").fill("someone@gmail.com");
+    await button(page, "Connect Email").click();
+    await page.getByLabel("Email address", { exact: true }).fill("someone@gmail.com");
     await button(page, "Create a Google app password").click();
     expect(await opened()).toEqual(["https://myaccount.google.com/apppasswords"]);
     await button(page, "Cancel").click();
-    await expect(page.getByLabel("Email address")).toHaveCount(0);
+    await expect(page.getByLabel("Email address", { exact: true })).toHaveCount(0);
   });
 });

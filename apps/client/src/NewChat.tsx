@@ -6,7 +6,7 @@ import { region } from "./device";
 import { ChangeKind, type Contact, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
 import { usePrefs } from "./prefs";
-import { accountName, targetId } from "./targets";
+import { accountName, offered, targetId } from "./targets";
 import {
   Avatar,
   Button,
@@ -54,9 +54,9 @@ function WriteWith(props: {
   const { address } = props;
   const { run, error, busy } = useAction();
   const mail = isEmail(address);
-  const rows = props.networks
-    .filter((n) => (mail ? n.id === "email" : n.canFindNumbers))
-    .flatMap((n) => n.accounts.map((a) => ({ network: n, accountId: a.id, from: accountName(n, a.id) })));
+  const rows = offered(props.networks.filter((n) => (mail ? n.id === "email" : n.canFindNumbers))).flatMap(
+    (n) => n.accounts.map((a) => ({ network: n, accountId: a.id, from: accountName(n, a.id) })),
+  );
   const start = (network: Network, accountId: string) =>
     void run(async () => {
       const to = mail ? { email: address } : { phone: address, region: region() };

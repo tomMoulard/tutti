@@ -64,6 +64,8 @@ export type Target = {
   from?: string;
   /** The number of people who get a copy. */
   people?: number;
+  /** The text that Tutti adds below each message. */
+  signature?: string;
   /** True when the network carries files. */
   files?: boolean;
   /** True when the user never wrote to this person there. */
@@ -703,6 +705,13 @@ export function Composer(props: {
             display: voice && (records || how === "voice") ? "none" : "flex",
           }}
         />
+        {target?.signature && text !== "" && (
+          <View role="note" aria-label="Your signature">
+            <T size={14} muted lines={3} style={{ paddingHorizontal: 12 }}>
+              {target.signature}
+            </T>
+          </View>
+        )}
         {props.thread?.alsoIn && (
           <Pressable
             role="checkbox"

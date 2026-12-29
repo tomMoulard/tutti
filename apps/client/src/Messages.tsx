@@ -138,6 +138,8 @@ export function MessageList(
     scheduled: Message[];
     hasMore: boolean;
     onMore: () => void;
+    /** The messages that only the networks have. */
+    older: { has: boolean; busy: boolean; load: () => void };
     /** Shows this message in place of the last one. A new object shows it again. */
     jump?: { id: string };
     /** Gets the last message that the user saw. */
@@ -245,9 +247,13 @@ export function MessageList(
         }}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: phone ? 16 : 28 }}
       >
-        {props.hasMore && (
+        {(props.hasMore || props.older.has) && (
           <View style={{ alignItems: "center", paddingBottom: 12 }}>
-            <Button label="Show older messages" onPress={props.onMore} />
+            <Button
+              label={props.older.busy ? "Loading" : "Show older messages"}
+              disabled={props.older.busy}
+              onPress={props.hasMore ? props.onMore : props.older.load}
+            />
           </View>
         )}
         <Album messages={[...messages, ...held]}>

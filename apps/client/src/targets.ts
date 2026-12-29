@@ -4,7 +4,8 @@ import type { Message, Network } from "./gen/tutti/v1/tutti_pb";
 /** The name of your own account, when you have many on one network. */
 export function accountName(n: Network | undefined, accountId: string): string {
   if (!n || n.accounts.length < 2) return "";
-  return n.accounts.find((a) => a.id === accountId)?.address || "your first account";
+  const a = n.accounts.find((x) => x.id === accountId);
+  return a?.name || a?.address || "your first account";
 }
 
 /** A target is a network, and also your account when you have many there. */
@@ -18,10 +19,27 @@ export function readTarget(id: string): { network: string; accountId: string } {
   return { network, accountId };
 }
 
+/**
+ * The networks that the composer shows. A hidden one stays when it is in keep,
+ * or when the person has no other one.
+ */
+export function offered(networks: Network[], keep: string[] = []): Network[] {
+  const visible = networks.filter((n) => !n.hideInComposer || keep.includes(n.id));
+  return visible.length > 0 ? visible : networks;
+}
+
 /** One target for each of your accounts on these networks. */
 export function targetsOf(networks: Network[], more: (n: Network) => Partial<Target>): Target[] {
   return networks.flatMap((n) => {
-    const one = { id: n.id, label: n.label, network: n.id, detail: "", files: n.canSendFiles, ...more(n) };
+    const one = {
+      id: n.id,
+      label: n.label,
+      network: n.id,
+      detail: "",
+      files: n.canSendFiles,
+      signature: n.signature,
+      ...more(n),
+    };
     if (n.accounts.length < 2) return [one];
     return n.accounts.map((a) => ({ ...one, id: targetId(n, a.id), from: accountName(n, a.id) }));
   });

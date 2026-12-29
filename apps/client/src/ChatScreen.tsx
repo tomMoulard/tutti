@@ -29,7 +29,7 @@ import { chatKey, toggleFlag, usePrefs } from "./prefs";
 import { useReadUpTo } from "./read";
 import { SelectionBar, useSelection } from "./Selection";
 import { ThreadPanel } from "./Threads";
-import { accountName, readTarget, targetId, targetOf, targetsOf } from "./targets";
+import { accountName, offered, readTarget, targetId, targetOf, targetsOf } from "./targets";
 import { useTheme } from "./theme";
 import { Button, Card, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, Sheet, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
@@ -139,6 +139,17 @@ async function startCall(personId: string, option: CallOption) {
 /** Enough messages to start at the first new one. */
 const firstLimit = (chat?: Chat) => Math.max(200, (chat?.unread ?? 0) + 50);
 
+/** Asks the networks for the messages from before the first one. */
+function useOlder(
+  has: boolean | undefined,
+  chat: { personId?: string; teamId?: string; networks?: string[] },
+  onDone: () => void,
+) {
+  const { run, error, busy } = useAction();
+  const load = () => void run(() => api.loadOlderMessages(chat)).then((ok) => ok && onDone());
+  return { has: has ?? false, busy, error, load };
+}
+
 /** Changes the font and the background for one chat. */
 export function PersonChat(props: ComponentProps<typeof PersonView>) {
   return (
@@ -170,6 +181,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     (hub) => hub.getPersonChat({ personId, networks, topicId, limit }),
   );
   const { run, error: callError } = useAction();
+  const more = () => setLimit(limit + 400);
+  const older = useOlder(data?.hasOlder, { personId, networks }, more);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const mine = props.networks.filter((n) => data?.person?.identities.some((i) => i.network === n.id));
   // The filter buttons stay on the screen while a filter loads.
@@ -313,7 +326,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           ))}
         </Filters>
       )}
-      <Problem text={error ?? callError} />
+      <Problem text={error || callError || older.error} />
       {data && (
         <PinnedBar
           messages={data.pinned}
@@ -333,7 +346,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             messages={data.messages}
             scheduled={data.scheduled}
             hasMore={data.hasMore}
-            onMore={() => setLimit(limit + 400)}
+            onMore={more}
+            older={older}
             networks={props.networks}
             topics={topics}
             onChat={props.onChat}
@@ -388,7 +402,12 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         draftKey={personId}
         to={name}
         targets={targetsOf(
-          props.networks.filter((n) => known.networks.some((k) => k.id === n.id) && answers(n.id)),
+          offered(
+            props.networks.filter((n) => known.networks.some((k) => k.id === n.id) && answers(n.id)),
+            [data?.defaultNetwork, put?.reply?.target, put?.undo?.target, put?.target].map(
+              (id) => readTarget(id ?? "").network,
+            ),
+          ),
           (n) => ({ detail: address(n.id), first: data?.newNetworks.includes(n.id) }),
         )}
         defaultTarget={
@@ -504,6 +523,8 @@ function TeamView(props: Common & { teamId: string }) {
   const [threadPut, setThreadPut] = useState<Put>();
   const { assistantOn } = usePrefs();
   const { run, error: flagError } = useAction();
+  const more = () => setLimit(limit + 400);
+  const older = useOlder(data?.hasOlder, { teamId }, more);
   const reading = useReadUpTo({ case: "teamId", value: teamId });
   const { selection, chosen, ...select } = useSelection(data?.messages);
   const markUnread = (m: Message) => {
@@ -545,6 +566,7 @@ function TeamView(props: Common & { teamId: string }) {
       detail: relay ? "Everyone, each on their own network" : `The group ${x.name}`,
       people: relay ? x.members.length : undefined,
       files: some(x.id, (n) => n.canSendFiles),
+      signature: props.networks.find((n) => n.id === network)?.signature,
       mail: x.mail && x,
       names: choicesOf(x, props.networks),
     };
@@ -603,7 +625,7 @@ function TeamView(props: Common & { teamId: string }) {
           ))}
         </Filters>
       )}
-      <Problem text={error ?? flagError} />
+      <Problem text={error || flagError || older.error} />
       {data && (
         <PinnedBar
           messages={data.pinned}
@@ -623,7 +645,8 @@ function TeamView(props: Common & { teamId: string }) {
             messages={data.messages}
             scheduled={data.scheduled}
             hasMore={data.hasMore}
-            onMore={() => setLimit(limit + 400)}
+            onMore={more}
+            older={older}
             networks={props.networks}
             placeOf={targets.length > 1 ? placeOf : undefined}
             mail={mail}

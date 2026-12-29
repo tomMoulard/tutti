@@ -1,11 +1,13 @@
 import {
   button,
   dialog,
+  disconnect,
   expect,
   expectTarget,
   type Json,
   messages,
   openMerged,
+  openNetwork,
   openSettings,
   sendWith,
   startMailServer,
@@ -535,7 +537,7 @@ test.describe("with a sign-in at Google", () => {
     context,
     mail,
   }, info) => {
-    const account = page.getByRole("region", { name: "Email account" });
+    const account = page.getByRole("region", { name: "Email", exact: true });
     await account.getByRole("button", { name: "Connect Email" }).click();
     await page.screenshot({ path: info.outputPath("google.png") });
     const signIn = async (link: string) => {
@@ -555,10 +557,11 @@ test.describe("with a sign-in at Google", () => {
     const known = await signIn("Allow");
     await expect(known.getByRole("heading")).toHaveText("Connected");
     await known.close();
-    await expect(account).toContainText(`Connected as ${mail?.address}`);
-    await account.getByRole("button", { name: "Disconnect Email" }).click();
-    // Without exact, this is also the button "Disconnect Email", which stays for a moment.
-    await account.getByRole("button", { name: "Connect Email", exact: true }).click();
+    await expect(account).toContainText("Connected");
+    await expect(dialog(page)).toHaveCount(0);
+    await openNetwork(page, "Email");
+    await disconnect(page, String(mail?.address));
+    await button(page, "Add an address").click();
 
     // Google opens the hub with the name of this computer. Without a session
     // there, as for an app that opens a browser, the page shows a code.
@@ -571,8 +574,8 @@ test.describe("with a sign-in at Google", () => {
     await expect(button(page, "Connect account")).toBeDisabled();
     await field.fill(String(await code.textContent()));
     await button(page, "Connect account").click();
-    await expect(account).toContainText(`Connected as ${mail?.address}`);
-    await button(page, "Open your chats").click();
+    await expect(page.getByRole("group", { name: mail?.address })).toBeVisible();
+    await button(page, "Chats").click();
     await page.getByRole("button", { name: /^Sam Rivera/ }).click();
     await page.getByLabel("Message", { exact: true }).fill("Yes, at noon");
     await button(page, "Send by Email").click();
@@ -587,9 +590,10 @@ test.describe("with real accounts", () => {
     const mail = await startMailServer();
     try {
       await expect(page.getByRole("heading", { name: "Connect your first network" })).toBeVisible();
-      const account = page.getByRole("region", { name: "Email account" });
+      const account = page.getByRole("region", { name: "Email", exact: true });
       await account.getByRole("button", { name: "Connect Email" }).click();
-      await page.getByLabel("Email address").fill(mail.address);
+      await page.getByLabel("Name in Tutti").fill("Home");
+      await page.getByLabel("Email address", { exact: true }).fill(mail.address);
       await page.getByLabel("App password").fill("wrong");
       await button(page, "Enter the servers").click();
       await page.getByLabel("IMAP server").fill(mail.imap);
@@ -598,7 +602,7 @@ test.describe("with real accounts", () => {
       await expect(page.getByRole("alert")).toContainText("app password");
       await page.getByLabel("App password").fill(mail.password);
       await button(page, "Connect account").click();
-      await expect(account).toContainText(`Connected as ${mail.address}`);
+      await expect(account).toContainText("Connected");
       await button(page, "Open your chats").click();
 
       await page.getByRole("button", { name: /^Sam Rivera/ }).click();
@@ -610,9 +614,10 @@ test.describe("with real accounts", () => {
       const mine = messages(page).getByRole("article").filter({ hasText: "Yes, at noon" });
       await expect(mine.filter({ hasNotText: "I got your mail." })).toHaveCount(1);
 
-      await openSettings(page, "Networks");
-      await account.getByRole("button", { name: "Disconnect Email" }).click();
-      await expect(account).toContainText("Not connected");
+      await openNetwork(page, "Email");
+      await expect(page.getByRole("group", { name: "Home" })).toContainText(mail.address);
+      await disconnect(page, "Home");
+      await expect(page.getByRole("button", { name: "Email. Not connected" })).toBeVisible();
       await button(page, "Chats").click();
       await page.getByRole("button", { name: /^Sam Rivera/ }).click();
       await expect(messages(page)).toContainText("I got your mail.");
@@ -625,7 +630,7 @@ test.describe("with real accounts", () => {
     const [first, second] = [await startMailServer(), await startMailServer("me@work.example")];
     try {
       const connect = async (mail: typeof first) => {
-        await page.getByLabel("Email address").fill(mail.address);
+        await page.getByLabel("Email address", { exact: true }).fill(mail.address);
         await page.getByLabel("App password").fill(mail.password);
         await button(page, "Enter the servers").click();
         await page.getByLabel("IMAP server").fill(mail.imap);
@@ -634,16 +639,14 @@ test.describe("with real accounts", () => {
       };
       await button(page, "Connect Email").click();
       await connect(first);
-      await button(page, "Add another Email account").click();
-      await expect(page.getByLabel("Email address")).toHaveValue("");
+      await expect(dialog(page)).toHaveCount(0);
+      await openNetwork(page, "Email");
+      await button(page, "Add another address").click();
+      await expect(page.getByLabel("Email address", { exact: true })).toHaveValue("");
       await connect(second);
-      const home = page.getByRole("region", { name: "Email account me@example.com" });
-      const work = page.getByRole("region", { name: "Email account me@work.example" });
-      await expect(home).toContainText("Connected as me@example.com");
-      await expect(work).toContainText("Connected as me@work.example");
-      await button(page, "Disconnect Email me@example.com").click();
-      await expect(page.getByRole("region", { name: "Email account" })).toHaveCount(1);
-      await expect(page.getByText("Connected as me@work.example")).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Email\. 2 addresses/ })).toBeVisible();
+      await disconnect(page, "me@example.com");
+      await expect(page.getByRole("group", { name: "me@work.example" })).toBeVisible();
     } finally {
       first.stop();
       second.stop();
@@ -651,8 +654,7 @@ test.describe("with real accounts", () => {
   });
 
   test("the Telegram form needs the three values before it asks for a code", async ({ page }) => {
-    const account = page.getByRole("region", { name: "Telegram account" });
-    await account.getByRole("button", { name: "Connect Telegram" }).click();
+    await button(page, "Connect Telegram").click();
     await expect(button(page, "Send the code")).toBeDisabled();
     await page.getByLabel("API ID").fill("12345");
     await page.getByLabel("API hash").fill("0123456789abcdef");
@@ -667,8 +669,8 @@ test.describe("with a network in a separate program", () => {
   test.use({ simulated: false, bridges: "bridges" });
 
   test("the user scans a QR code, gets a message, and answers", async ({ page }) => {
-    const account = page.getByRole("region", { name: "WhatsApp account" });
-    await account.getByRole("button", { name: "Connect WhatsApp" }).click();
+    const account = dialog(page);
+    await button(page, "Connect WhatsApp").click();
     await expect(account).toContainText("This connection is not official.");
     await button(page, "Show the QR code").click();
     const code = account.getByRole("img", { name: "QR code" });
@@ -676,23 +678,23 @@ test.describe("with a network in a separate program", () => {
     // The picture is a background here, so this compares what the user sees.
     const first = await code.screenshot();
     await expect.poll(async () => (await code.screenshot()).equals(first)).toBe(false);
-    await expect(account).toContainText("Connected as +33700000000");
+    await expect(account).toHaveCount(0);
     await button(page, "Open your chats").click();
     await page.getByRole("button", { name: /^Sam Rivera/ }).click();
     await expect(messages(page)).toContainText("Hello from the phone");
     await page.getByLabel("Message", { exact: true }).fill("Hello Tutti");
     await button(page, "Send by WhatsApp").click();
     await expect(messages(page)).toContainText("You wrote: Hello Tutti");
-    await openSettings(page, "Networks");
-    await account.getByRole("button", { name: "Disconnect WhatsApp" }).click();
-    await expect(account).toContainText("Not connected");
+    await openNetwork(page, "WhatsApp");
+    await disconnect(page, "+33700000000");
+    await expect(page.getByRole("button", { name: "WhatsApp. Not connected" })).toBeVisible();
   });
 });
 
 test("a simulated hub accepts no real account", async ({ page }) => {
   await openSettings(page, "Networks");
-  await expect(page.getByRole("region", { name: "Email account" })).toContainText("Simulated");
-  await expect(page.getByRole("button", { name: /^Connect/ })).toHaveCount(0);
+  await expect(page.getByText("These networks are simulated")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Add|Connect) / })).toHaveCount(0);
 });
 
 test("the contacts of the computer suggest a merge", async ({ page, hub }) => {

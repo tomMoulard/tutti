@@ -1,0 +1,627 @@
+import { type ComponentRef, type ReactNode, useEffect, useState } from "react";
+import { ActivityIndicator, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { AddAccount } from "./Accounts";
+import { api, useAction, useLive } from "./api";
+import { Contacts } from "./Contacts";
+import { idBelow, useGrab } from "./drag";
+import {
+  type Account,
+  AccountState,
+  ChangeKind,
+  type Network,
+  type NetworkRules,
+  type Settings,
+} from "./gen/tutti/v1/tutti_pb";
+import { Down, ErrorMark, More, Next, Pencil, Plus, Trash, Up } from "./icons";
+import { type Common, clearNetworkPage, hasNetworkPage, withRule } from "./Rules";
+import { useTheme } from "./theme";
+import { day, dayTime, time } from "./time";
+import {
+  Button,
+  Card,
+  Column,
+  ErrorText,
+  Field,
+  Header,
+  IconButton,
+  ListRow,
+  MenuRow,
+  Net,
+  OptionRow,
+  Page,
+  Popover,
+  Row,
+  Section,
+  Select,
+  Sheet,
+  SwitchRow,
+  T,
+  useAnchor,
+} from "./ui";
+
+/** What an account of a network is called. */
+const words: Record<string, [string, string]> = {
+  whatsapp: ["number", "numbers"],
+  sms: ["number", "numbers"],
+  signal: ["number", "numbers"],
+  email: ["address", "addresses"],
+  slack: ["workspace", "workspaces"],
+};
+const wordOf = (network: string) => words[network] ?? (["account", "accounts"] as const);
+
+type OneNetwork = { id: string; label: string; accounts: Account[] };
+
+/** The networks that this hub can connect, in the order of the user. */
+export function useAccounts() {
+  const { data, error } = useLive("accounts", [ChangeKind.ACCOUNT, ChangeKind.CHAT], (hub) =>
+    hub.listAccounts({}),
+  );
+  const all = (data?.accounts ?? []).filter((a) => a.state !== AccountState.UNAVAILABLE);
+  const networks = [...new Set(all.map((a) => a.network))].map((id): OneNetwork => {
+    const list = all.filter((a) => a.network === id);
+    return { id, label: list[0]?.label ?? id, accounts: list.filter((a) => a.id !== "") };
+  });
+  return { all, networks, google: data?.google ?? false, error };
+}
+
+const isBroken = (a: Account) => a.state === AccountState.FAILED;
+export const needsYou = (n: OneNetwork) => n.accounts.some(isBroken);
+/** The Messages app is on a Mac, and the user knows this one by its name. */
+const placeOf = (n: { network?: string; id?: string; label: string }) =>
+  (n.network ?? n.id) === "imessage" ? "your Mac" : n.label;
+
+type State = { text: string; danger?: boolean; busy?: boolean };
+
+export function stateOf(n: OneNetwork): State {
+  const { accounts } = n;
+  if (accounts.length === 0) return { text: "Not connected" };
+  if (accounts.some((a) => a.signedOut)) return { text: "Signed out", danger: true };
+  if (accounts.some(isBroken)) return { text: `No answer from ${placeOf(n)}`, danger: true };
+  if (accounts.some((a) => a.state === AccountState.CONNECTING)) return { text: "Connecting", busy: true };
+  const last = accounts
+    .flatMap((a) => a.lastSync ?? [])
+    .toSorted((a, b) => Number(b.seconds - a.seconds))
+    .at(0);
+  const start = accounts.length > 1 ? `${accounts.length} ${wordOf(n.id)[1]}` : "Connected";
+  return { text: last ? `${start}. Last sync ${dayTime(last)}` : start };
+}
+
+/** The name of an account for the user. A simulated one has no address. */
+const nameOf = (a: Account) => a.name || a.address || "First account";
+
+export function NetworksPage(
+  props: Common & { known: Network[]; title: string; text: string; error?: string; onBack?: () => void },
+) {
+  const { settings: s, set } = props;
+  const { width } = useWindowDimensions();
+  const both = width >= 1100;
+  const accounts = useAccounts();
+  const { all, networks, error } = accounts;
+  const [open, setOpen] = useState<string>();
+  const [add, setAdd] = useState<{ network?: string; account?: Account }>();
+  const now = networks.find((n) => n.id === open) ?? (both ? networks[0] : undefined);
+  const simulated = all.some((a) => a.simulated);
+  const problem = <ErrorText text={error || props.error} />;
+  const detail = now && (
+    <OnePage
+      key={now.id}
+      network={now}
+      known={props.known.find((n) => n.id === now.id)}
+      settings={s}
+      set={set}
+      order={networks.map((n) => n.id)}
+      onAdd={(account) => setAdd({ network: now.id, account })}
+    />
+  );
+  const sheet = add && <AddAccount accounts={accounts} {...add} onClose={() => setAdd(undefined)} />;
+  if (now && !both) {
+    return (
+      <View style={{ flex: 1 }}>
+        <Header title={now.label} subtitle={stateOf(now).text} onBack={() => setOpen(undefined)} />
+        <Page key={now.id} max={720}>
+          <Column>
+            {problem}
+            {detail}
+          </Column>
+        </Page>
+        {sheet}
+      </View>
+    );
+  }
+  return (
+    <View style={{ flex: 1 }}>
+      <Header title={props.title} subtitle={props.text} onBack={props.onBack}>
+        {(s.networkOrder.length > 0 || hasNetworkPage(s)) && (
+          <Button kind="quiet" label="Reset this page" onPress={() => set(clearNetworkPage)} />
+        )}
+      </Header>
+      <Page max={both ? 1120 : 720}>
+        <Column>
+          <Section
+            title="Your networks"
+            note="Each can have more than one account. Drag to change the order in the composer."
+          >
+            {problem}
+            <NetworkList
+              networks={networks}
+              settings={s}
+              selected={both ? now?.id : undefined}
+              onOpen={setOpen}
+              onOrder={(networkOrder) => set({ networkOrder })}
+            />
+            {simulated ? (
+              <T size={14} muted>
+                These networks are simulated, so you cannot connect a real account here. Start Tutti with
+                "make run" to use your real accounts.
+              </T>
+            ) : (
+              <Row>
+                <Button label="Add an account" icon={Plus} onPress={() => setAdd({})} />
+              </Row>
+            )}
+          </Section>
+          {!simulated && all.some((a) => a.state === AccountState.CONNECTED) && <Contacts onlyQuestion />}
+        </Column>
+        {both && detail && (
+          <Column>
+            <T bold size={20} heading>
+              {now?.label}
+            </T>
+            {detail}
+          </Column>
+        )}
+      </Page>
+      {sheet}
+    </View>
+  );
+}
+
+function NetworkList(props: {
+  networks: OneNetwork[];
+  settings: Settings;
+  selected?: string;
+  onOpen: (network: string) => void;
+  onOrder: (ids: string[]) => void;
+}) {
+  // The order during a move, and until the hub has it.
+  const [moved, setMoved] = useState<{ id: string; order: string[] }>();
+  const [lifted, setLifted] = useState(false);
+  const saved = props.networks.map((n) => n.id);
+  const key = saved.join();
+  useEffect(() => setMoved(undefined), [key]);
+  const order = moved?.order ?? saved;
+  const networks = order.flatMap((id) => props.networks.find((n) => n.id === id) ?? []);
+  return (
+    <Card>
+      {networks.map((n) => (
+        <NetworkRow
+          key={n.id}
+          network={n}
+          selected={props.selected === n.id}
+          lifted={lifted && moved?.id === n.id}
+          onOpen={() => props.onOpen(n.id)}
+          onStart={() => {
+            setLifted(true);
+            setMoved({ id: n.id, order });
+          }}
+          onOver={(other) => {
+            const next = order.filter((id) => id !== n.id);
+            next.splice(order.indexOf(other), 0, n.id);
+            setMoved({ id: n.id, order: next });
+          }}
+          onEnd={(done) => {
+            setLifted(false);
+            if (done && order.join() !== key) props.onOrder(order);
+            else setMoved(undefined);
+          }}
+        />
+      ))}
+    </Card>
+  );
+}
+
+const rowId = "network-";
+// Without this, a finger on the icon scrolls the page.
+const grip = { touchAction: "none" } as unknown as ViewStyle;
+
+function NetworkRow(props: {
+  network: OneNetwork;
+  selected: boolean;
+  lifted: boolean;
+  onOpen: () => void;
+  onStart: () => void;
+  onOver: (network: string) => void;
+  onEnd: (done: boolean) => void;
+}) {
+  const t = useTheme();
+  const { id, label } = props.network;
+  const state = stateOf(props.network);
+  const grab = {
+    onStart: props.onStart,
+    onMove: (at: { x: number; y: number }) => {
+      const over = idBelow(at, rowId);
+      if (over && over !== id) props.onOver(over);
+    },
+    onEnd: (at?: { x: number; y: number }) => props.onEnd(at !== undefined),
+  };
+  // The mouse takes the complete row. A finger takes the icon.
+  const row = useGrab<ComponentRef<typeof View>>({ ...grab, row: true });
+  const icon = useGrab<ComponentRef<typeof View>>(grab);
+  return (
+    <View id={`${rowId}${id}`} ref={row} style={{ backgroundColor: props.lifted ? t.selected : undefined }}>
+      <StateRow
+        left={
+          <View ref={icon} style={grip}>
+            <Net network={id} />
+          </View>
+        }
+        title={label}
+        state={state}
+        selected={props.selected}
+        onPress={props.onOpen}
+      />
+    </View>
+  );
+}
+
+function StateRow(props: {
+  left: ReactNode;
+  title: string;
+  state: State;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const { state } = props;
+  return (
+    <ListRow
+      left={props.left}
+      title={props.title}
+      hint={`${props.title}. ${state.text}`}
+      subtitle={state.text}
+      danger={state.danger}
+      selected={props.selected}
+      right={state.busy ? <ActivityIndicator size="small" color={t.ink} /> : <Next color={t.ink} />}
+      onPress={props.onPress}
+    />
+  );
+}
+
+const periods = [
+  { label: "1 month", value: 0 },
+  { label: "3 months", value: 90 },
+  { label: "1 year", value: 365 },
+  { label: "5 years", value: 5 * 365 },
+];
+
+/** One network: its problems, its accounts, and its options. */
+function OnePage(
+  props: Common & {
+    network: OneNetwork;
+    known?: Network;
+    /** The IDs of all the networks. */
+    order: string[];
+    onAdd: (account?: Account) => void;
+  },
+) {
+  const { settings: s, network: n, known } = props;
+  const { accounts, id } = n;
+  const [one, more] = wordOf(id);
+  const many = accounts.length > 1;
+  const rule = s.networkRules[id];
+  const change = (c: Partial<NetworkRules>) => props.set((now) => withRule(now, id, c));
+  const [signs, setSigns] = useState(false);
+  const place = props.order.indexOf(id);
+  const move = (by: number) => {
+    const networkOrder = props.order.filter((x) => x !== id);
+    networkOrder.splice(place + by, 0, id);
+    props.set({ networkOrder });
+  };
+  const signature = rule?.signature.trim() ?? "";
+  const simulated = accounts.some((a) => a.simulated);
+  return (
+    <View role="region" aria-label={n.label} style={{ gap: 28 }}>
+      {accounts.filter(isBroken).map((a) => (
+        <Broken key={a.id} account={a} many={many} onLogin={() => props.onAdd(a)} />
+      ))}
+      <Section
+        title={`Your ${more}`}
+        note={many ? "A reply goes from the one that got the message." : undefined}
+      >
+        {/* A card needs a child for the line between its rows. */}
+        {(accounts.length > 0 || !simulated) && (
+          <Card>
+            {accounts.map((a) => (
+              <OneAccount key={a.id} account={a} many={many} />
+            ))}
+            {!simulated && !(accounts.length > 0 && accounts[0]?.single) && (
+              <PlusRow
+                label={
+                  accounts.length > 0
+                    ? `Add another ${one}`
+                    : `Add ${one === "account" || one === "address" ? "an" : "a"} ${one}`
+                }
+                onPress={() => props.onAdd()}
+              />
+            )}
+          </Card>
+        )}
+      </Section>
+      {accounts.length > 0 && (
+        <Section
+          title="Settings"
+          note={many ? `The same for all your ${more}` : "What Tutti does with this network"}
+        >
+          <Card>
+            <SwitchRow
+              title="Show in the composer"
+              on={!rule?.hideInComposer}
+              onChange={(on) => change({ hideInComposer: !on })}
+            />
+            {/* The same as a drag in the list, for the keyboard. */}
+            <OptionRow title="Place in the list">
+              <IconButton
+                label={`Move ${n.label} up`}
+                icon={Up}
+                disabled={place === 0}
+                onPress={() => move(-1)}
+              />
+              <IconButton
+                label={`Move ${n.label} down`}
+                icon={Down}
+                disabled={place === props.order.length - 1}
+                onPress={() => move(1)}
+              />
+            </OptionRow>
+            {accounts.some((a) => a.canImport) && (
+              <OptionRow title="Import older messages">
+                <Select
+                  label="Import older messages"
+                  value={rule?.importDays ?? 0}
+                  options={periods}
+                  onChange={(importDays) => change({ importDays })}
+                />
+              </OptionRow>
+            )}
+            {known?.hasReceipts && (
+              <SwitchRow
+                title="Tell people you read their message"
+                on={rule?.readReceipts ?? s.readReceipts}
+                onChange={(readReceipts) => change({ readReceipts })}
+              />
+            )}
+            {known?.hasTyping && (
+              <SwitchRow
+                title="Show when you are typing"
+                on={rule?.typingSignal ?? s.typingSignal}
+                onChange={(typingSignal) => change({ typingSignal })}
+              />
+            )}
+            <OptionRow title="If sending fails">
+              <T size={14} muted>
+                Keep it here and ask me
+              </T>
+            </OptionRow>
+            <OptionRow title="Signature">
+              <Button
+                kind="light"
+                label={signature.split("\n")[0]?.slice(0, 24) || "None"}
+                hint={`Signature: ${signature || "None"}`}
+                onPress={() => setSigns(true)}
+              />
+            </OptionRow>
+          </Card>
+        </Section>
+      )}
+      {signs && (
+        <Signature
+          label={n.label}
+          value={signature}
+          onSave={(text) => {
+            change({ signature: text });
+            setSigns(false);
+          }}
+          onClose={() => setSigns(false)}
+        />
+      )}
+    </View>
+  );
+}
+
+function PlusRow(props: { label: string; onPress: () => void }) {
+  return <ListRow icon={Plus} title={props.label} onPress={props.onPress} />;
+}
+
+function OneAccount(props: { account: Account; many: boolean }) {
+  const t = useTheme();
+  const { account: a, many } = props;
+  const menu = useAnchor();
+  const [renames, setRenames] = useState(false);
+  const { run, error, busy } = useAction();
+  const act = (f: () => void) => () => {
+    menu.close();
+    f();
+  };
+  const name = nameOf(a);
+  return (
+    <View role="group" aria-label={name} style={{ paddingHorizontal: 16, paddingVertical: 8, gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T weight="medium" lines={1}>
+            {name}
+          </T>
+          {a.name !== "" && a.address !== "" && (
+            <T size={14} muted lines={1}>
+              {a.address}
+            </T>
+          )}
+        </View>
+        {many && a.newChats && (
+          <T size={14} muted>
+            New chats
+          </T>
+        )}
+        <View ref={menu.ref}>
+          <IconButton label={`Options for ${name}`} icon={More} disabled={busy} onPress={menu.open} />
+        </View>
+      </View>
+      <ErrorText text={error} />
+      {menu.anchor && (
+        <Popover anchor={menu.anchor} label={`Options for ${name}`} width={240} onClose={menu.close}>
+          <MenuRow
+            label="Name in Tutti"
+            left={<Pencil color={t.ink} />}
+            onPress={act(() => setRenames(true))}
+          />
+          {many && !a.newChats && (
+            <MenuRow
+              label="Start new chats here"
+              left={<Plus color={t.ink} />}
+              onPress={act(() => void run(() => api.updateAccount({ accountId: a.id, newChats: true })))}
+            />
+          )}
+          {!a.simulated && (
+            <MenuRow
+              label="Disconnect"
+              detail="Your messages stay in Tutti"
+              left={<Trash color={t.danger} />}
+              onPress={act(
+                () => void run(() => api.disconnectAccount({ network: a.network, accountId: a.id })),
+              )}
+            />
+          )}
+        </Popover>
+      )}
+      {renames && <Rename account={a} onClose={() => setRenames(false)} />}
+    </View>
+  );
+}
+
+function Rename(props: { account: Account; onClose: () => void }) {
+  const { account: a, onClose } = props;
+  const [name, setName] = useState(a.name);
+  const { run, error, busy } = useAction();
+  const save = () =>
+    void run(() => api.updateAccount({ accountId: a.id, name })).then((ok) => ok && onClose());
+  return (
+    <Sheet title={nameOf(a)} onClose={onClose}>
+      <NameField network={a.network} value={name} onChange={setName} onSubmit={save} />
+      <ErrorText text={error} />
+      <Row end>
+        <Button kind="solid" label="Save" disabled={busy} onPress={save} />
+      </Row>
+    </Sheet>
+  );
+}
+
+const examples: Record<string, string> = { slack: "Side project", teams: "Client", imessage: "Personal" };
+
+export function NameField(props: {
+  network: string;
+  value: string;
+  onChange: (name: string) => void;
+  onSubmit?: () => void;
+}) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Field
+        label="Name in Tutti"
+        placeholder={examples[props.network] ?? "Work"}
+        maxLength={60}
+        value={props.value}
+        onChangeText={props.onChange}
+        onSubmitEditing={props.onSubmit}
+      />
+      <T size={13} muted>
+        The composer shows this name when a network has more than one account.
+      </T>
+    </View>
+  );
+}
+
+function Signature(props: {
+  label: string;
+  value: string;
+  onSave: (text: string) => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState(props.value);
+  return (
+    <Sheet title="Signature" onClose={props.onClose}>
+      <Field
+        label={`Signature for ${props.label}`}
+        hideLabel
+        multiline
+        maxLength={250}
+        autoFocus
+        value={text}
+        onChangeText={setText}
+        style={{ minHeight: 96, textAlignVertical: "top" }}
+      />
+      <T size={14} muted>
+        Tutti adds this text below each message that you write on {props.label}.
+      </T>
+      <Row end>
+        {props.value !== "" && <Button kind="quiet" label="Remove" onPress={() => props.onSave("")} />}
+        <Button kind="solid" label="Save" onPress={() => props.onSave(text.trim())} />
+      </Row>
+    </Sheet>
+  );
+}
+
+/** "today at 08:10", or "12 Dec, 08:10". */
+const lastAnswer = (a: Account) =>
+  day(a.lastSync) === "Today" ? `today at ${time(a.lastSync)}` : dayTime(a.lastSync);
+
+/** An account that does not work now, and what the user can do. */
+function Broken(props: { account: Account; many: boolean; onLogin: () => void }) {
+  const t = useTheme();
+  const { account: a, many } = props;
+  const { run, error, busy } = useAction();
+  const mac = a.network === "imessage";
+  const title = a.signedOut ? `${a.label} signed you out` : `Tutti cannot reach ${placeOf(a)}`;
+  const text = a.signedOut
+    ? `New messages wait on ${a.label} until you sign in.`
+    : `${a.lastSync ? `Last answer ${lastAnswer(a)}. ` : ""}Your messages wait on ${mac ? "the Mac" : a.label}.`;
+  return (
+    <View role="region" aria-label={title} style={{ gap: 14, alignItems: "flex-start" }}>
+      <View
+        style={{
+          width: "100%",
+          flexDirection: "row",
+          gap: 14,
+          padding: 16,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: t.danger,
+          backgroundColor: t.surface,
+        }}
+      >
+        <ErrorMark color={t.danger} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T weight="medium">{title}</T>
+          {many && <T size={14}>{nameOf(a)}</T>}
+          <T size={14} muted>
+            {text}
+          </T>
+          {a.error !== "" && (
+            <T size={13} muted>
+              {a.error}
+            </T>
+          )}
+        </View>
+      </View>
+      {a.signedOut && !a.simulated ? (
+        <Button kind="solid" label="Sign in again" onPress={props.onLogin} />
+      ) : (
+        <Button
+          kind="solid"
+          label="Try again"
+          disabled={busy}
+          onPress={() => void run(() => api.retryAccount({ accountId: a.id }))}
+        />
+      )}
+      <ErrorText text={error} />
+    </View>
+  );
+}

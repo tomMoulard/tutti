@@ -1,0 +1,302 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+  button,
+  dialog,
+  expect,
+  expectTarget,
+  type Hub,
+  messages,
+  openMerged,
+  openNetwork,
+  openSettings,
+  startMailServer,
+  test,
+} from "./hub.ts";
+
+const rows = (page: Page) => page.locator('[id^="network-"]');
+const order = (page: Page) =>
+  rows(page).evaluateAll((all) => all.map((x) => x.id.replace("network-", "")).slice(0, 3));
+const saved = (page: Page) => page.waitForResponse((r) => r.url().endsWith("/UpdateSettings") && r.ok());
+const menu = async (page: Page, account: string, action: string) => {
+  await button(page, `Options for ${account}`).click();
+  await button(page, action).click();
+};
+const write = async (page: Page, network: string, body: string) => {
+  await page.getByLabel("Message", { exact: true }).fill(body);
+  await button(page, `Send by ${network}`).click();
+};
+const signature = async (page: Page, text: string) => {
+  await page.getByRole("button", { name: /^Signature: / }).click();
+  await dialog(page).getByRole("textbox").fill(text);
+  await button(page, "Save").click();
+  await expect(dialog(page)).toHaveCount(0);
+};
+
+test("the list shows each network, and what needs the user", async ({ page, hub }, info) => {
+  await hub.call("AddAccount", { network: "slack", address: "me@atelier.example" });
+  await openSettings(page, "Networks");
+  await expect(button(page, /^WhatsApp\. Connected\. Last sync \d/)).toBeVisible();
+  await expect(button(page, /^Slack\. 2 workspaces\. Last sync \d/)).toBeVisible();
+  await expect(button(page, "Networks")).toContainText("10 networks");
+
+  await hub.call("SetBehavior", { network: "linkedin", linkError: "a new phone", signedOut: true });
+  await hub.call("SetBehavior", { network: "imessage", linkError: "no route" });
+  await hub.call("SetBehavior", { network: "slack", linkError: "a timeout" });
+  await expect(button(page, "Slack. No answer from Slack")).toBeVisible();
+  await expect(button(page, "Networks")).toContainText("10 networks, 3 need you");
+  await button(page, "LinkedIn. Signed out").click();
+  await expect(button(page, "LinkedIn. Signed out")).toHaveAttribute("aria-pressed", "true");
+  const out = page.getByRole("region", { name: "LinkedIn signed you out" });
+  await expect(out).toContainText("New messages wait on LinkedIn until you sign in.");
+  await expect(out).toContainText("a new phone");
+  await page.screenshot({ path: info.outputPath("signed-out.png") });
+  await button(page, "Slack. No answer from Slack").click();
+  await expect(page.getByRole("region", { name: "Tutti cannot reach Slack" })).toContainText("First account");
+
+  await button(page, "Apple Messages. No answer from your Mac").click();
+  const mac = page.getByRole("region", { name: "Tutti cannot reach your Mac" });
+  await expect(mac).toContainText(/Last answer today at .*\. Your messages wait on the Mac\./);
+  await page.screenshot({ path: info.outputPath("no-answer.png") });
+  await hub.call("SetBehavior", { network: "imessage" });
+  await mac.getByRole("button", { name: "Try again" }).click();
+  await expect(mac).toHaveCount(0);
+  await expect(button(page, /^Apple Messages\. Connected/)).toBeVisible();
+});
+
+test("an account has a name, and the user selects the one for new chats", async ({ page, hub }, info) => {
+  await hub.call("AddAccount", { network: "email", address: "me@work.example" });
+  await openNetwork(page, "Email");
+  const email = page.getByRole("region", { name: "Email", exact: true });
+  await expect(email).toContainText("A reply goes from the one that got the message.");
+  await expect(email).toContainText("The same for all your addresses");
+  await menu(page, "me@work.example", "Name in Tutti");
+  await expect(dialog(page)).toContainText(
+    "The composer shows this name when a network has more than one account.",
+  );
+  await page.getByLabel("Name in Tutti").fill("Work");
+  await button(page, "Save").click();
+  await expect(dialog(page)).toHaveCount(0);
+  const work = page.getByRole("group", { name: "Work", exact: true });
+  await expect(work).toContainText("me@work.example");
+  await expect(page.getByRole("group", { name: "First account" })).toContainText("New chats");
+  await menu(page, "Work", "Start new chats here");
+  await expect(work).toContainText("New chats");
+  await expect(page.getByRole("group", { name: "First account" })).not.toContainText("New chats");
+  await page.screenshot({ path: info.outputPath("accounts.png") });
+
+  await button(page, "Chats").click();
+  await button(page, "New").click();
+  await button(page, "New chat").click();
+  await page.getByLabel("Name, phone number, or email address").fill("zoe@example.com");
+  await expect(page.getByRole("button", { name: /^Write with Email/ }).first()).toHaveAccessibleName(
+    "Write with Email, from Work",
+  );
+});
+
+async function drag(page: Page, from: Locator, to: Locator) {
+  const [a, b] = [await from.boundingBox(), await to.boundingBox()];
+  if (!a || !b) throw new Error("nothing to drag");
+  await page.mouse.move(a.x + 90, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 90, a.y + a.height / 2 - 12);
+  await page.mouse.move(a.x + 90, b.y + b.height / 2, { steps: 8 });
+}
+
+test("the user drags the networks into an order", async ({ page, hub }, info) => {
+  await openSettings(page, "Networks");
+  await expect(rows(page)).toHaveCount(10);
+  const before = await order(page);
+  const telegram = page.locator("#network-telegram");
+  await drag(page, telegram, rows(page).first());
+  await page.screenshot({ path: info.outputPath("drag.png") });
+  // Escape puts it back.
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect.poll(() => order(page)).toEqual(before);
+
+  await drag(page, telegram, rows(page).first());
+  const done = saved(page);
+  await page.mouse.up();
+  await done;
+  const [first, second] = before;
+  await expect.poll(() => order(page)).toEqual(["telegram", first, second]);
+  const ids = async () => (await hub.call("ListNetworks")).networks.map((n: { id: string }) => n.id);
+  expect((await ids())[0]).toBe("telegram");
+
+  // The page of a network has buttons for the keyboard.
+  await telegram.getByRole("button").click();
+  await expect(button(page, "Move Telegram up")).toBeDisabled();
+  await button(page, "Move Telegram down").click();
+  await expect.poll(() => order(page)).toEqual([first, "telegram", second]);
+  await button(page, "Reset this page").click();
+  await expect.poll(() => order(page)).toEqual(before);
+  await expect(button(page, "Reset this page")).toHaveCount(0);
+});
+
+test("a hidden network is not in the composer, but it can answer", async ({ page, hub }) => {
+  await openNetwork(page, "WhatsApp");
+  const off = saved(page);
+  await page.getByRole("switch", { name: "Show in the composer" }).click();
+  await off;
+  await openMerged(page, "Sam Rivera");
+  await page.getByRole("button", { name: /^Next message: / }).click();
+  await expect(page.getByRole("button", { name: /^Send with / }).first()).toBeVisible();
+  await expect(button(page, "Send with WhatsApp")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // An answer goes on the network of its message.
+  const question = messages(page).getByRole("article").filter({ hasText: "send the contract" }).first();
+  await question.hover();
+  await question.getByRole("button", { name: "Reply", exact: true }).click();
+  await expectTarget(page, "WhatsApp");
+  await write(page, "WhatsApp", "Yes, today");
+  await expect.poll(hub.sent).toEqual(["whatsapp:Yes, today"]);
+  await expectTarget(page, "SMS");
+
+  await openSettings(page, "Networks");
+  await button(page, "Reset this page").click();
+  await expect(page.getByRole("switch", { name: "Show in the composer" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+});
+
+test("a signature goes below each message of its network", async ({ page, hub }) => {
+  await openNetwork(page, "SMS");
+  await signature(page, "Sent with care");
+  await expect(button(page, "Signature: Sent with care")).toBeVisible();
+  await button(page, "Chats").click();
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  await expectTarget(page, "SMS");
+  const note = page.getByRole("note", { name: "Your signature" });
+  await expect(note).toHaveCount(0);
+  await page.getByLabel("Message", { exact: true }).fill("Hello");
+  await expect(note).toHaveText("Sent with care");
+  await button(page, "Send by SMS").click();
+  await expect.poll(hub.sent).toEqual(["sms:Hello\n\nSent with care"]);
+
+  await openNetwork(page, "SMS");
+  await button(page, "Signature: Sent with care").click();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await button(page, "Signature: Sent with care").click();
+  await button(page, "Remove").click();
+  await expect(button(page, "Signature: None")).toBeVisible();
+  await button(page, "Chats").click();
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  await write(page, "SMS", "Again");
+  await expect.poll(hub.sent).toContain("sms:Again");
+});
+
+const old = async (hub: Hub, daysAgo: number, body: string) =>
+  hub.call("Receive", { network: "sms", fromAddress: "+33600000777", fromName: "Zoe Lind", body, daysAgo });
+
+test("a chat gets its older messages from the network", async ({ page, hub }, info) => {
+  await hub.call("Receive", {
+    network: "sms",
+    fromAddress: "+33600000777",
+    fromName: "Zoe Lind",
+    body: "New",
+  });
+  await old(hub, 50, "From the last month");
+  await old(hub, 200, "From the last year");
+  await page.getByRole("button", { name: /^Zoe Lind/ }).click();
+  await expect(messages(page)).toContainText("New");
+  await hub.call("SetBehavior", { network: "sms", linkError: "no route" });
+  await button(page, "Show older messages").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(messages(page)).not.toContainText("From the last");
+  await page.screenshot({ path: info.outputPath("no-older.png") });
+  await hub.call("SetBehavior", { network: "sms" });
+  await openNetwork(page, "SMS");
+  const again = button(page, "Try again");
+  if (await again.isVisible()) await again.click();
+  await expect(button(page, /^SMS\. Connected/)).toBeVisible();
+  await button(page, "Chats").click();
+  await page.getByRole("button", { name: /^Zoe Lind/ }).click();
+  await button(page, "Show older messages").click();
+  await expect(messages(page)).toContainText("From the last year");
+  await expect(messages(page)).toContainText("From the last month");
+});
+
+test("the import period and the signals are options of one network", async ({ page, hub }) => {
+  await openNetwork(page, "SMS");
+  await button(page, "Import older messages: 1 month").click();
+  await page.getByRole("menu").getByRole("button", { name: "1 year" }).click();
+  await expect(button(page, "Import older messages: 1 year")).toBeVisible();
+  await expect(page.getByRole("group", { name: "If sending fails" })).toContainText(
+    "Keep it here and ask me",
+  );
+  await button(page, /^WhatsApp\. /).click();
+  for (const name of ["Tell people you read their message", "Show when you are typing"]) {
+    const one = page.getByRole("switch", { name });
+    await expect(one).toHaveAttribute("aria-checked", "false");
+    await one.click();
+    await expect(one).toHaveAttribute("aria-checked", "true");
+  }
+  await expect
+    .poll(async () => (await hub.call("GetSettings")).settings.networkRules)
+    .toMatchObject({ sms: { importDays: 365 }, whatsapp: { readReceipts: true, typingSignal: true } });
+  // The two pages reset only what they show.
+  await button(page, "Rules by network").click();
+  await button(page, "Reset this page").click();
+  await expect(button(page, "Reset this page")).toHaveCount(0);
+  await expect
+    .poll(async () => (await hub.call("GetSettings")).settings.networkRules)
+    .toEqual({ sms: { importDays: 365 } });
+});
+
+test("on a phone, each network has its own page", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSettings(page, "Networks");
+  await expect(page.getByRole("region", { name: "WhatsApp", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("list.png") });
+  await button(page, /^Slack\. /).click();
+  await expect(page.getByRole("heading", { name: "Slack" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Show in the composer" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("network.png") });
+  await button(page, "Back").click();
+  await expect(button(page, /^SMS\. /)).toBeVisible();
+});
+
+test.describe("with real accounts", () => {
+  test.use({ simulated: false });
+
+  test("the first screen explains each network", async ({ page }, info) => {
+    await expect(page.getByRole("region", { name: "Email", exact: true })).toContainText(
+      "Gmail, Outlook or IMAP",
+    );
+    await expect(page.getByRole("region", { name: "Telegram" })).toContainText("Sign in with your number");
+    await page.screenshot({ path: info.outputPath("first.png") });
+  });
+
+  test("the user adds a network from the list, then a named account", async ({ page }, info) => {
+    const mail = await startMailServer();
+    try {
+      await openSettings(page, "Networks");
+      await button(page, "Add an account").first().click();
+      await expect(dialog(page)).toContainText("Sign in to a workspace");
+      await page.waitForTimeout(400); // The sheet opens slowly.
+      await page.screenshot({ path: info.outputPath("add.png") });
+      await dialog(page).getByRole("button", { name: "Email" }).click();
+      await expect(page.getByRole("dialog", { name: "Add an email address" })).toBeVisible();
+      await page.getByLabel("Name in Tutti").fill("Personal");
+      await page.getByLabel("Email address", { exact: true }).fill(mail.address);
+      await page.getByLabel("App password").fill(mail.password);
+      await button(page, "Enter the servers").click();
+      await page.getByLabel("IMAP server").fill(mail.imap);
+      await page.getByLabel("SMTP server").fill(mail.smtp);
+      await page.screenshot({ path: info.outputPath("email.png") });
+      await button(page, "Connect account").click();
+      await expect(dialog(page)).toHaveCount(0);
+      await button(page, /^Email\. Connected/).click();
+      await expect(page.getByRole("group", { name: "Personal" })).toContainText(mail.address);
+      // The mail server stops, so the account needs the user.
+      mail.stop();
+      await expect(button(page, "Email. No answer from Email")).toBeVisible({ timeout: 30_000 });
+      await button(page, "Try again").click();
+      await expect(page.getByRole("region", { name: "Tutti cannot reach Email" })).toBeVisible();
+    } finally {
+      mail.stop();
+    }
+  });
+});
