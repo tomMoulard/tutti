@@ -581,7 +581,11 @@ func (c *Connector) received(ctx context.Context, m *tg.Message) (e connector.Me
 func (c *Connector) place(id int, conv string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.places[id] = conv
+	// A channel counts its messages apart, so its numbers are also numbers of
+	// other chats. A deletion in a channel tells the channel.
+	if !strings.HasPrefix(conv, channelPrefix) {
+		c.places[id] = conv
+	}
 	if list := c.numbers[conv]; !slices.Contains(list, id) {
 		c.numbers[conv] = append(list, id)
 	}

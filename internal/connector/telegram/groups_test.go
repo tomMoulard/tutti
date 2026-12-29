@@ -542,3 +542,42 @@ func TestPhoto(t *testing.T) {
 		t.Error("no error without a connection")
 	}
 }
+
+// A channel counts its messages apart. The deletion of a message of another
+// chat with the same number must not remove the message of the channel.
+func TestDeletionWithTheNumberOfAChannelMessage(t *testing.T) {
+	c := known(nil)
+	var got []connector.Event
+	d := tg.NewUpdateDispatcher()
+	c.listen(d, func(_ context.Context, e connector.Event) error { got = append(got, e); return nil })
+	give := func(u tg.UpdateClass) {
+		t.Helper()
+		if err := d.Handle(t.Context(), &tg.Updates{Updates: []tg.UpdateClass{u}, Users: users(), Chats: channels()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	person, large := &tg.PeerUser{UserID: alice}, &tg.PeerChannel{ChannelID: office}
+	give(&tg.UpdateNewMessage{Message: at(&tg.Message{Message: "private"}, 7, person, alice)})
+	give(&tg.UpdateNewChannelMessage{Message: at(&tg.Message{Message: "office"}, 7, large, alice)})
+	give(&tg.UpdateNewChannelMessage{Message: at(&tg.Message{Message: "office"}, 8, large, alice)})
+	got = nil
+	// Number 8 is a private message that Tutti never read.
+	give(&tg.UpdateDeleteMessages{Messages: []int{7, 8}})
+	if len(got) != 1 {
+		t.Fatalf("events = %+v, want one deletion", got)
+	}
+	if e, ok := got[0].(connector.MessageDeleted); !ok || e.ConversationID != "user:2" || e.ExternalID != "7" {
+		t.Errorf("deletion = %+v, want the private message", got[0])
+	}
+	got = nil
+	give(&tg.UpdateDeleteChannelMessages{ChannelID: office, Messages: []int{7}})
+	if e, ok := got[0].(connector.MessageDeleted); !ok || len(got) != 1 || e.ConversationID != "channel:88" {
+		t.Errorf("deletion in the channel = %+v", got)
+	}
+	// A receipt of the channel still finds the message.
+	got = nil
+	give(&tg.UpdateReadChannelOutbox{ChannelID: office, MaxID: 8})
+	if e, ok := got[0].(connector.MessagesRead); !ok || e.ExternalID != "8" {
+		t.Errorf("receipt = %+v", got)
+	}
+}
