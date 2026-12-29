@@ -572,6 +572,45 @@ func TestSendWaitsForTheConnection(t *testing.T) {
 	}
 }
 
+// A file and a name in a group need a request to WhatsApp before the message.
+func TestSendAsksNothingBeforeTheConnection(t *testing.T) {
+	t.Parallel()
+	for name, out := range map[string]connector.Outgoing{
+		"file": {ConversationID: alice.String(), Files: []connector.File{{Name: "a.png", MediaType: "image/png", Data: []byte("png")}}},
+		"name": {ConversationID: group.String(), Body: "@Al", Mentions: []connector.Mention{{Part: core.Part{Start: 0, Length: 3}, Address: "+33600000001"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w, p := startOffline(t)
+			ctx := t.Context()
+			asked := func() int {
+				p.mu.Lock()
+				defer p.mu.Unlock()
+				return p.asked + len(p.files) + len(p.sent)
+			}
+			done := make(chan error, 1)
+			go func() { done <- second(w.Send(ctx, out)) }()
+			select {
+			case err := <-done:
+				t.Fatalf("the send did not wait: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			if asked() != 0 {
+				t.Fatal("WhatsApp got a request without a connection")
+			}
+			go func() { _ = w.Run(ctx, func(context.Context, connector.Event) error { return nil }) }()
+			select {
+			case err := <-done:
+				if err != nil || asked() != 2 {
+					t.Errorf("send = %v, %d requests", err, asked())
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the send did not continue after the connection")
+			}
+		})
+	}
+}
+
 func TestFiles(t *testing.T) {
 	t.Parallel()
 	w, _ := start(t)

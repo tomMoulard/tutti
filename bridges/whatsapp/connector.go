@@ -266,6 +266,10 @@ func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, erro
 	if err != nil {
 		return "", err
 	}
+	// A name in a group and a file ask WhatsApp before the message leaves.
+	if err := w.ready(ctx); err != nil {
+		return "", err
+	}
 	quote, err := w.quote(ctx, chat, m.ReplyTo)
 	if err != nil {
 		return "", err
@@ -278,9 +282,6 @@ func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, erro
 		if msg, err = w.media(ctx, m.Files[0], m.Body, quote); err != nil {
 			return "", err
 		}
-	}
-	if err := w.ready(ctx); err != nil {
-		return "", err
 	}
 	id := w.phone.GenerateMessageID()
 	// The phone can show the message before the answer of the server.
