@@ -1,6 +1,6 @@
 # 11. Bridges and the new networks
 
-WhatsApp, Google Messages, LinkedIn, and Instagram have no official API for a personal account. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
+WhatsApp, Signal, Google Messages, LinkedIn, and Instagram have no official API for a personal account. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
 
 A bridge uses the contract of a connector, so the same contract tests apply. The hub gives the login to the bridge at each start. The bridge gets no variable of the hub, because the variables can hold the password of the database. The hub shows a network only when its program is in `bin/bridges/`.
 
@@ -9,6 +9,7 @@ The earlier plan used Synapse (a Matrix server) with the complete mautrix bridge
 The rules of the networks are different:
 
 - WhatsApp: Tutti is a linked device. The library keeps its keys in a file without encryption, in the folder `bridges/whatsapp` next to the key file. Only your user account can read the file. Tutti sends no typing signal, because the phone then stops its own notifications. If you disconnect WhatsApp in Tutti, also remove the device on the phone.
+- Signal: Tutti is a linked device, and signal-cli does the work. The section below has the details.
 - SMS: an Android phone connects with Google Messages. The answer of the phone to a request does not mean that the message left. Thus Tutti waits for the state of the message, one minute at most. Without an answer, the message fails, and the user looks at the phone.
 - Messages on a Mac: Tutti reads the database of the Messages app and sends with AppleScript. This needs Full Disk Access.
 - LinkedIn: Tutti uses the complete session of one browser window: all its cookies, the two headers of the LinkedIn page, and the name of the browser. With two cookies only, LinkedIn ended a real session after some requests. The user closes the window, because two programs cannot share one session. It reads one chat at a time and waits between two chats. LinkedIn creates a chat only together with a message. Tutti never writes a message that the user did not write, so the first message of a new chat starts on LinkedIn.
@@ -20,5 +21,30 @@ The rules of the networks are different:
   - The library repeats a request without an answer. Tutti turns this off for a message, because the first request can have sent it. Such a message fails, and the user looks at Instagram.
   - The library imitates the encrypted connection of Chrome, so that Instagram sees no difference. Tutti replaces this part with the normal connection of Go, because Tutti does not hide. The requests still have the headers of a browser, as for LinkedIn. Instagram can refuse such a connection. In that case, the login fails.
 - Slack and Teams: Tutti uses the official API with an app that the user creates. Teams gives no events to a program on a personal computer, so Tutti asks each five seconds.
+
+## Signal
+
+Signal has no official API. There are two ways to become a linked device, and both are possible:
+
+| | signalmeow of mautrix-signal | signal-cli |
+|---|---|---|
+| License | AGPL 3.0 | GPL 3.0 or later, with AGPL 3.0 libraries |
+| To build | cgo, Rust, cmake, protoc, and a C++ compiler. Libsignal takes 3.5 minutes on a Mac with six jobs, and 1.7 GB. The library has 130 MB. | Nothing. It is a download of 131 MB with a checksum. |
+| To run | Nothing | Java 25 or newer |
+| To update | The version of libsignal must be exactly the version of signalmeow. It has no stable interface. | One version and one checksum. The JSON-RPC interface has a manual. |
+| Old messages | The phone can send them at the login. | No |
+
+Tutti uses signal-cli 0.14.11. Signal refuses old clients after some months, so the update must be easy, and it must not need a new compiler in CI. The price is that Tutti has no Signal message from before the login. If this becomes important, `bridges/signal` can use signalmeow, and the hub does not change.
+
+- `bridges/signal` contains no code of signal-cli. It starts signal-cli and exchanges lines of JSON-RPC with it. The tests use a simulated signal-cli, so CI needs no Java.
+- The download works on a Mac, and on Linux with an x86-64 processor. For Linux with an ARM processor, it has no library.
+- The keys are in `bridges/signal` next to the key file, in one folder for each account, without encryption. Only your user account can read them. A disconnect removes the folder, also the received files. Signal lets only the phone remove a device, so also remove it there.
+- The conversation has the account ID (ACI) of the person as its name, because a person can change or hide the number. The address of the person is the number when Signal gives it, and the account ID in the other case. The number also goes in the phone field, for the merge suggestions.
+- Signal names a message with its author and its time. The bridge selects the time before it sends, so it knows the message also when the answer comes late.
+- signal-cli gives each event one time. The bridge writes the event in its database first, and removes it after the hub accepted it.
+- A person with a new phone has a new key. Tutti accepts the new key without a question, also for a person that you verified. Without this, signal-cli does not show the messages of this person, and Tutti has no question for it. Signal on the phone still shows the change of the safety number.
+- If one person of a group gets a message, it counts as sent. A second try would give it to this person two times.
+- A message with a timer goes away on the phone, but it stays in Tutti. Tutti does not show a message that a person can see one time only.
+- Calls, stories, and the length of a voice message do not come to Tutti.
 
 An unofficial network can block the account of the user. The form shows this before the login, and no network connects without the user.

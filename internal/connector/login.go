@@ -68,6 +68,13 @@ type Driver interface {
 	Open(login json.RawMessage, save func(json.RawMessage) error) (Connector, error)
 }
 
+// Forgetter is a connector that keeps files outside of its login, for example
+// the keys of a device. The hub calls Forget after the user disconnects the
+// account, and after Run ended.
+type Forgetter interface {
+	Forget(ctx context.Context) error
+}
+
 const loginLife = 10 * time.Minute
 
 // Pending is a login that waits for the user.

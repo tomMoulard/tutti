@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -415,12 +416,19 @@ func (h *Hub) DisconnectAccount(ctx context.Context, r *tuttiv1.DisconnectAccoun
 	if err := h.q.ForgetLogins(ctx, db.ForgetLoginsParams{OwnerID: h.ownerID, Network: r.Network, ID: r.AccountId}); err != nil {
 		return nil, err
 	}
+	var problem error
 	for _, x := range h.links.of(r.Network) {
 		if r.AccountId == "" || r.AccountId == x.accountID {
 			h.links.set(x.accountID, nil)
+			if f, ok := x.connector.(connector.Forgetter); ok {
+				problem = errors.Join(problem, f.Forget(ctx))
+			}
 		}
 	}
 	h.bus.account()
+	if problem != nil {
+		return nil, fmt.Errorf("the account is not connected now, but its keys are still on the computer of Tutti: %w", problem)
+	}
 	return &tuttiv1.DisconnectAccountResponse{}, nil
 }
 

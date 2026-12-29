@@ -22,6 +22,9 @@ type Driver struct {
 	Name         string
 	Login        connector.Form
 	Capabilities connector.Capabilities
+	// Forgets tells that the program is a Forgetter: it removes the files of an
+	// account when the user disconnects it.
+	Forgets bool
 	// Program is the path of the program, and Data is its folder.
 	Program, Data string
 }
@@ -100,6 +103,11 @@ func (d Driver) Open(login json.RawMessage, save func(json.RawMessage) error) (c
 	return &remote{driver: d, login: login, save: save}, nil
 }
 
+// Forgetter is the driver of a program that keeps files for each login.
+type Forgetter interface {
+	Forget(login json.RawMessage) error
+}
+
 // remote is a connector in a separate program.
 type remote struct {
 	driver Driver
@@ -149,6 +157,20 @@ func (r *remote) Run(ctx context.Context, sink connector.Sink) error {
 		defer r.set(nil)
 		return p.call(ctx, "run", nil, nil)
 	})
+}
+
+// Forget implements connector.Forgetter.
+func (r *remote) Forget(ctx context.Context) error {
+	if !r.driver.Forgets {
+		return nil
+	}
+	refuse := func(_ context.Context, method string, _ json.RawMessage) (any, error) {
+		return nil, fmt.Errorf("unknown method %q", method)
+	}
+	r.mu.Lock()
+	login := r.login
+	r.mu.Unlock()
+	return r.driver.operate(ctx, refuse, func(ctx context.Context, p *peer) error { return p.call(ctx, "forget", login, nil) })
 }
 
 func (r *remote) call(ctx context.Context, method string, params, result any) error {

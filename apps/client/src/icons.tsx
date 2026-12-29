@@ -26,6 +26,13 @@ const path = (d: string) => icon(<Path d={d} />);
 
 // The networks. To use the official icon of a network, change it here.
 export const WhatsApp = path("M10 3.2a6.6 6.6 0 1 1-3.3 12.3L3.4 16.6l1.1-3.2A6.6 6.6 0 0 1 10 3.2z");
+export const Signal = icon(
+  <>
+    <Circle cx={10.4} cy={9.6} r={6.8} strokeDasharray="2.5 1.77" />
+    <Path d="M5.6 14.4l-2 2.8 3.6-1" />
+    <Circle cx={10.4} cy={9.6} r={3.4} />
+  </>,
+);
 export const Sms = icon(
   <>
     <Path d="M3 4h14v9.5H9L5.5 16.8V13.5H3z" />

@@ -58,6 +58,14 @@ func (example) Open(login json.RawMessage, save func(json.RawMessage) error) (co
 	return nil, fmt.Errorf("%w: log in again", connector.ErrLogin)
 }
 
+// Forget fails for a login that has no files.
+func (example) Forget(login json.RawMessage) error {
+	if string(login) != `"secret"` {
+		return errors.New("no files")
+	}
+	return nil
+}
+
 // saver gets a new token when it starts.
 type saver struct {
 	connector.Connector
@@ -260,6 +268,26 @@ func TestMissingProgram(t *testing.T) {
 	}
 	if err := open(t, d, `"secret"`, nil).Run(t.Context(), nil); err == nil {
 		t.Error("a missing program runs")
+	}
+}
+
+func TestForget(t *testing.T) {
+	t.Parallel()
+	d := driver(t)
+	forget := func(login string) error { return open(t, d, login, nil).(connector.Forgetter).Forget(t.Context()) }
+	if err := forget(`"other"`); err != nil {
+		t.Errorf("a program without files starts: %v", err)
+	}
+	d.Forgets = true
+	if err := forget(`"secret"`); err != nil {
+		t.Error(err)
+	}
+	if err := forget(`"other"`); err == nil || err.Error() != "no files" {
+		t.Errorf("error = %v", err)
+	}
+	s := &server{driver: struct{ connector.Driver }{example{}}}
+	if _, err := s.handle(t.Context(), "forget", json.RawMessage(`"secret"`)); !errors.Is(err, connector.ErrUnsupported) {
+		t.Errorf("a driver without files = %v", err)
 	}
 }
 

@@ -53,6 +53,18 @@ var all = []Driver{
 		Capabilities: connector.Capabilities{Groups: true, Files: true, OneFile: true, NoCaption: true, Reactions: true, Receipts: true, Typing: true},
 	},
 	{
+		Name: "signal",
+		Login: connector.Form{
+			Help: "Tutti becomes a linked device of your phone, like Signal Desktop. " +
+				"On the phone, open Signal, then \"Settings\", then \"Linked devices\", then \"Link a new device\", and scan the code. " +
+				"Tutti shows only the messages that arrive after this.",
+			Warning: "This connection is not official. Signal can change it or block it at any time. The keys of the device are in a folder on this computer, without encryption.",
+			Action:  "Show the QR code",
+		},
+		Capabilities: connector.Capabilities{Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true},
+		Forgets:      true,
+	},
+	{
 		Name: "linkedin",
 		Login: connector.Form{
 			Help: "Tutti uses a session of your browser. Open a private window and log in to LinkedIn there. Open the developer tools (F12), then \"Network\", then the messages of LinkedIn. " +

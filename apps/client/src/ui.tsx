@@ -66,6 +66,7 @@ export function T(props: {
 
 const marks: Record<string, I.Icon> = {
   whatsapp: I.WhatsApp,
+  signal: I.Signal,
   sms: I.Sms,
   telegram: I.Telegram,
   email: I.Email,

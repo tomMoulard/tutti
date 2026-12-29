@@ -1,0 +1,290 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf16"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+)
+
+// stickerPrefix starts the place of a sticker. Other files have an ID.
+const stickerPrefix = "sticker/"
+
+// envelope is one event of signal-cli.
+type envelope struct {
+	SourceUUID, SourceNumber, SourceName string
+	Timestamp                            int64
+	DataMessage                          *dataMessage
+	EditMessage                          *editMessage
+	SyncMessage                          *syncMessage
+	ReceiptMessage                       *receiptMessage
+	TypingMessage                        *typingMessage
+}
+
+type dataMessage struct {
+	Timestamp int64
+	Message   string
+	ViewOnce  bool
+	Reaction  *reaction
+	Quote     *struct {
+		ID                       int64
+		AuthorUUID, AuthorNumber string
+	}
+	Payment     *struct{}
+	Mentions    []mention
+	Attachments []attachment
+	Sticker     *struct {
+		PackID    string
+		StickerID int
+	}
+	RemoteDelete *struct{ TargetTimestamp int64 }
+	AdminDelete  *struct {
+		TargetTimestamp                      int64
+		TargetAuthorUUID, TargetAuthorNumber string
+	}
+	Contacts []struct {
+		Name struct{ Nickname, Given, Family string }
+	}
+	PollCreate *struct{ Question string }
+	GroupInfo  *struct{ GroupID, Type string }
+}
+
+type reaction struct {
+	Emoji                                string
+	TargetAuthorUUID, TargetAuthorNumber string
+	TargetSentTimestamp                  int64
+	IsRemove                             bool
+}
+
+// mention is a place in the text that stands for the name of a person. Signal
+// counts in UTF-16 units.
+type mention struct {
+	UUID, Number  string
+	Start, Length int
+}
+
+type attachment struct {
+	ContentType, Filename, ID string
+	Size                      int64
+	IsVoiceNote               bool
+}
+
+type editMessage struct {
+	TargetSentTimestamp int64
+	DataMessage         *dataMessage
+}
+
+// syncMessage is news from the other devices of the owner.
+type syncMessage struct {
+	SentMessage *struct {
+		DestinationUUID, DestinationNumber string
+		EditMessage                        *editMessage
+		dataMessage
+	}
+	ReadMessages []struct {
+		SenderUUID, SenderNumber string
+		Timestamp                int64
+	}
+	Type string
+}
+
+type receiptMessage struct {
+	When       int64
+	IsRead     bool
+	Timestamps []int64
+}
+
+type typingMessage struct{ Action, GroupID string }
+
+func (s *signal) translate(ctx context.Context, e envelope) []connector.Event {
+	source := cmp.Or(e.SourceUUID, e.SourceNumber)
+	if source != "" {
+		s.remember(source, e.SourceNumber, e.SourceName)
+	}
+	switch {
+	case e.SyncMessage != nil:
+		return s.sync(ctx, e.SyncMessage, e.Timestamp)
+	case e.EditMessage != nil:
+		return s.edit(ctx, source, source, e.EditMessage)
+	case e.DataMessage != nil:
+		return s.message(ctx, source, source, e.DataMessage)
+	case e.ReceiptMessage != nil && e.ReceiptMessage.IsRead:
+		var ids []string
+		for _, t := range e.ReceiptMessage.Timestamps {
+			ids = append(ids, idOf(s.own, t))
+		}
+		return s.read(ctx, ids, false, e.ReceiptMessage.When)
+	case e.TypingMessage != nil && e.TypingMessage.Action == "STARTED" && time.Since(time.UnixMilli(e.Timestamp)) < 15*time.Second:
+		chat := source
+		if e.TypingMessage.GroupID != "" {
+			chat = groupPrefix + e.TypingMessage.GroupID
+		}
+		return []connector.Event{connector.Typing{ConversationID: chat, From: s.contact(ctx, source)}}
+	}
+	return nil
+}
+
+func (s *signal) sync(ctx context.Context, m *syncMessage, at int64) []connector.Event {
+	if m.Type != "" { // The phone sent the names of the contacts or the groups.
+		s.forget()
+	}
+	if sent := m.SentMessage; sent != nil {
+		chat := cmp.Or(sent.DestinationUUID, sent.DestinationNumber)
+		if chat != "" {
+			s.remember(chat, sent.DestinationNumber, "")
+		}
+		if sent.EditMessage != nil {
+			return s.edit(ctx, chat, s.own, sent.EditMessage)
+		}
+		return s.message(ctx, chat, s.own, &sent.dataMessage)
+	}
+	var ids []string
+	for _, r := range m.ReadMessages {
+		ids = append(ids, idOf(cmp.Or(r.SenderUUID, r.SenderNumber), r.Timestamp))
+	}
+	return s.read(ctx, ids, true, at)
+}
+
+// read finds the latest of the messages in each chat.
+func (s *signal) read(ctx context.Context, ids []string, byOwner bool, at int64) []connector.Event {
+	last := map[string]entry{}
+	for _, id := range ids {
+		if m, ok := s.store.get(ctx, s.store.original(ctx, id)); ok && !m.at.Before(last[m.chat].at) {
+			last[m.chat] = m
+		}
+	}
+	var out []connector.Event
+	for chat, m := range last {
+		if byOwner {
+			_ = s.store.markSeen(ctx, chat, m.at) // Without it, a person gets the receipt again.
+		}
+		out = append(out, connector.MessagesRead{ConversationID: chat, ExternalID: m.id, ByOwner: byOwner, At: time.UnixMilli(at)})
+	}
+	return out
+}
+
+// place returns the conversation of a message. other is the person of a direct
+// conversation.
+func place(other string, m *dataMessage) string {
+	if m.GroupInfo != nil {
+		return groupPrefix + m.GroupInfo.GroupID
+	}
+	return other
+}
+
+func (s *signal) edit(ctx context.Context, other, author string, e *editMessage) []connector.Event {
+	m := e.DataMessage
+	if m == nil {
+		return nil
+	}
+	id := s.store.original(ctx, idOf(author, e.TargetSentTimestamp))
+	// Without this, a later change of the message has no effect.
+	_ = s.store.edited(ctx, idOf(author, m.Timestamp), id)
+	return []connector.Event{connector.MessageEdited{
+		ConversationID: place(other, m), ExternalID: id, Body: s.text(ctx, m), At: time.UnixMilli(m.Timestamp),
+	}}
+}
+
+func (s *signal) message(ctx context.Context, other, author string, m *dataMessage) []connector.Event {
+	chat, at := place(other, m), time.UnixMilli(m.Timestamp)
+	if chat == "" || author == "" {
+		return nil
+	}
+	if m.GroupInfo != nil && m.GroupInfo.Type == "UPDATE" {
+		s.mu.Lock()
+		delete(s.groups, chat)
+		s.mu.Unlock()
+	}
+	var from *connector.Contact
+	sender := ""
+	if author != s.own {
+		c := s.contact(ctx, author)
+		from, sender = &c, author
+	}
+	deleted := func(author string, timestamp int64) []connector.Event {
+		return []connector.Event{connector.MessageDeleted{ConversationID: chat, ExternalID: s.store.original(ctx, idOf(author, timestamp)), At: at}}
+	}
+	switch {
+	case m.Reaction != nil:
+		r := m.Reaction
+		return []connector.Event{connector.ReactionChanged{
+			ConversationID: chat, ExternalID: s.store.original(ctx, idOf(cmp.Or(r.TargetAuthorUUID, r.TargetAuthorNumber), r.TargetSentTimestamp)),
+			From: from, Emoji: r.Emoji, Removed: r.IsRemove, At: at,
+		}}
+	case m.RemoteDelete != nil:
+		return deleted(author, m.RemoteDelete.TargetTimestamp)
+	case m.AdminDelete != nil:
+		return deleted(cmp.Or(m.AdminDelete.TargetAuthorUUID, m.AdminDelete.TargetAuthorNumber), m.AdminDelete.TargetTimestamp)
+	}
+	out := connector.MessageReceived{ExternalID: idOf(author, m.Timestamp), Sender: from, Body: s.text(ctx, m), Files: filesOf(m), At: at}
+	if out.Body == "" && out.Files == nil {
+		return nil // A change of a group, a call, or a timer.
+	}
+	out.Conversation = s.conversation(ctx, chat, from)
+	inGroup := m.GroupInfo != nil && from != nil
+	if q := m.Quote; q != nil {
+		asker := cmp.Or(q.AuthorUUID, q.AuthorNumber)
+		out.ReplyTo = s.store.original(ctx, idOf(asker, q.ID))
+		out.Mentioned = inGroup && asker == s.own
+	}
+	for _, x := range m.Mentions {
+		out.Mentioned = out.Mentioned || inGroup && x.UUID == s.own
+	}
+	// Without this entry, the receipts of the message fail. The message itself is
+	// more important.
+	_ = s.store.add(ctx, entry{id: out.ExternalID, chat: chat, sender: sender, text: out.Body, at: at}, false)
+	return []connector.Event{out}
+}
+
+// text returns the text of a message, with the names of the people in it.
+func (s *signal) text(ctx context.Context, m *dataMessage) string {
+	units := utf16.Encode([]rune(m.Message))
+	var b strings.Builder
+	end := 0
+	for _, x := range m.Mentions { // They are in the order of the text.
+		if x.Start < end || x.Length < 0 || x.Start+x.Length > len(units) {
+			continue
+		}
+		b.WriteString(string(utf16.Decode(units[end:x.Start])))
+		b.WriteString("@" + s.contact(ctx, cmp.Or(x.UUID, x.Number)).Name)
+		end = x.Start + x.Length
+	}
+	b.WriteString(string(utf16.Decode(units[end:])))
+	switch {
+	case m.ViewOnce:
+		return "[Open Signal on the phone to see this one time]"
+	case b.Len() > 0:
+		return b.String()
+	case len(m.Contacts) > 0:
+		n := m.Contacts[0].Name
+		return "[Contact: " + cmp.Or(strings.TrimSpace(n.Given+" "+n.Family), n.Nickname) + "]"
+	case m.PollCreate != nil:
+		return "[Poll in Signal: " + m.PollCreate.Question + "]"
+	case m.Payment != nil:
+		return "[Payment in Signal]"
+	}
+	return ""
+}
+
+func filesOf(m *dataMessage) []connector.File {
+	if m.ViewOnce {
+		return nil
+	}
+	var out []connector.File
+	for _, a := range m.Attachments {
+		major, sub, _ := strings.Cut(a.ContentType, "/")
+		sub, _, _ = strings.Cut(sub, ";")
+		kind := map[string]string{"image": "picture", "video": "video", "audio": "sound"}[major]
+		out = append(out, connector.File{
+			Name: cmp.Or(a.Filename, cmp.Or(kind, "file")+"."+cmp.Or(sub, "bin")), MediaType: a.ContentType, Size: a.Size, Voice: a.IsVoiceNote, Remote: a.ID,
+		})
+	}
+	if x := m.Sticker; x != nil {
+		out = append(out, connector.File{Name: "sticker.webp", MediaType: "image/webp", Remote: fmt.Sprint(stickerPrefix, x.PackID, "/", x.StickerID)})
+	}
+	return out
+}

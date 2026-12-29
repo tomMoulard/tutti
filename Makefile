@@ -64,12 +64,12 @@ web:
 bin:
 	go build -o bin/ ./cmd/...
 
-## bridges: the programs for WhatsApp, SMS, LinkedIn, and Instagram. Their
-## license is not the license of the hub, so they are a separate module.
+## bridges: the programs for WhatsApp, Signal, SMS, LinkedIn, and Instagram.
+## Their license is not the license of the hub, so they are a separate module.
 .PHONY: bridges test-bridges
 bridges:
 	mkdir -p bin/bridges
-	cd bridges && go build -o ../bin/bridges/ ./whatsapp ./sms ./linkedin ./instagram
+	cd bridges && go build -o ../bin/bridges/ ./whatsapp ./sms ./linkedin ./instagram ./signal
 
 ## web-cover, bin-cover: the same code, but it counts which statements run. The
 ## browser tests use these builds.
@@ -121,6 +121,7 @@ run: node_modules web bin bridges contacts-app android
 	docker compose -f compose.live.yaml up -d --wait --quiet-pull postgres
 	-docker compose -f compose.live.yaml up -d --quiet-pull translate
 	-./scripts/get-whisper.sh .tutti/whisper.bin
+	-./scripts/get-signal-cli.sh bin/bridges/signal-cli
 	TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti \
 		TUTTI_TRANSLATE_URL=http://127.0.0.1:55435 TUTTI_WHISPER_MODEL=.tutti/whisper.bin \
 		./bin/hub -addr 0.0.0.0:7801 -key-file .tutti/live.key

@@ -7,6 +7,7 @@ These programs contain libraries with a copyleft license. If you give a program 
 | Program | Library | License |
 |---|---|---|
 | `whatsapp` | whatsmeow (MPL 2.0) with libsignal | GPL 3.0 |
+| `signal` | signal-cli, a separate program | GPL 3.0 or later. It contains libsignal and libsignal-service-java, AGPL 3.0 |
 | `sms` | libgm of mautrix-gmessages | AGPL 3.0 |
 | `linkedin` | linkedingo of mautrix-linkedin | AGPL 3.0 |
 | `instagram` | instameow of mautrix-meta | AGPL 3.0 |

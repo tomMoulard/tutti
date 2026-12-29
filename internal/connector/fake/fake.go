@@ -115,6 +115,7 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
 		"whatsapp": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true},
+		"signal":   {Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true},
 		"sms":      {Calls: true},
 		"telegram": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true},
 		"email":    {Files: true, Replies: true, Threads: true},

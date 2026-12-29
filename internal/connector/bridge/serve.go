@@ -67,6 +67,11 @@ func (s *server) handle(ctx context.Context, method string, data json.RawMessage
 		s.c = c
 		s.mu.Unlock()
 		return nil, err
+	case "forget":
+		if f, ok := s.driver.(Forgetter); ok {
+			return nil, f.Forget(data)
+		}
+		return nil, connector.ErrUnsupported
 	}
 	s.mu.Lock()
 	c := s.c

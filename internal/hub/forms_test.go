@@ -144,3 +144,51 @@ func TestFormLogin(t *testing.T) {
 	Must(e.DisconnectAccount(t.Context(), &v1.DisconnectAccountRequest{Network: "slack"}))(t)
 	e.Eventually("the account is not connected", func() bool { return account().State == v1.AccountState_ACCOUNT_STATE_DISCONNECTED })
 }
+
+// keyDriver keeps the keys of a device outside of the login.
+type keyDriver struct {
+	scanDriver
+
+	fail    error
+	forgets int
+}
+
+type keyConnector struct {
+	connector.Connector
+	d *keyDriver
+}
+
+func (*keyDriver) Start(context.Context, map[string]string) (*connector.Pending, error) {
+	return connector.Done("login", "tom")
+}
+
+func (d *keyDriver) Open(login json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {
+	c, err := d.scanDriver.Open(login, save)
+	return keyConnector{c, d}, err
+}
+
+func (c keyConnector) Forget(context.Context) error {
+	c.d.forgets++
+	return c.d.fail
+}
+
+func TestDisconnectRemovesTheKeys(t *testing.T) {
+	d := &keyDriver{}
+	e := StartReal(t, d)
+	ctx := t.Context()
+	for i, fail := range []error{nil, errors.New("the disk is broken")} {
+		d.fail = fail
+		Must(e.ConnectAccount(ctx, &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Form{Form: &v1.FormLogin{
+			Network: "slack", Values: map[string]string{"token": "x"},
+		}}}))(t)
+		_, err := e.DisconnectAccount(ctx, &v1.DisconnectAccountRequest{Network: "slack"})
+		if (err == nil) != (fail == nil) || (err != nil && !strings.Contains(err.Error(), "still on the computer")) || d.forgets != i+1 {
+			t.Errorf("disconnect = %v after %d calls", err, d.forgets)
+		}
+		for _, a := range Must(e.ListAccounts(ctx, &v1.ListAccountsRequest{}))(t).Accounts {
+			if a.Network == "slack" && a.State != v1.AccountState_ACCOUNT_STATE_DISCONNECTED {
+				t.Errorf("account = %v", a)
+			}
+		}
+	}
+}
