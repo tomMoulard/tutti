@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { onlyTouch } from "./device";
 import { canShrink, PendingFiles, pickFiles, type useUploads } from "./files";
-import { Camera, File as FileIcon, Photo } from "./icons";
+import { Camera, File as FileIcon, Picture } from "./icons";
 import { usePrefs } from "./prefs";
 import { Button, Card, Field, Sheet, SwitchRow } from "./ui";
 
@@ -26,7 +26,7 @@ export function AttachSheet(props: {
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <Button
           label="Photo"
-          icon={Photo}
+          icon={Picture}
           onPress={() => pickFiles(addFiles, { only: "image/*", many: true })}
         />
         <Button label="File" icon={FileIcon} onPress={() => pickFiles(addFiles, { many: true })} />

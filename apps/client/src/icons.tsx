@@ -94,12 +94,6 @@ export const Bot = icon(
 );
 export const Archive = path("M3 5h14v3H3zM4.5 8v7.5h11V8M8 11h4");
 export const Back = path("M12 4l-6 6 6 6");
-export const Camera = icon(
-  <>
-    <Rect x={3} y={5.5} width={9.5} height={9} rx={2} />
-    <Path d="M12.5 9l4.5-2.5v7L12.5 11" />
-  </>,
-);
 export const Chats = path(
   "M3 5.5A1.5 1.5 0 0 1 4.5 4h11A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H8l-3.5 3v-3A1.5 1.5 0 0 1 3 12.5z",
 );
@@ -194,13 +188,6 @@ export const Person = icon(
 );
 export const Phone = path(
   "M4 3.5h3l1.5 4-2 1.3a9 9 0 0 0 4.7 4.7l1.3-2 4 1.5v3a1.2 1.2 0 0 1-1.3 1.2A13 13 0 0 1 2.8 4.8 1.2 1.2 0 0 1 4 3.5z",
-);
-export const Photo = icon(
-  <>
-    <Rect x={3} y={4} width={14} height={12} rx={2} />
-    <Circle cx={7.5} cy={8} r={1.2} />
-    <Path d="M4 14.5l4-3.5 3 2.5 2.5-2 3 2.5" />
-  </>,
 );
 export const Pin = path("M7 3h6l-.6 6 2.6 3H5l2.6-3zM10 12v5");
 export const Play = path("M7 4.5l8 5.5-8 5.5z");
