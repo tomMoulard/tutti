@@ -322,7 +322,7 @@ function StepView(props: { step: ConnectAccountResponse; label: string }) {
       <T>
         {step.next === LoginStep.OPEN
           ? "Open the page, enter this code, and log in there. Tutti continues after it."
-          : "Confirm this on your phone:"}
+          : "Look at your phone. Select or confirm this there:"}
       </T>
       <T size={26} weight="semibold" style={{ userSelect: "text" }}>
         {step.text}

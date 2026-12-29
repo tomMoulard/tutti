@@ -473,8 +473,12 @@ func TestOpen(t *testing.T) {
 	if err != nil || c.Network() != "sms" || (driver{}).Network() != "sms" || (driver{}).Form().Action != "" {
 		t.Fatalf("connector = %v, %v", c, err)
 	}
-	if err := c.(*sms).save(); err != nil || !bytes.Equal(saved, text) {
-		t.Errorf("save = %v", err)
+	if err := c.(*sms).save(); err != nil || saved != nil {
+		t.Errorf("save without a change = %v, %s", err, saved)
+	}
+	c.(*sms).phone.(*libgm.Client).AuthData.SetCookies(map[string]string{"SID": "new"})
+	if err := c.(*sms).save(); err != nil || !bytes.Contains(saved, []byte(`"SID":"new"`)) {
+		t.Errorf("save = %v, %s", err, saved)
 	}
 	if _, err := (driver{}).Open(json.RawMessage("["), nil); err == nil {
 		t.Error("a wrong login opens")
@@ -491,5 +495,89 @@ func TestLoginWithoutANetwork(t *testing.T) {
 	defer p.Close()
 	if step, err := p.Next(t.Context(), connector.Step{}); err == nil {
 		t.Errorf("step = %+v", step)
+	}
+}
+
+const copied = `curl 'https://messages.google.com/web/config' -b 'SID=a; HSID=b; SSID=c; OSID=d; APISID=e; SAPISID=f/g; NID=h' --compressed`
+
+func TestCookies(t *testing.T) {
+	t.Parallel()
+	got, err := cookiesOf(copied)
+	if err != nil || len(got) != 7 || got["SAPISID"] != "f/g" {
+		t.Errorf("cookies = %v, %v", got, err)
+	}
+	for name, command := range map[string]string{
+		"no command": "SID=a", "a different site": strings.Replace(copied, "messages.", "mail.", 1), "no session": strings.Replace(copied, "OSID=d; ", "", 1),
+	} {
+		if _, err := (driver{}).Start(t.Context(), map[string]string{"request": command}); err == nil {
+			t.Errorf("%s works", name)
+		}
+	}
+}
+
+// fakeGoogle fails at one step of the pairing.
+type fakeGoogle struct {
+	auth                  *libgm.AuthData
+	config, start, finish error
+	ended                 bool
+}
+
+func (g *fakeGoogle) FetchConfig(context.Context) error { return g.config }
+func (g *fakeGoogle) StartGaiaPairing(context.Context, context.Context, *libgm.BotGuardToken) (string, *libgm.PairingSession, error) {
+	return "🦊", nil, g.start
+}
+
+func (g *fakeGoogle) FinishGaiaPairing(context.Context, *libgm.PairingSession) (string, error) {
+	g.auth.Mobile = &gmproto.Device{SourceID: "ada@example.com"}
+	return "", g.finish
+}
+func (g *fakeGoogle) Disconnect() { g.ended = true }
+
+func TestPairWithGoogle(t *testing.T) {
+	t.Parallel()
+	pairWith := func(g *fakeGoogle) (connector.Step, []connector.Step, error) {
+		g.auth = libgm.NewAuthData()
+		g.auth.SetCookies(map[string]string{"SID": "a"})
+		var shown []connector.Step
+		step, err := pairGoogle(t.Context(), g, g.auth, func(s connector.Step) { shown = append(shown, s) })
+		if !g.ended {
+			t.Error("the connection stays open")
+		}
+		return step, shown, err
+	}
+	step, shown, err := pairWith(&fakeGoogle{})
+	if err != nil || step.Kind != connector.StepDone || step.Address != "ada@example.com" || !strings.Contains(string(step.Login), `"SID":"a"`) {
+		t.Errorf("step = %+v, %v", step, err)
+	}
+	if len(shown) != 1 || shown[0].Kind != connector.StepConfirm || shown[0].Text != "🦊" {
+		t.Errorf("shown = %+v", shown)
+	}
+	for want, g := range map[string]*fakeGoogle{
+		"offline":           {config: errors.New("offline")},
+		"knows no phone":    {start: libgm.ErrNoDevicesFound},
+		"does not answer":   {start: fmt.Errorf("x: %w", libgm.ErrPairingInitTimeout)},
+		"security check":    {start: events.ErrAttestationRequired},
+		"a different emoji": {finish: libgm.ErrIncorrectEmoji},
+	} {
+		if _, _, err := pairWith(g); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s = %v", want, err)
+		}
+	}
+}
+
+func TestSaveOften(t *testing.T) {
+	t.Parallel()
+	s := newConnector(newPhone())
+	s.saveEvery = time.Millisecond
+	full := errors.New("the disk is full")
+	n := 0
+	s.save = func() error {
+		if n++; n > 2 {
+			return full
+		}
+		return nil
+	}
+	if err := s.Run(t.Context(), func(context.Context, connector.Event) error { return nil }); !errors.Is(err, full) {
+		t.Errorf("run = %v", err)
 	}
 }

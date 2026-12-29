@@ -43,7 +43,12 @@ const (
 	maxCodes = 6
 )
 
-func (driver) Start(context.Context, map[string]string) (*connector.Pending, error) {
+// Start pairs with the Google account of a copied request. Without a request,
+// it shows a QR code for an older phone.
+func (driver) Start(_ context.Context, fields map[string]string) (*connector.Pending, error) {
+	if command := fields["request"]; command != "" {
+		return startGoogle(command)
+	}
 	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (connector.Step, error) {
 		auth := libgm.NewAuthData()
 		cli := newClient(auth)
@@ -93,13 +98,17 @@ func (driver) Open(data json.RawMessage, save func(json.RawMessage) error) (conn
 	if err := json.Unmarshal(data, auth); err != nil {
 		return nil, err
 	}
-	c := newConnector(newClient(auth))
+	c, last := newConnector(newClient(auth)), string(data)
 	c.save = func() error {
 		text, err := json.Marshal(auth)
-		if err != nil {
+		if err != nil || string(text) == last {
 			return err
 		}
-		return save(text)
+		if err := save(text); err != nil {
+			return err
+		}
+		last = string(text)
+		return nil
 	}
 	return c, nil
 }

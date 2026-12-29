@@ -45,10 +45,17 @@ var all = []Driver{
 		Name: "sms",
 		Login: connector.Form{
 			Help: "For an Android phone with Google Messages. The phone sends and receives the messages, so it must stay online. " +
-				"On the phone, open Google Messages, then your picture, then \"Device pairing\", then \"QR code scanner\", and scan the code.",
-			Warning: "This connection is not official. Google can change it at any time.",
-			Action:  "Show the QR code",
-			Single:  true, // The login has no number, so two phones look the same.
+				"First, on the phone, open Google Messages, then your picture, then \"Device pairing\", and use your Google account there. " +
+				"Then, on a computer, open the page below in a private window and log in with the same account. The page shows only code. " +
+				"Open the developer tools (F12), then \"Network\", and load the page again. Click the request \"config\" with the right button, and select \"Copy as cURL\". " +
+				"Then close the private window without a log out, and paste the text here. Tutti then shows an emoji, and you select the same one on the phone. " +
+				"If \"Device pairing\" on your phone has a QR code scanner, leave the field empty to get a QR code.",
+			Warning: "This connection is not official. Google can change it at any time. The copied text opens your complete Google account, so give it only to a Tutti that you trust.",
+			Links:   []connector.Link{{Label: "Open Google", URL: "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config"}},
+			Fields: []connector.Field{
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://messages.google.com/web/config'...", Secret: true, Optional: true},
+			},
+			Action: "Connect the phone",
 		},
 		Capabilities: connector.Capabilities{Groups: true, Files: true, OneFile: true, NoCaption: true, Reactions: true, Receipts: true, Typing: true},
 	},

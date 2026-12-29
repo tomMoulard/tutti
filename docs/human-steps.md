@@ -10,7 +10,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 2 | Create an app password for each email account, then connect the account in the settings. |
 | 2 | WhatsApp: scan the QR code with the phone, in "Linked devices". WhatsApp can block an account that uses an unofficial app. |
 | 2 | Signal: install Java 25 or newer (`brew install openjdk`), and start Tutti with `make run`, which downloads signal-cli. Then scan the QR code with the phone, in "Settings", "Linked devices". If you disconnect Signal in Tutti, also remove the device "Tutti" on the phone. |
-| 2 | SMS with Android: scan the QR code with Google Messages, in "Device pairing". |
+| 2 | SMS with Android: copy one request of your browser, as the form tells, then select the emoji in Google Messages on the phone. The copied text opens your complete Google account. An older version of Google Messages can also scan a QR code, in "Device pairing". |
 | 2 | SMS and iMessage with an iPhone: log in to Messages on the Mac, and turn on Text Message Forwarding on the iPhone. Then give Full Disk Access to the program that starts Tutti. |
 | 2 | Messages of the Mac for another user: when the Mac shows the question of Tutti, its owner permits or refuses it. This user then reads the messages of the owner. |
 | 3 | Create an account at a telephony provider and buy a number. |

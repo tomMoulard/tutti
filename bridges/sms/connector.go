@@ -64,6 +64,8 @@ type known struct {
 type sms struct {
 	phone phone
 	save  func() error
+	// saveEvery is the time between two copies of the login.
+	saveEvery time.Duration
 
 	mu       sync.Mutex
 	chats    map[string]*gmproto.Conversation
@@ -77,7 +79,7 @@ var _ connector.Connector = (*sms)(nil)
 func newConnector(p phone) *sms {
 	return &sms{
 		phone: p, save: func() error { return nil }, chats: map[string]*gmproto.Conversation{},
-		messages: map[string]*known{}, waiting: map[string]chan result{}, unread: map[string]bool{},
+		saveEvery: saveEvery, messages: map[string]*known{}, waiting: map[string]chan result{}, unread: map[string]bool{},
 	}
 }
 
@@ -303,8 +305,14 @@ func (s *sms) Run(ctx context.Context, sink connector.Sink) error {
 	}
 	history := make(chan page)
 	go s.old(ctx, history, stop)
+	tick := time.NewTicker(s.saveEvery)
+	defer tick.Stop()
 	for {
 		select {
+		case <-tick.C:
+			if err := s.save(); err != nil {
+				return err
+			}
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		case p := <-history:

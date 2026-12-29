@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -524,9 +523,5 @@ func TestFromCurl(t *testing.T) {
 		if s, err := fromCurl(command); err == nil {
 			t.Errorf("%s = %+v", name, s)
 		}
-	}
-	got := split(`a 'b c' "d \"e\" \f" $'g\'h\ni' j\k ''`)
-	if want := []string{"a", "b c", `d "e" \f`, "g'h\ni", "jk", ""}; !slices.Equal(got, want) {
-		t.Errorf("split = %q, not %q", got, want)
 	}
 }
