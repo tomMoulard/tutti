@@ -684,6 +684,12 @@ type sendWorker struct {
 	hub *Hub
 }
 
+// sendTimeout is the time for one delivery. The queue gives a job one minute,
+// which is too short for large files on a slow connection.
+const sendTimeout = 10 * time.Minute
+
+func (w *sendWorker) Timeout(*river.Job[sendArgs]) time.Duration { return sendTimeout }
+
 // Work sends one delivery at most one time. Only the user can send it again.
 func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	h, id := w.hub, job.Args.DeliveryID
@@ -698,7 +704,7 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	if claimed == 0 {
 		return w.unfinished(ctx, job.Attempt, d)
 	}
-	result := db.FinishDeliveryParams{ID: id, Status: "sent"}
+	result, unsure := db.FinishDeliveryParams{ID: id, Status: "sent"}, false
 	x, err := h.linkOf(d.AccountID, d.Network)
 	if err == nil {
 		err = h.links.refusal(x)
@@ -709,10 +715,15 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 		if err = h.addToOutgoing(ctx, &out, d, x.connector.Capabilities()); err == nil {
 			externalID, err = x.connector.Send(ctx, out)
 			result.ExternalID = optional(externalID)
+			// The time ended before the network told the result.
+			unsure = err != nil && ctx.Err() != nil
 		}
 	}
 	if err != nil {
 		result.Status, result.Error, result.ExternalID = "failed", reason(err), nil
+	}
+	if unsure {
+		result.Error = "The send did not end in time. The message is possibly sent."
 	}
 	ctx = context.WithoutCancel(ctx) // Record the result during a shutdown too.
 	if err := h.q.FinishDelivery(ctx, result); err != nil {

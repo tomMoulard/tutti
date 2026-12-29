@@ -102,3 +102,6 @@ func (h *Hub) KeptCalendars() int {
 	defer h.calendars.mu.Unlock()
 	return len(h.calendars.data) + len(h.calendars.slow)
 }
+
+// SendTimeout is the time that the queue gives to one delivery.
+func SendTimeout() time.Duration { return (&sendWorker{}).Timeout(nil) }
