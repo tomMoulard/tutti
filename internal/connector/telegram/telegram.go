@@ -42,6 +42,8 @@ type Connector struct {
 	connector.Period
 
 	dial dial
+	// sleep waits, and ends early with the context. A test replaces it.
+	sleep func(ctx context.Context, d time.Duration)
 
 	mu    sync.Mutex
 	api   *tg.Client // Nil when there is no connection.
@@ -90,8 +92,15 @@ func New(l Login) *Connector {
 
 func newConnector(d dial) *Connector {
 	return &Connector{
-		dial: d, users: map[int64]*tg.User{}, chats: map[int64]*tg.Chat{}, channels: map[int64]*tg.Channel{},
+		dial: d, sleep: sleep, users: map[int64]*tg.User{}, chats: map[int64]*tg.Chat{}, channels: map[int64]*tg.Channel{},
 		members: map[int64][]connector.Contact{}, places: map[int]string{}, numbers: map[string][]int{}, reactions: map[string][]string{},
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
 	}
 }
 
@@ -857,8 +866,14 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 		return ctx.Err()
 	}
 	// The session is good, so this is not a problem of the login: the hub
-	// tries again later.
+	// tries again later. The hub starts again after one second when the
+	// account was connected, and Telegram makes the wait longer for a client
+	// that does not obey it. So the wait is here, without a connection.
 	if wait, ok := tgerr.AsFloodWait(err); ok {
+		c.sleep(ctx, wait+time.Second)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return fmt.Errorf("Telegram asks to wait %s", wait) //nolint:staticcheck // See client.
 	}
 	return explain(err)
@@ -1143,7 +1158,9 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 
 // react compares the reactions with the last known ones. Telegram sends the
 // counts of all the reactions, but only the last people. A person that is not
-// in a shorter list did possibly not remove a reaction.
+// in a shorter list did possibly not remove a reaction. A person that is in
+// the list with a different reaction did change it, because only a person with
+// Premium has more than one.
 func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string, id int, r tg.MessageReactions) error {
 	now := map[string]connector.ReactionChanged{}
 	add := func(from *connector.Contact, x tg.ReactionClass, date int) {
@@ -1178,6 +1195,19 @@ func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string,
 	key := conv + "/" + strconv.Itoa(id)
 	c.mu.Lock()
 	before := c.reactions[key]
+	// changed holds the people of the new list that have one reaction at most.
+	// The address of the user is empty.
+	changed := map[string]bool{}
+	for _, e := range now {
+		address, person := "", c.self
+		if e.From != nil {
+			address = e.From.Address
+			person, _ = strconv.ParseInt(address, 10, 64)
+		}
+		if u := c.users[person]; u == nil || !u.Premium {
+			changed[address] = true
+		}
+	}
 	c.mu.Unlock()
 	keys := make([]string, 0, len(now))
 	for k, e := range now {
@@ -1192,13 +1222,17 @@ func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string,
 		if _, stays := now[k]; stays {
 			continue
 		}
-		if !complete {
+		address, emoji, ok := strings.Cut(k, " ")
+		if !ok {
+			address, emoji = "", k // The reaction of the user.
+		}
+		if !complete && !changed[address] {
 			keys = append(keys, k)
 			continue
 		}
-		e := connector.ReactionChanged{ConversationID: conv, ExternalID: strconv.Itoa(id), Emoji: k, Removed: true, At: time.Now()}
-		if address, emoji, ok := strings.Cut(k, " "); ok {
-			e.From, e.Emoji = &connector.Contact{Address: address}, emoji
+		e := connector.ReactionChanged{ConversationID: conv, ExternalID: strconv.Itoa(id), Emoji: emoji, Removed: true, At: time.Now()}
+		if ok {
+			e.From = &connector.Contact{Address: address}
 		}
 		if err := connector.Deliver(ctx, sink, e); err != nil {
 			return err

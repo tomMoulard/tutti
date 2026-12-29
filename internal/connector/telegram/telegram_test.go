@@ -394,6 +394,60 @@ func TestReactionsOfManyPeople(t *testing.T) {
 	}
 }
 
+// A person that is in the short list with a different reaction changed it, so
+// the old one is gone. A person with Premium can have the two.
+func TestReactionChangedInShortList(t *testing.T) {
+	c := newConnector(newServer().dial)
+	c.self = me
+	people := users()
+	people[2].(*tg.User).Premium = true // Bob.
+	c.remember(people, nil)
+	var got []string
+	sink := func(_ context.Context, e connector.Event) error {
+		r := e.(connector.ReactionChanged)
+		from := "me"
+		if r.From != nil {
+			from = r.From.Address
+		}
+		got = append(got, from+" "+r.Emoji+" "+strconv.FormatBool(r.Removed))
+		return nil
+	}
+	type one struct {
+		person int64
+		emoji  string
+	}
+	set := func(count int, list ...one) {
+		t.Helper()
+		r := tg.MessageReactions{Results: []tg.ReactionCount{{Reaction: &tg.ReactionEmoji{Emoticon: "👍"}, Count: count}}}
+		var recent []tg.MessagePeerReaction
+		for _, x := range list {
+			recent = append(recent, tg.MessagePeerReaction{PeerID: &tg.PeerUser{UserID: x.person}, Reaction: &tg.ReactionEmoji{Emoticon: x.emoji}})
+		}
+		r.SetRecentReactions(recent)
+		got = nil
+		if err := c.react(t.Context(), sink, "chat:77", 5, r); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(got)
+	}
+	set(3, one{alice, "👍"}, one{bob, "👍"}, one{me, "👍"})
+	// Five reactions, and the list holds three people. Each one changed.
+	set(5, one{alice, "🎉"}, one{bob, "🎉"}, one{me, "🎉"})
+	if want := []string{"2 🎉 false", "2 👍 true", "3 🎉 false", "me 🎉 false", "me 👍 true"}; !slices.Equal(got, want) {
+		t.Errorf("events = %v, want %v", got, want)
+	}
+	// Alice is not in the list now, so her reaction stays.
+	set(5, one{me, "🎉"})
+	if len(got) != 0 {
+		t.Errorf("events = %v, want none", got)
+	}
+	// The list is complete: only the user is left.
+	set(1, one{me, "🎉"})
+	if want := []string{"2 🎉 true", "3 🎉 true", "3 👍 true"}; !slices.Equal(got, want) {
+		t.Errorf("events = %v, want %v", got, want)
+	}
+}
+
 func TestMentions(t *testing.T) {
 	c := newConnector(newServer().dial)
 	c.self = me

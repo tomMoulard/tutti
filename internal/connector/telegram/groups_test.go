@@ -452,13 +452,17 @@ func TestStartProblems(t *testing.T) {
 		}
 		return nil
 	}
+	var slept []time.Duration // The waits of the last run.
 	run := func(answer func(bin.Encoder) (bin.Encoder, error), stop int) (events []connector.Event, err error) {
 		s := newServer()
 		s.before = answer
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		end := errors.New("the end")
-		err = newConnector(s.dial).Run(ctx, func(_ context.Context, e connector.Event) error {
+		c := newConnector(s.dial)
+		c.sleep = func(_ context.Context, d time.Duration) { slept = append(slept, d) }
+		slept = nil
+		err = c.Run(ctx, func(_ context.Context, e connector.Event) error {
 			if events = append(events, e); len(events) == stop {
 				cancel()
 				return end
@@ -491,7 +495,9 @@ func TestStartProblems(t *testing.T) {
 		}
 	}
 	// Telegram asks to wait. The session is good, so the hub must try again:
-	// this is not a problem of the login.
+	// this is not a problem of the login. The hub starts again after one
+	// second when the account was connected, so Run itself obeys the wait, one
+	// time, before it returns.
 	for name, is := range map[string]func(bin.Encoder) bool{
 		"me":      func(in bin.Encoder) bool { _, ok := in.(*tg.UsersGetUsersRequest); return ok },
 		"history": func(in bin.Encoder) bool { _, ok := in.(*tg.MessagesGetHistoryRequest); return ok },
@@ -505,6 +511,30 @@ func TestStartProblems(t *testing.T) {
 		if err == nil || errors.Is(err, connector.ErrLogin) || !strings.Contains(err.Error(), "wait 10m0s") {
 			t.Errorf("a wait at %s = %v, want an error that is not of the login", name, err)
 		}
+		if len(slept) != 1 || slept[0] < 10*time.Minute {
+			t.Errorf("a wait at %s: Run waited %v before the return, want 10 minutes or more", name, slept)
+		}
+	}
+	// The hub stops while Run waits.
+	gone, cancel := context.WithCancel(t.Context())
+	s := newServer()
+	s.before = func(in bin.Encoder) (bin.Encoder, error) {
+		if _, ok := in.(*tg.MessagesGetHistoryRequest); ok {
+			return nil, tgerr.New(420, "FLOOD_WAIT_600")
+		}
+		return normal(in), nil
+	}
+	c := newConnector(s.dial)
+	c.sleep = func(ctx context.Context, _ time.Duration) {
+		cancel()
+		sleep(ctx, time.Minute)
+	}
+	if err := c.Run(gone, func(context.Context, connector.Event) error { return nil }); !errors.Is(err, context.Canceled) {
+		t.Errorf("a stop in the wait = %v", err)
+	}
+	began := time.Now()
+	if sleep(t.Context(), time.Millisecond); time.Since(began) < time.Millisecond {
+		t.Error("sleep did not wait")
 	}
 	if _, err := run(func(in bin.Encoder) (bin.Encoder, error) {
 		if _, ok := in.(*tg.UsersGetUsersRequest); ok {
