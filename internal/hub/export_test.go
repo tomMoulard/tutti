@@ -6,11 +6,13 @@ import (
 	"io"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
 // Ingest gives an event to the hub, as a network does.
@@ -88,3 +90,8 @@ var Within = within
 
 // FindPhotos asks the networks for the photos that are missing or old.
 func (h *Hub) FindPhotos(ctx context.Context) error { return h.getPhotos(ctx, map[string]int{}) }
+
+// InTx runs statements in one transaction.
+func (h *Hub) InTx(ctx context.Context, fn func(tx pgx.Tx, q *db.Queries) error) error {
+	return h.inTx(ctx, fn)
+}

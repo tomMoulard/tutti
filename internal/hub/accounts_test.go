@@ -1,15 +1,18 @@
 package hub_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector/email/mailtest"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
+	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
 func mailServer(t *testing.T) (*mailtest.Server, *v1.ConnectAccountRequest) {
@@ -139,5 +142,22 @@ func TestSimulatedHubRefusesRealAccounts(t *testing.T) {
 	wantCode(t, err, connect.CodeFailedPrecondition)
 	if a := emailAccount(t, e); !a.Simulated {
 		t.Errorf("account = %v", a)
+	}
+}
+
+// A network that the user disconnects can stop during a commit. The hub must
+// know the result, or a new message comes in without a change on the page.
+func TestCommitIgnoresTheEndOfTheCall(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx, stop := context.WithCancel(t.Context())
+	err := e.Hub.InTx(ctx, func(tx pgx.Tx, _ *db.Queries) error {
+		_, err := tx.Exec(ctx, "UPDATE owner SET name = 'After'")
+		stop()
+		return err
+	})
+	var name string
+	if scan := e.Pool.QueryRow(t.Context(), "SELECT name FROM owner").Scan(&name); err != nil || scan != nil || name != "After" {
+		t.Errorf("name = %q, %v, %v", name, err, scan)
 	}
 }

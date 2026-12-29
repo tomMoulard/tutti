@@ -244,7 +244,17 @@ func (h *Hub) run(ctx context.Context) error {
 }
 
 func (h *Hub) inTx(ctx context.Context, fn func(tx pgx.Tx, q *db.Queries) error) error {
-	return pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error { return fn(tx, h.q.WithTx(tx)) })
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // It has no effect after the commit.
+	if err := fn(tx, h.q.WithTx(tx)); err != nil {
+		return err
+	}
+	// A commit that stops in the middle can be complete in the database. The
+	// caller then does not tell the pages about the change.
+	return tx.Commit(context.WithoutCancel(ctx))
 }
 
 // connector returns the connector of a network, for what is the same for each

@@ -557,7 +557,8 @@ test.describe("with a sign-in at Google", () => {
     await known.close();
     await expect(account).toContainText(`Connected as ${mail?.address}`);
     await account.getByRole("button", { name: "Disconnect Email" }).click();
-    await account.getByRole("button", { name: "Connect Email" }).click();
+    // Without exact, this is also the button "Disconnect Email", which stays for a moment.
+    await account.getByRole("button", { name: "Connect Email", exact: true }).click();
 
     // Google opens the hub with the name of this computer. Without a session
     // there, as for an app that opens a browser, the page shows a code.
