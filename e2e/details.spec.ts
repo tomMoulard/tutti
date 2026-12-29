@@ -76,6 +76,7 @@ const stopLinks = async (page: Page) => {
 };
 
 test("each option of the look, the chats, and the gestures stays", async ({ page, hub }) => {
+  test.slow(); // It changes each option, and the computer of GitHub is slow.
   await openSettings(page, "Appearance");
   await press(page, "Compact");
   await press(page, "24 h");
