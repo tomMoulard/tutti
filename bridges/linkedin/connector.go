@@ -229,7 +229,7 @@ func (l *linkedIn) Run(ctx context.Context, sink connector.Sink) error {
 			}
 		},
 		BadCredentials: func(_ context.Context, err error) {
-			stop(fmt.Errorf("%w: LinkedIn closed the session, so give the cookies again (%w)", connector.ErrLogin, err))
+			stop(fmt.Errorf("%w: LinkedIn closed the session, so connect it again (%w)", connector.ErrLogin, err))
 		},
 		DecoratedEvent: func(_ context.Context, e *linkedingo.DecoratedEvent) {
 			data := e.Payload.Data

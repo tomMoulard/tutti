@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -428,26 +429,24 @@ func TestLogin(t *testing.T) {
 	if (driver{}).Network() != "linkedin" || (driver{}).Form().Action != "" {
 		t.Error("driver")
 	}
-	for _, fields := range []map[string]string{{}, {"li_at": "a"}, {"li_at": "a; b=c", "jsessionid": "x"}} {
-		if _, err := (driver{}).Start(t.Context(), fields); err == nil {
-			t.Errorf("%v works", fields)
-		}
+	if _, err := (driver{}).Start(t.Context(), nil); err == nil {
+		t.Error("a login without a request works")
 	}
-	jar, err := cookies(map[string]string{"li_at": " AQE ", "jsessionid": `"ajax:123"`})
-	if err != nil || jar.GetCookie("li_at") != "AQE" || jar.GetCookie("JSESSIONID") != "ajax:123" {
-		t.Fatalf("cookies = %v", err)
+	now, err := fromCurl(copied)
+	if err != nil {
+		t.Fatal(err)
 	}
 	_, s := start(nil)
-	step, err := connect(t.Context(), jar, s)
+	step, err := connect(t.Context(), now, s)
 	if err != nil || step.Address != "Ada Byron" {
 		t.Fatalf("step = %+v, %v", step, err)
 	}
 	s.lost = true
-	if _, err := connect(t.Context(), jar, s); err == nil {
+	if _, err := connect(t.Context(), now, s); err == nil {
 		t.Error("a login without a person works")
 	}
 	s.err = errors.New("401")
-	if _, err := connect(t.Context(), jar, s); err == nil {
+	if _, err := connect(t.Context(), now, s); err == nil {
 		t.Error("wrong cookies work")
 	}
 
@@ -455,6 +454,10 @@ func TestLogin(t *testing.T) {
 	c, err := driver{}.Open(step.Login, func(json.RawMessage) error { saved++; return nil })
 	if err != nil || c.Network() != "linkedin" {
 		t.Fatal(err)
+	}
+	var again login
+	if err := json.Unmarshal(step.Login, &again); err != nil || again.Page != now.Page || again.Track != now.Track || again.Browser.Get("User-Agent") != "Mozilla/5.0 (Macintosh)" || again.Cookies.GetCookie("bcookie") != "v=2&1" {
+		t.Errorf("the saved login = %+v, %v", again, err)
 	}
 	l := c.(*linkedIn)
 	if err := l.save(); err != nil || saved != 0 {
@@ -470,7 +473,7 @@ func TestLogin(t *testing.T) {
 // Without a network, the login must end and tell the reason.
 func TestLoginWithoutANetwork(t *testing.T) {
 	t.Parallel()
-	p, err := driver{}.Start(t.Context(), map[string]string{"li_at": "a", "jsessionid": "ajax:1"})
+	p, err := driver{}.Start(t.Context(), map[string]string{"request": copied})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,5 +487,46 @@ func TestLoginWithoutANetwork(t *testing.T) {
 		}
 		p.Close()
 		short = t.Context()
+	}
+}
+
+// copied is a request as Chrome copies it.
+const copied = `curl 'https://www.linkedin.com/voyager/api/voyagerMessagingGraphQL/graphql?queryId=a&variables=(b:c)' \
+  -H 'accept: application/graphql' \
+  -b 'bcookie="v=2&1"; li_at=AQE; JSESSIONID="ajax:123"' \
+  -H 'sec-ch-ua: "Chromium";v="143"' \
+  -H 'user-agent: Mozilla/5.0 (Macintosh)' \
+  -H 'x-li-page-instance: urn:li:page:d_flagship3_messaging;a==' \
+  -H 'x-li-track: {"mpName":"voyager-web","mpVersion":"1.2"}' --compressed`
+
+func TestFromCurl(t *testing.T) {
+	t.Parallel()
+	firefox := strings.NewReplacer("-b '", "-H 'Cookie: ").Replace(copied)
+	for name, command := range map[string]string{
+		"Chrome": copied, "Firefox": firefox, "one line": strings.ReplaceAll(copied, "\n", ""),
+	} {
+		s, err := fromCurl(command)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if s.Cookies.GetCookie("li_at") != "AQE" || s.Cookies.GetCookie("JSESSIONID") != "ajax:123" || s.Page != "urn:li:page:d_flagship3_messaging;a==" ||
+			s.Track != `{"mpName":"voyager-web","mpVersion":"1.2"}` || s.Browser.Get("Sec-Ch-Ua") != `"Chromium";v="143"` {
+			t.Errorf("%s = %+v", name, s)
+		}
+	}
+	for name, command := range map[string]string{
+		"no command":       "li_at=AQE",
+		"a different site": strings.Replace(copied, "www.linkedin.com", "example.com", 1),
+		"no session":       strings.Replace(copied, "li_at=AQE; ", "", 1),
+		"a wrong request":  strings.Replace(copied, "x-li-track", "x-other", 1),
+		"no value":         "curl 'https://www.linkedin.com/' -b",
+	} {
+		if s, err := fromCurl(command); err == nil {
+			t.Errorf("%s = %+v", name, s)
+		}
+	}
+	got := split(`a 'b c' "d \"e\" \f" $'g\'h\ni' j\k ''`)
+	if want := []string{"a", "b c", `d "e" \f`, "g'h\ni", "jk", ""}; !slices.Equal(got, want) {
+		t.Errorf("split = %q, not %q", got, want)
 	}
 }

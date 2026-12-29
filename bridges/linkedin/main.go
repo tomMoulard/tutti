@@ -29,47 +29,37 @@ func (driver) Network() string      { return "linkedin" }
 func (driver) Form() connector.Form { return connector.Form{} } // The hub has it.
 
 type login struct {
-	Me      string // The ID of the profile.
-	Cookies *linkedingo.StringCookieJar
+	session
+
+	Me string // The ID of the profile.
 }
 
 func newClient(l login, h linkedingo.Handlers) site {
-	return linkedingo.NewClient(context.Background(), linkedingo.NewURN("urn:li:fs_miniProfile:"+l.Me), l.Cookies, "", "", "", h)
+	c := linkedingo.NewClient(context.Background(), linkedingo.NewURN("urn:li:fs_miniProfile:"+l.Me), l.Cookies, l.Page, l.Track, "", h)
+	c.SetBrowserHeaders(l.Browser)
+	return c
 }
 
 func (driver) Start(_ context.Context, fields map[string]string) (*connector.Pending, error) {
-	jar, err := cookies(fields)
+	now, err := fromCurl(fields["request"])
 	if err != nil {
 		return nil, err
 	}
 	return connector.Begin(func(ctx context.Context, _ func(connector.Step)) (connector.Step, error) {
-		return connect(ctx, jar, newClient(login{Cookies: jar}, linkedingo.Handlers{}))
+		return connect(ctx, now, newClient(login{session: now}, linkedingo.Handlers{}))
 	}), nil
 }
 
-// cookies accepts the values with the quotes that a browser shows.
-func cookies(fields map[string]string) (*linkedingo.StringCookieJar, error) {
-	clean := func(key string) string { return strings.Trim(strings.TrimSpace(fields[key]), `"`) }
-	session, token := clean("li_at"), clean("jsessionid")
-	if session == "" || token == "" {
-		return nil, errors.New("give the two cookies")
-	}
-	if strings.ContainsAny(session+token, "; \t\r\n\"") {
-		return nil, errors.New("copy only the value of each cookie")
-	}
-	return linkedingo.NewJarFromCookieHeader(fmt.Sprintf(`li_at=%s; JSESSIONID="%s"`, session, token))
-}
-
-func connect(ctx context.Context, jar *linkedingo.StringCookieJar, s site) (connector.Step, error) {
+func connect(ctx context.Context, now session, s site) (connector.Step, error) {
 	p, err := s.GetCurrentUserProfile(ctx)
 	if err != nil {
-		return connector.Step{}, fmt.Errorf("LinkedIn refused the cookies: %w", err)
+		return connector.Step{}, fmt.Errorf("LinkedIn refused the session: %w", err)
 	}
 	me := p.MiniProfile
 	if me.EntityURN.ID() == "" {
-		return connector.Step{}, errors.New("LinkedIn does not tell who you are: copy the cookies again")
+		return connector.Step{}, errors.New("LinkedIn does not tell who you are: copy the request again")
 	}
-	text, err := json.Marshal(login{me.EntityURN.ID(), jar})
+	text, err := json.Marshal(login{session: now, Me: me.EntityURN.ID()})
 	return connector.Step{Kind: connector.StepDone, Login: text, Address: strings.TrimSpace(me.FirstName + " " + me.LastName)}, err
 }
 
@@ -79,7 +69,7 @@ func (driver) Open(data json.RawMessage, save func(json.RawMessage) error) (conn
 		return nil, err
 	}
 	if l.Me == "" || l.Cookies == nil {
-		return nil, fmt.Errorf("%w: give the cookies again", connector.ErrLogin)
+		return nil, fmt.Errorf("%w: connect LinkedIn again", connector.ErrLogin)
 	}
 	last := string(data)
 	c := newConnector(l.Me, func(h linkedingo.Handlers) site { return newClient(l, h) })

@@ -55,13 +55,13 @@ var all = []Driver{
 	{
 		Name: "linkedin",
 		Login: connector.Form{
-			Help: "Tutti uses the session of your browser. Open LinkedIn in the browser, then the developer tools (F12), then \"Application\", then \"Cookies\". " +
-				"Copy the values of the two cookies.",
+			Help: "Tutti uses a session of your browser. Open a private window and log in to LinkedIn there. Open the developer tools (F12), then \"Network\", then the messages of LinkedIn. " +
+				"Find a request with \"graphql\" in its name, click it with the right button, and select \"Copy as cURL\". " +
+				"Then close the private window without a log out, and paste the text here. Two programs cannot share one session.",
 			Warning: "LinkedIn does not permit this. It can restrict or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
 			Links:   []connector.Link{{Label: "Open LinkedIn", URL: "https://www.linkedin.com/messaging/"}},
 			Fields: []connector.Field{
-				{Key: "li_at", Label: "Cookie li_at", Secret: true},
-				{Key: "jsessionid", Label: "Cookie JSESSIONID", Placeholder: "ajax:0123456789", Secret: true},
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://www.linkedin.com/...", Secret: true},
 			},
 			Action: "Connect LinkedIn",
 		},
