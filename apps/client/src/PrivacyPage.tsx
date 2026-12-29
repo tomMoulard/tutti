@@ -279,7 +279,7 @@ function Passkeys(props: { unlocked: boolean }) {
   return (
     <Section
       title="Face, fingerprint, or PIN"
-      note="A passkey replaces the passphrase. Your device keeps your face and your finger."
+      note="This replaces the passphrase. Your device keeps your face and your finger."
     >
       <Card>
         {passkeys.map((p) => (
@@ -304,12 +304,12 @@ function Passkeys(props: { unlocked: boolean }) {
             <>
               <Field
                 label="Name of this device"
-                placeholder="For example: my Mac"
+                placeholder={shell() ? "For example: my phone" : "For example: my Mac"}
                 value={name}
                 onChangeText={setName}
               />
               <Button
-                label="Add a passkey"
+                label={shell() ? "Add this phone" : "Add a passkey"}
                 disabled={busy || !name.trim()}
                 onPress={() => void run(() => addPasskey(name.trim())).then((ok) => ok && setName(""))}
               />
@@ -320,7 +320,9 @@ function Passkeys(props: { unlocked: boolean }) {
                 ? "Unlock the hidden chats first. Then you can add a passkey."
                 : needsLocalhost()
                   ? `A browser refuses a passkey at this address. Open Tutti at http://localhost:${location.port} to add one.`
-                  : "This browser has no passkeys."}
+                  : shell()
+                    ? "This version of the Android app cannot do this. Install the new one: open this address in the browser of the phone, with /tutti.apk at the end."
+                    : "This browser has no passkeys."}
             </T>
           )}
           <ErrorText text={error} />

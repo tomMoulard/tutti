@@ -1875,12 +1875,18 @@ message Passkey {
   string id = 1;
   string name = 2;
   google.protobuf.Timestamp created_at = 3;
+  // True for a key of the Android app.
+  bool phone = 4;
 }
 message ListPasskeysRequest {}
 message ListPasskeysResponse {
   repeated Passkey passkeys = 1;
 }
-message StartPasskeyRequest {}
+message StartPasskeyRequest {
+  // True in the Android app, which has no passkeys. options_json then holds the
+  // name of the key and the text to sign.
+  bool phone = 1;
+}
 message StartPasskeyResponse {
   string session_id = 1;
   string options_json = 2;
@@ -1895,7 +1901,10 @@ message DeletePasskeyRequest {
   string passkey_id = 1;
 }
 message DeletePasskeyResponse {}
-message StartPasskeyUnlockRequest {}
+message StartPasskeyUnlockRequest {
+  // As in StartPasskeyRequest.
+  bool phone = 1;
+}
 message StartPasskeyUnlockResponse {
   string session_id = 1;
   string options_json = 2;

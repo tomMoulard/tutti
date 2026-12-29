@@ -38,6 +38,7 @@ import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 import java.io.IOException;
 import java.util.Arrays;
+import org.json.JSONObject;
 
 /** A window for the web app of the server. It holds no screen of Tutti. */
 public final class Main extends Activity {
@@ -242,6 +243,10 @@ public final class Main extends Activity {
 
   void permissionAnswered() {
     call("tuttiPermission");
+  }
+
+  void signed(JSONObject answer) {
+    run("tuttiSigned?.(" + answer + ")");
   }
 
   void confirmed(boolean ok) {

@@ -19,15 +19,26 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.CancellationSignal;
 import android.provider.MediaStore;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.view.WindowManager.LayoutParams;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.Signature;
+import java.security.spec.ECGenParameterSpec;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -242,26 +253,101 @@ final class Shell {
       main.confirmed(false);
       return;
     }
-    main.runOnUiThread(
-        () ->
-            new BiometricPrompt.Builder(main)
-                .setTitle("Open Tutti")
-                .setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK | Authenticators.DEVICE_CREDENTIAL)
-                .build()
-                .authenticate(
-                    new CancellationSignal(),
-                    main.getMainExecutor(),
-                    new BiometricPrompt.AuthenticationCallback() {
-                      @Override
-                      public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
-                        main.confirmed(true);
-                      }
+    prompt("Open Tutti", Authenticators.BIOMETRIC_WEAK, null, r -> main.confirmed(r != null));
+  }
 
-                      @Override
-                      public void onAuthenticationError(int code, CharSequence text) {
-                        main.confirmed(false);
-                      }
-                    }));
+  /** Shows the question of the phone. The answer is null when the person did not confirm. */
+  private void prompt(
+      String title, int face, BiometricPrompt.CryptoObject key, Consumer<BiometricPrompt.AuthenticationResult> then) {
+    main.runOnUiThread(
+        () -> {
+          BiometricPrompt p =
+              new BiometricPrompt.Builder(main)
+                  .setTitle(title)
+                  .setAllowedAuthenticators(face | Authenticators.DEVICE_CREDENTIAL)
+                  .build();
+          BiometricPrompt.AuthenticationCallback c =
+              new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                  then.accept(r);
+                }
+
+                @Override
+                public void onAuthenticationError(int code, CharSequence text) {
+                  then.accept(null);
+                }
+              };
+          if (key == null) p.authenticate(new CancellationSignal(), main.getMainExecutor(), c);
+          else p.authenticate(key, new CancellationSignal(), main.getMainExecutor(), c);
+        });
+  }
+
+  /**
+   * Signs a text with a key that never leaves the phone. The phone asks for the face, the finger, or
+   * the PIN each time. With create, a new key replaces the old one.
+   */
+  @JavascriptInterface
+  public void sign(String name, String text, boolean create) {
+    if (Build.VERSION.SDK_INT < 30) {
+      answer(null, null, "This needs Android 11 or later.");
+      return;
+    }
+    try {
+      KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+      store.load(null);
+      if (create) newKey(name);
+      if (!(store.getKey(name, null) instanceof PrivateKey key)) {
+        answer(null, null, "This phone has no key for Tutti. Add it in the settings.");
+        return;
+      }
+      Signature s = Signature.getInstance("SHA256withECDSA");
+      s.initSign(key);
+      byte[] open = create ? store.getCertificate(name).getPublicKey().getEncoded() : null;
+      prompt(
+          create ? "Add this phone" : "Show hidden chats",
+          Authenticators.BIOMETRIC_STRONG,
+          new BiometricPrompt.CryptoObject(s),
+          r -> {
+            try {
+              if (r == null) throw new GeneralSecurityException("The phone did not confirm that it is you.");
+              Signature ready = r.getCryptoObject().getSignature();
+              ready.update(text.getBytes(StandardCharsets.UTF_8));
+              answer(open, ready.sign(), null);
+            } catch (GeneralSecurityException e) {
+              answer(null, null, e.getMessage());
+            }
+          });
+    } catch (KeyPermanentlyInvalidatedException e) {
+      answer(null, null, "The fingers or the PIN of this phone changed. Add this phone again in the settings.");
+    } catch (GeneralSecurityException | IOException | RuntimeException e) {
+      answer(null, null, "The phone cannot make a key. Set a PIN or a fingerprint in its settings first.");
+    }
+  }
+
+  private static void newKey(String name) throws GeneralSecurityException {
+    KeyPairGenerator g = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+    g.initialize(
+        new KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_SIGN)
+            .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setUserAuthenticationRequired(true)
+            .setUserAuthenticationParameters(
+                0, KeyProperties.AUTH_BIOMETRIC_STRONG | KeyProperties.AUTH_DEVICE_CREDENTIAL)
+            .build());
+    g.generateKeyPair();
+  }
+
+  private void answer(byte[] publicKey, byte[] signature, String error) {
+    try {
+      JSONObject o = new JSONObject();
+      if (publicKey != null) o.put("publicKey", Base64.encodeToString(publicKey, Base64.NO_WRAP));
+      if (signature != null) o.put("signature", Base64.encodeToString(signature, Base64.NO_WRAP));
+      if (error != null) o.put("error", error);
+      main.signed(o);
+    } catch (JSONException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   boolean may(String permission) {

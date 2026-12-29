@@ -8,7 +8,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Pin and archive a chat | Done |
 | Compact lists, hidden message previews | Done |
 | Hidden chats with a passphrase and auto-lock | Done |
-| Hidden chats with a face, a fingerprint, or a PIN | Done in the browser, with a passkey. The phone apps come in milestone 4. |
+| Hidden chats with a face, a fingerprint, or a PIN | Done. A browser uses a passkey. The Android app uses a key in the secure chip of the phone, because its window has no passkeys. |
 | Notifications, sounds, quiet hours, mute a chat | Done while Tutti is open. Push notifications come in milestone 4. |
 | Photos, files, voice messages, reactions, replies | Done, on each network that has them |
 | Read receipts, typing signal | Done, on each network that has them. Off at the start. |

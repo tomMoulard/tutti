@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, setUnlockToken, useAction, useLive } from "./api";
 import { ChangeKind } from "./gen/tutti/v1/tutti_pb";
-import { canUsePasskeys, needsLocalhost, unlockWithPasskey } from "./passkeys";
+import { hasKeyHere, unlockWithPasskey } from "./passkeys";
 import { confirmOnPhone, shell } from "./shell";
 import { Button, ErrorText, Field, Sheet, T } from "./ui";
 
@@ -27,12 +27,7 @@ export function UnlockForm(props: {
   const use = (token: string) => {
     if (!props.screen) setUnlockToken(token);
   };
-  const passkey =
-    !phone &&
-    !props.passphraseOnly &&
-    canUsePasskeys() &&
-    !needsLocalhost() &&
-    (data?.passkeys.length ?? 0) > 0;
+  const passkey = !phone && !props.passphraseOnly && hasKeyHere(data?.passkeys);
   const unlock = () =>
     void run(async () => use((await api.unlock({ passphrase })).token)).then((ok) => {
       setPassphrase("");

@@ -34,11 +34,12 @@ type passkeySessions struct {
 }
 
 type passkeySession struct {
-	data webauthn.SessionData
-	end  time.Time
+	data  webauthn.SessionData
+	phone bool
+	end   time.Time
 }
 
-func (p *passkeySessions) add(data *webauthn.SessionData) string {
+func (p *passkeySessions) add(data *webauthn.SessionData, phone bool) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.open == nil {
@@ -50,20 +51,20 @@ func (p *passkeySessions) add(data *webauthn.SessionData) string {
 		}
 	}
 	id := newID()
-	p.open[id] = passkeySession{*data, time.Now().Add(passkeyTime)}
+	p.open[id] = passkeySession{*data, phone, time.Now().Add(passkeyTime)}
 	return id
 }
 
 // take returns a session one time only.
-func (p *passkeySessions) take(id string) (webauthn.SessionData, error) {
+func (p *passkeySessions) take(id string) (passkeySession, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s, ok := p.open[id]
 	delete(p.open, id)
 	if !ok || time.Now().After(s.end) {
-		return s.data, precondition("the question to the device is too old: try again")
+		return s, precondition("the question to the device is too old: try again")
 	}
-	return s.data, nil
+	return s, nil
 }
 
 // keyOwner is the owner for the passkey library.
@@ -101,9 +102,14 @@ func relyingParty(ctx context.Context) (*webauthn.WebAuthn, error) {
 }
 
 func (h *Hub) keyOwner(ctx context.Context) (keyOwner, []db.Passkey, error) {
-	rows, err := h.q.ListPasskeys(ctx, h.ownerID)
+	all, err := h.q.ListPasskeys(ctx, h.ownerID)
 	o := keyOwner{id: h.ownerID, name: h.name()}
-	for _, r := range rows {
+	var rows []db.Passkey
+	for _, r := range all {
+		if phoneOf(r) != nil {
+			continue
+		}
+		rows = append(rows, r)
 		var c webauthn.Credential
 		if err := json.Unmarshal(r.Credential, &c); err != nil {
 			return o, nil, err
@@ -126,15 +132,19 @@ func (h *Hub) ListPasskeys(ctx context.Context, _ *tuttiv1.ListPasskeysRequest) 
 	rows, err := h.q.ListPasskeys(ctx, h.ownerID)
 	res := &tuttiv1.ListPasskeysResponse{}
 	for _, r := range rows {
-		res.Passkeys = append(res.Passkeys, &tuttiv1.Passkey{Id: r.ID, Name: r.Name, CreatedAt: timestamppb.New(r.CreatedAt)})
+		res.Passkeys = append(res.Passkeys, &tuttiv1.Passkey{Id: r.ID, Name: r.Name, CreatedAt: timestamppb.New(r.CreatedAt), Phone: phoneOf(r) != nil})
 	}
 	return res, err
 }
 
 // StartPasskey implements the API.
-func (h *Hub) StartPasskey(ctx context.Context, _ *tuttiv1.StartPasskeyRequest) (*tuttiv1.StartPasskeyResponse, error) {
+func (h *Hub) StartPasskey(ctx context.Context, r *tuttiv1.StartPasskeyRequest) (*tuttiv1.StartPasskeyResponse, error) {
 	if err := h.needUnlock(ctx); err != nil {
 		return nil, err
+	}
+	if r.Phone {
+		id, options, err := h.askPhone("key")
+		return &tuttiv1.StartPasskeyResponse{SessionId: id, OptionsJson: options}, err
 	}
 	rp, err := relyingParty(ctx)
 	if err != nil {
@@ -153,7 +163,7 @@ func (h *Hub) StartPasskey(ctx context.Context, _ *tuttiv1.StartPasskeyRequest) 
 		return nil, err
 	}
 	text, err := json.Marshal(options)
-	return &tuttiv1.StartPasskeyResponse{SessionId: h.passkeys.add(session), OptionsJson: string(text)}, err
+	return &tuttiv1.StartPasskeyResponse{SessionId: h.passkeys.add(session, false), OptionsJson: string(text)}, err
 }
 
 // FinishPasskey implements the API.
@@ -165,15 +175,31 @@ func (h *Hub) FinishPasskey(ctx context.Context, r *tuttiv1.FinishPasskeyRequest
 	if name == "" || len(name) > 100 {
 		return nil, invalid("the passkey needs a name of 1 to 100 characters")
 	}
-	rp, err := relyingParty(ctx)
-	if err != nil {
-		return nil, err
-	}
 	session, err := h.passkeys.take(r.SessionId)
 	if err != nil {
 		return nil, err
 	}
-	answer, err := protocol.ParseCredentialCreationResponseBytes([]byte(r.AnswerJson))
+	var text []byte
+	if session.phone {
+		text, err = newPhoneKey(session.data.Challenge, r.AnswerJson)
+	} else {
+		text, err = h.newPasskey(ctx, session.data, r.AnswerJson)
+	}
+	if err != nil {
+		return nil, err
+	}
+	err = h.q.CreatePasskey(ctx, db.CreatePasskeyParams{ID: newID(), OwnerID: h.ownerID, Name: name, Credential: text})
+	h.bus.directory()
+	return &tuttiv1.FinishPasskeyResponse{}, err
+}
+
+// newPasskey returns what the hub stores of a new passkey of a browser.
+func (h *Hub) newPasskey(ctx context.Context, session webauthn.SessionData, answerJSON string) ([]byte, error) {
+	rp, err := relyingParty(ctx)
+	if err != nil {
+		return nil, err
+	}
+	answer, err := protocol.ParseCredentialCreationResponseBytes([]byte(answerJSON))
 	if err != nil {
 		return nil, invalid("the answer of the device is not valid: %w", err)
 	}
@@ -185,13 +211,7 @@ func (h *Hub) FinishPasskey(ctx context.Context, r *tuttiv1.FinishPasskeyRequest
 	if err != nil {
 		return nil, invalid("the device refused the passkey: %w", err)
 	}
-	text, err := json.Marshal(key)
-	if err != nil {
-		return nil, err
-	}
-	err = h.q.CreatePasskey(ctx, db.CreatePasskeyParams{ID: newID(), OwnerID: h.ownerID, Name: name, Credential: text})
-	h.bus.directory()
-	return &tuttiv1.FinishPasskeyResponse{}, err
+	return json.Marshal(key)
 }
 
 // DeletePasskey implements the API.
@@ -205,7 +225,11 @@ func (h *Hub) DeletePasskey(ctx context.Context, r *tuttiv1.DeletePasskeyRequest
 }
 
 // StartPasskeyUnlock implements the API.
-func (h *Hub) StartPasskeyUnlock(ctx context.Context, _ *tuttiv1.StartPasskeyUnlockRequest) (*tuttiv1.StartPasskeyUnlockResponse, error) {
+func (h *Hub) StartPasskeyUnlock(ctx context.Context, r *tuttiv1.StartPasskeyUnlockRequest) (*tuttiv1.StartPasskeyUnlockResponse, error) {
+	if r.Phone {
+		id, options, err := h.askPhone("unlock")
+		return &tuttiv1.StartPasskeyUnlockResponse{SessionId: id, OptionsJson: options}, err
+	}
 	owner, _, err := h.keyOwner(ctx)
 	if err != nil {
 		return nil, err
@@ -222,30 +246,50 @@ func (h *Hub) StartPasskeyUnlock(ctx context.Context, _ *tuttiv1.StartPasskeyUnl
 		return nil, err
 	}
 	text, err := json.Marshal(options)
-	return &tuttiv1.StartPasskeyUnlockResponse{SessionId: h.passkeys.add(session), OptionsJson: string(text)}, err
+	return &tuttiv1.StartPasskeyUnlockResponse{SessionId: h.passkeys.add(session, false), OptionsJson: string(text)}, err
 }
 
 // FinishPasskeyUnlock implements the API.
 func (h *Hub) FinishPasskeyUnlock(ctx context.Context, r *tuttiv1.FinishPasskeyUnlockRequest) (*tuttiv1.FinishPasskeyUnlockResponse, error) {
-	rp, err := relyingParty(ctx)
-	if err != nil {
-		return nil, err
-	}
 	session, err := h.passkeys.take(r.SessionId)
 	if err != nil {
 		return nil, err
 	}
-	answer, err := protocol.ParseCredentialRequestResponseBytes([]byte(r.AnswerJson))
-	if err != nil {
-		return nil, invalid("the answer of the device is not valid: %w", err)
+	if session.phone {
+		rows, err := h.q.ListPasskeys(ctx, h.ownerID)
+		if err != nil {
+			return nil, err
+		}
+		if !phoneOpens(rows, session.data.Challenge, r.AnswerJson) {
+			return nil, connect.NewError(connect.CodePermissionDenied, errWrongKey)
+		}
+	} else if err := h.checkPasskey(ctx, session.data, r.AnswerJson); err != nil {
+		return nil, err
 	}
-	owner, rows, err := h.keyOwner(ctx)
+	s, err := h.options(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return &tuttiv1.FinishPasskeyUnlockResponse{Token: h.locks.open(autoLock(s))}, nil
+}
+
+// checkPasskey accepts the answer of a passkey of a browser.
+func (h *Hub) checkPasskey(ctx context.Context, session webauthn.SessionData, answerJSON string) error {
+	rp, err := relyingParty(ctx)
+	if err != nil {
+		return err
+	}
+	answer, err := protocol.ParseCredentialRequestResponseBytes([]byte(answerJSON))
+	if err != nil {
+		return invalid("the answer of the device is not valid: %w", err)
+	}
+	owner, rows, err := h.keyOwner(ctx)
+	if err != nil {
+		return err
+	}
 	key, err := rp.ValidateLogin(owner, session, answer)
 	if err != nil || key.Authenticator.CloneWarning {
-		return nil, connect.NewError(connect.CodePermissionDenied, errWrongKey)
+		return connect.NewError(connect.CodePermissionDenied, errWrongKey)
 	}
 	for i, k := range owner.keys {
 		if string(k.ID) != string(key.ID) {
@@ -253,15 +297,11 @@ func (h *Hub) FinishPasskeyUnlock(ctx context.Context, r *tuttiv1.FinishPasskeyU
 		}
 		text, err := json.Marshal(key) // It has the new counter of the device.
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := h.q.UpdatePasskey(ctx, db.UpdatePasskeyParams{OwnerID: h.ownerID, ID: rows[i].ID, Credential: text}); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	s, err := h.options(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &tuttiv1.FinishPasskeyUnlockResponse{Token: h.locks.open(autoLock(s))}, nil
+	return nil
 }

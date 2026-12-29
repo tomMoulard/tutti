@@ -15739,10 +15739,12 @@ func (*DismissRunResponse) Descriptor() ([]byte, []int) {
 }
 
 type Passkey struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// True for a key of the Android app.
+	Phone         bool `protobuf:"varint,4,opt,name=phone,proto3" json:"phone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15796,6 +15798,13 @@ func (x *Passkey) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *Passkey) GetPhone() bool {
+	if x != nil {
+		return x.Phone
+	}
+	return false
 }
 
 type ListPasskeysRequest struct {
@@ -15879,7 +15888,10 @@ func (x *ListPasskeysResponse) GetPasskeys() []*Passkey {
 }
 
 type StartPasskeyRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True in the Android app, which has no passkeys. options_json then holds the
+	// name of the key and the text to sign.
+	Phone         bool `protobuf:"varint,1,opt,name=phone,proto3" json:"phone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15912,6 +15924,13 @@ func (x *StartPasskeyRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use StartPasskeyRequest.ProtoReflect.Descriptor instead.
 func (*StartPasskeyRequest) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{231}
+}
+
+func (x *StartPasskeyRequest) GetPhone() bool {
+	if x != nil {
+		return x.Phone
+	}
+	return false
 }
 
 type StartPasskeyResponse struct {
@@ -16143,7 +16162,9 @@ func (*DeletePasskeyResponse) Descriptor() ([]byte, []int) {
 }
 
 type StartPasskeyUnlockRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As in StartPasskeyRequest.
+	Phone         bool `protobuf:"varint,1,opt,name=phone,proto3" json:"phone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -16176,6 +16197,13 @@ func (x *StartPasskeyUnlockRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use StartPasskeyUnlockRequest.ProtoReflect.Descriptor instead.
 func (*StartPasskeyUnlockRequest) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{237}
+}
+
+func (x *StartPasskeyUnlockRequest) GetPhone() bool {
+	if x != nil {
+		return x.Phone
+	}
+	return false
 }
 
 type StartPasskeyUnlockResponse struct {
@@ -17777,16 +17805,18 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x12ApproveRunResponse\"*\n" +
 	"\x11DismissRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x14\n" +
-	"\x12DismissRunResponse\"h\n" +
+	"\x12DismissRunResponse\"~\n" +
 	"\aPasskey\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x129\n" +
 	"\n" +
-	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x15\n" +
+	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x14\n" +
+	"\x05phone\x18\x04 \x01(\bR\x05phone\"\x15\n" +
 	"\x13ListPasskeysRequest\"E\n" +
 	"\x14ListPasskeysResponse\x12-\n" +
-	"\bpasskeys\x18\x01 \x03(\v2\x11.tutti.v1.PasskeyR\bpasskeys\"\x15\n" +
-	"\x13StartPasskeyRequest\"X\n" +
+	"\bpasskeys\x18\x01 \x03(\v2\x11.tutti.v1.PasskeyR\bpasskeys\"+\n" +
+	"\x13StartPasskeyRequest\x12\x14\n" +
+	"\x05phone\x18\x01 \x01(\bR\x05phone\"X\n" +
 	"\x14StartPasskeyResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
@@ -17801,8 +17831,9 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x14DeletePasskeyRequest\x12\x1d\n" +
 	"\n" +
 	"passkey_id\x18\x01 \x01(\tR\tpasskeyId\"\x17\n" +
-	"\x15DeletePasskeyResponse\"\x1b\n" +
-	"\x19StartPasskeyUnlockRequest\"^\n" +
+	"\x15DeletePasskeyResponse\"1\n" +
+	"\x19StartPasskeyUnlockRequest\x12\x14\n" +
+	"\x05phone\x18\x01 \x01(\bR\x05phone\"^\n" +
 	"\x1aStartPasskeyUnlockResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +

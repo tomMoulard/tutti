@@ -195,3 +195,65 @@ test("the settings show the version, and load the latest one", async ({ page, hu
   await expect(page.getByText("Tutti 0.1.9999", { exact: true })).toBeVisible();
   expect(await hub.sent()).toEqual([]);
 });
+
+/** Signs as the secure chip of the phone does. */
+async function usePhoneKey(page: Page) {
+  await page.addInitScript(() => {
+    const app = (globalThis as unknown as { TuttiShell?: Record<string, unknown> }).TuttiShell;
+    if (!app) return;
+    const text = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b)));
+    /** The signature of a browser is two numbers, and Android writes them in DER. */
+    const der = (raw: Uint8Array) => {
+      const n = (part: Uint8Array) => {
+        const at = part.findIndex((x) => x !== 0);
+        const short = [...part.slice(at)];
+        const v = (short[0] ?? 0) > 127 ? [0, ...short] : short;
+        return [2, v.length, ...v];
+      };
+      const all = [...n(raw.slice(0, 32)), ...n(raw.slice(32))];
+      return new Uint8Array([48, all.length, ...all]);
+    };
+    const kind = { name: "ECDSA", namedCurve: "P-256" };
+    let pair: CryptoKeyPair | undefined;
+    app.sign = async (_key: string, words: string, create: boolean) => {
+      const page = globalThis as unknown as { tuttiSigned: (a: object) => void; refuse?: boolean };
+      if (page.refuse) return page.tuttiSigned({ error: "The phone did not confirm that it is you." });
+      if (create) pair = await crypto.subtle.generateKey(kind, true, ["sign", "verify"]);
+      if (!pair) return page.tuttiSigned({ error: "This phone has no key for Tutti." });
+      const how = { name: "ECDSA", hash: "SHA-256" };
+      const raw = await crypto.subtle.sign(how, pair.privateKey, new TextEncoder().encode(words));
+      page.tuttiSigned({
+        publicKey: create ? text(await crypto.subtle.exportKey("spki", pair.publicKey)) : undefined,
+        signature: text(der(new Uint8Array(raw))),
+      });
+    };
+  });
+  await page.reload();
+}
+
+test("a finger on the phone opens the hidden chats", async ({ page, hub }) => {
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  await useShell(page);
+  await openSettings(page, "Privacy and data");
+  await expect(page.getByText("This version of the Android app cannot do this.")).toBeVisible();
+
+  await usePhoneKey(page);
+  await openSettings(page, "Privacy and data");
+  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
+  await button(page, "Unlock").click();
+  await page.getByLabel("Name of this device").fill("my phone");
+  const refuse = (on: boolean) =>
+    page.evaluate((x) => Object.assign(globalThis, { refuse: x }) && undefined, on);
+  await refuse(true);
+  await button(page, "Add this phone").click();
+  await expect(page.getByRole("alert")).toContainText("The phone did not confirm that it is you.");
+  await refuse(false);
+  await button(page, "Add this phone").click();
+  await expect(button(page, "Remove my phone")).toBeVisible();
+
+  await button(page, "Chats").click();
+  await button(page, "Lock now").click();
+  await button(page, "Show hidden chats").click();
+  await button(page, "Use your face, finger, or PIN").click();
+  await expect(button(page, "Lock now")).toBeVisible();
+});
