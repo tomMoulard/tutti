@@ -62,7 +62,7 @@ func (h *Hub) persons(ctx context.Context, ids []string) (map[string]*tuttiv1.Pe
 	for _, i := range identities {
 		p := out[i.PersonID]
 		p.Identities = append(p.Identities, &tuttiv1.Identity{
-			Id: i.ID, Network: i.Network, Address: i.Address, DisplayName: i.DisplayName,
+			Id: i.ID, Network: i.Network, Address: i.Address, DisplayName: i.DisplayName, Phone: i.Phone, Email: i.Email,
 		})
 	}
 	return out, nil

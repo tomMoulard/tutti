@@ -40,6 +40,7 @@ public final class Main extends Activity {
   static final int NOTIFY = 1;
   private static final int MICROPHONE = 2;
   private static final int FILES = 3;
+  static final int CONTACTS = 4;
   private static final int LIGHT_BARS =
       WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
           | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -231,6 +232,7 @@ public final class Main extends Activity {
   @Override
   public void onRequestPermissionsResult(int request, String[] names, int[] answers) {
     if (request == NOTIFY) permissionAnswered();
+    if (request == CONTACTS) shell.contactsAnswered();
     if (request != MICROPHONE || wantsMicrophone == null) return;
     if (shell.may(Manifest.permission.RECORD_AUDIO)) wantsMicrophone.grant(wantsMicrophone.getResources());
     else wantsMicrophone.deny();
@@ -243,6 +245,10 @@ public final class Main extends Activity {
 
   void signed(JSONObject answer) {
     run("tuttiSigned?.(" + answer + ")");
+  }
+
+  void contacts(JSONObject answer) {
+    run("tuttiContacts?.(" + answer + ")");
   }
 
   void confirmed(boolean ok) {

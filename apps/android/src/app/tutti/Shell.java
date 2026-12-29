@@ -12,16 +12,21 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.hardware.biometrics.BiometricManager.Authenticators;
 import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.CancellationSignal;
+import android.provider.ContactsContract.CommonDataKinds.Email;
+import android.provider.ContactsContract.CommonDataKinds.Phone;
+import android.provider.ContactsContract.Data;
 import android.provider.MediaStore;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
+import android.telephony.TelephonyManager;
 import android.util.Base64;
 import android.view.WindowManager.LayoutParams;
 import android.webkit.JavascriptInterface;
@@ -35,6 +40,8 @@ import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -351,6 +358,65 @@ final class Shell {
     } catch (JSONException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  /** Asks for the permission when the user needs it, then gives the contacts to the page. */
+  @JavascriptInterface
+  public void readContacts() {
+    if (may(Manifest.permission.READ_CONTACTS)) contactsAnswered();
+    else
+      main.runOnUiThread(
+          () -> main.requestPermissions(new String[] {Manifest.permission.READ_CONTACTS}, Main.CONTACTS));
+  }
+
+  /** A large address book takes time, so another thread reads it. */
+  void contactsAnswered() {
+    new Thread(
+            () -> {
+              try {
+                main.contacts(
+                    may(Manifest.permission.READ_CONTACTS)
+                        ? contacts()
+                        : new JSONObject()
+                            .put(
+                                "error",
+                                "Tutti has no permission to read your contacts. Permit it in the settings of"
+                                    + " the phone: Apps, Tutti, Permissions."));
+              } catch (JSONException e) {
+                throw new IllegalStateException(e);
+              }
+            })
+        .start();
+  }
+
+  private JSONObject contacts() throws JSONException {
+    Map<Long, JSONObject> people = new LinkedHashMap<>();
+    String[] columns = {Data.CONTACT_ID, Data.DISPLAY_NAME_PRIMARY, Data.MIMETYPE, Data.DATA1};
+    String[] kinds = {Phone.CONTENT_ITEM_TYPE, Email.CONTENT_ITEM_TYPE};
+    try (Cursor c =
+        main.getContentResolver()
+            .query(Data.CONTENT_URI, columns, Data.MIMETYPE + " IN (?, ?)", kinds, Data.CONTACT_ID)) {
+      while (c != null && c.moveToNext()) {
+        String address = c.getString(3);
+        if (address == null) continue;
+        JSONObject person = people.get(c.getLong(0));
+        if (person == null) {
+          String name = c.getString(1);
+          person = new JSONObject().put("name", name == null ? "" : name);
+          person.put("phones", new JSONArray()).put("emails", new JSONArray());
+          people.put(c.getLong(0), person);
+        }
+        person.getJSONArray(Phone.CONTENT_ITEM_TYPE.equals(c.getString(2)) ? "phones" : "emails").put(address);
+      }
+    } catch (RuntimeException e) {
+      return new JSONObject().put("error", "The phone cannot read the contacts.");
+    }
+    // The country completes the numbers that have no country code.
+    String country = main.getSystemService(TelephonyManager.class).getSimCountryIso();
+    if (country == null || country.isEmpty()) country = Locale.getDefault().getCountry();
+    return new JSONObject()
+        .put("region", country.toUpperCase(Locale.ROOT))
+        .put("contacts", new JSONArray(people.values()));
   }
 
   boolean may(String permission) {

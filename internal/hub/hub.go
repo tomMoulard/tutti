@@ -79,6 +79,8 @@ type Hub struct {
 
 	// contactsMu allows one question to the user at a time.
 	contactsMu sync.Mutex
+	// bookMu makes two imports of one source replace each other.
+	bookMu sync.Mutex
 
 	// groupMu stops the discovery of a group while CreateTeam creates it.
 	groupMu sync.Mutex

@@ -38,3 +38,6 @@ export function ignoreLift() {
 
 /** A hold with a finger opens the actions of a message. If the browser selects the text, it stops the hold. */
 export const textSelect = (): "none" | "text" => (onlyTouch() ? "none" : "text");
+
+/** The country of this device, for a number without its country code. */
+export const region = () => new Intl.Locale(navigator.language).maximize().region ?? "";

@@ -51,7 +51,13 @@ func (h *Hub) export(ctx context.Context, z *zip.Writer, hidden []string) error 
 	if err != nil {
 		return err
 	}
-	for name, m := range map[string]proto.Message{"settings.json": settings.Settings, "chats.json": chats, "workflows.json": workflows} {
+	people, err := h.ListContacts(ctx, &tuttiv1.ListContactsRequest{})
+	if err != nil {
+		return err
+	}
+	for name, m := range map[string]proto.Message{
+		"settings.json": settings.Settings, "chats.json": chats, "workflows.json": workflows, "contacts.json": people,
+	} {
 		text, err := protojson.MarshalOptions{Multiline: true}.Marshal(m)
 		if err != nil {
 			return err

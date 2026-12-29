@@ -30,6 +30,7 @@ type Sent struct {
 	Data           [][]byte // The content of each file.
 	NewThread      bool
 	Copy           []string // The part of To that only gets a copy.
+	Names          []string // The names in the header of an email.
 	Subject        string
 }
 
@@ -232,7 +233,7 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	if len(m.Receivers) > 0 {
 		sent.To = nil
 		for _, r := range m.Receivers {
-			sent.To = append(sent.To, r.Contact.Address)
+			sent.To, sent.Names = append(sent.To, r.Contact.Address), append(sent.Names, r.Contact.Name)
 			if r.Copy {
 				sent.Copy = append(sent.Copy, r.Contact.Address)
 			}

@@ -30,7 +30,14 @@ export type Shell = {
   confirm?: () => void;
   /** Signs a text after a face, a finger, or the PIN, with the first of the keys that the phone has. The answer arrives in tuttiSigned. */
   sign?: (keys: string, text: string, create: boolean) => void;
+  /** Asks for the permission, then reads the contacts. The answer arrives in tuttiContacts. */
+  readContacts?: () => void;
 };
+
+export type DeviceContact = { name: string; phones: string[]; emails: string[] };
+/** The region is the country of the device. It completes the local numbers. */
+export type DeviceBook = { region: string; contacts: DeviceContact[] };
+type BookAnswer = Partial<DeviceBook> & { error?: string };
 
 type Signed = { publicKey?: string; signature?: string; error?: string };
 
@@ -41,8 +48,14 @@ type Hooks = {
   tuttiPermission?: () => void;
   tuttiConfirmed?: (ok: boolean) => void;
   tuttiSigned?: (answer: Signed) => void;
+  tuttiContacts?: (answer: BookAnswer) => void;
 };
-const hooks = globalThis as typeof globalThis & Hooks & { TuttiShell?: Shell };
+/** What page.js of the Mac app (apps/mac) gives to this page. It can be older too. */
+type MacApp = {
+  tuttiReadContacts?: () => Promise<BookAnswer>;
+  webkit?: { messageHandlers?: { tutti?: object } };
+};
+const hooks = globalThis as typeof globalThis & Hooks & MacApp & { TuttiShell?: Shell };
 
 /** Undefined in a browser. */
 export const shell = () => hooks.TuttiShell;
@@ -92,6 +105,29 @@ export function signOnPhone(app: Shell, optionsJson: string, create: boolean): P
     app.sign?.(keys.join(), text, create);
   });
 }
+
+function readOnPhone(app: Shell): Promise<BookAnswer> {
+  return new Promise((done) => {
+    hooks.tuttiContacts = done;
+    app.readContacts?.();
+  });
+}
+
+/** Reads the address book of this device. Undefined where the page cannot do it. */
+export function deviceBook(): { on: "phone" | "Mac"; read: () => Promise<DeviceBook> } | undefined {
+  const app = shell();
+  const ask = app?.readContacts ? () => readOnPhone(app) : hooks.tuttiReadContacts;
+  if (!ask) return undefined;
+  const read = async () => {
+    const { region = "", contacts = [], error } = await ask();
+    if (error) throw new Error(error);
+    return { region, contacts };
+  };
+  return { on: app ? "phone" : "Mac", read };
+}
+
+/** True in an app from before the contacts. */
+export const isOldApp = () => !deviceBook() && Boolean(shell() ?? hooks.webkit?.messageHandlers?.tutti);
 
 const partSize = 768 * 1024; // A multiple of 3, so each part is complete base64.
 

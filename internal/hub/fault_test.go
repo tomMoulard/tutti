@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -142,6 +143,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListMergeSuggestions":  run1(h.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
 		"ListMerges":            run1(h.ListMerges, &v1.ListMergesRequest{}),
 		"GetContacts":           run1(h.GetContacts, &v1.GetContactsRequest{}),
+		"ListContacts":          run1(h.ListContacts, &v1.ListContactsRequest{}),
 		"PreviewTeam":           run1(h.PreviewTeam, &v1.PreviewTeamRequest{Name: "New", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}}),
 		"ListActiveCalls":       run1(h.ListActiveCalls, &v1.ListActiveCallsRequest{}),
 		"ListModels":            run1(h.ListModels, &v1.ListModelsRequest{}),
@@ -181,6 +183,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"SetReaction":            run1(h.SetReaction, &v1.SetReactionRequest{MessageId: w.question, Emoji: "👍"}),
 		"MarkActivityRead":       run1(h.MarkActivityRead, &v1.MarkActivityReadRequest{}),
 		"ImportContacts":         run1(h.ImportContacts, &v1.ImportContactsRequest{}),
+		"SaveContact":            run1(h.SaveContact, &v1.SaveContactRequest{Contact: contact("Sam", "", "+33600000001"), PersonId: w.sam}),
 		"DeleteContacts":         run1(h.DeleteContacts, &v1.DeleteContactsRequest{}),
 		"ClearAssistantMessages": run1(h.ClearAssistantMessages, &v1.ClearAssistantMessagesRequest{}),
 		"AskAssistant":           run1(h.AskAssistant, &v1.AskAssistantRequest{Body: "Hello"}),
@@ -276,6 +279,15 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"StartChat with a new network": func() func(context.Context) error {
 			w.exec("DELETE FROM identity WHERE network = 'signal'")
 			return run1(h.StartChat, &v1.StartChatRequest{Phone: "+33600000001", Network: "signal"})
+		},
+		"StartChat with a contact": func() func(context.Context) error {
+			w.exec("DELETE FROM identity WHERE network = 'signal'")
+			Must(h.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Sam", "", "+33600000079"), PersonId: w.sam}))(t)
+			return run1(h.StartChat, &v1.StartChatRequest{Phone: "+33600000079", Network: "signal"})
+		},
+		"DeleteContact": func() func(context.Context) error {
+			c := Must(h.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Old", "", "+33600000080")}))(t).Contact.Id
+			return run1(h.DeleteContact, &v1.DeleteContactRequest{ContactId: c})
 		},
 		"MergePersons": func() func(context.Context) error {
 			a := w.Receive("telegram", "@a"+time.Now().String(), "A", "a")
@@ -396,6 +408,10 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 		"a new person": {network: "telegram", event: func() connector.Event {
 			c := &connector.Contact{Address: unique("@"), Name: "New"}
 			return connector.MessageReceived{Conversation: connector.Conversation{ID: "direct:" + c.Address, Peer: c}, Sender: c, ExternalID: unique("m"), Body: "hi", At: time.Now(), Files: []connector.File{{Name: "x.txt", Data: []byte("x")}}}
+		}},
+		"a person without a name": {network: "sms", event: func() connector.Event {
+			c := &connector.Contact{Address: fmt.Sprintf("+336%08d", time.Now().UnixNano()%1e8)}
+			return connector.MessageReceived{Conversation: connector.Conversation{ID: "direct:" + c.Address, Peer: c}, Sender: c, ExternalID: unique("m"), Body: "hi", At: time.Now()}
 		}},
 		"an answer of a person": {network: "whatsapp", event: func() connector.Event {
 			return connector.MessageReceived{Conversation: direct, Sender: peer, ExternalID: unique("m"), Body: "hi", At: time.Now(), ReplyTo: external(first)}

@@ -962,8 +962,10 @@ type SentMessage struct {
 	// True for a new conversation on a network with threads.
 	NewThread bool `protobuf:"varint,10,opt,name=new_thread,json=newThread,proto3" json:"new_thread,omitempty"`
 	// The addresses of to that only get a copy of an email.
-	Copy          []string `protobuf:"bytes,11,rep,name=copy,proto3" json:"copy,omitempty"`
-	Subject       string   `protobuf:"bytes,12,opt,name=subject,proto3" json:"subject,omitempty"`
+	Copy    []string `protobuf:"bytes,11,rep,name=copy,proto3" json:"copy,omitempty"`
+	Subject string   `protobuf:"bytes,12,opt,name=subject,proto3" json:"subject,omitempty"`
+	// The names that all the receivers of an email see.
+	Names         []string `protobuf:"bytes,13,rep,name=names,proto3" json:"names,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1080,6 +1082,13 @@ func (x *SentMessage) GetSubject() string {
 		return x.Subject
 	}
 	return ""
+}
+
+func (x *SentMessage) GetNames() []string {
+	if x != nil {
+		return x.Names
+	}
+	return nil
 }
 
 type ListSentRequest struct {
@@ -1701,7 +1710,7 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"send_error\x18\x02 \x01(\tR\tsendError\x128\n" +
 	"\n" +
 	"send_delay\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\tsendDelay\"\x15\n" +
-	"\x13SetBehaviorResponse\"\xcf\x02\n" +
+	"\x13SetBehaviorResponse\"\xe5\x02\n" +
 	"\vSentMessage\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x0e\n" +
@@ -1718,7 +1727,8 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"new_thread\x18\n" +
 	" \x01(\bR\tnewThread\x12\x12\n" +
 	"\x04copy\x18\v \x03(\tR\x04copy\x12\x18\n" +
-	"\asubject\x18\f \x01(\tR\asubject\"\x11\n" +
+	"\asubject\x18\f \x01(\tR\asubject\x12\x14\n" +
+	"\x05names\x18\r \x03(\tR\x05names\"\x11\n" +
 	"\x0fListSentRequest\"E\n" +
 	"\x10ListSentResponse\x121\n" +
 	"\bmessages\x18\x01 \x03(\v2\x15.tutti.v1.SentMessageR\bmessages\"D\n" +

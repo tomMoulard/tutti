@@ -4,8 +4,14 @@ A chat is a query, not a stored object. The chat of a person holds the direct me
 
 Tutti never merges two persons alone. It suggests a merge for an equal phone number, email address, or name. The suggestions are in the People page of the settings, so that they do not fill the chat list.
 
-The user can also give Tutti the contacts of the computer. If two persons have an address in one contact, Tutti suggests the merge. Tutti keeps only the name, the phone numbers, and the email addresses of a contact. It keeps no contact without an address. A contact never causes a merge alone, because one card can hold the number of a family or a company.
+The user can also give Tutti an address book. If two persons have an address in one contact, Tutti suggests the merge. Tutti keeps only the name, the phone numbers, and the email addresses of a contact. It keeps no contact without an address. A contact never causes a merge alone, because one card can hold the number of a family or a company.
 
-A browser on a Mac cannot read contacts. Thus the hub starts a small helper app, `apps/contacts-mac`, and macOS asks the user for the permission in the name of Tutti. The phone apps of milestone 4 will ask in their own way.
+The device reads the contacts, because the hub can be a server without any. The Android app and the Mac app ask for the permission when the user selects "Use my contacts", and send the list to the hub of this user. Each browser can import a vCard file (`.vcf`), and Chrome on Android can also select some contacts. The page reads the file, so the photos and the postal addresses in it never leave the device. When the hub itself is a Mac at home, it can also start a small helper app, `apps/contacts-mac`. Only the first user has this last way.
+
+A new import replaces only the contacts of the same source: the phone, the Mac app, or the computer of the hub. A file replaces only the contacts of an earlier file with the same addresses.
+
+The user can also make a contact in Tutti, or change one. This contact wins over the imported ones and stays after each import. It never goes back to the address book of the phone. It can link a number to a person, so the first chat with this number goes in the chat of this person. A message from an unknown number is still a new person, with a suggestion to merge.
+
+A contact names a person who has only a number or an address. A contact that the user makes always names its person. The name changes only the person, and not the identity on the network. Thus the text that Tutti sends to a network, for example the notice of a relay team or the author of a forwarded message, has the name of the network. In a group, a message also shows this name. The assistant sees the name of a chat that it can read, but not the list of the contacts and not the notes.
 
 The send selector of a team chat lists each group, because one network can have two groups with the same people.

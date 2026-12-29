@@ -127,6 +127,8 @@ message SentMessage {
   // The addresses of to that only get a copy of an email.
   repeated string copy = 11;
   string subject = 12;
+  // The names that all the receivers of an email see.
+  repeated string names = 13;
 }
 message ListSentRequest {}
 message ListSentResponse {

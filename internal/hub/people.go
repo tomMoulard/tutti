@@ -115,7 +115,7 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 			strong = append(strong, candidate{pair, "same phone number: " + r.Phone})
 		case r.Email != "":
 			strong = append(strong, candidate{pair, "same email address: " + r.Email})
-		case core.IsNumber(r.Name) || slices.Contains(noNames, r.Name):
+		case unnamed(r.Name, ""):
 			// Many persons have this text in place of a name.
 		default:
 			weak = append(weak, candidate{pair, "same name"})
@@ -145,6 +145,11 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 
 // noNames are the texts of the connectors for a person without a name.
 var noNames = []string{"WhatsApp user", "Signal user", "Telegram user", "Instagram user", "LinkedIn user", "Teams user", "Unknown"}
+
+// unnamed tells if a person has only an address in place of a name.
+func unnamed(name, address string) bool {
+	return name == "" || name == address || core.IsNumber(name) || slices.Contains(noNames, name)
+}
 
 // DismissMergeSuggestion implements the API.
 func (h *Hub) DismissMergeSuggestion(ctx context.Context, r *tuttiv1.DismissMergeSuggestionRequest) (*tuttiv1.DismissMergeSuggestionResponse, error) {

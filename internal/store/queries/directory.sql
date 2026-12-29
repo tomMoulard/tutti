@@ -166,9 +166,12 @@ WITH RECURSIVE chain AS (
 )
 SELECT id FROM chain WHERE merged_into IS NULL;
 
--- name: FindPersonByPhone :one
--- The person who has this number on any network.
-SELECT person_id FROM identity WHERE owner_id = $1 AND phone = $2 ORDER BY id LIMIT 1;
+-- name: FindPersonByAddress :one
+-- The person who has this number or this email address on any network. One of
+-- the two can be empty.
+SELECT person_id FROM identity
+WHERE owner_id = @owner_id AND ((phone <> '' AND phone = @phone) OR (email <> '' AND email = @email))
+ORDER BY id LIMIT 1;
 
 -- name: NameIdentity :exec
 -- The network tells the name of a person who had only a number until now. A

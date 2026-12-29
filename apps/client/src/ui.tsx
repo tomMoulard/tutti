@@ -910,6 +910,8 @@ export function Header(props: {
   /** A line below all of it. */
   foot?: string;
   onBack?: () => void;
+  /** Shows a cross in place of the arrow, because the way back saves nothing. */
+  closes?: boolean;
   /** Makes the title a link. */
   onTitle?: () => void;
   /** The first screen of a tab on a phone has a large title. */
@@ -951,7 +953,13 @@ export function Header(props: {
           paddingVertical: 10,
         }}
       >
-        {props.onBack && <IconButton label="Back" icon={I.Back} onPress={props.onBack} />}
+        {props.onBack && (
+          <IconButton
+            label={props.closes ? "Close without saving" : "Back"}
+            icon={props.closes ? I.Close : I.Back}
+            onPress={props.onBack}
+          />
+        )}
         {props.left}
         {props.onTitle ? (
           <Pressable

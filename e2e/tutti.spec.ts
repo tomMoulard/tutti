@@ -763,7 +763,7 @@ test.describe("with the build of the product", () => {
 test("a chat starts with a phone number", async ({ page, hub }) => {
   await button(page, "New").click();
   await button(page, "New chat").click();
-  const number = page.getByLabel("Phone number");
+  const number = page.getByLabel("Name, phone number, or email address");
   await number.fill("12");
   await button(page, "Write with WhatsApp").click();
   await expect(page.getByRole("alert")).toContainText("country code");

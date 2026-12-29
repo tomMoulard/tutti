@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -30,23 +31,69 @@ func (h *Hub) GetContacts(ctx context.Context, _ *tuttiv1.GetContactsRequest) (*
 	return res, nil
 }
 
-// ImportContacts implements the API.
-func (h *Hub) ImportContacts(ctx context.Context, _ *tuttiv1.ImportContactsRequest) (*tuttiv1.ImportContactsResponse, error) {
+const (
+	madeHere = "tutti" // The source of a contact that the user made.
+	// maxContacts and maxAddresses are more than an address book has.
+	maxContacts  = 50_000
+	maxAddresses = 100
+)
+
+// ImportContacts implements the API. A device gives its own address book, and
+// without a source this computer reads the one that it has.
+func (h *Hub) ImportContacts(ctx context.Context, r *tuttiv1.ImportContactsRequest) (*tuttiv1.ImportContactsResponse, error) {
+	source := map[tuttiv1.ContactSource]string{
+		tuttiv1.ContactSource_CONTACT_SOURCE_UNSPECIFIED: "computer", tuttiv1.ContactSource_CONTACT_SOURCE_PHONE: "phone",
+		tuttiv1.ContactSource_CONTACT_SOURCE_MAC: "mac", tuttiv1.ContactSource_CONTACT_SOURCE_ADDED: "added",
+	}[r.Source]
+	if source == "" {
+		return nil, invalid("unknown source of contacts")
+	}
+	if len(r.Contacts) > maxContacts {
+		return nil, invalid("Tutti accepts %d contacts at most", maxContacts)
+	}
+	book := contacts.Book{Region: r.Region}
+	for _, c := range r.Contacts {
+		book.Contacts = append(book.Contacts, contacts.Contact{Name: c.Name, Phones: c.Phones, Emails: c.Emails})
+	}
+	if r.Source == tuttiv1.ContactSource_CONTACT_SOURCE_UNSPECIFIED {
+		var err error
+		if book, err = h.readComputer(ctx); err != nil {
+			return nil, err
+		}
+	}
+	count, err := h.keepContacts(ctx, source, book)
+	if err != nil {
+		return nil, err
+	}
+	h.bus.directory()
+	return &tuttiv1.ImportContactsResponse{Count: int32(count)}, nil //nolint:gosec // At most maxContacts.
+}
+
+// readComputer asks the system of this computer for its address book.
+func (h *Hub) readComputer(ctx context.Context) (contacts.Book, error) {
+	var none contacts.Book
 	if h.contacts == nil {
-		return nil, precondition("Tutti cannot read the contacts of this computer")
+		return none, precondition("Tutti cannot read the contacts of this computer")
 	}
 	if !h.contactsMu.TryLock() {
-		return nil, precondition("Tutti waits for your answer to the question about the contacts")
+		return none, precondition("Tutti waits for your answer to the question about the contacts")
 	}
 	defer h.contactsMu.Unlock()
 	book, err := h.contacts(ctx)
 	if errors.Is(err, contacts.ErrDenied) {
-		return nil, precondition("%w", err)
+		return none, precondition("%w", err)
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, err)
+		return none, connect.NewError(connect.CodeUnavailable, err)
 	}
-	var ids, names, owners, points []string
+	return book, nil
+}
+
+// keepContacts stores the contacts of one source in place of the old ones. The
+// contacts of a file replace only the old ones with the same addresses.
+func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Book) (int, error) {
+	points := []string{} // Not nil, because nil means all the contacts of the source.
+	var ids, names, owners []string
 	for _, c := range book.Contacts {
 		var values []string
 		for _, p := range c.Phones {
@@ -61,26 +108,32 @@ func (h *Hub) ImportContacts(ctx context.Context, _ *tuttiv1.ImportContactsReque
 			continue // It cannot link anything, so Tutti does not keep it.
 		}
 		id := newID()
-		ids, names = append(ids, id), append(names, strings.ReplaceAll(strings.TrimSpace(c.Name), "\x00", ""))
+		ids, names = append(ids, id), append(names, clean(c.Name))
 		for _, v := range values {
 			owners, points = append(owners, id), append(points, v)
 		}
 	}
-	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		if err := q.DeleteContacts(ctx, h.ownerID); err != nil {
-			return err
-		}
-		if err := q.CreateContacts(ctx, db.CreateContactsParams{Ids: ids, OwnerID: h.ownerID, Names: names}); err != nil {
-			return err
-		}
-		return q.CreateContactPoints(ctx, db.CreateContactPointsParams{ContactIds: owners, PointValues: points})
-	})
-	if err != nil {
-		return nil, err
+	old := db.DeleteContactsOfParams{OwnerID: h.ownerID, Source: source}
+	if source == "added" {
+		old.Points = points
 	}
-	h.bus.directory()
-	return &tuttiv1.ImportContactsResponse{Count: int32(len(ids))}, nil //nolint:gosec // An address book is small.
+	h.bookMu.Lock()
+	defer h.bookMu.Unlock()
+	return len(ids), h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if err := q.DeleteContactsOf(ctx, old); err != nil {
+			return err
+		}
+		if err := q.CreateContacts(ctx, db.CreateContactsParams{Ids: ids, OwnerID: h.ownerID, Source: source, Names: names}); err != nil {
+			return err
+		}
+		if err := q.CreateContactPoints(ctx, db.CreateContactPointsParams{ContactIds: owners, PointValues: points}); err != nil {
+			return err
+		}
+		return q.NameFromContacts(ctx, db.NameFromContactsParams{OwnerID: h.ownerID, NoNames: noNames})
+	})
 }
+
+func clean(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\x00", "")) }
 
 // DeleteContacts implements the API.
 func (h *Hub) DeleteContacts(ctx context.Context, _ *tuttiv1.DeleteContactsRequest) (*tuttiv1.DeleteContactsResponse, error) {
@@ -89,4 +142,233 @@ func (h *Hub) DeleteContacts(ctx context.Context, _ *tuttiv1.DeleteContactsReque
 	}
 	h.bus.directory()
 	return &tuttiv1.DeleteContactsResponse{}, nil
+}
+
+// addressBook is all the contacts of the user, with the hidden ones.
+type addressBook struct {
+	contacts []*tuttiv1.Contact // In the order of the names, without repetitions.
+	repeated map[string]bool
+	// linked is the person that the user selected for a contact.
+	linked map[string]string
+	// persons gives the persons of an address.
+	persons map[string][]string
+	hidden  map[string]bool
+}
+
+func (h *Hub) readContacts(ctx context.Context) (*addressBook, error) {
+	hidden, err := h.hiddenNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.q.ListContacts(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	points, err := h.q.ListPersonPoints(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	merged, err := h.q.ListMergedPersons(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	b := &addressBook{linked: map[string]string{}, persons: map[string][]string{}, hidden: hidden}
+	for _, p := range points {
+		b.persons[p.Value] = append(b.persons[p.Value], p.PersonID)
+	}
+	into := make(map[string]string, len(merged))
+	for _, m := range merged {
+		into[m.ID] = m.MergedInto
+	}
+	cards := make([]core.Card, len(rows))
+	for i, r := range rows {
+		cards[i] = core.Card{ID: r.ID, Name: r.Name, Points: r.Points, Made: r.Source == madeHere}
+		c := &tuttiv1.Contact{Id: r.ID, FirstName: r.FirstName, LastName: r.LastName, Note: r.Note, MadeHere: r.Source == madeHere}
+		if !c.MadeHere {
+			c.FirstName, c.LastName = core.SplitName(r.Name)
+		}
+		person := r.PersonID
+		for into[person] != "" {
+			person = into[person]
+		}
+		if person != "" {
+			b.linked[r.ID] = person
+			c.PersonIds = append(c.PersonIds, person)
+		}
+		for _, p := range r.Points {
+			if strings.Contains(p, "@") {
+				c.Emails = append(c.Emails, p)
+			} else {
+				c.Phones = append(c.Phones, p)
+			}
+			for _, id := range b.persons[p] {
+				if !slices.Contains(c.PersonIds, id) {
+					c.PersonIds = append(c.PersonIds, id)
+				}
+			}
+		}
+		b.contacts = append(b.contacts, c)
+	}
+	b.repeated = core.Repeated(cards)
+	return b, nil
+}
+
+// isHidden tells if a contact belongs to a hidden chat.
+func (b *addressBook) isHidden(c *tuttiv1.Contact) bool {
+	return slices.ContainsFunc(c.PersonIds, func(id string) bool { return b.hidden[id] })
+}
+
+// findContact returns the contact with this ID, but not the one of a hidden chat.
+func (h *Hub) findContact(ctx context.Context, b *addressBook, id string) (*tuttiv1.Contact, error) {
+	i := slices.IndexFunc(b.contacts, func(c *tuttiv1.Contact) bool { return c.Id == id })
+	if i < 0 {
+		return nil, found(pgx.ErrNoRows, "contact")
+	}
+	return b.contacts[i], h.guard(ctx, b.contacts[i].PersonIds...)
+}
+
+// ListContacts implements the API.
+func (h *Hub) ListContacts(ctx context.Context, r *tuttiv1.ListContactsRequest) (*tuttiv1.ListContactsResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListContactsResponse, error) {
+		if err := h.guard(ctx, r.PersonId); err != nil {
+			return nil, err
+		}
+		b, err := h.readContacts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		res := &tuttiv1.ListContactsResponse{}
+		for _, c := range b.contacts {
+			if !b.repeated[c.Id] && !b.isHidden(c) && (r.PersonId == "" || slices.Contains(c.PersonIds, r.PersonId)) {
+				res.Contacts = append(res.Contacts, c)
+			}
+		}
+		return res, nil
+	})
+}
+
+// checkContact reads the form of a contact. It returns the complete name and
+// the normalized addresses.
+func (h *Hub) checkContact(c *tuttiv1.Contact, region string) (p db.SaveContactParams, points []string, err error) {
+	p = db.SaveContactParams{OwnerID: h.ownerID, FirstName: clean(c.GetFirstName()), LastName: clean(c.GetLastName()), Note: clean(c.GetNote())}
+	p.Name = strings.TrimSpace(p.FirstName + " " + p.LastName)
+	switch {
+	case p.Name == "":
+		return p, nil, invalid("write a first name or a last name")
+	case len(p.FirstName) > 200 || len(p.LastName) > 200:
+		return p, nil, invalid("the name is too long")
+	case len(p.Note) > 10_000:
+		return p, nil, invalid("the note is too long")
+	case len(c.Phones)+len(c.Emails) > maxAddresses:
+		return p, nil, invalid("a contact can have %d addresses at most", maxAddresses)
+	}
+	for _, s := range c.Phones {
+		phone := h.fullPhone(s, region)
+		if phone == "" {
+			return p, nil, invalid("%q is not a complete phone number: write it with the country code, for example +33 6 12 34 56 78", s)
+		}
+		points = append(points, phone)
+	}
+	for _, s := range c.Emails {
+		email := core.FullEmail(s)
+		if email == "" {
+			return p, nil, invalid("%q is not a complete email address", s)
+		}
+		points = append(points, email)
+	}
+	slices.Sort(points)
+	return p, slices.Compact(points), nil
+}
+
+// SaveContact implements the API.
+func (h *Hub) SaveContact(ctx context.Context, r *tuttiv1.SaveContactRequest) (*tuttiv1.SaveContactResponse, error) {
+	p, points, err := h.checkContact(r.Contact, r.Region)
+	if err != nil {
+		return nil, err
+	}
+	b, err := h.readContacts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	person := r.PersonId
+	p.ID = newID()
+	if id := r.Contact.GetId(); id != "" {
+		old, err := h.findContact(ctx, b, id)
+		if err != nil {
+			return nil, err
+		}
+		if old.MadeHere {
+			p.ID = id
+		}
+		person = cmp.Or(person, b.linked[id])
+	}
+	var persons []string
+	for _, v := range points {
+		persons = append(persons, b.persons[v]...)
+	}
+	slices.Sort(persons)
+	persons = slices.Compact(persons)
+	// The new name must not tell that a hidden chat has this address.
+	if err := h.guard(ctx, append(persons, person)...); err != nil {
+		return nil, err
+	}
+	// A number of a family can belong to a person who has a contact already.
+	if person == "" && len(persons) == 1 && !slices.ContainsFunc(b.contacts, func(c *tuttiv1.Contact) bool {
+		return c.MadeHere && c.Id != p.ID && slices.Contains(c.PersonIds, persons[0])
+	}) {
+		person = persons[0]
+	}
+	if person == "" && len(points) == 0 {
+		return nil, invalid("a contact needs a phone number or an email address")
+	}
+	p.PersonID = optional(person)
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if person != "" {
+			if _, err := q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: person}); err != nil {
+				return found(err, "person")
+			}
+			if err := q.RenamePerson(ctx, db.RenamePersonParams{OwnerID: h.ownerID, ID: person, Name: p.Name}); err != nil {
+				return err
+			}
+		}
+		if err := q.SaveContact(ctx, p); err != nil {
+			return err
+		}
+		if err := q.DeleteContactPoints(ctx, db.DeleteContactPointsParams{OwnerID: h.ownerID, ID: p.ID}); err != nil {
+			return err
+		}
+		if err := q.CreateContactPoints(ctx, db.CreateContactPointsParams{ContactIds: slices.Repeat([]string{p.ID}, len(points)), PointValues: points}); err != nil {
+			return err
+		}
+		return q.NameFromContacts(ctx, db.NameFromContactsParams{OwnerID: h.ownerID, NoNames: noNames})
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.directory()
+	if b, err = h.readContacts(ctx); err != nil {
+		return nil, err
+	}
+	c, err := h.findContact(ctx, b, p.ID)
+	return &tuttiv1.SaveContactResponse{Contact: c}, err
+}
+
+// DeleteContact implements the API. The person keeps the name and the chat.
+func (h *Hub) DeleteContact(ctx context.Context, r *tuttiv1.DeleteContactRequest) (*tuttiv1.DeleteContactResponse, error) {
+	b, err := h.readContacts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := h.findContact(ctx, b, r.ContactId)
+	if err != nil {
+		return nil, err
+	}
+	if !c.MadeHere {
+		return nil, precondition("this contact comes from an address book: delete it there, then update the contacts")
+	}
+	if err := h.q.DeleteContact(ctx, db.DeleteContactParams{OwnerID: h.ownerID, ID: c.Id}); err != nil {
+		return nil, err
+	}
+	h.bus.directory()
+	return &tuttiv1.DeleteContactResponse{}, nil
 }

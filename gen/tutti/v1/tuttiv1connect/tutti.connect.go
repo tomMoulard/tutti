@@ -140,6 +140,15 @@ const (
 	// TuttiServiceDeleteContactsProcedure is the fully-qualified name of the TuttiService's
 	// DeleteContacts RPC.
 	TuttiServiceDeleteContactsProcedure = "/tutti.v1.TuttiService/DeleteContacts"
+	// TuttiServiceListContactsProcedure is the fully-qualified name of the TuttiService's ListContacts
+	// RPC.
+	TuttiServiceListContactsProcedure = "/tutti.v1.TuttiService/ListContacts"
+	// TuttiServiceSaveContactProcedure is the fully-qualified name of the TuttiService's SaveContact
+	// RPC.
+	TuttiServiceSaveContactProcedure = "/tutti.v1.TuttiService/SaveContact"
+	// TuttiServiceDeleteContactProcedure is the fully-qualified name of the TuttiService's
+	// DeleteContact RPC.
+	TuttiServiceDeleteContactProcedure = "/tutti.v1.TuttiService/DeleteContact"
 	// TuttiServicePreviewTeamProcedure is the fully-qualified name of the TuttiService's PreviewTeam
 	// RPC.
 	TuttiServicePreviewTeamProcedure = "/tutti.v1.TuttiService/PreviewTeam"
@@ -301,8 +310,8 @@ type TuttiServiceClient interface {
 	// DisconnectAccount deletes the login. The messages stay in Tutti.
 	DisconnectAccount(context.Context, *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error)
 	ListChats(context.Context, *v1.ListChatsRequest) (*v1.ListChatsResponse, error)
-	// StartChat finds the person who has a phone number on one network. It sends
-	// nothing. A person with this number on a different network stays one chat.
+	// StartChat finds the person who has a phone number on one network, or an
+	// email address. It sends nothing. A person with this number on a different network stays one chat.
 	StartChat(context.Context, *v1.StartChatRequest) (*v1.StartChatResponse, error)
 	GetPersonChat(context.Context, *v1.GetPersonChatRequest) (*v1.GetPersonChatResponse, error)
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
@@ -354,12 +363,22 @@ type TuttiServiceClient interface {
 	MergePersons(context.Context, *v1.MergePersonsRequest) (*v1.MergePersonsResponse, error)
 	ListMerges(context.Context, *v1.ListMergesRequest) (*v1.ListMergesResponse, error)
 	UndoMerge(context.Context, *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error)
-	// The contacts of this computer only make the merge suggestions better.
+	// The contacts make the merge suggestions better, name the persons without a
+	// name, and start new chats. GetContacts tells only how many are imported.
 	GetContacts(context.Context, *v1.GetContactsRequest) (*v1.GetContactsResponse, error)
-	// ImportContacts replaces the copy of the contacts. The first time, the
-	// system asks the user for the permission, so it can take two minutes.
+	// ImportContacts keeps a copy of an address book. Without a source, the
+	// computer of the hub reads its own. The first time, its system asks the user
+	// for the permission, so it can take two minutes.
 	ImportContacts(context.Context, *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error)
+	// DeleteContacts removes the imported contacts. The contacts that the user
+	// made in Tutti stay.
 	DeleteContacts(context.Context, *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error)
+	ListContacts(context.Context, *v1.ListContactsRequest) (*v1.ListContactsResponse, error)
+	// SaveContact makes a contact or changes one. It also names its person. It
+	// sends nothing. A change of an imported contact makes a new one in Tutti.
+	SaveContact(context.Context, *v1.SaveContactRequest) (*v1.SaveContactResponse, error)
+	// DeleteContact removes a contact that the user made in Tutti. The chat stays.
+	DeleteContact(context.Context, *v1.DeleteContactRequest) (*v1.DeleteContactResponse, error)
 	// PreviewTeam shows what CreateTeam does, without any effect on a network.
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
@@ -688,6 +707,24 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceDeleteContactsProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("DeleteContacts")),
+			connect.WithClientOptions(opts...),
+		),
+		listContacts: connect.NewClient[v1.ListContactsRequest, v1.ListContactsResponse](
+			httpClient,
+			baseURL+TuttiServiceListContactsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListContacts")),
+			connect.WithClientOptions(opts...),
+		),
+		saveContact: connect.NewClient[v1.SaveContactRequest, v1.SaveContactResponse](
+			httpClient,
+			baseURL+TuttiServiceSaveContactProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SaveContact")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteContact: connect.NewClient[v1.DeleteContactRequest, v1.DeleteContactResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteContactProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteContact")),
 			connect.WithClientOptions(opts...),
 		),
 		previewTeam: connect.NewClient[v1.PreviewTeamRequest, v1.PreviewTeamResponse](
@@ -1070,6 +1107,9 @@ type tuttiServiceClient struct {
 	getContacts            *connect.Client[v1.GetContactsRequest, v1.GetContactsResponse]
 	importContacts         *connect.Client[v1.ImportContactsRequest, v1.ImportContactsResponse]
 	deleteContacts         *connect.Client[v1.DeleteContactsRequest, v1.DeleteContactsResponse]
+	listContacts           *connect.Client[v1.ListContactsRequest, v1.ListContactsResponse]
+	saveContact            *connect.Client[v1.SaveContactRequest, v1.SaveContactResponse]
+	deleteContact          *connect.Client[v1.DeleteContactRequest, v1.DeleteContactResponse]
 	previewTeam            *connect.Client[v1.PreviewTeamRequest, v1.PreviewTeamResponse]
 	createTeam             *connect.Client[v1.CreateTeamRequest, v1.CreateTeamResponse]
 	getTeamChat            *connect.Client[v1.GetTeamChatRequest, v1.GetTeamChatResponse]
@@ -1473,6 +1513,33 @@ func (c *tuttiServiceClient) ImportContacts(ctx context.Context, req *v1.ImportC
 // DeleteContacts calls tutti.v1.TuttiService.DeleteContacts.
 func (c *tuttiServiceClient) DeleteContacts(ctx context.Context, req *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error) {
 	response, err := c.deleteContacts.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListContacts calls tutti.v1.TuttiService.ListContacts.
+func (c *tuttiServiceClient) ListContacts(ctx context.Context, req *v1.ListContactsRequest) (*v1.ListContactsResponse, error) {
+	response, err := c.listContacts.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SaveContact calls tutti.v1.TuttiService.SaveContact.
+func (c *tuttiServiceClient) SaveContact(ctx context.Context, req *v1.SaveContactRequest) (*v1.SaveContactResponse, error) {
+	response, err := c.saveContact.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteContact calls tutti.v1.TuttiService.DeleteContact.
+func (c *tuttiServiceClient) DeleteContact(ctx context.Context, req *v1.DeleteContactRequest) (*v1.DeleteContactResponse, error) {
+	response, err := c.deleteContact.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -1989,8 +2056,8 @@ type TuttiServiceHandler interface {
 	// DisconnectAccount deletes the login. The messages stay in Tutti.
 	DisconnectAccount(context.Context, *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error)
 	ListChats(context.Context, *v1.ListChatsRequest) (*v1.ListChatsResponse, error)
-	// StartChat finds the person who has a phone number on one network. It sends
-	// nothing. A person with this number on a different network stays one chat.
+	// StartChat finds the person who has a phone number on one network, or an
+	// email address. It sends nothing. A person with this number on a different network stays one chat.
 	StartChat(context.Context, *v1.StartChatRequest) (*v1.StartChatResponse, error)
 	GetPersonChat(context.Context, *v1.GetPersonChatRequest) (*v1.GetPersonChatResponse, error)
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
@@ -2042,12 +2109,22 @@ type TuttiServiceHandler interface {
 	MergePersons(context.Context, *v1.MergePersonsRequest) (*v1.MergePersonsResponse, error)
 	ListMerges(context.Context, *v1.ListMergesRequest) (*v1.ListMergesResponse, error)
 	UndoMerge(context.Context, *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error)
-	// The contacts of this computer only make the merge suggestions better.
+	// The contacts make the merge suggestions better, name the persons without a
+	// name, and start new chats. GetContacts tells only how many are imported.
 	GetContacts(context.Context, *v1.GetContactsRequest) (*v1.GetContactsResponse, error)
-	// ImportContacts replaces the copy of the contacts. The first time, the
-	// system asks the user for the permission, so it can take two minutes.
+	// ImportContacts keeps a copy of an address book. Without a source, the
+	// computer of the hub reads its own. The first time, its system asks the user
+	// for the permission, so it can take two minutes.
 	ImportContacts(context.Context, *v1.ImportContactsRequest) (*v1.ImportContactsResponse, error)
+	// DeleteContacts removes the imported contacts. The contacts that the user
+	// made in Tutti stay.
 	DeleteContacts(context.Context, *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error)
+	ListContacts(context.Context, *v1.ListContactsRequest) (*v1.ListContactsResponse, error)
+	// SaveContact makes a contact or changes one. It also names its person. It
+	// sends nothing. A change of an imported contact makes a new one in Tutti.
+	SaveContact(context.Context, *v1.SaveContactRequest) (*v1.SaveContactResponse, error)
+	// DeleteContact removes a contact that the user made in Tutti. The chat stays.
+	DeleteContact(context.Context, *v1.DeleteContactRequest) (*v1.DeleteContactResponse, error)
 	// PreviewTeam shows what CreateTeam does, without any effect on a network.
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
@@ -2372,6 +2449,24 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceDeleteContactsProcedure,
 		svc.DeleteContacts,
 		connect.WithSchema(tuttiServiceMethods.ByName("DeleteContacts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListContactsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListContactsProcedure,
+		svc.ListContacts,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListContacts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSaveContactHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSaveContactProcedure,
+		svc.SaveContact,
+		connect.WithSchema(tuttiServiceMethods.ByName("SaveContact")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteContactHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteContactProcedure,
+		svc.DeleteContact,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteContact")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServicePreviewTeamHandler := connect.NewUnaryHandlerSimple(
@@ -2790,6 +2885,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceImportContactsHandler.ServeHTTP(w, r)
 		case TuttiServiceDeleteContactsProcedure:
 			tuttiServiceDeleteContactsHandler.ServeHTTP(w, r)
+		case TuttiServiceListContactsProcedure:
+			tuttiServiceListContactsHandler.ServeHTTP(w, r)
+		case TuttiServiceSaveContactProcedure:
+			tuttiServiceSaveContactHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteContactProcedure:
+			tuttiServiceDeleteContactHandler.ServeHTTP(w, r)
 		case TuttiServicePreviewTeamProcedure:
 			tuttiServicePreviewTeamHandler.ServeHTTP(w, r)
 		case TuttiServiceCreateTeamProcedure:
@@ -3065,6 +3166,18 @@ func (UnimplementedTuttiServiceHandler) ImportContacts(context.Context, *v1.Impo
 
 func (UnimplementedTuttiServiceHandler) DeleteContacts(context.Context, *v1.DeleteContactsRequest) (*v1.DeleteContactsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteContacts is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListContacts(context.Context, *v1.ListContactsRequest) (*v1.ListContactsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListContacts is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SaveContact(context.Context, *v1.SaveContactRequest) (*v1.SaveContactResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SaveContact is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteContact(context.Context, *v1.DeleteContactRequest) (*v1.DeleteContactResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteContact is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error) {

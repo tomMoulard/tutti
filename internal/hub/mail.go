@@ -215,7 +215,7 @@ func (h *Hub) addMailReceivers(ctx context.Context, d *draft, team db.Team, chos
 			return invalid("%s is two times in the list", address)
 		}
 		seen[address] = true
-		d.receivers = append(d.receivers, connector.Receiver{Contact: &connector.Contact{Address: address, Name: r.Name}, Copy: r.Copy})
+		d.receivers = append(d.receivers, connector.Receiver{Contact: &connector.Contact{Address: address}, Copy: r.Copy})
 	}
 	d.private = len(d.receivers) == 1 && len(of.Everyone) > 1
 	return nil
@@ -237,9 +237,11 @@ func (h *Hub) receiverIdentities(ctx context.Context, q *db.Queries, d *draft) (
 	return out, nil
 }
 
-// addMail adds the people of an email, and the mail that it answers.
+// addMail adds the people of an email, and the mail that it answers. Each
+// receiver sees the names, so they are the names of the network, and not the
+// private names of the contacts.
 func (h *Hub) addMail(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow) error {
-	all, err := h.receivers(ctx, []string{d.MessageID})
+	all, err := h.q.ListReceivers(ctx, db.ListReceiversParams{OwnerID: h.ownerID, MessageIds: []string{d.MessageID}})
 	if err != nil {
 		return err
 	}
@@ -247,8 +249,8 @@ func (h *Hub) addMail(ctx context.Context, out *connector.Outgoing, d db.GetDeli
 		return nil // A relay team, or a mail from before the update.
 	}
 	out.Subject = d.Subject
-	for _, r := range all[d.MessageID] {
-		out.Receivers = append(out.Receivers, connector.Receiver{Contact: &connector.Contact{Address: r.Address, Name: r.Name}, Copy: r.Copy})
+	for _, r := range all {
+		out.Receivers = append(out.Receivers, connector.Receiver{Contact: &connector.Contact{Address: r.Address, Name: r.DisplayName}, Copy: r.Copy})
 	}
 	if out.NewThread {
 		return nil

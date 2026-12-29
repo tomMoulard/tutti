@@ -187,7 +187,7 @@ func TestPeopleJoinAndLeaveAMail(t *testing.T) {
 	if s := lastSent(t, e, 1); strings.Join(s.To, ",") != ines.Address+",new@person.example" || len(s.Copy) != 1 {
 		t.Errorf("sent = %v", s)
 	}
-	personOf(t, e, "New Person")
+	personOf(t, e, "new@person.example")
 	if last().New {
 		t.Error("Paul is still new after an answer")
 	}
@@ -203,6 +203,29 @@ func TestPeopleJoinAndLeaveAMail(t *testing.T) {
 	mail(t, e, &v1.ReceiveRequest{ReplyTo: lease, Body: "Only for you."}, ines)
 	if m := chat(t, e, personOf(t, e, ines.Name)).Messages; len(m) != 1 || m[0].Body != "Only for you." || m[0].ReplyTo != nil {
 		t.Errorf("chat with the person = %v", m)
+	}
+}
+
+// The names of the contacts are private, and each receiver sees the header.
+func TestMailHasNoNameOfTheContacts(t *testing.T) {
+	t.Parallel()
+	e := startMail(t)
+	ctx := t.Context()
+	plain := &v1.FakeContact{Address: "zed@quiet.example"}
+	mail(t, e, &v1.ReceiveRequest{Subject: "Lease", Body: "Here", To: []*v1.FakeContact{plain}}, ines)
+	for address, name := range map[string]string{ines.Address: "Difficult Landlord", plain.Address: "Secret Friend"} {
+		Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: &v1.Contact{FirstName: name, Emails: []string{address}}}))(t)
+	}
+	id := mailChats(t, e)[0].GetTeamId()
+	everyone := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: id}))(t).Teams[0].Mail.Everyone
+	if got := people(everyone); got != "Difficult Landlord, Secret Friend" {
+		t.Errorf("everyone = %s", got)
+	}
+	for i := range 2 { // The first answer must not store the name for the second one.
+		Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: id, Body: "Fine", Receivers: everyone}))(t)
+		if s := lastSent(t, e, i+1); strings.Join(s.Names, ",") != ines.Name+","+plain.Address {
+			t.Errorf("names in the mail = %v", s.Names)
+		}
 	}
 }
 

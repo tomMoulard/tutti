@@ -796,10 +796,24 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 	other := personOf(t, e, "Carol")
 	setLLM(t, e, e.URL+"/fake/llm/v1", "")
 	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
+	secret := Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Alice", ""), PersonId: person}))(t).Contact.Id
 	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
 	for name, call := range map[string]func() error{
-		"GetThread": func() error { _, err := e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}); return err },
+		"ListContacts": func() error {
+			_, err := e.ListContacts(ctx, &v1.ListContactsRequest{PersonId: person})
+			return err
+		},
+		"SaveContact": func() error {
+			_, err := e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Al", ""), PersonId: person})
+			return err
+		},
+		"SaveContact with its ID": func() error {
+			_, err := e.SaveContact(ctx, &v1.SaveContactRequest{Contact: &v1.Contact{Id: secret, FirstName: "Al"}})
+			return err
+		},
+		"DeleteContact": func() error { _, err := e.DeleteContact(ctx, &v1.DeleteContactRequest{ContactId: secret}); return err },
+		"GetThread":     func() error { _, err := e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}); return err },
 		"SetReaction": func() error {
 			_, err := e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "👍"})
 			return err

@@ -97,6 +97,11 @@ type Contact struct {
 	OwnerID    string
 	Name       string
 	ImportedAt time.Time
+	Source     string
+	FirstName  string
+	LastName   string
+	Note       string
+	PersonID   *string
 }
 
 type ContactPoint struct {

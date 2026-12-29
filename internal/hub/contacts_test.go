@@ -2,6 +2,8 @@ package hub_test
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -76,4 +78,218 @@ func TestContactsRefused(t *testing.T) {
 	e.Restart()
 	_, err = e.ImportContacts(t.Context(), &v1.ImportContactsRequest{})
 	wantCode(t, err, connect.CodeFailedPrecondition)
+}
+
+func contact(first, last string, addresses ...string) *v1.Contact {
+	c := &v1.Contact{FirstName: first, LastName: last}
+	for _, a := range addresses {
+		if strings.Contains(a, "@") {
+			c.Emails = append(c.Emails, a)
+		} else {
+			c.Phones = append(c.Phones, a)
+		}
+	}
+	return c
+}
+
+// names returns "First Last: addresses" for each contact.
+func names(t *testing.T, e *Env, person string) []string {
+	t.Helper()
+	var out []string
+	for _, c := range Must(e.ListContacts(t.Context(), &v1.ListContactsRequest{PersonId: person}))(t).Contacts {
+		out = append(out, strings.TrimSpace(c.FirstName+" "+c.LastName)+": "+strings.Join(append(c.Phones, c.Emails...), " "))
+	}
+	return out
+}
+
+func wantNames(t *testing.T, e *Env, person string, want ...string) {
+	t.Helper()
+	if got := names(t, e, person); !slices.Equal(got, want) {
+		t.Errorf("contacts = %q, want %q", got, want)
+	}
+}
+
+func title(t *testing.T, e *Env, person string) string {
+	t.Helper()
+	return chat(t, e, person).Person.Name
+}
+
+func TestDevicesGiveTheirContacts(t *testing.T) {
+	t.Parallel()
+	e, ctx := StartReal(t), t.Context()
+	give := func(source v1.ContactSource, list ...*v1.ImportedContact) int32 {
+		t.Helper()
+		return Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: source, Region: "FR", Contacts: list}))(t).Count
+	}
+	card := func(name string, phones ...string) *v1.ImportedContact {
+		return &v1.ImportedContact{Name: name, Phones: phones}
+	}
+	phone, mac, added := v1.ContactSource_CONTACT_SOURCE_PHONE, v1.ContactSource_CONTACT_SOURCE_MAC, v1.ContactSource_CONTACT_SOURCE_ADDED
+	if n := give(phone, card("Ana Lopez", "06 00 00 00 10"), card("Nobody"), card("Short", "12"), card("Old", "06 00 00 00 11")); n != 2 {
+		t.Errorf("%d contacts", n)
+	}
+	// The new address book of the phone replaces the old one, and the Mac has its own.
+	give(phone, card("Ana Lopez", "06 00 00 00 10"))
+	give(mac, card("ana lopez", "+33600000010"), card("Zoé", "06 00 00 00 12"))
+	wantNames(t, e, "", "Ana Lopez: +33600000010", "Zoé: +33600000012")
+	// A file adds, and the same file again changes only its own contacts.
+	give(added, card("Bob", "06 00 00 00 13"), card("Cleo", "06 00 00 00 14"))
+	give(added, card("Bobby", "06 00 00 00 13"))
+	give(added)
+	wantNames(t, e, "", "Ana Lopez: +33600000010", "Bobby: +33600000013", "Cleo: +33600000014", "Zoé: +33600000012")
+	if c := Must(e.GetContacts(ctx, &v1.GetContactsRequest{}))(t); c.Available || c.Count != 5 {
+		t.Errorf("contacts = %v", c)
+	}
+	Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Mine", "", "+33600000015")}))(t)
+	Must(e.DeleteContacts(ctx, &v1.DeleteContactsRequest{}))(t)
+	wantNames(t, e, "", "Mine: +33600000015")
+	if c := Must(e.GetContacts(ctx, &v1.GetContactsRequest{}))(t); c.Count != 0 || c.ImportedAt != nil {
+		t.Errorf("contacts = %v", c)
+	}
+}
+
+// A contact names a person who has only a number. The networks never get this name.
+func TestContactsNameThePersons(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	number := e.Receive("whatsapp", "+33600000021", "+33600000021", "who am I")
+	named := e.Receive("sms", "+33600000022", "Bob", "I have a name")
+	mail := e.Receive("email", "zoe@example.com", "zoe@example.com", "by email")
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{
+		{Name: "Secret Plumber", Phones: []string{"+33600000021"}},
+		{Name: "Robert", Phones: []string{"+33600000022"}},
+		{Name: "Zoé", Emails: []string{"Zoe@example.com"}},
+		{Name: "Later", Phones: []string{"+33600000023"}},
+		{Phones: []string{"+33600000024"}},
+	}}))(t)
+	later := e.Receive("sms", "+33600000023", "", "a new person")
+	nobody := e.Receive("sms", "+33600000024", "", "a card without a name")
+	for id, want := range map[string]string{number: "Secret Plumber", named: "Bob", mail: "Zoé", later: "Later", nobody: "+33600000024"} {
+		if got := title(t, e, id); got != want {
+			t.Errorf("name = %q, want %q", got, want)
+		}
+	}
+	// The name of the network comes later, and the contact stays.
+	news := notifications(t, e)
+	if e.Receive("whatsapp", "+33600000021", "Jo", "again"); title(t, e, number) != "Secret Plumber" {
+		t.Errorf("name = %q", title(t, e, number))
+	}
+	if n := news(); len(n) != 1 || n[0].Notification.Title != "Secret Plumber" {
+		t.Errorf("notifications = %v", n)
+	}
+	e.Receive("telegram", "@dan", "Dan", "hi")
+	r := &v1.PreviewTeamRequest{Name: "House", Members: []*v1.TeamMemberInput{{PersonId: number}, {PersonId: personOf(t, e, "Dan")}}}
+	p := Must(e.PreviewTeam(ctx, r))(t)
+	if len(p.Notices) == 0 {
+		t.Fatal("the team is not a relay")
+	}
+	Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: r.Name, Members: r.Members, AcceptRelay: true}))(t)
+	m := last(t, e, number).Id
+	Must(e.ForwardMessage(ctx, &v1.ForwardMessageRequest{MessageId: m, SayAuthor: true, Targets: []*v1.ForwardTarget{{PersonId: r.Members[1].PersonId, Network: "telegram"}}}))(t)
+	e.Eventually("two notices and a copy", func() bool { return len(e.Sent()) == 3 })
+	for _, s := range e.Sent() {
+		if strings.Contains(s, "Plumber") {
+			t.Errorf("a network got a name of the contacts: %s", s)
+		}
+	}
+}
+
+func TestSaveContact(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	save := func(c *v1.Contact, person string) *v1.Contact {
+		t.Helper()
+		return Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: c, PersonId: person, Region: "FR"}))(t).Contact
+	}
+	start := func(phone, network string) string {
+		t.Helper()
+		return Must(e.StartChat(ctx, &v1.StartChatRequest{Phone: phone, Network: network}))(t).PersonId
+	}
+
+	// A new contact has no chat. Its first chat gets the name, and a second
+	// number goes to the same person.
+	c := save(contact(" Inès ", "Carrel", "06 00 00 00 31", "+33 6 00 00 00 32", "Ines@Carrel.example"), "")
+	if !c.MadeHere || len(c.PersonIds) != 0 {
+		t.Errorf("contact = %v", c)
+	}
+	wantNames(t, e, "", "Inès Carrel: +33600000031 +33600000032 ines@carrel.example")
+	if n := len(Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats); n != 0 {
+		t.Errorf("%d chats", n)
+	}
+	ines := start("+33600000031", "whatsapp")
+	if start("+33600000032", "sms") != ines || title(t, e, ines) != "Inès Carrel" {
+		t.Errorf("the contact has two chats, or the name %q", title(t, e, ines))
+	}
+	mail := Must(e.StartChat(ctx, &v1.StartChatRequest{Email: " Ines@carrel.example", Network: "email"}))(t)
+	if mail.PersonId != ines || mail.AccountId == "" {
+		t.Errorf("the email address = %v", mail)
+	}
+	if ids := chat(t, e, ines).Person.Identities; len(ids) != 3 || ids[0].Phone != "+33600000031" || ids[2].Email != "ines@carrel.example" {
+		t.Errorf("identities = %v", ids)
+	}
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: ines, Network: "email", Body: "hello"}))(t)
+	e.Eventually("the mail", func() bool { return len(e.Sent()) == 1 })
+
+	// A change names the person again, and an address can leave.
+	c.LastName, c.Phones, c.Note = "Martin", c.Phones[:1], "the flat"
+	c = save(c, "")
+	if title(t, e, ines) != "Inès Martin" || c.Note != "the flat" || len(c.PersonIds) != 1 {
+		t.Errorf("contact = %v, name %q", c, title(t, e, ines))
+	}
+	wantNames(t, e, ines, "Inès Martin: +33600000031 ines@carrel.example")
+
+	// A contact from the page of a person needs no address. It stays after a merge.
+	slack := e.Receive("slack", "U0ZOE", "zoe.k", "hi")
+	save(contact("Zoé", "Klein"), slack)
+	bob := e.Receive("sms", "+33600000033", "Bob", "hi")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: bob, MergePersonId: slack}))(t)
+	wantNames(t, e, bob, "Zoé Klein: ")
+
+	// The number of a family names no second person.
+	save(contact("Home", "", "+33600000031"), "")
+	if title(t, e, ines) != "Inès Martin" {
+		t.Errorf("name = %q", title(t, e, ines))
+	}
+	// A contact with the number of one person names this person.
+	eve := e.Receive("sms", "+33600000034", "eve_84", "hi")
+	save(contact("Eve", "", "+33600000034"), "")
+	if title(t, e, eve) != "Eve" {
+		t.Errorf("name = %q", title(t, e, eve))
+	}
+
+	// A change of an imported contact is a new contact. The import stays below it.
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{}))(t)
+	list := Must(e.ListContacts(ctx, &v1.ListContactsRequest{}))(t).Contacts
+	i := slices.IndexFunc(list, func(c *v1.Contact) bool { return c.FirstName == "Robert" })
+	robert := list[i]
+	if robert.MadeHere || robert.LastName != "Chen" {
+		t.Errorf("contact = %v", robert)
+	}
+	_, err := e.DeleteContact(ctx, &v1.DeleteContactRequest{ContactId: robert.Id})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	robert.FirstName = "Bobby"
+	mine := save(robert, "")
+	if got := strings.Join(names(t, e, ""), "\n"); !strings.Contains(got, "Bobby Chen: +33600000003") || strings.Contains(got, "Robert") {
+		t.Errorf("contacts = %s", got)
+	}
+	Must(e.DeleteContact(ctx, &v1.DeleteContactRequest{ContactId: mine.Id}))(t)
+	if got := strings.Join(names(t, e, ""), "\n"); !strings.Contains(got, "Robert Chen") || strings.Contains(got, "Bobby") {
+		t.Errorf("contacts = %s", got)
+	}
+}
+
+func TestHiddenContacts(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	bob := e.Receive("sms", "+33600000041", "Bob", "hi")
+	Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Bob", "Secret", "+33600000041", "bob@secret.example")}))(t)
+	Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Ana", "", "+33600000042")}))(t)
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: bob}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	wantNames(t, e, "", "Ana: +33600000042")
+	// The hidden chat also has the address that only the contact knows.
+	_, err := e.StartChat(ctx, &v1.StartChatRequest{Email: "bob@secret.example", Network: "email"})
+	wantCode(t, err, connect.CodePermissionDenied)
+	_, err = e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Who", "", "+33600000041")})
+	wantCode(t, err, connect.CodePermissionDenied)
 }

@@ -6,7 +6,7 @@ The Android app has no screen of Tutti. It shows the web app that the hub serves
 
 The page looks for a new version when the user comes back to it, and when the hub answers again after a restart. If there is a new version, the page loads again. It waits while the user writes or has a window open. A browser on a computer does the same.
 
-The app adds only the things that a page cannot do in a WebView: notifications, files in Downloads, the file selection, the microphone, the back button, and links that open in other apps. `Shell.java` and `apps/client/src/shell.ts` hold the same list of methods. An installed app can be older than the page, so nobody removes a method.
+The app adds only the things that a page cannot do in a WebView: notifications, files in Downloads, the file selection, the microphone, the contacts, the back button, and links that open in other apps. `Shell.java` and `apps/client/src/shell.ts` hold the same list of methods. An installed app can be older than the page, so nobody removes a method.
 
 The app opens one address only, which `scripts/build-android.sh` writes in it: `https://app.tutti.cyprin.eu`. It has no form for a different address. A page gets the microphone and the clipboard only with HTTPS or with `localhost`.
 

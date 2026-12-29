@@ -26,50 +26,124 @@ func (q *Queries) CreateContactPoints(ctx context.Context, arg CreateContactPoin
 }
 
 const createContacts = `-- name: CreateContacts :exec
-INSERT INTO contact (id, owner_id, name)
-SELECT unnest($1::text[]), $2, unnest($3::text[])
+INSERT INTO contact (id, owner_id, source, name)
+SELECT unnest($1::text[]), $2, $3, unnest($4::text[])
 `
 
 type CreateContactsParams struct {
 	Ids     []string
 	OwnerID string
+	Source  string
 	Names   []string
 }
 
 func (q *Queries) CreateContacts(ctx context.Context, arg CreateContactsParams) error {
-	_, err := q.db.Exec(ctx, createContacts, arg.Ids, arg.OwnerID, arg.Names)
+	_, err := q.db.Exec(ctx, createContacts,
+		arg.Ids,
+		arg.OwnerID,
+		arg.Source,
+		arg.Names,
+	)
+	return err
+}
+
+const deleteContact = `-- name: DeleteContact :exec
+DELETE FROM contact WHERE owner_id = $1 AND id = $2 AND source = 'tutti'
+`
+
+type DeleteContactParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) DeleteContact(ctx context.Context, arg DeleteContactParams) error {
+	_, err := q.db.Exec(ctx, deleteContact, arg.OwnerID, arg.ID)
+	return err
+}
+
+const deleteContactPoints = `-- name: DeleteContactPoints :exec
+DELETE FROM contact_point p USING contact c WHERE c.id = p.contact_id AND c.owner_id = $1 AND c.id = $2
+`
+
+type DeleteContactPointsParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) DeleteContactPoints(ctx context.Context, arg DeleteContactPointsParams) error {
+	_, err := q.db.Exec(ctx, deleteContactPoints, arg.OwnerID, arg.ID)
 	return err
 }
 
 const deleteContacts = `-- name: DeleteContacts :exec
-DELETE FROM contact WHERE owner_id = $1
+DELETE FROM contact WHERE owner_id = $1 AND source <> 'tutti'
 `
 
+// The contacts that the owner made in Tutti stay.
 func (q *Queries) DeleteContacts(ctx context.Context, ownerID string) error {
 	_, err := q.db.Exec(ctx, deleteContacts, ownerID)
 	return err
 }
 
+const deleteContactsOf = `-- name: DeleteContactsOf :exec
+DELETE FROM contact c WHERE c.owner_id = $1 AND c.source = $2
+  AND ($3::text[] IS NULL
+       OR EXISTS (SELECT 1 FROM contact_point p WHERE p.contact_id = c.id AND p.value = ANY ($3::text[])))
+`
+
+type DeleteContactsOfParams struct {
+	OwnerID string
+	Source  string
+	Points  []string
+}
+
+// Without points, all the contacts of the source.
+func (q *Queries) DeleteContactsOf(ctx context.Context, arg DeleteContactsOfParams) error {
+	_, err := q.db.Exec(ctx, deleteContactsOf, arg.OwnerID, arg.Source, arg.Points)
+	return err
+}
+
 const findContactName = `-- name: FindContactName :one
 SELECT c.name FROM contact c JOIN contact_point p ON p.contact_id = c.id
-WHERE c.owner_id = $1 AND p.value = $2 ORDER BY c.id LIMIT 1
+WHERE c.owner_id = $1 AND p.value = ANY ($2::text[]) AND c.name <> ''
+ORDER BY (c.source = 'tutti') DESC, c.id LIMIT 1
 `
 
 type FindContactNameParams struct {
 	OwnerID string
-	Value   string
+	Points  []string
 }
 
+// The names that the owner wrote come first.
 func (q *Queries) FindContactName(ctx context.Context, arg FindContactNameParams) (string, error) {
-	row := q.db.QueryRow(ctx, findContactName, arg.OwnerID, arg.Value)
+	row := q.db.QueryRow(ctx, findContactName, arg.OwnerID, arg.Points)
 	var name string
 	err := row.Scan(&name)
 	return name, err
 }
 
+const findContactPerson = `-- name: FindContactPerson :one
+SELECT c.person_id::text AS person_id FROM contact c JOIN contact_point p ON p.contact_id = c.id
+WHERE c.owner_id = $1 AND c.source = 'tutti' AND c.person_id IS NOT NULL AND p.value = ANY ($2::text[])
+ORDER BY c.id LIMIT 1
+`
+
+type FindContactPersonParams struct {
+	OwnerID string
+	Points  []string
+}
+
+// The person of a contact that the owner made with one of these addresses.
+func (q *Queries) FindContactPerson(ctx context.Context, arg FindContactPersonParams) (string, error) {
+	row := q.db.QueryRow(ctx, findContactPerson, arg.OwnerID, arg.Points)
+	var person_id string
+	err := row.Scan(&person_id)
+	return person_id, err
+}
+
 const getContactInfo = `-- name: GetContactInfo :one
 SELECT count(*) AS count, coalesce(max(imported_at), 'epoch')::timestamptz AS imported_at
-FROM contact WHERE owner_id = $1
+FROM contact WHERE owner_id = $1 AND source <> 'tutti'
 `
 
 type GetContactInfoRow struct {
@@ -82,6 +156,24 @@ func (q *Queries) GetContactInfo(ctx context.Context, ownerID string) (GetContac
 	var i GetContactInfoRow
 	err := row.Scan(&i.Count, &i.ImportedAt)
 	return i, err
+}
+
+const linkContacts = `-- name: LinkContacts :exec
+UPDATE contact c SET person_id = $1
+WHERE c.owner_id = $2 AND c.source = 'tutti' AND c.person_id IS NULL
+  AND EXISTS (SELECT 1 FROM contact_point p WHERE p.contact_id = c.id AND p.value = ANY ($3::text[]))
+`
+
+type LinkContactsParams struct {
+	PersonID *string
+	OwnerID  string
+	Points   []string
+}
+
+// A contact that the owner made gets its person when the first chat starts.
+func (q *Queries) LinkContacts(ctx context.Context, arg LinkContactsParams) error {
+	_, err := q.db.Exec(ctx, linkContacts, arg.PersonID, arg.OwnerID, arg.Points)
+	return err
 }
 
 const listContactCandidates = `-- name: ListContactCandidates :many
@@ -128,4 +220,185 @@ func (q *Queries) ListContactCandidates(ctx context.Context, ownerID string) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const listContacts = `-- name: ListContacts :many
+SELECT c.id, c.source, c.name, c.first_name, c.last_name, c.note, coalesce(c.person_id, '')::text AS person_id,
+       ARRAY(SELECT p.value FROM contact_point p WHERE p.contact_id = c.id ORDER BY p.value)::text[] AS points
+FROM contact c WHERE c.owner_id = $1 ORDER BY lower(c.name), c.id
+`
+
+type ListContactsRow struct {
+	ID        string
+	Source    string
+	Name      string
+	FirstName string
+	LastName  string
+	Note      string
+	PersonID  string
+	Points    []string
+}
+
+func (q *Queries) ListContacts(ctx context.Context, ownerID string) ([]ListContactsRow, error) {
+	rows, err := q.db.Query(ctx, listContacts, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListContactsRow{}
+	for rows.Next() {
+		var i ListContactsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Source,
+			&i.Name,
+			&i.FirstName,
+			&i.LastName,
+			&i.Note,
+			&i.PersonID,
+			&i.Points,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMergedPersons = `-- name: ListMergedPersons :many
+SELECT id, merged_into::text AS merged_into FROM person WHERE owner_id = $1 AND merged_into IS NOT NULL
+`
+
+type ListMergedPersonsRow struct {
+	ID         string
+	MergedInto string
+}
+
+func (q *Queries) ListMergedPersons(ctx context.Context, ownerID string) ([]ListMergedPersonsRow, error) {
+	rows, err := q.db.Query(ctx, listMergedPersons, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMergedPersonsRow{}
+	for rows.Next() {
+		var i ListMergedPersonsRow
+		if err := rows.Scan(&i.ID, &i.MergedInto); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonPoints = `-- name: ListPersonPoints :many
+SELECT i.person_id, i.phone AS value FROM identity i WHERE i.owner_id = $1 AND i.phone <> ''
+UNION
+SELECT i.person_id, i.email AS value FROM identity i WHERE i.owner_id = $1 AND i.email <> ''
+`
+
+type ListPersonPointsRow struct {
+	PersonID string
+	Value    string
+}
+
+// The phone numbers and the email addresses of the persons.
+func (q *Queries) ListPersonPoints(ctx context.Context, ownerID string) ([]ListPersonPointsRow, error) {
+	rows, err := q.db.Query(ctx, listPersonPoints, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonPointsRow{}
+	for rows.Next() {
+		var i ListPersonPointsRow
+		if err := rows.Scan(&i.PersonID, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nameFromContacts = `-- name: NameFromContacts :exec
+UPDATE person p SET name = f.name
+FROM (
+    SELECT DISTINCT ON (i.person_id) i.person_id, c.name
+    FROM contact c
+    JOIN contact_point cp ON cp.contact_id = c.id
+    JOIN (SELECT a.person_id, a.phone AS value FROM identity a WHERE a.owner_id = $1
+          UNION SELECT b.person_id, b.email AS value FROM identity b WHERE b.owner_id = $1) i ON i.value = cp.value
+    WHERE c.owner_id = $1 AND c.name <> ''
+    ORDER BY i.person_id, (c.source = 'tutti') DESC, c.id
+) f
+WHERE p.owner_id = $1 AND p.id = f.person_id
+  AND (p.name ~ '^\+[0-9][^[:alpha:]]*$' OR p.name = ANY ($2::text[])
+       OR EXISTS (SELECT 1 FROM identity n WHERE n.person_id = p.id AND n.address = p.name))
+`
+
+type NameFromContactsParams struct {
+	OwnerID string
+	NoNames []string
+}
+
+// A person who has only an address or no name gets the name of the contact.
+// The name that the network gives stays in the identity.
+func (q *Queries) NameFromContacts(ctx context.Context, arg NameFromContactsParams) error {
+	_, err := q.db.Exec(ctx, nameFromContacts, arg.OwnerID, arg.NoNames)
+	return err
+}
+
+const renamePerson = `-- name: RenamePerson :exec
+UPDATE person SET name = $3 WHERE owner_id = $1 AND id = $2
+`
+
+type RenamePersonParams struct {
+	OwnerID string
+	ID      string
+	Name    string
+}
+
+func (q *Queries) RenamePerson(ctx context.Context, arg RenamePersonParams) error {
+	_, err := q.db.Exec(ctx, renamePerson, arg.OwnerID, arg.ID, arg.Name)
+	return err
+}
+
+const saveContact = `-- name: SaveContact :exec
+INSERT INTO contact (id, owner_id, source, name, first_name, last_name, note, person_id)
+VALUES ($1, $2, 'tutti', $3, $4, $5, $6, $7)
+ON CONFLICT (id) DO UPDATE SET name = excluded.name, first_name = excluded.first_name, last_name = excluded.last_name,
+    note = excluded.note, person_id = excluded.person_id
+WHERE contact.owner_id = excluded.owner_id
+`
+
+type SaveContactParams struct {
+	ID        string
+	OwnerID   string
+	Name      string
+	FirstName string
+	LastName  string
+	Note      string
+	PersonID  *string
+}
+
+func (q *Queries) SaveContact(ctx context.Context, arg SaveContactParams) error {
+	_, err := q.db.Exec(ctx, saveContact,
+		arg.ID,
+		arg.OwnerID,
+		arg.Name,
+		arg.FirstName,
+		arg.LastName,
+		arg.Note,
+		arg.PersonID,
+	)
+	return err
 }

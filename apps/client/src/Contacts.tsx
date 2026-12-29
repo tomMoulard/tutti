@@ -1,41 +1,101 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { api, useAction, useLive } from "./api";
-import { ChangeKind } from "./gen/tutti/v1/tutti_pb";
+import { region } from "./device";
+import { pickFiles } from "./files";
+import { ChangeKind, ContactSource } from "./gen/tutti/v1/tutti_pb";
+import { type DeviceBook, deviceBook, isOldApp, shell } from "./shell";
 import { Button, Card, ErrorText, Row, Section, T } from "./ui";
+import { readCards } from "./vcard";
+
+/** The contacts that Chrome on Android lets the user select. */
+type Picker = {
+  select: (
+    fields: string[],
+    options: { multiple: boolean },
+  ) => Promise<{ name?: string[]; tel?: string[]; email?: string[] }[]>;
+};
+const picker = () => (navigator as Navigator & { contacts?: Picker }).contacts;
+
+const send = (source: ContactSource, book: DeviceBook) => api.importContacts({ source, ...book });
+
+async function readFiles(files: File[]) {
+  const all = await Promise.all(files.map(async (f) => readCards(await f.arrayBuffer())));
+  const contacts = all.flat();
+  const answer = await send(ContactSource.ADDED, { region: region(), contacts });
+  if (answer.count === 0) throw new Error("Tutti found no phone number and no email address in this file.");
+}
+
+async function selectSome(from: Picker) {
+  const some = await from.select(["name", "tel", "email"], { multiple: true });
+  const contacts = some.map((c) => ({ name: c.name?.[0] ?? "", phones: c.tel ?? [], emails: c.email ?? [] }));
+  if (contacts.length > 0) await send(ContactSource.ADDED, { region: region(), contacts });
+}
 
 /**
- * Asks for the contacts of this computer. With onlyQuestion, it disappears
- * after the user gave them.
+ * Asks for the contacts of this device or of the computer of the hub. With
+ * onlyQuestion, it disappears after the user gave them.
  */
 export function Contacts(props: { onlyQuestion?: boolean }) {
   const { data } = useLive("contacts", [ChangeKind.DIRECTORY], (hub) => hub.getContacts({}));
   const { run, error, busy } = useAction();
-  if (!data?.available || (props.onlyQuestion && data.count > 0)) return null;
-  const use = () => void run(() => api.importContacts({}));
+  const device = deviceBook();
+  const some = picker();
+  const direct = device !== undefined || data?.available;
+  if (!data || (props.onlyQuestion && (data.count > 0 || !direct))) return null;
+  const use = () =>
+    void run(async () => {
+      if (!device) return api.importContacts({});
+      return send(device.on === "phone" ? ContactSource.PHONE : ContactSource.MAC, await device.read());
+    });
+  // A phone cannot select a file by its name.
+  const types = shell() ? "" : ".vcf,text/vcard,text/x-vcard";
+  const has = data.count > 0;
   return (
     <Section
       title="Your contacts"
-      note="The contacts stay on this computer. Tutti never sends them to a network or to the AI."
+      note="Only your Tutti server keeps them. Tutti never sends this list to a network or to the AI."
     >
       <Card padded>
         <T>
-          {data.count > 0
-            ? `Tutti uses ${data.count} contacts to find the chats of one person.`
-            : "Your contacts know which phone number and which email address belong to one person. With them, Tutti finds more chats to merge."}
+          {has
+            ? `Tutti uses ${data.count === 1 ? "1 contact" : `${data.count} contacts`} to name your chats, to start new ones, and to find the chats of one person.`
+            : "With your contacts, Tutti shows a name in place of a number, starts a chat by name, and finds more chats to merge."}
         </T>
         {data.importedAt && (
           <T size={13} muted>
             Copied on {timestampDate(data.importedAt).toLocaleDateString()}
           </T>
         )}
+        {isOldApp() && (
+          <T size={14} muted>
+            This version of the app cannot read the contacts. Install the new one, or import a file.
+          </T>
+        )}
         <Row>
-          <Button
-            kind={data.count > 0 ? "soft" : "solid"}
-            label={busy ? "Waiting for your answer" : data.count > 0 ? "Update contacts" : "Use my contacts"}
-            disabled={busy}
-            onPress={use}
-          />
-          {data.count > 0 && (
+          {direct && (
+            <Button
+              kind={has ? "soft" : "solid"}
+              label={busy ? "Waiting for your answer" : has ? "Update contacts" : "Use my contacts"}
+              disabled={busy}
+              onPress={use}
+            />
+          )}
+          {some && !direct && (
+            <Button
+              label="Select contacts"
+              disabled={busy}
+              onPress={() => void run(() => selectSome(some))}
+            />
+          )}
+          {!props.onlyQuestion && (
+            <Button
+              label="Import a file"
+              hint="Import a contacts file"
+              disabled={busy}
+              onPress={() => pickFiles((list) => list && void run(() => readFiles([...list])), types)}
+            />
+          )}
+          {has && (
             <Button
               kind="quiet"
               label="Remove contacts"
@@ -44,6 +104,12 @@ export function Contacts(props: { onlyQuestion?: boolean }) {
             />
           )}
         </Row>
+        {!props.onlyQuestion && (
+          <T size={14} muted>
+            The file has the type .vcf. The contacts app of each phone and computer can export it. On an
+            iPhone, open Contacts, then Lists, hold a list, and select Export.
+          </T>
+        )}
         <ErrorText text={error} />
       </Card>
     </Section>

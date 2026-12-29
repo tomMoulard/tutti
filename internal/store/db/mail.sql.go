@@ -185,7 +185,8 @@ func (q *Queries) ListMailTeams(ctx context.Context, ownerID string) ([]ListMail
 
 const listReceivers = `-- name: ListReceivers :many
 SELECT r.message_id, r.identity_id, r.copy, coalesce(i.person_id, '')::text AS person_id,
-       coalesce(p.name, '')::text AS name, coalesce(i.address, '')::text AS address
+       coalesce(p.name, '')::text AS name, coalesce(i.address, '')::text AS address,
+       coalesce(i.display_name, '')::text AS display_name
 FROM message_receiver r
 LEFT JOIN identity i ON i.id = r.identity_id
 LEFT JOIN person p ON p.id = i.person_id
@@ -199,12 +200,13 @@ type ListReceiversParams struct {
 }
 
 type ListReceiversRow struct {
-	MessageID  string
-	IdentityID *string
-	Copy       bool
-	PersonID   string
-	Name       string
-	Address    string
+	MessageID   string
+	IdentityID  *string
+	Copy        bool
+	PersonID    string
+	Name        string
+	Address     string
+	DisplayName string
 }
 
 func (q *Queries) ListReceivers(ctx context.Context, arg ListReceiversParams) ([]ListReceiversRow, error) {
@@ -223,6 +225,7 @@ func (q *Queries) ListReceivers(ctx context.Context, arg ListReceiversParams) ([
 			&i.PersonID,
 			&i.Name,
 			&i.Address,
+			&i.DisplayName,
 		); err != nil {
 			return nil, err
 		}

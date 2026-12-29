@@ -123,7 +123,7 @@ func (h *Hub) planTeam(ctx context.Context, name string, inputs []*tuttiv1.TeamM
 			if err != nil {
 				return p, err
 			}
-			a := core.Address{IdentityID: identity.ID, Network: network, Address: identity.Address}
+			a := core.Address{IdentityID: identity.ID, Network: network, Address: identity.Address, Name: identity.DisplayName}
 			if network == last { // The network that the person uses comes first.
 				c.Addresses = slices.Insert(c.Addresses, 0, a)
 			} else {

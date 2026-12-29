@@ -176,6 +176,16 @@ func TestUsersAreSeparate(t *testing.T) {
 	topic := Must(e.CreateTopic(ctx, &v1.CreateTopicRequest{Name: "Work"}))(t).Topic.Id
 	model := Must(e.SaveModel(ctx, &v1.SaveModelRequest{ApiKey: "sk-tom", Model: &v1.Model{Name: "Tom", BaseUrl: e.URL + "/fake/llm/v1", Model: "fake"}}))(t).Model
 	own := chats[0].GetPersonId()
+	card := Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: &v1.Contact{FirstName: "Work", Note: "secret", Phones: []string{"+33600000001"}}}))(t).Contact
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{{Name: "Work", Phones: []string{"+33600000002"}}}}))(t)
+	Must(ana.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE}))(t) // It replaces nothing of Tom.
+	Must(ana.DeleteContacts(ctx, &v1.DeleteContactsRequest{}))(t)
+	if n := len(Must(e.ListContacts(ctx, &v1.ListContactsRequest{}))(t).Contacts); n != 2 {
+		t.Errorf("Tom has %d contacts", n)
+	}
+	if name := Must(ana.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: own}))(t).Person.Name; name != "Sam" {
+		t.Errorf("a contact of Tom names a person of Ana %q", name)
+	}
 	for name, err := range map[string]error{
 		"GetPersonChat":    run1(ana.GetPersonChat, &v1.GetPersonChatRequest{PersonId: sam})(ctx),
 		"SendMessage":      run1(ana.SendMessage, &v1.SendMessageRequest{PersonId: sam, Network: "sms", Body: "x"})(ctx),
@@ -189,6 +199,9 @@ func TestUsersAreSeparate(t *testing.T) {
 		"MarkUnread":       run1(ana.MarkUnread, &v1.MarkUnreadRequest{MessageId: m.Id})(ctx),
 		"MergePersons":     run1(ana.MergePersons, &v1.MergePersonsRequest{KeepPersonId: own, MergePersonId: sam})(ctx),
 		"Dismiss":          run1(ana.DismissMergeSuggestion, &v1.DismissMergeSuggestionRequest{PersonId: own, OtherPersonId: sam})(ctx),
+		"SaveContact":      run1(ana.SaveContact, &v1.SaveContactRequest{Contact: card})(ctx),
+		"SaveContact for":  run1(ana.SaveContact, &v1.SaveContactRequest{Contact: &v1.Contact{FirstName: "x"}, PersonId: sam})(ctx),
+		"DeleteContact":    run1(ana.DeleteContact, &v1.DeleteContactRequest{ContactId: card.Id})(ctx),
 		"SetTopicRule":     run1(ana.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: own, Network: "sms", TopicId: topic})(ctx),
 		"SetChatFlags":     run1(ana.SetChatFlags, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: sam}, Flags: &v1.ChatFlags{Pinned: true}})(ctx),
 		"SaveModel":        run1(ana.SaveModel, &v1.SaveModelRequest{Model: model})(ctx),
@@ -208,6 +221,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"search":   Must(ana.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).String(),
 		"activity": Must(ana.ListActivity(ctx, &v1.ListActivityRequest{}))(t).String(),
 		"topics":   Must(ana.ListTopics(ctx, &v1.ListTopicsRequest{}))(t).String(),
+		"contacts": Must(ana.ListContacts(ctx, &v1.ListContactsRequest{}))(t).String(),
 		"models":   Must(ana.ListModels(ctx, &v1.ListModelsRequest{}))(t).String(),
 	} {
 		if strings.Contains(got, "secret") || strings.Contains(got, "Work") || strings.Contains(got, model.Id) {

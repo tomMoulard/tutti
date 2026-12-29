@@ -22,6 +22,7 @@ import {
   Mute,
   Next,
   Group as People,
+  Person,
   Plus,
   Search,
   Send,
@@ -66,7 +67,16 @@ import {
 import { readView } from "./viewRule";
 
 export type Place =
-  "chats" | "assistant" | "threads" | "activity" | "workflows" | "analysis" | "settings" | "team" | "new";
+  | "chats"
+  | "assistant"
+  | "threads"
+  | "activity"
+  | "workflows"
+  | "analysis"
+  | "settings"
+  | "team"
+  | "new"
+  | "contact";
 
 const places: { id: Place; label: string; icon: Icon }[] = [
   { id: "chats", label: "Chats", icon: Chats },
@@ -488,6 +498,11 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         {add.anchor && (
           <Popover anchor={add.anchor} label="New" width={220} onClose={add.close}>
             <MenuRow label="New chat" left={<Chats color={t.ink} />} onPress={() => startNew("new")} />
+            <MenuRow
+              label="New contact"
+              left={<Person color={t.ink} />}
+              onPress={() => startNew("contact")}
+            />
             <MenuRow label="New team" left={<People color={t.ink} />} onPress={() => startNew("team")} />
           </Popover>
         )}

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -23,6 +24,8 @@ type Address struct {
 	IdentityID string
 	Network    string
 	Address    string
+	// Name is the name that the person has on the network.
+	Name string
 }
 
 // Candidate is a person that the user wants in a team.
@@ -148,11 +151,12 @@ func (p Plan) Warnings() []string {
 	return out
 }
 
-// Notice is the text that a leg receives when a relay starts.
+// Notice is the text that a leg receives when a relay starts. It has the names
+// of the networks, because the names of the contacts are private.
 func (p Plan) Notice(owner, team, tag string, leg Leg) string {
 	members := make([]string, len(p.Members))
 	for i, m := range p.Members {
-		members[i] = m.Name + " (" + Label(m.Address.Network) + ")"
+		members[i] = cmp.Or(m.Address.Name, m.Name) + " (" + Label(m.Address.Network) + ")"
 	}
 	s := fmt.Sprintf("%s added you to the team %q with %s. Messages of this team are copied to all these networks.",
 		owner, team, strings.Join(members, ", "))

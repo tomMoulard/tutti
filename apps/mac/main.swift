@@ -2,6 +2,7 @@
 // change of the web app needs no new install.
 import AVFoundation
 import AppKit
+import Contacts
 import UserNotifications
 import WebKit
 
@@ -253,6 +254,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
       center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
         self.permission { self.call("tuttiAllowed", $0) }
       }
+    case "contacts":
+      readContacts { self.call("tuttiContactsRead", $0) }
     case "badge":
       let count = d["count"] as? Int ?? 0
       NSApp.dockTile.badgeLabel = count > 0 ? String(count) : nil
@@ -275,6 +278,50 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         self.center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
       }
     default: break
+    }
+  }
+
+  // MARK: the contacts
+
+  /// Gives the address book as JSON. The first time, macOS asks for the permission.
+  func readContacts(_ then: @escaping (String) -> Void) {
+    struct Person: Encodable {
+      var name: String
+      var phones: [String]
+      var emails: [String]
+    }
+    struct Book: Encodable {
+      var region = Locale.current.region?.identifier ?? ""
+      var contacts: [Person] = []
+      var error: String?
+    }
+    let store = CNContactStore()
+    store.requestAccess(for: .contacts) { granted, _ in
+      DispatchQueue.global(qos: .userInitiated).async {
+        var book = Book()
+        let keys = [
+          CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+          CNContactOrganizationNameKey as CNKeyDescriptor,
+          CNContactPhoneNumbersKey as CNKeyDescriptor,
+          CNContactEmailAddressesKey as CNKeyDescriptor,
+        ]
+        if granted {
+          do {
+            try store.enumerateContacts(with: CNContactFetchRequest(keysToFetch: keys)) { c, _ in
+              book.contacts.append(
+                Person(
+                  name: CNContactFormatter.string(from: c, style: .fullName) ?? c.organizationName,
+                  phones: c.phoneNumbers.map { $0.value.stringValue },
+                  emails: c.emailAddresses.map { $0.value as String }))
+            }
+          } catch { book.error = error.localizedDescription }
+        } else {
+          book.error =
+            "Tutti has no permission to read your contacts. Permit it in System Settings, Privacy & Security, Contacts."
+        }
+        let text = String(data: try! JSONEncoder().encode(book), encoding: .utf8)!
+        DispatchQueue.main.async { then(text) }
+      }
     }
   }
 

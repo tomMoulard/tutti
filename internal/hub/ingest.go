@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -150,7 +151,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			if err := q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: h.ownerID, MessageIds: list(read)}); err != nil {
 				return err
 			}
-		} else if news, err = h.noteMessage(ctx, tx, q, msg, network, personID, senderName, team, names, e.Mentioned); err != nil {
+		} else if title, err := h.titleOf(ctx, q, personID, senderName); err != nil {
+			return err
+		} else if news, err = h.noteMessage(ctx, tx, q, msg, network, personID, title, team, names, e.Mentioned); err != nil {
 			return err
 		}
 		if team == nil || core.Mode(team.Mode) != core.Relay {
@@ -399,8 +402,18 @@ func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c
 	if name == "" {
 		name = c.Address
 	}
+	personName := name
+	if unnamed(name, c.Address) {
+		// The contact names the person only. The name of the identity can leave
+		// in a relay or in a forwarded message, and the contacts never do.
+		known, err := contactName(ctx, q, h.ownerID, phone, email)
+		if err != nil {
+			return nil, err
+		}
+		personName = cmp.Or(known, name)
+	}
 	personID := newID()
-	if err := q.CreatePerson(ctx, db.CreatePersonParams{ID: personID, OwnerID: h.ownerID, Name: name}); err != nil {
+	if err := q.CreatePerson(ctx, db.CreatePersonParams{ID: personID, OwnerID: h.ownerID, Name: personName}); err != nil {
 		return nil, err
 	}
 	identity, err = q.CreateIdentity(ctx, db.CreateIdentityParams{
@@ -408,6 +421,16 @@ func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c
 		Address: c.Address, DisplayName: name, Phone: phone, Email: email,
 	})
 	return &identity, err
+}
+
+// titleOf returns the name of a person in the notification of a direct message.
+// In a team, it is the name of the sender.
+func (h *Hub) titleOf(ctx context.Context, q *db.Queries, personID, sender string) (string, error) {
+	if personID == "" {
+		return sender, nil
+	}
+	p, err := q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID})
+	return p.Name, err
 }
 
 // ingestChange applies an edit or a deletion. Tutti does not forward changes

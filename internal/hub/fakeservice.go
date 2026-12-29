@@ -222,7 +222,7 @@ func (s *FakeService) ListSent(context.Context, *tuttiv1.ListSentRequest) (*tutt
 		res.Messages = append(res.Messages, &tuttiv1.SentMessage{
 			Network: m.Network, ConversationId: m.ConversationID, To: m.To, Body: m.Body, Group: m.Group,
 			ExternalId: m.ExternalID, ReplyTo: m.ReplyTo, FileNames: m.Files, FileData: m.Data, NewThread: m.NewThread,
-			Copy: m.Copy, Subject: m.Subject,
+			Copy: m.Copy, Subject: m.Subject, Names: m.Names,
 		})
 	}
 	return res, nil

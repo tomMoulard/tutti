@@ -3,7 +3,8 @@ INSERT INTO message_receiver (owner_id, message_id, position, identity_id, copy)
 
 -- name: ListReceivers :many
 SELECT r.message_id, r.identity_id, r.copy, coalesce(i.person_id, '')::text AS person_id,
-       coalesce(p.name, '')::text AS name, coalesce(i.address, '')::text AS address
+       coalesce(p.name, '')::text AS name, coalesce(i.address, '')::text AS address,
+       coalesce(i.display_name, '')::text AS display_name
 FROM message_receiver r
 LEFT JOIN identity i ON i.id = r.identity_id
 LEFT JOIN person p ON p.id = i.person_id

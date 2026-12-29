@@ -209,18 +209,22 @@ func (q *Queries) FindIdentity(ctx context.Context, arg FindIdentityParams) (Ide
 	return i, err
 }
 
-const findPersonByPhone = `-- name: FindPersonByPhone :one
-SELECT person_id FROM identity WHERE owner_id = $1 AND phone = $2 ORDER BY id LIMIT 1
+const findPersonByAddress = `-- name: FindPersonByAddress :one
+SELECT person_id FROM identity
+WHERE owner_id = $1 AND ((phone <> '' AND phone = $2) OR (email <> '' AND email = $3))
+ORDER BY id LIMIT 1
 `
 
-type FindPersonByPhoneParams struct {
+type FindPersonByAddressParams struct {
 	OwnerID string
 	Phone   string
+	Email   string
 }
 
-// The person who has this number on any network.
-func (q *Queries) FindPersonByPhone(ctx context.Context, arg FindPersonByPhoneParams) (string, error) {
-	row := q.db.QueryRow(ctx, findPersonByPhone, arg.OwnerID, arg.Phone)
+// The person who has this number or this email address on any network. One of
+// the two can be empty.
+func (q *Queries) FindPersonByAddress(ctx context.Context, arg FindPersonByAddressParams) (string, error) {
+	row := q.db.QueryRow(ctx, findPersonByAddress, arg.OwnerID, arg.Phone, arg.Email)
 	var person_id string
 	err := row.Scan(&person_id)
 	return person_id, err

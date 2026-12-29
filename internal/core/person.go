@@ -1,6 +1,7 @@
 package core
 
 import (
+	"net/mail"
 	"slices"
 	"strings"
 	"unicode"
@@ -73,6 +74,17 @@ func IsNumber(name string) bool {
 func NormalizeEmail(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	if !strings.Contains(s, "@") {
+		return ""
+	}
+	return s
+}
+
+// FullEmail returns the email address that a user entered. It returns an empty
+// string for a text that is not one address.
+func FullEmail(s string) string {
+	s = NormalizeEmail(s)
+	a, err := mail.ParseAddress(s)
+	if err != nil || a.Address != s {
 		return ""
 	}
 	return s

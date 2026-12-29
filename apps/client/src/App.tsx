@@ -14,6 +14,7 @@ import { BackSwipe } from "./back";
 import { CallBar } from "./CallBar";
 import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
+import { ContactPage } from "./ContactPage";
 import { useHighContrast } from "./device";
 import { useFont } from "./fonts";
 import {
@@ -21,6 +22,7 @@ import {
   ChangeKind,
   type Chat,
   ChatAction,
+  type Contact,
   type FoundMessage,
   SettingsSchema,
 } from "./gen/tutti/v1/tutti_pb";
@@ -204,9 +206,20 @@ function Main(props: {
     setEdit(undefined);
   };
   const [number, setNumber] = useState("");
-  const newChat = (phone: string) => {
+  // The contact of the form, or the contact that the user just saved.
+  const [contact, setContact] = useState<Contact>();
+  const newChat = (phone: string, saved?: Contact) => {
     setNumber(phone);
+    setContact(saved);
     go("new");
+  };
+  // The page that the form of a contact goes back to.
+  const [formFrom, setFormFrom] = useState<Place>("chats");
+  const editContact = (contact?: Contact, text = "") => {
+    setFormFrom(place === "new" ? "new" : "chats");
+    setNumber(text);
+    setContact(contact);
+    go("contact");
   };
   const openChat = (target: Chat["target"], at: Focus = {}) => {
     setFocus({ ...at, n: focus.n + 1 });
@@ -253,6 +266,7 @@ function Main(props: {
     { id: "next-chat", run: () => step(1) },
     { id: "previous-chat", run: () => step(-1) },
     { id: "new-chat", run: () => newChat("") },
+    { id: "new-contact", run: () => editContact() },
     { id: "new-team", run: () => go("team") },
     { id: "chats", run: () => go("chats") },
     // An open chat has its own analysis and workflows, and it wins.
@@ -318,8 +332,8 @@ function Main(props: {
     },
     onAction: gestures.act,
     onFiles: (c: Chat, files: File[]) => openChat(c.target, { files }),
-    onPlace: (to: Place) => (to === "new" ? newChat("") : go(to)),
-    onNumber: newChat,
+    onPlace: (to: Place) => (to === "new" ? newChat("") : to === "contact" ? editContact() : go(to)),
+    onNumber: (phone: string) => newChat(phone),
     onFold: wide ? () => setFolded(!folded) : undefined,
     onUnlock: () => setSheet("unlock"),
     onPalette: () => setSheet("palette"),
@@ -342,6 +356,7 @@ function Main(props: {
     (place === "chats" && open !== undefined) ||
     place === "team" ||
     place === "new" ||
+    place === "contact" ||
     place === "assistant" ||
     place === "threads" ||
     (place === "activity" && thread !== undefined) ||
@@ -384,11 +399,26 @@ function Main(props: {
       )}
       {place === "new" && (
         <NewChatPage
-          key={number}
+          key={`${number}/${contact?.id}`}
           networks={nets}
           number={number}
+          contactId={contact?.id}
+          onContact={editContact}
+          onImport={() => {
+            go("settings");
+            setTab("people");
+          }}
           onBack={() => go("chats")}
           onOpen={(value, target) => openChat({ case: "personId", value }, { target })}
+        />
+      )}
+      {place === "contact" && (
+        <ContactPage
+          key={contact?.id}
+          contact={contact}
+          text={number}
+          onBack={() => (formFrom === "new" ? newChat(number, contact) : go(formFrom))}
+          onSaved={(saved) => newChat("", saved)}
         />
       )}
       {place === "team" && (
