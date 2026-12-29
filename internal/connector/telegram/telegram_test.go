@@ -357,6 +357,43 @@ func TestReactions(t *testing.T) {
 	}
 }
 
+// In a group, Telegram tells only the last people of the reactions. A person
+// that left this list still has a reaction.
+func TestReactionsOfManyPeople(t *testing.T) {
+	c := newConnector(newServer().dial)
+	c.remember(users(), nil)
+	var got []string
+	sink := func(_ context.Context, e connector.Event) error {
+		r := e.(connector.ReactionChanged)
+		got = append(got, r.From.Address+" "+strconv.FormatBool(r.Removed))
+		return nil
+	}
+	set := func(count int, people ...int64) {
+		t.Helper()
+		list := tg.MessageReactions{Results: []tg.ReactionCount{{Reaction: &tg.ReactionEmoji{Emoticon: "👍"}, Count: count}}}
+		var recent []tg.MessagePeerReaction
+		for _, id := range people {
+			recent = append(recent, tg.MessagePeerReaction{PeerID: &tg.PeerUser{UserID: id}, Reaction: &tg.ReactionEmoji{Emoticon: "👍"}})
+		}
+		list.SetRecentReactions(recent)
+		if err := c.react(t.Context(), sink, "chat:77", 5, list); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(1, alice)
+	// Two people react, and the list holds only the last one.
+	set(2, bob)
+	if want := []string{"2 false", "3 false"}; !slices.Equal(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	// The list is complete again, and Alice is not in it.
+	got = nil
+	set(1, bob)
+	if want := []string{"2 true"}; !slices.Equal(got, want) {
+		t.Errorf("events = %v, want %v", got, want)
+	}
+}
+
 func TestMentions(t *testing.T) {
 	c := newConnector(newServer().dial)
 	c.self = me

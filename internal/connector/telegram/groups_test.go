@@ -490,6 +490,22 @@ func TestStartProblems(t *testing.T) {
 			t.Errorf("%s = %v", name, err)
 		}
 	}
+	// Telegram asks to wait. The session is good, so the hub must try again:
+	// this is not a problem of the login.
+	for name, is := range map[string]func(bin.Encoder) bool{
+		"me":      func(in bin.Encoder) bool { _, ok := in.(*tg.UsersGetUsersRequest); return ok },
+		"history": func(in bin.Encoder) bool { _, ok := in.(*tg.MessagesGetHistoryRequest); return ok },
+	} {
+		_, err := run(func(in bin.Encoder) (bin.Encoder, error) {
+			if is(in) {
+				return nil, tgerr.New(420, "FLOOD_WAIT_600")
+			}
+			return normal(in), nil
+		}, 0)
+		if err == nil || errors.Is(err, connector.ErrLogin) || !strings.Contains(err.Error(), "wait 10m0s") {
+			t.Errorf("a wait at %s = %v, want an error that is not of the login", name, err)
+		}
+	}
 	if _, err := run(func(in bin.Encoder) (bin.Encoder, error) {
 		if _, ok := in.(*tg.UsersGetUsersRequest); ok {
 			return &tg.UserClassVector{}, nil

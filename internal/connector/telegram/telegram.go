@@ -856,6 +856,11 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	// The session is good, so this is not a problem of the login: the hub
+	// tries again later.
+	if wait, ok := tgerr.AsFloodWait(err); ok {
+		return fmt.Errorf("Telegram asks to wait %s", wait) //nolint:staticcheck // See client.
+	}
 	return explain(err)
 }
 
@@ -1136,8 +1141,9 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 	})
 }
 
-// react compares the reactions with the last known ones, because Telegram
-// always sends the complete list.
+// react compares the reactions with the last known ones. Telegram sends the
+// counts of all the reactions, but only the last people. A person that is not
+// in a shorter list did possibly not remove a reaction.
 func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string, id int, r tg.MessageReactions) error {
 	now := map[string]connector.ReactionChanged{}
 	add := func(from *connector.Contact, x tg.ReactionClass, date int) {
@@ -1164,6 +1170,11 @@ func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string,
 			add(from, x.Reaction, x.Date)
 		}
 	}
+	total := 0
+	for _, x := range r.Results {
+		total += x.Count
+	}
+	complete := len(r.RecentReactions) >= total
 	key := conv + "/" + strconv.Itoa(id)
 	c.mu.Lock()
 	before := c.reactions[key]
@@ -1179,6 +1190,10 @@ func (c *Connector) react(ctx context.Context, sink connector.Sink, conv string,
 	}
 	for _, k := range before {
 		if _, stays := now[k]; stays {
+			continue
+		}
+		if !complete {
+			keys = append(keys, k)
 			continue
 		}
 		e := connector.ReactionChanged{ConversationID: conv, ExternalID: strconv.Itoa(id), Emoji: k, Removed: true, At: time.Now()}
