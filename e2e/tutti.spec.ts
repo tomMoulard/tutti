@@ -397,13 +397,13 @@ test("shortcuts select the network, and the user can change them", async ({ page
 
 test("a swipe on a chat does the action that the user selected", async ({ page }) => {
   const bob = page.getByRole("button", { name: /^Bob Chen/ });
-  const swipe = async (by: number) => {
+  const swipe = async (by: number, steps = 8) => {
     await bob.scrollIntoViewIfNeeded();
     const box = await bob.boundingBox();
     if (!box) throw new Error("no chat");
     await page.mouse.move(box.x + 150, box.y + 20);
     await page.mouse.down();
-    await page.mouse.move(box.x + 150 + by, box.y + 22, { steps: 8 });
+    await page.mouse.move(box.x + 150 + by, box.y + 22, { steps });
     await page.mouse.up();
   };
   await swipe(260); // A long swipe.
@@ -422,6 +422,8 @@ test("a swipe on a chat does the action that the user selected", async ({ page }
   await button(page, "Nothing").click();
   await expect(button(page, "Swipe left: Nothing")).toBeVisible();
   await button(page, "Chats").click();
+  await swipe(130, 1); // A quick finger makes one jump.
+  await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
   await swipe(-130);
   await expect(bob).toBeVisible();
 });

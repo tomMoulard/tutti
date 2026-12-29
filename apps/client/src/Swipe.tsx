@@ -22,12 +22,19 @@ type Props = {
 };
 
 const start = 10;
-let lastSwipe = 0;
+let swiped = false;
+if (typeof document !== "undefined") {
+  const next = () => {
+    swiped = false;
+  };
+  document.addEventListener("pointerdown", next, true);
+  document.addEventListener("keydown", next, true);
+}
 // The browser scrolls up and down only. Without this, it takes the swipe.
 const vertical = { touchAction: "pan-y" } as ViewStyle;
 
-/** A mouse button that goes up after a swipe is also a click. Ignore it. */
-export const justSwiped = () => Date.now() - lastSwipe < 150;
+/** The end of a swipe is also a click. True until the next press. */
+export const justSwiped = () => swiped;
 
 /** Moves with the finger, and runs the action of the distance at the end. */
 export function Swipe(props: Props) {
@@ -64,7 +71,7 @@ export function Swipe(props: Props) {
     setStage(0);
   };
   const end = (dx: number) => {
-    lastSwipe = Date.now();
+    swiped = true;
     back();
     const { right, longRight, left, longLeft } = props;
     ({ 1: right, 2: longRight, [-1]: left, [-2]: longLeft })[stageOf(dx)]?.run();
@@ -72,6 +79,7 @@ export function Swipe(props: Props) {
   const now = { ...props, move, end, back };
   const latest = useRef(now);
   latest.current = now;
+  const before = useRef(0);
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (e: GestureResponderEvent, g) => {
@@ -82,11 +90,14 @@ export function Swipe(props: Props) {
         // Two fingers have their own gesture.
         if (g.numberActiveTouches > 1) return false;
         if (Math.abs(g.dx) < start || Math.abs(g.dx) < 2 * Math.abs(g.dy)) return false;
-        return Boolean(g.dx > 0 ? (right ?? longRight) : (left ?? longLeft));
+        if (!(g.dx > 0 ? (right ?? longRight) : (left ?? longLeft))) return false;
+        // The library counts from here, and a quick finger is already far.
+        before.current = g.dx;
+        return true;
       },
       onPanResponderTerminationRequest: () => false,
-      onPanResponderMove: (_, g) => latest.current.move(g.dx),
-      onPanResponderEnd: (_, g) => latest.current.end(g.dx),
+      onPanResponderMove: (_, g) => latest.current.move(before.current + g.dx),
+      onPanResponderEnd: (_, g) => latest.current.end(before.current + g.dx),
       onPanResponderTerminate: () => latest.current.back(),
     }),
   ).current;

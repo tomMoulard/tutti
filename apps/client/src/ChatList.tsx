@@ -991,35 +991,35 @@ function ChatRow(props: {
             </>
           )}
         </Pressable>
+        {over && hoverActions && !props.lifted && (
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              right: 6,
+              flexDirection: "row",
+              alignItems: "center",
+              backgroundColor: props.selected ? t.selected : t.hover,
+            }}
+          >
+            {[ChatAction.ARCHIVE, ChatAction.PIN, ChatAction.DRAFT].map((action) => {
+              const look = chatActions[action];
+              return (
+                look && (
+                  <IconButton
+                    key={action}
+                    size={34}
+                    label={`${nameOf(action)}: ${c.title}`}
+                    icon={look.icon}
+                    onPress={() => props.onAction(action)}
+                  />
+                )
+              );
+            })}
+          </View>
+        )}
       </Swipe>
-      {over && hoverActions && !props.lifted && (
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            right: 6,
-            flexDirection: "row",
-            alignItems: "center",
-            backgroundColor: props.selected ? t.selected : t.hover,
-          }}
-        >
-          {[ChatAction.ARCHIVE, ChatAction.PIN, ChatAction.DRAFT].map((action) => {
-            const look = chatActions[action];
-            return (
-              look && (
-                <IconButton
-                  key={action}
-                  size={34}
-                  label={`${nameOf(action)}: ${c.title}`}
-                  icon={look.icon}
-                  onPress={() => props.onAction(action)}
-                />
-              )
-            );
-          })}
-        </View>
-      )}
     </View>
   );
 }
