@@ -31,10 +31,15 @@ service TuttiService {
   rpc SetReaction(SetReactionRequest) returns (SetReactionResponse);
   // Shows a message again at a later time, in the activity.
   rpc SetReminder(SetReminderRequest) returns (SetReminderResponse);
+  // Keeps a message at the top of its chat. Nobody else sees it.
+  rpc PinMessage(PinMessageRequest) returns (PinMessageResponse);
   // The LLM gets the text of this message only.
   rpc TranslateMessage(TranslateMessageRequest) returns (TranslateMessageResponse);
   // The other person sees it only when the option read_receipts is on.
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+  // Makes a message and the later messages of its chat unread. The network
+  // does not know it.
+  rpc MarkUnread(MarkUnreadRequest) returns (MarkUnreadResponse);
   // Tells the other person that you write now, when your options permit it. A
   // client calls it again every four seconds.
   rpc SetTyping(SetTypingRequest) returns (SetTypingResponse);
@@ -265,6 +270,8 @@ message Message {
   // The automatic translation. Its body is empty when the user reads the
   // language of the message. Not set when no translation was made.
   Translation translation = 26;
+  bool pinned = 27;
+  google.protobuf.Timestamp edited_at = 28;
 }
 message Translation {
   string body = 1;
@@ -650,6 +657,10 @@ enum MessageAction {
   MESSAGE_ACTION_MENU = 8;
   // Closes the chat, and shows the page before it.
   MESSAGE_ACTION_BACK = 9;
+  MESSAGE_ACTION_PIN = 10;
+  MESSAGE_ACTION_UNREAD = 11;
+  // Starts the selection of many messages.
+  MESSAGE_ACTION_SELECT = 12;
 }
 enum TapSpeed {
   // Same as the device.
@@ -826,6 +837,8 @@ message Settings {
   // The dot of the activity stays until you read each line. At the start, it
   // goes away when you open the activity.
   bool activity_dot_by_line = 85;
+  // The emoji that a message offers first, 5 at most. Empty means 👌 ❤️ 👀 😂 👍.
+  repeated string quick_reactions = 86;
 }
 enum DateStyle {
   // Same as the device.
@@ -1017,6 +1030,9 @@ message GetPersonChatResponse {
   AssistantLevel assistant = 9;
   // The networks where the user never wrote to this person.
   repeated string new_networks = 10;
+  // The pinned messages of the chat, the last pin first. A filter does not
+  // change them.
+  repeated Message pinned = 11;
 }
 
 message SendMessageRequest {
@@ -1081,6 +1097,9 @@ message ForwardMessageRequest {
   // Optional. A second message that you write.
   string comment = 4;
   string client_id = 5;
+  // More messages, in the order of the chat. They leave after the first one,
+  // and before the comment.
+  repeated string more_message_ids = 6;
 }
 message ForwardMessageResponse {}
 message SetReactionRequest {
@@ -1100,12 +1119,22 @@ message MarkReadRequest {
   string last_message_id = 4;
 }
 message MarkReadResponse {}
+message MarkUnreadRequest {
+  // A message of another person.
+  string message_id = 1;
+}
+message MarkUnreadResponse {}
 message SetReminderRequest {
   string message_id = 1;
   // A time in the future. Empty removes the reminder.
   google.protobuf.Timestamp at = 2;
 }
 message SetReminderResponse {}
+message PinMessageRequest {
+  string message_id = 1;
+  bool pinned = 2;
+}
+message PinMessageResponse {}
 message TranslateMessageRequest {
   string message_id = 1;
   // One of the languages that the user reads. Empty means the first one.
@@ -1392,6 +1421,7 @@ message GetTeamChatResponse {
   // The team that the send selector starts on.
   string default_team_id = 5;
   repeated Message scheduled = 6;
+  repeated Message pinned = 7;
 }
 // The message goes to this team only, not to the other teams of the chat.
 message SendTeamMessageRequest {

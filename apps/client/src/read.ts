@@ -4,25 +4,72 @@ import type { Message } from "./gen/tutti/v1/tutti_pb";
 
 type Target = { case: "personId" | "teamId" | "threadId"; value: string };
 
-/** Marks the messages as read while the user really looks at them. */
+/** A failure has no effect for the user. The messages stay unread. */
+const mark = (target: Target, lastMessageId: string) =>
+  api.markRead({ target: target as { case: "personId"; value: string }, lastMessageId });
+
+/**
+ * Marks all these messages as read while the user looks at them. The result
+ * stops it, after the user made a message unread again.
+ */
 export function useMarkRead(target: Target, messages: Message[] | undefined) {
   const last = messages?.at(-1)?.id;
   const unread = messages?.some((m) => m.unread) ?? false;
   const now = useRef(target);
   now.current = target;
+  const stopped = useRef(false);
   const { value } = target;
   useEffect(() => {
     if (!unread || !last || !value) return;
-    const mark = () => {
-      if (typeof document !== "undefined" && !document.hasFocus()) return;
-      // A failure has no effect for the user. The messages stay unread.
-      void api
-        .markRead({ target: now.current as { case: "personId"; value: string }, lastMessageId: last })
-        .catch(() => undefined);
+    const look = () => {
+      if (stopped.current || (typeof document !== "undefined" && !document.hasFocus())) return;
+      void mark(now.current, last).catch(() => undefined);
     };
-    mark();
+    look();
     if (typeof window === "undefined" || !window.addEventListener) return;
-    window.addEventListener("focus", mark);
-    return () => window.removeEventListener("focus", mark);
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
   }, [unread, last, value]);
+  return () => {
+    stopped.current = true;
+  };
+}
+
+/** Marks a chat as read up to the message that the user sees. */
+export function useReadUpTo(target: Target) {
+  const now = useRef(target);
+  now.current = target;
+  // The message to report, and the last one that the hub got.
+  const next = useRef<string>(undefined);
+  const sent = useRef<string>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stopped = useRef(false);
+  const report = useRef(() => {
+    timer.current = undefined;
+    const id = next.current;
+    if (!id || stopped.current || id === sent.current) return;
+    sent.current = id;
+    void mark(now.current, id).catch(() => {
+      sent.current = undefined;
+    });
+  });
+  // The user can leave the chat before the report.
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      report.current();
+    },
+    [],
+  );
+  return {
+    seen: (id: string) => {
+      next.current = id;
+      // Each report loads the chat again, so a scroll does not send many.
+      timer.current ??= setTimeout(report.current, 250);
+    },
+    /** The user made a message unread, so this look at the chat ends. */
+    stop: () => {
+      stopped.current = true;
+    },
+  };
 }

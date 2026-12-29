@@ -121,6 +121,9 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "Correct spelling", "Off");
   await select(page, "When you forward, say who wrote it", "No");
   await select(page, "Play videos", "By themselves, without sound");
+  await button(page, "Quick reaction 1, 👌").click();
+  await page.getByRole("menu", { name: "Emoji" }).getByRole("button", { name: "🔥" }).click();
+  await expect(button(page, "Quick reaction 1, 🔥")).toBeVisible();
   await press(page, "Lines of text: 0");
   await press(page, "Command and Enter");
   await press(page, "Voice speed 2");
@@ -181,6 +184,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     noSpelling: true,
     forwardSilent: true,
     autoplay: true,
+    quickReactions: ["🔥", "❤️", "👀", "😂", "👍"],
     density: "DENSITY_COMPACT",
     clock: "CLOCK_24",
     repliesInChat: true,

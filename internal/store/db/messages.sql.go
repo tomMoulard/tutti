@@ -481,7 +481,7 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 }
 
 const getMessages = `-- name: GetMessages :many
-SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, coalesce(c.network, '')::text AS network, coalesce(i.display_name, '')::text AS sender_name,
+SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, coalesce(c.network, '')::text AS network, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
        coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
@@ -526,6 +526,7 @@ type GetMessagesRow struct {
 	Held             bool
 	ReadAt           *time.Time
 	RemindAt         *time.Time
+	PinnedAt         *time.Time
 	Network          string
 	SenderName       string
 	PersonID         string
@@ -570,6 +571,7 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 			&i.Held,
 			&i.ReadAt,
 			&i.RemindAt,
+			&i.PinnedAt,
 			&i.Network,
 			&i.SenderName,
 			&i.PersonID,
@@ -969,6 +971,42 @@ func (q *Queries) ListPersonMessages(ctx context.Context, arg ListPersonMessages
 	return items, nil
 }
 
+const listPinnedMessages = `-- name: ListPinnedMessages :many
+SELECT m.id FROM message m
+WHERE m.owner_id = $1 AND m.pinned_at IS NOT NULL AND m.deleted_at IS NULL
+  AND (m.team_id = ANY ($2::text[])
+       OR (m.team_id IS NULL AND m.conversation_id IN (
+           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = $3)))
+ORDER BY m.pinned_at DESC, m.id DESC LIMIT 50
+`
+
+type ListPinnedMessagesParams struct {
+	OwnerID  string
+	TeamIds  []string
+	PersonID string
+}
+
+// The last pin first. A client opens the thread of a reply.
+func (q *Queries) ListPinnedMessages(ctx context.Context, arg ListPinnedMessagesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPinnedMessages, arg.OwnerID, arg.TeamIds, arg.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listQueuedDeliveries = `-- name: ListQueuedDeliveries :many
 SELECT d.id, d.conversation_id, c.network, (c.identity_id IS NULL)::boolean AS is_group
 FROM delivery d JOIN conversation c ON c.id = d.conversation_id
@@ -1330,7 +1368,7 @@ func (q *Queries) ListUsedNetworks(ctx context.Context, arg ListUsedNetworksPara
 }
 
 const lockScheduled = `-- name: LockScheduled :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
 `
 
 func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error) {
@@ -1361,6 +1399,7 @@ func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error)
 		&i.Held,
 		&i.ReadAt,
 		&i.RemindAt,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -1510,6 +1549,66 @@ func (q *Queries) MarkThreadRead(ctx context.Context, arg MarkThreadReadParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const markUnread = `-- name: MarkUnread :execrows
+UPDATE message m SET unread = true FROM message l
+WHERE l.owner_id = $1 AND l.id = $2 AND m.owner_id = $1 AND m.sent_at >= l.sent_at
+  AND m.sender_identity_id IS NOT NULL AND m.deleted_at IS NULL AND NOT m.notice AND NOT m.unread
+  AND CASE WHEN l.thread_id IS NOT NULL AND NOT l.also_in_chat AND NOT $3::boolean
+      THEN m.thread_id = l.thread_id
+      ELSE ($3::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+       AND (m.team_id = ANY ($4::text[])
+            OR (m.team_id IS NULL AND m.conversation_id IN (
+                SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = $5)))
+      END
+`
+
+type MarkUnreadParams struct {
+	OwnerID  string
+	ID       string
+	Replies  bool
+	TeamIds  []string
+	PersonID string
+}
+
+// One message and the later messages of its chat. For a reply that is only in
+// its thread, the later replies of the thread.
+func (q *Queries) MarkUnread(ctx context.Context, arg MarkUnreadParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markUnread,
+		arg.OwnerID,
+		arg.ID,
+		arg.Replies,
+		arg.TeamIds,
+		arg.PersonID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const pinMessage = `-- name: PinMessage :exec
+UPDATE message SET pinned_at = CASE WHEN $1::boolean THEN coalesce(pinned_at, $2::timestamptz) END
+WHERE owner_id = $3 AND id = $4
+`
+
+type PinMessageParams struct {
+	Pinned  bool
+	At      time.Time
+	OwnerID string
+	ID      string
+}
+
+// A second pin keeps the first time, and thus the place in the list.
+func (q *Queries) PinMessage(ctx context.Context, arg PinMessageParams) error {
+	_, err := q.db.Exec(ctx, pinMessage,
+		arg.Pinned,
+		arg.At,
+		arg.OwnerID,
+		arg.ID,
+	)
+	return err
 }
 
 const releaseScheduled = `-- name: ReleaseScheduled :exec

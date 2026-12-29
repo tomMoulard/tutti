@@ -2,7 +2,21 @@ import { useState } from "react";
 import { View } from "react-native";
 import { ChatAction, MessageAction, PullAction, type Settings, TapSpeed } from "./gen/tutti/v1/tutti_pb";
 import { chatActions as looks } from "./gestures";
-import { Back, Clock, Close, Copy, Emoji, Forward, type Icon, More, Reply, Tag } from "./icons";
+import {
+  Back,
+  Check,
+  Clock,
+  Close,
+  Copy,
+  Emoji,
+  Forward,
+  Hide,
+  type Icon,
+  More,
+  Pin,
+  Reply,
+  Tag,
+} from "./icons";
 import { gesturesOf } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { Swipe, type SwipeSide } from "./Swipe";
@@ -33,6 +47,9 @@ const onMessage: Option<MessageAction>[] = [
   { label: "Copy", value: MessageAction.COPY, icon: Copy },
   { label: "Topic", value: MessageAction.TOPIC, icon: Tag },
   { label: "React 👍", value: MessageAction.LIKE, icon: Emoji },
+  { label: "Pin", value: MessageAction.PIN, icon: Pin },
+  { label: "Mark as unread", value: MessageAction.UNREAD, icon: Hide },
+  { label: "Select", value: MessageAction.SELECT, icon: Check },
   { label: "All actions", value: MessageAction.MENU, icon: More },
   { label: "Back", value: MessageAction.BACK, icon: Back },
   { label: "Nothing", value: MessageAction.NONE, icon: Close },

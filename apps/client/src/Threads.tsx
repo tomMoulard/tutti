@@ -37,9 +37,14 @@ function people(messages: Message[]): string {
 }
 
 /** The messages of a thread. A click on "more" shows the hidden ones. */
-function ThreadMessages(props: { thread: GetThreadResponse; networks: Network[]; onMore?: () => void }) {
+function ThreadMessages(props: {
+  thread: GetThreadResponse;
+  networks: Network[];
+  onMore?: () => void;
+  onUnread?: (m: Message) => void;
+}) {
   const { messages } = props.thread;
-  const [forward, setForward] = useState<Message>();
+  const [forward, setForward] = useState<Message[]>();
   const total = messages[0]?.thread?.replies ?? 0;
   const missing = total - (messages.length - 1);
   const team = props.thread.chat.case === "teamId";
@@ -61,7 +66,8 @@ function ThreadMessages(props: { thread: GetThreadResponse; networks: Network[];
               showSender
               networks={props.networks}
               canReact={reacts}
-              onForward={setForward}
+              onForward={(m) => setForward([m])}
+              onUnread={props.onUnread}
             />
             {i === 0 && missing > 0 && (
               <View style={{ alignItems: "flex-start", paddingTop: 10, paddingLeft: 32 }}>
@@ -77,7 +83,7 @@ function ThreadMessages(props: { thread: GetThreadResponse; networks: Network[];
         ))}
       </View>
       {forward && (
-        <ForwardSheet message={forward} networks={props.networks} onClose={() => setForward(undefined)} />
+        <ForwardSheet messages={forward} networks={props.networks} onClose={() => setForward(undefined)} />
       )}
     </>
   );
@@ -140,7 +146,8 @@ export function ThreadPanel(props: { messageId: string; networks: Network[]; onC
     api.getThread({ messageId: props.messageId }),
   );
   const root = data?.messages[0];
-  useMarkRead({ case: "threadId", value: root?.id ?? "" }, data?.messages);
+  const { run, error: unreadError } = useAction();
+  const stopReading = useMarkRead({ case: "threadId", value: root?.id ?? "" }, data?.messages);
   const count = (data?.messages.length ?? 1) - 1;
   useBack(props.onClose);
   return (
@@ -152,8 +159,17 @@ export function ThreadPanel(props: { messageId: string; networks: Network[]; onC
         <IconButton label="Close the thread" icon={Close} onPress={props.onClose} />
       </Header>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
-        <ErrorText text={error} />
-        {data && <ThreadMessages thread={data} networks={props.networks} />}
+        <ErrorText text={error ?? unreadError} />
+        {data && (
+          <ThreadMessages
+            thread={data}
+            networks={props.networks}
+            onUnread={(m) => {
+              stopReading();
+              void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onClose());
+            }}
+          />
+        )}
       </ScrollView>
       {data && <ThreadComposer thread={data} networks={props.networks} />}
     </View>

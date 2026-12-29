@@ -22,8 +22,10 @@ import { Analysis, More, Person, Phone, Tag, Workflow } from "./icons";
 import { ChatLook } from "./look";
 import { MessageList } from "./Messages";
 import { PersonPage } from "./PersonPage";
+import { PinnedBar } from "./Pinned";
 import { chatKey, toggleFlag, usePrefs } from "./prefs";
-import { useMarkRead } from "./read";
+import { useReadUpTo } from "./read";
+import { SelectionBar, useSelection } from "./Selection";
 import { ThreadPanel } from "./Threads";
 import { useTheme } from "./theme";
 import { Button, Card, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, Sheet, T } from "./ui";
@@ -157,11 +159,20 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [known, setKnown] = useState({ networks: mine, person: data?.person });
   if (data && data.person !== known.person) setKnown({ networks: mine, person: data.person });
   const [put, setPut] = useState<Put | undefined>(props.focus?.files && { files: props.focus.files });
-  const [forward, setForward] = useState<Message>();
+  const [forward, setForward] = useState<Message[]>();
+  const [jump, setJump] = useState(() =>
+    props.focus?.messageId ? { id: props.focus.messageId } : undefined,
+  );
+  const [newFrom, setNewFrom] = useState<string>();
   const [thread, setThread] = useState(props.focus?.threadId);
   const network = (id: string) => props.networks.find((n) => n.id === id);
-  // A filter hides messages, and a hidden message must stay unread.
-  useMarkRead({ case: "personId", value: personId }, filterKey === "/" ? data?.messages : undefined);
+  const reading = useReadUpTo({ case: "personId", value: personId });
+  const { selection, chosen, ...select } = useSelection(data?.messages);
+  const markUnread = (m: Message) => {
+    reading.stop();
+    setNewFrom(m.id);
+    void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onBack?.());
+  };
   const reply = (m: Message) => {
     if (network(m.network)?.hasThreads) setThread(m.threadId || m.id);
     else setPut({ reply: { to: m, target: m.network } });
@@ -263,6 +274,17 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         </Filters>
       )}
       <Problem text={error ?? callError} />
+      {data && (
+        <PinnedBar
+          messages={data.pinned}
+          // A reply is only in its thread.
+          onOpen={(m) =>
+            m.threadId && !data.messages.some((x) => x.id === m.id)
+              ? setThread(m.threadId)
+              : setJump({ id: m.id })
+          }
+        />
+      )}
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
@@ -272,10 +294,17 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             onMore={() => setLimit(limit + 400)}
             networks={props.networks}
             topics={topics}
-            jump={props.focus?.messageId}
+            jump={jump}
+            // A filter hides messages, and a hidden message must stay unread.
+            onSeen={filterKey === "/" ? reading.seen : undefined}
+            newFrom={newFrom}
+            onUnread={markUnread}
+            selection={selection}
+            onSelect={select.start}
             canReact={(m) => Boolean(network(m.network)?.canReact)}
+            threads={(m) => Boolean(network(m.network)?.hasThreads)}
             onReply={reply}
-            onForward={setForward}
+            onForward={(m) => setForward([m])}
             onThread={setThread}
             onUndo={(message) => setPut({ undo: { message, target: message.network } })}
             others={(m) =>
@@ -285,7 +314,11 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         )}
       </View>
       <WriterLine writer={writer} name={name} />
+      {selection && (
+        <SelectionBar count={chosen.length} onForward={() => setForward(chosen)} onClose={select.stop} />
+      )}
       <Composer
+        hidden={Boolean(selection)}
         onTyping={(network) => tellTyping({ personId, network })}
         draftKey={personId}
         to={name}
@@ -368,7 +401,12 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         />
       )}
       {forward && (
-        <ForwardSheet message={forward} networks={props.networks} onClose={() => setForward(undefined)} />
+        <ForwardSheet
+          messages={forward}
+          networks={props.networks}
+          onClose={() => setForward(undefined)}
+          onSent={select.stop}
+        />
       )}
     </WithThread>
   );
@@ -389,11 +427,21 @@ function TeamView(props: Common & { teamId: string }) {
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
   const [put, setPut] = useState<Put | undefined>(props.focus?.files && { files: props.focus.files });
-  const [forward, setForward] = useState<Message>();
+  const [forward, setForward] = useState<Message[]>();
+  const [jump, setJump] = useState(() =>
+    props.focus?.messageId ? { id: props.focus.messageId } : undefined,
+  );
+  const [newFrom, setNewFrom] = useState<string>();
   const [thread, setThread] = useState(props.focus?.threadId);
   const { assistantOn } = usePrefs();
   const { run, error: flagError } = useAction();
-  useMarkRead({ case: "teamId", value: teamId }, filterKey === "" ? data?.messages : undefined);
+  const reading = useReadUpTo({ case: "teamId", value: teamId });
+  const { selection, chosen, ...select } = useSelection(data?.messages);
+  const markUnread = (m: Message) => {
+    reading.stop();
+    setNewFrom(m.id);
+    void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onBack?.());
+  };
   const openWorkflows = () => {
     setSheet(undefined);
     setWorkflows(true);
@@ -470,6 +518,17 @@ function TeamView(props: Common & { teamId: string }) {
         </Filters>
       )}
       <Problem text={error ?? flagError} />
+      {data && (
+        <PinnedBar
+          messages={data.pinned}
+          // A reply is only in its thread.
+          onOpen={(m) =>
+            m.threadId && !data.messages.some((x) => x.id === m.id)
+              ? setThread(m.threadId)
+              : setJump({ id: m.id })
+          }
+        />
+      )}
       <View style={{ flex: 1 }}>
         {data && (
           <MessageList
@@ -480,17 +539,27 @@ function TeamView(props: Common & { teamId: string }) {
             networks={props.networks}
             placeOf={targets.length > 1 ? placeOf : undefined}
             showSender
-            jump={props.focus?.messageId}
+            jump={jump}
+            onSeen={filterKey === "" ? reading.seen : undefined}
+            newFrom={newFrom}
+            onUnread={markUnread}
+            selection={selection}
+            onSelect={select.start}
+            threads={(m) => some(m.teamId, (n) => n.hasThreads)}
             canReact={(m) => some(m.teamId, (n) => n.canReact)}
             onReply={reply}
-            onForward={setForward}
+            onForward={(m) => setForward([m])}
             onThread={setThread}
             onUndo={(message) => setPut({ undo: { message, target: message.teamId } })}
           />
         )}
       </View>
       <WriterLine writer={writer} />
+      {selection && (
+        <SelectionBar count={chosen.length} onForward={() => setForward(chosen)} onClose={select.stop} />
+      )}
       <Composer
+        hidden={Boolean(selection)}
         onTyping={(id) => tellTyping({ teamId: id })}
         draftKey={teamId}
         to="the team"
@@ -539,7 +608,12 @@ function TeamView(props: Common & { teamId: string }) {
         />
       )}
       {forward && (
-        <ForwardSheet message={forward} networks={props.networks} onClose={() => setForward(undefined)} />
+        <ForwardSheet
+          messages={forward}
+          networks={props.networks}
+          onClose={() => setForward(undefined)}
+          onSent={select.stop}
+        />
       )}
     </WithThread>
   );

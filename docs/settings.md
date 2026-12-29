@@ -57,6 +57,9 @@ Tutti also has these options for people who use it all day:
 | What the activity shows, and when its dot goes away | All, when you open it |
 | Filters: tabs above the chat list, each with a rule such as `unread network:slack not:muted` | None |
 | Remind me: a message comes back in the activity at a later time | |
+| Quick reactions: the five emoji that a message offers first. The mouse shows the first three | 👌 ❤️ 👀 😂 👍 |
+| Pin a message at the top of its chat, mark it as unread, or select many messages to forward them. Each one is also a choice for a gesture | |
+| A chat opens at its oldest unread message. A message is read when the view reaches it | |
 | Languages that you read, for the translation of a message | English |
 | Automatic translation of each received message that you look at | Off |
 | More than one model, and a model for each workflow | None |

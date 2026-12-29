@@ -358,6 +358,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     autoplay: false,
     readReceipts: false,
     typingSignal: false,
+    quickReactions: [],
     hideLinkPreviews: false,
   },
   notifications: { notifications: undefined, activityHidden: [], activityDotByLine: false },

@@ -1,6 +1,6 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import * as Clipboard from "expo-clipboard";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type GestureResponderEvent,
   Pressable,
@@ -21,12 +21,28 @@ import {
   type Network,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Back, Check, Clock, Copy, Emoji, Forward, Globe, More, Next, Reply, Tag } from "./icons";
+import {
+  Back,
+  Check,
+  Clock,
+  Copy,
+  Emoji,
+  Forward,
+  Globe,
+  Hide,
+  More,
+  Next,
+  Pin,
+  Reply,
+  Tag,
+  Thread,
+} from "./icons";
 import { LinkCard } from "./LinkCard";
 import { Backdrop } from "./look";
 import { Markdown } from "./markdown";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
+import type { Selection } from "./Selection";
 import { Swipe } from "./Swipe";
 import { type Theme, useTheme } from "./theme";
 import { day, time, whenLater } from "./time";
@@ -36,6 +52,7 @@ import {
   Badge,
   Button,
   Card,
+  CheckBox,
   Chip,
   Count,
   ErrorText,
@@ -58,6 +75,11 @@ export type Common = {
   /** True when the network of the message has reactions. */
   canReact?: (m: Message) => boolean;
   onReply?: (m: Message) => void;
+  /** True when an answer opens a thread. */
+  threads?: (m: Message) => boolean;
+  onUnread?: (m: Message) => void;
+  /** Starts the selection of many messages. */
+  onSelect?: (m: Message) => void;
   onForward?: (m: Message) => void;
   onThread?: (id: string) => void;
   /** Gets a message that did not leave, because the user stopped it. */
@@ -92,8 +114,13 @@ export function MessageList(
     scheduled: Message[];
     hasMore: boolean;
     onMore: () => void;
-    /** Shows this message in place of the last one. */
-    jump?: string;
+    /** Shows this message in place of the last one. A new object shows it again. */
+    jump?: { id: string };
+    /** Gets the last message that the user saw. */
+    onSeen?: (id: string) => void;
+    /** The user made this message unread again. */
+    newFrom?: string;
+    selection?: Selection;
   },
 ) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -103,14 +130,41 @@ export function MessageList(
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
   const [firstNew] = useState(() => messages.find((m) => m.unread)?.id);
-  const [found, setFound] = useState<string>();
-  const jumpTo = found === jump ? undefined : jump;
+  const newLine = props.newFrom ?? firstNew;
+  const [found, setFound] = useState<{ id: string }>();
+  const jumpTo = found === jump ? undefined : jump?.id;
   // A change of the layout must not move the view, unless it is at the end.
   const atEnd = useRef(true);
   const [away, setAway] = useState(false);
   const started = useRef(false);
   const mine = messages.at(-1)?.fromMe;
   const waiting = props.scheduled.length;
+  const unread = messages.filter((m) => m.unread);
+  // After a jump, the messages between the first new one and the view are not seen.
+  const jumped = useRef(false);
+  const look = useRef(() => {});
+  look.current = () => {
+    if (!props.onSeen || !started.current || typeof document === "undefined" || !document.hasFocus()) return;
+    const view = (scroll.current?.getScrollableNode() as HTMLElement | undefined)?.getBoundingClientRect();
+    if (!view) return;
+    let seen: string | undefined;
+    for (const m of unread) {
+      const place = document.getElementById(`message-${m.id}`)?.getBoundingClientRect();
+      if (!place || place.bottom > view.bottom + 4) break;
+      if (!seen && jumped.current && place.bottom < view.top && !atEnd.current) return;
+      seen = m.id;
+    }
+    if (!seen) return;
+    jumped.current = false;
+    props.onSeen(seen);
+  };
+  useEffect(() => look.current(), [messages]);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.addEventListener) return;
+    const focus = () => look.current();
+    window.addEventListener("focus", focus);
+    return () => window.removeEventListener("focus", focus);
+  }, []);
   useEffect(() => {
     // Wait for the layout, or the view stops before the last message.
     const timer = setTimeout(() => {
@@ -118,7 +172,10 @@ export function MessageList(
         !started.current && firstNew && typeof document !== "undefined"
           ? document.getElementById(`message-${firstNew}`)
           : undefined;
-      if (jumpTo) return;
+      if (jumpTo) {
+        started.current = true;
+        return;
+      }
       if (line) {
         // The view starts at the first new message. It is at the end when all of them fit.
         atEnd.current = false;
@@ -127,16 +184,18 @@ export function MessageList(
         scroll.current?.scrollToEnd({ animated: false });
       }
       started.current = true;
+      look.current();
     }, 0);
     return () => clearTimeout(timer);
   }, [last, waiting]);
   useEffect(() => {
     if (!jumpTo || typeof document === "undefined") return;
     if (messages.some((m) => m.id === jumpTo)) {
+      jumped.current = true;
       document.getElementById(`message-${jumpTo}`)?.scrollIntoView({ block: "center" });
-      setFound(jumpTo);
+      setFound(jump);
     } else if (hasMore && messages.length < 5000) onMore();
-  }, [jumpTo, messages, hasMore, onMore]);
+  }, [jump, jumpTo, messages, hasMore, onMore]);
   const held = props.scheduled.filter((m) => m.held);
   const scheduled = props.scheduled.filter((m) => !m.held);
   return (
@@ -148,11 +207,13 @@ export function MessageList(
         onScroll={({ nativeEvent: e }) => {
           atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
           setAway(!atEnd.current);
+          look.current();
         }}
         onContentSizeChange={() => {
           // A link preview makes the list longer. The last message must stay visible.
           if (atEnd.current && !jump && (started.current || !firstNew))
             scroll.current?.scrollToEnd({ animated: false });
+          look.current();
         }}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: phone ? 16 : 28 }}
       >
@@ -165,24 +226,33 @@ export function MessageList(
           {messages.map((m, i) => {
             const before = messages[i - 1];
             const next = messages[i + 1];
+            const bubble = (
+              <Bubble
+                message={m}
+                first={!sameGroup(before, m, groupMinutes)}
+                noMark={networkOnChange && before?.network === m.network && !before.notice}
+                // A message with its own state shows it, also inside a group.
+                last={
+                  !sameGroup(m, next, groupMinutes) ||
+                  !m.readAt !== !next?.readAt ||
+                  m.edited ||
+                  state(m) !== (next && state(next))
+                }
+                found={m.id === found?.id}
+                {...props}
+              />
+            );
             return (
               <View key={m.id} id={`message-${m.id}`}>
                 {day(before?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
-                {m.id === firstNew && i > 0 && <Separator text="New" />}
-                <Bubble
-                  message={m}
-                  first={!sameGroup(before, m, groupMinutes)}
-                  noMark={networkOnChange && before?.network === m.network && !before.notice}
-                  // A message with its own state shows it, also inside a group.
-                  last={
-                    !sameGroup(m, next, groupMinutes) ||
-                    !m.readAt !== !next?.readAt ||
-                    m.edited ||
-                    state(m) !== (next && state(next))
-                  }
-                  found={m.id === found}
-                  {...props}
-                />
+                {m.id === newLine && i > 0 && <Separator text="New" />}
+                {props.selection && !m.deleted && !m.notice ? (
+                  <Selectable message={m} selection={props.selection}>
+                    {bubble}
+                  </Selectable>
+                ) : (
+                  bubble
+                )}
               </View>
             );
           })}
@@ -206,13 +276,41 @@ export function MessageList(
       {away && (
         <View style={{ position: "absolute", right: 16, bottom: 12 }}>
           <Button
-            label="Last message"
+            label={unread.length > 0 ? `Last message, ${unread.length} new` : "Last message"}
             hint="Go to the last message"
             onPress={() => scroll.current?.scrollToEnd({ animated: true })}
           />
         </View>
       )}
     </Backdrop>
+  );
+}
+
+/** A message that a click selects. Its own buttons do not work during a selection. */
+function Selectable(props: { message: Message; selection: Selection; children: ReactNode }) {
+  const t = useTheme();
+  const { message: m, selection } = props;
+  const on = selection.has(m);
+  return (
+    <Pressable
+      role="checkbox"
+      aria-label={`Select ${m.body || m.attachments.map((a) => a.name).join(", ")}`}
+      aria-checked={on}
+      onPress={() => selection.toggle(m)}
+      style={({ hovered }: Press) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingHorizontal: 8,
+        paddingBottom: 6,
+        marginTop: 2,
+        borderRadius: t.radius,
+        backgroundColor: on ? t.soft : hovered ? t.panel : "transparent",
+      })}
+    >
+      <CheckBox on={on} />
+      <View style={{ flex: 1, minWidth: 0, pointerEvents: "none" }}>{props.children}</View>
+    </Pressable>
   );
 }
 
@@ -276,12 +374,11 @@ const sides = {
   [MessageAction.REMIND]: { label: "Remind me", icon: Clock },
   [MessageAction.LIKE]: { label: "React 👍", icon: Emoji },
   [MessageAction.MENU]: { label: "All actions", icon: More },
+  [MessageAction.PIN]: { label: "Pin", icon: Pin },
+  [MessageAction.UNREAD]: { label: "Mark as unread", icon: Hide },
+  [MessageAction.SELECT]: { label: "Select", icon: Check },
   [MessageAction.BACK]: { label: "Back", icon: Back },
 } as const;
-
-/** A device without a mouse has no toolbar. It opens the actions with a hold. */
-
-const quickEmoji = ["👍", "❤️", "😂"];
 
 export function Bubble(
   props: Common & {
@@ -306,7 +403,8 @@ export function Bubble(
   const automatic = useTranslation(m, article);
   const translation = chosen ?? automatic.translation;
   const lastTap = useRef(0);
-  const { compact, onMessage, times, languages, lines, lineWidth, networkNames, plainText } = usePrefs();
+  const { compact, onMessage, times, languages, lines, lineWidth, networkNames, plainText, quickReactions } =
+    usePrefs();
   const { run, error } = useAction();
   const mine = m.fromMe;
   // The style with lines has all the messages on the left, below their names.
@@ -325,7 +423,8 @@ export function Bubble(
     networkNames && m.network ? label(props.networks, m.network) : "",
     time(m.sentAt),
     topics?.find((x) => x.id === m.topicId)?.name ?? "",
-    m.edited ? "edited" : "",
+    m.edited ? (time(m.editedAt) === time(m.sentAt) ? "edited" : `edited ${time(m.editedAt)}`) : "",
+    m.pinned ? "pinned" : "",
     m.automated ? "by a workflow" : "",
     m.remindAt ? `reminder ${whenLater(timestampDate(m.remindAt))}` : "",
     m.held ? "sending" : mine ? progress(m) : "",
@@ -348,6 +447,10 @@ export function Bubble(
     if (action === MessageAction.FORWARD) forward?.();
     if (action === MessageAction.REMIND && !m.held) setRemind(true);
     if (action === MessageAction.LIKE && canReact) react("👍");
+    if (action === MessageAction.PIN && !m.held)
+      void run(() => api.pinMessage({ messageId: m.id, pinned: !m.pinned }));
+    if (action === MessageAction.UNREAD && !mine) props.onUnread?.(m);
+    if (action === MessageAction.SELECT && !m.held) props.onSelect?.(m);
     if (action === MessageAction.MENU) setSheet(true);
     if (action === MessageAction.COPY) {
       void run(() => Clipboard.setStringAsync(m.body)).then((ok) => {
@@ -377,6 +480,9 @@ export function Bubble(
     const always = action === MessageAction.BACK;
     return side && (always || (!m.deleted && !m.held)) ? { ...side, run: () => act(action) } : undefined;
   };
+  const reply = props.threads?.(m)
+    ? { label: "Reply in a thread", icon: Thread }
+    : { label: "Reply", icon: Reply };
   const shape = bubble(t, m);
   // An outline still tells that a message did not leave.
   const bare = lines && shape.borderColor === "transparent";
@@ -511,31 +617,22 @@ export function Bubble(
               >
                 {canReact && (
                   <>
-                    {quickEmoji.map((e) => (
+                    {quickReactions.slice(0, 3).map((e) => (
                       <EmojiButton key={e} emoji={e} onPress={() => react(e)} />
                     ))}
                     <EmojiMenu label="Other reaction" size={38} onPick={react} />
                   </>
                 )}
                 {props.onReply && (
-                  <IconButton label="Reply" icon={Reply} size={38} onPress={() => act(MessageAction.QUOTE)} />
+                  <IconButton {...reply} size={38} onPress={() => act(MessageAction.QUOTE)} />
                 )}
                 {forward && <IconButton label="Forward" icon={Forward} size={38} onPress={forward} />}
                 <IconButton
-                  label={copied ? "Copied" : "Copy"}
-                  icon={copied ? Check : Copy}
+                  label="Remind me"
+                  icon={Clock}
                   size={38}
-                  onPress={() => act(MessageAction.COPY)}
+                  onPress={() => act(MessageAction.REMIND)}
                 />
-                {topics && (
-                  <IconButton
-                    label="Topic"
-                    icon={Tag}
-                    size={38}
-                    active={open}
-                    onPress={() => act(MessageAction.TOPIC)}
-                  />
-                )}
                 <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
               </View>
             )}
@@ -558,7 +655,15 @@ export function Bubble(
             </View>
           )}
           {m.reactions.length > 0 && !m.deleted && (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, paddingHorizontal: 8 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: 4,
+                paddingHorizontal: 8,
+                marginTop: lines ? 0 : -12,
+              }}
+            >
               {m.reactions.map((r) => {
                 const names = [...(r.mine ? ["You"] : []), ...r.names];
                 return (
@@ -593,7 +698,7 @@ export function Bubble(
           {m.thread && !props.inThread && props.onThread && (
             <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />
           )}
-          {(last || open || m.remindAt || m.reactions.length > 0) && (
+          {(last || open || m.remindAt || m.pinned || m.reactions.length > 0) && (
             <T size={13} muted style={{ paddingHorizontal: 4 }}>
               {copied ? "copied" : details.join(", ")}
             </T>
@@ -638,8 +743,8 @@ export function Bubble(
                   <Button
                     kind="solid"
                     network={d.network}
-                    label="Retry"
-                    hint={`Retry by ${by}`}
+                    label={m.teamId && d.recipient ? `Retry for ${d.recipient}` : "Retry"}
+                    hint={m.teamId && d.recipient ? `Retry for ${d.recipient} by ${by}` : `Retry by ${by}`}
                     onPress={() => void run(() => api.retryDelivery({ deliveryId: d.id }))}
                   />
                   {props.others?.(m).map((n) => (
@@ -669,19 +774,35 @@ export function Bubble(
               <T lines={4}>{m.body || m.attachments.map((a) => a.name).join(", ")}</T>
             </View>
             {canReact && (
-              <Row>
-                {quickEmoji.map((e) => (
-                  <EmojiButton key={e} emoji={e} onPress={() => react(e)} />
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {quickReactions.map((e) => (
+                  <EmojiButton key={e} large emoji={e} onPress={() => react(e)} />
                 ))}
-                <EmojiMenu label="Other reaction" onPick={react} />
-              </Row>
+                <EmojiMenu onPick={react}>
+                  {(pick) => <EmojiButton large label="Other reaction" onPress={pick} />}
+                </EmojiMenu>
+              </View>
             )}
             <Card>
               {props.onReply && (
-                <ListRow icon={Reply} title="Reply" onPress={() => act(MessageAction.QUOTE)} />
+                <ListRow icon={reply.icon} title={reply.label} onPress={() => act(MessageAction.QUOTE)} />
               )}
               {forward && <ListRow icon={Forward} title="Forward" onPress={forward} />}
-              <ListRow icon={Copy} title="Copy the text" onPress={() => act(MessageAction.COPY)} />
+              <ListRow
+                icon={Clock}
+                title={m.remindAt ? "Change the reminder" : "Remind me"}
+                onPress={() => act(MessageAction.REMIND)}
+              />
+              <ListRow icon={Pin} title={m.pinned ? "Unpin" : "Pin"} onPress={() => act(MessageAction.PIN)} />
+              {m.body !== "" && (
+                <ListRow icon={Copy} title="Copy the text" onPress={() => act(MessageAction.COPY)} />
+              )}
+              {props.onUnread && !mine && (
+                <ListRow icon={Hide} title="Mark as unread" onPress={() => act(MessageAction.UNREAD)} />
+              )}
+              {props.onSelect && (
+                <ListRow icon={Check} title="Select" onPress={() => act(MessageAction.SELECT)} />
+              )}
               {topics && <ListRow icon={Tag} title="Topic" onPress={() => act(MessageAction.TOPIC)} />}
               {m.body !== "" &&
                 languages.map((language) => (
@@ -699,14 +820,6 @@ export function Bubble(
                     }}
                   />
                 ))}
-              <ListRow
-                icon={Clock}
-                title={m.remindAt ? "Change the reminder" : "Remind me"}
-                onPress={() => {
-                  setSheet(false);
-                  setRemind(true);
-                }}
-              />
             </Card>
           </Sheet>
         )}
@@ -738,23 +851,32 @@ export function QuoteBox(props: { name: string; body: string; color?: string }) 
   );
 }
 
-function EmojiButton(props: { emoji: string; onPress: () => void }) {
+/** Without an emoji, the button opens the list of all of them. */
+function EmojiButton(props: { emoji?: string; label?: string; large?: boolean; onPress: () => void }) {
   const t = useTheme();
   return (
     <Pressable
       role="button"
-      aria-label={`React with ${props.emoji}`}
+      aria-label={props.label ?? `React with ${props.emoji}`}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
-        width: 38,
-        height: 38,
-        borderRadius: 12,
+        width: props.large ? 52 : 38,
+        height: props.large ? 48 : 38,
+        borderRadius: props.large ? 14 : 12,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
+        backgroundColor: pressed
+          ? t.pressed
+          : hovered
+            ? props.large
+              ? t.selected
+              : t.soft
+            : props.large
+              ? t.soft
+              : "transparent",
       })}
     >
-      <T size={18 / t.scale}>{props.emoji}</T>
+      {props.emoji ? <T size={(props.large ? 22 : 18) / t.scale}>{props.emoji}</T> : <Emoji color={t.ink} />}
     </Pressable>
   );
 }

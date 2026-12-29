@@ -109,6 +109,8 @@ const mark = (x: Target, next: boolean) =>
   x.people ? <Count value={x.people} next={next} /> : <Net network={x.network} next={next} />;
 
 export function Composer(props: {
+  /** Keeps the text while something else is in its place. */
+  hidden?: boolean;
   draftKey: string;
   /** The name of the person, or "the team". */
   to: string;
@@ -323,7 +325,15 @@ export function Composer(props: {
     composerSwipe && many ? { label: "Network", icon: Move, run: () => nextTarget(by) } : undefined;
 
   return (
-    <View style={{ paddingHorizontal: 12, paddingBottom: 14, paddingTop: 4, gap: 6 }}>
+    <View
+      style={{
+        display: props.hidden ? "none" : "flex",
+        paddingHorizontal: 12,
+        paddingBottom: 14,
+        paddingTop: 4,
+        gap: 6,
+      }}
+    >
       <ErrorText text={error || drafting.error} />
       {change !== undefined && (
         <View

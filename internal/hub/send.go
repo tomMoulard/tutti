@@ -504,18 +504,19 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 	if len(r.Targets) == 0 || len(r.Targets) > 20 {
 		return nil, invalid("select 1 to 20 chats")
 	}
-	source, err := h.visibleMessage(ctx, r.MessageId)
-	if err != nil {
-		return nil, err
+	if len(r.MoreMessageIds) > 49 {
+		return nil, invalid("select 50 messages at most")
 	}
-	if source.Deleted || source.Notice {
-		return nil, precondition("this message has no text to forward")
-	}
-	author := ""
-	if r.SayAuthor {
-		if author = source.SenderName; source.FromMe {
-			author = h.name()
+	sources := []located{}
+	for _, id := range append([]string{r.MessageId}, r.MoreMessageIds...) {
+		m, err := h.visibleMessage(ctx, id)
+		if err != nil {
+			return nil, err
 		}
+		if m.Deleted || m.Notice {
+			return nil, precondition("this message has no text to forward")
+		}
+		sources = append(sources, m)
 	}
 	type item struct {
 		draft    draft
@@ -526,47 +527,57 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 		if err := h.guard(ctx, t.PersonId, t.TeamId); err != nil {
 			return nil, err
 		}
-		write := func(o outgoing) (d draft, err error) {
+		add := func(o outgoing, name string) (err error) {
+			var d draft
 			if t.TeamId != "" {
 				d, err = h.draftToTeam(ctx, t.TeamId, o)
 			} else {
 				d, err = h.draftToPerson(ctx, t.PersonId, t.Network, o)
 			}
-			if err == nil {
-				d.hold, err = h.holdTime(ctx, t.Network)
+			if err != nil {
+				return err
 			}
-			return d, err
+			if d.hold, err = h.holdTime(ctx, t.Network); err != nil {
+				return err
+			}
+			id := ""
+			if r.ClientId != "" {
+				id = fmt.Sprintf("%s/%d%s", r.ClientId, i, name)
+			}
+			items = append(items, item{d, id})
+			return nil
 		}
-		if len(source.Attachments) > 0 && t.TeamId == "" && !h.capabilities(t.Network).Files {
-			return nil, precondition("%s cannot send files", core.Label(t.Network))
+		for n, source := range sources {
+			if len(source.Attachments) > 0 && t.TeamId == "" && !h.capabilities(t.Network).Files {
+				return nil, precondition("%s cannot send files", core.Label(t.Network))
+			}
+			files, err := h.copyFiles(ctx, source.Attachments)
+			if err != nil {
+				return nil, err
+			}
+			author, name := "", ""
+			if r.SayAuthor {
+				if author = source.SenderName; source.FromMe {
+					author = h.name()
+				}
+			}
+			if n > 0 {
+				name = fmt.Sprintf("/%d", n)
+			}
+			if err := add(outgoing{body: source.Body, forwardedFrom: author, files: files}, name); err != nil {
+				return nil, err
+			}
 		}
-		files, err := h.copyFiles(ctx, source.Attachments)
-		if err != nil {
-			return nil, err
-		}
-		d, err := write(outgoing{body: source.Body, forwardedFrom: author, files: files})
-		if err != nil {
-			return nil, err
-		}
-		id := ""
-		if r.ClientId != "" {
-			id = fmt.Sprintf("%s/%d", r.ClientId, i)
-		}
-		items = append(items, item{d, id})
 		if strings.TrimSpace(r.Comment) == "" {
 			continue
 		}
-		if d, err = write(outgoing{body: r.Comment}); err != nil {
+		if err := add(outgoing{body: r.Comment}, "/comment"); err != nil {
 			return nil, err
 		}
-		if id != "" {
-			id += "/comment"
-		}
-		items = append(items, item{d, id})
 	}
 	// All the messages leave, or none.
 	ids := make([]string, len(items))
-	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) (err error) {
 		for i, x := range items {
 			if ids[i], err = h.queue(ctx, tx, q, x.draft, x.clientID, nil); err != nil {
 				return err

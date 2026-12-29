@@ -111,7 +111,10 @@ test("a reminder waits on the message, and a translation stays on the screen", a
   const act = async (name: string) => {
     await train.hover();
     await train.getByRole("button", { name: "More actions" }).click();
-    await button(page, name).click();
+    await page
+      .getByRole("dialog", { name: "Message", exact: true })
+      .getByRole("button", { name, exact: true })
+      .click();
   };
   await act("Translate into English");
   await expect(train.getByRole("region", { name: "Translation" })).toContainText(

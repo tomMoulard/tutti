@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { EmojiMenu } from "./Emoji";
 import { speeds, useVoiceSpeed } from "./files";
 import { type Chat, ChatOrder, FollowThreads, type Network, type Settings } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
+import { reactionsOf } from "./prefs";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
 import {
@@ -243,6 +245,26 @@ export function ChatsPage(props: {
               on={!s.plainText}
               onChange={(on) => set({ plainText: !on })}
             />
+            <OptionRow title="Quick reactions" subtitle="The mouse shows the first three">
+              <Row gap={2} wrap={false}>
+                {reactionsOf(s).map((emoji, i, all) => (
+                  <EmojiMenu
+                    // Two places can hold the same emoji.
+                    key={`${i}-${emoji}`}
+                    onPick={(e) => set({ quickReactions: all.with(i, e) })}
+                  >
+                    {(open) => (
+                      <Button
+                        kind="quiet"
+                        label={emoji}
+                        hint={`Quick reaction ${i + 1}, ${emoji}`}
+                        onPress={open}
+                      />
+                    )}
+                  </EmojiMenu>
+                ))}
+              </Row>
+            </OptionRow>
             <OptionRow title="When you forward, say who wrote it">
               <Select
                 label="When you forward, say who wrote it"

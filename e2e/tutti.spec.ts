@@ -122,7 +122,8 @@ test("topics filter by rule and by message", async ({ page }) => {
   await button(page, "Show only the topic Work").click();
   const beer = messages(page).getByRole("article").filter({ hasText: "beer" });
   await beer.hover();
-  await beer.getByRole("button", { name: "Topic" }).click();
+  await beer.getByRole("button", { name: "More actions" }).click();
+  await button(page, "Topic").click();
   await beer.getByRole("button", { name: "Move to Work" }).click();
   await expect(beer).toContainText(", Work");
 });

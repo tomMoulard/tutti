@@ -60,6 +60,8 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"undo time":      {bad, set(func(s *v1.Settings) { s.UndoSendSeconds = 90 })},
 		"time zone":      {bad, set(func(s *v1.Settings) { s.TimeZone = "Moon/Base" })},
 		"languages":      {bad, set(func(s *v1.Settings) { s.Languages = make([]string, 21) })},
+		"many reactions": {bad, set(func(s *v1.Settings) { s.QuickReactions = make([]string, 6) })},
+		"no reaction":    {bad, set(func(s *v1.Settings) { s.QuickReactions = []string{"👍 👎"} })},
 		"empty language": {bad, set(func(s *v1.Settings) { s.Languages = []string{" "} })},
 		"old language":   {bad, set(func(s *v1.Settings) { s.Language = long })},
 		"long distance":  {bad, set(func(s *v1.Settings) { s.SwipeDistance = 61 })},
@@ -110,6 +112,9 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"time to send":       {bad, send(func(r *v1.SendMessageRequest) { r.SendAt = &timestamppb.Timestamp{Seconds: 1, Nanos: -1} })},
 		"question of others": {bad, run1(h.SendTeamMessage, &v1.SendTeamMessageRequest{TeamId: w.team, Body: "x", ReplyTo: w.question})},
 		"forward to nobody":  {bad, forward(&v1.ForwardMessageRequest{MessageId: w.question})},
+		"forward of many":    {bad, forward(&v1.ForwardMessageRequest{MessageId: w.question, MoreMessageIds: make([]string, 50), Targets: []*v1.ForwardTarget{{TeamId: w.group}}})},
+		"pin of nothing":     {unknown, run1(h.PinMessage, &v1.PinMessageRequest{MessageId: missing, Pinned: true})},
+		"unread of nothing":  {unknown, run1(h.MarkUnread, &v1.MarkUnreadRequest{MessageId: missing})},
 		"forward of nothing": {unknown, forward(&v1.ForwardMessageRequest{MessageId: missing, Targets: []*v1.ForwardTarget{{TeamId: w.group}}})},
 
 		"topic":             {bad, run1(h.CreateTopic, &v1.CreateTopicRequest{Name: " "})},

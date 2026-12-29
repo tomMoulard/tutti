@@ -542,6 +542,95 @@ func TestForward(t *testing.T) {
 	}
 }
 
+func TestForwardOfManyMessages(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	first, _ := receive(t, e, carol("The plan"))
+	second, _ := receive(t, e, carol("The price"))
+	receive(t, e, alice("a"))
+	r := &v1.ForwardMessageRequest{
+		MessageId: first, MoreMessageIds: []string{second}, Targets: []*v1.ForwardTarget{{PersonId: personOf(t, e, "Alice"), Network: "whatsapp"}},
+		SayAuthor: true, Comment: "see this", ClientId: "f1",
+	}
+	Must(e.ForwardMessage(ctx, r))(t)
+	Must(e.ForwardMessage(ctx, r))(t)
+	e.Eventually("forwarded", func() bool { return len(e.Sent()) >= 3 })
+	time.Sleep(200 * time.Millisecond)
+	s := Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages
+	if len(s) != 3 || !strings.Contains(s[0].Body, "The plan") || !strings.Contains(s[1].Body, "The price") || s[2].Body != "see this" {
+		t.Errorf("sent = %v", s)
+	}
+}
+
+func TestPinnedMessages(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	first, _ := receive(t, e, carol("one"))
+	second, _ := receive(t, e, carol("two"))
+	person := personOf(t, e, "Carol")
+	pin := func(id string, on bool) { Must(e.PinMessage(ctx, &v1.PinMessageRequest{MessageId: id, Pinned: on}))(t) }
+	pinned := func(networks ...string) string {
+		return bodies(Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person, Networks: networks}))(t).Pinned)
+	}
+	pin(first, true)
+	pin(second, true)
+	pin(first, true)
+	// The last pin is first, a second pin changes nothing, and a filter neither.
+	if got := pinned("sms"); got != "two|one" {
+		t.Errorf("pinned = %s", got)
+	}
+	if m := chat(t, e, person).Messages; !m[0].Pinned || !m[1].Pinned {
+		t.Errorf("messages = %v", m)
+	}
+	pin(second, false)
+	if got := pinned(); got != "one" {
+		t.Errorf("pinned = %s", got)
+	}
+	team, _, _ := relayTeam(t, e)
+	id := Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "at eight"}))(t).MessageId
+	pin(id, true)
+	if got := bodies(Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team.Id}))(t).Pinned); got != "at eight" {
+		t.Errorf("pinned in the team = %s", got)
+	}
+}
+
+func TestMarkUnread(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, carol("one"))
+	second, _ := receive(t, e, carol("two"))
+	third, _ := receive(t, e, carol("three"))
+	person := personOf(t, e, "Carol")
+	read := func(last string) {
+		Must(e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: person}, LastMessageId: last}))(t)
+	}
+	read(third)
+	Must(e.MarkUnread(ctx, &v1.MarkUnreadRequest{MessageId: second}))(t)
+	if m := chat(t, e, person).Messages; m[0].Unread || !m[1].Unread || !m[2].Unread || chatOf(t, e, "Carol").Unread != 2 {
+		t.Errorf("messages = %v", m)
+	}
+	read(third)
+	own := Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "slack", Body: "mine"}))(t).MessageId
+	_, err := e.MarkUnread(ctx, &v1.MarkUnreadRequest{MessageId: own})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+
+	// A reply makes only its thread unread.
+	root, at := receive(t, e, carol("Which date?"))
+	in := carol("Monday")
+	in.ReplyTo = at.ExternalId
+	reply, _ := receive(t, e, in)
+	read(root)
+	Must(e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_ThreadId{ThreadId: root}, LastMessageId: reply}))(t)
+	Must(e.MarkUnread(ctx, &v1.MarkUnreadRequest{MessageId: reply}))(t)
+	m := chat(t, e, person).Messages
+	if last := m[len(m)-1]; last.Unread || last.Thread.Unread != 1 {
+		t.Errorf("last message = %v", last)
+	}
+}
+
 func TestRelayCarriesFilesAndReplies(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -741,6 +830,14 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 		},
 		"SetReminder": func() error {
 			_, err := e.SetReminder(ctx, &v1.SetReminderRequest{MessageId: id})
+			return err
+		},
+		"PinMessage": func() error {
+			_, err := e.PinMessage(ctx, &v1.PinMessageRequest{MessageId: id, Pinned: true})
+			return err
+		},
+		"MarkUnread": func() error {
+			_, err := e.MarkUnread(ctx, &v1.MarkUnreadRequest{MessageId: id})
 			return err
 		},
 		"TranslateMessage": func() error {

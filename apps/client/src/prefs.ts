@@ -20,6 +20,10 @@ export function readLanguages(s: Settings): string[] {
   return s.languages.length > 0 ? s.languages : [s.language || "English"];
 }
 
+const firstReactions = ["👌", "❤️", "👀", "😂", "👍"];
+/** The emoji that a message offers first. The toolbar of a mouse shows three. */
+export const reactionsOf = (s: Settings) => (s.quickReactions.length > 0 ? s.quickReactions : firstReactions);
+
 /** The time between two taps, and the time of a hold. */
 const tapTimes = {
   [TapSpeed.UNSPECIFIED]: { tap: 300, hold: 500 },
@@ -95,6 +99,7 @@ export function usePrefs() {
     plainText: s.plainText,
     forwardSilent: s.forwardSilent,
     autoplay: s.autoplay,
+    quickReactions: reactionsOf(s),
     views: s.views,
     languages: readLanguages(s),
     autoTranslate: s.autoTranslate,

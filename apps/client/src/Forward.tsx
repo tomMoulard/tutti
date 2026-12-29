@@ -21,29 +21,37 @@ import {
   T,
 } from "./ui";
 
-/** Sends a copy of a message to other chats. */
-export function ForwardSheet(props: { message: Message; networks: Network[]; onClose: () => void }) {
+/** Sends a copy of one message or more to other chats. */
+export function ForwardSheet(props: {
+  messages: Message[];
+  networks: Network[];
+  onClose: () => void;
+  onSent?: () => void;
+}) {
   const t = useTheme();
-  const { message: m, networks } = props;
+  const { messages, networks } = props;
+  // The messages of the start. The chat can change below the sheet.
+  const [all] = useState(messages);
+  const others = [...new Set(all.filter((m) => !m.fromMe).map((m) => m.senderName))];
   const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], () => api.listChats({}));
   const [search, setSearch] = useState("");
   // The network of each selected chat. A team has an empty text.
   const [to, setTo] = useState<Record<string, string>>({});
   const { forwardSilent } = usePrefs();
-  const [sayAuthor, setSayAuthor] = useState(!m.fromMe && !forwardSilent);
+  const [sayAuthor, setSayAuthor] = useState(others.length > 0 && !forwardSilent);
   const [comment, setComment] = useState("");
-  const [clientId] = useState(() => `forward-${m.id}-${Date.now().toString(36)}`);
+  const [clientId] = useState(() => `forward-${all[0]?.id}-${Date.now().toString(36)}`);
   const { run, error, busy } = useAction();
-  const files = m.attachments.length > 0;
+  const files = all.some((m) => m.attachments.length > 0);
   const label = (id: string) => networks.find((n) => n.id === id)?.label ?? id;
   const usable = (c: Chat) =>
     c.networks.filter((id) => networks.some((n) => n.id === id && (!files || n.canSendFiles)));
   const words = search.trim().toLowerCase();
-  const all = data?.chats ?? [];
-  const shown = all
+  const chats = data?.chats ?? [];
+  const shown = chats
     .filter((c) => (words ? c.title.toLowerCase().includes(words) : c.lastAt))
     .slice(0, words ? 20 : 8);
-  const chosen = all.filter((c) => to[chatKey(c)] !== undefined);
+  const chosen = chats.filter((c) => to[chatKey(c)] !== undefined);
   // A chat that the user selected stays visible during a search.
   const rows = [...chosen, ...shown.filter((c) => to[chatKey(c)] === undefined)];
   const place = (c: Chat) => {
@@ -63,7 +71,8 @@ export function ForwardSheet(props: { message: Message; networks: Network[]; onC
   const send = () =>
     void run(() =>
       api.forwardMessage({
-        messageId: m.id,
+        messageId: all[0]?.id,
+        moreMessageIds: all.slice(1).map((m) => m.id),
         sayAuthor,
         comment: comment.trim(),
         clientId,
@@ -73,7 +82,11 @@ export function ForwardSheet(props: { message: Message; networks: Network[]; onC
             : { personId: c.target.value, network: to[chatKey(c)] },
         ),
       }),
-    ).then((ok) => ok && props.onClose());
+    ).then((ok) => {
+      if (!ok) return;
+      props.onSent?.();
+      props.onClose();
+    });
   const count = chosen.length === 1 ? "1 chat" : `${chosen.length} chats`;
   return (
     <Sheet
@@ -94,7 +107,7 @@ export function ForwardSheet(props: { message: Message; networks: Network[]; onC
             <IconButton
               solid
               round
-              label="Forward the message"
+              label={all.length > 1 ? "Forward the messages" : "Forward the message"}
               icon={Send}
               disabled={busy || chosen.length === 0}
               onPress={send}
@@ -103,20 +116,27 @@ export function ForwardSheet(props: { message: Message; networks: Network[]; onC
         </View>
       }
     >
-      <View style={{ backgroundColor: t.panel, borderRadius: t.radius, padding: 14, gap: 4 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {m.network !== "" && <Net network={m.network} />}
-          <T size={13} muted>
-            {m.fromMe ? "You" : m.senderName}, {day(m.sentAt)} at {time(m.sentAt)}
-          </T>
+      {all.slice(0, 3).map((m) => (
+        <View key={m.id} style={{ backgroundColor: t.panel, borderRadius: t.radius, padding: 14, gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {m.network !== "" && <Net network={m.network} />}
+            <T size={13} muted>
+              {m.fromMe ? "You" : m.senderName}, {day(m.sentAt)} at {time(m.sentAt)}
+            </T>
+          </View>
+          {m.body !== "" && <T lines={all.length > 1 ? 2 : 4}>{m.body}</T>}
+          {m.attachments.length > 0 && (
+            <T size={14} muted>
+              {m.attachments.map((a) => a.name).join(", ")}
+            </T>
+          )}
         </View>
-        {m.body !== "" && <T lines={4}>{m.body}</T>}
-        {files && (
-          <T size={14} muted>
-            {m.attachments.map((a) => a.name).join(", ")}
-          </T>
-        )}
-      </View>
+      ))}
+      {all.length > 3 && (
+        <T size={14} muted>
+          And {all.length - 3} more
+        </T>
+      )}
       <Field
         label="Find a person or a team"
         hideLabel
@@ -178,10 +198,10 @@ export function ForwardSheet(props: { message: Message; networks: Network[]; onC
           );
         })}
       </Card>
-      {!m.fromMe && (
+      {others.length > 0 && (
         <Card>
           <SwitchRow
-            title={`Say that ${m.senderName} wrote it`}
+            title={`Say that ${others.join(" and ")} wrote it`}
             subtitle="Off: it looks like your own message"
             on={sayAuthor}
             onChange={setSayAuthor}

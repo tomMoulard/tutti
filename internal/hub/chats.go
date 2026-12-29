@@ -250,6 +250,9 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	}
 	res.Scheduled, _ = oldestFirst(scheduled, params.MaxRows)
 
+	if res.Pinned, err = h.pinned(ctx, r.PersonId, nil); err != nil {
+		return nil, err
+	}
 	rules, err := h.q.ListTopicRules(ctx, db.ListTopicRulesParams{OwnerID: h.ownerID, PersonID: r.PersonId})
 	if err != nil {
 		return nil, err
@@ -326,6 +329,9 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 		return nil, err
 	}
 	res.Messages, res.HasMore = oldestFirst(messages, maxRows)
+	if res.Pinned, err = h.pinned(ctx, "", chat); err != nil {
+		return nil, err
+	}
 	scheduled, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, Scheduled: true, MaxRows: page(0), Replies: true})
 	if err != nil {
 		return nil, err

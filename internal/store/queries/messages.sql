@@ -372,3 +372,31 @@ DELETE FROM message WHERE id = $1;
 -- name: GetFailedDelivery :one
 SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from FROM delivery d JOIN message m ON m.id = d.message_id
 WHERE d.owner_id = $1 AND d.id = $2 AND d.status = 'failed' FOR UPDATE OF d;
+
+-- name: PinMessage :exec
+-- A second pin keeps the first time, and thus the place in the list.
+UPDATE message SET pinned_at = CASE WHEN @pinned::boolean THEN coalesce(pinned_at, @at::timestamptz) END
+WHERE owner_id = @owner_id AND id = @id;
+
+-- name: ListPinnedMessages :many
+-- The last pin first. A client opens the thread of a reply.
+SELECT m.id FROM message m
+WHERE m.owner_id = @owner_id AND m.pinned_at IS NOT NULL AND m.deleted_at IS NULL
+  AND (m.team_id = ANY (@team_ids::text[])
+       OR (m.team_id IS NULL AND m.conversation_id IN (
+           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = @person_id)))
+ORDER BY m.pinned_at DESC, m.id DESC LIMIT 50;
+
+-- name: MarkUnread :execrows
+-- One message and the later messages of its chat. For a reply that is only in
+-- its thread, the later replies of the thread.
+UPDATE message m SET unread = true FROM message l
+WHERE l.owner_id = @owner_id AND l.id = @id AND m.owner_id = @owner_id AND m.sent_at >= l.sent_at
+  AND m.sender_identity_id IS NOT NULL AND m.deleted_at IS NULL AND NOT m.notice AND NOT m.unread
+  AND CASE WHEN l.thread_id IS NOT NULL AND NOT l.also_in_chat AND NOT @replies::boolean
+      THEN m.thread_id = l.thread_id
+      ELSE (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+       AND (m.team_id = ANY (@team_ids::text[])
+            OR (m.team_id IS NULL AND m.conversation_id IN (
+                SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = @person_id)))
+      END;

@@ -68,11 +68,15 @@ const (
 	// TuttiServiceSetReminderProcedure is the fully-qualified name of the TuttiService's SetReminder
 	// RPC.
 	TuttiServiceSetReminderProcedure = "/tutti.v1.TuttiService/SetReminder"
+	// TuttiServicePinMessageProcedure is the fully-qualified name of the TuttiService's PinMessage RPC.
+	TuttiServicePinMessageProcedure = "/tutti.v1.TuttiService/PinMessage"
 	// TuttiServiceTranslateMessageProcedure is the fully-qualified name of the TuttiService's
 	// TranslateMessage RPC.
 	TuttiServiceTranslateMessageProcedure = "/tutti.v1.TuttiService/TranslateMessage"
 	// TuttiServiceMarkReadProcedure is the fully-qualified name of the TuttiService's MarkRead RPC.
 	TuttiServiceMarkReadProcedure = "/tutti.v1.TuttiService/MarkRead"
+	// TuttiServiceMarkUnreadProcedure is the fully-qualified name of the TuttiService's MarkUnread RPC.
+	TuttiServiceMarkUnreadProcedure = "/tutti.v1.TuttiService/MarkUnread"
 	// TuttiServiceSetTypingProcedure is the fully-qualified name of the TuttiService's SetTyping RPC.
 	TuttiServiceSetTypingProcedure = "/tutti.v1.TuttiService/SetTyping"
 	// TuttiServiceGetLinkPreviewProcedure is the fully-qualified name of the TuttiService's
@@ -299,10 +303,15 @@ type TuttiServiceClient interface {
 	SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error)
 	// Shows a message again at a later time, in the activity.
 	SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error)
+	// Keeps a message at the top of its chat. Nobody else sees it.
+	PinMessage(context.Context, *v1.PinMessageRequest) (*v1.PinMessageResponse, error)
 	// The LLM gets the text of this message only.
 	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
 	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// Makes a message and the later messages of its chat unread. The network
+	// does not know it.
+	MarkUnread(context.Context, *v1.MarkUnreadRequest) (*v1.MarkUnreadResponse, error)
 	// Tells the other person that you write now, when your options permit it. A
 	// client calls it again every four seconds.
 	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
@@ -498,6 +507,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("SetReminder")),
 			connect.WithClientOptions(opts...),
 		),
+		pinMessage: connect.NewClient[v1.PinMessageRequest, v1.PinMessageResponse](
+			httpClient,
+			baseURL+TuttiServicePinMessageProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("PinMessage")),
+			connect.WithClientOptions(opts...),
+		),
 		translateMessage: connect.NewClient[v1.TranslateMessageRequest, v1.TranslateMessageResponse](
 			httpClient,
 			baseURL+TuttiServiceTranslateMessageProcedure,
@@ -508,6 +523,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceMarkReadProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("MarkRead")),
+			connect.WithClientOptions(opts...),
+		),
+		markUnread: connect.NewClient[v1.MarkUnreadRequest, v1.MarkUnreadResponse](
+			httpClient,
+			baseURL+TuttiServiceMarkUnreadProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("MarkUnread")),
 			connect.WithClientOptions(opts...),
 		),
 		setTyping: connect.NewClient[v1.SetTypingRequest, v1.SetTypingResponse](
@@ -977,8 +998,10 @@ type tuttiServiceClient struct {
 	forwardMessage         *connect.Client[v1.ForwardMessageRequest, v1.ForwardMessageResponse]
 	setReaction            *connect.Client[v1.SetReactionRequest, v1.SetReactionResponse]
 	setReminder            *connect.Client[v1.SetReminderRequest, v1.SetReminderResponse]
+	pinMessage             *connect.Client[v1.PinMessageRequest, v1.PinMessageResponse]
 	translateMessage       *connect.Client[v1.TranslateMessageRequest, v1.TranslateMessageResponse]
 	markRead               *connect.Client[v1.MarkReadRequest, v1.MarkReadResponse]
+	markUnread             *connect.Client[v1.MarkUnreadRequest, v1.MarkUnreadResponse]
 	setTyping              *connect.Client[v1.SetTypingRequest, v1.SetTypingResponse]
 	getLinkPreview         *connect.Client[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse]
 	getThread              *connect.Client[v1.GetThreadRequest, v1.GetThreadResponse]
@@ -1164,6 +1187,15 @@ func (c *tuttiServiceClient) SetReminder(ctx context.Context, req *v1.SetReminde
 	return nil, err
 }
 
+// PinMessage calls tutti.v1.TuttiService.PinMessage.
+func (c *tuttiServiceClient) PinMessage(ctx context.Context, req *v1.PinMessageRequest) (*v1.PinMessageResponse, error) {
+	response, err := c.pinMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // TranslateMessage calls tutti.v1.TuttiService.TranslateMessage.
 func (c *tuttiServiceClient) TranslateMessage(ctx context.Context, req *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error) {
 	response, err := c.translateMessage.CallUnary(ctx, connect.NewRequest(req))
@@ -1176,6 +1208,15 @@ func (c *tuttiServiceClient) TranslateMessage(ctx context.Context, req *v1.Trans
 // MarkRead calls tutti.v1.TuttiService.MarkRead.
 func (c *tuttiServiceClient) MarkRead(ctx context.Context, req *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
 	response, err := c.markRead.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// MarkUnread calls tutti.v1.TuttiService.MarkUnread.
+func (c *tuttiServiceClient) MarkUnread(ctx context.Context, req *v1.MarkUnreadRequest) (*v1.MarkUnreadResponse, error) {
+	response, err := c.markUnread.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -1875,10 +1916,15 @@ type TuttiServiceHandler interface {
 	SetReaction(context.Context, *v1.SetReactionRequest) (*v1.SetReactionResponse, error)
 	// Shows a message again at a later time, in the activity.
 	SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error)
+	// Keeps a message at the top of its chat. Nobody else sees it.
+	PinMessage(context.Context, *v1.PinMessageRequest) (*v1.PinMessageResponse, error)
 	// The LLM gets the text of this message only.
 	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
 	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// Makes a message and the later messages of its chat unread. The network
+	// does not know it.
+	MarkUnread(context.Context, *v1.MarkUnreadRequest) (*v1.MarkUnreadResponse, error)
 	// Tells the other person that you write now, when your options permit it. A
 	// client calls it again every four seconds.
 	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
@@ -2070,6 +2116,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("SetReminder")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServicePinMessageHandler := connect.NewUnaryHandlerSimple(
+		TuttiServicePinMessageProcedure,
+		svc.PinMessage,
+		connect.WithSchema(tuttiServiceMethods.ByName("PinMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceTranslateMessageHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceTranslateMessageProcedure,
 		svc.TranslateMessage,
@@ -2080,6 +2132,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceMarkReadProcedure,
 		svc.MarkRead,
 		connect.WithSchema(tuttiServiceMethods.ByName("MarkRead")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceMarkUnreadHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceMarkUnreadProcedure,
+		svc.MarkUnread,
+		connect.WithSchema(tuttiServiceMethods.ByName("MarkUnread")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceSetTypingHandler := connect.NewUnaryHandlerSimple(
@@ -2558,10 +2616,14 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSetReactionHandler.ServeHTTP(w, r)
 		case TuttiServiceSetReminderProcedure:
 			tuttiServiceSetReminderHandler.ServeHTTP(w, r)
+		case TuttiServicePinMessageProcedure:
+			tuttiServicePinMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceTranslateMessageProcedure:
 			tuttiServiceTranslateMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceMarkReadProcedure:
 			tuttiServiceMarkReadHandler.ServeHTTP(w, r)
+		case TuttiServiceMarkUnreadProcedure:
+			tuttiServiceMarkUnreadHandler.ServeHTTP(w, r)
 		case TuttiServiceSetTypingProcedure:
 			tuttiServiceSetTypingHandler.ServeHTTP(w, r)
 		case TuttiServiceGetLinkPreviewProcedure:
@@ -2769,12 +2831,20 @@ func (UnimplementedTuttiServiceHandler) SetReminder(context.Context, *v1.SetRemi
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetReminder is not implemented"))
 }
 
+func (UnimplementedTuttiServiceHandler) PinMessage(context.Context, *v1.PinMessageRequest) (*v1.PinMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.PinMessage is not implemented"))
+}
+
 func (UnimplementedTuttiServiceHandler) TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TranslateMessage is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MarkRead is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) MarkUnread(context.Context, *v1.MarkUnreadRequest) (*v1.MarkUnreadResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MarkUnread is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error) {

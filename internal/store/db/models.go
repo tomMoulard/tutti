@@ -184,6 +184,7 @@ type Message struct {
 	Held             bool
 	ReadAt           *time.Time
 	RemindAt         *time.Time
+	PinnedAt         *time.Time
 }
 
 type MessageTranslation struct {

@@ -373,6 +373,57 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 	return &tuttiv1.MarkReadResponse{}, err
 }
 
+// MarkUnread implements the API.
+func (h *Hub) MarkUnread(ctx context.Context, r *tuttiv1.MarkUnreadRequest) (*tuttiv1.MarkUnreadResponse, error) {
+	m, err := h.visibleMessage(ctx, r.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	if m.FromMe || m.Deleted || m.Notice {
+		return nil, precondition("only a message of another person can be unread")
+	}
+	s, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	teams := []string{}
+	if m.TeamId != "" {
+		if teams, err = h.chatIDs(ctx, "", m.TeamId); err != nil {
+			return nil, err
+		}
+	}
+	n, err := h.q.MarkUnread(ctx, db.MarkUnreadParams{OwnerID: h.ownerID, ID: r.MessageId, Replies: s.RepliesInChat, TeamIds: teams, PersonID: m.personID})
+	if n > 0 {
+		h.bus.chat(m.personID, m.TeamId)
+	}
+	return &tuttiv1.MarkUnreadResponse{}, err
+}
+
+// PinMessage implements the API.
+func (h *Hub) PinMessage(ctx context.Context, r *tuttiv1.PinMessageRequest) (*tuttiv1.PinMessageResponse, error) {
+	m, err := h.visibleMessage(ctx, r.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	if r.Pinned && (m.Deleted || m.Notice || m.ScheduledAt != nil) {
+		return nil, precondition("this message cannot have a pin")
+	}
+	err = h.q.PinMessage(ctx, db.PinMessageParams{OwnerID: h.ownerID, ID: r.MessageId, Pinned: r.Pinned, At: time.Now()})
+	if err == nil {
+		h.bus.chat(m.personID, m.TeamId)
+	}
+	return &tuttiv1.PinMessageResponse{}, err
+}
+
+// pinned returns the pinned messages of a person, or of the teams of one chat.
+func (h *Hub) pinned(ctx context.Context, personID string, teams []string) ([]*tuttiv1.Message, error) {
+	ids, err := h.q.ListPinnedMessages(ctx, db.ListPinnedMessagesParams{OwnerID: h.ownerID, PersonID: personID, TeamIds: list(teams)})
+	if err != nil {
+		return nil, err
+	}
+	return h.loadMessages(ctx, ids)
+}
+
 // storeReaction returns false when nothing changed. A nil person is the owner.
 func (h *Hub) storeReaction(ctx context.Context, q *db.Queries, network, messageID string, from *db.Identity, emoji string, removed bool) (bool, error) {
 	var identityID *string

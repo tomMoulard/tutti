@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -299,6 +300,14 @@ func checkSettings(s *tuttiv1.Settings) error {
 	}
 	if _, err := time.LoadLocation(s.TimeZone); err != nil {
 		return invalid("unknown time zone %q", s.TimeZone)
+	}
+	if len(s.QuickReactions) > 5 {
+		return invalid("5 quick reactions at most")
+	}
+	for _, e := range s.QuickReactions {
+		if e == "" || len(e) > 40 || strings.ContainsFunc(e, unicode.IsSpace) {
+			return invalid("a quick reaction must be one emoji")
+		}
 	}
 	if len(s.Languages) > 20 {
 		return invalid("20 languages at most")

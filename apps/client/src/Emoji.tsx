@@ -1,60 +1,143 @@
+import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
-import { Emoji } from "./icons";
+import { onlyTouch } from "./device";
+import { Emoji, Search } from "./icons";
+import { useKept } from "./prefs";
 import { useTheme } from "./theme";
-import { IconButton, Popover, type Press, T, useAnchor } from "./ui";
+import { Field, IconButton, Popover, type Press, T, useAnchor } from "./ui";
 
-const groups = [
-  { title: "Faces", emoji: "😀 😄 😂 🤣 😊 😉 😍 😘 😎 🤔 🙂 🙃 😅 😬 😴 😢 😭 😡 🥳 🤯 🤗 🙄 😇 🥲" },
-  {
-    title: "Hands and hearts",
-    emoji: "👍 👎 👌 🙏 👏 💪 👋 🤝 ✌️ 🤞 🤷 👀 ❤️ 🧡 💛 💚 💙 💜 🖤 💔 ✨ 🔥 💯 ⭐",
-  },
-  { title: "Things", emoji: "🎉 🎂 🎁 🍻 ☕ 🍕 🏠 🚗 ✈️ 🚆 📅 ⏰ 📍 📞 💼 💡 📎 ✅ ❌ ⚠️ ☀️ 🌧️ ⚽ 🎵" },
-];
+// The first ones are in the order of the design. A search finds all the others.
+const common =
+  "😀 😂 😊 😍 😉 😎 🤔 😅 😭 😴 😬 🙄 👍 👎 👏 🙏 💪 👋 🤝 👌 ❤️ 🔥 🎉 ✨ ✅ ❌ ⏰ 📍 🏠 🔑 🚚 📦 ☕ 🍕 🎂 🚆 " +
+  "😄 🤣 😘 🙂 🙃 😢 😡 🥳 🤯 🤗 😇 🥲 ✌️ 🤞 🤷 👀 🧡 💛 💚 💙 💜 🖤 💔 💯 ⭐ 🎁 🍻 🚗 ✈️ 📅 📞 💼 💡 📎 ⚠️ ☀️ 🌧️ ⚽ 🎵";
 
-/** The common emoji. The keyboard of the device has all the others. */
-export function EmojiMenu(props: { onPick: (emoji: string) => void; label?: string; size?: number }) {
-  const t = useTheme();
+const columns = 9;
+const maxFound = columns * 8;
+
+/** The emoji whose names have all the words. A name that starts with the text is first. */
+export function findEmoji(names: Record<string, string[]>, text: string): string[] {
+  const words = text
+    .toLowerCase()
+    .split(/[\s_]+/)
+    .filter(Boolean);
+  if (words.length === 0) return [];
+  const score = (all: string[]) => {
+    const name = (all[0] ?? "").replaceAll("_", " ");
+    return name === words.join(" ")
+      ? 0
+      : all.includes(words.join("_"))
+        ? 1
+        : name.startsWith(words[0] ?? "")
+          ? 2
+          : 3;
+  };
+  return Object.entries(names)
+    .filter(([, all]) =>
+      words.every((w) => all.some((n) => n.split(/[\s_]+/).some((part) => part.startsWith(w)))),
+    )
+    .map(([emoji, all]) => ({ emoji, score: score(all) }))
+    .toSorted((a, b) => a.score - b.score)
+    .slice(0, maxFound)
+    .map((x) => x.emoji);
+}
+
+/** Opens a window with a search, the emoji that the user picks often, and the common ones. */
+export function EmojiMenu(props: {
+  onPick: (emoji: string) => void;
+  label?: string;
+  size?: number;
+  /** A different button. */
+  children?: (open: () => void) => ReactNode;
+}) {
   const { ref, anchor, open, close } = useAnchor();
   return (
     <>
       <View ref={ref}>
-        <IconButton label={props.label ?? "Emoji"} size={props.size} icon={Emoji} onPress={open} />
+        {props.children?.(open) ?? (
+          <IconButton label={props.label ?? "Emoji"} size={props.size} icon={Emoji} onPress={open} />
+        )}
       </View>
       {anchor && (
-        <Popover anchor={anchor} label="Emoji" width={8 * 40 + 14} onClose={close}>
-          {groups.map((g) => (
-            <View key={g.title}>
-              <T size={13} weight="medium" muted style={{ padding: 8 }}>
-                {g.title}
-              </T>
-              <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                {g.emoji.split(" ").map((e) => (
-                  <Pressable
-                    key={e}
-                    role="button"
-                    aria-label={e}
-                    onPress={() => {
-                      close();
-                      props.onPick(e);
-                    }}
-                    style={({ pressed, hovered }: Press) => ({
-                      width: 40,
-                      height: 40,
-                      borderRadius: 10,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-                    })}
-                  >
-                    <T size={20 / t.scale}>{e}</T>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          ))}
+        <Popover anchor={anchor} label="Emoji" width={440} onClose={close}>
+          <Picker
+            onPick={(emoji) => {
+              close();
+              props.onPick(emoji);
+            }}
+          />
         </Popover>
       )}
     </>
+  );
+}
+
+function Picker(props: { onPick: (emoji: string) => void }) {
+  const t = useTheme();
+  const [text, setText] = useState("");
+  const [names, setNames] = useState<Record<string, string[]>>();
+  const [counts, setCounts] = useKept<Record<string, number>>("emoji", {});
+  useEffect(() => {
+    // The names are large, and only a search needs them.
+    if (text && !names) void import("emojilib").then((m) => setNames(m.default as Record<string, string[]>));
+  }, [text, names]);
+  const often = Object.entries(counts)
+    .toSorted((a, b) => b[1] - a[1])
+    .slice(0, columns)
+    .map(([emoji]) => emoji);
+  const found = names && findEmoji(names, text);
+  const grid = (title: string, list: string[]) => (
+    <View role="group" aria-label={title}>
+      <T size={13} weight="medium" muted style={{ paddingHorizontal: 8, paddingTop: 12, paddingBottom: 6 }}>
+        {title}
+      </T>
+      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+        {list.map((e) => (
+          <Pressable
+            key={e}
+            role="button"
+            aria-label={e}
+            onPress={() => {
+              setCounts({ ...counts, [e]: (counts[e] ?? 0) + 1 });
+              props.onPick(e);
+            }}
+            style={({ pressed, hovered }: Press) => ({
+              width: `${100 / columns}%`,
+              height: 44,
+              borderRadius: 10,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
+            })}
+          >
+            <T size={22 / t.scale}>{e}</T>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+  return (
+    <View style={{ padding: 8 }}>
+      <Field
+        label="Search emojis"
+        hideLabel
+        icon={Search}
+        placeholder="Search emojis"
+        autoFocus={!onlyTouch()}
+        value={text}
+        onChangeText={setText}
+      />
+      {text.trim() === "" ? (
+        <>
+          {often.length > 0 && grid("You use these often", often)}
+          {grid("All", common.split(" "))}
+        </>
+      ) : found && found.length === 0 ? (
+        <T muted style={{ textAlign: "center", padding: 24 }}>
+          No emoji has this name.
+        </T>
+      ) : (
+        found && grid("Found", found)
+      )}
+    </View>
   );
 }

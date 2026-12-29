@@ -78,8 +78,8 @@ test("a reaction goes to the network, and a second click removes it", async ({ p
   await page.getByRole("button", { name: row("Dan Okafor") }).click();
   const chess = messages(page).getByRole("article").filter({ hasText: "Chess" });
   await chess.hover();
-  await chess.getByRole("button", { name: "React with 👍" }).click();
-  const mine = chess.getByRole("button", { name: "👍 from You" });
+  await chess.getByRole("button", { name: "React with 👀" }).click();
+  const mine = chess.getByRole("button", { name: "👀 from You" });
   await expect(mine).toHaveAttribute("aria-pressed", "true");
   await mine.click();
   await expect(mine).toHaveCount(0);
@@ -87,7 +87,7 @@ test("a reaction goes to the network, and a second click removes it", async ({ p
   await page.getByRole("button", { name: row("Bob Chen") }).click();
   const train = messages(page).getByRole("article").filter({ hasText: "train" });
   await train.hover();
-  await expect(train.getByRole("button", { name: "Copy" })).toBeVisible();
+  await expect(train.getByRole("button", { name: "Remind me" })).toBeVisible();
   await expect(train.getByRole("button", { name: /^React/ })).toHaveCount(0);
 });
 
@@ -750,6 +750,24 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
   // All of them are new, so the view starts at the first message.
   await expect(messages(page).getByText("New", { exact: true })).toHaveCount(0);
   await expect(messages(page).getByText("I am in the train")).toBeInViewport();
+  // Only the messages on the screen are read.
+  await expect(bob).toHaveAccessibleName(/, \d+ unread$/);
+  const count = async () =>
+    Number(/(\d+) unread$/.exec((await bob.getAttribute("aria-label")) ?? "")?.[1] ?? 0);
+  await expect.poll(count).toBeLessThan(31);
+  const left = await count();
+  expect(left).toBeGreaterThan(5);
+  // The chat opens again at the first one that is left.
+  await list.getByRole("button", { name: row("Carol Diaz") }).click();
+  await bob.click();
+  await expect(messages(page).getByText("New", { exact: true })).toBeInViewport();
+  await expect(messages(page).getByText(`Line ${31 - left}.`, { exact: true })).toBeInViewport();
+  await expect(messages(page).getByText("I am in the train")).not.toBeInViewport();
+  // A scroll reads the messages that it shows.
+  await messages(page).hover();
+  await page.mouse.wheel(0, 200);
+  await expect.poll(count).toBeLessThan(left);
+  await button(page, /^Go to the last message$/).click();
   await expect(bob).toHaveAccessibleName(/SMS$/);
   await list.getByRole("button", { name: row("Carol Diaz") }).click();
   await expect(page.getByRole("heading", { name: "Carol Diaz" })).toBeVisible();
