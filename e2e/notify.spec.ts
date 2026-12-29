@@ -178,5 +178,7 @@ test("the buttons of a banner act on the chat", async ({ page, hub }) => {
   );
   await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
   // The service worker that the hub gives is complete.
-  expect(await (await page.request.get(new URL("/notify.js", page.url()).href)).text()).toContain("notificationclick");
+  expect(await (await page.request.get(new URL("/notify.js", page.url()).href)).text()).toContain(
+    "notificationclick",
+  );
 });
