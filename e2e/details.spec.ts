@@ -90,6 +90,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await openSettings(page, "Appearance");
   await press(page, "Compact");
   await press(page, "24 h");
+  await select(page, "Network icons", "In one color");
   await select(page, "High contrast", "On");
   await select(page, "Font", "Serif");
   await slide(page, "Text size", 18);
@@ -178,6 +179,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     autoFold: true,
     messageLines: true,
     networkOnChange: true,
+    networkIconsOneColor: true,
     initialsOnly: true,
     networkNames: true,
     groupMinutes: 0,

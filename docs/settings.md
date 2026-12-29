@@ -84,6 +84,7 @@ Tutti also has these options for people who use it all day:
 | Messages as bubbles or as lines | Bubbles |
 | Contact photo: the photo of the address book, then of the network, or only the initials | Photo, or initials |
 | Name of the network beside the time, icon only when the network changes | Off |
+| Network icons: each in the color of its network, or all in the color of the text | In their own colors |
 | Messages of one person stay together for a time | 5 minutes |
 | No movement, style of the dates | Same as the device |
 | The chat list folds in a narrow window, and shows no chats when it is folded | Off |

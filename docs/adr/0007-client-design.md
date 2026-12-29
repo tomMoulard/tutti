@@ -19,3 +19,9 @@ The font files and the icons are in the build. The client loads nothing from ano
 ## Change: the colors and the fonts of the user
 
 The user can select the colors of six parts of the app. The meaning stays: one color marks the place where the next message goes, and red marks an error or a deletion. The user cannot change red. The app calculates all its grays from the background and the text, and it warns when the text is hard to read. Each chat can have its own font and its own picture. The picture stays in the storage of the browser, and the hub knows only its ID. When a device does not have the picture, it asks the hub, and a different online device gives it. The hub passes the picture through its memory and never stores it. If you delete the data of the browser on all your devices, the picture is lost. All the fonts are files of the app, so the app never asks a different server for them.
+
+## Change: the color of each network
+
+A network icon was a simple drawing in the color of the text, and the user did not know at first glance which network it was. Each icon now has the mark of its network and the color of its network. Email, SMS, IRC, and the phone belong to no company, so they keep the color of the text. The user does not need to remember the colors, because the shape also names the network.
+
+The two colors keep their meaning. The icon of the network that gets the next message is on a tile in the highlight color, and the icon has the color of the text on that tile. So the color of a network only names the network. The theme holds the colors of the networks. It moves a color to the color of the text until the icon is clear on its tile: 3 to 1, and 4.5 to 1 with high contrast. The option "Network icons" gives all the icons the color of the text again.

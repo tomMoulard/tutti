@@ -80,7 +80,7 @@ const marks: Record<string, I.Icon> = {
   telegram: I.Telegram,
   email: I.Email,
   slack: I.Slack,
-  teams: I.Group,
+  teams: I.Teams,
   imessage: I.IMessage,
   linkedin: I.LinkedIn,
   instagram: I.Instagram,
@@ -89,13 +89,18 @@ const marks: Record<string, I.Icon> = {
   phone: I.Phone,
 };
 
-/** The icon of a network. "next" means that the next message goes there. */
+/**
+ * The icon of a network, in the color of its network. "next" means that the
+ * next message goes there: the tile then has the highlight color, and the icon
+ * has the color of the text on it, so the color of a network never says it.
+ */
 export function Net(props: { network: string; next?: boolean; on?: boolean; size?: number }) {
   const t = useTheme();
   const size = props.size ?? 21;
   const Mark = marks[props.network] ?? I.Group;
   return (
     <View
+      {...{ dataSet: { network: props.network } }}
       style={{
         width: size,
         height: size,
@@ -108,7 +113,7 @@ export function Net(props: { network: string; next?: boolean; on?: boolean; size
       <Mark
         size={size * 0.76}
         strokeWidth={1.7}
-        color={props.next ? t.onSignal : props.on ? t.onInk : t.ink}
+        color={props.next ? t.onSignal : props.on ? t.onInk : (t.networks[props.network] ?? t.ink)}
       />
     </View>
   );

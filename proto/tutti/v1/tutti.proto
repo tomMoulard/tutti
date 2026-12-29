@@ -1097,6 +1097,9 @@ message Settings {
   // Two fingers that move up on a message. Default: the selection of many
   // messages.
   MessageAction message_two_fingers = 230;
+  // Each network icon has the color of the text, and not the color of its
+  // network.
+  bool network_icons_one_color = 910;
 }
 // What a forward from a hidden chat needs.
 enum MailReply {

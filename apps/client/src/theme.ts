@@ -11,8 +11,10 @@ import {
 
 // The interface is black, white, and gray. Two colors have one meaning each:
 // `signal` marks where the next message goes, and `danger` marks an error or
-// a deletion. A network is an icon, never a color. The user can select other
-// colors, but each color keeps its meaning.
+// a deletion. The user can select other colors, but each color keeps its
+// meaning. A network is an icon with the color of its network. This color only
+// names the network: the icon of the network that gets the next message is on
+// `signal`, and has the color of the text on it.
 const light = {
   dark: false,
   /** The chat list. */
@@ -105,6 +107,23 @@ const contrast = (t: typeof light): Partial<typeof light> =>
         danger: "#8A1610",
       };
 
+/**
+ * The color of each network, on a light and on a dark background. Email, SMS,
+ * IRC, and the phone are not the product of one company, so they have the color
+ * of the text. Two networks with a similar color have different shapes.
+ */
+const networkColors: Record<string, [light: string, dark: string]> = {
+  whatsapp: ["#25D366", "#25D366"],
+  telegram: ["#229ED9", "#2AABEE"],
+  signal: ["#3A76F0", "#5B8DF5"],
+  slack: ["#4A154B", "#CE8AD1"],
+  teams: ["#5B5FC7", "#7B83EB"],
+  instagram: ["#D62976", "#E4588F"],
+  linkedin: ["#0A66C2", "#4C93DB"],
+  imessage: ["#34C759", "#34C759"],
+  zulip: ["#6492FE", "#6492FE"],
+};
+
 const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 
 /** Mixes a part of `b` (0 to 1) into `a`. */
@@ -138,6 +157,23 @@ function pressedInk(surface: string, ink: string): string {
   const blacker = mix(ink, "#000000", 0.6);
   // On a dark page, or when the text is almost black, the press goes after the hover.
   return luminance(surface) < 0.2 || contrastOf(blacker, ink) < 1.1 ? mix(surface, ink, 0.72) : blacker;
+}
+
+/**
+ * The color of each network icon on its tile. A color that is too near to the
+ * tile moves to the color of the text until the icon is clear: 3 to 1 as WCAG
+ * asks for a picture, and 4.5 to 1 with high contrast.
+ */
+function networksOn(tile: string, ink: string, isDark: boolean, high: boolean): Record<string, string> {
+  const need = high ? 4.5 : 3;
+  const clear = (color: string) => {
+    let part = 0;
+    while (part < 1 && contrastOf(mix(color, ink, part), tile) < need) part += 0.05;
+    return mix(color, ink, Math.min(part, 1));
+  };
+  return Object.fromEntries(
+    Object.entries(networkColors).map(([id, pair]) => [id, clear(pair[isDark ? 1 : 0])]),
+  );
 }
 
 /** All the grays of the app, from its background and its text. */
@@ -178,6 +214,12 @@ export type Theme = typeof light & {
   onTheirs: string;
   /** True above a background picture. */
   picture: boolean;
+  /**
+   * The color of the icon of each network that has one, by the ID of the
+   * network. It is empty when the user wants all the icons in one color. Use
+   * `Net` to show a network, and never these colors for another meaning.
+   */
+  networks: Record<string, string>;
 };
 
 /** The size of the normal text in pixels, from the present option or the old one. */
@@ -213,6 +255,7 @@ export function makeTheme(s: Settings, device: { dark: boolean; high: boolean })
     theirs,
     onTheirs: colors?.otherMessages ? readable(theirs) : t.ink,
     font,
+    networks: s.networkIconsOneColor ? {} : networksOn(t.tile, t.ink, t.dark, high),
     picture: false,
     scale: textPx(s) / 15,
     radius: s.corners ?? 16,

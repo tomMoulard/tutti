@@ -6406,8 +6406,11 @@ type Settings struct {
 	// Two fingers that move up on a message. Default: the selection of many
 	// messages.
 	MessageTwoFingers MessageAction `protobuf:"varint,230,opt,name=message_two_fingers,json=messageTwoFingers,proto3,enum=tutti.v1.MessageAction" json:"message_two_fingers,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Each network icon has the color of the text, and not the color of its
+	// network.
+	NetworkIconsOneColor bool `protobuf:"varint,910,opt,name=network_icons_one_color,json=networkIconsOneColor,proto3" json:"network_icons_one_color,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -7152,6 +7155,13 @@ func (x *Settings) GetMessageTwoFingers() MessageAction {
 		return x.MessageTwoFingers
 	}
 	return MessageAction_MESSAGE_ACTION_UNSPECIFIED
+}
+
+func (x *Settings) GetNetworkIconsOneColor() bool {
+	if x != nil {
+		return x.NetworkIconsOneColor
+	}
+	return false
 }
 
 // The colors of the app, for example "#1A2B3C". An empty color comes from the
@@ -20964,7 +20974,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"onlyUnread\"4\n" +
 	"\bChatView\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05query\x18\x02 \x01(\tR\x05query\"\x98%\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\"\xd0%\n" +
 	"\bSettings\x12%\n" +
 	"\x05theme\x18\x01 \x01(\x0e2\x0f.tutti.v1.ThemeR\x05theme\x12/\n" +
 	"\ttext_size\x18\x02 \x01(\x0e2\x12.tutti.v1.TextSizeR\btextSize\x12\"\n" +
@@ -21083,7 +21093,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"warnPeople\x12$\n" +
 	"\rnetwork_order\x18\xd2\x01 \x03(\tR\fnetworkOrder\x12$\n" +
 	"\rinitials_only\x18\xdc\x01 \x01(\bR\finitialsOnly\x12H\n" +
-	"\x13message_two_fingers\x18\xe6\x01 \x01(\x0e2\x17.tutti.v1.MessageActionR\x11messageTwoFingers\x1a<\n" +
+	"\x13message_two_fingers\x18\xe6\x01 \x01(\x0e2\x17.tutti.v1.MessageActionR\x11messageTwoFingers\x126\n" +
+	"\x17network_icons_one_color\x18\x8e\a \x01(\bR\x14networkIconsOneColor\x1a<\n" +
 	"\x0eShortcutsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aW\n" +

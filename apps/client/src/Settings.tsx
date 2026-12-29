@@ -325,6 +325,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     lineWidth: 0,
     messageLines: false,
     networkOnChange: false,
+    networkIconsOneColor: false,
     initialsOnly: false,
     networkNames: false,
     groupMinutes: undefined,

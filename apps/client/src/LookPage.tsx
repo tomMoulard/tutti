@@ -116,6 +116,17 @@ export function LookPage(props: { settings: Settings; set: SetOptions; freeTrans
               ))}
             </View>
           </OptionRow>
+          <OptionRow title="Network icons" subtitle="The color of each network, or the color of the text">
+            <Select
+              label="Network icons"
+              value={s.networkIconsOneColor}
+              onChange={(networkIconsOneColor) => set({ networkIconsOneColor })}
+              options={[
+                { label: "In their own colors", value: false },
+                { label: "In one color", value: true },
+              ]}
+            />
+          </OptionRow>
           <OptionRow title="High contrast">
             <Select
               label="High contrast"

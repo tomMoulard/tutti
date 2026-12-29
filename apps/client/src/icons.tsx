@@ -24,8 +24,18 @@ function icon(shapes: ReactNode): Icon {
 
 const path = (d: string) => icon(<Path d={d} />);
 
-// The networks. To use the official icon of a network, change it here.
-// The mark of WhatsApp, in the color of the theme as each other network.
+/** A network has its own mark, in one flat color, so that a look is enough. */
+function mark(shapes: (color: string) => ReactNode): Icon {
+  return ({ size = 20, color }) => (
+    <Svg aria-hidden width={size} height={size} viewBox="0 0 20 20" fill={color}>
+      {shapes(color)}
+    </Svg>
+  );
+}
+
+// The networks. Each mark is one shape in one color: `networkColors` of the
+// theme gives the color, and the destination of the next message gives its own.
+// To change the icon of a network, change it here.
 export const WhatsApp: Icon = ({ size = 20, color }) => (
   <Svg aria-hidden width={size} height={size} viewBox="40 36 219 219">
     <Path
@@ -35,35 +45,45 @@ export const WhatsApp: Icon = ({ size = 20, color }) => (
     />
   </Svg>
 );
-export const Signal = icon(
+export const Signal = mark((color) => (
   <>
-    <Circle cx={10.4} cy={9.6} r={6.8} strokeDasharray="2.5 1.77" />
-    <Path d="M5.6 14.4l-2 2.8 3.6-1" />
-    <Circle cx={10.4} cy={9.6} r={3.4} />
-  </>,
-);
+    <Circle
+      cx={10}
+      cy={10}
+      r={7.6}
+      fill="none"
+      stroke={color}
+      strokeWidth={1.5}
+      strokeDasharray="3.4 1.38"
+      strokeDashoffset={1}
+    />
+    <Path d="M10 4.6a5.4 5.4 0 0 0-4.7 8.1l-.75 2.75 2.75-.75A5.4 5.4 0 1 0 10 4.6z" />
+  </>
+));
 export const Sms = icon(
   <>
     <Path d="M3 4h14v9.5H9L5.5 16.8V13.5H3z" />
     <Path d="M7 8.8h.01M10 8.8h.01M13 8.8h.01" strokeWidth={2.2} />
   </>,
 );
-export const Telegram = path("M3 4h9v6.5H7L4.5 12.8V10.5H3zM14.5 8H17v6.5h-1.5v2.3L13 14.5H9V13");
+export const Telegram = mark(() => (
+  <Path d="M17.3 3.1 2.6 8.8c-.9.35-.88 1.05-.1 1.3l3.7 1.15 1.45 4.5c.18.5.33.68.68.68.33 0 .5-.15.72-.37l1.8-1.75 3.75 2.77c.7.38 1.2.18 1.37-.65l2.47-11.65c.25-1.02-.39-1.48-1.14-1.68zM7.1 11l7.5-4.7c.35-.22.68-.1.4.15L8.9 12l-.25 2.75z" />
+));
 export const Email = icon(
   <>
     <Rect x={2.8} y={4.5} width={14.4} height={11} rx={1.8} />
     <Path d="M3.3 5.8L10 11l6.7-5.2" />
   </>,
 );
-export const IMessage = path(
-  "M10 3.8c4 0 7 2.4 7 5.6S14 15 10 15c-.8 0-1.6-.1-2.3-.3L4.4 16l.7-2.6C3.8 12.4 3 11 3 9.4c0-3.2 3-5.6 7-5.6z",
-);
-export const LinkedIn = icon(
-  <>
-    <Rect x={3} y={3} width={14} height={14} rx={2.4} />
-    <Path d="M6.7 9v4.6M6.7 6.5h.01M9.8 13.6V9M9.8 11c0-1.3.8-2 1.9-2s1.7.7 1.7 2v2.6" />
-  </>,
-);
+export const IMessage = mark(() => (
+  <Path d="M10 3c4.4 0 8 2.9 8 6.5S14.4 16 10 16c-.8 0-1.6-.1-2.3-.3-.9.8-2.2 1.3-3.6 1.4.7-.7 1.1-1.6 1.2-2.6C3.3 13.3 2 11.5 2 9.5 2 5.9 5.6 3 10 3z" />
+));
+export const LinkedIn = mark(() => (
+  <Path
+    fillRule="evenodd"
+    d="M4.6 2.5h10.8a2.1 2.1 0 0 1 2.1 2.1v10.8a2.1 2.1 0 0 1-2.1 2.1H4.6a2.1 2.1 0 0 1-2.1-2.1V4.6a2.1 2.1 0 0 1 2.1-2.1zM5.2 6.3a1.15 1.15 0 1 0 2.3 0a1.15 1.15 0 1 0-2.3 0zM5.4 8.4h1.9v6.2H5.4zM8.7 8.4h1.8v.85c.4-.65 1.1-1.05 2-1.05 1.6 0 2.3 1 2.3 2.75v3.65h-1.9v-3.3c0-.9-.3-1.45-1.05-1.45-.8 0-1.25.6-1.25 1.5v3.25H8.7z"
+  />
+));
 export const Instagram = icon(
   <>
     <Rect x={3} y={3} width={14} height={14} rx={4.2} />
@@ -71,7 +91,31 @@ export const Instagram = icon(
     <Path d="M13.9 6.1h.01" />
   </>,
 );
-export const Slack = path("M8 3.5L6.5 16.5M13.5 3.5L12 16.5M4 7.5h13M3 12.5h13");
+// Four bars and four drops, which turn around the center.
+export const Slack = mark(() => (
+  <>
+    <Rect x={2} y={7.05} width={7.65} height={2.6} rx={1.3} />
+    <Path d="M8.35 2a1.3 1.3 0 0 0 0 2.6h1.3V3.3A1.3 1.3 0 0 0 8.35 2z" />
+    <Rect x={10.35} y={2} width={2.6} height={7.65} rx={1.3} />
+    <Path d="M18 8.35a1.3 1.3 0 0 0-2.6 0v1.3h1.3A1.3 1.3 0 0 0 18 8.35z" />
+    <Rect x={10.35} y={10.35} width={7.65} height={2.6} rx={1.3} />
+    <Path d="M11.65 18a1.3 1.3 0 0 0 0-2.6h-1.3v1.3a1.3 1.3 0 0 0 1.3 1.3z" />
+    <Rect x={7.05} y={10.35} width={2.6} height={7.65} rx={1.3} />
+    <Path d="M2 11.65a1.3 1.3 0 0 0 2.6 0v-1.3H3.3A1.3 1.3 0 0 0 2 11.65z" />
+  </>
+));
+// The letter T on a tile, and two people behind it.
+export const Teams = mark(() => (
+  <>
+    <Path
+      fillRule="evenodd"
+      d="M3 5.2h8.2a1 1 0 0 1 1 1v8.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6.2a1 1 0 0 1 1-1zM4.5 7.6v1.5h1.85v4.6h1.5V9.1H9.7V7.6z"
+    />
+    <Circle cx={15.2} cy={5} r={2} />
+    <Path d="M13.3 8h3.7a1 1 0 0 1 1 1v3.6a3 3 0 0 1-4.7 2.5z" />
+    <Circle cx={10.2} cy={3.4} r={1.5} />
+  </>
+));
 export const Zulip = path("M5 4.5h10.5L8.2 12M11.8 8L4.5 15.5H15M8 8.2h1.5M10.5 11.8H12");
 export const Irc = path("M7.5 5.5L6 14.5M12 5.5l-1.5 9M4.5 8.5h9M4 11.5h9M15.5 14.5h2");
 export const Group = icon(

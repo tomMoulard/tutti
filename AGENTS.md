@@ -62,7 +62,7 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 5. Call `guard` or `hiddenNow` in each new API method that returns the content or the name of a chat.
 6. Never mix two users. A `Hub` belongs to one user, so give `h.ownerID` to each query, add each job with `h.insert`, and keep no data of a user outside the `Hub`. The contacts of the Mac are for the first user only, and another user gets its Messages app only after a question on the screen of the Mac.
 7. Do not import GPL or AGPL code in this module. It belongs in `bridges/`, and runs as a separate process.
-8. In the client, the highlight color (`t.signal`, yellow at the start) always means "the next message goes here", and red always means an error or a deletion. Take each color and each font from the theme, because the user can change them. A network is an icon.
+8. In the client, the highlight color (`t.signal`, yellow at the start) always means "the next message goes here", and red always means an error or a deletion. Take each color and each font from the theme, because the user can change them. A network is an icon with the mark and the color of its network. Show it with `Net` only, which takes the color from `t.networks`, and use this color for nothing else. The color of a network never tells where the next message goes: the icon of that network is on a tile in the highlight color.
 
 The linter enforces the import rules. The tests in `internal/hub/` enforce the rules 1 to 6.
 
