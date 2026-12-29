@@ -154,7 +154,14 @@ export function PersonPage(props: {
               ))}
             </Card>
             <Row>
-              <Button icon={Plus} label="Merge a chat" onPress={() => setFinds(!finds)} />
+              <Button
+                icon={Plus}
+                label="Merge a chat"
+                onPress={() => {
+                  setFinds(!finds);
+                  setSearch(""); // Without the field, there are no results.
+                }}
+              />
               {contacts && <Button kind="quiet" label="Add an address" onPress={() => setEdits(true)} />}
             </Row>
           </Section>

@@ -41,6 +41,15 @@ const address = /https?:\/\/\S/i;
 /** True when a message has a link that Tutti can show. An email has too many of them. */
 export const hasLink = (m: Message) => m.network !== "email" && address.test(m.body);
 
+/** The first address of a text. FindLink in internal/core/link.go has the same rules for its end. */
+export function firstLink(text: string): string {
+  let found = /https?:\/\/[^\s<>"`]+/i.exec(text)?.[0] ?? "";
+  const extra = (open: string, close: string) =>
+    found.endsWith(close) && found.split(close).length > found.split(open).length;
+  while (/[.,;:!?'*_]$/.test(found) || extra("(", ")") || extra("[", "]")) found = found.slice(0, -1);
+  return found;
+}
+
 /** The page of the first link of a message. It loads when the place is on the screen. */
 export function useLinkPreview(message: Message) {
   const { linkPreviews } = usePrefs();

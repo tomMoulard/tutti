@@ -1929,6 +1929,8 @@ message FileToRead {
   // them, because not each model reads each format. 8 at most. Empty for a text
   // file, which the hub reads.
   repeated bytes pages = 2;
+  // The pages of the complete PDF, when it has more than these.
+  int32 page_count = 3;
 }
 message FileQuestion {
   string question = 1;
@@ -1947,6 +1949,9 @@ message AskAboutFileResponse {
   // A question for the person who sent the file, when only this person can
   // answer. Tutti does not send it.
   string draft = 2;
+  // What the model got of each file that is too long for it. For example "the
+  // first 8 of 30 pages of Plan.pdf".
+  repeated string incomplete = 3;
 }
 
 message DraftReplyRequest {

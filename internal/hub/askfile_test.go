@@ -114,6 +114,27 @@ func TestAskAboutFile(t *testing.T) {
 		}
 	}
 
+	// The sender selects this name, so it is not in the instructions.
+	if system, _, _ := strings.Cut(got, `"role":"user"`); strings.Contains(system, "Alice") || strings.Contains(system, "first part") {
+		t.Errorf("the instructions are %s", system)
+	}
+	if len(r.Incomplete) != 0 {
+		t.Errorf("incomplete = %q", r.Incomplete)
+	}
+
+	// The model and the user know that a file is longer than what the model got.
+	long := file(alice(""), "long.txt", "text/plain", strings.Repeat("é", 100_001))
+	r = Must(ask(ctx, &v1.FileToRead{FileId: plan, Pages: [][]byte{jpeg, jpeg}, PageCount: 30}, &v1.FileToRead{FileId: long}))(t)
+	if want := []string{"the first 2 of 30 pages of Plan B.pdf", "the first 100000 of 100001 characters of long.txt"}; !slices.Equal(r.Incomplete, want) {
+		t.Errorf("incomplete = %q, want %q", r.Incomplete, want)
+	}
+	got, _ = prompt.Load().(string)
+	for _, want := range []string{"You get only the first 2 of 30 pages.", "You get only the first 100000 of 100001 characters.", "say which part you read"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the model did not get %q", want)
+		}
+	}
+
 	// The user sent this file, so there is nobody to ask.
 	own, _ := upload(t, e, "mine.txt", "x")
 	_, err = ask(ctx, &v1.FileToRead{FileId: own})

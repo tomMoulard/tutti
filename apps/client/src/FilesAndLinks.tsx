@@ -6,7 +6,7 @@ import { ForwardSheet } from "./Forward";
 import { AlbumContext, aboutMessage, Cover, isPdf, isPhoto, isSound, isVideo } from "./files";
 import { type Attachment, ChangeKind, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Globe } from "./icons";
-import { hasLink, useLinkPreview } from "./LinkCard";
+import { firstLink, hasLink, useLinkPreview } from "./LinkCard";
 import { useTheme } from "./theme";
 import { Button, ErrorText, type Press, Section, T } from "./ui";
 
@@ -126,8 +126,7 @@ function FileTile(props: {
 function LinkTile(props: { message: Message }) {
   const t = useTheme();
   const { place, preview } = useLinkPreview(props.message);
-  const found = /https?:\/\/[^\s<>"`]+/i.exec(props.message.body)?.[0].replace(/[.,;:!?'*_)\]]+$/, "") ?? "";
-  const url = preview?.url ?? found;
+  const url = preview?.url ?? firstLink(props.message.body);
   const site = /^https?:\/\/([^/?#]+)/i.exec(url)?.[1] ?? url;
   return (
     <Tile

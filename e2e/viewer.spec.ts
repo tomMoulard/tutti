@@ -188,6 +188,64 @@ test("the user asks about a file, and only the user sees it", async ({ page, hub
   expect(await hub.sent()).toEqual([]);
 });
 
+test("a usual word in a question sends no other file to the model", async ({ page, hub }) => {
+  await turnOn(hub);
+  const picture = { name: "picture.jpeg", mediaType: "image/png", data: photo };
+  await receive(hub, "", picture, { ...picture, name: "picture.png" }, { ...text, name: "file" });
+  // Two files have this name, so the name does not tell which one.
+  await receive(hub, "", picture, { ...text, name: "Letter.txt" }, { ...text, name: "Letter.txt" }, planA);
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open picture.jpeg").first().click();
+  await button(page, "Ask about this file").click();
+  const panel = page.getByRole("region", { name: "Ask about this file" });
+  const field = panel.getByLabel("Question about picture.jpeg");
+  await field.fill("What is in this picture.jpeg? Is the picture in the file or in the letter? See Plan A.");
+  await expect(panel).toContainText("Claude also gets Plan A.pdf.");
+  await field.fill("What is in this picture? Is it in the file or in the letter?");
+  await expect(panel).not.toContainText("also gets");
+  await field.press("Enter");
+  await expect(panel).toContainText("Fake answer from 1 files and 1 pictures, after 0 questions.");
+  // The complete name tells which one.
+  await field.fill("Is it the same as picture.png?");
+  await expect(panel).toContainText("Claude also gets picture.png.");
+});
+
+test("an answer tells that the model got only the start of a long PDF", async ({ page, hub }) => {
+  await turnOn(hub);
+  const pages = Array.from({ length: 10 }, (_, i) => `Page ${i + 1}`);
+  // The sender is a telephone number without a name.
+  await hub.call("Receive", {
+    network: "sms",
+    fromAddress: "+33655506420",
+    fromName: "+33 6 55 50 64 20",
+    body: "The contract",
+    files: [{ name: "contract.pdf", mediaType: "application/pdf", data: pdf(...pages) }, planA],
+  });
+  await page.getByRole("button", { name: /^\+33 6 55 50 64 20/ }).click();
+  await button(page, "Open contract.pdf").click();
+  await button(page, "Ask about this file").click();
+  const panel = page.getByRole("region", { name: "Ask about this file" });
+  await expect(panel).toContainText("Not sent to +33 6 55 50 64 20");
+  await page.getByLabel("Question about contract.pdf").fill("What is the notice period?");
+  await button(page, "Ask Claude").click();
+  await expect(panel).toContainText("Fake answer from 1 files and 8 pictures, after 0 questions.");
+  await expect(panel).toContainText("Claude got only the first 8 of 10 pages of contract.pdf.");
+  // A complete file has no such line.
+  await button(page, "Open Plan A.pdf").last().click();
+  await page.getByLabel("Question about Plan A.pdf").fill("How many rooms?");
+  await button(page, "Ask Claude").click();
+  await expect(panel).toContainText("Fake answer from 1 files and 1 pictures, after 0 questions.");
+  await expect(panel).not.toContainText("got only");
+});
+
+test("a PDF that does not open leaves no worker", async ({ page, hub }) => {
+  await receive(hub, "", { name: "broken.pdf", mediaType: "application/pdf", data: "YQ==" });
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open broken.pdf").click();
+  await expect(viewer(page, "broken.pdf")).toContainText("Tutti cannot read this PDF.");
+  await expect.poll(() => page.workers().length).toBe(0);
+});
+
 test("a question about a file of Slack goes to its thread", async ({ page, hub }) => {
   await turnOn(hub);
   await hub.call("Receive", {
@@ -248,11 +306,23 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
   await page.getByRole("button", { name: /^Sam Rivera/ }).click();
   await page.keyboard.press("Alt+i");
   await expect(list.getByRole("link", { name: /^127\.0\.0\.1/ })).toBeVisible();
+  // A bracket at the end can be a part of the address.
+  await page.context().route("https://a.example/**", (r) => r.fulfill({ body: "ok" }));
+  await receive(hub, "(see https://a.example/Mercury_(planet)).");
+  const planet = page.waitForEvent("popup");
+  await list.getByRole("link", { name: "a.example" }).click();
+  await expect(await planet).toHaveURL("https://a.example/Mercury_(planet)");
 
   for (let i = 0; i < 12; i++) await receive(hub, "", { ...text, name: `file ${i}.txt` });
   await expect(list.getByRole("listitem")).toHaveCount(12);
   await button(page, "Show more files and links").click();
-  await expect(list.getByRole("listitem")).toHaveCount(16);
+  await expect(list.getByRole("listitem")).toHaveCount(17);
+  // The results of a search close with its field.
+  await button(page, "Merge a chat").click();
+  await page.getByLabel("Find a person").fill("bob");
+  await expect(button(page, /^Merge Bob Chen into/)).toBeVisible();
+  await button(page, "Merge a chat").click();
+  await expect(button(page, /^Merge Bob Chen into/)).toHaveCount(0);
   await button(page, "Add an address").click();
   await expect(page.getByRole("heading", { name: /contact/i }).first()).toBeVisible();
 });

@@ -121,11 +121,14 @@ export type ViewerActions = {
   onReply?: (text?: string) => void;
 };
 
+/** The first name of a sender. A telephone number has spaces, but no first name. */
+const firstName = (name: string) => (/\p{L}/u.test(name) ? name.split(" ")[0] : name);
+
 /** What the viewer tells about a message: who sent it, when, and where. */
 export const aboutMessage = (m: Message) => ({
   from: `${m.fromMe ? "You" : m.senderName}, ${dayAt(m.sentAt)}`,
   network: m.network,
-  to: m.fromMe || m.teamId ? undefined : m.senderName.split(" ")[0],
+  to: m.fromMe || m.teamId ? undefined : firstName(m.senderName),
 });
 
 /** The files of a chat. Each message tells here what the viewer can do with it. */

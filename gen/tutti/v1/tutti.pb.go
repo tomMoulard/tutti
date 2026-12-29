@@ -15635,7 +15635,9 @@ type FileToRead struct {
 	// A PDF or a picture as JPEG pictures, one for each page. The client makes
 	// them, because not each model reads each format. 8 at most. Empty for a text
 	// file, which the hub reads.
-	Pages         [][]byte `protobuf:"bytes,2,rep,name=pages,proto3" json:"pages,omitempty"`
+	Pages [][]byte `protobuf:"bytes,2,rep,name=pages,proto3" json:"pages,omitempty"`
+	// The pages of the complete PDF, when it has more than these.
+	PageCount     int32 `protobuf:"varint,3,opt,name=page_count,json=pageCount,proto3" json:"page_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15682,6 +15684,13 @@ func (x *FileToRead) GetPages() [][]byte {
 		return x.Pages
 	}
 	return nil
+}
+
+func (x *FileToRead) GetPageCount() int32 {
+	if x != nil {
+		return x.PageCount
+	}
+	return 0
 }
 
 type FileQuestion struct {
@@ -15804,7 +15813,10 @@ type AskAboutFileResponse struct {
 	Answer string                 `protobuf:"bytes,1,opt,name=answer,proto3" json:"answer,omitempty"`
 	// A question for the person who sent the file, when only this person can
 	// answer. Tutti does not send it.
-	Draft         string `protobuf:"bytes,2,opt,name=draft,proto3" json:"draft,omitempty"`
+	Draft string `protobuf:"bytes,2,opt,name=draft,proto3" json:"draft,omitempty"`
+	// What the model got of each file that is too long for it. For example "the
+	// first 8 of 30 pages of Plan.pdf".
+	Incomplete    []string `protobuf:"bytes,3,rep,name=incomplete,proto3" json:"incomplete,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15851,6 +15863,13 @@ func (x *AskAboutFileResponse) GetDraft() string {
 		return x.Draft
 	}
 	return ""
+}
+
+func (x *AskAboutFileResponse) GetIncomplete() []string {
+	if x != nil {
+		return x.Incomplete
+	}
+	return nil
 }
 
 type DraftReplyRequest struct {
@@ -19646,21 +19665,26 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x06target\"R\n" +
 	"\x13AnalyzeChatResponse\x12\x16\n" +
 	"\x06answer\x18\x01 \x01(\tR\x06answer\x12#\n" +
-	"\rmessage_count\x18\x02 \x01(\x05R\fmessageCount\";\n" +
+	"\rmessage_count\x18\x02 \x01(\x05R\fmessageCount\"Z\n" +
 	"\n" +
 	"FileToRead\x12\x17\n" +
 	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12\x14\n" +
-	"\x05pages\x18\x02 \x03(\fR\x05pages\"B\n" +
+	"\x05pages\x18\x02 \x03(\fR\x05pages\x12\x1d\n" +
+	"\n" +
+	"page_count\x18\x03 \x01(\x05R\tpageCount\"B\n" +
 	"\fFileQuestion\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x12\x16\n" +
 	"\x06answer\x18\x02 \x01(\tR\x06answer\"\x8f\x01\n" +
 	"\x13AskAboutFileRequest\x12*\n" +
 	"\x05files\x18\x01 \x03(\v2\x14.tutti.v1.FileToReadR\x05files\x12\x1a\n" +
 	"\bquestion\x18\x02 \x01(\tR\bquestion\x120\n" +
-	"\aearlier\x18\x03 \x03(\v2\x16.tutti.v1.FileQuestionR\aearlier\"D\n" +
+	"\aearlier\x18\x03 \x03(\v2\x16.tutti.v1.FileQuestionR\aearlier\"d\n" +
 	"\x14AskAboutFileResponse\x12\x16\n" +
 	"\x06answer\x18\x01 \x01(\tR\x06answer\x12\x14\n" +
-	"\x05draft\x18\x02 \x01(\tR\x05draft\"\x9f\x01\n" +
+	"\x05draft\x18\x02 \x01(\tR\x05draft\x12\x1e\n" +
+	"\n" +
+	"incomplete\x18\x03 \x03(\tR\n" +
+	"incomplete\"\x9f\x01\n" +
 	"\x11DraftReplyRequest\x12\x1d\n" +
 	"\tperson_id\x18\x01 \x01(\tH\x00R\bpersonId\x12\x19\n" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x12\x18\n" +

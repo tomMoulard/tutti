@@ -33,14 +33,16 @@ function start(): Promise<Library> {
 
 export async function openPdf(file: Blob): Promise<Pdf> {
   const lib = await start();
+  const task = lib.getDocument({
+    data: new Uint8Array(await file.arrayBuffer()),
+    cMapUrl: `${data}/cmaps/`,
+    standardFontDataUrl: `${data}/standard_fonts/`,
+    wasmUrl: `${data}/wasm/`,
+  });
   try {
-    return await lib.getDocument({
-      data: new Uint8Array(await file.arrayBuffer()),
-      cMapUrl: `${data}/cmaps/`,
-      standardFontDataUrl: `${data}/standard_fonts/`,
-      wasmUrl: `${data}/wasm/`,
-    }).promise;
+    return await task.promise;
   } catch (e) {
+    void task.destroy(); // Without this, its worker stays.
     const locked = e instanceof Error && e.name === "PasswordException";
     throw new Error(locked ? "This PDF needs a password." : "Tutti cannot read this PDF.");
   }

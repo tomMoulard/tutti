@@ -12,7 +12,13 @@ import { useTheme } from "./theme";
 import { Button, ErrorText, Header, IconButton, T } from "./ui";
 
 /** A question about a file, with its answer. */
-export type Turn = { question: string; answer: string; draft: string };
+export type Turn = {
+  question: string;
+  answer: string;
+  draft: string;
+  /** What the model got of each file that is too long for it. */
+  incomplete: string[];
+};
 
 const isText = (a: Attachment) => /^text\/|^application\/json$/.test(a.mediaType);
 export const canAsk = (a: Attachment) => isPhoto(a) || isPdf(a) || isText(a);
@@ -24,28 +30,42 @@ const maxOthers = 3;
 const side = 1568;
 
 /** The pictures of a file for the model. The hub reads a text file itself. */
-async function pagesOf(a: Attachment): Promise<Uint8Array[]> {
-  if (isText(a)) return [];
+async function read(a: Attachment): Promise<{ pages: Uint8Array[]; pageCount?: number }> {
+  if (isText(a)) return { pages: [] };
   const bytes = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
   const file = await getFile(a.id);
-  if (isPhoto(a)) return [await bytes(await drawPhoto(file, side))];
+  if (isPhoto(a)) return { pages: [await bytes(await drawPhoto(file, side))] };
   const pdf = await openPdf(file);
   try {
-    const out: Uint8Array[] = [];
+    const pages: Uint8Array[] = [];
     for (let i = 1; i <= Math.min(pdf.numPages, maxPages); i++) {
-      out.push(await bytes((await drawPage(pdf, i, side, side)).picture));
+      pages.push(await bytes((await drawPage(pdf, i, side, side)).picture));
     }
-    return out;
+    return { pages, pageCount: pdf.numPages };
   } finally {
     closePdf(pdf);
   }
 }
 
-/** True when a question has the name of a file, with or without its ending. */
-function names(question: string, file: string): boolean {
-  const name = file.replace(/\.[a-z0-9]{1,5}$/i, "");
-  const safe = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return name.length > 2 && new RegExp(`(^|[^\\p{L}\\p{N}])${safe}($|[^\\p{L}\\p{N}])`, "iu").test(question);
+// The networks give these names to a file that has none. They are also usual
+// words of a question.
+const usual = /^(attachment|audio|document|file|image|photo|picture|sound|sticker|video|voice)$/;
+
+/**
+ * The files that a question names, with or without their endings. A name that
+ * two files of the chat have does not tell which one, so it names no file.
+ */
+function named(question: string, file: Attachment, others: Attachment[]): Attachment[] {
+  const full = (f: Attachment) => f.name.toLowerCase();
+  const short = (f: Attachment) => full(f).replace(/\.[a-z0-9]{1,5}$/, "");
+  const says = (f: Attachment, nameOf: (f: Attachment) => string) => {
+    const name = nameOf(f);
+    if (name.length < 3 || usual.test(name)) return false;
+    if ([file, ...others].some((x) => x.id !== f.id && nameOf(x) === name)) return false;
+    const safe = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${safe}($|[^\\p{L}\\p{N}])`, "iu").test(question);
+  };
+  return others.filter((f) => says(f, full) || says(f, short));
 }
 
 /** The questions about one file. Only the user sees them, and no device keeps them. */
@@ -72,7 +92,7 @@ export function AskPanel(props: {
   const model = inUse?.name ?? "the assistant";
   // A question about two files stays about both of them.
   const all = [...turns.map((x) => x.question), text].join("\n");
-  const also = props.others.filter((f) => canAsk(f) && names(all, f.name)).slice(0, maxOthers);
+  const also = named(all, file, props.others).filter(canAsk).slice(0, maxOthers);
   const ready = inUse !== undefined && text.trim() !== "" && !busy;
   const ask = async () => {
     if (!ready) return;
@@ -81,13 +101,13 @@ export function AskPanel(props: {
     setText("");
     const ok = await run(async () => {
       const files = [];
-      for (const f of [file, ...also]) files.push({ fileId: f.id, pages: await pagesOf(f) });
-      const { answer, draft } = await api.askAboutFile({
+      for (const f of [file, ...also]) files.push({ fileId: f.id, ...(await read(f)) });
+      const { answer, draft, incomplete } = await api.askAboutFile({
         files,
         question,
         earlier: turns.map((x) => ({ question: x.question, answer: x.answer })),
       });
-      props.onTurn({ question, answer, draft });
+      props.onTurn({ question, answer, draft, incomplete });
     });
     setAsked("");
     if (!ok) setText((now) => now || question); // The user can try again.
@@ -111,6 +131,11 @@ export function AskPanel(props: {
             <View key={i} style={{ gap: 16 }}>
               <Mine text={x.question} />
               <Answer text={x.answer}>
+                {x.incomplete.length > 0 && (
+                  <T size={13} muted>
+                    {model} got only {x.incomplete.join(", and ")}.
+                  </T>
+                )}
                 {x.draft !== "" && props.onDraft && (
                   <Button
                     kind="light"
