@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -462,5 +463,72 @@ func TestRepeatedMessageStopsBeforeTheOtherWork(t *testing.T) {
 	ingest()
 	if n := count(t, e, "SELECT count(*) FROM message WHERE external_id = 'one'"); n != 1 || members(t, e, "group:again") != "Member 00,Member 01,Member 02,Member 03,Member 04" {
 		t.Errorf("%d messages, members = %s", n, members(t, e, "group:again"))
+	}
+}
+
+// The deletion of the data of one user can need many seconds. The other users
+// must not wait for it.
+func TestOtherUsersDoNotWaitForADeletion(t *testing.T) {
+	t.Parallel()
+	e, ctx := StartReal(t), t.Context()
+	first, second, id := setUp(t, e)
+	ana := e.As(id)
+	Must(ana.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: "Work"}}))(t)
+	// A lock on a line of the user holds the deletion in the database.
+	tx, err := e.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM section WHERE owner_id = $1 FOR UPDATE", id); err != nil {
+		t.Fatal(err)
+	}
+	erased := make(chan error, 1)
+	go func() { erased <- e.Server.Erase(ctx, id) }()
+	e.Eventually("the deletion waits in the database", func() bool {
+		return count(t, e, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'DELETE FROM section%'") == 1
+	})
+	short, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := first.ListUsers(short, &v1.ListUsersRequest{}); err != nil {
+		t.Errorf("a different user during the deletion = %v", err)
+	}
+	if _, err := e.As(hub.FirstUser).ListSections(short, &v1.ListSectionsRequest{}); err != nil {
+		t.Errorf("the data of a different user during the deletion = %v", err)
+	}
+	// A second deletion of the same user does not start.
+	wantCode(t, e.Server.Erase(ctx, id), connect.CodeAborted)
+	// A request of the user that ends before the deletion does not wait for ever.
+	brief, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer stop()
+	if _, err := e.Server.Hub(brief, id); err == nil {
+		t.Error("the user got a hub during the deletion")
+	}
+	// The user of the deletion waits, and then gets an empty hub.
+	sections := make(chan int, 1)
+	go func() {
+		res, err := second.GetSession(ctx, &v1.GetSessionRequest{})
+		if err != nil || res.User == nil {
+			t.Errorf("the session during the deletion = %v, %v", res, err)
+		}
+		list, err := ana.ListSections(ctx, &v1.ListSectionsRequest{})
+		if err != nil {
+			t.Errorf("the user after the deletion = %v", err)
+		}
+		sections <- len(list.GetSections())
+	}()
+	select {
+	case n := <-sections:
+		t.Fatalf("the user read %d sections before the end of the deletion", n)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-erased; err != nil {
+		t.Fatal(err)
+	}
+	if n := <-sections; n != 0 {
+		t.Errorf("%d sections after the deletion", n)
 	}
 }

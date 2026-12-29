@@ -71,6 +71,9 @@ type Server struct {
 
 	mu    sync.Mutex
 	users map[string]*userHub
+	// erasing has the users whose data go away now. The channel closes at
+	// the end. A request of such a user waits, and the other users continue.
+	erasing map[string]chan struct{}
 	// launch is set while the server runs.
 	launch func(*userHub)
 	ended  bool
@@ -116,6 +119,16 @@ func (s *Server) Hub(ctx context.Context, ownerID string) (*Hub, error) {
 // user returns the hub of a user, and starts it for a new user.
 func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 	s.mu.Lock()
+	for s.erasing[ownerID] != nil {
+		end := s.erasing[ownerID]
+		s.mu.Unlock()
+		select {
+		case <-end:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		s.mu.Lock()
+	}
 	defer s.mu.Unlock()
 	if u := s.users[ownerID]; u != nil {
 		return u, nil
@@ -298,29 +311,55 @@ func (s *Server) erase(ctx context.Context, ownerID string, all bool) error {
 	return nil
 }
 
-// eraseData returns the old hub of the user, which knows the logins.
-func (s *Server) eraseData(ctx context.Context, ownerID string, all bool) (*userHub, error) {
+// startErase takes the hub of a user out of the server. Until end, a request
+// of this user waits, and a second deletion is refused.
+func (s *Server) startErase(ctx context.Context, ownerID string) (old *userHub, end func(), err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	old := s.users[ownerID]
+	if s.erasing[ownerID] != nil {
+		return nil, nil, connect.NewError(connect.CodeAborted, errors.New("the data of this user go away now"))
+	}
+	old = s.users[ownerID]
 	if old == nil { // A new user has none, and also a user after a first try that failed.
-		var err error
 		if old, err = s.open(ctx, ownerID); err != nil {
-			return nil, found(err, "user")
+			return nil, nil, found(err, "user")
 		}
 	}
+	delete(s.users, ownerID)
+	done := make(chan struct{})
+	if s.erasing == nil {
+		s.erasing = map[string]chan struct{}{}
+	}
+	s.erasing[ownerID] = done
+	return old, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.erasing, ownerID)
+		close(done)
+	}, nil
+}
+
+// eraseData returns the old hub of the user, which knows the logins.
+func (s *Server) eraseData(ctx context.Context, ownerID string, all bool) (*userHub, error) {
+	old, end, err := s.startErase(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	// The stop of a hub can need 10 seconds, and the deletion of many messages
+	// is slow. The lock of the server is free during that time, because each
+	// request of each user takes it.
 	if old.stop != nil {
 		old.stop()
 		<-old.done
 	}
-	delete(s.users, ownerID)
 	h := &Hub{ownerID: ownerID}
 	queues := []string{h.queueName(river.QueueDefault)}
 	for _, n := range core.Networks {
 		queues = append(queues, h.queueName(sendQueue(n.ID)))
 	}
 	var ended [][]byte
-	err := pgx.BeginFunc(ctx, s.cfg.Pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.cfg.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM river_job WHERE queue = ANY ($1)", queues); err != nil {
 			return err
 		}
