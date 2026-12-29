@@ -41,6 +41,11 @@ SELECT i.id, i.network, i.address
 FROM team_member tm JOIN identity i ON i.id = tm.identity_id
 WHERE tm.owner_id = $1 AND tm.team_id = $2;
 
+-- name: ListMemberIdentities :many
+-- The members of one team with all that the hub knows of them.
+SELECT i.* FROM team_member tm JOIN identity i ON i.id = tm.identity_id
+WHERE tm.owner_id = $1 AND tm.team_id = $2;
+
 -- name: ListTeamLegs :many
 SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group
 FROM team_leg l JOIN conversation c ON c.id = l.conversation_id

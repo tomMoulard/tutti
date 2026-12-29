@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/hub"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
@@ -361,5 +363,104 @@ func TestActivityEventOnlyForANewLine(t *testing.T) {
 	receive(t, e, alice("hi"))
 	if got := client.take(); len(kinds(got, v1.ChangeKind_CHANGE_KIND_ACTIVITY)) != 1 {
 		t.Errorf("events of a direct message = %v", got)
+	}
+}
+
+func members(t *testing.T, e *Env, conversation string) string {
+	t.Helper()
+	rows, err := e.Pool.Query(t.Context(), `SELECT i.display_name FROM team_member tm JOIN identity i ON i.id = tm.identity_id
+		JOIN team_leg l ON l.team_id = tm.team_id JOIN conversation c ON c.id = l.conversation_id
+		WHERE c.external_id = $1 ORDER BY i.address`, conversation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(names, ",")
+}
+
+func groupPeople(n int) []connector.Contact {
+	out := make([]connector.Contact, n)
+	for i := range out {
+		out[i] = connector.Contact{Address: fmt.Sprintf("@member%02d", i), Name: fmt.Sprintf("Member %02d", i)}
+	}
+	return out
+}
+
+func TestGroupMembersAreWrittenOnlyWhenTheyChange(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	next := 0
+	message := func(group string, list []connector.Contact, sender *connector.Contact) connector.MessageReceived {
+		next++
+		return connector.MessageReceived{
+			Conversation: connector.Conversation{ID: group, Title: group, Members: list}, Sender: sender,
+			ExternalID: fmt.Sprint("m", next), Body: fmt.Sprint("message ", next), At: time.Now(),
+		}
+	}
+	ingest := func(m connector.MessageReceived) int {
+		return queries(t, func(ctx context.Context) error { return e.Hub.Ingest(ctx, "telegram", m) })
+	}
+	small, large := groupPeople(3), groupPeople(30)
+	ingest(message("group:small", small, &small[0]))
+	ingest(message("group:large", large, &large[0]))
+	// The second message of a group has the same list. Its cost does not grow with the group.
+	if few, many := ingest(message("group:small", small, &small[0])), ingest(message("group:large", large, &large[0])); few != many {
+		t.Errorf("%d queries for a message in a group of 3, and %d in a group of 30", few, many)
+	}
+	if got := members(t, e, "group:small"); got != "Member 00,Member 01,Member 02" {
+		t.Errorf("members = %s", got)
+	}
+
+	// A person who leaves and a person who joins change the team.
+	changed := []connector.Contact{small[0], small[2], {Address: "@new", Name: "New"}}
+	ingest(message("group:small", changed, &small[0]))
+	if got := members(t, e, "group:small"); got != "Member 00,Member 02,New" {
+		t.Errorf("members after a change = %s", got)
+	}
+	// A list without names is a list of addresses. A later list gives the names.
+	bare := []connector.Contact{{Address: "@x"}, {Address: "@y"}}
+	ingest(message("group:bare", bare, &bare[0]))
+	named := []connector.Contact{{Address: "@x", Name: "Xavier"}, {Address: "@y", Name: "Yara"}}
+	ingest(message("group:bare", named, &named[0]))
+	if got := members(t, e, "group:bare"); got != "Xavier,Yara" {
+		t.Errorf("members with their names = %s", got)
+	}
+
+	// A network that cannot describe the group gives no list. The team keeps its members.
+	ingest(message("group:small", nil, &small[0]))
+	if got := members(t, e, "group:small"); got != "Member 00,Member 02,New" {
+		t.Errorf("members after a message without a list = %s", got)
+	}
+	// A new group without a list has the author as its first member.
+	ingest(message("group:unknown", nil, &small[1]))
+	if got := members(t, e, "group:unknown"); got != "Member 01" {
+		t.Errorf("members of a group without a list = %s", got)
+	}
+}
+
+// A network gives the same message again, for example after a start.
+func TestRepeatedMessageStopsBeforeTheOtherWork(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	list := groupPeople(5)
+	m := connector.MessageReceived{
+		Conversation: connector.Conversation{ID: "group:again", Title: "Again", Members: list}, Sender: &list[0],
+		ExternalID: "one", Body: "hello", At: time.Now(),
+	}
+	ingest := func() int {
+		return queries(t, func(ctx context.Context) error { return e.Hub.Ingest(ctx, "telegram", m) })
+	}
+	first := ingest()
+	// The start of the transaction, one question, and its end.
+	if again := ingest(); again != 3 || first <= again {
+		t.Errorf("%d queries for the new message, and %d for the same message again", first, again)
+	}
+	m.Conversation.Members = list[:1] // The list of a repetition changes nothing.
+	ingest()
+	if n := count(t, e, "SELECT count(*) FROM message WHERE external_id = 'one'"); n != 1 || members(t, e, "group:again") != "Member 00,Member 01,Member 02,Member 03,Member 04" {
+		t.Errorf("%d messages, members = %s", n, members(t, e, "group:again"))
 	}
 }

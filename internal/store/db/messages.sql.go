@@ -863,6 +863,34 @@ func (q *Queries) IsFollowedThread(ctx context.Context, threadID string) (bool, 
 	return exists, err
 }
 
+const isKnownMessage = `-- name: IsKnownMessage :one
+SELECT EXISTS (
+    SELECT 1 FROM message m JOIN conversation c ON c.id = m.conversation_id
+    WHERE c.owner_id = $1 AND c.account_id = $2 AND c.external_id = $3
+      AND m.external_id = $4::text
+)
+`
+
+type IsKnownMessageParams struct {
+	OwnerID                string
+	AccountID              string
+	ConversationExternalID string
+	ExternalID             string
+}
+
+// True when the hub has this message of a network already.
+func (q *Queries) IsKnownMessage(ctx context.Context, arg IsKnownMessageParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isKnownMessage,
+		arg.OwnerID,
+		arg.AccountID,
+		arg.ConversationExternalID,
+		arg.ExternalID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const isOwnDelivery = `-- name: IsOwnDelivery :one
 SELECT EXISTS (
     SELECT 1 FROM delivery

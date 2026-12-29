@@ -16,6 +16,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $
 ON CONFLICT DO NOTHING
 RETURNING id;
 
+-- name: IsKnownMessage :one
+-- True when the hub has this message of a network already.
+SELECT EXISTS (
+    SELECT 1 FROM message m JOIN conversation c ON c.id = m.conversation_id
+    WHERE c.owner_id = @owner_id AND c.account_id = @account_id AND c.external_id = @conversation_external_id
+      AND m.external_id = @external_id::text
+);
+
 -- name: FindMessageByClientID :one
 SELECT id FROM message WHERE owner_id = $1 AND client_id = $2;
 

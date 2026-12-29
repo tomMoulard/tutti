@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -98,6 +99,14 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 	var isNew, noted bool
 	var news *news
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		// A network gives a message again, for example each email of the last
+		// month at each start. It stops here, before the work of a new message.
+		known, err := q.IsKnownMessage(ctx, db.IsKnownMessageParams{
+			OwnerID: h.ownerID, AccountID: x.accountID, ConversationExternalID: e.Conversation.ID, ExternalID: e.ExternalID,
+		})
+		if err != nil || known {
+			return err
+		}
 		conv, peer, err := h.findConversation(ctx, q, x, e.Conversation)
 		if err != nil {
 			return err
@@ -368,7 +377,13 @@ func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation,
 	if err != nil {
 		return nil, "", err
 	}
-	return &team, e.Body, h.syncMembers(ctx, q, team, e.Conversation.Members)
+	members := e.Conversation.Members
+	if len(members) == 0 && e.Sender != nil {
+		// The network could not describe the group. Its first known member
+		// is the person who wrote.
+		members = []connector.Contact{*e.Sender}
+	}
+	return &team, e.Body, h.syncMembers(ctx, q, team, members)
 }
 
 // syncMembers makes the members of a native team equal to the group.
@@ -380,19 +395,75 @@ func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, memb
 	if err != nil {
 		return err
 	}
+	// Some networks send the list with each message. The hub reads the
+	// stored members one time, and writes only what is different.
+	network := legs[0].Network
+	current, err := q.ListMemberIdentities(ctx, db.ListMemberIdentitiesParams{OwnerID: h.ownerID, TeamID: team.ID})
+	if err != nil {
+		return err
+	}
+	stored := make(map[string]db.Identity, len(current))
+	for _, i := range current {
+		if i.Network == network {
+			stored[i.Address] = i
+		}
+	}
 	keep := make([]string, 0, len(members))
 	for _, m := range members {
-		identity, err := h.findIdentity(ctx, q, legs[0].Network, m)
-		if err != nil {
-			return err
+		identity, isMember := stored[m.Address]
+		if phone, email := contactDetails(network, m); !isMember || newName(identity, m) != "" || missesDetails(identity, phone, email) {
+			found, err := h.findIdentity(ctx, q, network, m)
+			if err != nil {
+				return err
+			}
+			identity = *found
 		}
 		keep = append(keep, identity.ID)
+		if isMember {
+			continue
+		}
 		err = q.AddTeamMember(ctx, db.AddTeamMemberParams{OwnerID: h.ownerID, TeamID: team.ID, IdentityID: identity.ID})
 		if err != nil {
 			return err
 		}
 	}
+	if !slices.ContainsFunc(current, func(i db.Identity) bool { return !slices.Contains(keep, i.ID) }) {
+		return nil // Nobody left.
+	}
 	return q.RemoveOtherTeamMembers(ctx, db.RemoveOtherTeamMembersParams{OwnerID: h.ownerID, TeamID: team.ID, KeepIdentityIds: keep})
+}
+
+// contactDetails returns the phone and the email of a contact. On some
+// networks the address is one of them.
+func contactDetails(network string, c connector.Contact) (phone, email string) {
+	phone, email = core.NormalizePhone(c.Phone), core.NormalizeEmail(c.Email)
+	switch network {
+	case "sms", "whatsapp":
+		if phone == "" {
+			phone = core.NormalizePhone(c.Address)
+		}
+	case "email", "teams":
+		if email == "" {
+			email = core.NormalizeEmail(c.Address)
+		}
+	}
+	return phone, email
+}
+
+// newName returns the name that a contact gives to an identity that has only
+// a number or an address as its name. It is empty when the name stays.
+func newName(identity db.Identity, c connector.Contact) string {
+	old := identity.DisplayName
+	if name := strings.TrimSpace(c.Name); name != "" && name != old && !core.IsNumber(name) && (core.IsNumber(old) || old == identity.Address) {
+		return name
+	}
+	return ""
+}
+
+// missesDetails tells that a contact has a phone or an email that the identity
+// does not have yet.
+func missesDetails(identity db.Identity, phone, email string) bool {
+	return (phone != "" && identity.Phone == "") || (email != "" && identity.Email == "")
 }
 
 // findConversation returns the stored conversation, and the other person when
@@ -417,27 +488,16 @@ func (h *Hub) findConversation(ctx context.Context, q *db.Queries, x *link, c co
 // findIdentity returns the identity of a contact. A new contact is a new
 // person: only the user can merge persons.
 func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c connector.Contact) (*db.Identity, error) {
-	phone, email := core.NormalizePhone(c.Phone), core.NormalizeEmail(c.Email)
-	switch network {
-	case "sms", "whatsapp":
-		if phone == "" {
-			phone = core.NormalizePhone(c.Address)
-		}
-	case "email", "teams":
-		if email == "" {
-			email = core.NormalizeEmail(c.Address)
-		}
-	}
+	phone, email := contactDetails(network, c)
 	identity, err := q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: c.Address})
 	if err == nil {
-		old := identity.DisplayName
-		if name := strings.TrimSpace(c.Name); name != "" && name != old && !core.IsNumber(name) && (core.IsNumber(old) || old == identity.Address) {
-			if err := q.NameIdentity(ctx, db.NameIdentityParams{Name: name, OwnerID: h.ownerID, ID: identity.ID, Old: old}); err != nil {
+		if name := newName(identity, c); name != "" {
+			if err := q.NameIdentity(ctx, db.NameIdentityParams{Name: name, OwnerID: h.ownerID, ID: identity.ID, Old: identity.DisplayName}); err != nil {
 				return nil, err
 			}
 			identity.DisplayName = name
 		}
-		if (phone != "" && identity.Phone == "") || (email != "" && identity.Email == "") {
+		if missesDetails(identity, phone, email) {
 			err = q.FillIdentityContact(ctx, db.FillIdentityContactParams{Phone: phone, Email: email, OwnerID: h.ownerID, ID: identity.ID})
 		}
 		return &identity, err

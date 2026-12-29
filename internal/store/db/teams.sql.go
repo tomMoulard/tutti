@@ -86,6 +86,46 @@ func (q *Queries) GetTeam(ctx context.Context, arg GetTeamParams) (Team, error) 
 	return i, err
 }
 
+const listMemberIdentities = `-- name: ListMemberIdentities :many
+SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email FROM team_member tm JOIN identity i ON i.id = tm.identity_id
+WHERE tm.owner_id = $1 AND tm.team_id = $2
+`
+
+type ListMemberIdentitiesParams struct {
+	OwnerID string
+	TeamID  string
+}
+
+// The members of one team with all that the hub knows of them.
+func (q *Queries) ListMemberIdentities(ctx context.Context, arg ListMemberIdentitiesParams) ([]Identity, error) {
+	rows, err := q.db.Query(ctx, listMemberIdentities, arg.OwnerID, arg.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Identity{}
+	for rows.Next() {
+		var i Identity
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.PersonID,
+			&i.Network,
+			&i.Address,
+			&i.DisplayName,
+			&i.Phone,
+			&i.Email,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeamIdentities = `-- name: ListTeamIdentities :many
 SELECT i.id, i.network, i.address
 FROM team_member tm JOIN identity i ON i.id = tm.identity_id

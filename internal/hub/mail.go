@@ -39,15 +39,13 @@ func (h *Hub) findMailTeam(ctx context.Context, q *db.Queries, x *link, conv db.
 	if err != nil || core.Mode(team.Mode) != core.Native {
 		return nil, err
 	}
-	rows, err := q.ListTeamMembers(ctx, h.ownerID)
+	rows, err := q.ListTeamIdentities(ctx, db.ListTeamIdentitiesParams{OwnerID: h.ownerID, TeamID: team.ID})
 	if err != nil {
 		return nil, err
 	}
 	var before, now []string
 	for _, m := range rows {
-		if m.TeamID == team.ID {
-			before = append(before, m.Address)
-		}
+		before = append(before, m.Address)
 	}
 	for _, m := range e.Conversation.Members {
 		now = append(now, m.Address)

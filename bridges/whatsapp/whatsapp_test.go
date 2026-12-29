@@ -342,7 +342,9 @@ func TestMessages(t *testing.T) {
 		t.Error("a change of the group has no effect")
 	}
 	other := one[connector.MessageReceived](t, w.translate(ctx, message(types.NewJID("9", types.GroupServer), alice, "C", text("x"))))
-	if other.Conversation.Title != "WhatsApp group" || len(other.Conversation.Members) != 0 {
+	// A group that WhatsApp cannot describe has no member list. A list with only
+	// the author makes the hub remove all the other members of a known group.
+	if other.Conversation.Title != "WhatsApp group" || len(other.Conversation.Members) != 0 || other.Sender == nil {
 		t.Errorf("an unknown group = %+v", other)
 	}
 	if e := one[connector.MessageReceived](t, w.translate(ctx, message(alice, me, "D", text("from the phone")))); e.Sender != nil || e.Conversation.Peer.Name != "Alice" {

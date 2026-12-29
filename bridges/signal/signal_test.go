@@ -309,7 +309,9 @@ func TestMessages(t *testing.T) {
 		t.Errorf("group = %+v", in)
 	}
 	in = one[connector.MessageReceived](t, s.line(t, from(alice, `{"timestamp":1004,"message":"yes","quote":{"id":9,"authorUuid":"`+me+`"},"groupInfo":{"groupId":"other"}}`)))
-	if in.Conversation.Title != "Signal group" || len(in.Conversation.Members) != 0 || !in.Mentioned {
+	// A group that Signal cannot describe has no member list. A list with only
+	// the author makes the hub remove all the other members of a known group.
+	if in.Conversation.Title != "Signal group" || len(in.Conversation.Members) != 0 || in.Sender == nil || !in.Mentioned {
 		t.Errorf("an unknown group = %+v", in)
 	}
 	// The message has the name of a group that Signal does not describe.
