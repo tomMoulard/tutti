@@ -1,0 +1,86 @@
+# A version of Tutti: the programs, the image of the server on ghcr.io, and the
+# apps as files of the release. The job "release" of .github/workflows/check.yml
+# runs it for each commit of "main" that passes the tests.
+# To try it on a computer: goreleaser release --snapshot --clean
+version: 2
+project_name: tutti
+
+before:
+  hooks:
+    # The page of the image. scripts/stamp-version.sh writes the version in it.
+    - pnpm install --frozen-lockfile
+    - pnpm --filter @tutti/client build
+    # The files of deploy/, for deploy/update.sh on a server.
+    - mkdir -p out
+    - tar -czf out/tutti-deploy.tar.gz -C deploy .
+
+builds:
+  - &program
+    id: hub
+    main: ./cmd/hub
+    binary: hub
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64]
+    flags: [-trimpath]
+    ldflags: [-s]
+  - <<: *program
+    id: tutti
+    main: ./cmd/tutti
+    binary: tutti
+  # The bridges are a separate module, because of their license.
+  - &bridge
+    <<: *program
+    id: whatsapp
+    dir: bridges
+    main: ./whatsapp
+    binary: whatsapp
+  - <<: *bridge
+    id: sms
+    main: ./sms
+    binary: sms
+  - <<: *bridge
+    id: linkedin
+    main: ./linkedin
+    binary: linkedin
+  - <<: *bridge
+    id: instagram
+    main: ./instagram
+    binary: instagram
+  - <<: *bridge
+    id: signal
+    main: ./signal
+    binary: signal
+
+archives:
+  - formats: [tar.gz]
+    name_template: 'tutti-programs-{{ .Os }}-{{ .Arch }}'
+
+checksum:
+  name_template: SHA256SUMS
+
+dockers_v2:
+  - images: ['ghcr.io/{{ tolower .Env.GITHUB_REPOSITORY }}']
+    tags: ['{{ .Version }}', latest]
+    dockerfile: deploy/Dockerfile.release
+    platforms: [linux/amd64]
+    sbom: false
+    extra_files:
+      - apps/client/dist
+      - scripts/get-whisper.sh
+      - scripts/get-signal-cli.sh
+    labels:
+      org.opencontainers.image.source: 'https://github.com/{{ .Env.GITHUB_REPOSITORY }}'
+      org.opencontainers.image.version: '{{ .Version }}'
+      org.opencontainers.image.revision: '{{ .FullCommit }}'
+
+release:
+  name_template: 'Tutti {{ .Version }}'
+  # The Android app and the Mac app, which other jobs of the CI build.
+  extra_files:
+    - glob: ./out/*
+
+changelog:
+  use: github
+  filters:
+    exclude: ['^test:', '^docs:']

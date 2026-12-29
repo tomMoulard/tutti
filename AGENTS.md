@@ -18,6 +18,7 @@ Tutti puts all your messages and calls in one app. The person is the main object
 | `make e2e` | Builds, then runs the browser tests only. |
 | `./scripts/check-coverage.sh -v` | After `make check`: shows the Go lines that no test runs. For the client, open `coverage/client/index.html`. |
 | `./bin/tutti help` | Lists all the API methods, and how to get a session. The command prints JSON. |
+| `goreleaser release --snapshot --clean` | Builds a version as the CI does, without a publication. `.goreleaser.yaml` describes it. The job `release` of the CI publishes one for each commit of `main` that passes the tests, and `deploy/update.sh` installs it on a server. |
 | `scripts/deploy.sh` | Sends the last commit to the server of the user, and starts it there. `deploy/README.md` explains it. Run it only when the user asks for it. |
 | `./bin/hub -forget-first-password` | For a lost password: the next visitor creates the first account again and gets its data. Needs the same database variable as the hub. |
 

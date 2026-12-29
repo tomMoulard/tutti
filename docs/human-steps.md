@@ -17,6 +17,8 @@ An agent cannot do these steps. The simulated networks need no step.
 | 3 | Create an account at a telephony provider and buy a number. |
 | 4 | Join the Apple Developer Program and create the signing certificates. |
 | 4 | Create a Firebase project for the notifications of the Android app while it is closed. Chrome on the phone gets them without this step. |
+| 4 | The versions of GitHub: the secret `ANDROID_KEYSTORE` of the repository holds the key of the Android app, as base64. Without it, a version has no Android app. A lost key means that each phone removes Tutti and installs it again. To make a new one: `keytool -genkeypair -keystore key -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Tutti`, then `base64 < key \| gh secret set ANDROID_KEYSTORE`. |
+| 4 | The image of the server: after the first version, open the package `tutti` in "Packages" of the GitHub account and make it public. Without this step, the server needs `docker login ghcr.io`. |
 | 5 | Slack: create the Slack app with the button in the settings, then copy its two tokens. |
 | 5 | Teams: register an app in Microsoft Entra, then copy its ID. This works only with an account of a company or a school. |
 | 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |

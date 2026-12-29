@@ -14,3 +14,5 @@ e2e/playwright-report/
 !/AGENTS.md
 !/CLAUDE.md
 /coverage/
+/out/
+/dist/

@@ -40,7 +40,7 @@ jobs:
 
   tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -69,3 +69,105 @@ jobs:
             coverage/client/
           retention-days: 7
           if-no-files-found: ignore
+
+  # A commit of "main" that passes the two jobs above becomes a version. The
+  # jobs "android" and "mac" build the apps. Then GoReleaser (.goreleaser.yaml)
+  # builds the programs, sends the image of the server to ghcr.io, and makes the
+  # release with the apps and the files of deploy/. A server gets the version
+  # with deploy/update.sh.
+  android:
+    if: github.ref == 'refs/heads/main'
+    needs: [static, tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # The key of the first Android app, as base64. Android refuses an update
+      # with a different key. docs/human-steps.md tells how to add it.
+      ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The number of a version is the number of commits.
+          fetch-depth: 0
+      - name: Build the Android app
+        run: |
+          if [ -z "$ANDROID_KEYSTORE" ]; then
+            echo "::warning::The secret ANDROID_KEYSTORE is missing, so this version has no Android app."
+            exit 0
+          fi
+          mkdir -p "$HOME/.android" bin
+          printf %s "$ANDROID_KEYSTORE" | base64 -d > "$HOME/.android/debug.keystore"
+          make android
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: bin/Tutti.apk
+          retention-days: 1
+          if-no-files-found: ignore
+
+  mac:
+    if: github.ref == 'refs/heads/main'
+    needs: [static, tests]
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: make mac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: bin/Tutti-mac.zip
+          retention-days: 1
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [android, mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # The tag and the release.
+      packages: write # The image on ghcr.io.
+    # One version at a time, in the order of the commits.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: bridges/go.mod
+          cache-dependency-path: |
+            go.sum
+            bridges/go.sum
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      # The apps of the two jobs before. GoReleaser adds each file of out/ to
+      # the release.
+      - uses: actions/download-artifact@v7
+        with:
+          path: out
+          merge-multiple: true
+      - name: Name the version and log in to ghcr.io
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tag=v0.1.$(git rev-list --count HEAD)
+          # A second try of this job finds its tag.
+          git tag --force "$tag"
+          git push origin "refs/tags/$tag"
+          printf %s "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name goreleaser --use
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Tests deploy/update.sh with programs that take the place of curl and docker.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+mkdir -p "$root/bin" "$root/files"
+
+# What GitHub has: the files of a version, and the name of the newest one.
+publish() {
+  rm -rf "$root/files" && mkdir -p "$root/files/deploy"
+  cp deploy/update.sh "$root/files/deploy/"
+  printf '#!/bin/sh\nmkdir -p android mac\necho "setup of %s" >> calls\n' "$1" > "$root/files/deploy/setup.sh"
+  chmod +x "$root/files/deploy/setup.sh"
+  tar -czf "$root/files/tutti-deploy.tar.gz" -C "$root/files/deploy" .
+  echo "apk $1" > "$root/files/Tutti.apk"
+  echo "{\"url\": \"x\", \"tag_name\": \"v$1\", \"name\": \"v$1\"}" > "$root/files/latest"
+}
+
+cat > "$root/bin/curl" << 'END'
+#!/bin/sh
+# The last argument is the address, and -o names the file to write.
+out=/dev/stdout
+while [ $# -gt 1 ]; do
+  if [ "$1" = -o ]; then out=$2; shift; fi
+  shift
+done
+echo "curl $1" >> "$ROOT/server/calls"
+cat "$ROOT/files/$(basename "$1")" > "$out" 2> /dev/null || { rm -f "$out"; exit 22; }
+END
+cat > "$root/bin/docker" << 'END'
+#!/bin/sh
+echo "docker $*" >> "$ROOT/server/calls"
+case "$*" in
+  "image ls"*) cat "$ROOT/images" ;;
+  "compose ps -q tutti-backup") echo backup ;;
+esac
+END
+printf '#!/bin/sh\n' > "$root/bin/flock"
+chmod +x "$root/bin"/*
+
+fail() {
+  echo "test-update: $1" >&2
+  cat "$root/server/calls" >&2
+  exit 1
+}
+run() { (cd "$root/server" && ROOT=$root PATH=$root/bin:$PATH ./update.sh); }
+start() {
+  rm -rf "$root/server" && mkdir -p "$root/server/android"
+  cp deploy/update.sh "$root/server/"
+  printf 'SITE=example.com\nTUTTI_VERSION=%s\nTUTTI_SECRET=stays\n' "$1" > "$root/server/.env"
+  echo "old apk" > "$root/server/android/Tutti.apk"
+  : > "$root/server/calls"
+  printf '0.1.7\n%s\n' "$1" > "$root/images"
+}
+
+# A newer version: backup first, then the files, then the start.
+publish 0.1.12
+start 0.1.9-abc1234
+run > /dev/null
+grep -q '^TUTTI_VERSION=0.1.12$' "$root/server/.env" || fail "the version is not in .env"
+grep -q '^TUTTI_SECRET=stays$' "$root/server/.env" || fail ".env lost a line"
+[ "$(cat "$root/server/android/Tutti.apk")" = "apk 0.1.12" ] || fail "the Android app is old"
+[ ! -e "$root/server/mac/Tutti.zip" ] || fail "a Mac app came from nothing"
+grep -q 'docker pull --quiet ghcr.io/tommoulard/tutti:0.1.12$' "$root/server/calls" || fail "the image has a wrong name"
+grep -q 'docker tag ghcr.io/tommoulard/tutti:0.1.12 tutti:0.1.12$' "$root/server/calls" || fail "the image has no short name"
+order=$(grep -e 'docker pull' -e 'backup.sh now' -e 'setup of' -e 'compose up -d' "$root/server/calls" | cut -c1-12 | tr '\n' ',')
+[ "$order" = "docker pull ,docker compo,setup of 0.1,docker compo," ] || fail "wrong order: $order"
+grep -q 'docker image rm tutti:0.1.7' "$root/server/calls" || fail "the old image stays"
+! grep -q 'docker image rm tutti:0.1.9-abc1234' "$root/server/calls" || fail "the version before is gone"
+[ -z "$(find "$root/server" -name 'update.*' -type d)" ] || fail "the temporary folder stays"
+
+# The same version, and an older one: nothing happens.
+for version in 0.1.12 0.1.30-def5678; do
+  start $version
+  run
+  ! grep -q docker "$root/server/calls" || fail "version $version changed"
+done
+
+# A broken file: the old version continues.
+start 0.1.9
+echo "broken" > "$root/files/tutti-deploy.tar.gz"
+! run > /dev/null 2>&1 || fail "a broken file passed"
+grep -q '^TUTTI_VERSION=0.1.9$' "$root/server/.env" || fail "a broken file changed the version"
+! grep -q docker "$root/server/calls" || fail "a broken file reached docker"
+
+# No answer of GitHub.
+start 0.1.9
+rm "$root/files/latest"
+! run > /dev/null 2>&1 || fail "no answer passed"
+echo "test-update: ok"

@@ -22,7 +22,7 @@ check-tests: node_modules
 	$(MAKE) e2e-only
 	./scripts/check-coverage.sh
 
-static: lint-go lint-bridges lint-ts lint-proto type-client type-e2e
+static: lint-go lint-bridges lint-ts lint-proto type-client type-e2e test-update
 programs: test test-bridges web bin bridges web-cover bin-cover contacts-app android
 
 node_modules:
@@ -44,6 +44,8 @@ lint-go:
 	$(call tool,lint) golangci-lint run --allow-parallel-runners ./...
 lint-bridges:
 	cd bridges && go tool -modfile=../tools/lint/go.mod golangci-lint run --allow-parallel-runners ./...
+test-update:
+	./scripts/test-update.sh
 lint-ts:
 	pnpm exec biome ci .
 lint-proto:

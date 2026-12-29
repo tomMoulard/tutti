@@ -30,6 +30,18 @@ This folder is its own Compose project, so `docker compose` in this folder never
 
 ## A new version
 
+GitHub builds a version from each commit of `main` that passes the tests. The image of the server goes to `ghcr.io`, and the Android app, the Mac app, and these files go in the release. On the server, in this folder:
+
+```sh
+./update.sh
+```
+
+The script looks for the newest version. If it is newer than the one that runs, it makes a backup, gets the image and the apps, and starts the new version. An older version never replaces a newer one. `TUTTI_REPO` in `.env` names a different repository. The page "Version" of the settings shows the version that runs.
+
+GitHub signs the Android app with its own key (`docs/human-steps.md`), and Android refuses an update with a different key. Thus do not mix the apps of the two ways.
+
+### Without GitHub
+
 On your computer, in the repository of Tutti, with all the changes committed:
 
 ```sh

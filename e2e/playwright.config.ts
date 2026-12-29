@@ -7,7 +7,8 @@ export default defineConfig({
   fullyParallel: true,
   // Each test starts its own hub and database. See hub.ts.
   // A runner of GitHub has 2 cores.
-  workers: process.env.CI ? 2 : 4,
+  // A machine of GitHub has 4 processors for a public repository.
+  workers: process.env.CI ? 3 : 4,
   timeout: 30_000,
   forbidOnly: !!process.env.CI,
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
