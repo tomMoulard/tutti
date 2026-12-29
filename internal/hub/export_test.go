@@ -100,5 +100,5 @@ func (h *Hub) InTx(ctx context.Context, fn func(tx pgx.Tx, q *db.Queries) error)
 func (h *Hub) KeptCalendars() int {
 	h.calendars.mu.Lock()
 	defer h.calendars.mu.Unlock()
-	return len(h.calendars.data)
+	return len(h.calendars.data) + len(h.calendars.slow)
 }

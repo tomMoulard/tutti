@@ -32,6 +32,16 @@ const (
 type calendars struct {
 	mu   sync.Mutex
 	data map[string]calendarData
+	// slow holds the calendars that did not answer in the time of a caller.
+	slow map[string]slowCalendar
+}
+
+// slowCalendar is a read that ended at the time limit of its caller. It tells
+// that the caller had too little time, not that the calendar is broken.
+type slowCalendar struct {
+	err    error
+	waited time.Duration
+	at     time.Time
 }
 
 type calendarData struct {
@@ -59,24 +69,57 @@ func (c *calendars) set(id string, d calendarData) {
 		c.data = map[string]calendarData{}
 	}
 	c.data[id] = d
+	delete(c.slow, id)
+}
+
+// tooSlow returns the kept error for a caller that has no more time than the
+// caller that failed. A caller with no limit, or with twice the time, tries.
+func (c *calendars) tooSlow(ctx context.Context, id string) (calendarData, bool) {
+	limit, limited := ctx.Deadline()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, ok := c.slow[id]
+	if !ok || !limited || time.Since(s.at) >= calendarRetry || time.Until(limit) >= 2*s.waited {
+		return calendarData{}, false
+	}
+	return calendarData{err: s.err, at: s.at}, true
+}
+
+func (c *calendars) setSlow(id string, s slowCalendar) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.slow == nil {
+		c.slow = map[string]slowCalendar{}
+	}
+	c.slow[id] = s
 }
 
 func (c *calendars) forget(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.data, id)
+	delete(c.slow, id)
 }
 
 func (h *Hub) loadCalendar(ctx context.Context, row db.Calendar, loc *time.Location) calendarData {
 	if d, ok := h.calendars.get(row.ID); ok {
 		return d
 	}
-	d := h.readCalendar(ctx, row, loc)
-	// A client that left says nothing about the calendar. A server that is too
-	// slow is an error to keep, or each new message waits for it again.
-	if !errors.Is(ctx.Err(), context.Canceled) {
-		h.calendars.set(row.ID, d)
+	if d, ok := h.calendars.tooSlow(ctx, row.ID); ok {
+		return d
 	}
+	start := time.Now()
+	d := h.readCalendar(ctx, row, loc)
+	switch {
+	case d.err == nil || ctx.Err() == nil:
+		h.calendars.set(row.ID, d)
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		// The limit of this caller was too short. Only a caller with as little
+		// time gets this error, or each new message waits for the server again.
+		// The events of a good read stay, and a caller with more time tries.
+		h.calendars.setSlow(row.ID, slowCalendar{err: d.err, waited: time.Since(start), at: d.at})
+	}
+	// A client that left says nothing about the calendar.
 	return d
 }
 

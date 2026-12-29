@@ -286,45 +286,107 @@ func TestCalendar(t *testing.T) {
 	})
 }
 
-// A calendar server that is too slow is an error that the hub keeps, so the
-// next message does not wait for it again. A caller that left tells nothing.
-func TestSlowCalendarIsKept(t *testing.T) {
-	t.Parallel()
-	var hits, slow atomic.Int32
+// calendarServer answers each request after the next wait of the list. A
+// negative wait never answers. After the list, it answers immediately.
+func calendarServer(t *testing.T, waits ...time.Duration) (string, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		if slow.Load() == 1 {
-			<-r.Context().Done()
-			return
+		if n := int(hits.Add(1)) - 1; n < len(waits) {
+			wait := r.Context().Done()
+			if waits[n] >= 0 {
+				timer := time.NewTimer(waits[n])
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+				case <-wait:
+					return
+				}
+			} else {
+				<-wait
+				return
+			}
 		}
 		_, _ = w.Write([]byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\nEND:VCALENDAR\r\n"))
 	}))
 	t.Cleanup(server.Close)
+	return server.URL + "/a.ics", &hits
+}
+
+// A calendar server that is too slow for a caller is an error that the hub
+// keeps for the callers with as little time, so the next message does not wait
+// for it again. A caller that left tells nothing. A caller with more time
+// tries, and its events are then for all.
+func TestSlowCalendarIsKept(t *testing.T) {
+	t.Parallel()
+	// The add, then three requests without an answer, then a good server.
+	address, hits := calendarServer(t, 0, -1, -1, -1)
 	e, ctx := Start(t), t.Context()
-	Must(e.AddCalendar(ctx, &v1.AddCalendarRequest{Url: server.URL + "/a.ics"}))(t)
+	Must(e.AddCalendar(ctx, &v1.AddCalendarRequest{Url: address}))(t)
 	Must(e.ListCalendars(ctx, &v1.ListCalendarsRequest{}))(t)
 	if got := hits.Load(); got != 1 {
 		t.Fatalf("%d requests for a new calendar", got)
 	}
-	slow.Store(1)
 	e.Restart() // The memory is empty again.
 	list := func(ctx context.Context) string {
 		t.Helper()
 		return Must(e.Hub.ListCalendars(ctx, &v1.ListCalendarsRequest{}))(t).Calendars[0].Error
 	}
+	short := func() string {
+		t.Helper()
+		limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		defer cancel()
+		return list(limited)
+	}
 
 	left, leave := context.WithCancel(ctx)
 	time.AfterFunc(100*time.Millisecond, leave)
 	list(left)
-	short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
-	defer cancel()
-	if got := list(short); got == "" || hits.Load() != 3 {
+	if got := short(); got == "" || hits.Load() != 3 {
 		t.Fatalf("a slow server = %q after %d requests", got, hits.Load())
 	}
-	long, cancel := context.WithTimeout(ctx, 3*time.Second)
+	if got := short(); got == "" || hits.Load() != 3 {
+		t.Errorf("the next call with the same limit = %q after %d requests", got, hits.Load())
+	}
+	// The short limit says nothing to a caller that can wait.
+	longer, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
 	defer cancel()
-	if got := list(long); got == "" || hits.Load() != 3 {
-		t.Errorf("the next call = %q after %d requests", got, hits.Load())
+	if got := list(longer); got == "" || hits.Load() != 4 {
+		t.Errorf("a call with twice the time = %q after %d requests", got, hits.Load())
+	}
+	if got := list(ctx); got != "" || hits.Load() != 5 {
+		t.Errorf("a call without a limit = %q after %d requests", got, hits.Load())
+	}
+	if got := short(); got != "" || hits.Load() != 5 {
+		t.Errorf("a short call after a good read = %q after %d requests", got, hits.Load())
+	}
+}
+
+// A read that ends at its time limit does not replace the events that a
+// different caller loaded in the same moment.
+func TestSlowCalendarKeepsGoodEvents(t *testing.T) {
+	t.Parallel()
+	// The add, then one late answer, then one request without an answer.
+	address, hits := calendarServer(t, 0, 400*time.Millisecond, -1)
+	e, ctx := Start(t), t.Context()
+	Must(e.AddCalendar(ctx, &v1.AddCalendarRequest{Url: address}))(t)
+	e.Restart()
+	list := func(ctx context.Context) string {
+		return Must(e.Hub.ListCalendars(ctx, &v1.ListCalendarsRequest{}))(t).Calendars[0].Error
+	}
+	patient := make(chan string, 1)
+	go func() { patient <- list(ctx) }()
+	e.Eventually("the first read", func() bool { return hits.Load() == 2 })
+	limited, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if got := list(limited); got == "" {
+		t.Error("a server without an answer gave no error")
+	}
+	if got := <-patient; got != "" {
+		t.Fatalf("the patient read = %q", got)
+	}
+	if got := list(ctx); got != "" || hits.Load() != 3 {
+		t.Errorf("after the two reads = %q after %d requests", got, hits.Load())
 	}
 }
 
