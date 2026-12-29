@@ -12,7 +12,7 @@ import {
 import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
-import { boldCode, CodeButton, DeleteSheet, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
+import { CodeButton, DeleteSheet, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { Attachments, aboutMessage } from "./files";
@@ -89,7 +89,9 @@ export type Common = {
   /** The text goes in the message field. */
   onReply?: (m: Message, text?: string) => void;
   /** Sends an emoji as a reply, where the network has no reactions. */
-  onEmoji?: (m: Message, emoji: string) => Promise<unknown>;
+  onEmoji?: (m: Message, emoji: string, clientId: string) => Promise<unknown>;
+  /** Where this emoji goes: all the networks, and the number of people of a relay team. */
+  emojiTo?: (m: Message) => { networks: string[]; people?: number };
   /** True when an answer opens a thread. */
   threads?: (m: Message) => boolean;
   onUnread?: (m: Message) => void;
@@ -508,7 +510,9 @@ export function Bubble(
   const details = m.deleted ? [at] : all;
   const canReact = !m.deleted && !m.held && props.canReact?.(m);
   // An email with one emoji helps nobody, and a private answer stays private.
-  const canEmoji = props.onEmoji && onReply && m.network !== "email" && !props.mail && !m.onlyPersonId;
+  const emojiTo = props.emojiTo?.(m) ?? { networks: [] };
+  const canEmoji =
+    onReply && emojiTo.networks.length > 0 && !emojiTo.networks.includes("email") && !m.onlyPersonId;
   const canPick = canReact || (!m.deleted && !m.held && canEmoji);
   const react = (emoji: string) => {
     setSheet(false);
@@ -709,7 +713,9 @@ export function Bubble(
                       )}
                     </T>
                   ) : (
-                    text !== "" && <Markdown body={boldCode(m, text)} color={color} mentions={m.mentions} />
+                    text !== "" && (
+                      <Markdown body={text} color={color} mentions={m.mentions} code={m.loginCode?.text} />
+                    )
                   )}
                 </View>
               </Pressable>
@@ -972,8 +978,9 @@ export function Bubble(
         {emoji !== "" && props.onEmoji && (
           <EmojiSheet
             emoji={emoji}
-            network={props.networks.find((n) => n.id === (m.network || m.deliveries[0]?.network))}
-            onSend={() => props.onEmoji?.(m, emoji) ?? Promise.resolve()}
+            networks={props.networks.filter((n) => emojiTo.networks.includes(n.id))}
+            people={emojiTo.people}
+            onSend={(clientId) => props.onEmoji?.(m, emoji, clientId) ?? Promise.resolve()}
             onClose={() => setEmoji("")}
           />
         )}

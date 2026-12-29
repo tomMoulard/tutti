@@ -105,6 +105,16 @@ test("a tap names a member, and each network gets its own form", async ({ page, 
   expect((await last(hub, "sms")).mentions).toBeUndefined();
 });
 
+test("a name after a login code stays complete", async ({ page, hub }) => {
+  const mentions = [{ address: "+33611111111", start: 34, length: 5 }];
+  await say(hub, await group(hub), "The login code is 482913. Thanks, @1111 can use it", mentions);
+  await open(page, "Bouldering");
+  const text = messages(page).getByRole("article").filter({ hasText: "The login code" });
+  await expect(text).toContainText("The login code is 482913. Thanks, @Zoé Martin can use it");
+  await expect(text.getByText("@Zoé Martin", { exact: true })).toBeVisible();
+  await expect(text.getByText("482913", { exact: true })).toBeVisible();
+});
+
 test("two members with one name, and a reply in a thread", async ({ page, hub }) => {
   const { groupId } = await hub.call("CreateGroup", {
     network: "slack",

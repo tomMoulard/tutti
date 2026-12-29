@@ -3,8 +3,10 @@ import * as Clipboard from "expo-clipboard";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
+import { newClientId } from "./drafts";
 import { ChangeKind, type FoundMessage, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Close, Copy } from "./icons";
+import { names } from "./mail";
 import { day, time } from "./time";
 import { Button, Card, ErrorText, Field, IconButton, ListRow, Row, Sheet, T } from "./ui";
 
@@ -75,25 +77,33 @@ export function DeleteSheet(props: { message: Message; onClose: () => void }) {
 /** A reaction is a real message on a network that has no reactions, so this asks first. */
 export function EmojiSheet(props: {
   emoji: string;
-  network?: Network;
-  onSend: () => Promise<unknown>;
+  /** All the networks that the message leaves on. */
+  networks: Network[];
+  /** The number of people of a relay team. */
+  people?: number;
+  onSend: (clientId: string) => Promise<unknown>;
   onClose: () => void;
 }) {
   const { run, error, busy } = useAction();
-  const by = props.network?.label ?? "this network";
+  // After a lost answer, a second click must not send a second message.
+  const [clientId] = useState(newClientId);
+  const by = names(props.networks.map((n) => n.label));
+  const to = props.people ? `to ${props.people} people` : `by ${by}`;
   return (
     <Sheet title={`Send ${props.emoji} as a reply?`} onClose={props.onClose}>
-      <T>There are no reactions on {by}. Tutti sends the emoji as a message.</T>
+      <T>
+        There are no reactions on {by}. Tutti sends the emoji as a message{props.people ? ` ${to}` : ""}.
+      </T>
       <ErrorText text={error} />
       <Row>
         <Button
           kind="solid"
           next
-          network={props.network?.id}
+          network={props.networks.length === 1 ? props.networks[0]?.id : undefined}
           label="Send"
-          hint={`Send ${props.emoji} by ${by}`}
+          hint={`Send ${props.emoji} ${to}`}
           disabled={busy}
-          onPress={() => void run(props.onSend).then((ok) => ok && props.onClose())}
+          onPress={() => void run(() => props.onSend(clientId)).then((ok) => ok && props.onClose())}
         />
         <Button kind="quiet" label="Cancel" onPress={props.onClose} />
       </Row>
@@ -149,12 +159,6 @@ export function CodeButton(props: { message: Message }) {
       <ErrorText text={error} />
     </View>
   );
-}
-
-/** Writes the code in bold, in the format of markdown.tsx. */
-export function boldCode(m: Message, text: string): string {
-  const code = m.loginCode?.text;
-  return code ? text.replace(new RegExp(`(^|\\s)${code}(?![\\w*/])`), `$1**${code}**`) : text;
 }
 
 /** The messages with a star, from all the chats. */

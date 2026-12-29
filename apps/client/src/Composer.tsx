@@ -4,7 +4,7 @@ import { Pressable, TextInput, type TextInputKeyPressEvent, View } from "react-n
 import { useActions } from "./actions";
 import { useAction } from "./api";
 import { ignoreLift } from "./device";
-import { draftOf, keepDraft, type Saved } from "./drafts";
+import { draftOf, keepDraft, newClientId, type Saved } from "./drafts";
 import { EmojiMenu } from "./Emoji";
 import { withEmoji } from "./emoticons";
 import { canPickFiles, canRecord, maxFiles, PendingFiles, pickFiles, Recorder, useUploads } from "./files";
@@ -85,8 +85,6 @@ export type Outgoing = {
   receivers: Receiver[];
   mentions: ReturnType<ReturnType<typeof useMentions>["mentions"]>;
 };
-
-const newClientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 const noDraft: Saved = { text: "", files: [] };
 

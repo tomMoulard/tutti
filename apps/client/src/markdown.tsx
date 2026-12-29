@@ -103,11 +103,17 @@ export function blocksOf(body: string): Block[] {
   return out;
 }
 
-/** The text of a message, with its bold words, its lists, and its code. */
-export function Markdown(props: { body: string; color: string; mentions: Mention[] }) {
+/** Marks a login code as bold, where the mark counts. */
+const boldCode = (text: string, code: string) =>
+  text.replace(new RegExp(`(^|\\s)${code}(?=$|[\\s.,!?;:)\\]"'])`), `$1**${code}**`);
+
+/** The text of a message, with its bold words, its lists, and its code. code is the code of a login. */
+export function Markdown(props: { body: string; color: string; mentions: Mention[]; code?: string }) {
   const t = useTheme();
   const { color } = props;
-  const { text: body, names } = takeNames(props.body, props.mentions);
+  // The positions of the names are for the text without the new marks.
+  const { text, names } = takeNames(props.body, props.mentions);
+  const body = props.code ? boldCode(text, props.code) : text;
   const select = { userSelect: textSelect() };
   // Most messages have no marks, and an old message can have a strange layout.
   if (!/[*_~`]|^\s*(?:[-•]|\d+[.)])\s/m.test(body)) {

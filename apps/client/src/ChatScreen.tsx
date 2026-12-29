@@ -339,7 +339,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             onSelect={select.start}
             canReply={(m) => answers(m.network)}
             canReact={(m) => answers(m.network) && Boolean(network(m.network)?.canReact)}
-            onEmoji={(m, body) =>
+            emojiTo={(m) => ({ networks: [m.network] })}
+            onEmoji={(m, body, clientId) =>
               api.sendMessage({
                 personId,
                 network: m.network,
@@ -347,6 +348,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
                 topicId: m.topicId,
                 body,
                 replyTo: m.id,
+                clientId,
               })
             }
             threads={(m) => Boolean(network(m.network)?.hasThreads)}
@@ -625,7 +627,16 @@ function TeamView(props: Common & { teamId: string }) {
             onSelect={select.start}
             threads={(m) => some(m.teamId, (n) => n.hasThreads)}
             canReact={(m) => some(m.teamId, (n) => n.canReact)}
-            onEmoji={(m, body) => api.sendTeamMessage({ teamId: m.teamId, body, replyTo: m.id })}
+            emojiTo={(m) => {
+              const x = teams.find((team) => team.id === m.teamId);
+              return {
+                networks: (x?.members ?? []).map((member) => member.network),
+                people: targets.find((target) => target.id === m.teamId)?.people,
+              };
+            }}
+            onEmoji={(m, body, clientId) =>
+              api.sendTeamMessage({ teamId: m.teamId, body, replyTo: m.id, clientId })
+            }
             onReply={reply}
             onForward={(m) => setForward([m])}
             onThread={setThread}

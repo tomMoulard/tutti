@@ -5,13 +5,15 @@ import type { Pending } from "./files";
 import { AttachmentSchema, type Message, MessageSchema } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
 
+/** The hub never sends two messages with the same value. */
+export const newClientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
 /** A message that the user did not send. */
 export type Saved = {
   text: string;
   picked?: string;
   files: Pending[];
   reply?: Message;
-  /** The hub never sends two messages with the same value. */
   clientId?: string;
   /** Stays in memory only, because its thread can be in a hidden chat. */
   secret?: boolean;

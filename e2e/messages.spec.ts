@@ -6,6 +6,11 @@ const row = (name: string) => new RegExp(`^${name}`);
 const bubble = (page: Page, text: string) => messages(page).getByRole("article").filter({ hasText: text });
 const open = (page: Page, name: string) => page.getByRole("button", { name: row(name) }).click();
 
+/** The person of a chat, for a call to the hub. */
+const place = async (hub: Hub, name: string) => ({
+  personId: (await hub.call("ListChats")).chats.find((c: Json) => c.title === name)?.personId as string,
+});
+
 /** Opens all the actions of a message with the mouse. */
 async function actions(page: Page, text: string) {
   await bubble(page, text).hover();
@@ -284,6 +289,61 @@ test("an emoji on a network without reactions asks first", async ({ page, hub })
   await expect(ask).toHaveCount(0);
   await expect.poll(async () => (await hub.sent()).length).toBe(1);
   expect((await hub.sent())[0]).toMatch(/^sms:.*👌$/s);
+});
+
+test("an emoji leaves one time when the answer of the hub is lost", async ({ page, hub }) => {
+  await open(page, "Bob Chen");
+  await bubble(page, "I am in the train").hover();
+  await bubble(page, "I am in the train").getByRole("button", { name: "React with 👌" }).click();
+  await page.route("**/SendMessage", async (r) => {
+    await r.fetch();
+    await r.abort();
+  });
+  const ask = page.getByRole("dialog", { name: "Send 👌 as a reply?" });
+  const send = ask.getByRole("button", { name: "Send 👌 by SMS" });
+  await send.click();
+  await expect(ask).toContainText("Tutti cannot reach the hub.");
+  await page.unroute("**/SendMessage");
+  await send.click();
+  await expect(ask).toHaveCount(0);
+  await hub.call("SendMessage", { ...(await place(hub, "Bob Chen")), network: "sms", body: "the end" });
+  await expect.poll(async () => (await hub.sent()).at(-1)).toBe("sms:the end");
+  expect(await hub.sent()).toHaveLength(2);
+});
+
+test("an emoji in a relay team tells all its networks and people", async ({ page, hub }) => {
+  await hub.call("Receive", {
+    network: "imessage",
+    fromAddress: "+33644444444",
+    fromName: "Dana",
+    body: "hi",
+  });
+  await expect(page.getByRole("button", { name: row("Dana") })).toBeVisible();
+  const team = async (name: string, other: string) => {
+    const members = [await place(hub, "Bob Chen"), await place(hub, other)];
+    const { team } = await hub.call("CreateTeam", { name, members, acceptRelay: true });
+    const from = { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen" };
+    await hub.call("Receive", { ...from, body: `#${team.tag} hello ${name}` });
+    await open(page, name);
+    await bubble(page, `hello ${name}`).hover();
+  };
+  await team("Trip", "Dana");
+  await bubble(page, "hello Trip").getByRole("button", { name: "React with 👌" }).click();
+  const ask = page.getByRole("dialog", { name: "Send 👌 as a reply?" });
+  await expect(ask).toContainText("There are no reactions on SMS and Apple Messages.");
+  await expect(ask).toContainText("Tutti sends the emoji as a message to 2 people.");
+  await ask.getByRole("button", { name: "Send 👌 to 2 people" }).click();
+  await expect(ask).toHaveCount(0);
+  const networks = async () =>
+    (await hub.sent())
+      .filter((m) => m.endsWith("👌"))
+      .map((m) => m.split(":")[0])
+      .sort();
+  await expect.poll(networks).toEqual(["imessage", "sms"]);
+  // An email with one emoji helps nobody.
+  await team("Bills", "Emma Rossi");
+  await expect(bubble(page, "hello Bills").getByRole("button", { name: "Forward" })).toBeVisible();
+  await expect(bubble(page, "hello Bills").getByRole("button", { name: /React/ })).toHaveCount(0);
 });
 
 test("a login code has a button, and its sender takes no answer", async ({ page, context, hub }, info) => {
