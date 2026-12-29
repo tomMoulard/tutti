@@ -30,6 +30,7 @@ async function touch(cdp: CDPSession, points: At[][], hold = 0) {
 }
 
 async function middle(page: Page, name: string): Promise<At> {
+  await chat(page, name).scrollIntoViewIfNeeded();
   const box = await chat(page, name).boundingBox();
   if (!box) throw new Error(`no chat ${name}`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -145,8 +146,8 @@ test("a chat that waits above another one merges with it", async ({ page, hub })
   await drag(0);
   await expect(dialog(page)).toHaveCount(0);
   await drag(1);
-  await expect(dialog(page)).toContainText("Bob Chen and Dan Okafor become one chat");
-  await button(page, "Merge them").click();
+  await expect(page.getByRole("dialog", { name: "Merge with Dan Okafor" })).toContainText("Bob Chen");
+  await button(page, "Merge 2 chats").click();
   await expect(chat(page, "Bob Chen")).toHaveCount(0);
   expect((await hub.call("ListMerges")).merges).toHaveLength(1);
 });
@@ -233,7 +234,8 @@ test.describe("with a finger", () => {
 
   test("a pull at the top of the list opens the search", async ({ page, context, hub }) => {
     const cdp = await context.newCDPSession(page);
-    const at = await middle(page, "Bob Chen");
+    await expect(chat(page, "Bob Chen")).toBeVisible();
+    const at = { x: 195, y: 330 }; // In the list, at its top.
     const down = [0, 40, 90, 140].map((by) => [{ x: at.x, y: at.y + by }]);
     await touch(cdp, down);
     await expect(page.getByLabel("Find a chat")).toBeFocused();

@@ -2,7 +2,9 @@
 
 A chat is a query, not a stored object. The chat of a person holds the direct messages of all their identities. All groups and teams with exactly the same people are one chat, on any network. A merge or its undo changes the chats immediately, because nothing is copied.
 
-Tutti never merges two persons alone. It suggests a merge for an equal phone number, email address, or name. The suggestions are in the People page of the settings, so that they do not fill the chat list.
+Tutti never merges two persons alone. It suggests a merge for an equal phone number, email address, or name, and when an unknown number writes its name, for example "It is Noor". The chat list shows one suggestion at a time, and the People page of the settings shows all of them. A weaker reason, such as the same family name, shows only when the user opens the merge of this person.
+
+The user sees the merged chat before the merge. A split gives one address its own chat again. When this address came with a merge, the split brings the old person back. After a split, Tutti does not suggest the same two persons again.
 
 The user can also give Tutti an address book. If two persons have an address in one contact, Tutti suggests the merge. Tutti keeps only the name, the phone numbers, and the email addresses of a contact. It keeps no contact without an address. A contact never causes a merge alone, because one card can hold the number of a family or a company.
 

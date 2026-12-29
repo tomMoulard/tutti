@@ -162,10 +162,13 @@ test("a relay team connects three networks", async ({ page, hub }) => {
   await button(page, "New").click();
   await button(page, "New team").click();
   await page.getByLabel("Team name").fill("Trip");
+  await button(page, "Add a person").click();
   await button(page, "Member Bob Chen, SMS").click();
   await button(page, "Member Carol Diaz, Slack").click();
   // Two chats have the name Alice Martin, one for each network.
   await button(page, "Member Alice Martin, WhatsApp").click();
+  await button(page, "Done").click();
+  await button(page, "Create team").click();
   await expect(page.getByText("Messages from Slack leave the company")).toBeVisible();
   expect(await hub.sent()).toEqual([]);
   await button(page, "Send these messages and start").click();
@@ -223,11 +226,13 @@ test("people who share a network get a real group", async ({ page, hub }) => {
   await button(page, "New").click();
   await button(page, "New team").click();
   await page.getByLabel("Team name").fill("Duo");
+  await button(page, "Add a person").click();
   for (const name of ["Alice Martin", "Sam Rivera"]) {
     await button(page, `Member ${name}, WhatsApp`).click();
   }
+  await button(page, "Done").click();
   await expect(page.getByText("Tutti creates a group on WhatsApp.")).toBeVisible();
-  await button(page, "Create group").click();
+  await button(page, "Create team").click();
   // The app sends nothing before it knows the network.
   await expectTarget(page, "WhatsApp: Duo");
   await page.getByLabel("Message", { exact: true }).fill("hello");
@@ -549,7 +554,6 @@ test("the options are also text", async ({ page }) => {
 test("the settings suggest a merge, and the user can undo it", async ({ page }) => {
   const sam = page.getByRole("list", { name: "Chats" }).getByRole("button", { name: /^Sam Rivera/ });
   await expect(sam).toHaveCount(2);
-  await expect(page.getByText("Same person")).toHaveCount(0);
   await openMerged(page, "Sam Rivera");
   await expect(sam).toHaveCount(1);
   await openSettings(page, "People");

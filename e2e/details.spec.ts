@@ -904,8 +904,9 @@ test("the page of a person merges, splits, and adds a topic", async ({ page }) =
   await button(page, "Add topic").click();
   await select(page, "Topic for SMS", "Trains");
   await button(page, "Merge a chat").click();
-  await page.getByLabel("Find a person").fill("carol");
-  await button(page, "Merge Carol Diaz into Bob Chen").click();
+  await page.getByLabel("Search a name, number or address").fill("carol");
+  await button(page, "Merge Carol Diaz, Slack").click();
+  await button(page, "Merge 2 chats").click();
   await expect(button(page, "Topic for Slack: No topic")).toBeVisible();
   await button(page, "Undo the merge of Carol Diaz").click();
   await expect(button(page, "Topic for Slack: No topic")).toHaveCount(0);

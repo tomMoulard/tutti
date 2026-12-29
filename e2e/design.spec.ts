@@ -343,7 +343,7 @@ async function dragTo(page: Page, from: Locator, to: Locator | { dy: number }, d
 }
 
 test("the mouse moves chats and sections", async ({ page, hub }, info) => {
-  await page.setViewportSize({ width: 1360, height: 1100 }); // All the rows are visible.
+  await page.setViewportSize({ width: 1360, height: 1300 }); // All the rows are visible.
   await hub.call("SaveSection", { section: { name: "Work", emoji: "💼", networks: ["slack"] } });
   await hub.call("SaveSection", { section: { name: "Family", emoji: "🏠" } });
   await expect.poll(() => titles(page)).toEqual(["Work chats", "Everything else chats"]);

@@ -317,12 +317,6 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
   await expect(list.getByRole("listitem")).toHaveCount(12);
   await button(page, "Show more files and links").click();
   await expect(list.getByRole("listitem")).toHaveCount(17);
-  // The results of a search close with its field.
-  await button(page, "Merge a chat").click();
-  await page.getByLabel("Find a person").fill("bob");
-  await expect(button(page, /^Merge Bob Chen into/)).toBeVisible();
-  await button(page, "Merge a chat").click();
-  await expect(button(page, /^Merge Bob Chen into/)).toHaveCount(0);
   await button(page, "Add an address").click();
   await expect(page.getByRole("heading", { name: /contact/i }).first()).toBeVisible();
 });

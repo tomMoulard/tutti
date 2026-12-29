@@ -1,0 +1,268 @@
+import type { Page } from "@playwright/test";
+import { button, dialog, expect, type Hub, type Json, messages, test } from "./hub.ts";
+
+const chat = (page: Page, name: string) =>
+  page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
+const card = (page: Page) => page.getByRole("region", { name: "Is this the same person?" });
+const inCard = (page: Page, name: string) => card(page).getByRole("button", { name, exact: true });
+
+/** Two entries of Noor, and an email of the same family. */
+async function noor(hub: Hub) {
+  const from = async (network: string, fromAddress: string, fromName: string, body: string) => {
+    await hub.call("Receive", { network, fromAddress, fromName, body });
+    await expect
+      .poll(async () => (await hub.call("ListChats")).chats.some((c: Json) => c.lastBody === body))
+      .toBe(true);
+  };
+  await from("sms", "+33655506420", "", "It is Noor. This is my new number.");
+  await from("email", "noor.h@haddad.example", "", "The plans");
+  await from("telegram", "@noorh", "Noor Haddad", "Yes, if we take the legs off.");
+}
+
+/** Answers "no" to all the suggestions of the example data. */
+async function noSuggestions(hub: Hub) {
+  const { suggestions } = await hub.call("ListMergeSuggestions");
+  for (const s of suggestions ?? [])
+    await hub.call("DismissMergeSuggestion", { personId: s.keep.id, otherPersonId: s.merge.id });
+}
+
+test("the chat list asks about each suggestion, and a merge has a way back", async ({ page, hub }) => {
+  await expect(card(page)).toBeVisible();
+  const total = (await hub.call("ListMergeSuggestions")).suggestions.length;
+  await expect(card(page)).toContainText(`1 of ${total}`);
+  await inCard(page, "Not the same person").click();
+  await expect(card(page)).toContainText(`2 of ${total}`);
+  await noSuggestions(hub);
+  await expect(card(page)).toHaveCount(0);
+
+  await noor(hub);
+  await expect(card(page)).toContainText("1 of 1");
+  await expect(card(page)).toContainText("Noor Haddad");
+  await expect(card(page)).toContainText("+33655506420");
+  // A search needs the place of the card.
+  await page.getByLabel("Find a chat").fill("noor");
+  await expect(card(page)).toHaveCount(0);
+  await page.getByLabel("Find a chat").fill("");
+
+  await inCard(page, "Merge").click();
+  await expect(page.getByRole("status")).toContainText("Merged into one chat with Noor.");
+  await expect(chat(page, "\\+33655506420")).toHaveCount(0);
+  await expect(chat(page, "Noor Haddad, .* and ")).toHaveCount(1);
+  await button(page, "Undo the merge").click();
+  await expect(chat(page, "\\+33655506420")).toHaveCount(1);
+  await expect(card(page)).toBeVisible();
+  await inCard(page, "Not the same person").click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(chat(page, "\\+33655506420")).toHaveCount(1);
+});
+
+test("the merge sheet shows the chat before the merge", async ({ page, hub }) => {
+  await noSuggestions(hub);
+  await noor(hub);
+  await inCard(page, "Preview").click();
+  const sheet = page.getByRole("dialog", { name: "Merge with Noor Haddad" });
+  const after = page.getByRole("log", { name: "The chat after the merge" });
+  await expect(sheet).toContainText("Probably Noor too");
+  await expect(sheet).toContainText("Same family name");
+  await expect(after).toContainText("This is my new number.");
+  await expect(after).toContainText("if we take the legs off");
+  await expect(sheet).toContainText("Replies go to @noorh");
+  await expect(sheet).toContainText("Shown in Tutti as Noor Haddad");
+  await expect(sheet).toContainText("Noor is not told.");
+  await expect(button(page, "Merge 2 chats")).toBeEnabled();
+  // Nothing changed before the last button.
+  expect((await hub.call("ListMerges")).merges).toBeUndefined();
+
+  const search = page.getByLabel("Search a name, number or address");
+  await search.fill("6 00 00 00 03");
+  await expect(button(page, "Merge Bob Chen, SMS")).toBeVisible();
+  await expect(button(page, "Merge Carol Diaz, Slack")).toHaveCount(0);
+  await search.fill("nobody at all");
+  await expect(button(page, "Merge Bob Chen, SMS")).toHaveCount(0);
+  await search.fill("");
+  const mail = button(page, "Merge noor.h@haddad.example, Email");
+  await mail.click();
+  await expect(button(page, "Merge 3 chats")).toBeVisible();
+  await mail.click();
+  await mail.click();
+  await button(page, "Merge 3 chats").click();
+  await expect(sheet).toHaveCount(0);
+  const { merges } = await hub.call("ListMerges");
+  expect(merges).toHaveLength(2);
+  await button(page, "Undo the merge").click();
+  await expect.poll(async () => (await hub.call("ListMerges")).merges?.length ?? 0).toBe(0);
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a chat merges from its options, and one network gets its own chat again", async ({ page, hub }) => {
+  await noSuggestions(hub);
+  await chat(page, "Bob Chen").click();
+  await button(page, "More").click();
+  await expect(button(page, "Split this chat")).toHaveCount(0);
+  await hub.call("ImportContacts", {
+    source: "CONTACT_SOURCE_PHONE",
+    contacts: [{ name: "Bob Chen", phones: ["+33600000003"] }],
+  });
+  await button(page, "Merge with another chat").click();
+  await expect(page.getByText("Also in your contacts")).toBeVisible();
+  await expect(button(page, "Select a chat to merge")).toBeDisabled();
+  await button(page, "Merge Carol Diaz, Slack").click();
+  await expect(dialog(page)).toContainText("Replies go to Carol Diaz");
+  await button(page, "Merge 2 chats").click();
+  await expect(messages(page)).toContainText("I pushed the new mockups.");
+
+  await button(page, "More").click();
+  await button(page, "Split this chat").click();
+  await expect(page.getByText("One person, two addresses.")).toBeVisible();
+  // The network of the next message has the label, and no button.
+  await expect(page.getByText("Replies go here")).toHaveCount(1);
+  await expect(button(page, "Split Slack, U0CAROL")).toHaveCount(0);
+  await button(page, "Split SMS, +33600000003").click();
+  await expect(page.getByRole("status")).toContainText("SMS has its own chat now.");
+  await expect(page.getByText("One person, one address.")).toBeVisible();
+  // Each of the two old chats is there again.
+  await expect(chat(page, "Carol Diaz")).toHaveCount(1);
+  await button(page, "Undo the split").click();
+  await expect(page.getByText("One person, two addresses.")).toBeVisible();
+  await expect(chat(page, "Carol Diaz")).toHaveCount(0);
+});
+
+const addTo = async (page: Page, ...names: string[]) => {
+  await button(page, "Add a person").click();
+  for (const name of names) await button(page, `Member ${name}`).click();
+};
+
+test("a new team has a preview, and each person has a network", async ({ page, hub }) => {
+  await button(page, "New").click();
+  await button(page, "New team").click();
+  await expect(button(page, "Create team")).toBeDisabled();
+  await page.getByLabel("Team name").fill("Studio move");
+  await addTo(page, "Bob Chen, SMS", "Carol Diaz, Slack", "Alice Martin, WhatsApp", "Dan Okafor, Telegram");
+  await page.getByLabel("Find a person").fill("zzz");
+  await expect(dialog(page)).toContainText("No person matches this search.");
+  await page.getByLabel("Find a person").fill("dan");
+  await button(page, "Member Dan Okafor, Telegram").click(); // The user changes the choice.
+  await button(page, "Done").click();
+  await expect(page.getByText("Addresses stay private.")).toBeVisible();
+  await expect(page.getByText("Bob, Carol, Alice")).toBeVisible();
+  await expect(page.getByText("Who can carry boxes on Friday?")).toBeVisible();
+  await expect(page.getByText("+33600000003")).toBeVisible();
+  await expect(button(page, "Network for Bob Chen: SMS")).toBeVisible();
+  await button(page, "Create team").click();
+  await expect(dialog(page)).toContainText("Messages from Slack leave the company");
+  await expect(dialog(page)).toContainText("start your message with #studiomove");
+  expect(await hub.sent()).toEqual([]);
+  await button(page, "Send these messages and start").click();
+  await expect(page.getByRole("heading", { name: "Studio move" })).toBeVisible();
+  await expect.poll(async () => (await hub.sent()).length).toBe(3);
+
+  // A new member: the network is a choice, and the others see who joined.
+  await button(page, "More").click();
+  await button(page, "Team and members").click();
+  await expect(page.getByText("Tutti copies the messages between the networks")).toBeVisible();
+  await addTo(page, "Dan Okafor, Telegram");
+  await expect(dialog(page)).toContainText('added Dan Okafor (Telegram) to the team "Studio move"');
+  expect(await hub.sent()).toHaveLength(3);
+  await button(page, "Send these messages and add").click();
+  await expect(button(page, "Remove Dan Okafor")).toBeVisible();
+  await expect.poll(async () => (await hub.sent()).length).toBe(7);
+  await button(page, "Remove Dan Okafor").click();
+  await expect(button(page, "Remove Dan Okafor")).toHaveCount(0);
+  expect(await hub.sent()).toHaveLength(7);
+
+  await button(page, "Stop this team").click();
+  await expect(dialog(page)).toContainText("stopped the team");
+  await button(page, "Send these messages and stop").click();
+  await expect(page.getByText("You are not in this team now.")).toBeVisible();
+  await expect.poll(async () => (await hub.sent()).length).toBe(10);
+  await button(page, "Back").click();
+  await expect(messages(page)).toBeVisible();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveCount(0);
+});
+
+test("a person with many networks joins a team on the network of the user", async ({ page, hub }) => {
+  const people = (await hub.call("ListChats")).chats;
+  const id = (title: string, network: string) =>
+    people.find((c: Json) => c.title === title && c.networks[0] === network).personId;
+  await hub.call("MergePersons", {
+    keepPersonId: id("Sam Rivera", "sms"),
+    mergePersonId: id("Sam Rivera", "whatsapp"),
+  });
+  await button(page, "New").click();
+  await button(page, "New team").click();
+  await page.getByLabel("Team name").fill("Trip");
+  await addTo(page, "Sam Rivera, WhatsApp, SMS", "Alice Martin, WhatsApp");
+  await button(page, "Done").click();
+  await expect(page.getByText("Tutti creates a group on WhatsApp.")).toBeVisible();
+  await button(page, "Network for Sam Rivera: WhatsApp").click();
+  await button(page, "SMS").click();
+  await expect(button(page, "Network for Sam Rivera: SMS")).toBeVisible();
+  await expect(page.getByText("Tutti passes them on.")).toBeVisible();
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("the group of a network changes its name and its members", async ({ page, hub }) => {
+  await hub.call("CreateGroup", {
+    network: "slack",
+    title: "Design",
+    members: [{ address: "U0CAROL", name: "Carol Diaz" }],
+  });
+  await hub.call("Receive", {
+    network: "slack",
+    groupId: (
+      await hub.call("CreateGroup", {
+        network: "slack",
+        title: "Office",
+        members: [
+          { address: "U0CAROL", name: "Carol Diaz" },
+          { address: "U0ERIN", name: "Erin" },
+        ],
+      })
+    ).groupId,
+    fromAddress: "U0CAROL",
+    fromName: "Carol Diaz",
+    body: "Lunch?",
+  });
+  await chat(page, "Office").click();
+  await expect(messages(page)).toContainText("Lunch?");
+  await page.keyboard.press("Alt+i");
+  await expect(page.getByText("This is a group on Slack.")).toBeVisible();
+  await page.getByLabel("Team name").fill("Kitchen");
+  await button(page, "Save the name").click();
+  await expect(chat(page, "Kitchen")).toBeVisible();
+  // Only the people of the same network can join.
+  await button(page, "Add a person").click();
+  await expect(button(page, "Member Bob Chen, SMS")).toHaveCount(0);
+  await button(page, "Member Alice Martin, Slack").click();
+  await expect(button(page, "Remove Alice Martin")).toBeVisible();
+  await button(page, "Remove Erin").click();
+  await expect(button(page, "Remove Erin")).toHaveCount(0);
+
+  await hub.call("SetBehavior", { network: "slack", sendError: "you are not an administrator" });
+  await button(page, "Remove Alice Martin").click();
+  await expect(page.getByRole("alert")).toContainText("Slack: you are not an administrator");
+  await hub.call("SetBehavior", { network: "slack" });
+  await button(page, "Leave the group").click();
+  await button(page, "Cancel").click();
+  await button(page, "Leave the group").click();
+  await button(page, "Leave").click();
+  await expect(page.getByText("You are not in this team now.")).toBeVisible();
+  await button(page, "Back").click();
+  await expect(messages(page)).toContainText("Lunch?");
+  await expect(page.getByLabel("Message", { exact: true })).toHaveCount(0);
+  expect(await hub.sent()).toEqual([]);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("the merge sheet has one column", async ({ page, hub }) => {
+    await noSuggestions(hub);
+    await noor(hub);
+    await inCard(page, "Preview").click();
+    await expect(page.getByText("Replies go to @noorh")).toBeVisible();
+    await expect(page.getByRole("log", { name: "The chat after the merge" })).toHaveCount(0);
+    await button(page, "Merge 2 chats").click();
+    await expect(page.getByRole("status")).toContainText("Merged into one chat with Noor.");
+  });
+});
