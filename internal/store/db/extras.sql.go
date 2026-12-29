@@ -308,7 +308,7 @@ func (q *Queries) EndReminder(ctx context.Context, arg EndReminderParams) (int64
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network
+SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network
 FROM attachment a
 LEFT JOIN message m ON m.id = a.message_id
 LEFT JOIN conversation c ON c.id = m.conversation_id
@@ -333,6 +333,7 @@ type GetAttachmentRow struct {
 	BlobID     *string
 	Remote     string
 	CreatedAt  time.Time
+	Transcript *string
 	ChatID     string
 	Network    string
 }
@@ -352,6 +353,7 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (G
 		&i.BlobID,
 		&i.Remote,
 		&i.CreatedAt,
+		&i.Transcript,
 		&i.ChatID,
 		&i.Network,
 	)
@@ -483,7 +485,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 }
 
 const listAttachments = `-- name: ListAttachments :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at FROM attachment WHERE owner_id = $1 AND message_id = ANY ($2::text[]) ORDER BY id
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript FROM attachment WHERE owner_id = $1 AND message_id = ANY ($2::text[]) ORDER BY id
 `
 
 type ListAttachmentsParams struct {
@@ -512,6 +514,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.BlobID,
 			&i.Remote,
 			&i.CreatedAt,
+			&i.Transcript,
 		); err != nil {
 			return nil, err
 		}
@@ -694,7 +697,7 @@ func (q *Queries) ListTranslations(ctx context.Context, arg ListTranslationsPara
 }
 
 const listUploads = `-- name: ListUploads :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
 `
 
 type ListUploadsParams struct {
@@ -724,6 +727,7 @@ func (q *Queries) ListUploads(ctx context.Context, arg ListUploadsParams) ([]Att
 			&i.BlobID,
 			&i.Remote,
 			&i.CreatedAt,
+			&i.Transcript,
 		); err != nil {
 			return nil, err
 		}
@@ -922,5 +926,20 @@ type SetReminderParams struct {
 
 func (q *Queries) SetReminder(ctx context.Context, arg SetReminderParams) error {
 	_, err := q.db.Exec(ctx, setReminder, arg.At, arg.OwnerID, arg.ID)
+	return err
+}
+
+const setTranscript = `-- name: SetTranscript :exec
+UPDATE attachment SET transcript = $1::text WHERE owner_id = $2 AND id = $3
+`
+
+type SetTranscriptParams struct {
+	Transcript string
+	OwnerID    string
+	ID         string
+}
+
+func (q *Queries) SetTranscript(ctx context.Context, arg SetTranscriptParams) error {
+	_, err := q.db.Exec(ctx, setTranscript, arg.Transcript, arg.OwnerID, arg.ID)
 	return err
 }

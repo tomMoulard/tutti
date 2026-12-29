@@ -103,6 +103,7 @@ export function usePrefs() {
     views: s.views,
     languages: readLanguages(s),
     autoTranslate: s.autoTranslate,
+    voiceText: !s.noVoiceText,
     assistantOn: (s.assistant?.level ?? 0) > AssistantLevel.OFF,
     shortcuts: s.shortcuts,
     onChat: s.swapSides ? swapped(chat) : chat,

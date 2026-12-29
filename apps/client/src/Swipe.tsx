@@ -32,6 +32,8 @@ if (typeof document !== "undefined") {
 }
 // The browser scrolls up and down only. Without this, it takes the swipe.
 const vertical = { touchAction: "pan-y" } as ViewStyle;
+// A mouse would select the text of the row, and a new selection ends the swipe.
+const still = { userSelect: "none" } as ViewStyle;
 
 /** The end of a swipe is also a click. True until the next press. */
 export const justSwiped = () => swiped;
@@ -185,7 +187,7 @@ export function Swipe(props: Props) {
     <View
       ref={element}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={[props.style, vertical]}
+      style={[props.style, vertical, !props.touchOnly && still]}
       {...pan.panHandlers}
     >
       {panel(true)}

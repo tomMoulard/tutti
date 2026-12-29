@@ -49,6 +49,7 @@ type Attachment struct {
 	BlobID     *string
 	Remote     string
 	CreatedAt  time.Time
+	Transcript *string
 }
 
 type Blob struct {

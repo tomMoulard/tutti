@@ -108,6 +108,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     "Turn :) into an emoji",
     "Use Markdown",
     "Remove the place from photos",
+    "Voice messages as text",
   ]) {
     await flip(page, name);
   }
@@ -190,6 +191,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     repliesInChat: true,
     textEmoji: true,
     openLastChat: true,
+    noVoiceText: true,
     hidePreviews: true,
     languages: ["French"],
     chatSwipeRight: "CHAT_ACTION_HIDE",

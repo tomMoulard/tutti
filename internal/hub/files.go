@@ -30,7 +30,7 @@ const (
 // use the API.
 var inlineTypes = []string{
 	"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
-	"audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm", "audio/wav", "audio/aac",
+	"audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm", "audio/wav", "audio/x-wav", "audio/aac",
 	"video/mp4", "video/webm", "application/pdf",
 }
 

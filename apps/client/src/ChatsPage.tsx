@@ -32,6 +32,7 @@ export function ChatsPage(props: {
   chats: Chat[];
   networks: Network[];
   error: string;
+  canTranscribe: boolean;
 }) {
   const { settings: s, set, chats, networks } = props;
   const [sheet, setSheet] = useState<"sections" | { view: number }>();
@@ -314,6 +315,16 @@ export function ChatsPage(props: {
                 ]}
               />
             </OptionRow>
+            <SwitchRow
+              title="Voice messages as text"
+              subtitle={
+                props.canTranscribe
+                  ? "The computer of Tutti writes them. No other service hears them."
+                  : "The computer of Tutti needs the programs whisper-cpp and ffmpeg first."
+              }
+              on={!s.noVoiceText}
+              onChange={(on) => set({ noVoiceText: !on })}
+            />
             <OptionRow title="Voice speed" subtitle="On this device">
               <Segments
                 value={speed}

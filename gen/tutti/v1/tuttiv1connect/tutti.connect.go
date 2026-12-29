@@ -73,6 +73,9 @@ const (
 	// TuttiServiceTranslateMessageProcedure is the fully-qualified name of the TuttiService's
 	// TranslateMessage RPC.
 	TuttiServiceTranslateMessageProcedure = "/tutti.v1.TuttiService/TranslateMessage"
+	// TuttiServiceTranscribeFileProcedure is the fully-qualified name of the TuttiService's
+	// TranscribeFile RPC.
+	TuttiServiceTranscribeFileProcedure = "/tutti.v1.TuttiService/TranscribeFile"
 	// TuttiServiceMarkReadProcedure is the fully-qualified name of the TuttiService's MarkRead RPC.
 	TuttiServiceMarkReadProcedure = "/tutti.v1.TuttiService/MarkRead"
 	// TuttiServiceMarkUnreadProcedure is the fully-qualified name of the TuttiService's MarkUnread RPC.
@@ -312,6 +315,9 @@ type TuttiServiceClient interface {
 	PinMessage(context.Context, *v1.PinMessageRequest) (*v1.PinMessageResponse, error)
 	// The LLM gets the text of this message only.
 	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
+	// Writes a voice message as text. The computer of the hub does it, and no
+	// other service gets the recording.
+	TranscribeFile(context.Context, *v1.TranscribeFileRequest) (*v1.TranscribeFileResponse, error)
 	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
 	// Makes a message and the later messages of its chat unread. The network
@@ -527,6 +533,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceTranslateMessageProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("TranslateMessage")),
+			connect.WithClientOptions(opts...),
+		),
+		transcribeFile: connect.NewClient[v1.TranscribeFileRequest, v1.TranscribeFileResponse](
+			httpClient,
+			baseURL+TuttiServiceTranscribeFileProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("TranscribeFile")),
 			connect.WithClientOptions(opts...),
 		),
 		markRead: connect.NewClient[v1.MarkReadRequest, v1.MarkReadResponse](
@@ -1022,6 +1034,7 @@ type tuttiServiceClient struct {
 	setReminder            *connect.Client[v1.SetReminderRequest, v1.SetReminderResponse]
 	pinMessage             *connect.Client[v1.PinMessageRequest, v1.PinMessageResponse]
 	translateMessage       *connect.Client[v1.TranslateMessageRequest, v1.TranslateMessageResponse]
+	transcribeFile         *connect.Client[v1.TranscribeFileRequest, v1.TranscribeFileResponse]
 	markRead               *connect.Client[v1.MarkReadRequest, v1.MarkReadResponse]
 	markUnread             *connect.Client[v1.MarkUnreadRequest, v1.MarkUnreadResponse]
 	setTyping              *connect.Client[v1.SetTypingRequest, v1.SetTypingResponse]
@@ -1223,6 +1236,15 @@ func (c *tuttiServiceClient) PinMessage(ctx context.Context, req *v1.PinMessageR
 // TranslateMessage calls tutti.v1.TuttiService.TranslateMessage.
 func (c *tuttiServiceClient) TranslateMessage(ctx context.Context, req *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error) {
 	response, err := c.translateMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// TranscribeFile calls tutti.v1.TuttiService.TranscribeFile.
+func (c *tuttiServiceClient) TranscribeFile(ctx context.Context, req *v1.TranscribeFileRequest) (*v1.TranscribeFileResponse, error) {
+	response, err := c.transcribeFile.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -1962,6 +1984,9 @@ type TuttiServiceHandler interface {
 	PinMessage(context.Context, *v1.PinMessageRequest) (*v1.PinMessageResponse, error)
 	// The LLM gets the text of this message only.
 	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
+	// Writes a voice message as text. The computer of the hub does it, and no
+	// other service gets the recording.
+	TranscribeFile(context.Context, *v1.TranscribeFileRequest) (*v1.TranscribeFileResponse, error)
 	// The other person sees it only when the option read_receipts is on.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
 	// Makes a message and the later messages of its chat unread. The network
@@ -2173,6 +2198,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceTranslateMessageProcedure,
 		svc.TranslateMessage,
 		connect.WithSchema(tuttiServiceMethods.ByName("TranslateMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceTranscribeFileHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceTranscribeFileProcedure,
+		svc.TranscribeFile,
+		connect.WithSchema(tuttiServiceMethods.ByName("TranscribeFile")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceMarkReadHandler := connect.NewUnaryHandlerSimple(
@@ -2679,6 +2710,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServicePinMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceTranslateMessageProcedure:
 			tuttiServiceTranslateMessageHandler.ServeHTTP(w, r)
+		case TuttiServiceTranscribeFileProcedure:
+			tuttiServiceTranscribeFileHandler.ServeHTTP(w, r)
 		case TuttiServiceMarkReadProcedure:
 			tuttiServiceMarkReadHandler.ServeHTTP(w, r)
 		case TuttiServiceMarkUnreadProcedure:
@@ -2900,6 +2933,10 @@ func (UnimplementedTuttiServiceHandler) PinMessage(context.Context, *v1.PinMessa
 
 func (UnimplementedTuttiServiceHandler) TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TranslateMessage is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) TranscribeFile(context.Context, *v1.TranscribeFileRequest) (*v1.TranscribeFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TranscribeFile is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {

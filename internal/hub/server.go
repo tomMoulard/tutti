@@ -21,6 +21,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store/db"
+	"github.com/tomMoulard/tutti/internal/transcribe"
 )
 
 // Networks is what one user can connect.
@@ -42,6 +43,8 @@ type ServerConfig struct {
 	Seed bool
 	// Translator is the address of a LibreTranslate server, or empty.
 	Translator string
+	// Transcriber writes voice messages as text, or nil.
+	Transcriber *transcribe.Program
 }
 
 // Server holds one hub for each user, and the sessions of the users. A request
@@ -112,7 +115,7 @@ func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	for _, x := range n.Simulated {
 		cfg.Connectors = append(cfg.Connectors, x)
 	}

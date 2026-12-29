@@ -66,6 +66,7 @@ export const test = base.extend<{
   bridges: string;
   web: string;
   freeTranslation: boolean;
+  voiceText: boolean;
 }>({
   simulated: [true, { option: true }],
   signedIn: [true, { option: true }],
@@ -73,9 +74,11 @@ export const test = base.extend<{
   bridges: ["", { option: true }],
   web: ["apps/client/dist-cover", { option: true }],
   freeTranslation: [false, { option: true }],
+  // Voice messages get a text from the programs of internal/hubtest/voice.
+  voiceText: [false, { option: true }],
   // Automatic, so that a test with only a page also has a hub.
   hub: [
-    async ({ page, simulated, signedIn, bridges, web, freeTranslation }, use, info) => {
+    async ({ page, simulated, signedIn, bridges, web, freeTranslation, voiceText }, use, info) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
       const addr = `127.0.0.1:${await freePort()}`;
@@ -96,6 +99,10 @@ export const test = base.extend<{
         ...process.env,
         GOCOVERDIR: goCoverage,
         TUTTI_DATABASE_URL: `postgres://tutti:tutti@127.0.0.1:55433/${db}?pool_max_conns=8`,
+        ...(voiceText && {
+          PATH: `${resolve(root, "internal/hubtest/voice")}:${process.env.PATH}`,
+          TUTTI_WHISPER_MODEL: resolve(root, "internal/hubtest/voice/whisper-cli"),
+        }),
         TUTTI_TRANSLATE_URL: freeTranslation ? `http://${addr}/fake` : "",
       };
       const hub = spawn(resolve(root, "bin/cover/hub"), args, {

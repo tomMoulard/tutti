@@ -356,6 +356,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     typingSignal: false,
     quickReactions: [],
     hideLinkPreviews: false,
+    noVoiceText: false,
   },
   notifications: { notifications: undefined, activityHidden: [], activityDotByLine: false },
   rules: { networkRules: {} },
@@ -469,7 +470,14 @@ export function SettingsPage(props: {
         }
       >
         {tab === "chats" ? (
-          <ChatsPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
+          <ChatsPage
+            settings={s}
+            set={set}
+            chats={props.chats}
+            networks={props.networks}
+            error={error}
+            canTranscribe={props.current.canTranscribe}
+          />
         ) : tab === "notifications" ? (
           <NotifyPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
         ) : tab === "gestures" ? (

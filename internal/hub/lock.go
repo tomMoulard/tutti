@@ -304,6 +304,7 @@ func (h *Hub) GetSettings(ctx context.Context, _ *tuttiv1.GetSettingsRequest) (*
 	unlocked, err := h.unlocked(ctx)
 	return &tuttiv1.GetSettingsResponse{
 		Settings: options, HasPassphrase: s.PassphraseHash != nil, Unlocked: unlocked, LocalTranslation: h.translator != "",
+		CanTranscribe: h.transcriber != nil,
 	}, err
 }
 

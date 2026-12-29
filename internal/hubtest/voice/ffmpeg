@@ -1,0 +1,9 @@
+#!/bin/sh
+# Takes the place of ffmpeg in a test. It copies the recording, and it refuses
+# one that starts with "damaged".
+while [ $# -gt 1 ]; do
+  [ "$1" = "-i" ] && in=$2
+  shift
+done
+case "$(head -c 7 "$in" | tr -d '\0')" in damaged) echo "Invalid data" >&2; exit 1 ;; esac
+cp "$in" "$1"

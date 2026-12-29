@@ -28,8 +28,15 @@ function next() {
   }
 }
 
+/** Does a slow request after the others of the screen. The result cancels it. */
+export function later(job: () => Promise<void>): () => void {
+  waiting.add(job);
+  next();
+  return () => void waiting.delete(job);
+}
+
 /** Calls seen when the user looks at the view. */
-function whenVisible(view: Visible | null, seen: () => void): () => void {
+export function whenVisible(view: Visible | null, seen: () => void): () => void {
   if (typeof IntersectionObserver === "undefined" || !(view instanceof Element)) {
     seen();
     return () => undefined;
@@ -72,8 +79,7 @@ export function useTranslation(m: Message, view: RefObject<Visible | null>) {
     };
     const stop = whenVisible(view.current, () => {
       setBusy(true);
-      waiting.add(job);
-      next();
+      later(job);
     });
     return () => {
       gone = true;

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Takes the place of whisper-cli in a test. A recording that starts with
+# "words:" has these words, "broken" stops the program, "slow" never ends, and
+# all others have the same words.
+while [ $# -gt 0 ]; do
+  [ "$1" = "-f" ] && in=$2
+  shift
+done
+case "$(head -c 6 "$in" | tr -d '\0')" in
+words:) head -c 200 "$in" | tr -d '\0' | cut -c7- ;;
+broken) echo "no memory" >&2; exit 3 ;;
+slow*) exec sleep 60 ;;
+*) printf ' I am at the door,\n which floor is it? [BLANK_AUDIO]\n' ;;
+esac

@@ -1,12 +1,13 @@
 import { create } from "@bufbuild/protobuf";
-import { createElement, useEffect, useRef, useState } from "react";
+import { type ComponentRef, createElement, useEffect, useRef, useState } from "react";
 import { Image, Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
-import { errorText, files, onLock } from "./api";
+import { api, errorText, files, onLock } from "./api";
 import { type Attachment, AttachmentSchema } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Forward, Mic, Pause, Play, Reply, Stop } from "./icons";
 import { useKept, usePrefs } from "./prefs";
 import { saveFile } from "./shell";
 import { useTheme } from "./theme";
+import { later, whenVisible } from "./translate";
 import { ErrorText, IconButton, type Press, T } from "./ui";
 
 export const maxFiles = 10;
@@ -221,6 +222,40 @@ export const speeds = [1, 1.5, 2];
 /** The speed of the voice messages on this device. */
 export const useVoiceSpeed = () => useKept("voice-speed", 1);
 
+/** The words of a recording. The hub writes them when the user looks at it. */
+function useTranscript(a: Attachment) {
+  const view = useRef<ComponentRef<typeof View>>(null);
+  const { voiceText } = usePrefs();
+  const [result, setResult] = useState<{ text?: string; error?: string }>();
+  const [busy, setBusy] = useState(false);
+  const ask = voiceText && a.transcript === undefined && !result;
+  useEffect(() => {
+    if (!ask) return;
+    const stops: (() => void)[] = [];
+    let gone = false;
+    const job = async () => {
+      try {
+        const { text } = await api.transcribeFile({ fileId: a.id });
+        if (!gone) setResult({ text });
+      } catch (e) {
+        if (!gone) setResult({ error: errorText(e) });
+      }
+    };
+    stops.push(
+      whenVisible(view.current, () => {
+        setBusy(true);
+        stops.push(later(job));
+      }),
+    );
+    return () => {
+      gone = true;
+      for (const stop of stops) stop();
+      setBusy(false);
+    };
+  }, [ask, a.id]);
+  return { view, busy, text: voiceText ? (a.transcript ?? result?.text) : undefined, error: result?.error };
+}
+
 function Sound(props: { file: Attachment }) {
   const t = useTheme();
   const { file: a } = props;
@@ -230,6 +265,7 @@ function Sound(props: { file: Attachment }) {
   const [plays, setPlays] = useState(false);
   const [error, setError] = useState("");
   const [speed, setSpeed] = useVoiceSpeed();
+  const words = useTranscript(a);
   const faster = () => {
     const next = speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1;
     setSpeed(next);
@@ -259,7 +295,7 @@ function Sound(props: { file: Attachment }) {
   };
   const Icon = plays ? Pause : Play;
   return (
-    <View style={{ gap: 4 }}>
+    <View ref={words.view} style={{ gap: 4, maxWidth: 420 }}>
       <View
         role="group"
         aria-label={a.voice ? "Voice message" : a.name}
@@ -310,7 +346,19 @@ function Sound(props: { file: Attachment }) {
           </T>
         </Pressable>
       </View>
-      <ErrorText text={error} />
+      {words.busy && (
+        <View aria-busy>
+          <T size={14} muted>
+            Writing it as text
+          </T>
+        </View>
+      )}
+      {words.text !== undefined && (
+        <T size={14} muted style={{ userSelect: "text" }}>
+          {words.text ? `In text: “${words.text}”` : "No words in this recording"}
+        </T>
+      )}
+      <ErrorText text={error || (words.error ?? "")} />
     </View>
   );
 }

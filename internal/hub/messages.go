@@ -93,7 +93,7 @@ func (h *Hub) addAttachments(ctx context.Context, ids []string, byID map[string]
 	for _, r := range rows {
 		m := byID[*r.MessageID]
 		m.Attachments = append(m.Attachments, &tuttiv1.Attachment{
-			Id: r.ID, Name: r.Name, MediaType: r.MediaType, Size: r.Size, Voice: r.Voice, DurationMs: r.DurationMs,
+			Id: r.ID, Name: r.Name, MediaType: r.MediaType, Size: r.Size, Voice: r.Voice, DurationMs: r.DurationMs, Transcript: r.Transcript,
 		})
 	}
 	return err

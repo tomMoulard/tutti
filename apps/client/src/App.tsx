@@ -56,6 +56,9 @@ function Signed() {
   const { data: settings, error } = useLive("settings", [ChangeKind.DIRECTORY], () => api.getSettings({}));
   const device = useColorScheme();
   const s = settings?.settings ?? noSettings;
+  // Without the programs, no recording asks for a text.
+  const canWrite = settings?.canTranscribe ?? false;
+  const prefs = useMemo(() => (canWrite ? s : { ...s, noVoiceText: true }), [s, canWrite]);
   const theme = makeTheme(s, { dark: device === "dark", high: useHighContrast() });
   setClock(s.clock, s.dates);
   const unlocked = settings?.unlocked ?? false;
@@ -73,7 +76,7 @@ function Signed() {
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
   return (
     <ThemeContext value={theme}>
-      <PrefsContext value={settings?.settings ?? noSettings}>
+      <PrefsContext value={prefs}>
         <StatusBar style={theme.dark ? "light" : "dark"} />
         <View style={{ flex: 1, backgroundColor: theme.surface }}>
           {error && !settings ? (

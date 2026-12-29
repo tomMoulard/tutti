@@ -255,3 +255,36 @@ test.describe("with the free translation", () => {
     await expect(translations.last()).toContainText("Free translation of: Bonjour Tom");
   });
 });
+
+test.describe("with the programs for voice messages", () => {
+  test.use({ voiceText: true });
+  test("a voice message has its words below it", async ({ page, hub }, info) => {
+    const receive = (name: string, content: string) =>
+      hub.call("Receive", {
+        network: "sms",
+        fromAddress: "+33600000003",
+        files: [{ name, mediaType: "audio/x-wav", data: Buffer.from(content).toString("base64") }],
+      });
+    await receive("one.wav", "sound");
+    const answer = Promise.withResolvers<void>();
+    await page.route("**/TranscribeFile", (r) => answer.promise.then(() => r.continue()));
+    await page.getByRole("button", { name: row("Bob Chen") }).click();
+    await expect(messages(page).getByText("Writing it as text")).toBeVisible();
+    answer.resolve();
+    const text = messages(page).getByText("In text: “I am at the door, which floor is it?”");
+    await expect(text).toBeVisible();
+    await page.screenshot({ path: info.outputPath("voice.png") });
+    await receive("two.wav", "words:[BLANK_AUDIO]");
+    await expect(messages(page).getByText("No words in this recording")).toBeVisible();
+    await receive("three.wav", "damaged");
+    await expect(messages(page).getByText(/this recording is damaged/)).toBeVisible();
+
+    await openSettings(page, "Chats and messages");
+    await expect(page.getByText("No other service hears them.")).toBeVisible();
+    await page.getByRole("switch", { name: "Voice messages as text" }).click();
+    await button(page, "Chats").click();
+    await page.getByRole("button", { name: row("Bob Chen") }).click();
+    await expect(messages(page).getByRole("group", { name: "one.wav" })).toBeVisible();
+    await expect(text).toHaveCount(0);
+  });
+});

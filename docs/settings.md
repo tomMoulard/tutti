@@ -19,6 +19,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Profile photo, name, and status text | With each connector, from milestone 2 |
 | Linked devices and login | When the hub leaves this computer |
 | Automatic media download | Not planned yet. Tutti downloads a file when you open it. |
+| Voice messages as text | Done, on the computer of Tutti, with whisper.cpp and ffmpeg |
 | Storage use, deletion of old messages, deletion of all the data | Done |
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
 | Starred messages, language of the app | Not planned yet |
@@ -95,6 +96,7 @@ Tutti also has these options for people who use it all day:
 | What the assistant can do: off, draft, ask me, on its own | Off |
 | Swipe on the icon of the network to change the network | Off |
 | All the options as text, to edit or to copy to another computer | Advanced page |
+| Voice messages as text | On |
 | Lock Tutti after 1 minute to 1 hour without a touch or a key | Never |
 | Open the locked screen: as the device does, or with the passphrase only | As the device does |
 | Blur Tutti in the app switcher | On |

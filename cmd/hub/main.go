@@ -24,6 +24,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store"
+	"github.com/tomMoulard/tutti/internal/transcribe"
 )
 
 func main() {
@@ -100,7 +101,10 @@ func run(ctx context.Context) error {
 		}
 		return n
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed, Translator: os.Getenv("TUTTI_TRANSLATE_URL")})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{
+		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
+		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")),
+	})
 	if err != nil {
 		return err
 	}

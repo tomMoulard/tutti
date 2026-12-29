@@ -35,6 +35,9 @@ service TuttiService {
   rpc PinMessage(PinMessageRequest) returns (PinMessageResponse);
   // The LLM gets the text of this message only.
   rpc TranslateMessage(TranslateMessageRequest) returns (TranslateMessageResponse);
+  // Writes a voice message as text. The computer of the hub does it, and no
+  // other service gets the recording.
+  rpc TranscribeFile(TranscribeFileRequest) returns (TranscribeFileResponse);
   // The other person sees it only when the option read_receipts is on.
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
   // Makes a message and the later messages of its chat unread. The network
@@ -293,6 +296,9 @@ message Attachment {
   // True for a recording from the microphone.
   bool voice = 5;
   int32 duration_ms = 6;
+  // The words of a recording. Absent before TranscribeFile, and empty when the
+  // recording has no words.
+  optional string transcript = 7;
 }
 message Reaction {
   string emoji = 1;
@@ -865,6 +871,8 @@ message Settings {
   bool assistant_reads_hidden = 95;
   // The hub deletes a message after this time, 30 to 3650 days. 0 means never.
   int32 keep_days = 96;
+  // Voice messages have no text below them.
+  bool no_voice_text = 97;
 }
 // What a forward from a hidden chat needs.
 enum HiddenForward {
@@ -1025,6 +1033,8 @@ message GetSettingsResponse {
   bool unlocked = 3;
   // The computer of the hub translates the messages, and not the model.
   bool local_translation = 4;
+  // The computer of the hub can write voice messages as text.
+  bool can_transcribe = 5;
 }
 message UpdateSettingsRequest {
   Settings settings = 1;
@@ -1194,6 +1204,12 @@ message TranslateMessageResponse {
   // Empty when an automatic translation is not necessary.
   string body = 1;
   string language = 2;
+}
+message TranscribeFileRequest {
+  string file_id = 1;
+}
+message TranscribeFileResponse {
+  string text = 1;
 }
 message SetTypingRequest {
   string person_id = 1;

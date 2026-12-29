@@ -35,6 +35,9 @@ UPDATE attachment SET message_id = NULL WHERE owner_id = $1 AND message_id = @me
 -- name: SetAttachmentBlob :exec
 UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1;
 
+-- name: SetTranscript :exec
+UPDATE attachment SET transcript = @transcript::text WHERE owner_id = @owner_id AND id = @id;
+
 -- name: DeleteAttachments :exec
 DELETE FROM attachment WHERE message_id = @message_id::text;
 
