@@ -49,7 +49,13 @@ func (*Connector) Network() string { return "imessage" }
 // Capabilities implements connector.Connector. Tutti shows the reactions, the
 // replies, and the receipts of Messages, but an app cannot send them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Files: true, OneFile: true, NoCaption: true}
+	return connector.Capabilities{Files: true, OneFile: true, NoCaption: true, Numbers: true}
+}
+
+// FindNumber implements connector.Finder. Messages does not tell if a number
+// uses iMessage: the message fails then.
+func (*Connector) FindNumber(_ context.Context, phone string) (connector.Contact, error) {
+	return connector.Contact{Address: phone, Phone: phone}, nil
 }
 
 // CreateGroup implements connector.Connector.

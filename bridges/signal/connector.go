@@ -208,6 +208,16 @@ func (s *signal) OpenDirect(ctx context.Context, address string) (string, error)
 	return found[0].UUID, nil
 }
 
+// FindNumber implements connector.Finder.
+func (s *signal) FindNumber(ctx context.Context, phone string) (connector.Contact, error) {
+	id, err := s.OpenDirect(ctx, phone)
+	if err != nil {
+		return connector.Contact{}, err
+	}
+	s.remember(id, phone, "")
+	return s.contact(ctx, id), nil
+}
+
 func (s *signal) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
 	var members []string
 	for _, a := range addresses {

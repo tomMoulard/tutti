@@ -396,6 +396,7 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
     ["Alt+d", "Threads"],
     ["Alt+x", "Assistant"],
     ["Alt+t", "New team"],
+    ["Alt+j", "New chat"],
     ["Alt+w", "Workflows"],
     ["Alt+y", "Analysis"],
   ] as const) {
@@ -764,6 +765,7 @@ test.describe("on a phone", () => {
     await button(page, "Back").click();
     await button(page, "Back").click();
     await expect(page.getByRole("list", { name: chats })).toBeVisible();
+    await button(page, "New").click();
     await button(page, "New team").click();
     await button(page, "Back").click();
     await expect(page.getByRole("list", { name: chats })).toBeVisible();

@@ -70,6 +70,8 @@ type whatsApp struct {
 	groups map[types.JID]connector.Conversation
 }
 
+var _ connector.Finder = (*whatsApp)(nil)
+
 var _ connector.Connector = (*whatsApp)(nil)
 
 func newConnector(p phone, h *history) *whatsApp {
@@ -158,6 +160,16 @@ func (w *whatsApp) OpenDirect(ctx context.Context, address string) (string, erro
 		return "", fmt.Errorf("%s does not use WhatsApp", address)
 	}
 	return w.person(ctx, found[0].JID, found[0].PhoneNumber).String(), nil
+}
+
+// FindNumber implements connector.Finder.
+func (w *whatsApp) FindNumber(ctx context.Context, phone string) (connector.Contact, error) {
+	id, err := w.OpenDirect(ctx, phone)
+	if err != nil {
+		return connector.Contact{}, err
+	}
+	jid, err := types.ParseJID(id)
+	return w.contact(ctx, jid, ""), err
 }
 
 func (w *whatsApp) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {

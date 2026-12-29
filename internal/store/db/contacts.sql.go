@@ -50,6 +50,23 @@ func (q *Queries) DeleteContacts(ctx context.Context, ownerID string) error {
 	return err
 }
 
+const findContactName = `-- name: FindContactName :one
+SELECT c.name FROM contact c JOIN contact_point p ON p.contact_id = c.id
+WHERE c.owner_id = $1 AND p.value = $2 ORDER BY c.id LIMIT 1
+`
+
+type FindContactNameParams struct {
+	OwnerID string
+	Value   string
+}
+
+func (q *Queries) FindContactName(ctx context.Context, arg FindContactNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, findContactName, arg.OwnerID, arg.Value)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const getContactInfo = `-- name: GetContactInfo :one
 SELECT count(*) AS count, coalesce(max(imported_at), 'epoch')::timestamptz AS imported_at
 FROM contact WHERE owner_id = $1

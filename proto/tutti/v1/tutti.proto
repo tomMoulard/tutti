@@ -18,6 +18,9 @@ service TuttiService {
   rpc DisconnectAccount(DisconnectAccountRequest) returns (DisconnectAccountResponse);
   rpc ListChats(ListChatsRequest) returns (ListChatsResponse);
 
+  // StartChat finds the person who has a phone number on one network. It sends
+  // nothing. A person with this number on a different network stays one chat.
+  rpc StartChat(StartChatRequest) returns (StartChatResponse);
   rpc GetPersonChat(GetPersonChatRequest) returns (GetPersonChatResponse);
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
   // RetryDelivery sends a failed delivery again, on the same network only.
@@ -199,6 +202,22 @@ message Network {
   bool has_typing = 10;
   // Your own accounts on the network, the oldest first.
   repeated OwnAccount accounts = 11;
+  // True when StartChat works.
+  bool can_find_numbers = 12;
+}
+
+message StartChatRequest {
+  string phone = 1;
+  string network = 2;
+  // Your account. Empty means the oldest one on the network.
+  string account_id = 3;
+  // The country of the device, for example "FR", for a number without its
+  // country code. The countries of your own numbers come first.
+  string region = 4;
+}
+message StartChatResponse {
+  string person_id = 1;
+  string account_id = 2;
 }
 
 message Identity {

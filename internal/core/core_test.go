@@ -124,6 +124,40 @@ func TestNormalizePhoneIn(t *testing.T) {
 	}
 }
 
+func TestFullPhone(t *testing.T) {
+	for _, c := range []struct {
+		in, want string
+		regions  []string
+	}{
+		{"06 12 34 56 78", "+33612345678", []string{"FR"}},
+		{"(212) 555-2368", "+12125552368", []string{"FR", "US"}},
+		{"06 12 34 56 78", "", nil},
+		{"+33 (0)6 12 34 56 78", "+33612345678", nil},
+		{"0033600000001", "+33600000001", nil},
+		{"+999 1234567", "+9991234567", []string{"FR"}}, // The network knows better.
+		{"Bob", "", []string{"FR"}},
+	} {
+		if got := FullPhone(c.in, c.regions...); got != c.want {
+			t.Errorf("FullPhone(%q, %q) = %q, want %q", c.in, c.regions, got, c.want)
+		}
+	}
+	for in, want := range map[string]string{"+33612345678": "FR", "me@example.com": "", "": ""} {
+		if got := RegionOf(in); got != want {
+			t.Errorf("RegionOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestIsNumber(t *testing.T) {
+	for in, want := range map[string]bool{
+		"+33600000001": true, "+33∙∙∙∙∙∙∙40": true, "+": false, "+Ultra": false, "+1 Zoé": false, "Bob": false, "": false,
+	} {
+		if got := IsNumber(in); got != want {
+			t.Errorf("IsNumber(%q) = %v", in, got)
+		}
+	}
+}
+
 func TestDefaultNetwork(t *testing.T) {
 	all := []string{"sms", "whatsapp", "slack"}
 	tests := []struct {

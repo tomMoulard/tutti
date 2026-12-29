@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
@@ -114,6 +115,8 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 			strong = append(strong, candidate{pair, "same phone number: " + r.Phone})
 		case r.Email != "":
 			strong = append(strong, candidate{pair, "same email address: " + r.Email})
+		case core.IsNumber(r.Name) || slices.Contains(noNames, r.Name):
+			// Many persons have this text in place of a name.
 		default:
 			weak = append(weak, candidate{pair, "same name"})
 		}
@@ -139,6 +142,9 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 	}
 	return res, nil
 }
+
+// noNames are the texts of the connectors for a person without a name.
+var noNames = []string{"WhatsApp user", "Signal user", "Telegram user", "Instagram user", "LinkedIn user", "Teams user", "Unknown"}
 
 // DismissMergeSuggestion implements the API.
 func (h *Hub) DismissMergeSuggestion(ctx context.Context, r *tuttiv1.DismissMergeSuggestionRequest) (*tuttiv1.DismissMergeSuggestionResponse, error) {

@@ -100,6 +100,8 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 	switch r := in.(type) {
 	case *tg.UsersGetUsersRequest:
 		return &tg.UserClassVector{Elems: users()[:1]}, nil
+	case *tg.ContactsResolvePhoneRequest:
+		return &tg.ContactsResolvedPeer{Peer: &tg.PeerUser{UserID: alice}, Users: users()}, nil
 	case *tg.ContactsGetContactsRequest:
 		return &tg.ContactsContacts{Users: users()[1:3]}, nil
 	case *tg.UpdatesGetStateRequest:

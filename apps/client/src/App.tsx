@@ -27,6 +27,7 @@ import {
 import { chatOfWindow, useChatGestures } from "./gestures";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { Gate, Welcome } from "./Login";
+import { NewChatPage } from "./NewChat";
 import { NewTeamPage } from "./NewTeam";
 import { countBadge, readTarget, showCount, startNotifications } from "./notify";
 import { OfflineBar } from "./OfflineBar";
@@ -202,6 +203,11 @@ function Main(props: {
     setThread(undefined);
     setEdit(undefined);
   };
+  const [number, setNumber] = useState("");
+  const newChat = (phone: string) => {
+    setNumber(phone);
+    go("new");
+  };
   const openChat = (target: Chat["target"], at: Focus = {}) => {
     setFocus({ ...at, n: focus.n + 1 });
     setSelected(target);
@@ -246,6 +252,7 @@ function Main(props: {
     { id: "palette", run: () => setSheet("palette") },
     { id: "next-chat", run: () => step(1) },
     { id: "previous-chat", run: () => step(-1) },
+    { id: "new-chat", run: () => newChat("") },
     { id: "new-team", run: () => go("team") },
     { id: "chats", run: () => go("chats") },
     // An open chat has its own analysis and workflows, and it wins.
@@ -311,7 +318,8 @@ function Main(props: {
     },
     onAction: gestures.act,
     onFiles: (c: Chat, files: File[]) => openChat(c.target, { files }),
-    onPlace: go,
+    onPlace: (to: Place) => (to === "new" ? newChat("") : go(to)),
+    onNumber: newChat,
     onFold: wide ? () => setFolded(!folded) : undefined,
     onUnlock: () => setSheet("unlock"),
     onPalette: () => setSheet("palette"),
@@ -332,6 +340,7 @@ function Main(props: {
   const deep =
     (place === "chats" && open !== undefined) ||
     place === "team" ||
+    place === "new" ||
     place === "assistant" ||
     place === "threads" ||
     (place === "activity" && thread !== undefined) ||
@@ -371,6 +380,15 @@ function Main(props: {
       {firstNetwork && <FirstNetwork connected={nets.length > 0} onDone={() => setFirst(false)} />}
       {place === "chats" && !open && !firstNetwork && (
         <Welcome title="Select a chat" text="Each chat holds one person, on all the networks." />
+      )}
+      {place === "new" && (
+        <NewChatPage
+          key={number}
+          networks={nets}
+          number={number}
+          onBack={() => go("chats")}
+          onOpen={(value, target) => openChat({ case: "personId", value }, { target })}
+        />
       )}
       {place === "team" && (
         <NewTeamPage

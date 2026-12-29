@@ -96,7 +96,7 @@ func (*Connector) Network() string { return "telegram" }
 // Capabilities implements connector.Connector. The calls of Telegram need a
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true}
+	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
 }
 
 // PlaceCall implements connector.Connector.
@@ -175,6 +175,28 @@ func (*Connector) OpenDirect(_ context.Context, address string) (string, error) 
 		return "", fmt.Errorf("%q is not a Telegram account", address)
 	}
 	return userPrefix + address, nil
+}
+
+// FindNumber implements connector.Finder.
+func (c *Connector) FindNumber(ctx context.Context, phone string) (connector.Contact, error) {
+	api, err := c.client(ctx)
+	if err != nil {
+		return connector.Contact{}, err
+	}
+	found, err := api.ContactsResolvePhone(ctx, strings.TrimPrefix(phone, "+"))
+	if tgerr.Is(err, "PHONE_NOT_OCCUPIED") {
+		return connector.Contact{}, fmt.Errorf("%s does not use Telegram, or hides the number", phone)
+	}
+	if err != nil {
+		return connector.Contact{}, err
+	}
+	c.remember(found.Users, found.Chats) // OpenDirect needs the key of the person.
+	person := c.user(found.Peer)
+	if person == nil {
+		return connector.Contact{}, fmt.Errorf("%s is not a person on Telegram", phone)
+	}
+	person.Phone = phone
+	return *person, nil
 }
 
 // randomID makes the same number for the same ref, so that Telegram refuses a

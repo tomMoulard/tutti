@@ -121,6 +121,12 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 
 		"topic":             {bad, run1(h.CreateTopic, &v1.CreateTopicRequest{Name: " "})},
 		"rule of nobody":    {unknown, run1(h.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: missing, Network: "sms"})},
+		"number":            {bad, run1(h.StartChat, &v1.StartChatRequest{Phone: "0600000001", Network: "sms"})},
+		"no number":         {bad, run1(h.StartChat, &v1.StartChatRequest{Network: "sms"})},
+		"number elsewhere":  {notNow, run1(h.StartChat, &v1.StartChatRequest{Phone: "+33600000404", Network: "sms"})},
+		"number by Slack":   {notNow, run1(h.StartChat, &v1.StartChatRequest{Phone: "+33600000001", Network: "slack"})},
+		"number by fax":     {bad, run1(h.StartChat, &v1.StartChatRequest{Phone: "+33600000001", Network: "fax"})},
+		"number from":       {notNow, run1(h.StartChat, &v1.StartChatRequest{Phone: "+33600000001", Network: "sms", AccountId: missing})},
 		"merge of one":      {bad, run1(h.MergePersons, &v1.MergePersonsRequest{KeepPersonId: w.sam, MergePersonId: w.sam})},
 		"merge of nobody":   {unknown, run1(h.MergePersons, &v1.MergePersonsRequest{KeepPersonId: w.sam, MergePersonId: missing})},
 		"name of a team":    {bad, run1(h.PreviewTeam, &v1.PreviewTeamRequest{})},

@@ -58,6 +58,8 @@ export type Put = {
   reply?: { to: Message; target: string };
   /** Files that the user dropped on the chat in the list. */
   files?: File[];
+  /** The network that the user selected before the chat opened. */
+  target?: string;
   /** A message that the user stopped. */
   undo?: { message: Message; target: string };
 };
@@ -242,6 +244,7 @@ export function Composer(props: {
       setList((old) => [...m.attachments.map((file) => ({ key: file.id, file })), ...old]);
       setPicked(from);
     }
+    if (put.target) setPicked(put.target);
     if (put.files) paste.current(put.files);
     input.current?.focus();
   }, [put, setList]);

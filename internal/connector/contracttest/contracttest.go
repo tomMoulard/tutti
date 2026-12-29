@@ -59,6 +59,17 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		t.Errorf("OpenDirect is not stable: %q then %q (%v)", conv, again, err)
 	}
 
+	finder, isFinder := c.(connector.Finder)
+	if c.Capabilities().Numbers {
+		if !isFinder {
+			t.Fatal("the connector has no FindNumber")
+		}
+		const phone = "+33600000001"
+		if who, err := finder.FindNumber(ctx, phone); err != nil || who.Address == "" || who.Phone != phone {
+			t.Errorf("FindNumber = %+v, %v", who, err)
+		}
+	}
+
 	// The refused event must arrive again, so this also tests redelivery.
 	id, err := c.Send(ctx, connector.Outgoing{Ref: "ref-1", ConversationID: conv, Body: "hello"})
 	if err != nil || id == "" {

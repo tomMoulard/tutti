@@ -196,6 +196,15 @@ func (r *remote) OpenDirect(ctx context.Context, address string) (id string, err
 	return id, err
 }
 
+// FindNumber implements connector.Finder.
+func (r *remote) FindNumber(ctx context.Context, phone string) (c connector.Contact, err error) {
+	if !r.driver.Capabilities.Numbers {
+		return c, connector.ErrUnsupported
+	}
+	err = r.call(ctx, "find", phone, &c)
+	return c, err
+}
+
 func (r *remote) Send(ctx context.Context, m connector.Outgoing) (id string, err error) {
 	err = r.call(ctx, "send", m, &id)
 	return id, err

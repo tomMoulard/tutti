@@ -3,6 +3,7 @@ package core
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/nyaruka/phonenumbers"
 )
@@ -38,6 +39,34 @@ func NormalizePhoneIn(s, region string) string {
 		return ""
 	}
 	return phonenumbers.Format(n, phonenumbers.E164)
+}
+
+// FullPhone returns the international number that a user entered. A local
+// number belongs to the first region where it is valid.
+func FullPhone(s string, regions ...string) string {
+	for _, region := range append(regions, "ZZ") { // ZZ accepts only "+".
+		if n := NormalizePhoneIn(s, region); n != "" {
+			return n
+		}
+	}
+	return NormalizePhone(s)
+}
+
+// RegionOf returns the country of an international number, for example "FR".
+// It returns an empty string for a different text.
+func RegionOf(phone string) string {
+	n, err := phonenumbers.Parse(phone, "ZZ")
+	if err != nil {
+		return ""
+	}
+	return phonenumbers.GetRegionCodeForNumber(n)
+}
+
+// IsNumber tells if the name of a person is only a phone number. A network can
+// hide a part of it, so two persons can have the same one.
+func IsNumber(name string) bool {
+	rest, ok := strings.CutPrefix(name, "+")
+	return ok && rest != "" && rest[0] >= '0' && rest[0] <= '9' && !strings.ContainsFunc(rest, unicode.IsLetter)
 }
 
 // NormalizeEmail returns a comparable email address.

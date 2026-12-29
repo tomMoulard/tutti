@@ -1,131 +1,92 @@
 package hub_test
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
-	"github.com/tomMoulard/tutti/internal/connector"
-	"github.com/tomMoulard/tutti/internal/connector/fake"
-	"github.com/tomMoulard/tutti/internal/hub"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
-	"github.com/tomMoulard/tutti/internal/secret"
 )
 
-// A hub that starts without its data must stop, and must not work with half
-// of it.
-func TestStartTellsADatabaseProblem(t *testing.T) {
+// WhatsApp hides the numbers of the strangers in a group.
+func TestHiddenNumbersAreNoNames(t *testing.T) {
 	t.Parallel()
-	e, ctx := StartReal(t), t.Context()
-	_, login := mailServer(t)
-	Must(e.ConnectAccount(ctx, login))(t)
-	waitForState(t, e, v1.AccountState_ACCOUNT_STATE_CONNECTED)
-	box, err := secret.NewBox(make([]byte, 32))
-	if err != nil {
-		t.Fatal(err)
+	e := Start(t)
+	one := e.Receive("whatsapp", "39@lid", "+33∙∙∙∙∙∙∙40", "x")
+	e.Receive("whatsapp", "11@lid", "+33∙∙∙∙∙∙∙40", "x")
+	e.Receive("whatsapp", "12@lid", "WhatsApp user", "x")
+	e.Receive("whatsapp", "13@lid", "WhatsApp user", "x")
+	if got := reasons(t, e); len(got) != 0 {
+		t.Errorf("suggestions = %v", got)
 	}
-	t.Run("a real hub", func(t *testing.T) {
-		EachFault(t, func() func(context.Context) error {
-			return func(ctx context.Context) error {
-				_, err := hub.New(ctx, hub.Config{Pool: e.Pool, OwnerID: hub.FirstUser, Secrets: box})
-				return err
-			}
-		})
-	})
-	t.Run("DisconnectAccount", func(t *testing.T) {
-		EachFault(t, func() func(context.Context) error {
-			return run1(e.DisconnectAccount, &v1.DisconnectAccountRequest{Network: "email"})
-		})
-	})
-	t.Run("ConnectAccount", func(t *testing.T) {
-		EachFault(t, func() func(context.Context) error { return run1(e.Hub.ConnectAccount, login) })
-	})
-	t.Run("a simulated hub", func(t *testing.T) {
-		networks, _ := fake.Defaults(time.Millisecond)
-		connectors := make([]connector.Connector, len(networks))
-		for i, n := range networks {
-			connectors[i] = n
-		}
-		EachFault(t, func() func(context.Context) error {
-			return func(ctx context.Context) error {
-				h, err := hub.New(ctx, hub.Config{Pool: e.Pool, Connectors: connectors, OwnerID: hub.FirstUser, Secrets: box})
-				if err != nil {
-					return err
-				}
-				if err := hub.Seed(ctx, h, networks); err != nil {
-					// The next try starts with an empty database.
-					if _, err := e.Pool.Exec(t.Context(), "DELETE FROM message; DELETE FROM conversation; DELETE FROM team; DELETE FROM topic; DELETE FROM identity; DELETE FROM person"); err != nil {
-						t.Fatal(err)
-					}
-					return err
-				}
-				return nil
-			}
-		}, "GetSettings", "ListChatFlags", "GetMessageTarget", "ListTriggers")
-	})
-	t.Run("the start of the work", func(t *testing.T) {
-		for at := 1; at < 3; at++ {
-			h, err := hub.New(ctx, hub.Config{Pool: e.Pool, OwnerID: hub.FirstUser, Secrets: box})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := h.Run(WithFault(ctx, at)); err == nil {
-				t.Errorf("the hub works without query %d", at)
-			}
-		}
-	})
+	e.Receive("whatsapp", "39@lid", "Zoé", "x")
+	if got := chat(t, e, one).Person.Name; got != "Zoé" {
+		t.Errorf("name = %q", got)
+	}
 }
 
-func TestCalendarWithProblems(t *testing.T) {
+func TestStartChat(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
-	text := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:never\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(text)) }))
-	t.Cleanup(s.Close)
-	c := Must(e.AddCalendar(ctx, &v1.AddCalendarRequest{Name: "Work", Url: s.URL}))(t).Calendar
-	if !strings.Contains(c.Error, "cannot read 1 events") {
-		t.Errorf("calendar = %v", c)
-	}
-	setLLM(t, e, e.URL+"/fake/llm/v1", "sk-test")
-	changeSettings(t, e, func(s *v1.Settings) {
-		s.Assistant = &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT, ReadCalendar: true}
-	})
-	sam := e.Receive("sms", "+33600000001", "Sam", "Are you free at 3?")
-	draft := &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: sam}, Network: "sms"}
-	// "Free" is possibly false, so there is no answer.
-	_, err := e.DraftReply(ctx, draft)
-	wantCode(t, err, connect.CodeFailedPrecondition)
-}
-
-func TestMergeProblems(t *testing.T) {
-	t.Parallel()
-	e, ctx := Start(t), t.Context()
-	a, b, c := e.Receive("telegram", "@a", "A", "a"), e.Receive("telegram", "@b", "B", "b"), e.Receive("telegram", "@c", "C", "c")
-	first := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: a, MergePersonId: b}))(t).MergeId
-	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: c, MergePersonId: a}))(t)
-	_, err := e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: first})
-	wantCode(t, err, connect.CodeFailedPrecondition)
-
-	// Two networks give the same email address.
-	for _, n := range []string{"slack", "teams"} {
-		p := &connector.Contact{Address: "at-" + n, Name: "Name in " + n, Email: "dana@example.com"}
-		if err := e.Hub.Ingest(ctx, n, connector.MessageReceived{
-			Conversation: connector.Conversation{ID: "direct:" + p.Address, Peer: p}, Sender: p, ExternalID: n, Body: "hi", At: time.Now(),
-		}); err != nil {
-			t.Fatal(err)
+	start := func(phone, network, region string) string {
+		t.Helper()
+		r := Must(e.StartChat(ctx, &v1.StartChatRequest{Phone: phone, Network: network, Region: region}))(t)
+		if r.AccountId == "" {
+			t.Error("the answer has no account")
 		}
+		return r.PersonId
 	}
-	found := false
-	for _, s := range Must(e.ListMergeSuggestions(ctx, &v1.ListMergeSuggestionsRequest{}))(t).Suggestions {
-		found = found || s.Reason == "same email address: dana@example.com"
+	title := func(id string) string {
+		t.Helper()
+		return chat(t, e, id).Person.Name
 	}
-	if !found {
-		t.Error("the same email address gives no suggestion")
+
+	id := start("06 00 00 00 77", "whatsapp", "FR")
+	if got := title(id); got != "+33600000077" {
+		t.Errorf("name = %q", got)
+	}
+	if start("+33 6 00 00 00 77", "whatsapp", "") != id || start("+33600000077", "sms", "") != id {
+		t.Error("one number has two chats")
+	}
+	if c := chat(t, e, id); len(c.Person.Identities) != 2 || len(c.Messages) != 0 || len(e.Sent()) != 0 {
+		t.Errorf("chat = %v, sent %v", c, e.Sent())
+	}
+	// The first message goes to the number, and the answer comes to this chat.
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: id, Network: "whatsapp", Body: "hello"}))(t)
+	e.Eventually("the message", func() bool { return len(e.Sent()) == 1 })
+	if got := e.Receive("whatsapp", "+33600000077", "Zoé", "hi"); got != id || title(id) != "Zoé" {
+		t.Errorf("the answer is in %q with the name %q", got, title(id))
+	}
+
+	// A person that wrote before keeps the chat and the name.
+	bob := e.Receive("sms", "+33600000005", "Bob", "x")
+	if start("+33600000005", "signal", "") != bob || title(bob) != "Bob" {
+		t.Error("Bob has two chats")
+	}
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{}))(t)
+	robert := start("+33600000003", "telegram", "")
+	if title(robert) != "Robert Chen" {
+		t.Errorf("the name of the address book = %q", title(robert))
+	}
+	if e.Receive("telegram", "+33600000003", "bobby", "x"); title(robert) != "Robert Chen" {
+		t.Errorf("the name is now %q", title(robert))
+	}
+
+	account := accountOf(t, e, "sms", "")
+	_, err := e.StartChat(ctx, &v1.StartChatRequest{Phone: "+33600000005", Network: "whatsapp", AccountId: account})
+	wantCode(t, err, connect.CodeInvalidArgument)
+
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: bob}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	for _, network := range []string{"sms", "imessage"} {
+		_, err := e.StartChat(ctx, &v1.StartChatRequest{Phone: "+33600000005", Network: network})
+		wantCode(t, err, connect.CodePermissionDenied)
+	}
+
+	_, _, other := setUp(t, e)
+	ana := e.As(other)
+	if person := Must(ana.StartChat(ctx, &v1.StartChatRequest{Phone: "+33600000003", Network: "sms"}))(t).PersonId; person == robert {
+		t.Error("two users share a person")
 	}
 }

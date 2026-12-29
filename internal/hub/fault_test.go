@@ -269,6 +269,14 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"CreateTeam as a group": func() func(context.Context) error {
 			return run1(h.CreateTeam, &v1.CreateTeamRequest{Name: "Group", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.alice}}})
 		},
+		"StartChat": func() func(context.Context) error {
+			w.exec("DELETE FROM identity WHERE phone = '+33600000078'")
+			return run1(h.StartChat, &v1.StartChatRequest{Phone: "+33600000078", Network: "sms"})
+		},
+		"StartChat with a new network": func() func(context.Context) error {
+			w.exec("DELETE FROM identity WHERE network = 'signal'")
+			return run1(h.StartChat, &v1.StartChatRequest{Phone: "+33600000001", Network: "signal"})
+		},
 		"MergePersons": func() func(context.Context) error {
 			a := w.Receive("telegram", "@a"+time.Now().String(), "A", "a")
 			b := w.Receive("telegram", "@b"+time.Now().String(), "B", "b")

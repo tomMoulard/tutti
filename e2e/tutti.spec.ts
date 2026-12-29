@@ -129,6 +129,7 @@ test("topics filter by rule and by message", async ({ page }) => {
 });
 
 test("a relay team connects three networks", async ({ page, hub }) => {
+  await button(page, "New").click();
   await button(page, "New team").click();
   await page.getByLabel("Team name").fill("Trip");
   await button(page, "Member Bob Chen, SMS").click();
@@ -183,6 +184,7 @@ test("groups with the same people on two networks are one chat", async ({ page, 
 });
 
 test("people who share a network get a real group", async ({ page, hub }) => {
+  await button(page, "New").click();
   await button(page, "New team").click();
   await page.getByLabel("Team name").fill("Duo");
   for (const name of ["Alice Martin", "Sam Rivera"]) {
@@ -704,4 +706,34 @@ test.describe("with the build of the product", () => {
     await button(page, "Send by SMS").click();
     await expect.poll(hub.sent).toEqual(["sms:Hello"]);
   });
+});
+
+test("a chat starts with a phone number", async ({ page, hub }) => {
+  await button(page, "New").click();
+  await button(page, "New chat").click();
+  const number = page.getByLabel("Phone number");
+  await number.fill("12");
+  await button(page, "Write with WhatsApp").click();
+  await expect(page.getByRole("alert")).toContainText("country code");
+  await number.fill("+33 6 00 00 04 04");
+  await button(page, "Write with WhatsApp").click();
+  await expect(page.getByRole("alert")).toContainText("does not use WhatsApp");
+  await expect(button(page, "Write with Slack")).toHaveCount(0);
+
+  await number.fill("+33 6 00 00 07 77");
+  await button(page, "Write with Signal").click();
+  await expect(page.getByRole("heading", { name: "+33600000777" })).toBeVisible();
+  await expectTarget(page, "Signal");
+  expect(await hub.sent()).toEqual([]);
+  await page.getByLabel("Message", { exact: true }).fill("Hello, it is me");
+  await button(page, "Send by Signal").click();
+  await expect.poll(hub.sent).toEqual(["signal:Hello, it is me"]);
+
+  // The search accepts a number too, and a person that Tutti knows keeps the chat.
+  await page.getByLabel("Find a chat").fill("+33 6 00 00 00 03");
+  await button(page, "Write to +33 6 00 00 00 03").click();
+  await expect(number).toHaveValue("+33 6 00 00 00 03");
+  await button(page, "Write with WhatsApp").click();
+  await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
+  await expectTarget(page, "WhatsApp");
 });

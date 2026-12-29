@@ -365,6 +365,13 @@ func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c
 	}
 	identity, err := q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: c.Address})
 	if err == nil {
+		old := identity.DisplayName
+		if name := strings.TrimSpace(c.Name); name != "" && name != old && !core.IsNumber(name) && (core.IsNumber(old) || old == identity.Address) {
+			if err := q.NameIdentity(ctx, db.NameIdentityParams{Name: name, OwnerID: h.ownerID, ID: identity.ID, Old: old}); err != nil {
+				return nil, err
+			}
+			identity.DisplayName = name
+		}
 		if (phone != "" && identity.Phone == "") || (email != "" && identity.Email == "") {
 			err = q.FillIdentityContact(ctx, db.FillIdentityContactParams{Phone: phone, Email: email, OwnerID: h.ownerID, ID: identity.ID})
 		}

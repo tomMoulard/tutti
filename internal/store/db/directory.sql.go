@@ -209,6 +209,23 @@ func (q *Queries) FindIdentity(ctx context.Context, arg FindIdentityParams) (Ide
 	return i, err
 }
 
+const findPersonByPhone = `-- name: FindPersonByPhone :one
+SELECT person_id FROM identity WHERE owner_id = $1 AND phone = $2 ORDER BY id LIMIT 1
+`
+
+type FindPersonByPhoneParams struct {
+	OwnerID string
+	Phone   string
+}
+
+// The person who has this number on any network.
+func (q *Queries) FindPersonByPhone(ctx context.Context, arg FindPersonByPhoneParams) (string, error) {
+	row := q.db.QueryRow(ctx, findPersonByPhone, arg.OwnerID, arg.Phone)
+	var person_id string
+	err := row.Scan(&person_id)
+	return person_id, err
+}
+
 const forgetLogins = `-- name: ForgetLogins :exec
 UPDATE account SET login = NULL
 WHERE owner_id = $1 AND network = $2 AND ($3::text = '' OR id = $3::text)
@@ -297,7 +314,8 @@ func (q *Queries) ListAccountLogins(ctx context.Context, ownerID string) ([]Acco
 const listMergeCandidates = `-- name: ListMergeCandidates :many
 SELECT a.person_id AS keep_id, b.person_id AS merge_id,
        CASE WHEN a.phone <> '' AND a.phone = b.phone THEN a.phone ELSE '' END::text AS phone,
-       CASE WHEN a.email <> '' AND a.email = b.email THEN a.email ELSE '' END::text AS email
+       CASE WHEN a.email <> '' AND a.email = b.email THEN a.email ELSE '' END::text AS email,
+       pa.name
 FROM identity a
 JOIN person pa ON pa.id = a.person_id
 JOIN identity b ON b.owner_id = a.owner_id AND a.person_id < b.person_id
@@ -317,6 +335,7 @@ type ListMergeCandidatesRow struct {
 	MergeID string
 	Phone   string
 	Email   string
+	Name    string
 }
 
 // An equal name is a weak reason, so the reasons with a phone or an email come first.
@@ -334,6 +353,7 @@ func (q *Queries) ListMergeCandidates(ctx context.Context, ownerID string) ([]Li
 			&i.MergeID,
 			&i.Phone,
 			&i.Email,
+			&i.Name,
 		); err != nil {
 			return nil, err
 		}
@@ -696,6 +716,33 @@ type NameAccountParams struct {
 // An account from before the addresses gets its address.
 func (q *Queries) NameAccount(ctx context.Context, arg NameAccountParams) error {
 	_, err := q.db.Exec(ctx, nameAccount, arg.Address, arg.OwnerID, arg.Network)
+	return err
+}
+
+const nameIdentity = `-- name: NameIdentity :exec
+WITH named AS (
+    UPDATE identity i SET display_name = $1 WHERE i.owner_id = $2 AND i.id = $3 RETURNING i.person_id
+)
+UPDATE person p SET name = $1 FROM named
+WHERE p.owner_id = $2 AND p.id = named.person_id AND p.name = $4
+`
+
+type NameIdentityParams struct {
+	Name    string
+	OwnerID string
+	ID      string
+	Old     string
+}
+
+// The network tells the name of a person who had only a number until now. A
+// name from another place stays.
+func (q *Queries) NameIdentity(ctx context.Context, arg NameIdentityParams) error {
+	_, err := q.db.Exec(ctx, nameIdentity,
+		arg.Name,
+		arg.OwnerID,
+		arg.ID,
+		arg.Old,
+	)
 	return err
 }
 

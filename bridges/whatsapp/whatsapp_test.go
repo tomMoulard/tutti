@@ -404,6 +404,7 @@ func TestProblems(t *testing.T) {
 		"a wrong chat 2":      w.React(ctx, connector.Reaction{ConversationID: "a:b:c@x"}),
 		"a wrong chat 3":      w.MarkRead(ctx, "a:b:c@x", ""),
 		"no WhatsApp":         second(w.OpenDirect(ctx, "+1")),
+		"no number":           second(w.FindNumber(ctx, "+1")),
 		"a refused member":    second(w.CreateGroup(ctx, "refused", []string{"+33600000001"})),
 		"a wrong member":      second(w.CreateGroup(ctx, "x", []string{"+1"})),
 		"a wrong file":        second(w.Download(ctx, "%")),
@@ -412,6 +413,9 @@ func TestProblems(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s works", name)
 		}
+	}
+	if c, err := w.FindNumber(ctx, "+33600000001"); err != nil || c.Address != "+33600000001" || c.Phone != c.Address {
+		t.Errorf("the person of a number = %+v, %v", c, err)
 	}
 	if id, err := w.OpenDirect(ctx, carol.String()); err != nil || id != carol.String() {
 		t.Errorf("a person without a number = %q, %v", id, err)

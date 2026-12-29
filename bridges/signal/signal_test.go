@@ -270,6 +270,9 @@ func TestMessages(t *testing.T) {
 	if id, err := s.OpenDirect(t.Context(), "+33600000001"); err != nil || id != alice || f.params("getUserStatus") != nil {
 		t.Errorf("a known number = %q, %v", id, err)
 	}
+	if c, err := s.FindNumber(t.Context(), "+33600000001"); err != nil || c.Name != "Alice" || c.Address != "+33600000001" || c.Phone != "+33600000001" {
+		t.Errorf("the person of a number = %+v, %v", c, err)
+	}
 
 	// Signal counts the smiley as two units.
 	in := one[connector.MessageReceived](t, s.line(t, from(carol, `{"timestamp":1003,"message":"😀 \ufffc and \ufffc",
@@ -449,6 +452,7 @@ func TestProblems(t *testing.T) {
 		"a wrong message":  s.React(ctx, connector.Reaction{ConversationID: alice, ExternalID: "1000"}),
 		"a wrong receipt":  s.MarkRead(ctx, alice, "x/y"),
 		"no Signal":        second(s.OpenDirect(ctx, "+1")),
+		"no number":        second(s.FindNumber(ctx, "+1")),
 		"a wrong member":   second(s.CreateGroup(ctx, "x", []string{"+1"})),
 		"no answer":        second(s.CreateGroup(ctx, "unknown", nil)),
 	} {

@@ -114,14 +114,14 @@ func (n *Network) Second(address string) *Network {
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true},
-		"signal":   {Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true},
-		"sms":      {Calls: true},
-		"telegram": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true},
+		"whatsapp": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true},
+		"signal":   {Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true},
+		"sms":      {Calls: true, Numbers: true},
+		"telegram": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true},
 		"email":    {Files: true, Replies: true, Threads: true},
 		"slack":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true},
 		"teams":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true},
-		"imessage": {Files: true, OneFile: true, NoCaption: true},
+		"imessage": {Files: true, OneFile: true, NoCaption: true, Numbers: true},
 		"linkedin": {Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
 		"instagram": {
 			Groups: true, Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
@@ -166,6 +166,18 @@ func directID(address string) string { return "direct:" + address }
 // OpenDirect implements connector.Connector.
 func (n *Network) OpenDirect(_ context.Context, address string) (string, error) {
 	return directID(address), nil
+}
+
+// FindNumber implements connector.Finder. A number that ends with 0404 does not
+// use the network.
+func (n *Network) FindNumber(_ context.Context, phone string) (connector.Contact, error) {
+	if !n.caps.Numbers {
+		return connector.Contact{}, connector.ErrUnsupported
+	}
+	if strings.HasSuffix(phone, "0404") {
+		return connector.Contact{}, fmt.Errorf("%s does not use %s", phone, core.Label(n.id))
+	}
+	return connector.Contact{Address: phone, Phone: phone}, nil
 }
 
 // SetBehavior makes later sends fail (when sendErr is not empty) or wait.

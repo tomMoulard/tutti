@@ -92,7 +92,8 @@ WHERE owner_id = @owner_id AND id = ANY (@ids::text[]);
 -- An equal name is a weak reason, so the reasons with a phone or an email come first.
 SELECT a.person_id AS keep_id, b.person_id AS merge_id,
        CASE WHEN a.phone <> '' AND a.phone = b.phone THEN a.phone ELSE '' END::text AS phone,
-       CASE WHEN a.email <> '' AND a.email = b.email THEN a.email ELSE '' END::text AS email
+       CASE WHEN a.email <> '' AND a.email = b.email THEN a.email ELSE '' END::text AS email,
+       pa.name
 FROM identity a
 JOIN person pa ON pa.id = a.person_id
 JOIN identity b ON b.owner_id = a.owner_id AND a.person_id < b.person_id
@@ -164,3 +165,16 @@ WITH RECURSIVE chain AS (
     SELECT p.id, p.merged_into FROM chain c JOIN person p ON p.id = c.merged_into
 )
 SELECT id FROM chain WHERE merged_into IS NULL;
+
+-- name: FindPersonByPhone :one
+-- The person who has this number on any network.
+SELECT person_id FROM identity WHERE owner_id = $1 AND phone = $2 ORDER BY id LIMIT 1;
+
+-- name: NameIdentity :exec
+-- The network tells the name of a person who had only a number until now. A
+-- name from another place stays.
+WITH named AS (
+    UPDATE identity i SET display_name = @name WHERE i.owner_id = @owner_id AND i.id = @id RETURNING i.person_id
+)
+UPDATE person p SET name = @name FROM named
+WHERE p.owner_id = @owner_id AND p.id = named.person_id AND p.name = @old;

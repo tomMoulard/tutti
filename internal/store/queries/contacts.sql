@@ -31,3 +31,7 @@ FROM found a JOIN found b ON b.id = a.id AND a.person_id < b.person_id
 WHERE NOT EXISTS (SELECT 1 FROM merge_dismissal d
                   WHERE d.person_a = a.person_id AND d.person_b = b.person_id)
 ORDER BY a.name, a.id, a.person_id, b.person_id;
+
+-- name: FindContactName :one
+SELECT c.name FROM contact c JOIN contact_point p ON p.contact_id = c.id
+WHERE c.owner_id = $1 AND p.value = $2 ORDER BY c.id LIMIT 1;

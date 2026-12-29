@@ -64,7 +64,7 @@ function Problem(props: { text?: string }) {
 }
 
 /** What to show first in a chat: one message, or one thread. */
-export type Focus = { messageId?: string; threadId?: string; files?: File[] };
+export type Focus = { messageId?: string; threadId?: string; files?: File[]; target?: string };
 
 /** The thread is beside the chat, or in its place on a small screen. */
 function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
@@ -159,7 +159,10 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   // The filter buttons stay on the screen while a filter loads.
   const [known, setKnown] = useState({ networks: mine, person: data?.person });
   if (data && data.person !== known.person) setKnown({ networks: mine, person: data.person });
-  const [put, setPut] = useState<Put | undefined>(props.focus?.files && { files: props.focus.files });
+  const [put, setPut] = useState<Put | undefined>(() => {
+    const { files, target } = props.focus ?? {};
+    return files || target ? { files, target } : undefined;
+  });
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>
     props.focus?.messageId ? { id: props.focus.messageId } : undefined,

@@ -17,7 +17,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/fake"
 )
 
-var caps = connector.Capabilities{Groups: true, Calls: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true}
+var caps = connector.Capabilities{Groups: true, Calls: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
 
 // example is the network of the test program.
 type example struct{}
@@ -188,7 +188,8 @@ func TestContractWithoutCapabilities(t *testing.T) {
 	d.Capabilities = connector.Capabilities{Files: true, Replies: true}
 	c := open(t, d, `"secret"`, nil)
 	contracttest.Run(t, c, "+33600000001")
-	for _, err := range []error{c.AnswerCall(t.Context(), "x"), c.EndCall(t.Context(), "x")} {
+	_, find := c.(connector.Finder).FindNumber(t.Context(), "+33600000001")
+	for _, err := range []error{c.AnswerCall(t.Context(), "x"), c.EndCall(t.Context(), "x"), find} {
 		if !errors.Is(err, connector.ErrUnsupported) {
 			t.Errorf("error = %v", err)
 		}

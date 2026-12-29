@@ -90,6 +90,12 @@ func (s *server) handle(ctx context.Context, method string, data json.RawMessage
 		})
 	case "direct":
 		return with(data, func(address string) (string, error) { return c.OpenDirect(ctx, address) })
+	case "find":
+		f, ok := c.(connector.Finder)
+		if !ok {
+			return nil, connector.ErrUnsupported
+		}
+		return with(data, func(phone string) (connector.Contact, error) { return f.FindNumber(ctx, phone) })
 	case "send":
 		return with(data, func(m connector.Outgoing) (string, error) { return c.Send(ctx, m) })
 	case "react":

@@ -42,6 +42,8 @@ type Capabilities struct {
 	Receipts bool
 	// Typing tells that Typing works.
 	Typing bool
+	// Numbers tells that the connector is a Finder.
+	Numbers bool
 }
 
 // File is a file of a message.
@@ -55,6 +57,13 @@ type File struct {
 	// Data is nil when Remote tells how to download the file.
 	Data   []byte
 	Remote string
+}
+
+// Finder is a connector that finds a person by the phone number.
+type Finder interface {
+	// FindNumber sends nothing to the person. phone is an international number.
+	// The address of the contact is the same as in the messages of the person.
+	FindNumber(ctx context.Context, phone string) (Contact, error)
 }
 
 // Contact is a person as the network describes them.

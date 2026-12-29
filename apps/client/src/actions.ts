@@ -37,6 +37,7 @@ export function actionList(networks: Network[]): ActionInfo[] {
     { id: "threads", label: "Threads", keys: "alt+d" },
     { id: "assistant", label: "Assistant", keys: "alt+x" },
     { id: "fold", label: "Fold or open the chat list", keys: "alt+b" },
+    { id: "new-chat", label: "New chat", keys: "alt+j" },
     { id: "new-team", label: "New team", keys: "alt+t" },
     { id: "settings", label: "Settings", keys: "mod+," },
     { id: "unlock", label: "Show the hidden chats", keys: "alt+u" },

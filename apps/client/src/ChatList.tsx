@@ -21,6 +21,7 @@ import {
   More,
   Mute,
   Next,
+  Group as People,
   Plus,
   Search,
   Send,
@@ -29,6 +30,7 @@ import {
   Unlock,
   Workflow,
 } from "./icons";
+import { isNumber } from "./NewChat";
 import { Keys } from "./Palette";
 import { chatKey, flagOf, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
 import {
@@ -63,7 +65,7 @@ import {
 import { readView } from "./viewRule";
 
 export type Place =
-  "chats" | "assistant" | "threads" | "activity" | "workflows" | "analysis" | "settings" | "team";
+  "chats" | "assistant" | "threads" | "activity" | "workflows" | "analysis" | "settings" | "team" | "new";
 
 const places: { id: Place; label: string; icon: Icon }[] = [
   { id: "chats", label: "Chats", icon: Chats },
@@ -82,7 +84,7 @@ type Nav = {
   onPlace: (p: Place) => void;
 };
 
-const inChats = (p: Place) => ["chats", "team", "assistant", "threads"].includes(p);
+const inChats = (p: Place) => ["chats", "team", "new", "assistant", "threads"].includes(p);
 
 /** The navigation below the chat list. A folded list shows it as a column. */
 export function NavBar(props: Nav & { column?: boolean }) {
@@ -169,6 +171,8 @@ type ListProps = Nav & {
   /** The threads with new replies. */
   newThreads: number;
   onMessage: (m: FoundMessage) => void;
+  /** The user wants to write to a phone number. */
+  onNumber: (phone: string) => void;
   networks: Network[];
   selected?: string;
   /** Undefined when the user has no passphrase. */
@@ -280,6 +284,12 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   useActions([{ id: "search", run: () => field.current?.focus() }]);
   const keys = shortcuts.palette ?? "mod+k";
   const text = search.trim().toLowerCase();
+  const byNumber = isNumber(text) && props.networks.some((n) => n.canFindNumbers);
+  const add = useAnchor();
+  const startNew = (to: Place) => {
+    add.close();
+    props.onPlace(to);
+  };
   // A person without messages is not a chat yet, but a search finds them.
   const found = text
     ? props.chats.filter((c) => c.title.toLowerCase().includes(text) && (findHidden || !c.flags?.hidden))
@@ -476,7 +486,15 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           </T>
         </View>
         <LockButton {...props} />
-        <IconButton label="New team" icon={Plus} onPress={() => props.onPlace("team")} />
+        <View ref={add.ref}>
+          <IconButton label="New" icon={Plus} onPress={add.open} />
+        </View>
+        {add.anchor && (
+          <Popover anchor={add.anchor} label="New" width={220} onClose={add.close}>
+            <MenuRow label="New chat" left={<Chats color={t.ink} />} onPress={() => startNew("new")} />
+            <MenuRow label="New team" left={<People color={t.ink} />} onPress={() => startNew("team")} />
+          </Popover>
+        )}
         {props.onFold && <IconButton label="Fold the chat list" icon={Fold} onPress={props.onFold} />}
       </View>
       <View style={{ paddingHorizontal: 16, paddingBottom: 10, gap: 8 }}>
@@ -569,6 +587,14 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             </>
           )}
         </View>
+        {byNumber && (
+          <PlaceRow
+            label={`Write to ${text}`}
+            on={false}
+            left={<Plus color={t.ink} />}
+            onPress={() => props.onNumber(text)}
+          />
+        )}
         {messages.length > 0 && (
           <View role="list" aria-label="Found messages" style={{ gap: 2 }}>
             <T size={13} weight="medium" muted style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
@@ -579,7 +605,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             ))}
           </View>
         )}
-        {(text ? [...found, ...messages] : groups).length === 0 && (
+        {!byNumber && (text ? [...found, ...messages] : groups).length === 0 && (
           <T muted style={{ padding: 12 }}>
             {text ? "Nothing matches this search." : view ? "No chat matches this filter." : "No chats yet."}
           </T>

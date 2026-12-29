@@ -50,6 +50,44 @@ func at(m *tg.Message, id int, peer tg.PeerClass, from int64) *tg.Message {
 	return m
 }
 
+func TestFindNumber(t *testing.T) {
+	boom := errors.New("boom")
+	c := known(func(in bin.Encoder) (bin.Encoder, error) {
+		r, ok := in.(*tg.ContactsResolvePhoneRequest)
+		if !ok {
+			return nil, nil
+		}
+		switch r.Phone {
+		case "33600000009":
+			u := &tg.User{ID: 900, FirstName: "Zoé"}
+			u.SetAccessHash(9)
+			return &tg.ContactsResolvedPeer{Peer: &tg.PeerUser{UserID: 900}, Users: []tg.UserClass{u}}, nil
+		case "33600000008":
+			return &tg.ContactsResolvedPeer{Peer: &tg.PeerChat{ChatID: climbing}}, nil
+		case "33600000404":
+			return nil, tgerr.New(400, "PHONE_NOT_OCCUPIED")
+		}
+		return nil, boom
+	})
+	who, err := c.FindNumber(t.Context(), "+33600000009")
+	if err != nil || who.Address != "900" || who.Name != "Zoé" || who.Phone != "+33600000009" {
+		t.Errorf("contact = %+v, %v", who, err)
+	}
+	if _, err := c.peer("user:900"); err != nil {
+		t.Errorf("a message cannot leave: %v", err)
+	}
+	for phone, want := range map[string]string{"+33600000404": "does not use Telegram", "+33600000008": "not a person", "+1": "boom"} {
+		if _, err := c.FindNumber(t.Context(), phone); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s = %v", phone, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := newConnector(newServer().dial).FindNumber(ctx, "+33600000009"); err == nil {
+		t.Error("it works without a connection")
+	}
+}
+
 func TestGroupsAndChannels(t *testing.T) {
 	c := known(nil)
 	ctx := t.Context()

@@ -170,6 +170,11 @@ func (s *sms) OpenDirect(ctx context.Context, address string) (string, error) {
 	return s.open(ctx, "", []string{address})
 }
 
+// FindNumber implements connector.Finder. Each number can get an SMS.
+func (*sms) FindNumber(_ context.Context, phone string) (connector.Contact, error) { //nolint:unparam // The interface has the error.
+	return connector.Contact{Address: phone, Phone: phone}, nil
+}
+
 func (s *sms) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
 	return s.open(ctx, title, addresses)
 }
