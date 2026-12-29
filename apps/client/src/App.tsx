@@ -9,6 +9,7 @@ import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
 import { actionList, useActions, useShortcuts } from "./actions";
 import { afterReconnect, api, setUnlockToken, startEvents, useLive } from "./api";
+import { BackSwipe } from "./back";
 import { CallBar } from "./CallBar";
 import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
@@ -431,6 +432,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
         </>
       )}
       {gestures.view}
+      <BackSwipe />
       {sheet === "unlock" && <UnlockSheet minutes={list.minutes} onClose={() => setSheet(undefined)} />}
       {sheet === "palette" && (
         <Palette

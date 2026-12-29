@@ -141,7 +141,7 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     title: "Gestures",
     text: "Swipe, tap, trackpad",
     words:
-      "pin archive hide mute reply answer copy topic network forward remind react call preview long hold middle click mouse drag drop merge vibrate undo left hand finger pull",
+      "pin archive hide mute reply answer copy topic network forward remind react call preview long hold middle click mouse drag drop merge vibrate undo left hand finger pull back previous page",
     icon: Gesture,
   },
   {
@@ -388,6 +388,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     noDropFiles: false,
     noHoverActions: false,
     noHoldSend: false,
+    noPageSwipe: false,
     pullDown: PullAction.UNSPECIFIED,
   },
   keys: { shortcuts: {} },

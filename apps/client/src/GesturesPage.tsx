@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { ChatAction, MessageAction, PullAction, type Settings, TapSpeed } from "./gen/tutti/v1/tutti_pb";
 import { chatActions as looks } from "./gestures";
-import { Clock, Close, Copy, Emoji, Forward, type Icon, More, Reply, Tag } from "./icons";
+import { Back, Clock, Close, Copy, Emoji, Forward, type Icon, More, Reply, Tag } from "./icons";
 import { gesturesOf } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { Swipe, type SwipeSide } from "./Swipe";
@@ -34,6 +34,7 @@ const onMessage: Option<MessageAction>[] = [
   { label: "Topic", value: MessageAction.TOPIC, icon: Tag },
   { label: "React 👍", value: MessageAction.LIKE, icon: Emoji },
   { label: "All actions", value: MessageAction.MENU, icon: More },
+  { label: "Back", value: MessageAction.BACK, icon: Back },
   { label: "Nothing", value: MessageAction.NONE, icon: Close },
 ];
 
@@ -175,6 +176,13 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                 </View>
               </View>
             ))}
+            <OnOff
+              title="Swipe right on a page"
+              subtitle="Where no chat or message takes it"
+              on="Back"
+              no={s.noPageSwipe}
+              onChange={(noPageSwipe) => set({ noPageSwipe })}
+            />
           </Card>
         </Section>
       </Column>

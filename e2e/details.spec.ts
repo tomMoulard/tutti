@@ -151,6 +151,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "Hold the send button", "Nothing");
   await select(page, "Swipe the network icon", "Next network");
   await select(page, "Pull down on the list", "Quick access");
+  await select(page, "Swipe right on a page", "Nothing");
   const { settings } = await hub.call("GetSettings");
   expect(settings).toMatchObject({
     textPx: 18,
@@ -213,6 +214,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     noHoverActions: true,
     noHoldSend: true,
     pullDown: "PULL_ACTION_QUICK_ACCESS",
+    noPageSwipe: true,
   });
   expect(settings.enterIsSend ?? false).toBe(false);
   await expect(page.getByText(/^Changed by you, \d\d$/)).toBeVisible();

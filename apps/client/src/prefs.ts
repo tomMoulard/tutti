@@ -111,6 +111,8 @@ export function usePrefs() {
     dropFiles: !s.noDropFiles,
     hoverActions: !s.noHoverActions,
     holdSend: !s.noHoldSend,
+    pageSwipe: !s.noPageSwipe,
+    swapSides: s.swapSides,
     pullDown: s.pullDown,
   };
 }

@@ -21,6 +21,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { useBack } from "./back";
 import { fontStyle, type Weight } from "./fonts";
 import * as I from "./icons";
 import { useTheme } from "./theme";
@@ -905,6 +906,7 @@ export function Header(props: {
   children?: ReactNode;
 }) {
   const t = useTheme();
+  useBack(props.onBack);
   const title = (
     <>
       <T bold size={props.large ? 26 : 17} lines={1} heading>

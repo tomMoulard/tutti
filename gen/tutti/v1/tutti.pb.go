@@ -625,6 +625,8 @@ const (
 	MessageAction_MESSAGE_ACTION_LIKE MessageAction = 7
 	// Shows all the actions.
 	MessageAction_MESSAGE_ACTION_MENU MessageAction = 8
+	// Closes the chat, and shows the page before it.
+	MessageAction_MESSAGE_ACTION_BACK MessageAction = 9
 )
 
 // Enum value maps for MessageAction.
@@ -639,6 +641,7 @@ var (
 		6: "MESSAGE_ACTION_REMIND",
 		7: "MESSAGE_ACTION_LIKE",
 		8: "MESSAGE_ACTION_MENU",
+		9: "MESSAGE_ACTION_BACK",
 	}
 	MessageAction_value = map[string]int32{
 		"MESSAGE_ACTION_UNSPECIFIED": 0,
@@ -650,6 +653,7 @@ var (
 		"MESSAGE_ACTION_REMIND":      6,
 		"MESSAGE_ACTION_LIKE":        7,
 		"MESSAGE_ACTION_MENU":        8,
+		"MESSAGE_ACTION_BACK":        9,
 	}
 )
 
@@ -5038,8 +5042,10 @@ type Settings struct {
 	// No buttons on the chat below the mouse.
 	NoHoverActions bool `protobuf:"varint,80,opt,name=no_hover_actions,json=noHoverActions,proto3" json:"no_hover_actions,omitempty"`
 	// A long press on the send button does not open "Send later".
-	NoHoldSend    bool       `protobuf:"varint,81,opt,name=no_hold_send,json=noHoldSend,proto3" json:"no_hold_send,omitempty"`
-	PullDown      PullAction `protobuf:"varint,82,opt,name=pull_down,json=pullDown,proto3,enum=tutti.v1.PullAction" json:"pull_down,omitempty"`
+	NoHoldSend bool       `protobuf:"varint,81,opt,name=no_hold_send,json=noHoldSend,proto3" json:"no_hold_send,omitempty"`
+	PullDown   PullAction `protobuf:"varint,82,opt,name=pull_down,json=pullDown,proto3,enum=tutti.v1.PullAction" json:"pull_down,omitempty"`
+	// A swipe on a page does not go back.
+	NoPageSwipe   bool `protobuf:"varint,83,opt,name=no_page_swipe,json=noPageSwipe,proto3" json:"no_page_swipe,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5646,6 +5652,13 @@ func (x *Settings) GetPullDown() PullAction {
 		return x.PullDown
 	}
 	return PullAction_PULL_ACTION_UNSPECIFIED
+}
+
+func (x *Settings) GetNoPageSwipe() bool {
+	if x != nil {
+		return x.NoPageSwipe
+	}
+	return false
 }
 
 // The colors of the app, for example "#1A2B3C". An empty color comes from the
@@ -15826,7 +15839,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"onlyUnread\"4\n" +
 	"\bChatView\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05query\x18\x02 \x01(\tR\x05query\"\x92\x1e\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\"\xb6\x1e\n" +
 	"\bSettings\x12%\n" +
 	"\x05theme\x18\x01 \x01(\x0e2\x0f.tutti.v1.ThemeR\x05theme\x12/\n" +
 	"\ttext_size\x18\x02 \x01(\x0e2\x12.tutti.v1.TextSizeR\btextSize\x12\"\n" +
@@ -15923,7 +15936,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x10no_hover_actions\x18P \x01(\bR\x0enoHoverActions\x12 \n" +
 	"\fno_hold_send\x18Q \x01(\bR\n" +
 	"noHoldSend\x121\n" +
-	"\tpull_down\x18R \x01(\x0e2\x14.tutti.v1.PullActionR\bpullDown\x1a<\n" +
+	"\tpull_down\x18R \x01(\x0e2\x14.tutti.v1.PullActionR\bpullDown\x12\"\n" +
+	"\rno_page_swipe\x18S \x01(\bR\vnoPageSwipe\x1a<\n" +
 	"\x0eShortcutsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aW\n" +
@@ -16620,7 +16634,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x13CHAT_ACTION_PREVIEW\x10\t\x12\x1b\n" +
 	"\x17CHAT_ACTION_NEXT_UNREAD\x10\n" +
 	"\x12\x1a\n" +
-	"\x16CHAT_ACTION_NEW_WINDOW\x10\v*\xfe\x01\n" +
+	"\x16CHAT_ACTION_NEW_WINDOW\x10\v*\x97\x02\n" +
 	"\rMessageAction\x12\x1e\n" +
 	"\x1aMESSAGE_ACTION_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13MESSAGE_ACTION_NONE\x10\x01\x12\x18\n" +
@@ -16630,7 +16644,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x16MESSAGE_ACTION_FORWARD\x10\x05\x12\x19\n" +
 	"\x15MESSAGE_ACTION_REMIND\x10\x06\x12\x17\n" +
 	"\x13MESSAGE_ACTION_LIKE\x10\a\x12\x17\n" +
-	"\x13MESSAGE_ACTION_MENU\x10\b*M\n" +
+	"\x13MESSAGE_ACTION_MENU\x10\b\x12\x17\n" +
+	"\x13MESSAGE_ACTION_BACK\x10\t*M\n" +
 	"\bTapSpeed\x12\x19\n" +
 	"\x15TAP_SPEED_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eTAP_SPEED_FAST\x10\x01\x12\x12\n" +

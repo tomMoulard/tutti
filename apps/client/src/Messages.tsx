@@ -10,6 +10,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { api, useAction } from "./api";
+import { goBack } from "./back";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { Attachments } from "./files";
@@ -20,7 +21,7 @@ import {
   type Network,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Check, Clock, Copy, Emoji, Forward, Globe, More, Next, Reply, Tag } from "./icons";
+import { Back, Check, Clock, Copy, Emoji, Forward, Globe, More, Next, Reply, Tag } from "./icons";
 import { LinkCard } from "./LinkCard";
 import { Backdrop } from "./look";
 import { Markdown } from "./markdown";
@@ -275,6 +276,7 @@ const sides = {
   [MessageAction.REMIND]: { label: "Remind me", icon: Clock },
   [MessageAction.LIKE]: { label: "React 👍", icon: Emoji },
   [MessageAction.MENU]: { label: "All actions", icon: More },
+  [MessageAction.BACK]: { label: "Back", icon: Back },
 } as const;
 
 /** A device without a mouse has no toolbar. It opens the actions with a hold. */
@@ -339,6 +341,7 @@ export function Bubble(
     void run(() => api.setMessageTopic({ messageId: m.id, ...change })).then(() => setOpen(false));
   const act = (action: MessageAction) => {
     setSheet(false);
+    if (action === MessageAction.BACK) goBack();
     if (m.deleted) return;
     if (action === MessageAction.QUOTE) props.onReply?.(m);
     if (action === MessageAction.TOPIC && topics) setOpen(!open);
@@ -371,7 +374,8 @@ export function Bubble(
       : undefined;
   const swipe = (action: MessageAction) => {
     const side = sides[action as keyof typeof sides];
-    return side && !m.deleted && !m.held ? { ...side, run: () => act(action) } : undefined;
+    const always = action === MessageAction.BACK;
+    return side && (always || (!m.deleted && !m.held)) ? { ...side, run: () => act(action) } : undefined;
   };
   const shape = bubble(t, m);
   // An outline still tells that a message did not leave.

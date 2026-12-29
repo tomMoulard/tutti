@@ -236,4 +236,62 @@ test.describe("with a finger", () => {
     await touch(cdp, [[{ x: box.x + 10, y: box.y + 8 }]], 700);
     await expect(page.getByRole("dialog", { name: "Message" })).toBeVisible();
   });
+
+  test("a swipe goes back to the page before", async ({ page, context, hub }, info) => {
+    await hub.call("Receive", {
+      network: "whatsapp",
+      fromAddress: "+33677777777",
+      fromName: "Vic",
+      body: "Hi",
+    });
+    const cdp = await context.newCDPSession(page);
+    const swipe = (y: number, steps: number[]) =>
+      touch(
+        cdp,
+        steps.map((x) => [{ x, y }]),
+      );
+    const right = [60, 75, 100, 140, 190, 230];
+    // On a page of the settings, one page at a time.
+    await button(page, "Settings").click();
+    await page.getByRole("button", { name: "Version" }).click();
+    await expect(button(page, "Back")).toBeVisible();
+    await swipe(700, [60, 75, 100]); // Too short.
+    await expect(button(page, "Back")).toBeVisible();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 60, y: 700 }] });
+    for (const x of right) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: 700 }] });
+    }
+    await page.screenshot({ path: info.outputPath("back.png") });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(button(page, "Back")).toHaveCount(0);
+    await expect(page.getByLabel("Search the settings")).toBeVisible();
+
+    // In a chat, a message has its own swipe, and the rest of the page goes back.
+    await button(page, "Chats").click();
+    await chat(page, "Vic").tap();
+    const text = messages(page).getByText("Hi", { exact: true });
+    const at = async () => ((await text.boundingBox())?.y ?? 0) + 8;
+    await swipe(await at(), [60, 75, 100, 140, 180, 220]);
+    await expect(page.getByRole("group", { name: "Answers" })).toBeVisible();
+    await swipe(500, right);
+    await expect(list(page)).toBeVisible();
+
+    await change(hub, { messageSwipe: "MESSAGE_ACTION_BACK", noPageSwipe: true });
+    await chat(page, "Vic").tap();
+    await expect(text).toBeVisible();
+    await swipe(500, right);
+    await expect(text).toBeVisible();
+    await swipe(await at(), [60, 75, 100, 140, 180, 220]);
+    await expect(list(page)).toBeVisible();
+
+    // The left hand moves to the other side. The page of a person opens above its chat.
+    await change(hub, { noPageSwipe: false, swapSides: true });
+    await page.waitForTimeout(200); // A click just after a swipe does nothing.
+    await chat(page, "Vic").tap();
+    await page.getByRole("link", { name: "Vic" }).click();
+    await expect(text).toHaveCount(0);
+    await swipe(110, [320, 300, 260, 200, 150]);
+    await expect(text).toBeVisible();
+    expect(await hub.sent()).toEqual([]);
+  });
 });

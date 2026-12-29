@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { api, useAction, useLive } from "./api";
+import { useBack } from "./back";
 import { Composer, type Target } from "./Composer";
 import { ForwardSheet } from "./Forward";
 import {
@@ -141,6 +142,7 @@ export function ThreadPanel(props: { messageId: string; networks: Network[]; onC
   const root = data?.messages[0];
   useMarkRead({ case: "threadId", value: root?.id ?? "" }, data?.messages);
   const count = (data?.messages.length ?? 1) - 1;
+  useBack(props.onClose);
   return (
     <View role="region" aria-label="Thread" style={{ flex: 1, minWidth: 0 }}>
       <Header

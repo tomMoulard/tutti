@@ -119,6 +119,13 @@ export function Swipe(props: Props) {
       el.removeEventListener("wheel", wheel);
     };
   }, [props.trackpad, short]);
+  // The swipe of the page leaves these sides alone.
+  const sides = [(props.right ?? props.longRight) && "right", (props.left ?? props.longLeft) && "left"];
+  const taken = sides.filter(Boolean).join(" ");
+  useEffect(() => {
+    const el = element.current as unknown as HTMLElement | null;
+    if (el?.dataset) el.dataset.swipe = taken;
+  }, [taken]);
   const mark = (side: SwipeSide | undefined, on: boolean) =>
     side && (
       <View style={{ opacity: on ? 1 : 0.55, transform: [{ scale: on ? 1.15 : 1 }] }}>

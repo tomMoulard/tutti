@@ -648,6 +648,8 @@ enum MessageAction {
   MESSAGE_ACTION_LIKE = 7;
   // Shows all the actions.
   MESSAGE_ACTION_MENU = 8;
+  // Closes the chat, and shows the page before it.
+  MESSAGE_ACTION_BACK = 9;
 }
 enum TapSpeed {
   // Same as the device.
@@ -817,6 +819,8 @@ message Settings {
   // A long press on the send button does not open "Send later".
   bool no_hold_send = 81;
   PullAction pull_down = 82;
+  // A swipe on a page does not go back.
+  bool no_page_swipe = 83;
 }
 enum DateStyle {
   // Same as the device.
