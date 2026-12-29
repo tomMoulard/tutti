@@ -23,31 +23,37 @@ import { keptName, setLastUser } from "./kept";
 // chat never comes here: nothing is kept while the hidden chats are open.
 
 const stores = ["answers", "files"] as const;
-type Store = (typeof stores)[number];
+// The size and the last use of each file, so that nothing reads or writes a
+// file to know them. They have their own database: a new store in the first one
+// must wait until each window with an older page is closed.
+const sizes = "sizes";
+type Store = (typeof stores)[number] | typeof sizes;
 type Saved = { data: Uint8Array; at: number };
 type SavedFile = { type: string; data: ArrayBuffer; used: number };
+type Size = { size: number; used: number };
 
 const maxFile = 25_000_000;
 const maxFiles = 300_000_000;
 /** A chat with fewer messages than this is a part of it, for example a preview. */
 export const completeChat = 200;
 
-let opened: { name: string; db: Promise<IDBDatabase> } | undefined;
+const opened = new Map<string, { name: string; db: Promise<IDBDatabase> }>();
 // An answer from before a removal must not come back after it.
 let turn = 0;
 
-function database(): Promise<IDBDatabase> {
-  const name = keptName("saved");
-  if (opened?.name === name) return opened.db;
+function database(kind: "saved" | typeof sizes): Promise<IDBDatabase> {
+  const name = keptName(kind);
+  const old = opened.get(kind);
+  if (old?.name === name) return old.db;
   const db = new Promise<IDBDatabase>((resolve, reject) => {
     const r = indexedDB.open(name, 1);
     r.onupgradeneeded = () => {
-      for (const s of stores) r.result.createObjectStore(s);
+      for (const s of kind === sizes ? [sizes] : stores) r.result.createObjectStore(s);
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
-  opened = { name, db };
+  opened.set(kind, { name, db });
   return db;
 }
 
@@ -57,7 +63,8 @@ async function inStore<T>(
   use: (s: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T | undefined> {
   if (typeof indexedDB === "undefined") return undefined;
-  const r = use((await database()).transaction(store, mode).objectStore(store));
+  const db = await database(store === sizes ? sizes : "saved");
+  const r = use(db.transaction(store, mode).objectStore(store));
   return new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
@@ -73,7 +80,8 @@ export const keepsData = () =>
 export async function forgetSaved() {
   turn++;
   had.clear();
-  for (const s of stores) await inStore(s, "readwrite", (x) => x.clear()).catch(() => undefined);
+  for (const s of [...stores, sizes] as const)
+    await inStore(s, "readwrite", (x) => x.clear()).catch(() => undefined);
 }
 
 /** Removes all that another person must not find here after the log out. */
@@ -283,6 +291,9 @@ async function savedChat(c: Chat): Promise<boolean> {
   return isNew(fromBinary(schema as DescMessage, s.data), request);
 }
 
+const noteSize = (id: string, size: number, used = Date.now()) =>
+  inStore(sizes, "readwrite", (s) => s.put({ size, used } satisfies Size, id)).catch(() => undefined);
+
 /** The file from this device. */
 export async function savedFile(id: string): Promise<Blob | undefined> {
   if (!keepsData()) return undefined;
@@ -290,7 +301,7 @@ export async function savedFile(id: string): Promise<Blob | undefined> {
     () => undefined,
   );
   if (!f) return undefined;
-  void inStore("files", "readwrite", (s) => s.put({ ...f, used: Date.now() }, id)).catch(() => undefined);
+  void noteSize(id, f.data.byteLength);
   return new Blob([f.data], { type: f.type });
 }
 
@@ -302,6 +313,7 @@ export async function saveSmall(id: string, picture: Blob) {
   if (now !== turn) return;
   const file: SavedFile = { type: picture.type, data, used: Date.now() };
   await inStore("files", "readwrite", (s) => s.put(file, id)).catch(() => undefined);
+  await noteSize(id, data.byteLength);
 }
 
 /** Keeps a file that the user opened. The oldest files make place for it. */
@@ -311,12 +323,55 @@ export async function saveOpened(id: string, file: Blob) {
   const data = await file.arrayBuffer();
   if (now !== turn) return;
   await inStore("files", "readwrite", (s) => s.put({ type: file.type, data, used: Date.now() }, id));
-  const keys = (await inStore("files", "readonly", (s) => s.getAllKeys())) ?? [];
-  const all = (await inStore<SavedFile[]>("files", "readonly", (s) => s.getAll())) ?? [];
-  let size = 0;
-  const newest = all.map((f, i) => ({ f, key: keys[i] })).sort((a, b) => b.f.used - a.f.used);
-  for (const { f, key } of newest) {
-    size += f.data.byteLength;
-    if (size > maxFiles && key !== undefined) await inStore("files", "readwrite", (s) => s.delete(key));
+  await noteSize(id, data.byteLength);
+  await makePlace();
+}
+
+let place: Promise<void> = Promise.resolve();
+let waits = false;
+
+/** Limits the space, one run at a time. One run is for all the files that came before it starts. */
+function makePlace(): Promise<void> {
+  if (waits) return place;
+  waits = true;
+  place = place
+    .then(() => {
+      waits = false;
+      return limitFiles();
+    })
+    .catch(() => undefined);
+  return place;
+}
+
+/** Removes the files that were used the longest time ago, until the others are in the limit. */
+async function limitFiles() {
+  const ids = ((await inStore("files", "readonly", (s) => s.getAllKeys())) ?? []).map(String);
+  const known = new Map<string, Size>();
+  const store = (await database(sizes)).transaction(sizes).objectStore(sizes);
+  const keys = store.getAllKeys();
+  const values = store.getAll() as IDBRequest<Size[]>;
+  await new Promise((resolve, reject) => {
+    values.onsuccess = resolve;
+    values.onerror = () => reject(values.error);
+  });
+  keys.result.forEach((k, i) => {
+    const size = values.result[i];
+    if (size) known.set(String(k), size);
+  });
+  // A file from an earlier version of the page has no size. It is read one time.
+  for (const id of ids) {
+    if (known.has(id)) continue;
+    const f = await inStore<SavedFile | undefined>("files", "readonly", (s) => s.get(id));
+    if (!f) continue;
+    known.set(id, { size: f.data.byteLength, used: f.used });
+    await noteSize(id, f.data.byteLength, f.used);
+  }
+  const here = new Set(ids);
+  let total = 0;
+  for (const [id, f] of [...known].sort((a, b) => b[1].used - a[1].used)) {
+    if (here.has(id)) total += f.size;
+    if (here.has(id) && total <= maxFiles) continue;
+    await inStore("files", "readwrite", (s) => s.delete(id));
+    await inStore(sizes, "readwrite", (s) => s.delete(id));
   }
 }

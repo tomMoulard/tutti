@@ -8,24 +8,49 @@ const bar = (page: Page) => page.getByText("No connection to Tutti.");
 const personOf = async (hub: Hub, name: string) =>
   (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === name).personId as string;
 
+const stores = (db: string) => (db === "tutti-saved" ? ["answers", "files"] : ["sizes"]);
+
 /** The names of all that the device keeps. */
-const saved = (page: Page, store = "answers") =>
+const saved = (page: Page, store = "answers", db = "tutti-saved") =>
   page.evaluate(
-    (s) =>
+    ([s, name, all]) =>
       new Promise<string[]>((done) => {
-        const r = indexedDB.open("tutti-saved", 1);
+        const r = indexedDB.open(name, 1);
         r.onupgradeneeded = () => {
-          for (const x of ["answers", "files"]) r.result.createObjectStore(x);
+          for (const x of all) r.result.createObjectStore(x);
         };
         r.onsuccess = () => {
-          const all = r.result.transaction(s).objectStore(s).getAllKeys();
-          all.onsuccess = () => {
+          const keys = r.result.transaction(s).objectStore(s).getAllKeys();
+          keys.onsuccess = () => {
             r.result.close();
-            done(all.result.map(String));
+            done(keys.result.map(String));
           };
         };
       }),
-    store,
+    [store, db, stores(db)] as const,
+  );
+
+/** Writes one value on the device, or removes it. A file is only its size. */
+const put = (page: Page, db: string, store: string, key: string, value?: object) =>
+  page.evaluate(
+    ([db, store, key, value, all]) =>
+      new Promise<void>((done) => {
+        const r = indexedDB.open(db, 1);
+        r.onupgradeneeded = () => {
+          for (const x of all) r.result.createObjectStore(x);
+        };
+        r.onsuccess = () => {
+          const s = r.result.transaction(store, "readwrite").objectStore(store);
+          const file = value &&
+            "bytes" in value && { ...value, data: new ArrayBuffer(value.bytes as number) };
+          const q = value ? s.put(file || value, key) : s.delete(key);
+          q.onsuccess = () => {
+            r.result.close();
+            done();
+          };
+        };
+      }),
+    [db, store, key, value, stores(db)] as const,
   );
 const savedChats = async (page: Page) => (await saved(page)).filter((k) => /^Get(Person|Team)Chat/.test(k));
 
@@ -206,4 +231,58 @@ test("a lock without a connection removes the hidden chats from the screen", asy
   await expect(page.getByText("in the train")).toHaveCount(0);
   await expect(page.getByText("Bob Chen")).toHaveCount(0);
   await expect(button(page, "Lock hidden chats")).toHaveCount(0);
+});
+
+test("the oldest files make place for a new one, and no file is read or written for that", async ({
+  page,
+  hub,
+}) => {
+  const photo =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const calls = (name: string) =>
+    page.evaluate((n) => (window as unknown as { calls: string[] }).calls.filter((c) => c === n), name);
+  await page.addInitScript(() => {
+    const calls: string[] = [];
+    Object.assign(window, { calls });
+    for (const name of ["getAll", "put"] as const) {
+      const real = IDBObjectStore.prototype[name] as (...args: unknown[]) => IDBRequest;
+      Object.assign(IDBObjectStore.prototype, {
+        [name](this: IDBObjectStore, ...args: unknown[]) {
+          calls.push(`${this.name}.${name}`);
+          return real.apply(this, args);
+        },
+      });
+    }
+  });
+  await page.reload();
+  await expect(row(page, "Bob Chen")).toBeVisible();
+  // One file is over the limit by itself. One is from a version that kept no sizes.
+  await put(page, "tutti-saved", "files", "old", { type: "text/plain", bytes: 10, used: 1 });
+  await put(page, "tutti-sizes", "sizes", "old", { size: 300_000_001, used: 1 });
+  await put(page, "tutti-saved", "files", "early", { type: "text/plain", bytes: 20, used: 2 });
+  await page.evaluate(() => (window as unknown as { calls: string[] }).calls.splice(0));
+  await hub.call("Receive", {
+    network: "whatsapp",
+    fromAddress: "+33699999999",
+    fromName: "Nora Photo",
+    body: "Look at these",
+    files: [
+      { name: "one.png", mediaType: "image/png", data: photo },
+      { name: "two.png", mediaType: "image/png", data: photo },
+    ],
+  });
+  await row(page, "Nora Photo").click();
+  await expect.poll(() => saved(page, "files"), { timeout: 15_000 }).not.toContain("old");
+  const kept = await saved(page, "files");
+  expect(kept).toContain("early");
+  expect(kept.length).toBeGreaterThanOrEqual(3);
+  await expect.poll(() => saved(page, "sizes", "tutti-sizes")).toEqual(expect.arrayContaining(kept));
+  expect(await saved(page, "sizes", "tutti-sizes")).not.toContain("old");
+  expect(await calls("files.getAll")).toEqual([]);
+
+  // A file from the device shows again, and only its time of use changes.
+  await page.reload();
+  await row(page, "Nora Photo").click();
+  await expect.poll(async () => (await calls("sizes.put")).length).toBeGreaterThanOrEqual(2);
+  expect(await calls("files.put")).toEqual([]);
 });

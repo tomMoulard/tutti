@@ -4,7 +4,7 @@ The hub holds the data. Each device also keeps a copy of what its screens show, 
 
 - `saved.ts` keeps the last answers of the hub in IndexedDB. A screen shows the copy first, and then the answer of the hub. After the first list, the device also gets the 100 newest chats, one after the other.
 - A chat opens at its first unread message. Thus a chat from the copy shows at once only when it has all that the list tells. An older copy shows only when the hub does not answer.
-- Files stay on the device after the user opened them: 25 MB for one file, 300 MB for all. The oldest files go first.
+- Files stay on the device after the user opened them: 25 MB for one file, 300 MB for all. The oldest files go first. A small record for each file has its size and its last use, so the device does not read or write a file to count the space.
 - `drafts.ts` keeps the drafts. A draft has the ID of its message from the start, so the hub never sends it two times.
 - `public/notify.js` is the service worker. It keeps the page and its files. A browser accepts it only on a safe address: `https`, or `localhost`. The Android app uses `localhost`. A plain browser on `http://` and an address of the home network opens Tutti only with a connection.
 
