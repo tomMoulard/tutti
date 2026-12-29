@@ -55,6 +55,9 @@ func (g *instagram) keep(t *slidetypes.ThreadInfo) *chat {
 		g.chats[key] = c
 	}
 	c.short, c.long, c.folder = t.ID, cmp.Or(t.ThreadID, c.long), t.SystemFolder
+	if c.accepted && c.folder == "PENDING" {
+		c.folder = ""
+	}
 	c.group, c.title = t.IsGroup || len(t.Users) > 1, t.ThreadTitle
 	g.threads[c.short] = key
 	if c.long != "" {
@@ -160,8 +163,9 @@ func (g *instagram) translate(ctx context.Context, e slidetypes.ClientEvent) ([]
 	}
 	g.mu.Lock()
 	c := g.chats[g.threads[thread]]
+	isNew := c == nil || !c.group && len(c.members) == 0
 	g.mu.Unlock()
-	if isMessage && thread != "" && (c == nil || !c.group && len(c.members) == 0) {
+	if isMessage && thread != "" && isNew {
 		all, err := g.open(ctx, thread)
 		if err != nil {
 			return nil, err

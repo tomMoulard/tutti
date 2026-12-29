@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -237,7 +238,9 @@ func TestContract(t *testing.T) {
 	contracttest.Run(t, g, strconv.Itoa(alice))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if all := strings.Join(s.calls, " | "); strings.Count(all, "accept short | text to short") != 1 || strings.Count(all, "accept") != 1 || !strings.Contains(all, "group with 20 | 300 is Contract") {
+	// The bridge also reads the old messages at this time.
+	calls := slices.DeleteFunc(slices.Clone(s.calls), func(c string) bool { return strings.HasPrefix(c, "thread ") })
+	if all := strings.Join(calls, " | "); strings.Count(all, "accept short | text to short") != 1 || strings.Count(all, "accept") != 1 || !strings.Contains(all, "group with 20 | 300 is Contract") {
 		t.Errorf("calls = %s", all)
 	}
 }

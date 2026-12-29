@@ -46,6 +46,7 @@ type chat struct {
 	key         int64
 	short, long string // The two IDs of the thread. Empty for a new chat.
 	folder      string
+	accepted    bool // The owner answered. An older answer of Instagram can still say PENDING.
 	group       bool
 	title       string
 	members     []int64 // Without the owner.
@@ -228,7 +229,7 @@ func (g *instagram) Send(ctx context.Context, m connector.Outgoing) (string, err
 			return "", explain(err)
 		}
 		g.mu.Lock()
-		g.chats[c.key].folder = ""
+		g.chats[c.key].folder, g.chats[c.key].accepted = "", true
 		g.mu.Unlock()
 	}
 	clientID := newID()
