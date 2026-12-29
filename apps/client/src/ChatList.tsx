@@ -146,6 +146,7 @@ export function NavBar(props: Nav & { column?: boolean }) {
               <p.icon color={props.column ? t.ink : color} />
               {dot && (
                 <View
+                  {...{ dataSet: { dot: p.id } }}
                   style={{
                     position: "absolute",
                     top: -3,
