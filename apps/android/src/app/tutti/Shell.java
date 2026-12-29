@@ -1,6 +1,7 @@
 package app.tutti;
 
 import android.Manifest;
+import android.app.ComponentCaller;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -21,6 +22,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.FileUtils;
+import android.os.SystemClock;
+import android.provider.ContactsContract;
 import android.provider.ContactsContract.CommonDataKinds.Email;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.ContactsContract.Data;
@@ -81,6 +84,18 @@ final class Shell {
   /** Another app can share hundreds of files, and the page holds each of them in memory. */
   private static final int MAX_SHARED = 30;
 
+  /** The page holds all the shared files in memory at one time, so their sum has a limit too. */
+  private static final long MAX_TOTAL = 100L << 20;
+
+  /**
+   * A share waits for the login and the lock this long, in milliseconds. After that, the person
+   * who comes in is maybe not the person who shared.
+   */
+  private static final long SHARE_WAIT = 10 * 60_000;
+
+  /** Tutti reads the contacts with its own permission, so a different app must not select them. */
+  private static final List<String> OWN_DATA = List.of(ContactsContract.AUTHORITY, "contacts");
+
   private record File(Uri uri, OutputStream out) {}
 
   /** One file that another app shared. The stream is open only while the page reads it. */
@@ -91,6 +106,8 @@ final class Shell {
     long size = -1;
     String error;
     InputStream in;
+
+    /** The bytes that the page has from this file. */
     long read;
 
     Item(Uri uri) {
@@ -98,7 +115,8 @@ final class Shell {
     }
   }
 
-  private record Shared(int id, String text, List<Item> files) {}
+  /** The start is the time of the phone at the share, in milliseconds. */
+  private record Shared(int id, String text, List<Item> files, long start) {}
 
   private final Main main;
   private final NotificationManager notifications;
@@ -108,6 +126,10 @@ final class Shell {
   /** What another app shared. It stays until the page ends it, so it waits for the login and the lock. */
   private volatile Shared shared;
   private final AtomicInteger lastShared = new AtomicInteger();
+  /** The last share that a page asked for, so a user was in. */
+  private volatile int shownShare;
+  /** The last share that a page started to read. Only the reader thread uses it. */
+  private int readShare;
   /** Reads the shared files, one part at a time. Only this thread changes what is shared. */
   private final ExecutorService reader = Executors.newSingleThreadExecutor();
 
@@ -273,7 +295,10 @@ final class Shell {
         done = false;
       }
     }
-    String text = done ? "The file is in Downloads" : "The phone cannot save this file";
+    say(done ? "The file is in Downloads" : "The phone cannot save this file");
+  }
+
+  private void say(String text) {
     main.runOnUiThread(() -> Toast.makeText(main, text, Toast.LENGTH_LONG).show());
   }
 
@@ -281,7 +306,7 @@ final class Shell {
    * Keeps what another app shared with Tutti, and tells the page. Nothing leaves here: the page
    * shows it, and the user selects the chat and sends it.
    */
-  void share(Intent i) {
+  void share(Intent i, boolean start) {
     boolean many = Intent.ACTION_SEND_MULTIPLE.equals(i.getAction());
     if (!many && !Intent.ACTION_SEND.equals(i.getAction())) return;
     // The list of the open apps starts the app with the old intent again.
@@ -299,12 +324,25 @@ final class Shell {
     int id = lastShared.incrementAndGet();
     String body = text;
     List<Uri> all = uris;
+    // Android answers this only now, while the intent arrives.
+    List<Uri> refused = new ArrayList<>();
+    for (Uri u : all) {
+      if (isOwnData(u) && !senderReads(u, start)) refused.add(u);
+    }
+    long now = SystemClock.elapsedRealtime();
     reader.execute(
         () -> {
           forget(shared);
           List<Item> files = new ArrayList<>();
+          long sum = 0;
           for (Uri u : all) {
-            if (files.size() < MAX_SHARED) files.add(describe(u));
+            if (files.size() >= MAX_SHARED) break;
+            Item f = describe(u, refused.contains(u));
+            if (f.error == null && f.size > 0) {
+              if (sum + f.size > MAX_TOTAL) f.error = tooMuch(f);
+              else sum += f.size;
+            }
+            files.add(f);
           }
           if (all.size() > MAX_SHARED) {
             Item rest = new Item(Uri.EMPTY);
@@ -312,7 +350,7 @@ final class Shell {
             rest.error = "Tutti takes " + MAX_SHARED + " files at one time. Share the other files again.";
             files.add(rest);
           }
-          shared = new Shared(id, body, files);
+          shared = new Shared(id, body, files, now);
           main.shared();
         });
   }
@@ -332,10 +370,10 @@ final class Shell {
   }
 
   /** The name, the type, and the size of a shared file. A file that Tutti cannot take has an error. */
-  private Item describe(Uri u) {
+  private Item describe(Uri u, boolean refused) {
     Item f = new Item(u);
     // Only an address of another app. A path could name a private file of Tutti.
-    if (!ContentResolver.SCHEME_CONTENT.equals(u.getScheme())) {
+    if (refused || !ContentResolver.SCHEME_CONTENT.equals(u.getScheme())) {
       f.name = "File";
       f.error = "Tutti cannot read this file.";
       return f;
@@ -365,6 +403,42 @@ final class Shell {
     return f.name + " is larger than " + (MAX_FILE >> 20) + " MB. Tutti cannot send it.";
   }
 
+  private static String tooMuch(Item f) {
+    return f.name
+        + " does not fit. Tutti takes "
+        + (MAX_TOTAL >> 20)
+        + " MB at one time. Share it again after the other files.";
+  }
+
+  /**
+   * True for an address that Tutti can read without the permission of the app that shared. That
+   * app could then make Tutti show data that it cannot read itself.
+   */
+  private boolean isOwnData(Uri u) {
+    String owner = u.getAuthority();
+    if (owner == null) return false;
+    owner = owner.substring(owner.lastIndexOf('@') + 1); // The user of the phone can be in front.
+    return OWN_DATA.contains(owner)
+        && main.checkSelfPermission(Manifest.permission.READ_CONTACTS)
+            == PackageManager.PERMISSION_GRANTED;
+  }
+
+  /**
+   * True when the app that shared can read the address itself, as the Contacts app can for a
+   * contact. Android tells this from version 15, and only while the intent arrives. Before that
+   * version, Tutti does not know it.
+   */
+  private boolean senderReads(Uri u, boolean start) {
+    if (Build.VERSION.SDK_INT < 35) return false;
+    try {
+      ComponentCaller from = start ? main.getInitialCaller() : main.getCurrentCaller();
+      return from.checkContentUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          == PackageManager.PERMISSION_GRANTED;
+    } catch (RuntimeException e) {
+      return false; // Android does not know the address, or the app that shared.
+    }
+  }
+
   /** Closes the files. Android takes the permission to read them back when the app ends. */
   private static void forget(Shared s) {
     if (s == null) return;
@@ -378,7 +452,6 @@ final class Shell {
       // Nothing reads it again.
     }
     f.in = null;
-    f.read = 0;
   }
 
   /** What another app shared, as JSON, or an empty text. It stays until sharedEnd. */
@@ -386,6 +459,13 @@ final class Shell {
   public String shared() throws JSONException {
     Shared s = shared;
     if (s == null) return "";
+    // The page asks only when a user is in. Nobody came in time, so nobody gets it.
+    if (shownShare != s.id && SystemClock.elapsedRealtime() - s.start > SHARE_WAIT) {
+      sharedEnd(s.id);
+      say("Tutti forgot what you shared, because it waited too long. Share it again.");
+      return "";
+    }
+    shownShare = s.id;
     JSONArray files = new JSONArray();
     for (Item f : s.files) {
       JSONObject o = new JSONObject().put("name", f.name).put("type", f.type).put("size", f.size);
@@ -420,27 +500,53 @@ final class Shell {
     }
     Item f = s.files.get(file);
     if (f.error != null) return o.put("error", f.error);
+    readShare = id;
     try {
-      if (at == 0) close(f); // A page that loaded again reads from the start.
-      if (at != f.read) throw new IOException();
-      if (f.in == null) f.in = main.getContentResolver().openInputStream(f.uri);
-      if (f.in == null) throw new IOException();
+      if (at == 0) {
+        // A page that loaded again reads from the start.
+        close(f);
+        f.read = 0;
+        f.in = main.getContentResolver().openInputStream(f.uri);
+      }
+      if (f.in == null || at != f.read) throw new IOException();
       byte[] data = new byte[PART];
       int n = 0;
       for (int got = 0; n < PART && got >= 0; n += Math.max(got, 0)) got = f.in.read(data, n, PART - n);
       f.read += n;
       // The other app can give no size, or a wrong one.
-      if (f.read > MAX_FILE) {
-        close(f);
-        return o.put("error", tooLarge(f));
-      }
+      if (f.read > MAX_FILE) return o.put("error", refuse(f, tooLarge(f)));
+      long sum = 0;
+      for (Item other : s.files) sum += other.read;
+      if (sum > MAX_TOTAL) return o.put("error", refuse(f, tooMuch(f)));
       boolean last = n < PART;
       if (last) close(f);
       return o.put("data", Base64.encodeToString(data, 0, n, Base64.NO_WRAP)).put("last", last);
     } catch (IOException | RuntimeException e) {
-      close(f);
-      return o.put("error", "The phone cannot read " + f.name + ".");
+      return o.put("error", refuse(f, "The phone cannot read " + f.name + "."));
     }
+  }
+
+  /** The page does not get this file, so the file does not count for the sum. */
+  private static String refuse(Item f, String why) {
+    close(f);
+    f.read = 0;
+    return why;
+  }
+
+  /**
+   * The process of the page ended. When the page was reading the shared files, they are maybe too
+   * much for the memory of the phone, and the new page would read them again. So the app forgets
+   * them. A share that still waits for the user stays.
+   */
+  void pageGone() {
+    reader.execute(
+        () -> {
+          Shared s = shared;
+          if (s == null || s.id != readShare) return;
+          forget(s);
+          shared = null;
+          say("Tutti had to start again, and forgot what you shared. Share fewer files at one time.");
+        });
   }
 
   /** The page has the shared things, or the user does not want them. */

@@ -36,7 +36,7 @@ export type Shell = {
   shared?: () => string;
   /** Asks for the part of a shared file from this byte, because a call has a limit. The answer arrives in tuttiSharedPart. */
   sharedPart?: (id: number, file: number, at: number) => void;
-  /** The app forgets what was shared. */
+  /** The app forgets what was shared. The page calls it after a chat, a cancel, and a log out. */
   sharedEnd?: (id: number) => void;
 };
 
@@ -117,6 +117,16 @@ export function useShared(): [Shared | undefined, () => void] {
     setShared(undefined);
   };
   return [shared, forget];
+}
+
+/**
+ * The app forgets what was shared, also when no screen took it. A user that
+ * leaves must not give it to the next user of this phone.
+ */
+export function forgetShared() {
+  const app = shell();
+  const text = app?.shared?.();
+  if (text) app?.sharedEnd?.(JSON.parse(text).id);
 }
 
 /** Reads one shared file from the app, one part after the other. */

@@ -95,7 +95,7 @@ public final class Main extends Activity {
     shell = new Shell(this);
     if (state == null) {
       readTarget(getIntent());
-      shell.share(getIntent());
+      shell.share(getIntent(), true);
     }
     origin = getString(R.string.server);
     open();
@@ -164,6 +164,7 @@ public final class Main extends Activity {
     @Override
     public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
       closeVideo();
+      shell.pageGone();
       root.removeView(v);
       v.destroy();
       page = null;
@@ -365,7 +366,7 @@ public final class Main extends Activity {
     super.onNewIntent(i);
     readTarget(i);
     if (!target.isEmpty()) call("tuttiOpen");
-    shell.share(i);
+    shell.share(i, false);
   }
 
   @Override

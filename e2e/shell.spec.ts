@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, expect, messages, openSettings, test } from "./hub.ts";
+import { button, expect, messages, openSettings, test, user } from "./hub.ts";
 
 type Calls = { name: string; args: unknown[] }[];
 
@@ -272,7 +272,8 @@ type Share = { text: string; files: SharedFile[] };
 
 /**
  * Shares as another app of the phone does. The simulated app keeps what was
- * shared until the page ends it, and gives a file three bytes at a time.
+ * shared until the page ends it, also when the page loads again, and gives a
+ * file three bytes at a time.
  */
 async function useSharing(page: Page, first?: Share) {
   await page.addInitScript((start) => {
@@ -316,9 +317,12 @@ async function useSharing(page: Page, first?: Share) {
     };
     g.TuttiShell.sharedEnd = (of: number) => {
       g.calls.push({ name: "sharedEnd", args: [of] });
-      if (of === id) now = undefined;
+      if (of !== id) return;
+      now = undefined;
+      // The app is not the page, so it knows this after the page loaded again.
+      sessionStorage.setItem("test-share-ended", "yes");
     };
-    if (start) g.share(start);
+    if (start && !sessionStorage.getItem("test-share-ended")) g.share(start);
   }, first);
   await page.reload();
 }
@@ -440,6 +444,30 @@ test("a share waits behind the lock, and a hidden chat is not in its list", asyn
   await expect(sendTo(page).getByRole("button", { name: "Carol Diaz", exact: true })).toHaveCount(0);
   await expect(sendTo(page).getByText("Bob Chen")).toHaveCount(0);
   expect(await hub.sent()).toEqual([]);
+});
+
+test("a log out forgets what another app shared, so the next user does not get it", async ({ page, hub }) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, lockMinutes: 5 } });
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.endsWith("last-touch")) localStorage.setItem(k, "1");
+  });
+  await useShell(page);
+  await useSharing(page, { text: "only for the first user", files: [] });
+  const lock = page.getByRole("region", { name: "Lock", exact: true });
+  await expect(lock).toBeVisible();
+  // The share waits in the app, and the user leaves without a look at it.
+  await button(page, "Log out").click();
+  await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("test-share-ended"))).toBe("yes");
+
+  await page.getByLabel("Name", { exact: true }).fill("tom");
+  await page.getByLabel("Password", { exact: true }).fill(user.password);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  await expect(sendTo(page)).toHaveCount(0);
+  await expect(page.getByText("only for the first user")).toHaveCount(0);
 });
 
 test("the home screen of a phone gets a name and an icon", async ({ page, hub }) => {
