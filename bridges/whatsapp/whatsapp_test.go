@@ -347,14 +347,42 @@ func TestFiles(t *testing.T) {
 		{connector.File{Name: "a.ogg", MediaType: "audio/ogg"}, "listen", "a.ogg", "listen"},
 		{connector.File{Name: "a.pdf", MediaType: "application/pdf"}, "", "a.pdf", ""},
 	} {
-		tt.file.Data = []byte("data")
+		tt.file.Data = []byte("OpusHead")
 		m, err := w.media(ctx, tt.file, tt.caption, quote)
 		if err != nil {
 			t.Fatal(err)
 		}
 		body, info, f := content(m)
-		if body != tt.body || info.GetStanzaID() != "Q" || f == nil || f.Name != tt.name || f.MediaType != tt.file.MediaType || f.Voice != tt.file.Voice || f.Size != 4 || f.Duration != tt.file.Duration {
+		if body != tt.body || info.GetStanzaID() != "Q" || f == nil || f.Name != tt.name || f.MediaType != tt.file.MediaType || f.Voice != tt.file.Voice || f.Size != 8 || f.Duration != tt.file.Duration {
 			t.Errorf("%s = %q %+v", tt.file.Name, body, f)
+		}
+	}
+	for _, tt := range []struct {
+		mediaType, data string
+		voice           bool
+		seconds         time.Duration
+		want            string
+	}{
+		{"audio/ogg; codecs=opus", "OggS OpusHead", true, 900 * time.Millisecond, "audio/ogg; codecs=opus true 1"},
+		{"audio/ogg", "OggS OpusHead", true, 61500 * time.Millisecond, "audio/ogg; codecs=opus true 62"},
+		{"audio/ogg", "OggS OpusHead", false, 0, "audio/ogg; codecs=opus false 0"},
+		{"audio/mp4", "ftyp", true, time.Second, "audio/mp4 false 1"},
+		{"audio/mpeg", "ID3", false, 0, "audio/mpeg false 0"},
+		// The phone does not play these, so they leave as documents.
+		{"audio/ogg", "OggS vorbis", true, time.Second, "document audio/ogg"},
+		{"audio/webm", "webm", true, time.Second, "document audio/webm"},
+		{"audio/wav", "RIFF", false, 0, "document audio/wav"},
+	} {
+		m, err := w.media(ctx, connector.File{Name: "a", MediaType: tt.mediaType, Data: []byte(tt.data), Voice: tt.voice, Duration: tt.seconds}, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := "document " + m.GetDocumentMessage().GetMimetype()
+		if a := m.GetAudioMessage(); a != nil {
+			got = fmt.Sprint(a.GetMimetype(), " ", a.GetPTT(), " ", a.GetSeconds())
+		}
+		if got != tt.want {
+			t.Errorf("%s %q = %s, want %s", tt.mediaType, tt.data, got, tt.want)
 		}
 	}
 	for want, m := range map[string]*waE2E.Message{

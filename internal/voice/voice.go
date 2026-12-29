@@ -17,6 +17,9 @@ import (
 
 const timeout = time.Minute
 
+// ErrMissing means that this computer has no ffmpeg.
+var ErrMissing = errors.New("the program ffmpeg is not on the computer of Tutti")
+
 // Converter uses the program ffmpeg of this computer.
 type Converter struct{ ffmpeg string }
 
@@ -27,7 +30,7 @@ func New(ffmpeg string) *Converter { return &Converter{ffmpeg} }
 func Find() *Converter {
 	path, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		slog.Warn("voice messages keep the format of the browser", "problem", err)
+		slog.Warn("a voice message cannot leave on a network that needs a different format, install ffmpeg", "problem", err)
 		return nil
 	}
 	return New(path)
@@ -55,8 +58,11 @@ func base(mediaType string) string {
 // Convert returns a recording of the user in a different format, and its new
 // name.
 func (c *Converter) Convert(ctx context.Context, name string, data []byte, mediaType string) (string, []byte, error) {
+	if c == nil {
+		return "", nil, ErrMissing
+	}
 	to, ok := formats[base(mediaType)]
-	if c == nil || !ok {
+	if !ok {
 		return "", nil, errors.New("no program writes " + mediaType)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -246,16 +248,31 @@ func optional(s string) *string {
 	return &s
 }
 
+const opus = "audio/ogg; codecs=opus"
+
+// sound returns the media type of a sound that the phones play in the chat, or
+// nothing for the other types.
+func sound(f connector.File) string {
+	switch base, _, _ := strings.Cut(f.MediaType, ";"); base {
+	case "audio/ogg":
+		if bytes.Contains(f.Data[:min(len(f.Data), 200)], []byte("OpusHead")) {
+			return opus
+		}
+	case "audio/aac", "audio/mp4", "audio/amr", "audio/mpeg":
+		return base
+	}
+	return ""
+}
+
 func (w *whatsApp) media(ctx context.Context, f connector.File, caption string, quote *waE2E.ContextInfo) (*waE2E.Message, error) {
 	kind := whatsmeow.MediaDocument
-	major, _, _ := strings.Cut(f.MediaType, "/")
 	switch {
 	case f.MediaType == "image/jpeg" || f.MediaType == "image/png":
 		kind = whatsmeow.MediaImage
 	case f.MediaType == "video/mp4":
 		kind = whatsmeow.MediaVideo
-	case major == "audio" && caption == "": // A sound has no place for a text.
-		kind = whatsmeow.MediaAudio
+	case sound(f) != "" && caption == "": // A sound has no place for a text.
+		kind, f.MediaType = whatsmeow.MediaAudio, sound(f)
 	}
 	up, err := w.phone.Upload(ctx, f.Data, kind)
 	if err != nil {
@@ -275,9 +292,9 @@ func (w *whatsApp) media(ctx context.Context, f connector.File, caption string, 
 		}}, nil
 	case whatsmeow.MediaAudio:
 		// WhatsApp plays only this format as a voice message.
-		voice := f.Voice && strings.HasPrefix(f.MediaType, "audio/ogg")
+		voice := f.Voice && f.MediaType == opus
 		return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
-			PTT: &voice, Seconds: proto.Uint32(uint32(f.Duration.Seconds())), Mimetype: &f.MediaType, ContextInfo: quote, URL: &up.URL, DirectPath: &up.DirectPath,
+			PTT: &voice, Seconds: proto.Uint32(uint32(math.Ceil(f.Duration.Seconds()))), Mimetype: &f.MediaType, ContextInfo: quote, URL: &up.URL, DirectPath: &up.DirectPath,
 			MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength,
 		}}, nil
 	}

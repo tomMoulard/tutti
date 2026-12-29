@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,6 +33,8 @@ type outgoing struct {
 	body    string
 	topicID string
 	files   []string // The IDs of uploads.
+	// moved holds the files of a failed message that this one replaces.
+	moved   []*tuttiv1.Attachment
 	replyTo string
 	inChat  bool // Shows a reply also outside of its thread.
 	// forwardedFrom is the author of a copied message, when the user names it.
@@ -70,11 +73,13 @@ func checkBody(body string) error {
 	return nil
 }
 
+func (o outgoing) count() int { return len(o.files) + len(o.moved) }
+
 func (o outgoing) check() error {
-	if len(o.files) > maxFiles {
+	if o.count() > maxFiles {
 		return invalid("a message can have %d files", maxFiles)
 	}
-	if len(o.files) > 0 && len(o.body) <= maxBody {
+	if o.count() > 0 && len(o.body) <= maxBody {
 		return nil // A file needs no text.
 	}
 	return checkBody(o.body)
@@ -90,13 +95,15 @@ type envelope struct {
 }
 
 // wire returns the text for one conversation. A network that cannot show a
-// question or a file gets them as text.
+// question or a file gets them as text. A file that must be alone leaves
+// without the question.
 func (e envelope) wire(caps connector.Capabilities, isGroup bool, body string) string {
 	body = core.ForwardBody(e.forwardedFrom, body)
 	if len(e.files) > 0 && !caps.Files {
 		body = core.FilesNote(body, e.files)
 	}
-	if e.question != "" && !caps.Replies {
+	alone := len(e.files) > 0 && caps.NoCaption && body == ""
+	if e.question != "" && !caps.Replies && !alone {
 		body = core.QuoteBody(e.question, body)
 	}
 	if e.tag == "" {
@@ -121,6 +128,9 @@ func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, i
 			e.files = append(e.files, u.Name)
 		}
 		d.files = o.files
+	}
+	for _, f := range o.moved {
+		e.files = append(e.files, f.Name)
 	}
 	d.msg.ForwardedFrom = o.forwardedFrom
 	if o.replyTo == "" {
@@ -167,10 +177,10 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 		return none, err
 	}
 	caps := from.connector.Capabilities()
-	if len(o.files) > 0 && !caps.Files {
+	if o.count() > 0 && !caps.Files {
 		return none, precondition("%s cannot send files", core.Label(network))
 	}
-	if err := checkFiles(network, caps, len(o.files), o.body); err != nil {
+	if err := checkFiles(network, caps, o.count(), core.ForwardBody(o.forwardedFrom, o.body)); err != nil {
 		return none, err
 	}
 	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID})
@@ -224,7 +234,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 func (h *Hub) openDirect(ctx context.Context, q *db.Queries, x *link, identity db.Identity) (db.Conversation, error) {
 	externalID, err := x.connector.OpenDirect(ctx, identity.Address)
 	if err != nil {
-		return db.Conversation{}, connect.NewError(connect.CodeUnavailable, err)
+		return db.Conversation{}, connect.NewError(connect.CodeUnavailable, cmp.Or(h.links.refusal(x), err))
 	}
 	return q.UpsertConversation(ctx, db.UpsertConversationParams{
 		ID: newID(), OwnerID: h.ownerID, AccountID: x.accountID, Network: x.network,
@@ -498,12 +508,9 @@ func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryReque
 		if err != nil {
 			return err
 		}
-		o := outgoing{body: failed.Body, forwardedFrom: failed.ForwardedFrom}
+		o := outgoing{body: failed.Body, forwardedFrom: failed.ForwardedFrom, moved: old.Attachments}
 		if failed.TopicIsManual {
 			o.topicID = value(failed.TopicID)
-		}
-		if len(old.Attachments) > 0 && !h.capabilities(r.Network).Files {
-			return precondition("%s cannot send files", core.Label(r.Network))
 		}
 		d, err := h.draftToPerson(ctx, old.personID, r.Network, o)
 		if err != nil {
@@ -676,6 +683,9 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	result := db.FinishDeliveryParams{ID: id, Status: "sent"}
 	x, err := h.linkOf(d.AccountID, d.Network)
 	if err == nil {
+		err = h.links.refusal(x)
+	}
+	if err == nil {
 		var externalID string
 		out := connector.Outgoing{Ref: id, ConversationID: d.ConversationExternalID, Body: d.Body}
 		if err = h.addToOutgoing(ctx, &out, d, x.connector.Capabilities()); err == nil {
@@ -684,7 +694,7 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 		}
 	}
 	if err != nil {
-		result.Status, result.Error, result.ExternalID = "failed", err.Error(), nil
+		result.Status, result.Error, result.ExternalID = "failed", reason(err), nil
 	}
 	ctx = context.WithoutCancel(ctx) // Record the result during a shutdown too.
 	if err := h.q.FinishDelivery(ctx, result); err != nil {
@@ -695,6 +705,15 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 		h.noteFailed(ctx, d.MessageID)
 	}
 	return nil
+}
+
+// reason is the text of an error for the user, without the code of the API.
+func reason(err error) string {
+	var e *connect.Error
+	if errors.As(err, &e) {
+		return strings.Replace(err.Error(), e.Error(), e.Message(), 1)
+	}
+	return err.Error()
 }
 
 // unfinished ends a delivery when the job runs again after an error. The first
@@ -735,13 +754,13 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 				data = core.WithoutPlace(data)
 			}
 			name, mediaType := f.Name, f.MediaType
-			if f.Voice && caps.VoiceType != "" && !voice.Is(mediaType, caps.VoiceType) {
-				newName, changed, err := h.voice.Convert(ctx, name, data, caps.VoiceType)
-				if err == nil {
-					name, data, mediaType = newName, changed, caps.VoiceType
-				} else { // The network decides about the first format.
-					slog.Warn("a voice message keeps its format", "network", d.Network, "problem", err)
+			if f.Voice && caps.VoiceType != "" {
+				if !voice.Is(mediaType, caps.VoiceType) {
+					if name, data, err = h.convertVoice(ctx, d.Network, name, data, caps.VoiceType); err != nil {
+						return err
+					}
 				}
+				mediaType = caps.VoiceType // With its options, which the database does not keep.
 			}
 			out.Files = append(out.Files, connector.File{
 				Name: name, MediaType: mediaType, Size: int64(len(data)), Voice: f.Voice,
@@ -764,6 +783,20 @@ func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.G
 		}
 	}
 	return err
+}
+
+// convertVoice gives a recording the format of a network. After an error, the
+// message must not leave: the other person could not play it.
+func (h *Hub) convertVoice(ctx context.Context, network, name string, data []byte, mediaType string) (string, []byte, error) {
+	name, data, err := h.voice.Convert(ctx, name, data, mediaType)
+	if err == nil {
+		return name, data, nil
+	}
+	slog.Warn("a voice message stays here", "network", network, "problem", err)
+	if !errors.Is(err, voice.ErrMissing) {
+		err = errors.New("the program ffmpeg refused the recording")
+	}
+	return "", nil, fmt.Errorf("Tutti cannot change this voice message to the format of %s: %w", core.Label(network), err) //nolint:staticcheck // The user reads it.
 }
 
 // releaseArgs holds the planned time. If the time in the database is different,
@@ -913,7 +946,11 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 		e.files = append(e.files, f.Name)
 	}
 	for _, d := range deliveries {
-		body := e.wire(h.capabilities(d.Network), d.IsGroup, m.Body)
+		caps := h.capabilities(d.Network)
+		body := e.wire(caps, d.IsGroup, m.Body)
+		if err := checkFiles(d.Network, caps, len(e.files), body); err != nil {
+			return err
+		}
 		if err := q.SetDeliveryBody(ctx, db.SetDeliveryBodyParams{ID: d.ID, Body: body}); err != nil {
 			return err
 		}

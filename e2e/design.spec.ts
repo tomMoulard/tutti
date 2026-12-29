@@ -146,6 +146,40 @@ test("a voice message", async ({ page, context, hub }) => {
     .toMatch(/^voice\./);
 });
 
+test("a voice message that failed can leave by a different network", async ({ page, context, hub }) => {
+  await context.grantPermissions(["microphone"]);
+  await hub.call("Receive", { network: "instagram", fromAddress: "7", fromName: "Martin", body: "hi" });
+  await hub.call("Receive", {
+    network: "whatsapp",
+    fromAddress: "+33600000077",
+    fromName: "Martin",
+    body: "yo",
+  });
+  const people = async (): Promise<string[]> =>
+    (await hub.call("ListChats")).chats
+      .filter((c: Json) => c.title === "Martin")
+      .map((c: Json) => c.personId);
+  await expect.poll(async () => (await people()).length).toBe(2);
+  const [keepPersonId, mergePersonId] = await people();
+  await hub.call("MergePersons", { keepPersonId, mergePersonId });
+  await hub.call("SetBehavior", { network: "instagram", sendError: "refused" });
+  await page.reload();
+  await page.getByRole("button", { name: row("Martin") }).click();
+  await sendWith(page, "Instagram");
+  await button(page, "Record a voice message").click();
+  await expect(page.getByRole("group", { name: "Recording" })).toContainText("0:01");
+  await button(page, "Stop the recording").click();
+  await button(page, "Send by Instagram").click();
+  await button(page, "Send by WhatsApp instead").click();
+  await expect
+    .poll(async () =>
+      (await hub.call("ListSent")).messages?.map((m: Json) => [m.network, m.fileNames.length]),
+    )
+    .toEqual([["whatsapp", 1]]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(messages(page).getByRole("group", { name: "Voice message" })).toBeVisible();
+});
+
 test("a Slack thread opens beside the chat, and an answer stays in it", async ({ page, hub }) => {
   await button(page, "Threads").click();
   const card = page.getByRole("region", { name: "Thread in Carol Diaz" });

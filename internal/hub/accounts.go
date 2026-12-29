@@ -34,8 +34,11 @@ type link struct {
 	// links.mu protects these.
 	state tuttiv1.AccountState
 	err   string
-	stop  context.CancelFunc
-	done  chan struct{}
+	// refused is the reason when the network refused the login. Only the user
+	// can repair this.
+	refused error
+	stop    context.CancelFunc
+	done    chan struct{}
 }
 
 // links holds the connected accounts. The user can change them at any time.
@@ -166,6 +169,13 @@ func (l *links) state(x *link) (tuttiv1.AccountState, string) {
 	return x.state, x.err
 }
 
+// refusal returns an error when the user must connect the account again.
+func (l *links) refusal(x *link) error {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return x.refused
+}
+
 // operate keeps one account connected. A problem on one account never stops
 // the others.
 func (h *Hub) operate(ctx context.Context, x *link) {
@@ -191,6 +201,11 @@ func (h *Hub) operate(ctx context.Context, x *link) {
 			err = errors.New("the connection ended")
 		}
 		slog.Warn("network failed", "network", network, "error", err)
+		if errors.Is(err, connector.ErrLogin) {
+			h.links.mu.Lock()
+			x.refused = precondition("%s is not connected: %s", core.Label(network), strings.TrimPrefix(err.Error(), connector.ErrLogin.Error()+": "))
+			h.links.mu.Unlock()
+		}
 		h.setState(x, tuttiv1.AccountState_ACCOUNT_STATE_FAILED, err)
 		if errors.Is(err, connector.ErrLogin) {
 			return // The user must enter the login again.
