@@ -127,23 +127,28 @@ func (q *Queries) GetCall(ctx context.Context, arg GetCallParams) (GetCallRow, e
 	return i, err
 }
 
-const lastCallNetwork = `-- name: LastCallNetwork :one
-SELECT c.network FROM call c JOIN identity i ON i.id = c.identity_id
+const lastCall = `-- name: LastCall :one
+SELECT c.network, i.address FROM call c JOIN identity i ON i.id = c.identity_id
 WHERE c.owner_id = $1 AND i.person_id = $2 AND (NOT c.incoming OR c.connected_at IS NOT NULL)
 ORDER BY c.started_at DESC, c.id DESC LIMIT 1
 `
 
-type LastCallNetworkParams struct {
+type LastCallParams struct {
 	OwnerID  string
 	PersonID string
 }
 
-// The network of the last call that the user made or answered.
-func (q *Queries) LastCallNetwork(ctx context.Context, arg LastCallNetworkParams) (string, error) {
-	row := q.db.QueryRow(ctx, lastCallNetwork, arg.OwnerID, arg.PersonID)
-	var network string
-	err := row.Scan(&network)
-	return network, err
+type LastCallRow struct {
+	Network string
+	Address string
+}
+
+// The network and the address of the last call that the user made or answered.
+func (q *Queries) LastCall(ctx context.Context, arg LastCallParams) (LastCallRow, error) {
+	row := q.db.QueryRow(ctx, lastCall, arg.OwnerID, arg.PersonID)
+	var i LastCallRow
+	err := row.Scan(&i.Network, &i.Address)
+	return i, err
 }
 
 const listActiveCalls = `-- name: ListActiveCalls :many

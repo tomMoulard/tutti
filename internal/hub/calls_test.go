@@ -153,6 +153,12 @@ func TestCallOptions(t *testing.T) {
 	if o := chat(t, e, alice).CallOptions; o[0].LastUsed || !o[1].LastUsed {
 		t.Errorf("last used = %v", o)
 	}
+	// The address of the last call is stronger than the one with the latest message.
+	second := e.Receive("telegram", "@alice2", "Alice", "newer")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: alice, MergePersonId: second}))(t)
+	if o := chat(t, e, alice).CallOptions; len(o) != 2 || o[1].Address != "@alice" || !o[1].LastUsed {
+		t.Errorf("address of the last call = %v", o)
+	}
 
 	bob := e.Receive("slack", "U0BOB", "Bob", "c")
 	if o := chat(t, e, bob).CallOptions; len(o) != 1 || o[0].InApp || o[0].Address != "U0BOB" || o[0].CanVideo {

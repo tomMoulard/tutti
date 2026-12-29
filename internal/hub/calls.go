@@ -18,7 +18,7 @@ import (
 
 // callOptions lists the ways to call a person.
 func (h *Hub) callOptions(ctx context.Context, p *tuttiv1.Person) ([]*tuttiv1.CallOption, error) {
-	last, err := h.q.LastCallNetwork(ctx, db.LastCallNetworkParams{OwnerID: h.ownerID, PersonID: p.Id})
+	last, err := h.q.LastCall(ctx, db.LastCallParams{OwnerID: h.ownerID, PersonID: p.Id})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
@@ -29,7 +29,11 @@ func (h *Hub) callOptions(ctx context.Context, p *tuttiv1.Person) ([]*tuttiv1.Ca
 		if err != nil {
 			continue // It disconnected just now.
 		}
-		identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: p.Id, Network: network})
+		pick := db.PickIdentityParams{OwnerID: h.ownerID, PersonID: p.Id, Network: network}
+		if network == last.Network {
+			pick.Address = last.Address
+		}
+		identity, err := h.q.PickIdentity(ctx, pick)
 		if err != nil {
 			return nil, err
 		}
@@ -38,7 +42,7 @@ func (h *Hub) callOptions(ctx context.Context, p *tuttiv1.Person) ([]*tuttiv1.Ca
 		if o == nil || (!o.InApp && slices.ContainsFunc(out, func(x *tuttiv1.CallOption) bool { return x.HandoffUrl == o.HandoffUrl })) {
 			continue
 		}
-		o.LastUsed = network == last
+		o.LastUsed = network == last.Network
 		out = append(out, o)
 	}
 	return out, nil

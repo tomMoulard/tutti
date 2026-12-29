@@ -33,9 +33,9 @@ WHERE owner_id = @owner_id AND id = @id AND state IN ('ringing', 'connected');
 -- name: MarkCallEndedByMe :exec
 UPDATE call SET ended_by_me = true WHERE owner_id = $1 AND id = $2 AND state IN ('ringing', 'connected');
 
--- name: LastCallNetwork :one
--- The network of the last call that the user made or answered.
-SELECT c.network FROM call c JOIN identity i ON i.id = c.identity_id
+-- name: LastCall :one
+-- The network and the address of the last call that the user made or answered.
+SELECT c.network, i.address FROM call c JOIN identity i ON i.id = c.identity_id
 WHERE c.owner_id = @owner_id AND i.person_id = @person_id AND (NOT c.incoming OR c.connected_at IS NOT NULL)
 ORDER BY c.started_at DESC, c.id DESC LIMIT 1;
 
