@@ -138,6 +138,40 @@ test("the search knows each option, and opens its page", async ({ page, hub }, i
   await expect(options).toHaveCount(0);
 });
 
+test("the reset of the networks asks before it deletes messages", async ({ page, hub }) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, keepDays: 90, networkRules: { slack: { keepDays: 0 } } },
+  });
+  await openSettings(page, "Rules by network");
+  // The example data has no message that is old enough.
+  let asked: unknown;
+  await page.route("**/GetStorage", (r) => {
+    asked = r.request().postDataJSON();
+    return r.fulfill({ json: { oldMessages: "7" } });
+  });
+  const reset = button(page, "Reset this page");
+  const question = page.getByRole("dialog", { name: "Keep messages as the wider rule says?" });
+  await reset.click();
+  await expect(question).toContainText("Tutti deletes 7 messages.");
+  expect(asked).toEqual({ check: { resetNetworks: true } });
+  await question.getByRole("button", { name: "Keep all messages" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(button(page, "Keep messages for Slack: Always")).toBeVisible();
+  expect((await hub.call("GetSettings")).settings.networkRules).toEqual({ slack: { keepDays: 0 } });
+  await reset.click();
+  await question.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(reset).toHaveCount(0);
+  expect((await hub.call("GetSettings")).settings.networkRules).toBeUndefined();
+
+  // Without a message to delete, there is no question.
+  await page.unroute("**/GetStorage");
+  await select(page, "Undo send for SMS", "10 s");
+  await reset.click();
+  await expect(reset).toHaveCount(0);
+  await expect(question).toHaveCount(0);
+});
+
 /** Opens the hidden options too, so that each page shows all its rows. */
 async function setAll(page: Page, hub: Hub) {
   await page.addInitScript(() => Object.defineProperty(Notification, "permission", { get: () => "granted" }));

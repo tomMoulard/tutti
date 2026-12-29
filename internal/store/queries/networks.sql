@@ -19,7 +19,9 @@ UPDATE account SET imported_days = @days WHERE owner_id = @owner_id AND id = @id
 -- place where these start. The last active conversation comes first. A group
 -- that the user left has messages of a team, but no team now.
 SELECT c.id, c.account_id, c.external_id, coalesce(c.older_id, first.external_id, '')::text AS older_id,
-       coalesce(c.older_at, first.sent_at, now())::timestamptz AS older_at
+       coalesce(c.older_at, first.sent_at, now())::timestamptz AS older_at, c.network,
+       (CASE WHEN c.identity_id IS NOT NULL THEN ARRAY[peer.person_id]
+             ELSE ARRAY(SELECT l.team_id FROM team_leg l WHERE l.conversation_id = c.id ORDER BY l.team_id) END)::text[] AS chats
 FROM conversation c
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN LATERAL (

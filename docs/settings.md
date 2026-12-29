@@ -126,7 +126,7 @@ Tutti also has these options for people who use it all day:
 | Notification of a hidden chat, without a name and a text | On |
 | Search finds the hidden chats while they are open | On |
 | The assistant reads the hidden chats while they are open | Off |
-| Keep messages for 1 month to 3 years. Pinned messages stay. Tutti counts the old messages and asks before it deletes them. | Always |
+| Keep messages for 1 month to 3 years. Pinned messages stay. Tutti counts the old messages and asks before it deletes them. When two persons or two networks have different times, the longest time wins. | Always |
 | A message that a network refuses stays in the chat and asks you. This is not a choice, because Tutti never sends again by itself | Always |
 | New people can join: each person who opens the address can create an account. Only the first user has this option, and `SetSignUp` changes it | On |
 

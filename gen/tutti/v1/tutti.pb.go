@@ -7995,7 +7995,9 @@ type KeepRule struct {
 	TeamId   string                 `protobuf:"bytes,2,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
 	Network  string                 `protobuf:"bytes,3,opt,name=network,proto3" json:"network,omitempty"`
 	// 0 keeps them always. Unset means the wider rule.
-	Days          *int32 `protobuf:"varint,4,opt,name=days,proto3,oneof" json:"days,omitempty"`
+	Days *int32 `protobuf:"varint,4,opt,name=days,proto3,oneof" json:"days,omitempty"`
+	// Each network loses its own rule. The other fields then have no effect.
+	ResetNetworks bool `protobuf:"varint,5,opt,name=reset_networks,json=resetNetworks,proto3" json:"reset_networks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8056,6 +8058,13 @@ func (x *KeepRule) GetDays() int32 {
 		return *x.Days
 	}
 	return 0
+}
+
+func (x *KeepRule) GetResetNetworks() bool {
+	if x != nil {
+		return x.ResetNetworks
+	}
+	return false
 }
 
 type GetStorageResponse struct {
@@ -21940,12 +21949,13 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
 	"_keep_days\">\n" +
 	"\x11GetStorageRequest\x12)\n" +
-	"\x05check\x18\xa2\x02 \x01(\v2\x12.tutti.v1.KeepRuleR\x05check\"|\n" +
+	"\x05check\x18\xa2\x02 \x01(\v2\x12.tutti.v1.KeepRuleR\x05check\"\xa3\x01\n" +
 	"\bKeepRule\x12\x1b\n" +
 	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x17\n" +
 	"\ateam_id\x18\x02 \x01(\tR\x06teamId\x12\x18\n" +
 	"\anetwork\x18\x03 \x01(\tR\anetwork\x12\x17\n" +
-	"\x04days\x18\x04 \x01(\x05H\x00R\x04days\x88\x01\x01B\a\n" +
+	"\x04days\x18\x04 \x01(\x05H\x00R\x04days\x88\x01\x01\x12%\n" +
+	"\x0ereset_networks\x18\x05 \x01(\bR\rresetNetworksB\a\n" +
 	"\x05_days\"\xc6\x01\n" +
 	"\x12GetStorageResponse\x12\x1a\n" +
 	"\bmessages\x18\x01 \x01(\x03R\bmessages\x12\x14\n" +

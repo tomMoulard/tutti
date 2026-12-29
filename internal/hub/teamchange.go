@@ -74,7 +74,14 @@ func (h *Hub) ChangeTeam(ctx context.Context, r *tuttiv1.ChangeTeamRequest) (*tu
 		if err := h.keepPrivate(ctx, q, dir.chatOf(team.Id)); err != nil {
 			return err
 		}
-		return change.store(ctx, tx, q)
+		rules, err := h.keepRules(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if err := change.store(ctx, tx, q); err != nil {
+			return err
+		}
+		return h.joinTeams(ctx, q, rules)
 	})
 	if err != nil {
 		return nil, err

@@ -193,15 +193,22 @@ func (q *Queries) ListFreeBlobs(ctx context.Context, arg ListFreeBlobsParams) ([
 }
 
 const listOldMessages = `-- name: ListOldMessages :many
+WITH net AS (SELECT unnest($1::text[]) AS id, unnest($2::timestamptz[]) AS keep_from)
 SELECT x.id FROM (
-    SELECT m.id, m.sent_at, coalesce(chat.keep_from, net.keep_from, $1::timestamptz) AS keep_from
+    SELECT m.id, m.sent_at, coalesce(chat.keep_from, net.keep_from, (
+        SELECT min(coalesce(n.keep_from, $3::timestamptz))
+        FROM delivery d
+        JOIN conversation dc ON dc.id = d.conversation_id
+        LEFT JOIN net n ON n.id = dc.network
+        WHERE d.message_id = m.id AND m.conversation_id IS NULL
+    ), $3::timestamptz)::timestamptz AS keep_from
     FROM message m
     LEFT JOIN conversation c ON c.id = m.conversation_id
     LEFT JOIN identity peer ON peer.id = c.identity_id
     LEFT JOIN identity one ON one.id = m.only_identity_id
-    LEFT JOIN (SELECT unnest($2::text[]) AS id, unnest($3::timestamptz[]) AS keep_from) AS chat
+    LEFT JOIN (SELECT unnest($4::text[]) AS id, unnest($5::timestamptz[]) AS keep_from) AS chat
         ON chat.id = coalesce(one.person_id, m.team_id, peer.person_id)
-    LEFT JOIN (SELECT unnest($4::text[]) AS id, unnest($5::timestamptz[]) AS keep_from) AS net ON net.id = c.network
+    LEFT JOIN net ON net.id = c.network
     WHERE m.owner_id = $6 AND m.sent_at < $7::timestamptz
       AND m.scheduled_at IS NULL AND m.pinned_at IS NULL AND m.starred_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status IN ('queued', 'sending'))
@@ -212,26 +219,28 @@ LIMIT $8::integer
 `
 
 type ListOldMessagesParams struct {
+	Networks     []string
+	NetworkTimes []time.Time
 	Before       time.Time
 	Chats        []string
 	ChatTimes    []time.Time
-	Networks     []string
-	NetworkTimes []time.Time
 	OwnerID      string
 	Latest       time.Time
 	Most         *int32
 }
 
 // The time of a chat wins over the time of a network, and this one wins over
-// the time of all the messages. No message is older than latest. A message with
-// a pin or a star stays, and so does the first message of an active thread.
+// the time of all the messages. A message that the user wrote to a team has the
+// networks of its deliveries, and the longest time wins. No message is older
+// than latest. A message with a pin or a star stays, and so does the first
+// message of an active thread.
 func (q *Queries) ListOldMessages(ctx context.Context, arg ListOldMessagesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listOldMessages,
+		arg.Networks,
+		arg.NetworkTimes,
 		arg.Before,
 		arg.Chats,
 		arg.ChatTimes,
-		arg.Networks,
-		arg.NetworkTimes,
 		arg.OwnerID,
 		arg.Latest,
 		arg.Most,

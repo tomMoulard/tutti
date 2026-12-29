@@ -39,7 +39,7 @@ func canImport(x *link) bool {
 }
 
 // readBack tells the connector how far back it reads. It returns the days that
-// are left to import, and the first day that the user wants.
+// are left to import, and the first day of them.
 func (h *Hub) readBack(ctx context.Context, x *link) (days int32, first time.Time, err error) {
 	if !canImport(x) {
 		return 0, first, nil
@@ -52,11 +52,7 @@ func (h *Hub) readBack(ctx context.Context, x *link) (days int32, first time.Tim
 		days = 0
 	}
 	x.connector.(connector.Historian).ReadBack(time.Duration(days) * 24 * time.Hour)
-	first = time.Now().AddDate(0, 0, -int(days))
-	if kept := keptSince(s); kept.After(first) {
-		first = kept
-	}
-	return days, first, nil
+	return days, time.Now().AddDate(0, 0, -int(days)), nil
 }
 
 // importOlder reads the old messages of all the chats of an account, page after
@@ -97,12 +93,16 @@ func (h *Hub) importRound(ctx context.Context, x *link, tries map[string]int) (d
 	if err != nil || days == 0 {
 		return 0, false, err
 	}
+	old, err := h.oldTimes(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
 	places, err := h.q.ListOlderPlaces(ctx, db.ListOlderPlacesParams{OwnerID: h.ownerID, Accounts: []string{x.accountID}, Networks: []string{}, TeamIds: []string{}})
 	if err != nil {
 		return 0, false, err
 	}
 	for _, p := range places {
-		for days > 0 && p.OlderAt.After(first) && tries[p.ID] < maxImportTries {
+		for days > 0 && p.OlderAt.After(first) && wanted(old, p) && tries[p.ID] < maxImportTries {
 			next, _, err := h.readOlder(ctx, x, p)
 			if err != nil {
 				slogWarn("import the old messages of a chat", x, err)
@@ -114,6 +114,9 @@ func (h *Hub) importRound(ctx context.Context, x *link, tries map[string]int) (d
 				return 0, false, ctx.Err()
 			}
 			if days, first, err = h.readBack(ctx, x); err != nil {
+				return 0, false, err
+			}
+			if old, err = h.oldTimes(ctx, nil); err != nil {
 				return 0, false, err
 			}
 			if next == nil {
@@ -183,22 +186,30 @@ type olderChat struct {
 }
 
 // olderPlaces returns the places of a chat where a network can have more.
-func (h *Hub) olderPlaces(ctx context.Context, s *tuttiv1.Settings, c olderChat) ([]db.ListOlderPlacesRow, error) {
+func (h *Hub) olderPlaces(ctx context.Context, c olderChat) ([]db.ListOlderPlacesRow, error) {
 	var accounts []string
 	for _, x := range h.links.list() {
 		if canImport(x) {
 			accounts = append(accounts, x.accountID)
 		}
 	}
+	old, err := h.oldTimes(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
 	places, err := h.q.ListOlderPlaces(ctx, db.ListOlderPlacesParams{
 		OwnerID: h.ownerID, Accounts: list(accounts), Networks: list(c.networks), PersonID: c.personID, TeamIds: list(c.teamIDs),
 	})
-	first := keptSince(s)
-	return slices.DeleteFunc(places, func(p db.ListOlderPlacesRow) bool { return !p.OlderAt.After(first) }), err
+	return slices.DeleteFunc(places, func(p db.ListOlderPlacesRow) bool { return !wanted(old, p) }), err
 }
 
-func (h *Hub) hasOlder(ctx context.Context, s *tuttiv1.Settings, c olderChat) (bool, error) {
-	places, err := h.olderPlaces(ctx, s, c)
+// wanted is true when the user keeps messages from before the place.
+func wanted(old oldTimes, p db.ListOlderPlacesRow) bool {
+	return p.OlderAt.After(old.before(p.Network, p.Chats...))
+}
+
+func (h *Hub) hasOlder(ctx context.Context, c olderChat) (bool, error) {
+	places, err := h.olderPlaces(ctx, c)
 	return len(places) > 0, err
 }
 
@@ -208,10 +219,6 @@ func (h *Hub) LoadOlderMessages(ctx context.Context, r *tuttiv1.LoadOlderMessage
 		return nil, invalid("select one chat")
 	}
 	if err := h.guard(ctx, r.PersonId, r.TeamId); err != nil {
-		return nil, err
-	}
-	s, err := h.options(ctx)
-	if err != nil {
 		return nil, err
 	}
 	c := olderChat{personID: r.PersonId, networks: r.Networks}
@@ -224,7 +231,7 @@ func (h *Hub) LoadOlderMessages(ctx context.Context, r *tuttiv1.LoadOlderMessage
 			return nil, found(pgx.ErrNoRows, "team")
 		}
 	}
-	places, err := h.olderPlaces(ctx, s, c)
+	places, err := h.olderPlaces(ctx, c)
 	if err != nil {
 		return nil, err
 	}

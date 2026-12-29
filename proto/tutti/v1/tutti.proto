@@ -1306,6 +1306,8 @@ message KeepRule {
   string network = 3;
   // 0 keeps them always. Unset means the wider rule.
   optional int32 days = 4;
+  // Each network loses its own rule. The other fields then have no effect.
+  bool reset_networks = 5;
 }
 message GetStorageResponse {
   int64 messages = 1;

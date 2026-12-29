@@ -405,3 +405,221 @@ func TestOldMessagesByNetworkAndByChat(t *testing.T) {
 		t.Error("options that nobody can read delete messages")
 	}
 }
+
+// A message that the user wrote to a group has no conversation, so its networks
+// are the ones of its deliveries.
+func TestOldMessagesThatTheUserSentToAGroup(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	days := func(n int32) *int32 { return &n }
+	relay := officeTeam(t, e).Id
+	members := []*v1.TeamMemberInput{{PersonId: personOf(t, e, "Alice")}, {PersonId: e.Receive("whatsapp", "+33600000004", "Dan", "d")}}
+	native := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Duo", Members: members}))(t).Team.Id
+	for _, team := range []string{native, relay} {
+		Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team, Body: "mine"}))(t)
+	}
+	e.Eventually("each delivery is sent", func() bool {
+		return count(t, e, "SELECT count(*) FROM delivery d JOIN message m ON m.id = d.message_id WHERE m.body = 'mine' AND d.status = 'sent'") == 3
+	})
+	if _, err := e.Pool.Exec(ctx, "UPDATE message SET sent_at = now() - interval '100 days' WHERE body = 'mine'"); err != nil {
+		t.Fatal(err)
+	}
+	left := func(team string) int {
+		return count(t, e, "SELECT count(*) FROM message WHERE body = 'mine' AND team_id = $1", team)
+	}
+	rules := func(all int32, networks map[string]*int32) {
+		setOptions(ctx, t, e, func(s *v1.Settings) {
+			s.KeepDays, s.NetworkRules = all, map[string]*v1.NetworkRules{}
+			for id, n := range networks {
+				s.NetworkRules[id] = &v1.NetworkRules{KeepDays: n}
+			}
+		})
+	}
+	rules(90, map[string]*int32{"whatsapp": days(0)})
+	if a, b := left(native), left(relay); a != 1 || b != 1 {
+		t.Errorf("WhatsApp keeps all: %d and %d messages, want 1 and 1", a, b)
+	}
+	// The other network of the second group keeps its messages always.
+	rules(0, map[string]*int32{"whatsapp": days(90)})
+	if a, b := left(native), left(relay); a != 0 || b != 1 {
+		t.Errorf("WhatsApp keeps 90 days: %d and %d messages, want 0 and 1", a, b)
+	}
+	rules(0, map[string]*int32{"whatsapp": days(90), "slack": days(90)})
+	if b := left(relay); b != 0 {
+		t.Errorf("the two networks keep 90 days: %d messages, want 0", b)
+	}
+}
+
+// Without their own rules, the networks follow the general one. The check tells
+// what goes away.
+func TestCheckWithoutTheRulesOfTheNetworks(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	always := int32(0)
+	receive(t, e, carol("old"))
+	setOptions(ctx, t, e, func(s *v1.Settings) {
+		s.KeepDays, s.NetworkRules = 90, map[string]*v1.NetworkRules{"slack": {KeepDays: &always}}
+	})
+	if _, err := e.Pool.Exec(ctx, "UPDATE message SET sent_at = now() - interval '100 days'"); err != nil {
+		t.Fatal(err)
+	}
+	for reset, want := range map[bool]int64{false: 0, true: 1} {
+		r := &v1.KeepRule{ResetNetworks: reset, Network: "slack", Days: &always}
+		if got := Must(e.GetStorage(ctx, &v1.GetStorageRequest{Check: r}))(t).OldMessages; got != want {
+			t.Errorf("reset %v: %d messages, want %d", reset, got, want)
+		}
+	}
+}
+
+// A merge and its undo never give a message a shorter time.
+func TestMergeKeepsTheOldMessages(t *testing.T) {
+	t.Parallel()
+	never, short, long := int32(0), int32(90), int32(365)
+	for name, x := range map[string]struct {
+		all         int32
+		slack       *int32
+		kept, moved *int32
+		want        *int32
+	}{
+		"the moved chat has always":     {90, nil, nil, &never, &never},
+		"the kept chat has 90 days":     {0, nil, &short, nil, &never},
+		"the network of the moved chat": {90, &long, &short, nil, &long},
+		"the longest of two":            {0, nil, &short, &long, &long},
+		"no rule":                       {90, &long, nil, nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, ctx := Start(t), t.Context()
+			kept := e.Receive("sms", "+33600000001", "Sam", "one")
+			moved := e.Receive("slack", "U0SAM", "Sam at work", "two")
+			options := func(person string) *v1.ChatOptions {
+				return Must(e.Hub.ChatOptions(ctx, person))(t)
+			}
+			keep := func(person string, days *int32) {
+				o := options(person)
+				o.KeepDays = days
+				Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: o}))(t)
+			}
+			Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: kept}, Options: &v1.ChatOptions{TextPx: 22}}))(t)
+			keep(kept, x.kept)
+			keep(moved, x.moved)
+			setOptions(ctx, t, e, func(s *v1.Settings) {
+				s.KeepDays, s.NetworkRules = x.all, map[string]*v1.NetworkRules{}
+				if x.slack != nil {
+					s.NetworkRules["slack"] = &v1.NetworkRules{KeepDays: x.slack}
+				}
+			})
+			same := func(when, person string, want *int32) {
+				t.Helper()
+				if got := options(person).KeepDays; (got == nil) != (want == nil) || got != nil && *got != *want {
+					t.Errorf("%s: the days = %v, want %v", when, got, want)
+				}
+			}
+			merge := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: kept, MergePersonId: moved}))(t).MergeId
+			same("after the merge", kept, x.want)
+			if px := options(kept).TextPx; px != 22 {
+				t.Errorf("the size of the text = %d", px)
+			}
+			// The undo gives the rule of today, not the one from before the merge.
+			keep(kept, &long)
+			Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: merge}))(t)
+			same("after the undo", kept, &long)
+			same("after the undo", moved, &long)
+		})
+	}
+}
+
+// Two groups can become one chat after a merge of their people.
+func TestMergeOfTwoGroupsKeepsTheOldMessages(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	never, short := int32(0), int32(90)
+	kept := e.Receive("whatsapp", "+33600000001", "Sam", "one")
+	moved := e.Receive("slack", "U0SAM", "Sam at work", "two")
+	bob := e.Receive("whatsapp", "+33600000003", "Bob", "three")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: bob, MergePersonId: e.Receive("slack", "U0BOB", "Bob at work", "four")}))(t)
+	team := func(name, person, network string, days *int32) string {
+		members := []*v1.TeamMemberInput{{PersonId: person, Network: network}, {PersonId: bob, Network: network}}
+		id := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: name, Members: members}))(t).Team.Id
+		Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: id}, Options: &v1.ChatOptions{KeepDays: days}}))(t)
+		return id
+	}
+	teams := []string{team("First", kept, "whatsapp", &short), team("Second", moved, "slack", &never)}
+	same := func(when string) {
+		t.Helper()
+		for _, id := range teams {
+			if got := Must(e.Hub.ChatOptions(ctx, id))(t).KeepDays; got == nil || *got != 0 {
+				t.Errorf("%s: the days = %v, want 0", when, got)
+			}
+		}
+	}
+	merge := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: kept, MergePersonId: moved}))(t).MergeId
+	same("after the merge")
+	Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: merge}))(t)
+	same("after the undo")
+
+	EachFault(t, func() func(context.Context) error {
+		return func(ctx context.Context) error {
+			r, err := e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: kept, MergePersonId: moved})
+			if err != nil {
+				return err
+			}
+			_, err = e.UndoMerge(t.Context(), &v1.UndoMergeRequest{MergeId: r.MergeId})
+			return err
+		}
+	})
+	EachFault(t, func() func(context.Context) error {
+		id := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: kept, MergePersonId: moved}))(t).MergeId
+		return func(ctx context.Context) error {
+			err := run1(e.UndoMerge, &v1.UndoMergeRequest{MergeId: id})(ctx)
+			if err != nil {
+				Must(e.UndoMerge(t.Context(), &v1.UndoMergeRequest{MergeId: id}))(t)
+			}
+			return err
+		}
+	})
+}
+
+// A part of a chat keeps the time of the chat, and a group that joins another
+// chat keeps the longest one.
+func TestSplitAndTeamChangeKeepTheOldMessages(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	never, short := int32(0), int32(90)
+	keep := func(o *v1.SetChatOptionsRequest, days *int32) {
+		o.Options = &v1.ChatOptions{KeepDays: days}
+		Must(e.SetChatOptions(ctx, o))(t)
+	}
+	same := func(when, chat string) {
+		t.Helper()
+		if got := Must(e.Hub.ChatOptions(ctx, chat))(t).KeepDays; got == nil || *got != never {
+			t.Errorf("%s: the days = %v, want %d", when, got, never)
+		}
+	}
+	sam := e.Receive("whatsapp", "+33600000001", "Sam", "one")
+	work := e.Receive("slack", "U0SAM", "Sam at work", "two")
+	person := func(id string) *v1.SetChatOptionsRequest {
+		return &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: id}}
+	}
+	keep(person(work), &short)
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: sam, MergePersonId: work}))(t)
+	keep(person(sam), &never)
+	split := &v1.SplitPersonRequest{PersonId: sam, IdentityId: identity(t, e, sam, "slack")}
+	same("the person of a merge", Must(e.SplitPerson(ctx, split))(t).PersonId)
+
+	bob := e.Receive("whatsapp", "+33600000003", "Bob", "three")
+	lea := e.Receive("whatsapp", "+33600000005", "Lea", "four")
+	team := func(name string, days *int32, people ...string) string {
+		var members []*v1.TeamMemberInput
+		for _, id := range people {
+			members = append(members, &v1.TeamMemberInput{PersonId: id, Network: "whatsapp"})
+		}
+		id := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: name, Members: members}))(t).Team.Id
+		keep(&v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: id}}, days)
+		return id
+	}
+	pair, all := team("Pair", &short, sam, bob), team("All", &never, sam, bob, lea)
+	Must(e.ChangeTeam(ctx, &v1.ChangeTeamRequest{TeamId: all, Change: &v1.ChangeTeamRequest_RemoveIdentityId{RemoveIdentityId: identity(t, e, lea, "whatsapp")}}))(t)
+	same("the first group", pair)
+	same("the group that joined it", all)
+}

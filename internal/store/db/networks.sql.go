@@ -26,7 +26,9 @@ func (q *Queries) ClearNewChats(ctx context.Context, arg ClearNewChatsParams) er
 
 const listOlderPlaces = `-- name: ListOlderPlaces :many
 SELECT c.id, c.account_id, c.external_id, coalesce(c.older_id, first.external_id, '')::text AS older_id,
-       coalesce(c.older_at, first.sent_at, now())::timestamptz AS older_at
+       coalesce(c.older_at, first.sent_at, now())::timestamptz AS older_at, c.network,
+       (CASE WHEN c.identity_id IS NOT NULL THEN ARRAY[peer.person_id]
+             ELSE ARRAY(SELECT l.team_id FROM team_leg l WHERE l.conversation_id = c.id ORDER BY l.team_id) END)::text[] AS chats
 FROM conversation c
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN LATERAL (
@@ -62,6 +64,8 @@ type ListOlderPlacesRow struct {
 	ExternalID string
 	OlderID    string
 	OlderAt    time.Time
+	Network    string
+	Chats      []string
 }
 
 // The conversations that can have older messages on their network, and the
@@ -88,6 +92,8 @@ func (q *Queries) ListOlderPlaces(ctx context.Context, arg ListOlderPlacesParams
 			&i.ExternalID,
 			&i.OlderID,
 			&i.OlderAt,
+			&i.Network,
+			&i.Chats,
 		); err != nil {
 			return nil, err
 		}

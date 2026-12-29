@@ -18,7 +18,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Globe } from "./icons";
 import { KeepSelect, keepText } from "./Keep";
-import { languages } from "./languages";
+import { languages, noTranslation, ownName } from "./languages";
 import { chatKey } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { useTheme } from "./theme";
@@ -140,6 +140,7 @@ export const clearRules = (s: Settings) => ({
     undoSendSeconds: undefined,
     readReceipts: undefined,
     typingSignal: undefined,
+    keepDays: undefined,
     quiet: undefined,
     assistant: AssistantLevel.UNSPECIFIED,
     replyLanguage: "",
@@ -502,6 +503,8 @@ function personText(c: Chat, networks: Network[]): string {
     o?.undoSendSeconds !== undefined &&
       (o.undoSendSeconds ? `Undo send ${undoText(o.undoSendSeconds)}` : "No undo send"),
     o?.replyLanguages.join(" or "),
+    o?.translateInto &&
+      (o.translateInto === noTranslation ? "No translation" : `Translated into ${ownName(o.translateInto)}`),
     o?.keepDays !== undefined && (o.keepDays ? `Delete after ${keepText(o.keepDays)}` : "Keep all messages"),
     o?.replyBy && `Reply by ${networks.find((n) => n.id === o.replyBy)?.label ?? o.replyBy}`,
   ].filter(Boolean);

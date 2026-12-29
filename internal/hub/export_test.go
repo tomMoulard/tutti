@@ -132,3 +132,8 @@ func (s *Server) KeepClean(ctx context.Context, every time.Duration) { s.keepCle
 // HashPassword makes the hash of a password without the rule for a new one, as
 // an account from before the rule has it.
 func HashPassword(password string, salt []byte) []byte { return hashPassphrase(password, salt) }
+
+// ChatOptions returns the options of a person or of a team.
+func (h *Hub) ChatOptions(ctx context.Context, chatID string) (*tuttiv1.ChatOptions, error) {
+	return h.chatOptions(ctx, chatID)
+}

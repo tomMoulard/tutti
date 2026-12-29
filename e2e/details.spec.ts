@@ -1046,14 +1046,17 @@ test("sections move, close, and go away", async ({ page }) => {
   await expect(button(page, "Change Office")).toHaveCount(0);
 });
 
-test("on a phone, a group that is alone has no empty menu", async ({ page, hub }) => {
+test("on a phone, a group that is alone has only the mute in its menu", async ({ page, hub }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSettings(page, "Chats and messages");
   await button(page, "Organize the sections").click();
   await expect(button(page, "Change Pinned")).toBeVisible();
-  await expect(button(page, "Move Pinned")).toHaveCount(0);
+  await button(page, "Mute Pinned").click();
+  await expect(button(page, "Mute at night and on weekends")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Move/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await hub.call("SaveSection", { section: { name: "Job" } });
-  await expect(button(page, "Move Pinned")).toBeVisible();
+  await expect(button(page, "Move or mute Pinned")).toBeVisible();
 });
 
 test("a phone moves a section from its menu", async ({ page, hub }) => {
@@ -1072,12 +1075,12 @@ test("a phone moves a section from its menu", async ({ page, hub }) => {
   await expect(button(page, "Rename")).toBeVisible();
   await button(page, "Move up").click();
   await expect.poll(order).toEqual(["Change Job", "Change Pinned"]);
-  // Nobody can rename the pinned chats, so their menu only moves them.
-  await button(page, "Move Pinned").click();
+  // Nobody can rename the pinned chats, so their menu only moves and mutes them.
+  await button(page, "Move or mute Pinned").click();
   await expect(button(page, "Rename")).toHaveCount(0);
   await button(page, "Move up").click();
   await expect.poll(order).toEqual(["Change Pinned", "Change Job"]);
-  await button(page, "Move Pinned").click();
+  await button(page, "Move or mute Pinned").click();
   await button(page, "Move down").click();
   await expect.poll(order).toEqual(["Change Job", "Change Pinned"]);
 });

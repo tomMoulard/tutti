@@ -276,7 +276,7 @@ func (h *Hub) merge(ctx context.Context, q *db.Queries, keep string, persons []s
 	if err := h.guard(ctx, all...); err != nil {
 		return nil, err
 	}
-	flags, err := h.chatFlags(ctx)
+	rules, err := h.keepRules(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +286,19 @@ func (h *Hub) merge(ctx context.Context, q *db.Queries, keep string, persons []s
 	}
 	if len(locked) != len(all) {
 		return nil, found(pgx.ErrNoRows, "person")
+	}
+	known, err := h.persons(ctx, all)
+	if err != nil {
+		return nil, err
+	}
+	networks := map[string][]string{}
+	for id, p := range known {
+		for _, i := range p.Identities {
+			networks[id] = append(networks[id], i.Network)
+		}
+	}
+	if err := rules.join(ctx, q, h.ownerID, networks); err != nil {
+		return nil, err
 	}
 	var out []string
 	for _, id := range persons {
@@ -297,7 +310,7 @@ func (h *Hub) merge(ctx context.Context, q *db.Queries, keep string, persons []s
 			return nil, err
 		}
 		// A merge must never show a hidden chat.
-		if flags[id].Hidden && !flags[keep].Hidden {
+		if rules.flags[id].Hidden && !rules.flags[keep].Hidden {
 			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: keep}); err != nil {
 				return nil, err
 			}
@@ -311,7 +324,7 @@ func (h *Hub) merge(ctx context.Context, q *db.Queries, keep string, persons []s
 			return nil, err
 		}
 	}
-	return out, nil
+	return out, h.joinTeams(ctx, q, rules)
 }
 
 // errPreview ends the transaction of a preview.
@@ -419,8 +432,13 @@ func (h *Hub) split(ctx context.Context, q *db.Queries, personID, identityID str
 			}
 		}
 	}
+	// The undo changes the options of the other person.
+	now, err := h.chatFlags(ctx)
+	if err != nil {
+		return "", err
+	}
 	// The user silenced the two chats as one, and chose what the assistant reads.
-	a, b := flags[personID], flags[other]
+	a, b := flags[personID], now[other]
 	if err := q.SetChatFlags(ctx, db.SetChatFlagsParams{
 		OwnerID: h.ownerID, ChatID: other, Pinned: b.Pinned, Archived: a.Archived || b.Archived,
 		Hidden: a.Hidden || b.Hidden, Muted: a.Muted || b.Muted,
@@ -462,7 +480,8 @@ func (h *Hub) newChat(ctx context.Context, q *db.Queries, from string, one db.Id
 
 // keepLevel gives a chat the assistant level of the chat that it was a part of,
 // but never a higher one than its own. A chat without a translation stays so,
-// because a translation gives its messages to the model.
+// because a translation gives its messages to the model. The messages also stay
+// as long as before.
 func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to string, own db.ChatFlag) error {
 	was, err := readChatOptions(from)
 	if err != nil {
@@ -474,7 +493,7 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 	}
 	lower := was.Assistant != 0 && (options.Assistant == 0 || options.Assistant > was.Assistant)
 	silent := was.TranslateInto == core.NoTranslation && options.TranslateInto != core.NoTranslation
-	if !lower && !silent {
+	if !lower && !silent && was.KeepDays == nil {
 		return nil
 	}
 	if lower {
@@ -482,6 +501,9 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 	}
 	if silent {
 		options.TranslateInto = core.NoTranslation
+	}
+	if was.KeepDays != nil {
+		options.KeepDays = was.KeepDays
 	}
 	text, err := protojson.Marshal(options)
 	if err != nil {
@@ -578,15 +600,23 @@ func (h *Hub) undo(ctx context.Context, q *db.Queries, id string) error {
 	if len(kept) == 0 {
 		return precondition("undo the later merge first")
 	}
-	flags, err := h.chatFlags(ctx)
+	rules, err := h.keepRules(ctx, nil)
 	if err != nil {
 		return err
 	}
 	// The two chats were hidden as one, so both stay hidden.
-	if flags[m.KeptPersonID].Hidden {
+	if rules.flags[m.KeptPersonID].Hidden {
 		if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: m.MergedPersonID}); err != nil {
 			return err
 		}
+	}
+	// The messages of the two chats had one rule, so each chat gets it.
+	var days *int32
+	if n, ok := rules.chats[m.KeptPersonID]; ok {
+		days = &n
+	}
+	if err := rules.save(ctx, q, h.ownerID, m.MergedPersonID, days); err != nil {
+		return err
 	}
 	if err := h.keepTeamsPrivate(ctx, q, m.KeptPersonID); err != nil {
 		return err

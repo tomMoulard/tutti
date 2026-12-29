@@ -121,3 +121,12 @@ func DefaultNetwork(available, filter, topicNetworks []string, last string) stri
 	}
 	return options[0]
 }
+
+// LongestKeep returns the longest time that messages stay, in days. 0 is
+// always, so it is longer than each number.
+func LongestKeep(days ...int32) int32 {
+	if len(days) == 0 || slices.Contains(days, 0) {
+		return 0
+	}
+	return slices.Max(days)
+}

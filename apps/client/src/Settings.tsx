@@ -21,6 +21,7 @@ import {
   FollowThreads,
   Font,
   type GetSettingsResponse,
+  type GetStorageResponse,
   HiddenForward,
   MessageAction,
   type Network,
@@ -48,6 +49,7 @@ import {
   Search,
   Settings as SettingsIcon,
 } from "./icons";
+import { KeepQuestion } from "./Keep";
 import { LookPage, Sample } from "./LookPage";
 import { Models } from "./Models";
 import { NetworksPage, needsYou, type OneNetwork, useAccounts } from "./NetworksPage";
@@ -479,6 +481,7 @@ export function SettingsPage(props: {
   const { tab } = props;
   const { run, error } = useAction();
   const [sheet, setSheet] = useState<Chat>();
+  const [loss, setLoss] = useState<GetStorageResponse>();
   const s = props.current.settings;
   const info = pages.find((p) => p.id === tab);
   if (!s || !info) return null;
@@ -507,18 +510,22 @@ export function SettingsPage(props: {
     );
   const start = defaults[tab];
   const changed = start && (tab === "rules" ? hasRules(s) : isChanged(s, start));
+  const clear = () => start && set(tab === "rules" ? clearRules : start);
+  const reset = async () => {
+    if (tab === "rules") {
+      // The networks lose their time to keep messages, and this can delete some.
+      const loss = await api.getStorage({ check: { resetNetworks: true } });
+      if (loss.oldMessages > 0n) return setLoss(loss);
+    }
+    clear();
+  };
   return (
     <View style={{ flex: 1 }}>
       <Header title={info.title} subtitle={info.text} onBack={props.onBack}>
         {tab === "notifications" && <PauseButton settings={s} set={set} />}
-        {changed && (
-          <Button
-            kind="quiet"
-            label="Reset this page"
-            onPress={() => set(tab === "rules" ? clearRules : start)}
-          />
-        )}
+        {changed && <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />}
       </Header>
+      {loss && <KeepQuestion loss={loss} onClose={() => setLoss(undefined)} onAgree={clear} />}
       {/* The key puts each page at its top. */}
       <Page
         key={tab}

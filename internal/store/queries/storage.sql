@@ -35,17 +35,26 @@ DELETE FROM blob b WHERE b.id = ANY (@blobs::text[]) AND NOT EXISTS (SELECT 1 FR
 
 -- name: ListOldMessages :many
 -- The time of a chat wins over the time of a network, and this one wins over
--- the time of all the messages. No message is older than latest. A message with
--- a pin or a star stays, and so does the first message of an active thread.
+-- the time of all the messages. A message that the user wrote to a team has the
+-- networks of its deliveries, and the longest time wins. No message is older
+-- than latest. A message with a pin or a star stays, and so does the first
+-- message of an active thread.
+WITH net AS (SELECT unnest(@networks::text[]) AS id, unnest(@network_times::timestamptz[]) AS keep_from)
 SELECT x.id FROM (
-    SELECT m.id, m.sent_at, coalesce(chat.keep_from, net.keep_from, @before::timestamptz) AS keep_from
+    SELECT m.id, m.sent_at, coalesce(chat.keep_from, net.keep_from, (
+        SELECT min(coalesce(n.keep_from, @before::timestamptz))
+        FROM delivery d
+        JOIN conversation dc ON dc.id = d.conversation_id
+        LEFT JOIN net n ON n.id = dc.network
+        WHERE d.message_id = m.id AND m.conversation_id IS NULL
+    ), @before::timestamptz)::timestamptz AS keep_from
     FROM message m
     LEFT JOIN conversation c ON c.id = m.conversation_id
     LEFT JOIN identity peer ON peer.id = c.identity_id
     LEFT JOIN identity one ON one.id = m.only_identity_id
     LEFT JOIN (SELECT unnest(@chats::text[]) AS id, unnest(@chat_times::timestamptz[]) AS keep_from) AS chat
         ON chat.id = coalesce(one.person_id, m.team_id, peer.person_id)
-    LEFT JOIN (SELECT unnest(@networks::text[]) AS id, unnest(@network_times::timestamptz[]) AS keep_from) AS net ON net.id = c.network
+    LEFT JOIN net ON net.id = c.network
     WHERE m.owner_id = @owner_id AND m.sent_at < @latest::timestamptz
       AND m.scheduled_at IS NULL AND m.pinned_at IS NULL AND m.starred_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status IN ('queued', 'sending'))

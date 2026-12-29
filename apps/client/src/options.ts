@@ -21,6 +21,13 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "New people can join: sign up register",
     "Log out: session end",
   ],
+  networks: [
+    "Show in the composer: hide",
+    "Place in the list: order",
+    "Import older messages: history",
+    "Tell people you read their message: receipts",
+    "Signature",
+  ],
   look: [
     "Follow this device: system automatic",
     "Theme: dark light black",
@@ -37,13 +44,13 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Longest line of a message: width",
     "Message style: bubbles lines",
     "Contact photo: picture initials",
+    "Network icons: color",
     "Network icon",
     "Network names",
     "Clock: hours 12 24 time",
     "Dates: day month year",
     "Group messages sent within: minutes",
     "Movement and animation: motion",
-    "Translate messages: language",
   ],
   chats: [
     "Order: sort chats",
@@ -75,6 +82,9 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Voice messages as text: transcribe",
     "Voice speed: listen fast",
     "Remove the place from photos: location gps",
+    "Translate messages: language",
+    "Into: translate language",
+    "Languages you read: translate",
   ],
   notifications: [
     "Also when Tutti is closed: push",

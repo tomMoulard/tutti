@@ -303,6 +303,12 @@ func TestOlderMessages(t *testing.T) {
 	if chat(t, e, eve).HasOlder {
 		t.Error("the chat offers messages that the user does not keep")
 	}
+	// The time of a chat wins over the time for all.
+	always := int32(0)
+	Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: eve}, Options: &v1.ChatOptions{KeepDays: &always}}))(t)
+	if !chat(t, e, eve).HasOlder {
+		t.Error("the chat does not offer the messages that it keeps")
+	}
 }
 
 // An old message of a relay team never leaves again.

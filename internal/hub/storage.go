@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
@@ -117,66 +119,161 @@ func (o oldTimes) list(ctx context.Context, q *db.Queries, ownerID string, most 
 	return q.ListOldMessages(ctx, p)
 }
 
-func keptSince(days int32) time.Time {
-	if days == 0 {
-		return time.Time{}
-	}
-	return time.Now().AddDate(0, 0, -int(days))
+// keepRules are the choices of the user in days, where 0 is always. The chats
+// have the IDs of the persons and of the teams.
+type keepRules struct {
+	all             int32
+	networks, chats map[string]int32
+	flags           map[string]db.ChatFlag
 }
 
-// oldTimes reads the rules of the user. check replaces one of them.
+// times counts the days from now.
+func (r keepRules) times() oldTimes {
+	since := func(days int32) time.Time {
+		if days == 0 {
+			return time.Time{}
+		}
+		return time.Now().AddDate(0, 0, -int(days))
+	}
+	each := func(rules map[string]int32) map[string]time.Time {
+		out := make(map[string]time.Time, len(rules))
+		for id, days := range rules {
+			out[id] = since(days)
+		}
+		return out
+	}
+	return oldTimes{all: since(r.all), networks: each(r.networks), chats: each(r.chats)}
+}
+
 func (h *Hub) oldTimes(ctx context.Context, check *tuttiv1.KeepRule) (oldTimes, error) {
+	r, err := h.keepRules(ctx, check)
+	return r.times(), err
+}
+
+// keepRules reads the rules of the user. check replaces one of them.
+func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules, error) {
 	s, err := h.options(ctx)
 	if err != nil {
-		return oldTimes{}, err
+		return keepRules{}, err
 	}
 	flags, err := h.chatFlags(ctx)
 	if err != nil {
-		return oldTimes{}, err
+		return keepRules{}, err
 	}
-	o := oldTimes{all: keptSince(s.KeepDays), networks: map[string]time.Time{}, chats: map[string]time.Time{}}
-	set := func(times map[string]time.Time, id string, days *int32) {
-		if delete(times, id); days != nil {
-			times[id] = keptSince(*days)
+	r := keepRules{all: s.KeepDays, networks: map[string]int32{}, chats: map[string]int32{}, flags: flags}
+	set := func(rules map[string]int32, id string, days *int32) {
+		if delete(rules, id); days != nil {
+			rules[id] = *days
 		}
 	}
 	for id, rule := range s.NetworkRules {
-		set(o.networks, id, rule.KeepDays)
+		set(r.networks, id, rule.KeepDays)
 	}
 	for id, f := range flags {
 		options, err := readChatOptions(f)
 		if err != nil {
-			return o, err
+			return r, err
 		}
-		set(o.chats, id, options.KeepDays)
+		set(r.chats, id, options.KeepDays)
 	}
 	switch chat := check.GetPersonId() + check.GetTeamId(); {
+	case check.GetResetNetworks():
+		clear(r.networks)
 	case chat != "":
 		ids, err := h.chatIDs(ctx, check.PersonId, check.TeamId)
 		if err != nil {
-			return o, err
+			return r, err
 		}
 		for _, id := range ids {
-			set(o.chats, id, check.Days)
+			set(r.chats, id, check.Days)
 		}
 	case check.GetNetwork() != "":
-		set(o.networks, check.Network, check.Days)
+		set(r.networks, check.Network, check.Days)
 	case check != nil:
-		o.all = keptSince(check.GetDays())
+		r.all = check.GetDays()
 	}
-	if len(o.chats) == 0 {
-		return o, nil
+	if len(r.chats) == 0 {
+		return r, nil
 	}
 	// A new group with the same people is the same chat, so it has its rule.
 	dir, err := h.loadTeams(ctx)
 	for _, chat := range dir.chats {
-		if at, ok := o.chats[chat[0]]; ok {
+		if days, ok := r.chats[chat[0]]; ok {
 			for _, id := range chat {
-				o.chats[id] = at
+				r.chats[id] = days
 			}
 		}
 	}
-	return o, err
+	return r, err
+}
+
+// join gives one rule to chats that become one chat. The longest time wins, so
+// a merge never deletes a message. networks has the networks of each chat.
+func (r keepRules) join(ctx context.Context, q *db.Queries, ownerID string, networks map[string][]string) error {
+	var all []int32
+	own := false
+	for id, used := range networks {
+		if days, ok := r.chats[id]; ok {
+			own, all = true, append(all, days)
+			continue
+		}
+		for _, network := range used {
+			days, ok := r.networks[network]
+			if !ok {
+				days = r.all
+			}
+			all = append(all, days)
+		}
+	}
+	if !own {
+		return nil
+	}
+	days := core.LongestKeep(all...)
+	for id := range networks {
+		if err := r.save(ctx, q, ownerID, id, &days); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// joinTeams gives one rule to the teams that are one chat now. rules are the
+// ones from before the change that made them one chat.
+func (h *Hub) joinTeams(ctx context.Context, q *db.Queries, rules keepRules) error {
+	if len(rules.chats) == 0 {
+		return nil
+	}
+	now, err := h.loadTeams(ctx)
+	if err != nil {
+		return err
+	}
+	for _, chat := range now.chats {
+		if len(chat) == 1 {
+			continue
+		}
+		networks := map[string][]string{}
+		for _, id := range chat {
+			networks[id] = now.networks([]string{id})
+		}
+		if err := rules.join(ctx, q, h.ownerID, networks); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// save writes the rule of one chat, and keeps its other options.
+func (r keepRules) save(ctx context.Context, q *db.Queries, ownerID, id string, days *int32) error {
+	options, err := readChatOptions(r.flags[id])
+	if err != nil {
+		return err
+	}
+	options.KeepDays = days
+	text, err := protojson.Marshal(options)
+	if err != nil {
+		return err
+	}
+	return q.SetChatOptions(ctx, db.SetChatOptionsParams{OwnerID: ownerID, ChatID: id, Options: text})
 }
 
 // tooOld is true for a message that the hub must not store. A network can send

@@ -308,7 +308,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 		return nil, err
 	}
 	if !res.HasMore && r.TopicId == "" {
-		res.HasOlder, err = h.hasOlder(ctx, settings, olderChat{personID: r.PersonId, networks: r.Networks})
+		res.HasOlder, err = h.hasOlder(ctx, olderChat{personID: r.PersonId, networks: r.Networks})
 		if err != nil {
 			return nil, err
 		}
@@ -364,7 +364,7 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 	}
 	res.Messages, res.HasMore = oldestFirst(messages, maxRows)
 	if !res.HasMore && len(shown) > 0 {
-		if res.HasOlder, err = h.hasOlder(ctx, settings, olderChat{teamIDs: shown}); err != nil {
+		if res.HasOlder, err = h.hasOlder(ctx, olderChat{teamIDs: shown}); err != nil {
 			return nil, err
 		}
 	}

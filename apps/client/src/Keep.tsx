@@ -43,7 +43,6 @@ export function KeepSelect(props: {
 }) {
   const [wanted, setWanted] = useState<{ days?: number; loss: GetStorageResponse }>();
   const { run, error, busy } = useAction();
-  const file = useAction();
   const pick = (days?: number) =>
     void run(async () => {
       const loss = await api.getStorage({ check: { ...props.scope, days } });
@@ -51,12 +50,6 @@ export function KeepSelect(props: {
       if (days || loss.oldMessages > 0n) setWanted({ days, loss });
       else props.onChange(days);
     });
-  const close = () => setWanted(undefined);
-  const days = wanted?.days;
-  const count = Number(wanted?.loss.oldMessages ?? 0);
-  const size = wanted?.loss.oldBytes ? ` and ${sizeText(wanted.loss.oldBytes)} of files` : "";
-  const since = days ? ` from before ${onDate(new Date(Date.now() - days * 24 * 3600_000))}` : "";
-  const time = days ? keepText(days) : "";
   return (
     <>
       <Select
@@ -71,40 +64,59 @@ export function KeepSelect(props: {
       />
       {!wanted && <ErrorText text={error} />}
       {wanted && (
-        <Sheet
-          title={days ? `Keep messages for ${time}?` : "Keep messages as the wider rule says?"}
-          onClose={close}
-        >
-          <T>
-            {count > 0
-              ? `Tutti deletes ${count.toLocaleString("en-US")} ${count === 1 ? "message" : "messages"}${size}${since}.`
-              : `No message is${since}. Tutti deletes each message that becomes older.`}
-          </T>
-          <T>Pinned messages stay. The networks keep their copy.</T>
-          <T>You cannot undo this. Export first if you want your own copy.</T>
-          <ErrorText text={file.error || error} />
-          <Button
-            wide
-            label={file.busy ? "Please wait" : "Export"}
-            hint="Export everything first"
-            disabled={file.busy}
-            onPress={() => void file.run(exportData)}
-          />
-          <Row end>
-            <Button kind="quiet" label="Keep all messages" onPress={close} />
-            <Button
-              kind="danger"
-              label={days ? `Delete, then keep ${time}` : "Delete"}
-              disabled={busy}
-              onPress={() => {
-                props.onChange(days);
-                void forgetSaved(); // The copy has the old messages too.
-                close();
-              }}
-            />
-          </Row>
-        </Sheet>
+        <KeepQuestion {...wanted} busy={busy} onClose={() => setWanted(undefined)} onAgree={props.onChange} />
       )}
     </>
+  );
+}
+
+/** Tells what a shorter time deletes, and asks. Without days, the wider rule is the next one. */
+export function KeepQuestion(props: {
+  days?: number;
+  loss: GetStorageResponse;
+  busy?: boolean;
+  onClose: () => void;
+  onAgree: (days?: number) => void;
+}) {
+  const { days, loss } = props;
+  const file = useAction();
+  const count = Number(loss.oldMessages);
+  const size = loss.oldBytes ? ` and ${sizeText(loss.oldBytes)} of files` : "";
+  const since = days ? ` from before ${onDate(new Date(Date.now() - days * 24 * 3600_000))}` : "";
+  const time = days ? keepText(days) : "";
+  return (
+    <Sheet
+      title={days ? `Keep messages for ${time}?` : "Keep messages as the wider rule says?"}
+      onClose={props.onClose}
+    >
+      <T>
+        {count > 0
+          ? `Tutti deletes ${count.toLocaleString("en-US")} ${count === 1 ? "message" : "messages"}${size}${since}.`
+          : `No message is${since}. Tutti deletes each message that becomes older.`}
+      </T>
+      <T>Pinned messages stay. The networks keep their copy.</T>
+      <T>You cannot undo this. Export first if you want your own copy.</T>
+      <ErrorText text={file.error} />
+      <Button
+        wide
+        label={file.busy ? "Please wait" : "Export"}
+        hint="Export everything first"
+        disabled={file.busy}
+        onPress={() => void file.run(exportData)}
+      />
+      <Row end>
+        <Button kind="quiet" label="Keep all messages" onPress={props.onClose} />
+        <Button
+          kind="danger"
+          label={days ? `Delete, then keep ${time}` : "Delete"}
+          disabled={props.busy}
+          onPress={() => {
+            props.onAgree(days);
+            void forgetSaved(); // The copy has the old messages too.
+            props.onClose();
+          }}
+        />
+      </Row>
+    </Sheet>
   );
 }

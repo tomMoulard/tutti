@@ -221,3 +221,14 @@ func TestSign(t *testing.T) {
 		t.Errorf("signed = %q", got)
 	}
 }
+
+func TestLongestKeep(t *testing.T) {
+	for _, tt := range []struct {
+		days []int32
+		want int32
+	}{{nil, 0}, {[]int32{90}, 90}, {[]int32{90, 365, 30}, 365}, {[]int32{90, 0}, 0}} {
+		if got := LongestKeep(tt.days...); got != tt.want {
+			t.Errorf("LongestKeep(%v) = %d, want %d", tt.days, got, tt.want)
+		}
+	}
+}
