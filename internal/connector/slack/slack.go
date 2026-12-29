@@ -55,7 +55,7 @@ func (*Connector) Network() string { return "slack" }
 // Capabilities implements connector.Connector. An app cannot tell Slack that
 // the person types, and Slack does not tell who read a message.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true}
+	return connector.Capabilities{Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true}
 }
 
 // PlaceCall implements connector.Connector.
@@ -112,7 +112,7 @@ func (c *Connector) open(ctx context.Context, users []string) (string, error) {
 func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, error) {
 	switch len(m.Files) {
 	case 0:
-		options := []slack.MsgOption{slack.MsgOptionText(writeText(m.Body), false), slack.MsgOptionTS(m.ReplyTo)}
+		options := []slack.MsgOption{slack.MsgOptionText(writeText(m.Body, m.Mentions), false), slack.MsgOptionTS(m.ReplyTo)}
 		_, id, err := c.api.PostMessageContext(ctx, m.ConversationID, options...)
 		return id, explain(err)
 	case 1:
@@ -122,7 +122,7 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 	f := m.Files[0]
 	sent, err := c.api.UploadFileContext(ctx, slack.UploadFileParameters{
 		Reader: bytes.NewReader(f.Data), FileSize: len(f.Data), Filename: f.Name, Title: f.Name,
-		InitialComment: writeText(m.Body), Channel: m.ConversationID, ThreadTimestamp: m.ReplyTo,
+		InitialComment: writeText(m.Body, m.Mentions), Channel: m.ConversationID, ThreadTimestamp: m.ReplyTo,
 	})
 	if err != nil {
 		return "", explain(err)
@@ -246,11 +246,11 @@ func (c *Connector) receive(ctx context.Context, sink connector.Sink, data any) 
 			if e.Message == nil || e.Message.Edited == nil {
 				return nil // For example a new preview of a link.
 			}
-			text, err := c.text(ctx, e.Message.Text)
+			text, mentions, err := c.text(ctx, e.Message.Text)
 			if err != nil {
 				return err
 			}
-			event = connector.MessageEdited{ConversationID: e.Channel, ExternalID: e.Message.Timestamp, Body: text, At: timeOf(e.EventTimeStamp)}
+			event = connector.MessageEdited{ConversationID: e.Channel, ExternalID: e.Message.Timestamp, Body: text, Mentions: mentions, At: timeOf(e.EventTimeStamp)}
 		case slack.MsgSubTypeMessageDeleted:
 			event = connector.MessageDeleted{ConversationID: e.Channel, ExternalID: e.DeletedTimeStamp, At: timeOf(e.EventTimeStamp)}
 		default:
@@ -295,13 +295,13 @@ func (c *Connector) deliverMessage(ctx context.Context, sink connector.Sink, cha
 	if err != nil {
 		return err
 	}
-	body, err := c.text(ctx, m.Text)
+	body, mentions, err := c.text(ctx, m.Text)
 	if err != nil {
 		return err
 	}
 	e := connector.MessageReceived{
 		Conversation: conv, ExternalID: m.Timestamp, Body: body, At: timeOf(m.Timestamp),
-		InChat: m.SubType == slack.MsgSubTypeThreadBroadcast, Mentioned: strings.Contains(m.Text, "<@"+c.self+">"),
+		InChat: m.SubType == slack.MsgSubTypeThreadBroadcast, Mentioned: connector.ForOwner(mentions), Mentions: mentions,
 		Seen: lastRead != "" && m.Timestamp <= lastRead,
 	}
 	if m.ThreadTimestamp != m.Timestamp {
@@ -329,16 +329,19 @@ func (c *Connector) deliverMessage(ctx context.Context, sink connector.Sink, cha
 	return connector.Deliver(ctx, sink, e)
 }
 
-func (c *Connector) text(ctx context.Context, s string) (string, error) {
+func (c *Connector) text(ctx context.Context, s string) (string, []connector.Mention, error) {
 	var first error
-	out := readText(s, func(id string) string {
+	out, mentions := readText(s, func(id string) string {
 		u, err := c.user(ctx, id)
 		if err != nil && first == nil {
 			first = err
 		}
 		return u.Name
 	})
-	return out, first
+	for i, m := range mentions {
+		mentions[i].Owner = m.Address == c.self && !m.Everyone
+	}
+	return out, mentions, first
 }
 
 func (c *Connector) user(ctx context.Context, id string) (connector.Contact, error) {

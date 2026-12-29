@@ -249,6 +249,13 @@ func (s *signal) stamp() int64 {
 func (s *signal) Send(ctx context.Context, m connector.Outgoing) (string, error) {
 	params := target(m.ConversationID)
 	params["message"] = m.Body
+	var mentions []string // "start:length:person", in UTF-16 units.
+	for _, x := range m.Mentions {
+		mentions = append(mentions, fmt.Sprintf("%d:%d:%s", x.Start, x.Length, x.Address))
+	}
+	if mentions != nil {
+		params["mention"] = mentions
+	}
 	if m.ReplyTo != "" {
 		author, timestamp, err := parseID(m.ReplyTo)
 		if err != nil {
@@ -280,7 +287,7 @@ func (s *signal) Send(ctx context.Context, m connector.Outgoing) (string, error)
 		return "", err
 	}
 	s.echo(connector.MessageReceived{
-		Conversation: s.conversation(ctx, m.ConversationID, nil), ExternalID: id, Ref: m.Ref, Body: m.Body, At: at, ReplyTo: m.ReplyTo, Files: m.Files, Seen: true,
+		Conversation: s.conversation(ctx, m.ConversationID, nil), ExternalID: id, Ref: m.Ref, Body: m.Body, Mentions: m.Mentions, At: at, ReplyTo: m.ReplyTo, Files: m.Files, Seen: true,
 	})
 	return id, nil
 }

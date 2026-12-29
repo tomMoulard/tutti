@@ -5,6 +5,7 @@ package connector
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/tomMoulard/tutti/internal/core"
@@ -47,6 +48,10 @@ type Capabilities struct {
 	Typing bool
 	// Numbers tells that the connector is a Finder.
 	Numbers bool
+	// Mentions tells that Send carries the mentions of persons in a group.
+	Mentions bool
+	// Everyone tells that a mention can be for all the members of a group.
+	Everyone bool
 }
 
 // File is a file of a message.
@@ -77,6 +82,54 @@ type Contact struct {
 	Email   string // Optional.
 }
 
+// Mention is a part of a text that names a person, with its "@".
+type Mention struct {
+	core.Part
+	// Address is the person. It is empty for Owner and Everyone.
+	Address  string
+	Owner    bool
+	Everyone bool
+}
+
+// ForOwner tells if one of the mentions is for the owner.
+func ForOwner(mentions []Mention) bool {
+	return slices.ContainsFunc(mentions, func(m Mention) bool { return m.Owner || m.Everyone })
+}
+
+// Parts returns the places of the mentions.
+func Parts(mentions []Mention) []core.Part {
+	out := make([]core.Part, len(mentions))
+	for i, m := range mentions {
+		out[i] = m.Part
+	}
+	return out
+}
+
+// PlaceMentions removes the marks of core.Mark from a text, and gives each
+// mention its place.
+func PlaceMentions(text string, mentions []Mention) (string, []Mention) {
+	text, parts := core.ReadMarks(text, len(mentions))
+	for i, p := range parts {
+		mentions[i].Part = p
+	}
+	return text, mentions
+}
+
+// ReplaceMentions writes a new text at each mention, and keeps their places. A
+// mention that is not in the text has no effect, and is not in the result.
+func ReplaceMentions(text string, mentions []Mention, with func(i int, old string) string) (string, []Mention) {
+	mentions = slices.Clone(mentions)
+	text, parts := core.ReplaceParts(text, Parts(mentions), with)
+	var out []Mention
+	for i, p := range parts {
+		if p.Length > 0 {
+			mentions[i].Part = p
+			out = append(out, mentions[i])
+		}
+	}
+	return text, out
+}
+
 // Outgoing is one message to send.
 type Outgoing struct {
 	// Ref is unique for each message. If the network echoes the message, the
@@ -95,6 +148,9 @@ type Outgoing struct {
 	Receivers []Receiver
 	// Subject is the subject of the discussion, when the network has one.
 	Subject string
+	// Mentions are in the order of the text. Capabilities tells which ones can
+	// be here. The hub gives them only for a group.
+	Mentions []Mention
 }
 
 // Receiver is a person who gets an email.
@@ -203,6 +259,9 @@ type MessageReceived struct {
 	// Mentioned is true when the network tells that the message is for the
 	// owner: it has the name of the owner, or it answers the owner.
 	Mentioned bool
+	// Mentions tells where the text names a person. The hub writes the name that
+	// it knows there, so the text can have a number.
+	Mentions []Mention
 	// ForwardedFrom is the name of the first author of a forwarded message.
 	ForwardedFrom string
 	Files         []File
@@ -228,6 +287,7 @@ type ReactionChanged struct {
 type MessageEdited struct {
 	ConversationID, ExternalID, Body string
 	At                               time.Time
+	Mentions                         []Mention // See MessageReceived.
 }
 
 // MessageDeleted removes the text of a message.

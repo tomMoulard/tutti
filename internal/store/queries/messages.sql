@@ -11,8 +11,8 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 -- Returns no row when the message exists already.
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -20,12 +20,12 @@ RETURNING id;
 SELECT id FROM message WHERE owner_id = $1 AND client_id = $2;
 
 -- name: EditMessage :one
-UPDATE message SET body = @body, edited_at = @at
+UPDATE message SET body = @body, mentions = @mentions, edited_at = @at
 WHERE owner_id = @owner_id AND conversation_id = @conversation_id AND external_id = @external_id
 RETURNING id, team_id;
 
 -- name: DeleteMessage :one
-UPDATE message SET body = '', deleted_at = @at
+UPDATE message SET body = '', mentions = NULL, deleted_at = @at
 WHERE owner_id = @owner_id AND conversation_id = @conversation_id AND external_id = @external_id
 RETURNING id, team_id;
 
@@ -309,6 +309,7 @@ ORDER BY d.id;
 
 -- name: GetDelivery :one
 SELECT d.*, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
+       m.body AS message_body, m.mentions, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
        coalesce(i.person_id, '')::text AS person_id
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -362,7 +363,7 @@ WHERE m.owner_id = $1 AND m.id = $2;
 SELECT * FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE;
 
 -- name: UpdateScheduled :exec
-UPDATE message SET body = $2, scheduled_at = @send_at::timestamptz, sent_at = @send_at::timestamptz
+UPDATE message SET body = $2, mentions = $3, scheduled_at = @send_at::timestamptz, sent_at = @send_at::timestamptz
 WHERE id = $1;
 
 -- name: ReleaseScheduled :exec

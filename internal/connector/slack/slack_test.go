@@ -18,6 +18,7 @@ import (
 
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 type object = map[string]any
@@ -271,6 +272,10 @@ func TestEvents(t *testing.T) {
 	if m.Body != "hi <you> @Alice 🎉 the page (https://example.com)" || !m.Mentioned || m.Sender.Email != "alice@example.com" || m.Conversation.Peer.Name != "Alice" {
 		t.Errorf("message = %+v", m)
 	}
+	s.say("ALICE", "C1", "<!channel> look", nil)
+	if m := message(); !m.Mentioned || m.Body != "@channel look" || len(m.Mentions) != 1 {
+		t.Errorf("a message for all = %+v", m)
+	}
 	// These are not messages of a person.
 	s.say("ALICE", "D-ALICE", "joined", object{"subtype": "channel_join"})
 	s.say("ROBOT", "D-ALICE", "beep", object{"bot_id": "B1"})
@@ -408,11 +413,21 @@ func TestText(t *testing.T) {
 		"<mailto:a@b.c|a@b.c> <https://x.y>":                    "a@b.c https://x.y",
 		"a &amp; b":                                             "a & b",
 	} {
-		if got := readText(in, name); got != want {
+		if got, _ := readText(in, name); got != want {
 			t.Errorf("%q = %q, want %q", in, got, want)
 		}
 	}
-	if got := writeText("a < b & c"); got != "a &lt; b &amp; c" {
+	if got := writeText("a < b & c", nil); got != "a &lt; b &amp; c" {
+		t.Errorf("text = %q", got)
+	}
+	text, mentions := readText(":tada: <@U1|bob> &amp; <!channel|@channel> <!here>", name)
+	if text != "🎉 @NU1 & @channel @here" || len(mentions) != 3 || mentions[0].Address != "U1" || !mentions[1].Everyone || !mentions[2].Everyone {
+		t.Fatalf("%q %+v", text, mentions)
+	}
+	if got := core.TextAt(text, mentions[1].Part); got != "@channel" {
+		t.Errorf("mention = %q", got)
+	}
+	if got := writeText(text, mentions[:2]); got != "🎉 <@U1> &amp; <!channel> @here" {
 		t.Errorf("text = %q", got)
 	}
 	for e, want := range map[string]string{"👍": "+1", "🚀": "rocket", ":acme:": "acme"} {

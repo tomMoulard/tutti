@@ -101,9 +101,14 @@ function Ways(props: {
             minHeight: 53,
           }}
         >
-          <T weight="medium" style={{ flex: 1, paddingLeft: phone ? 12 : 16, paddingVertical: 6 }}>
-            {e.title}
-          </T>
+          <View style={{ flex: 1, paddingLeft: phone ? 12 : 16, paddingVertical: 6 }}>
+            <T weight="medium">{e.title}</T>
+            {e.note && (
+              <T size={13} muted>
+                {e.note}
+              </T>
+            )}
+          </View>
           {parts.map((p) =>
             // Nothing tells when the user saw it, so its number would never go away.
             e.id === "workflow" && p === "badge" ? (

@@ -22,6 +22,7 @@ import { Analysis, More, Person, Phone, Tag, Workflow } from "./icons";
 import { ChatLook } from "./look";
 import { MessageList } from "./Messages";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
+import { choicesOf } from "./mentions";
 import { PersonPage } from "./PersonPage";
 import { PinnedBar } from "./Pinned";
 import { chatKey, toggleFlag, usePrefs } from "./prefs";
@@ -351,7 +352,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         filterKey={filterKey}
         put={put}
         messages={data?.messages}
-        onSend={({ target, receivers: _, ...m }) =>
+        onSend={({ target, receivers: _r, mentions: _m, ...m }) =>
           api.sendMessage({ personId, ...readTarget(target), topicId, ...m })
         }
         onDraft={
@@ -494,6 +495,7 @@ function TeamView(props: Common & { teamId: string }) {
       people: relay ? x.members.length : undefined,
       files: some(x.id, (n) => n.canSendFiles),
       mail: x.mail && x,
+      names: choicesOf(x, props.networks),
     };
   });
   const members = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))].join(", ");

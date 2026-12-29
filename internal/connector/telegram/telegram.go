@@ -96,7 +96,7 @@ func (*Connector) Network() string { return "telegram" }
 // Capabilities implements connector.Connector. The calls of Telegram need a
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
+	return connector.Capabilities{Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true}
 }
 
 // PlaceCall implements connector.Connector.
@@ -228,11 +228,15 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 		}
 		reply = &tg.InputReplyToMessage{ReplyToMsgID: id}
 	}
+	mentions := c.writeMentions(m.Mentions)
 	var sent tg.UpdatesClass
 	if len(m.Files) == 0 {
 		r := &tg.MessagesSendMessageRequest{Peer: peer, Message: m.Body, RandomID: randomID(m.Ref)}
 		if reply != nil {
 			r.SetReplyTo(reply)
+		}
+		if len(mentions) > 0 {
+			r.SetEntities(mentions)
 		}
 		sent, err = api.MessagesSendMessage(ctx, r)
 	} else {
@@ -243,6 +247,9 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 		r := &tg.MessagesSendMediaRequest{Peer: peer, Media: media, Message: m.Body, RandomID: randomID(m.Ref)}
 		if reply != nil {
 			r.SetReplyTo(reply)
+		}
+		if len(mentions) > 0 {
+			r.SetEntities(mentions)
 		}
 		sent, err = api.MessagesSendMedia(ctx, r)
 	}
@@ -475,7 +482,7 @@ func (c *Connector) received(ctx context.Context, m *tg.Message) (e connector.Me
 	}
 	e = connector.MessageReceived{
 		Conversation: conv, ExternalID: strconv.Itoa(m.ID), Body: m.Message, At: time.Unix(int64(m.Date), 0),
-		Mentioned: m.Mentioned && !m.Out,
+		Mentioned: m.Mentioned && !m.Out, Mentions: c.readMentions(m),
 	}
 	if !m.Out {
 		if e.Sender = conv.Peer; e.Sender == nil {
@@ -872,7 +879,7 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 		}
 		return connector.Deliver(ctx, sink, connector.MessageEdited{
 			ConversationID: conversationID(message.PeerID), ExternalID: strconv.Itoa(message.ID),
-			Body: message.Message, At: time.Unix(int64(message.EditDate), 0),
+			Body: message.Message, Mentions: c.readMentions(message), At: time.Unix(int64(message.EditDate), 0),
 		})
 	}
 	remove := func(ctx context.Context, conv string, ids []int) error {

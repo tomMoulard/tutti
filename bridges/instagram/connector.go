@@ -267,6 +267,7 @@ func (g *instagram) Send(ctx context.Context, m connector.Outgoing) (string, err
 			}
 			r.RecipientIGIDs = []string{profile}
 		}
+		addMentions(r, c.key, m.Mentions)
 		res, err := g.site.SendMessage(ctx, r)
 		if err != nil {
 			return "", unknown(err)

@@ -5,6 +5,9 @@ import (
 	"strings"
 
 	"github.com/kyokomi/emoji/v2"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 // special is a mention or a link in the text of Slack: <@U1>, <#C1|general>,
@@ -20,20 +23,29 @@ var (
 
 // readText changes the text of Slack to plain text. name gives the name of a
 // person.
-func readText(s string, name func(id string) string) string {
+func readText(s string, name func(id string) string) (string, []connector.Mention) {
+	var mentions []connector.Mention
+	mark := func(m connector.Mention, text string) string {
+		mentions = append(mentions, m)
+		return core.Mark(len(mentions)-1, text)
+	}
+	s = core.Unmarked(s)
 	s = special.ReplaceAllStringFunc(s, func(m string) string {
 		parts := special.FindStringSubmatch(m)
 		target, label := parts[1], parts[2]
 		switch target[0] {
 		case '@':
-			return "@" + name(target[1:])
+			return mark(connector.Mention{Address: target[1:]}, "@"+name(target[1:]))
 		case '#':
 			return "#" + label
 		case '!':
+			word, _, _ := strings.Cut(target[1:], "^")
+			if word == "channel" || word == "here" || word == "everyone" {
+				return mark(connector.Mention{Everyone: true}, "@"+word)
+			}
 			if label != "" {
 				return label
 			}
-			word, _, _ := strings.Cut(target[1:], "^")
 			return "@" + word
 		}
 		if label == "" || strings.Contains(target, label) {
@@ -47,10 +59,17 @@ func readText(s string, name func(id string) string) string {
 		}
 		return code
 	})
-	return entities.Replace(s)
+	return connector.PlaceMentions(entities.Replace(s), mentions)
 }
 
-func writeText(s string) string { return escapes.Replace(s) }
+func writeText(s string, mentions []connector.Mention) string {
+	return core.WriteParts(s, connector.Parts(mentions), escapes.Replace, func(i int, _ string) string {
+		if mentions[i].Everyone {
+			return "<!channel>"
+		}
+		return "<@" + escapes.Replace(mentions[i].Address) + ">"
+	})
+}
 
 // emojiOf changes the name of a reaction to an emoji. An emoji that a company
 // made has no other form, so it keeps its name.

@@ -1,5 +1,5 @@
 import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, TextInput, type TextInputKeyPressEvent, View } from "react-native";
 import { useActions } from "./actions";
 import { useAction } from "./api";
@@ -13,6 +13,7 @@ import type { Message, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
 import { Attach, Check, Clock, Close, Down, Draft, Mic, Move, Pencil, Redo, Send as SendIcon } from "./icons";
 import { QuoteBox } from "./Messages";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
+import { type Choice, MentionList, useMentions } from "./mentions";
 import { usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useTheme } from "./theme";
@@ -54,6 +55,8 @@ export type Target = {
   first?: boolean;
   /** Set for an email with many people. */
   mail?: Team;
+  /** The members that a message can name. */
+  names?: Choice[];
 };
 /** What a new object puts in the composer. */
 export type Put = {
@@ -76,6 +79,7 @@ export type Outgoing = {
   alsoInChat: boolean;
   /** The people of an email. Empty for each other message. */
   receivers: Receiver[];
+  mentions: ReturnType<ReturnType<typeof useMentions>["mentions"]>;
 };
 
 const newClientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -138,7 +142,7 @@ export function Composer(props: {
   const [later, setLater] = useState(false);
   const [focus, setFocus] = useState(false);
   const clientId = useRef(start.clientId ?? newClientId());
-  const cursor = useRef(text.length);
+  const [cursor, setCursor] = useState(text.length);
   const lastTyping = useRef(0);
   const menu = useAnchor();
   const { run, error, busy } = useAction();
@@ -206,12 +210,14 @@ export function Composer(props: {
       return;
     }
     setWarns(undefined);
+    const body = textEmoji ? withEmoji(text.trim()) : text.trim();
     const sendAt = date && timestampFromDate(date);
     let id = "";
     const ok = await run(async () => {
       const answer = await props.onSend({
         target: target.id,
-        body: textEmoji ? withEmoji(text.trim()) : text.trim(),
+        body,
+        mentions: naming.mentions(body),
         clientId: clientId.current,
         sendAt,
         attachmentIds: uploads.list.map((p) => p.file.id),
@@ -235,10 +241,26 @@ export function Composer(props: {
     setLater(false);
   };
 
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const putText = (value: string, at: number) => {
+    setText(value);
+    setCursor(at);
+    move.current = at;
+    input.current?.focus();
+  };
+  // The cursor moves together with the new text, before the next key.
+  const move = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    const field = input.current as { setSelectionRange?: (from: number, to: number) => void } | null;
+    if (move.current !== undefined) field?.setSelectionRange?.(move.current, move.current);
+    move.current = undefined;
+  });
+  const naming = useMentions({ choices: target?.names ?? [], text, cursor, onText: putText });
+
   const onKeyPress = (e: TextInputKeyPressEvent) => {
     const key = e.nativeEvent as typeof e.nativeEvent &
       Partial<Record<"shiftKey" | "metaKey" | "ctrlKey" | "isComposing", boolean>>;
-    if (key.key !== "Enter" || key.isComposing) return;
+    if (key.isComposing || naming.onKey(e) || key.key !== "Enter") return;
     // Command and Enter always sends.
     if (key.metaKey || key.ctrlKey || (enterIsSend && !key.shiftKey)) {
       e.preventDefault();
@@ -246,7 +268,6 @@ export function Composer(props: {
     }
   };
 
-  const input = useRef<ComponentRef<typeof TextInput>>(null);
   const { put } = props;
   const { setList, addFiles } = uploads;
   const paste = useRef(addFiles);
@@ -382,6 +403,7 @@ export function Composer(props: {
         }}
       >
         {mail && target && <ReplyLine reply={mail} anchor={people.ref} open={people.open} />}
+        {focus && <MentionList {...naming} />}
         {reply && (
           <View
             style={{
@@ -408,11 +430,14 @@ export function Composer(props: {
           ref={input}
           aria-label={props.thread ? "Reply in this thread" : "Message"}
           multiline
+          {...naming.field}
           spellCheck={spelling}
           rows={1}
           value={text}
           onChangeText={(v) => {
             setText(v);
+            // The browser moves the cursor before it tells the new text.
+            setCursor((input.current as { selectionEnd?: number } | null)?.selectionEnd ?? v.length);
             if (!v) setWritten(false);
             if (v && target && Date.now() - lastTyping.current > 4000) {
               lastTyping.current = Date.now();
@@ -423,7 +448,7 @@ export function Composer(props: {
           onFocus={() => setFocus(true)}
           onBlur={() => setFocus(false)}
           onSelectionChange={(e) => {
-            cursor.current = e.nativeEvent.selection.end;
+            setCursor(e.nativeEvent.selection.end);
           }}
           placeholder={
             !target
@@ -562,16 +587,9 @@ export function Composer(props: {
               <EmojiMenu
                 onPick={(emoji) => {
                   // A browser keeps the cursor in the field. A phone reports it.
-                  const field = input.current as {
-                    focus: () => void;
-                    selectionEnd?: number;
-                    setSelectionRange?: (from: number, to: number) => void;
-                  } | null;
-                  const at = Math.min(field?.selectionEnd ?? cursor.current, text.length);
-                  setText(text.slice(0, at) + emoji + text.slice(at));
-                  cursor.current = at + emoji.length;
-                  field?.focus();
-                  setTimeout(() => field?.setSelectionRange?.(cursor.current, cursor.current), 0);
+                  const field = input.current as { selectionEnd?: number } | null;
+                  const at = Math.min(field?.selectionEnd ?? cursor, text.length);
+                  putText(text.slice(0, at) + emoji + text.slice(at), at + emoji.length);
                 }}
               />
               <View style={{ width: 4 }} />

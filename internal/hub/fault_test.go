@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -240,7 +241,8 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		},
 		"SendTeamMessage": func() func(context.Context) error {
 			file, _ := upload(t, w.Env, "e.txt", "e")
-			return run1(h.SendTeamMessage, &v1.SendTeamMessageRequest{TeamId: w.group, Body: "x", AttachmentIds: []string{file}, ReplyTo: w.groupMessage})
+			mentions := []*v1.Mention{{Length: 6, IdentityId: w.id("SELECT id FROM identity WHERE address = 'U0CAROL'")}}
+			return run1(h.SendTeamMessage, &v1.SendTeamMessageRequest{TeamId: w.group, Body: "@Carol", AttachmentIds: []string{file}, ReplyTo: w.groupMessage, Mentions: mentions})
 		},
 		"ForwardMessage": func() func(context.Context) error {
 			return run1(h.ForwardMessage, &v1.ForwardMessageRequest{
@@ -388,6 +390,7 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 	trigger.Network, trigger.Plan = "whatsapp", &v1.WorkflowPlan{Trigger: v1.TriggerKind_TRIGGER_KIND_MESSAGE}
 	Must(w.SaveWorkflow(t.Context(), &v1.SaveWorkflowRequest{Workflow: trigger}))(t)
 	people := []connector.Contact{{Address: "U0CAROL", Name: "Carol"}, {Address: "U0ERIN", Name: "Erin"}}
+	mentions := []connector.Mention{{Part: core.Part{Start: 4, Length: 2}, Address: "U0CAROL"}}
 	peer := &connector.Contact{Address: "+33600000002", Name: "Alice"}
 	direct := connector.Conversation{ID: w.aliceConv, Peer: peer}
 	office := connector.Conversation{ID: w.groupConv, Title: "Office", Members: people}
@@ -426,10 +429,10 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 			return connector.MessageReceived{Conversation: connector.Conversation{ID: unique("group:"), Members: people}, Sender: &people[0], ExternalID: unique("m"), Body: "hi", At: time.Now()}
 		}},
 		"an answer in a group": {network: "slack", event: func() connector.Event {
-			return connector.MessageReceived{Conversation: office, Sender: &people[1], ExternalID: unique("m"), Body: "yes", At: time.Now(), ReplyTo: groupFirst}
+			return connector.MessageReceived{Conversation: office, Sender: &people[1], ExternalID: unique("m"), Body: "yes @1", At: time.Now(), ReplyTo: groupFirst, Mentions: mentions}
 		}},
 		"a change": {network: "whatsapp", event: func() connector.Event {
-			return connector.MessageEdited{ConversationID: w.aliceConv, ExternalID: external(first), Body: "first!", At: time.Now()}
+			return connector.MessageEdited{ConversationID: w.aliceConv, ExternalID: external(first), Body: "yes @1", At: time.Now(), Mentions: mentions}
 		}},
 		"a deletion": {network: "whatsapp", event: func() connector.Event {
 			m, _ := receive(t, w.Env, alice("gone"))

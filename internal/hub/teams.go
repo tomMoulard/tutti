@@ -76,7 +76,7 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 	for _, m := range members {
 		t := d.teams[m.TeamID]
 		t.Members = append(t.Members, &tuttiv1.TeamMember{
-			PersonId: m.PersonID, Name: m.Name, Network: m.Network, Address: m.Address,
+			PersonId: m.PersonID, Name: m.Name, Network: m.Network, Address: m.Address, IdentityId: m.IdentityID, NetworkName: m.DisplayName,
 			Outside: t.Mail != nil && core.IsOutside(own[m.TeamID], m.Address), New: m.IsNew, AddedBy: m.AddedBy,
 		})
 		people[m.TeamID] = append(people[m.TeamID], m.PersonID)
@@ -155,7 +155,7 @@ func (h *Hub) previewTeam(ctx context.Context, r *tuttiv1.PreviewTeamRequest) (*
 	ids := make([]string, len(p.Members))
 	for i, m := range p.Members {
 		ids[i] = m.PersonID
-		res.Members = append(res.Members, &tuttiv1.TeamMember{PersonId: m.PersonID, Name: m.Name, Network: m.Address.Network})
+		res.Members = append(res.Members, &tuttiv1.TeamMember{PersonId: m.PersonID, Name: m.Name, Network: m.Address.Network, IdentityId: m.Address.IdentityID})
 	}
 	if p.Mode == core.Relay {
 		res.Mode = tuttiv1.TeamMode_TEAM_MODE_RELAY

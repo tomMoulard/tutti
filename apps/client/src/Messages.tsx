@@ -45,6 +45,7 @@ import { LinkCard } from "./LinkCard";
 import { Backdrop } from "./look";
 import { AddedLine, names } from "./mail";
 import { Markdown } from "./markdown";
+import { ShowNames, takeNames } from "./mentions";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
@@ -644,10 +645,18 @@ export function Bubble(
                 <View aria-busy={translates || automatic.busy || undefined}>
                   {m.deleted || plainText ? (
                     <T color={color} style={{ userSelect: textSelect() }}>
-                      {m.deleted ? (mine ? "You deleted this message" : "This message was deleted") : text}
+                      {m.deleted ? (
+                        mine ? (
+                          "You deleted this message"
+                        ) : (
+                          "This message was deleted"
+                        )
+                      ) : (
+                        <ShowNames {...takeNames(text, m.mentions)} color={color} />
+                      )}
                     </T>
                   ) : (
-                    text !== "" && <Markdown body={text} color={color} />
+                    text !== "" && <Markdown body={text} color={color} mentions={m.mentions} />
                   )}
                 </View>
               </Pressable>

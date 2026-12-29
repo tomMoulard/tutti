@@ -34,7 +34,8 @@ var poll = 5 * time.Second
 type person struct {
 	ID        string `json:"id"`
 	Name      string `json:"displayName"`
-	Principal string `json:"userPrincipalName"`
+	Principal string `json:"userPrincipalName,omitempty"`
+	Kind      string `json:"userIdentityType,omitempty"`
 }
 
 type member struct {
@@ -58,6 +59,23 @@ type chatInfo struct {
 
 type identity struct {
 	User *person `json:"user"`
+}
+
+// mention is a person, or a conversation for all its members. The text of the
+// message has the same number.
+type mention struct {
+	ID        int    `json:"id"`
+	Text      string `json:"mentionText"`
+	Mentioned struct {
+		User         *person       `json:"user,omitempty"`
+		Conversation *conversation `json:"conversation,omitempty"`
+	} `json:"mentioned"`
+}
+
+type conversation struct {
+	ID   string `json:"id"`
+	Name string `json:"displayName,omitempty"`
+	Kind string `json:"conversationIdentityType"`
 }
 
 type attachment struct {
@@ -89,10 +107,8 @@ type message struct {
 	From        *identity    `json:"from"`
 	Body        body         `json:"body"`
 	Attachments []attachment `json:"attachments"`
-	Mentions    []struct {
-		Mentioned identity `json:"mentioned"`
-	} `json:"mentions"`
-	Reactions []reaction `json:"reactions"`
+	Mentions    []mention    `json:"mentions"`
+	Reactions   []reaction   `json:"reactions"`
 }
 
 type page[T any] struct {
@@ -132,7 +148,7 @@ func (*Connector) Network() string { return "teams" }
 // Capabilities implements connector.Connector. Graph does not tell who read a
 // message, but it can tell Teams that the owner read a chat.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true}
+	return connector.Capabilities{Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true}
 }
 
 // Typing implements connector.Connector.
@@ -202,7 +218,7 @@ func (c *Connector) CreateGroup(ctx context.Context, title string, addresses []s
 
 // Send implements connector.Connector.
 func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, error) {
-	content := writeText(m.Body)
+	content := writeText(m.Body, m.Mentions)
 	var files []attachment
 	for _, f := range m.Files {
 		a, err := c.upload(ctx, m.ConversationID, f)
@@ -215,6 +231,9 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 	in := map[string]any{"body": body{"html", content}}
 	if len(files) > 0 {
 		in["attachments"] = files
+	}
+	if len(m.Mentions) > 0 {
+		in["mentions"] = writeMentions(m)
 	}
 	target := chatPath(m.ConversationID) + "/messages"
 	if m.ReplyTo != "" {
@@ -448,8 +467,8 @@ func (c *Connector) events(ch *chat, m message) []connector.Event {
 		return append(out, connector.MessageDeleted{ConversationID: ch.conv.ID, ExternalID: m.ID, At: *m.Deleted})
 	case m.Edited != nil && m.Edited.After(k.edited):
 		k.edited = *m.Edited
-		text, _ := readText(m.Body.ContentType, m.Body.Content)
-		out = append(out, connector.MessageEdited{ConversationID: ch.conv.ID, ExternalID: m.ID, Body: text, At: *m.Edited})
+		text, _, mentions := c.text(m)
+		out = append(out, connector.MessageEdited{ConversationID: ch.conv.ID, ExternalID: m.ID, Body: text, Mentions: mentions, At: *m.Edited})
 	}
 	now := map[string]reaction{}
 	change := func(r reaction, removed bool, at time.Time) {
@@ -479,16 +498,16 @@ func (c *Connector) events(ch *chat, m message) []connector.Event {
 }
 
 func (c *Connector) received(ch *chat, m message) connector.MessageReceived {
-	text, pictures := readText(m.Body.ContentType, m.Body.Content)
+	text, pictures, mentions := c.text(m)
 	e := connector.MessageReceived{
-		Conversation: ch.conv, ExternalID: m.ID, Body: text, At: m.Created,
+		Conversation: ch.conv, ExternalID: m.ID, Body: text, At: m.Created, Mentions: mentions,
 		Seen: !m.Created.After(ch.info.View.Read),
 	}
 	if m.From.User.ID != c.me.ID {
 		e.Sender = ch.contact(m.From.User)
 	}
 	for _, x := range m.Mentions {
-		e.Mentioned = e.Mentioned || (x.Mentioned.User != nil && x.Mentioned.User.ID == c.me.ID)
+		e.Mentioned = e.Mentioned || x.Mentioned.Conversation != nil || (x.Mentioned.User != nil && x.Mentioned.User.ID == c.me.ID)
 	}
 	for _, p := range pictures {
 		e.Files = append(e.Files, connector.File{Name: "picture.png", MediaType: "image/png", Remote: p})

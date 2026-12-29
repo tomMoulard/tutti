@@ -18,6 +18,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
 	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 const (
@@ -278,7 +279,8 @@ func TestMessages(t *testing.T) {
 	in := one[connector.MessageReceived](t, s.line(t, from(carol, `{"timestamp":1003,"message":"😀 \ufffc and \ufffc",
 		"mentions":[{"uuid":"`+alice+`","start":3,"length":1},{"uuid":"`+me+`","start":9,"length":1},{"uuid":"x","start":90,"length":1}],
 		"quote":{"id":1000,"authorUuid":"`+alice+`"},`+inGroup+`}`)))
-	if in.Conversation.Title != "Climbing" || len(in.Conversation.Members) != 2 || in.Body != "😀 @Alice and @Signal user" || !in.Mentioned || in.ReplyTo != first.ExternalID {
+	if in.Conversation.Title != "Climbing" || len(in.Conversation.Members) != 2 || in.Body != "😀 @Alice and @Signal user" || !in.Mentioned || in.ReplyTo != first.ExternalID ||
+		len(in.Mentions) != 2 || in.Mentions[0].Address != "+33600000001" || !in.Mentions[1].Owner || in.Mentions[1].Start != 14 {
 		t.Errorf("group = %+v", in)
 	}
 	in = one[connector.MessageReceived](t, s.line(t, from(alice, `{"timestamp":1004,"message":"yes","quote":{"id":9,"authorUuid":"`+me+`"},"groupInfo":{"groupId":"other"}}`)))
@@ -387,7 +389,9 @@ func TestSending(t *testing.T) {
 	s.line(t, from(alice, `{"timestamp":1000,"message":"question",`+inGroup+`}`))
 	s.line(t, from(carol, `{"timestamp":1001,"message":"b",`+inGroup+`}`))
 	s.line(t, from(alice, `{"timestamp":1002,"message":"c",`+inGroup+`}`))
-	id, err := s.Send(ctx, connector.Outgoing{Ref: "r", ConversationID: group, Body: "answer", ReplyTo: "1000/" + alice, Files: []connector.File{
+	id, err := s.Send(ctx, connector.Outgoing{Ref: "r", ConversationID: group, Body: "@Al answer", ReplyTo: "1000/" + alice, Mentions: []connector.Mention{
+		{Part: core.Part{Length: 3}, Address: "+33600000001"},
+	}, Files: []connector.File{
 		{Name: "a b;c.ogg", MediaType: "audio/ogg; codecs=opus", Data: []byte("data"), Voice: true}, {Name: "x", Data: []byte("data")},
 	}})
 	if err != nil {
@@ -395,6 +399,7 @@ func TestSending(t *testing.T) {
 	}
 	p := f.params("send")
 	if fmt.Sprint(p["groupId"]) != "[R3JvdXA=]" || p["quoteAuthor"] != alice || p["quoteTimestamp"] != 1000.0 || p["quoteMessage"] != "question" || p["voiceNote"] != true ||
+		fmt.Sprint(p["mention"]) != "[0:3:+33600000001]" ||
 		fmt.Sprint(p["attachment"]) != "[data:audio/ogg;filename=a+b%3Bc.ogg;base64,ZGF0YQ== data:application/octet-stream;filename=x;base64,ZGF0YQ==]" {
 		t.Errorf("send = %v", p)
 	}

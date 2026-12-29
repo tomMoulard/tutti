@@ -59,6 +59,16 @@ message ReceiveRequest {
   string subject = 11;
   repeated FakeContact to = 12;
   repeated FakeContact copy = 13;
+  repeated FakeMention mentions = 20;
+}
+// FakeMention is a person that a text names. The text can have a number there.
+message FakeMention {
+  string address = 1;
+  // The owner of the account.
+  bool owner = 2;
+  bool everyone = 3;
+  int32 start = 4;
+  int32 length = 5;
 }
 message FakeFile {
   string name = 1;
@@ -96,6 +106,7 @@ message EditReceivedRequest {
   string conversation_id = 2;
   string external_id = 3;
   string body = 4;
+  repeated FakeMention mentions = 14;
 }
 message EditReceivedResponse {}
 message DeleteReceivedRequest {
@@ -129,6 +140,7 @@ message SentMessage {
   string subject = 12;
   // The names that all the receivers of an email see.
   repeated string names = 13;
+  repeated FakeMention mentions = 20;
 }
 message ListSentRequest {}
 message ListSentResponse {

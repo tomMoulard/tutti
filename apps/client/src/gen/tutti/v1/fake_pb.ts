@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file tutti/v1/fake.proto.
  */
 export const file_tutti_v1_fake: GenFile = /*@__PURE__*/
-  fileDesc("ChN0dXR0aS92MS9mYWtlLnByb3RvEgh0dXR0aS52MSI1ChFBZGRBY2NvdW50UmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEg8KB2FkZHJlc3MYAiABKAkiFAoSQWRkQWNjb3VudFJlc3BvbnNlIrMCCg5SZWNlaXZlUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEhQKDGZyb21fYWRkcmVzcxgCIAEoCRIRCglmcm9tX25hbWUYAyABKAkSEgoKZnJvbV9waG9uZRgEIAEoCRISCgpmcm9tX2VtYWlsGAUgASgJEgwKBGJvZHkYBiABKAkSEAoIZ3JvdXBfaWQYByABKAkSEAoIcmVwbHlfdG8YCCABKAkSIQoFZmlsZXMYCSADKAsyEi50dXR0aS52MS5GYWtlRmlsZRIRCgltZW50aW9uZWQYCiABKAgSDwoHc3ViamVjdBgLIAEoCRIhCgJ0bxgMIAMoCzIVLnR1dHRpLnYxLkZha2VDb250YWN0EiMKBGNvcHkYDSADKAsyFS50dXR0aS52MS5GYWtlQ29udGFjdCI6CghGYWtlRmlsZRIMCgRuYW1lGAEgASgJEhIKCm1lZGlhX3R5cGUYAiABKAkSDAoEZGF0YRgDIAEoDCKeAQoUUmVhY3RSZWNlaXZlZFJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRIXCg9jb252ZXJzYXRpb25faWQYAiABKAkSEwoLZXh0ZXJuYWxfaWQYAyABKAkSFAoMZnJvbV9hZGRyZXNzGAQgASgJEhEKCWZyb21fbmFtZRgFIAEoCRINCgVlbW9qaRgGIAEoCRIPCgdyZW1vdmVkGAcgASgIIhcKFVJlYWN0UmVjZWl2ZWRSZXNwb25zZSI/Cg9SZWNlaXZlUmVzcG9uc2USFwoPY29udmVyc2F0aW9uX2lkGAEgASgJEhMKC2V4dGVybmFsX2lkGAIgASgJIiwKC0Zha2VDb250YWN0Eg8KB2FkZHJlc3MYASABKAkSDAoEbmFtZRgCIAEoCSJcChJDcmVhdGVHcm91cFJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRINCgV0aXRsZRgCIAEoCRImCgdtZW1iZXJzGAMgAygLMhUudHV0dGkudjEuRmFrZUNvbnRhY3QiJwoTQ3JlYXRlR3JvdXBSZXNwb25zZRIQCghncm91cF9pZBgBIAEoCSJiChNFZGl0UmVjZWl2ZWRSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSFwoPY29udmVyc2F0aW9uX2lkGAIgASgJEhMKC2V4dGVybmFsX2lkGAMgASgJEgwKBGJvZHkYBCABKAkiFgoURWRpdFJlY2VpdmVkUmVzcG9uc2UiVgoVRGVsZXRlUmVjZWl2ZWRSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSFwoPY29udmVyc2F0aW9uX2lkGAIgASgJEhMKC2V4dGVybmFsX2lkGAMgASgJIhgKFkRlbGV0ZVJlY2VpdmVkUmVzcG9uc2UiaAoSU2V0QmVoYXZpb3JSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSEgoKc2VuZF9lcnJvchgCIAEoCRItCgpzZW5kX2RlbGF5GAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIhUKE1NldEJlaGF2aW9yUmVzcG9uc2Ui8AEKC1NlbnRNZXNzYWdlEg8KB25ldHdvcmsYASABKAkSFwoPY29udmVyc2F0aW9uX2lkGAIgASgJEgoKAnRvGAMgAygJEgwKBGJvZHkYBCABKAkSDQoFZ3JvdXAYBSABKAgSEwoLZXh0ZXJuYWxfaWQYBiABKAkSEAoIcmVwbHlfdG8YByABKAkSEgoKZmlsZV9uYW1lcxgIIAMoCRIRCglmaWxlX2RhdGEYCSADKAwSEgoKbmV3X3RocmVhZBgKIAEoCBIMCgRjb3B5GAsgAygJEg8KB3N1YmplY3QYDCABKAkSDQoFbmFtZXMYDSADKAkiEQoPTGlzdFNlbnRSZXF1ZXN0IjsKEExpc3RTZW50UmVzcG9uc2USJwoIbWVzc2FnZXMYASADKAsyFS50dXR0aS52MS5TZW50TWVzc2FnZSIzCg9NaXNzQ2FsbFJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRIPCgdjYWxsX2lkGAIgASgJIhIKEE1pc3NDYWxsUmVzcG9uc2UiTgoSUmVjZWl2ZUNhbGxSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSFAoMZnJvbV9hZGRyZXNzGAIgASgJEhEKCWZyb21fbmFtZRgDIAEoCSImChNSZWNlaXZlQ2FsbFJlc3BvbnNlEg8KB2NhbGxfaWQYASABKAkiVAoTUmVhZFJlY2VpdmVkUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEhcKD2NvbnZlcnNhdGlvbl9pZBgCIAEoCRITCgtleHRlcm5hbF9pZBgDIAEoCSIWChRSZWFkUmVjZWl2ZWRSZXNwb25zZSJOChNUeXBlUmVjZWl2ZWRSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSFAoMZnJvbV9hZGRyZXNzGAIgASgJEhAKCGdyb3VwX2lkGAMgASgJIhYKFFR5cGVSZWNlaXZlZFJlc3BvbnNlIhQKEkxpc3RTaWduYWxzUmVxdWVzdCImChNMaXN0U2lnbmFsc1Jlc3BvbnNlEg8KB3NpZ25hbHMYASADKAky4AcKC0Zha2VTZXJ2aWNlEkcKCkFkZEFjY291bnQSGy50dXR0aS52MS5BZGRBY2NvdW50UmVxdWVzdBocLnR1dHRpLnYxLkFkZEFjY291bnRSZXNwb25zZRI+CgdSZWNlaXZlEhgudHV0dGkudjEuUmVjZWl2ZVJlcXVlc3QaGS50dXR0aS52MS5SZWNlaXZlUmVzcG9uc2USSgoLQ3JlYXRlR3JvdXASHC50dXR0aS52MS5DcmVhdGVHcm91cFJlcXVlc3QaHS50dXR0aS52MS5DcmVhdGVHcm91cFJlc3BvbnNlEk0KDEVkaXRSZWNlaXZlZBIdLnR1dHRpLnYxLkVkaXRSZWNlaXZlZFJlcXVlc3QaHi50dXR0aS52MS5FZGl0UmVjZWl2ZWRSZXNwb25zZRJTCg5EZWxldGVSZWNlaXZlZBIfLnR1dHRpLnYxLkRlbGV0ZVJlY2VpdmVkUmVxdWVzdBogLnR1dHRpLnYxLkRlbGV0ZVJlY2VpdmVkUmVzcG9uc2USUAoNUmVhY3RSZWNlaXZlZBIeLnR1dHRpLnYxLlJlYWN0UmVjZWl2ZWRSZXF1ZXN0Gh8udHV0dGkudjEuUmVhY3RSZWNlaXZlZFJlc3BvbnNlEkoKC1NldEJlaGF2aW9yEhwudHV0dGkudjEuU2V0QmVoYXZpb3JSZXF1ZXN0Gh0udHV0dGkudjEuU2V0QmVoYXZpb3JSZXNwb25zZRJBCghMaXN0U2VudBIZLnR1dHRpLnYxLkxpc3RTZW50UmVxdWVzdBoaLnR1dHRpLnYxLkxpc3RTZW50UmVzcG9uc2USTQoMUmVhZFJlY2VpdmVkEh0udHV0dGkudjEuUmVhZFJlY2VpdmVkUmVxdWVzdBoeLnR1dHRpLnYxLlJlYWRSZWNlaXZlZFJlc3BvbnNlEk0KDFR5cGVSZWNlaXZlZBIdLnR1dHRpLnYxLlR5cGVSZWNlaXZlZFJlcXVlc3QaHi50dXR0aS52MS5UeXBlUmVjZWl2ZWRSZXNwb25zZRJKCgtMaXN0U2lnbmFscxIcLnR1dHRpLnYxLkxpc3RTaWduYWxzUmVxdWVzdBodLnR1dHRpLnYxLkxpc3RTaWduYWxzUmVzcG9uc2USQQoITWlzc0NhbGwSGS50dXR0aS52MS5NaXNzQ2FsbFJlcXVlc3QaGi50dXR0aS52MS5NaXNzQ2FsbFJlc3BvbnNlEkoKC1JlY2VpdmVDYWxsEhwudHV0dGkudjEuUmVjZWl2ZUNhbGxSZXF1ZXN0Gh0udHV0dGkudjEuUmVjZWl2ZUNhbGxSZXNwb25zZUIyWjBnaXRodWIuY29tL3RvbU1vdWxhcmQvdHV0dGkvZ2VuL3R1dHRpL3YxO3R1dHRpdjFiBnByb3RvMw", [file_google_protobuf_duration]);
+  fileDesc("ChN0dXR0aS92MS9mYWtlLnByb3RvEgh0dXR0aS52MSI1ChFBZGRBY2NvdW50UmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEg8KB2FkZHJlc3MYAiABKAkiFAoSQWRkQWNjb3VudFJlc3BvbnNlItwCCg5SZWNlaXZlUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEhQKDGZyb21fYWRkcmVzcxgCIAEoCRIRCglmcm9tX25hbWUYAyABKAkSEgoKZnJvbV9waG9uZRgEIAEoCRISCgpmcm9tX2VtYWlsGAUgASgJEgwKBGJvZHkYBiABKAkSEAoIZ3JvdXBfaWQYByABKAkSEAoIcmVwbHlfdG8YCCABKAkSIQoFZmlsZXMYCSADKAsyEi50dXR0aS52MS5GYWtlRmlsZRIRCgltZW50aW9uZWQYCiABKAgSDwoHc3ViamVjdBgLIAEoCRIhCgJ0bxgMIAMoCzIVLnR1dHRpLnYxLkZha2VDb250YWN0EiMKBGNvcHkYDSADKAsyFS50dXR0aS52MS5GYWtlQ29udGFjdBInCghtZW50aW9ucxgUIAMoCzIVLnR1dHRpLnYxLkZha2VNZW50aW9uIl4KC0Zha2VNZW50aW9uEg8KB2FkZHJlc3MYASABKAkSDQoFb3duZXIYAiABKAgSEAoIZXZlcnlvbmUYAyABKAgSDQoFc3RhcnQYBCABKAUSDgoGbGVuZ3RoGAUgASgFIjoKCEZha2VGaWxlEgwKBG5hbWUYASABKAkSEgoKbWVkaWFfdHlwZRgCIAEoCRIMCgRkYXRhGAMgASgMIp4BChRSZWFjdFJlY2VpdmVkUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEhcKD2NvbnZlcnNhdGlvbl9pZBgCIAEoCRITCgtleHRlcm5hbF9pZBgDIAEoCRIUCgxmcm9tX2FkZHJlc3MYBCABKAkSEQoJZnJvbV9uYW1lGAUgASgJEg0KBWVtb2ppGAYgASgJEg8KB3JlbW92ZWQYByABKAgiFwoVUmVhY3RSZWNlaXZlZFJlc3BvbnNlIj8KD1JlY2VpdmVSZXNwb25zZRIXCg9jb252ZXJzYXRpb25faWQYASABKAkSEwoLZXh0ZXJuYWxfaWQYAiABKAkiLAoLRmFrZUNvbnRhY3QSDwoHYWRkcmVzcxgBIAEoCRIMCgRuYW1lGAIgASgJIlwKEkNyZWF0ZUdyb3VwUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEg0KBXRpdGxlGAIgASgJEiYKB21lbWJlcnMYAyADKAsyFS50dXR0aS52MS5GYWtlQ29udGFjdCInChNDcmVhdGVHcm91cFJlc3BvbnNlEhAKCGdyb3VwX2lkGAEgASgJIosBChNFZGl0UmVjZWl2ZWRSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSFwoPY29udmVyc2F0aW9uX2lkGAIgASgJEhMKC2V4dGVybmFsX2lkGAMgASgJEgwKBGJvZHkYBCABKAkSJwoIbWVudGlvbnMYDiADKAsyFS50dXR0aS52MS5GYWtlTWVudGlvbiIWChRFZGl0UmVjZWl2ZWRSZXNwb25zZSJWChVEZWxldGVSZWNlaXZlZFJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRIXCg9jb252ZXJzYXRpb25faWQYAiABKAkSEwoLZXh0ZXJuYWxfaWQYAyABKAkiGAoWRGVsZXRlUmVjZWl2ZWRSZXNwb25zZSJoChJTZXRCZWhhdmlvclJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRISCgpzZW5kX2Vycm9yGAIgASgJEi0KCnNlbmRfZGVsYXkYAyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iFQoTU2V0QmVoYXZpb3JSZXNwb25zZSKZAgoLU2VudE1lc3NhZ2USDwoHbmV0d29yaxgBIAEoCRIXCg9jb252ZXJzYXRpb25faWQYAiABKAkSCgoCdG8YAyADKAkSDAoEYm9keRgEIAEoCRINCgVncm91cBgFIAEoCBITCgtleHRlcm5hbF9pZBgGIAEoCRIQCghyZXBseV90bxgHIAEoCRISCgpmaWxlX25hbWVzGAggAygJEhEKCWZpbGVfZGF0YRgJIAMoDBISCgpuZXdfdGhyZWFkGAogASgIEgwKBGNvcHkYCyADKAkSDwoHc3ViamVjdBgMIAEoCRINCgVuYW1lcxgNIAMoCRInCghtZW50aW9ucxgUIAMoCzIVLnR1dHRpLnYxLkZha2VNZW50aW9uIhEKD0xpc3RTZW50UmVxdWVzdCI7ChBMaXN0U2VudFJlc3BvbnNlEicKCG1lc3NhZ2VzGAEgAygLMhUudHV0dGkudjEuU2VudE1lc3NhZ2UiMwoPTWlzc0NhbGxSZXF1ZXN0Eg8KB25ldHdvcmsYASABKAkSDwoHY2FsbF9pZBgCIAEoCSISChBNaXNzQ2FsbFJlc3BvbnNlIk4KElJlY2VpdmVDYWxsUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEhQKDGZyb21fYWRkcmVzcxgCIAEoCRIRCglmcm9tX25hbWUYAyABKAkiJgoTUmVjZWl2ZUNhbGxSZXNwb25zZRIPCgdjYWxsX2lkGAEgASgJIlQKE1JlYWRSZWNlaXZlZFJlcXVlc3QSDwoHbmV0d29yaxgBIAEoCRIXCg9jb252ZXJzYXRpb25faWQYAiABKAkSEwoLZXh0ZXJuYWxfaWQYAyABKAkiFgoUUmVhZFJlY2VpdmVkUmVzcG9uc2UiTgoTVHlwZVJlY2VpdmVkUmVxdWVzdBIPCgduZXR3b3JrGAEgASgJEhQKDGZyb21fYWRkcmVzcxgCIAEoCRIQCghncm91cF9pZBgDIAEoCSIWChRUeXBlUmVjZWl2ZWRSZXNwb25zZSIUChJMaXN0U2lnbmFsc1JlcXVlc3QiJgoTTGlzdFNpZ25hbHNSZXNwb25zZRIPCgdzaWduYWxzGAEgAygJMuAHCgtGYWtlU2VydmljZRJHCgpBZGRBY2NvdW50EhsudHV0dGkudjEuQWRkQWNjb3VudFJlcXVlc3QaHC50dXR0aS52MS5BZGRBY2NvdW50UmVzcG9uc2USPgoHUmVjZWl2ZRIYLnR1dHRpLnYxLlJlY2VpdmVSZXF1ZXN0GhkudHV0dGkudjEuUmVjZWl2ZVJlc3BvbnNlEkoKC0NyZWF0ZUdyb3VwEhwudHV0dGkudjEuQ3JlYXRlR3JvdXBSZXF1ZXN0Gh0udHV0dGkudjEuQ3JlYXRlR3JvdXBSZXNwb25zZRJNCgxFZGl0UmVjZWl2ZWQSHS50dXR0aS52MS5FZGl0UmVjZWl2ZWRSZXF1ZXN0Gh4udHV0dGkudjEuRWRpdFJlY2VpdmVkUmVzcG9uc2USUwoORGVsZXRlUmVjZWl2ZWQSHy50dXR0aS52MS5EZWxldGVSZWNlaXZlZFJlcXVlc3QaIC50dXR0aS52MS5EZWxldGVSZWNlaXZlZFJlc3BvbnNlElAKDVJlYWN0UmVjZWl2ZWQSHi50dXR0aS52MS5SZWFjdFJlY2VpdmVkUmVxdWVzdBofLnR1dHRpLnYxLlJlYWN0UmVjZWl2ZWRSZXNwb25zZRJKCgtTZXRCZWhhdmlvchIcLnR1dHRpLnYxLlNldEJlaGF2aW9yUmVxdWVzdBodLnR1dHRpLnYxLlNldEJlaGF2aW9yUmVzcG9uc2USQQoITGlzdFNlbnQSGS50dXR0aS52MS5MaXN0U2VudFJlcXVlc3QaGi50dXR0aS52MS5MaXN0U2VudFJlc3BvbnNlEk0KDFJlYWRSZWNlaXZlZBIdLnR1dHRpLnYxLlJlYWRSZWNlaXZlZFJlcXVlc3QaHi50dXR0aS52MS5SZWFkUmVjZWl2ZWRSZXNwb25zZRJNCgxUeXBlUmVjZWl2ZWQSHS50dXR0aS52MS5UeXBlUmVjZWl2ZWRSZXF1ZXN0Gh4udHV0dGkudjEuVHlwZVJlY2VpdmVkUmVzcG9uc2USSgoLTGlzdFNpZ25hbHMSHC50dXR0aS52MS5MaXN0U2lnbmFsc1JlcXVlc3QaHS50dXR0aS52MS5MaXN0U2lnbmFsc1Jlc3BvbnNlEkEKCE1pc3NDYWxsEhkudHV0dGkudjEuTWlzc0NhbGxSZXF1ZXN0GhoudHV0dGkudjEuTWlzc0NhbGxSZXNwb25zZRJKCgtSZWNlaXZlQ2FsbBIcLnR1dHRpLnYxLlJlY2VpdmVDYWxsUmVxdWVzdBodLnR1dHRpLnYxLlJlY2VpdmVDYWxsUmVzcG9uc2VCMlowZ2l0aHViLmNvbS90b21Nb3VsYXJkL3R1dHRpL2dlbi90dXR0aS92MTt0dXR0aXYxYgZwcm90bzM", [file_google_protobuf_duration]);
 
 /**
  * @generated from message tutti.v1.AddAccountRequest
@@ -125,6 +125,11 @@ export type ReceiveRequest = Message<"tutti.v1.ReceiveRequest"> & {
    * @generated from field: repeated tutti.v1.FakeContact copy = 13;
    */
   copy: FakeContact[];
+
+  /**
+   * @generated from field: repeated tutti.v1.FakeMention mentions = 20;
+   */
+  mentions: FakeMention[];
 };
 
 /**
@@ -133,6 +138,47 @@ export type ReceiveRequest = Message<"tutti.v1.ReceiveRequest"> & {
  */
 export const ReceiveRequestSchema: GenMessage<ReceiveRequest> = /*@__PURE__*/
   messageDesc(file_tutti_v1_fake, 2);
+
+/**
+ * FakeMention is a person that a text names. The text can have a number there.
+ *
+ * @generated from message tutti.v1.FakeMention
+ */
+export type FakeMention = Message<"tutti.v1.FakeMention"> & {
+  /**
+   * @generated from field: string address = 1;
+   */
+  address: string;
+
+  /**
+   * The owner of the account.
+   *
+   * @generated from field: bool owner = 2;
+   */
+  owner: boolean;
+
+  /**
+   * @generated from field: bool everyone = 3;
+   */
+  everyone: boolean;
+
+  /**
+   * @generated from field: int32 start = 4;
+   */
+  start: number;
+
+  /**
+   * @generated from field: int32 length = 5;
+   */
+  length: number;
+};
+
+/**
+ * Describes the message tutti.v1.FakeMention.
+ * Use `create(FakeMentionSchema)` to create a new message.
+ */
+export const FakeMentionSchema: GenMessage<FakeMention> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_fake, 3);
 
 /**
  * @generated from message tutti.v1.FakeFile
@@ -159,7 +205,7 @@ export type FakeFile = Message<"tutti.v1.FakeFile"> & {
  * Use `create(FakeFileSchema)` to create a new message.
  */
 export const FakeFileSchema: GenMessage<FakeFile> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 3);
+  messageDesc(file_tutti_v1_fake, 4);
 
 /**
  * @generated from message tutti.v1.ReactReceivedRequest
@@ -206,7 +252,7 @@ export type ReactReceivedRequest = Message<"tutti.v1.ReactReceivedRequest"> & {
  * Use `create(ReactReceivedRequestSchema)` to create a new message.
  */
 export const ReactReceivedRequestSchema: GenMessage<ReactReceivedRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 4);
+  messageDesc(file_tutti_v1_fake, 5);
 
 /**
  * @generated from message tutti.v1.ReactReceivedResponse
@@ -219,7 +265,7 @@ export type ReactReceivedResponse = Message<"tutti.v1.ReactReceivedResponse"> & 
  * Use `create(ReactReceivedResponseSchema)` to create a new message.
  */
 export const ReactReceivedResponseSchema: GenMessage<ReactReceivedResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 5);
+  messageDesc(file_tutti_v1_fake, 6);
 
 /**
  * @generated from message tutti.v1.ReceiveResponse
@@ -241,7 +287,7 @@ export type ReceiveResponse = Message<"tutti.v1.ReceiveResponse"> & {
  * Use `create(ReceiveResponseSchema)` to create a new message.
  */
 export const ReceiveResponseSchema: GenMessage<ReceiveResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 6);
+  messageDesc(file_tutti_v1_fake, 7);
 
 /**
  * @generated from message tutti.v1.FakeContact
@@ -263,7 +309,7 @@ export type FakeContact = Message<"tutti.v1.FakeContact"> & {
  * Use `create(FakeContactSchema)` to create a new message.
  */
 export const FakeContactSchema: GenMessage<FakeContact> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 7);
+  messageDesc(file_tutti_v1_fake, 8);
 
 /**
  * @generated from message tutti.v1.CreateGroupRequest
@@ -290,7 +336,7 @@ export type CreateGroupRequest = Message<"tutti.v1.CreateGroupRequest"> & {
  * Use `create(CreateGroupRequestSchema)` to create a new message.
  */
 export const CreateGroupRequestSchema: GenMessage<CreateGroupRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 8);
+  messageDesc(file_tutti_v1_fake, 9);
 
 /**
  * @generated from message tutti.v1.CreateGroupResponse
@@ -307,7 +353,7 @@ export type CreateGroupResponse = Message<"tutti.v1.CreateGroupResponse"> & {
  * Use `create(CreateGroupResponseSchema)` to create a new message.
  */
 export const CreateGroupResponseSchema: GenMessage<CreateGroupResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 9);
+  messageDesc(file_tutti_v1_fake, 10);
 
 /**
  * @generated from message tutti.v1.EditReceivedRequest
@@ -332,6 +378,11 @@ export type EditReceivedRequest = Message<"tutti.v1.EditReceivedRequest"> & {
    * @generated from field: string body = 4;
    */
   body: string;
+
+  /**
+   * @generated from field: repeated tutti.v1.FakeMention mentions = 14;
+   */
+  mentions: FakeMention[];
 };
 
 /**
@@ -339,7 +390,7 @@ export type EditReceivedRequest = Message<"tutti.v1.EditReceivedRequest"> & {
  * Use `create(EditReceivedRequestSchema)` to create a new message.
  */
 export const EditReceivedRequestSchema: GenMessage<EditReceivedRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 10);
+  messageDesc(file_tutti_v1_fake, 11);
 
 /**
  * @generated from message tutti.v1.EditReceivedResponse
@@ -352,7 +403,7 @@ export type EditReceivedResponse = Message<"tutti.v1.EditReceivedResponse"> & {
  * Use `create(EditReceivedResponseSchema)` to create a new message.
  */
 export const EditReceivedResponseSchema: GenMessage<EditReceivedResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 11);
+  messageDesc(file_tutti_v1_fake, 12);
 
 /**
  * @generated from message tutti.v1.DeleteReceivedRequest
@@ -379,7 +430,7 @@ export type DeleteReceivedRequest = Message<"tutti.v1.DeleteReceivedRequest"> & 
  * Use `create(DeleteReceivedRequestSchema)` to create a new message.
  */
 export const DeleteReceivedRequestSchema: GenMessage<DeleteReceivedRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 12);
+  messageDesc(file_tutti_v1_fake, 13);
 
 /**
  * @generated from message tutti.v1.DeleteReceivedResponse
@@ -392,7 +443,7 @@ export type DeleteReceivedResponse = Message<"tutti.v1.DeleteReceivedResponse"> 
  * Use `create(DeleteReceivedResponseSchema)` to create a new message.
  */
 export const DeleteReceivedResponseSchema: GenMessage<DeleteReceivedResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 13);
+  messageDesc(file_tutti_v1_fake, 14);
 
 /**
  * @generated from message tutti.v1.SetBehaviorRequest
@@ -421,7 +472,7 @@ export type SetBehaviorRequest = Message<"tutti.v1.SetBehaviorRequest"> & {
  * Use `create(SetBehaviorRequestSchema)` to create a new message.
  */
 export const SetBehaviorRequestSchema: GenMessage<SetBehaviorRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 14);
+  messageDesc(file_tutti_v1_fake, 15);
 
 /**
  * @generated from message tutti.v1.SetBehaviorResponse
@@ -434,7 +485,7 @@ export type SetBehaviorResponse = Message<"tutti.v1.SetBehaviorResponse"> & {
  * Use `create(SetBehaviorResponseSchema)` to create a new message.
  */
 export const SetBehaviorResponseSchema: GenMessage<SetBehaviorResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 15);
+  messageDesc(file_tutti_v1_fake, 16);
 
 /**
  * @generated from message tutti.v1.SentMessage
@@ -512,6 +563,11 @@ export type SentMessage = Message<"tutti.v1.SentMessage"> & {
    * @generated from field: repeated string names = 13;
    */
   names: string[];
+
+  /**
+   * @generated from field: repeated tutti.v1.FakeMention mentions = 20;
+   */
+  mentions: FakeMention[];
 };
 
 /**
@@ -519,7 +575,7 @@ export type SentMessage = Message<"tutti.v1.SentMessage"> & {
  * Use `create(SentMessageSchema)` to create a new message.
  */
 export const SentMessageSchema: GenMessage<SentMessage> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 16);
+  messageDesc(file_tutti_v1_fake, 17);
 
 /**
  * @generated from message tutti.v1.ListSentRequest
@@ -532,7 +588,7 @@ export type ListSentRequest = Message<"tutti.v1.ListSentRequest"> & {
  * Use `create(ListSentRequestSchema)` to create a new message.
  */
 export const ListSentRequestSchema: GenMessage<ListSentRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 17);
+  messageDesc(file_tutti_v1_fake, 18);
 
 /**
  * @generated from message tutti.v1.ListSentResponse
@@ -549,7 +605,7 @@ export type ListSentResponse = Message<"tutti.v1.ListSentResponse"> & {
  * Use `create(ListSentResponseSchema)` to create a new message.
  */
 export const ListSentResponseSchema: GenMessage<ListSentResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 18);
+  messageDesc(file_tutti_v1_fake, 19);
 
 /**
  * @generated from message tutti.v1.MissCallRequest
@@ -571,7 +627,7 @@ export type MissCallRequest = Message<"tutti.v1.MissCallRequest"> & {
  * Use `create(MissCallRequestSchema)` to create a new message.
  */
 export const MissCallRequestSchema: GenMessage<MissCallRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 19);
+  messageDesc(file_tutti_v1_fake, 20);
 
 /**
  * @generated from message tutti.v1.MissCallResponse
@@ -584,7 +640,7 @@ export type MissCallResponse = Message<"tutti.v1.MissCallResponse"> & {
  * Use `create(MissCallResponseSchema)` to create a new message.
  */
 export const MissCallResponseSchema: GenMessage<MissCallResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 20);
+  messageDesc(file_tutti_v1_fake, 21);
 
 /**
  * @generated from message tutti.v1.ReceiveCallRequest
@@ -611,7 +667,7 @@ export type ReceiveCallRequest = Message<"tutti.v1.ReceiveCallRequest"> & {
  * Use `create(ReceiveCallRequestSchema)` to create a new message.
  */
 export const ReceiveCallRequestSchema: GenMessage<ReceiveCallRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 21);
+  messageDesc(file_tutti_v1_fake, 22);
 
 /**
  * @generated from message tutti.v1.ReceiveCallResponse
@@ -628,7 +684,7 @@ export type ReceiveCallResponse = Message<"tutti.v1.ReceiveCallResponse"> & {
  * Use `create(ReceiveCallResponseSchema)` to create a new message.
  */
 export const ReceiveCallResponseSchema: GenMessage<ReceiveCallResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 22);
+  messageDesc(file_tutti_v1_fake, 23);
 
 /**
  * @generated from message tutti.v1.ReadReceivedRequest
@@ -655,7 +711,7 @@ export type ReadReceivedRequest = Message<"tutti.v1.ReadReceivedRequest"> & {
  * Use `create(ReadReceivedRequestSchema)` to create a new message.
  */
 export const ReadReceivedRequestSchema: GenMessage<ReadReceivedRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 23);
+  messageDesc(file_tutti_v1_fake, 24);
 
 /**
  * @generated from message tutti.v1.ReadReceivedResponse
@@ -668,7 +724,7 @@ export type ReadReceivedResponse = Message<"tutti.v1.ReadReceivedResponse"> & {
  * Use `create(ReadReceivedResponseSchema)` to create a new message.
  */
 export const ReadReceivedResponseSchema: GenMessage<ReadReceivedResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 24);
+  messageDesc(file_tutti_v1_fake, 25);
 
 /**
  * @generated from message tutti.v1.TypeReceivedRequest
@@ -697,7 +753,7 @@ export type TypeReceivedRequest = Message<"tutti.v1.TypeReceivedRequest"> & {
  * Use `create(TypeReceivedRequestSchema)` to create a new message.
  */
 export const TypeReceivedRequestSchema: GenMessage<TypeReceivedRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 25);
+  messageDesc(file_tutti_v1_fake, 26);
 
 /**
  * @generated from message tutti.v1.TypeReceivedResponse
@@ -710,7 +766,7 @@ export type TypeReceivedResponse = Message<"tutti.v1.TypeReceivedResponse"> & {
  * Use `create(TypeReceivedResponseSchema)` to create a new message.
  */
 export const TypeReceivedResponseSchema: GenMessage<TypeReceivedResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 26);
+  messageDesc(file_tutti_v1_fake, 27);
 
 /**
  * @generated from message tutti.v1.ListSignalsRequest
@@ -723,7 +779,7 @@ export type ListSignalsRequest = Message<"tutti.v1.ListSignalsRequest"> & {
  * Use `create(ListSignalsRequestSchema)` to create a new message.
  */
 export const ListSignalsRequestSchema: GenMessage<ListSignalsRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 27);
+  messageDesc(file_tutti_v1_fake, 28);
 
 /**
  * @generated from message tutti.v1.ListSignalsResponse
@@ -742,7 +798,7 @@ export type ListSignalsResponse = Message<"tutti.v1.ListSignalsResponse"> & {
  * Use `create(ListSignalsResponseSchema)` to create a new message.
  */
 export const ListSignalsResponseSchema: GenMessage<ListSignalsResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_fake, 28);
+  messageDesc(file_tutti_v1_fake, 29);
 
 /**
  * FakeService controls the simulated networks. The hub serves it only when it

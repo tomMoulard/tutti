@@ -195,6 +195,7 @@ type Message struct {
 	PinnedAt         *time.Time
 	Subject          string
 	OnlyIdentityID   *string
+	Mentions         []byte
 }
 
 type MessageReceiver struct {

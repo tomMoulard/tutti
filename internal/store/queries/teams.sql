@@ -23,7 +23,7 @@ INSERT INTO team_leg (owner_id, team_id, conversation_id) VALUES ($1, $2, $3);
 
 -- name: ListTeamMembers :many
 -- is_new is true until the owner answers after the person joined.
-SELECT tm.team_id, tm.identity_id, i.person_id, p.name, i.network, i.address, coalesce(b.name, '')::text AS added_by,
+SELECT tm.team_id, tm.identity_id, i.person_id, p.name, i.display_name, i.network, i.address, coalesce(b.name, '')::text AS added_by,
        (tm.added_at IS NOT NULL AND NOT EXISTS (
            SELECT 1 FROM message m WHERE m.team_id = tm.team_id AND m.sender_identity_id IS NULL AND NOT m.notice
              AND m.only_identity_id IS NULL AND m.scheduled_at IS NULL AND m.sent_at > tm.added_at))::boolean AS is_new
@@ -34,6 +34,12 @@ LEFT JOIN identity bi ON bi.id = tm.added_by
 LEFT JOIN person b ON b.id = bi.person_id
 WHERE tm.owner_id = $1
 ORDER BY tm.identity_id;
+
+-- name: ListTeamIdentities :many
+-- The members of one team, for a mention.
+SELECT i.id, i.network, i.address
+FROM team_member tm JOIN identity i ON i.id = tm.identity_id
+WHERE tm.owner_id = $1 AND tm.team_id = $2;
 
 -- name: ListTeamLegs :many
 SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group

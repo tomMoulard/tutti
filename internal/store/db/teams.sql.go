@@ -86,6 +86,44 @@ func (q *Queries) GetTeam(ctx context.Context, arg GetTeamParams) (Team, error) 
 	return i, err
 }
 
+const listTeamIdentities = `-- name: ListTeamIdentities :many
+SELECT i.id, i.network, i.address
+FROM team_member tm JOIN identity i ON i.id = tm.identity_id
+WHERE tm.owner_id = $1 AND tm.team_id = $2
+`
+
+type ListTeamIdentitiesParams struct {
+	OwnerID string
+	TeamID  string
+}
+
+type ListTeamIdentitiesRow struct {
+	ID      string
+	Network string
+	Address string
+}
+
+// The members of one team, for a mention.
+func (q *Queries) ListTeamIdentities(ctx context.Context, arg ListTeamIdentitiesParams) ([]ListTeamIdentitiesRow, error) {
+	rows, err := q.db.Query(ctx, listTeamIdentities, arg.OwnerID, arg.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTeamIdentitiesRow{}
+	for rows.Next() {
+		var i ListTeamIdentitiesRow
+		if err := rows.Scan(&i.ID, &i.Network, &i.Address); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeamLegs = `-- name: ListTeamLegs :many
 SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group
 FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
@@ -133,7 +171,7 @@ func (q *Queries) ListTeamLegs(ctx context.Context, arg ListTeamLegsParams) ([]L
 }
 
 const listTeamMembers = `-- name: ListTeamMembers :many
-SELECT tm.team_id, tm.identity_id, i.person_id, p.name, i.network, i.address, coalesce(b.name, '')::text AS added_by,
+SELECT tm.team_id, tm.identity_id, i.person_id, p.name, i.display_name, i.network, i.address, coalesce(b.name, '')::text AS added_by,
        (tm.added_at IS NOT NULL AND NOT EXISTS (
            SELECT 1 FROM message m WHERE m.team_id = tm.team_id AND m.sender_identity_id IS NULL AND NOT m.notice
              AND m.only_identity_id IS NULL AND m.scheduled_at IS NULL AND m.sent_at > tm.added_at))::boolean AS is_new
@@ -147,14 +185,15 @@ ORDER BY tm.identity_id
 `
 
 type ListTeamMembersRow struct {
-	TeamID     string
-	IdentityID string
-	PersonID   string
-	Name       string
-	Network    string
-	Address    string
-	AddedBy    string
-	IsNew      bool
+	TeamID      string
+	IdentityID  string
+	PersonID    string
+	Name        string
+	DisplayName string
+	Network     string
+	Address     string
+	AddedBy     string
+	IsNew       bool
 }
 
 // is_new is true until the owner answers after the person joined.
@@ -172,6 +211,7 @@ func (q *Queries) ListTeamMembers(ctx context.Context, ownerID string) ([]ListTe
 			&i.IdentityID,
 			&i.PersonID,
 			&i.Name,
+			&i.DisplayName,
 			&i.Network,
 			&i.Address,
 			&i.AddedBy,

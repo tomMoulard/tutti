@@ -30,7 +30,12 @@ export const askToNotify = async () => {
 export const events = [
   { id: "person", title: "A person writes", start: "banner sound badge phone watch" },
   { id: "team", title: "A team writes", start: "badge" },
-  { id: "mention", title: "Someone names you", start: "banner sound badge phone watch" },
+  {
+    id: "mention",
+    title: "Someone names you",
+    note: "Also in a muted chat",
+    start: "banner sound badge phone watch",
+  },
   { id: "reaction", title: "Someone reacts", start: "" },
   { id: "failed", title: "A message was not sent", start: "banner sound badge phone" },
   { id: "assistant", title: "The assistant needs you", start: "banner badge phone" },
@@ -209,7 +214,8 @@ export function countBadge(
     const key = `${a.chat.case}/${a.chat.value}`;
     if (!a.unread || !event || !uses(n, event, "badge")) continue;
     if (event === "mention" && full.has(key)) continue;
-    if (quiet.has(key) && event !== "failed" && event !== "reminder") continue;
+    const always = event === "failed" || event === "reminder" || a.kind === ActivityKind.MENTION;
+    if (quiet.has(key) && !always) continue;
     add(key);
   }
   if (waiting > 0 && uses(n, "assistant", "badge")) add("assistant", waiting);

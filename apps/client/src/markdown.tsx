@@ -1,6 +1,8 @@
 import { Fragment, type ReactNode } from "react";
 import { View } from "react-native";
 import { textSelect } from "./device";
+import type { Mention } from "./gen/tutti/v1/tutti_pb";
+import { type Named, ShowNames, takeNames, withNames } from "./mentions";
 import { useTheme } from "./theme";
 import { T } from "./ui";
 
@@ -10,12 +12,15 @@ import { T } from "./ui";
 const inline =
   /(^|[\s(["'])(?:`([^`\n]+)`|(\*\*|__|~~|\*|_|~)(?=[^\s*_~])([^\n]*?[^\s])\3)(?=$|[\s.,!?;:)\]"'])/;
 
-type Look = { color: string; bold?: boolean; italic?: boolean; struck?: boolean };
+type Look = { color: string; names: Named[]; bold?: boolean; italic?: boolean; struck?: boolean };
 
 function Words(props: Look & { text: string }): ReactNode {
   const t = useTheme();
   const { text, ...look } = props;
-  const plain = (s: string) => (look.bold || look.italic || look.struck ? <Styled {...look}>{s}</Styled> : s);
+  const plain = (s: string) => {
+    const shown = <ShowNames text={s} names={look.names} color={look.color} />;
+    return look.bold || look.italic || look.struck ? <Styled {...look}>{shown}</Styled> : shown;
+  };
   const found = inline.exec(text);
   if (!found) return plain(text);
   const [all, before = "", code, mark = "", body = ""] = found;
@@ -30,7 +35,7 @@ function Words(props: Look & { text: string }): ReactNode {
       {plain(text.slice(0, found.index) + before)}
       {code !== undefined ? (
         <T color={look.color} size={14} style={{ fontFamily: mono, backgroundColor: `${t.strong}33` }}>
-          {code}
+          {withNames(code, look.names)}
         </T>
       ) : (
         <Words {...next} text={body} />
@@ -40,7 +45,7 @@ function Words(props: Look & { text: string }): ReactNode {
   );
 }
 
-function Styled(props: Look & { children: string }) {
+function Styled(props: Look & { children: ReactNode }) {
   return (
     <T
       color={props.color}
@@ -99,15 +104,16 @@ export function blocksOf(body: string): Block[] {
 }
 
 /** The text of a message, with its bold words, its lists, and its code. */
-export function Markdown(props: { body: string; color: string }) {
+export function Markdown(props: { body: string; color: string; mentions: Mention[] }) {
   const t = useTheme();
-  const { body, color } = props;
+  const { color } = props;
+  const { text: body, names } = takeNames(props.body, props.mentions);
   const select = { userSelect: textSelect() };
   // Most messages have no marks, and an old message can have a strange layout.
   if (!/[*_~`]|^\s*(?:[-•]|\d+[.)])\s/m.test(body)) {
     return (
       <T color={color} style={select}>
-        {body}
+        <ShowNames text={body} names={names} color={color} />
       </T>
     );
   }
@@ -119,7 +125,7 @@ export function Markdown(props: { body: string; color: string }) {
           {"code" in b ? (
             <View style={{ padding: 10, borderRadius: 10, backgroundColor: `${t.strong}33` }}>
               <T color={color} size={13} style={{ ...select, fontFamily: mono }}>
-                {b.code}
+                {withNames(b.code, names)}
               </T>
             </View>
           ) : "items" in b ? (
@@ -128,14 +134,14 @@ export function Markdown(props: { body: string; color: string }) {
                 <View key={n} role="listitem" style={{ flexDirection: "row", gap: 8 }}>
                   <T color={color}>{x.mark}</T>
                   <T color={color} style={{ ...select, flexShrink: 1 }}>
-                    <Words text={x.text} color={color} />
+                    <Words text={x.text} color={color} names={names} />
                   </T>
                 </View>
               ))}
             </View>
           ) : (
             <T color={color} style={select}>
-              <Words text={b.text} color={color} />
+              <Words text={b.text} color={color} names={names} />
             </T>
           )}
         </Fragment>

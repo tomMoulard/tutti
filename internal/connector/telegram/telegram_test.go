@@ -17,6 +17,7 @@ import (
 
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 const me, alice, bob = 1, 2, 3
@@ -129,6 +130,7 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		return s.find(func(m *tg.Message) bool { return m.ID == r.ID[0].(*tg.InputMessageID).ID }), nil
 	case *tg.MessagesSendMessageRequest:
 		m := &tg.Message{Out: true, PeerID: peerOf(r.Peer), Message: r.Message}
+		named(m, r.Entities)
 		if q, ok := r.ReplyTo.(*tg.InputReplyToMessage); ok {
 			m.SetReplyTo(&tg.MessageReplyHeader{ReplyToMsgID: q.ReplyToMsgID})
 		}
@@ -147,6 +149,7 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		doc := &tg.MessageMediaDocument{}
 		doc.SetDocument(&tg.Document{ID: id, MimeType: media.MimeType, Size: int64(len(s.files[id])), Attributes: media.Attributes})
 		m := &tg.Message{Out: true, PeerID: peerOf(r.Peer), Message: r.Message}
+		named(m, r.Entities)
 		m.SetMedia(doc)
 		if q, ok := r.ReplyTo.(*tg.InputReplyToMessage); ok {
 			m.SetReplyTo(&tg.MessageReplyHeader{ReplyToMsgID: q.ReplyToMsgID})
@@ -181,6 +184,19 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		}}}, nil
 	}
 	return nil, errors.New("the test server does not know this request")
+}
+
+// named gives a message the mentions of its request, as Telegram does.
+func named(m *tg.Message, entities []tg.MessageEntityClass) {
+	var out []tg.MessageEntityClass
+	for _, e := range entities {
+		if e, ok := e.(*tg.InputMessageEntityMentionName); ok {
+			out = append(out, &tg.MessageEntityMentionName{Offset: e.Offset, Length: e.Length, UserID: e.UserID.(*tg.InputUser).UserID})
+		}
+	}
+	if len(out) > 0 {
+		m.SetEntities(out)
+	}
 }
 
 func (s *server) find(ok func(*tg.Message) bool) *tg.MessagesMessages {
@@ -319,6 +335,41 @@ func TestReactions(t *testing.T) {
 	}
 	if !slices.Equal(text, want) {
 		t.Errorf("events = %v, want %v", text, want)
+	}
+}
+
+func TestMentions(t *testing.T) {
+	c := newConnector(newServer().dial)
+	c.self = me
+	c.remember(users(), nil)
+	c.users[bob].Username = "Bobby"
+	m := &tg.Message{Message: "🎉 @bobby, Tom and @nobody"}
+	m.SetEntities([]tg.MessageEntityClass{
+		&tg.MessageEntityBold{Offset: 0, Length: 2}, &tg.MessageEntityMention{Offset: 3, Length: 6},
+		&tg.MessageEntityMentionName{Offset: 11, Length: 3, UserID: me}, &tg.MessageEntityMention{Offset: 19, Length: 7},
+	})
+	got := c.readMentions(m)
+	if len(got) != 2 || got[0].Address != strconv.Itoa(bob) || got[0].Owner || !got[1].Owner || got[1].Start != 11 {
+		t.Errorf("mentions = %+v", got)
+	}
+	// The key of the second person is not known, so the name stays a text.
+	out := c.writeMentions([]connector.Mention{{Part: core.Part{Start: 1, Length: 4}, Address: strconv.Itoa(bob)}, {Address: "999"}})
+	if e, ok := out[0].(*tg.InputMessageEntityMentionName); !ok || len(out) != 1 || e.Offset != 1 || e.Length != 4 {
+		t.Errorf("entities = %+v", out)
+	}
+	s := newServer()
+	c = newConnector(s.dial)
+	listen(t, c)() // Connected.
+	c.remember(users(), nil)
+	file := connector.File{Name: "a.txt", MediaType: "text/plain", Data: []byte("x")}
+	mention := connector.Mention{Part: core.Part{Length: 4}, Address: strconv.Itoa(bob)}
+	if _, err := c.Send(t.Context(), connector.Outgoing{Ref: "f", ConversationID: "user:2", Body: "@Bob", Files: []connector.File{file}, Mentions: []connector.Mention{mention}}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.messages[0].Entities) != 1 {
+		t.Errorf("the text of a file = %+v", s.messages[0])
 	}
 }
 

@@ -176,7 +176,14 @@ func (s *fakeSite) SendMessage(_ context.Context, r *slidetypes.SendTextRequest)
 		to = *r.IGThreadIGID
 	}
 	err := s.called("text to %s", to)
-	return &slidetypes.SendTextResponse{Message: s.sent(message("", me, r.Text.Value), r.OfflineThreadingID, r.ReplyToMessageID)}, err
+	m := message("", me, r.Text.Value)
+	for _, x := range r.Mentions {
+		m.Mentions = append(m.Mentions, &slidetypes.Mention{Offset: x.Offset, Length: x.Length, UserFBID: x.FBID, ProfileRangeType: slidetypes.ProfileRangeTypeProfile})
+	}
+	for _, x := range r.Commands {
+		m.Mentions = append(m.Mentions, &slidetypes.Mention{Offset: x.Offset, Length: x.Length, UserFBID: x.UserOrThreadFBID, ProfileRangeType: slidetypes.ProfileRangeTypeThread})
+	}
+	return &slidetypes.SendTextResponse{Message: s.sent(m, r.OfflineThreadingID, r.ReplyToMessageID)}, err
 }
 
 func (s *fakeSite) SendMedia(_ context.Context, r *slidetypes.SendMediaRequest) (*slidetypes.SendMediaResponse, error) {

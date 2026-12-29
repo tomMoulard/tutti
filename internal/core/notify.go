@@ -83,8 +83,11 @@ type News struct {
 	Network string
 	Body    string
 	// Work is true for a network of a company.
-	Work   bool
-	Muted  bool
+	Work  bool
+	Muted bool
+	// Named is true when the message names the user, or answers the user. A
+	// muted chat still tells it.
+	Named  bool
 	Always bool // The user always wants the notifications of this chat.
 
 	Ways        map[NewsKind]Way
@@ -116,7 +119,7 @@ func Notify(n News, now time.Time) Way {
 			return loud
 		}
 	}
-	if n.Muted {
+	if n.Muted && (n.Kind != NewsMention || !n.Named) {
 		return Way{}
 	}
 	if n.Always {

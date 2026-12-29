@@ -13,6 +13,7 @@ import (
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 // FakeService controls the simulated networks.
@@ -71,7 +72,7 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 	if r.FromAddress == "" {
 		return nil, invalid("from_address is missing")
 	}
-	m := connector.MessageReceived{Body: r.Body, ReplyTo: r.ReplyTo, At: time.Now(), Mentioned: r.Mentioned}
+	m := connector.MessageReceived{Body: r.Body, ReplyTo: r.ReplyTo, At: time.Now(), Mentioned: r.Mentioned, Mentions: fakeMentions(r.Mentions)}
 	for _, f := range r.Files {
 		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data})
 	}
@@ -100,6 +101,16 @@ func fakeContacts(list []*tuttiv1.FakeContact) []connector.Contact {
 	return out
 }
 
+func fakeMentions(in []*tuttiv1.FakeMention) []connector.Mention {
+	var out []connector.Mention
+	for _, m := range in {
+		out = append(out, connector.Mention{
+			Part: core.Part{Start: int(m.Start), Length: int(m.Length)}, Address: m.Address, Owner: m.Owner, Everyone: m.Everyone,
+		})
+	}
+	return out
+}
+
 // CreateGroup implements the API.
 func (s *FakeService) CreateGroup(_ context.Context, r *tuttiv1.CreateGroupRequest) (*tuttiv1.CreateGroupResponse, error) {
 	n, err := s.network(r.Network)
@@ -119,7 +130,7 @@ func (s *FakeService) EditReceived(_ context.Context, r *tuttiv1.EditReceivedReq
 	if err != nil {
 		return nil, err
 	}
-	n.Emit(connector.MessageEdited{ConversationID: r.ConversationId, ExternalID: r.ExternalId, Body: r.Body, At: time.Now()})
+	n.Emit(connector.MessageEdited{ConversationID: r.ConversationId, ExternalID: r.ExternalId, Body: r.Body, Mentions: fakeMentions(r.Mentions), At: time.Now()})
 	return &tuttiv1.EditReceivedResponse{}, nil
 }
 
@@ -219,8 +230,15 @@ func (s *FakeService) SetBehavior(_ context.Context, r *tuttiv1.SetBehaviorReque
 func (s *FakeService) ListSent(context.Context, *tuttiv1.ListSentRequest) (*tuttiv1.ListSentResponse, error) {
 	res := &tuttiv1.ListSentResponse{}
 	for _, m := range s.log.All() {
+		var mentions []*tuttiv1.FakeMention
+		for _, x := range m.Mentions {
+			mentions = append(mentions, &tuttiv1.FakeMention{
+				Address: x.Address, Everyone: x.Everyone, Start: int32(x.Start), Length: int32(x.Length), //nolint:gosec // A text has 64 KB at most.
+			})
+		}
 		res.Messages = append(res.Messages, &tuttiv1.SentMessage{
-			Network: m.Network, ConversationId: m.ConversationID, To: m.To, Body: m.Body, Group: m.Group,
+			Mentions: mentions,
+			Network:  m.Network, ConversationId: m.ConversationID, To: m.To, Body: m.Body, Group: m.Group,
 			ExternalId: m.ExternalID, ReplyTo: m.ReplyTo, FileNames: m.Files, FileData: m.Data, NewThread: m.NewThread,
 			Copy: m.Copy, Subject: m.Subject, Names: m.Names,
 		})

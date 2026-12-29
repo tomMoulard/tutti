@@ -15,6 +15,7 @@ import {
 import { Check, Close, Next } from "./icons";
 import { Bubble, Separator } from "./Messages";
 import { names } from "./mail";
+import { choicesOf } from "./mentions";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { accountName } from "./targets";
@@ -122,6 +123,7 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
           quoted.length > 0 ? `${names(quoted)} ${quoted.length === 1 ? "gets" : "get"} it with a quote` : "",
         people: team.members.length,
         files: true,
+        names: choicesOf(team, props.networks),
       }
     : {
         id: teamId || id,
@@ -131,6 +133,7 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
         from: accountName(network, root.accountId),
         files: network?.canSendFiles,
         mail: team?.mail && team,
+        names: choicesOf(team, props.networks),
       };
   // An email answers the last mail of the other person. Slack needs the first
   // message of the thread.
@@ -147,9 +150,9 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
       filterKey=""
       thread={{ alsoIn }}
       sender={last?.senderAddress}
-      onSend={({ target: to, receivers, ...m }) =>
+      onSend={({ target: to, receivers, mentions, ...m }) =>
         teamId
-          ? api.sendTeamMessage({ ...m, receivers, teamId: to, replyTo })
+          ? api.sendTeamMessage({ ...m, receivers, mentions, teamId: to, replyTo })
           : api.sendMessage({ ...m, personId: thread.chat.value ?? "", network: to, replyTo })
       }
     />

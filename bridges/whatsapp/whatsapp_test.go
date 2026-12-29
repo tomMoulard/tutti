@@ -26,6 +26,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
 	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 var (
@@ -273,6 +274,50 @@ func TestMessages(t *testing.T) {
 		if got := w.translate(ctx, raw); len(got) != 0 {
 			t.Errorf("%s = %+v", name, got)
 		}
+	}
+}
+
+func TestMentions(t *testing.T) {
+	t.Parallel()
+	w, p := start(t)
+	ctx := t.Context()
+	said := func(s string, all uint32, ids ...string) *waE2E.Message {
+		return &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: &s, ContextInfo: &waE2E.ContextInfo{MentionedJID: ids, NonJIDMentions: &all}}}
+	}
+	in := one[connector.MessageReceived](t, w.translate(ctx, message(group, carol, "A",
+		said("🎉 @901, @9012 and @900 @33600000001", 0, lid.String(), mine.String(), "a:b:c@x", alice.String()))))
+	if in.Body != "🎉 @Alice, @9012 and @900 @Alice" || !in.Mentioned || len(in.Mentions) != 3 || !in.Mentions[1].Owner || in.Mentions[2].Address != "+33600000001" {
+		t.Fatalf("message = %+v", in)
+	}
+	if name := core.TextAt(in.Body, in.Mentions[2].Part); name != "@Alice" {
+		t.Errorf("mention = %q", name)
+	}
+	in = one[connector.MessageReceived](t, w.translate(ctx, message(group, carol, "B", said("@all look", 1))))
+	if !in.Mentioned || len(in.Mentions) != 1 || !in.Mentions[0].Everyone {
+		t.Errorf("a message for all = %+v", in)
+	}
+	edit := &waE2E.ProtocolMessage{Key: &waCommon.MessageKey{ID: proto.String("A")}, Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), EditedMessage: said("only @901", 0, lid.String())}
+	if e := one[connector.MessageEdited](t, w.translate(ctx, message(group, carol, "C", &waE2E.Message{ProtocolMessage: edit}))); e.Body != "only @Alice" || len(e.Mentions) != 1 {
+		t.Errorf("edit = %+v", e)
+	}
+
+	// The group uses the hidden ID of Alice. Bob is not a member.
+	out := connector.Outgoing{ConversationID: group.String(), Body: "@Al @Bob @Al @everyone", Mentions: []connector.Mention{
+		{Part: core.Part{Start: 0, Length: 3}, Address: "+33600000001"},
+		{Part: core.Part{Start: 4, Length: 4}, Address: "+33600000009"},
+		{Part: core.Part{Start: 9, Length: 3}, Address: "+33600000001"},
+		{Part: core.Part{Start: 13, Length: 9}, Everyone: true},
+	}}
+	if _, err := w.Send(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	x := p.sent[0].GetExtendedTextMessage()
+	if x.GetText() != "@901 @Bob @901 @all" || strings.Join(x.GetContextInfo().GetMentionedJID(), ",") != lid.String() || x.GetContextInfo().GetNonJIDMentions() != 1 {
+		t.Errorf("sent = %+v", x)
+	}
+	out.ConversationID = "9@g.us"
+	if _, err := w.Send(ctx, out); err == nil {
+		t.Error("a mention leaves for an unknown group")
 	}
 }
 

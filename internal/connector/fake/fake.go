@@ -32,6 +32,7 @@ type Sent struct {
 	Copy           []string // The part of To that only gets a copy.
 	Names          []string // The names in the header of an email.
 	Subject        string
+	Mentions       []connector.Mention
 }
 
 // Log records the messages of all the fake networks in order.
@@ -118,17 +119,17 @@ func (n *Network) Second(address string) *Network {
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true},
-		"signal":   {Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true},
+		"whatsapp": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true},
+		"signal":   {Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true},
 		"sms":      {Calls: true, Numbers: true},
-		"telegram": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true},
+		"telegram": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true},
 		"email":    {Files: true, Replies: true, Threads: true},
-		"slack":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true},
-		"teams":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true},
+		"slack":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true},
+		"teams":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true},
 		"imessage": {Files: true, OneFile: true, NoCaption: true, Numbers: true},
 		"linkedin": {Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
 		"instagram": {
-			Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
+			Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true,
 		},
 	}
 	var out []*Network
@@ -206,7 +207,7 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	if sendErr != "" {
 		return "", errors.New(sendErr)
 	}
-	sent := Sent{Network: n.name, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread, Subject: m.Subject}
+	sent := Sent{Network: n.name, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread, Subject: m.Subject, Mentions: m.Mentions}
 	if len(m.Files) > 0 && !n.caps.Files {
 		return "", connector.ErrUnsupported
 	}
@@ -244,7 +245,7 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	n.log.add(sent)
 	n.events <- connector.MessageReceived{
 		Conversation: conv, ExternalID: id, Ref: m.Ref, Body: m.Body, At: time.Now(),
-		ReplyTo: m.ReplyTo, Files: files,
+		ReplyTo: m.ReplyTo, Files: files, Mentions: m.Mentions,
 	}
 	return id, nil
 }

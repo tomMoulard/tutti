@@ -18,6 +18,7 @@ import (
 
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/contracttest"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 type object = map[string]any
@@ -161,10 +162,12 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		Members     []map[string]any
 		Body        object
 		Attachments []object
+		Mentions    []object
 		MessageIDs  []string
 		Reply       struct {
 			Body        object
 			Attachments []object
+			Mentions    []object
 		} `json:"replyMessage"`
 		Reaction string `json:"reactionType"`
 	}
@@ -246,9 +249,9 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 	case strings.HasSuffix(path, "/replyWithQuote"):
 		quote := object{"id": in.MessageIDs[0], "contentType": "messageReference", "content": `{"messageId":"` + in.MessageIDs[0] + `"}`}
-		answer(201, s.add(parts[1], "me", object{"body": in.Reply.Body, "attachments": append(in.Reply.Attachments, quote)}))
+		answer(201, s.add(parts[1], "me", object{"body": in.Reply.Body, "attachments": append(in.Reply.Attachments, quote), "mentions": in.Reply.Mentions}))
 	default:
-		answer(201, s.add(parts[1], "me", object{"body": in.Body, "attachments": in.Attachments}))
+		answer(201, s.add(parts[1], "me", object{"body": in.Body, "attachments": in.Attachments, "mentions": in.Mentions}))
 	}
 }
 
@@ -442,12 +445,45 @@ func TestText(t *testing.T) {
 		"&lt;b&gt;":                                     "<b>",
 		`<attachment id="1"></attachment><p>answer</p>`: "answer",
 	} {
-		if got, _ := readText("html", in); got != want {
+		if got, _ := readText("html", in, nil); got != want {
 			t.Errorf("%q = %q, want %q", in, got, want)
 		}
 	}
-	if got := writeText("<b>\n&"); got != "&lt;b&gt;<br>&amp;" {
+	if got := writeText("<b>\n&", nil); got != "&lt;b&gt;<br>&amp;" {
 		t.Errorf("text = %q", got)
+	}
+}
+
+func TestMentions(t *testing.T) {
+	t.Parallel()
+	c := &Connector{}
+	c.me.ID = "me"
+	m := message{Body: body{"html", `<at id="0">Alice</at>&nbsp;<at id="1">Martin</at>, <at id="2">Tom</at> and <at id="3"><b>Everyone</b></at> <at id="4">Robot</at> <at id="9">x</at>`}}
+	in := `[{"id":0,"mentioned":{"user":{"id":"alice"}}},{"id":1,"mentioned":{"user":{"id":"alice"}}},{"id":2,"mentioned":{"user":{"id":"me"}}},
+		{"id":3,"mentioned":{"conversation":{"id":"c"}}},{"id":4,"mentioned":{}}]`
+	if err := json.Unmarshal([]byte(in), &m.Mentions); err != nil {
+		t.Fatal(err)
+	}
+	text, _, got := c.text(m)
+	if text != "@Alice @Martin, @Tom and @Everyone @Robot @x" || len(got) != 3 || !got[1].Owner || !got[2].Everyone {
+		t.Fatalf("%q %+v", text, got)
+	}
+	for i, want := range []string{"@Alice @Martin", "@Tom", "@Everyone"} {
+		if name := core.TextAt(text, got[i].Part); name != want {
+			t.Errorf("mention = %q, want %q", name, want)
+		}
+	}
+	out := connector.Outgoing{ConversationID: "c", Body: "a & @Al\n@everyone", Mentions: []connector.Mention{
+		{Part: core.Part{Start: 4, Length: 3}, Address: "alice"}, {Part: core.Part{Start: 8, Length: 9}, Everyone: true},
+	}}
+	if html := writeText(out.Body, out.Mentions); html != `a &amp; <at id="0">Al</at><br><at id="1">everyone</at>` {
+		t.Errorf("html = %s", html)
+	}
+	data, _ := json.Marshal(writeMentions(out))
+	want := `[{"id":0,"mentionText":"Al","mentioned":{"user":{"id":"alice","displayName":"Al","userIdentityType":"aadUser"}}},` +
+		`{"id":1,"mentionText":"everyone","mentioned":{"conversation":{"id":"c","displayName":"everyone","conversationIdentityType":"chat"}}}]`
+	if string(data) != want {
+		t.Errorf("mentions = %s", data)
 	}
 }
 

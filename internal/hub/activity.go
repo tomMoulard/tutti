@@ -24,6 +24,8 @@ type news struct {
 	title, body               string
 	// messageID is set for a message that a summary can hold.
 	messageID string
+	// named is true for a message that names or answers the user.
+	named bool
 }
 
 func newNews(kind core.NewsKind, network, personID, teamID, title, body string) *news {
@@ -57,7 +59,7 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	}
 	info, _ := core.FindNetwork(n.network)
 	in := core.News{
-		Kind: n.kind, Network: n.network, Body: n.body, Work: info.Work, Muted: flags[chatID].Muted, Always: options.AlwaysNotify,
+		Kind: n.kind, Network: n.network, Body: n.body, Work: info.Work, Muted: flags[chatID].Muted, Named: n.named, Always: options.AlwaysNotify,
 		Ways: map[core.NewsKind]core.Way{},
 	}
 	if x := s.Notifications; x != nil {
@@ -148,7 +150,7 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 	if team != nil {
 		kind, n = "", newNews(core.NewsTeam, network, "", team.ID, team.Name, sender+": "+text)
 		if named = core.Mentions(msg.Body, h.name()); named || mentioned {
-			kind, n.kind = "mention", core.NewsMention
+			kind, n.kind, n.named = "mention", core.NewsMention, true
 		}
 	}
 	if msg.ThreadID != nil && !named {

@@ -214,6 +214,8 @@ message Network {
   repeated OwnAccount accounts = 11;
   // True when StartChat works.
   bool can_find_numbers = 12;
+  // True when a mention can be for all the members of a group.
+  bool can_mention_everyone = 22;
 }
 
 message StartChatRequest {
@@ -333,6 +335,8 @@ message Message {
   string only_person_id = 32;
   // The address of the sender on the network.
   string sender_address = 33;
+  // The persons that the text names, in the order of the text.
+  repeated Mention mentions = 44;
 }
 // Receiver is a person who gets an email.
 message Receiver {
@@ -343,6 +347,19 @@ message Receiver {
   // Empty when it is you.
   string address = 3;
   bool copy = 4;
+}
+// Mention is a part of a text that names a person, such as "@Alice". start and
+// length count UTF-16 units, as a string of JavaScript does.
+message Mention {
+  int32 start = 1;
+  int32 length = 2;
+  // TeamMember.identity_id. Empty when one of the next fields is true, and for
+  // a person that Tutti does not know.
+  string identity_id = 3;
+  // All the members of the group.
+  bool everyone = 4;
+  // You. Only a message that you receive has it.
+  bool me = 5;
 }
 message Translation {
   string body = 1;
@@ -1610,6 +1627,11 @@ message TeamMember {
   bool new = 6;
   // Who added this person. Empty when it was you.
   string added_by = 7;
+  // The address of the person in this team, for a mention.
+  string identity_id = 18;
+  // The name on the network. A mention writes it in the text, because the name
+  // of a contact is private.
+  string network_name = 19;
 }
 message PreviewTeamRequest {
   string name = 1;
@@ -1689,6 +1711,9 @@ message SendTeamMessageRequest {
   // Only for an email with many people: who gets this message. The address is
   // necessary. Empty means everyone of the last email.
   repeated Receiver receivers = 8;
+  // The members of the team that the text names, in the order of the text. A
+  // network without mentions gets the text only.
+  repeated Mention mentions = 18;
 }
 message SendTeamMessageResponse {
   string message_id = 1;

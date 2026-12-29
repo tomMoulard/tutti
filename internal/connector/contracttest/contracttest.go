@@ -4,6 +4,7 @@ package contracttest
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,6 +137,28 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		t.Errorf("CreateGroup = %q, %v", group, err)
 	case !c.Capabilities().Groups && !errors.Is(err, connector.ErrUnsupported):
 		t.Errorf("CreateGroup error = %v, want ErrUnsupported", err)
+	}
+
+	if c.Capabilities().Mentions {
+		mention := func(name string, m connector.Mention) {
+			t.Helper()
+			m.Part = core.Part{Start: 3, Length: len(name)}
+			if _, err := c.Send(ctx, connector.Outgoing{Ref: "ref-" + name, ConversationID: group, Body: "🎉 " + name + " look", Mentions: []connector.Mention{m}}); err != nil {
+				t.Fatal(err)
+			}
+			got, ok := next(t).(connector.MessageReceived)
+			if !ok || len(got.Mentions) != 1 || got.Mentions[0].Address != m.Address || got.Mentions[0].Everyone != m.Everyone {
+				t.Fatalf("the echo of a mention = %+v", got)
+			}
+			text := core.TextAt(got.Body, got.Mentions[0].Part)
+			if !strings.HasPrefix(text, "@") || got.Body != "🎉 "+text+" look" {
+				t.Errorf("the mention %q is not at its place in %q", text, got.Body)
+			}
+		}
+		mention("@Contract", connector.Mention{Address: address})
+		if c.Capabilities().Everyone {
+			mention("@everyone", connector.Mention{Everyone: true})
+		}
 	}
 
 	err = c.PlaceCall(ctx, "call-1", address)

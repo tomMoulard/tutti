@@ -258,11 +258,8 @@ func (g *instagram) message(c *chat, m *slidetypes.Message, seen bool) []connect
 		Conversation: g.conversation(c), ExternalID: id, Body: body, Files: files, ReplyTo: m.RepliedToMessageID, At: m.TimestampMS.Time, Seen: seen,
 		Mentioned: m.RepliedToMessage != nil && m.RepliedToMessage.SenderFBID == g.me,
 	}
-	for _, mention := range m.Mentions {
-		if mention.UserFBID == g.me || mention.ProfileRangeType == slidetypes.ProfileRangeTypeThread {
-			e.Mentioned = true
-		}
-	}
+	e.Mentions = g.readMentions(m.Mentions)
+	e.Mentioned = e.Mentioned || connector.ForOwner(e.Mentions)
 	if m.SenderFBID != g.me {
 		from := g.contact(m.SenderFBID)
 		e.Sender = &from
@@ -272,7 +269,7 @@ func (g *instagram) message(c *chat, m *slidetypes.Message, seen bool) []connect
 	out := []connector.Event{e}
 	if n := len(m.SlideEditHistory); n > 0 {
 		// The hub ignores the first event if it has the message.
-		out = append(out, connector.MessageEdited{ConversationID: e.Conversation.ID, ExternalID: id, Body: body, At: m.SlideEditHistory[n-1].TimestampMS.Time})
+		out = append(out, connector.MessageEdited{ConversationID: e.Conversation.ID, ExternalID: id, Body: body, Mentions: e.Mentions, At: m.SlideEditHistory[n-1].TimestampMS.Time})
 	}
 	for _, r := range m.Reactions {
 		g.noteReaction(id, *r)

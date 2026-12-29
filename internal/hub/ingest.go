@@ -25,8 +25,12 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 		return h.ingestMessage(ctx, x, e)
 	case connector.MessageEdited:
 		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
+			body, mentions, err := h.readMentions(ctx, q, x.network, e.Body, e.Mentions)
+			if err != nil {
+				return nil, err
+			}
 			row, err := q.EditMessage(ctx, db.EditMessageParams{
-				Body: e.Body, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
+				Body: body, Mentions: mentions, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: &e.ExternalID,
 			})
 			return row.TeamID, err
 		})
@@ -119,6 +123,10 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		} else {
 			personID = peer.PersonID
 		}
+		if err := h.nameMentions(ctx, q, network, e, &msg); err != nil {
+			return err
+		}
+		body = msg.Body
 		msg.ForwardedFrom = e.ForwardedFrom
 		question, err := h.linkAnswer(ctx, q, &msg, x, e)
 		if err != nil {
@@ -153,7 +161,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			}
 		} else if title, err := h.titleOf(ctx, q, personID, senderName); err != nil {
 			return err
-		} else if news, err = h.noteMessage(ctx, tx, q, msg, network, personID, title, team, names, e.Mentioned); err != nil {
+		} else if news, err = h.noteMessage(ctx, tx, q, msg, network, personID, title, team, names, e.Mentioned || connector.ForOwner(e.Mentions)); err != nil {
 			return err
 		}
 		if team == nil || core.Mode(team.Mode) != core.Relay {

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 // stickerPrefix starts the place of a sticker. Other files have an ID.
@@ -184,8 +184,9 @@ func (s *signal) edit(ctx context.Context, other, author string, e *editMessage)
 	id := s.store.original(ctx, idOf(author, e.TargetSentTimestamp))
 	// Without this, a later change of the message has no effect.
 	_ = s.store.edited(ctx, idOf(author, m.Timestamp), id)
+	body, mentions := s.text(ctx, m)
 	return []connector.Event{connector.MessageEdited{
-		ConversationID: place(other, m), ExternalID: id, Body: s.text(ctx, m), At: time.UnixMilli(m.Timestamp),
+		ConversationID: place(other, m), ExternalID: id, Body: body, Mentions: mentions, At: time.UnixMilli(m.Timestamp),
 	}}
 }
 
@@ -220,7 +221,8 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 	case m.AdminDelete != nil:
 		return deleted(cmp.Or(m.AdminDelete.TargetAuthorUUID, m.AdminDelete.TargetAuthorNumber), m.AdminDelete.TargetTimestamp)
 	}
-	out := connector.MessageReceived{ExternalID: idOf(author, m.Timestamp), Sender: from, Body: s.text(ctx, m), Files: filesOf(m), At: at}
+	body, mentions := s.text(ctx, m)
+	out := connector.MessageReceived{ExternalID: idOf(author, m.Timestamp), Sender: from, Body: body, Mentions: mentions, Files: filesOf(m), At: at}
 	if out.Body == "" && out.Files == nil {
 		return nil // A change of a group, a call, or a timer.
 	}
@@ -231,9 +233,7 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 		out.ReplyTo = s.store.original(ctx, idOf(asker, q.ID))
 		out.Mentioned = inGroup && asker == s.own
 	}
-	for _, x := range m.Mentions {
-		out.Mentioned = out.Mentioned || inGroup && x.UUID == s.own
-	}
+	out.Mentioned = out.Mentioned || inGroup && connector.ForOwner(mentions)
 	// Without this entry, the receipts of the message fail. The message itself is
 	// more important.
 	_ = s.store.add(ctx, entry{id: out.ExternalID, chat: chat, sender: sender, text: out.Body, at: at}, false)
@@ -241,24 +241,26 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 }
 
 // text returns the text of a message, with the names of the people in it.
-func (s *signal) text(ctx context.Context, m *dataMessage) string {
-	units := utf16.Encode([]rune(m.Message))
-	var b strings.Builder
-	end := 0
-	for _, x := range m.Mentions { // They are in the order of the text.
-		if x.Start < end || x.Length < 0 || x.Start+x.Length > len(units) {
-			continue
-		}
-		b.WriteString(string(utf16.Decode(units[end:x.Start])))
-		b.WriteString("@" + s.contact(ctx, cmp.Or(x.UUID, x.Number)).Name)
-		end = x.Start + x.Length
+func (s *signal) text(ctx context.Context, m *dataMessage) (string, []connector.Mention) {
+	mentions := make([]connector.Mention, len(m.Mentions)) // They are in the order of the text.
+	names := make([]string, len(m.Mentions))
+	for i, x := range m.Mentions {
+		who := s.contact(ctx, cmp.Or(x.UUID, x.Number))
+		mentions[i] = connector.Mention{Part: core.Part{Start: x.Start, Length: x.Length}, Address: who.Address, Owner: x.UUID == s.own}
+		names[i] = "@" + who.Name
 	}
-	b.WriteString(string(utf16.Decode(units[end:])))
+	text, mentions := connector.ReplaceMentions(m.Message, mentions, func(i int, _ string) string { return names[i] })
+	if text == "" || m.ViewOnce {
+		return special(m), nil
+	}
+	return text, mentions
+}
+
+// special returns a text for a message that has none.
+func special(m *dataMessage) string {
 	switch {
 	case m.ViewOnce:
 		return "[Open Signal on the phone to see this one time]"
-	case b.Len() > 0:
-		return b.String()
 	case len(m.Contacts) > 0:
 		n := m.Contacts[0].Name
 		return "[Contact: " + cmp.Or(strings.TrimSpace(n.Given+" "+n.Family), n.Nickname) + "]"

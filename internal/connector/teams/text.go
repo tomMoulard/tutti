@@ -3,16 +3,22 @@ package teams
 import (
 	"html"
 	"regexp"
+	"strconv"
 	"strings"
 
 	xhtml "golang.org/x/net/html"
+
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 var manyLines = regexp.MustCompile(`\n{3,}`)
 
 // readText changes the HTML of Teams to plain text. The pictures in the text
-// come back as addresses.
-func readText(contentType, content string) (text string, pictures []string) {
+// come back as addresses. mark gets the number of each mention, and puts a mark
+// around its text.
+func readText(contentType, content string, mark func(id, text string) string) (text string, pictures []string) {
+	content = core.Unmarked(content)
 	if contentType != "html" {
 		return strings.TrimSpace(content), nil
 	}
@@ -44,7 +50,8 @@ func readText(contentType, content string) (text string, pictures []string) {
 				line()
 				b.WriteString("- ")
 			case "at":
-				b.WriteString("@")
+				b.WriteString(mark(attribute(n, "id"), "@"+strings.TrimPrefix(textOf(n), "@")))
+				return
 			case "emoji":
 				b.WriteString(attribute(n, "alt"))
 			case "img":
@@ -72,6 +79,17 @@ func readText(contentType, content string) (text string, pictures []string) {
 	return strings.TrimSpace(manyLines.ReplaceAllString(b.String(), "\n\n")), pictures
 }
 
+func textOf(n *xhtml.Node) string {
+	if n.Type == xhtml.TextNode {
+		return strings.ReplaceAll(n.Data, "\u00a0", " ")
+	}
+	var b strings.Builder
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		b.WriteString(textOf(c))
+	}
+	return b.String()
+}
+
 func attribute(n *xhtml.Node, key string) string {
 	for _, a := range n.Attr {
 		if a.Key == key {
@@ -81,8 +99,16 @@ func attribute(n *xhtml.Node, key string) string {
 	return ""
 }
 
-func writeText(s string) string {
+func escape(s string) string {
 	return strings.ReplaceAll(html.EscapeString(s), "\n", "<br>")
+}
+
+// writeText changes a text to the HTML of Teams. A mention has only its number
+// there. The request holds the persons.
+func writeText(s string, mentions []connector.Mention) string {
+	return core.WriteParts(s, connector.Parts(mentions), escape, func(i int, old string) string {
+		return `<at id="` + strconv.Itoa(i) + `">` + escape(strings.TrimPrefix(old, "@")) + "</at>"
+	})
 }
 
 // old holds the names of the first reactions of Teams.

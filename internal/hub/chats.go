@@ -35,6 +35,7 @@ func (h *Hub) ListNetworks(context.Context, *tuttiv1.ListNetworksRequest) (*tutt
 			Id: id, Label: core.Label(id), CanCreateGroup: caps.Groups, CanCall: caps.Calls, Work: info.Work,
 			CanSendFiles: caps.Files, CanReact: caps.Reactions, HasThreads: caps.Threads,
 			HasReceipts: caps.Receipts, HasTyping: caps.Typing, Accounts: accounts, CanFindNumbers: caps.Numbers,
+			CanMentionEveryone: caps.Groups && caps.Everyone,
 		})
 	}
 	return res, nil

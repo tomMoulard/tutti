@@ -43,6 +43,7 @@ type outgoing struct {
 	accountID string
 	// receivers are the people of an email. Empty means everyone.
 	receivers []*tuttiv1.Receiver
+	mentions  []*tuttiv1.Mention // Only for a team.
 }
 
 // draft is a message that is ready to go in the queue.
@@ -255,6 +256,9 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 		return draft{}, err
 	}
 	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, TeamID: &teamID, Body: o.body}}
+	if d.msg.Mentions, err = h.checkMentions(ctx, teamID, legs, o.body, o.mentions); err != nil {
+		return draft{}, err
+	}
 	e, err := h.prepare(ctx, &d, o, h.anyThreads(legs), func(q *tuttiv1.Message, _ string) error {
 		if q.TeamId != teamID {
 			return invalid("the answer must be in the same team as the question")
@@ -451,7 +455,7 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 		return nil, err
 	}
 	d, err := h.draftToTeam(ctx, r.TeamId, outgoing{
-		body: r.Body, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat, receivers: r.Receivers,
+		body: r.Body, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat, receivers: r.Receivers, mentions: r.Mentions,
 	})
 	if err != nil {
 		return nil, err
@@ -733,8 +737,11 @@ func (w *sendWorker) unfinished(ctx context.Context, attempt int, d db.GetDelive
 	return nil
 }
 
-// addToOutgoing adds the files and the question of a message.
+// addToOutgoing adds the mentions, the files, and the question of a message.
 func (h *Hub) addToOutgoing(ctx context.Context, out *connector.Outgoing, d db.GetDeliveryRow, caps connector.Capabilities) error {
+	if err := h.addMentions(ctx, out, d, caps); err != nil {
+		return err
+	}
 	s, err := h.options(ctx)
 	if err != nil {
 		return err
@@ -904,12 +911,12 @@ func (h *Hub) UpdateScheduled(ctx context.Context, r *tuttiv1.UpdateScheduledReq
 			if err := checkBody(r.Body); err != nil {
 				return err
 			}
-			m.Body = r.Body
+			m.Body, m.Mentions = r.Body, moveMentions(m.Body, r.Body, m.Mentions)
 			if err := h.rewriteDeliveries(ctx, q, m); err != nil {
 				return err
 			}
 		}
-		if err := q.UpdateScheduled(ctx, db.UpdateScheduledParams{ID: m.ID, Body: m.Body, SendAt: at}); err != nil {
+		if err := q.UpdateScheduled(ctx, db.UpdateScheduledParams{ID: m.ID, Body: m.Body, Mentions: m.Mentions, SendAt: at}); err != nil {
 			return err
 		}
 		if r.SendNow {

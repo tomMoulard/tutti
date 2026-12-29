@@ -70,6 +70,8 @@ type whatsApp struct {
 
 	mu     sync.Mutex
 	groups map[types.JID]connector.Conversation
+	// members holds the ID that a group uses for each address.
+	members map[types.JID]map[string]types.JID
 }
 
 var _ connector.Finder = (*whatsApp)(nil)
@@ -77,7 +79,7 @@ var _ connector.Finder = (*whatsApp)(nil)
 var _ connector.Connector = (*whatsApp)(nil)
 
 func newConnector(p phone, h *history) *whatsApp {
-	return &whatsApp{phone: p, history: h, groups: map[types.JID]connector.Conversation{}}
+	return &whatsApp{phone: p, history: h, groups: map[types.JID]connector.Conversation{}, members: map[types.JID]map[string]types.JID{}}
 }
 
 func (*whatsApp) Network() string { return "whatsapp" }
@@ -137,14 +139,16 @@ func (w *whatsApp) conversation(ctx context.Context, chat types.JID, name string
 	}
 	me, hidden := w.phone.own()
 	known = connector.Conversation{ID: chat.String(), Title: info.Name}
+	ids := map[string]types.JID{}
 	for _, p := range info.Participants {
 		jid := w.person(ctx, p.JID, p.PhoneNumber)
 		if jid != me && jid != hidden {
-			known.Members = append(known.Members, w.contact(ctx, jid, p.DisplayName))
+			member := w.contact(ctx, jid, p.DisplayName)
+			known.Members, ids[member.Address] = append(known.Members, member), p.JID.ToNonAD()
 		}
 	}
 	w.mu.Lock()
-	w.groups[chat] = known
+	w.groups[chat], w.members[chat] = known, ids
 	w.mu.Unlock()
 	return known, nil
 }
@@ -207,6 +211,9 @@ func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, erro
 	}
 	quote, err := w.quote(ctx, chat, m.ReplyTo)
 	if err != nil {
+		return "", err
+	}
+	if m.Body, quote, err = w.writeMentions(ctx, chat, m, quote); err != nil {
 		return "", err
 	}
 	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: &m.Body, ContextInfo: quote}}
@@ -498,8 +505,9 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool) []
 		case waE2E.ProtocolMessage_REVOKE:
 			return []connector.Event{connector.MessageDeleted{ConversationID: chat.String(), ExternalID: id, At: i.Timestamp}}
 		case waE2E.ProtocolMessage_MESSAGE_EDIT:
-			body, _, _ := content(p.GetEditedMessage())
-			return []connector.Event{connector.MessageEdited{ConversationID: chat.String(), ExternalID: id, Body: body, At: i.Timestamp}}
+			body, info, _ := content(p.GetEditedMessage())
+			body, mentions := w.readMentions(ctx, body, info)
+			return []connector.Event{connector.MessageEdited{ConversationID: chat.String(), ExternalID: id, Body: body, Mentions: mentions, At: i.Timestamp}}
 		}
 		return nil // Keys and settings of the devices.
 	}
@@ -507,6 +515,7 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool) []
 	if body == "" && file == nil {
 		return nil
 	}
+	body, mentions := w.readMentions(ctx, body, info)
 	conv, err := w.conversation(ctx, chat, i.PushName)
 	if err != nil {
 		conv = connector.Conversation{ID: chat.String(), Title: "WhatsApp group"}
@@ -520,7 +529,8 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool) []
 	// Without this entry, an answer to the message fails. The message itself is more important.
 	_ = w.history.add(ctx, entry{id: i.ID, chat: chat, sender: author, text: body, at: i.Timestamp}, seen)
 	out := connector.MessageReceived{
-		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Seen: seen,
+		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, Mentions: mentions, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Seen: seen,
+		Mentioned: i.IsGroup && from != nil && info.GetNonJIDMentions() > 0,
 	}
 	if file != nil {
 		out.Files = []connector.File{*file}
