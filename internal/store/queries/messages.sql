@@ -157,14 +157,36 @@ GROUP BY m.thread_id;
 -- threads of a team where the owner wrote. The query starts from the replies,
 -- which are few, and not from all the messages.
 SELECT t.id FROM (
-    SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
+    SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
     FROM message m WHERE m.owner_id = $1 AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
     GROUP BY m.thread_id
-) x
-JOIN message t ON t.id = x.thread_id
+) x JOIN message t ON t.id = x.thread_id
 WHERE t.owner_id = $1 AND (NOT @only_mine::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
-  AND (x.unread OR NOT @only_unread::boolean)
 ORDER BY x.last_at DESC LIMIT 50;
+
+-- name: ListUnreadThreads :many
+-- The threads of ListThreads, for the owner only, that have an unread answer.
+-- The query starts from the unread messages, because the activity counts
+-- these threads after each new message.
+SELECT t.id FROM (
+    SELECT DISTINCT u.thread_id FROM message u
+    WHERE u.owner_id = $1 AND u.unread AND u.thread_id IS NOT NULL AND u.scheduled_at IS NULL AND NOT u.removed
+) fresh JOIN message t ON t.id = fresh.thread_id
+JOIN LATERAL (
+    SELECT max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
+    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL AND NOT m.removed
+) x ON true
+WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+ORDER BY x.last_at DESC LIMIT 50;
+
+-- name: ListThreadEnds :many
+-- The last two answers of each thread, the newest first. An answer that the
+-- user removed is not one of them.
+SELECT x.thread_id::text AS thread_id, x.id FROM (
+    SELECT m.thread_id, m.id, m.sent_at, row_number() OVER (PARTITION BY m.thread_id ORDER BY m.sent_at DESC, m.id DESC) AS place
+    FROM message m WHERE m.owner_id = $1 AND m.thread_id = ANY (@ids::text[]) AND m.scheduled_at IS NULL AND NOT m.removed
+) x WHERE x.place <= 2
+ORDER BY x.thread_id, x.sent_at DESC, x.id DESC;
 
 -- name: SearchMessages :many
 SELECT m.id FROM message m
@@ -411,6 +433,16 @@ LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
 LEFT JOIN identity one ON one.id = m.only_identity_id
 WHERE m.owner_id = $1 AND m.id = $2;
+
+-- name: ListMessageTargets :many
+-- The chat of each message, with its name, and the thread of the message.
+SELECT m.id, m.team_id, m.thread_id, coalesce(i.person_id, '')::text AS person_id, coalesce(t.name, p.name, '')::text AS title
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+LEFT JOIN person p ON p.id = i.person_id
+LEFT JOIN team t ON t.id = m.team_id
+WHERE m.owner_id = $1 AND m.id = ANY (@ids::text[]);
 
 -- name: LockScheduled :one
 SELECT * FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE;

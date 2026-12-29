@@ -305,7 +305,7 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 	if s.ActivityDotByLine {
 		res.Dot = count.Unread
 	}
-	threads, err := h.listThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyUnread: true, OnlyMine: true})
+	threads, _, err := h.listThreads(ctx, true, true)
 	res.UnreadThreads = int32(len(threads)) //nolint:gosec // The query has a limit.
 	return res, err
 }

@@ -389,16 +389,13 @@ func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[strin
 	if err != nil {
 		return nil, "", err
 	}
-	count := 0
-	for i := range messages {
-		m, err := h.message(ctx, messages[i].Id)
-		if err != nil {
-			return nil, "", err
-		}
-		if count++; count > 3*llmMessages {
-			break
-		}
-		targets[m.personID+m.TeamId] = append(targets[m.personID+m.TeamId], m.Message)
+	places, err := h.targets(ctx, ids)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, m := range messages {
+		place := places[m.Id]
+		targets[place.PersonID+value(place.TeamID)] = append(targets[place.PersonID+value(place.TeamID)], m)
 	}
 	known := map[string]*tuttiv1.Chat{}
 	var b strings.Builder

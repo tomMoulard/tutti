@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -84,21 +85,46 @@ func (h *Hub) getThread(ctx context.Context, messageID string) (*tuttiv1.GetThre
 	return res, err
 }
 
-// ListThreads implements the API.
+// ListThreads implements the API. Each thread shows its first message and its
+// last two answers. The work does not grow with the number of the threads.
 func (h *Hub) ListThreads(ctx context.Context, r *tuttiv1.ListThreadsRequest) (*tuttiv1.ListThreadsResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListThreadsResponse, error) {
-		ids, err := h.listThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyUnread: r.OnlyUnread, OnlyMine: r.OnlyMine || r.OnlyUnread})
+		ids, targets, err := h.listThreads(ctx, r.OnlyUnread, r.OnlyMine || r.OnlyUnread)
 		if err != nil {
 			return nil, err
 		}
+		threads := make([]string, len(ids))
+		for i, id := range ids {
+			threads[i] = cmp.Or(value(targets[id].ThreadID), id)
+		}
+		ends, err := h.q.ListThreadEnds(ctx, db.ListThreadEndsParams{OwnerID: h.ownerID, Ids: list(threads)})
+		if err != nil {
+			return nil, err
+		}
+		shown, all := map[string][]string{}, slices.Clone(threads)
+		for _, e := range ends { // The newest first.
+			shown[e.ThreadID] = append([]string{e.ID}, shown[e.ThreadID]...)
+			all = append(all, e.ID)
+		}
+		messages, err := h.loadMessages(ctx, all)
+		if err != nil {
+			return nil, err
+		}
+		byID := make(map[string]*tuttiv1.Message, len(messages))
+		for _, m := range messages {
+			byID[m.Id] = m
+		}
 		res := &tuttiv1.ListThreadsResponse{}
-		for _, id := range ids {
-			t, err := h.getThread(ctx, id)
-			if err != nil {
-				return nil, err
+		for i, id := range ids {
+			target := targets[id]
+			t := &tuttiv1.GetThreadResponse{Chat: &tuttiv1.GetThreadResponse_PersonId{PersonId: target.PersonID}, Title: target.Title}
+			if target.TeamID != nil {
+				t.Chat = &tuttiv1.GetThreadResponse_TeamId{TeamId: *target.TeamID}
 			}
-			if n := len(t.Messages); n > 3 {
-				t.Messages = append(t.Messages[:1:1], t.Messages[n-2:]...)
+			for _, id := range append([]string{threads[i]}, shown[threads[i]]...) {
+				if m := byID[id]; m != nil {
+					t.Messages = append(t.Messages, m)
+				}
 			}
 			res.Threads = append(res.Threads, t)
 		}
@@ -106,27 +132,50 @@ func (h *Hub) ListThreads(ctx context.Context, r *tuttiv1.ListThreadsRequest) (*
 	})
 }
 
-// listThreads returns the threads that this request can see.
-func (h *Hub) listThreads(ctx context.Context, which db.ListThreadsParams) ([]string, error) {
+// targets returns the chat of each message, with one query for all of them.
+// The person is empty for a message of a team.
+func (h *Hub) targets(ctx context.Context, ids []string) (map[string]db.ListMessageTargetsRow, error) {
+	out := make(map[string]db.ListMessageTargetsRow, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := h.q.ListMessageTargets(ctx, db.ListMessageTargetsParams{OwnerID: h.ownerID, Ids: ids})
+	for _, r := range rows {
+		if r.TeamID != nil {
+			r.PersonID = ""
+		}
+		out[r.ID] = r
+	}
+	return out, err
+}
+
+// listThreads returns the threads that this request can see, the newest
+// first, and their chats.
+func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool) ([]string, map[string]db.ListMessageTargetsRow, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ids, err := h.q.ListThreads(ctx, which)
-	if err != nil || len(hidden) == 0 {
-		return ids, err
+	var ids []string
+	if onlyUnread {
+		ids, err = h.q.ListUnreadThreads(ctx, h.ownerID)
+	} else {
+		ids, err = h.q.ListThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyMine: onlyMine})
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	targets, err := h.targets(ctx, ids)
+	if err != nil {
+		return nil, nil, err
 	}
 	out := ids[:0]
 	for _, id := range ids {
-		m, err := h.message(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if !hidden[m.personID] && !hidden[m.TeamId] {
+		if t, ok := targets[id]; ok && !hidden[t.PersonID] && !hidden[value(t.TeamID)] {
 			out = append(out, id)
 		}
 	}
-	return out, nil
+	return out, targets, nil
 }
 
 // SearchMessages implements the API.

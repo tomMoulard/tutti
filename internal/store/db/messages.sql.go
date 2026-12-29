@@ -987,6 +987,56 @@ func (q *Queries) ListLatestMessages(ctx context.Context, ownerID string) ([]str
 	return items, nil
 }
 
+const listMessageTargets = `-- name: ListMessageTargets :many
+SELECT m.id, m.team_id, m.thread_id, coalesce(i.person_id, '')::text AS person_id, coalesce(t.name, p.name, '')::text AS title
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+LEFT JOIN person p ON p.id = i.person_id
+LEFT JOIN team t ON t.id = m.team_id
+WHERE m.owner_id = $1 AND m.id = ANY ($2::text[])
+`
+
+type ListMessageTargetsParams struct {
+	OwnerID string
+	Ids     []string
+}
+
+type ListMessageTargetsRow struct {
+	ID       string
+	TeamID   *string
+	ThreadID *string
+	PersonID string
+	Title    string
+}
+
+// The chat of each message, with its name, and the thread of the message.
+func (q *Queries) ListMessageTargets(ctx context.Context, arg ListMessageTargetsParams) ([]ListMessageTargetsRow, error) {
+	rows, err := q.db.Query(ctx, listMessageTargets, arg.OwnerID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMessageTargetsRow{}
+	for rows.Next() {
+		var i ListMessageTargetsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.ThreadID,
+			&i.PersonID,
+			&i.Title,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonChats = `-- name: ListPersonChats :many
 SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, p.created_at)::timestamptz AS last_at,
@@ -1478,6 +1528,46 @@ func (q *Queries) ListTeamMessages(ctx context.Context, arg ListTeamMessagesPara
 	return items, nil
 }
 
+const listThreadEnds = `-- name: ListThreadEnds :many
+SELECT x.thread_id::text AS thread_id, x.id FROM (
+    SELECT m.thread_id, m.id, m.sent_at, row_number() OVER (PARTITION BY m.thread_id ORDER BY m.sent_at DESC, m.id DESC) AS place
+    FROM message m WHERE m.owner_id = $1 AND m.thread_id = ANY ($2::text[]) AND m.scheduled_at IS NULL AND NOT m.removed
+) x WHERE x.place <= 2
+ORDER BY x.thread_id, x.sent_at DESC, x.id DESC
+`
+
+type ListThreadEndsParams struct {
+	OwnerID string
+	Ids     []string
+}
+
+type ListThreadEndsRow struct {
+	ThreadID string
+	ID       string
+}
+
+// The last two answers of each thread, the newest first. An answer that the
+// user removed is not one of them.
+func (q *Queries) ListThreadEnds(ctx context.Context, arg ListThreadEndsParams) ([]ListThreadEndsRow, error) {
+	rows, err := q.db.Query(ctx, listThreadEnds, arg.OwnerID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListThreadEndsRow{}
+	for rows.Next() {
+		var i ListThreadEndsRow
+		if err := rows.Scan(&i.ThreadID, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listThreadMessages = `-- name: ListThreadMessages :many
 SELECT m.id FROM message m
 WHERE m.owner_id = $1 AND (m.id = $2::text OR m.thread_id = $2::text) AND m.scheduled_at IS NULL
@@ -1568,27 +1658,24 @@ func (q *Queries) ListThreadSummaries(ctx context.Context, arg ListThreadSummari
 
 const listThreads = `-- name: ListThreads :many
 SELECT t.id FROM (
-    SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
+    SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
     FROM message m WHERE m.owner_id = $1 AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
     GROUP BY m.thread_id
-) x
-JOIN message t ON t.id = x.thread_id
+) x JOIN message t ON t.id = x.thread_id
 WHERE t.owner_id = $1 AND (NOT $2::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
-  AND (x.unread OR NOT $3::boolean)
 ORDER BY x.last_at DESC LIMIT 50
 `
 
 type ListThreadsParams struct {
-	OwnerID    string
-	OnlyMine   bool
-	OnlyUnread bool
+	OwnerID  string
+	OnlyMine bool
 }
 
 // The owner takes part in the threads of a direct conversation, and in the
 // threads of a team where the owner wrote. The query starts from the replies,
 // which are few, and not from all the messages.
 func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listThreads, arg.OwnerID, arg.OnlyMine, arg.OnlyUnread)
+	rows, err := q.db.Query(ctx, listThreads, arg.OwnerID, arg.OnlyMine)
 	if err != nil {
 		return nil, err
 	}
@@ -1634,6 +1721,42 @@ func (q *Queries) ListUnreadCounts(ctx context.Context, ownerID string) ([]ListU
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreadThreads = `-- name: ListUnreadThreads :many
+SELECT t.id FROM (
+    SELECT DISTINCT u.thread_id FROM message u
+    WHERE u.owner_id = $1 AND u.unread AND u.thread_id IS NOT NULL AND u.scheduled_at IS NULL AND NOT u.removed
+) fresh JOIN message t ON t.id = fresh.thread_id
+JOIN LATERAL (
+    SELECT max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
+    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL AND NOT m.removed
+) x ON true
+WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+ORDER BY x.last_at DESC LIMIT 50
+`
+
+// The threads of ListThreads, for the owner only, that have an unread answer.
+// The query starts from the unread messages, because the activity counts
+// these threads after each new message.
+func (q *Queries) ListUnreadThreads(ctx context.Context, ownerID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUnreadThreads, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
