@@ -389,3 +389,38 @@ test("a thread tells that a reply did not leave", async ({ page, hub }) => {
   await button(page, "Close the thread").click();
   await expect(messages(page)).toContainText("Last reply at");
 });
+
+test("a picture in a chat keeps the shape of the original, and stays small", async ({ page, hub }) => {
+  const picture = (name: string, data: string) => ({ name, mediaType: "image/png", data });
+  const files = [
+    picture(
+      "tall.png",
+      "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR42mNwaDgARAwoFABblQkBBj8AJwAAAABJRU5ErkJggg==",
+    ),
+    picture(
+      "wide.png",
+      "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAEElEQVR42mNwaDgARwzIHACYGgwBI6fxiAAAAABJRU5ErkJggg==",
+    ),
+    picture(
+      "long.png",
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAoCAIAAACw1AcgAAAAD0lEQVR42mNwaDjAMIgxAK2uPAGm8ofBAAAAAElFTkSuQmCC",
+    ),
+  ];
+  for (const file of files)
+    await hub.call("Receive", {
+      network: "whatsapp",
+      fromAddress: "+33677777777",
+      fromName: "Vic",
+      body: file.name,
+      files: [file],
+    });
+  await open(page, "Vic");
+  const size = async (name: string) => {
+    const box = await button(page, `Open ${name}`).boundingBox();
+    return `${Math.round(box?.width ?? 0)} x ${Math.round(box?.height ?? 0)}`;
+  };
+  // 2 by 3, 4 by 2, and 1 by 40: the last one shows only its middle part.
+  await expect.poll(() => size("tall.png")).toBe("200 x 300");
+  await expect.poll(() => size("wide.png")).toBe("260 x 130");
+  await expect.poll(() => size("long.png")).toBe("150 x 300");
+});

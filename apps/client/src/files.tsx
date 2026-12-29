@@ -177,18 +177,48 @@ export function Attachments(props: {
   );
 }
 
+// The shape of each picture that this page loaded, width by height. A chat
+// that opens again then has the right size at once.
+const shapes = new Map<string, number>();
+
+/** The size of a picture in a chat: its own shape, but never large. */
+export function photoBox(shape: number | undefined, small: boolean) {
+  const [maxWidth, maxHeight] = small ? [150, 160] : [260, 300];
+  if (!shape) return { width: maxWidth, height: small ? 120 : 180 };
+  // A very long or very wide picture shows its middle part.
+  const ratio = Math.min(Math.max(shape, 0.5), 2.5);
+  const width = Math.min(maxWidth, maxHeight * ratio);
+  return { width: Math.round(width), height: Math.round(width / ratio) };
+}
+
 function Photo(props: { file: Attachment; small: boolean; onPress: () => void }) {
   const t = useTheme();
-  const { url, error } = useFileUrl(props.file.id);
-  const width = props.small ? 150 : 260;
+  const { id } = props.file;
+  const { url, error } = useFileUrl(id);
+  const [shape, setShape] = useState(shapes.get(id));
+  useEffect(() => {
+    if (!url || shapes.has(id)) return;
+    let open = true;
+    Image.getSize(
+      url,
+      (width, height) => {
+        if (!width || !height) return;
+        shapes.set(id, width / height);
+        if (open) setShape(width / height);
+      },
+      () => undefined,
+    );
+    return () => {
+      open = false;
+    };
+  }, [url, id]);
   return (
     <Pressable
       role="button"
       aria-label={`Open ${props.file.name}`}
       onPress={props.onPress}
       style={{
-        width,
-        height: props.small ? 120 : 180,
+        ...photoBox(shape, props.small),
         backgroundColor: t.tile,
         alignItems: "center",
         justifyContent: "center",
