@@ -3,7 +3,8 @@ import { View } from "react-native";
 import { leave, useAction, users } from "./api";
 import type { ListDevicesResponse, ListUsersResponse, User } from "./gen/tutti/v1/users_pb";
 import * as I from "./icons";
-import { isLong, passwordRule, useUser } from "./Login";
+import { useUser } from "./Login";
+import { isStrong, PasswordRule } from "./password";
 import { onDay } from "./time";
 import {
   Avatar,
@@ -155,14 +156,12 @@ function PasswordForm(props: { onClose: (saved: boolean) => void }) {
         onChangeText={setAgain}
       />
       <ErrorText text={different ? "The two are not the same." : error} />
-      <T size={14} muted>
-        {passwordRule} Your other devices must log in again.
-      </T>
+      <PasswordRule password={next} then="Your other devices must log in again." />
       <Row>
         <Button
           kind="solid"
           label="Save"
-          disabled={busy || !current || !isLong(next) || next !== again}
+          disabled={busy || !current || !isStrong(next) || next !== again}
           onPress={() =>
             void run(() => users.changePassword({ current, new: next })).then(
               (ok) => ok && props.onClose(true),
@@ -291,7 +290,6 @@ function UserSheet(props: { user?: User; onClose: () => void }) {
       {!user && <Field label="Name" autoFocus autoComplete="off" value={name} onChangeText={setName} />}
       <Field
         label="Password"
-        placeholder={passwordRule.slice(0, -1)}
         autoFocus={Boolean(user)}
         autoCapitalize="none"
         autoCorrect={false}
@@ -299,12 +297,13 @@ function UserSheet(props: { user?: User; onClose: () => void }) {
         value={password}
         onChangeText={setPassword}
       />
+      <PasswordRule password={password} />
       <ErrorText text={error} />
       <Button
         wide
         kind="solid"
         label={user ? "Save" : "Add"}
-        disabled={busy || !isLong(password) || (!user && !name.trim())}
+        disabled={busy || !isStrong(password) || (!user && !name.trim())}
         onPress={save}
       />
     </Sheet>

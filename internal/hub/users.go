@@ -30,7 +30,6 @@ import (
 )
 
 const (
-	minPassword = 8
 	maxUserName = 64
 	// A browser keeps a cookie for 400 days at most.
 	sessionTime = 365 * 24 * time.Hour
@@ -284,8 +283,8 @@ func rightPassword(o db.Owner, password string) bool {
 var newPasswords sync.Mutex
 
 func newPassword(password string) (salt, hash []byte, err error) {
-	if len([]rune(password)) < minPassword {
-		return nil, nil, invalid("the password needs %d characters or more", minPassword)
+	if problem := core.PasswordProblem(password); problem != "" {
+		return nil, nil, invalid("%s", problem)
 	}
 	salt = make([]byte, 16)
 	_, _ = rand.Read(salt) // Never returns an error.

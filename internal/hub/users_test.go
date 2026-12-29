@@ -20,7 +20,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/secret"
 )
 
-const password = "a long password"
+const password = "Long-password-1"
 
 // browser returns a device with its own cookies.
 func browser(t *testing.T, e *Env) (*http.Client, tuttiv1connect.UserServiceClient) {
@@ -309,11 +309,11 @@ func TestLogIn(t *testing.T) {
 	if !stream.Receive() {
 		t.Fatal(stream.Err())
 	}
-	_, err = second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: "wrong password", New: "a new password"})
+	_, err = second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: "wrong password", New: "New-password-2"})
 	wantCode(t, err, connect.CodePermissionDenied)
 	_, err = second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: password, New: "short"})
 	wantCode(t, err, connect.CodeInvalidArgument)
-	Must(second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: password, New: "a new password"}))(t)
+	Must(second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: password, New: "New-password-2"}))(t)
 	for stream.Receive() { //nolint:revive // The events before the end.
 	}
 	if Must(users.GetSession(ctx, &v1.GetSessionRequest{}))(t).User != nil {
@@ -323,7 +323,7 @@ func TestLogIn(t *testing.T) {
 		t.Error("the device that changed the password is logged out")
 	}
 
-	Must(first.ResetPassword(ctx, &v1.ResetPasswordRequest{UserId: id, Password: "reset password"}))(t)
+	Must(first.ResetPassword(ctx, &v1.ResetPasswordRequest{UserId: id, Password: "Reset-password-3"}))(t)
 	if Must(second.GetSession(ctx, &v1.GetSessionRequest{}))(t).User != nil {
 		t.Error("the user is logged in after a reset")
 	}
@@ -332,7 +332,7 @@ func TestLogIn(t *testing.T) {
 	_, err = first.ResetPassword(ctx, &v1.ResetPasswordRequest{UserId: "nobody", Password: password})
 	wantCode(t, err, connect.CodeNotFound)
 
-	token := Must(second.LogIn(ctx, &v1.LogInRequest{Name: "Ana", Password: "reset password", WantToken: true}))(t).Token
+	token := Must(second.LogIn(ctx, &v1.LogInRequest{Name: "Ana", Password: "Reset-password-3", WantToken: true}))(t).Token
 	if token == "" {
 		t.Error("a program gets no token")
 	}
@@ -555,4 +555,67 @@ func TestEachQueryHasAnOwner(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestNewPasswordFollowsTheRule(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	_, visitor := browser(t, e)
+	// 12 characters or more, a small letter, a capital letter, a digit, and one other character.
+	weak := map[string]string{
+		"Short-1":         "the password needs 12 characters or more",
+		"LONG-PASSWORD-1": "the password needs one small letter",
+		"long-password-1": "the password needs one capital letter",
+		"Long-password-x": "the password needs one digit",
+		"Longpassword12":  "the password needs one other character, for example &",
+		"a long password": "the password needs one capital letter, one digit",
+	}
+	refused := func(what, want string, err error) {
+		t.Helper()
+		wantCode(t, err, connect.CodeInvalidArgument)
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", what, err, want)
+		}
+	}
+	for p, want := range weak {
+		_, err := visitor.SetUp(ctx, &v1.SetUpRequest{Name: "Tom", Password: p})
+		refused("SetUp "+p, want, err)
+	}
+	first, second, id := setUp(t, e)
+	for p, want := range weak {
+		_, err := visitor.SignUp(ctx, &v1.SignUpRequest{Name: "Eve", Password: p})
+		refused("SignUp "+p, want, err)
+		_, err = first.AddUser(ctx, &v1.AddUserRequest{Name: "Bob", Password: p})
+		refused("AddUser "+p, want, err)
+		_, err = first.ResetPassword(ctx, &v1.ResetPasswordRequest{UserId: id, Password: p})
+		refused("ResetPassword "+p, want, err)
+		_, err = second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: password, New: p})
+		refused("ChangePassword "+p, want, err)
+	}
+	// No refused password made an account or changed one.
+	if users := Must(first.ListUsers(ctx, &v1.ListUsersRequest{}))(t).Users; len(users) != 2 {
+		t.Errorf("users = %v", users)
+	}
+	Must(visitor.LogIn(ctx, &v1.LogInRequest{Name: "Ana", Password: password}))(t)
+}
+
+func TestPasswordFromBeforeTheRuleLogsIn(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	_, second, id := setUp(t, e)
+	const old = "password"
+	salt := []byte("0123456789abcdef")
+	if _, err := e.Pool.Exec(ctx, "UPDATE owner SET password_salt = $2, password_hash = $3 WHERE id = $1", id, salt, hub.HashPassword(old, salt)); err != nil {
+		t.Fatal(err)
+	}
+	_, device := browser(t, e)
+	if got := Must(device.LogIn(ctx, &v1.LogInRequest{Name: "Ana", Password: old}))(t); got.User.Id != id {
+		t.Errorf("log in = %v", got)
+	}
+	// The old password is also the proof for a change, and the new one follows the rule.
+	_, err := second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: old, New: old + "2"})
+	wantCode(t, err, connect.CodeInvalidArgument)
+	Must(second.ChangePassword(ctx, &v1.ChangePasswordRequest{Current: old, New: "New-password-2"}))(t)
+	_, other := browser(t, e)
+	Must(other.LogIn(ctx, &v1.LogInRequest{Name: "Ana", Password: "New-password-2"}))(t)
 }

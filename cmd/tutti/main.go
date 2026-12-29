@@ -32,8 +32,8 @@ A list of texts accepts commas: networks=sms,whatsapp
 TUTTI_URL is the address of the hub (default http://127.0.0.1:7800).
 TUTTI_TOKEN is your session. The first two commands create the first account
 and print a token:
-  tutti SetUp name=Tom password="a long password"
-  tutti LogIn name=Tom password="a long password" wantToken=true
+  tutti SetUp name=Tom password="Long-password-1"
+  tutti LogIn name=Tom password="Long-password-1" wantToken=true
 TUTTI_UNLOCK is the token of Unlock, to see the hidden chats.
 `
 

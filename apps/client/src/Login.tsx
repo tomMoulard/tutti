@@ -10,6 +10,7 @@ import { useFont } from "./fonts";
 import { Font, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import type { GetSessionResponse } from "./gen/tutti/v1/users_pb";
 import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
+import { isStrong, PasswordRule } from "./password";
 import { shell } from "./shell";
 import { installWebStyles, makeTheme, ThemeContext } from "./theme";
 import { Button, ErrorText, Field, T } from "./ui";
@@ -113,10 +114,6 @@ export function Welcome(props: { title: string; text: string }) {
   );
 }
 
-/** The rule for a new password. */
-export const passwordRule = "8 characters or more.";
-export const isLong = (password: string) => password.length >= 8;
-
 function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
   const [{ needsSetUp: first, signUpClosed }, setSession] = useState(props.session);
   // Without an account, nobody can log in yet.
@@ -126,7 +123,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
   const [again, setAgain] = useState("");
   const { run, error, busy } = useAction();
   const different = isNew && again !== "" && password !== again;
-  const ready = !busy && name.trim() && password && (!isNew || (isLong(password) && password === again));
+  const ready = !busy && name.trim() && password && (!isNew || (isStrong(password) && password === again));
   const enter = () => {
     if (!ready) return;
     void run(async () => {
@@ -196,9 +193,10 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
         )}
         <ErrorText text={different ? "The two passwords are not the same." : error} />
         {isNew && (
-          <T size={14} muted>
-            {passwordRule} Your Tutti server stores your messages, so write the password down.
-          </T>
+          <PasswordRule
+            password={password}
+            then="Your Tutti server stores your messages, so write the password down."
+          />
         )}
         <Button
           wide

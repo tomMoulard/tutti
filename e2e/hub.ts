@@ -27,7 +27,7 @@ export type Hub = {
 };
 
 /** The first user of each hub. */
-export const user = { name: "Tom", password: "a long password" };
+export const user = { name: "Tom", password: "Long-password-1" };
 
 function sql(statement: string, database = "tutti") {
   const to = ["-U", "tutti", "-d", database, "-v", "ON_ERROR_STOP=1", "-qc", statement];

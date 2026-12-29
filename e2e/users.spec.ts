@@ -11,6 +11,7 @@ async function setUp(page: Page) {
   await field(page, "Name").fill(user.name);
   await field(page, "Password").fill(user.password);
   await field(page, "Password again").fill(user.password);
+  await expect(page.getByText(/^Missing:/)).toHaveCount(0);
   await button(page, "Create account").click();
   await expect(chat(page, "Bob Chen")).toBeVisible();
 }
@@ -19,6 +20,26 @@ test("the first user gets the chats, and logs in again after a log out", async (
   await expect(page.getByText("Create your account")).toBeVisible();
   await expect(button(page, "Log in")).toHaveCount(0); // Nobody can log in yet.
   await field(page, "Name").fill(user.name);
+  // The page tells the rule, and which part is missing while the user types.
+  await expect(
+    page.getByText(
+      "12 characters or more, with a small letter, a capital letter, a digit, and one other character. Your Tutti server stores your messages, so write the password down.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/^Missing:/)).toHaveCount(0);
+  for (const [typed, missing] of [
+    ["a", "12 characters or more, one capital letter, one digit, one other character, for example &"],
+    ["a long password", "one capital letter, one digit"],
+    ["A LONG PASSWORD 1", "one small letter"],
+    ["Longpassword12", "one other character, for example &"],
+    ["aA1&", "12 characters or more"],
+  ]) {
+    await field(page, "Password").fill(typed);
+    await field(page, "Password again").fill(typed);
+    await expect(page.getByText(`Missing: ${missing}.`, { exact: true })).toBeVisible();
+    await expect(button(page, "Create account")).toBeDisabled();
+  }
+  await page.screenshot({ path: info.outputPath("rule.png") });
   await field(page, "Password").fill(user.password);
   await field(page, "Password again").fill("something else");
   await page.screenshot({ path: info.outputPath("set-up.png") });
@@ -67,7 +88,11 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
   await openSettings(page, "Your account");
   await button(page, "Add a person").click();
   await field(page, "Name").fill("Tom");
-  await field(page, "Password").fill("password of Ana");
+  await field(page, "Password").fill("password of ana");
+  await expect(dialog(page).getByText("Missing: one capital letter, one digit.")).toBeVisible();
+  await expect(button(page, "Add")).toBeDisabled();
+  await field(page, "Password").fill("Password-of-Ana-1");
+  await expect(dialog(page).getByText(/^Missing:/)).toHaveCount(0);
   await button(page, "Add").click();
   await expect(page.getByText("a different user has this name")).toBeVisible();
   await field(page, "Name").fill("Ana");
@@ -79,7 +104,7 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
   const save = record(ana);
   await ana.goto(hub.url);
   await field(ana, "Name").fill("Ana");
-  await field(ana, "Password").fill("password of Ana");
+  await field(ana, "Password").fill("Password-of-Ana-1");
   await button(ana, "Log in").click();
   // Ana has her own example people, and does not see what Tom does.
   await chat(ana, "Bob Chen").click();
@@ -102,19 +127,27 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
   await button(ana, "Change the password").click();
   await field(ana, "Password now").fill("wrong password");
   await field(ana, "New password").fill("another password");
+  await field(ana, "New password again").fill("another password");
+  await expect(ana.getByText("Missing: one capital letter, one digit.")).toBeVisible();
+  await expect(button(ana, "Save")).toBeDisabled();
+  await field(ana, "New password").fill("Another-password-2");
+  await expect(ana.getByText(/^Missing:/)).toHaveCount(0);
   await field(ana, "New password again").fill("another");
   await expect(ana.getByText("The two are not the same.")).toBeVisible();
-  await field(ana, "New password again").fill("another password");
+  await field(ana, "New password again").fill("Another-password-2");
   await button(ana, "Save").click();
   await expect(ana.getByText("the current password is wrong")).toBeVisible();
-  await field(ana, "Password now").fill("password of Ana");
+  await field(ana, "Password now").fill("Password-of-Ana-1");
   await button(ana, "Save").click();
   await expect(ana.getByText("Changed today")).toBeVisible();
 
   // A reset logs out Ana at once, without a touch.
   await openSettings(page, "Your account");
   await button(page, "New password for Ana").click();
-  await field(page, "Password").fill("reset password");
+  await field(page, "Password").fill("reset");
+  await expect(dialog(page).getByText(/^Missing: 12 characters or more, one capital letter/)).toBeVisible();
+  await expect(button(page, "Save")).toBeDisabled();
+  await field(page, "Password").fill("Reset-password-3");
   await save();
   await button(page, "Save").click();
   await expect(ana.getByRole("heading", { name: "Log in" })).toBeVisible();
@@ -132,8 +165,8 @@ test("a visitor creates an account, and finds the same data on a second device",
   await button(page, "Create an account").click();
   await page.screenshot({ path: info.outputPath("sign-up.png") });
   await field(page, "Name").fill("Eve");
-  await field(page, "Password").fill("password of Eve");
-  await field(page, "Password again").fill("password of Eve");
+  await field(page, "Password").fill("Password-of-Eve-1");
+  await field(page, "Password again").fill("Password-of-Eve-1");
   await button(page, "Create account").click();
   await chat(page, "Bob Chen").click();
 
@@ -144,7 +177,7 @@ test("a visitor creates an account, and finds the same data on a second device",
   await button(phone, "Create an account").click();
   await button(phone, "Log in").click();
   await field(phone, "Name").fill("Eve");
-  await field(phone, "Password").fill("password of Eve");
+  await field(phone, "Password").fill("Password-of-Eve-1");
   await button(phone, "Log in").click();
   await chat(phone, "Bob Chen").click();
   await expect(phone.getByRole("log", { name: "Messages" })).toContainText("in the train");
@@ -195,7 +228,7 @@ test("the first user closes the sign-up, and removes a person", async ({ page, h
   for (const name of ["Claire", "Guest"]) {
     await button(page, "Add a person").click();
     await field(page, "Name").fill(name);
-    await field(page, "Password").fill("a password for them");
+    await field(page, "Password").fill("A-password-for-them-1");
     await button(page, "Add").click();
     await expect(page.getByText(name, { exact: true })).toBeVisible();
   }
@@ -212,7 +245,7 @@ test("the first user closes the sign-up, and removes a person", async ({ page, h
   await expect(claire.getByText("Ask the person who manages it for an account.")).toBeVisible();
   await expect(button(claire, "Create an account")).toHaveCount(0);
   await field(claire, "Name").fill("Claire");
-  await field(claire, "Password").fill("a password for them");
+  await field(claire, "Password").fill("A-password-for-them-1");
   await button(claire, "Log in").click();
   await expect(chat(claire, "Bob Chen")).toBeVisible();
   await save();

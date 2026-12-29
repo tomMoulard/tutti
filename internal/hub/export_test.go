@@ -122,3 +122,7 @@ const EventPause = eventPause
 
 // KeepClean removes what no user needs, again and again until ctx ends.
 func (s *Server) KeepClean(ctx context.Context, every time.Duration) { s.keepClean(ctx, every) }
+
+// HashPassword makes the hash of a password without the rule for a new one, as
+// an account from before the rule has it.
+func HashPassword(password string, salt []byte) []byte { return hashPassphrase(password, salt) }

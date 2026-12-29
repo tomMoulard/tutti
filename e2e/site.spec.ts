@@ -12,8 +12,8 @@ test("the page uses an API with its own address", async ({ page, hub }) => {
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
 
   await page.getByLabel("Name", { exact: true }).fill("Tom");
-  await page.getByLabel("Password", { exact: true }).fill("a long password");
-  await page.getByLabel("Password again").fill("a long password");
+  await page.getByLabel("Password", { exact: true }).fill("Long-password-1");
+  await page.getByLabel("Password again").fill("Long-password-1");
   await button(page, "Create account").click();
   await page
     .getByRole("button", { name: /^Climbing gear, / })
@@ -33,7 +33,7 @@ test("the page uses an API with its own address", async ({ page, hub }) => {
   });
 
   // The open stream brings a new message without a reload.
-  await hub.call("LogIn", { name: "Tom", password: "a long password" });
+  await hub.call("LogIn", { name: "Tom", password: "Long-password-1" });
   await hub.call("Receive", {
     network: "sms",
     fromAddress: "+33600000099",

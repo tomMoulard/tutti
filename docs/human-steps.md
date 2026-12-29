@@ -27,7 +27,7 @@ An agent cannot do these steps. The simulated networks need no step.
 
 To start, open Tutti and create the first account. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
 
-If you forget the password of the first account, run `TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti ./bin/hub -forget-first-password` on the computer of the hub. Then open Tutti at once and create the account again, because the next visitor gets its data. The first user gives a new password to each other user in the settings.
+If you forget the password of the first account, run `TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti ./bin/hub -forget-first-password` on the computer of the hub. Then open Tutti at once and create the account again, because the next visitor gets its data. The first user gives a new password to each other user in the settings. Each new password needs 12 characters or more, with one small letter, one capital letter, one digit, and one other character at least. A password from before this rule continues to work.
 
 To use the AI functions with a real model, create an API key at the provider. Then add the model in Settings, Assistant.
 

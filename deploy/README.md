@@ -23,7 +23,7 @@ This folder is its own Compose project, so `docker compose` in this folder never
 
 1. Read the temporary password: `grep GATE_PASSWORD .env`
 2. Open `https://app.tutti.SITE`. The name is `tutti`.
-3. Create your account. It is the administrator.
+3. Create your account. It is the administrator. Its password needs 12 characters or more, with one small letter, one capital letter, one digit, and one other character at least, for example `Long-password-1`. Do not use this example.
 4. Remove the temporary password: `./gate.sh open`
 
 `./gate.sh close` sets the temporary password again.
