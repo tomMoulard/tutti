@@ -773,3 +773,44 @@ func TestNoAnswer(t *testing.T) {
 		stop()
 	}
 }
+
+// The hub waits longer after each failure, and starts at one second again
+// after Connected. A second run knows the user without a request. So Connected
+// comes only after an answer of Graph, or a busy Microsoft gets a new request
+// each second.
+func TestConnectedAfterGraphAnswers(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := s.connect(t, nil)
+	run := func() (connected int, err error) {
+		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		defer stop()
+		err = c.Run(ctx, func(_ context.Context, e connector.Event) error {
+			if _, ok := e.(connector.Connected); ok {
+				connected++
+				stop()
+			}
+			return nil
+		})
+		return connected, err
+	}
+	if n, err := run(); n != 1 {
+		t.Fatalf("the first run: %d times connected, %v", n, err)
+	}
+	// The token is old, and Microsoft is busy.
+	c.graph.mu.Lock()
+	c.graph.ends = time.Time{}
+	c.graph.mu.Unlock()
+	s.mu.Lock()
+	s.deny = "temporarily_unavailable"
+	s.mu.Unlock()
+	if n, err := run(); n != 0 || err == nil || errors.Is(err, connector.ErrLogin) || errors.Is(err, context.Canceled) {
+		t.Errorf("a run with a busy Microsoft: %d times connected, %v, want no connection and a plain error", n, err)
+	}
+	s.mu.Lock()
+	s.deny = ""
+	s.mu.Unlock()
+	if n, err := run(); n != 1 {
+		t.Errorf("the run after: %d times connected, %v", n, err)
+	}
+}

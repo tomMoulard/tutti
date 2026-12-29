@@ -412,9 +412,6 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	if _, err := c.self(ctx); err != nil {
 		return err
 	}
-	if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
-		return err
-	}
 	c.mu.Lock()
 	for _, ch := range c.chats { // The user can want an older message now.
 		if start := time.Now().Add(-c.Age()); c.Limit(0, 1) > 0 && start.Before(ch.since) {
@@ -427,6 +424,16 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 		query := url.Values{"$expand": {"lastMessagePreview"}, "$orderby": {"lastMessagePreview/createdDateTime desc"}, "$top": {"50"}}
 		if err := c.graph.read(ctx, "/me/chats?"+query.Encode(), &list); err != nil {
 			return err
+		}
+		// Connected comes only after an answer of Graph in this run. The hub
+		// waits longer after each failure, and starts at one second again
+		// after Connected. A later run knows the user without a request, so
+		// Connected before this answer kept the wait at one second while the
+		// token or Graph failed.
+		if turn == 0 {
+			if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
+				return err
+			}
 		}
 		for i, info := range list.Value[:min(len(list.Value), c.Limit(maxHistory, longChats))] {
 			if info.Last == nil || c.Before(info.Last.At) {
