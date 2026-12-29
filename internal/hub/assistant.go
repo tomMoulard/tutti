@@ -242,9 +242,12 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 		if err != nil {
 			return err
 		}
-		at := now
-		if plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER {
+		at := now.Add(answerDelay) // The last message of a row starts the run.
+		switch {
+		case plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER:
 			at = msg.SentAt.Add(plan.NoAnswerAfter.AsDuration())
+		case h.simulated || !readsTheChat(plan): // A test does not wait.
+			at = now
 		}
 		err = h.insert(ctx, tx, triggerArgs{WorkflowID: w.ID, MessageID: msg.ID}, onceAt(at))
 		if err != nil {

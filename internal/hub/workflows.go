@@ -472,7 +472,7 @@ func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) e
 	if err != nil {
 		return err
 	}
-	if plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER {
+	if plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER || readsTheChat(plan) {
 		// An answer, or a newer message, has its own job.
 		if newer, err := h.q.HasNewerMessage(ctx, m.Id); err != nil || newer {
 			return err
@@ -483,6 +483,13 @@ func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) e
 	}
 	h.workflowChanged()
 	return nil
+}
+
+// readsTheChat tells that each run for a message reads the same last messages.
+// Then one run is sufficient for the messages that a person writes in a row,
+// and a second run gives the same answer a second time.
+func readsTheChat(plan *tuttiv1.WorkflowPlan) bool {
+	return plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_MESSAGE && plan.About == "" && !plan.OnlyNewMessage
 }
 
 // RunWorkflow implements the API.
