@@ -156,11 +156,14 @@ func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool) ([]str
 	if err != nil {
 		return nil, nil, err
 	}
+	// The queries remove the hidden chats, so their limit counts only the
+	// threads that the user sees.
+	closed := list(slices.Collect(maps.Keys(hidden)))
 	var ids []string
 	if onlyUnread {
-		ids, err = h.q.ListUnreadThreads(ctx, h.ownerID)
+		ids, err = h.q.ListUnreadThreads(ctx, db.ListUnreadThreadsParams{OwnerID: h.ownerID, Hidden: closed})
 	} else {
-		ids, err = h.q.ListThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyMine: onlyMine})
+		ids, err = h.q.ListThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyMine: onlyMine, Hidden: closed})
 	}
 	if err != nil {
 		return nil, nil, err
@@ -206,10 +209,19 @@ func (h *Hub) searchMessages(ctx context.Context, query string) (*tuttiv1.Search
 	if err != nil {
 		return nil, err
 	}
-	ids, err := h.q.SearchMessages(ctx, db.SearchMessagesParams{
+	params := db.SearchMessagesParams{
 		OwnerID: h.ownerID, Patterns: s.Patterns(), Networks: list(s.Networks), FromMe: s.FromMe,
 		FromName: s.FromPattern(), HasFile: s.HasFile, Hidden: list(slices.Collect(maps.Keys(hidden))),
-	})
+	}
+	var ids []string
+	if word := s.IndexPattern(); word != "" {
+		ids, err = h.q.SearchMessagesByWord(ctx, db.SearchMessagesByWordParams{
+			OwnerID: h.ownerID, Word: word, Patterns: params.Patterns, Networks: params.Networks, FromMe: params.FromMe,
+			FromName: params.FromName, HasFile: params.HasFile, Hidden: params.Hidden,
+		})
+	} else {
+		ids, err = h.q.SearchMessages(ctx, params)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -217,20 +229,24 @@ func (h *Hub) searchMessages(ctx context.Context, query string) (*tuttiv1.Search
 	return res, err
 }
 
-// locate returns messages of different chats, with the name of each chat.
+// locate returns messages of different chats, with the name of each chat. One
+// query gives the chats and one load gives all the messages: each message
+// alone needs about 9 queries.
 func (h *Hub) locate(ctx context.Context, ids []string) ([]*tuttiv1.FoundMessage, error) {
+	chats, err := h.targets(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	messages, err := h.loadMessages(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	var out []*tuttiv1.FoundMessage
-	for _, id := range ids {
-		m, err := h.message(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		f := &tuttiv1.FoundMessage{Message: m.Message, Chat: &tuttiv1.FoundMessage_PersonId{PersonId: m.personID}}
-		if m.TeamId != "" {
-			f.Chat = &tuttiv1.FoundMessage_TeamId{TeamId: m.TeamId}
-		}
-		if f.Title, err = h.chatTitle(ctx, m); err != nil {
-			return nil, err
+	for _, m := range messages {
+		chat := chats[m.Id]
+		f := &tuttiv1.FoundMessage{Message: m, Chat: &tuttiv1.FoundMessage_PersonId{PersonId: chat.PersonID}, Title: chat.Title}
+		if chat.TeamID != nil {
+			f.Chat = &tuttiv1.FoundMessage_TeamId{TeamId: *chat.TeamID}
 		}
 		out = append(out, f)
 	}

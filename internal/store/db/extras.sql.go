@@ -796,12 +796,17 @@ func (q *Queries) MarkActivitySeen(ctx context.Context, ownerID string) error {
 
 const markChatActivityRead = `-- name: MarkChatActivityRead :exec
 UPDATE activity a SET unread = false
-WHERE a.owner_id = $1 AND a.unread AND a.kind IN ('reaction', 'call') AND (
-    a.message_id IN (
-        SELECT m.id FROM message m LEFT JOIN conversation c ON c.id = m.conversation_id
-        LEFT JOIN identity i ON i.id = c.identity_id
-        WHERE m.team_id = ANY ($2::text[]) OR (m.team_id IS NULL AND i.person_id = $3))
-    OR a.call_id IN (SELECT k.id FROM call k JOIN identity i ON i.id = k.identity_id WHERE i.person_id = $3))
+WHERE a.id IN (
+    SELECT u.id FROM activity u
+    LEFT JOIN message m ON m.id = u.message_id
+    LEFT JOIN conversation c ON c.id = m.conversation_id
+    LEFT JOIN identity i ON i.id = c.identity_id
+    LEFT JOIN call k ON k.id = u.call_id
+    LEFT JOIN identity ki ON ki.id = k.identity_id
+    WHERE u.owner_id = $1 AND u.unread AND u.kind IN ('reaction', 'call')
+      AND (m.team_id = ANY ($2::text[])
+           OR (m.id IS NOT NULL AND m.team_id IS NULL AND i.person_id = $3)
+           OR ki.person_id = $3))
 `
 
 type MarkChatActivityReadParams struct {
@@ -810,7 +815,9 @@ type MarkChatActivityReadParams struct {
 	PersonID string
 }
 
-// The reactions and the calls of a chat are visible when the user opens it.
+// The reactions and the calls of a chat are visible when the user opens it. The
+// query starts from the few new lines, and reads the message or the call of
+// each one.
 func (q *Queries) MarkChatActivityRead(ctx context.Context, arg MarkChatActivityReadParams) error {
 	_, err := q.db.Exec(ctx, markChatActivityRead, arg.OwnerID, arg.TeamIds, arg.PersonID)
 	return err

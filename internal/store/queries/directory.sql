@@ -70,14 +70,18 @@ ORDER BY (SELECT max(m.sent_at) FROM conversation c JOIN message m ON m.conversa
 LIMIT 1;
 
 -- name: ListPersonAccounts :many
--- The account that the latest message with a person used, on each network.
+-- The account that the latest message with a person used, on each network. Each
+-- conversation gives its latest message with the index.
 SELECT DISTINCT ON (c.network) c.network, c.account_id
-FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity i ON i.id = c.identity_id
-WHERE m.owner_id = @owner_id AND i.person_id = @person_id AND m.scheduled_at IS NULL AND NOT m.notice
-  AND c.account_id = ANY (@accounts::text[])
-ORDER BY c.network, m.sent_at DESC, m.id DESC;
+FROM identity i
+JOIN conversation c ON c.identity_id = i.id
+JOIN LATERAL (
+    SELECT m.sent_at, m.id FROM message m
+    WHERE m.conversation_id = c.id AND m.owner_id = @owner_id AND m.scheduled_at IS NULL AND NOT m.notice
+    ORDER BY m.sent_at DESC, m.id DESC LIMIT 1
+) l ON true
+WHERE i.owner_id = @owner_id AND i.person_id = @person_id AND c.account_id = ANY (@accounts::text[])
+ORDER BY c.network, l.sent_at DESC, l.id DESC;
 
 -- name: MoveIdentities :many
 UPDATE identity SET person_id = @to_person_id

@@ -16,6 +16,13 @@ func TestParseSearch(t *testing.T) {
 	if p := got.Patterns(); p[1] != `%100\%%` {
 		t.Errorf("patterns = %v", p)
 	}
+	// The index of the text takes the longest word, and needs three characters.
+	if p := got.IndexPattern(); p != `%http://x%` {
+		t.Errorf("index pattern = %s", p)
+	}
+	if p := ParseSearch("ab 10% é_").IndexPattern() + ParseSearch("from:me").IndexPattern(); p != `%10\%%` {
+		t.Errorf("index pattern of short words = %q", p)
+	}
 	if s := ParseSearch("from:me"); !s.FromMe || s.From != "" || s.Empty() {
 		t.Errorf("from me = %+v", s)
 	}

@@ -178,11 +178,11 @@ func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body 
 		return "It is about a code, a password, or money.", nil
 	}
 	if !s.Assistant.GetAllowNewPeople() {
-		n, err := h.q.CountOwnMessages(ctx, db.CountOwnMessagesParams{OwnerID: h.ownerID, PersonID: m.personID, Network: m.Network})
+		wrote, err := h.q.HasOwnMessage(ctx, db.HasOwnMessageParams{OwnerID: h.ownerID, PersonID: m.personID, Network: m.Network})
 		if err != nil {
 			return "", err
 		}
-		if n == 0 {
+		if !wrote {
 			return "You never wrote to this person on " + core.Label(m.Network) + ".", nil
 		}
 	}
@@ -403,22 +403,23 @@ func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[strin
 	if err != nil {
 		return nil, "", err
 	}
-	ids, err := h.q.ListLatestMessages(ctx, h.ownerID)
+	latest, err := h.q.ListLatestMessages(ctx, h.ownerID)
 	if err != nil {
 		return nil, "", err
+	}
+	// The query gives the chat of each message. One more load for each of
+	// the 600 messages needs about 5,000 queries.
+	ids, chatOf := make([]string, len(latest)), make(map[string]string, len(latest))
+	for i, m := range latest {
+		ids[i], chatOf[m.ID] = m.ID, m.PersonID+m.TeamID
 	}
 	targets := map[string][]*tuttiv1.Message{}
 	messages, err := h.loadMessages(ctx, ids)
 	if err != nil {
 		return nil, "", err
 	}
-	places, err := h.targets(ctx, ids)
-	if err != nil {
-		return nil, "", err
-	}
 	for _, m := range messages {
-		place := places[m.Id]
-		targets[place.PersonID+value(place.TeamID)] = append(targets[place.PersonID+value(place.TeamID)], m)
+		targets[chatOf[m.Id]] = append(targets[chatOf[m.Id]], m)
 	}
 	known := map[string]*tuttiv1.Chat{}
 	var b strings.Builder

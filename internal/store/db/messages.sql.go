@@ -46,25 +46,32 @@ func (q *Queries) ClaimDelivery(ctx context.Context, id string) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-const countOwnMessages = `-- name: CountOwnMessages :one
-SELECT count(*) FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity i ON i.id = c.identity_id
-WHERE m.owner_id = $1 AND i.person_id = $2 AND c.network = $3 AND m.sender_identity_id IS NULL
-  AND m.scheduled_at IS NULL AND NOT m.notice
+const countUnreadThreads = `-- name: CountUnreadThreads :one
+SELECT count(*)::integer FROM (
+    SELECT DISTINCT m.thread_id FROM message m
+    WHERE m.owner_id = $1 AND m.unread AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
+) x
+JOIN message t ON t.id = x.thread_id
+LEFT JOIN conversation c ON c.id = t.conversation_id
+LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
+WHERE t.owner_id = $1
+  AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR EXISTS (
+      SELECT 1 FROM message r WHERE r.thread_id = t.id AND r.scheduled_at IS NULL AND NOT r.removed AND r.sender_identity_id IS NULL))
+  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY ($2::text[])
 `
 
-type CountOwnMessagesParams struct {
-	OwnerID  string
-	PersonID string
-	Network  string
+type CountUnreadThreadsParams struct {
+	OwnerID string
+	Hidden  []string
 }
 
-func (q *Queries) CountOwnMessages(ctx context.Context, arg CountOwnMessagesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countOwnMessages, arg.OwnerID, arg.PersonID, arg.Network)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+// The number of the threads of ListUnreadThreads, without a limit. The
+// activity counts these threads after each new message.
+func (q *Queries) CountUnreadThreads(ctx context.Context, arg CountUnreadThreadsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countUnreadThreads, arg.OwnerID, arg.Hidden)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const createDelivery = `-- name: CreateDelivery :exec
@@ -800,6 +807,30 @@ func (q *Queries) HasNewerMessage(ctx context.Context, id string) (bool, error) 
 	return newer, err
 }
 
+const hasOwnMessage = `-- name: HasOwnMessage :one
+SELECT EXISTS (
+    SELECT 1 FROM message m
+    JOIN conversation c ON c.id = m.conversation_id
+    JOIN identity i ON i.id = c.identity_id
+    WHERE m.owner_id = $1 AND i.person_id = $2 AND c.network = $3 AND m.sender_identity_id IS NULL
+      AND m.scheduled_at IS NULL AND NOT m.notice
+)
+`
+
+type HasOwnMessageParams struct {
+	OwnerID  string
+	PersonID string
+	Network  string
+}
+
+// True when the owner wrote to a person on a network. It stops at the first message.
+func (q *Queries) HasOwnMessage(ctx context.Context, arg HasOwnMessageParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOwnMessage, arg.OwnerID, arg.PersonID, arg.Network)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasSendingDelivery = `-- name: HasSendingDelivery :one
 SELECT EXISTS (
     SELECT 1 FROM delivery WHERE owner_id = $1 AND conversation_id = $2 AND status = 'sending'
@@ -861,32 +892,42 @@ func (q *Queries) IsOwnDelivery(ctx context.Context, arg IsOwnDeliveryParams) (b
 }
 
 const lastPersonNetwork = `-- name: LastPersonNetwork :one
-SELECT c.network
-FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity peer ON peer.id = c.identity_id
-WHERE m.owner_id = $1 AND peer.person_id = $2 AND m.team_id IS NULL
-  AND m.scheduled_at IS NULL
-  AND c.network = ANY ($3::text[])
-ORDER BY ($4::boolean AND m.sender_identity_id IS NULL) DESC, m.sent_at DESC, m.id DESC
+SELECT x.network FROM (
+    SELECT c.network, l.mine, l.sent_at, l.id
+    FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN LATERAL (
+        (SELECT true AS mine, m.sent_at, m.id FROM message m
+         WHERE $1::boolean AND m.conversation_id = c.id AND m.owner_id = $2 AND m.team_id IS NULL
+           AND m.scheduled_at IS NULL AND m.sender_identity_id IS NULL
+         ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+        UNION ALL
+        (SELECT false AS mine, m.sent_at, m.id FROM message m
+         WHERE m.conversation_id = c.id AND m.owner_id = $2 AND m.team_id IS NULL AND m.scheduled_at IS NULL
+         ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+    ) l ON true
+    WHERE peer.owner_id = $2 AND peer.person_id = $3 AND c.network = ANY ($4::text[])
+) x
+ORDER BY x.mine DESC, x.sent_at DESC, x.id DESC
 LIMIT 1
 `
 
 type LastPersonNetworkParams struct {
+	Mine     bool
 	OwnerID  string
 	PersonID string
 	Networks []string
-	Mine     bool
 }
 
 // The network of the last message inside the current filter. mine looks for a
-// message of the owner first.
+// message of the owner first. Each conversation gives its last message and the
+// last one of the owner with the index.
 func (q *Queries) LastPersonNetwork(ctx context.Context, arg LastPersonNetworkParams) (string, error) {
 	row := q.db.QueryRow(ctx, lastPersonNetwork,
+		arg.Mine,
 		arg.OwnerID,
 		arg.PersonID,
 		arg.Networks,
-		arg.Mine,
 	)
 	var network string
 	err := row.Scan(&network)
@@ -1031,25 +1072,35 @@ func (q *Queries) ListFailedChats(ctx context.Context, ownerID string) ([]string
 }
 
 const listLatestMessages = `-- name: ListLatestMessages :many
-SELECT m.id FROM message m
+SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 600
 `
 
-// For the assistant. The hub removes the chats that it must not read.
-func (q *Queries) ListLatestMessages(ctx context.Context, ownerID string) ([]string, error) {
+type ListLatestMessagesRow struct {
+	ID       string
+	TeamID   string
+	PersonID string
+}
+
+// For the assistant. The hub removes the chats that it must not read. The row
+// has the chat of the message.
+func (q *Queries) ListLatestMessages(ctx context.Context, ownerID string) ([]ListLatestMessagesRow, error) {
 	rows, err := q.db.Query(ctx, listLatestMessages, ownerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListLatestMessagesRow{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var i ListLatestMessagesRow
+		if err := rows.Scan(&i.ID, &i.TeamID, &i.PersonID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1141,6 +1192,8 @@ type ListPersonChatsRow struct {
 	FromMe      bool
 }
 
+// The last message of each person. Each conversation gives its last message
+// with the index, and the newest of these wins.
 func (q *Queries) ListPersonChats(ctx context.Context, ownerID string) ([]ListPersonChatsRow, error) {
 	rows, err := q.db.Query(ctx, listPersonChats, ownerID)
 	if err != nil {
@@ -1212,41 +1265,46 @@ func (q *Queries) ListPersonFiles(ctx context.Context, arg ListPersonFilesParams
 
 const listPersonMessages = `-- name: ListPersonMessages :many
 SELECT x.id FROM (
-    SELECT m.id, m.sent_at, m.removed
-    FROM message m
-    JOIN conversation c ON c.id = m.conversation_id
-    JOIN identity peer ON peer.id = c.identity_id
+    SELECT m.id, m.sent_at
+    FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
     LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
-    WHERE m.owner_id = $1 AND peer.person_id = $2 AND m.team_id IS NULL
-      AND (m.scheduled_at IS NOT NULL) = $3::boolean
-      AND ($4::boolean OR m.thread_id IS NULL OR m.also_in_chat)
-      AND (cardinality($5::text[]) = 0 OR c.network = ANY ($5::text[]))
-      AND ($6::text = ''
-           OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = $6::text)
+    JOIN LATERAL (
+        SELECT n.id, n.sent_at FROM message n
+        WHERE n.conversation_id = c.id AND n.owner_id = $1 AND n.team_id IS NULL
+          AND n.scheduled_at IS NULL
+          AND ($2::boolean OR n.thread_id IS NULL OR n.also_in_chat)
+          AND ($3::text = ''
+               OR CASE WHEN n.topic_is_manual THEN n.topic_id ELSE r.topic_id END = $3::text)
+          AND (NOT n.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = n.id AND NOT a.removed))
+        ORDER BY n.sent_at DESC, n.id DESC
+        LIMIT $4
+    ) m ON true
+    WHERE peer.owner_id = $1 AND peer.person_id = $5
+      AND (cardinality($6::text[]) = 0 OR c.network = ANY ($6::text[]))
     UNION ALL
-    SELECT m.id, m.sent_at, m.removed
+    SELECT m.id, m.sent_at
     FROM message m
     JOIN identity one ON one.id = m.only_identity_id
-    WHERE $7::boolean AND m.owner_id = $1 AND one.person_id = $2
-      AND (m.scheduled_at IS NOT NULL) = $3::boolean AND $6::text = ''
-      AND (cardinality($5::text[]) = 0 OR one.network = ANY ($5::text[]))
+    WHERE $7::boolean AND m.owner_id = $1 AND one.person_id = $5
+      AND m.scheduled_at IS NULL AND $3::text = ''
+      AND (cardinality($6::text[]) = 0 OR one.network = ANY ($6::text[]))
       AND NOT m.team_id = ANY ($8::text[])
+      AND (NOT m.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = m.id AND NOT a.removed))
 ) x
-WHERE NOT x.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = x.id AND NOT r.removed)
 ORDER BY x.sent_at DESC, x.id DESC
-LIMIT $9
+LIMIT $4
 `
 
 type ListPersonMessagesParams struct {
 	OwnerID     string
-	PersonID    string
-	Scheduled   bool
 	Replies     bool
-	Networks    []string
 	TopicID     string
+	MaxRows     int32
+	PersonID    string
+	Networks    []string
 	Private     bool
 	HiddenTeams []string
-	MaxRows     int32
 }
 
 // The direct messages of all identities of one person. A manual topic wins over
@@ -1254,15 +1312,79 @@ type ListPersonMessagesParams struct {
 // unless the user wants them in the chat. private adds the answers to only this
 // person of an email with many people, but not from the hidden teams. A removed
 // message takes no place of the page, see GetMessages.
+// Each conversation gives its newest rows with the index, and the newest of
+// these are the page. One sort of all the messages of the person is not necessary.
 func (q *Queries) ListPersonMessages(ctx context.Context, arg ListPersonMessagesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listPersonMessages,
 		arg.OwnerID,
-		arg.PersonID,
-		arg.Scheduled,
 		arg.Replies,
+		arg.TopicID,
+		arg.MaxRows,
+		arg.PersonID,
+		arg.Networks,
+		arg.Private,
+		arg.HiddenTeams,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonScheduled = `-- name: ListPersonScheduled :many
+SELECT x.id FROM (
+    SELECT m.id, m.sent_at, m.removed
+    FROM message m
+    JOIN conversation c ON c.id = m.conversation_id
+    JOIN identity peer ON peer.id = c.identity_id
+    LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
+    WHERE m.owner_id = $1 AND m.scheduled_at IS NOT NULL AND peer.person_id = $2 AND m.team_id IS NULL
+      AND (cardinality($3::text[]) = 0 OR c.network = ANY ($3::text[]))
+      AND ($4::text = ''
+           OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = $4::text)
+    UNION ALL
+    SELECT m.id, m.sent_at, m.removed
+    FROM message m
+    JOIN identity one ON one.id = m.only_identity_id
+    WHERE m.owner_id = $1 AND m.scheduled_at IS NOT NULL AND one.person_id = $2
+      AND $4::text = ''
+      AND (cardinality($3::text[]) = 0 OR one.network = ANY ($3::text[]))
+      AND NOT m.team_id = ANY ($5::text[])
+) x
+WHERE NOT x.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = x.id AND NOT r.removed)
+ORDER BY x.sent_at DESC, x.id DESC
+LIMIT $6
+`
+
+type ListPersonScheduledParams struct {
+	OwnerID     string
+	PersonID    string
+	Networks    []string
+	TopicID     string
+	HiddenTeams []string
+	MaxRows     int32
+}
+
+// The direct messages that wait for their time. They are few, and they have
+// their own index.
+func (q *Queries) ListPersonScheduled(ctx context.Context, arg ListPersonScheduledParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPersonScheduled,
+		arg.OwnerID,
+		arg.PersonID,
 		arg.Networks,
 		arg.TopicID,
-		arg.Private,
 		arg.HiddenTeams,
 		arg.MaxRows,
 	)
@@ -1734,20 +1856,25 @@ SELECT t.id FROM (
     FROM message m WHERE m.owner_id = $1 AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
     GROUP BY m.thread_id
 ) x JOIN message t ON t.id = x.thread_id
+LEFT JOIN conversation c ON c.id = t.conversation_id
+LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (NOT $2::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY ($3::text[])
 ORDER BY x.last_at DESC LIMIT 50
 `
 
 type ListThreadsParams struct {
 	OwnerID  string
 	OnlyMine bool
+	Hidden   []string
 }
 
 // The owner takes part in the threads of a direct conversation, and in the
 // threads of a team where the owner wrote. The query starts from the replies,
-// which are few, and not from all the messages.
+// which are few, and not from all the messages. A thread of a hidden chat is
+// not in the rows, so the limit counts only the threads that the user sees.
 func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listThreads, arg.OwnerID, arg.OnlyMine)
+	rows, err := q.db.Query(ctx, listThreads, arg.OwnerID, arg.OnlyMine, arg.Hidden)
 	if err != nil {
 		return nil, err
 	}
@@ -1809,15 +1936,22 @@ JOIN LATERAL (
     SELECT max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
     FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL AND NOT m.removed
 ) x ON true
+LEFT JOIN conversation c ON c.id = t.conversation_id
+LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY ($2::text[])
 ORDER BY x.last_at DESC LIMIT 50
 `
 
+type ListUnreadThreadsParams struct {
+	OwnerID string
+	Hidden  []string
+}
+
 // The threads of ListThreads, for the owner only, that have an unread answer.
-// The query starts from the unread messages, because the activity counts
-// these threads after each new message.
-func (q *Queries) ListUnreadThreads(ctx context.Context, ownerID string) ([]string, error) {
-	rows, err := q.db.Query(ctx, listUnreadThreads, ownerID)
+// The query starts from the unread messages, which are few.
+func (q *Queries) ListUnreadThreads(ctx context.Context, arg ListUnreadThreadsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUnreadThreads, arg.OwnerID, arg.Hidden)
 	if err != nil {
 		return nil, err
 	}
@@ -1838,11 +1972,11 @@ func (q *Queries) ListUnreadThreads(ctx context.Context, ownerID string) ([]stri
 
 const listUsedNetworks = `-- name: ListUsedNetworks :many
 SELECT DISTINCT c.network
-FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity peer ON peer.id = c.identity_id
-WHERE m.owner_id = $1 AND peer.person_id = $2 AND m.sender_identity_id IS NULL
-  AND m.scheduled_at IS NULL
+FROM identity peer
+JOIN conversation c ON c.identity_id = peer.id
+WHERE peer.owner_id = $1 AND peer.person_id = $2 AND EXISTS (
+    SELECT 1 FROM message m
+    WHERE m.conversation_id = c.id AND m.owner_id = $1 AND m.sender_identity_id IS NULL AND m.scheduled_at IS NULL)
 `
 
 type ListUsedNetworksParams struct {
@@ -1850,7 +1984,8 @@ type ListUsedNetworksParams struct {
 	PersonID string
 }
 
-// The networks where the owner wrote to a person.
+// The networks where the owner wrote to a person. One message of the owner in a
+// conversation is sufficient.
 func (q *Queries) ListUsedNetworks(ctx context.Context, arg ListUsedNetworksParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listUsedNetworks, arg.OwnerID, arg.PersonID)
 	if err != nil {
@@ -2189,6 +2324,70 @@ type SearchMessagesParams struct {
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.OwnerID,
+		arg.Patterns,
+		arg.Networks,
+		arg.FromMe,
+		arg.FromName,
+		arg.HasFile,
+		arg.Hidden,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchMessagesByWord = `-- name: SearchMessagesByWord :many
+SELECT m.id FROM (
+    SELECT b.id FROM message b WHERE b.owner_id = $1 AND b.body ILIKE $2::text
+    UNION
+    SELECT a.message_id FROM attachment a WHERE a.owner_id = $1 AND a.name ILIKE $2::text
+) hit
+JOIN message m ON m.id = hit.id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND (m.body ILIKE ALL ($3::text[])
+       OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.name ILIKE ALL ($3::text[])))
+  AND (cardinality($4::text[]) = 0 OR c.network = ANY ($4::text[]))
+  AND (NOT $5::boolean OR m.sender_identity_id IS NULL)
+  AND ($6::text = '' OR i.display_name ILIKE $6::text)
+  AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($8::text[])
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 50
+`
+
+type SearchMessagesByWordParams struct {
+	OwnerID  string
+	Word     string
+	Patterns []string
+	Networks []string
+	FromMe   bool
+	FromName string
+	HasFile  bool
+	Hidden   []string
+}
+
+// The same search, for a word of three characters or more. It starts from the
+// messages that the index of the text finds for this word, and not from each
+// message of the owner.
+func (q *Queries) SearchMessagesByWord(ctx context.Context, arg SearchMessagesByWordParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, searchMessagesByWord,
+		arg.OwnerID,
+		arg.Word,
 		arg.Patterns,
 		arg.Networks,
 		arg.FromMe,

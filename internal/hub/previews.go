@@ -33,8 +33,8 @@ func (h *Hub) GetLinkPreview(ctx context.Context, r *tuttiv1.GetLinkPreviewReque
 	if !m.FromMe && m.personID != "" {
 		// The page sees that somebody looks at it. A stranger must not learn
 		// that the owner read the message.
-		n, err := h.q.CountOwnMessages(ctx, db.CountOwnMessagesParams{OwnerID: h.ownerID, PersonID: m.personID, Network: m.Network})
-		if err != nil || n == 0 {
+		wrote, err := h.q.HasOwnMessage(ctx, db.HasOwnMessageParams{OwnerID: h.ownerID, PersonID: m.personID, Network: m.Network})
+		if err != nil || !wrote {
 			return res, err
 		}
 	}

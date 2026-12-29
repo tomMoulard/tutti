@@ -68,15 +68,49 @@ RETURNING conversation_id;
 -- unless the user wants them in the chat. private adds the answers to only this
 -- person of an email with many people, but not from the hidden teams. A removed
 -- message takes no place of the page, see GetMessages.
+-- Each conversation gives its newest rows with the index, and the newest of
+-- these are the page. One sort of all the messages of the person is not necessary.
+SELECT x.id FROM (
+    SELECT m.id, m.sent_at
+    FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
+    JOIN LATERAL (
+        SELECT n.id, n.sent_at FROM message n
+        WHERE n.conversation_id = c.id AND n.owner_id = @owner_id AND n.team_id IS NULL
+          AND n.scheduled_at IS NULL
+          AND (@replies::boolean OR n.thread_id IS NULL OR n.also_in_chat)
+          AND (@topic_id::text = ''
+               OR CASE WHEN n.topic_is_manual THEN n.topic_id ELSE r.topic_id END = @topic_id::text)
+          AND (NOT n.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = n.id AND NOT a.removed))
+        ORDER BY n.sent_at DESC, n.id DESC
+        LIMIT @max_rows
+    ) m ON true
+    WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id
+      AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
+    UNION ALL
+    SELECT m.id, m.sent_at
+    FROM message m
+    JOIN identity one ON one.id = m.only_identity_id
+    WHERE @private::boolean AND m.owner_id = @owner_id AND one.person_id = @person_id
+      AND m.scheduled_at IS NULL AND @topic_id::text = ''
+      AND (cardinality(@networks::text[]) = 0 OR one.network = ANY (@networks::text[]))
+      AND NOT m.team_id = ANY (@hidden_teams::text[])
+      AND (NOT m.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = m.id AND NOT a.removed))
+) x
+ORDER BY x.sent_at DESC, x.id DESC
+LIMIT @max_rows;
+
+-- name: ListPersonScheduled :many
+-- The direct messages that wait for their time. They are few, and they have
+-- their own index.
 SELECT x.id FROM (
     SELECT m.id, m.sent_at, m.removed
     FROM message m
     JOIN conversation c ON c.id = m.conversation_id
     JOIN identity peer ON peer.id = c.identity_id
     LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
-    WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.team_id IS NULL
-      AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean
-      AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+    WHERE m.owner_id = @owner_id AND m.scheduled_at IS NOT NULL AND peer.person_id = @person_id AND m.team_id IS NULL
       AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
       AND (@topic_id::text = ''
            OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = @topic_id::text)
@@ -84,8 +118,8 @@ SELECT x.id FROM (
     SELECT m.id, m.sent_at, m.removed
     FROM message m
     JOIN identity one ON one.id = m.only_identity_id
-    WHERE @private::boolean AND m.owner_id = @owner_id AND one.person_id = @person_id
-      AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean AND @topic_id::text = ''
+    WHERE m.owner_id = @owner_id AND m.scheduled_at IS NOT NULL AND one.person_id = @person_id
+      AND @topic_id::text = ''
       AND (cardinality(@networks::text[]) = 0 OR one.network = ANY (@networks::text[]))
       AND NOT m.team_id = ANY (@hidden_teams::text[])
 ) x
@@ -161,19 +195,22 @@ GROUP BY m.thread_id;
 -- name: ListThreads :many
 -- The owner takes part in the threads of a direct conversation, and in the
 -- threads of a team where the owner wrote. The query starts from the replies,
--- which are few, and not from all the messages.
+-- which are few, and not from all the messages. A thread of a hidden chat is
+-- not in the rows, so the limit counts only the threads that the user sees.
 SELECT t.id FROM (
     SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
     FROM message m WHERE m.owner_id = $1 AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
     GROUP BY m.thread_id
 ) x JOIN message t ON t.id = x.thread_id
+LEFT JOIN conversation c ON c.id = t.conversation_id
+LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (NOT @only_mine::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
 ORDER BY x.last_at DESC LIMIT 50;
 
 -- name: ListUnreadThreads :many
 -- The threads of ListThreads, for the owner only, that have an unread answer.
--- The query starts from the unread messages, because the activity counts
--- these threads after each new message.
+-- The query starts from the unread messages, which are few.
 SELECT t.id FROM (
     SELECT DISTINCT u.thread_id FROM message u
     WHERE u.owner_id = $1 AND u.unread AND u.thread_id IS NOT NULL AND u.scheduled_at IS NULL AND NOT u.removed
@@ -182,8 +219,26 @@ JOIN LATERAL (
     SELECT max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine
     FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL AND NOT m.removed
 ) x ON true
+LEFT JOIN conversation c ON c.id = t.conversation_id
+LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
+  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
 ORDER BY x.last_at DESC LIMIT 50;
+
+-- name: CountUnreadThreads :one
+-- The number of the threads of ListUnreadThreads, without a limit. The
+-- activity counts these threads after each new message.
+SELECT count(*)::integer FROM (
+    SELECT DISTINCT m.thread_id FROM message m
+    WHERE m.owner_id = @owner_id AND m.unread AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
+) x
+JOIN message t ON t.id = x.thread_id
+LEFT JOIN conversation c ON c.id = t.conversation_id
+LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
+WHERE t.owner_id = @owner_id
+  AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR EXISTS (
+      SELECT 1 FROM message r WHERE r.thread_id = t.id AND r.scheduled_at IS NULL AND NOT r.removed AND r.sender_identity_id IS NULL))
+  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[]);
 
 -- name: ListThreadEnds :many
 -- The last two answers of each thread, the newest first. An answer that the
@@ -209,9 +264,36 @@ WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 50;
 
+-- name: SearchMessagesByWord :many
+-- The same search, for a word of three characters or more. It starts from the
+-- messages that the index of the text finds for this word, and not from each
+-- message of the owner.
+SELECT m.id FROM (
+    SELECT b.id FROM message b WHERE b.owner_id = @owner_id AND b.body ILIKE @word::text
+    UNION
+    SELECT a.message_id FROM attachment a WHERE a.owner_id = @owner_id AND a.name ILIKE @word::text
+) hit
+JOIN message m ON m.id = hit.id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND (m.body ILIKE ALL (@patterns::text[])
+       OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.name ILIKE ALL (@patterns::text[])))
+  AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
+  AND (NOT @from_me::boolean OR m.sender_identity_id IS NULL)
+  AND (@from_name::text = '' OR i.display_name ILIKE @from_name::text)
+  AND (NOT @has_file::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
+ORDER BY m.sent_at DESC, m.id DESC LIMIT 50;
+
 -- name: ListLatestMessages :many
--- For the assistant. The hub removes the chats that it must not read.
-SELECT m.id FROM message m
+-- For the assistant. The hub removes the chats that it must not read. The row
+-- has the chat of the message.
+SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 600;
 
@@ -245,12 +327,15 @@ SELECT (EXISTS (
     WHERE m.id = $1 AND n.sent_at >= m.sent_at
 ))::boolean AS newer;
 
--- name: CountOwnMessages :one
-SELECT count(*) FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity i ON i.id = c.identity_id
-WHERE m.owner_id = $1 AND i.person_id = $2 AND c.network = $3 AND m.sender_identity_id IS NULL
-  AND m.scheduled_at IS NULL AND NOT m.notice;
+-- name: HasOwnMessage :one
+-- True when the owner wrote to a person on a network. It stops at the first message.
+SELECT EXISTS (
+    SELECT 1 FROM message m
+    JOIN conversation c ON c.id = m.conversation_id
+    JOIN identity i ON i.id = c.identity_id
+    WHERE m.owner_id = $1 AND i.person_id = $2 AND c.network = $3 AND m.sender_identity_id IS NULL
+      AND m.scheduled_at IS NULL AND NOT m.notice
+);
 
 -- name: MarkChatRead :many
 UPDATE message m SET unread = false
@@ -319,6 +404,8 @@ SELECT EXISTS (
 );
 
 -- name: ListPersonChats :many
+-- The last message of each person. Each conversation gives its last message
+-- with the index, and the newest of these wins.
 SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, p.created_at)::timestamptz AS last_at,
        (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me
@@ -359,25 +446,36 @@ WHERE t.owner_id = $1;
 
 -- name: LastPersonNetwork :one
 -- The network of the last message inside the current filter. mine looks for a
--- message of the owner first.
-SELECT c.network
-FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity peer ON peer.id = c.identity_id
-WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.team_id IS NULL
-  AND m.scheduled_at IS NULL
-  AND c.network = ANY (@networks::text[])
-ORDER BY (@mine::boolean AND m.sender_identity_id IS NULL) DESC, m.sent_at DESC, m.id DESC
+-- message of the owner first. Each conversation gives its last message and the
+-- last one of the owner with the index.
+SELECT x.network FROM (
+    SELECT c.network, l.mine, l.sent_at, l.id
+    FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN LATERAL (
+        (SELECT true AS mine, m.sent_at, m.id FROM message m
+         WHERE @mine::boolean AND m.conversation_id = c.id AND m.owner_id = @owner_id AND m.team_id IS NULL
+           AND m.scheduled_at IS NULL AND m.sender_identity_id IS NULL
+         ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+        UNION ALL
+        (SELECT false AS mine, m.sent_at, m.id FROM message m
+         WHERE m.conversation_id = c.id AND m.owner_id = @owner_id AND m.team_id IS NULL AND m.scheduled_at IS NULL
+         ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
+    ) l ON true
+    WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND c.network = ANY (@networks::text[])
+) x
+ORDER BY x.mine DESC, x.sent_at DESC, x.id DESC
 LIMIT 1;
 
 -- name: ListUsedNetworks :many
--- The networks where the owner wrote to a person.
+-- The networks where the owner wrote to a person. One message of the owner in a
+-- conversation is sufficient.
 SELECT DISTINCT c.network
-FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity peer ON peer.id = c.identity_id
-WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.sender_identity_id IS NULL
-  AND m.scheduled_at IS NULL;
+FROM identity peer
+JOIN conversation c ON c.identity_id = peer.id
+WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND EXISTS (
+    SELECT 1 FROM message m
+    WHERE m.conversation_id = c.id AND m.owner_id = @owner_id AND m.sender_identity_id IS NULL AND m.scheduled_at IS NULL);
 
 -- name: CreateDelivery :exec
 INSERT INTO delivery (id, owner_id, message_id, conversation_id, body)

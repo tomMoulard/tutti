@@ -250,12 +250,17 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 		return nil, err
 	}
 	res.Messages, res.HasMore = oldestFirst(messages, params.MaxRows)
-	params.Scheduled, params.MaxRows, params.Replies = true, page(0), true
-	scheduled, err := h.personMessages(ctx, params)
+	waiting, err := h.q.ListPersonScheduled(ctx, db.ListPersonScheduledParams{
+		OwnerID: h.ownerID, PersonID: r.PersonId, Networks: list(r.Networks), TopicID: r.TopicId, HiddenTeams: list(params.HiddenTeams), MaxRows: page(0),
+	})
 	if err != nil {
 		return nil, err
 	}
-	res.Scheduled, _ = oldestFirst(scheduled, params.MaxRows)
+	scheduled, err := h.loadMessages(ctx, waiting)
+	if err != nil {
+		return nil, err
+	}
+	res.Scheduled, _ = oldestFirst(scheduled, page(0))
 
 	if res.Pinned, err = h.pinned(ctx, r.PersonId, nil); err != nil {
 		return nil, err

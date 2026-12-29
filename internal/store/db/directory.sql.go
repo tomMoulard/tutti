@@ -431,12 +431,15 @@ func (q *Queries) ListMerges(ctx context.Context, ownerID string) ([]ListMergesR
 
 const listPersonAccounts = `-- name: ListPersonAccounts :many
 SELECT DISTINCT ON (c.network) c.network, c.account_id
-FROM message m
-JOIN conversation c ON c.id = m.conversation_id
-JOIN identity i ON i.id = c.identity_id
-WHERE m.owner_id = $1 AND i.person_id = $2 AND m.scheduled_at IS NULL AND NOT m.notice
-  AND c.account_id = ANY ($3::text[])
-ORDER BY c.network, m.sent_at DESC, m.id DESC
+FROM identity i
+JOIN conversation c ON c.identity_id = i.id
+JOIN LATERAL (
+    SELECT m.sent_at, m.id FROM message m
+    WHERE m.conversation_id = c.id AND m.owner_id = $1 AND m.scheduled_at IS NULL AND NOT m.notice
+    ORDER BY m.sent_at DESC, m.id DESC LIMIT 1
+) l ON true
+WHERE i.owner_id = $1 AND i.person_id = $2 AND c.account_id = ANY ($3::text[])
+ORDER BY c.network, l.sent_at DESC, l.id DESC
 `
 
 type ListPersonAccountsParams struct {
@@ -450,7 +453,8 @@ type ListPersonAccountsRow struct {
 	AccountID string
 }
 
-// The account that the latest message with a person used, on each network.
+// The account that the latest message with a person used, on each network. Each
+// conversation gives its latest message with the index.
 func (q *Queries) ListPersonAccounts(ctx context.Context, arg ListPersonAccountsParams) ([]ListPersonAccountsRow, error) {
 	rows, err := q.db.Query(ctx, listPersonAccounts, arg.OwnerID, arg.PersonID, arg.Accounts)
 	if err != nil {

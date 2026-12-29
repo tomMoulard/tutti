@@ -3,6 +3,7 @@ package core
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // Search is a question to the message search.
@@ -58,6 +59,22 @@ func (s Search) Patterns() []string {
 		out[i] = "%" + escapeLike(w) + "%"
 	}
 	return out
+}
+
+// IndexPattern returns the pattern of the longest word, for the index of the
+// text. The index knows groups of three characters, so it is empty when no
+// word is that long.
+func (s Search) IndexPattern() string {
+	longest := ""
+	for _, w := range s.Words {
+		if utf8.RuneCountInString(w) > utf8.RuneCountInString(longest) {
+			longest = w
+		}
+	}
+	if utf8.RuneCountInString(longest) < 3 {
+		return ""
+	}
+	return "%" + escapeLike(longest) + "%"
 }
 
 // FromPattern is From for the LIKE operator, or an empty text.
