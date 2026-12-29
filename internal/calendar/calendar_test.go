@@ -3,6 +3,7 @@ package calendar
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -125,5 +126,58 @@ func TestReadHidesTheSecretAddress(t *testing.T) {
 		if _, err := Clean(address); (err == nil) != ok {
 			t.Errorf("Clean(%q) = %v", address, err)
 		}
+	}
+}
+
+// A server on the internet cannot send the hub to the network of the home, or
+// to an address without HTTPS.
+func TestReadFollowsSafeRedirectsOnly(t *testing.T) {
+	t.Parallel()
+	const empty = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\nEND:VCALENDAR\r\n"
+	pages := http.NewServeMux()
+	for path, to := range map[string]string{
+		"/home": "http://192.168.0.1/s3cret", "/this-computer": "http://localhost/s3cret", "/plain": "http://example.com/s3cret",
+		"/file": "file:///etc/passwd", "/circle": "/circle", "/good": "https://example.com/final",
+	} {
+		pages.Handle(path, http.RedirectHandler(to, http.StatusFound))
+	}
+	pages.HandleFunc("/final", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(empty)) })
+	s := httptest.NewTLSServer(pages)
+	t.Cleanup(s.Close)
+	// Each name leads to the test server, and the test sees each connection.
+	var dialed []string
+	transport := s.Client().Transport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		dialed = append(dialed, address)
+		return (&net.Dialer{}).DialContext(ctx, network, s.Listener.Addr().String())
+	}
+	read := func(address string) error {
+		_, _, err := Read(t.Context(), transport, address, time.Now(), time.Now())
+		return err
+	}
+	for path, want := range map[string]string{
+		"/home": "private network", "/this-computer": "private network", "/plain": "not safe", "/file": "not safe", "/circle": "too many redirects",
+	} {
+		if err := read("https://example.com" + path); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("%s = %v", path, err)
+		}
+	}
+	if err := read("https://example.com/good"); err != nil {
+		t.Errorf("a redirect to a safe address = %v", err)
+	}
+	for _, address := range dialed {
+		if address != "example.com:443" {
+			t.Errorf("the hub connected to %s", address)
+		}
+	}
+
+	// An address in the home can lead to a different one there.
+	home := http.NewServeMux()
+	home.Handle("/moved", http.RedirectHandler("/final", http.StatusFound))
+	home.HandleFunc("/final", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(empty)) })
+	h := httptest.NewServer(home)
+	t.Cleanup(h.Close)
+	if _, _, err := Read(t.Context(), nil, h.URL+"/moved", time.Now(), time.Now()); err != nil {
+		t.Errorf("a redirect in the home = %v", err)
 	}
 }

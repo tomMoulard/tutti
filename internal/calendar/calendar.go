@@ -36,12 +36,34 @@ func Clean(address string) (*url.URL, error) {
 	if u.Scheme == "webcal" || u.Scheme == "webcals" {
 		u.Scheme = "https"
 	}
-	ip := net.ParseIP(u.Hostname())
-	near := u.Hostname() == "localhost" || (ip != nil && (ip.IsLoopback() || ip.IsPrivate()))
-	if u.Scheme != "https" && (u.Scheme != "http" || !near) {
+	if u.Scheme != "https" && (u.Scheme != "http" || !near(u)) {
 		return nil, errors.New("the address of a calendar must start with https")
 	}
 	return u, nil
+}
+
+// near tells if an address is on this computer or in the network of the home.
+func near(u *url.URL) bool {
+	ip := net.ParseIP(u.Hostname())
+	return u.Hostname() == "localhost" || (ip != nil && (ip.IsLoopback() || ip.IsPrivate()))
+}
+
+// follow permits a redirect to an address that Clean accepts. Only an address
+// that the user entered leads into the network of the home: a server on the
+// internet must not send the hub there.
+func follow(first *url.URL) func(*http.Request, []*http.Request) error {
+	return func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("too many redirects")
+		}
+		if _, err := Clean(r.URL.String()); err != nil {
+			return errors.New("it sends Tutti to an address that is not safe")
+		}
+		if near(r.URL) && !near(first) {
+			return errors.New("it sends Tutti to the private network")
+		}
+		return nil
+	}
 }
 
 // Read loads the events between two times. skipped is the number of events that
@@ -56,7 +78,7 @@ func Read(ctx context.Context, transport http.RoundTripper, address string, from
 	if err != nil {
 		return nil, 0, err
 	}
-	res, err := (&http.Client{Timeout: 20 * time.Second, Transport: transport}).Do(req)
+	res, err := (&http.Client{Timeout: 20 * time.Second, Transport: transport, CheckRedirect: follow(u)}).Do(req)
 	if err != nil {
 		// The text of the error must not contain the secret address.
 		var inner *url.Error
