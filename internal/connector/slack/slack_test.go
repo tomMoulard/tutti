@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +43,10 @@ type server struct {
 	wait    string   // The seconds of "too many requests".
 	queue   []object // The events before the app listens.
 	photo   string   // The address of the photo of each person.
+	many    int      // The number of other chats on the first page of the chats.
+	slow    time.Duration
+	// The requests for a person at the same time, and their highest number.
+	asking, most atomic.Int64
 }
 
 func start(t *testing.T) *server {
@@ -118,6 +123,13 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseMultipartForm(1 << 20)
+	if name == "users.info" && s.slow > 0 {
+		n := s.asking.Add(1)
+		for old := s.most.Load(); n > old && !s.most.CompareAndSwap(old, n); old = s.most.Load() {
+		}
+		time.Sleep(s.slow)
+		s.asking.Add(-1)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if name == "upload" {
@@ -166,12 +178,18 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 			out["channel"] = object{"id": id, "is_im": true, "user": id[2:], "last_read": "1"}
 		case id == "C1":
 			out["channel"] = object{"id": id, "name": "general", "is_channel": true}
+		case id == "C2":
+			out["channel"] = object{"id": id, "name": "large", "is_channel": true}
 		case id == "G1":
 			out["channel"] = object{"id": id, "is_mpim": true}
 		default:
 			return "channel_not_found"
 		}
 	case "conversations.members":
+		if form("channel") == "C2" {
+			out["members"] = []string{"U1", "ME", "U2", "U3", "U4", "U5", "U6"}
+			return ""
+		}
 		out["members"] = []string{"ME", "ALICE", "GHOST"}
 	case "users.info":
 		if form("user") == "GHOST" {
@@ -179,6 +197,14 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 		}
 		out["user"] = object{"id": form("user"), "profile": object{"display_name": "Alice", "email": "alice@example.com", "phone": "+33600000002", "image_192": s.photo}}
 	case "users.conversations":
+		if s.many > 0 && form("cursor") == "" {
+			list := make([]object, s.many)
+			for i := range list {
+				list[i] = object{"id": fmt.Sprint("D-U", i), "is_im": true}
+			}
+			out["channels"], out["response_metadata"] = list, object{"next_cursor": "second"}
+			return ""
+		}
 		out["channels"] = []object{{"id": "D-ALICE", "is_im": true}, {"id": "D-BOB", "is_im": true}}
 	case "conversations.history":
 		if form("channel") == "gone" {
@@ -380,6 +406,52 @@ func TestHistory(t *testing.T) {
 	want := "question true  false|answer false 0.500000 true|newest false  false"
 	if strings.Join(got, "|") != want {
 		t.Errorf("history = %q", got)
+	}
+}
+
+// Slack does not sort the chats by their last message. A chat on a later page,
+// or after many other chats, also gets the messages that came while Tutti was off.
+func TestHistoryOfAllTheChats(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	s.many = 60
+	s.history = []object{{"type": "message", "user": "ALICE", "text": "missed", "ts": "200.000001"}}
+	next := listen(t, s.connect(t))
+	if m, _ := next().(connector.MessageReceived); m.Body != "missed" || m.Conversation.ID != "D-ALICE" {
+		t.Errorf("message = %+v", m)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := strings.Join(s.names, " ")
+	// One request for each page, and one for each chat.
+	if pages, chats := strings.Count(names, "users.conversations"), strings.Count(names, "conversations.history"); pages != 2 || chats < 61 {
+		t.Errorf("%d pages and %d chats, want 2 and 61 or 62", pages, chats)
+	}
+}
+
+// The first message of a channel reads its people. The requests go together,
+// because no other event passes during this time. The order stays.
+func TestPeopleOfAChannelTogether(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	s.slow = 50 * time.Millisecond
+	next := listen(t, s.connect(t))
+	s.say("U3", "C2", "hi", nil)
+	m, _ := next().(connector.MessageReceived)
+	var got []string
+	for _, p := range m.Conversation.Members {
+		got = append(got, p.Address)
+	}
+	if want := "U1 U2 U3 U4 U5 U6"; strings.Join(got, " ") != want {
+		t.Errorf("members = %v, want %s", got, want)
+	}
+	if most := s.most.Load(); most < 2 || most > together {
+		t.Errorf("%d requests at the same time, want 2 to %d", most, together)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := strings.Count(strings.Join(s.names, " "), "users.info"); n != 6 {
+		t.Errorf("%d requests for a person, want 6", n)
 	}
 }
 

@@ -22,11 +22,12 @@ import (
 
 const (
 	// At each start, Tutti reads the last messages again. The hub ignores what
-	// it has already. Slack permits about 50 requests in one minute.
-	maxChats   = 40
-	longChats  = 200 // When the user wants older messages.
+	// it has already. Slack permits about 50 requests in one minute, and
+	// patient waits when Slack says so.
 	maxHistory = 50
 	maxPhoto   = 2 << 20
+	// The people of a channel that Tutti asks for at the same time.
+	together = 8
 )
 
 // Connector is one Slack account.
@@ -456,15 +457,9 @@ func (c *Connector) conversation(ctx context.Context, id string) (connector.Conv
 		if err != nil {
 			return conv, explain(err)
 		}
-		for _, p := range people {
-			if p == c.self {
-				continue
-			}
-			member, err := c.user(ctx, p)
-			if err != nil {
-				return conv, err
-			}
-			conv.Members = append(conv.Members, member)
+		people = slices.DeleteFunc(people, func(p string) bool { return p == c.self })
+		if conv.Members, err = c.people(ctx, people); err != nil {
+			return conv, err
 		}
 	}
 	c.mu.Lock()
@@ -473,21 +468,58 @@ func (c *Connector) conversation(ctx context.Context, id string) (connector.Conv
 	return conv, nil
 }
 
+// people returns the contacts in the same order. It asks for some people at
+// the same time, because the caller reads no other event during this.
+func (c *Connector) people(ctx context.Context, ids []string) ([]connector.Contact, error) {
+	out, problems := make([]connector.Contact, len(ids)), make([]error, len(ids))
+	free := make(chan struct{}, together)
+	var all sync.WaitGroup
+	for i, id := range ids {
+		free <- struct{}{}
+		all.Go(func() {
+			defer func() { <-free }()
+			out[i], problems[i] = c.user(ctx, id)
+		})
+	}
+	all.Wait()
+	return out, errors.Join(problems...)
+}
+
+// directChats returns all the direct conversations and the groups. Slack gives
+// them in pages, and not by the time of the last message.
+func (c *Connector) directChats(ctx context.Context) ([]slack.Channel, error) {
+	var all []slack.Channel
+	for cursor := ""; ; {
+		type page struct {
+			list []slack.Channel
+			next string
+		}
+		p, err := patient(ctx, func() (page, error) {
+			list, next, err := c.api.GetConversationsForUserContext(ctx, &slack.GetConversationsForUserParameters{
+				Types: []string{"im", "mpim"}, Limit: 200, ExcludeArchived: true, Cursor: cursor,
+			})
+			return page{list, next}, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		if all, cursor = append(all, p.list...), p.next; cursor == "" {
+			return all, nil
+		}
+	}
+}
+
 // readHistory gives the last messages of the direct conversations and of the
 // groups. The channels start with their next message, because they can be very
-// large.
+// large. It reads each chat: a chat that it skips never gets the messages that
+// came while Tutti was off.
 func (c *Connector) readHistory(ctx context.Context, sink connector.Sink) error {
-	chats, err := patient(ctx, func() ([]slack.Channel, error) {
-		list, _, err := c.api.GetConversationsForUserContext(ctx, &slack.GetConversationsForUserParameters{
-			Types: []string{"im", "mpim"}, Limit: 200, ExcludeArchived: true,
-		})
-		return list, err
-	})
+	chats, err := c.directChats(ctx)
 	if err != nil {
 		return explain(err)
 	}
 	oldest := fmt.Sprintf("%d.000000", time.Now().Add(-c.Age()).Unix())
-	for _, ch := range chats[:min(len(chats), c.Limit(maxChats, longChats))] {
+	for _, ch := range chats {
 		page, err := patient(ctx, func() (*slack.GetConversationHistoryResponse, error) {
 			return c.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{ChannelID: ch.ID, Limit: maxHistory, Oldest: oldest})
 		})
