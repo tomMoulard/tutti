@@ -197,6 +197,10 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		return &tg.MessagesInvitedUsers{Updates: &tg.Updates{Chats: []tg.ChatClass{
 			&tg.Chat{ID: 77, Title: r.Title, Photo: &tg.ChatPhotoEmpty{}},
 		}}}, nil
+	case *tg.MessagesEditChatTitleRequest, *tg.MessagesDeleteChatUserRequest:
+		return &tg.Updates{}, nil
+	case *tg.MessagesAddChatUserRequest:
+		return &tg.MessagesInvitedUsers{Updates: &tg.Updates{}}, nil
 	case *tg.MessagesGetFullChatRequest:
 		return &tg.MessagesChatFull{Users: users(), FullChat: &tg.ChatFull{ID: 77, Participants: &tg.ChatParticipants{
 			ChatID: 77, Participants: []tg.ChatParticipantClass{&tg.ChatParticipant{UserID: me}, &tg.ChatParticipant{UserID: alice}, &tg.ChatParticipant{UserID: bob}},

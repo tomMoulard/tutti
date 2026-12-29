@@ -47,15 +47,17 @@ type server struct {
 	busy     bool   // The next read gets "too many requests".
 	status   int    // The error of each request to Graph.
 	calls    []string
-	limit    int    // The number of requests before Graph stops to work. 0 is no limit.
-	wait     string // The seconds of "too many requests".
-	broken   string // A path that gives an empty answer.
-	silent   string // A path that gets no answer, as on a dead connection.
+	limit    int      // The number of requests before Graph stops to work. 0 is no limit.
+	wait     string   // The seconds of "too many requests".
+	broken   string   // A path that gives an empty answer.
+	silent   string   // A path that gets no answer, as on a dead connection.
+	changes  []string // Of the groups.
+	topic    string   // The name of the group.
 }
 
 func start(t *testing.T) *server {
 	t.Helper()
-	s := &server{messages: map[string][]object{direct: nil, group: nil}, files: map[string][]byte{}}
+	s := &server{messages: map[string][]object{direct: nil, group: nil}, files: map[string][]byte{}, topic: "Launch"}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
@@ -184,11 +186,13 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		Reaction string `json:"reactionType"`
 	}
 	_ = json.Unmarshal(data, &in)
+	all := object{}
+	_ = json.Unmarshal(data, &all)
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch {
 	case path == "/me":
 		answer(200, object{"id": "me", "displayName": "Tom", "userPrincipalName": "tom@acme.example"})
-	case r.Method == http.MethodPatch, strings.HasSuffix(path, "/softDelete"):
+	case r.Method == http.MethodPatch && strings.Contains(path, "/messages/"), strings.HasSuffix(path, "/softDelete"):
 		parts = parts[slices.Index(parts, "chats"):]
 		for _, m := range s.messages[parts[1]] {
 			if m["id"] != parts[3] {
@@ -238,12 +242,23 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("png"))
 	case parts[0] != "chats":
 		answer(404, object{})
+	case r.Method == http.MethodPatch, r.Method == http.MethodDelete, strings.HasSuffix(path, "/members") && r.Method == http.MethodPost:
+		change := r.Method + " " + strings.Join(parts[2:], "/")
+		if topic, ok := all["topic"].(string); ok {
+			s.topic = topic
+			change += " " + topic
+		}
+		if who, ok := all["user@odata.bind"].(string); ok {
+			change += " " + who[strings.LastIndex(who, "/"):]
+		}
+		s.changes = append(s.changes, change)
+		answer(200, object{})
 	case len(parts) == 2:
-		answer(200, object{"id": parts[1], "chatType": map[bool]string{true: "group", false: "oneOnOne"}[parts[1] == group], "topic": "Launch", "tenantId": "acme"})
+		answer(200, object{"id": parts[1], "chatType": map[bool]string{true: "group", false: "oneOnOne"}[parts[1] == group], "topic": s.topic, "tenantId": "acme"})
 	case parts[2] == "members":
 		answer(200, object{"value": []object{
-			{"userId": "me", "displayName": "Tom", "email": "tom@acme.example"},
-			{"userId": "alice", "displayName": "Alice", "email": "alice@acme.example"},
+			{"id": "m1", "userId": "me", "displayName": "Tom", "email": "tom@acme.example"},
+			{"id": "m2", "userId": "alice", "displayName": "Alice", "email": "alice@acme.example"},
 			{"displayName": "no ID"},
 		}})
 	case parts[2] == "markChatReadForUser":
@@ -812,5 +827,63 @@ func TestConnectedAfterGraphAnswers(t *testing.T) {
 	s.mu.Unlock()
 	if n, err := run(); n != 1 {
 		t.Errorf("the run after: %d times connected, %v", n, err)
+	}
+}
+
+func TestChangeGroup(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	s.say(group, "alice", "first", nil)
+	c := s.connect(t, nil)
+	events := make(chan connector.Event, 64)
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = c.Run(ctx, func(_ context.Context, e connector.Event) error { events <- e; return nil })
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	next := func() connector.MessageReceived {
+		t.Helper()
+		for {
+			select {
+			case e := <-events:
+				if m, ok := e.(connector.MessageReceived); ok {
+					return m
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("no message")
+			}
+		}
+	}
+	if m := next(); m.Conversation.Title != "Launch" {
+		t.Errorf("title = %q", m.Conversation.Title)
+	}
+	for _, g := range []connector.GroupChange{{Rename: "Trip"}, {Add: "bob"}, {Remove: "alice"}, {Remove: "nobody"}, {Leave: true}} {
+		g.ConversationID = group
+		if err := c.ChangeGroup(ctx, g); err != nil {
+			t.Error(err)
+		}
+	}
+	s.mu.Lock()
+	got := strings.Join(s.changes, "|")
+	s.mu.Unlock()
+	if want := "PATCH  Trip|POST members /users('bob')|DELETE members/m2|DELETE members/m1"; got != want {
+		t.Errorf("changes = %q", got)
+	}
+	// The new name arrives, and no message arrives two times.
+	s.say(group, "alice", "second", nil)
+	if m := next(); m.Body != "second" || m.Conversation.Title != "Trip" {
+		t.Errorf("message = %+v", m)
+	}
+	s.mu.Lock()
+	s.status = 403
+	s.mu.Unlock()
+	other := s.connect(t, nil)
+	for _, g := range []connector.GroupChange{{Rename: "Trip"}, {Remove: "alice"}, {Leave: true}} {
+		g.ConversationID = group
+		if err := other.ChangeGroup(ctx, g); err == nil {
+			t.Errorf("%+v works", g)
+		}
 	}
 }

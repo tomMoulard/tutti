@@ -136,19 +136,19 @@ func (n *Network) Second(address string) *Network {
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Photos: true, History: true, Groups: true, Calls: true, Mute: true, Video: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
-		"signal":   {Photos: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour},
+		"whatsapp": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Video: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
+		"signal":   {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour},
 		"sms":      {Photos: true, History: true, Calls: true, Mute: true, Numbers: true},
-		"telegram": {Photos: true, History: true, Groups: true, Calls: true, Mute: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always},
+		"telegram": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always},
 		"email":    {History: true, Files: true, Replies: true, Threads: true},
-		"slack":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
-		"teams":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
+		"slack":    {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
+		"teams":    {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
 		"imessage": {History: true, Files: true, OneFile: true, NoCaption: true, Numbers: true},
-		"linkedin": {Photos: true, History: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
+		"linkedin": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, History: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
 		"zulip":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 10 * time.Minute, DeleteFor: 10 * time.Minute},
 		"irc":      {History: true},
 		"instagram": {
-			Photos: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
+			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
 		},
 	}
 	var out []*Network
@@ -474,6 +474,37 @@ func (n *Network) CreateGroup(_ context.Context, title string, addresses []strin
 		members[i] = n.contact(a)
 	}
 	return n.AddGroup(title, members)
+}
+
+// ChangeGroup implements connector.GroupEditor.
+func (n *Network) ChangeGroup(_ context.Context, c connector.GroupChange) error {
+	if !n.caps.Permits(c) {
+		return connector.ErrUnsupported
+	}
+	added := n.contact(c.Add)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	g, ok := n.groups[c.ConversationID]
+	is := func(address string) func(connector.Contact) bool {
+		return func(m connector.Contact) bool { return m.Address == address }
+	}
+	switch {
+	case n.sendErr != "":
+		return errors.New(n.sendErr)
+	case !ok:
+		return fmt.Errorf("unknown group %q", c.ConversationID)
+	case c.Rename != "":
+		g.title = c.Rename
+	case c.Add != "":
+		g.members = append(slices.DeleteFunc(slices.Clone(g.members), is(c.Add)), added)
+	case c.Remove != "":
+		g.members = slices.DeleteFunc(slices.Clone(g.members), is(c.Remove))
+	case c.Leave:
+		delete(n.groups, c.ConversationID)
+		return nil
+	}
+	n.groups[c.ConversationID] = g
+	return nil
 }
 
 // AddGroup simulates a group that exists already.

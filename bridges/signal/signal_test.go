@@ -782,3 +782,30 @@ func TestServe(t *testing.T) {
 		t.Errorf("serve = %v, %q", err, out.String())
 	}
 }
+
+func TestChangeGroup(t *testing.T) {
+	t.Parallel()
+	s, f := connected(t)
+	const group = groupPrefix + "R3JvdXA="
+	for _, tt := range []struct {
+		change     connector.GroupChange
+		method     string
+		key, value string
+	}{
+		{connector.GroupChange{Rename: strings.Repeat("é", 40)}, "updateGroup", "name", strings.Repeat("é", 32)},
+		{connector.GroupChange{Add: "+33600000001"}, "updateGroup", "member", "[" + alice + "]"},
+		{connector.GroupChange{Remove: carol}, "updateGroup", "removeMember", "[" + carol + "]"},
+		{connector.GroupChange{Leave: true}, "quitGroup", "member", "<nil>"},
+	} {
+		tt.change.ConversationID = group
+		if err := s.ChangeGroup(t.Context(), tt.change); err != nil {
+			t.Error(err)
+		}
+		if p := f.params(tt.method); fmt.Sprint(p[tt.key]) != tt.value || p["groupId"] != "R3JvdXA=" {
+			t.Errorf("%s = %v", tt.method, p)
+		}
+	}
+	if err := s.ChangeGroup(t.Context(), connector.GroupChange{ConversationID: group, Add: "+1"}); err == nil {
+		t.Error("a person without Signal is in the group")
+	}
+}

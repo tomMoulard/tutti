@@ -65,6 +65,10 @@ type Capabilities struct {
 	// change it, or delete it for everyone. The connector is then an Editor.
 	// Zero means never.
 	EditFor, DeleteFor time.Duration
+	// RenameGroups, AddMembers, RemoveMembers, and LeaveGroups tell what the
+	// connector can do as a GroupEditor. The network can still refuse a change,
+	// for example when the owner is not an administrator of the group.
+	RenameGroups, AddMembers, RemoveMembers, LeaveGroups bool
 }
 
 // Always is the time of a network that has no limit.
@@ -99,6 +103,25 @@ type Photographer interface {
 	// Photo sends nothing to the person. The answer is empty when there is no
 	// photo, also when the owner is not permitted to see it.
 	Photo(ctx context.Context, r PhotoRequest) (Photo, error)
+}
+
+// GroupEditor is a connector that changes a group after its creation.
+type GroupEditor interface {
+	// ChangeGroup does one change. The members can see it on the network.
+	ChangeGroup(ctx context.Context, c GroupChange) error
+}
+
+// GroupChange has exactly one change of a group.
+type GroupChange struct {
+	ConversationID string
+	Rename         string // The new title.
+	Add, Remove    string // The address of a member.
+	Leave          bool
+}
+
+// Permits tells if the network has this change.
+func (c Capabilities) Permits(x GroupChange) bool {
+	return x.Rename != "" && c.RenameGroups || x.Add != "" && c.AddMembers || x.Remove != "" && c.RemoveMembers || x.Leave && c.LeaveGroups
 }
 
 // PhotoRequest asks for the photo of a person, or of a group.

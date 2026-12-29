@@ -250,6 +250,18 @@ func (s *fakeSite) EditGroupTitle(_ context.Context, thread, title string) error
 	return s.link
 }
 
+func (s *fakeSite) AddMembers(_ context.Context, r *slidetypes.AddMembersRequest) (*slidetypes.AddMembersResponse, error) {
+	return nil, s.called("add %s to %s", strings.Join(r.UserIGIDs, ","), r.ThreadID)
+}
+
+func (s *fakeSite) RemoveMember(_ context.Context, r *slidetypes.RemoveMemberRequest) (*slidetypes.RemoveMemberResponse, error) {
+	return nil, s.called("remove %s from %s", r.UserIGID, r.ThreadID)
+}
+
+func (s *fakeSite) LeaveGroup(_ context.Context, r *slidetypes.LeaveThreadRequest) (*slidetypes.LeaveThreadResponse, error) {
+	return nil, s.called("leave %s", r.ThreadID)
+}
+
 func (s *fakeSite) Upload(_ context.Context, _ int64, f connector.File) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -916,6 +928,29 @@ func TestPhoto(t *testing.T) {
 	for _, r := range []connector.PhotoRequest{who, {Address: "999"}, {Address: "x"}, {ConversationID: "999"}} {
 		if _, err := g.Photo(t.Context(), r); err == nil {
 			t.Errorf("%+v gives no error", r)
+		}
+	}
+}
+
+func TestChangeGroup(t *testing.T) {
+	t.Parallel()
+	g, s := ready(nil)
+	id := strconv.Itoa(group)
+	s.calls = nil
+	for _, x := range []connector.GroupChange{{Rename: "Trip"}, {Add: "55"}, {Remove: "55"}, {Leave: true}} {
+		x.ConversationID = id
+		if err := g.ChangeGroup(t.Context(), x); err != nil {
+			t.Error(err)
+		}
+	}
+	got := slices.DeleteFunc(s.calls, func(c string) bool { return strings.HasPrefix(c, "find") })
+	if want := "300 is Trip|add web55 to 300|remove web55 from 300|leave 300"; strings.Join(got, "|") != want {
+		t.Errorf("calls = %q", got)
+	}
+	s.lost = true
+	for name, x := range map[string]connector.GroupChange{"no chat": {ConversationID: "x"}, "no person": {ConversationID: id, Add: "x"}, "an unknown person": {ConversationID: id, Add: "56"}} {
+		if err := g.ChangeGroup(t.Context(), x); err == nil {
+			t.Errorf("%s works", name)
 		}
 	}
 }

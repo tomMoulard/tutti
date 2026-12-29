@@ -141,6 +141,12 @@ func (s *server) handle(ctx context.Context, method string, data json.RawMessage
 		return with(data, func(remote string) ([]byte, error) { return c.Download(ctx, remote) })
 	case "group":
 		return with(data, func(p groupParams) (string, error) { return c.CreateGroup(ctx, p.Title, p.Addresses) })
+	case "change":
+		f, ok := c.(connector.GroupEditor)
+		if !ok {
+			return nil, connector.ErrUnsupported
+		}
+		return with(data, only(func(g connector.GroupChange) error { return f.ChangeGroup(ctx, g) }))
 	case "place":
 		return with(data, only(func(p callParams) error { return c.PlaceCall(ctx, p.CallID, p.Address) }))
 	case "answer":

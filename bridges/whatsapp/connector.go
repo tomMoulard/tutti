@@ -48,6 +48,9 @@ type phone interface {
 	MarkRead(ctx context.Context, ids []types.MessageID, at time.Time, chat, sender types.JID, extra ...types.ReceiptType) error
 	IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
 	CreateGroup(ctx context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error)
+	SetGroupName(ctx context.Context, group types.JID, name string) error
+	UpdateGroupParticipants(ctx context.Context, group types.JID, people []types.JID, change whatsmeow.ParticipantChange) ([]types.GroupParticipant, error)
+	LeaveGroup(ctx context.Context, group types.JID) error
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	GetSubGroups(ctx context.Context, community types.JID) ([]*types.GroupLinkTarget, error)
 	ParseWebMessage(chat types.JID, m *waWeb.WebMessageInfo) (*events.Message, error)
@@ -266,9 +269,63 @@ func (w *whatsApp) FindNumber(ctx context.Context, phone string) (connector.Cont
 	return w.contact(ctx, jid, ""), err
 }
 
-func (w *whatsApp) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
+// groupName cuts a title at the limit of WhatsApp.
+func groupName(title string) string {
 	name := []rune(title)
-	req := whatsmeow.ReqCreateGroup{Name: string(name[:min(len(name), 25)])} // The limit of WhatsApp.
+	return string(name[:min(len(name), 25)])
+}
+
+// ChangeGroup implements connector.GroupEditor.
+func (w *whatsApp) ChangeGroup(ctx context.Context, g connector.GroupChange) error {
+	group, err := types.ParseJID(g.ConversationID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case g.Rename != "":
+		err = w.phone.SetGroupName(ctx, group, groupName(g.Rename))
+	case g.Leave:
+		err = w.phone.LeaveGroup(ctx, group)
+	default:
+		change := whatsmeow.ParticipantChangeAdd
+		if g.Remove != "" {
+			change = whatsmeow.ParticipantChangeRemove
+		}
+		err = w.changeMember(ctx, group, g.Add+g.Remove, change)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.groups, group)
+	return err
+}
+
+func (w *whatsApp) changeMember(ctx context.Context, group types.JID, address string, change whatsmeow.ParticipantChange) error {
+	w.mu.Lock()
+	jid, ok := w.members[group][address] // The ID that this group uses.
+	w.mu.Unlock()
+	if !ok {
+		id, err := w.OpenDirect(ctx, address)
+		if err != nil {
+			return err
+		}
+		if jid, err = types.ParseJID(id); err != nil {
+			return err
+		}
+	}
+	people, err := w.phone.UpdateGroupParticipants(ctx, group, []types.JID{jid}, change)
+	if err != nil {
+		return err
+	}
+	for _, p := range people {
+		if p.Error != 0 {
+			return fmt.Errorf("WhatsApp refused %s: try it on the phone", w.person(ctx, p.JID, p.PhoneNumber).User)
+		}
+	}
+	return nil
+}
+
+func (w *whatsApp) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
+	req := whatsmeow.ReqCreateGroup{Name: groupName(title)}
 	for _, a := range addresses {
 		id, err := w.OpenDirect(ctx, a)
 		if err != nil {

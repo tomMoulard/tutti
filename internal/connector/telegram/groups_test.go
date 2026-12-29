@@ -1,8 +1,10 @@
 package telegram
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -244,9 +246,12 @@ func TestRefusedRequests(t *testing.T) {
 			"delete":        func(ctx context.Context) error { return c.Delete(ctx, "user:2", "1") },
 			"delete in one": func(ctx context.Context) error { return c.Delete(ctx, "channel:88", "1") },
 			"group":         func(ctx context.Context) error { _, err := c.CreateGroup(ctx, "x", []string{"2"}); return err },
-			"read":          func(ctx context.Context) error { return c.MarkRead(ctx, "user:2", "1") },
-			"read all":      func(ctx context.Context) error { return c.MarkRead(ctx, "channel:88", "1") },
-			"typing":        func(ctx context.Context) error { return c.Typing(ctx, "user:2") },
+			"rename": func(ctx context.Context) error {
+				return c.ChangeGroup(ctx, connector.GroupChange{ConversationID: "chat:77", Rename: "x"})
+			},
+			"read":     func(ctx context.Context) error { return c.MarkRead(ctx, "user:2", "1") },
+			"read all": func(ctx context.Context) error { return c.MarkRead(ctx, "channel:88", "1") },
+			"typing":   func(ctx context.Context) error { return c.Typing(ctx, "user:2") },
 			"download": func(ctx context.Context) error {
 				_, err := c.Download(ctx, `{"Conversation":"user:2","Message":1}`)
 				return err
@@ -627,5 +632,58 @@ func TestDeletionWithTheNumberOfAChannelMessage(t *testing.T) {
 	give(&tg.UpdateReadChannelOutbox{ChannelID: office, MaxID: 8})
 	if e, ok := got[0].(connector.MessagesRead); !ok || e.ExternalID != "8" {
 		t.Errorf("receipt = %+v", got)
+	}
+}
+
+func TestChangeGroup(t *testing.T) {
+	var asked []string
+	var answer bin.Encoder
+	var problem error
+	c := known(func(in bin.Encoder) (bin.Encoder, error) {
+		switch r := in.(type) {
+		case *tg.MessagesEditChatTitleRequest:
+			asked = append(asked, fmt.Sprint("name ", r.ChatID, " ", r.Title))
+		case *tg.MessagesAddChatUserRequest:
+			asked = append(asked, fmt.Sprint("add ", r.ChatID, " ", r.UserID.(*tg.InputUser).UserID))
+			return cmp.Or[bin.Encoder](answer, &tg.MessagesInvitedUsers{Updates: &tg.Updates{}}), problem
+		case *tg.MessagesDeleteChatUserRequest:
+			_, self := r.UserID.(*tg.InputUserSelf)
+			asked = append(asked, fmt.Sprint("remove ", r.ChatID, " ", self))
+		case *tg.ChannelsEditTitleRequest:
+			asked = append(asked, "large name "+r.Title)
+		case *tg.ChannelsInviteToChannelRequest:
+			asked = append(asked, "large add")
+			return &tg.MessagesInvitedUsers{Updates: &tg.Updates{}}, problem
+		case *tg.ChannelsEditBannedRequest:
+			asked = append(asked, fmt.Sprint("large remove ", r.BannedRights.ViewMessages))
+		case *tg.ChannelsLeaveChannelRequest:
+			asked = append(asked, "large leave")
+		}
+		return &tg.Updates{}, problem
+	})
+	change := func(id string, g connector.GroupChange) error {
+		g.ConversationID = id
+		return c.ChangeGroup(t.Context(), g)
+	}
+	for _, id := range []string{"chat:77", "channel:88"} {
+		for _, g := range []connector.GroupChange{{Rename: "Trip"}, {Add: "2"}, {Remove: "2"}, {Leave: true}} {
+			if err := change(id, g); err != nil {
+				t.Errorf("%s %+v = %v", id, g, err)
+			}
+		}
+	}
+	want := "name 77 Trip|add 77 2|remove 77 false|remove 77 true|large name Trip|large add|large remove true|large leave"
+	if got := strings.Join(asked, "|"); got != want {
+		t.Errorf("requests = %q", got)
+	}
+	answer = &tg.MessagesInvitedUsers{Updates: &tg.Updates{}, MissingInvitees: []tg.MissingInvitee{{UserID: 2}}}
+	if err := change("chat:77", connector.GroupChange{Add: "2"}); err == nil || !strings.Contains(err.Error(), "does not permit") {
+		t.Errorf("a person who refuses = %v", err)
+	}
+	problem = tgerr.New(400, "CHAT_ADMIN_REQUIRED")
+	for id, g := range map[string]connector.GroupChange{"chat:77": {Rename: "x"}, "user:2": {Rename: "x"}, "channel:500": {Leave: true}, "chat:1": {Add: "500"}} {
+		if err := change(id, g); err == nil {
+			t.Errorf("%s works", id)
+		}
 	}
 }

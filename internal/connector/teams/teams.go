@@ -39,6 +39,7 @@ type person struct {
 }
 
 type member struct {
+	ID    string `json:"id"` // Of the person in this chat.
 	User  string `json:"userId"`
 	Name  string `json:"displayName"`
 	Email string `json:"email"`
@@ -130,6 +131,7 @@ type chat struct {
 	last     time.Time // The time of the last message in the list of the chats.
 	since    time.Time // The last change that Tutti read.
 	messages map[string]*known
+	old      bool // The people or the name changed. Connector.mu protects it.
 }
 
 // Connector is one Teams account.
@@ -153,7 +155,7 @@ func (*Connector) Network() string { return "teams" }
 // Capabilities implements connector.Connector. Graph does not tell who read a
 // message, but it can tell Teams that the owner read a chat.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
+	return connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
 }
 
 // Typing implements connector.Connector.
@@ -189,6 +191,13 @@ func (c *Connector) self(ctx context.Context) (person, error) {
 	return me, nil
 }
 
+func (c *Connector) newMember(user string) map[string]any {
+	return map[string]any{
+		"@odata.type": "#microsoft.graph.aadUserConversationMember", "roles": []string{"owner"},
+		"user@odata.bind": c.graph.api + "/users('" + strings.ReplaceAll(user, "'", "''") + "')",
+	}
+}
+
 func (c *Connector) newChat(ctx context.Context, kind, topic string, users []string) (string, error) {
 	me, err := c.self(ctx)
 	if err != nil {
@@ -196,10 +205,7 @@ func (c *Connector) newChat(ctx context.Context, kind, topic string, users []str
 	}
 	members := []map[string]any{}
 	for _, u := range append([]string{me.ID}, users...) {
-		members = append(members, map[string]any{
-			"@odata.type": "#microsoft.graph.aadUserConversationMember", "roles": []string{"owner"},
-			"user@odata.bind": c.graph.api + "/users('" + strings.ReplaceAll(u, "'", "''") + "')",
-		})
+		members = append(members, c.newMember(u))
 	}
 	in := map[string]any{"chatType": kind, "members": members}
 	if topic != "" {
@@ -219,6 +225,46 @@ func (c *Connector) OpenDirect(ctx context.Context, address string) (string, err
 // CreateGroup implements connector.Connector.
 func (c *Connector) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
 	return c.newChat(ctx, "group", title, addresses)
+}
+
+// ChangeGroup implements connector.GroupEditor. The user leaves a chat as its
+// own member.
+func (c *Connector) ChangeGroup(ctx context.Context, g connector.GroupChange) error {
+	place := chatPath(g.ConversationID)
+	var err error
+	switch {
+	case g.Rename != "":
+		err = c.graph.call(ctx, http.MethodPatch, place, map[string]any{"topic": g.Rename}, nil)
+	case g.Add != "":
+		err = c.graph.call(ctx, http.MethodPost, place+"/members", c.newMember(g.Add), nil)
+	default:
+		user := g.Remove
+		if g.Leave {
+			me, err := c.self(ctx)
+			if err != nil {
+				return err
+			}
+			user = me.ID
+		}
+		var members page[member]
+		if err := c.graph.read(ctx, place+"/members", &members); err != nil {
+			return err
+		}
+		i := slices.IndexFunc(members.Value, func(m member) bool { return m.User == user })
+		if i < 0 {
+			return nil // The person is not in the chat now.
+		}
+		err = c.graph.call(ctx, http.MethodDelete, place+"/members/"+url.PathEscape(members.Value[i].ID), nil, nil)
+	}
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ch := c.chats[g.ConversationID]; ch != nil {
+		ch.old = true
+	}
+	return nil
 }
 
 // Send implements connector.Connector.
@@ -366,11 +412,45 @@ func (c *Connector) chat(ctx context.Context, id string) (*chat, error) {
 	if ch != nil {
 		return ch, nil
 	}
+	ch, err := c.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if other := c.chats[id]; other != nil {
+		return other, nil
+	}
+	c.chats[id] = ch
+	return ch, nil
+}
+
+// refresh reads the people of a chat again after a change. Only Run calls it,
+// because it takes what Run knows about the messages.
+func (c *Connector) refresh(ctx context.Context, before *chat) (*chat, error) {
+	c.mu.Lock()
+	old := before.old
+	c.mu.Unlock()
+	if !old {
+		return before, nil
+	}
+	ch, err := c.load(ctx, before.conv.ID)
+	if err != nil {
+		return nil, err
+	}
+	ch.last, ch.since, ch.messages = before.last, before.since, before.messages
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.chats[ch.conv.ID] = ch
+	return ch, nil
+}
+
+func (c *Connector) load(ctx context.Context, id string) (*chat, error) {
 	me, err := c.self(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ch = &chat{conv: connector.Conversation{ID: id}, people: map[string]connector.Contact{}, messages: map[string]*known{}, since: time.Now().Add(-c.Age())}
+	ch := &chat{conv: connector.Conversation{ID: id}, people: map[string]connector.Contact{}, messages: map[string]*known{}, since: time.Now().Add(-c.Age())}
 	if err := c.graph.read(ctx, chatPath(id), &ch.info); err != nil {
 		return nil, err
 	}
@@ -398,12 +478,6 @@ func (c *Connector) chat(ctx context.Context, id string) (*chat, error) {
 	} else if ch.conv.Peer == nil {
 		ch.conv.Peer = &connector.Contact{Address: me.ID, Name: me.Name} // The chat with yourself.
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if other := c.chats[id]; other != nil {
-		return other, nil
-	}
-	c.chats[id] = ch
 	return ch, nil
 }
 
@@ -441,6 +515,9 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 			}
 			ch, err := c.chat(ctx, info.ID)
 			if err != nil {
+				return err
+			}
+			if ch, err = c.refresh(ctx, ch); err != nil {
 				return err
 			}
 			if !info.Last.At.After(ch.last) && i != turn%lively {

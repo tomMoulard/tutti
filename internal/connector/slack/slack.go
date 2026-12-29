@@ -66,7 +66,7 @@ func (*Connector) Network() string { return "slack" }
 // Capabilities implements connector.Connector. An app cannot tell Slack that
 // the person types, and Slack does not tell who read a message.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
+	return connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
 }
 
 // PlaceCall implements connector.Connector.
@@ -109,6 +109,33 @@ func (c *Connector) OpenDirect(ctx context.Context, address string) (string, err
 // title.
 func (c *Connector) CreateGroup(ctx context.Context, _ string, addresses []string) (string, error) {
 	return c.open(ctx, addresses)
+}
+
+// ChangeGroup implements connector.GroupEditor. Slack permits this for a
+// channel, and refuses it for a group message.
+func (c *Connector) ChangeGroup(ctx context.Context, g connector.GroupChange) error {
+	var err error
+	switch {
+	case g.Rename != "":
+		_, err = c.api.RenameConversationContext(ctx, g.ConversationID, strings.TrimPrefix(g.Rename, "#"))
+	case g.Add != "":
+		_, err = c.api.InviteUsersToConversationContext(ctx, g.ConversationID, g.Add)
+	case g.Remove != "":
+		err = c.api.KickUserFromConversationContext(ctx, g.ConversationID, g.Remove)
+	default:
+		_, err = c.api.LeaveConversationContext(ctx, g.ConversationID)
+	}
+	var known slack.SlackErrorResponse
+	if errors.As(err, &known) && known.Err == "method_not_supported_for_channel_type" {
+		return errors.New("Slack permits this only for a channel, not for a group message") //nolint:staticcheck // The name of the network has a capital.
+	}
+	if err != nil {
+		return explain(err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.chats, g.ConversationID) // The next message reads the group again.
+	return nil
 }
 
 func (c *Connector) open(ctx context.Context, users []string) (string, error) {

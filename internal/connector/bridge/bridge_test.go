@@ -17,7 +17,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/fake"
 )
 
-var caps = connector.Capabilities{Photos: true, History: true, Groups: true, Calls: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
+var caps = connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
 
 // example is the network of the test program.
 type example struct{ old bool }

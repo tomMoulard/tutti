@@ -41,6 +41,9 @@ type site interface {
 	AcceptMessageRequest(ctx context.Context, r *slidetypes.AcceptMessageRequestRequest) (*slidetypes.AcceptMessageRequestResponse, error)
 	CreateGroup(ctx context.Context, r *slidetypes.CreateGroupRequest) (*slidetypes.CreateGroupResponse, error)
 	EditGroupTitle(ctx context.Context, thread, title string) error
+	AddMembers(ctx context.Context, r *slidetypes.AddMembersRequest) (*slidetypes.AddMembersResponse, error)
+	RemoveMember(ctx context.Context, r *slidetypes.RemoveMemberRequest) (*slidetypes.RemoveMemberResponse, error)
+	LeaveGroup(ctx context.Context, r *slidetypes.LeaveThreadRequest) (*slidetypes.LeaveThreadResponse, error)
 	Upload(ctx context.Context, thread int64, f connector.File) (int64, error)
 	Download(ctx context.Context, address string) ([]byte, error)
 }

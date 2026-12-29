@@ -40,7 +40,7 @@ var all = []Driver{
 			Warning: "This connection is not official. WhatsApp can block an account that uses it. The keys of the device are in a file on this computer, without encryption.",
 			Action:  "Show the QR code",
 		},
-		Capabilities: connector.Capabilities{Photos: true, History: true, Groups: true, VoiceType: "audio/ogg; codecs=opus", Files: true, OneFile: true, Reactions: true, Replies: true, Receipts: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
+		Capabilities: connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg; codecs=opus", Files: true, OneFile: true, Reactions: true, Replies: true, Receipts: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
 	},
 	{
 		Name: "sms",
@@ -69,7 +69,7 @@ var all = []Driver{
 			Warning: "This connection is not official. Signal can change it or block it at any time. The keys of the device are in a folder on this computer, without encryption.",
 			Action:  "Show the QR code",
 		},
-		Capabilities: connector.Capabilities{Photos: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour},
+		Capabilities: connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour},
 		Forgets:      true,
 	},
 	{
@@ -85,7 +85,7 @@ var all = []Driver{
 			},
 			Action: "Connect LinkedIn",
 		},
-		Capabilities: connector.Capabilities{Photos: true, History: true, VoiceType: "audio/mp4", Files: true, OneFile: true, Reactions: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
+		Capabilities: connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, History: true, VoiceType: "audio/mp4", Files: true, OneFile: true, Reactions: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
 	},
 	{
 		Name: "instagram",
@@ -104,7 +104,7 @@ var all = []Driver{
 			Action: "Connect Instagram",
 		},
 		Capabilities: connector.Capabilities{
-			Photos: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, MediaOnly: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
+			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, MediaOnly: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
 			History: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
 		},
 	},

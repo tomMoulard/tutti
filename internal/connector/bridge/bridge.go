@@ -240,6 +240,14 @@ func (r *remote) Older(ctx context.Context, conversationID string, before connec
 	return out, nil
 }
 
+// ChangeGroup implements connector.GroupEditor.
+func (r *remote) ChangeGroup(ctx context.Context, c connector.GroupChange) error {
+	if !r.driver.Capabilities.Permits(c) {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "change", c, nil)
+}
+
 // Photo implements connector.Photographer.
 func (r *remote) Photo(ctx context.Context, x connector.PhotoRequest) (p connector.Photo, err error) {
 	if !r.driver.Capabilities.Photos {

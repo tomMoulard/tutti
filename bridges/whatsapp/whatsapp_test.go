@@ -53,7 +53,8 @@ func TestMain(m *testing.M) {
 
 // fakePhone is a WhatsApp server that sends each message back.
 type fakePhone struct {
-	*whatsmeow.Client // It makes a call of a method that is not here fail.
+	changes           []string // Of the groups.
+	*whatsmeow.Client          // It makes a call of a method that is not here fail.
 
 	mu      sync.Mutex
 	handler whatsmeow.EventHandler
@@ -221,6 +222,25 @@ func (*fakePhone) CreateGroup(_ context.Context, r whatsmeow.ReqCreateGroup) (*t
 		out.Participants = []types.GroupParticipant{{JID: r.Participants[0], Error: 403}}
 	}
 	return out, nil
+}
+
+func (p *fakePhone) SetGroupName(_ context.Context, _ types.JID, name string) error {
+	p.changes = append(p.changes, "name "+name)
+	return p.fail
+}
+
+func (p *fakePhone) UpdateGroupParticipants(_ context.Context, _ types.JID, people []types.JID, change whatsmeow.ParticipantChange) ([]types.GroupParticipant, error) {
+	p.changes = append(p.changes, string(change)+" "+people[0].String())
+	out := []types.GroupParticipant{{JID: people[0]}}
+	if people[0] == carol {
+		out[0].Error = 403
+	}
+	return out, p.fail
+}
+
+func (p *fakePhone) LeaveGroup(context.Context, types.JID) error {
+	p.changes = append(p.changes, "leave")
+	return p.fail
 }
 
 func (p *fakePhone) GetGroupInfo(_ context.Context, jid types.JID) (*types.GroupInfo, error) {
@@ -1096,5 +1116,45 @@ func TestHistoryOfTwoAccounts(t *testing.T) {
 	}
 	if _, err := second.get(ctx, alice, "old"); err == nil {
 		t.Error("the second account has the messages of the first one")
+	}
+}
+
+func TestChangeGroup(t *testing.T) {
+	t.Parallel()
+	w, p := start(t)
+	ctx := t.Context()
+	change := func(g connector.GroupChange) error {
+		g.ConversationID = group.String()
+		return w.ChangeGroup(ctx, g)
+	}
+	for _, g := range []connector.GroupChange{{Rename: strings.Repeat("é", 30)}, {Add: "+33600000001"}, {Remove: "+33600000001"}, {Leave: true}} {
+		if err := change(g); err != nil {
+			t.Error(err)
+		}
+	}
+	// A group can know a person by the hidden number.
+	if _, err := w.conversation(ctx, group, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(connector.GroupChange{Remove: "+33600000001"}); err != nil || len(w.groups) != 0 {
+		t.Errorf("remove = %v, %v", err, w.groups)
+	}
+	want := "name " + strings.Repeat("é", 25) + "|add " + alice.String() + "|remove " + alice.String() + "|leave|remove " + lid.String()
+	if got := strings.Join(p.changes, "|"); got != want {
+		t.Errorf("changes = %q\nwant      %q", got, want)
+	}
+	p.fail = errors.New("not an administrator")
+	for name, err := range map[string]error{
+		"a refused name": change(connector.GroupChange{Rename: "x"}), "a refused person": change(connector.GroupChange{Remove: "+33600000001"}),
+		"a person without WhatsApp": change(connector.GroupChange{Add: "+1"}), "a wrong person": change(connector.GroupChange{Add: "a:b:c@x"}),
+		"a wrong group": w.ChangeGroup(ctx, connector.GroupChange{ConversationID: "a:b:c@x"}),
+	} {
+		if err == nil {
+			t.Errorf("%s works", name)
+		}
+	}
+	p.fail = nil
+	if err := change(connector.GroupChange{Add: carol.String()}); err == nil || !strings.Contains(err.Error(), "WhatsApp refused") {
+		t.Errorf("a person who refuses = %v", err)
 	}
 }

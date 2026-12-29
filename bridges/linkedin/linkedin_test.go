@@ -33,6 +33,7 @@ type (
 
 // fakeSite is a LinkedIn that shows each message that it gets.
 type fakeSite struct {
+	changes  []string // Of the groups.
 	mu       sync.Mutex
 	handlers linkedingo.Handlers
 	n        int
@@ -185,6 +186,22 @@ func (s *fakeSite) RemoveReaction(_ context.Context, id linkedingo.URN, emoji st
 func (s *fakeSite) MarkConversationRead(context.Context, ...linkedingo.URN) (*linkedingo.MarkThreadReadResponse, error) {
 	return nil, s.err
 }
+
+func (s *fakeSite) RenameConversation(_ context.Context, chat linkedingo.URN, title string) error {
+	s.changes = append(s.changes, chat.String()+" is "+title)
+	return s.err
+}
+
+func (s *fakeSite) AddParticipants(_ context.Context, _ linkedingo.URN, people []linkedingo.URN) error {
+	s.changes = append(s.changes, "add "+people[0].ID())
+	return s.err
+}
+
+func (s *fakeSite) RemoveParticipants(_ context.Context, _ linkedingo.URN, people []linkedingo.URN) error {
+	s.changes = append(s.changes, "remove "+people[0].ID())
+	return s.err
+}
+
 func (*fakeSite) StartTyping(context.Context, linkedingo.URN) error { return nil }
 
 func (s *fakeSite) UploadMedia(_ context.Context, kind linkedingo.MediaUploadType, _, _ string, _ int, r io.Reader) (linkedingo.URN, error) {
@@ -627,5 +644,22 @@ func TestPhoto(t *testing.T) {
 	with(root + "/gone")
 	if _, err := l.Photo(t.Context(), who); err == nil {
 		t.Error("no error without a file")
+	}
+}
+
+func TestChangeGroup(t *testing.T) {
+	t.Parallel()
+	l, s := start(nil)
+	for _, g := range []connector.GroupChange{{Rename: "Trip"}, {Add: "BOB"}, {Remove: "ALICE"}} {
+		g.ConversationID = "urn:li:msg_conversation:(urn:li:fsd_profile:ME,2)"
+		if err := l.ChangeGroup(t.Context(), g); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := strings.Join(s.changes, "|"); got != "urn:li:msg_conversation:(urn:li:fsd_profile:ME,2) is Trip|add BOB|remove ALICE" {
+		t.Errorf("changes = %q", got)
+	}
+	if err := l.ChangeGroup(t.Context(), connector.GroupChange{Leave: true}); !errors.Is(err, connector.ErrUnsupported) {
+		t.Errorf("leave = %v", err)
 	}
 }

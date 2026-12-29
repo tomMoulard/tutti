@@ -218,6 +218,39 @@ func (s *signal) FindNumber(ctx context.Context, phone string) (connector.Contac
 	return s.contact(ctx, id), nil
 }
 
+// groupName cuts a title at the limit of Signal.
+func groupName(title string) string {
+	name := []rune(title)
+	return string(name[:min(len(name), 32)])
+}
+
+// ChangeGroup implements connector.GroupEditor.
+func (s *signal) ChangeGroup(ctx context.Context, g connector.GroupChange) error {
+	// These two commands take one group, not a list as in target.
+	params, method := map[string]any{"groupId": strings.TrimPrefix(g.ConversationID, groupPrefix)}, "updateGroup"
+	switch {
+	case g.Rename != "":
+		params["name"] = groupName(g.Rename)
+	case g.Leave:
+		method = "quitGroup"
+	default:
+		id, err := s.OpenDirect(ctx, g.Add+g.Remove)
+		if err != nil {
+			return err
+		}
+		if g.Add != "" {
+			params["member"] = []string{id}
+		} else {
+			params["removeMember"] = []string{id}
+		}
+	}
+	err := s.call(ctx, method, params, nil)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.groups, g.ConversationID)
+	return err
+}
+
 func (s *signal) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
 	var members []string
 	for _, a := range addresses {
@@ -227,10 +260,8 @@ func (s *signal) CreateGroup(ctx context.Context, title string, addresses []stri
 		}
 		members = append(members, id)
 	}
-	name := []rune(title)
 	var made struct{ GroupID string }
-	// 32 is the limit of Signal.
-	err := s.call(ctx, "updateGroup", map[string]any{"name": string(name[:min(len(name), 32)]), "member": members}, &made)
+	err := s.call(ctx, "updateGroup", map[string]any{"name": groupName(title), "member": members}, &made)
 	if err == nil && made.GroupID == "" {
 		err = errors.New("it is not known if the group exists: look at Signal on the phone")
 	}

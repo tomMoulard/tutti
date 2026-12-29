@@ -414,6 +414,35 @@ func (g *instagram) Photo(ctx context.Context, r connector.PhotoRequest) (connec
 	return p, err
 }
 
+// ChangeGroup implements connector.GroupEditor.
+func (g *instagram) ChangeGroup(ctx context.Context, x connector.GroupChange) error {
+	c, err := g.existing(ctx, x.ConversationID)
+	if err != nil {
+		return err
+	}
+	who := ""
+	if address := x.Add + x.Remove; address != "" {
+		id, err := strconv.ParseInt(address, 10, 64)
+		if err != nil {
+			return errors.New("this person is not on Instagram")
+		}
+		if who, err = g.profile(ctx, id); err != nil {
+			return err
+		}
+	}
+	switch {
+	case x.Rename != "":
+		err = g.site.EditGroupTitle(ctx, c.short, x.Rename)
+	case x.Add != "":
+		_, err = g.site.AddMembers(ctx, slidetypes.MakeAddMembersRequest(c.short, who))
+	case x.Remove != "":
+		_, err = g.site.RemoveMember(ctx, &slidetypes.RemoveMemberRequest{ThreadID: c.short, UserIGID: who})
+	default:
+		_, err = g.site.LeaveGroup(ctx, &slidetypes.LeaveThreadRequest{ThreadID: c.short})
+	}
+	return explain(err)
+}
+
 func (g *instagram) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
 	res, err := g.site.CreateGroup(ctx, &slidetypes.CreateGroupRequest{RecipientFBIDs: addresses, OfflineThreadingID: newID()})
 	if err != nil {

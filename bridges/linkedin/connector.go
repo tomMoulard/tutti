@@ -43,6 +43,9 @@ type site interface {
 	SendReaction(ctx context.Context, message linkedingo.URN, emoji string) error
 	RemoveReaction(ctx context.Context, message linkedingo.URN, emoji string) error
 	MarkConversationRead(ctx context.Context, chats ...linkedingo.URN) (*linkedingo.MarkThreadReadResponse, error)
+	RenameConversation(ctx context.Context, chat linkedingo.URN, title string) error
+	AddParticipants(ctx context.Context, chat linkedingo.URN, people []linkedingo.URN) error
+	RemoveParticipants(ctx context.Context, chat linkedingo.URN, people []linkedingo.URN) error
 	StartTyping(ctx context.Context, chat linkedingo.URN) error
 	UploadMedia(ctx context.Context, kind linkedingo.MediaUploadType, name, mediaType string, size int, r io.Reader) (linkedingo.URN, error)
 	Download(ctx context.Context, w io.Writer, url string) error
@@ -99,6 +102,21 @@ func (*linkedIn) Capabilities() connector.Capabilities { return bridge.Capabilit
 
 func (*linkedIn) CreateGroup(context.Context, string, []string) (string, error) {
 	return "", connector.ErrUnsupported
+}
+
+// ChangeGroup implements connector.GroupEditor. The library cannot leave a
+// group.
+func (l *linkedIn) ChangeGroup(ctx context.Context, g connector.GroupChange) error {
+	chat := linkedingo.NewURN(g.ConversationID)
+	switch {
+	case g.Rename != "":
+		return l.site.RenameConversation(ctx, chat, g.Rename)
+	case g.Add != "":
+		return l.site.AddParticipants(ctx, chat, []linkedingo.URN{linkedingo.NewURN(g.Add)})
+	case g.Remove != "":
+		return l.site.RemoveParticipants(ctx, chat, []linkedingo.URN{linkedingo.NewURN(g.Remove)})
+	}
+	return connector.ErrUnsupported
 }
 
 func (*linkedIn) PlaceCall(context.Context, string, string) error { return connector.ErrUnsupported }

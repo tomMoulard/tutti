@@ -181,6 +181,19 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		}
 	}
 
+	if e, ok := c.(connector.GroupEditor); ok {
+		for _, change := range []connector.GroupChange{{Rename: "New name"}, {Add: address}, {Remove: address}, {Leave: true}} {
+			change.ConversationID = group
+			err := e.ChangeGroup(ctx, change)
+			switch permitted := c.Capabilities().Permits(change); {
+			case !permitted && !errors.Is(err, connector.ErrUnsupported):
+				t.Errorf("ChangeGroup %+v = %v, want ErrUnsupported", change, err)
+			case permitted && c.Capabilities().Groups && err != nil:
+				t.Errorf("ChangeGroup %+v = %v", change, err)
+			}
+		}
+	}
+
 	err = c.PlaceCall(ctx, "call-1", address)
 	if !c.Capabilities().Calls {
 		if !errors.Is(err, connector.ErrUnsupported) {

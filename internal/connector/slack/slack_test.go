@@ -37,6 +37,7 @@ type server struct {
 	busy    bool   // The next request gets "too many requests".
 	refuse  string // The code of an error for each request.
 	upload  string
+	changes []string // Of the groups.
 	names   []string // The requests.
 	limit   int      // The number of requests before Slack stops to work. 0 is no limit.
 	secret  bool     // Slack does not tell where a file is.
@@ -200,6 +201,12 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 			return ""
 		}
 		out["members"] = []string{"ME", "ALICE", "GHOST"}
+	case "conversations.rename", "conversations.invite", "conversations.kick", "conversations.leave":
+		s.changes = append(s.changes, strings.TrimSpace(strings.Join([]string{name, form("channel"), form("name"), form("users"), form("user")}, " ")))
+		if form("channel") == "G2" {
+			return "method_not_supported_for_channel_type"
+		}
+		out["channel"] = object{"id": form("channel")}
 	case "users.info":
 		if form("user") == "GHOST" {
 			return "user_not_found"
@@ -753,5 +760,36 @@ func TestOlder(t *testing.T) {
 	}
 	if _, err := c.Older(t.Context(), "gone", connector.Place{At: time.Now()}); err == nil {
 		t.Error("an unknown channel is not an error")
+	}
+}
+
+func TestChangeGroup(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := s.connect(t).(*Connector)
+	for _, g := range []connector.GroupChange{{Rename: "#trip"}, {Add: "BOB"}, {Remove: "BOB"}, {Leave: true}} {
+		g.ConversationID = "C1"
+		if _, err := c.conversation(t.Context(), "C1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.ChangeGroup(t.Context(), g); err != nil {
+			t.Error(err)
+		}
+		if _, ok := c.chats["C1"]; ok {
+			t.Error("the connector keeps the old members")
+		}
+	}
+	want := "conversations.rename C1 trip|conversations.invite C1  BOB|conversations.kick C1   BOB|conversations.leave C1"
+	if got := strings.Join(s.changes, "|"); got != want {
+		t.Errorf("changes = %q", got)
+	}
+	if err := c.ChangeGroup(t.Context(), connector.GroupChange{ConversationID: "G2", Rename: "x"}); err == nil || !strings.Contains(err.Error(), "only for a channel") {
+		t.Errorf("a group message = %v", err)
+	}
+	s.mu.Lock()
+	s.refuse = "missing_scope"
+	s.mu.Unlock()
+	if err := c.ChangeGroup(t.Context(), connector.GroupChange{ConversationID: "C1", Rename: "x"}); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("a missing right = %v", err)
 	}
 }

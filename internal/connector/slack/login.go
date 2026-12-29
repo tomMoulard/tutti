@@ -35,11 +35,13 @@ oauth_config:
     user:
       - channels:history
       - channels:read
+      - channels:write
       - chat:write
       - files:read
       - files:write
       - groups:history
       - groups:read
+      - groups:write
       - im:history
       - im:read
       - im:write

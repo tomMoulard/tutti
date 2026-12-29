@@ -110,7 +110,7 @@ func (*Connector) Network() string { return "telegram" }
 // Capabilities implements connector.Connector. The calls of Telegram need a
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Photos: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always}
+	return connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always}
 }
 
 // PlaceCall implements connector.Connector.
@@ -396,13 +396,11 @@ func (c *Connector) CreateGroup(ctx context.Context, title string, addresses []s
 	}
 	request := &tg.MessagesCreateChatRequest{Title: title}
 	for _, a := range addresses {
-		p, err := c.peer(userPrefix + a)
+		u, err := c.inputUser(a)
 		if err != nil {
 			return "", err
 		}
-		if u, ok := p.(*tg.InputPeerUser); ok {
-			request.Users = append(request.Users, &tg.InputUser{UserID: u.UserID, AccessHash: u.AccessHash})
-		}
+		request.Users = append(request.Users, u)
 	}
 	created, err := api.MessagesCreateChat(ctx, request)
 	if err != nil {
@@ -418,6 +416,78 @@ func (c *Connector) CreateGroup(ctx context.Context, title string, addresses []s
 		}
 	}
 	return "", errors.New("Telegram did not give the new group") //nolint:staticcheck // See client.
+}
+
+// inputUser returns a person for a request about a group.
+func (c *Connector) inputUser(address string) (*tg.InputUser, error) {
+	p, err := c.peer(userPrefix + address)
+	if err != nil {
+		return nil, err
+	}
+	u, ok := p.(*tg.InputPeerUser)
+	if !ok {
+		return nil, errors.New("this is your own account")
+	}
+	return &tg.InputUser{UserID: u.UserID, AccessHash: u.AccessHash}, nil
+}
+
+// ChangeGroup implements connector.GroupEditor. A small group and a large one
+// have different requests.
+func (c *Connector) ChangeGroup(ctx context.Context, g connector.GroupChange) error {
+	api, err := c.client(ctx)
+	if err != nil {
+		return err
+	}
+	where, err := c.peer(g.ConversationID)
+	if err != nil {
+		return err
+	}
+	var user *tg.InputUser
+	if address := g.Add + g.Remove; address != "" {
+		if user, err = c.inputUser(address); err != nil {
+			return err
+		}
+	}
+	added := &tg.MessagesInvitedUsers{}
+	switch p := where.(type) {
+	case *tg.InputPeerChat:
+		switch {
+		case g.Rename != "":
+			_, err = api.MessagesEditChatTitle(ctx, &tg.MessagesEditChatTitleRequest{ChatID: p.ChatID, Title: g.Rename})
+		case g.Add != "":
+			added, err = api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{ChatID: p.ChatID, UserID: user})
+		case g.Remove != "":
+			_, err = api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{ChatID: p.ChatID, UserID: user})
+		default:
+			_, err = api.MessagesDeleteChatUser(ctx, &tg.MessagesDeleteChatUserRequest{ChatID: p.ChatID, UserID: &tg.InputUserSelf{}})
+		}
+		c.mu.Lock()
+		delete(c.members, p.ChatID)
+		c.mu.Unlock()
+	case *tg.InputPeerChannel:
+		channel := &tg.InputChannel{ChannelID: p.ChannelID, AccessHash: p.AccessHash}
+		switch {
+		case g.Rename != "":
+			_, err = api.ChannelsEditTitle(ctx, &tg.ChannelsEditTitleRequest{Channel: channel, Title: g.Rename})
+		case g.Add != "":
+			added, err = api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{Channel: channel, Users: []tg.InputUserClass{user}})
+		case g.Remove != "":
+			// Telegram removes a member of a large group only with a ban.
+			who := &tg.InputPeerUser{UserID: user.UserID, AccessHash: user.AccessHash}
+			_, err = api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{Channel: channel, Participant: who, BannedRights: tg.ChatBannedRights{ViewMessages: true}})
+		default:
+			_, err = api.ChannelsLeaveChannel(ctx, channel)
+		}
+	default:
+		return errors.New("this is not a group")
+	}
+	switch {
+	case tgerr.Is(err, "CHAT_ADMIN_REQUIRED"):
+		return errors.New("only an administrator of the group can do this")
+	case err == nil && len(added.MissingInvitees) > 0:
+		return errors.New("a person does not permit that you add them to a group")
+	}
+	return err
 }
 
 func (c *Connector) remember(users []tg.UserClass, chats []tg.ChatClass) {
