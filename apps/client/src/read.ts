@@ -8,6 +8,17 @@ type Target = { case: "personId" | "teamId" | "threadId"; value: string };
 const mark = (target: Target, lastMessageId: string) =>
   api.markRead({ target: target as { case: "personId"; value: string }, lastMessageId });
 
+/** Does this now if the user looks at the page, and each time the user comes back to it. */
+export function whenLooking(act: () => void): (() => void) | undefined {
+  const look = () => {
+    if (typeof document === "undefined" || document.hasFocus()) act();
+  };
+  look();
+  if (typeof window === "undefined" || !window.addEventListener) return;
+  window.addEventListener("focus", look);
+  return () => window.removeEventListener("focus", look);
+}
+
 /**
  * Marks all these messages as read while the user looks at them. The result
  * stops it, after the user made a message unread again.
@@ -21,14 +32,9 @@ export function useMarkRead(target: Target, messages: Message[] | undefined) {
   const { value } = target;
   useEffect(() => {
     if (!unread || !last || !value) return;
-    const look = () => {
-      if (stopped.current || (typeof document !== "undefined" && !document.hasFocus())) return;
-      void mark(now.current, last).catch(() => undefined);
-    };
-    look();
-    if (typeof window === "undefined" || !window.addEventListener) return;
-    window.addEventListener("focus", look);
-    return () => window.removeEventListener("focus", look);
+    return whenLooking(() => {
+      if (!stopped.current) void mark(now.current, last).catch(() => undefined);
+    });
   }, [unread, last, value]);
   return () => {
     stopped.current = true;

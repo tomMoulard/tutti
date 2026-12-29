@@ -31,7 +31,8 @@ export function CallSheet(props: {
 }) {
   const { options = [] } = props;
   const { run, error } = useAction();
-  const [opened, setOpened] = useState<CallOption>();
+  // The network of the app that is open.
+  const [opened, setOpened] = useState<string>();
   // The network of the last call is the main choice.
   const main = options.find((o) => o.lastUsed) ?? options[0];
   const start = (o: CallOption, video = false) => {
@@ -94,7 +95,7 @@ export function CallSheet(props: {
             {others.map((o) =>
               row(
                 o,
-                o === opened
+                o.network === opened
                   ? `The ${o.label === "Phone" ? "phone" : o.label} app is open. Come back when you finish.`
                   : o.address,
                 <Button
@@ -102,7 +103,7 @@ export function CallSheet(props: {
                   icon={OtherApp}
                   hint={`Open ${o.label}`}
                   onPress={() =>
-                    void run(() => Linking.openURL(o.handoffUrl)).then((ok) => ok && setOpened(o))
+                    void run(() => Linking.openURL(o.handoffUrl)).then((ok) => ok && setOpened(o.network))
                   }
                 />,
               ),

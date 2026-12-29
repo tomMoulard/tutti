@@ -267,6 +267,17 @@ export function ChatRail(props: ListProps) {
             () => props.onPlace("assistant"),
             <Avatar name="Assistant" short="Ai" group size={40} />,
           )}
+        {item(
+          props.newCalls > 0 ? `Calls, ${props.newCalls} missed` : "Calls",
+          props.place === "calls",
+          () => props.onPlace("calls"),
+          <View>
+            <Phone color={t.ink} />
+            <View style={{ position: "absolute", top: -12, right: -14 }}>
+              <Badge value={props.newCalls} />
+            </View>
+          </View>,
+        )}
         <View role="list" aria-label="Chats" style={{ gap: 2, alignItems: "center" }}>
           {groups.map((g, i) => (
             <View key={g.id} style={{ gap: 2, alignItems: "center" }}>

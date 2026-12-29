@@ -64,6 +64,50 @@ test("the calls page shows the history, and a call goes back on its network", as
   await expect(page.getByRole("heading", { name: "Alice Martin" })).toBeVisible();
 });
 
+test("a missed call stays new until the user looks at the page", async ({ page, hub }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { looks: true });
+    document.hasFocus = () => (window as Json).looks;
+  });
+  await page.reload();
+  const row = page.getByRole("button", { name: "Calls", exact: true });
+  await row.click();
+  await expect(page.getByText("No calls yet.")).toBeVisible();
+  await page.evaluate(() => Object.assign(window, { looks: false }));
+  await miss(hub, "+33600000002", "Alice Martin");
+  await expect(today(page)).toContainText("Missed. Rang 1 second");
+  await expect(row).toContainText("1");
+  // A second event loads the page again, and the first call is still new.
+  await miss(hub, "+33155503208");
+  await expect(row).toContainText("2");
+  expect((await hub.call("ListActivity")).unreadCalls).toBe(2);
+
+  // The folded list has the number too.
+  await button(page, "Fold the chat list").click();
+  await expect(button(page, "Calls, 2 missed")).toBeVisible();
+  await page.evaluate(() => {
+    Object.assign(window, { looks: true });
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(button(page, "Calls, 2 missed")).toHaveCount(0);
+  expect((await hub.call("ListActivity")).unreadCalls ?? 0).toBe(0);
+  await button(page, "Activity").first().click();
+  await row.click();
+  await expect(today(page).getByRole("listitem")).toHaveCount(2);
+});
+
+test("the calls of one day are in one group at each hour", async ({ page, hub }) => {
+  await miss(hub, "+33600000002", "Alice Martin");
+  await miss(hub, "+33155503208");
+  const starts = (await hub.call("ListCalls")).calls.map((c: Json) => Date.parse(c.call.startedAt));
+  // Six days after a moment between the two calls.
+  await page.clock.setFixedTime((starts[0] + starts[1]) / 2 + 6 * 24 * 3600_000);
+  await button(page, "Calls").click();
+  const groups = page.getByRole("list", { name: /^Calls, / });
+  await expect(groups.first().getByRole("listitem")).toHaveCount(2);
+  await expect(groups).toHaveCount(1);
+});
+
 test("a phone has the calls on the complete screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await button(page, "Calls").click();
@@ -140,6 +184,12 @@ test("a call button in a group opens its members, and the user calls one", async
   const popup = context.waitForEvent("page");
   await button(page, "Open Slack").click();
   expect((await popup).url()).toContain("https://slack.com/");
+  await expect(sheet).toContainText("The Slack app is open. Come back when you finish.");
+  // A message in another chat loads the options again.
+  const again = page.waitForResponse((r) => r.url().endsWith("/GetPersonChat"));
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "still there?" });
+  await again;
+  await expect(page.getByRole("button", { name: /^Bob Chen/ })).toContainText("still there?");
   await expect(sheet).toContainText("The Slack app is open. Come back when you finish.");
   expect(await hub.sent()).toEqual([]);
 });

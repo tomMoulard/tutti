@@ -6,6 +6,7 @@ import { startCall } from "./CallSheet";
 import { type Call, CallState, ChangeKind, type PastCall } from "./gen/tutti/v1/tutti_pb";
 import { Incoming, Outgoing, Phone, Video } from "./icons";
 import { isNumber } from "./NewChat";
+import { whenLooking } from "./read";
 import { useTheme } from "./theme";
 import { dayTitle, howLong, time } from "./time";
 import {
@@ -46,13 +47,14 @@ export function CallsPage(props: { onOpen: (personId: string) => void; onBack?: 
   );
   const { run, error: callError, busy } = useAction();
   const calls = (data?.calls ?? []).filter((p): p is Past => p.call !== undefined);
-  // The user sees the missed calls here, so they are not new now.
+  // The user sees the missed calls here, so they are not new after a look at the page.
   const seen = calls
     .map((p) => p.activityId)
     .filter(Boolean)
     .join();
   useEffect(() => {
-    if (seen) void api.markActivityRead({ ids: seen.split(",") }).catch(() => undefined);
+    if (!seen) return;
+    return whenLooking(() => void api.markActivityRead({ ids: seen.split(",") }).catch(() => undefined));
   }, [seen]);
   const days = new Map<string, Past[]>();
   for (const p of calls) {

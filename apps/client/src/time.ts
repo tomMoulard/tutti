@@ -57,7 +57,8 @@ export function day(ts: Timestamp | undefined): string {
 export function dayTitle(ts: Timestamp): string {
   const name = day(ts);
   const d = timestampDate(ts);
-  if (/^(Today|Yesterday)$/.test(name) || Date.now() - d.getTime() > 6 * 24 * 3600_000) return name;
+  // The complete day has one title, so the hour has no effect.
+  if (/^(Today|Yesterday)$/.test(name) || d < at(-6, 0)) return name;
   return d.toLocaleDateString([], { weekday: "long" });
 }
 
