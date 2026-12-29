@@ -135,12 +135,13 @@ async function showWithWorker(title: string, options: NotificationOptions, shown
 export function startNotifications(
   settings: () => NotificationSettings | undefined,
   open: (target: string) => void,
-) {
-  if (typeof navigator !== "undefined")
-    navigator.serviceWorker?.addEventListener("message", (e: MessageEvent) => {
-      const { target, button } = e.data as { target?: string; button?: string };
-      if (target) open(button ? `${target}#${button}` : target);
-    });
+): () => void {
+  const worker = typeof navigator === "undefined" ? undefined : navigator.serviceWorker;
+  const onMessage = (e: MessageEvent) => {
+    const { target, button } = e.data as { target?: string; button?: string };
+    if (target) open(button ? `${target}#${button}` : target);
+  };
+  worker?.addEventListener("message", onMessage);
   void startPush();
   onNotification((e) => {
     const n = e.notification;
@@ -173,17 +174,25 @@ export function startNotifications(
     }
     if (app) return app.notify(n.title, n.body, target);
     const options = { body: n.body, tag: target || "tutti", silent, data: { target, id: n.id } };
+    // A browser of a phone lets only the service worker show a notification.
     const plain = () => {
-      const banner = new Notification(n.title, options);
-      banner.onclick = () => {
-        window.focus();
-        if (target) open(target);
-        banner.close();
-      };
+      try {
+        const banner = new Notification(n.title, options);
+        banner.onclick = () => {
+          window.focus();
+          if (target) open(target);
+          banner.close();
+        };
+        return true;
+      } catch {
+        return false;
+      }
     };
-    if (shown.length === 0 && !hasPush()) return plain();
+    if (shown.length === 0 && !hasPush() && plain()) return;
     void showWithWorker(n.title, options, shown).then((ok) => ok || plain());
   });
+  // The next screen has its own listener. Two of them act two times.
+  return () => worker?.removeEventListener("message", onMessage);
 }
 
 const kindEvents: Partial<Record<ActivityKind, string>> = {

@@ -256,3 +256,37 @@ test("the user deletes everything with the password", async ({ page, hub }) => {
   expect(await page.evaluate(() => Object.values(localStorage).join())).toContain("of Ana");
   expect(await page.evaluate(() => localStorage.getItem("tutti-view"))).toBeNull();
 });
+
+test("a button of a notification acts one time, also after the screen was locked", async ({ page, hub }) => {
+  const { chats } = await hub.call("ListChats");
+  const bob = chats.find((c: { title: string }) => c.title === "Bob Chen").personId;
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "are you there?" });
+  let reads = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/MarkRead")) reads++;
+  });
+  await page.clock.install();
+  await openPrivacy(page, hub);
+  await select(page, "Lock Tutti", "After 1 minute");
+  await button(page, "Chats").click();
+  await expect(row(page, "Bob Chen")).toBeVisible();
+  await page.clock.runFor(70_000);
+  await expect(lock(page)).toBeVisible();
+  // The button of a notification, as the service worker tells it.
+  await page.evaluate(
+    (target) =>
+      navigator.serviceWorker.dispatchEvent(
+        new MessageEvent("message", { data: { target, button: "read" } }),
+      ),
+    `personId/${bob}`,
+  );
+  // Nothing changes behind the lock.
+  await page.waitForTimeout(1500);
+  expect(reads).toBe(0);
+  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
+  await button(page, "Unlock").click();
+  await expect(row(page, "Bob Chen")).toBeVisible();
+  await expect.poll(() => reads).toBe(1);
+  await page.waitForTimeout(1500);
+  expect(reads).toBe(1);
+});

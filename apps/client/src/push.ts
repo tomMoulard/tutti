@@ -39,11 +39,21 @@ async function subscribe() {
   on = true;
 }
 
-/** Starts it when the user permits notifications. Each start of the page calls it. */
-export async function startPush() {
-  if (!canPush() || !wantsPush() || Notification.permission !== "granted") return;
+let starting: Promise<void> | undefined;
+
+/**
+ * Starts it when the user permits notifications. The page calls it at each
+ * start and after each new connection, and one start is sufficient.
+ */
+export function startPush(): Promise<void> {
+  if (on || !canPush() || !wantsPush() || Notification.permission !== "granted") return Promise.resolve();
   // Without a connection, the hub still has the values of the last time.
-  await subscribe().catch(() => undefined);
+  starting ??= subscribe()
+    .catch(() => undefined)
+    .finally(() => {
+      starting = undefined;
+    });
+  return starting;
 }
 
 /** Changes the choice of the user for this browser. */

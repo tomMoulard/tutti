@@ -261,8 +261,13 @@ export function startEvents() {
             givePicture(e.pictureWanted);
             continue;
           }
-          if (e.notification) showNotification(e);
-          else {
+          if (e.notification) {
+            try {
+              showNotification(e);
+            } catch {
+              // A browser that cannot show it must not close the connection.
+            }
+          } else {
             if (e.kind === ChangeKind.CHAT) chatChanged(chat);
             notify(e.kind);
           }

@@ -342,3 +342,34 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
   await other.goto(new URL("/?chat=activity", page.url()).href);
   await expect(other.getByRole("list", { name: "Activity" })).toBeVisible();
 });
+
+test("a browser that shows no banner from a page keeps its connection", async ({ page, hub }) => {
+  await page.addInitScript(() => {
+    document.hasFocus = () => false;
+    const shown: unknown[] = [];
+    // As Chrome on a phone: only the service worker can show a notification.
+    class Banner {
+      static permission = "granted";
+      constructor() {
+        throw new TypeError("Illegal constructor");
+      }
+    }
+    // Each connection to the events of the hub.
+    const streams: string[] = [];
+    const real = window.fetch;
+    window.fetch = (to, init) => {
+      if (String(to instanceof Request ? to.url : to).endsWith("/Subscribe")) streams.push("");
+      return real(to, init);
+    };
+    Object.assign(window, { shown, streams, Notification: Banner });
+    ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
+      shown.push({ title, ...options });
+    };
+  });
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "are you there?" });
+  await expect.poll(() => page.evaluate(() => (window as Json).shown)).toMatchObject([{ title: "Bob Chen" }]);
+  await page.waitForTimeout(1500); // A lost connection starts again after one second.
+  expect(await page.evaluate(() => (window as Json).streams.length)).toBe(1);
+});

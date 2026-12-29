@@ -82,8 +82,11 @@ function LockScreen(props: {
   useShell(() => false, props.onTarget);
   // The messages still arrive, and they tell the user.
   useEffect(() => {
-    startNotifications(() => options?.notifications, props.onTarget);
-    return () => onNotification(() => undefined);
+    const stop = startNotifications(() => options?.notifications, props.onTarget);
+    return () => {
+      stop();
+      onNotification(() => undefined);
+    };
   }, []);
   return (
     <ScrollView

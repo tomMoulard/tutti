@@ -40,6 +40,7 @@ import { useOrder } from "./order";
 import { Palette } from "./Palette";
 import { PhotosContext, usePhotoIds } from "./photos";
 import { chatKey, PrefsContext, useKept } from "./prefs";
+import { startPush } from "./push";
 import { groupChats, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
@@ -77,7 +78,11 @@ function Signed() {
   const [started, setStarted] = useState(false);
   if (settings && fontReady && !started) setStarted(true);
   useEffect(() => {
-    afterReconnect(() => void update());
+    afterReconnect(() => {
+      void update();
+      // The first start of the notifications can fail without a connection.
+      void startPush();
+    });
     startEvents();
   }, []);
   useEffect(() => void shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
