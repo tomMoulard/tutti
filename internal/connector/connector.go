@@ -52,6 +52,8 @@ type Capabilities struct {
 	Mentions bool
 	// Everyone tells that a mention can be for all the members of a group.
 	Everyone bool
+	// Photos tells that the connector is a Photographer.
+	Photos bool
 }
 
 // File is a file of a message.
@@ -72,6 +74,28 @@ type Finder interface {
 	// FindNumber sends nothing to the person. phone is an international number.
 	// The address of the contact is the same as in the messages of the person.
 	FindNumber(ctx context.Context, phone string) (Contact, error)
+}
+
+// Photographer is a connector that gives the photos of the persons.
+type Photographer interface {
+	// Photo sends nothing to the person. The answer is empty when there is no
+	// photo, also when the owner is not permitted to see it.
+	Photo(ctx context.Context, r PhotoRequest) (Photo, error)
+}
+
+// PhotoRequest asks for the photo of a person, or of a group.
+type PhotoRequest struct {
+	Address string
+	// ConversationID is a group. Address is empty then.
+	ConversationID string
+	// Version is the photo that the hub has already, or empty.
+	Version string
+}
+
+// Photo is a picture file. Data is empty when Version is the one of the request.
+type Photo struct {
+	Data    []byte
+	Version string
 }
 
 // Contact is a person as the network describes them.

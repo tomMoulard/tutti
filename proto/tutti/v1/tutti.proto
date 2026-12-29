@@ -96,6 +96,17 @@ service TuttiService {
   // DeleteContact removes a contact that the user made in Tutti. The chat stays.
   rpc DeleteContact(DeleteContactRequest) returns (DeleteContactResponse);
 
+  // ListPhotos tells which photo each person and each group has now. A person
+  // who is not in the answer has the initials.
+  rpc ListPhotos(ListPhotosRequest) returns (ListPhotosResponse);
+  // GetPhotos returns the content of 20 photos at most. A photo never changes,
+  // so a client can keep it.
+  rpc GetPhotos(GetPhotosRequest) returns (GetPhotosResponse);
+  // ListPhotoChoices tells which photos of a person the user can select.
+  rpc ListPhotoChoices(ListPhotoChoicesRequest) returns (ListPhotoChoicesResponse);
+  // SetPhoto selects the photo of a person. Only the user sees it.
+  rpc SetPhoto(SetPhotoRequest) returns (SetPhotoResponse);
+
   // PreviewTeam shows what CreateTeam does, without any effect on a network.
   rpc PreviewTeam(PreviewTeamRequest) returns (PreviewTeamResponse);
   rpc CreateTeam(CreateTeamRequest) returns (CreateTeamResponse);
@@ -407,6 +418,8 @@ message ThreadSummary {
   int32 unread = 2;
   google.protobuf.Timestamp last_at = 3;
   repeated string names = 4;
+  // The person of each name, in the same order.
+  repeated string person_ids = 220;
 }
 
 message ListNetworksRequest {}
@@ -579,6 +592,8 @@ message Chat {
   string subject = 16;
   // The email address of a person, when there is one.
   string email = 17;
+  // The person of each name in people, in the same order.
+  repeated string people_ids = 220;
 }
 
 message ListChatsRequest {}
@@ -998,6 +1013,8 @@ message Settings {
   // Asks before a reply to more people than this, and before the first reply to
   // a new person outside your company. 0 means 10, and -1 never asks.
   int32 warn_people = 99;
+  // Shows the initials in place of the photos, and gets no photo from a network.
+  bool initials_only = 220;
 }
 // What a forward from a hidden chat needs.
 enum MailReply {
@@ -1473,6 +1490,8 @@ message Activity {
   string title = 11;
   // Set when the activity is in a thread.
   string thread_id = 12;
+  // The person of name, or empty when you did it.
+  string sender_id = 220;
 }
 message ListActivityRequest {
   // Empty means all.
@@ -1588,6 +1607,8 @@ message ImportedContact {
   string name = 1;
   repeated string phones = 2;
   repeated string emails = 3;
+  // A PNG, a JPEG, or a WebP picture. Tutti makes a small copy of it.
+  bytes photo = 220;
 }
 message ImportContactsRequest {
   ContactSource source = 11;
@@ -1615,6 +1636,8 @@ message Contact {
   repeated string person_ids = 7;
   // False for an imported contact.
   bool made_here = 8;
+  // The photo of the address book, or empty. See GetPhotos.
+  string photo_id = 220;
 }
 message ListContactsRequest {
   // Only the contacts of this person. Empty means all of them.
@@ -1639,6 +1662,60 @@ message DeleteContactRequest {
   string contact_id = 1;
 }
 message DeleteContactResponse {}
+
+message ChatPhoto {
+  oneof target {
+    string person_id = 1;
+    string team_id = 2;
+  }
+  string photo_id = 3;
+}
+message ListPhotosRequest {}
+message ListPhotosResponse {
+  repeated ChatPhoto photos = 1;
+}
+message Photo {
+  string id = 1;
+  bytes data = 2;
+}
+message GetPhotosRequest {
+  repeated string photo_ids = 1;
+}
+message GetPhotosResponse {
+  // Without the photos that do not exist now.
+  repeated Photo photos = 1;
+}
+message PhotoChoice {
+  // "contacts", "own" for a photo that the user keeps, or the identity on a
+  // network.
+  string id = 1;
+  // Empty for "contacts" and "own".
+  string network = 2;
+  string photo_id = 3;
+}
+message ListPhotoChoicesRequest {
+  string person_id = 1;
+}
+message ListPhotoChoicesResponse {
+  repeated PhotoChoice choices = 1;
+  // The ID of the choice that Tutti shows now. Empty means the initials.
+  string selected = 2;
+  // The photo changes when the person changes it.
+  bool keep_up_to_date = 3;
+}
+message SetPhotoRequest {
+  string person_id = 1;
+  oneof photo {
+    bool initials = 2;
+    // The ID of a PhotoChoice.
+    string choice_id = 3;
+    // A PNG, a JPEG, or a WebP picture. Tutti makes a small copy of it.
+    bytes data = 4;
+  }
+  // Only for the choice of a network or of the contacts.
+  bool keep_up_to_date = 5;
+}
+message SetPhotoResponse {}
 
 enum TeamMode {
   TEAM_MODE_UNSPECIFIED = 0;
@@ -2219,6 +2296,8 @@ enum ChangeKind {
   CHANGE_KIND_TYPING = 10;
   // A model or a calendar changed.
   CHANGE_KIND_TOOLS = 11;
+  // The photo of a person or of a group changed.
+  CHANGE_KIND_PHOTO = 220;
 }
 message SubscribeRequest {}
 message SubscribeResponse {

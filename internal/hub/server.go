@@ -270,7 +270,7 @@ func (d *devices) sessions() (all [][]byte) {
 // ownedTables have the data of a user, in an order that the links between them
 // permit. A test makes sure that no table is missing.
 var ownedTables = []string{
-	"message_translation", "message_receiver", "silent_message", "activity", "reaction", "attachment", "delivery", "workflow_run",
+	"photo", "message_translation", "message_receiver", "silent_message", "activity", "reaction", "attachment", "delivery", "workflow_run",
 	"assistant_message", "workflow", "message", "call", "team_leg", "team_member", "conversation", "team",
 	"person_merge", "merge_dismissal", "topic_rule", "topic", "contact", "identity", "person", "chat_flags", "section",
 	"llm_model", "calendar", "passkey", "push_device", "settings", "account",
@@ -324,7 +324,7 @@ func (s *Server) eraseData(ctx context.Context, ownerID string, all bool) (*user
 		if _, err := tx.Exec(ctx, "DELETE FROM river_job WHERE queue = ANY ($1)", queues); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "SELECT blob_id FROM attachment WHERE owner_id = $1 AND blob_id IS NOT NULL", ownerID)
+		rows, err := tx.Query(ctx, "SELECT blob_id FROM attachment WHERE owner_id = $1 AND blob_id IS NOT NULL UNION SELECT blob_id FROM photo WHERE owner_id = $1 AND blob_id IS NOT NULL", ownerID)
 		if err != nil {
 			return err
 		}

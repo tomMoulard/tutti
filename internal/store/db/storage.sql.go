@@ -25,6 +25,7 @@ func (q *Queries) CountMessages(ctx context.Context, ownerID string) (int64, err
 
 const deleteBlobs = `-- name: DeleteBlobs :exec
 DELETE FROM blob b WHERE b.id = ANY ($1::text[]) AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id)
+  AND NOT EXISTS (SELECT 1 FROM photo p WHERE p.blob_id = b.id)
 `
 
 // Another file can have the same content, for example after a forward.

@@ -186,6 +186,7 @@ func (h *Hub) operate(ctx context.Context, x *link) {
 			if _, ok := e.(connector.Connected); ok {
 				wait = time.Second
 				h.setState(x, tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED, nil)
+				h.photosWanted()
 				return nil
 			}
 			err := h.ingest(ctx, x, e)

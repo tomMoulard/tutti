@@ -121,7 +121,7 @@ func (h *Hub) addThreads(ctx context.Context, ids []string, byID map[string]*tut
 	rows, err := h.q.ListThreadSummaries(ctx, db.ListThreadSummariesParams{OwnerID: h.ownerID, Ids: ids})
 	for _, r := range rows {
 		byID[value(r.ThreadID)].Thread = &tuttiv1.ThreadSummary{
-			Replies: r.Replies, Unread: r.Unread, LastAt: timestamppb.New(r.LastAt), Names: r.Names,
+			Replies: r.Replies, Unread: r.Unread, LastAt: timestamppb.New(r.LastAt), Names: r.Names, PersonIds: r.PersonIds,
 		}
 	}
 	return err

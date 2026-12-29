@@ -34,6 +34,8 @@ service FakeService {
   // MissCall ends an incoming call before the answer.
   rpc MissCall(MissCallRequest) returns (MissCallResponse);
   rpc ReceiveCall(ReceiveCallRequest) returns (ReceiveCallResponse);
+  // SetProfilePhoto changes the photo of a person or of a group on a network.
+  rpc SetProfilePhoto(SetProfilePhotoRequest) returns (SetProfilePhotoResponse);
 }
 
 message AddAccountRequest {
@@ -177,3 +179,12 @@ message ListSignalsResponse {
   // For example "whatsapp read direct:+33600000001".
   repeated string signals = 1;
 }
+
+message SetProfilePhotoRequest {
+  string network = 1;
+  // The address of a person, or the ID of a group.
+  string address = 2;
+  // Empty means no photo.
+  bytes data = 3;
+}
+message SetProfilePhotoResponse {}

@@ -205,6 +205,8 @@ func TestUsersAreSeparate(t *testing.T) {
 		"MarkUnread":       run1(ana.MarkUnread, &v1.MarkUnreadRequest{MessageId: m.Id})(ctx),
 		"MergePersons":     run1(ana.MergePersons, &v1.MergePersonsRequest{KeepPersonId: own, MergePersonId: sam})(ctx),
 		"Dismiss":          run1(ana.DismissMergeSuggestion, &v1.DismissMergeSuggestionRequest{PersonId: own, OtherPersonId: sam})(ctx),
+		"ListPhotoChoices": run1(ana.ListPhotoChoices, &v1.ListPhotoChoicesRequest{PersonId: sam})(ctx),
+		"SetPhoto":         run1(ana.SetPhoto, &v1.SetPhotoRequest{PersonId: sam, Photo: &v1.SetPhotoRequest_Initials{Initials: true}})(ctx),
 		"SaveContact":      run1(ana.SaveContact, &v1.SaveContactRequest{Contact: card})(ctx),
 		"SaveContact for":  run1(ana.SaveContact, &v1.SaveContactRequest{Contact: &v1.Contact{FirstName: "x"}, PersonId: sam})(ctx),
 		"DeleteContact":    run1(ana.DeleteContact, &v1.DeleteContactRequest{ContactId: card.Id})(ctx),
@@ -222,6 +224,11 @@ func TestUsersAreSeparate(t *testing.T) {
 	}
 	if got := status(t, ana.HTTP, e.URL+"/files/"+file, ""); got != http.StatusNotFound {
 		t.Errorf("a file of Tom for Ana = %d", got)
+	}
+	Must(e.SetPhoto(ctx, &v1.SetPhotoRequest{PersonId: sam, Photo: &v1.SetPhotoRequest_Data{Data: picture(t, 9)}}))(t)
+	photo := Must(e.ListPhotoChoices(ctx, &v1.ListPhotoChoicesRequest{PersonId: sam}))(t).Choices[0].PhotoId
+	if got := Must(ana.GetPhotos(ctx, &v1.GetPhotosRequest{PhotoIds: []string{photo}}))(t).Photos; len(got) != 0 {
+		t.Error("Ana has a photo of Tom")
 	}
 	for name, got := range map[string]string{
 		"search":   Must(ana.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).String(),

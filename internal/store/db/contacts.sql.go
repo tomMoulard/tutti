@@ -223,9 +223,10 @@ func (q *Queries) ListContactCandidates(ctx context.Context, ownerID string) ([]
 }
 
 const listContacts = `-- name: ListContacts :many
-SELECT c.id, c.source, c.name, c.first_name, c.last_name, c.note, coalesce(c.person_id, '')::text AS person_id,
+SELECT c.id, c.source, c.name, c.first_name, c.last_name, c.note, coalesce(c.person_id, '')::text AS person_id, coalesce(f.blob_id, '')::text AS photo_id,
        ARRAY(SELECT p.value FROM contact_point p WHERE p.contact_id = c.id ORDER BY p.value)::text[] AS points
-FROM contact c WHERE c.owner_id = $1 ORDER BY lower(c.name), c.id
+FROM contact c LEFT JOIN photo f ON f.contact_id = c.id
+WHERE c.owner_id = $1 ORDER BY lower(c.name), c.id
 `
 
 type ListContactsRow struct {
@@ -236,6 +237,7 @@ type ListContactsRow struct {
 	LastName  string
 	Note      string
 	PersonID  string
+	PhotoID   string
 	Points    []string
 }
 
@@ -256,6 +258,7 @@ func (q *Queries) ListContacts(ctx context.Context, ownerID string) ([]ListConta
 			&i.LastName,
 			&i.Note,
 			&i.PersonID,
+			&i.PhotoID,
 			&i.Points,
 		); err != nil {
 			return nil, err

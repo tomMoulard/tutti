@@ -250,6 +250,18 @@ type PersonMerge struct {
 	UndoneAt       *time.Time
 }
 
+type Photo struct {
+	OwnerID        string
+	IdentityID     *string
+	ConversationID *string
+	ContactID      *string
+	PersonID       *string
+	BlobID         *string
+	Version        string
+	Follows        string
+	CheckedAt      time.Time
+}
+
 type PushDevice struct {
 	SessionHash []byte
 	OwnerID     string

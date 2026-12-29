@@ -24,7 +24,9 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 	case connector.Connected:
 		return nil // The link handles it.
 	case connector.MessageReceived:
-		return h.ingestMessage(ctx, x, e)
+		err := h.ingestMessage(ctx, x, e)
+		h.photosWanted() // The message can have a new person.
+		return err
 	case connector.MessageEdited:
 		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
 			body, mentions, err := h.readMentions(ctx, q, x.network, e.Body, e.Mentions)

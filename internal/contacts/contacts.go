@@ -20,6 +20,8 @@ type Contact struct {
 	Name   string   `json:"name"`
 	Phones []string `json:"phones"`
 	Emails []string `json:"emails"`
+	// Photo is a picture file. It is empty when the card has none.
+	Photo []byte `json:"photo,omitempty"`
 }
 
 // Book is the content of an address book. Region is the country of the user,

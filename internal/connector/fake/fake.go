@@ -91,6 +91,7 @@ type Network struct {
 	contacts map[string]connector.Contact
 	calls    map[string]context.CancelFunc
 	files    map[string][]byte
+	photos   map[string]connector.Photo
 }
 
 var _ connector.Connector = (*Network)(nil)
@@ -104,6 +105,7 @@ func New(id string, caps connector.Capabilities, log *Log, answerAfter time.Dura
 		contacts: map[string]connector.Contact{},
 		calls:    map[string]context.CancelFunc{},
 		files:    map[string][]byte{},
+		photos:   map[string]connector.Photo{},
 	}
 }
 
@@ -119,17 +121,17 @@ func (n *Network) Second(address string) *Network {
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true},
-		"signal":   {Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true},
-		"sms":      {Calls: true, Numbers: true},
-		"telegram": {Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true},
+		"whatsapp": {Photos: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true},
+		"signal":   {Photos: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true},
+		"sms":      {Photos: true, Calls: true, Numbers: true},
+		"telegram": {Photos: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true},
 		"email":    {Files: true, Replies: true, Threads: true},
-		"slack":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true},
-		"teams":    {Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true},
+		"slack":    {Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true},
+		"teams":    {Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true},
 		"imessage": {Files: true, OneFile: true, NoCaption: true, Numbers: true},
-		"linkedin": {Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
+		"linkedin": {Photos: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
 		"instagram": {
-			Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true,
+			Photos: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true,
 		},
 	}
 	var out []*Network
@@ -183,6 +185,36 @@ func (n *Network) FindNumber(_ context.Context, phone string) (connector.Contact
 		return connector.Contact{}, fmt.Errorf("%s does not use %s", phone, core.Label(n.id))
 	}
 	return connector.Contact{Address: phone, Phone: phone}, nil
+}
+
+// SetPhoto changes the photo of a person or of a group. nil means no photo.
+func (n *Network) SetPhoto(address string, data []byte) error {
+	if !n.caps.Photos {
+		return connector.ErrUnsupported
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.photos[address] = connector.Photo{Data: data, Version: uuid.NewString()}
+	return nil
+}
+
+// Photo implements connector.Photographer.
+func (n *Network) Photo(_ context.Context, r connector.PhotoRequest) (connector.Photo, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.sendErr != "" {
+		return connector.Photo{}, errors.New(n.sendErr)
+	}
+	p := n.photos[r.Address+r.ConversationID]
+	switch {
+	case !n.caps.Photos:
+		return connector.Photo{}, connector.ErrUnsupported
+	case len(p.Data) == 0:
+		return connector.Photo{}, nil
+	case p.Version == r.Version:
+		p.Data = nil
+	}
+	return p, nil
 }
 
 // SetBehavior makes later sends fail (when sendErr is not empty) or wait.

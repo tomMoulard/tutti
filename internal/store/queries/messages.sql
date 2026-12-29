@@ -115,9 +115,11 @@ WHERE m.owner_id = $1 AND m.id = ANY (@ids::text[]);
 -- name: ListThreadSummaries :many
 SELECT m.thread_id, count(*)::integer AS replies, (count(*) FILTER (WHERE m.unread))::integer AS unread,
        max(m.sent_at)::timestamptz AS last_at,
-       (array_agg(DISTINCT i.display_name) FILTER (WHERE i.id IS NOT NULL))::text[] AS names
+       ARRAY(SELECT i.display_name FROM message r JOIN identity i ON i.id = r.sender_identity_id
+             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL GROUP BY i.display_name ORDER BY i.display_name)::text[] AS names,
+       ARRAY(SELECT min(i.person_id) FROM message r JOIN identity i ON i.id = r.sender_identity_id
+             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL GROUP BY i.display_name ORDER BY i.display_name)::text[] AS person_ids
 FROM message m
-LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE m.owner_id = $1 AND m.thread_id = ANY (@ids::text[]) AND m.scheduled_at IS NULL
 GROUP BY m.thread_id;
 

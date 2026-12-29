@@ -159,8 +159,9 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 			continue
 		}
 		c := &tuttiv1.Chat{
-			Target: &tuttiv1.Chat_TeamId{TeamId: chat[0]}, Title: dir.title(chat), Flags: protoFlags(flags, chat...), People: dir.mailPeople(chat),
+			Target: &tuttiv1.Chat_TeamId{TeamId: chat[0]}, Title: dir.title(chat), Flags: protoFlags(flags, chat...),
 		}
+		c.People, c.PeopleIds = dir.mailPeople(chat)
 		var lastAt time.Time
 		for _, r := range last {
 			if slices.Contains(chat, r.ID) && r.LastAt.After(lastAt) {

@@ -26,6 +26,7 @@ type world struct {
 	question, groupMessage       string
 	topic, section, model        string
 	calendar, workflow, waits    string
+	photo                        string
 	aliceConv, groupConv, carolP string
 }
 
@@ -53,6 +54,8 @@ func newWorld(t *testing.T) *world {
 	})
 	w.workflow = w.newWorkflow(false)
 	w.waits = w.newRun()
+	Must(e.SetPhoto(ctx, &v1.SetPhotoRequest{PersonId: w.sam, Photo: &v1.SetPhotoRequest_Data{Data: picture(t, 9)}}))(t)
+	w.photo = Must(e.ListPhotoChoices(ctx, &v1.ListPhotoChoicesRequest{PersonId: w.sam}))(t).Choices[0].PhotoId
 	return w
 }
 
@@ -144,6 +147,9 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListMergeSuggestions":  run1(h.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
 		"ListMerges":            run1(h.ListMerges, &v1.ListMergesRequest{}),
 		"GetContacts":           run1(h.GetContacts, &v1.GetContactsRequest{}),
+		"ListPhotos":            run1(h.ListPhotos, &v1.ListPhotosRequest{}),
+		"GetPhotos":             run1(h.GetPhotos, &v1.GetPhotosRequest{PhotoIds: []string{w.photo}}),
+		"ListPhotoChoices":      run1(h.ListPhotoChoices, &v1.ListPhotoChoicesRequest{PersonId: w.sam}),
 		"ListContacts":          run1(h.ListContacts, &v1.ListContactsRequest{}),
 		"PreviewTeam":           run1(h.PreviewTeam, &v1.PreviewTeamRequest{Name: "New", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}}),
 		"ListActiveCalls":       run1(h.ListActiveCalls, &v1.ListActiveCallsRequest{}),
@@ -189,6 +195,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"MarkActivityRead":       run1(h.MarkActivityRead, &v1.MarkActivityReadRequest{}),
 		"ImportContacts":         run1(h.ImportContacts, &v1.ImportContactsRequest{}),
 		"SaveContact":            run1(h.SaveContact, &v1.SaveContactRequest{Contact: contact("Sam", "", "+33600000001"), PersonId: w.sam}),
+		"SetPhoto":               run1(h.SetPhoto, &v1.SetPhotoRequest{PersonId: w.sam, Photo: &v1.SetPhotoRequest_ChoiceId{ChoiceId: "own"}}),
 		"DeleteContacts":         run1(h.DeleteContacts, &v1.DeleteContactsRequest{}),
 		"ClearAssistantMessages": run1(h.ClearAssistantMessages, &v1.ClearAssistantMessagesRequest{}),
 		"AskAssistant":           run1(h.AskAssistant, &v1.AskAssistantRequest{Body: "Hello"}),

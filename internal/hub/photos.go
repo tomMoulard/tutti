@@ -1,0 +1,396 @@
+package hub
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/contacts"
+	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/photo"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+const (
+	// photoRound is the time in which one account gives maxRoundPhotos photos.
+	// A network can block an account that asks for many at one time.
+	photoRound     = 10 * time.Minute
+	maxRoundPhotos = 20
+	// photoPause is the time between two photos of the real networks.
+	photoPause = time.Second
+	// photoAge is the time after which the hub looks for a new photo.
+	photoAge = 7 * 24 * time.Hour
+	// photoRetry is the time before a new try after an error.
+	photoRetry   = 6 * time.Hour
+	photoTimeout = 30 * time.Second
+	// maxContactPhotos is the number of photos of one address book.
+	maxContactPhotos = 5000
+	maxPhotoRequest  = 20
+)
+
+// photosWanted starts a search for the photos that are missing.
+func (h *Hub) photosWanted() {
+	select {
+	case h.photoWake <- struct{}{}:
+	default: // The search starts already.
+	}
+}
+
+// watchPhotos gets the photos of the persons and the groups until ctx ends.
+func (h *Hub) watchPhotos(ctx context.Context) {
+	// Many messages can arrive together, for example after a login.
+	gap := 10 * time.Second
+	if h.simulated {
+		gap = 50 * time.Millisecond
+	}
+	round := time.NewTicker(photoRound)
+	defer round.Stop()
+	used := map[string]int{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-round.C:
+			clear(used)
+		case <-h.photoWake:
+		}
+		if err := h.getPhotos(ctx, used); err != nil && ctx.Err() == nil {
+			slog.Error("get the photos", "error", err)
+		}
+		h.wait(ctx, gap)
+	}
+}
+
+func (h *Hub) wait(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+// getPhotos asks the networks for the photos that are missing or old. used
+// counts the photos of each account in this round.
+func (h *Hub) getPhotos(ctx context.Context, used map[string]int) error {
+	s, err := h.options(ctx)
+	if err != nil || s.InitialsOnly {
+		return err
+	}
+	for {
+		accounts := []string{}
+		for _, x := range h.links.list() {
+			state, _ := h.links.state(x)
+			if state == tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED && x.connector.Capabilities().Photos && used[x.accountID] < maxRoundPhotos {
+				accounts = append(accounts, x.accountID)
+			}
+		}
+		if len(accounts) == 0 {
+			return nil
+		}
+		rows, err := h.q.ListOldPhotos(ctx, db.ListOldPhotosParams{OwnerID: h.ownerID, Accounts: accounts, Before: time.Now().Add(-photoAge), Most: maxRoundPhotos})
+		if err != nil || len(rows) == 0 {
+			return err
+		}
+		changed := false
+		for _, r := range rows {
+			if used[r.AccountID] >= maxRoundPhotos {
+				continue
+			}
+			used[r.AccountID]++
+			isNew, err := h.getPhoto(ctx, r)
+			if err != nil {
+				return err
+			}
+			changed = changed || isNew
+			if !h.simulated {
+				h.wait(ctx, photoPause)
+			}
+		}
+		if changed {
+			h.bus.photo()
+		}
+	}
+}
+
+// getPhoto asks a network for one photo. A problem of the network keeps the old
+// photo. It tells if the photo changed.
+func (h *Hub) getPhoto(ctx context.Context, r db.ListOldPhotosRow) (bool, error) {
+	x := h.links.get(r.AccountID)
+	if x == nil {
+		return false, nil // It disconnected just now.
+	}
+	source, ok := x.connector.(connector.Photographer)
+	if !ok {
+		return false, nil
+	}
+	want := connector.PhotoRequest{Address: r.Target, Version: r.Version}
+	if r.IdentityID == "" {
+		want = connector.PhotoRequest{ConversationID: r.Target, Version: r.Version}
+	}
+	netCtx, cancel := context.WithTimeout(ctx, photoTimeout)
+	defer cancel()
+	p, err := source.Photo(netCtx, want)
+	checked := time.Now()
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		slog.Warn("no answer about a photo", "network", x.network, "error", err)
+		checked = checked.Add(photoRetry - photoAge)
+		p = connector.Photo{Version: r.Version}
+	}
+	blob, version := optional(r.PhotoID), p.Version
+	var data []byte
+	switch {
+	case len(p.Data) > 0:
+		// A picture that Tutti cannot read is the same as no photo.
+		if data, err = photo.Small(p.Data); err != nil {
+			slog.Warn("a photo is not a good picture", "network", x.network)
+		}
+		blob = nil
+	case err == nil && (p.Version == "" || p.Version != r.Version):
+		blob = nil
+	}
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if data != nil {
+			id := newID()
+			if err := q.CreateBlob(ctx, db.CreateBlobParams{ID: id, Data: data}); err != nil {
+				return err
+			}
+			blob = &id
+		}
+		var err error
+		if r.IdentityID != "" {
+			err = q.SaveIdentityPhoto(ctx, db.SaveIdentityPhotoParams{OwnerID: h.ownerID, IdentityID: &r.IdentityID, BlobID: blob, Version: version, CheckedAt: checked})
+		} else {
+			err = q.SaveGroupPhoto(ctx, db.SaveGroupPhotoParams{OwnerID: h.ownerID, ConversationID: &r.ConversationID, BlobID: blob, Version: version, CheckedAt: checked})
+		}
+		if err != nil || value(blob) == r.PhotoID {
+			return err
+		}
+		return q.DeleteBlobs(ctx, []string{r.PhotoID})
+	})
+	return value(blob) != r.PhotoID, err
+}
+
+// personPhotos returns the sources and the choice of each person, or of one.
+func (h *Hub) personPhotos(ctx context.Context, personID string) (map[string][]core.PhotoSource, map[string]*core.PhotoChoice, error) {
+	rows, err := h.q.ListPhotoSources(ctx, db.ListPhotoSourcesParams{OwnerID: h.ownerID, PersonID: personID})
+	if err != nil {
+		return nil, nil, err
+	}
+	sources := map[string][]core.PhotoSource{}
+	for _, r := range rows {
+		sources[r.PersonID] = append(sources[r.PersonID], core.PhotoSource{ID: r.Source, Network: r.Network, Photo: r.PhotoID})
+	}
+	made, err := h.q.ListPhotoChoices(ctx, db.ListPhotoChoicesParams{OwnerID: h.ownerID, PersonID: personID})
+	choices := map[string]*core.PhotoChoice{}
+	for _, c := range made {
+		choices[c.PersonID] = &core.PhotoChoice{Follows: c.Follows, Photo: c.PhotoID}
+		if sources[c.PersonID] == nil {
+			sources[c.PersonID] = nil // The person has an entry also without a source.
+		}
+	}
+	return sources, choices, err
+}
+
+// ListPhotos implements the API.
+func (h *Hub) ListPhotos(ctx context.Context, _ *tuttiv1.ListPhotosRequest) (*tuttiv1.ListPhotosResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListPhotosResponse, error) {
+		res := &tuttiv1.ListPhotosResponse{}
+		s, err := h.options(ctx)
+		if err != nil || s.InitialsOnly {
+			return res, err
+		}
+		hidden, err := h.hiddenNow(ctx)
+		if err != nil {
+			return nil, err
+		}
+		sources, choices, err := h.personPhotos(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		for id, list := range sources {
+			if hidden[id] {
+				continue
+			}
+			if picked, _, _ := core.PickPhoto(list, choices[id]); picked.Photo != "" {
+				res.Photos = append(res.Photos, &tuttiv1.ChatPhoto{Target: &tuttiv1.ChatPhoto_PersonId{PersonId: id}, PhotoId: picked.Photo})
+			}
+		}
+		teams, err := h.q.ListTeamPhotos(ctx, h.ownerID)
+		for _, t := range teams {
+			if !hidden[t.TeamID] {
+				res.Photos = append(res.Photos, &tuttiv1.ChatPhoto{Target: &tuttiv1.ChatPhoto_TeamId{TeamId: t.TeamID}, PhotoId: t.PhotoID})
+			}
+		}
+		return res, err
+	})
+}
+
+// GetPhotos implements the API. A photo that only a hidden chat has does not
+// exist for this request.
+func (h *Hub) GetPhotos(ctx context.Context, r *tuttiv1.GetPhotosRequest) (*tuttiv1.GetPhotosResponse, error) {
+	if len(r.PhotoIds) == 0 || len(r.PhotoIds) > maxPhotoRequest {
+		return nil, invalid("ask for 1 to %d photos", maxPhotoRequest)
+	}
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.GetPhotosResponse, error) {
+		hidden, err := h.hiddenNow(ctx)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := h.q.GetPhotos(ctx, db.GetPhotosParams{OwnerID: h.ownerID, Photos: r.PhotoIds})
+		if err != nil {
+			return nil, err
+		}
+		res, seen := &tuttiv1.GetPhotosResponse{}, map[string]bool{}
+		for _, row := range rows {
+			if hidden[row.ChatID] || seen[row.PhotoID] {
+				continue
+			}
+			seen[row.PhotoID] = true
+			data, err := h.q.GetBlob(ctx, row.PhotoID)
+			if err != nil {
+				return nil, err
+			}
+			res.Photos = append(res.Photos, &tuttiv1.Photo{Id: row.PhotoID, Data: data})
+		}
+		return res, nil
+	})
+}
+
+// ListPhotoChoices implements the API.
+func (h *Hub) ListPhotoChoices(ctx context.Context, r *tuttiv1.ListPhotoChoicesRequest) (*tuttiv1.ListPhotoChoicesResponse, error) {
+	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListPhotoChoicesResponse, error) {
+		picked, all, follows, err := h.choicesOf(ctx, r.PersonId)
+		if err != nil {
+			return nil, err
+		}
+		res := &tuttiv1.ListPhotoChoicesResponse{Selected: picked.ID, KeepUpToDate: follows}
+		for _, s := range all {
+			res.Choices = append(res.Choices, &tuttiv1.PhotoChoice{Id: s.ID, Network: s.Network, PhotoId: s.Photo})
+		}
+		return res, nil
+	})
+}
+
+func (h *Hub) choicesOf(ctx context.Context, personID string) (picked core.PhotoSource, all []core.PhotoSource, follows bool, err error) {
+	if err := h.guard(ctx, personID); err != nil {
+		return picked, nil, false, err
+	}
+	if _, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID}); err != nil {
+		return picked, nil, false, found(err, "person")
+	}
+	sources, choices, err := h.personPhotos(ctx, personID)
+	if err != nil {
+		return picked, nil, false, err
+	}
+	picked, all, follows = core.PickPhoto(sources[personID], choices[personID])
+	return picked, all, follows, nil
+}
+
+// SetPhoto implements the API. It changes nothing on a network.
+func (h *Hub) SetPhoto(ctx context.Context, r *tuttiv1.SetPhotoRequest) (*tuttiv1.SetPhotoResponse, error) {
+	picked, all, _, err := h.choicesOf(ctx, r.PersonId)
+	if err != nil {
+		return nil, err
+	}
+	p := db.SavePhotoChoiceParams{OwnerID: h.ownerID, PersonID: &r.PersonId}
+	var data []byte
+	switch x := r.Photo.(type) {
+	case *tuttiv1.SetPhotoRequest_Initials:
+	case *tuttiv1.SetPhotoRequest_ChoiceId:
+		i := slices.IndexFunc(all, func(s core.PhotoSource) bool { return s.ID == x.ChoiceId })
+		switch {
+		case i < 0:
+			return nil, found(pgx.ErrNoRows, "photo")
+		case r.KeepUpToDate && x.ChoiceId != core.OwnPhoto:
+			p.Follows = x.ChoiceId
+		default:
+			p.BlobID = &all[i].Photo
+		}
+	case *tuttiv1.SetPhotoRequest_Data:
+		if data, err = photo.Small(x.Data); err != nil {
+			return nil, invalid("%w", err)
+		}
+	default:
+		return nil, invalid("select a photo or the initials")
+	}
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if data != nil {
+			id := newID()
+			if err := q.CreateBlob(ctx, db.CreateBlobParams{ID: id, Data: data}); err != nil {
+				return err
+			}
+			p.BlobID = &id
+		}
+		if err := q.SavePhotoChoice(ctx, p); err != nil {
+			return err
+		}
+		// No network and no address book has the last photo of the user.
+		return q.DeleteBlobs(ctx, []string{picked.Photo})
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.photo()
+	return &tuttiv1.SetPhotoResponse{}, nil
+}
+
+// bookPhotos replaces the photos of an address book. A photo that did not change
+// keeps its ID, so the devices do not load it again.
+type bookPhotos struct {
+	contacts, versions []string
+	// data has the source of each version.
+	data map[string][]byte
+}
+
+// add remembers the photo of a contact. It ignores the ones over the limit.
+func (b *bookPhotos) add(contactID string, c contacts.Contact) {
+	if len(c.Photo) == 0 || len(c.Photo) > photo.MaxInput || len(b.contacts) >= maxContactPhotos {
+		return
+	}
+	sum := sha256.Sum256(c.Photo)
+	version := hex.EncodeToString(sum[:])
+	b.contacts, b.versions = append(b.contacts, contactID), append(b.versions, version)
+	if b.data == nil {
+		b.data = map[string][]byte{}
+	}
+	b.data[version] = c.Photo
+}
+
+// keep stores the photos after the contacts. old has the photos from before.
+func (b *bookPhotos) keep(ctx context.Context, q *db.Queries, ownerID string, old []db.ListContactPhotosRow) error {
+	ids := map[string]string{}
+	var gone []string
+	for _, o := range old {
+		ids[o.Version], gone = o.PhotoID, append(gone, o.PhotoID)
+	}
+	p := db.CreateContactPhotosParams{OwnerID: ownerID}
+	for i, version := range b.versions {
+		if _, ok := ids[version]; !ok {
+			small, err := photo.Small(b.data[version])
+			if err != nil {
+				ids[version] = "" // The contact has no photo then.
+				continue
+			}
+			ids[version] = newID()
+			if err := q.CreateBlob(ctx, db.CreateBlobParams{ID: ids[version], Data: small}); err != nil {
+				return err
+			}
+		}
+		if id := ids[version]; id != "" {
+			p.Contacts, p.Photos, p.Versions = append(p.Contacts, b.contacts[i]), append(p.Photos, id), append(p.Versions, version)
+		}
+	}
+	if err := q.CreateContactPhotos(ctx, p); err != nil {
+		return err
+	}
+	return q.DeleteBlobs(ctx, gone)
+}

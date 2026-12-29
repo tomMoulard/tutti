@@ -84,6 +84,8 @@ type Hub struct {
 	contacts  contacts.Reader
 	bus       bus
 	pictures  pictures
+	// photoWake starts a search for the photos that are missing.
+	photoWake chan struct{}
 	locks     locks
 
 	// contactsMu allows one question to the user at a time.
@@ -131,7 +133,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
 		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google,
-		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4),
+		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1),
 	}
 	if cfg.Public {
 		h.transport, h.dial = webpage.Transport(false), webpage.Dial(false)
@@ -223,6 +225,10 @@ func (h *Hub) run(ctx context.Context) error {
 	})
 	g.Go(func() error {
 		h.watchOld(ctx)
+		return nil
+	})
+	g.Go(func() error {
+		h.watchPhotos(ctx)
 		return nil
 	})
 	g.Go(func() error {

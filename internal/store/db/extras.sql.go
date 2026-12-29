@@ -252,6 +252,7 @@ func (q *Queries) DeleteSilentMessages(ctx context.Context, arg DeleteSilentMess
 
 const deleteUnusedBlobs = `-- name: DeleteUnusedBlobs :exec
 DELETE FROM blob b WHERE NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id)
+  AND NOT EXISTS (SELECT 1 FROM photo p WHERE p.blob_id = b.id)
 `
 
 func (q *Queries) DeleteUnusedBlobs(ctx context.Context) error {
@@ -394,7 +395,7 @@ func (q *Queries) GetLinkPreview(ctx context.Context, url string) (LinkPreview, 
 }
 
 const listActivity = `-- name: ListActivity :many
-SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name,
+SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name, coalesce(i.person_id, '')::text AS sender_id,
        coalesce(m.body, '')::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,
        coalesce(c.network, k.network, '')::text AS network,
        coalesce(peer.person_id, ki.person_id, '')::text AS person_id, k.connected_at,
@@ -436,6 +437,7 @@ type ListActivityRow struct {
 	Unread      bool
 	CreatedAt   time.Time
 	Name        string
+	SenderID    string
 	Body        string
 	TeamID      *string
 	ThreadID    string
@@ -469,6 +471,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 			&i.Unread,
 			&i.CreatedAt,
 			&i.Name,
+			&i.SenderID,
 			&i.Body,
 			&i.TeamID,
 			&i.ThreadID,

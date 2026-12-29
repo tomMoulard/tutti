@@ -64,6 +64,9 @@ const (
 	FakeServiceMissCallProcedure = "/tutti.v1.FakeService/MissCall"
 	// FakeServiceReceiveCallProcedure is the fully-qualified name of the FakeService's ReceiveCall RPC.
 	FakeServiceReceiveCallProcedure = "/tutti.v1.FakeService/ReceiveCall"
+	// FakeServiceSetProfilePhotoProcedure is the fully-qualified name of the FakeService's
+	// SetProfilePhoto RPC.
+	FakeServiceSetProfilePhotoProcedure = "/tutti.v1.FakeService/SetProfilePhoto"
 )
 
 // FakeServiceClient is a client for the tutti.v1.FakeService service.
@@ -90,6 +93,8 @@ type FakeServiceClient interface {
 	// MissCall ends an incoming call before the answer.
 	MissCall(context.Context, *v1.MissCallRequest) (*v1.MissCallResponse, error)
 	ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error)
+	// SetProfilePhoto changes the photo of a person or of a group on a network.
+	SetProfilePhoto(context.Context, *v1.SetProfilePhotoRequest) (*v1.SetProfilePhotoResponse, error)
 }
 
 // NewFakeServiceClient constructs a client for the tutti.v1.FakeService service. By default, it
@@ -181,24 +186,31 @@ func NewFakeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(fakeServiceMethods.ByName("ReceiveCall")),
 			connect.WithClientOptions(opts...),
 		),
+		setProfilePhoto: connect.NewClient[v1.SetProfilePhotoRequest, v1.SetProfilePhotoResponse](
+			httpClient,
+			baseURL+FakeServiceSetProfilePhotoProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("SetProfilePhoto")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // fakeServiceClient implements FakeServiceClient.
 type fakeServiceClient struct {
-	addAccount     *connect.Client[v1.AddAccountRequest, v1.AddAccountResponse]
-	receive        *connect.Client[v1.ReceiveRequest, v1.ReceiveResponse]
-	createGroup    *connect.Client[v1.CreateGroupRequest, v1.CreateGroupResponse]
-	editReceived   *connect.Client[v1.EditReceivedRequest, v1.EditReceivedResponse]
-	deleteReceived *connect.Client[v1.DeleteReceivedRequest, v1.DeleteReceivedResponse]
-	reactReceived  *connect.Client[v1.ReactReceivedRequest, v1.ReactReceivedResponse]
-	setBehavior    *connect.Client[v1.SetBehaviorRequest, v1.SetBehaviorResponse]
-	listSent       *connect.Client[v1.ListSentRequest, v1.ListSentResponse]
-	readReceived   *connect.Client[v1.ReadReceivedRequest, v1.ReadReceivedResponse]
-	typeReceived   *connect.Client[v1.TypeReceivedRequest, v1.TypeReceivedResponse]
-	listSignals    *connect.Client[v1.ListSignalsRequest, v1.ListSignalsResponse]
-	missCall       *connect.Client[v1.MissCallRequest, v1.MissCallResponse]
-	receiveCall    *connect.Client[v1.ReceiveCallRequest, v1.ReceiveCallResponse]
+	addAccount      *connect.Client[v1.AddAccountRequest, v1.AddAccountResponse]
+	receive         *connect.Client[v1.ReceiveRequest, v1.ReceiveResponse]
+	createGroup     *connect.Client[v1.CreateGroupRequest, v1.CreateGroupResponse]
+	editReceived    *connect.Client[v1.EditReceivedRequest, v1.EditReceivedResponse]
+	deleteReceived  *connect.Client[v1.DeleteReceivedRequest, v1.DeleteReceivedResponse]
+	reactReceived   *connect.Client[v1.ReactReceivedRequest, v1.ReactReceivedResponse]
+	setBehavior     *connect.Client[v1.SetBehaviorRequest, v1.SetBehaviorResponse]
+	listSent        *connect.Client[v1.ListSentRequest, v1.ListSentResponse]
+	readReceived    *connect.Client[v1.ReadReceivedRequest, v1.ReadReceivedResponse]
+	typeReceived    *connect.Client[v1.TypeReceivedRequest, v1.TypeReceivedResponse]
+	listSignals     *connect.Client[v1.ListSignalsRequest, v1.ListSignalsResponse]
+	missCall        *connect.Client[v1.MissCallRequest, v1.MissCallResponse]
+	receiveCall     *connect.Client[v1.ReceiveCallRequest, v1.ReceiveCallResponse]
+	setProfilePhoto *connect.Client[v1.SetProfilePhotoRequest, v1.SetProfilePhotoResponse]
 }
 
 // AddAccount calls tutti.v1.FakeService.AddAccount.
@@ -318,6 +330,15 @@ func (c *fakeServiceClient) ReceiveCall(ctx context.Context, req *v1.ReceiveCall
 	return nil, err
 }
 
+// SetProfilePhoto calls tutti.v1.FakeService.SetProfilePhoto.
+func (c *fakeServiceClient) SetProfilePhoto(ctx context.Context, req *v1.SetProfilePhotoRequest) (*v1.SetProfilePhotoResponse, error) {
+	response, err := c.setProfilePhoto.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // FakeServiceHandler is an implementation of the tutti.v1.FakeService service.
 type FakeServiceHandler interface {
 	// AddAccount connects a second account of the user.
@@ -342,6 +363,8 @@ type FakeServiceHandler interface {
 	// MissCall ends an incoming call before the answer.
 	MissCall(context.Context, *v1.MissCallRequest) (*v1.MissCallResponse, error)
 	ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error)
+	// SetProfilePhoto changes the photo of a person or of a group on a network.
+	SetProfilePhoto(context.Context, *v1.SetProfilePhotoRequest) (*v1.SetProfilePhotoResponse, error)
 }
 
 // NewFakeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -429,6 +452,12 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(fakeServiceMethods.ByName("ReceiveCall")),
 		connect.WithHandlerOptions(opts...),
 	)
+	fakeServiceSetProfilePhotoHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceSetProfilePhotoProcedure,
+		svc.SetProfilePhoto,
+		connect.WithSchema(fakeServiceMethods.ByName("SetProfilePhoto")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/tutti.v1.FakeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FakeServiceAddAccountProcedure:
@@ -457,6 +486,8 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 			fakeServiceMissCallHandler.ServeHTTP(w, r)
 		case FakeServiceReceiveCallProcedure:
 			fakeServiceReceiveCallHandler.ServeHTTP(w, r)
+		case FakeServiceSetProfilePhotoProcedure:
+			fakeServiceSetProfilePhotoHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -516,4 +547,8 @@ func (UnimplementedFakeServiceHandler) MissCall(context.Context, *v1.MissCallReq
 
 func (UnimplementedFakeServiceHandler) ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.ReceiveCall is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) SetProfilePhoto(context.Context, *v1.SetProfilePhotoRequest) (*v1.SetProfilePhotoResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.SetProfilePhoto is not implemented"))
 }

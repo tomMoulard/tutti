@@ -53,7 +53,7 @@ func (h *Hub) ImportContacts(ctx context.Context, r *tuttiv1.ImportContactsReque
 	}
 	book := contacts.Book{Region: r.Region}
 	for _, c := range r.Contacts {
-		book.Contacts = append(book.Contacts, contacts.Contact{Name: c.Name, Phones: c.Phones, Emails: c.Emails})
+		book.Contacts = append(book.Contacts, contacts.Contact{Name: c.Name, Phones: c.Phones, Emails: c.Emails, Photo: c.Photo})
 	}
 	if r.Source == tuttiv1.ContactSource_CONTACT_SOURCE_UNSPECIFIED {
 		var err error
@@ -94,6 +94,7 @@ func (h *Hub) readComputer(ctx context.Context) (contacts.Book, error) {
 func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Book) (int, error) {
 	points := []string{} // Not nil, because nil means all the contacts of the source.
 	var ids, names, owners []string
+	var photos bookPhotos
 	for _, c := range book.Contacts {
 		var values []string
 		for _, p := range c.Phones {
@@ -109,6 +110,7 @@ func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Boo
 		}
 		id := newID()
 		ids, names = append(ids, id), append(names, clean(c.Name))
+		photos.add(id, c)
 		for _, v := range values {
 			owners, points = append(owners, id), append(points, v)
 		}
@@ -120,6 +122,10 @@ func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Boo
 	h.bookMu.Lock()
 	defer h.bookMu.Unlock()
 	return len(ids), h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		before, err := q.ListContactPhotos(ctx, db.ListContactPhotosParams{OwnerID: h.ownerID, Source: source})
+		if err != nil {
+			return err
+		}
 		if err := q.DeleteContactsOf(ctx, old); err != nil {
 			return err
 		}
@@ -127,6 +133,9 @@ func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Boo
 			return err
 		}
 		if err := q.CreateContactPoints(ctx, db.CreateContactPointsParams{ContactIds: owners, PointValues: points}); err != nil {
+			return err
+		}
+		if err := photos.keep(ctx, q, h.ownerID, before); err != nil {
 			return err
 		}
 		return q.NameFromContacts(ctx, db.NameFromContactsParams{OwnerID: h.ownerID, NoNames: noNames})
@@ -137,7 +146,21 @@ func clean(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\x
 
 // DeleteContacts implements the API.
 func (h *Hub) DeleteContacts(ctx context.Context, _ *tuttiv1.DeleteContactsRequest) (*tuttiv1.DeleteContactsResponse, error) {
-	if err := h.q.DeleteContacts(ctx, h.ownerID); err != nil {
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		photos, err := q.ListContactPhotos(ctx, db.ListContactPhotosParams{OwnerID: h.ownerID})
+		if err != nil {
+			return err
+		}
+		if err := q.DeleteContacts(ctx, h.ownerID); err != nil {
+			return err
+		}
+		blobs := make([]string, len(photos))
+		for i, p := range photos {
+			blobs[i] = p.PhotoID
+		}
+		return q.DeleteBlobs(ctx, blobs)
+	})
+	if err != nil {
 		return nil, err
 	}
 	h.bus.directory()
@@ -183,7 +206,7 @@ func (h *Hub) readContacts(ctx context.Context) (*addressBook, error) {
 	cards := make([]core.Card, len(rows))
 	for i, r := range rows {
 		cards[i] = core.Card{ID: r.ID, Name: r.Name, Points: r.Points, Made: r.Source == madeHere}
-		c := &tuttiv1.Contact{Id: r.ID, FirstName: r.FirstName, LastName: r.LastName, Note: r.Note, MadeHere: r.Source == madeHere}
+		c := &tuttiv1.Contact{Id: r.ID, FirstName: r.FirstName, LastName: r.LastName, Note: r.Note, MadeHere: r.Source == madeHere, PhotoId: r.PhotoID}
 		if !c.MadeHere {
 			c.FirstName, c.LastName = core.SplitName(r.Name)
 		}

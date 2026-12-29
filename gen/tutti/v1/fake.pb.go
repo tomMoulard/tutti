@@ -1739,6 +1739,104 @@ func (x *ListSignalsResponse) GetSignals() []string {
 	return nil
 }
 
+type SetProfilePhotoRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Network string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
+	// The address of a person, or the ID of a group.
+	Address string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	// Empty means no photo.
+	Data          []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetProfilePhotoRequest) Reset() {
+	*x = SetProfilePhotoRequest{}
+	mi := &file_tutti_v1_fake_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetProfilePhotoRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetProfilePhotoRequest) ProtoMessage() {}
+
+func (x *SetProfilePhotoRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tutti_v1_fake_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetProfilePhotoRequest.ProtoReflect.Descriptor instead.
+func (*SetProfilePhotoRequest) Descriptor() ([]byte, []int) {
+	return file_tutti_v1_fake_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *SetProfilePhotoRequest) GetNetwork() string {
+	if x != nil {
+		return x.Network
+	}
+	return ""
+}
+
+func (x *SetProfilePhotoRequest) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *SetProfilePhotoRequest) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+type SetProfilePhotoResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetProfilePhotoResponse) Reset() {
+	*x = SetProfilePhotoResponse{}
+	mi := &file_tutti_v1_fake_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetProfilePhotoResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetProfilePhotoResponse) ProtoMessage() {}
+
+func (x *SetProfilePhotoResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tutti_v1_fake_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetProfilePhotoResponse.ProtoReflect.Descriptor instead.
+func (*SetProfilePhotoResponse) Descriptor() ([]byte, []int) {
+	return file_tutti_v1_fake_proto_rawDescGZIP(), []int{31}
+}
+
 var File_tutti_v1_fake_proto protoreflect.FileDescriptor
 
 const file_tutti_v1_fake_proto_rawDesc = "" +
@@ -1866,7 +1964,12 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\x14TypeReceivedResponse\"\x14\n" +
 	"\x12ListSignalsRequest\"/\n" +
 	"\x13ListSignalsResponse\x12\x18\n" +
-	"\asignals\x18\x01 \x03(\tR\asignals2\xe0\a\n" +
+	"\asignals\x18\x01 \x03(\tR\asignals\"`\n" +
+	"\x16SetProfilePhotoRequest\x12\x18\n" +
+	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x18\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x12\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"\x19\n" +
+	"\x17SetProfilePhotoResponse2\xb8\b\n" +
 	"\vFakeService\x12G\n" +
 	"\n" +
 	"AddAccount\x12\x1b.tutti.v1.AddAccountRequest\x1a\x1c.tutti.v1.AddAccountResponse\x12>\n" +
@@ -1881,7 +1984,8 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\fTypeReceived\x12\x1d.tutti.v1.TypeReceivedRequest\x1a\x1e.tutti.v1.TypeReceivedResponse\x12J\n" +
 	"\vListSignals\x12\x1c.tutti.v1.ListSignalsRequest\x1a\x1d.tutti.v1.ListSignalsResponse\x12A\n" +
 	"\bMissCall\x12\x19.tutti.v1.MissCallRequest\x1a\x1a.tutti.v1.MissCallResponse\x12J\n" +
-	"\vReceiveCall\x12\x1c.tutti.v1.ReceiveCallRequest\x1a\x1d.tutti.v1.ReceiveCallResponseB2Z0github.com/tomMoulard/tutti/gen/tutti/v1;tuttiv1b\x06proto3"
+	"\vReceiveCall\x12\x1c.tutti.v1.ReceiveCallRequest\x1a\x1d.tutti.v1.ReceiveCallResponse\x12V\n" +
+	"\x0fSetProfilePhoto\x12 .tutti.v1.SetProfilePhotoRequest\x1a!.tutti.v1.SetProfilePhotoResponseB2Z0github.com/tomMoulard/tutti/gen/tutti/v1;tuttiv1b\x06proto3"
 
 var (
 	file_tutti_v1_fake_proto_rawDescOnce sync.Once
@@ -1895,39 +1999,41 @@ func file_tutti_v1_fake_proto_rawDescGZIP() []byte {
 	return file_tutti_v1_fake_proto_rawDescData
 }
 
-var file_tutti_v1_fake_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_tutti_v1_fake_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_tutti_v1_fake_proto_goTypes = []any{
-	(*AddAccountRequest)(nil),      // 0: tutti.v1.AddAccountRequest
-	(*AddAccountResponse)(nil),     // 1: tutti.v1.AddAccountResponse
-	(*ReceiveRequest)(nil),         // 2: tutti.v1.ReceiveRequest
-	(*FakeMention)(nil),            // 3: tutti.v1.FakeMention
-	(*FakeFile)(nil),               // 4: tutti.v1.FakeFile
-	(*ReactReceivedRequest)(nil),   // 5: tutti.v1.ReactReceivedRequest
-	(*ReactReceivedResponse)(nil),  // 6: tutti.v1.ReactReceivedResponse
-	(*ReceiveResponse)(nil),        // 7: tutti.v1.ReceiveResponse
-	(*FakeContact)(nil),            // 8: tutti.v1.FakeContact
-	(*CreateGroupRequest)(nil),     // 9: tutti.v1.CreateGroupRequest
-	(*CreateGroupResponse)(nil),    // 10: tutti.v1.CreateGroupResponse
-	(*EditReceivedRequest)(nil),    // 11: tutti.v1.EditReceivedRequest
-	(*EditReceivedResponse)(nil),   // 12: tutti.v1.EditReceivedResponse
-	(*DeleteReceivedRequest)(nil),  // 13: tutti.v1.DeleteReceivedRequest
-	(*DeleteReceivedResponse)(nil), // 14: tutti.v1.DeleteReceivedResponse
-	(*SetBehaviorRequest)(nil),     // 15: tutti.v1.SetBehaviorRequest
-	(*SetBehaviorResponse)(nil),    // 16: tutti.v1.SetBehaviorResponse
-	(*SentMessage)(nil),            // 17: tutti.v1.SentMessage
-	(*ListSentRequest)(nil),        // 18: tutti.v1.ListSentRequest
-	(*ListSentResponse)(nil),       // 19: tutti.v1.ListSentResponse
-	(*MissCallRequest)(nil),        // 20: tutti.v1.MissCallRequest
-	(*MissCallResponse)(nil),       // 21: tutti.v1.MissCallResponse
-	(*ReceiveCallRequest)(nil),     // 22: tutti.v1.ReceiveCallRequest
-	(*ReceiveCallResponse)(nil),    // 23: tutti.v1.ReceiveCallResponse
-	(*ReadReceivedRequest)(nil),    // 24: tutti.v1.ReadReceivedRequest
-	(*ReadReceivedResponse)(nil),   // 25: tutti.v1.ReadReceivedResponse
-	(*TypeReceivedRequest)(nil),    // 26: tutti.v1.TypeReceivedRequest
-	(*TypeReceivedResponse)(nil),   // 27: tutti.v1.TypeReceivedResponse
-	(*ListSignalsRequest)(nil),     // 28: tutti.v1.ListSignalsRequest
-	(*ListSignalsResponse)(nil),    // 29: tutti.v1.ListSignalsResponse
-	(*durationpb.Duration)(nil),    // 30: google.protobuf.Duration
+	(*AddAccountRequest)(nil),       // 0: tutti.v1.AddAccountRequest
+	(*AddAccountResponse)(nil),      // 1: tutti.v1.AddAccountResponse
+	(*ReceiveRequest)(nil),          // 2: tutti.v1.ReceiveRequest
+	(*FakeMention)(nil),             // 3: tutti.v1.FakeMention
+	(*FakeFile)(nil),                // 4: tutti.v1.FakeFile
+	(*ReactReceivedRequest)(nil),    // 5: tutti.v1.ReactReceivedRequest
+	(*ReactReceivedResponse)(nil),   // 6: tutti.v1.ReactReceivedResponse
+	(*ReceiveResponse)(nil),         // 7: tutti.v1.ReceiveResponse
+	(*FakeContact)(nil),             // 8: tutti.v1.FakeContact
+	(*CreateGroupRequest)(nil),      // 9: tutti.v1.CreateGroupRequest
+	(*CreateGroupResponse)(nil),     // 10: tutti.v1.CreateGroupResponse
+	(*EditReceivedRequest)(nil),     // 11: tutti.v1.EditReceivedRequest
+	(*EditReceivedResponse)(nil),    // 12: tutti.v1.EditReceivedResponse
+	(*DeleteReceivedRequest)(nil),   // 13: tutti.v1.DeleteReceivedRequest
+	(*DeleteReceivedResponse)(nil),  // 14: tutti.v1.DeleteReceivedResponse
+	(*SetBehaviorRequest)(nil),      // 15: tutti.v1.SetBehaviorRequest
+	(*SetBehaviorResponse)(nil),     // 16: tutti.v1.SetBehaviorResponse
+	(*SentMessage)(nil),             // 17: tutti.v1.SentMessage
+	(*ListSentRequest)(nil),         // 18: tutti.v1.ListSentRequest
+	(*ListSentResponse)(nil),        // 19: tutti.v1.ListSentResponse
+	(*MissCallRequest)(nil),         // 20: tutti.v1.MissCallRequest
+	(*MissCallResponse)(nil),        // 21: tutti.v1.MissCallResponse
+	(*ReceiveCallRequest)(nil),      // 22: tutti.v1.ReceiveCallRequest
+	(*ReceiveCallResponse)(nil),     // 23: tutti.v1.ReceiveCallResponse
+	(*ReadReceivedRequest)(nil),     // 24: tutti.v1.ReadReceivedRequest
+	(*ReadReceivedResponse)(nil),    // 25: tutti.v1.ReadReceivedResponse
+	(*TypeReceivedRequest)(nil),     // 26: tutti.v1.TypeReceivedRequest
+	(*TypeReceivedResponse)(nil),    // 27: tutti.v1.TypeReceivedResponse
+	(*ListSignalsRequest)(nil),      // 28: tutti.v1.ListSignalsRequest
+	(*ListSignalsResponse)(nil),     // 29: tutti.v1.ListSignalsResponse
+	(*SetProfilePhotoRequest)(nil),  // 30: tutti.v1.SetProfilePhotoRequest
+	(*SetProfilePhotoResponse)(nil), // 31: tutti.v1.SetProfilePhotoResponse
+	(*durationpb.Duration)(nil),     // 32: google.protobuf.Duration
 }
 var file_tutti_v1_fake_proto_depIdxs = []int32{
 	4,  // 0: tutti.v1.ReceiveRequest.files:type_name -> tutti.v1.FakeFile
@@ -1936,7 +2042,7 @@ var file_tutti_v1_fake_proto_depIdxs = []int32{
 	3,  // 3: tutti.v1.ReceiveRequest.mentions:type_name -> tutti.v1.FakeMention
 	8,  // 4: tutti.v1.CreateGroupRequest.members:type_name -> tutti.v1.FakeContact
 	3,  // 5: tutti.v1.EditReceivedRequest.mentions:type_name -> tutti.v1.FakeMention
-	30, // 6: tutti.v1.SetBehaviorRequest.send_delay:type_name -> google.protobuf.Duration
+	32, // 6: tutti.v1.SetBehaviorRequest.send_delay:type_name -> google.protobuf.Duration
 	3,  // 7: tutti.v1.SentMessage.mentions:type_name -> tutti.v1.FakeMention
 	17, // 8: tutti.v1.ListSentResponse.messages:type_name -> tutti.v1.SentMessage
 	0,  // 9: tutti.v1.FakeService.AddAccount:input_type -> tutti.v1.AddAccountRequest
@@ -1952,21 +2058,23 @@ var file_tutti_v1_fake_proto_depIdxs = []int32{
 	28, // 19: tutti.v1.FakeService.ListSignals:input_type -> tutti.v1.ListSignalsRequest
 	20, // 20: tutti.v1.FakeService.MissCall:input_type -> tutti.v1.MissCallRequest
 	22, // 21: tutti.v1.FakeService.ReceiveCall:input_type -> tutti.v1.ReceiveCallRequest
-	1,  // 22: tutti.v1.FakeService.AddAccount:output_type -> tutti.v1.AddAccountResponse
-	7,  // 23: tutti.v1.FakeService.Receive:output_type -> tutti.v1.ReceiveResponse
-	10, // 24: tutti.v1.FakeService.CreateGroup:output_type -> tutti.v1.CreateGroupResponse
-	12, // 25: tutti.v1.FakeService.EditReceived:output_type -> tutti.v1.EditReceivedResponse
-	14, // 26: tutti.v1.FakeService.DeleteReceived:output_type -> tutti.v1.DeleteReceivedResponse
-	6,  // 27: tutti.v1.FakeService.ReactReceived:output_type -> tutti.v1.ReactReceivedResponse
-	16, // 28: tutti.v1.FakeService.SetBehavior:output_type -> tutti.v1.SetBehaviorResponse
-	19, // 29: tutti.v1.FakeService.ListSent:output_type -> tutti.v1.ListSentResponse
-	25, // 30: tutti.v1.FakeService.ReadReceived:output_type -> tutti.v1.ReadReceivedResponse
-	27, // 31: tutti.v1.FakeService.TypeReceived:output_type -> tutti.v1.TypeReceivedResponse
-	29, // 32: tutti.v1.FakeService.ListSignals:output_type -> tutti.v1.ListSignalsResponse
-	21, // 33: tutti.v1.FakeService.MissCall:output_type -> tutti.v1.MissCallResponse
-	23, // 34: tutti.v1.FakeService.ReceiveCall:output_type -> tutti.v1.ReceiveCallResponse
-	22, // [22:35] is the sub-list for method output_type
-	9,  // [9:22] is the sub-list for method input_type
+	30, // 22: tutti.v1.FakeService.SetProfilePhoto:input_type -> tutti.v1.SetProfilePhotoRequest
+	1,  // 23: tutti.v1.FakeService.AddAccount:output_type -> tutti.v1.AddAccountResponse
+	7,  // 24: tutti.v1.FakeService.Receive:output_type -> tutti.v1.ReceiveResponse
+	10, // 25: tutti.v1.FakeService.CreateGroup:output_type -> tutti.v1.CreateGroupResponse
+	12, // 26: tutti.v1.FakeService.EditReceived:output_type -> tutti.v1.EditReceivedResponse
+	14, // 27: tutti.v1.FakeService.DeleteReceived:output_type -> tutti.v1.DeleteReceivedResponse
+	6,  // 28: tutti.v1.FakeService.ReactReceived:output_type -> tutti.v1.ReactReceivedResponse
+	16, // 29: tutti.v1.FakeService.SetBehavior:output_type -> tutti.v1.SetBehaviorResponse
+	19, // 30: tutti.v1.FakeService.ListSent:output_type -> tutti.v1.ListSentResponse
+	25, // 31: tutti.v1.FakeService.ReadReceived:output_type -> tutti.v1.ReadReceivedResponse
+	27, // 32: tutti.v1.FakeService.TypeReceived:output_type -> tutti.v1.TypeReceivedResponse
+	29, // 33: tutti.v1.FakeService.ListSignals:output_type -> tutti.v1.ListSignalsResponse
+	21, // 34: tutti.v1.FakeService.MissCall:output_type -> tutti.v1.MissCallResponse
+	23, // 35: tutti.v1.FakeService.ReceiveCall:output_type -> tutti.v1.ReceiveCallResponse
+	31, // 36: tutti.v1.FakeService.SetProfilePhoto:output_type -> tutti.v1.SetProfilePhotoResponse
+	23, // [23:37] is the sub-list for method output_type
+	9,  // [9:23] is the sub-list for method input_type
 	9,  // [9:9] is the sub-list for extension type_name
 	9,  // [9:9] is the sub-list for extension extendee
 	0,  // [0:9] is the sub-list for field type_name
@@ -1983,7 +2091,7 @@ func file_tutti_v1_fake_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tutti_v1_fake_proto_rawDesc), len(file_tutti_v1_fake_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

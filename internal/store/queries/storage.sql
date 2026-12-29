@@ -30,7 +30,8 @@ UPDATE attachment SET blob_id = NULL WHERE owner_id = @owner_id AND blob_id = AN
 
 -- name: DeleteBlobs :exec
 -- Another file can have the same content, for example after a forward.
-DELETE FROM blob b WHERE b.id = ANY (@blobs::text[]) AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id);
+DELETE FROM blob b WHERE b.id = ANY (@blobs::text[]) AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id)
+  AND NOT EXISTS (SELECT 1 FROM photo p WHERE p.blob_id = b.id);
 
 -- name: ListOldMessages :many
 -- A pinned message stays, and so does the first message of an active thread.

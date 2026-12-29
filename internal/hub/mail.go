@@ -265,26 +265,26 @@ func (h *Hub) addMail(ctx context.Context, out *connector.Outgoing, d db.GetDeli
 
 // title returns the name of a chat: the people of an email, or the name of a team.
 func (d teamDirectory) title(chat []string) string {
-	if people := d.mailPeople(chat); people != nil {
+	if people, _ := d.mailPeople(chat); people != nil {
 		return core.PeopleTitle(people)
 	}
 	return d.teams[chat[0]].Name
 }
 
-// mailPeople returns the names when all the teams of a chat are emails.
-func (d teamDirectory) mailPeople(chat []string) []string {
-	var names []string
+// mailPeople returns the names and the persons when all the teams of a chat are
+// emails.
+func (d teamDirectory) mailPeople(chat []string) (names, ids []string) {
 	seen := map[string]bool{}
 	for _, id := range chat {
 		if d.teams[id].Mail == nil {
-			return nil
+			return nil, nil
 		}
 		for _, m := range d.teams[id].Members {
 			if !seen[m.PersonId] {
 				seen[m.PersonId] = true
-				names = append(names, m.Name)
+				names, ids = append(names, m.Name), append(ids, m.PersonId)
 			}
 		}
 	}
-	return names
+	return names, ids
 }

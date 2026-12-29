@@ -151,6 +151,15 @@ const (
 	// TuttiServiceDeleteContactProcedure is the fully-qualified name of the TuttiService's
 	// DeleteContact RPC.
 	TuttiServiceDeleteContactProcedure = "/tutti.v1.TuttiService/DeleteContact"
+	// TuttiServiceListPhotosProcedure is the fully-qualified name of the TuttiService's ListPhotos RPC.
+	TuttiServiceListPhotosProcedure = "/tutti.v1.TuttiService/ListPhotos"
+	// TuttiServiceGetPhotosProcedure is the fully-qualified name of the TuttiService's GetPhotos RPC.
+	TuttiServiceGetPhotosProcedure = "/tutti.v1.TuttiService/GetPhotos"
+	// TuttiServiceListPhotoChoicesProcedure is the fully-qualified name of the TuttiService's
+	// ListPhotoChoices RPC.
+	TuttiServiceListPhotoChoicesProcedure = "/tutti.v1.TuttiService/ListPhotoChoices"
+	// TuttiServiceSetPhotoProcedure is the fully-qualified name of the TuttiService's SetPhoto RPC.
+	TuttiServiceSetPhotoProcedure = "/tutti.v1.TuttiService/SetPhoto"
 	// TuttiServicePreviewTeamProcedure is the fully-qualified name of the TuttiService's PreviewTeam
 	// RPC.
 	TuttiServicePreviewTeamProcedure = "/tutti.v1.TuttiService/PreviewTeam"
@@ -392,6 +401,16 @@ type TuttiServiceClient interface {
 	SaveContact(context.Context, *v1.SaveContactRequest) (*v1.SaveContactResponse, error)
 	// DeleteContact removes a contact that the user made in Tutti. The chat stays.
 	DeleteContact(context.Context, *v1.DeleteContactRequest) (*v1.DeleteContactResponse, error)
+	// ListPhotos tells which photo each person and each group has now. A person
+	// who is not in the answer has the initials.
+	ListPhotos(context.Context, *v1.ListPhotosRequest) (*v1.ListPhotosResponse, error)
+	// GetPhotos returns the content of 20 photos at most. A photo never changes,
+	// so a client can keep it.
+	GetPhotos(context.Context, *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error)
+	// ListPhotoChoices tells which photos of a person the user can select.
+	ListPhotoChoices(context.Context, *v1.ListPhotoChoicesRequest) (*v1.ListPhotoChoicesResponse, error)
+	// SetPhoto selects the photo of a person. Only the user sees it.
+	SetPhoto(context.Context, *v1.SetPhotoRequest) (*v1.SetPhotoResponse, error)
 	// PreviewTeam shows what CreateTeam does, without any effect on a network.
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
@@ -752,6 +771,30 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceDeleteContactProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("DeleteContact")),
+			connect.WithClientOptions(opts...),
+		),
+		listPhotos: connect.NewClient[v1.ListPhotosRequest, v1.ListPhotosResponse](
+			httpClient,
+			baseURL+TuttiServiceListPhotosProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListPhotos")),
+			connect.WithClientOptions(opts...),
+		),
+		getPhotos: connect.NewClient[v1.GetPhotosRequest, v1.GetPhotosResponse](
+			httpClient,
+			baseURL+TuttiServiceGetPhotosProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetPhotos")),
+			connect.WithClientOptions(opts...),
+		),
+		listPhotoChoices: connect.NewClient[v1.ListPhotoChoicesRequest, v1.ListPhotoChoicesResponse](
+			httpClient,
+			baseURL+TuttiServiceListPhotoChoicesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListPhotoChoices")),
+			connect.WithClientOptions(opts...),
+		),
+		setPhoto: connect.NewClient[v1.SetPhotoRequest, v1.SetPhotoResponse](
+			httpClient,
+			baseURL+TuttiServiceSetPhotoProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetPhoto")),
 			connect.WithClientOptions(opts...),
 		),
 		previewTeam: connect.NewClient[v1.PreviewTeamRequest, v1.PreviewTeamResponse](
@@ -1162,6 +1205,10 @@ type tuttiServiceClient struct {
 	listContacts           *connect.Client[v1.ListContactsRequest, v1.ListContactsResponse]
 	saveContact            *connect.Client[v1.SaveContactRequest, v1.SaveContactResponse]
 	deleteContact          *connect.Client[v1.DeleteContactRequest, v1.DeleteContactResponse]
+	listPhotos             *connect.Client[v1.ListPhotosRequest, v1.ListPhotosResponse]
+	getPhotos              *connect.Client[v1.GetPhotosRequest, v1.GetPhotosResponse]
+	listPhotoChoices       *connect.Client[v1.ListPhotoChoicesRequest, v1.ListPhotoChoicesResponse]
+	setPhoto               *connect.Client[v1.SetPhotoRequest, v1.SetPhotoResponse]
 	previewTeam            *connect.Client[v1.PreviewTeamRequest, v1.PreviewTeamResponse]
 	createTeam             *connect.Client[v1.CreateTeamRequest, v1.CreateTeamResponse]
 	getTeamChat            *connect.Client[v1.GetTeamChatRequest, v1.GetTeamChatResponse]
@@ -1605,6 +1652,42 @@ func (c *tuttiServiceClient) SaveContact(ctx context.Context, req *v1.SaveContac
 // DeleteContact calls tutti.v1.TuttiService.DeleteContact.
 func (c *tuttiServiceClient) DeleteContact(ctx context.Context, req *v1.DeleteContactRequest) (*v1.DeleteContactResponse, error) {
 	response, err := c.deleteContact.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListPhotos calls tutti.v1.TuttiService.ListPhotos.
+func (c *tuttiServiceClient) ListPhotos(ctx context.Context, req *v1.ListPhotosRequest) (*v1.ListPhotosResponse, error) {
+	response, err := c.listPhotos.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetPhotos calls tutti.v1.TuttiService.GetPhotos.
+func (c *tuttiServiceClient) GetPhotos(ctx context.Context, req *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error) {
+	response, err := c.getPhotos.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListPhotoChoices calls tutti.v1.TuttiService.ListPhotoChoices.
+func (c *tuttiServiceClient) ListPhotoChoices(ctx context.Context, req *v1.ListPhotoChoicesRequest) (*v1.ListPhotoChoicesResponse, error) {
+	response, err := c.listPhotoChoices.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetPhoto calls tutti.v1.TuttiService.SetPhoto.
+func (c *tuttiServiceClient) SetPhoto(ctx context.Context, req *v1.SetPhotoRequest) (*v1.SetPhotoResponse, error) {
+	response, err := c.setPhoto.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2228,6 +2311,16 @@ type TuttiServiceHandler interface {
 	SaveContact(context.Context, *v1.SaveContactRequest) (*v1.SaveContactResponse, error)
 	// DeleteContact removes a contact that the user made in Tutti. The chat stays.
 	DeleteContact(context.Context, *v1.DeleteContactRequest) (*v1.DeleteContactResponse, error)
+	// ListPhotos tells which photo each person and each group has now. A person
+	// who is not in the answer has the initials.
+	ListPhotos(context.Context, *v1.ListPhotosRequest) (*v1.ListPhotosResponse, error)
+	// GetPhotos returns the content of 20 photos at most. A photo never changes,
+	// so a client can keep it.
+	GetPhotos(context.Context, *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error)
+	// ListPhotoChoices tells which photos of a person the user can select.
+	ListPhotoChoices(context.Context, *v1.ListPhotoChoicesRequest) (*v1.ListPhotoChoicesResponse, error)
+	// SetPhoto selects the photo of a person. Only the user sees it.
+	SetPhoto(context.Context, *v1.SetPhotoRequest) (*v1.SetPhotoResponse, error)
 	// PreviewTeam shows what CreateTeam does, without any effect on a network.
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
@@ -2584,6 +2677,30 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceDeleteContactProcedure,
 		svc.DeleteContact,
 		connect.WithSchema(tuttiServiceMethods.ByName("DeleteContact")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListPhotosHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListPhotosProcedure,
+		svc.ListPhotos,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListPhotos")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceGetPhotosHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetPhotosProcedure,
+		svc.GetPhotos,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetPhotos")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListPhotoChoicesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListPhotoChoicesProcedure,
+		svc.ListPhotoChoices,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListPhotoChoices")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSetPhotoHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetPhotoProcedure,
+		svc.SetPhoto,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetPhoto")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServicePreviewTeamHandler := connect.NewUnaryHandlerSimple(
@@ -3034,6 +3151,14 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSaveContactHandler.ServeHTTP(w, r)
 		case TuttiServiceDeleteContactProcedure:
 			tuttiServiceDeleteContactHandler.ServeHTTP(w, r)
+		case TuttiServiceListPhotosProcedure:
+			tuttiServiceListPhotosHandler.ServeHTTP(w, r)
+		case TuttiServiceGetPhotosProcedure:
+			tuttiServiceGetPhotosHandler.ServeHTTP(w, r)
+		case TuttiServiceListPhotoChoicesProcedure:
+			tuttiServiceListPhotoChoicesHandler.ServeHTTP(w, r)
+		case TuttiServiceSetPhotoProcedure:
+			tuttiServiceSetPhotoHandler.ServeHTTP(w, r)
 		case TuttiServicePreviewTeamProcedure:
 			tuttiServicePreviewTeamHandler.ServeHTTP(w, r)
 		case TuttiServiceCreateTeamProcedure:
@@ -3333,6 +3458,22 @@ func (UnimplementedTuttiServiceHandler) SaveContact(context.Context, *v1.SaveCon
 
 func (UnimplementedTuttiServiceHandler) DeleteContact(context.Context, *v1.DeleteContactRequest) (*v1.DeleteContactResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteContact is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListPhotos(context.Context, *v1.ListPhotosRequest) (*v1.ListPhotosResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListPhotos is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetPhotos(context.Context, *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetPhotos is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListPhotoChoices(context.Context, *v1.ListPhotoChoicesRequest) (*v1.ListPhotoChoicesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListPhotoChoices is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SetPhoto(context.Context, *v1.SetPhotoRequest) (*v1.SetPhotoResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetPhoto is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error) {

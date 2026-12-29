@@ -46,7 +46,8 @@ DELETE FROM attachment WHERE message_id = @message_id::text;
 DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '1 day';
 
 -- name: DeleteUnusedBlobs :exec
-DELETE FROM blob b WHERE NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id);
+DELETE FROM blob b WHERE NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id)
+  AND NOT EXISTS (SELECT 1 FROM photo p WHERE p.blob_id = b.id);
 
 -- name: AddReaction :execrows
 INSERT INTO reaction (id, owner_id, message_id, identity_id, emoji) VALUES ($1, $2, $3, $4, $5)
@@ -79,7 +80,7 @@ DELETE FROM activity
 WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'reaction' AND identity_id = @identity_id::text AND emoji = @emoji;
 
 -- name: ListActivity :many
-SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name,
+SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name, coalesce(i.person_id, '')::text AS sender_id,
        coalesce(m.body, '')::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,
        coalesce(c.network, k.network, '')::text AS network,
        coalesce(peer.person_id, ki.person_id, '')::text AS person_id, k.connected_at,

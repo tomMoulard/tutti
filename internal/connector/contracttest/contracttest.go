@@ -71,6 +71,20 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		}
 	}
 
+	if c.Capabilities().Photos {
+		source, ok := c.(connector.Photographer)
+		if !ok {
+			t.Fatal("the connector has no Photo")
+		}
+		p, err := source.Photo(ctx, connector.PhotoRequest{Address: address})
+		if err != nil || (len(p.Data) > 0 && p.Version == "") {
+			t.Errorf("Photo = %d bytes of %q, %v", len(p.Data), p.Version, err)
+		}
+		if again, err := source.Photo(ctx, connector.PhotoRequest{Address: address, Version: p.Version}); err != nil || again.Version != p.Version || len(again.Data) > 0 {
+			t.Errorf("the same Photo = %d bytes of %q, %v", len(again.Data), again.Version, err)
+		}
+	}
+
 	// The refused event must arrive again, so this also tests redelivery.
 	id, err := c.Send(ctx, connector.Outgoing{Ref: "ref-1", ConversationID: conv, Body: "hello"})
 	if err != nil || id == "" {

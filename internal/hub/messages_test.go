@@ -815,6 +815,14 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.SaveContact(ctx, &v1.SaveContactRequest{Contact: &v1.Contact{Id: secret, FirstName: "Al"}})
 			return err
 		},
+		"ListPhotoChoices": func() error {
+			_, err := e.ListPhotoChoices(ctx, &v1.ListPhotoChoicesRequest{PersonId: person})
+			return err
+		},
+		"SetPhoto": func() error {
+			_, err := e.SetPhoto(ctx, &v1.SetPhotoRequest{PersonId: person, Photo: &v1.SetPhotoRequest_Initials{Initials: true}})
+			return err
+		},
 		"DeleteContact": func() error { _, err := e.DeleteContact(ctx, &v1.DeleteContactRequest{ContactId: secret}); return err },
 		"GetThread":     func() error { _, err := e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}); return err },
 		"SetReaction": func() error {

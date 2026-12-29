@@ -288,7 +288,7 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 	for _, a := range rows {
 		item := &tuttiv1.Activity{
 			Id: a.ID, Kind: activityKinds[a.Kind], Name: a.Name, Body: a.Body, Emoji: a.Emoji, Network: a.Network,
-			Unread: a.Unread, At: timestamppb.New(a.CreatedAt), Title: a.Title, ThreadId: a.ThreadID,
+			Unread: a.Unread, At: timestamppb.New(a.CreatedAt), Title: a.Title, ThreadId: a.ThreadID, SenderId: a.SenderID,
 		}
 		if a.TeamID != nil {
 			item.Chat = &tuttiv1.Activity_TeamId{TeamId: *a.TeamID}

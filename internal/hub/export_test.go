@@ -85,3 +85,6 @@ func (h *Hub) ReadPage(ctx context.Context, address string) (string, error) {
 
 // Within limits the time for the body of a request.
 var Within = within
+
+// FindPhotos asks the networks for the photos that are missing or old.
+func (h *Hub) FindPhotos(ctx context.Context) error { return h.getPhotos(ctx, map[string]int{}) }
