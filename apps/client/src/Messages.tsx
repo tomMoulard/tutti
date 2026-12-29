@@ -191,6 +191,10 @@ export function MessageList(
         // The view starts at the first new message. It is at the end when all of them fit.
         atEnd.current = false;
         line.scrollIntoView({ block: "start" });
+        // Without a move there is no scroll event.
+        const view = scroll.current?.getScrollableNode() as HTMLElement | undefined;
+        if (view) atEnd.current = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
+        setAway(!atEnd.current);
       } else if (!started.current || atEnd.current || mine || waiting > 0) {
         scroll.current?.scrollToEnd({ animated: false });
       }
