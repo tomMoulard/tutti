@@ -270,21 +270,45 @@ func fakeModels(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"object": "list", "data": [{"id": "named-large"}, {"id": "fake"}]}`))
 }
 
+// fakePrompt is a text, or a list of texts and pictures.
+type fakePrompt struct {
+	text     string
+	pictures int
+}
+
+func (p *fakePrompt) UnmarshalJSON(raw []byte) error {
+	if json.Unmarshal(raw, &p.text) == nil {
+		return nil
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	err := json.Unmarshal(raw, &parts)
+	for _, x := range parts {
+		p.text += x.Text + "\n"
+		if x.Type == "image_url" {
+			p.pictures++
+		}
+	}
+	return err
+}
+
 // FakeLLM is a chat completions endpoint that needs no model. Its answer says
 // how many messages it received, so that a test can detect a leak.
 func FakeLLM(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Model    string `json:"model"`
 		Messages []struct {
-			Content string `json:"content"`
+			Content fakePrompt `json:"content"`
 		} `json:"messages"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&in); err != nil || len(in.Messages) != 2 {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&in); err != nil || len(in.Messages) != 2 {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
-	prompt := in.Messages[1].Content
-	system := in.Messages[0].Content
+	prompt := in.Messages[1].Content.text
+	system := in.Messages[0].Content.text
 	n := strings.Count(prompt, "\n[2")
 	answer := fmt.Sprintf("Fake analysis of %d messages.", n)
 	switch {
@@ -292,6 +316,12 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 		answer = "Yes."
 		if strings.Contains(prompt, "impossible") {
 			answer = "No."
+		}
+	case strings.Contains(system, "about a file from a chat"):
+		answer = fmt.Sprintf("Fake answer from %d files and %d pictures, after %d questions.",
+			strings.Count(prompt, ", sent by "), in.Messages[1].Content.pictures, strings.Count(prompt, "Question before: "))
+		if strings.Contains(prompt[strings.LastIndex(prompt, "Question: "):], "sofa") && strings.Contains(system, core.DraftMark) {
+			answer += "\n" + core.DraftMark + " How long is the wall?"
 		}
 	case strings.HasPrefix(system, "Translate the text"):
 		answer = "Translation of: " + prompt

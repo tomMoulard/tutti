@@ -60,7 +60,7 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 		return nil, err
 	}
 	if assistantLevel(s, r.Network, options) < core.LevelDraft {
-		return nil, precondition("the assistant is off in this chat: turn it on in the settings or in the options of the chat")
+		return nil, errAssistantOff
 	}
 	settings, err := h.llmSettings(ctx, "")
 	if err != nil {

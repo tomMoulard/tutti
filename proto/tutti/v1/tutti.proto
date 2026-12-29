@@ -51,6 +51,8 @@ service TuttiService {
   rpc SetTyping(SetTypingRequest) returns (SetTypingResponse);
   // Loads the page of the first link in a message.
   rpc GetLinkPreview(GetLinkPreviewRequest) returns (GetLinkPreviewResponse);
+  // The messages with a file or a link that you and a person exchanged.
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
 
   // A thread is a message with its replies.
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
@@ -122,6 +124,9 @@ service TuttiService {
   rpc ListEvents(ListEventsRequest) returns (ListEventsResponse);
   // AnalyzeChat sends the selected messages to the LLM endpoint of the user.
   rpc AnalyzeChat(AnalyzeChatRequest) returns (AnalyzeChatResponse);
+  // The LLM gets these files and the questions only, and no message. The
+  // assistant must not be off in the chat of the files. Nothing is stored.
+  rpc AskAboutFile(AskAboutFileRequest) returns (AskAboutFileResponse);
 
   // DraftReply writes an answer for the message field. It sends nothing.
   rpc DraftReply(DraftReplyRequest) returns (DraftReplyResponse);
@@ -1409,6 +1414,17 @@ message ListThreadsResponse {
   repeated GetThreadResponse threads = 1;
 }
 
+message ListFilesRequest {
+  string person_id = 1;
+  // 0 means 200 messages.
+  int32 limit = 2;
+}
+message ListFilesResponse {
+  // The newest first.
+  repeated Message messages = 1;
+  bool has_more = 2;
+}
+
 message SearchMessagesRequest {
   // Words, and the filters "network:slack", "from:me", and "has:file".
   string query = 1;
@@ -1904,6 +1920,33 @@ message AnalyzeChatRequest {
 message AnalyzeChatResponse {
   string answer = 1;
   int32 message_count = 2;
+}
+
+// FileToRead is a file that a model gets.
+message FileToRead {
+  string file_id = 1;
+  // A PDF or a picture as JPEG pictures, one for each page. The client makes
+  // them, because not each model reads each format. 8 at most. Empty for a text
+  // file, which the hub reads.
+  repeated bytes pages = 2;
+}
+message FileQuestion {
+  string question = 1;
+  string answer = 2;
+}
+message AskAboutFileRequest {
+  // The file on the screen comes first. The others are of the same chat, and the
+  // question names them. 4 at most.
+  repeated FileToRead files = 1;
+  string question = 2;
+  // The questions before this one, the oldest first.
+  repeated FileQuestion earlier = 3;
+}
+message AskAboutFileResponse {
+  string answer = 1;
+  // A question for the person who sent the file, when only this person can
+  // answer. Tutti does not send it.
+  string draft = 2;
 }
 
 message DraftReplyRequest {

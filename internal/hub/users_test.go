@@ -199,6 +199,8 @@ func TestUsersAreSeparate(t *testing.T) {
 		"SetReaction":      run1(ana.SetReaction, &v1.SetReactionRequest{MessageId: m.Id, Emoji: "👍"})(ctx),
 		"ForwardMessage":   run1(ana.ForwardMessage, &v1.ForwardMessageRequest{MessageId: m.Id, Targets: []*v1.ForwardTarget{{PersonId: own, Network: "sms"}}})(ctx),
 		"TranscribeFile":   run1(ana.TranscribeFile, &v1.TranscribeFileRequest{FileId: file})(ctx),
+		"AskAboutFile":     run1(ana.AskAboutFile, &v1.AskAboutFileRequest{Files: []*v1.FileToRead{{FileId: file}}, Question: "x"})(ctx),
+		"ListFiles":        run1(ana.ListFiles, &v1.ListFilesRequest{PersonId: sam})(ctx),
 		"PinMessage":       run1(ana.PinMessage, &v1.PinMessageRequest{MessageId: m.Id, Pinned: true})(ctx),
 		"MarkUnread":       run1(ana.MarkUnread, &v1.MarkUnreadRequest{MessageId: m.Id})(ctx),
 		"MergePersons":     run1(ana.MergePersons, &v1.MergePersonsRequest{KeepPersonId: own, MergePersonId: sam})(ctx),

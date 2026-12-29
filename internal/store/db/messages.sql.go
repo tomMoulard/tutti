@@ -953,6 +953,47 @@ func (q *Queries) ListPersonChats(ctx context.Context, ownerID string) ([]ListPe
 	return items, nil
 }
 
+const listPersonFiles = `-- name: ListPersonFiles :many
+SELECT m.id
+FROM message m
+JOIN conversation c ON c.id = m.conversation_id
+JOIN identity peer ON peer.id = c.identity_id
+WHERE m.owner_id = $1 AND peer.person_id = $2 AND m.team_id IS NULL
+  AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND (EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND NOT a.voice)
+       OR (c.network <> 'email' AND m.body ~* 'https?://[^[:space:]]'))
+ORDER BY m.sent_at DESC, m.id DESC
+LIMIT $3
+`
+
+type ListPersonFilesParams struct {
+	OwnerID  string
+	PersonID string
+	MaxRows  int32
+}
+
+// The direct messages with a file or a link. A voice message is not a file. An
+// email has too many links that nobody wants to see.
+func (q *Queries) ListPersonFiles(ctx context.Context, arg ListPersonFilesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPersonFiles, arg.OwnerID, arg.PersonID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonMessages = `-- name: ListPersonMessages :many
 SELECT x.id FROM (
     SELECT m.id, m.sent_at

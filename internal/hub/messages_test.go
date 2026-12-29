@@ -790,8 +790,11 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
 	ctx := t.Context()
-	id, _ := receive(t, e, alice("secret"))
+	first := alice("secret")
+	first.Files = []*v1.FakeFile{{Name: "a.txt", MediaType: "text/plain", Data: []byte("a")}}
+	id, _ := receive(t, e, first)
 	person := personOf(t, e, "Alice")
+	file := last(t, e, person).Attachments[0].Id
 	receive(t, e, carol("c"))
 	other := personOf(t, e, "Carol")
 	setLLM(t, e, e.URL+"/fake/llm/v1", "")
@@ -834,6 +837,11 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.DraftReply(ctx, &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: person}, Network: "whatsapp"})
 			return err
 		},
+		"AskAboutFile": func() error {
+			_, err := e.AskAboutFile(ctx, &v1.AskAboutFileRequest{Files: []*v1.FileToRead{{FileId: file}}, Question: "What is it?"})
+			return err
+		},
+		"ListFiles": func() error { _, err := e.ListFiles(ctx, &v1.ListFilesRequest{PersonId: person}); return err },
 		"SetChatOptions": func() error {
 			_, err := e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: &v1.ChatOptions{}})
 			return err

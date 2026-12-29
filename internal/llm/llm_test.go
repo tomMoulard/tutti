@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -56,6 +57,22 @@ func TestAnswers(t *testing.T) {
 		if _, err := Models(t.Context(), at(path)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Models at %s = %v", path, err)
 		}
+	}
+}
+
+func TestAsk(t *testing.T) {
+	t.Parallel()
+	const want = `{"messages":[{"role":"system","content":"x"},{"role":"user","content":[{"text":"look","type":"text"},{"image_url":{"url":"data:image/jpeg;base64,YQ=="},"type":"image_url"}]}],"model":"m"}`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if body, err := io.ReadAll(r.Body); err != nil || string(body) != want {
+			t.Errorf("body = %s, %v", body, err)
+		}
+		_, _ = w.Write([]byte(`{"choices": [{"message": {"content": "I see"}}]}`))
+	}))
+	t.Cleanup(s.Close)
+	got, err := Ask(t.Context(), Settings{BaseURL: s.URL, Model: "m"}, "x", []Part{{Text: "look"}, {JPEG: []byte("a")}})
+	if err != nil || got != "I see" {
+		t.Errorf("answer = %q, %v", got, err)
 	}
 }
 

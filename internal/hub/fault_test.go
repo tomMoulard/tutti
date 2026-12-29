@@ -153,6 +153,8 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListEvents":            run1(h.ListEvents, &v1.ListEventsRequest{}),
 		"AnalyzeChat":           run1(h.AnalyzeChat, &v1.AnalyzeChatRequest{Target: &v1.AnalyzeChatRequest_PersonId{PersonId: w.sam}}),
 		"AnalyzeChat of a team": run1(h.AnalyzeChat, &v1.AnalyzeChatRequest{Target: &v1.AnalyzeChatRequest_TeamId{TeamId: w.group}}),
+		"AskAboutFile":          run1(h.AskAboutFile, &v1.AskAboutFileRequest{Files: []*v1.FileToRead{{FileId: w.id("SELECT id FROM attachment WHERE message_id = $1", w.question)}}, Question: "What is it?"}),
+		"ListFiles":             run1(h.ListFiles, &v1.ListFilesRequest{PersonId: w.sam}),
 		"DraftReply":            run1(h.DraftReply, &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: w.sam}, Network: "sms"}),
 		"ListAssistantMessages": run1(h.ListAssistantMessages, &v1.ListAssistantMessagesRequest{}),
 		"ListRuns":              run1(h.ListRuns, &v1.ListRunsRequest{}),

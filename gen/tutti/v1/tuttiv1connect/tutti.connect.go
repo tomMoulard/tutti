@@ -87,6 +87,8 @@ const (
 	// TuttiServiceGetLinkPreviewProcedure is the fully-qualified name of the TuttiService's
 	// GetLinkPreview RPC.
 	TuttiServiceGetLinkPreviewProcedure = "/tutti.v1.TuttiService/GetLinkPreview"
+	// TuttiServiceListFilesProcedure is the fully-qualified name of the TuttiService's ListFiles RPC.
+	TuttiServiceListFilesProcedure = "/tutti.v1.TuttiService/ListFiles"
 	// TuttiServiceGetThreadProcedure is the fully-qualified name of the TuttiService's GetThread RPC.
 	TuttiServiceGetThreadProcedure = "/tutti.v1.TuttiService/GetThread"
 	// TuttiServiceListThreadsProcedure is the fully-qualified name of the TuttiService's ListThreads
@@ -199,6 +201,9 @@ const (
 	// TuttiServiceAnalyzeChatProcedure is the fully-qualified name of the TuttiService's AnalyzeChat
 	// RPC.
 	TuttiServiceAnalyzeChatProcedure = "/tutti.v1.TuttiService/AnalyzeChat"
+	// TuttiServiceAskAboutFileProcedure is the fully-qualified name of the TuttiService's AskAboutFile
+	// RPC.
+	TuttiServiceAskAboutFileProcedure = "/tutti.v1.TuttiService/AskAboutFile"
 	// TuttiServiceDraftReplyProcedure is the fully-qualified name of the TuttiService's DraftReply RPC.
 	TuttiServiceDraftReplyProcedure = "/tutti.v1.TuttiService/DraftReply"
 	// TuttiServiceAskAssistantProcedure is the fully-qualified name of the TuttiService's AskAssistant
@@ -348,6 +353,8 @@ type TuttiServiceClient interface {
 	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
 	// Loads the page of the first link in a message.
 	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
+	// The messages with a file or a link that you and a person exchanged.
+	ListFiles(context.Context, *v1.ListFilesRequest) (*v1.ListFilesResponse, error)
 	// A thread is a message with its replies.
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
@@ -411,6 +418,9 @@ type TuttiServiceClient interface {
 	ListEvents(context.Context, *v1.ListEventsRequest) (*v1.ListEventsResponse, error)
 	// AnalyzeChat sends the selected messages to the LLM endpoint of the user.
 	AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error)
+	// The LLM gets these files and the questions only, and no message. The
+	// assistant must not be off in the chat of the files. Nothing is stored.
+	AskAboutFile(context.Context, *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error)
 	// DraftReply writes an answer for the message field. It sends nothing.
 	DraftReply(context.Context, *v1.DraftReplyRequest) (*v1.DraftReplyResponse, error)
 	// The assistant reads only the chats where its level is not OFF.
@@ -604,6 +614,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceGetLinkPreviewProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("GetLinkPreview")),
+			connect.WithClientOptions(opts...),
+		),
+		listFiles: connect.NewClient[v1.ListFilesRequest, v1.ListFilesResponse](
+			httpClient,
+			baseURL+TuttiServiceListFilesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListFiles")),
 			connect.WithClientOptions(opts...),
 		),
 		getThread: connect.NewClient[v1.GetThreadRequest, v1.GetThreadResponse](
@@ -856,6 +872,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceAnalyzeChatProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("AnalyzeChat")),
+			connect.WithClientOptions(opts...),
+		),
+		askAboutFile: connect.NewClient[v1.AskAboutFileRequest, v1.AskAboutFileResponse](
+			httpClient,
+			baseURL+TuttiServiceAskAboutFileProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("AskAboutFile")),
 			connect.WithClientOptions(opts...),
 		),
 		draftReply: connect.NewClient[v1.DraftReplyRequest, v1.DraftReplyResponse](
@@ -1117,6 +1139,7 @@ type tuttiServiceClient struct {
 	markUnread             *connect.Client[v1.MarkUnreadRequest, v1.MarkUnreadResponse]
 	setTyping              *connect.Client[v1.SetTypingRequest, v1.SetTypingResponse]
 	getLinkPreview         *connect.Client[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse]
+	listFiles              *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
 	getThread              *connect.Client[v1.GetThreadRequest, v1.GetThreadResponse]
 	listThreads            *connect.Client[v1.ListThreadsRequest, v1.ListThreadsResponse]
 	searchMessages         *connect.Client[v1.SearchMessagesRequest, v1.SearchMessagesResponse]
@@ -1159,6 +1182,7 @@ type tuttiServiceClient struct {
 	deleteCalendar         *connect.Client[v1.DeleteCalendarRequest, v1.DeleteCalendarResponse]
 	listEvents             *connect.Client[v1.ListEventsRequest, v1.ListEventsResponse]
 	analyzeChat            *connect.Client[v1.AnalyzeChatRequest, v1.AnalyzeChatResponse]
+	askAboutFile           *connect.Client[v1.AskAboutFileRequest, v1.AskAboutFileResponse]
 	draftReply             *connect.Client[v1.DraftReplyRequest, v1.DraftReplyResponse]
 	askAssistant           *connect.Client[v1.AskAssistantRequest, v1.AskAssistantResponse]
 	listAssistantMessages  *connect.Client[v1.ListAssistantMessagesRequest, v1.ListAssistantMessagesResponse]
@@ -1374,6 +1398,15 @@ func (c *tuttiServiceClient) SetTyping(ctx context.Context, req *v1.SetTypingReq
 // GetLinkPreview calls tutti.v1.TuttiService.GetLinkPreview.
 func (c *tuttiServiceClient) GetLinkPreview(ctx context.Context, req *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error) {
 	response, err := c.getLinkPreview.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListFiles calls tutti.v1.TuttiService.ListFiles.
+func (c *tuttiServiceClient) ListFiles(ctx context.Context, req *v1.ListFilesRequest) (*v1.ListFilesResponse, error) {
+	response, err := c.listFiles.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -1752,6 +1785,15 @@ func (c *tuttiServiceClient) ListEvents(ctx context.Context, req *v1.ListEventsR
 // AnalyzeChat calls tutti.v1.TuttiService.AnalyzeChat.
 func (c *tuttiServiceClient) AnalyzeChat(ctx context.Context, req *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error) {
 	response, err := c.analyzeChat.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AskAboutFile calls tutti.v1.TuttiService.AskAboutFile.
+func (c *tuttiServiceClient) AskAboutFile(ctx context.Context, req *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error) {
+	response, err := c.askAboutFile.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2147,6 +2189,8 @@ type TuttiServiceHandler interface {
 	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
 	// Loads the page of the first link in a message.
 	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
+	// The messages with a file or a link that you and a person exchanged.
+	ListFiles(context.Context, *v1.ListFilesRequest) (*v1.ListFilesResponse, error)
 	// A thread is a message with its replies.
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
@@ -2210,6 +2254,9 @@ type TuttiServiceHandler interface {
 	ListEvents(context.Context, *v1.ListEventsRequest) (*v1.ListEventsResponse, error)
 	// AnalyzeChat sends the selected messages to the LLM endpoint of the user.
 	AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error)
+	// The LLM gets these files and the questions only, and no message. The
+	// assistant must not be off in the chat of the files. Nothing is stored.
+	AskAboutFile(context.Context, *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error)
 	// DraftReply writes an answer for the message field. It sends nothing.
 	DraftReply(context.Context, *v1.DraftReplyRequest) (*v1.DraftReplyResponse, error)
 	// The assistant reads only the chats where its level is not OFF.
@@ -2399,6 +2446,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceGetLinkPreviewProcedure,
 		svc.GetLinkPreview,
 		connect.WithSchema(tuttiServiceMethods.ByName("GetLinkPreview")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListFilesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListFilesProcedure,
+		svc.ListFiles,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListFiles")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceGetThreadHandler := connect.NewUnaryHandlerSimple(
@@ -2651,6 +2704,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceAnalyzeChatProcedure,
 		svc.AnalyzeChat,
 		connect.WithSchema(tuttiServiceMethods.ByName("AnalyzeChat")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceAskAboutFileHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceAskAboutFileProcedure,
+		svc.AskAboutFile,
+		connect.WithSchema(tuttiServiceMethods.ByName("AskAboutFile")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceDraftReplyHandler := connect.NewUnaryHandlerSimple(
@@ -2929,6 +2988,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSetTypingHandler.ServeHTTP(w, r)
 		case TuttiServiceGetLinkPreviewProcedure:
 			tuttiServiceGetLinkPreviewHandler.ServeHTTP(w, r)
+		case TuttiServiceListFilesProcedure:
+			tuttiServiceListFilesHandler.ServeHTTP(w, r)
 		case TuttiServiceGetThreadProcedure:
 			tuttiServiceGetThreadHandler.ServeHTTP(w, r)
 		case TuttiServiceListThreadsProcedure:
@@ -3013,6 +3074,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceListEventsHandler.ServeHTTP(w, r)
 		case TuttiServiceAnalyzeChatProcedure:
 			tuttiServiceAnalyzeChatHandler.ServeHTTP(w, r)
+		case TuttiServiceAskAboutFileProcedure:
+			tuttiServiceAskAboutFileHandler.ServeHTTP(w, r)
 		case TuttiServiceDraftReplyProcedure:
 			tuttiServiceDraftReplyHandler.ServeHTTP(w, r)
 		case TuttiServiceAskAssistantProcedure:
@@ -3178,6 +3241,10 @@ func (UnimplementedTuttiServiceHandler) SetTyping(context.Context, *v1.SetTyping
 
 func (UnimplementedTuttiServiceHandler) GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetLinkPreview is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListFiles(context.Context, *v1.ListFilesRequest) (*v1.ListFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListFiles is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error) {
@@ -3346,6 +3413,10 @@ func (UnimplementedTuttiServiceHandler) ListEvents(context.Context, *v1.ListEven
 
 func (UnimplementedTuttiServiceHandler) AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.AnalyzeChat is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) AskAboutFile(context.Context, *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.AskAboutFile is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) DraftReply(context.Context, *v1.DraftReplyRequest) (*v1.DraftReplyResponse, error) {

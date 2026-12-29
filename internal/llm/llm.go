@@ -4,6 +4,7 @@ package llm
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,12 +48,37 @@ func (s Settings) client() *http.Client {
 }
 
 type message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role string `json:"role"`
+	// A text, or a list of parts.
+	Content any `json:"content"`
+}
+
+// Part is a text or a picture of a prompt.
+type Part struct {
+	Text string
+	JPEG []byte
 }
 
 // Complete sends one system prompt and one user prompt, and returns the text.
 func Complete(ctx context.Context, s Settings, system, user string) (string, error) {
+	return complete(ctx, s, system, user)
+}
+
+// Ask is Complete with pictures. The model must be able to see.
+func Ask(ctx context.Context, s Settings, system string, parts []Part) (string, error) {
+	list := make([]map[string]any, 0, len(parts))
+	for _, p := range parts {
+		if p.JPEG != nil {
+			address := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(p.JPEG)
+			list = append(list, map[string]any{"type": "image_url", "image_url": map[string]string{"url": address}})
+		} else {
+			list = append(list, map[string]any{"type": "text", "text": p.Text})
+		}
+	}
+	return complete(ctx, s, system, list)
+}
+
+func complete(ctx context.Context, s Settings, system string, user any) (string, error) {
 	body, err := json.Marshal(map[string]any{
 		"model":    s.Model,
 		"messages": []message{{"system", system}, {"user", user}},
@@ -75,7 +101,9 @@ func Complete(ctx context.Context, s Settings, system, user string) (string, err
 	}
 	var out struct {
 		Choices []struct {
-			Message message `json:"message"`
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
