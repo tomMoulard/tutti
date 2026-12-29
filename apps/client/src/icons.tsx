@@ -111,7 +111,12 @@ export const Globe = icon(
   </>,
 );
 export const Close = path("M5 5l10 10M15 5L5 15");
-export const Copy = path("M5 3h6.5L15 6.5V17H5zM11.5 3v3.5H15");
+export const Copy = icon(
+  <>
+    <Rect x={7} y={7} width={9.5} height={9.5} rx={2} />
+    <Path d="M4 13V5.5A1.5 1.5 0 0 1 5.5 4H13" />
+  </>,
+);
 export const ArrowDown = path("M10 4v11.5M5 10.5l5 5 5-5");
 export const Down = path("M5 8l5 5 5-5");
 export const Download = path("M10 3.5v9M6 9l4 4 4-4M4 16.5h12");

@@ -235,6 +235,8 @@ test("you change your message, and then delete it for everyone", async ({ page, 
   await expect(ask).toHaveCount(0);
   await expect(messages(page)).toContainText("You deleted this message");
   await expect(messages(page)).not.toContainText("See you at nine");
+  const list = page.getByRole("list", { name: "Chats" });
+  await expect(list.getByRole("button", { name: row("Carol Diaz") })).toContainText("You: Deleted message");
   expect((await signals(hub)).at(-1)).toMatch(/^slack delete /);
 });
 

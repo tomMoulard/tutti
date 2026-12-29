@@ -971,7 +971,7 @@ SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')
        (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me
 FROM person p
 LEFT JOIN LATERAL (
-    SELECT coalesce(nullif(msg.body, ''),
+    SELECT coalesce(CASE WHEN msg.deleted_at IS NOT NULL THEN 'Deleted message' ELSE nullif(msg.body, '') END,
                     (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
            c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me
     FROM identity i
@@ -1351,7 +1351,7 @@ SELECT t.id, t.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')
        (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.sender, '')::text AS sender
 FROM team t
 LEFT JOIN LATERAL (
-    SELECT coalesce(nullif(msg.body, ''),
+    SELECT coalesce(CASE WHEN msg.deleted_at IS NOT NULL THEN 'Deleted message' ELSE nullif(msg.body, '') END,
                     (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
            c.network, msg.sent_at, p.name AS sender
     FROM message msg LEFT JOIN conversation c ON c.id = msg.conversation_id
