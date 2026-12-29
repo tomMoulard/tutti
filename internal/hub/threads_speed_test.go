@@ -154,6 +154,8 @@ func TestListOfThreadsIsTheSameWithFewQueries(t *testing.T) {
 	if a := activity(t, e); a.UnreadThreads != 7 {
 		t.Errorf("%d unread threads with a hidden chat", a.UnreadThreads)
 	}
+	// Each query of the list tells its problem.
+	EachFault(t, func() func(context.Context) error { return calls["ListThreads"] })
 }
 
 func TestAssistantReadsTheChatsWithFewQueries(t *testing.T) {
