@@ -47,14 +47,22 @@ func languageRule(s *tuttiv1.Settings, network string) string {
 
 // DraftReply implements the API.
 func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tuttiv1.DraftReplyResponse, error) {
-	if err := h.guard(ctx, r.GetPersonId(), r.GetTeamId()); err != nil {
+	// The ID of a merged person names the chat of the person that stays.
+	personID := r.GetPersonId()
+	if personID != "" {
+		var err error
+		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: personID}); err != nil {
+			return nil, found(err, "person")
+		}
+	}
+	if err := h.guard(ctx, personID, r.GetTeamId()); err != nil {
 		return nil, err
 	}
 	s, err := h.options(ctx)
 	if err != nil {
 		return nil, err
 	}
-	chatID := r.GetPersonId() + r.GetTeamId()
+	chatID := personID + r.GetTeamId()
 	// An unlock lets the user read a hidden chat, and not the assistant.
 	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {
@@ -79,7 +87,7 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	messages, err := h.taskMessages(ctx, task{personID: r.GetPersonId(), teamID: r.GetTeamId(), network: r.Network})
+	messages, err := h.taskMessages(ctx, task{personID: personID, teamID: r.GetTeamId(), network: r.Network})
 	if err != nil {
 		return nil, err
 	}
