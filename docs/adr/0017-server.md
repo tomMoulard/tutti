@@ -2,11 +2,11 @@
 
 ## Context
 
-Tutti ran only at home, with one address, and without HTTPS. The user has a server with Traefik (a proxy that gets the certificates). He wants a landing page, the app, and the API at three names of his domain.
+Tutti ran only at home, with one address, and without HTTPS. The user has a server with Traefik (a proxy that gets the certificates). The user wants a landing page, the app, and the API at three names of his domain.
 
 ## Decision
 
-- `tutti.DOMAIN` is a page that shows what Tutti is. It opens the app after eight seconds, or with its button. A visitor can stop this.
+- `tutti.DOMAIN` is a page that shows what Tutti is. Its button opens the app. The page never opens it by itself.
 - `app.tutti.DOMAIN` serves only the files of the client and the Android app. `api.tutti.DOMAIN` serves the rest. One hub answers for both names, and refuses each other name.
 - `TUTTI_APP_URL` and `TUTTI_API_URL` give the two names to the hub. The hub writes the address of the API in the page when it serves the page. Thus one build works at home and on each server. Without the two variables, all stays as before.
 - Only the origin of the app can read the answers of the API (CORS). The check against other sites stays, also for the other sites of the same domain.
