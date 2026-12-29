@@ -43,6 +43,11 @@ const (
 	UserServiceLogInProcedure = "/tutti.v1.UserService/LogIn"
 	// UserServiceLogOutProcedure is the fully-qualified name of the UserService's LogOut RPC.
 	UserServiceLogOutProcedure = "/tutti.v1.UserService/LogOut"
+	// UserServiceListDevicesProcedure is the fully-qualified name of the UserService's ListDevices RPC.
+	UserServiceListDevicesProcedure = "/tutti.v1.UserService/ListDevices"
+	// UserServiceLogOutDeviceProcedure is the fully-qualified name of the UserService's LogOutDevice
+	// RPC.
+	UserServiceLogOutDeviceProcedure = "/tutti.v1.UserService/LogOutDevice"
 	// UserServiceChangePasswordProcedure is the fully-qualified name of the UserService's
 	// ChangePassword RPC.
 	UserServiceChangePasswordProcedure = "/tutti.v1.UserService/ChangePassword"
@@ -56,6 +61,10 @@ const (
 	// UserServiceResetPasswordProcedure is the fully-qualified name of the UserService's ResetPassword
 	// RPC.
 	UserServiceResetPasswordProcedure = "/tutti.v1.UserService/ResetPassword"
+	// UserServiceRemoveUserProcedure is the fully-qualified name of the UserService's RemoveUser RPC.
+	UserServiceRemoveUserProcedure = "/tutti.v1.UserService/RemoveUser"
+	// UserServiceSetSignUpProcedure is the fully-qualified name of the UserService's SetSignUp RPC.
+	UserServiceSetSignUpProcedure = "/tutti.v1.UserService/SetSignUp"
 )
 
 // UserServiceClient is a client for the tutti.v1.UserService service.
@@ -66,11 +75,16 @@ type UserServiceClient interface {
 	// other accounts, and keeps the data from before the accounts.
 	SetUp(context.Context, *v1.SetUpRequest) (*v1.SetUpResponse, error)
 	// SignUp creates an account for each person who wants one, and logs in. It
-	// works after SetUp.
+	// works after SetUp, while new people can join. One device can create a few
+	// accounts each day.
 	SignUp(context.Context, *v1.SignUpRequest) (*v1.SignUpResponse, error)
 	LogIn(context.Context, *v1.LogInRequest) (*v1.LogInResponse, error)
 	// LogOut ends the session of this device.
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
+	// ListDevices gives the devices where the user is logged in, this one first.
+	ListDevices(context.Context, *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error)
+	// LogOutDevice ends the session of one device of the user.
+	LogOutDevice(context.Context, *v1.LogOutDeviceRequest) (*v1.LogOutDeviceResponse, error)
 	// ChangePassword logs out the other devices of the user.
 	ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.ChangePasswordResponse, error)
 	// DeleteMyData removes the networks, the messages, and the settings of the user
@@ -82,6 +96,10 @@ type UserServiceClient interface {
 	// ResetPassword is for a user who forgot the password. It logs out all the
 	// devices of this user.
 	ResetPassword(context.Context, *v1.ResetPasswordRequest) (*v1.ResetPasswordResponse, error)
+	// RemoveUser deletes a user with all the data. The networks keep their copy.
+	RemoveUser(context.Context, *v1.RemoveUserRequest) (*v1.RemoveUserResponse, error)
+	// SetSignUp permits or refuses SignUp. AddUser always works.
+	SetSignUp(context.Context, *v1.SetSignUpRequest) (*v1.SetSignUpResponse, error)
 }
 
 // NewUserServiceClient constructs a client for the tutti.v1.UserService service. By default, it
@@ -125,6 +143,18 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(userServiceMethods.ByName("LogOut")),
 			connect.WithClientOptions(opts...),
 		),
+		listDevices: connect.NewClient[v1.ListDevicesRequest, v1.ListDevicesResponse](
+			httpClient,
+			baseURL+UserServiceListDevicesProcedure,
+			connect.WithSchema(userServiceMethods.ByName("ListDevices")),
+			connect.WithClientOptions(opts...),
+		),
+		logOutDevice: connect.NewClient[v1.LogOutDeviceRequest, v1.LogOutDeviceResponse](
+			httpClient,
+			baseURL+UserServiceLogOutDeviceProcedure,
+			connect.WithSchema(userServiceMethods.ByName("LogOutDevice")),
+			connect.WithClientOptions(opts...),
+		),
 		changePassword: connect.NewClient[v1.ChangePasswordRequest, v1.ChangePasswordResponse](
 			httpClient,
 			baseURL+UserServiceChangePasswordProcedure,
@@ -155,6 +185,18 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(userServiceMethods.ByName("ResetPassword")),
 			connect.WithClientOptions(opts...),
 		),
+		removeUser: connect.NewClient[v1.RemoveUserRequest, v1.RemoveUserResponse](
+			httpClient,
+			baseURL+UserServiceRemoveUserProcedure,
+			connect.WithSchema(userServiceMethods.ByName("RemoveUser")),
+			connect.WithClientOptions(opts...),
+		),
+		setSignUp: connect.NewClient[v1.SetSignUpRequest, v1.SetSignUpResponse](
+			httpClient,
+			baseURL+UserServiceSetSignUpProcedure,
+			connect.WithSchema(userServiceMethods.ByName("SetSignUp")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -165,11 +207,15 @@ type userServiceClient struct {
 	signUp         *connect.Client[v1.SignUpRequest, v1.SignUpResponse]
 	logIn          *connect.Client[v1.LogInRequest, v1.LogInResponse]
 	logOut         *connect.Client[v1.LogOutRequest, v1.LogOutResponse]
+	listDevices    *connect.Client[v1.ListDevicesRequest, v1.ListDevicesResponse]
+	logOutDevice   *connect.Client[v1.LogOutDeviceRequest, v1.LogOutDeviceResponse]
 	changePassword *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
 	deleteMyData   *connect.Client[v1.DeleteMyDataRequest, v1.DeleteMyDataResponse]
 	listUsers      *connect.Client[v1.ListUsersRequest, v1.ListUsersResponse]
 	addUser        *connect.Client[v1.AddUserRequest, v1.AddUserResponse]
 	resetPassword  *connect.Client[v1.ResetPasswordRequest, v1.ResetPasswordResponse]
+	removeUser     *connect.Client[v1.RemoveUserRequest, v1.RemoveUserResponse]
+	setSignUp      *connect.Client[v1.SetSignUpRequest, v1.SetSignUpResponse]
 }
 
 // GetSession calls tutti.v1.UserService.GetSession.
@@ -211,6 +257,24 @@ func (c *userServiceClient) LogIn(ctx context.Context, req *v1.LogInRequest) (*v
 // LogOut calls tutti.v1.UserService.LogOut.
 func (c *userServiceClient) LogOut(ctx context.Context, req *v1.LogOutRequest) (*v1.LogOutResponse, error) {
 	response, err := c.logOut.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListDevices calls tutti.v1.UserService.ListDevices.
+func (c *userServiceClient) ListDevices(ctx context.Context, req *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error) {
+	response, err := c.listDevices.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// LogOutDevice calls tutti.v1.UserService.LogOutDevice.
+func (c *userServiceClient) LogOutDevice(ctx context.Context, req *v1.LogOutDeviceRequest) (*v1.LogOutDeviceResponse, error) {
+	response, err := c.logOutDevice.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -262,6 +326,24 @@ func (c *userServiceClient) ResetPassword(ctx context.Context, req *v1.ResetPass
 	return nil, err
 }
 
+// RemoveUser calls tutti.v1.UserService.RemoveUser.
+func (c *userServiceClient) RemoveUser(ctx context.Context, req *v1.RemoveUserRequest) (*v1.RemoveUserResponse, error) {
+	response, err := c.removeUser.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetSignUp calls tutti.v1.UserService.SetSignUp.
+func (c *userServiceClient) SetSignUp(ctx context.Context, req *v1.SetSignUpRequest) (*v1.SetSignUpResponse, error) {
+	response, err := c.setSignUp.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // UserServiceHandler is an implementation of the tutti.v1.UserService service.
 type UserServiceHandler interface {
 	// GetSession tells what a client shows first. It needs no session.
@@ -270,11 +352,16 @@ type UserServiceHandler interface {
 	// other accounts, and keeps the data from before the accounts.
 	SetUp(context.Context, *v1.SetUpRequest) (*v1.SetUpResponse, error)
 	// SignUp creates an account for each person who wants one, and logs in. It
-	// works after SetUp.
+	// works after SetUp, while new people can join. One device can create a few
+	// accounts each day.
 	SignUp(context.Context, *v1.SignUpRequest) (*v1.SignUpResponse, error)
 	LogIn(context.Context, *v1.LogInRequest) (*v1.LogInResponse, error)
 	// LogOut ends the session of this device.
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
+	// ListDevices gives the devices where the user is logged in, this one first.
+	ListDevices(context.Context, *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error)
+	// LogOutDevice ends the session of one device of the user.
+	LogOutDevice(context.Context, *v1.LogOutDeviceRequest) (*v1.LogOutDeviceResponse, error)
 	// ChangePassword logs out the other devices of the user.
 	ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.ChangePasswordResponse, error)
 	// DeleteMyData removes the networks, the messages, and the settings of the user
@@ -286,6 +373,10 @@ type UserServiceHandler interface {
 	// ResetPassword is for a user who forgot the password. It logs out all the
 	// devices of this user.
 	ResetPassword(context.Context, *v1.ResetPasswordRequest) (*v1.ResetPasswordResponse, error)
+	// RemoveUser deletes a user with all the data. The networks keep their copy.
+	RemoveUser(context.Context, *v1.RemoveUserRequest) (*v1.RemoveUserResponse, error)
+	// SetSignUp permits or refuses SignUp. AddUser always works.
+	SetSignUp(context.Context, *v1.SetSignUpRequest) (*v1.SetSignUpResponse, error)
 }
 
 // NewUserServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -325,6 +416,18 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(userServiceMethods.ByName("LogOut")),
 		connect.WithHandlerOptions(opts...),
 	)
+	userServiceListDevicesHandler := connect.NewUnaryHandlerSimple(
+		UserServiceListDevicesProcedure,
+		svc.ListDevices,
+		connect.WithSchema(userServiceMethods.ByName("ListDevices")),
+		connect.WithHandlerOptions(opts...),
+	)
+	userServiceLogOutDeviceHandler := connect.NewUnaryHandlerSimple(
+		UserServiceLogOutDeviceProcedure,
+		svc.LogOutDevice,
+		connect.WithSchema(userServiceMethods.ByName("LogOutDevice")),
+		connect.WithHandlerOptions(opts...),
+	)
 	userServiceChangePasswordHandler := connect.NewUnaryHandlerSimple(
 		UserServiceChangePasswordProcedure,
 		svc.ChangePassword,
@@ -355,6 +458,18 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(userServiceMethods.ByName("ResetPassword")),
 		connect.WithHandlerOptions(opts...),
 	)
+	userServiceRemoveUserHandler := connect.NewUnaryHandlerSimple(
+		UserServiceRemoveUserProcedure,
+		svc.RemoveUser,
+		connect.WithSchema(userServiceMethods.ByName("RemoveUser")),
+		connect.WithHandlerOptions(opts...),
+	)
+	userServiceSetSignUpHandler := connect.NewUnaryHandlerSimple(
+		UserServiceSetSignUpProcedure,
+		svc.SetSignUp,
+		connect.WithSchema(userServiceMethods.ByName("SetSignUp")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/tutti.v1.UserService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case UserServiceGetSessionProcedure:
@@ -367,6 +482,10 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 			userServiceLogInHandler.ServeHTTP(w, r)
 		case UserServiceLogOutProcedure:
 			userServiceLogOutHandler.ServeHTTP(w, r)
+		case UserServiceListDevicesProcedure:
+			userServiceListDevicesHandler.ServeHTTP(w, r)
+		case UserServiceLogOutDeviceProcedure:
+			userServiceLogOutDeviceHandler.ServeHTTP(w, r)
 		case UserServiceChangePasswordProcedure:
 			userServiceChangePasswordHandler.ServeHTTP(w, r)
 		case UserServiceDeleteMyDataProcedure:
@@ -377,6 +496,10 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 			userServiceAddUserHandler.ServeHTTP(w, r)
 		case UserServiceResetPasswordProcedure:
 			userServiceResetPasswordHandler.ServeHTTP(w, r)
+		case UserServiceRemoveUserProcedure:
+			userServiceRemoveUserHandler.ServeHTTP(w, r)
+		case UserServiceSetSignUpProcedure:
+			userServiceSetSignUpHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -406,6 +529,14 @@ func (UnimplementedUserServiceHandler) LogOut(context.Context, *v1.LogOutRequest
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.LogOut is not implemented"))
 }
 
+func (UnimplementedUserServiceHandler) ListDevices(context.Context, *v1.ListDevicesRequest) (*v1.ListDevicesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.ListDevices is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) LogOutDevice(context.Context, *v1.LogOutDeviceRequest) (*v1.LogOutDeviceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.LogOutDevice is not implemented"))
+}
+
 func (UnimplementedUserServiceHandler) ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.ChangePasswordResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.ChangePassword is not implemented"))
 }
@@ -424,4 +555,12 @@ func (UnimplementedUserServiceHandler) AddUser(context.Context, *v1.AddUserReque
 
 func (UnimplementedUserServiceHandler) ResetPassword(context.Context, *v1.ResetPasswordRequest) (*v1.ResetPasswordResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.ResetPassword is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) RemoveUser(context.Context, *v1.RemoveUserRequest) (*v1.RemoveUserResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.RemoveUser is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) SetSignUp(context.Context, *v1.SetSignUpRequest) (*v1.SetSignUpResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.SetSignUp is not implemented"))
 }

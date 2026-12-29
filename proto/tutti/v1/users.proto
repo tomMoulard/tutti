@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package tutti.v1;
 
+import "google/protobuf/timestamp.proto";
+
 option go_package = "github.com/tomMoulard/tutti/gen/tutti/v1;tuttiv1";
 
 // UserService holds the accounts of Tutti. Each user has separate networks,
@@ -14,11 +16,16 @@ service UserService {
   // other accounts, and keeps the data from before the accounts.
   rpc SetUp(SetUpRequest) returns (SetUpResponse);
   // SignUp creates an account for each person who wants one, and logs in. It
-  // works after SetUp.
+  // works after SetUp, while new people can join. One device can create a few
+  // accounts each day.
   rpc SignUp(SignUpRequest) returns (SignUpResponse);
   rpc LogIn(LogInRequest) returns (LogInResponse);
   // LogOut ends the session of this device.
   rpc LogOut(LogOutRequest) returns (LogOutResponse);
+  // ListDevices gives the devices where the user is logged in, this one first.
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  // LogOutDevice ends the session of one device of the user.
+  rpc LogOutDevice(LogOutDeviceRequest) returns (LogOutDeviceResponse);
   // ChangePassword logs out the other devices of the user.
   rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
   // DeleteMyData removes the networks, the messages, and the settings of the user
@@ -31,6 +38,10 @@ service UserService {
   // ResetPassword is for a user who forgot the password. It logs out all the
   // devices of this user.
   rpc ResetPassword(ResetPasswordRequest) returns (ResetPasswordResponse);
+  // RemoveUser deletes a user with all the data. The networks keep their copy.
+  rpc RemoveUser(RemoveUserRequest) returns (RemoveUserResponse);
+  // SetSignUp permits or refuses SignUp. AddUser always works.
+  rpc SetSignUp(SetSignUpRequest) returns (SetSignUpResponse);
 }
 
 message User {
@@ -39,6 +50,9 @@ message User {
   string name = 2;
   // True for the first user.
   bool admin = 3;
+  // The last request of a device of this user. Only ListUsers gives it. Absent
+  // for a user who never logged in.
+  google.protobuf.Timestamp last_seen = 200;
 }
 
 message GetSessionRequest {}
@@ -47,6 +61,8 @@ message GetSessionResponse {
   User user = 1;
   // True when nobody created the first account.
   bool needs_set_up = 2;
+  // True when new people cannot join with SignUp. Only a visitor gets it.
+  bool sign_up_closed = 200;
 }
 
 message SetUpRequest {
@@ -81,6 +97,28 @@ message LogInResponse {
 message LogOutRequest {}
 message LogOutResponse {}
 
+// Device is a session of the user.
+message Device {
+  string id = 1;
+  // For example "Firefox on Windows". Empty for a session of an old version.
+  string name = 2;
+  // True for the device that asks.
+  bool current = 3;
+  google.protobuf.Timestamp logged_in_at = 4;
+  google.protobuf.Timestamp last_seen = 5;
+}
+message ListDevicesRequest {}
+message ListDevicesResponse {
+  repeated Device devices = 1;
+  // Absent for a password of an old version.
+  google.protobuf.Timestamp password_changed_at = 2;
+}
+
+message LogOutDeviceRequest {
+  string device_id = 1;
+}
+message LogOutDeviceResponse {}
+
 message ChangePasswordRequest {
   string current = 1;
   string new = 2;
@@ -95,6 +133,8 @@ message DeleteMyDataResponse {}
 message ListUsersRequest {}
 message ListUsersResponse {
   repeated User users = 1;
+  // True when new people cannot join with SignUp.
+  bool sign_up_closed = 200;
 }
 
 message AddUserRequest {
@@ -110,3 +150,13 @@ message ResetPasswordRequest {
   string password = 2;
 }
 message ResetPasswordResponse {}
+
+message RemoveUserRequest {
+  string user_id = 1;
+}
+message RemoveUserResponse {}
+
+message SetSignUpRequest {
+  bool closed = 1;
+}
+message SetSignUpResponse {}

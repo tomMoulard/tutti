@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -8,6 +9,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,9 +19,11 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
@@ -29,6 +34,11 @@ const (
 	sessionTime = 365 * 24 * time.Hour
 	// Each hub keeps a connection to the database.
 	maxUsers = 50
+	// One device can create this number of accounts in this time.
+	maxSignUps = 5
+	signUpTime = 24 * time.Hour
+	// The time of the last request of a session changes after this time only.
+	seenStep = 5 * time.Minute
 )
 
 var (
@@ -36,6 +46,8 @@ var (
 	errWrongLogin  = connect.NewError(connect.CodePermissionDenied, errors.New("the name or the password is wrong"))
 	errNameInUse   = connect.NewError(connect.CodeAlreadyExists, errors.New("a different user has this name"))
 	errOnlyFirst   = connect.NewError(connect.CodePermissionDenied, errors.New("only the first user can manage the accounts"))
+	errClosed      = connect.NewError(connect.CodePermissionDenied, errors.New("new people cannot join this server: ask the person who manages it for an account"))
+	errManySignUps = connect.NewError(connect.CodeResourceExhausted, errors.New("this device created many accounts: try again tomorrow"))
 	errManyGuesses = connect.NewError(connect.CodeResourceExhausted, errors.New("too many wrong passwords, wait 30 seconds"))
 )
 
@@ -44,6 +56,7 @@ type visitor struct {
 	token  string
 	cookie string // The name of the cookie for this address.
 	from   string // The address of the device.
+	device string // The name of the device, for the list of the user.
 	public bool   // The device uses the address on the internet, with HTTPS.
 }
 
@@ -57,7 +70,7 @@ type visitorKey struct{}
 // address of the device at the end of a header.
 func newVisitor(r *http.Request, public bool) visitor {
 	_, port, _ := net.SplitHostPort(r.Host)
-	v := visitor{cookie: "tutti_" + port, public: public}
+	v := visitor{cookie: "tutti_" + port, public: public, device: core.DeviceName(r.UserAgent())}
 	v.from, _, _ = net.SplitHostPort(r.RemoteAddr)
 	if public {
 		v.cookie = "__Host-tutti"
@@ -65,12 +78,23 @@ func newVisitor(r *http.Request, public bool) visitor {
 			v.from = strings.TrimSpace(all[strings.LastIndex(all, ",")+1:])
 		}
 	}
+	v.from = home(v.from)
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		v.token = token
 	} else if c, err := r.Cookie(v.cookie); err == nil {
 		v.token = c.Value
 	}
 	return v
+}
+
+// home returns the part of an address that one person cannot change. A device
+// with IPv6 selects the last half of its address, so a limit must ignore it.
+func home(address string) string {
+	ip, err := netip.ParseAddr(address)
+	if err != nil || ip.Unmap().Is4() {
+		return address
+	}
+	return netip.PrefixFrom(ip.WithZone(""), 64).Masked().String()
 }
 
 func visitorOf(ctx context.Context) visitor {
@@ -86,7 +110,7 @@ func hashToken(token string) []byte {
 // OpenSession logs in a user without a password and returns the token.
 func (s *Server) OpenSession(ctx context.Context, ownerID string) (string, error) {
 	token := rand.Text()
-	return token, s.q.CreateSession(ctx, db.CreateSessionParams{TokenHash: hashToken(token), OwnerID: ownerID})
+	return token, s.q.CreateSession(ctx, db.CreateSessionParams{TokenHash: hashToken(token), OwnerID: ownerID, Device: visitorOf(ctx).device})
 }
 
 // session returns the user of a token.
@@ -97,6 +121,9 @@ func (s *Server) session(ctx context.Context, token string) (*tuttiv1.User, erro
 	o, err := s.q.FindSession(ctx, db.FindSessionParams{TokenHash: hashToken(token), After: time.Now().Add(-sessionTime)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errLogIn
+	}
+	if err == nil && time.Since(o.SeenAt) > seenStep {
+		err = s.q.SeeSession(ctx, db.SeeSessionParams{TokenHash: hashToken(token), Device: visitorOf(ctx).device})
 	}
 	return protoUser(o.ID, o.Name), err
 }
@@ -163,6 +190,42 @@ func (g *guesses) check(from string, right func() bool) error {
 	}
 	delete(g.by, from)
 	return nil
+}
+
+// signUps limits the accounts that one device creates.
+type signUps struct {
+	mu sync.Mutex
+	by map[string][]time.Time
+}
+
+// take counts one account, before the hash of its password, which needs much
+// memory. Call the result when the try was no fault of the visitor.
+func (s *signUps) take(from string) (giveBack func(), err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := time.Now().Add(-signUpTime)
+	for k, times := range s.by {
+		if times[len(times)-1].Before(old) {
+			delete(s.by, k)
+		}
+	}
+	times := slices.DeleteFunc(s.by[from], old.After)
+	if len(times) >= maxSignUps {
+		return nil, errManySignUps
+	}
+	if s.by == nil {
+		s.by = map[string][]time.Time{}
+	}
+	s.by[from] = append(times, time.Now())
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if times := s.by[from]; len(times) > 1 {
+			s.by[from] = times[:len(times)-1]
+		} else {
+			delete(s.by, from)
+		}
+	}, nil
 }
 
 func rightPassword(o db.Owner, password string) bool {
@@ -256,7 +319,7 @@ func (a accounts) GetSession(ctx context.Context, _ *tuttiv1.GetSessionRequest) 
 		return nil, err
 	}
 	first, err := a.s.q.GetOwner(ctx, FirstUser)
-	return &tuttiv1.GetSessionResponse{NeedsSetUp: first.PasswordHash == nil}, err
+	return &tuttiv1.GetSessionResponse{NeedsSetUp: first.PasswordHash == nil, SignUpClosed: first.SignUpClosed}, err
 }
 
 // SetUp implements the API.
@@ -320,6 +383,49 @@ func (a accounts) LogOut(ctx context.Context, _ *tuttiv1.LogOutRequest) (*tuttiv
 	return &tuttiv1.LogOutResponse{}, nil
 }
 
+// ListDevices implements the API.
+func (a accounts) ListDevices(ctx context.Context, _ *tuttiv1.ListDevicesRequest) (*tuttiv1.ListDevicesResponse, error) {
+	u, err := a.user(ctx)
+	if err != nil {
+		return nil, err
+	}
+	o, err := a.s.q.GetOwner(ctx, u.Id)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.s.q.ListSessions(ctx, db.ListSessionsParams{OwnerID: u.Id, After: time.Now().Add(-sessionTime)})
+	res := &tuttiv1.ListDevicesResponse{PasswordChangedAt: timestamp(o.PasswordAt)}
+	now := hashToken(visitorOf(ctx).token)
+	for _, x := range rows {
+		d := &tuttiv1.Device{
+			Id: x.ID, Name: x.Device, Current: bytes.Equal(x.TokenHash, now), LoggedInAt: timestamppb.New(x.CreatedAt), LastSeen: timestamppb.New(x.SeenAt),
+		}
+		if a.s.devices.isOpen(x.TokenHash) { // It waits for messages, without a new request.
+			d.LastSeen = timestamppb.Now()
+		}
+		if d.Current {
+			res.Devices = slices.Insert(res.Devices, 0, d)
+		} else {
+			res.Devices = append(res.Devices, d)
+		}
+	}
+	return res, err
+}
+
+// LogOutDevice implements the API.
+func (a accounts) LogOutDevice(ctx context.Context, r *tuttiv1.LogOutDeviceRequest) (*tuttiv1.LogOutDeviceResponse, error) {
+	u, err := a.user(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hash, err := a.s.q.DeleteSessionByID(ctx, db.DeleteSessionByIDParams{OwnerID: u.Id, ID: r.DeviceId})
+	if err != nil {
+		return nil, found(err, "device")
+	}
+	a.s.devices.end(hash)
+	return &tuttiv1.LogOutDeviceResponse{}, nil
+}
+
 // setPassword ends all the sessions of a user, but not the session keep.
 func (a accounts) setPassword(ctx context.Context, ownerID, password string, keep []byte) error {
 	salt, hash, err := newPassword(password)
@@ -377,7 +483,7 @@ func (a accounts) DeleteMyData(ctx context.Context, r *tuttiv1.DeleteMyDataReque
 	if err != nil {
 		return nil, err
 	}
-	err = a.s.erase(ctx, u.Id)
+	err = a.s.erase(ctx, u.Id, false)
 	// The open streams belong to the old hub.
 	a.s.devices.end(append(ended, keep)...)
 	return &tuttiv1.DeleteMyDataResponse{}, err
@@ -391,7 +497,12 @@ func (a accounts) ListUsers(ctx context.Context, _ *tuttiv1.ListUsersRequest) (*
 	owners, err := a.s.q.ListOwners(ctx)
 	res := &tuttiv1.ListUsersResponse{}
 	for _, o := range owners {
-		res.Users = append(res.Users, protoUser(o.ID, o.Name))
+		u := protoUser(o.ID, o.Name)
+		u.LastSeen = timestamp(o.SeenAt)
+		res.Users = append(res.Users, u)
+		if u.Admin {
+			res.SignUpClosed = o.SignUpClosed
+		}
 	}
 	return res, err
 }
@@ -438,8 +549,20 @@ func (a accounts) SignUp(ctx context.Context, r *tuttiv1.SignUpRequest) (*tuttiv
 	if first.PasswordHash == nil {
 		return nil, precondition("create the first account first")
 	}
+	if first.SignUpClosed {
+		return nil, errClosed
+	}
+	giveBack, err := a.s.signUps.take(visitorOf(ctx).from)
+	if err != nil {
+		return nil, err
+	}
 	u, err := a.create(ctx, r.Name, r.Password)
 	if err != nil {
+		// A name in use counts, because each try calculates a hash and tells
+		// that the name exists.
+		if !errors.Is(err, errNameInUse) {
+			giveBack()
+		}
 		return nil, err
 	}
 	_, err = a.logIn(ctx, u.Id)
@@ -455,6 +578,33 @@ func (a accounts) ResetPassword(ctx context.Context, r *tuttiv1.ResetPasswordReq
 		return nil, precondition("change your own password with your current password")
 	}
 	return &tuttiv1.ResetPasswordResponse{}, a.setPassword(ctx, r.UserId, r.Password, nil)
+}
+
+// RemoveUser implements the API. The password goes first, so nobody logs in
+// while the data goes. After a problem, the first user can try again.
+func (a accounts) RemoveUser(ctx context.Context, r *tuttiv1.RemoveUserRequest) (*tuttiv1.RemoveUserResponse, error) {
+	if err := a.needAdmin(ctx); err != nil {
+		return nil, err
+	}
+	if r.UserId == FirstUser {
+		return nil, precondition("the first user manages the accounts, so nobody can remove it")
+	}
+	n, err := a.s.q.SetPassword(ctx, db.SetPasswordParams{ID: r.UserId})
+	if err == nil && n == 0 {
+		err = pgx.ErrNoRows
+	}
+	if err != nil {
+		return nil, found(err, "user")
+	}
+	return &tuttiv1.RemoveUserResponse{}, a.s.erase(ctx, r.UserId, true)
+}
+
+// SetSignUp implements the API.
+func (a accounts) SetSignUp(ctx context.Context, r *tuttiv1.SetSignUpRequest) (*tuttiv1.SetSignUpResponse, error) {
+	if err := a.needAdmin(ctx); err != nil {
+		return nil, err
+	}
+	return &tuttiv1.SetSignUpResponse{}, a.s.q.CloseSignUp(ctx, db.CloseSignUpParams{ID: FirstUser, SignUpClosed: r.Closed})
 }
 
 // ForgetFirstPassword lets the next visitor create the first account again,

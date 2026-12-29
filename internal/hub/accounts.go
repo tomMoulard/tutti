@@ -285,6 +285,7 @@ func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
 	case "email":
 		var login email.Login
 		err := json.Unmarshal([]byte(text), &login)
+		login.Dial = h.dial
 		return email.New(h.google.Use(login)), login.Address, err
 	case "telegram":
 		var login telegram.Login
@@ -376,7 +377,7 @@ func (h *Hub) connectEmail(ctx context.Context, in *tuttiv1.EmailLogin) error {
 		return invalid("the password is missing")
 	}
 	login, err := email.Prepare(ctx, email.Login{
-		Address: in.Address, Password: in.Password, IMAP: in.ImapServer, SMTP: in.SmtpServer, Name: strings.TrimSpace(in.Name),
+		Address: in.Address, Password: in.Password, IMAP: in.ImapServer, SMTP: in.SmtpServer, Name: strings.TrimSpace(in.Name), Dial: h.dial,
 	})
 	if err != nil {
 		return invalid("%w", err)

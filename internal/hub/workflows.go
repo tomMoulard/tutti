@@ -756,7 +756,7 @@ plan:
 			facts += "Your calendar in the next days:\n" + text
 			add("Look at the calendar", text, done)
 		case tuttiv1.StepKind_STEP_KIND_WEB:
-			page, err := readPage(ctx, s.Text)
+			page, err := h.readPage(ctx, s.Text)
 			if err != nil {
 				return "", steps, fmt.Errorf("load %s: %w", s.Text, err)
 			}
@@ -785,7 +785,7 @@ plan:
 }
 
 // readPage loads the address of a step. The request has no data of the user.
-func readPage(ctx context.Context, address string) (string, error) {
+func (h *Hub) readPage(ctx context.Context, address string) (string, error) {
 	const limit = 32 << 10
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -793,7 +793,7 @@ func readPage(ctx context.Context, address string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := (&http.Client{Transport: h.transport}).Do(req)
 	if err != nil {
 		return "", err
 	}

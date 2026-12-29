@@ -129,6 +129,7 @@ func (h *Hub) connectGoogle(ctx context.Context, in *tuttiv1.GoogleLogin) (*tutt
 
 func (h *Hub) saveGoogle(ctx context.Context, l email.Login) error {
 	l = h.google.Use(l)
+	l.Dial = h.dial
 	if err := email.Check(ctx, l); err != nil {
 		return err
 	}

@@ -68,7 +68,7 @@ func (h *Hub) loadCalendar(ctx context.Context, row db.Calendar, loc *time.Locat
 	address, err := h.secrets.Open(row.SealedUrl, h.ownerID)
 	if err == nil {
 		now := time.Now().In(loc)
-		d.events, d.skipped, err = calendar.Read(ctx, address, now.Add(-24*time.Hour), now.AddDate(0, 0, calendarDays))
+		d.events, d.skipped, err = calendar.Read(ctx, h.transport, address, now.Add(-24*time.Hour), now.AddDate(0, 0, calendarDays))
 	}
 	d.err, d.at = err, time.Now()
 	if ctx.Err() == nil { // A client that left says nothing about the calendar.

@@ -64,18 +64,17 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // The list of the Claude models has a different format for its key.
-func TestClaudeModels(t *testing.T) { //nolint:paralleltest // It changes the client of the package.
-	before := client
-	t.Cleanup(func() { client = before })
-	client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+func TestClaudeModels(t *testing.T) {
+	t.Parallel()
+	server := roundTrip(func(r *http.Request) (*http.Response, error) {
 		if r.Header.Get("X-Api-Key") != "key" || r.Header.Get("Authorization") != "" || r.Header.Get("Anthropic-Version") == "" || r.URL.Query().Get("limit") != "1000" {
 			t.Errorf("request = %s %v", r.URL, r.Header)
 		}
 		w := httptest.NewRecorder()
 		_, _ = w.WriteString(`{"data": [{"id": "claude"}]}`)
 		return w.Result(), nil
-	})}
-	if got, err := Models(t.Context(), Settings{BaseURL: "https://api.anthropic.com/v1", APIKey: "key"}); err != nil || len(got) != 1 {
+	})
+	if got, err := Models(t.Context(), Settings{BaseURL: "https://api.anthropic.com/v1", APIKey: "key", Transport: server}); err != nil || len(got) != 1 {
 		t.Errorf("models = %v, %v", got, err)
 	}
 }

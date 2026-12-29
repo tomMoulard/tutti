@@ -11,7 +11,7 @@ import (
 )
 
 const claimOwner = `-- name: ClaimOwner :execrows
-UPDATE owner SET name = $2, password_salt = $3, password_hash = $4 WHERE id = $1 AND password_hash IS NULL
+UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now() WHERE id = $1 AND password_hash IS NULL
 `
 
 type ClaimOwnerParams struct {
@@ -35,6 +35,20 @@ func (q *Queries) ClaimOwner(ctx context.Context, arg ClaimOwnerParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const closeSignUp = `-- name: CloseSignUp :exec
+UPDATE owner SET sign_up_closed = $2 WHERE id = $1
+`
+
+type CloseSignUpParams struct {
+	ID           string
+	SignUpClosed bool
+}
+
+func (q *Queries) CloseSignUp(ctx context.Context, arg CloseSignUpParams) error {
+	_, err := q.db.Exec(ctx, closeSignUp, arg.ID, arg.SignUpClosed)
+	return err
+}
+
 const createFirstOwner = `-- name: CreateFirstOwner :exec
 
 INSERT INTO owner (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING
@@ -52,7 +66,7 @@ func (q *Queries) CreateFirstOwner(ctx context.Context, arg CreateFirstOwnerPara
 }
 
 const createOwner = `-- name: CreateOwner :exec
-INSERT INTO owner (id, name, password_salt, password_hash) VALUES ($1, $2, $3, $4)
+INSERT INTO owner (id, name, password_salt, password_hash, password_at) VALUES ($1, $2, $3, $4, now())
 `
 
 type CreateOwnerParams struct {
@@ -73,16 +87,18 @@ func (q *Queries) CreateOwner(ctx context.Context, arg CreateOwnerParams) error 
 }
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO session (token_hash, owner_id) VALUES ($1, $2)
+WITH seen AS (UPDATE owner SET seen_at = now() WHERE owner.id = $2)
+INSERT INTO session (token_hash, owner_id, device) VALUES ($1, $2, $3)
 `
 
 type CreateSessionParams struct {
 	TokenHash []byte
 	OwnerID   string
+	Device    string
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
-	_, err := q.db.Exec(ctx, createSession, arg.TokenHash, arg.OwnerID)
+	_, err := q.db.Exec(ctx, createSession, arg.TokenHash, arg.OwnerID, arg.Device)
 	return err
 }
 
@@ -124,6 +140,15 @@ func (q *Queries) DeleteOtherSessions(ctx context.Context, arg DeleteOtherSessio
 	return items, nil
 }
 
+const deleteOwner = `-- name: DeleteOwner :exec
+DELETE FROM owner WHERE id = $1
+`
+
+func (q *Queries) DeleteOwner(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, deleteOwner, id)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM session WHERE token_hash = $1
 `
@@ -133,8 +158,24 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 	return err
 }
 
+const deleteSessionByID = `-- name: DeleteSessionByID :one
+DELETE FROM session WHERE owner_id = $1 AND id = $2 RETURNING token_hash
+`
+
+type DeleteSessionByIDParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) DeleteSessionByID(ctx context.Context, arg DeleteSessionByIDParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, deleteSessionByID, arg.OwnerID, arg.ID)
+	var token_hash []byte
+	err := row.Scan(&token_hash)
+	return token_hash, err
+}
+
 const findOwnerByName = `-- name: FindOwnerByName :one
-SELECT id, name, password_salt, password_hash, pinned_position FROM owner WHERE lower(name) = lower($1::text) AND password_hash IS NOT NULL
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed FROM owner WHERE lower(name) = lower($1::text) AND password_hash IS NOT NULL
 `
 
 func (q *Queries) FindOwnerByName(ctx context.Context, name string) (Owner, error) {
@@ -146,12 +187,15 @@ func (q *Queries) FindOwnerByName(ctx context.Context, name string) (Owner, erro
 		&i.PasswordSalt,
 		&i.PasswordHash,
 		&i.PinnedPosition,
+		&i.SeenAt,
+		&i.PasswordAt,
+		&i.SignUpClosed,
 	)
 	return i, err
 }
 
 const findSession = `-- name: FindSession :one
-SELECT o.id, o.name FROM session s JOIN owner o ON o.id = s.owner_id
+SELECT o.id, o.name, s.seen_at FROM session s JOIN owner o ON o.id = s.owner_id
 WHERE s.token_hash = $1 AND s.created_at > $2::timestamptz
 `
 
@@ -161,19 +205,20 @@ type FindSessionParams struct {
 }
 
 type FindSessionRow struct {
-	ID   string
-	Name string
+	ID     string
+	Name   string
+	SeenAt time.Time
 }
 
 func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) (FindSessionRow, error) {
 	row := q.db.QueryRow(ctx, findSession, arg.TokenHash, arg.After)
 	var i FindSessionRow
-	err := row.Scan(&i.ID, &i.Name)
+	err := row.Scan(&i.ID, &i.Name, &i.SeenAt)
 	return i, err
 }
 
 const getOwner = `-- name: GetOwner :one
-SELECT id, name, password_salt, password_hash, pinned_position FROM owner WHERE id = $1
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed FROM owner WHERE id = $1
 `
 
 func (q *Queries) GetOwner(ctx context.Context, id string) (Owner, error) {
@@ -185,12 +230,15 @@ func (q *Queries) GetOwner(ctx context.Context, id string) (Owner, error) {
 		&i.PasswordSalt,
 		&i.PasswordHash,
 		&i.PinnedPosition,
+		&i.SeenAt,
+		&i.PasswordAt,
+		&i.SignUpClosed,
 	)
 	return i, err
 }
 
 const listOwners = `-- name: ListOwners :many
-SELECT id, name, password_salt, password_hash, pinned_position FROM owner ORDER BY lower(name)
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed FROM owner ORDER BY lower(name)
 `
 
 func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
@@ -208,6 +256,45 @@ func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
 			&i.PasswordSalt,
 			&i.PasswordHash,
 			&i.PinnedPosition,
+			&i.SeenAt,
+			&i.PasswordAt,
+			&i.SignUpClosed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessions = `-- name: ListSessions :many
+SELECT token_hash, owner_id, created_at, id, device, seen_at FROM session WHERE owner_id = $1 AND created_at > $2::timestamptz ORDER BY seen_at DESC, id
+`
+
+type ListSessionsParams struct {
+	OwnerID string
+	After   time.Time
+}
+
+func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]Session, error) {
+	rows, err := q.db.Query(ctx, listSessions, arg.OwnerID, arg.After)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.TokenHash,
+			&i.OwnerID,
+			&i.CreatedAt,
+			&i.ID,
+			&i.Device,
+			&i.SeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -233,8 +320,24 @@ func (q *Queries) OrderPinned(ctx context.Context, arg OrderPinnedParams) error 
 	return err
 }
 
+const seeSession = `-- name: SeeSession :exec
+WITH seen AS (UPDATE session SET seen_at = now(), device = $2 WHERE token_hash = $1 RETURNING owner_id)
+UPDATE owner SET seen_at = now() FROM seen WHERE owner.id = seen.owner_id
+`
+
+type SeeSessionParams struct {
+	TokenHash []byte
+	Device    string
+}
+
+// A session of an old version gets its name here.
+func (q *Queries) SeeSession(ctx context.Context, arg SeeSessionParams) error {
+	_, err := q.db.Exec(ctx, seeSession, arg.TokenHash, arg.Device)
+	return err
+}
+
 const setPassword = `-- name: SetPassword :execrows
-UPDATE owner SET password_salt = $2, password_hash = $3 WHERE id = $1
+UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now() WHERE id = $1
 `
 
 type SetPasswordParams struct {

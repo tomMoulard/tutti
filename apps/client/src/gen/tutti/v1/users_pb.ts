@@ -4,13 +4,15 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file tutti/v1/users.proto.
  */
 export const file_tutti_v1_users: GenFile = /*@__PURE__*/
-  fileDesc("ChR0dXR0aS92MS91c2Vycy5wcm90bxIIdHV0dGkudjEiLwoEVXNlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWFkbWluGAMgASgIIhMKEUdldFNlc3Npb25SZXF1ZXN0IkgKEkdldFNlc3Npb25SZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlchIUCgxuZWVkc19zZXRfdXAYAiABKAgiLgoMU2V0VXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLQoNU2V0VXBSZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlciIvCg1TaWduVXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoOU2lnblVwUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXIiQgoMTG9nSW5SZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkSEgoKd2FudF90b2tlbhgDIAEoCCI8Cg1Mb2dJblJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyEg0KBXRva2VuGAIgASgJIg8KDUxvZ091dFJlcXVlc3QiEAoOTG9nT3V0UmVzcG9uc2UiNQoVQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0Eg8KB2N1cnJlbnQYASABKAkSCwoDbmV3GAIgASgJIhgKFkNoYW5nZVBhc3N3b3JkUmVzcG9uc2UiJwoTRGVsZXRlTXlEYXRhUmVxdWVzdBIQCghwYXNzd29yZBgBIAEoCSIWChREZWxldGVNeURhdGFSZXNwb25zZSISChBMaXN0VXNlcnNSZXF1ZXN0IjIKEUxpc3RVc2Vyc1Jlc3BvbnNlEh0KBXVzZXJzGAEgAygLMg4udHV0dGkudjEuVXNlciIwCg5BZGRVc2VyUmVxdWVzdBIMCgRuYW1lGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIi8KD0FkZFVzZXJSZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlciI5ChRSZXNldFBhc3N3b3JkUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIhcKFVJlc2V0UGFzc3dvcmRSZXNwb25zZTLABQoLVXNlclNlcnZpY2USRwoKR2V0U2Vzc2lvbhIbLnR1dHRpLnYxLkdldFNlc3Npb25SZXF1ZXN0GhwudHV0dGkudjEuR2V0U2Vzc2lvblJlc3BvbnNlEjgKBVNldFVwEhYudHV0dGkudjEuU2V0VXBSZXF1ZXN0GhcudHV0dGkudjEuU2V0VXBSZXNwb25zZRI7CgZTaWduVXASFy50dXR0aS52MS5TaWduVXBSZXF1ZXN0GhgudHV0dGkudjEuU2lnblVwUmVzcG9uc2USOAoFTG9nSW4SFi50dXR0aS52MS5Mb2dJblJlcXVlc3QaFy50dXR0aS52MS5Mb2dJblJlc3BvbnNlEjsKBkxvZ091dBIXLnR1dHRpLnYxLkxvZ091dFJlcXVlc3QaGC50dXR0aS52MS5Mb2dPdXRSZXNwb25zZRJTCg5DaGFuZ2VQYXNzd29yZBIfLnR1dHRpLnYxLkNoYW5nZVBhc3N3b3JkUmVxdWVzdBogLnR1dHRpLnYxLkNoYW5nZVBhc3N3b3JkUmVzcG9uc2USTQoMRGVsZXRlTXlEYXRhEh0udHV0dGkudjEuRGVsZXRlTXlEYXRhUmVxdWVzdBoeLnR1dHRpLnYxLkRlbGV0ZU15RGF0YVJlc3BvbnNlEkQKCUxpc3RVc2VycxIaLnR1dHRpLnYxLkxpc3RVc2Vyc1JlcXVlc3QaGy50dXR0aS52MS5MaXN0VXNlcnNSZXNwb25zZRI+CgdBZGRVc2VyEhgudHV0dGkudjEuQWRkVXNlclJlcXVlc3QaGS50dXR0aS52MS5BZGRVc2VyUmVzcG9uc2USUAoNUmVzZXRQYXNzd29yZBIeLnR1dHRpLnYxLlJlc2V0UGFzc3dvcmRSZXF1ZXN0Gh8udHV0dGkudjEuUmVzZXRQYXNzd29yZFJlc3BvbnNlQjJaMGdpdGh1Yi5jb20vdG9tTW91bGFyZC90dXR0aS9nZW4vdHV0dGkvdjE7dHV0dGl2MWIGcHJvdG8z");
+  fileDesc("ChR0dXR0aS92MS91c2Vycy5wcm90bxIIdHV0dGkudjEiXwoEVXNlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWFkbWluGAMgASgIEi4KCWxhc3Rfc2VlbhjIASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhMKEUdldFNlc3Npb25SZXF1ZXN0ImEKEkdldFNlc3Npb25SZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlchIUCgxuZWVkc19zZXRfdXAYAiABKAgSFwoOc2lnbl91cF9jbG9zZWQYyAEgASgIIi4KDFNldFVwUmVxdWVzdBIMCgRuYW1lGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIi0KDVNldFVwUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXIiLwoNU2lnblVwUmVxdWVzdBIMCgRuYW1lGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIi4KDlNpZ25VcFJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIkIKDExvZ0luUmVxdWVzdBIMCgRuYW1lGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJEhIKCndhbnRfdG9rZW4YAyABKAgiPAoNTG9nSW5SZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlchINCgV0b2tlbhgCIAEoCSIPCg1Mb2dPdXRSZXF1ZXN0IhAKDkxvZ091dFJlc3BvbnNlIpQBCgZEZXZpY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdjdXJyZW50GAMgASgIEjAKDGxvZ2dlZF9pbl9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbGFzdF9zZWVuGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIUChJMaXN0RGV2aWNlc1JlcXVlc3QicQoTTGlzdERldmljZXNSZXNwb25zZRIhCgdkZXZpY2VzGAEgAygLMhAudHV0dGkudjEuRGV2aWNlEjcKE3Bhc3N3b3JkX2NoYW5nZWRfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIigKE0xvZ091dERldmljZVJlcXVlc3QSEQoJZGV2aWNlX2lkGAEgASgJIhYKFExvZ091dERldmljZVJlc3BvbnNlIjUKFUNoYW5nZVBhc3N3b3JkUmVxdWVzdBIPCgdjdXJyZW50GAEgASgJEgsKA25ldxgCIAEoCSIYChZDaGFuZ2VQYXNzd29yZFJlc3BvbnNlIicKE0RlbGV0ZU15RGF0YVJlcXVlc3QSEAoIcGFzc3dvcmQYASABKAkiFgoURGVsZXRlTXlEYXRhUmVzcG9uc2UiEgoQTGlzdFVzZXJzUmVxdWVzdCJLChFMaXN0VXNlcnNSZXNwb25zZRIdCgV1c2VycxgBIAMoCzIOLnR1dHRpLnYxLlVzZXISFwoOc2lnbl91cF9jbG9zZWQYyAEgASgIIjAKDkFkZFVzZXJSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLwoPQWRkVXNlclJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIjkKFFJlc2V0UGFzc3dvcmRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiFwoVUmVzZXRQYXNzd29yZFJlc3BvbnNlIiQKEVJlbW92ZVVzZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiFAoSUmVtb3ZlVXNlclJlc3BvbnNlIiIKEFNldFNpZ25VcFJlcXVlc3QSDgoGY2xvc2VkGAEgASgIIhMKEVNldFNpZ25VcFJlc3BvbnNlMuoHCgtVc2VyU2VydmljZRJHCgpHZXRTZXNzaW9uEhsudHV0dGkudjEuR2V0U2Vzc2lvblJlcXVlc3QaHC50dXR0aS52MS5HZXRTZXNzaW9uUmVzcG9uc2USOAoFU2V0VXASFi50dXR0aS52MS5TZXRVcFJlcXVlc3QaFy50dXR0aS52MS5TZXRVcFJlc3BvbnNlEjsKBlNpZ25VcBIXLnR1dHRpLnYxLlNpZ25VcFJlcXVlc3QaGC50dXR0aS52MS5TaWduVXBSZXNwb25zZRI4CgVMb2dJbhIWLnR1dHRpLnYxLkxvZ0luUmVxdWVzdBoXLnR1dHRpLnYxLkxvZ0luUmVzcG9uc2USOwoGTG9nT3V0EhcudHV0dGkudjEuTG9nT3V0UmVxdWVzdBoYLnR1dHRpLnYxLkxvZ091dFJlc3BvbnNlEkoKC0xpc3REZXZpY2VzEhwudHV0dGkudjEuTGlzdERldmljZXNSZXF1ZXN0Gh0udHV0dGkudjEuTGlzdERldmljZXNSZXNwb25zZRJNCgxMb2dPdXREZXZpY2USHS50dXR0aS52MS5Mb2dPdXREZXZpY2VSZXF1ZXN0Gh4udHV0dGkudjEuTG9nT3V0RGV2aWNlUmVzcG9uc2USUwoOQ2hhbmdlUGFzc3dvcmQSHy50dXR0aS52MS5DaGFuZ2VQYXNzd29yZFJlcXVlc3QaIC50dXR0aS52MS5DaGFuZ2VQYXNzd29yZFJlc3BvbnNlEk0KDERlbGV0ZU15RGF0YRIdLnR1dHRpLnYxLkRlbGV0ZU15RGF0YVJlcXVlc3QaHi50dXR0aS52MS5EZWxldGVNeURhdGFSZXNwb25zZRJECglMaXN0VXNlcnMSGi50dXR0aS52MS5MaXN0VXNlcnNSZXF1ZXN0GhsudHV0dGkudjEuTGlzdFVzZXJzUmVzcG9uc2USPgoHQWRkVXNlchIYLnR1dHRpLnYxLkFkZFVzZXJSZXF1ZXN0GhkudHV0dGkudjEuQWRkVXNlclJlc3BvbnNlElAKDVJlc2V0UGFzc3dvcmQSHi50dXR0aS52MS5SZXNldFBhc3N3b3JkUmVxdWVzdBofLnR1dHRpLnYxLlJlc2V0UGFzc3dvcmRSZXNwb25zZRJHCgpSZW1vdmVVc2VyEhsudHV0dGkudjEuUmVtb3ZlVXNlclJlcXVlc3QaHC50dXR0aS52MS5SZW1vdmVVc2VyUmVzcG9uc2USRAoJU2V0U2lnblVwEhoudHV0dGkudjEuU2V0U2lnblVwUmVxdWVzdBobLnR1dHRpLnYxLlNldFNpZ25VcFJlc3BvbnNlQjJaMGdpdGh1Yi5jb20vdG9tTW91bGFyZC90dXR0aS9nZW4vdHV0dGkvdjE7dHV0dGl2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message tutti.v1.User
@@ -34,6 +36,14 @@ export type User = Message<"tutti.v1.User"> & {
    * @generated from field: bool admin = 3;
    */
   admin: boolean;
+
+  /**
+   * The last request of a device of this user. Only ListUsers gives it. Absent
+   * for a user who never logged in.
+   *
+   * @generated from field: google.protobuf.Timestamp last_seen = 200;
+   */
+  lastSeen?: Timestamp | undefined;
 };
 
 /**
@@ -73,6 +83,13 @@ export type GetSessionResponse = Message<"tutti.v1.GetSessionResponse"> & {
    * @generated from field: bool needs_set_up = 2;
    */
   needsSetUp: boolean;
+
+  /**
+   * True when new people cannot join with SignUp. Only a visitor gets it.
+   *
+   * @generated from field: bool sign_up_closed = 200;
+   */
+  signUpClosed: boolean;
 };
 
 /**
@@ -242,6 +259,116 @@ export const LogOutResponseSchema: GenMessage<LogOutResponse> = /*@__PURE__*/
   messageDesc(file_tutti_v1_users, 10);
 
 /**
+ * Device is a session of the user.
+ *
+ * @generated from message tutti.v1.Device
+ */
+export type Device = Message<"tutti.v1.Device"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * For example "Firefox on Windows". Empty for a session of an old version.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * True for the device that asks.
+   *
+   * @generated from field: bool current = 3;
+   */
+  current: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp logged_in_at = 4;
+   */
+  loggedInAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp last_seen = 5;
+   */
+  lastSeen?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message tutti.v1.Device.
+ * Use `create(DeviceSchema)` to create a new message.
+ */
+export const DeviceSchema: GenMessage<Device> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 11);
+
+/**
+ * @generated from message tutti.v1.ListDevicesRequest
+ */
+export type ListDevicesRequest = Message<"tutti.v1.ListDevicesRequest"> & {
+};
+
+/**
+ * Describes the message tutti.v1.ListDevicesRequest.
+ * Use `create(ListDevicesRequestSchema)` to create a new message.
+ */
+export const ListDevicesRequestSchema: GenMessage<ListDevicesRequest> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 12);
+
+/**
+ * @generated from message tutti.v1.ListDevicesResponse
+ */
+export type ListDevicesResponse = Message<"tutti.v1.ListDevicesResponse"> & {
+  /**
+   * @generated from field: repeated tutti.v1.Device devices = 1;
+   */
+  devices: Device[];
+
+  /**
+   * Absent for a password of an old version.
+   *
+   * @generated from field: google.protobuf.Timestamp password_changed_at = 2;
+   */
+  passwordChangedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message tutti.v1.ListDevicesResponse.
+ * Use `create(ListDevicesResponseSchema)` to create a new message.
+ */
+export const ListDevicesResponseSchema: GenMessage<ListDevicesResponse> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 13);
+
+/**
+ * @generated from message tutti.v1.LogOutDeviceRequest
+ */
+export type LogOutDeviceRequest = Message<"tutti.v1.LogOutDeviceRequest"> & {
+  /**
+   * @generated from field: string device_id = 1;
+   */
+  deviceId: string;
+};
+
+/**
+ * Describes the message tutti.v1.LogOutDeviceRequest.
+ * Use `create(LogOutDeviceRequestSchema)` to create a new message.
+ */
+export const LogOutDeviceRequestSchema: GenMessage<LogOutDeviceRequest> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 14);
+
+/**
+ * @generated from message tutti.v1.LogOutDeviceResponse
+ */
+export type LogOutDeviceResponse = Message<"tutti.v1.LogOutDeviceResponse"> & {
+};
+
+/**
+ * Describes the message tutti.v1.LogOutDeviceResponse.
+ * Use `create(LogOutDeviceResponseSchema)` to create a new message.
+ */
+export const LogOutDeviceResponseSchema: GenMessage<LogOutDeviceResponse> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 15);
+
+/**
  * @generated from message tutti.v1.ChangePasswordRequest
  */
 export type ChangePasswordRequest = Message<"tutti.v1.ChangePasswordRequest"> & {
@@ -261,7 +388,7 @@ export type ChangePasswordRequest = Message<"tutti.v1.ChangePasswordRequest"> & 
  * Use `create(ChangePasswordRequestSchema)` to create a new message.
  */
 export const ChangePasswordRequestSchema: GenMessage<ChangePasswordRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 11);
+  messageDesc(file_tutti_v1_users, 16);
 
 /**
  * @generated from message tutti.v1.ChangePasswordResponse
@@ -274,7 +401,7 @@ export type ChangePasswordResponse = Message<"tutti.v1.ChangePasswordResponse"> 
  * Use `create(ChangePasswordResponseSchema)` to create a new message.
  */
 export const ChangePasswordResponseSchema: GenMessage<ChangePasswordResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 12);
+  messageDesc(file_tutti_v1_users, 17);
 
 /**
  * @generated from message tutti.v1.DeleteMyDataRequest
@@ -291,7 +418,7 @@ export type DeleteMyDataRequest = Message<"tutti.v1.DeleteMyDataRequest"> & {
  * Use `create(DeleteMyDataRequestSchema)` to create a new message.
  */
 export const DeleteMyDataRequestSchema: GenMessage<DeleteMyDataRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 13);
+  messageDesc(file_tutti_v1_users, 18);
 
 /**
  * @generated from message tutti.v1.DeleteMyDataResponse
@@ -304,7 +431,7 @@ export type DeleteMyDataResponse = Message<"tutti.v1.DeleteMyDataResponse"> & {
  * Use `create(DeleteMyDataResponseSchema)` to create a new message.
  */
 export const DeleteMyDataResponseSchema: GenMessage<DeleteMyDataResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 14);
+  messageDesc(file_tutti_v1_users, 19);
 
 /**
  * @generated from message tutti.v1.ListUsersRequest
@@ -317,7 +444,7 @@ export type ListUsersRequest = Message<"tutti.v1.ListUsersRequest"> & {
  * Use `create(ListUsersRequestSchema)` to create a new message.
  */
 export const ListUsersRequestSchema: GenMessage<ListUsersRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 15);
+  messageDesc(file_tutti_v1_users, 20);
 
 /**
  * @generated from message tutti.v1.ListUsersResponse
@@ -327,6 +454,13 @@ export type ListUsersResponse = Message<"tutti.v1.ListUsersResponse"> & {
    * @generated from field: repeated tutti.v1.User users = 1;
    */
   users: User[];
+
+  /**
+   * True when new people cannot join with SignUp.
+   *
+   * @generated from field: bool sign_up_closed = 200;
+   */
+  signUpClosed: boolean;
 };
 
 /**
@@ -334,7 +468,7 @@ export type ListUsersResponse = Message<"tutti.v1.ListUsersResponse"> & {
  * Use `create(ListUsersResponseSchema)` to create a new message.
  */
 export const ListUsersResponseSchema: GenMessage<ListUsersResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 16);
+  messageDesc(file_tutti_v1_users, 21);
 
 /**
  * @generated from message tutti.v1.AddUserRequest
@@ -356,7 +490,7 @@ export type AddUserRequest = Message<"tutti.v1.AddUserRequest"> & {
  * Use `create(AddUserRequestSchema)` to create a new message.
  */
 export const AddUserRequestSchema: GenMessage<AddUserRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 17);
+  messageDesc(file_tutti_v1_users, 22);
 
 /**
  * @generated from message tutti.v1.AddUserResponse
@@ -373,7 +507,7 @@ export type AddUserResponse = Message<"tutti.v1.AddUserResponse"> & {
  * Use `create(AddUserResponseSchema)` to create a new message.
  */
 export const AddUserResponseSchema: GenMessage<AddUserResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 18);
+  messageDesc(file_tutti_v1_users, 23);
 
 /**
  * @generated from message tutti.v1.ResetPasswordRequest
@@ -395,7 +529,7 @@ export type ResetPasswordRequest = Message<"tutti.v1.ResetPasswordRequest"> & {
  * Use `create(ResetPasswordRequestSchema)` to create a new message.
  */
 export const ResetPasswordRequestSchema: GenMessage<ResetPasswordRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 19);
+  messageDesc(file_tutti_v1_users, 24);
 
 /**
  * @generated from message tutti.v1.ResetPasswordResponse
@@ -408,7 +542,67 @@ export type ResetPasswordResponse = Message<"tutti.v1.ResetPasswordResponse"> & 
  * Use `create(ResetPasswordResponseSchema)` to create a new message.
  */
 export const ResetPasswordResponseSchema: GenMessage<ResetPasswordResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 20);
+  messageDesc(file_tutti_v1_users, 25);
+
+/**
+ * @generated from message tutti.v1.RemoveUserRequest
+ */
+export type RemoveUserRequest = Message<"tutti.v1.RemoveUserRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+};
+
+/**
+ * Describes the message tutti.v1.RemoveUserRequest.
+ * Use `create(RemoveUserRequestSchema)` to create a new message.
+ */
+export const RemoveUserRequestSchema: GenMessage<RemoveUserRequest> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 26);
+
+/**
+ * @generated from message tutti.v1.RemoveUserResponse
+ */
+export type RemoveUserResponse = Message<"tutti.v1.RemoveUserResponse"> & {
+};
+
+/**
+ * Describes the message tutti.v1.RemoveUserResponse.
+ * Use `create(RemoveUserResponseSchema)` to create a new message.
+ */
+export const RemoveUserResponseSchema: GenMessage<RemoveUserResponse> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 27);
+
+/**
+ * @generated from message tutti.v1.SetSignUpRequest
+ */
+export type SetSignUpRequest = Message<"tutti.v1.SetSignUpRequest"> & {
+  /**
+   * @generated from field: bool closed = 1;
+   */
+  closed: boolean;
+};
+
+/**
+ * Describes the message tutti.v1.SetSignUpRequest.
+ * Use `create(SetSignUpRequestSchema)` to create a new message.
+ */
+export const SetSignUpRequestSchema: GenMessage<SetSignUpRequest> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 28);
+
+/**
+ * @generated from message tutti.v1.SetSignUpResponse
+ */
+export type SetSignUpResponse = Message<"tutti.v1.SetSignUpResponse"> & {
+};
+
+/**
+ * Describes the message tutti.v1.SetSignUpResponse.
+ * Use `create(SetSignUpResponseSchema)` to create a new message.
+ */
+export const SetSignUpResponseSchema: GenMessage<SetSignUpResponse> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 29);
 
 /**
  * UserService holds the accounts of Tutti. Each user has separate networks,
@@ -441,7 +635,8 @@ export const UserService: GenService<{
   },
   /**
    * SignUp creates an account for each person who wants one, and logs in. It
-   * works after SetUp.
+   * works after SetUp, while new people can join. One device can create a few
+   * accounts each day.
    *
    * @generated from rpc tutti.v1.UserService.SignUp
    */
@@ -467,6 +662,26 @@ export const UserService: GenService<{
     methodKind: "unary";
     input: typeof LogOutRequestSchema;
     output: typeof LogOutResponseSchema;
+  },
+  /**
+   * ListDevices gives the devices where the user is logged in, this one first.
+   *
+   * @generated from rpc tutti.v1.UserService.ListDevices
+   */
+  listDevices: {
+    methodKind: "unary";
+    input: typeof ListDevicesRequestSchema;
+    output: typeof ListDevicesResponseSchema;
+  },
+  /**
+   * LogOutDevice ends the session of one device of the user.
+   *
+   * @generated from rpc tutti.v1.UserService.LogOutDevice
+   */
+  logOutDevice: {
+    methodKind: "unary";
+    input: typeof LogOutDeviceRequestSchema;
+    output: typeof LogOutDeviceResponseSchema;
   },
   /**
    * ChangePassword logs out the other devices of the user.
@@ -517,6 +732,26 @@ export const UserService: GenService<{
     methodKind: "unary";
     input: typeof ResetPasswordRequestSchema;
     output: typeof ResetPasswordResponseSchema;
+  },
+  /**
+   * RemoveUser deletes a user with all the data. The networks keep their copy.
+   *
+   * @generated from rpc tutti.v1.UserService.RemoveUser
+   */
+  removeUser: {
+    methodKind: "unary";
+    input: typeof RemoveUserRequestSchema;
+    output: typeof RemoveUserResponseSchema;
+  },
+  /**
+   * SetSignUp permits or refuses SignUp. AddUser always works.
+   *
+   * @generated from rpc tutti.v1.UserService.SetSignUp
+   */
+  setSignUp: {
+    methodKind: "unary";
+    input: typeof SetSignUpRequestSchema;
+    output: typeof SetSignUpResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_tutti_v1_users, 0);

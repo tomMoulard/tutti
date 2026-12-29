@@ -44,11 +44,10 @@ func Clean(address string) (*url.URL, error) {
 	return u, nil
 }
 
-var client = &http.Client{Timeout: 20 * time.Second}
-
 // Read loads the events between two times. skipped is the number of events that
-// Tutti cannot read.
-func Read(ctx context.Context, address string, from, to time.Time) (events []Event, skipped int, err error) {
+// Tutti cannot read. transport limits the places that the hub can reach, and nil
+// permits all.
+func Read(ctx context.Context, transport http.RoundTripper, address string, from, to time.Time) (events []Event, skipped int, err error) {
 	u, err := Clean(address)
 	if err != nil {
 		return nil, 0, err
@@ -57,7 +56,7 @@ func Read(ctx context.Context, address string, from, to time.Time) (events []Eve
 	if err != nil {
 		return nil, 0, err
 	}
-	res, err := client.Do(req)
+	res, err := (&http.Client{Timeout: 20 * time.Second, Transport: transport}).Do(req)
 	if err != nil {
 		// The text of the error must not contain the secret address.
 		var inner *url.Error

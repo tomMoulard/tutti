@@ -53,7 +53,9 @@ type Env struct {
 	// Voice changes the format of a voice message after the next start.
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
-	Google  *email.Google
+	Google *email.Google
+	// Site has the addresses of a hub on the internet, for the next start.
+	Site    hub.Site
 	drivers []connector.Driver
 	log     *fake.Log
 	fakes   []*fake.Network
@@ -172,7 +174,7 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google, Site: e.Site})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -180,7 +182,7 @@ func (e *Env) run() {
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- h.Run(runCtx) }()
-	server := httptest.NewServer(hub.Handler(h, "", "", hub.Site{}))
+	server := httptest.NewServer(hub.Handler(h, "", "", e.Site))
 	e.stop = sync.OnceFunc(func() {
 		server.CloseClientConnections()
 		server.Close()

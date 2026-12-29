@@ -2,6 +2,7 @@ package webpage
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -58,7 +59,7 @@ func TestRead(t *testing.T) {
 	}
 	// The real reader must not reach this computer, also not by its name.
 	for _, address := range []string{s.URL + "/good", strings.Replace(s.URL, "127.0.0.1", "localhost", 1) + "/good"} {
-		if _, err := New(false).Read(t.Context(), address); err == nil || !strings.Contains(err.Error(), "not a public address") {
+		if _, err := New(false).Read(t.Context(), address); !errors.Is(err, ErrPrivate) || strings.Contains(err.Error(), "dial") {
 			t.Errorf("%s: error = %v", address, err)
 		}
 	}

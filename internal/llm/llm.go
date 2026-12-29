@@ -22,6 +22,8 @@ type Settings struct {
 	BaseURL string
 	Model   string
 	APIKey  string
+	// Transport limits the places that the hub can reach. Nil permits all.
+	Transport http.RoundTripper
 }
 
 // CheckURL returns an error when s is not an endpoint that is safe for a key.
@@ -36,10 +38,12 @@ func CheckURL(s string) error {
 	return nil
 }
 
-var client = &http.Client{
-	Timeout: 2 * time.Minute,
-	// A redirect can send the messages to a host that the user did not select.
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+func (s Settings) client() *http.Client {
+	return &http.Client{
+		Timeout: 2 * time.Minute, Transport: s.Transport,
+		// A redirect can send the messages to a host that the user did not select.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 type message struct {
@@ -65,7 +69,7 @@ func Complete(ctx context.Context, s Settings, system, user string) (string, err
 	if s.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+s.APIKey)
 	}
-	raw, err := do(req)
+	raw, err := s.do(req)
 	if err != nil {
 		return "", err
 	}
@@ -83,8 +87,8 @@ func Complete(ctx context.Context, s Settings, system, user string) (string, err
 	return strings.TrimSpace(out.Choices[0].Message.Content), nil
 }
 
-func do(req *http.Request) ([]byte, error) {
-	res, err := client.Do(req)
+func (s Settings) do(req *http.Request) ([]byte, error) {
+	res, err := s.client().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("the LLM endpoint does not answer: %w", err)
 	}
@@ -126,7 +130,7 @@ func Models(ctx context.Context, s Settings) ([]string, error) {
 	case s.APIKey != "":
 		req.Header.Set("Authorization", "Bearer "+s.APIKey)
 	}
-	raw, err := do(req)
+	raw, err := s.do(req)
 	if err != nil {
 		return nil, err
 	}

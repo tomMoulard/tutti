@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,7 +53,11 @@ type Config struct {
 	Google *email.Google
 	// Contact is an address of this server, for the push services of the browsers.
 	Contact string
-	Pool    *pgxpool.Pool
+	// Public tells that the hub is on the internet. Then an address that a user
+	// enters must be public too, because each person can be a user, and the
+	// private network of the server is not for them.
+	Public bool
+	Pool   *pgxpool.Pool
 	// Connectors are simulated networks. With them, the hub connects no real
 	// account, so that example data never mixes with real people.
 	Connectors []connector.Connector
@@ -95,6 +100,10 @@ type Hub struct {
 
 	calendars calendars
 	pages     *webpage.Reader
+	// transport and dial connect to an address that the user entered. Nil
+	// permits all of them.
+	transport http.RoundTripper
+	dial      email.Dial
 	push      *webpush.Sender
 	// translator is the address of the free translation, or empty.
 	translator  string
@@ -123,6 +132,9 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
 		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4),
+	}
+	if cfg.Public {
+		h.transport, h.dial = webpage.Transport(false), webpage.Dial(false)
 	}
 	key, err := cfg.Secrets.Derive("web push")
 	if err != nil {

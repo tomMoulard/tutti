@@ -39,7 +39,12 @@ type Login struct {
 	// Refresh is the permission of Google. It takes the place of the password.
 	Refresh string `json:"refresh,omitempty"`
 	google  *access
+	// Dial limits the servers that the hub can reach. Nil permits all.
+	Dial Dial `json:"-"`
 }
+
+// Dial opens a connection.
+type Dial func(ctx context.Context, network, address string) (net.Conn, error)
 
 type servers struct{ imap, smtp string }
 
@@ -197,15 +202,21 @@ func securityOf(server string) (security, *tls.Config) {
 	return implicitTLS, config
 }
 
-func dial(ctx context.Context, server string) (net.Conn, security, *tls.Config, error) {
+func (l Login) dial(ctx context.Context, server string) (net.Conn, security, *tls.Config, error) {
 	mode, config := securityOf(server)
-	dialer := &net.Dialer{Timeout: 15 * time.Second}
-	var conn net.Conn
-	var err error
-	if mode == implicitTLS {
-		conn, err = (&tls.Dialer{NetDialer: dialer, Config: config}).DialContext(ctx, "tcp", server)
-	} else {
-		conn, err = dialer.DialContext(ctx, "tcp", server)
+	open := l.Dial
+	if open == nil {
+		open = (&net.Dialer{}).DialContext
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	conn, err := open(ctx, "tcp", server)
+	if err == nil && mode == implicitTLS {
+		safe := tls.Client(conn, config)
+		if err = safe.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+		}
+		conn = safe
 	}
 	if err != nil {
 		return nil, mode, nil, fmt.Errorf("cannot connect to %s: %w", server, err)
@@ -215,7 +226,7 @@ func dial(ctx context.Context, server string) (net.Conn, security, *tls.Config, 
 
 // dialIMAP logs in. The connection closes when ctx ends.
 func (l Login) dialIMAP(ctx context.Context, onChange func()) (*imapclient.Client, error) {
-	conn, mode, config, err := dial(ctx, l.IMAP)
+	conn, mode, config, err := l.dial(ctx, l.IMAP)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +276,7 @@ func isTemporary(e *imap.Error) bool {
 }
 
 func (l Login) dialSMTP(ctx context.Context) (*smtp.Client, error) {
-	conn, mode, config, err := dial(ctx, l.SMTP)
+	conn, mode, config, err := l.dial(ctx, l.SMTP)
 	if err != nil {
 		return nil, err
 	}

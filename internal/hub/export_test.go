@@ -71,7 +71,17 @@ func WithSession(ctx context.Context, token string) context.Context {
 func (h *Hub) DeleteOld(ctx context.Context) error { return h.deleteOld(ctx) }
 
 // Erase deletes the data of a user, without the password.
-func (s *Server) Erase(ctx context.Context, ownerID string) error { return s.erase(ctx, ownerID) }
+func (s *Server) Erase(ctx context.Context, ownerID string) error {
+	return s.erase(ctx, ownerID, false)
+}
 
 // OwnedTables are the tables that Erase makes empty.
 func OwnedTables() []string { return ownedTables }
+
+// ReadPage loads the address of a workflow step.
+func (h *Hub) ReadPage(ctx context.Context, address string) (string, error) {
+	return h.readPage(ctx, address)
+}
+
+// Within limits the time for the body of a request.
+var Within = within

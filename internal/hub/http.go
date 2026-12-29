@@ -2,14 +2,62 @@ package hub
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"connectrpc.com/connect"
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 )
+
+const (
+	// A visitor sends a name and a password. A user also sends pictures and an
+	// address book. A file has its own limit, see uploadFile.
+	maxVisitor = 64 << 10
+	maxRequest = 32 << 20
+	// The time for the complete body of a request. A large file needs some
+	// minutes on a slow connection.
+	visitorTime = 20 * time.Second
+	requestTime = 10 * time.Minute
+)
+
+// within limits the time that a client uses to send the body of a request. A
+// limit of the server for each request would also end the open streams.
+func within(limit time.Duration, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := &timedBody{ReadCloser: r.Body, control: http.NewResponseController(w), end: time.Now().Add(limit)}
+		r = r.WithContext(r.Context()) // The server keeps its own body.
+		r.Body = body
+		next.ServeHTTP(w, r)
+		if !body.complete { // The server reads the rest, and drops it.
+			_ = body.control.SetReadDeadline(time.Now().Add(5 * time.Second))
+		}
+	})
+}
+
+type timedBody struct {
+	io.ReadCloser
+
+	control  *http.ResponseController
+	end      time.Time
+	complete bool
+}
+
+// Read has the limit, and nothing after it: the server also reads to find out
+// that the client left, for as long as an answer continues.
+func (b *timedBody) Read(p []byte) (int, error) {
+	_ = b.control.SetReadDeadline(b.end)
+	n, err := b.ReadCloser.Read(p)
+	b.complete = errors.Is(err, io.EOF)
+	_ = b.control.SetReadDeadline(time.Time{})
+	return n, err
+}
 
 // Handler serves the API, the web client, and the services that a simulated hub
 // calls. An empty webDir serves no web client. androidApp is the file that a
@@ -22,14 +70,15 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 	if site.public() {
 		client = http.NewServeMux()
 	}
-	mux.Handle(tuttiv1connect.NewUserServiceHandler(accounts{s}))
+	path, users := tuttiv1connect.NewUserServiceHandler(accounts{s}, connect.WithReadMaxBytes(maxVisitor))
+	mux.Handle(path, within(visitorTime, users))
 	for _, path := range []string{
 		"/" + tuttiv1connect.TuttiServiceName + "/", "/" + tuttiv1connect.FakeServiceName + "/", "GET /files/{id}", "POST /files", "GET /export",
 	} {
-		mux.HandleFunc(path, s.forUser)
+		mux.Handle(path, within(requestTime, http.HandlerFunc(s.forUser)))
 	}
 	mux.HandleFunc("GET "+GooglePath, googlePage)
-	mux.HandleFunc("POST "+GooglePath, s.googleBack)
+	mux.Handle("POST "+GooglePath, within(visitorTime, http.HandlerFunc(s.googleBack)))
 	if s.simulated {
 		mux.HandleFunc("GET /fake/page", fakePage)
 		mux.HandleFunc("GET /fake/page.png", fakePagePicture)

@@ -116,6 +116,10 @@ func TestNothingWithoutASession(t *testing.T) {
 		"ChangePassword": func() error { _, err := api.ChangePassword(ctx, &v1.ChangePasswordRequest{}); return err },
 		"DeleteMyData":   func() error { _, err := api.DeleteMyData(ctx, &v1.DeleteMyDataRequest{}); return err },
 		"ListUsers":      func() error { _, err := api.ListUsers(ctx, &v1.ListUsersRequest{}); return err },
+		"ListDevices":    func() error { _, err := api.ListDevices(ctx, &v1.ListDevicesRequest{}); return err },
+		"LogOutDevice":   func() error { _, err := api.LogOutDevice(ctx, &v1.LogOutDeviceRequest{}); return err },
+		"RemoveUser":     func() error { _, err := api.RemoveUser(ctx, &v1.RemoveUserRequest{}); return err },
+		"SetSignUp":      func() error { _, err := api.SetSignUp(ctx, &v1.SetSignUpRequest{}); return err },
 		"AddUser":        func() error { _, err := api.AddUser(ctx, &v1.AddUserRequest{}); return err },
 		"ResetPassword":  func() error { _, err := api.ResetPassword(ctx, &v1.ResetPasswordRequest{}); return err },
 	} {
@@ -267,6 +271,8 @@ func TestLogIn(t *testing.T) {
 		run1(second.ListUsers, &v1.ListUsersRequest{})(ctx),
 		run1(second.AddUser, &v1.AddUserRequest{Name: "Eve", Password: password})(ctx),
 		run1(second.ResetPassword, &v1.ResetPasswordRequest{UserId: hub.FirstUser, Password: password})(ctx),
+		run1(second.RemoveUser, &v1.RemoveUserRequest{UserId: hub.FirstUser})(ctx),
+		run1(second.SetSignUp, &v1.SetSignUpRequest{Closed: true})(ctx),
 	} {
 		wantCode(t, err, connect.CodePermissionDenied)
 	}
@@ -373,6 +379,12 @@ func TestUsersWithADatabaseProblem(t *testing.T) {
 			n++
 			return run1(api.AddUser, &v1.AddUserRequest{Name: strings.Repeat("x", n), Password: password})
 		},
+		"ListDevices": func() func(context.Context) error { return run1(api.ListDevices, &v1.ListDevicesRequest{}) },
+		"LogOutDevice": func() func(context.Context) error {
+			token("Tom")
+			return run1(api.LogOutDevice, &v1.LogOutDeviceRequest{DeviceId: newestDevice(t, e, hub.FirstUser)})
+		},
+		"SetSignUp": func() func(context.Context) error { return run1(api.SetSignUp, &v1.SetSignUpRequest{}) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			EachFault(t, func() func(context.Context) error {
@@ -394,6 +406,25 @@ func TestUsersWithADatabaseProblem(t *testing.T) {
 		EachFault(t, func() func(context.Context) error {
 			return func(ctx context.Context) error { return e.Server.Erase(ctx, id) }
 		})
+	})
+	t.Run("RemoveUser", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			n++
+			u := Must(first.AddUser(ctx, &v1.AddUserRequest{Name: strings.Repeat("y", n), Password: password}))(t).User
+			session := token("Tom")
+			return func(ctx context.Context) error {
+				return run1(api.RemoveUser, &v1.RemoveUserRequest{UserId: u.Id})(hub.WithSession(ctx, session))
+			}
+		})
+	})
+	t.Run("the time of a session", func(t *testing.T) {
+		session := token("Tom")
+		if _, err := e.Pool.Exec(ctx, "UPDATE session SET seen_at = now() - interval '1 hour'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.GetSession(WithFault(hub.WithSession(ctx, session), 2), &v1.GetSessionRequest{}); err == nil {
+			t.Error("the call gave no error")
+		}
 	})
 	t.Run("GetSession of a visitor", func(t *testing.T) {
 		EachFault(t, func() func(context.Context) error { return run1(api.GetSession, &v1.GetSessionRequest{}) })

@@ -42,9 +42,12 @@ var imageTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 // Reader loads pages.
 type Reader struct{ client *http.Client }
 
-// Transport connects to public addresses only. With local, it also connects to
-// this computer, for a test.
-func Transport(local bool) *http.Transport {
+// ErrPrivate is the error for an address in a private network.
+var ErrPrivate = errors.New("this Tutti server connects to public addresses only")
+
+// Dial opens a connection to a public address only. With local, it also
+// connects to this computer, for a test.
+func Dial(local bool) func(ctx context.Context, network, address string) (net.Conn, error) {
 	dialer := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
 		// The check is here and not on the name, because a name can give a
 		// different address each time.
@@ -53,12 +56,23 @@ func Transport(local bool) *http.Transport {
 			return err
 		}
 		if ip := at.Addr().Unmap(); !public(ip) && (!local || !ip.IsLoopback()) {
-			return fmt.Errorf("%s is not a public address", ip)
+			return ErrPrivate
 		}
 		return nil
 	}}
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := dialer.DialContext(ctx, network, address)
+		if errors.Is(err, ErrPrivate) {
+			return nil, ErrPrivate // The error of the dialer tells the address behind a name.
+		}
+		return conn, err
+	}
+}
+
+// Transport sends requests with Dial.
+func Transport(local bool) *http.Transport {
 	// No proxy, because the check must see the address of the page.
-	return &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 5 * time.Second, DisableKeepAlives: true}
+	return &http.Transport{DialContext: Dial(local), TLSHandshakeTimeout: 5 * time.Second, DisableKeepAlives: true}
 }
 
 // New creates a reader. With local, it also loads pages of this computer.

@@ -220,6 +220,9 @@ type Owner struct {
 	PasswordSalt   []byte
 	PasswordHash   []byte
 	PinnedPosition int32
+	SeenAt         *time.Time
+	PasswordAt     *time.Time
+	SignUpClosed   bool
 }
 
 type Passkey struct {
@@ -280,6 +283,9 @@ type Session struct {
 	TokenHash []byte
 	OwnerID   string
 	CreatedAt time.Time
+	ID        string
+	Device    string
+	SeenAt    time.Time
 }
 
 type Setting struct {

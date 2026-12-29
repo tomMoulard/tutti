@@ -1,8 +1,10 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
@@ -53,6 +55,8 @@ type ServerConfig struct {
 	Google *email.Google
 	// Contact is an address of this server, for the push services of the browsers.
 	Contact string
+	// Site has the addresses of a hub on the internet, or is zero at home.
+	Site Site
 }
 
 // Server holds one hub for each user, and the sessions of the users. A request
@@ -61,6 +65,7 @@ type Server struct {
 	cfg     ServerConfig
 	q       *db.Queries
 	logins  guesses
+	signUps signUps
 	devices devices
 	// simulated is true when the users have no real network.
 	simulated bool
@@ -123,7 +128,7 @@ func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Contact: s.cfg.Contact, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Contact: s.cfg.Contact, Public: s.cfg.Site.public(), Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	for _, x := range n.Simulated {
 		cfg.Connectors = append(cfg.Connectors, x)
 	}
@@ -133,12 +138,12 @@ func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.Handle(tuttiv1connect.NewTuttiServiceHandler(h))
+	mux.Handle(tuttiv1connect.NewTuttiServiceHandler(h, connect.WithReadMaxBytes(maxRequest)))
 	mux.HandleFunc("GET /files/{id}", h.serveFile)
 	mux.HandleFunc("POST /files", h.uploadFile)
 	mux.HandleFunc("GET /export", h.serveExport)
 	if h.simulated {
-		mux.Handle(tuttiv1connect.NewFakeServiceHandler(newFakeService(h, n.Simulated, n.Log)))
+		mux.Handle(tuttiv1connect.NewFakeServiceHandler(newFakeService(h, n.Simulated, n.Log), connect.WithReadMaxBytes(maxRequest)))
 	}
 	if s.cfg.Seed {
 		if err := Seed(ctx, h, n.Simulated); err != nil {
@@ -244,6 +249,18 @@ func (d *devices) end(sessions ...[]byte) {
 	}
 }
 
+// isOpen tells if a request of this session runs now.
+func (d *devices) isOpen(session []byte) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for x := range d.open {
+		if bytes.Equal(x.session, session) {
+			return true
+		}
+	}
+	return false
+}
+
 // ownedTables have the data of a user, in an order that the links between them
 // permit. A test makes sure that no table is missing.
 var ownedTables = []string{
@@ -254,14 +271,36 @@ var ownedTables = []string{
 }
 
 // erase deletes all the data of a user, but not the account and the sessions.
-// The next request starts a new hub, as for a new user.
-func (s *Server) erase(ctx context.Context, ownerID string) error {
+// The next request starts a new hub, as for a new user. With all, the account
+// and the sessions go too.
+func (s *Server) erase(ctx context.Context, ownerID string, all bool) error {
+	old, err := s.eraseData(ctx, ownerID, all)
+	if err != nil || old == nil {
+		return err
+	}
+	// The keys of the networks that keep files, without the lock of the server,
+	// because each one starts a program.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	for _, x := range old.hub.links.list() {
+		if f, ok := x.connector.(connector.Forgetter); ok {
+			if err := f.Forget(ctx); err != nil {
+				slog.Warn("the files of a deleted login are still here", "network", x.network, "error", err)
+			}
+		}
+	}
+	return nil
+}
+
+// eraseData returns the hub that it stopped, or nil.
+func (s *Server) eraseData(ctx context.Context, ownerID string, all bool) (*userHub, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// There is none after a first try that failed.
-	if u := s.users[ownerID]; u != nil && u.stop != nil {
-		u.stop()
-		<-u.done
+	old := s.users[ownerID]
+	if old != nil && old.stop != nil {
+		old.stop()
+		<-old.done
 	}
 	delete(s.users, ownerID)
 	h := &Hub{ownerID: ownerID}
@@ -269,7 +308,8 @@ func (s *Server) erase(ctx context.Context, ownerID string) error {
 	for _, n := range core.Networks {
 		queues = append(queues, h.queueName(sendQueue(n.ID)))
 	}
-	return pgx.BeginFunc(ctx, s.cfg.Pool, func(tx pgx.Tx) error {
+	var ended [][]byte
+	err := pgx.BeginFunc(ctx, s.cfg.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM river_job WHERE queue = ANY ($1)", queues); err != nil {
 			return err
 		}
@@ -286,6 +326,15 @@ func (s *Server) erase(ctx context.Context, ownerID string) error {
 				return err
 			}
 		}
-		return s.q.WithTx(tx).DeleteBlobs(ctx, blobs)
+		q := s.q.WithTx(tx)
+		if err := q.DeleteBlobs(ctx, blobs); err != nil || !all {
+			return err
+		}
+		if ended, err = q.DeleteOtherSessions(ctx, db.DeleteOtherSessionsParams{OwnerID: ownerID}); err != nil {
+			return err
+		}
+		return q.DeleteOwner(ctx, ownerID)
 	})
+	s.devices.end(ended...)
+	return old, err
 }

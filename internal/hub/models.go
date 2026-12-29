@@ -27,7 +27,7 @@ func (h *Hub) llmSettings(ctx context.Context, id string) (llm.Settings, error) 
 	if err != nil {
 		return llm.Settings{}, err
 	}
-	s := llm.Settings{Name: row.Name, BaseURL: row.BaseUrl, Model: row.Model}
+	s := llm.Settings{Name: row.Name, BaseURL: row.BaseUrl, Model: row.Model, Transport: h.transport}
 	if len(row.SealedKey) > 0 {
 		if s.APIKey, err = h.secrets.Open(row.SealedKey, h.ownerID); err != nil {
 			return s, precondition("%w", err)
@@ -58,7 +58,7 @@ func (h *Hub) ListModels(ctx context.Context, _ *tuttiv1.ListModelsRequest) (*tu
 
 // ListEndpointModels implements the API.
 func (h *Hub) ListEndpointModels(ctx context.Context, r *tuttiv1.ListEndpointModelsRequest) (*tuttiv1.ListEndpointModelsResponse, error) {
-	s := llm.Settings{BaseURL: endpointURL(r.BaseUrl), APIKey: strings.TrimSpace(r.ApiKey)}
+	s := llm.Settings{BaseURL: endpointURL(r.BaseUrl), APIKey: strings.TrimSpace(r.ApiKey), Transport: h.transport}
 	if err := llm.CheckURL(s.BaseURL); err != nil {
 		return nil, invalid("%w", err)
 	}

@@ -97,11 +97,11 @@ func TestProblemsInACalendar(t *testing.T) {
 	text = strings.ReplaceAll(text+"END:VCALENDAR\n", "\n", "\r\n")
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(text)) }))
 	t.Cleanup(s.Close)
-	events, skipped, err := Read(t.Context(), s.URL, from, from.AddDate(0, 0, 1))
+	events, skipped, err := Read(t.Context(), nil, s.URL, from, from.AddDate(0, 0, 1))
 	if err != nil || skipped != 4 || len(events) != 1 || events[0].Start.Hour() != 10 {
 		t.Errorf("events = %+v, skipped = %d, %v", events, skipped, err)
 	}
-	if _, _, err := Read(t.Context(), "hello", from, from); err == nil {
+	if _, _, err := Read(t.Context(), nil, "hello", from, from); err == nil {
 		t.Error("a word is a calendar")
 	}
 }
@@ -110,9 +110,9 @@ func TestReadHidesTheSecretAddress(t *testing.T) {
 	t.Parallel()
 	s := httptest.NewServer(http.NotFoundHandler())
 	address := s.URL + "/private-s3cret/basic.ics"
-	_, _, err := Read(context.Background(), address, time.Now(), time.Now())
+	_, _, err := Read(context.Background(), nil, address, time.Now(), time.Now())
 	s.Close()
-	_, _, closed := Read(context.Background(), address, time.Now(), time.Now())
+	_, _, closed := Read(context.Background(), nil, address, time.Now(), time.Now())
 	for _, err := range []error{err, closed} {
 		if err == nil || strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("error = %v", err)

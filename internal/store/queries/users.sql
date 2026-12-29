@@ -13,21 +13,39 @@ SELECT * FROM owner ORDER BY lower(name);
 SELECT * FROM owner WHERE lower(name) = lower(@name::text) AND password_hash IS NOT NULL;
 
 -- name: CreateOwner :exec
-INSERT INTO owner (id, name, password_salt, password_hash) VALUES ($1, $2, $3, $4);
+INSERT INTO owner (id, name, password_salt, password_hash, password_at) VALUES ($1, $2, $3, $4, now());
 
 -- name: ClaimOwner :execrows
 -- Only the first request gets the account.
-UPDATE owner SET name = $2, password_salt = $3, password_hash = $4 WHERE id = $1 AND password_hash IS NULL;
+UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now() WHERE id = $1 AND password_hash IS NULL;
 
 -- name: SetPassword :execrows
-UPDATE owner SET password_salt = $2, password_hash = $3 WHERE id = $1;
+UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now() WHERE id = $1;
 
 -- name: CreateSession :exec
-INSERT INTO session (token_hash, owner_id) VALUES ($1, $2);
+WITH seen AS (UPDATE owner SET seen_at = now() WHERE owner.id = $2)
+INSERT INTO session (token_hash, owner_id, device) VALUES ($1, $2, $3);
 
 -- name: FindSession :one
-SELECT o.id, o.name FROM session s JOIN owner o ON o.id = s.owner_id
+SELECT o.id, o.name, s.seen_at FROM session s JOIN owner o ON o.id = s.owner_id
 WHERE s.token_hash = $1 AND s.created_at > @after::timestamptz;
+
+-- name: SeeSession :exec
+-- A session of an old version gets its name here.
+WITH seen AS (UPDATE session SET seen_at = now(), device = $2 WHERE token_hash = $1 RETURNING owner_id)
+UPDATE owner SET seen_at = now() FROM seen WHERE owner.id = seen.owner_id;
+
+-- name: ListSessions :many
+SELECT * FROM session WHERE owner_id = $1 AND created_at > @after::timestamptz ORDER BY seen_at DESC, id;
+
+-- name: DeleteSessionByID :one
+DELETE FROM session WHERE owner_id = $1 AND id = $2 RETURNING token_hash;
+
+-- name: CloseSignUp :exec
+UPDATE owner SET sign_up_closed = $2 WHERE id = $1;
+
+-- name: DeleteOwner :exec
+DELETE FROM owner WHERE id = $1;
 
 -- name: DeleteSession :exec
 DELETE FROM session WHERE token_hash = $1;
