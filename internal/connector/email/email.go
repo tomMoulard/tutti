@@ -49,6 +49,9 @@ type Connector struct {
 	byID    map[string]thread // By the ID of a mail, for an answer to an older mail.
 	ready   chan struct{}     // Closed after the first complete read.
 	once    sync.Once
+	// The read positions. Only Run uses them. They stay between two runs, so
+	// a new connection reads the new mail only.
+	folders map[string]*folder
 }
 
 var (
@@ -59,7 +62,7 @@ var (
 // New creates a connector for a login that Prepare completed.
 func New(l Login) *Connector {
 	return &Connector{
-		login: l, interval: interval, renew: time.Minute, wake: make(chan struct{}, 1), threads: map[string]thread{}, byID: map[string]thread{}, ready: make(chan struct{}),
+		login: l, interval: interval, renew: time.Minute, wake: make(chan struct{}, 1), threads: map[string]thread{}, byID: map[string]thread{}, ready: make(chan struct{}), folders: map[string]*folder{},
 	}
 }
 
@@ -261,19 +264,20 @@ type folder struct {
 // errRenew ends a connection before its token does.
 var errRenew = errors.New("the connection needs a new token")
 
-// Run implements connector.Connector. Each run reads the last month again,
-// because the hub ignores what it has already.
+// Run implements connector.Connector. The first run of a connector reads the
+// last month, because the hub ignores what it has already. A later run
+// continues where the one before stopped.
 func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
-	known := map[string]*folder{}
 	for {
-		if err := c.connection(ctx, sink, known); !errors.Is(err, errRenew) {
+		if err := c.connection(ctx, sink); !errors.Is(err, errRenew) {
 			return err
 		}
 	}
 }
 
 // connection reads until a problem. The next one continues with the same folders.
-func (c *Connector) connection(ctx context.Context, sink connector.Sink, known map[string]*folder) error {
+func (c *Connector) connection(ctx context.Context, sink connector.Sink) error {
+	known := c.folders
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // Closes the connection.
 	watchdog := time.AfterFunc(deadAfter, cancel)

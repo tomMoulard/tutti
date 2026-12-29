@@ -404,3 +404,34 @@ func TestOldMailStaysOut(t *testing.T) {
 		t.Errorf("message = %q, want the new mail only", m.Body)
 	}
 }
+
+// A second run continues after the last mail. It does not read the month again.
+func TestSecondRunReadsNewMailOnly(t *testing.T) {
+	s, l := start(t)
+	must(t, s.Receive("sam@example.com", "One", "First", ""))
+	c := New(l)
+	c.interval = 50 * time.Millisecond
+	run := func() []string {
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		var bodies []string
+		err := c.Run(ctx, func(_ context.Context, e connector.Event) error {
+			if m, ok := e.(connector.MessageReceived); ok {
+				bodies = append(bodies, m.Body)
+				stop()
+			}
+			return nil
+		})
+		if ctx.Err() == nil {
+			t.Fatalf("Run = %v", err)
+		}
+		return bodies
+	}
+	if got := run(); len(got) != 1 || got[0] != "One\n\nFirst" {
+		t.Fatalf("first run = %q", got)
+	}
+	must(t, s.Receive("sam@example.com", "Two", "Second", ""))
+	if got := run(); len(got) != 1 || got[0] != "Two\n\nSecond" {
+		t.Errorf("second run = %q, want the new mail only", got)
+	}
+}
