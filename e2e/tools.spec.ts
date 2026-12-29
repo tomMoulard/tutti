@@ -277,6 +277,8 @@ test.describe("with a device in French", () => {
     await button(page, "Deutsch").click();
     await button(page, "Done").click();
     await expect(button(page, "Translate messages into: Deutsch")).toBeVisible();
+    // The sheet tells which messages stay as they are.
+    await expect(dialog(page)).toContainText("Tutti does not translate English");
     await button(page, "Close").click();
     await expect(messages(page).getByText("Translated from French")).toBeVisible();
     await expect(messages(page)).toContainText("Translation of: Bonjour Tom");
@@ -286,6 +288,7 @@ test.describe("with a device in French", () => {
     await button(page, "Do not translate").click();
     await button(page, "Done").click();
     await expect(button(page, "Translate messages into: Do not translate")).toBeVisible();
+    await expect(dialog(page)).not.toContainText("Tutti does not translate");
     await button(page, "Close").click();
     await expect(messages(page).getByText(/^Translated/)).toHaveCount(0);
     await expect(messages(page)).toContainText("Bonjour Tom");

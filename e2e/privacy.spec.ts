@@ -171,6 +171,11 @@ test("the hidden chats have their group, and a forward asks first", async ({ pag
   await row(page, "Bob Chen").click();
   await button(page, "More").click();
   await button(page, "Hide").click();
+  // The language of this chat does nothing now, and the sheet tells it.
+  await button(page, "Translate messages into: As in settings, off").click();
+  await button(page, "Deutsch").click();
+  await button(page, "Done").click();
+  await expect(dialog(page)).toContainText("A hidden chat has no automatic translation");
   await button(page, "Close").click();
   await expect(button(page, "Hidden chats")).toBeVisible();
   const search = page.getByLabel("Find a chat");

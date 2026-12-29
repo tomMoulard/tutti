@@ -65,9 +65,16 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
     );
   };
   const mine = props.networks.filter((n) => chat.networks.includes(n.id));
-  const { autoTranslate, translateInto } = usePrefs();
+  const { autoTranslate, translateInto, languages, assistantReadsHidden } = usePrefs();
   const usual = autoTranslate ? ownName(translateInto) : "off";
   const into = now.translateInto;
+  // The reason why a message can stay as it is.
+  const untranslated =
+    into === noTranslation || (into === "" && !autoTranslate)
+      ? undefined
+      : chat.flags?.hidden && !assistantReadsHidden
+        ? "A hidden chat has no automatic translation"
+        : `Tutti does not translate ${languages.map(ownName).join(", ")}`;
   return (
     <Section>
       <Card>
@@ -99,7 +106,7 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
             ]}
           />
         </OptionRow>
-        <OptionRow title="Translate messages into">
+        <OptionRow title="Translate messages into" subtitle={untranslated}>
           <View style={{ maxWidth: 190 }}>
             <LanguageSelect
               label="Translate messages into"

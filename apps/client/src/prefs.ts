@@ -105,6 +105,7 @@ export function usePrefs() {
     languages: readLanguages(s),
     translateInto: translateInto(s),
     autoTranslate: s.autoTranslate,
+    assistantReadsHidden: s.assistantReadsHidden,
     voiceText: !s.noVoiceText,
     assistantOn: (s.assistant?.level ?? 0) > AssistantLevel.OFF,
     shortcuts: s.shortcuts,
