@@ -417,9 +417,17 @@ func TestUsersWithADatabaseProblem(t *testing.T) {
 		})
 	})
 	t.Run("RemoveUser", func(t *testing.T) {
+		last := ""
 		EachFault(t, func() func(context.Context) error {
+			// A second try removes the user, so the server never has too many.
+			if last != "" {
+				if _, err := first.RemoveUser(ctx, &v1.RemoveUserRequest{UserId: last}); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+					t.Errorf("the second try: %v", err)
+				}
+			}
 			n++
 			u := Must(first.AddUser(ctx, &v1.AddUserRequest{Name: strings.Repeat("y", n), Password: password}))(t).User
+			last = u.Id
 			session := token("Tom")
 			return func(ctx context.Context) error {
 				return run1(api.RemoveUser, &v1.RemoveUserRequest{UserId: u.Id})(hub.WithSession(ctx, session))
