@@ -201,6 +201,85 @@ test("a message that waits for its file leaves alone, and stays after a problem"
   await expect(text(page)).toBeFocused();
 });
 
+test("a message leaves after its upload while the user is in a different chat", async ({ page, hub }) => {
+  await open(page, "Dan Okafor");
+  let answer = Promise.withResolvers<void>();
+  await page.route("**/files?*", async (r) => {
+    await answer.promise;
+    await r.continue();
+  });
+  const start = async (name: string) => {
+    await text(page).fill(`Here is ${name}`);
+    await button(page, "Attach").click();
+    await choose(page, "File", { name, mimeType: "text/plain", buffer: Buffer.from("a") });
+    await button(page, "Send 1 file by Telegram").click();
+    await expect(way(page)).toContainText(name);
+  };
+  await start("one.txt");
+  await open(page, "Bob Chen");
+  await expect(way(page)).toHaveCount(0);
+  answer.resolve();
+  await expect.poll(() => sent(hub)).toEqual([["telegram", "Here is one.txt", ["one.txt"]]]);
+  await open(page, "Dan Okafor");
+  await expect(messages(page)).toContainText("Here is one.txt");
+  await expect(text(page)).toHaveValue("");
+  await expect(page.getByRole("list", { name: "Files" })).toHaveCount(0);
+
+  // The message is still on its way when the user comes back.
+  answer = Promise.withResolvers();
+  await start("two.txt");
+  await open(page, "Bob Chen");
+  await open(page, "Dan Okafor");
+  await expect(way(page)).toContainText("Here is two.txt");
+  answer.resolve();
+  await expect.poll(async () => (await sent(hub)).length).toBe(2);
+  await expect(way(page)).toHaveCount(0);
+  await expect(text(page)).toHaveValue("");
+
+  // A problem keeps the message, and the chat tells it.
+  answer = Promise.withResolvers();
+  await page.route("**/SendMessage", (r) => r.abort());
+  await start("three.txt");
+  await open(page, "Bob Chen");
+  const tried = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/SendMessage"));
+  answer.resolve();
+  await tried;
+  await open(page, "Dan Okafor");
+  await expect(page.getByText("Tutti cannot reach the hub.")).toBeVisible();
+  await expect(text(page)).toHaveValue("Here is three.txt");
+  // The same is true while the chat is open.
+  answer = Promise.withResolvers();
+  await button(page, "Remove three.txt").click();
+  await start("four.txt");
+  await expect(page.getByText("Tutti cannot reach the hub.")).toHaveCount(0);
+  answer.resolve();
+  await expect(way(page)).toHaveCount(0);
+  await expect(page.getByText("Tutti cannot reach the hub.")).toBeVisible();
+  await page.unroute("**/SendMessage");
+  await button(page, "Send by Telegram").click();
+  await expect.poll(async () => (await sent(hub)).length).toBe(3);
+  expect(await sent(hub)).toContainEqual(["telegram", "Here is four.txt", ["four.txt"]]);
+});
+
+test("the quality of the photos stays with the draft", async ({ page }) => {
+  await open(page, "Dan Okafor");
+  await button(page, "Attach").click();
+  await choose(page, "Photo", {
+    name: "kitchen.png",
+    mimeType: "image/png",
+    buffer: await photo(page, "image/png"),
+  });
+  const quality = page.getByRole("switch", { name: "Full quality" });
+  await quality.click();
+  await expect(dialog(page)).toContainText("kitchen.jpg");
+  await button(page, "Close").click();
+  await open(page, "Bob Chen");
+  await open(page, "Dan Okafor");
+  await button(page, "Attach").click();
+  await expect(dialog(page)).toContainText("kitchen.jpg");
+  await expect(quality).toHaveAttribute("aria-checked", "false");
+});
+
 test("an upload without a connection fails, and works later", async ({ page }) => {
   await open(page, "Dan Okafor");
   await page.route("**/files?*", (r) => r.abort());
@@ -308,6 +387,12 @@ test.describe("with the programs for text", () => {
     await expect(page.getByText("Your text")).toBeVisible();
     await button(page, "Voice").click();
     await expect(text(page)).toBeHidden();
+    // The sheet shows what leaves.
+    await button(page, "Next message: Telegram").click();
+    await page.getByRole("button", { name: "Send later" }).click();
+    await expect(dialog(page)).toContainText("Voice message");
+    await expect(dialog(page)).not.toContainText("not yet");
+    await page.keyboard.press("Escape");
     await button(page, "Send voice by Telegram").click();
     await expect.poll(async () => (await sent(hub)).length).toBe(3);
     expect(await sent(hub)).toContainEqual(["telegram", "", [voice]]);
@@ -321,6 +406,39 @@ test.describe("with the programs for text", () => {
     await expect(mine).toHaveCount(0);
     await expect(text(page)).toHaveValue("");
     expect(await sent(hub)).toHaveLength(3);
+  });
+
+  test("a voice leaves alone from a closed chat, and the other text stays", async ({ page, hub }) => {
+    await open(page, "Dan Okafor");
+    const answer = Promise.withResolvers<void>();
+    await page.route("**/files?*", async (r) => {
+      await answer.promise;
+      await r.continue();
+    });
+    await text(page).fill("not yet");
+    await button(page, "Record a voice message").click();
+    await record(page);
+    await button(page, "Voice").click();
+    await button(page, "Send voice by Telegram").click();
+    await expect(way(page)).toBeVisible();
+    await expect(way(page)).not.toContainText("not yet");
+    await open(page, "Bob Chen");
+    answer.resolve();
+    await expect.poll(() => sent(hub)).toEqual([["telegram", "", [expect.stringMatching(/^voice\./)]]]);
+    await open(page, "Dan Okafor");
+    await expect(text(page)).toHaveValue("not yet");
+    await expect(page.getByRole("group", { name: "Your recording" })).toHaveCount(0);
+  });
+
+  test("a text of the user does not hide the words of a recording", async ({ page }) => {
+    await open(page, "Dan Okafor");
+    await text(page).fill("Listen to this");
+    await button(page, "Record a voice message").click();
+    await record(page);
+    await button(page, "Send voice and text by Telegram").click();
+    const mine = messages(page).getByRole("article").filter({ hasText: "Listen to this" });
+    await expect(mine).toContainText(heard);
+    await expect(mine.getByRole("button", { name: "Hide text" })).toBeVisible();
   });
 
   test("a network without files gets the words, and a problem has a second try", async ({ page, hub }) => {

@@ -144,8 +144,8 @@ export function Attachments(props: {
   messageId: string;
   list: Attachment[];
   viewer: ViewerActions;
-  /** The words of the recording are the text of the message. */
-  said: boolean;
+  /** The text of your own message. It can be the words of the recording. */
+  said: string;
 }) {
   const album = useContext(AlbumContext);
   const { messageId, viewer } = props;
@@ -466,33 +466,40 @@ const useWordTurn = () =>
     () => wordTurn,
   );
 
+const wordsOf = (a: Attachment) => a.transcript ?? heard.get(a.id);
+/** True when the message has the words already, so they do not show again. */
+const isSaid = (words: string, said: string) => words !== "" && words.trim() === said.trim();
+
 /** True when the text of a recording shows below it. */
-export function useShowsWords(list: Attachment[]): boolean {
+export function useShowsWords(list: Attachment[], said: string): boolean {
   useWordTurn();
   const { voiceText } = usePrefs();
   const sounds = voiceText ? list.filter(isSound) : [];
-  return sounds.some((a) => (a.transcript ?? heard.get(a.id)) && !silentOnes().includes(a.id));
+  return sounds.some((a) => {
+    const words = wordsOf(a);
+    return words && !isSaid(words, said) && !silentOnes().includes(a.id);
+  });
 }
 
 /** The words of a recording. The hub writes them when the user looks at it. */
-function useTranscript(a: Attachment, said: boolean) {
+function useTranscript(a: Attachment, said: string) {
   useWordTurn();
   const view = useRef<ComponentRef<typeof View>>(null);
   const { voiceText } = usePrefs();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const on = voiceText && !said;
-  const text = on ? (a.transcript ?? heard.get(a.id)) : undefined;
-  const ask = on && text === undefined && !error;
+  const words = voiceText ? wordsOf(a) : undefined;
+  const text = words !== undefined && isSaid(words, said) ? undefined : words;
+  const ask = voiceText && words === undefined && !error;
   useEffect(() => {
     if (!ask) return;
     const stops: (() => void)[] = [];
     let gone = false;
     const job = async () => {
       try {
-        const words = await api.transcribeFile({ fileId: a.id });
+        const answer = await api.transcribeFile({ fileId: a.id });
         if (gone) return;
-        heard.set(a.id, words.text);
+        heard.set(a.id, answer.text);
         wordsChanged();
       } catch (e) {
         if (!gone) setError(errorText(e));
@@ -605,7 +612,7 @@ function PlayLine(props: {
 }
 
 /** A recording, with its play button. */
-function Sound(props: { file: Attachment; said: boolean }) {
+function Sound(props: { file: Attachment; said: string }) {
   const t = useTheme();
   const { file: a } = props;
   const [speed, setSpeed] = useVoiceSpeed();
@@ -685,9 +692,16 @@ let nextKey = 0;
 type Job = { end: Promise<Partial<Pending>>; stop: () => void; onPart?: (part: number) => void };
 const jobs = new Map<string, Job>();
 
-function stopJob(key: string) {
+export function stopJob(key: string) {
   jobs.get(key)?.stop();
   jobs.delete(key);
+}
+
+/** Waits for the end of an upload. It fails when the hub does not have the file. */
+export async function uploadedId(p: Pending): Promise<string> {
+  const id = p.file.id || (await jobs.get(p.key)?.end)?.file?.id;
+  if (!id) throw new Error("no file");
+  return id;
 }
 
 const isLarge = (p: Pending) => p.data !== undefined && /^image\/(png|jpeg)$/.test(p.data.type);
@@ -727,9 +741,9 @@ function startJob(p: Pending, full: boolean): Job {
 }
 
 /** Uploads the files that the user selects, and keeps them for the message. */
-export function useUploads(start: Pending[]) {
+export function useUploads(start: Pending[], startFull: boolean) {
   const [list, setList] = useState(start);
-  const [full, setFull] = useState(true);
+  const [full, setFull] = useState(startFull);
   const change = (key: string, to: Partial<Pending>) =>
     setList((old) => old.map((p) => (p.key === key ? { ...p, ...to } : p)));
   const follow = (key: string, job: Job) => {

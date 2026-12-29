@@ -18,12 +18,16 @@ export type Saved = {
   as?: SendAs;
   /** The text comes from the recording. */
   spoken?: boolean;
+  /** The user turned the full quality of the photos off. */
+  small?: boolean;
+  /** Why the message did not leave while its chat was closed. */
+  error?: string;
   clientId?: string;
   /** Stays in memory only, because its thread can be in a hidden chat. */
   secret?: boolean;
 };
 
-type Written = Pick<Saved, "text" | "picked" | "clientId" | "as" | "spoken"> & {
+type Written = Pick<Saved, "text" | "picked" | "clientId" | "as" | "spoken" | "small"> & {
   reply?: JsonValue;
   files?: JsonValue[];
 };
@@ -45,6 +49,7 @@ export function loadDrafts() {
         clientId: d.clientId,
         as: d.as,
         spoken: d.spoken,
+        small: d.small,
         reply: d.reply ? fromJson(MessageSchema, d.reply) : undefined,
         files: (d.files ?? []).map((f) => {
           const file = fromJson(AttachmentSchema, f);
@@ -68,6 +73,7 @@ function write() {
       clientId: d.clientId,
       as: d.as,
       spoken: d.spoken,
+      small: d.small,
       reply: d.reply && toJson(MessageSchema, d.reply),
       files: d.files.filter((p) => p.file.id).map((p) => toJson(AttachmentSchema, p.file)),
     };

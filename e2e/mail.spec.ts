@@ -121,6 +121,45 @@ test("the user changes who gets a reply", async ({ page, hub }) => {
   await expect(line(page)).toContainText("Everyone in this email");
 });
 
+const lease = { name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") };
+
+test("a reply with a file goes only to the people that the user saw", async ({ page, hub }) => {
+  const replyTo = await openLease(page, hub);
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/files?*", async (r) => {
+    await answer.promise;
+    await r.continue();
+  });
+  await button(page, "Attach").click();
+  const chooser = page.waitForEvent("filechooser");
+  await button(page, "File").click();
+  await (await chooser).setFiles(lease);
+  await dialog(page).getByLabel("Message", { exact: true }).fill("Signed");
+  await dialog(page).getByRole("button", { name: "Send by email to Inès and Camille" }).click();
+  await expect(page.getByRole("group", { name: "On its way" })).toContainText("a.txt");
+
+  await receive(hub, camille, { subject: "Lease", body: "I add Paul.", replyTo, to: [ines], copy: [paul] });
+  await expect(messages(page)).toContainText("Camille Roy added Paul Girard");
+  answer.resolve();
+  await expect
+    .poll(() => lastSent(hub))
+    .toEqual(["Signed", `${ines.address},${camille.address}`, camille.address]);
+});
+
+test("the sheet of the files shows and changes who gets a reply", async ({ page, hub }, info) => {
+  await openLease(page, hub);
+  await button(page, "Attach").click();
+  await expect(line(page)).toContainText("Inès and Camille");
+  await page.screenshot({ path: info.outputPath("sheet.png") });
+  await line(page).click();
+  await people(page).getByRole("group", { name: "Camille Roy" }).getByRole("button", { name: "Out" }).click();
+  await people(page).getByRole("button", { name: "Done" }).click();
+  await expect(line(page)).toContainText("Camille does not get it");
+  await dialog(page).getByLabel("Message", { exact: true }).fill("For you");
+  await dialog(page).getByRole("button", { name: "Send by email to Only Inès" }).click();
+  await expect.poll(() => lastSent(hub)).toEqual(["For you", ines.address, ""]);
+});
+
 test("the people of a reply are a sheet on a phone", async ({ page, hub }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openLease(page, hub);

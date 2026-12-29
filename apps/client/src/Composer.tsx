@@ -27,6 +27,7 @@ import { Attach, Check, Clock, Close, Down, Draft, Mic, Move, Pencil, Redo, Send
 import { QuoteBox } from "./Messages";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
 import { type Choice, MentionList, useMentions } from "./mentions";
+import { onWayEnd, sendAfterUploads, stopWay, useOnWay } from "./onway";
 import { usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useTheme } from "./theme";
@@ -155,7 +156,7 @@ export function Composer(props: {
   // it stores the message, and then its default wins again.
   const [sent, setSent] = useState<{ to: string; before?: string; id: string }>();
   const [reply, setReply] = useState(start.reply);
-  const uploads = useUploads(start.files);
+  const uploads = useUploads(start.files, !start.small);
   const [also, setAlso] = useState(false);
   const [records, setRecords] = useState(false);
   const [as, setAs] = useState<SendAs>(start.as ?? "both");
@@ -164,7 +165,8 @@ export function Composer(props: {
   const [words, setWords] = useState<{ key: string; text?: string; error?: string }>();
   const [attach, setAttach] = useState(false);
   // The user pressed the button before the end of an upload.
-  const [onWay, setOnWay] = useState<{ target: string; date?: Date }>();
+  const onWay = useOnWay(props.draftKey);
+  const [failed, setFailed] = useState(start.error ?? "");
   // The text that the assistant wrote, and the panel that changes it.
   const [written, setWritten] = useState(false);
   const [change, setChange] = useState<string>();
@@ -185,10 +187,11 @@ export function Composer(props: {
         reply,
         as,
         spoken,
+        small: !uploads.full,
         clientId: clientId.current,
       });
     } else keepDraft(props.draftKey);
-  }, [props.draftKey, text, picked, uploads.list, reply, as, spoken]);
+  }, [props.draftKey, text, picked, uploads.list, uploads.full, reply, as, spoken]);
 
   const voice = uploads.list.find((p) => p.file.voice);
   // Without the programs of the hub, a recording has no words to choose from.
@@ -229,8 +232,8 @@ export function Composer(props: {
     setPicked(undefined);
     setSent(undefined);
     setReply(undefined);
-    setOnWay(undefined);
-  }, [props.filterKey]);
+    stopWay(props.draftKey);
+  }, [props.filterKey, props.draftKey]);
 
   const hubTarget = props.defaultTarget;
   // An answer can arrive together with the message. Then the default of the hub
@@ -260,6 +263,7 @@ export function Composer(props: {
     leaves.length <= maxFiles &&
     !noFiles &&
     (!mail || mail.ready) &&
+    !onWay &&
     !busy;
   // An answer stays on the network of its question.
   const pick = (id: string) => {
@@ -282,34 +286,41 @@ export function Composer(props: {
       return;
     }
     setWarns(undefined);
-    if (leaves.some((p) => !p.file.id)) {
-      setLater(false);
-      setOnWay({ target: target.id, date });
-      return;
-    }
+    setFailed("");
     const said = how === "voice" ? "" : text.trim();
     const body = textEmoji ? withEmoji(said) : said;
-    const sendAt = date && timestampFromDate(date);
+    // The places and the people are the ones that the user sees now.
+    const message = {
+      target: target.id,
+      body,
+      mentions: naming.mentions(body),
+      clientId: clientId.current,
+      sendAt: date && timestampFromDate(date),
+      replyTo: reply?.id ?? "",
+      alsoInChat: also,
+      receivers: mail?.list ?? [],
+    };
+    const { onSend } = props;
+    const sendWith = (attachmentIds: string[]) => onSend({ ...message, attachmentIds });
+    // A text that the user wrote before the recording does not leave.
+    const rest = how === "voice" && !spoken ? text : "";
+    if (leaves.some((p) => !p.file.id)) {
+      setLater(false);
+      void sendAfterUploads(props.draftKey, leaves, { target: target.id, body, rest, send: sendWith });
+      return;
+    }
     let id = "";
     const ok = await run(async () => {
-      const answer = await props.onSend({
-        target: target.id,
-        body,
-        mentions: naming.mentions(body),
-        clientId: clientId.current,
-        sendAt,
-        attachmentIds: leaves.map((p) => p.file.id),
-        replyTo: reply?.id ?? "",
-        alsoInChat: also,
-        receivers: mail?.list ?? [],
-      });
-      id = answer.messageId;
+      id = (await sendWith(leaves.map((p) => p.file.id))).messageId;
     });
-    if (!ok) return;
+    if (ok) left(target.id, id, rest);
+  };
+
+  /** Makes the field ready for the next message. */
+  const left = (to: string, id: string, rest: string) => {
     clientId.current = newClientId();
     keepDraft(props.draftKey);
-    // A text that the user wrote before the recording did not leave.
-    if (how !== "voice" || spoken) setText("");
+    setText(rest);
     setSpoken(false);
     setWords(undefined);
     setAs("both");
@@ -319,21 +330,20 @@ export function Composer(props: {
     setChange(undefined);
     setPicked(undefined);
     mail?.reset();
-    if (target.id !== hubTarget) setSent({ to: target.id, before: hubTarget, id });
+    if (to !== hubTarget) setSent({ to, before: hubTarget, id });
     setLater(false);
   };
 
-  // The message leaves after its last upload. It stays here when a file failed,
-  // or when something changed the place where it goes.
-  const go = useRef(send);
-  go.current = send;
-  const arrived = leaves.every((p) => p.file.id);
-  const blocked = leaves.some((p) => p.error) || (onWay && onWay.target !== target?.id);
-  useEffect(() => {
-    if (!onWay || (!blocked && !arrived)) return;
-    setOnWay(undefined);
-    if (!blocked) void go.current(onWay.date, true);
-  }, [onWay, blocked, arrived]);
+  const latestLeft = useRef(left);
+  latestLeft.current = left;
+  useLayoutEffect(
+    () =>
+      onWayEnd(props.draftKey, ({ way, id, error: why }) => {
+        if (id === undefined) setFailed(why ?? "");
+        else latestLeft.current(way.target, id, way.rest);
+      }),
+    [props.draftKey],
+  );
 
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   // The field comes back after the uploads, and the user can write again.
@@ -375,7 +385,7 @@ export function Composer(props: {
   useEffect(() => {
     if (!put || taken.has(put)) return;
     taken.add(put);
-    setOnWay(undefined);
+    stopWay(props.draftKey);
     if (put.reply) {
       setReply(put.reply.to);
       setPicked(put.reply.target);
@@ -391,7 +401,7 @@ export function Composer(props: {
     if (put.target) setPicked(put.target);
     if (put.files) paste.current(put.files);
     input.current?.focus();
-  }, [put, setList]);
+  }, [put, setList, props.draftKey]);
 
   const box = useRef<ComponentRef<typeof View>>(null);
   // Files can also come from the clipboard, and from a drag onto the field.
@@ -484,6 +494,8 @@ export function Composer(props: {
       </Pressable>
     </Swipe>
   );
+  /** The people who get an email. */
+  const replyLine = mail && target && <ReplyLine reply={mail} anchor={people.ref} open={people.open} />;
   const sendText = mail?.ready
     ? `Send by email to ${mail.who}`
     : target && !mail
@@ -518,7 +530,7 @@ export function Composer(props: {
         gap: 6,
       }}
     >
-      <ErrorText text={error || drafting.error} />
+      <ErrorText text={error || failed || drafting.error} />
       {change !== undefined && (
         <View
           role="region"
@@ -561,12 +573,16 @@ export function Composer(props: {
       )}
       {onWay && (
         <OnItsWay
-          body={how === "voice" ? "" : text.trim()}
-          list={leaves}
-          onStop={() => {
-            setOnWay(undefined);
-            uploads.stop();
-          }}
+          body={onWay.body}
+          list={uploads.list.filter((p) => onWay.files.includes(p.key))}
+          onStop={
+            onWay.leaves
+              ? undefined
+              : () => {
+                  stopWay(props.draftKey);
+                  uploads.stop();
+                }
+          }
         />
       )}
       <View
@@ -579,7 +595,7 @@ export function Composer(props: {
           borderColor: focus ? t.ink : t.edge,
         }}
       >
-        {mail && target && <ReplyLine reply={mail} anchor={people.ref} open={people.open} />}
+        {!attach && replyLine}
         {focus && <MentionList {...naming} />}
         {reply && (
           <View
@@ -792,14 +808,20 @@ export function Composer(props: {
           onText={setText}
           onClose={() => setAttach(false)}
           footer={
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}>{targetButton}</View>
-              {sendButton(
-                target && !mail && hasFiles
-                  ? sendLabel(target, `${props.thread ? "Reply with" : "Send"} ${countFiles(leaves.length)}`)
-                  : sendText,
-              )}
-            </View>
+            <>
+              {replyLine}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}>{targetButton}</View>
+                {sendButton(
+                  target && !mail && hasFiles
+                    ? sendLabel(
+                        target,
+                        `${props.thread ? "Reply with" : "Send"} ${countFiles(leaves.length)}`,
+                      )
+                    : sendText,
+                )}
+              </View>
+            </>
           }
         />
       )}
@@ -859,7 +881,10 @@ export function Composer(props: {
       )}
       {later && target && (
         <LaterSheet
-          text={text.trim() || uploads.list.map((p) => p.file.name).join(", ")}
+          text={
+            (how === "voice" ? "" : text.trim()) ||
+            leaves.map((p) => (p.file.voice ? "Voice message" : p.file.name)).join(", ")
+          }
           target={mail ? { ...target, detail: `To ${mail.who}` } : target}
           disabled={!ready}
           error={error}
@@ -872,7 +897,7 @@ export function Composer(props: {
 }
 
 /** A message that waits for the end of its uploads. */
-function OnItsWay(props: { body: string; list: Pending[]; onStop: () => void }) {
+function OnItsWay(props: { body: string; list: Pending[]; onStop?: () => void }) {
   const t = useTheme();
   const outline = { borderWidth: 1, borderColor: t.strong, backgroundColor: t.surface };
   return (
@@ -910,7 +935,7 @@ function OnItsWay(props: { body: string; list: Pending[]; onStop: () => void }) 
       <T size={13} muted>
         Sending, {percent(props.list)}%
       </T>
-      <Button label="Stop" onPress={props.onStop} />
+      {props.onStop && <Button label="Stop" onPress={props.onStop} />}
     </View>
   );
 }

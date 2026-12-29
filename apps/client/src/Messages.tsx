@@ -471,9 +471,8 @@ export function Bubble(
   // The style with lines has all the messages on the left, below their names.
   const right = mine && !lines;
   const named = first && (lines || (props.showSender && !mine));
-  // The user sent the words together with the recording.
-  const said = m.fromMe && m.body !== "";
-  const showsWords = useShowsWords(m.attachments) && !said && !m.deleted;
+  const said = m.fromMe ? m.body : "";
+  const showsWords = useShowsWords(m.attachments, said) && !m.deleted;
   const added = m.notice && /^(.+?) added (.+)$/.exec(m.body);
   if (added) return <AddedLine by={added[1] ?? ""} who={added[2] ?? ""} />;
   if (m.notice) {
