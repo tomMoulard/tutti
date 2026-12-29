@@ -69,7 +69,11 @@ func (h *Hub) AnalyzeChat(ctx context.Context, r *tuttiv1.AnalyzeChatRequest) (*
 		}
 		messages = chat.Messages
 	}
-	text := h.transcript(messages, time.Local)
+	s, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	text := h.transcript(messages, location(s))
 	if text == "" {
 		return nil, precondition("there are no messages to analyze")
 	}
