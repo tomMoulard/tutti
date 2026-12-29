@@ -499,6 +499,7 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 func (h *Hub) RetryDelivery(ctx context.Context, r *tuttiv1.RetryDeliveryRequest) (*tuttiv1.RetryDeliveryResponse, error) {
 	var messageID string
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		ctx := onTx(ctx, tx)
 		failed, err := q.GetFailedDelivery(ctx, db.GetFailedDeliveryParams{OwnerID: h.ownerID, ID: r.DeliveryId})
 		if err != nil {
 			return found(err, "failed delivery")
@@ -529,6 +530,7 @@ func (h *Hub) RetryDelivery(ctx context.Context, r *tuttiv1.RetryDeliveryRequest
 func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryRequest) (*tuttiv1.ResendDeliveryResponse, error) {
 	var id string
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		ctx := onTx(ctx, tx)
 		failed, err := q.GetFailedDelivery(ctx, db.GetFailedDeliveryParams{OwnerID: h.ownerID, ID: r.DeliveryId})
 		if err != nil {
 			return found(err, "failed delivery")
@@ -939,6 +941,7 @@ func (h *Hub) changeScheduled(ctx context.Context, id string, fn func(tx pgx.Tx,
 // UpdateScheduled implements the API.
 func (h *Hub) UpdateScheduled(ctx context.Context, r *tuttiv1.UpdateScheduledRequest) (*tuttiv1.UpdateScheduledResponse, error) {
 	err := h.changeScheduled(ctx, r.MessageId, func(tx pgx.Tx, q *db.Queries, m db.Message) error {
+		ctx := onTx(ctx, tx)
 		at := *m.ScheduledAt
 		if r.SendAt != nil {
 			var err error

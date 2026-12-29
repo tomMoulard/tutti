@@ -886,6 +886,7 @@ func (h *Hub) ApproveRun(ctx context.Context, r *tuttiv1.ApproveRunRequest) (*tu
 	}
 	var messageID string
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		ctx := onTx(ctx, tx)
 		run, err := q.DecideRun(ctx, db.DecideRunParams{OwnerID: h.ownerID, ID: r.RunId, Status: "sent", Body: r.Body})
 		if err != nil {
 			return found(err, "waiting message")

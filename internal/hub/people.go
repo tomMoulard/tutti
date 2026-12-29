@@ -247,7 +247,8 @@ func (h *Hub) UndoMerge(ctx context.Context, r *tuttiv1.UndoMergeRequest) (*tutt
 	if err != nil {
 		return nil, err
 	}
-	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		ctx := onTx(ctx, tx)
 		m, err := q.LockMerge(ctx, db.LockMergeParams{OwnerID: h.ownerID, ID: r.MergeId})
 		if err != nil {
 			return found(err, "merge")

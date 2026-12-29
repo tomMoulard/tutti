@@ -20,18 +20,33 @@ type fault struct {
 	sql       string // The query that failed, or empty.
 	readOnly  bool   // The last transaction only reads.
 	committed bool   // A transaction of the call ended well before the fault.
+	// tx is the connection with an open transaction, and second is a query
+	// that went to a different connection during it.
+	tx     *pgx.Conn
+	second string
 }
 
 // tracer looks at each query before pgx sends it.
 type tracer struct{}
 
-func (tracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+func (tracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
 	f, ok := ctx.Value(faultKey{}).(*fault)
-	if !ok || q.SQL == "rollback" {
+	if !ok {
 		return ctx
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	switch {
+	case strings.HasPrefix(q.SQL, "begin"):
+		f.tx = conn
+	case q.SQL == "commit" || q.SQL == "rollback":
+		f.tx = nil
+	case f.tx != nil && f.tx != conn && f.second == "":
+		f.second = queryName(q.SQL)
+	}
+	if q.SQL == "rollback" {
+		return ctx
+	}
 	f.seen++
 	if f.seen != f.at {
 		if strings.HasPrefix(q.SQL, "begin") {
@@ -40,14 +55,19 @@ func (tracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQuery
 		f.committed = f.committed || (q.SQL == "commit" && f.sql == "" && !f.readOnly)
 		return ctx
 	}
-	f.sql = q.SQL
-	if name, ok := strings.CutPrefix(f.sql, "-- name: "); ok {
-		f.sql, _, _ = strings.Cut(name, " ")
-	}
+	f.sql = queryName(q.SQL)
 	// pgx sends no query with a context that ended.
 	ctx, cancel := context.WithCancel(ctx)
 	cancel()
 	return ctx
+}
+
+// queryName returns the name of a generated query, or its text.
+func queryName(sql string) string {
+	if name, ok := strings.CutPrefix(sql, "-- name: "); ok {
+		sql, _, _ = strings.Cut(name, " ")
+	}
+	return sql
 }
 
 func (tracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
@@ -65,6 +85,10 @@ func WithFault(ctx context.Context, at int) context.Context {
 // A call must return the error. It can hide the error only after the end of
 // its transaction, because the work is done then, or when the query is in
 // hidden.
+//
+// The call must not take a second connection while it has a transaction: when
+// many calls do that at the same moment, each one waits for a connection that
+// the others hold, and the hub stops.
 func EachFault(t *testing.T, prepare func() func(ctx context.Context) error, hidden ...string) {
 	t.Helper()
 	for at := 1; at < 300; at++ {
@@ -72,11 +96,14 @@ func EachFault(t *testing.T, prepare func() func(ctx context.Context) error, hid
 		f := &fault{at: at}
 		err := call(context.WithValue(t.Context(), faultKey{}, f))
 		f.mu.Lock()
-		sql, committed := f.sql, f.committed
+		sql, committed, second := f.sql, f.committed, f.second
 		f.mu.Unlock()
 		if sql == "" {
 			if err != nil {
 				t.Errorf("without a fault: %v", err)
+			}
+			if second != "" {
+				t.Errorf("the query %s takes a second connection inside a transaction", second)
 			}
 			return
 		}

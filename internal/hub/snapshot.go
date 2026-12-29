@@ -25,6 +25,14 @@ func snapshot[T any](ctx context.Context, h *Hub, fn func(ctx context.Context) (
 	return out, err
 }
 
+// onTx makes the queries of h.q use a transaction that is open. Without it,
+// a read inside the transaction takes a second connection. When many
+// transactions do that at the same moment, each one waits for a connection
+// that the others hold, and the hub stops.
+func onTx(ctx context.Context, tx pgx.Tx) context.Context {
+	return context.WithValue(ctx, snapshotKey{}, tx)
+}
+
 // database sends each query to the snapshot of the context, or to the pool.
 type database struct{ pool *pgxpool.Pool }
 

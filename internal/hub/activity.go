@@ -335,7 +335,8 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 	}
 	var ids []string
 	var personID, teamID string
-	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		ctx := onTx(ctx, tx)
 		if r.GetThreadId() != "" {
 			if last.ThreadId != r.GetThreadId() && last.Id != r.GetThreadId() {
 				return invalid("the last message is not in this thread")

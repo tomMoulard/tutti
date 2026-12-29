@@ -212,6 +212,7 @@ func onceAt(at time.Time) river.InsertOpts {
 // startTriggers plans the work that a new message starts.
 func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID string) error {
 	now := time.Now()
+	ctx = onTx(ctx, tx)
 	if msg.TeamID == nil {
 		s, err := h.options(ctx)
 		if err != nil {
