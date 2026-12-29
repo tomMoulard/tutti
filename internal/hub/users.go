@@ -184,31 +184,43 @@ type guesses struct {
 }
 
 type guess struct {
-	failures int
+	// failures counts the wrong passwords for each account.
+	failures map[string]int
 	retryAt  time.Time
 }
 
-// check runs one test at a time, because each one needs much memory.
-func (g *guesses) check(from string, right func() bool) error {
+// check runs one test at a time, because each one needs much memory. A device
+// waits after some wrong passwords, for all the accounts together. A right
+// password ends the count of its own account only: a person with an account
+// must not get more tries for the account of a different person.
+func (g *guesses) check(from, account string, right func() bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.by[from] == nil {
 		if len(g.by) >= 1000 || g.by == nil {
 			g.by = map[string]*guess{}
 		}
-		g.by[from] = &guess{}
+		g.by[from] = &guess{failures: map[string]int{}}
 	}
 	x := g.by[from]
 	if time.Now().Before(x.retryAt) {
 		return errManyGuesses
 	}
 	if !right() {
-		if x.failures++; x.failures >= maxFailures {
-			x.failures, x.retryAt = 0, time.Now().Add(failurePenalty)
+		x.failures[account]++
+		all := 0
+		for _, n := range x.failures {
+			all += n
+		}
+		if all >= maxFailures {
+			clear(x.failures)
+			x.retryAt = time.Now().Add(failurePenalty)
 		}
 		return errWrongLogin
 	}
-	delete(g.by, from)
+	if delete(x.failures, account); len(x.failures) == 0 {
+		delete(g.by, from)
+	}
 	return nil
 }
 
@@ -382,7 +394,7 @@ func (a accounts) LogIn(ctx context.Context, r *tuttiv1.LogInRequest) (*tuttiv1.
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	if err := a.s.logins.check(visitorOf(ctx).from, func() bool { return rightPassword(o, r.Password) }); err != nil {
+	if err := a.s.logins.check(visitorOf(ctx).from, o.ID, func() bool { return rightPassword(o, r.Password) }); err != nil {
 		return nil, err
 	}
 	token, err := a.logIn(ctx, o.ID)
@@ -482,7 +494,7 @@ func (a accounts) checkPassword(ctx context.Context, ownerID, password string) e
 	if err != nil {
 		return err
 	}
-	err = a.s.logins.check(visitorOf(ctx).from, func() bool { return rightPassword(o, password) })
+	err = a.s.logins.check(visitorOf(ctx).from, o.ID, func() bool { return rightPassword(o, password) })
 	if errors.Is(err, errWrongLogin) {
 		err = connect.NewError(connect.CodePermissionDenied, errors.New("the current password is wrong"))
 	}

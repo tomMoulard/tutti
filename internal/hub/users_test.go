@@ -351,6 +351,34 @@ func TestLogIn(t *testing.T) {
 	Must(first.SetUp(ctx, &v1.SetUpRequest{Name: "Tom", Password: password}))(t)
 }
 
+// A person with an account gets no more tries for the account of a different
+// person: a right password ends the count of its own account only.
+func TestRightPasswordEndsItsOwnCountOnly(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	_, second, _ := setUp(t, e)
+	logIn := func(name, password string) error {
+		_, err := second.LogIn(ctx, &v1.LogInRequest{Name: name, Password: password})
+		return err
+	}
+	// A person who types badly starts again after the right password.
+	for range 2 {
+		for range 4 {
+			wantCode(t, logIn("Ana", "a wrong password"), connect.CodePermissionDenied)
+		}
+		if err := logIn("Ana", password); err != nil {
+			t.Fatalf("the right password after 4 wrong ones = %v", err)
+		}
+	}
+	for range 5 {
+		if err := logIn("Ana", password); err != nil {
+			t.Fatalf("the own account = %v", err)
+		}
+		wantCode(t, logIn("Tom", "a wrong password"), connect.CodePermissionDenied)
+	}
+	wantCode(t, logIn("Tom", password), connect.CodeResourceExhausted)
+}
+
 func TestUserLimit(t *testing.T) {
 	t.Parallel()
 	e, ctx := StartReal(t), t.Context()
