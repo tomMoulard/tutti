@@ -18,7 +18,12 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 )
 
-const maxAnswer = 50 << 20
+const (
+	maxAnswer = 50 << 20
+	// A request without an answer for this time failed. A dead connection
+	// gives no error for many minutes. A file gets 10 times as long.
+	answerWait = time.Minute
+)
 
 // Login is an app of the user, and the token that renews the access.
 type Login struct {
@@ -32,6 +37,7 @@ type Login struct {
 type graph struct {
 	api, auth string
 	save      func(json.RawMessage) error
+	wait      time.Duration // The longest time of one request. 0 is answerWait.
 
 	mu    sync.Mutex
 	login Login
@@ -64,7 +70,14 @@ func (r *refused) Unwrap() error {
 	return nil
 }
 
-func form(ctx context.Context, address string, values url.Values, out any) error {
+// limit gives a request an end, also when the caller waits without one.
+func (g *graph) limit(ctx context.Context, times int) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, time.Duration(times)*cmp.Or(g.wait, answerWait))
+}
+
+func (g *graph) form(ctx context.Context, address string, values url.Values, out any) error {
+	ctx, cancel := g.limit(ctx, 1)
+	defer cancel()
 	q, err := http.NewRequestWithContext(ctx, http.MethodPost, address, strings.NewReader(values.Encode()))
 	if err != nil {
 		return err
@@ -76,6 +89,16 @@ func form(ctx context.Context, address string, values url.Values, out any) error
 	}
 	defer r.Body.Close() //nolint:errcheck // Nothing is left to read.
 	return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(out)
+}
+
+// needsUser tells if only a new login of the user repairs this error of the
+// token request. The others, for example "temporarily_unavailable", pass.
+func needsUser(code string) bool {
+	switch code {
+	case "invalid_grant", "interaction_required", "login_required", "consent_required", "invalid_client", "unauthorized_client", "invalid_scope", "access_denied":
+		return true
+	}
+	return false
 }
 
 // use keeps an answer of the login server.
@@ -103,11 +126,16 @@ func (g *graph) access(ctx context.Context) (string, error) {
 		return g.token, nil
 	}
 	var a tokenAnswer
-	err := form(ctx, g.auth+"/"+g.login.Tenant+"/oauth2/v2.0/token", url.Values{
+	err := g.form(ctx, g.auth+"/"+g.login.Tenant+"/oauth2/v2.0/token", url.Values{
 		"client_id": {g.login.Client}, "grant_type": {"refresh_token"}, "refresh_token": {g.login.Refresh}, "scope": {cmp.Or(g.login.Scopes, oldScopes)},
 	}, &a)
 	if err != nil {
 		return "", fmt.Errorf("log in to Microsoft again: %w", err)
+	}
+	if a.Error != "" && !needsUser(a.Error) {
+		// The login is still good, so the hub tries again later.
+		text, _, _ := strings.Cut(a.Text, "\r\n")
+		return "", fmt.Errorf("Microsoft did not renew the access now: %s", cmp.Or(text, a.Error)) //nolint:staticcheck // A name has a capital.
 	}
 	return g.token, g.use(a)
 }
@@ -125,6 +153,8 @@ func (g *graph) do(ctx context.Context, method, path, mediaType string, body []b
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := g.limit(ctx, 10)
+	defer cancel()
 	q, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -172,6 +202,8 @@ func (g *graph) call(ctx context.Context, method, path string, in, out any) erro
 		}
 		mediaType = "application/json"
 	}
+	ctx, cancel := g.limit(ctx, 1)
+	defer cancel()
 	data, err := g.do(ctx, method, path, mediaType, body)
 	if err != nil || out == nil {
 		return err

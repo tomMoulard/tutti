@@ -72,7 +72,7 @@ func (d Driver) Start(ctx context.Context, values map[string]string) (*connector
 		Interval int    `json:"interval"`
 		tokenAnswer
 	}
-	if err := form(ctx, base+"devicecode", url.Values{"client_id": {l.Client}, "scope": {scopes}}, &code); err != nil {
+	if err := g.form(ctx, base+"devicecode", url.Values{"client_id": {l.Client}, "scope": {scopes}}, &code); err != nil {
 		return nil, err
 	}
 	if code.Error != "" {
@@ -88,7 +88,7 @@ func (d Driver) Start(ctx context.Context, values map[string]string) (*connector
 			case <-time.After(max(wait, poll)):
 			}
 			var a tokenAnswer
-			err := form(ctx, base+"token", url.Values{
+			err := g.form(ctx, base+"token", url.Values{
 				"client_id": {l.Client}, "device_code": {code.Device}, "grant_type": {"urn:ietf:params:oauth:grant-type:device_code"},
 			}, &a)
 			switch {

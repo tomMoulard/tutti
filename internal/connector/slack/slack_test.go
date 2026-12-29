@@ -43,6 +43,7 @@ type server struct {
 	wait    string   // The seconds of "too many requests".
 	queue   []object // The events before the app listens.
 	photo   string   // The address of the photo of each person.
+	silent  string   // A request that gets no answer, as on a dead connection.
 	many    int      // The number of other chats on the first page of the chats.
 	slow    time.Duration
 	// The requests for a person at the same time, and their highest number.
@@ -131,6 +132,14 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		s.asking.Add(-1)
 	}
 	s.mu.Lock()
+	if s.silent != "" && name == s.silent {
+		s.mu.Unlock()
+		select {
+		case <-r.Context().Done(): // The client gave up.
+		case <-time.After(30 * time.Second): // Longer than each test waits.
+		}
+		return
+	}
 	defer s.mu.Unlock()
 	if name == "upload" {
 		f, _, err := r.FormFile("file")
@@ -452,6 +461,28 @@ func TestPeopleOfAChannelTogether(t *testing.T) {
 	defer s.mu.Unlock()
 	if n := strings.Count(strings.Join(s.names, " "), "users.info"); n != 6 {
 		t.Errorf("%d requests for a person, want 6", n)
+	}
+}
+
+// A connection can die without an error. Each request has an end, so that Run
+// tells the hub, and the hub connects again.
+func TestNoAnswer(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"auth.test", "conversations.history"} {
+		s := start(t)
+		s.silent = name
+		d := s.driver()
+		d.wait = 100 * time.Millisecond
+		c, err := d.Open(json.RawMessage(`{"User": "xoxp-1", "App": "xapp-1"}`), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		err = c.Run(ctx, func(context.Context, connector.Event) error { return nil })
+		if err == nil || ctx.Err() != nil {
+			t.Errorf("%s without an answer: Run = %v, want an error before the end of the test", name, err)
+		}
+		stop()
 	}
 }
 

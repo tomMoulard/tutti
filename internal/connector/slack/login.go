@@ -3,12 +3,15 @@
 package slack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/slack-go/slack"
 	"github.com/slack-go/slack/socketmode"
@@ -65,7 +68,13 @@ settings:
 type Driver struct {
 	// API is the address of Slack. A test changes it.
 	API string
+	// wait is the longest time for the start of an answer. 0 is answerWait.
+	wait time.Duration
 }
+
+// A request without an answer for this time failed. A dead connection gives
+// no error for many minutes.
+const answerWait = time.Minute
 
 var _ connector.Driver = Driver{}
 
@@ -91,7 +100,12 @@ func (Driver) Form() connector.Form {
 }
 
 func (d Driver) client(l Login) *slack.Client {
-	options := []slack.Option{slack.OptionAppLevelToken(l.App)}
+	// The limit is for the start of the answer, so a large file still passes.
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 10 * time.Second,
+		IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: cmp.Or(d.wait, answerWait),
+	}
+	options := []slack.Option{slack.OptionAppLevelToken(l.App), slack.OptionHTTPClient(&http.Client{Transport: transport})}
 	if d.API != "" {
 		options = append(options, slack.OptionAPIURL(d.API))
 	}

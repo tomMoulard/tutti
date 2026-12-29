@@ -50,6 +50,7 @@ type server struct {
 	limit    int    // The number of requests before Graph stops to work. 0 is no limit.
 	wait     string // The seconds of "too many requests".
 	broken   string // A path that gives an empty answer.
+	silent   string // A path that gets no answer, as on a dead connection.
 }
 
 func start(t *testing.T) *server {
@@ -112,6 +113,16 @@ func (s *server) change(id string, change func(object)) {
 
 func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
+	if s.silent != "" && strings.Contains(r.URL.Path, s.silent) {
+		s.mu.Unlock()
+		// The server sees the end of the connection only after the request.
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-r.Context().Done(): // The client gave up.
+		case <-time.After(30 * time.Second): // Longer than each test waits.
+		}
+		return
+	}
 	defer s.mu.Unlock()
 	answer := func(status int, v any) {
 		w.WriteHeader(status)
@@ -402,6 +413,15 @@ func TestErrors(t *testing.T) {
 	s.deny = "invalid_grant"
 	if err := s.connect(t, nil).Run(ctx, nil); !errors.Is(err, connector.ErrLogin) || !strings.Contains(err.Error(), "AADSTS1: no.") {
 		t.Errorf("error = %v", err)
+	}
+	// Microsoft is busy. The login is still good, so the hub must try again.
+	for _, code := range []string{"temporarily_unavailable", "server_error"} {
+		s.mu.Lock()
+		s.deny = code
+		s.mu.Unlock()
+		if err := s.connect(t, nil).Run(ctx, nil); err == nil || errors.Is(err, connector.ErrLogin) || !strings.Contains(err.Error(), "AADSTS1: no.") {
+			t.Errorf("%s = %v, want an error that is not of the login", code, err)
+		}
 	}
 	s.Close()
 	if err := s.connect(t, nil).Run(ctx, nil); err == nil || errors.Is(err, connector.ErrLogin) {
@@ -727,5 +747,29 @@ func TestDeletionWhileTuttiWasOff(t *testing.T) {
 	}
 	if e, ok := got[0].(connector.MessageDeleted); !ok || e.ExternalID != id || e.ConversationID != group || e.At.IsZero() {
 		t.Errorf("event = %+v, want the deletion of %s", got[0], id)
+	}
+}
+
+// A connection can die without an error. Each request has an end, so that Run
+// tells the hub, and a send does not wait behind the renewal of the token.
+func TestNoAnswer(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/login/", "/me/chats", "/messages"} {
+		s := start(t)
+		s.say(group, "alice", "one", nil)
+		s.silent = path
+		c := s.connect(t, nil)
+		c.graph.wait = 100 * time.Millisecond
+		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		err := c.Run(ctx, func(context.Context, connector.Event) error { return nil })
+		if err == nil || ctx.Err() != nil || errors.Is(err, connector.ErrLogin) {
+			t.Errorf("%s without an answer: Run = %v, want an error before the end of the test", path, err)
+		}
+		// A file gets more time than a question.
+		began := time.Now()
+		if _, err := c.Download(ctx, s.URL+"/v1.0/chats/x/messages/y/hostedContents/z/$value"); path == "/messages" && (err == nil || time.Since(began) < 500*time.Millisecond) {
+			t.Errorf("a file without an answer = %v after %s", err, time.Since(began))
+		}
+		stop()
 	}
 }
