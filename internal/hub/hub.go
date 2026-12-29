@@ -22,6 +22,7 @@ import (
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/telegram"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -45,7 +46,9 @@ type Config struct {
 	Transcriber *transcribe.Program
 	// Voice changes the format of a voice message, or nil.
 	Voice *voice.Converter
-	Pool  *pgxpool.Pool
+	// Google is the registration for the sign-in with Google, or nil.
+	Google *email.Google
+	Pool   *pgxpool.Pool
 	// Connectors are simulated networks. With them, the hub connects no real
 	// account, so that example data never mixes with real people.
 	Connectors []connector.Connector
@@ -97,6 +100,10 @@ type Hub struct {
 	telegramMu sync.Mutex
 	telegram   *telegram.Pending
 
+	google       *email.Google
+	googleLogins googleLogins
+	googleMu     sync.Mutex // One browser at a time finishes a sign-in.
+
 	drivers map[string]connector.Driver
 	logins  logins
 }
@@ -107,7 +114,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4),
 	}
 	h.drivers = map[string]connector.Driver{}

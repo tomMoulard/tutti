@@ -383,6 +383,21 @@ message Account {
 message ListAccountsRequest {}
 message ListAccountsResponse {
   repeated Account accounts = 1;
+  // True when a user can sign in with Google for an email account.
+  bool google = 2;
+}
+
+// The first request has no code and starts a sign-in. Open the address of the
+// answer in a browser, then ask with wait. The answer comes when the user
+// finished, or after some seconds.
+message GoogleLogin {
+  // The sender name that other people see. Optional.
+  string name = 1;
+  // The account to suggest. Optional.
+  string address = 2;
+  bool wait = 3;
+  // The page shows a code when its browser has no session of the user.
+  string code = 4;
 }
 
 message EmailLogin {
@@ -412,6 +427,7 @@ message ConnectAccountRequest {
     EmailLogin email = 1;
     TelegramLogin telegram = 2;
     FormLogin form = 3;
+    GoogleLogin google = 4;
   }
 }
 // The login of a network that has a login_form.
@@ -453,6 +469,8 @@ enum LoginStep {
   LOGIN_STEP_OPEN = 4;
   // Confirm the text on the phone.
   LOGIN_STEP_CONFIRM = 5;
+  // Open the page and finish there.
+  LOGIN_STEP_BROWSER = 6;
 }
 message ConnectAccountResponse {
   LoginStep next = 1;

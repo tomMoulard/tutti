@@ -517,6 +517,58 @@ test("the user selects which of two accounts sends the message", async ({ page, 
   await expect.poll(hub.sent).toEqual(["email:me@work.example:from work", "email:from home"]);
 });
 
+test.describe("with a sign-in at Google", () => {
+  test.use({ simulated: false, google: true });
+
+  test("the user signs in with Google, and enters the code of the page", async ({
+    page,
+    context,
+    mail,
+  }, info) => {
+    const account = page.getByRole("region", { name: "Email account" });
+    await account.getByRole("button", { name: "Connect Email" }).click();
+    await page.screenshot({ path: info.outputPath("google.png") });
+    const signIn = async (link: string) => {
+      const [google] = await Promise.all([
+        page.waitForEvent("popup"),
+        button(page, "Sign in with Google").click(),
+      ]);
+      await google.getByRole("link", { name: link }).click();
+      return google;
+    };
+    const refused = await signIn("Refuse");
+    await expect(refused.getByRole("heading")).toHaveText("The account is not connected");
+    await expect(page.getByRole("alert")).toContainText("you did not permit the access");
+    await refused.close();
+
+    // A browser with the session of the user connects the account alone.
+    const known = await signIn("Allow");
+    await expect(known.getByRole("heading")).toHaveText("Connected");
+    await known.close();
+    await expect(account).toContainText(`Connected as ${mail?.address}`);
+    await account.getByRole("button", { name: "Disconnect Email" }).click();
+    await account.getByRole("button", { name: "Connect Email" }).click();
+
+    // Google opens the hub with the name of this computer. Without a session
+    // there, as for an app that opens a browser, the page shows a code.
+    await context.clearCookies({ domain: "localhost" });
+    const google = await signIn("Allow");
+    const code = google.getByRole("heading");
+    await expect(code).toHaveText(/^\d{3} \d{3}$/);
+    const field = page.getByLabel("The code on the page of Google");
+    await field.fill("12345");
+    await expect(button(page, "Connect account")).toBeDisabled();
+    await field.fill(String(await code.textContent()));
+    await button(page, "Connect account").click();
+    await expect(account).toContainText(`Connected as ${mail?.address}`);
+    await button(page, "Open your chats").click();
+    await page.getByRole("button", { name: /^Sam Rivera/ }).click();
+    await page.getByLabel("Message", { exact: true }).fill("Yes, at noon");
+    await button(page, "Send by Email").click();
+    await expect(messages(page)).toContainText("I got your mail.");
+  });
+});
+
 test.describe("with real accounts", () => {
   test.use({ simulated: false });
 

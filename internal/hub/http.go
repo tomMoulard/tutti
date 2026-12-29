@@ -28,6 +28,8 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 	} {
 		mux.HandleFunc(path, s.forUser)
 	}
+	mux.HandleFunc("GET "+GooglePath, googlePage)
+	mux.HandleFunc("POST "+GooglePath, s.googleBack)
 	if s.simulated {
 		mux.HandleFunc("GET /fake/page", fakePage)
 		mux.HandleFunc("GET /fake/page.png", fakePagePicture)

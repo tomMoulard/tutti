@@ -39,6 +39,7 @@ export function Accounts(props: {
             <AccountRow
               key={a.id || a.network}
               account={a}
+              google={data?.google}
               many={accounts.some((b) => b !== a && b.network === a.network)}
               last={accounts[i + 1]?.network !== a.network}
             />
@@ -66,7 +67,7 @@ function stateText(a: Account): string {
   }
 }
 
-function AccountRow(props: { account: Account; many: boolean; last: boolean }) {
+function AccountRow(props: { account: Account; google?: boolean; many: boolean; last: boolean }) {
   const a = props.account;
   const [form, setForm] = useState<"login" | "another">();
   const close = () => setForm(undefined);
@@ -126,7 +127,7 @@ function AccountRow(props: { account: Account; many: boolean; last: boolean }) {
         <NetworkForm network={a.network} label={a.label} form={a.loginForm} onClose={close} />
       )}
       {form && a.network === "email" && (
-        <EmailForm address={form === "login" ? a.address : ""} onClose={close} />
+        <EmailForm google={props.google} address={form === "login" ? a.address : ""} onClose={close} />
       )}
     </View>
   );
@@ -150,7 +151,92 @@ const appPasswords = [
   },
 ];
 
-function EmailForm(props: { address: string; onClose: () => void }) {
+/** The sign-in on the page of Google. It ends here, or with a code from that page. */
+function GoogleForm(props: {
+  name: string;
+  address: string;
+  onClose: () => void;
+  onStep: (on: boolean) => void;
+}) {
+  const { name, address, onClose, onStep } = props;
+  const [step, setStep] = useState<ConnectAccountResponse>();
+  const [code, setCode] = useState("");
+  const { run, error, busy } = useAction();
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  const ask = (value: { name?: string; address?: string; wait?: boolean; code?: string }) =>
+    api.connectAccount({ login: { case: "google", value } });
+  const start = () =>
+    void run(async () => {
+      let next = await ask({ name, address });
+      setStep(next);
+      onStep(true);
+      // Some browsers open no page after a wait. The user then has the button.
+      void Linking.openURL(next.url).catch(() => undefined);
+      while (open.current && next.next === LoginStep.BROWSER) {
+        next = await ask({ wait: true });
+        setStep(next);
+      }
+      if (next.next === LoginStep.UNSPECIFIED) onClose();
+    }).then((ok) => {
+      if (ok) return;
+      setStep(undefined);
+      onStep(false);
+    });
+  if (step?.next === LoginStep.CODE) {
+    return (
+      <View style={{ gap: 12 }}>
+        <Field
+          label="The code on the page of Google"
+          autoFocus
+          inputMode="numeric"
+          value={code}
+          onChangeText={setCode}
+        />
+        <Row>
+          <Button
+            kind="solid"
+            label={busy ? "Connecting" : "Connect account"}
+            disabled={busy || code.replaceAll(" ", "").length < 6}
+            onPress={() => void run(() => ask({ code })).then((ok) => ok && onClose())}
+          />
+          <Button kind="quiet" label="Cancel" onPress={onClose} />
+        </Row>
+        <ErrorText text={error} />
+      </View>
+    );
+  }
+  if (step) {
+    return (
+      <View style={{ gap: 12 }}>
+        <T>Finish on the page of Google. Tutti continues after it.</T>
+        <Row>
+          <Button label="Open the page" onPress={() => void Linking.openURL(step.url)} />
+          <Button kind="quiet" label="Cancel" onPress={onClose} />
+        </Row>
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 12 }}>
+      <Row>
+        <Button kind="solid" label="Sign in with Google" disabled={busy} onPress={start} />
+      </Row>
+      <T size={13} muted>
+        For Gmail, and for the address of a company at Google. For all other addresses, use an app password.
+      </T>
+      <ErrorText text={error} />
+    </View>
+  );
+}
+
+function EmailForm(props: { google?: boolean; address: string; onClose: () => void }) {
+  const [atGoogle, setAtGoogle] = useState(false);
   const [name, setName] = useState("");
   const [address, setAddress] = useState(props.address);
   const [password, setPassword] = useState("");
@@ -169,60 +255,67 @@ function EmailForm(props: { address: string; onClose: () => void }) {
   };
   return (
     <View style={{ gap: 12 }}>
-      <Field label="Your name, as other people see it" value={name} onChangeText={setName} />
-      <Field
-        label="Email address"
-        autoCapitalize="none"
-        autoComplete="email"
-        inputMode="email"
-        value={address}
-        onChangeText={setAddress}
-      />
-      <Field label="App password" secureTextEntry value={password} onChangeText={setPassword} />
-      <T size={13} muted>
-        Most providers need an app password: a second password that you create for one program.
-      </T>
-      {help && (
-        <Row>
-          <Button label={help.label} onPress={() => void Linking.openURL(help.url)} />
-        </Row>
+      {!atGoogle && <Field label="Your name, as other people see it" value={name} onChangeText={setName} />}
+      {props.google && (
+        <GoogleForm name={name} address={props.address} onClose={props.onClose} onStep={setAtGoogle} />
       )}
-      {servers && (
-        <Row>
+      {!atGoogle && (
+        <>
           <Field
-            label="IMAP server"
-            placeholder="imap.example.com:993"
+            label="Email address"
             autoCapitalize="none"
-            value={imapServer}
-            onChangeText={setImap}
+            autoComplete="email"
+            inputMode="email"
+            value={address}
+            onChangeText={setAddress}
           />
-          <Field
-            label="SMTP server"
-            placeholder="smtp.example.com:465"
-            autoCapitalize="none"
-            value={smtpServer}
-            onChangeText={setSmtp}
-          />
-        </Row>
+          <Field label="App password" secureTextEntry value={password} onChangeText={setPassword} />
+          <T size={13} muted>
+            Most providers need an app password: a second password that you create for one program.
+          </T>
+          {help && (
+            <Row>
+              <Button label={help.label} onPress={() => void Linking.openURL(help.url)} />
+            </Row>
+          )}
+          {servers && (
+            <Row>
+              <Field
+                label="IMAP server"
+                placeholder="imap.example.com:993"
+                autoCapitalize="none"
+                value={imapServer}
+                onChangeText={setImap}
+              />
+              <Field
+                label="SMTP server"
+                placeholder="smtp.example.com:465"
+                autoCapitalize="none"
+                value={smtpServer}
+                onChangeText={setSmtp}
+              />
+            </Row>
+          )}
+          <T size={13} muted>
+            Tutti reads the mail of the last 30 days from people. It ignores newsletters and automatic mail.
+          </T>
+          <Row>
+            <Button
+              kind="solid"
+              label={busy ? "Connecting" : "Connect account"}
+              disabled={busy || !address.trim() || !password}
+              onPress={() =>
+                void run(() => api.connectAccount({ login: { case: "email", value: email } })).then(
+                  (ok) => ok && props.onClose(),
+                )
+              }
+            />
+            <Button kind="quiet" label="Cancel" onPress={props.onClose} />
+            {!servers && <Button kind="quiet" label="Enter the servers" onPress={() => setServers(true)} />}
+          </Row>
+          <ErrorText text={error} />
+        </>
       )}
-      <T size={13} muted>
-        Tutti reads the mail of the last 30 days from people. It ignores newsletters and automatic mail.
-      </T>
-      <Row>
-        <Button
-          kind="solid"
-          label={busy ? "Connecting" : "Connect account"}
-          disabled={busy || !address.trim() || !password}
-          onPress={() =>
-            void run(() => api.connectAccount({ login: { case: "email", value: email } })).then(
-              (ok) => ok && props.onClose(),
-            )
-          }
-        />
-        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
-        {!servers && <Button kind="quiet" label="Enter the servers" onPress={() => setServers(true)} />}
-      </Row>
-      <ErrorText text={error} />
     </View>
   );
 }

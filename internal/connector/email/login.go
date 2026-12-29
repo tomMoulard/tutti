@@ -36,6 +36,9 @@ type Login struct {
 	// IMAP and SMTP are "host:port".
 	IMAP string `json:"imap"`
 	SMTP string `json:"smtp"`
+	// Refresh is the permission of Google. It takes the place of the password.
+	Refresh string `json:"refresh,omitempty"`
+	google  *access
 }
 
 type servers struct{ imap, smtp string }
@@ -234,6 +237,17 @@ func (l Login) dialIMAP(ctx context.Context, onChange func()) (*imapclient.Clien
 	} else {
 		c = imapclient.New(conn, options)
 	}
+	if l.google != nil {
+		token, _, err := l.google.get(ctx)
+		if err == nil {
+			err = c.Authenticate(xoauth2{l.Address, token})
+		}
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("%s: %w", l.IMAP, err)
+		}
+		return c, nil
+	}
 	if err := c.Login(l.Address, l.Password).Wait(); err != nil {
 		_ = c.Close()
 		var refused *imap.Error
@@ -266,6 +280,17 @@ func (l Login) dialSMTP(ctx context.Context) (*smtp.Client, error) {
 		c = smtp.NewClient(conn)
 	}
 	auth := sasl.NewPlainClient("", l.Address, l.Password)
+	if l.google != nil {
+		token, _, err := l.google.get(ctx)
+		if err == nil {
+			err = c.Auth(xoauth2{l.Address, token})
+		}
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("%s: %w", l.SMTP, err)
+		}
+		return c, nil
+	}
 	if !c.SupportsAuth("PLAIN") && c.SupportsAuth("LOGIN") {
 		auth = sasl.NewLoginClient(l.Address, l.Password)
 	}

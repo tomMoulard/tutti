@@ -270,7 +270,7 @@ func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
 	case "email":
 		var login email.Login
 		err := json.Unmarshal([]byte(text), &login)
-		return email.New(login), login.Address, err
+		return email.New(h.google.Use(login)), login.Address, err
 	case "telegram":
 		var login telegram.Login
 		err := json.Unmarshal([]byte(text), &login)
@@ -302,7 +302,7 @@ func (h *Hub) saveLogin(ctx context.Context, c connector.Connector, address stri
 
 // ListAccounts implements the API.
 func (h *Hub) ListAccounts(context.Context, *tuttiv1.ListAccountsRequest) (*tuttiv1.ListAccountsResponse, error) {
-	res := &tuttiv1.ListAccountsResponse{}
+	res := &tuttiv1.ListAccountsResponse{Google: h.google != nil && !h.simulated}
 	for _, n := range core.Networks {
 		none := &tuttiv1.Account{Network: n.ID, Label: n.Label, State: tuttiv1.AccountState_ACCOUNT_STATE_UNAVAILABLE}
 		if d := h.drivers[n.ID]; d != nil {
@@ -336,6 +336,8 @@ func (h *Hub) ConnectAccount(ctx context.Context, r *tuttiv1.ConnectAccountReque
 	switch {
 	case r.GetEmail() != nil:
 		err = h.connectEmail(ctx, r.GetEmail())
+	case r.GetGoogle() != nil:
+		res, err = h.connectGoogle(ctx, r.GetGoogle())
 	case r.GetTelegram() != nil:
 		res.Next, err = h.connectTelegram(ctx, r.GetTelegram())
 	case r.GetForm() != nil:

@@ -50,7 +50,9 @@ export async function startMailServer(address = "me@example.com") {
     stdio: ["ignore", "pipe", "inherit"],
   });
   const [line] = await once(server.stdout, "data");
-  const login: { address: string; password: string; imap: string; smtp: string } = JSON.parse(String(line));
+  const login: { address: string; password: string; imap: string; smtp: string; google: string } = JSON.parse(
+    String(line),
+  );
   return { ...login, stop: () => server.kill("SIGTERM") };
 }
 
@@ -68,6 +70,8 @@ export const test = base.extend<{
   freeTranslation: boolean;
   voiceText: boolean;
   split: boolean;
+  google: boolean;
+  mail: Awaited<ReturnType<typeof startMailServer>> | undefined;
 }>({
   simulated: [true, { option: true }],
   signedIn: [true, { option: true }],
@@ -79,9 +83,20 @@ export const test = base.extend<{
   voiceText: [false, { option: true }],
   // One address for the page and one for the API, as on the internet.
   split: [false, { option: true }],
+  // The hub has a registration at a simulated Google, with a mail server.
+  google: [false, { option: true }],
+  mail: async ({ google }, use) => {
+    const mail = google ? await startMailServer() : undefined;
+    await use(mail);
+    mail?.stop();
+  },
   // Automatic, so that a test with only a page also has a hub.
   hub: [
-    async ({ page, simulated, signedIn, bridges, web, freeTranslation, voiceText, split }, use, info) => {
+    async (
+      { page, simulated, signedIn, bridges, web, freeTranslation, voiceText, split, mail },
+      use,
+      info,
+    ) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
       const addr = `127.0.0.1:${await freePort()}`;
@@ -107,6 +122,16 @@ export const test = base.extend<{
         ...(voiceText && {
           PATH: `${resolve(root, "internal/hubtest/voice")}:${process.env.PATH}`,
           TUTTI_WHISPER_MODEL: resolve(root, "internal/hubtest/voice/whisper-cli"),
+        }),
+        ...(mail && {
+          TUTTI_GOOGLE_ID: "id",
+          TUTTI_GOOGLE_SECRET: "secret",
+          TUTTI_GOOGLE_SIMULATED: JSON.stringify({
+            AuthURL: `${mail.google}/auth`,
+            TokenURL: `${mail.google}/token`,
+            IMAP: mail.imap,
+            SMTP: mail.smtp,
+          }),
         }),
         ...(split && { TUTTI_APP_URL: place("app"), TUTTI_API_URL: place("api") }),
         TUTTI_TRANSLATE_URL: freeTranslation ? `http://${addr}/fake` : "",

@@ -31,6 +31,9 @@ services:
       TUTTI_API_URL: 'https://api.tutti.${SITE:-localhost}'
       TUTTI_APP_URL: 'https://app.tutti.${SITE:-localhost}'
       TUTTI_DATABASE_URL: 'postgres://tutti:${TUTTI_POSTGRES_PASSWORD:?run setup.sh first}@tutti-db:5432/tutti'
+      # The registration for "Sign in with Google". Without it, Tutti does not show the button.
+      TUTTI_GOOGLE_ID: '${TUTTI_GOOGLE_ID:-}'
+      TUTTI_GOOGLE_SECRET: '${TUTTI_GOOGLE_SECRET:-}'
       TUTTI_TRANSLATE_URL: 'http://tutti-translate:5000'
       TZ: '${TZ:-Europe/Paris}'
     healthcheck:

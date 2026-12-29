@@ -42,6 +42,8 @@ type Server struct {
 	refuse error
 	// Reply makes each receiver answer each mail.
 	Reply bool
+	// RefuseTokens makes the server refuse each login with a token.
+	RefuseTokens atomic.Bool
 }
 
 // Start starts a server on free ports of this computer.
@@ -57,7 +59,7 @@ func Start(address, password string) (*Server, error) {
 	quiet := log.New(io.Discard, "", 0)
 	s.imap = imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-			return users.NewSession(), nil, nil
+			return &imapSession{users.NewSession(), s}, nil, nil
 		},
 		Caps: imap.CapSet{imap.CapIMAP4rev1: {}, imap.CapIdle: {}}, InsecureAuth: true, Logger: quiet,
 	})
@@ -123,9 +125,12 @@ type session struct {
 	to     []string
 }
 
-func (*session) AuthMechanisms() []string { return []string{sasl.Plain} }
+func (*session) AuthMechanisms() []string { return []string{sasl.Plain, xoauth2} }
 
-func (x *session) Auth(string) (sasl.Server, error) {
+func (x *session) Auth(mechanism string) (sasl.Server, error) {
+	if mechanism == xoauth2 {
+		return &tokenLogin{s: x.s, done: func() error { x.logged = true; return nil }}, nil
+	}
 	return sasl.NewPlainServer(func(_, username, password string) error {
 		if username != x.s.address || password != x.s.password {
 			return smtp.ErrAuthFailed

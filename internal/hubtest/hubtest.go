@@ -19,6 +19,7 @@ import (
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/hub"
@@ -50,7 +51,9 @@ type Env struct {
 	// Transcriber writes voice messages as text after the next start.
 	Transcriber *transcribe.Program
 	// Voice changes the format of a voice message after the next start.
-	Voice   *voice.Converter
+	Voice *voice.Converter
+	// Google is the registration for the sign-in with Google, or nil.
+	Google  *email.Google
 	drivers []connector.Driver
 	log     *fake.Log
 	fakes   []*fake.Network
@@ -169,7 +172,7 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google})
 	if err != nil {
 		e.t.Fatal(err)
 	}

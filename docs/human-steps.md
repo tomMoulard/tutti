@@ -8,6 +8,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 2 | Permit the notifications of Tutti in the browser. |
 | 2 | To use a passkey, open Tutti at http://localhost with the port. A browser refuses a passkey for 127.0.0.1. |
 | 2 | Create an app password for each email account, then connect the account in the settings. |
+| 2 | Gmail without an app password: create the registration of the hub at Google one time. See "Sign in with Google" below. |
 | 2 | WhatsApp: scan the QR code with the phone, in "Linked devices". WhatsApp can block an account that uses an unofficial app. |
 | 2 | Signal: install Java 25 or newer (`brew install openjdk`), and start Tutti with `make run`, which downloads signal-cli. Then scan the QR code with the phone, in "Settings", "Linked devices". If you disconnect Signal in Tutti, also remove the device "Tutti" on the phone. |
 | 2 | SMS with Android: copy one request of your browser, as the form tells, then select the emoji in Google Messages on the phone. The copied text opens your complete Google account. An older version of Google Messages can also scan a QR code, in "Device pairing". |
@@ -31,3 +32,23 @@ To use the AI functions with a real model, create an API key at the provider. Th
 To use your calendar, copy its private address in the iCal format from the calendar service. Then add it in Settings, Assistant. Each person with this address can read your calendar, so do not share it.
 
 To install Tutti on a phone or on a Mac, open `https://tutti.cyprin.eu`. Android asks you to permit the browser to install apps. macOS blocks the Mac app at the first start, so open System Settings, Privacy & Security, and click "Open Anyway". You do this one time, because the two apps show the web app and get each new version from it.
+
+## Sign in with Google
+
+The person who operates the hub does these steps one time. Then each user connects a Gmail account with the button "Sign in with Google". Google has no such permission for SMS, so Google Messages keeps its own login.
+
+1. Open `https://console.developers.google.com/auth/clients` and create a project.
+2. Enter the name of the app and your address. Select "External" as the audience.
+3. On the page "Data Access", add the scope `https://mail.google.com/`.
+4. On the page "Audience", publish the app. In the state "Testing", Google ends each permission after seven days.
+5. On the page "Clients", create a client of the type "Web application". Its redirect address is `https://api.tutti.cyprin.eu/google` for the server, and `http://localhost:7801/google` for `make run`. One client can have the two addresses.
+6. Copy the client ID and the secret. On the server, add the two lines below to `.env`, then run `docker compose up -d tutti`. For `make run`, put them in `.tutti/google.env`.
+
+```sh
+TUTTI_GOOGLE_ID=...
+TUTTI_GOOGLE_SECRET=...
+```
+
+Google did not examine the app, so it shows a warning before the sign-in. Select "Advanced", then continue. Without this examination, 100 persons at most can sign in. The administrator of a company can refuse the app for the accounts of the company.
+
+With `make run`, sign in on the computer of the hub, because Google opens `localhost` after the sign-in.

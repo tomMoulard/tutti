@@ -38,6 +38,10 @@ scripts/deploy.sh tm workspace/make-my-server/tutti cyprin.eu
 
 The script sends the last commit, builds it on the server, makes a backup, and starts the new version. It also builds the Android app with the key of your computer, because Android refuses an update with a different key. It builds the Mac app too, so your computer must be a Mac. `SKIP_APPS=1` keeps the two old apps.
 
+## Sign in with Google
+
+`TUTTI_GOOGLE_ID` and `TUTTI_GOOGLE_SECRET` in `.env` are the registration of this server at Google. `docs/human-steps.md` in the repository explains how to get them. Without them, Tutti does not show the button, and Gmail needs an app password.
+
 ## Backup
 
 The service `tutti-backup` writes two files each day: `tutti-DATE.dump` is the database, and `tutti-DATE.files.tar.gz` has the key and the sessions of the bridges. Keep the two files together, and keep a copy on a different disk. Each person with both files can read your messages and use your accounts.

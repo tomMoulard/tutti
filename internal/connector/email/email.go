@@ -40,6 +40,7 @@ type Connector struct {
 	login    Login
 	wake     chan struct{}
 	interval time.Duration
+	renew    time.Duration // The shortest life of a connection with a token.
 
 	mu      sync.Mutex
 	threads map[string]thread
@@ -53,7 +54,7 @@ var _ connector.Connector = (*Connector)(nil)
 // New creates a connector for a login that Prepare completed.
 func New(l Login) *Connector {
 	return &Connector{
-		login: l, interval: interval, wake: make(chan struct{}, 1), threads: map[string]thread{}, byID: map[string]thread{}, ready: make(chan struct{}),
+		login: l, interval: interval, renew: time.Minute, wake: make(chan struct{}, 1), threads: map[string]thread{}, byID: map[string]thread{}, ready: make(chan struct{}),
 	}
 }
 
@@ -247,9 +248,22 @@ type folder struct {
 	next     imap.UID
 }
 
+// errRenew ends a connection before its token does.
+var errRenew = errors.New("the connection needs a new token")
+
 // Run implements connector.Connector. Each run reads the last month again,
 // because the hub ignores what it has already.
 func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
+	known := map[string]*folder{}
+	for {
+		if err := c.connection(ctx, sink, known); !errors.Is(err, errRenew) {
+			return err
+		}
+	}
+}
+
+// connection reads until a problem. The next one continues with the same folders.
+func (c *Connector) connection(ctx context.Context, sink connector.Sink, known map[string]*folder) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // Closes the connection.
 	watchdog := time.AfterFunc(deadAfter, cancel)
@@ -266,10 +280,27 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	if err != nil {
 		return err
 	}
-	folders := []*folder{{name: "INBOX"}}
+	open := func(name string) *folder {
+		if known[name] == nil {
+			known[name] = &folder{name: name, sent: name == sent}
+		}
+		return known[name]
+	}
+	folders := []*folder{open("INBOX")}
 	if sent != "" {
 		// The inbox comes last, so that it is open during the wait.
-		folders = []*folder{{name: sent, sent: true}, folders[0]}
+		folders = []*folder{open(sent), folders[0]}
+	}
+	var end <-chan time.Time
+	if c.login.google != nil {
+		// Google closes the connection when its token ends.
+		_, ends, err := c.login.google.get(ctx)
+		if err != nil {
+			return err
+		}
+		timer := time.NewTimer(max(time.Until(ends)-5*time.Minute, c.renew))
+		defer timer.Stop()
+		end = timer.C
 	}
 	for {
 		for _, f := range folders {
@@ -279,14 +310,14 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 		}
 		c.once.Do(func() { close(c.ready) })
 		watchdog.Reset(deadAfter)
-		if err := c.wait(ctx, client); err != nil {
+		if err := c.wait(ctx, client, end); err != nil {
 			return err
 		}
 	}
 }
 
 // wait returns when there is possibly new mail.
-func (c *Connector) wait(ctx context.Context, client *imapclient.Client) error {
+func (c *Connector) wait(ctx context.Context, client *imapclient.Client, end <-chan time.Time) error {
 	timer := time.NewTimer(c.interval)
 	defer timer.Stop()
 	var idle *imapclient.IdleCommand
@@ -305,6 +336,8 @@ func (c *Connector) wait(ctx context.Context, client *imapclient.Client) error {
 		return ctx.Err()
 	case <-client.Closed():
 		return errors.New("the mail server closed the connection")
+	case <-end:
+		return errRenew
 	case <-c.wake:
 	case <-timer.C:
 	}

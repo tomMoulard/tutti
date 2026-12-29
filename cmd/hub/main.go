@@ -3,9 +3,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,6 +20,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/applemessages"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
+	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
 	"github.com/tomMoulard/tutti/internal/connector/slack"
 	"github.com/tomMoulard/tutti/internal/connector/teams"
@@ -63,6 +67,22 @@ func realNetworks(owner, name, programs, data string) []connector.Driver {
 	return append(out, bridge.Known(programs, data)...)
 }
 
+// googleClient returns the registration of this hub at Google, or nil. Google
+// opens a page of the hub: on the internet, or on this computer only.
+func googleClient(addr string) (*email.Google, error) {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("the address to listen on: %w", err)
+	}
+	g := email.NewGoogle(os.Getenv("TUTTI_GOOGLE_ID"), os.Getenv("TUTTI_GOOGLE_SECRET"), env("TUTTI_API_URL", "http://localhost:"+port)+hub.GooglePath)
+	if text := os.Getenv("TUTTI_GOOGLE_SIMULATED"); g != nil && text != "" { // For the browser tests.
+		if err := json.Unmarshal([]byte(text), g); err != nil {
+			return nil, fmt.Errorf("the simulated Google: %w", err)
+		}
+	}
+	return g, nil
+}
+
 func run(ctx context.Context) error {
 	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
@@ -106,9 +126,13 @@ func run(ctx context.Context) error {
 		}
 		return n
 	}
+	google, err := googleClient(*addr)
+	if err != nil {
+		return err
+	}
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
-		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")),
+		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")),
 	})
 	if err != nil {
 		return err
