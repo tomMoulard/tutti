@@ -60,7 +60,7 @@ type fakePhone struct {
 	read    []string
 	fail    error
 	photo   string // The address of the photo of Alice.
-	asked   int // The requests for a group.
+	asked   int    // The requests for a group.
 }
 
 func (p *fakePhone) GetProfilePictureInfo(_ context.Context, jid types.JID, r *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
