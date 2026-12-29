@@ -86,7 +86,7 @@ func (h *Hub) unlocked(ctx context.Context) (bool, error) {
 	if token == "" {
 		return false, nil
 	}
-	s, err := h.q.GetSettings(ctx, h.ownerID)
+	s, err := h.settingsRow(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -96,7 +96,7 @@ func (h *Hub) unlocked(ctx context.Context) (bool, error) {
 
 // chatFlags returns the flags by person ID or team ID.
 func (h *Hub) chatFlags(ctx context.Context) (map[string]db.ChatFlag, error) {
-	rows, err := h.q.ListChatFlags(ctx, h.ownerID)
+	rows, err := h.flagRows(ctx)
 	out := make(map[string]db.ChatFlag, len(rows))
 	for _, r := range rows {
 		out[r.ChatID] = r
@@ -255,7 +255,7 @@ func readOptions(s db.Setting) (*tuttiv1.Settings, error) {
 }
 
 func (h *Hub) options(ctx context.Context) (*tuttiv1.Settings, error) {
-	s, err := h.q.GetSettings(ctx, h.ownerID)
+	s, err := h.settingsRow(ctx)
 	if err != nil {
 		return nil, err
 	}

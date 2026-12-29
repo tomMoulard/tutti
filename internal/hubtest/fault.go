@@ -24,6 +24,8 @@ type fault struct {
 	// that went to a different connection during it.
 	tx     *pgx.Conn
 	second string
+	// names has the name of each query, in the order of the calls.
+	names []string
 }
 
 // tracer looks at each query before pgx sends it.
@@ -48,6 +50,7 @@ func (tracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, q pgx.TraceQu
 		return ctx
 	}
 	f.seen++
+	f.names = append(f.names, queryName(q.SQL))
 	if f.seen != f.at {
 		if strings.HasPrefix(q.SQL, "begin") {
 			f.readOnly = strings.Contains(q.SQL, "read only")
@@ -60,6 +63,23 @@ func (tracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, q pgx.TraceQu
 	ctx, cancel := context.WithCancel(ctx)
 	cancel()
 	return ctx
+}
+
+// QueryNames returns a context that keeps the name of each query of its calls,
+// and a function that tells how many times a query ran.
+func QueryNames(ctx context.Context) (context.Context, func(name string) int) {
+	f := &fault{}
+	return context.WithValue(ctx, faultKey{}, f), func(name string) int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		n := 0
+		for _, x := range f.names {
+			if x == name {
+				n++
+			}
+		}
+		return n
+	}
 }
 
 // queryName returns the name of a generated query, or its text.

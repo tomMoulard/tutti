@@ -599,3 +599,67 @@ func TestOtherUsersDoNotWaitForADeletion(t *testing.T) {
 		t.Errorf("%d sections after the deletion", n)
 	}
 }
+
+// One request reads the options, the flags of the chats, and the teams one
+// time, also when a hidden chat needs them for a second purpose.
+func TestOneRequestReadsTheSameLinesOneTime(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	receive(t, e, alice("hello"))
+	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000009", FromName: "Zoe", Body: "secret"})
+	zoe := personOf(t, e, "Zoe")
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: zoe}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	changeSettings(t, e, func(s *v1.Settings) { s.AutoTranslate = true })
+
+	counted, ran := QueryNames(ctx)
+	list, err := e.Hub.ListChats(counted, &v1.ListChatsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range list.Chats {
+		if c.GetPersonId() == zoe {
+			t.Error("the list has the hidden chat")
+		}
+	}
+	for _, name := range []string{"ListChatFlags", "ListTeams", "ListTeamMembers"} {
+		if n := ran(name); n != 1 {
+			t.Errorf("the chat list ran %s %d times", name, n)
+		}
+	}
+	counted, ran = QueryNames(ctx)
+	chat, err := e.Hub.GetPersonChat(counted, &v1.GetPersonChatRequest{PersonId: personOf(t, e, "Alice")})
+	if err != nil || len(chat.Messages) != 1 {
+		t.Fatalf("the chat = %v, %v", chat, err)
+	}
+	for _, name := range []string{"GetSettings", "ListChatFlags"} {
+		if n := ran(name); n != 1 {
+			t.Errorf("the chat ran %s %d times", name, n)
+		}
+	}
+	// A change is not in the memory of an earlier request.
+	changeSettings(t, e, func(s *v1.Settings) { s.TimeZone = "Europe/Paris" })
+	if got := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings.TimeZone; got != "Europe/Paris" {
+		t.Errorf("the time zone after a change = %q", got)
+	}
+}
+
+// A new message in a quiet section reads the sections one time, and does not
+// count the unread messages of all the chats.
+func TestNotificationOfAQuietSectionReadsLittle(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	Must(e.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: "Work", Networks: []string{"telegram"}, Quiet: true}}))(t)
+	list := groupPeople(2)
+	counted, ran := QueryNames(ctx)
+	err := e.Hub.Ingest(counted, "telegram", connector.MessageReceived{
+		Conversation: connector.Conversation{ID: "direct:" + list[0].Address, Peer: &list[0]}, Sender: &list[0],
+		ExternalID: "quiet", Body: "hello", At: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ran("ListSections") != 1 || ran("ListUnreadCounts") != 0 || ran("ListFailedChats") != 0 {
+		t.Errorf("sections %d times, unread counts %d times, failed chats %d times", ran("ListSections"), ran("ListUnreadCounts"), ran("ListFailedChats"))
+	}
+}

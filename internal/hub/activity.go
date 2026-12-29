@@ -53,7 +53,7 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	if chatID == "" {
 		chatID = n.personID
 	}
-	options, err := h.chatOptions(ctx, chatID)
+	options, err := readChatOptions(flags[chatID])
 	if err != nil {
 		return err
 	}

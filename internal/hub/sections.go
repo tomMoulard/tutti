@@ -123,9 +123,10 @@ func (h *Hub) inQuietSection(ctx context.Context, n news, flags map[string]db.Ch
 	if err != nil || !slices.ContainsFunc(sections, func(s db.Section) bool { return s.Quiet }) {
 		return false, err
 	}
-	extras, err := h.chatExtras(ctx, flags)
-	if err != nil {
-		return false, err
+	// Only the section of the chat counts here, and not its unread messages.
+	extras := chatExtras{flags: flags}
+	for _, s := range sections {
+		extras.sections = append(extras.sections, core.Section{ID: s.ID, Networks: s.Networks, Quiet: s.Quiet})
 	}
 	c, ids := &tuttiv1.Chat{}, []string{n.personID}
 	if n.teamID == "" {

@@ -47,7 +47,17 @@ func (d teamDirectory) networks(chat []string) []string {
 }
 
 func (h *Hub) loadTeams(ctx context.Context) (teamDirectory, error) {
-	return snapshot(ctx, h, h.readTeams)
+	return snapshot(ctx, h, func(ctx context.Context) (teamDirectory, error) {
+		k := keptOf(ctx)
+		if k != nil && k.teams != nil {
+			return *k.teams, nil
+		}
+		d, err := h.readTeams(ctx)
+		if err == nil && k != nil {
+			k.teams = &d
+		}
+		return d, err
+	})
 }
 
 func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
