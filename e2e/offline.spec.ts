@@ -344,6 +344,42 @@ test("the draft of a thread stays on the disk for each team of a chat", async ({
   expect(await disk()).toContain("In the hall");
 });
 
+test("a chat that ends with an answer to only one person of an email is not loaded again", async ({
+  page,
+  hub,
+}) => {
+  const mail = { network: "email:me@northlight.example", fromAddress: "ines@northlight.example" };
+  await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
+  await hub.call("Receive", { ...mail, fromName: "Inès Carrel", subject: "Hello", body: "Only for you." });
+  await hub.call("Receive", {
+    ...mail,
+    fromName: "Inès Carrel",
+    subject: "Lease for rue Oberkampf",
+    body: "Here is the lease.",
+    copy: [{ address: "camille@agence.example", name: "Camille Roy" }],
+  });
+  await page.getByRole("button", { name: /^Inès Carrel, Camille Roy: Lease for rue Oberkampf/ }).click();
+  await button(page, "Reply to only Inès").click();
+  await page.getByLabel(field, { exact: true }).fill("Between us");
+  await button(page, "Send by email to Only Inès").click();
+  await expect(messages(page)).toContainText("Only Inès got this");
+  // The chat with Inès shows this answer after her last message, and the list does not count it.
+  const ines = await personOf(hub, "Inès Carrel");
+  await expect
+    .poll(() => savedText(page, `GetPersonChat/${ines}`), { timeout: 15_000 })
+    .toContain("Between us");
+  await ready(page, hub);
+
+  const loads: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/GetPersonChat")) loads.push(r.postData() ?? "");
+  });
+  await page.reload();
+  await expect(row(page, "Inès Carrel").first()).toBeVisible();
+  await page.waitForTimeout(4000); // The device looks at its copies after a moment.
+  expect(loads.filter((body) => body.includes(ines))).toEqual([]);
+});
+
 test("the draft of a chat that hides while the hidden chats are locked leaves the disk", async ({
   page,
   hub,

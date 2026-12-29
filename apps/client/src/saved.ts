@@ -156,10 +156,17 @@ function isNew(answer: Proto, input: { limit: number }): boolean {
   const a = answer as Proto & { messages: Message[]; hasMore: boolean };
   const request = input as GetPersonChatRequest | GetTeamChatRequest;
   const row = rows?.get("personId" in request ? request.personId : request.teamId);
-  if (!row || (a.hasMore && a.messages.length < request.limit)) return false;
-  const last = a.messages.at(-1)?.sentAt;
+  if (!row?.lastAt || (a.hasMore && a.messages.length < request.limit)) return false;
+  const at = timestampMs(row.lastAt);
+  const same = (m: Message) => m.sentAt !== undefined && timestampMs(m.sentAt) === at;
+  // The list does not count the answer to only one person of an email, nor a
+  // removed first message of a thread. A chat can end with them.
+  const person = "personId" in request;
+  const last = a.messages.findLast(
+    (m) => same(m) || !((person && m.teamId !== "") || (m.deleted && m.thread)),
+  );
   // A newer last message on the device is a message that the list has no more.
-  if (!last || !row.lastAt || timestampMs(last) !== timestampMs(row.lastAt)) return false;
+  if (!last || !same(last)) return false;
   // The user can have read a part of the chat after the copy. Only the rest of a long chat can
   // hold more new messages than the copy.
   const unread = a.messages.filter((m) => m.unread).length;
