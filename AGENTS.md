@@ -2,6 +2,8 @@
 
 Tutti puts all your messages and calls in one app. The person is the main object. The network (WhatsApp, SMS, Slack) is only a label on each message.
 
+The license of Tutti is the GNU Affero General Public License, version 3 (`LICENSE`).
+
 ## Commands
 
 | Command | Use |

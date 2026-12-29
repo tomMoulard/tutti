@@ -45,7 +45,7 @@ GitHub signs the Android app with its own key (`docs/human-steps.md`), and Andro
 On your computer, in the repository of Tutti, with all the changes committed:
 
 ```sh
-scripts/deploy.sh tm workspace/make-my-server/tutti cyprin.eu
+scripts/deploy.sh my-server tutti example.com
 ```
 
 The script sends the last commit, builds it on the server, makes a backup, and starts the new version. It also builds the Android app with the key of your computer, because Android refuses an update with a different key. It builds the Mac app too, so your computer must be a Mac. `SKIP_APPS=1` keeps the two old apps.

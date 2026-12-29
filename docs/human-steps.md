@@ -33,7 +33,7 @@ To use the AI functions with a real model, create an API key at the provider. Th
 
 To use your calendar, copy its private address in the iCal format from the calendar service. Then add it in Settings, Assistant. Each person with this address can read your calendar, so do not share it.
 
-To install Tutti on a phone or on a Mac, open `https://tutti.cyprin.eu`. Android asks you to permit the browser to install apps. macOS blocks the Mac app at the first start, so open System Settings, Privacy & Security, and click "Open Anyway". You do this one time, because the two apps show the web app and get each new version from it.
+To install Tutti on a phone or on a Mac, open `https://tutti.example.com`. Android asks you to permit the browser to install apps. macOS blocks the Mac app at the first start, so open System Settings, Privacy & Security, and click "Open Anyway". You do this one time, because the two apps show the web app and get each new version from it.
 
 ## Sign in with Google
 
@@ -43,7 +43,7 @@ The person who operates the hub does these steps one time. Then each user connec
 2. Enter the name of the app and your address. Select "External" as the audience.
 3. On the page "Data Access", add the scope `https://mail.google.com/`.
 4. On the page "Audience", publish the app. In the state "Testing", Google ends each permission after seven days.
-5. On the page "Clients", create a client of the type "Web application". Its redirect address is `https://api.tutti.cyprin.eu/google` for the server, and `http://localhost:7801/google` for `make run`. One client can have the two addresses.
+5. On the page "Clients", create a client of the type "Web application". Its redirect address is `https://api.tutti.example.com/google` for the server, and `http://localhost:7801/google` for `make run`. One client can have the two addresses.
 6. Copy the client ID and the secret. On the server, add the two lines below to `.env`, then run `docker compose up -d tutti`. For `make run`, put them in `.tutti/google.env`.
 
 ```sh
