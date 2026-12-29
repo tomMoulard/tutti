@@ -620,7 +620,7 @@ test("photos, files, and sounds that arrive", async ({ page, hub }) => {
   ]);
   await expect(button(page, "Open three.png")).toContainText("the phone is offline");
   await button(page, "Open three.png").click();
-  await expect(photo.getByRole("alert")).toContainText("the phone is offline");
+  await expect(photo.getByRole("alert").first()).toContainText("the phone is offline");
   await photo.getByRole("button", { name: "Close" }).click();
   await button(page, "Save bad.pdf").click();
   await page.getByRole("group", { name: "bad.wav" }).getByRole("button", { name: "Play" }).click();

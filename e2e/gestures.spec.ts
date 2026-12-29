@@ -238,6 +238,61 @@ test.describe("with a finger", () => {
     await expect(page.getByRole("dialog", { name: "Message" })).toBeVisible();
   });
 
+  test("a swipe on a picture shows the next one of the chat", async ({ page, context, hub }, info) => {
+    const data =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const picture = (name: string) => ({ name, mediaType: "image/png", data });
+    const receive = (body: string, ...files: Json[]) =>
+      hub.call("Receive", { network: "whatsapp", fromAddress: "+33677777777", fromName: "Vic", body, files });
+    await receive("first", picture("one.png"));
+    await receive("no picture");
+    await receive("two more", picture("two.png"), picture("three.png"));
+    await chat(page, "Vic").tap();
+    await button(page, "Open one.png").tap();
+    const cdp = await context.newCDPSession(page);
+    const shows = async (name: string) => {
+      const viewer = page.getByRole("dialog", { name });
+      const picture = viewer.getByRole("img", { name, exact: true });
+      await expect(picture).toBeVisible();
+      await expect.poll(async () => Math.round((await picture.boundingBox())?.x ?? -1)).toBe(8);
+    };
+    const swipe = (...steps: number[]) =>
+      touch(
+        cdp,
+        steps.map((x) => [{ x, y: 400 }]),
+      );
+    const left = [330, 300, 240, 180, 120];
+    const right = [60, 90, 150, 210, 270];
+    await shows("one.png");
+    await swipe(...right); // The first picture stays.
+    await shows("one.png");
+    await swipe(...left);
+    await shows("two.png");
+    await page.screenshot({ path: info.outputPath("picture.png") });
+    await swipe(...left);
+    await shows("three.png");
+    await swipe(...left); // The last picture too.
+    await shows("three.png");
+    await swipe(...right);
+    await shows("two.png");
+    await swipe(...right);
+    await shows("one.png");
+    await page.getByRole("dialog").getByRole("button", { name: "Open three.png" }).tap();
+    await shows("three.png");
+    await page.keyboard.press("ArrowLeft");
+    await shows("two.png");
+    await page.mouse.move(200, 400);
+    await page.mouse.wheel(-80, 0);
+    await shows("one.png");
+    // The buttons are for the message of the picture.
+    await swipe(...left);
+    await shows("two.png");
+    await page.getByRole("dialog").getByRole("button", { name: "Reply" }).tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("two more")).toHaveCount(2);
+    expect(await hub.sent()).toEqual([]);
+  });
+
   test("a swipe goes back to the page before", async ({ page, context, hub }, info) => {
     await hub.call("Receive", {
       network: "whatsapp",

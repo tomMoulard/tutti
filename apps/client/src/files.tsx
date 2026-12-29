@@ -1,9 +1,17 @@
 import { create } from "@bufbuild/protobuf";
-import { type ComponentRef, createElement, useEffect, useRef, useState } from "react";
-import { Image, Modal, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import {
+  type ComponentRef,
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Image, Platform, Pressable, View } from "react-native";
 import { api, errorText, files, isUnlocked, onLock } from "./api";
 import { type Attachment, AttachmentSchema } from "./gen/tutti/v1/tutti_pb";
-import { Close, Download, File as FileIcon, Forward, Mic, Pause, Play, Reply, Stop } from "./icons";
+import { Close, Download, File as FileIcon, Mic, Pause, Play, Stop } from "./icons";
 import { useKept, usePrefs } from "./prefs";
 import { savedFile, saveOpened } from "./saved";
 import { saveFile } from "./shell";
@@ -13,8 +21,8 @@ import { ErrorText, IconButton, type Press, T } from "./ui";
 
 export const maxFiles = 10;
 
-const isPhoto = (a: Attachment) => /^image\/(png|jpeg|gif|webp|avif)$/.test(a.mediaType);
-const isVideo = (a: Attachment) => /^video\/(mp4|webm)$/.test(a.mediaType);
+export const isPhoto = (a: Attachment) => /^image\/(png|jpeg|gif|webp|avif)$/.test(a.mediaType);
+export const isVideo = (a: Attachment) => /^video\/(mp4|webm)$/.test(a.mediaType);
 const isSound = (a: Attachment) => a.voice || a.mediaType.startsWith("audio/");
 
 export function sizeText(bytes: bigint | number): string {
@@ -58,7 +66,7 @@ function fileUrl(id: string): Promise<string> {
   return url;
 }
 
-function useFileUrl(id: string) {
+export function useFileUrl(id: string) {
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
     let current = true;
@@ -73,16 +81,25 @@ function useFileUrl(id: string) {
   return state;
 }
 
-async function save(a: Attachment) {
+export async function save(a: Attachment) {
   await saveFile(await fileUrl(a.id), a.name);
 }
 
 /** What the viewer can do with the message of the file. */
 export type ViewerActions = { from: string; onForward?: () => void; onReply?: () => void };
 
+/** The pictures and the videos of a chat. Each message tells here what the viewer can do with it. */
+export const AlbumContext = createContext<
+  { actions: Map<string, ViewerActions>; open: (fileId: string) => void } | undefined
+>(undefined);
+
 /** The files of a message. */
-export function Attachments(props: { list: Attachment[]; viewer: ViewerActions }) {
-  const [open, setOpen] = useState<string>();
+export function Attachments(props: { messageId: string; list: Attachment[]; viewer: ViewerActions }) {
+  const album = useContext(AlbumContext);
+  const { messageId, viewer } = props;
+  useEffect(() => {
+    album?.actions.set(messageId, viewer);
+  });
   const photos = props.list.filter(isPhoto);
   return (
     <>
@@ -91,7 +108,7 @@ export function Attachments(props: { list: Attachment[]; viewer: ViewerActions }
           style={{ flexDirection: "row", flexWrap: "wrap", gap: 3, borderRadius: 14, overflow: "hidden" }}
         >
           {photos.map((a) => (
-            <Photo key={a.id} file={a} small={photos.length > 1} onPress={() => setOpen(a.id)} />
+            <Photo key={a.id} file={a} small={photos.length > 1} onPress={() => album?.open(a.id)} />
           ))}
         </View>
       )}
@@ -99,17 +116,16 @@ export function Attachments(props: { list: Attachment[]; viewer: ViewerActions }
         isPhoto(a) ? null : isSound(a) ? (
           <Sound key={a.id} file={a} />
         ) : isVideo(a) && Platform.OS === "web" ? (
-          <Video key={a.id} file={a} />
+          <Video key={a.id} file={a} onPress={() => album?.open(a.id)} />
         ) : (
           <FileCard key={a.id} file={a} />
         ),
       )}
-      {open && <Viewer photos={photos} open={open} setOpen={setOpen} {...props.viewer} />}
     </>
   );
 }
 
-function Photo(props: { file: Attachment; small: boolean; onPress: () => void }) {
+export function Photo(props: { file: Attachment; small: boolean; onPress: () => void }) {
   const t = useTheme();
   const { url, error } = useFileUrl(props.file.id);
   const width = props.small ? 150 : 260;
@@ -136,27 +152,60 @@ function Photo(props: { file: Attachment; small: boolean; onPress: () => void })
   );
 }
 
-/** A video, with the controls of the browser. */
-function Video(props: { file: Attachment }) {
+/** A video in the chat. A press opens it on the complete screen, with its controls. */
+export function Video(props: { file: Attachment; small?: boolean; onPress: () => void }) {
   const t = useTheme();
   const { url, error } = useFileUrl(props.file.id);
   const { autoplay } = usePrefs();
+  const alone = autoplay && !props.small;
   return (
-    <View style={{ gap: 4 }}>
+    <Pressable
+      role="button"
+      aria-label={`Open ${props.file.name}`}
+      onPress={props.onPress}
+      style={{
+        width: props.small ? 150 : 260,
+        height: props.small ? 120 : 180,
+        borderRadius: props.small ? 0 : 14,
+        overflow: "hidden",
+        backgroundColor: t.tile,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
       {url &&
         createElement("video", {
-          src: url,
-          "aria-label": props.file.name,
-          controls: true,
+          src: `${url}#t=0.001`, // An iPhone shows no picture without a time.
+          "aria-hidden": true,
+          tabIndex: -1,
           playsInline: true,
           preload: "metadata",
-          autoPlay: autoplay,
-          muted: autoplay, // A browser refuses a sound that nobody asked for.
-          loop: autoplay,
-          style: { width: 300, maxWidth: "100%", maxHeight: 360, borderRadius: t.radius, background: t.tile },
+          autoPlay: alone,
+          muted: true, // A browser refuses a sound that nobody asked for.
+          loop: true,
+          style: { position: "absolute", width: "100%", height: "100%", objectFit: "cover" },
         })}
-      <ErrorText text={error} />
-    </View>
+      {error ? (
+        <View style={{ padding: 10 }}>
+          <ErrorText text={error} />
+        </View>
+      ) : (
+        !alone && (
+          <View
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: t.surface,
+            }}
+          >
+            <Play color={t.ink} />
+          </View>
+        )
+      )}
+    </Pressable>
   );
 }
 
@@ -369,99 +418,6 @@ function Sound(props: { file: Attachment }) {
       <ErrorText text={error || (words.error ?? "")} />
     </View>
   );
-}
-
-/** One photo on the complete screen. */
-function Viewer(
-  props: ViewerActions & { photos: Attachment[]; open: string; setOpen: (id?: string) => void },
-) {
-  const t = useTheme();
-  const phone = useWindowDimensions().width < 600;
-  const { photos } = props;
-  const at = Math.max(
-    0,
-    photos.findIndex((p) => p.id === props.open),
-  );
-  const a = photos[at];
-  const close = () => props.setOpen(undefined);
-  const then = (f?: () => void) =>
-    f &&
-    (() => {
-      close();
-      f();
-    });
-  const reply = then(props.onReply);
-  const forward = then(props.onForward);
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const onKey = (e: KeyboardEvent) => {
-      const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-      const next = photos[(at + by + photos.length) % photos.length];
-      if (by && next) props.setOpen(next.id);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  });
-  if (!a) return null;
-  return (
-    <Modal animationType="fade" onRequestClose={close}>
-      <View role="dialog" aria-label={a.name} style={{ flex: 1, backgroundColor: t.panel }}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-            minHeight: 68,
-            paddingLeft: 20,
-            paddingRight: 12,
-            borderBottomWidth: 1,
-            borderColor: t.line,
-            backgroundColor: t.surface,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T bold lines={1}>
-              {a.name}
-            </T>
-            <T size={13} muted lines={1}>
-              {props.from}
-            </T>
-          </View>
-          {reply && <IconButton label="Reply" icon={Reply} onPress={reply} />}
-          {forward && <IconButton label="Forward" icon={Forward} onPress={forward} />}
-          <IconButton label="Save the file" icon={Download} onPress={() => void save(a)} />
-          <IconButton label="Close" icon={Close} onPress={close} />
-        </View>
-        <View style={{ flex: 1, padding: phone ? 8 : 32 }}>
-          <Large file={a} />
-        </View>
-        {photos.length > 1 && (
-          <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, padding: 12 }}>
-            {photos.map((p) => (
-              <View
-                key={p.id}
-                style={{
-                  borderWidth: 2,
-                  borderColor: p.id === a.id ? t.ink : "transparent",
-                  borderRadius: 4,
-                }}
-              >
-                <Photo file={p} small onPress={() => props.setOpen(p.id)} />
-              </View>
-            ))}
-          </ScrollView>
-        )}
-      </View>
-    </Modal>
-  );
-}
-
-function Large(props: { file: Attachment }) {
-  const { url, error } = useFileUrl(props.file.id);
-  if (error) return <ErrorText text={error} />;
-  return url ? (
-    <Image source={{ uri: url }} resizeMode="contain" style={{ flex: 1 }} aria-label={props.file.name} />
-  ) : null;
 }
 
 /** A file in the composer. It has an id after the upload. */

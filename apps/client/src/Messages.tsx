@@ -9,6 +9,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
@@ -223,44 +224,46 @@ export function MessageList(
             <Button label="Show older messages" onPress={props.onMore} />
           </View>
         )}
-        <View role="log" aria-label="Messages">
-          {messages.map((m, i) => {
-            const before = messages[i - 1];
-            const next = messages[i + 1];
-            const bubble = (
-              <Bubble
-                message={m}
-                first={!sameGroup(before, m, groupMinutes)}
-                noMark={networkOnChange && before?.network === m.network && !before.notice}
-                // A message with its own state shows it, also inside a group.
-                last={
-                  !sameGroup(m, next, groupMinutes) ||
-                  !m.readAt !== !next?.readAt ||
-                  m.edited ||
-                  state(m) !== (next && state(next))
-                }
-                found={m.id === found?.id}
-                {...props}
-              />
-            );
-            return (
-              <View key={m.id} id={`message-${m.id}`}>
-                {day(before?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
-                {m.id === newLine && i > 0 && <Separator text="New" />}
-                {props.selection && !m.deleted && !m.notice ? (
-                  <Selectable message={m} selection={props.selection}>
-                    {bubble}
-                  </Selectable>
-                ) : (
-                  bubble
-                )}
-              </View>
-            );
-          })}
-          {held.map((m) => (
-            <Bubble key={m.id} message={m} first last {...props} />
-          ))}
-        </View>
+        <Album messages={[...messages, ...held]}>
+          <View role="log" aria-label="Messages">
+            {messages.map((m, i) => {
+              const before = messages[i - 1];
+              const next = messages[i + 1];
+              const bubble = (
+                <Bubble
+                  message={m}
+                  first={!sameGroup(before, m, groupMinutes)}
+                  noMark={networkOnChange && before?.network === m.network && !before.notice}
+                  // A message with its own state shows it, also inside a group.
+                  last={
+                    !sameGroup(m, next, groupMinutes) ||
+                    !m.readAt !== !next?.readAt ||
+                    m.edited ||
+                    state(m) !== (next && state(next))
+                  }
+                  found={m.id === found?.id}
+                  {...props}
+                />
+              );
+              return (
+                <View key={m.id} id={`message-${m.id}`}>
+                  {day(before?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
+                  {m.id === newLine && i > 0 && <Separator text="New" />}
+                  {props.selection && !m.deleted && !m.notice ? (
+                    <Selectable message={m} selection={props.selection}>
+                      {bubble}
+                    </Selectable>
+                  ) : (
+                    bubble
+                  )}
+                </View>
+              );
+            })}
+            {held.map((m) => (
+              <Bubble key={m.id} message={m} first last {...props} />
+            ))}
+          </View>
+        </Album>
         {messages.length + held.length === 0 && (
           <T muted style={{ textAlign: "center", padding: 16 }}>
             No messages here.
@@ -553,6 +556,7 @@ export function Bubble(
           <View style={{ maxWidth: "100%", gap: 4, alignItems: right ? "flex-end" : "flex-start" }}>
             {!m.deleted && m.attachments.length > 0 && (
               <Attachments
+                messageId={m.id}
                 list={m.attachments}
                 viewer={{
                   from: [mine ? "You" : m.senderName, `${day(m.sentAt)} ${time(m.sentAt)}`].join(", "),

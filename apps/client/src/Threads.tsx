@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import { Album } from "./Album";
 import { api, useAction, useLive } from "./api";
 import { useBack } from "./back";
 import { Composer, type Target } from "./Composer";
@@ -58,7 +59,7 @@ function ThreadMessages(props: {
       ? props.networks.some((n) => n.canReact)
       : Boolean(props.networks.find((n) => n.id === m.network)?.canReact);
   return (
-    <>
+    <Album messages={messages}>
       <View role="log" aria-label="Thread">
         {messages.map((m, i) => (
           <View key={m.id}>
@@ -95,7 +96,7 @@ function ThreadMessages(props: {
       {forward && (
         <ForwardSheet messages={forward} networks={props.networks} onClose={() => setForward(undefined)} />
       )}
-    </>
+    </Album>
   );
 }
 

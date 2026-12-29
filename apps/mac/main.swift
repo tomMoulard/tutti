@@ -40,6 +40,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     c.limitsNavigationsToAppBoundDomains = true  // WKAppBoundDomains in Info.plist
     c.mediaTypesRequiringUserActionForPlayback = []
     c.preferences.inactiveSchedulingPolicy = .none
+    c.preferences.isElementFullscreenEnabled = true  // For the button of a video.
     let script =
       "var tuttiPermission = \"\(permission)\";\n"
       + (try! String(contentsOf: Bundle.main.url(forResource: "page", withExtension: "js")!, encoding: .utf8))

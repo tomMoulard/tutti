@@ -56,6 +56,9 @@ public final class Main extends Activity {
   private String origin;
   private ValueCallback<Uri[]> wantsFiles;
   private PermissionRequest wantsMicrophone;
+  /** A video on the complete screen, and what tells the page about its end. */
+  private View video;
+  private WebChromeClient.CustomViewCallback videoEnds;
 
   @Override
   @SuppressWarnings("deprecation") // Android 15 and newer always draw behind the bars.
@@ -152,6 +155,7 @@ public final class Main extends Activity {
     /** Android can stop the process of the page to get memory. */
     @Override
     public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+      closeVideo();
       root.removeView(v);
       v.destroy();
       page = null;
@@ -161,6 +165,24 @@ public final class Main extends Activity {
   }
 
   private final class Questions extends WebChromeClient {
+    @Override
+    public void onShowCustomView(View v, CustomViewCallback ends) {
+      if (video != null) {
+        ends.onCustomViewHidden();
+        return;
+      }
+      video = v;
+      videoEnds = ends;
+      v.setBackgroundColor(Color.BLACK);
+      ((ViewGroup) getWindow().getDecorView()).addView(v, new FrameLayout.LayoutParams(-1, -1));
+      showBars(false);
+    }
+
+    @Override
+    public void onHideCustomView() {
+      closeVideo();
+    }
+
     @Override
     public void onPermissionRequest(PermissionRequest r) {
       boolean ours = (origin + "/").equals(r.getOrigin().toString());
@@ -238,7 +260,27 @@ public final class Main extends Activity {
         });
   }
 
+  private void closeVideo() {
+    if (video == null) return;
+    ((ViewGroup) getWindow().getDecorView()).removeView(video);
+    video = null;
+    showBars(true);
+    videoEnds.onCustomViewHidden();
+  }
+
+  private void showBars(boolean on) {
+    if (Build.VERSION.SDK_INT < 30) return;
+    WindowInsetsController bars = getWindow().getInsetsController();
+    bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+    if (on) bars.show(WindowInsets.Type.systemBars());
+    else bars.hide(WindowInsets.Type.systemBars());
+  }
+
   private void back() {
+    if (video != null) {
+      closeVideo();
+      return;
+    }
     if (page == null || page.getVisibility() != View.VISIBLE) {
       moveTaskToBack(true);
       return;

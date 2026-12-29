@@ -1,0 +1,287 @@
+import {
+  type ComponentRef,
+  createElement,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Animated,
+  Image,
+  Modal,
+  PanResponder,
+  ScrollView,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { AlbumContext, isPhoto, isVideo, Photo, save, useFileUrl, Video, type ViewerActions } from "./files";
+import type { Attachment, Message } from "./gen/tutti/v1/tutti_pb";
+import { Close, Download, Forward, Reply } from "./icons";
+import { usePrefs } from "./prefs";
+import { useTheme } from "./theme";
+import { ErrorText, IconButton, T } from "./ui";
+
+type Picture = { file: Attachment; messageId: string };
+
+/** Shows the pictures and the videos of these messages on the complete screen, one after the other. */
+export function Album(props: { messages: Message[]; children: ReactNode }) {
+  const [open, setOpen] = useState<string>();
+  const actions = useRef(new Map<string, ViewerActions>()).current;
+  const album = useMemo(() => ({ actions, open: setOpen }), [actions]);
+  const pictures = open
+    ? props.messages.flatMap((m) =>
+        m.deleted
+          ? []
+          : m.attachments.filter((a) => isPhoto(a) || isVideo(a)).map((file) => ({ file, messageId: m.id })),
+      )
+    : [];
+  const at = pictures.findIndex((p) => p.file.id === open);
+  const viewer = actions.get(pictures[at]?.messageId ?? "");
+  return (
+    <AlbumContext.Provider value={album}>
+      {props.children}
+      {viewer && <Viewer pictures={pictures} at={at} setOpen={setOpen} {...viewer} />}
+    </AlbumContext.Provider>
+  );
+}
+
+function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpen: (id?: string) => void }) {
+  const t = useTheme();
+  const { pictures, at } = props;
+  const thumb = useRef<ComponentRef<typeof View>>(null);
+  const a = pictures[at]?.file;
+  const close = () => props.setOpen(undefined);
+  const then = (f?: () => void) =>
+    f &&
+    (() => {
+      close();
+      f();
+    });
+  const reply = then(props.onReply);
+  const forward = then(props.onForward);
+  const go = (by: number) => {
+    const next = pictures[at + by];
+    if (next) props.setOpen(next.file.id);
+  };
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLVideoElement) return; // The arrows move the time there.
+      if (e.key === "ArrowRight") go(1);
+      if (e.key === "ArrowLeft") go(-1);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+  useEffect(() => {
+    const el = thumb.current as unknown as HTMLElement | null;
+    el?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  }, [a?.id]);
+  if (!a) return null;
+  return (
+    <Modal animationType="fade" onRequestClose={close}>
+      <View role="dialog" aria-label={a.name} style={{ flex: 1, backgroundColor: t.panel }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            minHeight: 68,
+            paddingLeft: 20,
+            paddingRight: 12,
+            borderBottomWidth: 1,
+            borderColor: t.line,
+            backgroundColor: t.surface,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T bold lines={1}>
+              {a.name}
+            </T>
+            <T size={13} muted lines={1}>
+              {props.from}
+            </T>
+          </View>
+          {reply && <IconButton label="Reply" icon={Reply} onPress={reply} />}
+          {forward && <IconButton label="Forward" icon={Forward} onPress={forward} />}
+          <IconButton label="Save the file" icon={Download} onPress={() => void save(a)} />
+          <IconButton label="Close" icon={Close} onPress={close} />
+        </View>
+        <Pages pictures={pictures} at={at} go={go} />
+        {pictures.length > 1 && (
+          <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, padding: 12 }}>
+            {pictures.map(({ file }) => (
+              <View
+                key={file.id}
+                ref={file.id === a.id ? thumb : undefined}
+                style={{
+                  borderWidth: 2,
+                  borderColor: file.id === a.id ? t.ink : "transparent",
+                  borderRadius: 4,
+                }}
+              >
+                {createElement(isVideo(file) ? Video : Photo, {
+                  file,
+                  small: true,
+                  onPress: () => props.setOpen(file.id),
+                })}
+              </View>
+            ))}
+          </ScrollView>
+        )}
+      </View>
+    </Modal>
+  );
+}
+
+// The browser keeps the zoom with two fingers. The moves to the side are for the pages.
+const pages = { touchAction: "pan-y pinch-zoom", userSelect: "none", overflow: "hidden" } as ViewStyle;
+
+/** The picture follows the finger, with its neighbors at the two sides. */
+function Pages(props: { pictures: Picture[]; at: number; go: (by: number) => void }) {
+  const { pictures, at } = props;
+  const phone = useWindowDimensions().width < 600;
+  const { swipeDistance } = usePrefs();
+  const [width, setWidth] = useState(0);
+  const x = useRef(new Animated.Value(0)).current;
+  const element = useRef<ComponentRef<typeof View>>(null);
+  const shown = useRef({ at, width: 0 });
+  const slide = () =>
+    Animated.timing(x, { toValue: -at * width, duration: 180, useNativeDriver: false }).start();
+  useLayoutEffect(() => {
+    const before = shown.current;
+    shown.current = { at, width };
+    // Only a neighbor is on the screen during the move.
+    if (before.width === width && Math.abs(before.at - at) === 1) slide();
+    else {
+      x.stopAnimation();
+      x.setValue(-at * width);
+    }
+  }, [at, width]);
+  const move = (dx: number) => {
+    const free = pictures[at + (dx < 0 ? 1 : -1)];
+    x.setValue(-at * width + (free ? dx : dx / 4)); // The first and the last picture hold back.
+  };
+  const end = (dx: number, speed: number) => {
+    const by = dx < 0 ? 1 : -1;
+    const enough = Math.max(24, Math.min(width, 360) * swipeDistance);
+    const quick = Math.abs(speed) > 0.4 && speed < 0 === dx < 0;
+    if (pictures[at + by] && (Math.abs(dx) > enough || quick)) props.go(by);
+    else slide();
+  };
+  const latest = useRef({ move, end, slide, go: props.go });
+  latest.current = { move, end, slide, go: props.go };
+  const before = useRef(0);
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (e, g) => {
+        const target = e.target as unknown;
+        if (typeof HTMLVideoElement !== "undefined" && target instanceof HTMLVideoElement) {
+          // The controls of a video are at the bottom, and one of them moves the time.
+          if (g.y0 > target.getBoundingClientRect().bottom - 80) return false;
+        }
+        // Two fingers zoom, and one finger moves a large picture.
+        if (g.numberActiveTouches > 1 || (globalThis.visualViewport?.scale ?? 1) > 1.01) return false;
+        if (Math.abs(g.dx) < 10 || Math.abs(g.dx) < 1.5 * Math.abs(g.dy)) return false;
+        before.current = g.dx; // The library counts from here.
+        return true;
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => latest.current.move(before.current + g.dx),
+      onPanResponderEnd: (_, g) => latest.current.end(before.current + g.dx, g.vx),
+      onPanResponderTerminate: () => latest.current.slide(),
+    }),
+  ).current;
+  useEffect(() => {
+    const el = element.current as unknown as HTMLElement | null;
+    if (typeof el?.addEventListener !== "function") return;
+    let sum = 0;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout>;
+    // Two fingers on a trackpad. One move goes to one picture.
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) < 1.5 * Math.abs(e.deltaY)) return;
+      e.preventDefault(); // The browser goes back to the last page with this move.
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        sum = 0;
+        done = false;
+      }, 160);
+      sum += e.deltaX;
+      if (done || Math.abs(sum) < 60) return;
+      done = true;
+      latest.current.go(Math.sign(sum));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, []);
+  return (
+    <View
+      ref={element}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={[{ flex: 1 }, pages]}
+      {...pan.panHandlers}
+    >
+      <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }}>
+        {width > 0 &&
+          pictures.map(
+            ({ file }, i) =>
+              Math.abs(i - at) <= 1 && (
+                <View
+                  key={file.id}
+                  aria-hidden={i !== at}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    bottom: 0,
+                    left: i * width,
+                    width,
+                    padding: phone ? 8 : 32,
+                  }}
+                >
+                  {isVideo(file) ? <Player file={file} on={i === at} /> : <Large file={file} />}
+                </View>
+              ),
+          )}
+      </Animated.View>
+    </View>
+  );
+}
+
+/** A video with the controls of the browser. It stops when a different page shows. */
+function Player(props: { file: Attachment; on: boolean }) {
+  const { url, error } = useFileUrl(props.file.id);
+  const video = useRef<HTMLVideoElement>(null);
+  const { on } = props;
+  useEffect(() => {
+    // A browser can refuse to start it. The user then presses the play button.
+    if (on) video.current?.play().catch(() => undefined);
+    else video.current?.pause();
+  }, [on, url]);
+  if (error) return <ErrorText text={error} />;
+  return url
+    ? createElement("video", {
+        ref: video,
+        src: url,
+        "aria-label": props.file.name,
+        controls: true,
+        playsInline: true,
+        style: { width: "100%", height: "100%", objectFit: "contain" },
+      })
+    : null;
+}
+
+function Large(props: { file: Attachment }) {
+  const { url, error } = useFileUrl(props.file.id);
+  if (error) return <ErrorText text={error} />;
+  return url ? (
+    <Image source={{ uri: url }} resizeMode="contain" style={{ flex: 1 }} aria-label={props.file.name} />
+  ) : null;
+}

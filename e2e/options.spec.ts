@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import {
   button,
@@ -165,16 +166,42 @@ test("a message shows its bold words, its lists, and its code", async ({ page, h
   await expect(article).toContainText("The *van* is __booked__");
 });
 
-test("a video plays in the chat", async ({ page, hub }) => {
+test("a video plays in the chat, and opens on the complete screen", async ({ page, hub }, info) => {
   await change(hub, { autoplay: true });
+  const data = readFileSync(new URL("files/clip.webm", import.meta.url)).toString("base64");
   await hub.call("Receive", {
     network: "whatsapp",
     fromAddress: "+33688888888",
     fromName: "Vic",
-    files: [{ name: "clip.webm", mediaType: "video/webm", data: "GkXfow==" }],
+    files: [
+      { name: "clip.webm", mediaType: "video/webm", data },
+      { name: "bad.webm", mediaType: "video/webm", data: "GkXfow==" },
+    ],
   });
   await page.getByRole("button", { name: row("Vic") }).click();
-  const video = page.getByLabel("clip.webm");
+  const small = page.getByRole("button", { name: "Open clip.webm" });
+  await expect(small.locator("video")).toHaveJSProperty("autoplay", true);
+  await change(hub, { autoplay: false });
+  await expect(small.locator("video")).toHaveJSProperty("autoplay", false);
+  await page.screenshot({ path: info.outputPath("video.png") });
+  await small.click();
+  const viewer = page.getByRole("dialog", { name: "clip.webm" });
+  const video = viewer.getByLabel("clip.webm", { exact: true }).and(page.locator("video"));
   await expect(video).toHaveJSProperty("controls", true);
-  await expect(video).toHaveJSProperty("autoplay", true);
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
+  await page.screenshot({ path: info.outputPath("viewer.png") });
+  const box = await video.boundingBox();
+  if (!box) throw new Error("no video");
+  const drag = async (y: number) => {
+    await page.mouse.move(700, y);
+    await page.mouse.down();
+    await page.mouse.move(400, y, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag(box.y + box.height - 30); // The controls keep their own moves.
+  await expect(viewer).toBeVisible();
+  await drag(box.y + 100);
+  await expect(page.getByRole("dialog", { name: "bad.webm" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
