@@ -433,6 +433,50 @@ func TestSendProblems(t *testing.T) { //nolint:paralleltest // It changes sendWa
 
 func second[T any](_ T, err error) error { return err }
 
+// The hub can give a message to the bridge before the phone answered.
+func TestSendWaitsForTheConnection(t *testing.T) {
+	t.Parallel()
+	p := newPhone()
+	s := newConnector(p)
+	sent := func() int {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.n
+	}
+	done := make(chan error, 1)
+	go func() { done <- second(s.Send(t.Context(), connector.Outgoing{ConversationID: "g", Body: "early"})) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the send did not wait: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if sent() != 0 {
+		t.Fatal("a message left without a connection")
+	}
+	go func() { _ = s.Run(t.Context(), func(context.Context, connector.Event) error { return nil }) }()
+	select {
+	case err := <-done:
+		if err != nil || sent() != 1 {
+			t.Errorf("send = %v, %d messages left", err, sent())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the send did not continue after the connection")
+	}
+
+	// Without a connection, the message fails and nothing leaves.
+	p = newPhone()
+	s = newConnector(p)
+	s.connectWait = 20 * time.Millisecond
+	if _, err := s.Send(t.Context(), connector.Outgoing{ConversationID: "g", Body: "never"}); err == nil || !strings.Contains(err.Error(), "not connected") || sent() != 0 {
+		t.Errorf("send without a connection = %v, %d messages left", err, sent())
+	}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if _, err := s.Send(stopped, connector.Outgoing{ConversationID: "g", Body: "never"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("send after the end = %v", err)
+	}
+}
+
 // The hub refuses an event of a chat while a send runs there, and the bridge
 // repeats the event. The end of the send must not wait behind this event.
 func TestSendWhileTheHubRefusesAnEvent(t *testing.T) {

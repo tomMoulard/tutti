@@ -73,6 +73,11 @@ type sms struct {
 	messages map[string]*known
 	waiting  map[string]chan result // By the temporary ID.
 	unread   map[string]bool
+
+	// connected is closed when the first connection is ready.
+	connected   chan struct{}
+	online      sync.Once
+	connectWait time.Duration
 }
 
 var _ connector.Connector = (*sms)(nil)
@@ -81,6 +86,20 @@ func newConnector(p phone) *sms {
 	return &sms{
 		phone: p, save: func() error { return nil }, chats: map[string]*gmproto.Conversation{},
 		saveEvery: saveEvery, messages: map[string]*known{}, waiting: map[string]chan result{}, unread: map[string]bool{},
+		connected: make(chan struct{}), connectWait: 10 * time.Second,
+	}
+}
+
+// ready waits a short time for the first connection. The hub can give a
+// message to the bridge before the phone answered.
+func (s *sms) ready(ctx context.Context) error {
+	select {
+	case <-s.connected:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(s.connectWait):
+		return errors.New("the phone is not connected: the message did not leave")
 	}
 }
 
@@ -183,6 +202,9 @@ func (s *sms) CreateGroup(ctx context.Context, title string, addresses []string)
 // Send waits until the phone sent the message. The answer to the request tells
 // only that the phone accepted it.
 func (s *sms) Send(ctx context.Context, m connector.Outgoing) (string, error) {
+	if err := s.ready(ctx); err != nil {
+		return "", err
+	}
 	c, err := s.chat(ctx, m.ConversationID)
 	if err != nil {
 		return "", err
@@ -322,7 +344,7 @@ func (s *sms) Run(ctx context.Context, sink connector.Sink) error {
 		// The loop below can wait for the hub, and the hub can wait for this
 		// send. So the end of a send does not wait in the queue.
 		if m, ok := e.(*libgm.WrappedMessage); ok {
-			s.finish(m.Message)
+			_, _ = s.finish(m.Message) // The loop reads the result when it shows the message.
 		}
 		select {
 		case queue <- e:
@@ -337,6 +359,7 @@ func (s *sms) Run(ctx context.Context, sink connector.Sink) error {
 		return err
 	}
 	defer s.phone.Disconnect()
+	s.online.Do(func() { close(s.connected) })
 	if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
 		return err
 	}
