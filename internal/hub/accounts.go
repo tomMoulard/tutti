@@ -222,9 +222,19 @@ func (h *Hub) attach(ctx context.Context, c connector.Connector, address string,
 			return err
 		}
 	}
+	old := h.links.get(account.ID)
 	h.links.set(account.ID, &link{
 		connector: c, network: network, accountID: account.ID, address: address, state: tuttiv1.AccountState_ACCOUNT_STATE_CONNECTING,
 	})
+	if old == nil || sealed == nil {
+		return nil
+	}
+	// The new login works, so a file of the old one that stays is not an error.
+	if f, ok := old.connector.(connector.Forgetter); ok {
+		if err := f.Forget(ctx); err != nil {
+			slog.Warn("the files of the old login are still here", "network", network, "error", err)
+		}
+	}
 	return nil
 }
 

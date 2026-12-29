@@ -38,7 +38,7 @@ Tutti uses signal-cli 0.14.11. Signal refuses old clients after some months, so 
 
 - `bridges/signal` contains no code of signal-cli. It starts signal-cli and exchanges lines of JSON-RPC with it. The tests use a simulated signal-cli, so CI needs no Java.
 - The download works on a Mac, and on Linux with an x86-64 processor. For Linux with an ARM processor, it has no library.
-- The keys are in `bridges/signal` next to the key file, in one folder for each account, without encryption. Only your user account can read them. A disconnect removes the folder, also the received files. Signal lets only the phone remove a device, so also remove it there.
+- The keys are in `bridges/signal` next to the key file, in one folder for each login, without encryption. Only your user account can read them. A disconnect or a new login removes the folder, also the received files. Two users of Tutti can link the same account, because each login is its own device. Signal lets only the phone remove a device, so also remove it there.
 - The conversation has the account ID (ACI) of the person as its name, because a person can change or hide the number. The address of the person is the number when Signal gives it, and the account ID in the other case. The number also goes in the phone field, for the merge suggestions.
 - Signal names a message with its author and its time. The bridge selects the time before it sends, so it knows the message also when the answer comes late.
 - signal-cli gives each event one time. The bridge writes the event in its database first, and removes it after the hub accepted it.

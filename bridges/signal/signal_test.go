@@ -565,7 +565,11 @@ func TestLogin(t *testing.T) {
 			if step.Address != want || len(codes) == 0 && scenario == "second" {
 				t.Errorf("step = %+v after %q", step, codes)
 			}
-			info, err := os.Stat(filepath.Join(d.data, me))
+			var l login
+			if err := json.Unmarshal(step.Login, &l); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(filepath.Join(d.data, l.Folder))
 			if err != nil || info.Mode().Perm() != 0o700 {
 				t.Errorf("folder = %v, %v", info, err)
 			}
@@ -592,6 +596,15 @@ func TestDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.(*signal).store.db.Close() })
+	// Another user can have the same account, so the first login still works.
+	first, err := d.Open(old.Login, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = first.(*signal).store.db.Close()
+	if err := d.Forget(old.Login); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.Open(old.Login, nil); !errors.Is(err, connector.ErrLogin) {
 		t.Errorf("the keys of the old device = %v", err)
 	}
@@ -641,10 +654,10 @@ func TestDriver(t *testing.T) {
 	if err := d.Forget(step.Login); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(d.data, me)); !os.IsNotExist(err) {
-		t.Errorf("the keys are still here: %v", err)
+	if left, err := filepath.Glob(filepath.Join(d.data, me+"*")); err != nil || len(left) != 0 {
+		t.Errorf("the keys are still here: %v, %v", left, err)
 	}
-	for _, wrong := range []string{"[", `{"Account":""}`, `{"Account":".."}`} {
+	for _, wrong := range []string{"[", `{"Account":""}`, `{"Account":".."}`, `{"Account":"` + me + `"}`, `{"Account":"` + me + `","Folder":"` + me + `-/../.."}`} {
 		if d.Forget(json.RawMessage(wrong)) == nil {
 			t.Errorf("forget %s works", wrong)
 		}

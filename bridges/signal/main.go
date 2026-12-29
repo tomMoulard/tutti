@@ -41,11 +41,12 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	return bridge.Serve(ctx, d, in, out)
 }
 
-// login names the account, and the folder with the keys of the device.
+// login names the account, and the folder of this device.
 type login struct{ Account, Folder string }
 
-// driver keeps one folder for each account. It holds the database of the
-// bridge, and one folder with the keys of the device.
+// driver keeps one folder for each login. It holds the database of the bridge,
+// and one folder with the keys of the device. Two users of Tutti can link the
+// same account, so each login has its own.
 type driver struct {
 	program, data string
 	running       sync.WaitGroup
@@ -66,11 +67,11 @@ func (d *driver) Start(context.Context, map[string]string) (*connector.Pending, 
 		if err != nil {
 			return connector.Step{}, err
 		}
-		l := login{account, "keys-" + strings.TrimPrefix(filepath.Base(folder), "link-")}
-		if err := os.MkdirAll(filepath.Join(d.data, account), 0o700); err != nil {
+		l := login{account, account + "-" + strings.TrimPrefix(filepath.Base(folder), "link-")}
+		if err := os.Mkdir(filepath.Join(d.data, l.Folder), 0o700); err != nil {
 			return connector.Step{}, err
 		}
-		if err := os.Rename(folder, filepath.Join(d.data, account, l.Folder)); err != nil {
+		if err := os.Rename(folder, filepath.Join(d.data, l.Folder, "keys")); err != nil {
 			return connector.Step{}, err
 		}
 		text, err := json.Marshal(l)
@@ -114,22 +115,10 @@ func (d *driver) Open(data json.RawMessage, _ func(json.RawMessage) error) (conn
 	if err := json.Unmarshal(data, &l); err != nil {
 		return nil, err
 	}
-	home := filepath.Join(d.data, l.Account)
-	keys := filepath.Join(home, l.Folder)
+	home := filepath.Join(d.data, l.Folder)
+	keys := filepath.Join(home, "keys")
 	if _, err := os.Stat(keys); err != nil {
 		return nil, fmt.Errorf("%w: the keys of this device are not on this computer, so link it again", connector.ErrLogin)
-	}
-	// Each login makes a new device. The old one stopped before this call.
-	old, err := filepath.Glob(filepath.Join(home, "keys-*"))
-	if err != nil {
-		return nil, err
-	}
-	for _, folder := range old {
-		if folder != keys {
-			if err := os.RemoveAll(folder); err != nil {
-				return nil, err
-			}
-		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -147,14 +136,18 @@ func (d *driver) Open(data json.RawMessage, _ func(json.RawMessage) error) (conn
 	}), nil
 }
 
-// Forget removes the keys and the messages of an account from this computer.
+// Forget removes the keys and the messages of a login from this computer.
 func (d *driver) Forget(data json.RawMessage) error {
 	var l login
 	if err := json.Unmarshal(data, &l); err != nil {
 		return err
 	}
 	if _, err := uuid.Parse(l.Account); err != nil {
-		return err // An empty name is the folder of all the accounts.
+		return err
 	}
-	return os.RemoveAll(filepath.Join(d.data, l.Account))
+	// A different name can be the folder of all the logins.
+	if !strings.HasPrefix(l.Folder, l.Account+"-") || filepath.Base(l.Folder) != l.Folder {
+		return errors.New("this is not the folder of a login")
+	}
+	return os.RemoveAll(filepath.Join(d.data, l.Folder))
 }

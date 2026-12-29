@@ -70,7 +70,7 @@ type Driver interface {
 
 // Forgetter is a connector that keeps files outside of its login, for example
 // the keys of a device. The hub calls Forget after the user disconnects the
-// account, and after Run ended.
+// account or logs in again, and after Run ended.
 type Forgetter interface {
 	Forget(ctx context.Context) error
 }

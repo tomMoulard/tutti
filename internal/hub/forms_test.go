@@ -172,6 +172,20 @@ func (c keyConnector) Forget(context.Context) error {
 	return c.d.fail
 }
 
+func TestLoginAgainRemovesTheOldKeys(t *testing.T) {
+	d := &keyDriver{}
+	e := StartReal(t, d)
+	for i, fail := range []error{nil, nil, errors.New("the disk is broken")} {
+		d.fail = fail
+		Must(e.ConnectAccount(t.Context(), &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Form{Form: &v1.FormLogin{
+			Network: "slack", Values: map[string]string{"token": "x"},
+		}}}))(t)
+		if d.forgets != i {
+			t.Errorf("%d logins removed %d", i+1, d.forgets)
+		}
+	}
+}
+
 func TestDisconnectRemovesTheKeys(t *testing.T) {
 	d := &keyDriver{}
 	e := StartReal(t, d)
