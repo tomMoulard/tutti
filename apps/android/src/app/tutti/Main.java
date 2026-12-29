@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
@@ -12,6 +13,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -56,6 +58,8 @@ public final class Main extends Activity {
   /** The only address that opens here. scripts/build-android.sh writes it in the app. */
   private String origin;
   private ValueCallback<Uri[]> wantsFiles;
+  /** The place for the photo of the camera. Android keeps it with the photos of the user. */
+  private Uri photo;
   private PermissionRequest wantsMicrophone;
   /** A video on the complete screen, and what tells the page about its end. */
   private View video;
@@ -201,11 +205,22 @@ public final class Main extends Activity {
     public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> answer, FileChooserParams p) {
       if (wantsFiles != null) wantsFiles.onReceiveValue(null);
       wantsFiles = answer;
-      Intent i = p.createIntent();
-      i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+      Intent i;
+      if (p.isCaptureEnabled()) {
+        ContentValues image = new ContentValues();
+        image.put(MediaStore.MediaColumns.DISPLAY_NAME, "Tutti " + System.currentTimeMillis() + ".jpg");
+        image.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+        photo = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, image);
+        i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo);
+        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      } else {
+        i = p.createIntent();
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+      }
       try {
         startActivityForResult(i, FILES);
       } catch (ActivityNotFoundException e) {
+        dropPhoto();
         wantsFiles = null;
         return false;
       }
@@ -219,7 +234,11 @@ public final class Main extends Activity {
     if (request != FILES || wantsFiles == null) return;
     Uri[] files = null;
     ClipData many = data == null ? null : data.getClipData();
-    if (result == RESULT_OK && many != null) {
+    if (photo != null) {
+      if (result == RESULT_OK) files = new Uri[] {photo};
+      else dropPhoto();
+      photo = null;
+    } else if (result == RESULT_OK && many != null) {
       files = new Uri[many.getItemCount()];
       for (int i = 0; i < files.length; i++) files[i] = many.getItemAt(i).getUri();
     } else if (result == RESULT_OK && data != null && data.getData() != null) {
@@ -227,6 +246,12 @@ public final class Main extends Activity {
     }
     wantsFiles.onReceiveValue(files);
     wantsFiles = null;
+  }
+
+  /** Removes the empty place of a photo that the user did not take. */
+  private void dropPhoto() {
+    if (photo != null) getContentResolver().delete(photo, null, null);
+    photo = null;
   }
 
   @Override
