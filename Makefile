@@ -13,7 +13,8 @@ check: node_modules
 	$(MAKE) e2e-only
 	./scripts/check-coverage.sh
 
-## check-static, check-tests: the two halves of the gate, for two small machines.
+## check-static, check-tests: the two halves of the gate. The CI splits
+## check-tests again: .github/workflows/check.yml has the parts.
 check-static: node_modules
 	$(MAKE) gen-check
 	$(MAKE) -j$(JOBS) static

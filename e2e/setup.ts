@@ -7,6 +7,8 @@ export default async function setup() {
   mkdirSync(goCoverage, { recursive: true });
   report().cleanCache();
   return async () => {
-    await report().generate();
+    // A part of the tests keeps its raw data, and report.ts makes the report
+    // from all the parts.
+    if (!process.env.TUTTI_TEST_PARTS) await report().generate();
   };
 }
