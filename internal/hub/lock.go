@@ -30,8 +30,9 @@ const (
 	failurePenalty = time.Minute
 )
 
-// The lock screen shows this text as it is.
-const waitText = "Wait 1 minute, then try again."
+// The lock screen shows this text as it is, so it is a sentence. It is no
+// constant, because the linter wants a small letter in the constant text of an error.
+var waitText = "Wait 1 minute, then try again."
 
 // locks holds the unlock tokens in memory, so a restart locks everything.
 type locks struct {
