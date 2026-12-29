@@ -202,6 +202,6 @@ test("a video plays in the chat, and opens on the complete screen", async ({ pag
   await expect(viewer).toBeVisible();
   await drag(box.y + 100);
   await expect(page.getByRole("dialog", { name: "bad.webm" })).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

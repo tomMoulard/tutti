@@ -3,7 +3,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { Album } from "./Album";
 import { api, useAction, useLive } from "./api";
 import { useBack } from "./back";
-import { Composer, type Target } from "./Composer";
+import { Composer, type Put, type Target } from "./Composer";
 import { ForwardSheet } from "./Forward";
 import {
   ChangeKind,
@@ -98,7 +98,7 @@ function ThreadMessages(props: {
   );
 }
 
-function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] }) {
+function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[]; put?: Put }) {
   const { thread } = props;
   const { repliesInChat } = usePrefs();
   const root = thread.messages[0];
@@ -148,6 +148,7 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
       targets={[target]}
       defaultTarget={!teamId || team ? target.id : undefined}
       filterKey=""
+      put={props.put}
       thread={{ alsoIn }}
       sender={last?.senderAddress}
       onSend={({ target: to, receivers, mentions, ...m }) =>
@@ -160,7 +161,13 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
 }
 
 /** One thread, beside its chat. */
-export function ThreadPanel(props: { messageId: string; networks: Network[]; onClose: () => void }) {
+export function ThreadPanel(props: {
+  messageId: string;
+  networks: Network[];
+  /** What a new object puts in the message field. */
+  put?: Put;
+  onClose: () => void;
+}) {
   const { data, error } = useLive(`thread/${props.messageId}`, kinds, (hub) =>
     hub.getThread({ messageId: props.messageId }),
   );
@@ -190,7 +197,7 @@ export function ThreadPanel(props: { messageId: string; networks: Network[]; onC
           />
         )}
       </ScrollView>
-      {data && <ThreadComposer thread={data} networks={props.networks} />}
+      {data && <ThreadComposer thread={data} networks={props.networks} put={props.put} />}
     </View>
   );
 }

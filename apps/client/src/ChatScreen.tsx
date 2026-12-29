@@ -178,6 +178,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   );
   const [newFrom, setNewFrom] = useState<string>();
   const [thread, setThread] = useState(props.focus?.threadId);
+  const [threadPut, setThreadPut] = useState<Put>();
   const network = (id: string) => props.networks.find((n) => n.id === id);
   const reading = useReadUpTo({ case: "personId", value: personId });
   const { selection, chosen, ...select } = useSelection(data?.messages);
@@ -186,9 +187,11 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     setNewFrom(m.id);
     void run(() => api.markUnread({ messageId: m.id })).then((ok) => ok && props.onBack?.());
   };
-  const reply = (m: Message) => {
-    if (network(m.network)?.hasThreads) setThread(m.threadId || m.id);
-    else setPut({ reply: { to: m, target: targetOf(props.networks, m) } });
+  const reply = (m: Message, text?: string) => {
+    if (network(m.network)?.hasThreads) {
+      setThread(m.threadId || m.id);
+      setThreadPut({ text });
+    } else setPut({ reply: { to: m, target: targetOf(props.networks, m) }, text });
   };
   const clear = () => {
     setNetworks([]);
@@ -222,7 +225,16 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
 
   if (page === "person" && data) {
     return (
-      <PersonPage chat={data} networks={props.networks} topics={topics} onBack={() => setPage(undefined)} />
+      <PersonPage
+        chat={data}
+        networks={props.networks}
+        topics={topics}
+        onReply={(m, text) => {
+          setPage(undefined);
+          reply(m, text);
+        }}
+        onBack={() => setPage(undefined)}
+      />
     );
   }
   if (page === "workflows") {
@@ -236,6 +248,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             key={thread}
             messageId={thread}
             networks={props.networks}
+            put={threadPut}
             onClose={() => setThread(undefined)}
           />
         )
@@ -453,6 +466,7 @@ function TeamView(props: Common & { teamId: string }) {
   );
   const [newFrom, setNewFrom] = useState<string>();
   const [thread, setThread] = useState(props.focus?.threadId);
+  const [threadPut, setThreadPut] = useState<Put>();
   const { assistantOn } = usePrefs();
   const { run, error: flagError } = useAction();
   const reading = useReadUpTo({ case: "teamId", value: teamId });
@@ -479,9 +493,11 @@ function TeamView(props: Common & { teamId: string }) {
     const members: Team["members"] = teams.find((x) => x.id === id)?.members ?? [];
     return props.networks.some((n) => can(n) && members.some((m) => m.network === n.id));
   };
-  const reply = (m: Message) => {
-    if (some(m.teamId, (n) => n.hasThreads)) setThread(m.threadId || m.id);
-    else setPut({ reply: { to: m, target: m.teamId } });
+  const reply = (m: Message, text?: string) => {
+    if (some(m.teamId, (n) => n.hasThreads)) {
+      setThread(m.threadId || m.id);
+      setThreadPut({ text });
+    } else setPut({ reply: { to: m, target: m.teamId }, text });
   };
   const level = props.chat?.options?.assistant || (assistantOn ? AssistantLevel.DRAFT : AssistantLevel.OFF);
   const targets = teams.map((x) => {
@@ -520,6 +536,7 @@ function TeamView(props: Common & { teamId: string }) {
             key={thread}
             messageId={thread}
             networks={props.networks}
+            put={threadPut}
             onClose={() => setThread(undefined)}
           />
         )

@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { api, useAction, useLive } from "./api";
+import { aboutMessage, FileLine } from "./files";
 import { ChangeKind, type Chat, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Search, Send } from "./icons";
 import { chatKey, usePrefs } from "./prefs";
 import { useTheme } from "./theme";
-import { day, time } from "./time";
 import {
   Avatar,
   Button,
@@ -133,15 +133,18 @@ export function ForwardSheet(props: {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             {m.network !== "" && <Net network={m.network} />}
             <T size={13} muted>
-              {m.fromMe ? "You" : m.senderName}, {day(m.sentAt)} at {time(m.sentAt)}
+              {aboutMessage(m).from}
             </T>
           </View>
-          {m.body !== "" && <T lines={all.length > 1 ? 2 : 4}>{m.body}</T>}
-          {m.attachments.length > 0 && (
+          {m.attachments.slice(0, 3).map((a) => (
+            <FileLine key={a.id} file={a} />
+          ))}
+          {m.attachments.length > 3 && (
             <T size={14} muted>
-              {m.attachments.map((a) => a.name).join(", ")}
+              And {m.attachments.length - 3} more files
             </T>
           )}
+          {m.body !== "" && <T lines={all.length > 1 ? 2 : 4}>{m.body}</T>}
         </View>
       ))}
       {all.length > 3 && (

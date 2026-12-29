@@ -10,12 +10,14 @@ import {
 } from "react";
 import { Image, Platform, Pressable, View } from "react-native";
 import { api, errorText, files, isUnlocked, onLock } from "./api";
-import { type Attachment, AttachmentSchema } from "./gen/tutti/v1/tutti_pb";
+import { type Attachment, AttachmentSchema, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Mic, Pause, Play, Stop } from "./icons";
+import { closePdf, drawPage, openPdf } from "./pdf";
 import { useKept, usePrefs } from "./prefs";
 import { savedFile, saveOpened } from "./saved";
 import { saveFile } from "./shell";
 import { useTheme } from "./theme";
+import { dayAt } from "./time";
 import { later, whenVisible } from "./translate";
 import { ErrorText, IconButton, type Press, T } from "./ui";
 
@@ -23,7 +25,8 @@ export const maxFiles = 10;
 
 export const isPhoto = (a: Attachment) => /^image\/(png|jpeg|gif|webp|avif)$/.test(a.mediaType);
 export const isVideo = (a: Attachment) => /^video\/(mp4|webm)$/.test(a.mediaType);
-const isSound = (a: Attachment) => a.voice || a.mediaType.startsWith("audio/");
+export const isPdf = (a: Attachment) => a.mediaType === "application/pdf";
+export const isSound = (a: Attachment) => a.voice || a.mediaType.startsWith("audio/");
 
 export function sizeText(bytes: bigint | number): string {
   const n = Number(bytes);
@@ -35,6 +38,10 @@ export function sizeText(bytes: bigint | number): string {
 const kindText = (a: Attachment) =>
   isPhoto(a) ? "Photo" : (/\.([a-z0-9]{1,5})$/i.exec(a.name)?.[1]?.toUpperCase() ?? "File");
 
+/** For example "PDF, 1.2 MB". */
+export const aboutFile = (a: Attachment) =>
+  [kindText(a), a.size > 0n ? sizeText(a.size) : ""].filter(Boolean).join(", ");
+
 const length = (ms: number) => {
   const s = Math.round(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -42,13 +49,18 @@ const length = (ms: number) => {
 
 // An address of the browser for each file. The browser cannot load the file
 // itself, because a hidden chat needs the token of the unlock.
-const urls = new Map<string, Promise<string>>();
+type Urls = Map<string, Promise<string>>;
+const urls: Urls = new Map();
+/** The first page of each PDF, as a picture. */
+const covers: Urls = new Map();
 onLock(() => {
-  for (const url of urls.values()) url.then(URL.revokeObjectURL, () => undefined);
-  urls.clear();
+  for (const known of [urls, covers]) {
+    for (const url of known.values()) url.then(URL.revokeObjectURL, () => undefined);
+    known.clear();
+  }
 });
 
-async function getFile(id: string): Promise<Blob> {
+export async function getFile(id: string): Promise<Blob> {
   const copy = await savedFile(id);
   if (copy) return copy;
   const secret = isUnlocked(); // It can be a file of a hidden chat.
@@ -57,14 +69,26 @@ async function getFile(id: string): Promise<Blob> {
   return file;
 }
 
-function fileUrl(id: string): Promise<string> {
-  const known = urls.get(id);
-  if (known) return known;
-  const url = getFile(id).then((b) => URL.createObjectURL(b));
-  urls.set(id, url);
-  url.catch(() => urls.delete(id)); // The next try can work.
+function urlIn(known: Urls, id: string, make: () => Promise<Blob>): Promise<string> {
+  const old = known.get(id);
+  if (old) return old;
+  const url = make().then((b) => URL.createObjectURL(b));
+  known.set(id, url);
+  url.catch(() => known.delete(id)); // The next try can work.
   return url;
 }
+
+const fileUrl = (id: string) => urlIn(urls, id, () => getFile(id));
+
+const coverUrl = (id: string) =>
+  urlIn(covers, id, async () => {
+    const pdf = await openPdf(await getFile(id));
+    try {
+      return (await drawPage(pdf, 1, 640, 900)).picture;
+    } finally {
+      closePdf(pdf);
+    }
+  });
 
 export function useFileUrl(id: string) {
   const [state, setState] = useState<{ url?: string; error?: string }>({});
@@ -86,9 +110,25 @@ export async function save(a: Attachment) {
 }
 
 /** What the viewer can do with the message of the file. */
-export type ViewerActions = { from: string; onForward?: () => void; onReply?: () => void };
+export type ViewerActions = {
+  from: string;
+  /** Empty for a message on many networks. */
+  network: string;
+  /** The first name of the other person, in a chat with one person. */
+  to?: string;
+  onForward?: () => void;
+  /** The text goes in the message field, for the user to read and to send. */
+  onReply?: (text?: string) => void;
+};
 
-/** The pictures and the videos of a chat. Each message tells here what the viewer can do with it. */
+/** What the viewer tells about a message: who sent it, when, and where. */
+export const aboutMessage = (m: Message) => ({
+  from: `${m.fromMe ? "You" : m.senderName}, ${dayAt(m.sentAt)}`,
+  network: m.network,
+  to: m.fromMe || m.teamId ? undefined : m.senderName.split(" ")[0],
+});
+
+/** The files of a chat. Each message tells here what the viewer can do with it. */
 export const AlbumContext = createContext<
   { actions: Map<string, ViewerActions>; open: (fileId: string) => void } | undefined
 >(undefined);
@@ -118,14 +158,14 @@ export function Attachments(props: { messageId: string; list: Attachment[]; view
         ) : isVideo(a) && Platform.OS === "web" ? (
           <Video key={a.id} file={a} onPress={() => album?.open(a.id)} />
         ) : (
-          <FileCard key={a.id} file={a} />
+          <FileCard key={a.id} file={a} onPress={() => album?.open(a.id)} />
         ),
       )}
     </>
   );
 }
 
-export function Photo(props: { file: Attachment; small: boolean; onPress: () => void }) {
+function Photo(props: { file: Attachment; small: boolean; onPress: () => void }) {
   const t = useTheme();
   const { url, error } = useFileUrl(props.file.id);
   const width = props.small ? 150 : 260;
@@ -153,20 +193,19 @@ export function Photo(props: { file: Attachment; small: boolean; onPress: () => 
 }
 
 /** A video in the chat. A press opens it on the complete screen, with its controls. */
-export function Video(props: { file: Attachment; small?: boolean; onPress: () => void }) {
+function Video(props: { file: Attachment; onPress: () => void }) {
   const t = useTheme();
   const { url, error } = useFileUrl(props.file.id);
   const { autoplay } = usePrefs();
-  const alone = autoplay && !props.small;
   return (
     <Pressable
       role="button"
       aria-label={`Open ${props.file.name}`}
       onPress={props.onPress}
       style={{
-        width: props.small ? 150 : 260,
-        height: props.small ? 120 : 180,
-        borderRadius: props.small ? 0 : 14,
+        width: 260,
+        height: 180,
+        borderRadius: 14,
         overflow: "hidden",
         backgroundColor: t.tile,
         alignItems: "center",
@@ -180,7 +219,7 @@ export function Video(props: { file: Attachment; small?: boolean; onPress: () =>
           tabIndex: -1,
           playsInline: true,
           preload: "metadata",
-          autoPlay: alone,
+          autoPlay: autoplay,
           muted: true, // A browser refuses a sound that nobody asked for.
           loop: true,
           style: { position: "absolute", width: "100%", height: "100%", objectFit: "cover" },
@@ -190,7 +229,7 @@ export function Video(props: { file: Attachment; small?: boolean; onPress: () =>
           <ErrorText text={error} />
         </View>
       ) : (
-        !alone && (
+        !autoplay && (
           <View
             style={{
               width: 48,
@@ -209,72 +248,169 @@ export function Video(props: { file: Attachment; small?: boolean; onPress: () =>
   );
 }
 
-function FileCard(props: { file: Attachment }) {
+/** A file that is not a picture. A press opens it in the viewer. */
+function FileCard(props: { file: Attachment; onPress: () => void }) {
   const t = useTheme();
   const { file: a } = props;
   const [error, setError] = useState("");
   return (
     <View style={{ gap: 4 }}>
-      <Pressable
-        role="button"
-        aria-label={`Save ${a.name}`}
-        onPress={() => {
-          setError("");
-          void save(a).catch((e) => setError(errorText(e)));
-        }}
-        style={({ pressed, hovered }: Press) => ({
-          width: 270,
+      <View
+        style={{
+          width: 300,
           maxWidth: "100%",
           flexDirection: "row",
           alignItems: "center",
-          gap: 12,
-          padding: 8,
-          paddingRight: 14,
+          paddingRight: 6,
           borderRadius: 14,
           borderWidth: 1,
           borderColor: t.edge,
-          backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
-        })}
+          backgroundColor: t.surface,
+        }}
       >
-        <Tile />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T size={14} weight="medium" lines={1}>
-            {a.name}
-          </T>
-          <T size={13} muted>
-            {[kindText(a), a.size > 0n ? sizeText(a.size) : ""].filter(Boolean).join(", ")}
-          </T>
-        </View>
-        <Download color={t.ink} />
-      </Pressable>
+        <Pressable
+          role="button"
+          aria-label={`Open ${a.name}`}
+          onPress={props.onPress}
+          style={({ pressed, hovered }: Press) => ({
+            flex: 1,
+            minWidth: 0,
+            padding: 8,
+            borderRadius: 13,
+            backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
+          })}
+        >
+          <FileLine file={a} />
+        </Pressable>
+        <IconButton
+          label={`Download ${a.name}`}
+          icon={Download}
+          onPress={() => {
+            setError("");
+            void save(a).catch((e) => setError(errorText(e)));
+          }}
+        />
+      </View>
       <ErrorText text={error} />
     </View>
   );
 }
 
-function Tile() {
+/** A small picture of a file, with its name and its size. */
+export function FileLine(props: { file: Attachment; note?: string; danger?: boolean }) {
   const t = useTheme();
+  const { file: a } = props;
   return (
-    <View
-      style={{
-        width: 42,
-        height: 42,
-        borderRadius: 9,
-        borderWidth: 1,
-        borderColor: t.line,
-        backgroundColor: t.panel,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <FileIcon color={t.ink} />
+    <View style={{ flexShrink: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <View
+        style={{
+          width: 60,
+          height: 52,
+          borderRadius: 9,
+          borderWidth: 1,
+          borderColor: t.line,
+          backgroundColor: t.panel,
+          overflow: "hidden",
+        }}
+      >
+        <Cover file={a} />
+      </View>
+      <View style={{ flexShrink: 1, minWidth: 0 }}>
+        <T size={14} weight="medium" lines={1}>
+          {a.voice ? "Voice message" : a.name}
+        </T>
+        <T size={13} muted={!props.danger} danger={props.danger} lines={2}>
+          {props.note ?? aboutFile(a)}
+        </T>
+      </View>
+    </View>
+  );
+}
+
+/** Fills its box with a photo, a video, the first page of a PDF, or an icon. */
+export function Cover(props: { file: Attachment }) {
+  const { file: a } = props;
+  if (a.id && isPhoto(a)) return <PhotoCover file={a} />;
+  if (a.id && isVideo(a) && Platform.OS === "web") return <VideoCover file={a} />;
+  if (a.id && isPdf(a) && a.size <= maxCover && Platform.OS === "web") return <PdfCover file={a} />;
+  return <NoCover file={a} />;
+}
+
+// A larger PDF loads only when the user opens it.
+const maxCover = 10_000_000n;
+
+function NoCover(props: { file: Attachment }) {
+  const t = useTheme();
+  const Icon = isSound(props.file) ? Mic : isVideo(props.file) ? Play : FileIcon;
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+      <Icon color={t.ink} />
+    </View>
+  );
+}
+
+const full = { width: "100%", height: "100%" } as const;
+
+function PhotoCover(props: { file: Attachment }) {
+  const { url } = useFileUrl(props.file.id);
+  return url ? (
+    <Image source={{ uri: url }} resizeMode="cover" style={full} />
+  ) : (
+    <NoCover file={props.file} />
+  );
+}
+
+function VideoCover(props: { file: Attachment }) {
+  const { url } = useFileUrl(props.file.id);
+  if (!url) return <NoCover file={props.file} />;
+  return createElement("video", {
+    src: `${url}#t=0.001`,
+    "aria-hidden": true,
+    tabIndex: -1,
+    playsInline: true,
+    preload: "metadata",
+    muted: true,
+    style: { ...full, objectFit: "cover" },
+  });
+}
+
+/** It loads when it is on the screen. A PDF with a problem keeps the icon. */
+function PdfCover(props: { file: Attachment }) {
+  const { id } = props.file;
+  const place = useRef<ComponentRef<typeof View>>(null);
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    let gone = false;
+    let cancel = () => {};
+    const stop = whenVisible(place.current, () => {
+      cancel = later(() =>
+        coverUrl(id).then(
+          (x) => {
+            if (!gone) setUrl(x);
+          },
+          () => undefined,
+        ),
+      );
+    });
+    return () => {
+      gone = true;
+      stop();
+      cancel();
+    };
+  }, [id]);
+  return (
+    <View ref={place} style={{ flex: 1, padding: url ? 3 : 0 }}>
+      {url ? (
+        <Image source={{ uri: url }} resizeMode="contain" style={full} />
+      ) : (
+        <NoCover file={props.file} />
+      )}
     </View>
   );
 }
 
 const bars = [5, 9, 13, 8, 16, 11, 18, 12, 7, 14, 10, 16, 8, 12, 6, 10, 14, 7, 11, 5];
 
-/** A recording, with its play button. */
 export const speeds = [1, 1.5, 2];
 /** The speed of the voice messages on this device. */
 export const useVoiceSpeed = () => useKept("voice-speed", 1);
@@ -313,6 +449,7 @@ function useTranscript(a: Attachment) {
   return { view, busy, text: voiceText ? (a.transcript ?? result?.text) : undefined, error: result?.error };
 }
 
+/** A recording, with its play button. */
 function Sound(props: { file: Attachment }) {
   const t = useTheme();
   const { file: a } = props;
@@ -505,7 +642,7 @@ export function PendingFiles(props: { list: Pending[]; onRemove: (key: string) =
           key={p.key}
           role="listitem"
           style={{
-            maxWidth: 260,
+            maxWidth: 300,
             flexDirection: "row",
             alignItems: "center",
             gap: 10,
@@ -515,16 +652,13 @@ export function PendingFiles(props: { list: Pending[]; onRemove: (key: string) =
             borderColor: p.error ? t.danger : t.edge,
           }}
         >
-          {isPhoto(p.file) && p.file.id ? <Thumb file={p.file} /> : <Tile />}
-          <View style={{ flexShrink: 1, minWidth: 0 }}>
-            <T size={14} weight="medium" lines={1}>
-              {p.file.voice ? "Voice message" : p.file.name}
-            </T>
-            <T size={13} muted={!p.error} danger={Boolean(p.error)} lines={2}>
-              {p.error ??
-                (!p.file.id ? "Uploading" : p.file.voice ? length(p.file.durationMs) : sizeText(p.file.size))}
-            </T>
-          </View>
+          <FileLine
+            file={p.file}
+            danger={Boolean(p.error)}
+            note={
+              p.error ?? (!p.file.id ? "Uploading" : p.file.voice ? length(p.file.durationMs) : undefined)
+            }
+          />
           <IconButton
             label={`Remove ${p.file.name}`}
             icon={Close}
@@ -533,15 +667,6 @@ export function PendingFiles(props: { list: Pending[]; onRemove: (key: string) =
           />
         </View>
       ))}
-    </View>
-  );
-}
-
-function Thumb(props: { file: Attachment }) {
-  const { url } = useFileUrl(props.file.id);
-  return (
-    <View style={{ width: 42, height: 42, borderRadius: 9, overflow: "hidden" }}>
-      {url && <Image source={{ uri: url }} style={{ width: 42, height: 42 }} />}
     </View>
   );
 }

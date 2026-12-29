@@ -1,0 +1,297 @@
+import type { Page } from "@playwright/test";
+import { button, expect, expectTarget, type Hub, type Json, messages, openMerged, test } from "./hub.ts";
+
+/** A PDF with one line of text and a square on each page. */
+function pdf(...pages: string[]): string {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${4 + 2 * i} 0 R`).join(" ")}] >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  for (const text of pages) {
+    const draw = `4 w 40 40 220 120 re S BT /F1 24 Tf 60 90 Td (${text}) Tj ET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents ${objects.length + 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+      `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`,
+    );
+  }
+  let out = "%PDF-1.4\n";
+  const places = objects.map((o, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return `${String(at).padStart(10, "0")} 00000 n \n`;
+  });
+  const start = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${places.join("")}`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
+  return Buffer.from(out).toString("base64");
+}
+
+const photo =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const planA = { name: "Plan A.pdf", mediaType: "application/pdf", data: pdf("Plan A") };
+const planB = { name: "Plan B.pdf", mediaType: "application/pdf", data: pdf("Plan B", "The second floor") };
+const text = {
+  name: "notes.txt",
+  mediaType: "text/plain",
+  data: Buffer.from("Four rooms").toString("base64"),
+};
+
+const receive = (hub: Hub, body: string, ...files: Json[]) =>
+  hub.call("Receive", {
+    network: "whatsapp",
+    fromAddress: "+33600000001",
+    fromName: "Sam Rivera",
+    body,
+    files,
+  });
+
+async function turnOn(hub: Hub) {
+  await hub.call("SaveModel", {
+    model: { name: "Claude", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
+  });
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_DRAFT" } },
+  });
+}
+
+const viewer = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
+const page1 = (page: Page, name: string) =>
+  viewer(page, name).getByRole("img", { name: `${name}, page 1`, exact: true });
+
+test("a PDF opens in the viewer, with the other files of the chat", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await receive(hub, "Here are the plans", planA, planB);
+  await receive(hub, "", { name: "kitchen.png", mediaType: "image/png", data: photo }, text);
+  await receive(hub, "", { name: "broken.pdf", mediaType: "application/pdf", data: "YQ==" });
+  await openMerged(page, "Sam Rivera");
+  const card = button(page, "Open Plan B.pdf");
+  await expect(card).toContainText("PDF, ");
+  await expect(card.locator("img")).toBeAttached();
+  await page.screenshot({ path: info.outputPath("card.png") });
+  await card.click();
+  await expect(page1(page, "Plan B.pdf")).toBeVisible();
+  // The browser draws the lines of the page, and not an empty picture.
+  const dark = await page1(page, "Plan B.pdf").evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [img.naturalWidth, img.naturalHeight];
+    const pen = canvas.getContext("2d");
+    pen?.drawImage(img, 0, 0);
+    const dots = pen?.getImageData(0, 0, canvas.width, canvas.height).data ?? [];
+    return dots.filter((v, i) => i % 4 === 0 && v < 60).length;
+  });
+  expect(dark).toBeGreaterThan(1000);
+  const open = viewer(page, "Plan B.pdf");
+  await expect(open).toContainText(/Sam Rivera, today at \d\d:\d\d/);
+  await page.screenshot({ path: info.outputPath("viewer.png") });
+  await open.getByRole("img", { name: "Plan B.pdf, page 2" }).scrollIntoViewIfNeeded();
+  await expect(open.getByRole("img", { name: "Plan B.pdf, page 2" })).toBeVisible();
+
+  const download = page.waitForEvent("download");
+  await open.getByRole("button", { name: "Download" }).click();
+  expect((await download).suggestedFilename()).toBe("Plan B.pdf");
+
+  await open.getByRole("button", { name: "Open Plan A.pdf" }).click();
+  await expect(page1(page, "Plan A.pdf")).toBeVisible();
+  await viewer(page, "Plan A.pdf").getByRole("button", { name: "Open notes.txt" }).click();
+  await expect(viewer(page, "notes.txt")).toContainText("Tutti has no preview for this file.");
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer(page, "broken.pdf")).toContainText("Tutti cannot read this PDF.");
+  await page.keyboard.press("ArrowLeft");
+
+  await viewer(page, "notes.txt").getByRole("button", { name: "Send to someone else" }).click();
+  await expect(page.getByRole("dialog", { name: "Forward" })).toContainText("notes.txt");
+  await page.getByRole("dialog", { name: "Forward" }).getByRole("button", { name: "Close" }).click();
+  await button(page, "Open Plan A.pdf").click();
+  await viewer(page, "Plan A.pdf").getByRole("button", { name: "Reply with this" }).click();
+  await expect(viewer(page, "Plan A.pdf")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Answers" })).toContainText("Here are the plans");
+  await expectTarget(page, "WhatsApp");
+});
+
+test.describe("without the service worker", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("a page without the reader of PDF files keeps the file", async ({ page, hub }) => {
+    await page.route("**/pdf.min.mjs", (r) => r.abort());
+    await receive(hub, "Here it is", planA);
+    await openMerged(page, "Sam Rivera");
+    await button(page, "Open Plan A.pdf").click();
+    await expect(viewer(page, "Plan A.pdf")).toContainText("Tutti cannot load the reader of PDF files.");
+    await page.unroute("**/pdf.min.mjs");
+    await viewer(page, "Plan A.pdf").getByRole("button", { name: "Back" }).click();
+    await button(page, "Open Plan A.pdf").click();
+    await expect(page1(page, "Plan A.pdf")).toBeVisible();
+  });
+});
+
+test("the user asks about a file, and only the user sees it", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await receive(hub, "Here are the plans", planA, planB, text);
+  await receive(hub, "", { name: "kitchen.png", mediaType: "image/png", data: photo });
+  await openMerged(page, "Sam Rivera");
+  await button(page, "Open Plan B.pdf").click();
+  await button(page, "Ask about this file").click();
+  const panel = page.getByRole("region", { name: "Ask about this file" });
+  await expect(panel).toContainText("Only you see this.");
+  await expect(panel).toContainText("add a model in Settings");
+  await hub.call("SaveModel", {
+    model: { name: "Claude", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
+  });
+  await expect(panel).toContainText("Not sent to Sam");
+  const field = panel.getByLabel("Question about Plan B.pdf");
+  await field.fill("How many rooms?");
+  await panel.getByRole("button", { name: "Ask Claude" }).click();
+  await expect(panel.getByRole("alert")).toContainText("the assistant is off in this chat");
+  await expect(field).toHaveValue("How many rooms?");
+
+  await turnOn(hub);
+  await field.press("Enter");
+  // The two pages of this file, and nothing else.
+  await expect(panel).toContainText("Fake answer from 1 files and 2 pictures, after 0 questions.");
+  await field.fill("What is different from Plan A?");
+  await expect(panel).toContainText("Claude also gets Plan A.pdf.");
+  await field.press("ArrowLeft"); // It moves the cursor, and not the file.
+  await panel.getByRole("button", { name: "Ask Claude" }).click();
+  await expect(panel).toContainText("Fake answer from 2 files and 3 pictures, after 1 questions.");
+  await field.fill("Is it larger than the kitchen, or than the notes?");
+  await expect(panel).toContainText("Claude also gets Plan A.pdf, notes.txt, kitchen.png.");
+  await panel.getByRole("button", { name: "Ask Claude" }).click();
+  await expect(panel).toContainText("Fake answer from 4 files and 4 pictures, after 2 questions.");
+  await expect(panel.getByRole("button", { name: /^Draft a question/ })).toHaveCount(0);
+
+  await field.fill("Does a 2 m sofa fit?");
+  await panel.getByRole("button", { name: "Ask Claude" }).click();
+  await expect(panel.getByRole("button", { name: "Draft a question to Sam" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("ask.png") });
+
+  // Each file has its own questions.
+  await button(page, "Open Plan A.pdf").last().click();
+  await expect(panel.getByRole("article")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await button(page, "Open Plan B.pdf").last().click();
+  await button(page, "Ask about this file").click();
+  await expect(panel.getByRole("article")).toHaveCount(8);
+
+  await panel.getByRole("button", { name: "Draft a question to Sam" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("How long is the wall?");
+  await expect(page.getByRole("group", { name: "Answers" })).toBeVisible();
+  await expectTarget(page, "WhatsApp");
+  // The page of the person opens and closes, and the text is there one time.
+  await page.keyboard.press("Alt+i");
+  await button(page, "Back").click();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("How long is the wall?");
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a question about a file of Slack goes to its thread", async ({ page, hub }) => {
+  await turnOn(hub);
+  await hub.call("Receive", {
+    network: "slack",
+    fromAddress: "U0CAROL",
+    fromName: "Carol Diaz",
+    body: "The notes",
+    files: [text],
+  });
+  await page.getByRole("button", { name: /^Carol Diaz/ }).click();
+  await button(page, "Open notes.txt").click();
+  await button(page, "Ask about this file").click();
+  await page.getByLabel("Question about notes.txt").fill("Is there a sofa?");
+  await button(page, "Ask Claude").click();
+  await button(page, "Draft a question to Carol").click();
+  const thread = page.getByRole("region", { name: "Thread", exact: true });
+  await expect(thread.getByRole("textbox")).toHaveValue("How long is the wall?");
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("the page of a person has the files and the links", async ({ page, hub }, info) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await receive(hub, "Here are the plans", planA, planB, text);
+  await hub.call("SendMessage", {
+    personId: (await hub.call("ListChats")).chats.find(
+      (c: Json) => c.title === "Sam Rivera" && c.networks.includes("whatsapp"),
+    ).personId,
+    network: "whatsapp",
+    body: "ok",
+  });
+  await receive(hub, `Look: ${hub.url}/fake/page.`);
+  await openMerged(page, "Sam Rivera");
+  await page.keyboard.press("Alt+i");
+  await expect(page.getByText(/^Last message at \d\d:\d\d/)).toBeVisible();
+  const list = page.getByRole("list", { name: "Files and links" });
+  const link = list.getByRole("link", { name: /^Two rooms, 14 rue Oberkampf/ });
+  await expect(link).toBeVisible();
+  await expect(list.getByRole("listitem")).toHaveCount(4);
+  await expect(list.getByRole("button", { name: "Open Plan A.pdf" }).locator("img")).toBeAttached();
+  await page.screenshot({ path: info.outputPath("person.png"), fullPage: true });
+  const tab = page.waitForEvent("popup");
+  await link.click();
+  expect((await tab).url()).toBe(`${hub.url}/fake/page`);
+
+  await list.getByRole("button", { name: "Open Plan A.pdf" }).click();
+  await expect(page1(page, "Plan A.pdf")).toBeVisible();
+  await button(page, "Send to someone else").click();
+  await page.getByRole("dialog", { name: "Forward" }).getByRole("button", { name: "Close" }).click();
+  await list.getByRole("button", { name: "Open Plan B.pdf" }).click();
+  await button(page, "Reply with this").click();
+  await expect(messages(page)).toBeVisible();
+  await expect(page.getByRole("group", { name: "Answers" })).toContainText("Here are the plans");
+
+  // Without previews, a link has the name of its site.
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, hideLinkPreviews: true } });
+  await page.reload();
+  await page.getByRole("button", { name: /^Sam Rivera/ }).click();
+  await page.keyboard.press("Alt+i");
+  await expect(list.getByRole("link", { name: /^127\.0\.0\.1/ })).toBeVisible();
+
+  for (let i = 0; i < 12; i++) await receive(hub, "", { ...text, name: `file ${i}.txt` });
+  await expect(list.getByRole("listitem")).toHaveCount(12);
+  await button(page, "Show more files and links").click();
+  await expect(list.getByRole("listitem")).toHaveCount(16);
+  await button(page, "Add an address").click();
+  await expect(page.getByRole("heading", { name: /contact/i }).first()).toBeVisible();
+});
+
+test("a person without a file", async ({ page }) => {
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  await page.keyboard.press("Alt+i");
+  await expect(page.getByText("No files and no links yet.")).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("the questions about a file take the complete screen", async ({ page, hub }, info) => {
+    await turnOn(hub);
+    await hub.call("Receive", {
+      network: "telegram",
+      fromAddress: "@dan",
+      fromName: "Dan Okafor",
+      body: "The plans",
+      files: [planA, planB],
+    });
+    await page
+      .getByRole("button", { name: /^Dan Okafor/ })
+      .first()
+      .tap();
+    await button(page, "Open Plan B.pdf").tap();
+    await expect(page1(page, "Plan B.pdf")).toBeVisible();
+    await expect(button(page, "Forward")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("viewer.png") });
+    await button(page, "Ask about this file").tap();
+    await expect(page1(page, "Plan B.pdf")).toBeHidden();
+    await page.getByLabel("Question about Plan B.pdf").fill("Does a sofa fit?");
+    await button(page, "Ask Claude").tap();
+    await expect(button(page, "Draft a question to Dan")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("ask.png") });
+    await button(page, "Close").tap();
+    await expect(page1(page, "Plan B.pdf")).toBeVisible();
+    await viewer(page, "Plan B.pdf").getByRole("button", { name: "Back" }).tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+});

@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "main": "index.ts",
   "scripts": {
-    "build": "expo export --platform web --output-dir dist && ../../scripts/stamp-version.sh dist",
-    "build:cover": "TUTTI_COVER=1 expo export --platform web --output-dir dist-cover --no-minify && ../../scripts/stamp-version.sh dist-cover",
+    "build": "expo export --platform web --output-dir dist && ../../scripts/copy-pdf.sh dist && ../../scripts/stamp-version.sh dist",
+    "build:cover": "TUTTI_COVER=1 expo export --platform web --output-dir dist-cover --no-minify && ../../scripts/copy-pdf.sh dist-cover && ../../scripts/stamp-version.sh dist-cover",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

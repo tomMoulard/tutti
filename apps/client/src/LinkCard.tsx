@@ -4,6 +4,7 @@ import { api, onLock } from "./api";
 import type { LinkPreview, Message } from "./gen/tutti/v1/tutti_pb";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
+import { whenVisible } from "./translate";
 import { type Press, T } from "./ui";
 
 type Shown = LinkPreview & { picture?: string };
@@ -36,40 +37,38 @@ function load(messageId: string) {
   return next;
 }
 
-/** The page of the first link of a message. It loads when it is on the screen. */
-export function LinkCard(props: { message: Message }) {
-  const t = useTheme();
+const address = /https?:\/\/\S/i;
+/** True when a message has a link that Tutti can show. An email has too many of them. */
+export const hasLink = (m: Message) => m.network !== "email" && address.test(m.body);
+
+/** The page of the first link of a message. It loads when the place is on the screen. */
+export function useLinkPreview(message: Message) {
   const { linkPreviews } = usePrefs();
-  const { id, body, network } = props.message;
+  const { id } = message;
   const [preview, setPreview] = useState<Shown>();
   const place = useRef<ComponentRef<typeof View>>(null);
-  const wanted = linkPreviews && network !== "email" && /https?:\/\/\S/i.test(body);
+  const wanted = linkPreviews && hasLink(message);
   useEffect(() => {
     if (!wanted) return setPreview(undefined);
     let current = true;
-    const start = () =>
+    const stop = whenVisible(place.current, () => {
       load(id).then(
         (p) => current && setPreview(p),
         () => undefined,
       );
-    const el = place.current as unknown as Element | null;
-    if (typeof IntersectionObserver === "undefined" || !el) {
-      void start();
-      return () => {
-        current = false;
-      };
-    }
-    const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      seen.disconnect();
-      void start();
     });
-    seen.observe(el);
     return () => {
       current = false;
-      seen.disconnect();
+      stop();
     };
   }, [id, wanted]);
+  return { place, preview, wanted };
+}
+
+/** The page of the first link, below its message. */
+export function LinkCard(props: { message: Message }) {
+  const t = useTheme();
+  const { place, preview, wanted } = useLinkPreview(props.message);
   if (!wanted) return null;
   return (
     <View ref={place} style={{ minHeight: 1, maxWidth: "100%" }}>

@@ -108,10 +108,10 @@ test("files: send, look at a photo, and refuse a network without files", async (
   await sendWith(page, "WhatsApp");
   await button(page, "Send by WhatsApp").click();
   await expect(files).toHaveCount(0);
-  await expect(button(page, "Save plan.pdf")).toBeVisible();
+  await expect(button(page, "Open plan.pdf")).toBeVisible();
   await expect.poll(async () => (await hub.call("ListSent")).messages?.[0]?.fileNames).toEqual(["plan.pdf"]);
   const download = page.waitForEvent("download");
-  await button(page, "Save plan.pdf").click();
+  await button(page, "Download plan.pdf").click();
   expect((await download).suggestedFilename()).toBe("plan.pdf");
 
   const photo = Buffer.from(
@@ -126,7 +126,7 @@ test("files: send, look at a photo, and refuse a network without files", async (
   await button(page, "Open cat.png").click();
   const viewer = page.getByRole("dialog", { name: "cat.png" });
   await expect(viewer.getByRole("img")).toBeVisible();
-  await viewer.getByRole("button", { name: "Close" }).click();
+  await viewer.getByRole("button", { name: "Back" }).click();
   await expect(viewer).toHaveCount(0);
 });
 

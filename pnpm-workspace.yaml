@@ -3,5 +3,5 @@ packages:
   - e2e
 nodeLinker: hoisted
 # pdfjs-dist needs it only in Node. The client uses the canvas of the browser.
-ignoredOptionalDependencies:
-  - "@napi-rs/canvas"
+overrides:
+  "pdfjs-dist>@napi-rs/canvas": "-"

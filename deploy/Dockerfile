@@ -9,7 +9,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/client/package.json apps/client/
 COPY e2e/package.json e2e/
 RUN pnpm install --frozen-lockfile --filter @tutti/client...
-COPY scripts/stamp-version.sh scripts/
+COPY scripts/stamp-version.sh scripts/copy-pdf.sh scripts/
 COPY apps/client apps/client
 # There is no Git in the build, so the version comes from outside.
 ARG TUTTI_NUMBER TUTTI_CODE TUTTI_DATE

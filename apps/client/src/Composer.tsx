@@ -68,7 +68,11 @@ export type Put = {
   target?: string;
   /** A message that the user stopped. */
   undo?: { message: Message; target: string };
+  /** A text that the user reads, changes, and sends. */
+  text?: string;
 };
+/** What a composer has already. A new composer of the same chat must not take it again. */
+const taken = new WeakSet<Put>();
 export type Outgoing = {
   target: string;
   body: string;
@@ -273,7 +277,8 @@ export function Composer(props: {
   const paste = useRef(addFiles);
   paste.current = addFiles;
   useEffect(() => {
-    if (!put) return;
+    if (!put || taken.has(put)) return;
+    taken.add(put);
     if (put.reply) {
       setReply(put.reply.to);
       setPicked(put.reply.target);
@@ -284,6 +289,7 @@ export function Composer(props: {
       setList((old) => [...m.attachments.map((file) => ({ key: file.id, file })), ...old]);
       setPicked(from);
     }
+    if (put.text) setText((old) => [old, put.text].filter(Boolean).join("\n"));
     if (put.target) setPicked(put.target);
     if (put.files) paste.current(put.files);
     input.current?.focus();

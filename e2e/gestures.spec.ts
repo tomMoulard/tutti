@@ -295,7 +295,7 @@ test.describe("with a finger", () => {
     // The buttons are for the message of the picture.
     await swipe(...left);
     await shows("two.png");
-    await page.getByRole("dialog").getByRole("button", { name: "Reply" }).tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Reply with this" }).tap();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText("two more")).toHaveCount(2);
     expect(await hub.sent()).toEqual([]);

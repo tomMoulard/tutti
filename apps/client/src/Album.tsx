@@ -13,30 +13,42 @@ import {
   Image,
   Modal,
   PanResponder,
+  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
-import { AlbumContext, isPhoto, isVideo, Photo, save, useFileUrl, Video, type ViewerActions } from "./files";
+import { AskPanel, canAsk, type Turn } from "./AskFile";
+import { errorText } from "./api";
+import {
+  AlbumContext,
+  Cover,
+  isPdf,
+  isPhoto,
+  isSound,
+  isVideo,
+  save,
+  useFileUrl,
+  type ViewerActions,
+} from "./files";
 import type { Attachment, Message } from "./gen/tutti/v1/tutti_pb";
-import { Close, Download, Forward, Reply } from "./icons";
+import { Back, Bot, Download, Forward } from "./icons";
+import { NoPreview, PdfPages } from "./Preview";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
-import { ErrorText, IconButton, T } from "./ui";
+import { Button, ErrorText, IconButton, Net, T } from "./ui";
 
 type Picture = { file: Attachment; messageId: string };
 
-/** Shows the pictures and the videos of these messages on the complete screen, one after the other. */
+/** Shows the files of these messages on the complete screen, one after the other. */
 export function Album(props: { messages: Message[]; children: ReactNode }) {
   const [open, setOpen] = useState<string>();
   const actions = useRef(new Map<string, ViewerActions>()).current;
   const album = useMemo(() => ({ actions, open: setOpen }), [actions]);
   const pictures = open
     ? props.messages.flatMap((m) =>
-        m.deleted
-          ? []
-          : m.attachments.filter((a) => isPhoto(a) || isVideo(a)).map((file) => ({ file, messageId: m.id })),
+        m.deleted ? [] : m.attachments.filter((a) => !isSound(a)).map((file) => ({ file, messageId: m.id })),
       )
     : [];
   const at = pictures.findIndex((p) => p.file.id === open);
@@ -51,18 +63,21 @@ export function Album(props: { messages: Message[]; children: ReactNode }) {
 
 function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpen: (id?: string) => void }) {
   const t = useTheme();
+  const { width } = useWindowDimensions();
+  const phone = width < 600;
   const { pictures, at } = props;
   const thumb = useRef<ComponentRef<typeof View>>(null);
+  const [error, setError] = useState("");
+  const [asks, setAsks] = useState(false);
+  // The questions about each file, until the viewer closes.
+  const [turns, setTurns] = useState<Record<string, Turn[]>>({});
   const a = pictures[at]?.file;
   const close = () => props.setOpen(undefined);
-  const then = (f?: () => void) =>
-    f &&
-    (() => {
-      close();
-      f();
-    });
-  const reply = then(props.onReply);
-  const forward = then(props.onForward);
+  const { onReply, onForward } = props;
+  const reply = (text?: string) => {
+    close();
+    onReply?.(text);
+  };
   const go = (by: number) => {
     const next = pictures[at + by];
     if (next) props.setOpen(next.file.id);
@@ -70,7 +85,8 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
   useEffect(() => {
     if (typeof document === "undefined") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLVideoElement) return; // The arrows move the time there.
+      // The arrows move the time of a video, and the cursor of a text.
+      if (e.target instanceof HTMLElement && e.target.matches("video, input, textarea")) return;
       if (e.key === "ArrowRight") go(1);
       if (e.key === "ArrowLeft") go(-1);
     };
@@ -80,58 +96,146 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
   useEffect(() => {
     const el = thumb.current as unknown as HTMLElement | null;
     el?.scrollIntoView?.({ block: "nearest", inline: "center" });
+    setError("");
   }, [a?.id]);
   if (!a) return null;
+  const ask = canAsk(a) && (
+    <Button
+      kind="light"
+      icon={Bot}
+      label="Ask"
+      hint="Ask about this file"
+      wide={phone}
+      onPress={() => setAsks(!asks)}
+    />
+  );
+  const answer = onReply && <Button label="Reply with this" wide={phone} onPress={() => reply()} />;
+  const panel = asks && canAsk(a) && (
+    <AskPanel
+      key={a.id}
+      file={a}
+      others={pictures.map((p) => p.file).filter((f) => f.id !== a.id)}
+      to={props.to}
+      turns={turns[a.id] ?? []}
+      onTurn={(turn) => setTurns((old) => ({ ...old, [a.id]: [...(old[a.id] ?? []), turn] }))}
+      onDraft={onReply && reply}
+      onClose={() => setAsks(false)}
+    />
+  );
+  const beside = width >= 1000;
   return (
     <Modal animationType="fade" onRequestClose={close}>
-      <View role="dialog" aria-label={a.name} style={{ flex: 1, backgroundColor: t.panel }}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-            minHeight: 68,
-            paddingLeft: 20,
-            paddingRight: 12,
-            borderBottomWidth: 1,
-            borderColor: t.line,
-            backgroundColor: t.surface,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T bold lines={1}>
-              {a.name}
-            </T>
-            <T size={13} muted lines={1}>
-              {props.from}
-            </T>
-          </View>
-          {reply && <IconButton label="Reply" icon={Reply} onPress={reply} />}
-          {forward && <IconButton label="Forward" icon={Forward} onPress={forward} />}
-          <IconButton label="Save the file" icon={Download} onPress={() => void save(a)} />
-          <IconButton label="Close" icon={Close} onPress={close} />
-        </View>
-        <Pages pictures={pictures} at={at} go={go} />
-        {pictures.length > 1 && (
-          <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, padding: 12 }}>
-            {pictures.map(({ file }) => (
-              <View
-                key={file.id}
-                ref={file.id === a.id ? thumb : undefined}
-                style={{
-                  borderWidth: 2,
-                  borderColor: file.id === a.id ? t.ink : "transparent",
-                  borderRadius: 4,
-                }}
-              >
-                {createElement(isVideo(file) ? Video : Photo, {
-                  file,
-                  small: true,
-                  onPress: () => props.setOpen(file.id),
-                })}
+      <View
+        role="dialog"
+        aria-label={a.name}
+        style={{ flex: 1, flexDirection: "row", backgroundColor: t.panel }}
+      >
+        {/* The file keeps its place below a panel that covers it. */}
+        <View style={{ flex: 1, minWidth: 0, display: panel && !beside ? "none" : "flex" }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              minHeight: 68,
+              paddingLeft: 8,
+              paddingRight: phone ? 8 : 20,
+              borderBottomWidth: 1,
+              borderColor: t.line,
+              backgroundColor: t.surface,
+            }}
+          >
+            <IconButton label="Back" icon={Back} onPress={close} />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <T bold lines={1}>
+                {a.name}
+              </T>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                {props.network !== "" && <Net network={props.network} />}
+                <T size={13} muted lines={1} style={{ flexShrink: 1 }}>
+                  {props.from}
+                </T>
               </View>
-            ))}
-          </ScrollView>
+            </View>
+            {onForward && (
+              <IconButton
+                label={phone ? "Forward" : "Send to someone else"}
+                icon={Forward}
+                onPress={() => {
+                  close();
+                  onForward();
+                }}
+              />
+            )}
+            <IconButton
+              label="Download"
+              icon={Download}
+              onPress={() => {
+                setError("");
+                void save(a).catch((e) => setError(errorText(e)));
+              }}
+            />
+            {!phone && ask}
+            {!phone && answer}
+          </View>
+          {error !== "" && (
+            <View style={{ padding: 12 }}>
+              <ErrorText text={error} />
+            </View>
+          )}
+          <Pages pictures={pictures} at={at} go={go} />
+          <View
+            style={{
+              borderTopWidth: 1,
+              borderColor: t.line,
+              backgroundColor: t.surface,
+              display: pictures.length > 1 || phone ? "flex" : "none",
+            }}
+          >
+            {phone && (ask || answer) && (
+              <View style={{ flexDirection: "row", gap: 8, padding: 12, paddingBottom: 0 }}>
+                {ask && <View style={{ flex: 1 }}>{ask}</View>}
+                {answer && <View style={{ flex: 1 }}>{answer}</View>}
+              </View>
+            )}
+            {pictures.length > 1 ? (
+              <ScrollView
+                horizontal
+                style={{ flexGrow: 0 }}
+                contentContainerStyle={{ gap: 8, padding: 12, flexGrow: 1, justifyContent: "center" }}
+              >
+                {pictures.map(({ file }) => (
+                  <Pressable
+                    key={file.id}
+                    ref={file.id === a.id ? thumb : undefined}
+                    role="button"
+                    aria-label={`Open ${file.name}`}
+                    onPress={() => props.setOpen(file.id)}
+                    style={{
+                      width: 84,
+                      height: 64,
+                      borderWidth: 2,
+                      borderColor: file.id === a.id ? t.ink : t.line,
+                      borderRadius: 12,
+                      overflow: "hidden",
+                      backgroundColor: t.panel,
+                    }}
+                  >
+                    <Cover file={file} />
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : (
+              <View style={{ height: 12 }} />
+            )}
+          </View>
+        </View>
+        {panel && (
+          <View
+            style={{ width: beside ? 380 : "100%", borderLeftWidth: beside ? 1 : 0, borderColor: t.line }}
+          >
+            {panel}
+          </View>
         )}
       </View>
     </Modal>
@@ -246,7 +350,15 @@ function Pages(props: { pictures: Picture[]; at: number; go: (by: number) => voi
                     padding: phone ? 8 : 32,
                   }}
                 >
-                  {isVideo(file) ? <Player file={file} on={i === at} /> : <Large file={file} />}
+                  {isVideo(file) ? (
+                    <Player file={file} on={i === at} />
+                  ) : isPhoto(file) ? (
+                    <Large file={file} />
+                  ) : isPdf(file) ? (
+                    <PdfPages file={file} />
+                  ) : (
+                    <NoPreview file={file} />
+                  )}
                 </View>
               ),
           )}

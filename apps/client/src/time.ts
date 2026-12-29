@@ -73,6 +73,12 @@ export function dayTime(ts: Timestamp | undefined): string {
   return `${d.toLocaleDateString([], { weekday: "long" })}, ${hours(d)}`;
 }
 
+/** For the middle of a sentence: "today at 08:15", or "Monday 3 May at 08:15". */
+export function dayAt(ts: Timestamp | undefined): string {
+  const name = day(ts);
+  return `${/^(Today|Yesterday)$/.test(name) ? name.toLowerCase() : name} at ${time(ts)}`;
+}
+
 function at(days: number, hour: number): Date {
   const d = new Date();
   d.setDate(d.getDate() + days);

@@ -2,8 +2,16 @@ import { useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { ContactPage } from "./ContactPage";
-import { ChangeKind, type GetPersonChatResponse, type Network, type Topic } from "./gen/tutti/v1/tutti_pb";
-import { Search, Tag } from "./icons";
+import { FilesAndLinks } from "./FilesAndLinks";
+import {
+  ChangeKind,
+  type GetPersonChatResponse,
+  type Message,
+  type Network,
+  type Topic,
+} from "./gen/tutti/v1/tutti_pb";
+import { Plus, Search, Tag } from "./icons";
+import { dayAt } from "./time";
 import {
   Avatar,
   Button,
@@ -27,6 +35,8 @@ export function PersonPage(props: {
   chat: GetPersonChatResponse;
   networks: Network[];
   topics: Topic[];
+  /** Answers a message in the chat, with a text for the message field. */
+  onReply: (m: Message, text?: string) => void;
   onBack: () => void;
 }) {
   const { chat } = props;
@@ -39,6 +49,7 @@ export function PersonPage(props: {
     hub.listContacts({ personId: person?.id }),
   );
   const [edits, setEdits] = useState(false);
+  const [finds, setFinds] = useState(false);
   const { data: chats } = useLive("chats", [ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   if (!person) return null;
   // The contact that the user made comes before the one of an address book. Two
@@ -59,6 +70,7 @@ export function PersonPage(props: {
       )
     : [];
   const mine = props.networks.filter((n) => person.identities.some((i) => i.network === n.id));
+  const lastAt = chats?.chats.find((c) => c.target.value === person.id)?.lastAt;
   const merged = (merges?.merges ?? []).filter((m) => m.keptPersonId === person.id);
   return (
     <View style={{ flex: 1 }}>
@@ -78,11 +90,7 @@ export function PersonPage(props: {
             <T bold size={26} heading lines={2}>
               {person.name}
             </T>
-            <Row gap={4}>
-              {mine.map((n) => (
-                <Net key={n.id} network={n.id} />
-              ))}
-            </Row>
+            {lastAt && <T muted>Last message {dayAt(lastAt).replace("today ", "")}</T>}
           </View>
         </View>
         {error !== "" && (
@@ -145,54 +153,66 @@ export function PersonPage(props: {
                 />
               ))}
             </Card>
+            <Row>
+              <Button icon={Plus} label="Merge a chat" onPress={() => setFinds(!finds)} />
+              {contacts && <Button kind="quiet" label="Add an address" onPress={() => setEdits(true)} />}
+            </Row>
           </Section>
-          <Section title="Merge a chat" note="Two entries of one person become one chat. You can undo it.">
-            <Card>
-              <View style={{ padding: 12 }}>
-                <Field
-                  label="Find a person"
-                  hideLabel
-                  icon={Search}
-                  placeholder="Find a person"
-                  value={search}
-                  onChangeText={setSearch}
-                />
-              </View>
-              {found.slice(0, 5).map((c) => (
-                <ListRow
-                  key={c.target.value}
-                  left={<Avatar name={c.title} size={40} />}
-                  title={c.title}
-                  right={
-                    <Button
-                      label="Merge"
-                      hint={`Merge ${c.title} into ${person.name}`}
-                      onPress={() =>
-                        void run(() =>
-                          api.mergePersons({ keepPersonId: person.id, mergePersonId: c.target.value ?? "" }),
-                        ).then((ok) => ok && setSearch(""))
-                      }
+          {(finds || merged.length > 0) && (
+            <Section title="Merged chats" note="Two entries of one person become one chat. You can undo it.">
+              <Card>
+                {finds && (
+                  <View style={{ padding: 12 }}>
+                    <Field
+                      label="Find a person"
+                      hideLabel
+                      icon={Search}
+                      placeholder="Find a person"
+                      value={search}
+                      onChangeText={setSearch}
                     />
-                  }
-                />
-              ))}
-              {merged.map((m) => (
-                <ListRow
-                  key={m.id}
-                  title={m.mergedName}
-                  subtitle="Merged into this chat"
-                  right={
-                    <Button
-                      label="Split"
-                      hint={`Undo the merge of ${m.mergedName}`}
-                      onPress={() => void run(() => api.undoMerge({ mergeId: m.id }))}
-                    />
-                  }
-                />
-              ))}
-            </Card>
-          </Section>
+                  </View>
+                )}
+                {found.slice(0, 5).map((c) => (
+                  <ListRow
+                    key={c.target.value}
+                    left={<Avatar name={c.title} size={40} />}
+                    title={c.title}
+                    right={
+                      <Button
+                        label="Merge"
+                        hint={`Merge ${c.title} into ${person.name}`}
+                        onPress={() =>
+                          void run(() =>
+                            api.mergePersons({
+                              keepPersonId: person.id,
+                              mergePersonId: c.target.value ?? "",
+                            }),
+                          ).then((ok) => ok && setSearch(""))
+                        }
+                      />
+                    }
+                  />
+                ))}
+                {merged.map((m) => (
+                  <ListRow
+                    key={m.id}
+                    title={m.mergedName}
+                    subtitle="Merged into this chat"
+                    right={
+                      <Button
+                        label="Split"
+                        hint={`Undo the merge of ${m.mergedName}`}
+                        onPress={() => void run(() => api.undoMerge({ mergeId: m.id }))}
+                      />
+                    }
+                  />
+                ))}
+              </Card>
+            </Section>
+          )}
         </Column>
+        <FilesAndLinks personId={person.id} networks={props.networks} onReply={props.onReply} />
       </Page>
     </View>
   );

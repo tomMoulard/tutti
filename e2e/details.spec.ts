@@ -570,9 +570,9 @@ test("photos, files, and sounds that arrive", async ({ page, hub }) => {
   await photo.getByRole("button", { name: "Open two.png" }).click();
   await expect(photo).toHaveAccessibleName("two.png");
   const download = page.waitForEvent("download");
-  await photo.getByRole("button", { name: "Save the file" }).click();
+  await photo.getByRole("button", { name: "Download" }).click();
   expect((await download).suggestedFilename()).toBe("two.png");
-  await photo.getByRole("button", { name: "Reply" }).click();
+  await photo.getByRole("button", { name: "Reply with this" }).click();
   await expect(photo).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Answers" })).toBeVisible();
 
@@ -596,8 +596,8 @@ test("photos, files, and sounds that arrive", async ({ page, hub }) => {
     { name: "small.txt", mediaType: "text/plain", data: Buffer.from("a").toString("base64") },
     { name: "large.bin", mediaType: "application/x", data: Buffer.alloc(1_500_000).toString("base64") },
   ]);
-  await expect(button(page, "Save small.txt")).toContainText("1 B");
-  await expect(button(page, "Save large.bin")).toContainText("1.5 MB");
+  await expect(button(page, "Open small.txt")).toContainText("1 B");
+  await expect(button(page, "Open large.bin")).toContainText("1.5 MB");
   const song = page.getByRole("group", { name: "song.wav" });
   await song.getByRole("button", { name: "Play" }).click();
   await expect(song.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -621,8 +621,8 @@ test("photos, files, and sounds that arrive", async ({ page, hub }) => {
   await expect(button(page, "Open three.png")).toContainText("the phone is offline");
   await button(page, "Open three.png").click();
   await expect(photo.getByRole("alert").first()).toContainText("the phone is offline");
-  await photo.getByRole("button", { name: "Close" }).click();
-  await button(page, "Save bad.pdf").click();
+  await photo.getByRole("button", { name: "Back" }).click();
+  await button(page, "Download bad.pdf").click();
   await page.getByRole("group", { name: "bad.wav" }).getByRole("button", { name: "Play" }).click();
   await expect(messages(page).getByRole("alert")).toHaveCount(3);
 });
@@ -778,6 +778,7 @@ test("the page of a person merges, splits, and adds a topic", async ({ page }) =
   await page.getByLabel("New topic").fill("Trains");
   await button(page, "Add topic").click();
   await select(page, "Topic for SMS", "Trains");
+  await button(page, "Merge a chat").click();
   await page.getByLabel("Find a person").fill("carol");
   await button(page, "Merge Carol Diaz into Bob Chen").click();
   await expect(button(page, "Topic for Slack: No topic")).toBeVisible();

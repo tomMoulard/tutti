@@ -1,0 +1,264 @@
+import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { ScrollView, TextInput, View } from "react-native";
+import { api, useAction } from "./api";
+import { getFile, isPdf, isPhoto } from "./files";
+import { fontStyle } from "./fonts";
+import type { Attachment } from "./gen/tutti/v1/tutti_pb";
+import { Bot, Close, Draft, Send } from "./icons";
+import { useModels } from "./Models";
+import { closePdf, drawPage, drawPhoto, openPdf } from "./pdf";
+import { usePrefs } from "./prefs";
+import { useTheme } from "./theme";
+import { Button, ErrorText, Header, IconButton, T } from "./ui";
+
+/** A question about a file, with its answer. */
+export type Turn = { question: string; answer: string; draft: string };
+
+const isText = (a: Attachment) => /^text\/|^application\/json$/.test(a.mediaType);
+export const canAsk = (a: Attachment) => isPhoto(a) || isPdf(a) || isText(a);
+
+// The hub refuses more of them.
+const maxPages = 8;
+const maxOthers = 3;
+/** A model makes a larger picture smaller. */
+const side = 1568;
+
+/** The pictures of a file for the model. The hub reads a text file itself. */
+async function pagesOf(a: Attachment): Promise<Uint8Array[]> {
+  if (isText(a)) return [];
+  const bytes = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
+  const file = await getFile(a.id);
+  if (isPhoto(a)) return [await bytes(await drawPhoto(file, side))];
+  const pdf = await openPdf(file);
+  try {
+    const out: Uint8Array[] = [];
+    for (let i = 1; i <= Math.min(pdf.numPages, maxPages); i++) {
+      out.push(await bytes((await drawPage(pdf, i, side, side)).picture));
+    }
+    return out;
+  } finally {
+    closePdf(pdf);
+  }
+}
+
+/** True when a question has the name of a file, with or without its ending. */
+function names(question: string, file: string): boolean {
+  const name = file.replace(/\.[a-z0-9]{1,5}$/i, "");
+  const safe = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return name.length > 2 && new RegExp(`(^|[^\\p{L}\\p{N}])${safe}($|[^\\p{L}\\p{N}])`, "iu").test(question);
+}
+
+/** The questions about one file. Only the user sees them, and no device keeps them. */
+export function AskPanel(props: {
+  file: Attachment;
+  /** The other files of the chat. A question can name them. */
+  others: Attachment[];
+  /** The first name of the other person, in a chat with one person. */
+  to?: string;
+  turns: Turn[];
+  onTurn: (turn: Turn) => void;
+  /** Puts a question in the message field. */
+  onDraft?: (text: string) => void;
+  onClose: () => void;
+}) {
+  const t = useTheme();
+  const { file, turns } = props;
+  const { known, inUse } = useModels();
+  const { enterIsSend } = usePrefs();
+  const [text, setText] = useState("");
+  const [asked, setAsked] = useState("");
+  const { run, error, busy } = useAction();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const model = inUse?.name ?? "the assistant";
+  // A question about two files stays about both of them.
+  const all = [...turns.map((x) => x.question), text].join("\n");
+  const also = props.others.filter((f) => canAsk(f) && names(all, f.name)).slice(0, maxOthers);
+  const ready = inUse !== undefined && text.trim() !== "" && !busy;
+  const ask = async () => {
+    if (!ready) return;
+    const question = text.trim();
+    setAsked(question);
+    setText("");
+    const ok = await run(async () => {
+      const files = [];
+      for (const f of [file, ...also]) files.push({ fileId: f.id, pages: await pagesOf(f) });
+      const { answer, draft } = await api.askAboutFile({
+        files,
+        question,
+        earlier: turns.map((x) => ({ question: x.question, answer: x.answer })),
+      });
+      props.onTurn({ question, answer, draft });
+    });
+    setAsked("");
+    if (!ok) setText((now) => now || question); // The user can try again.
+  };
+  useEffect(() => {
+    const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 0);
+    return () => clearTimeout(timer);
+  }, [turns.length, asked]);
+  return (
+    <View role="region" aria-label="Ask about this file" style={{ flex: 1, backgroundColor: t.surface }}>
+      <Header title="Ask about this file" subtitle="Only you see this.">
+        <IconButton label="Close" icon={Close} onPress={props.onClose} />
+      </Header>
+      <ScrollView
+        ref={scroll}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: 16 }}
+      >
+        <View role="log" aria-label="Questions about this file" style={{ gap: 16 }}>
+          {turns.map((x, i) => (
+            <View key={i} style={{ gap: 16 }}>
+              <Mine text={x.question} />
+              <Answer text={x.answer}>
+                {x.draft !== "" && props.onDraft && (
+                  <Button
+                    kind="light"
+                    icon={Draft}
+                    label={props.to ? `Draft a question to ${props.to}` : "Draft a question"}
+                    onPress={() => props.onDraft?.(x.draft)}
+                  />
+                )}
+              </Answer>
+            </View>
+          ))}
+          {asked !== "" && (
+            <>
+              <Mine text={asked} />
+              <Answer text="I read the file." />
+            </>
+          )}
+        </View>
+      </ScrollView>
+      <View style={{ padding: 12, gap: 8 }}>
+        <ErrorText text={error} />
+        {known && !inUse && (
+          <T size={14} muted>
+            To use this, add a model in Settings, Assistant.
+          </T>
+        )}
+        {also.length > 0 && (
+          <T size={13} muted>
+            {model} also gets {also.map((f) => f.name).join(", ")}.
+          </T>
+        )}
+        <View
+          style={{ borderRadius: 18, borderWidth: 1.5, borderColor: t.strong, backgroundColor: t.surface }}
+        >
+          <TextInput
+            aria-label={`Question about ${file.name}`}
+            multiline
+            value={text}
+            onChangeText={setText}
+            placeholder={`Ask about ${file.name}`}
+            placeholderTextColor={t.muted}
+            onKeyPress={(e) => {
+              const k = e.nativeEvent as unknown as KeyboardEvent;
+              if (k.key !== "Enter" || k.isComposing) return;
+              if (enterIsSend ? !k.shiftKey : k.metaKey || k.ctrlKey) {
+                e.preventDefault();
+                void ask();
+              }
+            }}
+            style={{
+              minHeight: 44,
+              maxHeight: 160,
+              padding: 14,
+              paddingBottom: 6,
+              ...fontStyle(t.font),
+              fontSize: 15 * t.scale,
+              color: t.ink,
+            }}
+          />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 6, paddingLeft: 14 }}>
+            <Robot next />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T size={14} weight="medium" lines={1}>
+                Ask {model}
+              </T>
+              <T size={13} muted lines={1}>
+                Not sent to {props.to ?? "the chat"}
+              </T>
+            </View>
+            <IconButton
+              solid
+              round
+              label={`Ask ${model}`}
+              icon={Send}
+              disabled={!ready}
+              onPress={() => void ask()}
+            />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function Robot(props: { next?: boolean }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 21,
+        height: 21,
+        borderRadius: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: props.next ? t.signal : t.tile,
+      }}
+    >
+      <Bot size={16} color={props.next ? t.onSignal : t.ink} />
+    </View>
+  );
+}
+
+function Mine(props: { text: string }) {
+  const t = useTheme();
+  return (
+    <View
+      role="article"
+      aria-label={`You: ${props.text}`}
+      style={{
+        alignSelf: "flex-end",
+        maxWidth: "90%",
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: t.radius,
+        backgroundColor: t.mine,
+      }}
+    >
+      <T color={t.onMine}>{props.text}</T>
+    </View>
+  );
+}
+
+function Answer(props: { text: string; children?: React.ReactNode }) {
+  const t = useTheme();
+  return (
+    <View
+      role="article"
+      aria-label={`Assistant: ${props.text}`}
+      style={{ flexDirection: "row", gap: 8, maxWidth: "95%" }}
+    >
+      <View style={{ paddingTop: 10 }}>
+        <Robot />
+      </View>
+      <View style={{ flexShrink: 1, minWidth: 0, gap: 8, alignItems: "flex-start" }}>
+        <View
+          style={{
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderRadius: t.radius,
+            backgroundColor: t.theirs,
+          }}
+        >
+          <T color={t.onTheirs} style={{ userSelect: "text" }}>
+            {props.text}
+          </T>
+        </View>
+        {props.children}
+      </View>
+    </View>
+  );
+}

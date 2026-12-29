@@ -14,7 +14,7 @@ import { api, useAction } from "./api";
 import { goBack } from "./back";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
-import { Attachments } from "./files";
+import { Attachments, aboutMessage } from "./files";
 import {
   type Chat,
   DeliveryStatus,
@@ -80,7 +80,8 @@ export type Common = {
   showSender?: boolean;
   /** True when the network of the message has reactions. */
   canReact?: (m: Message) => boolean;
-  onReply?: (m: Message) => void;
+  /** The text goes in the message field. */
+  onReply?: (m: Message, text?: string) => void;
   /** True when an answer opens a thread. */
   threads?: (m: Message) => boolean;
   onUnread?: (m: Message) => void;
@@ -604,9 +605,9 @@ export function Bubble(
                 messageId={m.id}
                 list={m.attachments}
                 viewer={{
-                  from: [mine ? "You" : m.senderName, `${day(m.sentAt)} ${time(m.sentAt)}`].join(", "),
+                  ...aboutMessage(m),
                   onForward: forward,
-                  onReply: props.onReply && !m.held ? () => props.onReply?.(m) : undefined,
+                  onReply: props.onReply && !m.held ? (text) => props.onReply?.(m, text) : undefined,
                 }}
               />
             )}
