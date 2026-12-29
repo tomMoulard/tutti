@@ -50,6 +50,8 @@ func TestSameNames(t *testing.T) {
 		{"Noor Haddad", "Sami Diaz", "", false},
 		{"Noor Haddad", "Haddad", "", false},
 		{"Noor Haddad", "s.haddad@studio.example", "s.haddad@studio.example", true},
+		{"Noor Haddad", "x", "noor.h@haddad.example", true},
+		{"Noor Haddad", "x", "noor@studio.haddad", false},
 		{"Noor Haddad", "x", "haddady@studio.example", false},
 		{"Noor Haddad", "x", "haddad", false},
 		{"Noor", "Noor", "noor@studio.example", false},

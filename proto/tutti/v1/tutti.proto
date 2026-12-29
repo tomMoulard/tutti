@@ -680,6 +680,8 @@ message Chat {
   string email = 17;
   // The person of each name in people, in the same order.
   repeated string people_ids = 220;
+  // The addresses of a person. Empty for a team.
+  repeated Identity identities = 270;
 }
 
 message ListChatsRequest {}

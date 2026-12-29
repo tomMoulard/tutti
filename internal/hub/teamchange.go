@@ -264,7 +264,7 @@ func (h *Hub) addToRelay(ctx context.Context, team *tuttiv1.Team, legs []db.List
 		}})
 	}
 	p.Members = append(p.Members, m)
-	news := h.relayNews(team, fmt.Sprintf("You added %s. Tutti told all the members.", m.Name))
+	news := h.relayNews(team, fmt.Sprintf("%s is in the team now. Tutti told all the members.", m.Name))
 	isGroup := h.hasGroups(m.Address.Network)
 	joins := false
 	for _, leg := range legs {

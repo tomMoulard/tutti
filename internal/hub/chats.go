@@ -115,7 +115,7 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 		}
 		c := &tuttiv1.Chat{
 			Target: &tuttiv1.Chat_PersonId{PersonId: r.ID}, Title: r.Name, Networks: h.personNetworks(persons[r.ID]),
-			LastBody: r.Body, LastNetwork: r.Network, Flags: protoFlags(flags, r.ID),
+			LastBody: r.Body, LastNetwork: r.Network, Flags: protoFlags(flags, r.ID), Identities: persons[r.ID].Identities,
 		}
 		for _, i := range persons[r.ID].Identities {
 			if core.IsMail(i.Network) && c.Email == "" {
@@ -376,11 +376,16 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 		return nil, err
 	}
 	res.Scheduled, _ = oldestFirst(scheduled, page(0))
-	if len(shown) > 0 {
-		res.DefaultTeamId = shown[0]
+	// No message can go to a team that you left.
+	open := func(id string) bool { return !dir.teams[id].Left }
+	if i := slices.IndexFunc(shown, open); i >= 0 {
+		res.DefaultTeamId = shown[i]
 	}
-	if n := len(res.Messages); n > 0 {
-		res.DefaultTeamId = res.Messages[n-1].TeamId
+	for _, m := range slices.Backward(res.Messages) {
+		if open(m.TeamId) {
+			res.DefaultTeamId = m.TeamId
+			break
+		}
 	}
 	return res, nil
 }

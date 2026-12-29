@@ -37,11 +37,12 @@ func SameFamily(a, b string, addresses ...string) bool {
 		return true
 	}
 	for _, address := range addresses {
-		local, _, ok := strings.Cut(address, "@")
-		if !ok {
+		// A family can have its own domain. The last part is only a country or a kind.
+		end := strings.LastIndex(address, ".")
+		if !strings.Contains(address, "@") || end < 0 {
 			continue
 		}
-		for _, part := range strings.FieldsFunc(local, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		for _, part := range strings.FieldsFunc(address[:end], func(r rune) bool { return !unicode.IsLetter(r) }) {
 			if strings.EqualFold(part, family) {
 				return true
 			}

@@ -59,7 +59,7 @@ func TestOneChatPerPersonWithNetworkFilter(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
 	sam := mergedFriend(t, e)
-	if chats := Must(e.ListChats(t.Context(), &v1.ListChatsRequest{}))(t).Chats; len(chats) != 1 || len(chats[0].Networks) != 2 {
+	if chats := Must(e.ListChats(t.Context(), &v1.ListChatsRequest{}))(t).Chats; len(chats) != 1 || len(chats[0].Networks) != 2 || len(chats[0].Identities) != 2 {
 		t.Errorf("chats = %v", chats)
 	}
 	if got := chat(t, e, sam); bodies(got.Messages) != "beer?|contract?" || got.DefaultNetwork != "whatsapp" {

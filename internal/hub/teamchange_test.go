@@ -107,8 +107,8 @@ func TestChangeOfAGroup(t *testing.T) {
 	wantCode(t, err, connect.CodeFailedPrecondition)
 	_, err = e.ChangeTeam(ctx, leave)
 	wantCode(t, err, connect.CodeFailedPrecondition)
-	if got := bodies(Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team.Id}))(t).Messages); got != "hi" {
-		t.Errorf("the old messages = %q", got)
+	if c := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team.Id}))(t); bodies(c.Messages) != "hi" || c.DefaultTeamId != "" {
+		t.Errorf("the old chat = %v", c)
 	}
 }
 
