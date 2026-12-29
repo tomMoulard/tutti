@@ -373,16 +373,17 @@ func (c *Connector) read(ctx context.Context, client *imapclient.Client, f *fold
 		// 0 is the last mail. The server always returns that one.
 		criteria = &imap.SearchCriteria{UID: []imap.UIDSet{{{Start: f.next, Stop: 0}}}}
 	} else {
-		f.validity, f.next = state.UIDValidity, 1
+		// 0 means that the search by date did not end yet.
+		f.validity, f.next = state.UIDValidity, 0
 	}
-	if state.NumMessages == 0 {
-		return nil
+	var uids []imap.UID
+	if state.NumMessages > 0 {
+		found, err := client.UIDSearch(criteria, nil).Wait()
+		if err != nil {
+			return err
+		}
+		uids = slices.DeleteFunc(found.AllUIDs(), func(u imap.UID) bool { return u < f.next })
 	}
-	found, err := client.UIDSearch(criteria, nil).Wait()
-	if err != nil {
-		return err
-	}
-	uids := slices.DeleteFunc(found.AllUIDs(), func(u imap.UID) bool { return u < f.next })
 	slices.Sort(uids)
 	uids = uids[max(0, len(uids)-c.Limit(maxHistory, longHistory)):]
 	for batch := range slices.Chunk(uids, batchSize) {
@@ -391,6 +392,12 @@ func (c *Connector) read(ctx context.Context, client *imapclient.Client, f *fold
 			return err
 		}
 		f.next = batch[len(batch)-1] + 1
+	}
+	// The search by date is done, also when it found nothing. Without this,
+	// the next read takes the complete folder, with the mail of all the years.
+	// A mail that arrives after the SELECT has this number or a higher one.
+	if state.UIDNext > f.next {
+		f.next = state.UIDNext
 	}
 	return nil
 }

@@ -385,3 +385,22 @@ func TestMailJustBeforeTheWait(t *testing.T) {
 	must(t, idle.Close())
 	must(t, idle.Wait())
 }
+
+// A folder with old mail only stays closed: the second read must not take the
+// mail of all the years.
+func TestOldMailStaysOut(t *testing.T) {
+	s, l := start(t)
+	old := "From: sam@example.com\nTo: me@example.com\nSubject: Old\nMessage-ID: <old@x>\nContent-Type: text/plain\n\nLast year\n"
+	must(t, s.DeliverAt("INBOX", old, time.Now().Add(-60*24*time.Hour)))
+	c := New(l)
+	next := listen(t, c)
+	select {
+	case <-c.ready:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first read never ends")
+	}
+	must(t, s.Receive("sam@example.com", "New", "Today", ""))
+	if m := next(); m.Body != "New\n\nToday" {
+		t.Errorf("message = %q, want the new mail only", m.Body)
+	}
+}
