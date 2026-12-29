@@ -82,17 +82,18 @@ async function load(ids: string[]) {
   }
 }
 
+const listen = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
 /** The address of a photo. Undefined until it is here. */
 export function usePhoto(id?: string): string | undefined {
-  const url = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => (id ? urls.get(id) : undefined),
-  );
+  const url = useSyncExternalStore(listen, () => (id ? urls.get(id) : undefined));
+  // A lock stops each load, so the photos on the screen start again.
+  const now = useSyncExternalStore(listen, () => turn);
   useEffect(() => {
-    if (id && !url) want(id);
-  }, [id, url]);
+    if (id && !url && now === turn) want(id);
+  }, [id, url, now]);
   return url;
 }

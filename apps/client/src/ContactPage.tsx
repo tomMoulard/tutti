@@ -5,6 +5,7 @@ import { ContactPhoto } from "./ContactPhoto";
 import { region } from "./device";
 import type { Contact, Person } from "./gen/tutti/v1/tutti_pb";
 import { Camera, Close, Plus } from "./icons";
+import type { Face } from "./photos";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import {
@@ -25,6 +26,13 @@ import {
 
 export const contactName = (c: Contact) => `${c.firstName} ${c.lastName}`.trim();
 export const addressesOf = (c: Contact) => [...c.phones, ...c.emails];
+
+/** The photo of a contact. With a chat, it is the one that the user selected for the person. */
+export function faceOf(c: Contact, initialsOnly: boolean): { of?: Face; photo?: string } {
+  const value = c.personIds[0];
+  if (value) return { of: { case: "personId", value } };
+  return { photo: initialsOnly ? "" : c.photoId };
+}
 
 const uniqueTexts = (all: string[]) => [...new Set(all.filter(Boolean))];
 
@@ -120,7 +128,7 @@ export function ContactPage(props: {
               {photo && <ContactPhoto person={person} onClose={() => setPhoto(false)} />}
             </View>
           ) : (
-            <Avatar name={shown} photo={initialsOnly ? "" : contact?.photoId} size={84} />
+            <Avatar name={shown} {...(contact && faceOf(contact, initialsOnly))} size={84} />
           )}
           <Row wrap={false} gap={10}>
             <Field label="First name" autoComplete="off" value={first} onChangeText={setFirst} />

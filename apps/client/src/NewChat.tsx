@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
-import { addressesOf, contactName } from "./ContactPage";
+import { addressesOf, contactName, faceOf } from "./ContactPage";
 import { region } from "./device";
 import { ChangeKind, type Contact, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
@@ -173,9 +173,7 @@ export function NewChatPage(props: {
                 {found.slice(0, maxShown).map((c) => (
                   <ListRow
                     key={c.id}
-                    left={
-                      <Avatar name={contactName(c) || "?"} photo={initialsOnly ? "" : c.photoId} size={40} />
-                    }
+                    left={<Avatar name={contactName(c) || "?"} {...faceOf(c, initialsOnly)} size={40} />}
                     title={contactName(c) || (addressesOf(c)[0] ?? "")}
                     subtitle={addressesOf(c).join(", ")}
                     hint={`Contact ${contactName(c) || addressesOf(c)[0]}`}

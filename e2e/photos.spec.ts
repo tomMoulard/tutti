@@ -171,6 +171,31 @@ test("the lock removes the photo of a hidden chat", async ({ page, hub }) => {
   await expect(row(page, "Bob Chen")).toBeVisible();
 });
 
+test("a lock during a load does not lose the photos of the screen", async ({ page, hub }) => {
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  await openSettings(page, "Privacy and data");
+  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
+  await button(page, "Unlock").click();
+  await button(page, "Chats").click();
+  await expect(aliceRow(page)).toBeVisible();
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  let asked = 0;
+  await page.route("**/GetPhotos", async (r) => {
+    if (asked++ === 0) await wait;
+    await r.continue().catch(() => undefined);
+  });
+  await profile(page, hub, alice, "red");
+  await expect.poll(() => asked).toBe(1);
+  // The list stays on the screen, so nothing else starts the load again.
+  await button(page, "Lock hidden chats").click();
+  await expect(button(page, "Lock hidden chats")).toHaveCount(0);
+  release();
+  await expectColor(aliceRow(page), "red");
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -220,4 +245,18 @@ test("the address book gives the photos of its contacts", async ({ page, hub }) 
   await page.getByLabel("Name, phone number, or email address").fill("petit");
   await expectColor(button(page, "Contact Zoe Petit"), "green");
   await expectColor(button(page, "Contact Ada Petit"), "none");
+
+  // This list follows the photo that the user selected.
+  const search = page.getByLabel("Name, phone number, or email address");
+  await search.fill("alice");
+  await expectColor(button(page, "Contact Alice Martin"), "red");
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { lastBody?: string }) => c.lastBody?.includes("photos from the trip"));
+  await hub.call("SetPhoto", { personId, initials: true });
+  await expectColor(button(page, "Contact Alice Martin"), "none");
+  await button(page, "Contact Alice Martin").click();
+  await button(page, "Edit contact").click();
+  await expect(page.getByLabel("First name")).toHaveValue("Alice");
+  const large = page.locator("[aria-hidden]").filter({ hasText: /^AM$/ }).last();
+  await expect.poll(async () => (await large.boundingBox())?.width).toBe(84);
 });
