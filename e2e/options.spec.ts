@@ -73,7 +73,13 @@ test("the order of the chats follows the user, and waits while the user looks", 
         all.flatMap((x) => /^(Bob|Carol|Dan|Emma)\b/.exec(x.getAttribute("aria-label") ?? "")?.[1] ?? []),
       );
   await change(hub, { chatOrder: "CHAT_ORDER_NAME" });
-  await expect.poll(async () => (await names()).join()).toBe([...(await names())].sort().join());
+  // One read for the two sides, because the list can still load.
+  await expect
+    .poll(async () => {
+      const now = await names();
+      return now.length > 2 && now.join() === now.toSorted().join();
+    })
+    .toBe(true);
   await change(hub, { chatOrder: "CHAT_ORDER_UNSPECIFIED", keepOrder: true });
   await page.mouse.move(700, 400);
   await expect.poll(async () => (await names()).length).toBeGreaterThan(2);
