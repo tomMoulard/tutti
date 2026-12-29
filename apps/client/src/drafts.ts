@@ -85,6 +85,9 @@ export function hiddenChatsAre(ids: string[]) {
   if (ids.some((id) => drafts.has(id))) write();
 }
 
+/** True for a chat that was hidden when the hidden chats were open last. */
+export const isHiddenChat = (id: string) => hiddenChats.has(id);
+
 /** Tells if a message waits in the field of a chat. */
 export const useHasDraft = (key: string) =>
   useSyncExternalStore(

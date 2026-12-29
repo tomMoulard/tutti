@@ -136,6 +136,10 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 	if level < core.LevelAsk {
 		return nil
 	}
+	// Nobody opens the hidden chats for a job, so they are closed for the model.
+	if hidden, err := h.allHidden(ctx); err != nil || hidden[m.personID] {
+		return err
+	}
 	_, err = h.runTask(ctx, task{
 		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s),
 		instructions: "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
@@ -197,7 +201,14 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 		if err != nil {
 			return err
 		}
-		if assistantLevel(s, network, options) >= core.LevelAsk {
+		hidden := map[string]bool{}
+		wanted := assistantLevel(s, network, options) >= core.LevelAsk
+		if wanted {
+			if hidden, err = h.allHidden(ctx); err != nil {
+				return err
+			}
+		}
+		if wanted && !hidden[personID] {
 			at := now.Add(answerDelay)
 			if h.simulated {
 				at = now // A test does not wait.

@@ -182,3 +182,28 @@ test("the lock of the screen covers the copy, also when a different device turne
   await expect(lock).toBeVisible();
   await expect(row(page, "Bob Chen")).toHaveCount(0);
 });
+
+test("a lock without a connection removes the hidden chats from the screen", async ({
+  page,
+  hub,
+  context,
+}) => {
+  const passphrase = "open sesame";
+  await ready(page, hub);
+  const bob = await personOf(hub, "Bob Chen");
+  await hub.call("SetPassphrase", { new: passphrase });
+  await hub.call("SetChatFlags", { personId: bob, flags: { hidden: true } });
+  await expect(row(page, "Bob Chen")).toHaveCount(0);
+  await button(page, "Show hidden chats").click();
+  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
+  await dialog(page).getByRole("button", { name: "Unlock", exact: true }).click();
+  await row(page, "Bob Chen").click();
+  await expect(messages(page)).toContainText("in the train");
+
+  await context.setOffline(true);
+  await button(page, "Lock hidden chats").click();
+  await expect(row(page, "Bob Chen")).toHaveCount(0);
+  await expect(page.getByText("in the train")).toHaveCount(0);
+  await expect(page.getByText("Bob Chen")).toHaveCount(0);
+  await expect(button(page, "Lock hidden chats")).toHaveCount(0);
+});

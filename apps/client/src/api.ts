@@ -255,7 +255,7 @@ type Loaded<T> = { key: string; data?: T; error?: string; old?: boolean };
  */
 export function useLive<T>(key: string, kinds: ChangeKind[], load: (hub: Hub) => Promise<T>) {
   const [state, setState] = useState<Loaded<T>>({ key });
-  const latest = useRef({ key, kinds, load, turn: 0, shown: undefined as string | undefined });
+  const latest = useRef({ key, kinds, load, turn: 0, shown: undefined as string | undefined, open: false });
   latest.current.key = key;
   latest.current.kinds = kinds;
   latest.current.load = load;
@@ -266,6 +266,20 @@ export function useLive<T>(key: string, kinds: ChangeKind[], load: (hub: Hub) =>
     let next: Loaded<T>;
     const { load: get } = latest.current;
     let answered = false;
+    // The hidden chats locked, and what the screen has was loaded while they
+    // were open. The copy of the device, which never has a hidden chat, takes
+    // its place at once. Without a copy, it goes away when the hub is slow or
+    // does not answer.
+    const open = isUnlocked();
+    const stale = latest.current.open && !open;
+    if (stale) {
+      latest.current.open = false;
+      latest.current.shown = undefined;
+    }
+    const drop = () => {
+      if (stale && !answered && turn === latest.current.turn && latest.current.shown !== forKey)
+        setState({ key: forKey });
+    };
     const show = async (from: Hub, old = false) => {
       const data = await get(from).catch(() => undefined);
       if (data === undefined || answered || turn !== latest.current.turn) return;
@@ -274,12 +288,16 @@ export function useLive<T>(key: string, kinds: ChangeKind[], load: (hub: Hub) =>
       setState({ key: forKey, data, old });
     };
     if (latest.current.shown !== forKey) void show(saved);
-    const slow = setTimeout(() => void show(savedOld, true), 1500);
+    const slow = setTimeout(() => void show(savedOld, true).then(drop), 1500);
     try {
       next = { key: forKey, data: await get(api) };
-      if (turn === latest.current.turn) latest.current.shown = forKey;
+      if (turn === latest.current.turn) {
+        latest.current.shown = forKey;
+        latest.current.open = open;
+      }
     } catch (e) {
       if (isUnreachable(e)) await show(savedOld, true);
+      drop();
       const has = latest.current.shown === forKey;
       // The page tells one time that there is no connection.
       next = { key: forKey, error: has && isUnreachable(e) ? undefined : errorText(e) };

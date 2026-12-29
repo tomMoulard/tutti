@@ -9,13 +9,14 @@ import { AppLock, useCover } from "./AppLock";
 import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
 import { actionList, useActions, useShortcuts } from "./actions";
-import { afterReconnect, api, setUnlockToken, startEvents, useLive } from "./api";
+import { afterReconnect, api, isUnlocked, setUnlockToken, startEvents, useLive } from "./api";
 import { BackSwipe } from "./back";
 import { CallBar } from "./CallBar";
 import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { ContactPage } from "./ContactPage";
 import { useHighContrast } from "./device";
+import { isHiddenChat } from "./drafts";
 import { useFont } from "./fonts";
 import {
   BannerButton,
@@ -65,7 +66,8 @@ function Signed() {
   const prefs = useMemo(() => (canWrite ? s : { ...s, noVoiceText: true }), [s, canWrite]);
   const theme = makeTheme(s, { dark: device === "dark", high: useHighContrast() });
   setClock(s.clock, s.dates);
-  const unlocked = settings?.unlocked ?? false;
+  // The options of the device can be older than a lock without a connection.
+  const unlocked = (settings?.unlocked ?? false) && isUnlocked();
   const fontReady = useFont(s.font);
   // A new font replaces the old one when it is ready.
   const [started, setStarted] = useState(false);
@@ -198,7 +200,10 @@ function Main(props: {
   // A locked chat leaves the list. Its screen must leave too. A team can have
   // a new representative ID after a merge, so it stays open.
   const hiddenPerson = selected?.case === "personId" && loaded && !chat;
-  const open = hiddenPerson ? undefined : selected;
+  // The same after a lock that the hub did not hear of.
+  const unlocked = settings.unlocked && isUnlocked();
+  const locked = !unlocked && isHiddenChat(selected?.value ?? "");
+  const open = hiddenPerson || locked ? undefined : selected;
   const go = (to: Place) => {
     setPlace(to);
     setTab(undefined);
@@ -276,7 +281,7 @@ function Main(props: {
     { id: "threads", run: () => go("threads") },
     { id: "assistant", run: () => go("assistant") },
     ...(wide ? [{ id: "fold", run: () => setFolded(!folded) }] : []),
-    ...(settings.unlocked
+    ...(unlocked
       ? [{ id: "lock", run: lockNow }]
       : settings.hasPassphrase
         ? [{ id: "unlock", run: () => setSheet("unlock") }]
@@ -323,7 +328,7 @@ function Main(props: {
     place,
     waiting,
     selected: place === "chats" && chat ? chatKey(chat) : undefined,
-    lock: settings.unlocked ? ("open" as const) : settings.hasPassphrase ? ("closed" as const) : undefined,
+    lock: unlocked ? ("open" as const) : settings.hasPassphrase ? ("closed" as const) : undefined,
     minutes: settings.settings?.autoLockMinutes ?? 5,
     onSelect: (c: Chat) => {
       gestures.opened(c);
@@ -346,7 +351,7 @@ function Main(props: {
     onBack: wide ? undefined : () => setSelected(undefined),
   };
   // A new key on lock and unlock removes the messages from the screen.
-  const key = `${open?.case}/${open?.value}/${settings.unlocked}/${focus.n}`;
+  const key = `${open?.case}/${open?.value}/${unlocked}/${focus.n}`;
   const shownTab = tab ?? (wide ? "look" : undefined);
   const firstNetwork = first && place === "chats" && !open;
   // On a phone, a chat, a new team, and a page of the settings use the

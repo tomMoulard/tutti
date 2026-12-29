@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -217,5 +218,48 @@ func TestPasskeyNeedsAnUnlock(t *testing.T) {
 	_, err = e.FinishPasskeyUnlock(ctx, &v1.FinishPasskeyUnlockRequest{SessionId: "x", AnswerJson: "{}"})
 	if err == nil {
 		t.Error("an unknown session was accepted")
+	}
+}
+
+func TestAssistantDoesNotAnswerAHiddenChat(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("first"))
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: personOf(t, e, "Alice")}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_ASK})
+
+	receive(t, e, alice("a secret question?"))
+	receive(t, e, carol("Lunch?"))
+	e.Eventually("the answer for Carol waits", func() bool { return len(waiting(t, e)) == 1 })
+	time.Sleep(300 * time.Millisecond)
+	if runs := waiting(t, e); len(runs) != 1 || runs[0].TargetName != "Carol" {
+		t.Errorf("runs = %v", runs)
+	}
+	var jobs int
+	if err := e.Pool.QueryRow(ctx, "SELECT count(*) FROM river_job WHERE kind = 'assistant_answer'").Scan(&jobs); err != nil || jobs != 1 {
+		t.Errorf("%d answer jobs, %v", jobs, err)
+	}
+}
+
+func TestAnEventWithBadTextArrives(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	c := &connector.Contact{Address: "+33600000009", Name: "Ze\x00ro \xff"}
+	bad := connector.MessageReceived{
+		Conversation: connector.Conversation{ID: "direct:" + c.Address, Peer: c}, Sender: c, ExternalID: "bad-1", At: time.Now(),
+		Body: "be\x00fore \xc3\x28 after", Files: []connector.File{{Name: "a\x00.txt", Data: []byte{0, 0xff}}},
+	}
+	if err := e.Hub.Ingest(t.Context(), "whatsapp", bad); err != nil {
+		t.Fatal(err)
+	}
+	m := last(t, e, personOf(t, e, "Zero \ufffd"))
+	if m.Body != "before \ufffd( after" || len(m.Attachments) != 1 || m.Attachments[0].Name != "a.txt" || m.Attachments[0].Size != 2 {
+		t.Errorf("message = %v", m)
+	}
+	if c.Name != "Ze\x00ro \xff" {
+		t.Errorf("the event of the connector changed: %q", c.Name)
 	}
 }

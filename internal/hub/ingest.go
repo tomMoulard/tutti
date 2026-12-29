@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,7 +20,7 @@ import (
 // ingest stores one event. It is idempotent. An error makes the connector
 // deliver the event again.
 func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
-	switch e := e.(type) {
+	switch e := cleanEvent(e).(type) {
 	case connector.Connected:
 		return nil // The link handles it.
 	case connector.MessageReceived:
@@ -484,4 +486,48 @@ func orNow(t time.Time) time.Time {
 		return time.Now()
 	}
 	return t
+}
+
+// cleanEvent removes from each text of an event what the database refuses: the
+// character zero, and bytes that are not UTF-8. A connector repeats an event
+// until the hub accepts it, so one such text would stop its account for all time.
+func cleanEvent(e connector.Event) connector.Event {
+	v := reflect.New(reflect.TypeOf(e)).Elem()
+	v.Set(reflect.ValueOf(e))
+	cleanText(v)
+	return v.Interface().(connector.Event) //nolint:forcetypeassert // The same type as e.
+}
+
+func cleanText(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.String:
+		if s := v.String(); strings.ContainsRune(s, 0) || !utf8.ValidString(s) {
+			v.SetString(strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", ""))
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Field(i); f.CanSet() {
+				cleanText(f)
+			}
+		}
+	case reflect.Slice:
+		// Not the content of a file. The connector keeps its own event, so the
+		// change goes in a copy.
+		if v.Type().Elem().Kind() != reflect.Uint8 && v.Len() > 0 {
+			mine := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+			reflect.Copy(mine, v)
+			v.Set(mine)
+			for i := range v.Len() {
+				cleanText(v.Index(i))
+			}
+		}
+	case reflect.Pointer:
+		if !v.IsNil() {
+			mine := reflect.New(v.Type().Elem())
+			mine.Elem().Set(v.Elem())
+			v.Set(mine)
+			cleanText(mine.Elem())
+		}
+	default:
+	}
 }
