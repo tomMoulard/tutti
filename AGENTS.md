@@ -17,6 +17,7 @@ Tutti puts all your messages and calls in one app. The person is the main object
 | `make e2e` | Builds, then runs the browser tests only. |
 | `./scripts/check-coverage.sh -v` | After `make check`: shows the Go lines that no test runs. For the client, open `coverage/client/index.html`. |
 | `./bin/tutti help` | Lists all the API methods, and how to get a session. The command prints JSON. |
+| `scripts/deploy.sh` | Sends the last commit to the server of the user, and starts it there. `deploy/README.md` explains it. Run it only when the user asks for it. |
 | `./bin/hub -forget-first-password` | For a lost password: the next visitor creates the first account again and gets its data. Needs the same database variable as the hub. |
 
 You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its build tools). The other tools are pinned in `tools/`.
@@ -42,6 +43,7 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 | `apps/android/` | The Android app. It is only a window for the web app of the hub, so a change in `apps/client/` needs no new install. `src/shell.ts` of the client holds the methods that the two share. |
 | `internal/contacts/`, `apps/contacts-mac/` | Reads the contacts of a Mac, for better merge suggestions. |
 | `e2e/` | The Playwright tests. `hub.ts` gives each test its own hub. `users.spec.ts` has the login, and all the other tests are logged in. `shell.spec.ts` acts as the Android app. `options.spec.ts` shows what the options do, `activity.spec.ts` has the activity, `gestures.spec.ts` has the gestures, `messages.spec.ts` has the actions on a message, `notify.spec.ts` has the notifications, `privacy.spec.ts` has the lock, the hidden chats, and the deletion, `offline.spec.ts` has the work without a connection, `details.spec.ts` has the list of the options, the shortcuts, and the problems. `bridges/` holds a simulated bridge. |
+| `deploy/` | Tutti on a server on the internet: the image, the services, the landing page, and the backup. The server has one address for the page and one for the API, see `internal/hub/site.go`. `site.spec.ts` tests this. |
 | `docs/` | The decisions, the settings list, and the steps that need a human. |
 
 ## Rules that you must keep

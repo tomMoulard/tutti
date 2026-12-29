@@ -1,0 +1,179 @@
+# Tutti on a server, behind the Traefik of make-my-server. README.md explains it.
+# The addresses are closed with a password until ./gate.sh open.
+networks:
+  srv:
+    external: true
+    name: '${TUTTI_TRAEFIK_NETWORK:-make-my-server_srv}'
+  tutti-internal: {}
+
+volumes:
+  # The languages of the translation. The service downloads them again.
+  translate: {}
+
+services:
+  # The page, the API, and the bridges to the networks.
+  tutti:
+    image: 'tutti:${TUTTI_VERSION:?run setup.sh first}'
+    build:
+      context: './src'
+      dockerfile: 'deploy/Dockerfile'
+      args:
+        TUTTI_NUMBER: '${TUTTI_NUMBER:-}'
+        TUTTI_CODE: '${TUTTI_CODE:-}'
+        TUTTI_DATE: '${TUTTI_DATE:-}'
+    cap_drop: ['ALL']
+    depends_on:
+      tutti-db:
+        condition: 'service_healthy'
+    # The host has no resolv.conf. Same as traefik on this server.
+    dns: ['8.8.8.8', '1.1.1.1']
+    environment:
+      TUTTI_API_URL: 'https://api.tutti.${SITE:-localhost}'
+      TUTTI_APP_URL: 'https://app.tutti.${SITE:-localhost}'
+      TUTTI_DATABASE_URL: 'postgres://tutti:${TUTTI_POSTGRES_PASSWORD:?run setup.sh first}@tutti-db:5432/tutti'
+      TUTTI_TRANSLATE_URL: 'http://tutti-translate:5000'
+      TZ: '${TZ:-Europe/Paris}'
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', '--json', '{}', 'http://127.0.0.1:7800/tutti.v1.UserService/GetSession']
+      interval: '30s'
+      start_period: '30s'
+      start_interval: '2s'
+      timeout: '10s'
+    labels:
+      traefik.enable: true
+      traefik.docker.network: '${TUTTI_TRAEFIK_NETWORK:-make-my-server_srv}'
+      traefik.http.services.tutti.loadbalancer.server.port: 7800
+
+      traefik.http.middlewares.tutti-headers.headers.contentTypeNosniff: true
+      traefik.http.middlewares.tutti-headers.headers.frameDeny: true
+      traefik.http.middlewares.tutti-headers.headers.referrerPolicy: 'no-referrer'
+
+      # The gate. The page asks for the password, then it gives the browser a
+      # cookie that opens the API. A second password question on the API does not
+      # work, because the page cannot show it.
+      traefik.http.middlewares.tutti-gate.basicauth.removeHeader: true
+      traefik.http.middlewares.tutti-gate.basicauth.users: '${TUTTI_GATE_USERS:?run setup.sh first}'
+      # yamllint disable-line rule:line-length
+      traefik.http.middlewares.tutti-gate-cookie.headers.customResponseHeaders.Set-Cookie: 'tutti_gate=${TUTTI_GATE_KEY:?run setup.sh first}; Domain=tutti.${SITE:-localhost}; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Strict'
+
+      traefik.http.routers.tutti-app.middlewares: 'tutti-gate,tutti-gate-cookie,tutti-headers'
+      traefik.http.routers.tutti-app.rule: 'Host(`app.tutti.${SITE:-localhost}`)'
+      traefik.http.routers.tutti-app.service: 'tutti'
+
+      traefik.http.routers.tutti-api.middlewares: 'tutti-headers'
+      # yamllint disable-line rule:line-length
+      traefik.http.routers.tutti-api.rule: 'Host(`api.tutti.${SITE:-localhost}`) && HeaderRegexp(`Cookie`, `(^|; ?)tutti_gate=${TUTTI_GATE_KEY}(;|$$)`)'
+      traefik.http.routers.tutti-api.service: 'tutti'
+
+      # A browser sends no cookie with its question before a request. The hub
+      # answers each OPTIONS request itself, without any data.
+      traefik.http.routers.tutti-api-options.rule: 'Host(`api.tutti.${SITE:-localhost}`) && Method(`OPTIONS`)'
+      traefik.http.routers.tutti-api-options.service: 'tutti'
+
+      traefik.http.routers.tutti-api-closed.middlewares: 'tutti-gate'
+      traefik.http.routers.tutti-api-closed.priority: 1
+      traefik.http.routers.tutti-api-closed.rule: 'Host(`api.tutti.${SITE:-localhost}`)'
+      traefik.http.routers.tutti-api-closed.service: 'tutti'
+    mem_limit: '4g'
+    networks: ['srv', 'tutti-internal']
+    read_only: true
+    restart: 'always'
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp']
+    volumes:
+      # secret.key decrypts the logins of the networks. Without it, a backup of
+      # the database has no login.
+      - './data/hub:/data'
+      - './android:/android:ro'
+
+  # The public page at tutti.SITE. It leads to the app.
+  tutti-landing:
+    # yamllint disable-line rule:line-length
+    image: 'nginxinc/nginx-unprivileged:stable-alpine-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6'
+    cap_drop: ['ALL']
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/']
+      interval: '30s'
+      start_period: '10s'
+      start_interval: '1s'
+    labels:
+      traefik.enable: true
+      traefik.http.routers.tutti-landing.middlewares: 'tutti-headers'
+      traefik.http.routers.tutti-landing.rule: 'Host(`tutti.${SITE:-localhost}`)'
+      traefik.http.services.tutti-landing.loadbalancer.server.port: 8080
+    networks: ['srv']
+    read_only: true
+    restart: 'always'
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp']
+    volumes:
+      - './landing/default.conf:/etc/nginx/conf.d/default.conf:ro'
+      - './landing/index.html:/usr/share/nginx/html/index.html:ro'
+
+  tutti-db:
+    image: 'postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57'
+    environment:
+      POSTGRES_PASSWORD: '${TUTTI_POSTGRES_PASSWORD}'
+      POSTGRES_USER: 'tutti'
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'tutti', '-h', '127.0.0.1']
+      interval: '30s'
+      start_period: '60s'
+      start_interval: '1s'
+    networks: ['tutti-internal']
+    restart: 'always'
+    shm_size: '256m'
+    volumes:
+      - './data/postgres:/var/lib/postgresql/data'
+
+  # Writes the database and the files of the hub to ./backups each day.
+  tutti-backup:
+    image: 'postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57'
+    cap_drop: ['ALL']
+    command: ['/backup.sh']
+    depends_on:
+      tutti-db:
+        condition: 'service_healthy'
+    environment:
+      PGHOST: 'tutti-db'
+      PGPASSWORD: '${TUTTI_POSTGRES_PASSWORD}'
+      PGUSER: 'tutti'
+      TUTTI_BACKUPS: '${TUTTI_BACKUPS:-14}'
+      TZ: '${TZ:-Europe/Paris}'
+    healthcheck:
+      # Healthy: the last backup is less than 26 hours old.
+      test: ['CMD-SHELL', 'find /backups -name "*.dump" -mmin -1560 | grep -q .']
+      interval: '5m'
+      start_period: '2m'
+      start_interval: '5s'
+    networks: ['tutti-internal']
+    restart: 'always'
+    security_opt: ['no-new-privileges:true']
+    user: '1000:1000'
+    volumes:
+      - './backup.sh:/backup.sh:ro'
+      - './backups:/backups'
+      - './data/hub:/data:ro'
+
+  # Translates the messages on this server, for free. The first start downloads
+  # about 4 GB. The languages are the same as in compose.live.yaml of Tutti.
+  tutti-translate:
+    # yamllint disable-line rule:line-length
+    image: 'libretranslate/libretranslate:v1.11.0@sha256:0fc2e45e252c94adb64046e8f21a6635f860bdeceeff1a15283434a7b7f98c30'
+    dns: ['8.8.8.8', '1.1.1.1']
+    environment:
+      LT_DISABLE_WEB_UI: 'true'
+      LT_LOAD_ONLY: 'en,fr,de,es,it,pt,nl,zh,ja,ko,ru,uk,ar,pl,tr'
+      LT_THREADS: 1
+      LT_UPDATE_MODELS: 'true'
+    healthcheck:
+      test: ['CMD', './venv/bin/python', 'scripts/healthcheck.py']
+      interval: '60s'
+      start_period: '30m'
+      start_interval: '10s'
+      timeout: '20s'
+    mem_limit: '2500m'
+    networks: ['tutti-internal']
+    restart: 'always'
+    volumes:
+      - 'translate:/home/libretranslate/.local'

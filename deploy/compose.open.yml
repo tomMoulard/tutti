@@ -1,0 +1,7 @@
+# Removes the temporary password of Tutti. Do not add this file by hand: run
+# "./gate.sh open", which first makes sure that the first account exists.
+services:
+  tutti:
+    labels:
+      traefik.http.routers.tutti-api.rule: 'Host(`api.tutti.${SITE:-localhost}`)'
+      traefik.http.routers.tutti-app.middlewares: 'tutti-headers'

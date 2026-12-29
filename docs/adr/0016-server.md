@@ -1,0 +1,29 @@
+# 16. Tutti on a server on the internet
+
+## Context
+
+Tutti ran only at home, with one address, and without HTTPS. The user has a server with Traefik (a proxy that gets the certificates). He wants a landing page, the app, and the API at three names of his domain.
+
+## Decision
+
+- `tutti.DOMAIN` is a page that shows what Tutti is. It opens the app after eight seconds, or with its button. A visitor can stop this.
+- `app.tutti.DOMAIN` serves only the files of the client and the Android app. `api.tutti.DOMAIN` serves the rest. One hub answers for both names, and refuses each other name.
+- `TUTTI_APP_URL` and `TUTTI_API_URL` give the two names to the hub. The hub writes the address of the API in the page when it serves the page. Thus one build works at home and on each server. Without the two variables, all stays as before.
+- Only the origin of the app can read the answers of the API (CORS). The check against other sites stays, also for the other sites of the same domain.
+- On the internet, the session cookie is `__Host-tutti`. It is for the API only, and the browser sends it only with HTTPS. The three names belong to one site, so `SameSite=Strict` works.
+- Behind the proxy, all connections have the address of the proxy. The hub reads the last address in `X-Forwarded-For`, which the proxy writes. Otherwise, one person who tries passwords locks all the others.
+- A passkey belongs to the name in the address, so each user adds a new one for the server.
+- The Android app opens an `https://` address without its tunnel, because the page then has all its functions.
+
+## The gate
+
+In a new Tutti, the first visitor becomes the administrator. Thus Traefik asks for a temporary password at the start. Only the page asks for it. The answer to the correct password holds a second cookie, and Traefik opens the API only with this cookie. A password question at the API does not work, because the page tries again each second, and the server blocks an address after 20 refused requests.
+
+`gate.sh open` removes the gate. It refuses to do this while the first account does not exist.
+
+## Consequences
+
+- The server has its own database and starts empty. The Tutti at home and the Tutti on the server do not know each other.
+- The Messages app and the contacts of a Mac do not work on the server.
+- After the gate opens, each person on the internet can create an account, as at home. This is not decided for the internet yet.
+- The proxy stops an upload after 60 seconds. This is its default.

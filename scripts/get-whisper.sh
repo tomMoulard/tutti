@@ -17,7 +17,9 @@ done
 mkdir -p "$(dirname "$file")"
 echo "Downloading the speech model (574 MB). This occurs one time only."
 curl -fL --retry 3 -C - --no-progress-meter -o "$file.part" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$name"
-if ! echo "$sum  $file.part" | shasum -a 256 -c - > /dev/null; then
+check=(shasum -a 256)
+command -v shasum > /dev/null || check=(sha256sum) # Linux
+if ! echo "$sum  $file.part" | "${check[@]}" -c - > /dev/null; then
   rm "$file.part"
   echo "The speech model has a wrong checksum. The next start tries again." >&2
   exit 1

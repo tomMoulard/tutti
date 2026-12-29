@@ -1,0 +1,8 @@
+# Secrets, data, and the source code of the build.
+.env
+data/
+backups/
+android/
+src/
+src.new/
+try/
