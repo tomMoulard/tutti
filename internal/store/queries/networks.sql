@@ -1,0 +1,41 @@
+-- name: RenameAccount :exec
+UPDATE account SET name = @name WHERE owner_id = @owner_id AND id = @id;
+
+-- name: SetNewChats :exec
+-- The index permits one account, so ClearNewChats comes first.
+UPDATE account SET new_chats = true WHERE owner_id = @owner_id AND id = @id;
+
+-- name: ClearNewChats :exec
+UPDATE account SET new_chats = false WHERE owner_id = @owner_id AND network = @network AND new_chats;
+
+-- name: SetLastSync :exec
+UPDATE account SET last_sync = @at WHERE owner_id = @owner_id AND id = @id;
+
+-- name: SetImportedDays :exec
+UPDATE account SET imported_days = @days WHERE owner_id = @owner_id AND id = @id;
+
+-- name: ListOlderPlaces :many
+-- The conversations that can have older messages on their network, and the
+-- place where these start. The last active conversation comes first.
+SELECT c.id, c.account_id, c.external_id, coalesce(c.older_id, first.external_id, '')::text AS older_id,
+       coalesce(c.older_at, first.sent_at, now())::timestamptz AS older_at
+FROM conversation c
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN LATERAL (
+    SELECT x.external_id, x.sent_at FROM (
+        SELECT m.external_id, m.sent_at FROM message m
+        WHERE m.conversation_id = c.id AND m.external_id IS NOT NULL
+        UNION ALL
+        SELECT d.external_id, m.sent_at FROM delivery d JOIN message m ON m.id = d.message_id
+        WHERE d.conversation_id = c.id AND d.external_id IS NOT NULL
+    ) x ORDER BY x.sent_at, x.external_id LIMIT 1
+) first ON true
+WHERE c.owner_id = @owner_id AND NOT c.older_done AND c.account_id = ANY (@accounts::text[])
+  AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
+  AND (@person_id::text = '' OR peer.person_id = @person_id::text)
+  AND (cardinality(@team_ids::text[]) = 0 OR (c.identity_id IS NULL AND EXISTS (
+      SELECT 1 FROM team_leg l WHERE l.conversation_id = c.id AND l.team_id = ANY (@team_ids::text[]))))
+ORDER BY 5 DESC, c.id;
+
+-- name: SetOlderPlace :exec
+UPDATE conversation SET older_at = @older_at, older_id = @older_id, older_done = @older_done WHERE owner_id = @owner_id AND id = @id;

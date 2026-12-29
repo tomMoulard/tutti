@@ -43,7 +43,7 @@ func TestGoogleSignIn(t *testing.T) {
 	t.Parallel()
 	e, page := googleHub(t)
 	do := func(in *v1.GoogleLogin) (*v1.ConnectAccountResponse, error) {
-		return e.ConnectAccount(t.Context(), &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Google{Google: in}})
+		return e.ConnectAccount(t.Context(), &v1.ConnectAccountRequest{AccountName: "Side project", Login: &v1.ConnectAccountRequest_Google{Google: in}})
 	}
 	wait := &v1.GoogleLogin{Wait: true}
 	start := func() string {

@@ -286,7 +286,7 @@ func (q *Queries) GetTopic(ctx context.Context, arg GetTopicParams) (Topic, erro
 }
 
 const listAccountLogins = `-- name: ListAccountLogins :many
-SELECT id, owner_id, network, login, address FROM account WHERE owner_id = $1 AND login IS NOT NULL ORDER BY id
+SELECT id, owner_id, network, login, address, name, new_chats, last_sync, imported_days FROM account WHERE owner_id = $1 AND login IS NOT NULL ORDER BY id
 `
 
 func (q *Queries) ListAccountLogins(ctx context.Context, ownerID string) ([]Account, error) {
@@ -304,6 +304,10 @@ func (q *Queries) ListAccountLogins(ctx context.Context, ownerID string) ([]Acco
 			&i.Network,
 			&i.Login,
 			&i.Address,
+			&i.Name,
+			&i.NewChats,
+			&i.LastSync,
+			&i.ImportedDays,
 		); err != nil {
 			return nil, err
 		}
@@ -897,7 +901,7 @@ func (q *Queries) SetTopicRule(ctx context.Context, arg SetTopicRuleParams) erro
 const upsertAccount = `-- name: UpsertAccount :one
 INSERT INTO account (id, owner_id, network, address) VALUES ($1, $2, $3, $4)
 ON CONFLICT (owner_id, network, address) DO UPDATE SET network = excluded.network
-RETURNING id, owner_id, network, login, address
+RETURNING id, owner_id, network, login, address, name, new_chats, last_sync, imported_days
 `
 
 type UpsertAccountParams struct {
@@ -921,6 +925,10 @@ func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (A
 		&i.Network,
 		&i.Login,
 		&i.Address,
+		&i.Name,
+		&i.NewChats,
+		&i.LastSync,
+		&i.ImportedDays,
 	)
 	return i, err
 }

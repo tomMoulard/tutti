@@ -234,6 +234,19 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			m := Must(h.SendMessage(ctx, &v1.SendMessageRequest{PersonId: w.sam, Network: "sms", Body: w.URL + "/fake/page"}))(t).MessageId
 			return run1(h.GetLinkPreview, &v1.GetLinkPreviewRequest{MessageId: m})
 		},
+		"LoadOlderMessages": func() func(context.Context) error {
+			older(t, w.Env, "+33600000001", "very old", 60)
+			w.exec("UPDATE conversation SET older_at = NULL, older_id = NULL, older_done = false")
+			return run1(h.LoadOlderMessages, &v1.LoadOlderMessagesRequest{PersonId: w.sam, Networks: []string{"sms"}})
+		},
+		"LoadOlderMessages of a team": func() func(context.Context) error {
+			w.exec("UPDATE conversation SET older_at = NULL, older_id = NULL, older_done = false")
+			return run1(h.LoadOlderMessages, &v1.LoadOlderMessagesRequest{TeamId: w.group})
+		},
+		"UpdateAccount": func() func(context.Context) error {
+			name := "Work"
+			return run1(h.UpdateAccount, &v1.UpdateAccountRequest{AccountId: accountOf(t, w.Env, "sms", ""), Name: &name, NewChats: true})
+		},
 		"MarkRead": func() func(context.Context) error {
 			m, _ := receive(t, w.Env, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", Body: "unread"})
 			return run1(h.MarkRead, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: w.sam}, LastMessageId: m})

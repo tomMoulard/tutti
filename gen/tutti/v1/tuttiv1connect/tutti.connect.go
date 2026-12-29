@@ -45,6 +45,12 @@ const (
 	// TuttiServiceDisconnectAccountProcedure is the fully-qualified name of the TuttiService's
 	// DisconnectAccount RPC.
 	TuttiServiceDisconnectAccountProcedure = "/tutti.v1.TuttiService/DisconnectAccount"
+	// TuttiServiceUpdateAccountProcedure is the fully-qualified name of the TuttiService's
+	// UpdateAccount RPC.
+	TuttiServiceUpdateAccountProcedure = "/tutti.v1.TuttiService/UpdateAccount"
+	// TuttiServiceRetryAccountProcedure is the fully-qualified name of the TuttiService's RetryAccount
+	// RPC.
+	TuttiServiceRetryAccountProcedure = "/tutti.v1.TuttiService/RetryAccount"
 	// TuttiServiceListChatsProcedure is the fully-qualified name of the TuttiService's ListChats RPC.
 	TuttiServiceListChatsProcedure = "/tutti.v1.TuttiService/ListChats"
 	// TuttiServiceStartChatProcedure is the fully-qualified name of the TuttiService's StartChat RPC.
@@ -180,6 +186,9 @@ const (
 	// TuttiServiceGetTeamChatProcedure is the fully-qualified name of the TuttiService's GetTeamChat
 	// RPC.
 	TuttiServiceGetTeamChatProcedure = "/tutti.v1.TuttiService/GetTeamChat"
+	// TuttiServiceLoadOlderMessagesProcedure is the fully-qualified name of the TuttiService's
+	// LoadOlderMessages RPC.
+	TuttiServiceLoadOlderMessagesProcedure = "/tutti.v1.TuttiService/LoadOlderMessages"
 	// TuttiServiceSendTeamMessageProcedure is the fully-qualified name of the TuttiService's
 	// SendTeamMessage RPC.
 	TuttiServiceSendTeamMessageProcedure = "/tutti.v1.TuttiService/SendTeamMessage"
@@ -341,6 +350,10 @@ type TuttiServiceClient interface {
 	ConnectAccount(context.Context, *v1.ConnectAccountRequest) (*v1.ConnectAccountResponse, error)
 	// DisconnectAccount deletes the login. The messages stay in Tutti.
 	DisconnectAccount(context.Context, *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error)
+	// UpdateAccount gives an account a name, or makes it the one for new chats.
+	UpdateAccount(context.Context, *v1.UpdateAccountRequest) (*v1.UpdateAccountResponse, error)
+	// RetryAccount connects again now, with the login that Tutti has.
+	RetryAccount(context.Context, *v1.RetryAccountRequest) (*v1.RetryAccountResponse, error)
 	ListChats(context.Context, *v1.ListChatsRequest) (*v1.ListChatsResponse, error)
 	// StartChat finds the person who has a phone number on one network, or an
 	// email address. It sends nothing. A person with this number on a different network stays one chat.
@@ -436,6 +449,9 @@ type TuttiServiceClient interface {
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
 	GetTeamChat(context.Context, *v1.GetTeamChatRequest) (*v1.GetTeamChatResponse, error)
+	// LoadOlderMessages asks the networks of a chat for the messages from before
+	// the oldest one that Tutti has. Nobody gets a notification for them.
+	LoadOlderMessages(context.Context, *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error)
 	SendTeamMessage(context.Context, *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error)
 	StartCall(context.Context, *v1.StartCallRequest) (*v1.StartCallResponse, error)
 	AnswerCall(context.Context, *v1.AnswerCallRequest) (*v1.AnswerCallResponse, error)
@@ -558,6 +574,18 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceDisconnectAccountProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("DisconnectAccount")),
+			connect.WithClientOptions(opts...),
+		),
+		updateAccount: connect.NewClient[v1.UpdateAccountRequest, v1.UpdateAccountResponse](
+			httpClient,
+			baseURL+TuttiServiceUpdateAccountProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("UpdateAccount")),
+			connect.WithClientOptions(opts...),
+		),
+		retryAccount: connect.NewClient[v1.RetryAccountRequest, v1.RetryAccountResponse](
+			httpClient,
+			baseURL+TuttiServiceRetryAccountProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("RetryAccount")),
 			connect.WithClientOptions(opts...),
 		),
 		listChats: connect.NewClient[v1.ListChatsRequest, v1.ListChatsResponse](
@@ -858,6 +886,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceGetTeamChatProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("GetTeamChat")),
+			connect.WithClientOptions(opts...),
+		),
+		loadOlderMessages: connect.NewClient[v1.LoadOlderMessagesRequest, v1.LoadOlderMessagesResponse](
+			httpClient,
+			baseURL+TuttiServiceLoadOlderMessagesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("LoadOlderMessages")),
 			connect.WithClientOptions(opts...),
 		),
 		sendTeamMessage: connect.NewClient[v1.SendTeamMessageRequest, v1.SendTeamMessageResponse](
@@ -1211,6 +1245,8 @@ type tuttiServiceClient struct {
 	listAccounts           *connect.Client[v1.ListAccountsRequest, v1.ListAccountsResponse]
 	connectAccount         *connect.Client[v1.ConnectAccountRequest, v1.ConnectAccountResponse]
 	disconnectAccount      *connect.Client[v1.DisconnectAccountRequest, v1.DisconnectAccountResponse]
+	updateAccount          *connect.Client[v1.UpdateAccountRequest, v1.UpdateAccountResponse]
+	retryAccount           *connect.Client[v1.RetryAccountRequest, v1.RetryAccountResponse]
 	listChats              *connect.Client[v1.ListChatsRequest, v1.ListChatsResponse]
 	startChat              *connect.Client[v1.StartChatRequest, v1.StartChatResponse]
 	getPersonChat          *connect.Client[v1.GetPersonChatRequest, v1.GetPersonChatResponse]
@@ -1261,6 +1297,7 @@ type tuttiServiceClient struct {
 	previewTeam            *connect.Client[v1.PreviewTeamRequest, v1.PreviewTeamResponse]
 	createTeam             *connect.Client[v1.CreateTeamRequest, v1.CreateTeamResponse]
 	getTeamChat            *connect.Client[v1.GetTeamChatRequest, v1.GetTeamChatResponse]
+	loadOlderMessages      *connect.Client[v1.LoadOlderMessagesRequest, v1.LoadOlderMessagesResponse]
 	sendTeamMessage        *connect.Client[v1.SendTeamMessageRequest, v1.SendTeamMessageResponse]
 	startCall              *connect.Client[v1.StartCallRequest, v1.StartCallResponse]
 	answerCall             *connect.Client[v1.AnswerCallRequest, v1.AnswerCallResponse]
@@ -1350,6 +1387,24 @@ func (c *tuttiServiceClient) ConnectAccount(ctx context.Context, req *v1.Connect
 // DisconnectAccount calls tutti.v1.TuttiService.DisconnectAccount.
 func (c *tuttiServiceClient) DisconnectAccount(ctx context.Context, req *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error) {
 	response, err := c.disconnectAccount.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UpdateAccount calls tutti.v1.TuttiService.UpdateAccount.
+func (c *tuttiServiceClient) UpdateAccount(ctx context.Context, req *v1.UpdateAccountRequest) (*v1.UpdateAccountResponse, error) {
+	response, err := c.updateAccount.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RetryAccount calls tutti.v1.TuttiService.RetryAccount.
+func (c *tuttiServiceClient) RetryAccount(ctx context.Context, req *v1.RetryAccountRequest) (*v1.RetryAccountResponse, error) {
+	response, err := c.retryAccount.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -1800,6 +1855,15 @@ func (c *tuttiServiceClient) CreateTeam(ctx context.Context, req *v1.CreateTeamR
 // GetTeamChat calls tutti.v1.TuttiService.GetTeamChat.
 func (c *tuttiServiceClient) GetTeamChat(ctx context.Context, req *v1.GetTeamChatRequest) (*v1.GetTeamChatResponse, error) {
 	response, err := c.getTeamChat.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// LoadOlderMessages calls tutti.v1.TuttiService.LoadOlderMessages.
+func (c *tuttiServiceClient) LoadOlderMessages(ctx context.Context, req *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error) {
+	response, err := c.loadOlderMessages.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2324,6 +2388,10 @@ type TuttiServiceHandler interface {
 	ConnectAccount(context.Context, *v1.ConnectAccountRequest) (*v1.ConnectAccountResponse, error)
 	// DisconnectAccount deletes the login. The messages stay in Tutti.
 	DisconnectAccount(context.Context, *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error)
+	// UpdateAccount gives an account a name, or makes it the one for new chats.
+	UpdateAccount(context.Context, *v1.UpdateAccountRequest) (*v1.UpdateAccountResponse, error)
+	// RetryAccount connects again now, with the login that Tutti has.
+	RetryAccount(context.Context, *v1.RetryAccountRequest) (*v1.RetryAccountResponse, error)
 	ListChats(context.Context, *v1.ListChatsRequest) (*v1.ListChatsResponse, error)
 	// StartChat finds the person who has a phone number on one network, or an
 	// email address. It sends nothing. A person with this number on a different network stays one chat.
@@ -2419,6 +2487,9 @@ type TuttiServiceHandler interface {
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
 	GetTeamChat(context.Context, *v1.GetTeamChatRequest) (*v1.GetTeamChatResponse, error)
+	// LoadOlderMessages asks the networks of a chat for the messages from before
+	// the oldest one that Tutti has. Nobody gets a notification for them.
+	LoadOlderMessages(context.Context, *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error)
 	SendTeamMessage(context.Context, *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error)
 	StartCall(context.Context, *v1.StartCallRequest) (*v1.StartCallResponse, error)
 	AnswerCall(context.Context, *v1.AnswerCallRequest) (*v1.AnswerCallResponse, error)
@@ -2537,6 +2608,18 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceDisconnectAccountProcedure,
 		svc.DisconnectAccount,
 		connect.WithSchema(tuttiServiceMethods.ByName("DisconnectAccount")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceUpdateAccountHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceUpdateAccountProcedure,
+		svc.UpdateAccount,
+		connect.WithSchema(tuttiServiceMethods.ByName("UpdateAccount")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceRetryAccountHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceRetryAccountProcedure,
+		svc.RetryAccount,
+		connect.WithSchema(tuttiServiceMethods.ByName("RetryAccount")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceListChatsHandler := connect.NewUnaryHandlerSimple(
@@ -2837,6 +2920,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceGetTeamChatProcedure,
 		svc.GetTeamChat,
 		connect.WithSchema(tuttiServiceMethods.ByName("GetTeamChat")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceLoadOlderMessagesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceLoadOlderMessagesProcedure,
+		svc.LoadOlderMessages,
+		connect.WithSchema(tuttiServiceMethods.ByName("LoadOlderMessages")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceSendTeamMessageHandler := connect.NewUnaryHandlerSimple(
@@ -3191,6 +3280,10 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceConnectAccountHandler.ServeHTTP(w, r)
 		case TuttiServiceDisconnectAccountProcedure:
 			tuttiServiceDisconnectAccountHandler.ServeHTTP(w, r)
+		case TuttiServiceUpdateAccountProcedure:
+			tuttiServiceUpdateAccountHandler.ServeHTTP(w, r)
+		case TuttiServiceRetryAccountProcedure:
+			tuttiServiceRetryAccountHandler.ServeHTTP(w, r)
 		case TuttiServiceListChatsProcedure:
 			tuttiServiceListChatsHandler.ServeHTTP(w, r)
 		case TuttiServiceStartChatProcedure:
@@ -3291,6 +3384,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceCreateTeamHandler.ServeHTTP(w, r)
 		case TuttiServiceGetTeamChatProcedure:
 			tuttiServiceGetTeamChatHandler.ServeHTTP(w, r)
+		case TuttiServiceLoadOlderMessagesProcedure:
+			tuttiServiceLoadOlderMessagesHandler.ServeHTTP(w, r)
 		case TuttiServiceSendTeamMessageProcedure:
 			tuttiServiceSendTeamMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceStartCallProcedure:
@@ -3428,6 +3523,14 @@ func (UnimplementedTuttiServiceHandler) ConnectAccount(context.Context, *v1.Conn
 
 func (UnimplementedTuttiServiceHandler) DisconnectAccount(context.Context, *v1.DisconnectAccountRequest) (*v1.DisconnectAccountResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DisconnectAccount is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) UpdateAccount(context.Context, *v1.UpdateAccountRequest) (*v1.UpdateAccountResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.UpdateAccount is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) RetryAccount(context.Context, *v1.RetryAccountRequest) (*v1.RetryAccountResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RetryAccount is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListChats(context.Context, *v1.ListChatsRequest) (*v1.ListChatsResponse, error) {
@@ -3628,6 +3731,10 @@ func (UnimplementedTuttiServiceHandler) CreateTeam(context.Context, *v1.CreateTe
 
 func (UnimplementedTuttiServiceHandler) GetTeamChat(context.Context, *v1.GetTeamChatRequest) (*v1.GetTeamChatResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetTeamChat is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) LoadOlderMessages(context.Context, *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.LoadOlderMessages is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) SendTeamMessage(context.Context, *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error) {

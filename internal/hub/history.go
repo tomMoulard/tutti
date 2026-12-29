@@ -1,0 +1,269 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/errgroup"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+// The times of the import. A network blocks a client that asks too fast.
+var (
+	importPause = 2 * time.Second  // Between two pages.
+	importWait  = time.Minute      // Between two looks at the chats of an account.
+	importEnd   = 15 * time.Minute // New chats of the history can still come before this.
+)
+
+const (
+	maxImportTries = 3
+	maxOlderPages  = 5
+)
+
+func slogWarn(what string, x *link, err error) {
+	slog.Warn(what, "network", x.network, "error", err)
+}
+
+func canImport(x *link) bool {
+	_, ok := x.connector.(connector.Historian)
+	return ok && x.connector.Capabilities().History
+}
+
+// readBack tells the connector how far back it reads. It returns the days that
+// are left to import, and the first day that the user wants.
+func (h *Hub) readBack(ctx context.Context, x *link) (days int32, first time.Time, err error) {
+	if !canImport(x) {
+		return 0, first, nil
+	}
+	s, err := h.options(ctx)
+	if err != nil {
+		return 0, first, err
+	}
+	if days = s.NetworkRules[x.network].GetImportDays(); days <= h.links.status(x).importedDays {
+		days = 0
+	}
+	x.connector.(connector.Historian).ReadBack(time.Duration(days) * 24 * time.Hour)
+	first = time.Now().AddDate(0, 0, -int(days))
+	if kept := keptSince(s); kept.After(first) {
+		first = kept
+	}
+	return days, first, nil
+}
+
+// importOlder reads the old messages of all the chats of an account, page after
+// page, until ctx ends or nothing is left. A longer period starts it again.
+func (h *Hub) importOlder(ctx context.Context, x *link) {
+	start, tries := time.Now(), map[string]int{}
+	for sleep(ctx, importWait) {
+		if h.links.status(x).state != tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED {
+			continue
+		}
+		days, left, err := h.importRound(ctx, x, tries)
+		if err != nil {
+			slogWarn("import the old messages", x, err)
+			continue
+		}
+		if days == 0 {
+			return // The user does not want them now.
+		}
+		if left || time.Since(start) < importEnd {
+			continue
+		}
+		if err := h.q.SetImportedDays(ctx, db.SetImportedDaysParams{OwnerID: h.ownerID, ID: x.accountID, Days: days}); err != nil {
+			slogWarn("store the end of the import", x, err)
+			continue
+		}
+		h.links.mu.Lock()
+		x.importedDays = days
+		h.links.mu.Unlock()
+		return
+	}
+}
+
+// importRound reads each chat until the first day of the period. It returns the
+// period, and true when a chat must get a new try. The user can make the period
+// shorter at any time, so it reads the option again after each page.
+func (h *Hub) importRound(ctx context.Context, x *link, tries map[string]int) (days int32, left bool, err error) {
+	days, first, err := h.readBack(ctx, x)
+	if err != nil || days == 0 {
+		return 0, false, err
+	}
+	places, err := h.q.ListOlderPlaces(ctx, db.ListOlderPlacesParams{OwnerID: h.ownerID, Accounts: []string{x.accountID}, Networks: []string{}, TeamIds: []string{}})
+	if err != nil {
+		return 0, false, err
+	}
+	for _, p := range places {
+		for days > 0 && p.OlderAt.After(first) && tries[p.ID] < maxImportTries {
+			next, _, err := h.readOlder(ctx, x, p)
+			if err != nil {
+				slogWarn("import the old messages of a chat", x, err)
+				tries[p.ID]++
+				left = left || tries[p.ID] < maxImportTries
+				break
+			}
+			if !sleep(ctx, importPause) {
+				return 0, false, ctx.Err()
+			}
+			if days, first, err = h.readBack(ctx, x); err != nil {
+				return 0, false, err
+			}
+			if next == nil {
+				break
+			}
+			p.OlderID, p.OlderAt = next.ID, next.At
+		}
+	}
+	return days, left, nil
+}
+
+// sleep returns false when ctx ends first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// readOlder asks a network for one page of old messages. It returns the next
+// place, or nil at the end, and the number of the messages.
+func (h *Hub) readOlder(ctx context.Context, x *link, p db.ListOlderPlacesRow) (next *connector.Place, messages int, err error) {
+	x.history.Lock()
+	defer x.history.Unlock()
+	from := connector.Place{ID: p.OlderID, At: p.OlderAt}
+	page, err := x.connector.(connector.Historian).Older(ctx, p.ExternalID, from)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, e := range page.Events {
+		switch e := e.(type) {
+		case connector.MessageReceived:
+			messages++
+			err = h.ingestMessage(ctx, x, e, true)
+		case connector.ReactionChanged:
+			err = h.ingestReaction(ctx, x, e, true)
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	next = page.Next
+	if next != nil && next.ID == from.ID && !next.At.Before(from.At) {
+		next = nil // The network gives the same page again.
+	}
+	place := db.SetOlderPlaceParams{OwnerID: h.ownerID, ID: p.ID, OlderID: &from.ID, OlderAt: &from.At, OlderDone: next == nil}
+	if next != nil {
+		place.OlderID, place.OlderAt = &next.ID, &next.At
+	}
+	if err := h.q.SetOlderPlace(ctx, place); err != nil {
+		return nil, 0, err
+	}
+	if messages > 0 {
+		h.photosWanted() // A message can have a new person.
+	}
+	h.bus.chat("", "") // A direct chat and its team can both have new messages.
+	return next, messages, nil
+}
+
+// olderChat is the chat that needs older messages.
+type olderChat struct {
+	personID string
+	teamIDs  []string
+	networks []string
+}
+
+// olderPlaces returns the places of a chat where a network can have more.
+func (h *Hub) olderPlaces(ctx context.Context, s *tuttiv1.Settings, c olderChat) ([]db.ListOlderPlacesRow, error) {
+	var accounts []string
+	for _, x := range h.links.list() {
+		if canImport(x) {
+			accounts = append(accounts, x.accountID)
+		}
+	}
+	places, err := h.q.ListOlderPlaces(ctx, db.ListOlderPlacesParams{
+		OwnerID: h.ownerID, Accounts: list(accounts), Networks: list(c.networks), PersonID: c.personID, TeamIds: list(c.teamIDs),
+	})
+	first := keptSince(s)
+	return slices.DeleteFunc(places, func(p db.ListOlderPlacesRow) bool { return !p.OlderAt.After(first) }), err
+}
+
+func (h *Hub) hasOlder(ctx context.Context, s *tuttiv1.Settings, c olderChat) (bool, error) {
+	places, err := h.olderPlaces(ctx, s, c)
+	return len(places) > 0, err
+}
+
+// LoadOlderMessages implements the API.
+func (h *Hub) LoadOlderMessages(ctx context.Context, r *tuttiv1.LoadOlderMessagesRequest) (*tuttiv1.LoadOlderMessagesResponse, error) {
+	if (r.PersonId == "") == (r.TeamId == "") {
+		return nil, invalid("select one chat")
+	}
+	if err := h.guard(ctx, r.PersonId, r.TeamId); err != nil {
+		return nil, err
+	}
+	s, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c := olderChat{personID: r.PersonId, networks: r.Networks}
+	if r.TeamId != "" {
+		dir, err := h.loadTeams(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if c.teamIDs = dir.chatOf(r.TeamId); c.teamIDs == nil {
+			return nil, found(pgx.ErrNoRows, "team")
+		}
+	}
+	places, err := h.olderPlaces(ctx, s, c)
+	if err != nil {
+		return nil, err
+	}
+	// One network that has a problem does not hide the messages of the others.
+	problems := make([]error, len(places))
+	var all errgroup.Group
+	for i, p := range places {
+		all.Go(func() error {
+			problems[i] = h.loadOlder(ctx, p)
+			return nil
+		})
+	}
+	_ = all.Wait()
+	if slices.Contains(problems, nil) || len(places) == 0 {
+		return &tuttiv1.LoadOlderMessagesResponse{}, nil
+	}
+	return nil, errors.Join(problems...)
+}
+
+// loadOlder reads pages until one of them has a message.
+func (h *Hub) loadOlder(ctx context.Context, p db.ListOlderPlacesRow) error {
+	x := h.links.get(p.AccountID)
+	if x == nil {
+		return precondition("the account is not connected now")
+	}
+	for range maxOlderPages {
+		next, messages, err := h.readOlder(ctx, x, p)
+		if err != nil {
+			slogWarn("read older messages", x, err)
+			var known *connect.Error
+			if errors.As(err, &known) {
+				return err
+			}
+			return connect.NewError(connect.CodeUnavailable, errors.New(core.Label(x.network)+": "+err.Error()))
+		}
+		if next == nil || messages > 0 {
+			return nil
+		}
+		p.OlderID, p.OlderAt = next.ID, next.At
+	}
+	return nil
+}

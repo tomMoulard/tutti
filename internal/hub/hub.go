@@ -164,7 +164,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		queues[h.queueName(sendQueue(n.ID))] = river.QueueConfig{MaxWorkers: 1}
 	}
 	for _, c := range cfg.Connectors {
-		if err := h.attach(ctx, c, "", nil); err != nil {
+		if err := h.attach(ctx, c, "", "", nil); err != nil {
 			return nil, err
 		}
 	}

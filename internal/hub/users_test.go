@@ -180,7 +180,8 @@ func TestUsersAreSeparate(t *testing.T) {
 	file, _ := upload(t, e, "a.txt", "a file of Tom")
 	topic := Must(e.CreateTopic(ctx, &v1.CreateTopicRequest{Name: "Work"}))(t).Topic.Id
 	model := Must(e.SaveModel(ctx, &v1.SaveModelRequest{ApiKey: "sk-tom", Model: &v1.Model{Name: "Tom", BaseUrl: e.URL + "/fake/llm/v1", Model: "fake"}}))(t).Model
-	own := chats[0].GetPersonId()
+	own, account := chats[0].GetPersonId(), accountOf(t, e, "sms", "")
+	Must(ana.LoadOlderMessages(ctx, &v1.LoadOlderMessagesRequest{PersonId: sam}))(t) // It finds no chat.
 	card := Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: &v1.Contact{FirstName: "Work", Note: "secret", Phones: []string{"+33600000001"}}}))(t).Contact
 	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{{Name: "Work", Phones: []string{"+33600000002"}}}}))(t)
 	Must(ana.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE}))(t) // It replaces nothing of Tom.
@@ -221,6 +222,8 @@ func TestUsersAreSeparate(t *testing.T) {
 		"DeleteModel":      run1(ana.DeleteModel, &v1.DeleteModelRequest{ModelId: model.Id})(ctx),
 		"UpdateScheduled":  run1(ana.UpdateScheduled, &v1.UpdateScheduledRequest{MessageId: m.Id, Body: "x"})(ctx),
 		"StartCall":        run1(ana.StartCall, &v1.StartCallRequest{PersonId: sam, Network: "sms"})(ctx),
+		"UpdateAccount":    run1(ana.UpdateAccount, &v1.UpdateAccountRequest{AccountId: account, NewChats: true})(ctx),
+		"RetryAccount":     run1(ana.RetryAccount, &v1.RetryAccountRequest{AccountId: account})(ctx),
 	} {
 		if err == nil {
 			t.Errorf("%s works with an ID of a different user", name)

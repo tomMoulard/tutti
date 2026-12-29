@@ -9,11 +9,15 @@ import (
 )
 
 type Account struct {
-	ID      string
-	OwnerID string
-	Network string
-	Login   []byte
-	Address string
+	ID           string
+	OwnerID      string
+	Network      string
+	Login        []byte
+	Address      string
+	Name         string
+	NewChats     bool
+	LastSync     *time.Time
+	ImportedDays int32
 }
 
 type Activity struct {
@@ -116,6 +120,9 @@ type Conversation struct {
 	Network    string
 	ExternalID string
 	IdentityID *string
+	OlderAt    *time.Time
+	OlderID    *string
+	OlderDone  bool
 }
 
 type Delivery struct {
@@ -199,6 +206,7 @@ type Message struct {
 	StarredAt        *time.Time
 	Removed          bool
 	WorkflowName     string
+	Copied           bool
 }
 
 type MessageReceiver struct {

@@ -126,10 +126,13 @@ type ReceiveRequest struct {
 	// The network tells that the message mentions the owner.
 	Mentioned bool `protobuf:"varint,10,opt,name=mentioned,proto3" json:"mentioned,omitempty"`
 	// For an email with many people. You are always one of the receivers.
-	Subject       string         `protobuf:"bytes,11,opt,name=subject,proto3" json:"subject,omitempty"`
-	To            []*FakeContact `protobuf:"bytes,12,rep,name=to,proto3" json:"to,omitempty"`
-	Copy          []*FakeContact `protobuf:"bytes,13,rep,name=copy,proto3" json:"copy,omitempty"`
-	Mentions      []*FakeMention `protobuf:"bytes,20,rep,name=mentions,proto3" json:"mentions,omitempty"`
+	Subject  string         `protobuf:"bytes,11,opt,name=subject,proto3" json:"subject,omitempty"`
+	To       []*FakeContact `protobuf:"bytes,12,rep,name=to,proto3" json:"to,omitempty"`
+	Copy     []*FakeContact `protobuf:"bytes,13,rep,name=copy,proto3" json:"copy,omitempty"`
+	Mentions []*FakeMention `protobuf:"bytes,20,rep,name=mentions,proto3" json:"mentions,omitempty"`
+	// More than 0 puts the message this many days ago. Only a request for older
+	// messages finds it.
+	DaysAgo       int32 `protobuf:"varint,210,opt,name=days_ago,json=daysAgo,proto3" json:"days_ago,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -260,6 +263,13 @@ func (x *ReceiveRequest) GetMentions() []*FakeMention {
 		return x.Mentions
 	}
 	return nil
+}
+
+func (x *ReceiveRequest) GetDaysAgo() int32 {
+	if x != nil {
+		return x.DaysAgo
+	}
+	return 0
 }
 
 // FakeMention is a person that a text names. The text can have a number there.
@@ -948,8 +958,12 @@ type SetBehaviorRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Network string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
 	// Empty means that sends succeed.
-	SendError     string               `protobuf:"bytes,2,opt,name=send_error,json=sendError,proto3" json:"send_error,omitempty"`
-	SendDelay     *durationpb.Duration `protobuf:"bytes,3,opt,name=send_delay,json=sendDelay,proto3" json:"send_delay,omitempty"`
+	SendError string               `protobuf:"bytes,2,opt,name=send_error,json=sendError,proto3" json:"send_error,omitempty"`
+	SendDelay *durationpb.Duration `protobuf:"bytes,3,opt,name=send_delay,json=sendDelay,proto3" json:"send_delay,omitempty"`
+	// Not empty ends the connection with this problem, until an empty one.
+	LinkError string `protobuf:"bytes,210,opt,name=link_error,json=linkError,proto3" json:"link_error,omitempty"`
+	// The problem is that the network refuses the login.
+	SignedOut     bool `protobuf:"varint,211,opt,name=signed_out,json=signedOut,proto3" json:"signed_out,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1003,6 +1017,20 @@ func (x *SetBehaviorRequest) GetSendDelay() *durationpb.Duration {
 		return x.SendDelay
 	}
 	return nil
+}
+
+func (x *SetBehaviorRequest) GetLinkError() string {
+	if x != nil {
+		return x.LinkError
+	}
+	return ""
+}
+
+func (x *SetBehaviorRequest) GetSignedOut() bool {
+	if x != nil {
+		return x.SignedOut
+	}
+	return false
 }
 
 type SetBehaviorResponse struct {
@@ -1845,7 +1873,7 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\x11AddAccountRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\"\x14\n" +
-	"\x12AddAccountResponse\"\xd9\x03\n" +
+	"\x12AddAccountResponse\"\xf5\x03\n" +
 	"\x0eReceiveRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12!\n" +
 	"\ffrom_address\x18\x02 \x01(\tR\vfromAddress\x12\x1b\n" +
@@ -1863,7 +1891,8 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\asubject\x18\v \x01(\tR\asubject\x12%\n" +
 	"\x02to\x18\f \x03(\v2\x15.tutti.v1.FakeContactR\x02to\x12)\n" +
 	"\x04copy\x18\r \x03(\v2\x15.tutti.v1.FakeContactR\x04copy\x121\n" +
-	"\bmentions\x18\x14 \x03(\v2\x15.tutti.v1.FakeMentionR\bmentions\"\x87\x01\n" +
+	"\bmentions\x18\x14 \x03(\v2\x15.tutti.v1.FakeMentionR\bmentions\x12\x1a\n" +
+	"\bdays_ago\x18\xd2\x01 \x01(\x05R\adaysAgo\"\x87\x01\n" +
 	"\vFakeMention\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\bR\x05owner\x12\x1a\n" +
@@ -1911,13 +1940,17 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x1f\n" +
 	"\vexternal_id\x18\x03 \x01(\tR\n" +
 	"externalId\"\x18\n" +
-	"\x16DeleteReceivedResponse\"\x87\x01\n" +
+	"\x16DeleteReceivedResponse\"\xc7\x01\n" +
 	"\x12SetBehaviorRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x1d\n" +
 	"\n" +
 	"send_error\x18\x02 \x01(\tR\tsendError\x128\n" +
 	"\n" +
-	"send_delay\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\tsendDelay\"\x15\n" +
+	"send_delay\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\tsendDelay\x12\x1e\n" +
+	"\n" +
+	"link_error\x18\xd2\x01 \x01(\tR\tlinkError\x12\x1e\n" +
+	"\n" +
+	"signed_out\x18\xd3\x01 \x01(\bR\tsignedOut\"\x15\n" +
 	"\x13SetBehaviorResponse\"\x98\x03\n" +
 	"\vSentMessage\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12'\n" +

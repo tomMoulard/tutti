@@ -14,6 +14,14 @@ func ForwardBody(author, body string) string {
 	return strings.TrimSpace("Forwarded from " + author + ":\n" + body)
 }
 
+// Sign adds the signature of the user below a text.
+func Sign(body, signature string) string {
+	if signature = strings.TrimSpace(signature); signature == "" {
+		return body
+	}
+	return body + "\n\n" + signature
+}
+
 // QuoteBody adds the question to an answer, for a network that does not link
 // the two.
 func QuoteBody(question, body string) string {

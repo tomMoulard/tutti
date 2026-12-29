@@ -80,10 +80,16 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"messages a day":  {bad, set(func(s *v1.Settings) { s.Assistant = &v1.AssistantSettings{MaxMessagesADay: -1} })},
 		"network of rule": {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"fax": {}} })},
 		"rule":            {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ReplyLanguage: long}} })},
-		"quiet of rule":   {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Quiet: quiet}} })},
-		"shortcut":        {bad, set(func(s *v1.Settings) { s.Shortcuts = map[string]string{"": "a"} })},
-		"SavePush":        {bad, run1(h.SavePush, &v1.SavePushRequest{Endpoint: "push"})},
-		"SetTimeZone":     {bad, run1(h.SetTimeZone, &v1.SetTimeZoneRequest{TimeZone: "Local"})},
+		"signature": {bad, set(func(s *v1.Settings) {
+			s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Signature: strings.Repeat("é", 251)}}
+		})},
+		"import":        {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ImportDays: 7}} })},
+		"order":         {bad, set(func(s *v1.Settings) { s.NetworkOrder = []string{"fax"} })},
+		"order twice":   {bad, set(func(s *v1.Settings) { s.NetworkOrder = []string{"sms", "sms"} })},
+		"quiet of rule": {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Quiet: quiet}} })},
+		"shortcut":      {bad, set(func(s *v1.Settings) { s.Shortcuts = map[string]string{"": "a"} })},
+		"SavePush":      {bad, run1(h.SavePush, &v1.SavePushRequest{Endpoint: "push"})},
+		"SetTimeZone":   {bad, run1(h.SetTimeZone, &v1.SetTimeZoneRequest{TimeZone: "Local"})},
 		"many shortcuts": {bad, set(func(s *v1.Settings) {
 			s.Shortcuts = map[string]string{}
 			for i := range 201 {
@@ -184,6 +190,11 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"short passphrase":  {bad, run1(h.SetPassphrase, &v1.SetPassphraseRequest{New: "x"})},
 		"no passphrase":     {notNow, run1(h.Unlock, &v1.UnlockRequest{Passphrase: "open sesame"})},
 		"DeletePasskey":     {unknown, run1(h.DeletePasskey, &v1.DeletePasskeyRequest{PasskeyId: missing})},
+		"account name":      {bad, run1(h.UpdateAccount, &v1.UpdateAccountRequest{AccountId: missing, Name: &long})},
+		"unknown account":   {unknown, run1(h.UpdateAccount, &v1.UpdateAccountRequest{AccountId: missing})},
+		"retry":             {unknown, run1(h.RetryAccount, &v1.RetryAccountRequest{AccountId: missing})},
+		"older of nobody":   {bad, run1(h.LoadOlderMessages, &v1.LoadOlderMessagesRequest{})},
+		"older of a team":   {unknown, run1(h.LoadOlderMessages, &v1.LoadOlderMessagesRequest{TeamId: missing})},
 		"disconnect":        {notNow, run1(h.DisconnectAccount, &v1.DisconnectAccountRequest{Network: "sms"})},
 
 		"fake message":    {bad, run1(w.Fake.Receive, &v1.ReceiveRequest{Network: "fax", FromAddress: "x"})},

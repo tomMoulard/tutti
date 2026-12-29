@@ -364,6 +364,9 @@ func checkSettings(s *tuttiv1.Settings) error {
 	if a := s.Assistant; a != nil && (!knownLevel(a.Level) || a.MaxMessagesADay < 0 || a.MaxMessagesADay > 1000) {
 		return invalid("the assistant can send 0 to 1000 messages a day")
 	}
+	if err := checkNetworks(s); err != nil {
+		return err
+	}
 	for id, rule := range s.NetworkRules {
 		if _, ok := core.FindNetwork(id); !ok {
 			return invalid("unknown network %q", id)

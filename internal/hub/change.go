@@ -93,7 +93,11 @@ func (h *Hub) EditMessage(ctx context.Context, r *tuttiv1.EditMessageRequest) (*
 			own.question = "" // The network shows it.
 		}
 		caps := h.capabilities(p.Network)
-		text := own.wire(caps, p.IsGroup, r.Body)
+		text := own.wire(p.Network, caps, p.IsGroup, r.Body)
+		// The message keeps the signature that it left with.
+		if rest, ok := strings.CutPrefix(p.Body, own.wire(p.Network, caps, p.IsGroup, m.Body)); ok {
+			text += rest
+		}
 		texts[p.DeliveryID] = text
 		if p.Status != "sent" {
 			continue // The next try sends the new text.

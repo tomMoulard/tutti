@@ -59,14 +59,14 @@ type fakePhone struct {
 	sent    []*waE2E.Message
 	read    []string
 	fail    error
-	asked   []types.MessageInfo // The requests for older messages.
+	older   []types.MessageInfo // The requests for older messages.
 	answer  *waHistorySync.HistorySync
 	photo   string // The address of the photo of Alice.
 	asked   int    // The requests for a group.
 }
 
 func (p *fakePhone) askOlder(_ context.Context, before *types.MessageInfo, _ int) error {
-	p.asked = append(p.asked, *before)
+	p.older = append(p.older, *before)
 	if p.answer != nil {
 		p.emit(&events.HistorySync{Data: p.answer})
 	}
@@ -474,8 +474,8 @@ func TestOlder(t *testing.T) { //nolint:paralleltest // It changes phoneWait.
 	chat := &waHistorySync.Conversation{ID: proto.String(lid.String()), Messages: []*waHistorySync.HistorySyncMsg{old("b", 60*24*time.Hour, false), old("a", 90*24*time.Hour, true)}}
 	p.answer = &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum(), Conversations: []*waHistorySync.Conversation{chat}}
 	page, err := w.Older(ctx, alice.String(), connector.Place{ID: "first", At: time.Now()})
-	if err != nil || len(page.Events) != 2 || page.Events[0].(connector.MessageReceived).Body != "a" || page.Next == nil || page.Next.ID != "a" || !p.asked[0].IsFromMe {
-		t.Fatalf("page = %+v, %v, asked %+v", page, err, p.asked)
+	if err != nil || len(page.Events) != 2 || page.Events[0].(connector.MessageReceived).Body != "a" || page.Next == nil || page.Next.ID != "a" || !p.older[0].IsFromMe {
+		t.Fatalf("page = %+v, %v, asked %+v", page, err, p.older)
 	}
 	chat.EndOfHistoryTransferType = waHistorySync.Conversation_COMPLETE_AND_NO_MORE_MESSAGE_REMAIN_ON_PRIMARY.Enum()
 	if page, err := w.Older(ctx, alice.String(), *page.Next); err != nil || page.Next != nil {

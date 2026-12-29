@@ -11,8 +11,8 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 -- Returns no row when the message exists already.
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -483,7 +483,7 @@ DELETE FROM delivery WHERE message_id = $1;
 DELETE FROM message WHERE id = $1;
 
 -- name: GetFailedDelivery :one
-SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from FROM delivery d JOIN message m ON m.id = d.message_id
+SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from, m.copied FROM delivery d JOIN message m ON m.id = d.message_id
 WHERE d.owner_id = $1 AND d.id = $2 AND d.status = 'failed' AND m.deleted_at IS NULL FOR UPDATE OF d;
 
 -- name: PinMessage :exec
@@ -516,13 +516,13 @@ ORDER BY m.starred_at DESC, m.id DESC LIMIT 200;
 -- name: ListPlaces :many
 -- Each place where a message is on a network, or waits to be. The place of a
 -- message from a different app has no delivery.
-SELECT x.delivery_id, x.status, x.external_id, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
+SELECT x.delivery_id, x.status, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
        (c.identity_id IS NULL)::boolean AS is_group
 FROM (
-    SELECT ''::text AS delivery_id, 'sent'::text AS status, m.conversation_id, m.external_id
+    SELECT ''::text AS delivery_id, 'sent'::text AS status, m.conversation_id, m.external_id, ''::text AS body
     FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
     UNION ALL
-    SELECT d.id, d.status, d.conversation_id, d.external_id FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
+    SELECT d.id, d.status, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
 ) x
 JOIN conversation c ON c.id = x.conversation_id
 ORDER BY x.delivery_id;

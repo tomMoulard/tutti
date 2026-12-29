@@ -179,3 +179,27 @@ func TestDefaultNetwork(t *testing.T) {
 		})
 	}
 }
+
+func TestOrderNetworks(t *testing.T) {
+	t.Parallel()
+	ids := []string{"whatsapp", "sms", "email"}
+	for _, c := range []struct{ order, want string }{
+		{"", "whatsapp sms email"},
+		{"email", "email whatsapp sms"},
+		{"slack email sms", "email sms whatsapp"},
+	} {
+		if got := strings.Join(OrderNetworks(ids, strings.Fields(c.order)), " "); got != c.want {
+			t.Errorf("order %q = %q, want %q", c.order, got, c.want)
+		}
+	}
+	if all := NetworkIDs(); len(all) != len(Networks) || all[0] != "whatsapp" {
+		t.Errorf("all = %v", all)
+	}
+}
+
+func TestSign(t *testing.T) {
+	t.Parallel()
+	if got := Sign("Hi", " Tom\n"); got != "Hi\n\nTom" || Sign("Hi", " ") != "Hi" {
+		t.Errorf("signed = %q", got)
+	}
+}

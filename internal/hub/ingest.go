@@ -24,7 +24,7 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 	case connector.Connected:
 		return nil // The link handles it.
 	case connector.MessageReceived:
-		err := h.ingestMessage(ctx, x, e)
+		err := h.ingestMessage(ctx, x, e, time.Since(orNow(e.At)) > oldAge)
 		h.photosWanted() // The message can have a new person.
 		return err
 	case connector.MessageEdited:
@@ -46,7 +46,7 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 			return row.TeamID, err
 		})
 	case connector.ReactionChanged:
-		return h.ingestReaction(ctx, x, e)
+		return h.ingestReaction(ctx, x, e, false)
 	case connector.MessagesRead:
 		return h.ingestRead(ctx, x, e)
 	case connector.Typing:
@@ -60,7 +60,11 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 	}
 }
 
-func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageReceived) error {
+// oldAge is the age of a message or a reaction that is only a part of the
+// history: it is read, and nobody gets a notification or a copy of it.
+const oldAge = 31 * 24 * time.Hour
+
+func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageReceived, history bool) error {
 	network := x.network
 	if old, err := h.tooOld(ctx, e.At); err != nil || old {
 		return err
@@ -86,7 +90,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			}
 			// Without a Ref, this can be the echo of a send that is not
 			// recorded yet. Wait until the send finishes.
-			if e.Ref == "" {
+			if e.Ref == "" && !history {
 				busy, err := q.HasSendingDelivery(ctx, db.HasSendingDeliveryParams{OwnerID: h.ownerID, ConversationID: conv.ID})
 				if err != nil {
 					return err
@@ -109,7 +113,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 				}
 			}
 			msg.SenderIdentityID, senderName = &sender.ID, sender.DisplayName
-			msg.Unread = !e.Seen
+			msg.Unread = !e.Seen && !history
 		}
 		team, err := h.findMailTeam(ctx, q, x, conv, e)
 		if err != nil {
@@ -154,6 +158,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 				return err
 			}
 		}
+		if history {
+			return nil
+		}
 		if e.Sender == nil {
 			// The owner answered in the native app, so the owner read the rest.
 			read, err := q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: e.At})
@@ -175,7 +182,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			sender: senderName, forwardedFrom: e.ForwardedFrom, question: question, files: names,
 		})
 	})
-	if err == nil && isNew {
+	if err == nil && isNew && !history {
 		h.bus.chat(personID, teamID)
 		if e.Sender != nil {
 			h.bus.typingEnds(personID, teamID)
@@ -222,7 +229,8 @@ func (h *Hub) linkAnswer(ctx context.Context, q *db.Queries, msg *db.CreateMessa
 	return question.Body, nil
 }
 
-func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionChanged) error {
+func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionChanged, history bool) error {
+	old := history || time.Since(orNow(e.At)) > oldAge
 	network := x.network
 	var personID, teamID string
 	var news *news
@@ -247,7 +255,7 @@ func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionC
 			personID = "" // The news of a team opens the team, not the chat of the person.
 		}
 		changed, err := h.storeReaction(ctx, q, network, m.ID, from, e.Emoji, e.Removed)
-		if err != nil || !changed || e.Removed || from == nil || m.SenderIdentityID != nil {
+		if err != nil || !changed || old || e.Removed || from == nil || m.SenderIdentityID != nil {
 			return err
 		}
 		err = q.CreateActivity(ctx, db.CreateActivityParams{
@@ -261,6 +269,9 @@ func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionC
 	}
 	if err != nil {
 		return err
+	}
+	if history {
+		return nil
 	}
 	h.bus.chat(personID, teamID)
 	h.bus.activity()
@@ -281,7 +292,7 @@ func (h *Hub) forward(ctx context.Context, tx pgx.Tx, q *db.Queries, team db.Tea
 		if leg.ConversationID == fromConv {
 			continue
 		}
-		d := draftDelivery{leg.ConversationID, leg.Network, e.wire(h.capabilities(leg.Network), leg.IsGroup, body)}
+		d := draftDelivery{leg.ConversationID, leg.Network, e.wire(leg.Network, h.capabilities(leg.Network), leg.IsGroup, body)}
 		if err := h.queueDelivery(ctx, tx, q, messageID, d, true); err != nil {
 			return err
 		}

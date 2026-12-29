@@ -62,6 +62,9 @@ message ReceiveRequest {
   repeated FakeContact to = 12;
   repeated FakeContact copy = 13;
   repeated FakeMention mentions = 20;
+  // More than 0 puts the message this many days ago. Only a request for older
+  // messages finds it.
+  int32 days_ago = 210;
 }
 // FakeMention is a person that a text names. The text can have a number there.
 message FakeMention {
@@ -122,6 +125,10 @@ message SetBehaviorRequest {
   // Empty means that sends succeed.
   string send_error = 2;
   google.protobuf.Duration send_delay = 3;
+  // Not empty ends the connection with this problem, until an empty one.
+  string link_error = 210;
+  // The problem is that the network refuses the login.
+  bool signed_out = 211;
 }
 message SetBehaviorResponse {}
 message SentMessage {

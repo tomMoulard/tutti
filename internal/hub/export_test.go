@@ -15,6 +15,10 @@ import (
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
+func init() {
+	importPause, importWait, importEnd = time.Millisecond, 20*time.Millisecond, 200*time.Millisecond
+}
+
 // Ingest gives an event to the hub, as a network does.
 func (h *Hub) Ingest(ctx context.Context, network string, e connector.Event) error {
 	return h.ingest(ctx, h.links.first(network), e)

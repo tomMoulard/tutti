@@ -86,7 +86,7 @@ func (h *Hub) getPhotos(ctx context.Context, used map[string]int) error {
 	for {
 		accounts := []string{}
 		for _, x := range h.links.list() {
-			state, _ := h.links.state(x)
+			state := h.links.status(x).state
 			if state == tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED && x.connector.Capabilities().Photos && used[x.accountID] < maxRoundPhotos {
 				accounts = append(accounts, x.accountID)
 			}

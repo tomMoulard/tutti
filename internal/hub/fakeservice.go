@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -59,7 +60,7 @@ func (s *FakeService) AddAccount(ctx context.Context, r *tuttiv1.AddAccountReque
 	s.mu.Lock()
 	s.networks[r.Network+":"+r.Address] = n
 	s.mu.Unlock()
-	err = s.hub.attach(ctx, n, r.Address, nil)
+	err = s.hub.attach(ctx, n, r.Address, "", nil)
 	s.hub.bus.account()
 	return &tuttiv1.AddAccountResponse{}, err
 }
@@ -79,13 +80,17 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 	}
 	from := connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}
 	var e connector.MessageReceived
-	if len(r.To)+len(r.Copy) > 0 {
+	switch {
+	case len(r.To)+len(r.Copy) > 0:
 		m.InChat = true
 		if m.Subject = r.Subject; r.ReplyTo == "" {
 			m.Body = r.Subject + "\n\n" + r.Body
 		}
 		e, err = n.ReceiveMail(from, fakeContacts(r.To), fakeContacts(r.Copy), m)
-	} else {
+	case r.DaysAgo > 0:
+		m.At = m.At.AddDate(0, 0, -int(r.DaysAgo))
+		e, err = n.ReceiveOld(from, r.GroupId, m)
+	default:
 		e, err = n.ReceiveMessage(from, r.GroupId, m)
 	}
 	if err != nil {
@@ -224,6 +229,13 @@ func (s *FakeService) SetBehavior(_ context.Context, r *tuttiv1.SetBehaviorReque
 		return nil, err
 	}
 	n.SetBehavior(r.SendError, r.SendDelay.AsDuration())
+	var problem error
+	if r.LinkError != "" {
+		if problem = errors.New(r.LinkError); r.SignedOut {
+			problem = fmt.Errorf("%w: %s", connector.ErrLogin, r.LinkError)
+		}
+	}
+	n.Break(problem)
 	return &tuttiv1.SetBehaviorResponse{}, nil
 }
 

@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -130,8 +131,16 @@ func TestManyMailAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Restart()
+	long := &v1.ConnectAccountRequest{Login: two.Login, AccountName: strings.Repeat("x", 61)}
+	_, err := e.ConnectAccount(ctx, long)
+	wantCode(t, err, connect.CodeInvalidArgument)
+	two.AccountName = "Office"
 	Must(e.ConnectAccount(ctx, two))(t)
+	two.AccountName = ""                // The account keeps its name.
 	Must(e.ConnectAccount(ctx, two))(t) // The same address is the same account.
+	if a := accountIn(t, e, accountOf(t, e, "email", "work@example.com")); a.Name != "Office" {
+		t.Errorf("account = %v", a)
+	}
 	both := func() bool {
 		a := accounts()
 		return len(a) == 2 && a["me@example.com"] == on && a["work@example.com"] == on

@@ -85,7 +85,7 @@ func protoForm(f connector.Form) *tuttiv1.LoginForm {
 }
 
 // connectForm starts a login, or waits for its next step.
-func (h *Hub) connectForm(ctx context.Context, in *tuttiv1.FormLogin) (*tuttiv1.ConnectAccountResponse, error) {
+func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogin) (*tuttiv1.ConnectAccountResponse, error) {
 	d := h.drivers[in.Network]
 	if d == nil {
 		return nil, invalid("Tutti cannot connect the network %q", in.Network)
@@ -123,7 +123,7 @@ func (h *Hub) connectForm(ctx context.Context, in *tuttiv1.FormLogin) (*tuttiv1.
 		if err != nil {
 			return nil, err
 		}
-		return &tuttiv1.ConnectAccountResponse{}, h.saveLogin(ctx, c, step.Address, formLogin{step.Address, step.Login})
+		return &tuttiv1.ConnectAccountResponse{}, h.saveLogin(ctx, c, step.Address, name, formLogin{step.Address, step.Login})
 	}
 	h.logins.mu.Lock()
 	x.step = step

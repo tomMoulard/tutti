@@ -39,6 +39,7 @@ type outgoing struct {
 	inChat  bool // Shows a reply also outside of its thread.
 	// forwardedFrom is the author of a copied message, when the user names it.
 	forwardedFrom string
+	copied        bool // A copy of a message gets no signature.
 	// accountID is the account that the user selected.
 	accountID string
 	// receivers are the people of an email. Empty means everyone.
@@ -93,15 +94,21 @@ type envelope struct {
 	forwardedFrom string
 	question      string
 	files         []string
+	// rules has the signatures. It is nil for a text that the user did not write.
+	rules map[string]*tuttiv1.NetworkRules
 }
 
 // wire returns the text for one conversation. A network that cannot show a
 // question or a file gets them as text. A file that must be alone leaves
 // without the question.
-func (e envelope) wire(caps connector.Capabilities, isGroup bool, body string) string {
+func (e envelope) wire(network string, caps connector.Capabilities, isGroup bool, body string) string {
+	written := body != ""
 	body = core.ForwardBody(e.forwardedFrom, body)
 	if len(e.files) > 0 && !caps.Files {
 		body = core.FilesNote(body, e.files)
+	}
+	if written {
+		body = core.Sign(body, e.rules[network].GetSignature())
 	}
 	alone := len(e.files) > 0 && caps.NoCaption && body == ""
 	if e.question != "" && !caps.Replies && !alone {
@@ -133,7 +140,14 @@ func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, i
 	for _, f := range o.moved {
 		e.files = append(e.files, f.Name)
 	}
-	d.msg.ForwardedFrom = o.forwardedFrom
+	if !o.copied && o.forwardedFrom == "" {
+		s, err := h.options(ctx)
+		if err != nil {
+			return e, err
+		}
+		e.rules = s.NetworkRules
+	}
+	d.msg.ForwardedFrom, d.msg.Copied = o.forwardedFrom, o.copied
 	if o.replyTo == "" {
 		return e, nil
 	}
@@ -226,7 +240,7 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, err
 	}
-	d.deliveries = []draftDelivery{{conv.ID, network, e.wire(caps, false, o.body)}}
+	d.deliveries = []draftDelivery{{conv.ID, network, e.wire(network, caps, false, o.body)}}
 	if o.topicID == "" {
 		return d, nil
 	}
@@ -291,7 +305,7 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 		if err != nil {
 			return draft{}, err
 		}
-		text := e.wire(x.connector.Capabilities(), leg.IsGroup, o.body)
+		text := e.wire(leg.Network, x.connector.Capabilities(), leg.IsGroup, o.body)
 		if err := checkFiles(leg.Network, x.connector.Capabilities(), len(o.files), text); err != nil {
 			return draft{}, err
 		}
@@ -526,7 +540,7 @@ func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryReque
 		if err != nil {
 			return err
 		}
-		o := outgoing{body: failed.Body, forwardedFrom: failed.ForwardedFrom, moved: old.Attachments}
+		o := outgoing{body: failed.Body, forwardedFrom: failed.ForwardedFrom, copied: failed.Copied, moved: old.Attachments}
 		if failed.TopicIsManual {
 			o.topicID = value(failed.TopicID)
 		}
@@ -641,7 +655,7 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 			if n > 0 {
 				name = fmt.Sprintf("/%d", n)
 			}
-			if err := add(outgoing{body: source.Body, forwardedFrom: author, files: files}, name); err != nil {
+			if err := add(outgoing{body: source.Body, forwardedFrom: author, copied: true, files: files}, name); err != nil {
 				return nil, err
 			}
 		}
@@ -968,7 +982,13 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 		}
 		e.tag = team.Tag
 	}
-	e.forwardedFrom = m.ForwardedFrom
+	if e.forwardedFrom = m.ForwardedFrom; e.forwardedFrom == "" && !m.Copied {
+		s, err := h.options(ctx)
+		if err != nil {
+			return err
+		}
+		e.rules = s.NetworkRules
+	}
 	loaded, err := h.loadMessages(ctx, []string{m.ID})
 	if err != nil {
 		return err
@@ -979,7 +999,7 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 	}
 	for _, d := range deliveries {
 		caps := h.capabilities(d.Network)
-		body := e.wire(caps, d.IsGroup, m.Body)
+		body := e.wire(d.Network, caps, d.IsGroup, m.Body)
 		if err := checkFiles(d.Network, caps, len(e.files), body); err != nil {
 			return err
 		}

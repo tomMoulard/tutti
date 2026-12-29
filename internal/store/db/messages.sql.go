@@ -94,8 +94,8 @@ func (q *Queries) CreateDelivery(ctx context.Context, arg CreateDeliveryParams) 
 const createMessage = `-- name: CreateMessage :one
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
 ON CONFLICT DO NOTHING
 RETURNING id
 `
@@ -125,6 +125,7 @@ type CreateMessageParams struct {
 	OnlyIdentityID   *string
 	Mentions         []byte
 	WorkflowName     string
+	Copied           bool
 }
 
 // Returns no row when the message exists already.
@@ -154,6 +155,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (s
 		arg.OnlyIdentityID,
 		arg.Mentions,
 		arg.WorkflowName,
+		arg.Copied,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -358,7 +360,7 @@ func (q *Queries) FailUnfinishedDelivery(ctx context.Context, arg FailUnfinished
 }
 
 const findConversation = `-- name: FindConversation :one
-SELECT id, owner_id, account_id, network, external_id, identity_id FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_id = $3
+SELECT id, owner_id, account_id, network, external_id, identity_id, older_at, older_id, older_done FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_id = $3
 `
 
 type FindConversationParams struct {
@@ -377,6 +379,9 @@ func (q *Queries) FindConversation(ctx context.Context, arg FindConversationPara
 		&i.Network,
 		&i.ExternalID,
 		&i.IdentityID,
+		&i.OlderAt,
+		&i.OlderID,
+		&i.OlderDone,
 	)
 	return i, err
 }
@@ -520,7 +525,7 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, e
 }
 
 const getFailedDelivery = `-- name: GetFailedDelivery :one
-SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from FROM delivery d JOIN message m ON m.id = d.message_id
+SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from, m.copied FROM delivery d JOIN message m ON m.id = d.message_id
 WHERE d.owner_id = $1 AND d.id = $2 AND d.status = 'failed' AND m.deleted_at IS NULL FOR UPDATE OF d
 `
 
@@ -537,6 +542,7 @@ type GetFailedDeliveryRow struct {
 	TopicIsManual bool
 	TopicID       *string
 	ForwardedFrom string
+	Copied        bool
 }
 
 func (q *Queries) GetFailedDelivery(ctx context.Context, arg GetFailedDeliveryParams) (GetFailedDeliveryRow, error) {
@@ -550,6 +556,7 @@ func (q *Queries) GetFailedDelivery(ctx context.Context, arg GetFailedDeliveryPa
 		&i.TopicIsManual,
 		&i.TopicID,
 		&i.ForwardedFrom,
+		&i.Copied,
 	)
 	return i, err
 }
@@ -582,7 +589,7 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 }
 
 const getMessages = `-- name: GetMessages :many
-SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
+SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
@@ -637,6 +644,7 @@ type GetMessagesRow struct {
 	StarredAt        *time.Time
 	Removed          bool
 	WorkflowName     string
+	Copied           bool
 	Network          string
 	AccountID        string
 	SenderName       string
@@ -693,6 +701,7 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 			&i.StarredAt,
 			&i.Removed,
 			&i.WorkflowName,
+			&i.Copied,
 			&i.Network,
 			&i.AccountID,
 			&i.SenderName,
@@ -1284,13 +1293,13 @@ func (q *Queries) ListPinnedMessages(ctx context.Context, arg ListPinnedMessages
 }
 
 const listPlaces = `-- name: ListPlaces :many
-SELECT x.delivery_id, x.status, x.external_id, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
+SELECT x.delivery_id, x.status, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
        (c.identity_id IS NULL)::boolean AS is_group
 FROM (
-    SELECT ''::text AS delivery_id, 'sent'::text AS status, m.conversation_id, m.external_id
+    SELECT ''::text AS delivery_id, 'sent'::text AS status, m.conversation_id, m.external_id, ''::text AS body
     FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
     UNION ALL
-    SELECT d.id, d.status, d.conversation_id, d.external_id FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
+    SELECT d.id, d.status, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
 ) x
 JOIN conversation c ON c.id = x.conversation_id
 ORDER BY x.delivery_id
@@ -1305,6 +1314,7 @@ type ListPlacesRow struct {
 	DeliveryID             string
 	Status                 string
 	ExternalID             *string
+	Body                   string
 	ConversationID         string
 	Network                string
 	AccountID              string
@@ -1327,6 +1337,7 @@ func (q *Queries) ListPlaces(ctx context.Context, arg ListPlacesParams) ([]ListP
 			&i.DeliveryID,
 			&i.Status,
 			&i.ExternalID,
+			&i.Body,
 			&i.ConversationID,
 			&i.Network,
 			&i.AccountID,
@@ -1833,7 +1844,7 @@ func (q *Queries) ListUsedNetworks(ctx context.Context, arg ListUsedNetworksPara
 }
 
 const lockScheduled = `-- name: LockScheduled :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
 `
 
 func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error) {
@@ -1871,6 +1882,7 @@ func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error)
 		&i.StarredAt,
 		&i.Removed,
 		&i.WorkflowName,
+		&i.Copied,
 	)
 	return i, err
 }
@@ -2261,7 +2273,7 @@ const upsertConversation = `-- name: UpsertConversation :one
 INSERT INTO conversation (id, owner_id, account_id, network, external_id, identity_id)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (account_id, external_id) DO UPDATE SET external_id = excluded.external_id
-RETURNING id, owner_id, account_id, network, external_id, identity_id
+RETURNING id, owner_id, account_id, network, external_id, identity_id, older_at, older_id, older_done
 `
 
 type UpsertConversationParams struct {
@@ -2290,6 +2302,9 @@ func (q *Queries) UpsertConversation(ctx context.Context, arg UpsertConversation
 		&i.Network,
 		&i.ExternalID,
 		&i.IdentityID,
+		&i.OlderAt,
+		&i.OlderID,
+		&i.OlderDone,
 	)
 	return i, err
 }

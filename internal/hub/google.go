@@ -32,6 +32,7 @@ const (
 // the session of the user. Each other browser shows a code for Tutti.
 type googleLogin struct {
 	state, url, name string
+	account          string // The name of the account in Tutti.
 	ends             time.Time
 	// change closes when the browser comes back.
 	change chan struct{}
@@ -84,7 +85,7 @@ func (g *googleLogins) check(x *googleLogin, code string) error {
 }
 
 // connectGoogle starts a sign-in, waits for its end, or gets its code.
-func (h *Hub) connectGoogle(ctx context.Context, in *tuttiv1.GoogleLogin) (*tuttiv1.ConnectAccountResponse, error) {
+func (h *Hub) connectGoogle(ctx context.Context, name string, in *tuttiv1.GoogleLogin) (*tuttiv1.ConnectAccountResponse, error) {
 	if h.google == nil {
 		return nil, precondition("this hub has no registration at Google: docs/human-steps.md tells how to get one")
 	}
@@ -92,7 +93,7 @@ func (h *Hub) connectGoogle(ctx context.Context, in *tuttiv1.GoogleLogin) (*tutt
 	if !in.Wait && code == "" {
 		state := rand.Text()
 		x := &googleLogin{
-			state: state, url: h.google.Page(state, strings.TrimSpace(in.Address)), name: strings.TrimSpace(in.Name),
+			state: state, url: h.google.Page(state, strings.TrimSpace(in.Address)), name: strings.TrimSpace(in.Name), account: name,
 			ends: time.Now().Add(googleLife), change: make(chan struct{}),
 		}
 		h.googleLogins.mu.Lock()
@@ -124,16 +125,16 @@ func (h *Hub) connectGoogle(ctx context.Context, in *tuttiv1.GoogleLogin) (*tutt
 	if !h.googleLogins.take(x) {
 		return nil, precondition("a different login started")
 	}
-	return &tuttiv1.ConnectAccountResponse{}, h.saveGoogle(ctx, x.login)
+	return &tuttiv1.ConnectAccountResponse{}, h.saveGoogle(ctx, x)
 }
 
-func (h *Hub) saveGoogle(ctx context.Context, l email.Login) error {
-	l = h.google.Use(l)
+func (h *Hub) saveGoogle(ctx context.Context, x *googleLogin) error {
+	l := h.google.Use(x.login)
 	l.Dial = h.dial
 	if err := email.Check(ctx, l); err != nil {
 		return err
 	}
-	return h.saveLogin(ctx, email.New(l), l.Address, l)
+	return h.saveLogin(ctx, email.New(l), l.Address, x.account, l)
 }
 
 // googleHub finds the user who started a sign-in.
@@ -201,7 +202,7 @@ func (h *Hub) finishGoogle(ctx context.Context, x *googleLogin, code, refused st
 		x.login, x.err = h.google.Finish(ctx, code, x.name)
 	}
 	if x.err == nil && same {
-		x.err = h.saveGoogle(ctx, x.login)
+		x.err = h.saveGoogle(ctx, x)
 	}
 	switch {
 	case x.err != nil:

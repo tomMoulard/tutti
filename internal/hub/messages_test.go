@@ -841,6 +841,10 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.ForwardMessage(ctx, &v1.ForwardMessageRequest{MessageId: id, Targets: []*v1.ForwardTarget{{PersonId: other, Network: "slack"}}})
 			return err
 		},
+		"LoadOlderMessages": func() error {
+			_, err := e.LoadOlderMessages(ctx, &v1.LoadOlderMessagesRequest{PersonId: person})
+			return err
+		},
 		"DraftReply": func() error {
 			_, err := e.DraftReply(ctx, &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: person}, Network: "whatsapp"})
 			return err

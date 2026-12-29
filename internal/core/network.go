@@ -2,7 +2,11 @@
 // package of this repository.
 package core
 
-import "net/url"
+import (
+	"cmp"
+	"net/url"
+	"slices"
+)
 
 // NetworkInfo is what Tutti knows about a network, with or without a login.
 type NetworkInfo struct {
@@ -46,6 +50,29 @@ func FindNetwork(id string) (NetworkInfo, bool) {
 		}
 	}
 	return NetworkInfo{}, false
+}
+
+// NetworkIDs returns the IDs of all the networks in display order.
+func NetworkIDs() []string {
+	out := make([]string, len(Networks))
+	for i, n := range Networks {
+		out[i] = n.ID
+	}
+	return out
+}
+
+// OrderNetworks sorts networks in the order of the user. A network that is not
+// in this order comes after the others, and keeps its place there.
+func OrderNetworks(ids, order []string) []string {
+	place := func(id string) int {
+		if i := slices.Index(order, id); i >= 0 {
+			return i
+		}
+		return len(order)
+	}
+	out := slices.Clone(ids)
+	slices.SortStableFunc(out, func(a, b string) int { return cmp.Compare(place(a), place(b)) })
+	return out
 }
 
 // Label returns the display name of a network.

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,13 +33,28 @@ type link struct {
 	address   string // Empty for a simulated network.
 
 	// links.mu protects these.
+	status
+
+	stop context.CancelFunc
+	done chan struct{}
+	// history permits one request for older messages at a time.
+	history sync.Mutex
+}
+
+// status is what the user sees of an account.
+type status struct {
 	state tuttiv1.AccountState
 	err   string
 	// refused is the reason when the network refused the login. Only the user
 	// can repair this.
-	refused error
-	stop    context.CancelFunc
-	done    chan struct{}
+	refused  error
+	name     string
+	newChats bool
+	lastSync *time.Time
+	// savedSync is the last sync in the database.
+	savedSync time.Time
+	// importedDays is the longest period of old messages that Tutti read.
+	importedDays int32
 }
 
 // links holds the connected accounts. The user can change them at any time.
@@ -57,7 +73,8 @@ func (l *links) get(accountID string) *link {
 	return l.all[accountID]
 }
 
-// list returns all the accounts, the oldest first.
+// list returns all the accounts. The one for new chats is first, then the
+// oldest.
 func (l *links) list() []*link {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -65,15 +82,23 @@ func (l *links) list() []*link {
 	for _, id := range slices.Sorted(maps.Keys(l.all)) { // An ID starts with its time.
 		out = append(out, l.all[id])
 	}
+	slices.SortStableFunc(out, func(a, b *link) int { return cmp.Compare(rank(a), rank(b)) })
 	return out
 }
 
-// of returns the accounts of a network, the oldest first.
+func rank(x *link) int {
+	if x.newChats {
+		return 0
+	}
+	return 1
+}
+
+// of returns the accounts of a network, the one for new chats first.
 func (l *links) of(network string) []*link {
 	return slices.DeleteFunc(l.list(), func(x *link) bool { return x.network != network })
 }
 
-// first returns the oldest account of a network, or nil.
+// first returns the account for new chats of a network, or nil.
 func (l *links) first(network string) *link {
 	if all := l.of(network); len(all) > 0 {
 		return all[0]
@@ -163,10 +188,10 @@ func (h *Hub) setState(x *link, state tuttiv1.AccountState, err error) {
 	h.bus.account()
 }
 
-func (l *links) state(x *link) (tuttiv1.AccountState, string) {
+func (l *links) status(x *link) status {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	return x.state, x.err
+	return x.status
 }
 
 // refusal returns an error when the user must connect the account again.
@@ -180,10 +205,19 @@ func (l *links) refusal(x *link) error {
 // the others.
 func (h *Hub) operate(ctx context.Context, x *link) {
 	network := x.network
+	var history sync.WaitGroup
+	defer history.Wait()
+	if days, _, err := h.readBack(ctx, x); err != nil { // Before Run, which reads the period.
+		slogWarn("read the period of the old messages", x, err)
+	} else if days > 0 {
+		history.Go(func() { h.importOlder(ctx, x) })
+	}
 	wait := time.Second
 	for {
 		err := x.connector.Run(ctx, func(ctx context.Context, e connector.Event) error {
-			if _, ok := e.(connector.Connected); ok {
+			_, connected := e.(connector.Connected)
+			h.noteSync(ctx, x, connected)
+			if connected {
 				wait = time.Second
 				h.setState(x, tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED, nil)
 				h.photosWanted()
@@ -195,6 +229,7 @@ func (h *Hub) operate(ctx context.Context, x *link) {
 			}
 			return err
 		})
+		h.saveSync(ctx, x)
 		if ctx.Err() != nil {
 			return
 		}
@@ -222,7 +257,7 @@ func (h *Hub) operate(ctx context.Context, x *link) {
 
 // attach stores the login, when there is one, and starts the account. The same
 // address on the same network is the same account, so its chats continue.
-func (h *Hub) attach(ctx context.Context, c connector.Connector, address string, sealed []byte) error {
+func (h *Hub) attach(ctx context.Context, c connector.Connector, address, name string, sealed []byte) error {
 	network := c.Network()
 	if sealed != nil {
 		if err := h.q.NameAccount(ctx, db.NameAccountParams{OwnerID: h.ownerID, Network: network, Address: address}); err != nil {
@@ -238,9 +273,18 @@ func (h *Hub) attach(ctx context.Context, c connector.Connector, address string,
 			return err
 		}
 	}
+	if name != "" && name != account.Name {
+		if err := h.q.RenameAccount(ctx, db.RenameAccountParams{OwnerID: h.ownerID, ID: account.ID, Name: name}); err != nil {
+			return err
+		}
+		account.Name = name
+	}
 	old := h.links.get(account.ID)
 	h.links.set(account.ID, &link{
-		connector: c, network: network, accountID: account.ID, address: address, state: tuttiv1.AccountState_ACCOUNT_STATE_CONNECTING,
+		connector: c, network: network, accountID: account.ID, address: address, status: status{
+			state: tuttiv1.AccountState_ACCOUNT_STATE_CONNECTING, name: account.Name, newChats: account.NewChats,
+			lastSync: account.LastSync, importedDays: account.ImportedDays,
+		},
 	})
 	if old == nil || sealed == nil {
 		return nil
@@ -269,7 +313,7 @@ func (h *Hub) attachSaved(ctx context.Context) error {
 			slog.Error("cannot read a saved login, connect the account again", "network", row.Network, "error", err)
 			continue
 		}
-		if err := h.attach(ctx, c, address, row.Login); err != nil {
+		if err := h.attach(ctx, c, address, "", row.Login); err != nil {
 			return err
 		}
 	}
@@ -305,22 +349,27 @@ func (h *Hub) openLogin(row db.Account) (connector.Connector, string, error) {
 }
 
 // saveLogin encrypts a login and starts its account.
-func (h *Hub) saveLogin(ctx context.Context, c connector.Connector, address string, login any) error {
+func (h *Hub) saveLogin(ctx context.Context, c connector.Connector, address, name string, login any) error {
 	text, err := json.Marshal(login)
 	if err != nil {
 		return err
 	}
 	h.links.change.Lock()
 	defer h.links.change.Unlock()
-	err = h.attach(ctx, c, address, h.secrets.Seal(string(text), h.loginContext(c.Network())))
+	err = h.attach(ctx, c, address, name, h.secrets.Seal(string(text), h.loginContext(c.Network())))
 	h.bus.account()
 	return err
 }
 
 // ListAccounts implements the API.
-func (h *Hub) ListAccounts(context.Context, *tuttiv1.ListAccountsRequest) (*tuttiv1.ListAccountsResponse, error) {
+func (h *Hub) ListAccounts(ctx context.Context, _ *tuttiv1.ListAccountsRequest) (*tuttiv1.ListAccountsResponse, error) {
+	s, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
 	res := &tuttiv1.ListAccountsResponse{Google: h.google != nil && !h.simulated}
-	for _, n := range core.Networks {
+	for _, id := range core.OrderNetworks(core.NetworkIDs(), s.NetworkOrder) {
+		n, _ := core.FindNetwork(id)
 		none := &tuttiv1.Account{Network: n.ID, Label: n.Label, State: tuttiv1.AccountState_ACCOUNT_STATE_UNAVAILABLE}
 		if d := h.drivers[n.ID]; d != nil {
 			form := d.Form()
@@ -332,11 +381,12 @@ func (h *Hub) ListAccounts(context.Context, *tuttiv1.ListAccountsRequest) (*tutt
 		if len(all) == 0 {
 			res.Accounts = append(res.Accounts, none)
 		}
-		for _, x := range all {
-			state, problem := h.links.state(x)
+		for i, x := range all {
+			now := h.links.status(x)
 			res.Accounts = append(res.Accounts, &tuttiv1.Account{
 				Id: x.accountID, Network: n.ID, Label: n.Label, LoginForm: none.LoginForm, Single: none.Single,
-				State: state, Address: x.address, Error: problem, Simulated: h.simulated,
+				State: now.state, Address: x.address, Error: now.err, Simulated: h.simulated, Name: now.name, NewChats: i == 0,
+				LastSync: timestamp(now.lastSync), SignedOut: now.refused != nil, CanImport: x.connector.Capabilities().History,
 			})
 		}
 	}
@@ -348,17 +398,20 @@ func (h *Hub) ConnectAccount(ctx context.Context, r *tuttiv1.ConnectAccountReque
 	if h.simulated {
 		return nil, precondition("this hub uses simulated networks: start Tutti with \"make run\" to connect a real account")
 	}
+	name, err := accountName(r.AccountName)
+	if err != nil {
+		return nil, err
+	}
 	res := &tuttiv1.ConnectAccountResponse{}
-	var err error
 	switch {
 	case r.GetEmail() != nil:
-		err = h.connectEmail(ctx, r.GetEmail())
+		err = h.connectEmail(ctx, name, r.GetEmail())
 	case r.GetGoogle() != nil:
-		res, err = h.connectGoogle(ctx, r.GetGoogle())
+		res, err = h.connectGoogle(ctx, name, r.GetGoogle())
 	case r.GetTelegram() != nil:
-		res.Next, err = h.connectTelegram(ctx, r.GetTelegram())
+		res.Next, err = h.connectTelegram(ctx, name, r.GetTelegram())
 	case r.GetForm() != nil:
-		res, err = h.connectForm(ctx, r.GetForm())
+		res, err = h.connectForm(ctx, name, r.GetForm())
 	default:
 		return nil, invalid("the login is missing")
 	}
@@ -373,7 +426,7 @@ func (h *Hub) ConnectAccount(ctx context.Context, r *tuttiv1.ConnectAccountReque
 	return res, err
 }
 
-func (h *Hub) connectEmail(ctx context.Context, in *tuttiv1.EmailLogin) error {
+func (h *Hub) connectEmail(ctx context.Context, name string, in *tuttiv1.EmailLogin) error {
 	if in.Password == "" {
 		return invalid("the password is missing")
 	}
@@ -386,12 +439,12 @@ func (h *Hub) connectEmail(ctx context.Context, in *tuttiv1.EmailLogin) error {
 	if err := email.Check(ctx, login); err != nil {
 		return err
 	}
-	return h.saveLogin(ctx, email.New(login), login.Address, login)
+	return h.saveLogin(ctx, email.New(login), login.Address, name, login)
 }
 
 // connectTelegram needs two or three requests: the phone number, the code that
 // Telegram sends, and the password when the account has one.
-func (h *Hub) connectTelegram(ctx context.Context, in *tuttiv1.TelegramLogin) (tuttiv1.LoginStep, error) {
+func (h *Hub) connectTelegram(ctx context.Context, name string, in *tuttiv1.TelegramLogin) (tuttiv1.LoginStep, error) {
 	const complete, code, password = tuttiv1.LoginStep_LOGIN_STEP_UNSPECIFIED, tuttiv1.LoginStep_LOGIN_STEP_CODE, tuttiv1.LoginStep_LOGIN_STEP_PASSWORD
 	h.telegramMu.Lock()
 	defer h.telegramMu.Unlock()
@@ -428,7 +481,7 @@ func (h *Hub) connectTelegram(ctx context.Context, in *tuttiv1.TelegramLogin) (t
 		return complete, err
 	}
 	h.telegram = nil
-	return complete, h.saveLogin(ctx, telegram.New(login), login.Phone, login)
+	return complete, h.saveLogin(ctx, telegram.New(login), login.Phone, name, login)
 }
 
 // DisconnectAccount implements the API.
@@ -495,7 +548,7 @@ func (h *Hub) pickLink(ctx context.Context, personID, network, accountID string)
 }
 
 // lastAccounts returns, for each network, the account that the latest message
-// with a person used. Without a message, it is the oldest account.
+// with a person used. Without a message, it is the account for new chats.
 func (h *Hub) lastAccounts(ctx context.Context, personID string) (map[string]string, error) {
 	rows, err := h.q.ListPersonAccounts(ctx, db.ListPersonAccountsParams{OwnerID: h.ownerID, PersonID: personID, Accounts: h.links.ids()})
 	if err != nil {

@@ -17,30 +17,6 @@ import (
 
 const defaultLimit = 200
 
-// ListNetworks implements the API.
-func (h *Hub) ListNetworks(context.Context, *tuttiv1.ListNetworksRequest) (*tuttiv1.ListNetworksResponse, error) {
-	res := &tuttiv1.ListNetworksResponse{}
-	for _, id := range h.links.networks() {
-		info, _ := core.FindNetwork(id)
-		c, err := h.connector(id)
-		if err != nil {
-			continue // It disconnected just now.
-		}
-		caps := c.Capabilities()
-		var accounts []*tuttiv1.OwnAccount
-		for _, x := range h.links.of(id) {
-			accounts = append(accounts, &tuttiv1.OwnAccount{Id: x.accountID, Address: x.address})
-		}
-		res.Networks = append(res.Networks, &tuttiv1.Network{
-			Id: id, Label: core.Label(id), CanCreateGroup: caps.Groups, CanCall: caps.Calls, Work: info.Work,
-			CanSendFiles: caps.Files, CanReact: caps.Reactions, HasThreads: caps.Threads,
-			HasReceipts: caps.Receipts, HasTyping: caps.Typing, Accounts: accounts, CanFindNumbers: caps.Numbers,
-			CanMentionEveryone: caps.Groups && caps.Everyone,
-		})
-	}
-	return res, nil
-}
-
 // persons loads persons with their identities, in the order of ids.
 func (h *Hub) persons(ctx context.Context, ids []string) (map[string]*tuttiv1.Person, error) {
 	identities, err := h.q.ListPersonIdentities(ctx, db.ListPersonIdentitiesParams{OwnerID: h.ownerID, PersonIds: ids})
@@ -295,7 +271,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 			topicNetworks = append(topicNetworks, rule.Network)
 		}
 	}
-	available := h.personNetworks(answerable(res.Person))
+	available := core.OrderNetworks(h.personNetworks(answerable(res.Person)), settings.NetworkOrder)
 	limit := r.Networks
 	if len(limit) == 0 {
 		limit = topicNetworks
@@ -307,13 +283,23 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	res.DefaultNetwork = core.DefaultNetwork(available, r.Networks, topicNetworks, last)
+	offered := available
+	if len(r.Networks) == 0 && len(topicNetworks) == 0 {
+		offered = offeredNetworks(settings, available)
+	}
+	res.DefaultNetwork = core.DefaultNetwork(offered, r.Networks, topicNetworks, last)
 	if by := res.Options.ReplyBy; len(r.Networks) == 0 && len(topicNetworks) == 0 && slices.Contains(available, by) {
 		res.DefaultNetwork = by
 	}
 	res.Assistant = protoLevel(assistantLevel(settings, res.DefaultNetwork, res.Options))
 	if res.DefaultAccounts, err = h.lastAccounts(ctx, r.PersonId); err != nil {
 		return nil, err
+	}
+	if !res.HasMore && r.TopicId == "" {
+		res.HasOlder, err = h.hasOlder(ctx, settings, olderChat{personID: r.PersonId, networks: r.Networks})
+		if err != nil {
+			return nil, err
+		}
 	}
 	res.CallOptions = h.callOptions(res.Person)
 	used, err := h.q.ListUsedNetworks(ctx, db.ListUsedNetworksParams{OwnerID: h.ownerID, PersonID: r.PersonId})
@@ -363,6 +349,11 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 		return nil, err
 	}
 	res.Messages, res.HasMore = oldestFirst(messages, maxRows)
+	if !res.HasMore && len(shown) > 0 {
+		if res.HasOlder, err = h.hasOlder(ctx, settings, olderChat{teamIDs: shown}); err != nil {
+			return nil, err
+		}
+	}
 	if res.Pinned, err = h.pinned(ctx, "", chat); err != nil {
 		return nil, err
 	}

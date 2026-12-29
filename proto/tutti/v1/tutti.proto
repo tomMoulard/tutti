@@ -16,6 +16,10 @@ service TuttiService {
   rpc ConnectAccount(ConnectAccountRequest) returns (ConnectAccountResponse);
   // DisconnectAccount deletes the login. The messages stay in Tutti.
   rpc DisconnectAccount(DisconnectAccountRequest) returns (DisconnectAccountResponse);
+  // UpdateAccount gives an account a name, or makes it the one for new chats.
+  rpc UpdateAccount(UpdateAccountRequest) returns (UpdateAccountResponse);
+  // RetryAccount connects again now, with the login that Tutti has.
+  rpc RetryAccount(RetryAccountRequest) returns (RetryAccountResponse);
   rpc ListChats(ListChatsRequest) returns (ListChatsResponse);
 
   // StartChat finds the person who has a phone number on one network, or an
@@ -120,6 +124,9 @@ service TuttiService {
   rpc PreviewTeam(PreviewTeamRequest) returns (PreviewTeamResponse);
   rpc CreateTeam(CreateTeamRequest) returns (CreateTeamResponse);
   rpc GetTeamChat(GetTeamChatRequest) returns (GetTeamChatResponse);
+  // LoadOlderMessages asks the networks of a chat for the messages from before
+  // the oldest one that Tutti has. Nobody gets a notification for them.
+  rpc LoadOlderMessages(LoadOlderMessagesRequest) returns (LoadOlderMessagesResponse);
   rpc SendTeamMessage(SendTeamMessageRequest) returns (SendTeamMessageResponse);
 
   rpc StartCall(StartCallRequest) returns (StartCallResponse);
@@ -225,6 +232,8 @@ message OwnAccount {
   string id = 1;
   // Your own address. Empty for a simulated network.
   string address = 2;
+  // The name that you gave the account in Tutti. It never leaves.
+  string name = 210;
 }
 message Network {
   string id = 1;
@@ -240,12 +249,17 @@ message Network {
   // True when persons see that you read their messages, and you see it too.
   bool has_receipts = 9;
   bool has_typing = 10;
-  // Your own accounts on the network, the oldest first.
+  // Your own accounts on the network. The one for new chats is first, then the
+  // oldest.
   repeated OwnAccount accounts = 11;
   // True when StartChat works.
   bool can_find_numbers = 12;
   // True when a mention can be for all the members of a group.
   bool can_mention_everyone = 22;
+  // True when the composer does not offer the network.
+  bool hide_in_composer = 210;
+  // The text that Tutti adds below each message of the user.
+  string signature = 211;
 }
 
 message StartChatRequest {
@@ -481,6 +495,16 @@ message Account {
   string id = 8;
   // True when the network permits one account only.
   bool single = 9;
+  // The name that you gave the account in Tutti. It never leaves.
+  string name = 210;
+  // True when a new chat on the network starts with this account.
+  bool new_chats = 211;
+  // The last time that the network gave something. Empty before the first one.
+  google.protobuf.Timestamp last_sync = 212;
+  // True when the network refused the login, so only a new login helps.
+  bool signed_out = 213;
+  // True when Tutti can read the messages from before the connection.
+  bool can_import = 214;
 }
 
 message ListAccountsRequest {}
@@ -532,6 +556,8 @@ message ConnectAccountRequest {
     FormLogin form = 3;
     GoogleLogin google = 4;
   }
+  // The name of the account in Tutti. Each request of a login has it.
+  string account_name = 210;
 }
 // The login of a network that has a login_form.
 message FormLogin {
@@ -589,6 +615,18 @@ message DisconnectAccountRequest {
   string account_id = 2;
 }
 message DisconnectAccountResponse {}
+message UpdateAccountRequest {
+  string account_id = 1;
+  // Not set means no change. Empty removes the name.
+  optional string name = 2;
+  // True makes it the account for new chats, in place of the last one.
+  bool new_chats = 3;
+}
+message UpdateAccountResponse {}
+message RetryAccountRequest {
+  string account_id = 1;
+}
+message RetryAccountResponse {}
 
 message Chat {
   oneof target {
@@ -1047,6 +1085,9 @@ message Settings {
   // Asks before a reply to more people than this, and before the first reply to
   // a new person outside your company. 0 means 10, and -1 never asks.
   int32 warn_people = 99;
+  // The order of the networks in the composer. A network that is not here comes
+  // after them. Empty means the order of Tutti.
+  repeated string network_order = 210;
   // Shows the initials in place of the photos, and gets no photo from a network.
   bool initials_only = 220;
   // Two fingers that move up on a message. Default: the selection of many
@@ -1198,6 +1239,12 @@ message NetworkRules {
   string reply_language = 4;
   optional bool read_receipts = 5;
   optional bool typing_signal = 6;
+  // The composer does not offer the network, but you can still answer a message.
+  bool hide_in_composer = 210;
+  // Tutti adds this text below each of your messages on the network.
+  string signature = 211;
+  // The age of the old messages that Tutti reads. 0 means 30 days.
+  int32 import_days = 212;
 }
 message GetStorageRequest {}
 message GetStorageResponse {
@@ -1292,6 +1339,8 @@ message GetPersonChatResponse {
   repeated Message pinned = 11;
   // Your account that the latest message used, for each network.
   map<string, string> default_accounts = 12;
+  // True when a network can have messages from before the oldest one.
+  bool has_older = 210;
 }
 
 message SendMessageRequest {
@@ -1869,7 +1918,17 @@ message GetTeamChatResponse {
   string default_team_id = 5;
   repeated Message scheduled = 6;
   repeated Message pinned = 7;
+  // True when a network can have messages from before the oldest one.
+  bool has_older = 210;
 }
+message LoadOlderMessagesRequest {
+  // One of the two.
+  string person_id = 1;
+  string team_id = 2;
+  // Only these networks. Empty means all.
+  repeated string networks = 3;
+}
+message LoadOlderMessagesResponse {}
 // The message goes to this team only, not to the other teams of the chat.
 message SendTeamMessageRequest {
   string team_id = 1;
