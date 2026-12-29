@@ -164,6 +164,13 @@ func (h *Hub) searchMessages(ctx context.Context, query string) (*tuttiv1.Search
 	if err != nil {
 		return nil, err
 	}
+	res.Messages, err = h.locate(ctx, ids)
+	return res, err
+}
+
+// locate returns messages of different chats, with the name of each chat.
+func (h *Hub) locate(ctx context.Context, ids []string) ([]*tuttiv1.FoundMessage, error) {
+	var out []*tuttiv1.FoundMessage
 	for _, id := range ids {
 		m, err := h.message(ctx, id)
 		if err != nil {
@@ -176,7 +183,7 @@ func (h *Hub) searchMessages(ctx context.Context, query string) (*tuttiv1.Search
 		if f.Title, err = h.chatTitle(ctx, m); err != nil {
 			return nil, err
 		}
-		res.Messages = append(res.Messages, f)
+		out = append(out, f)
 	}
-	return res, nil
+	return out, nil
 }

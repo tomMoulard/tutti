@@ -530,7 +530,7 @@ func TestWorkflows(t *testing.T) {
 	_, err = e.ApproveRun(ctx, &v1.ApproveRunRequest{RunId: run.Id})
 	wantCode(t, err, connect.CodeNotFound)
 	e.Eventually("approved", func() bool { return slices.Equal(e.Sent(), []string{"sms:hi Sam"}) })
-	if m := chat(t, e, sam).Messages; !m[len(m)-1].Automated {
+	if m := chat(t, e, sam).Messages; !m[len(m)-1].Automated || m[len(m)-1].WorkflowName == "" {
 		t.Error("the message is not marked as automated")
 	}
 

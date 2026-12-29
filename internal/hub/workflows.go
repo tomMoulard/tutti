@@ -633,6 +633,9 @@ func (h *Hub) draftTask(ctx context.Context, t task, body string) (d draft, err 
 		}
 	}
 	d.msg.Automated = true
+	if t.workflowID != nil { // The assistant has no workflow.
+		d.msg.WorkflowName = t.name
+	}
 	return d, err
 }
 
@@ -812,12 +815,15 @@ func (h *Hub) runTarget(ctx context.Context, id string) (task, error) {
 		return task{}, found(err, "waiting message")
 	}
 	t := task{personID: value(run.PersonID), teamID: value(run.TeamID), network: run.Network}
-	if t.personID == "" && t.teamID == "" && run.WorkflowID != nil { // A run of an older version.
+	if run.WorkflowID != nil {
 		wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: *run.WorkflowID})
 		if err != nil {
 			return t, err
 		}
-		t.personID, t.teamID, t.network = value(wf.PersonID), value(wf.TeamID), wf.Network
+		t.workflowID, t.name = &wf.ID, wf.Name
+		if t.personID == "" && t.teamID == "" { // A run of an older version.
+			t.personID, t.teamID, t.network = value(wf.PersonID), value(wf.TeamID), wf.Network
+		}
 	}
 	personID := ""
 	if t.personID != "" {

@@ -75,6 +75,15 @@ func showMentions(data []byte) []*tuttiv1.Mention {
 	return out
 }
 
+// readBack is the inverse of showMentions.
+func readBack(all []*tuttiv1.Mention) []mention {
+	out := make([]mention, len(all))
+	for i, m := range all {
+		out[i] = mention{Start: int(m.Start), Length: int(m.Length), IdentityID: m.IdentityId, Everyone: m.Everyone, Me: m.Me}
+	}
+	return out
+}
+
 // checkMentions makes sure that a message names only the members of its team.
 func (h *Hub) checkMentions(ctx context.Context, teamID string, legs []db.ListTeamLegsRow, body string, in []*tuttiv1.Mention) ([]byte, error) {
 	if len(in) == 0 {

@@ -79,7 +79,7 @@ LEFT JOIN call k ON k.id = a.call_id
 LEFT JOIN identity ki ON ki.id = k.identity_id
 WHERE a.owner_id = $1 AND a.unread
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY ($2::text[])
-  AND NOT a.kind = ANY ($3::text[])
+  AND NOT a.kind = ANY ($3::text[]) AND NOT coalesce(m.removed, false)
 `
 
 type CountUnreadActivityParams struct {
@@ -416,7 +416,7 @@ WHERE a.owner_id = $1
   AND (cardinality($4::text[]) = 0 OR coalesce(c.network, k.network, '') = ANY ($4::text[]))
   AND ($5::text = '' OR strpos(lower(concat_ws(E'\n', m.body, ip.name, coalesce(t.name, pp.name))), lower($5)) > 0)
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY ($6::text[])
-  AND NOT a.kind = ANY ($7::text[])
+  AND NOT a.kind = ANY ($7::text[]) AND NOT coalesce(m.removed, false)
 ORDER BY a.created_at DESC, a.id DESC LIMIT 100
 `
 

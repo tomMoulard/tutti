@@ -95,7 +95,7 @@ func TestAssistantAnswers(t *testing.T) {
 	Must(e.DismissRun(ctx, &v1.DismissRunRequest{RunId: waiting(t, e)[0].Id}))(t)
 	receive(t, e, alice("See you at six"))
 	e.Eventually("alone", func() bool { return len(e.Sent()) == 3 })
-	e.Eventually("the message is marked", func() bool { return last(t, e, person).Automated })
+	e.Eventually("the message is marked", func() bool { return last(t, e, person).Automated && last(t, e, person).WorkflowName == "" })
 	receive(t, e, alice("And tomorrow?"))
 	e.Eventually("over the limit", func() bool { return len(waiting(t, e)) == 1 })
 	if len(e.Sent()) != 3 {

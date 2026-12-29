@@ -63,7 +63,7 @@ func (h *Hub) persons(ctx context.Context, ids []string) (map[string]*tuttiv1.Pe
 	for _, i := range identities {
 		p := out[i.PersonID]
 		p.Identities = append(p.Identities, &tuttiv1.Identity{
-			Id: i.ID, Network: i.Network, Address: i.Address, DisplayName: i.DisplayName, Phone: i.Phone, Email: i.Email,
+			Id: i.ID, Network: i.Network, Address: i.Address, DisplayName: i.DisplayName, Phone: i.Phone, Email: i.Email, NoReply: !core.CanReply(i.Network, i.Address),
 		})
 	}
 	return out, nil
@@ -74,6 +74,17 @@ func (h *Hub) personNetworks(p *tuttiv1.Person) []string {
 	for _, n := range h.links.networks() {
 		if slices.ContainsFunc(p.Identities, func(i *tuttiv1.Identity) bool { return i.Network == n }) {
 			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// answerable returns a person with only the addresses that take an answer.
+func answerable(p *tuttiv1.Person) *tuttiv1.Person {
+	out := &tuttiv1.Person{}
+	for _, i := range p.Identities {
+		if !i.NoReply {
+			out.Identities = append(out.Identities, i)
 		}
 	}
 	return out
@@ -284,7 +295,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 			topicNetworks = append(topicNetworks, rule.Network)
 		}
 	}
-	available := h.personNetworks(res.Person)
+	available := h.personNetworks(answerable(res.Person))
 	limit := r.Networks
 	if len(limit) == 0 {
 		limit = topicNetworks

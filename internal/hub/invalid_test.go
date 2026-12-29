@@ -53,6 +53,7 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 	}
 	forward := func(r *v1.ForwardMessageRequest) func(context.Context) error { return run1(h.ForwardMessage, r) }
 	quiet := &v1.QuietHours{StartMinute: 5000}
+	waiting := w.later(true)
 	for name, x := range map[string]struct {
 		code connect.Code
 		call func(context.Context) error
@@ -109,16 +110,24 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"unknown team":      {unknown, save(func(x *v1.Workflow) { x.Target = &v1.Workflow_TeamId{TeamId: missing} })},
 		"DeleteWorkflow":    {unknown, run1(h.DeleteWorkflow, &v1.DeleteWorkflowRequest{WorkflowId: missing})},
 
-		"empty message":      {bad, send(func(r *v1.SendMessageRequest) { r.Body = " " })},
-		"long message":       {bad, send(func(r *v1.SendMessageRequest) { r.Body = strings.Repeat("x", 1<<20) })},
-		"many files":         {bad, send(func(r *v1.SendMessageRequest) { r.AttachmentIds = make([]string, 11) })},
-		"time to send":       {bad, send(func(r *v1.SendMessageRequest) { r.SendAt = &timestamppb.Timestamp{Seconds: 1, Nanos: -1} })},
-		"question of others": {bad, run1(h.SendTeamMessage, &v1.SendTeamMessageRequest{TeamId: w.team, Body: "x", ReplyTo: w.question})},
-		"forward to nobody":  {bad, forward(&v1.ForwardMessageRequest{MessageId: w.question})},
-		"forward of many":    {bad, forward(&v1.ForwardMessageRequest{MessageId: w.question, MoreMessageIds: make([]string, 50), Targets: []*v1.ForwardTarget{{TeamId: w.group}}})},
-		"pin of nothing":     {unknown, run1(h.PinMessage, &v1.PinMessageRequest{MessageId: missing, Pinned: true})},
-		"unread of nothing":  {unknown, run1(h.MarkUnread, &v1.MarkUnreadRequest{MessageId: missing})},
-		"forward of nothing": {unknown, forward(&v1.ForwardMessageRequest{MessageId: missing, Targets: []*v1.ForwardTarget{{TeamId: w.group}}})},
+		"empty message":       {bad, send(func(r *v1.SendMessageRequest) { r.Body = " " })},
+		"long message":        {bad, send(func(r *v1.SendMessageRequest) { r.Body = strings.Repeat("x", 1<<20) })},
+		"many files":          {bad, send(func(r *v1.SendMessageRequest) { r.AttachmentIds = make([]string, 11) })},
+		"time to send":        {bad, send(func(r *v1.SendMessageRequest) { r.SendAt = &timestamppb.Timestamp{Seconds: 1, Nanos: -1} })},
+		"question of others":  {bad, run1(h.SendTeamMessage, &v1.SendTeamMessageRequest{TeamId: w.team, Body: "x", ReplyTo: w.question})},
+		"forward to nobody":   {bad, forward(&v1.ForwardMessageRequest{MessageId: w.question})},
+		"forward of many":     {bad, forward(&v1.ForwardMessageRequest{MessageId: w.question, MoreMessageIds: make([]string, 50), Targets: []*v1.ForwardTarget{{TeamId: w.group}}})},
+		"star of nothing":     {unknown, run1(h.StarMessage, &v1.StarMessageRequest{MessageId: missing, Starred: true})},
+		"edit of nothing":     {unknown, run1(h.EditMessage, &v1.EditMessageRequest{MessageId: missing, Body: "x"})},
+		"empty edit":          {bad, run1(h.EditMessage, &v1.EditMessageRequest{MessageId: w.question, Body: " "})},
+		"edit of another":     {notNow, run1(h.EditMessage, &v1.EditMessageRequest{MessageId: w.question, Body: "x"})},
+		"deletion of nothing": {unknown, run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: missing})},
+		"deletion of another": {notNow, run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: w.question, ForEveryone: true})},
+		"deletion too early":  {notNow, run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: waiting})},
+		"star too early":      {notNow, run1(h.StarMessage, &v1.StarMessageRequest{MessageId: waiting, Starred: true})},
+		"pin of nothing":      {unknown, run1(h.PinMessage, &v1.PinMessageRequest{MessageId: missing, Pinned: true})},
+		"unread of nothing":   {unknown, run1(h.MarkUnread, &v1.MarkUnreadRequest{MessageId: missing})},
+		"forward of nothing":  {unknown, forward(&v1.ForwardMessageRequest{MessageId: missing, Targets: []*v1.ForwardTarget{{TeamId: w.group}}})},
 
 		"topic":             {bad, run1(h.CreateTopic, &v1.CreateTopicRequest{Name: " "})},
 		"rule of nobody":    {unknown, run1(h.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: missing, Network: "sms"})},

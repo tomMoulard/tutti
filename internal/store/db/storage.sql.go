@@ -175,7 +175,7 @@ func (q *Queries) ListFreeBlobs(ctx context.Context, arg ListFreeBlobsParams) ([
 
 const listOldMessages = `-- name: ListOldMessages :many
 SELECT m.id FROM message m
-WHERE m.owner_id = $1 AND m.sent_at < $2::timestamptz AND m.scheduled_at IS NULL AND m.pinned_at IS NULL
+WHERE m.owner_id = $1 AND m.sent_at < $2::timestamptz AND m.scheduled_at IS NULL AND m.pinned_at IS NULL AND m.starred_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND r.sent_at >= $2::timestamptz)
   AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status IN ('queued', 'sending'))
 LIMIT 1000
@@ -186,7 +186,7 @@ type ListOldMessagesParams struct {
 	Before  time.Time
 }
 
-// A pinned message stays, and so does the first message of an active thread.
+// A message with a pin or a star stays, and so does the first message of an active thread.
 func (q *Queries) ListOldMessages(ctx context.Context, arg ListOldMessagesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listOldMessages, arg.OwnerID, arg.Before)
 	if err != nil {

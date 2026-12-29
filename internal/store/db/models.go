@@ -196,6 +196,9 @@ type Message struct {
 	Subject          string
 	OnlyIdentityID   *string
 	Mentions         []byte
+	StarredAt        *time.Time
+	Removed          bool
+	WorkflowName     string
 }
 
 type MessageReceiver struct {

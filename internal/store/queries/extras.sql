@@ -101,7 +101,7 @@ WHERE a.owner_id = @owner_id
   AND (cardinality(@networks::text[]) = 0 OR coalesce(c.network, k.network, '') = ANY (@networks::text[]))
   AND (@words::text = '' OR strpos(lower(concat_ws(E'\n', m.body, ip.name, coalesce(t.name, pp.name))), lower(@words)) > 0)
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
-  AND NOT a.kind = ANY (@without::text[])
+  AND NOT a.kind = ANY (@without::text[]) AND NOT coalesce(m.removed, false)
 ORDER BY a.created_at DESC, a.id DESC LIMIT 100;
 
 -- name: CountUnreadActivity :one
@@ -113,7 +113,7 @@ LEFT JOIN call k ON k.id = a.call_id
 LEFT JOIN identity ki ON ki.id = k.identity_id
 WHERE a.owner_id = @owner_id AND a.unread
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
-  AND NOT a.kind = ANY (@without::text[]);
+  AND NOT a.kind = ANY (@without::text[]) AND NOT coalesce(m.removed, false);
 
 -- name: MarkActivitySeen :exec
 UPDATE activity SET seen = true WHERE owner_id = $1 AND NOT seen;

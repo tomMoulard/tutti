@@ -176,6 +176,7 @@ func TestUsersAreSeparate(t *testing.T) {
 
 	// Ana knows the IDs of Tom, and gets nothing with them.
 	m := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: sam}))(t).Messages[0]
+	Must(e.StarMessage(ctx, &v1.StarMessageRequest{MessageId: m.Id, Starred: true}))(t)
 	file, _ := upload(t, e, "a.txt", "a file of Tom")
 	topic := Must(e.CreateTopic(ctx, &v1.CreateTopicRequest{Name: "Work"}))(t).Topic.Id
 	model := Must(e.SaveModel(ctx, &v1.SaveModelRequest{ApiKey: "sk-tom", Model: &v1.Model{Name: "Tom", BaseUrl: e.URL + "/fake/llm/v1", Model: "fake"}}))(t).Model
@@ -202,6 +203,9 @@ func TestUsersAreSeparate(t *testing.T) {
 		"AskAboutFile":     run1(ana.AskAboutFile, &v1.AskAboutFileRequest{Files: []*v1.FileToRead{{FileId: file}}, Question: "x"})(ctx),
 		"ListFiles":        run1(ana.ListFiles, &v1.ListFilesRequest{PersonId: sam})(ctx),
 		"PinMessage":       run1(ana.PinMessage, &v1.PinMessageRequest{MessageId: m.Id, Pinned: true})(ctx),
+		"StarMessage":      run1(ana.StarMessage, &v1.StarMessageRequest{MessageId: m.Id, Starred: true})(ctx),
+		"EditMessage":      run1(ana.EditMessage, &v1.EditMessageRequest{MessageId: m.Id, Body: "x"})(ctx),
+		"DeleteMessage":    run1(ana.DeleteMessage, &v1.DeleteMessageRequest{MessageId: m.Id})(ctx),
 		"MarkUnread":       run1(ana.MarkUnread, &v1.MarkUnreadRequest{MessageId: m.Id})(ctx),
 		"MergePersons":     run1(ana.MergePersons, &v1.MergePersonsRequest{KeepPersonId: own, MergePersonId: sam})(ctx),
 		"Dismiss":          run1(ana.DismissMergeSuggestion, &v1.DismissMergeSuggestionRequest{PersonId: own, OtherPersonId: sam})(ctx),
@@ -232,6 +236,7 @@ func TestUsersAreSeparate(t *testing.T) {
 	}
 	for name, got := range map[string]string{
 		"search":   Must(ana.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).String(),
+		"starred":  Must(ana.ListStarredMessages(ctx, &v1.ListStarredMessagesRequest{}))(t).String(),
 		"activity": Must(ana.ListActivity(ctx, &v1.ListActivityRequest{}))(t).String(),
 		"topics":   Must(ana.ListTopics(ctx, &v1.ListTopicsRequest{}))(t).String(),
 		"contacts": Must(ana.ListContacts(ctx, &v1.ListContactsRequest{}))(t).String(),

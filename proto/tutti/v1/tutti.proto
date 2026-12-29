@@ -36,6 +36,15 @@ service TuttiService {
   rpc SetReminder(SetReminderRequest) returns (SetReminderResponse);
   // Keeps a message at the top of its chat. Nobody else sees it.
   rpc PinMessage(PinMessageRequest) returns (PinMessageResponse);
+  // Marks a message to find it again. Only you see it.
+  rpc StarMessage(StarMessageRequest) returns (StarMessageResponse);
+  rpc ListStarredMessages(ListStarredMessagesRequest) returns (ListStarredMessagesResponse);
+  // Changes the text of your message for all the people who got it. See
+  // Message.can_edit.
+  rpc EditMessage(EditMessageRequest) returns (EditMessageResponse);
+  // Deletes a message in Tutti, or your message also for all the people who got
+  // it. See Message.can_delete_for_everyone.
+  rpc DeleteMessage(DeleteMessageRequest) returns (DeleteMessageResponse);
   // The LLM gets the text of this message only.
   rpc TranslateMessage(TranslateMessageRequest) returns (TranslateMessageResponse);
   // Writes a voice message as text. The computer of the hub does it, and no
@@ -263,6 +272,8 @@ message Identity {
   // The normalized phone number and email address, when the network tells them.
   string phone = 14;
   string email = 15;
+  // True when nobody can answer this address, for example an SMS from a bank.
+  bool no_reply = 230;
 }
 
 message Person {
@@ -358,6 +369,21 @@ message Message {
   string sender_address = 33;
   // The persons that the text names, in the order of the text.
   repeated Mention mentions = 44;
+  // True while each network that has your message permits a new text.
+  bool can_edit = 230;
+  // The same for DeleteMessage with for_everyone.
+  bool can_delete_for_everyone = 231;
+  bool starred = 232;
+  // The workflow that wrote the message. Empty for an old message.
+  string workflow_name = 233;
+  // Set when the message has a code for a login.
+  LoginCode login_code = 234;
+}
+message LoginCode {
+  // As in the message, for example "482 913".
+  string text = 1;
+  // Set when the message tells how long the code works.
+  google.protobuf.Timestamp valid_until = 2;
 }
 // Receiver is a person who gets an email.
 message Receiver {
@@ -412,6 +438,7 @@ message Quote {
   string sender_name = 2;
   bool from_me = 3;
   string body = 4;
+  bool deleted = 230;
 }
 message ThreadSummary {
   int32 replies = 1;
@@ -420,6 +447,8 @@ message ThreadSummary {
   repeated string names = 4;
   // The person of each name, in the same order.
   repeated string person_ids = 220;
+  // True when one of your replies did not leave.
+  bool failed = 230;
 }
 
 message ListNetworksRequest {}
@@ -797,7 +826,7 @@ enum MessageAction {
   MESSAGE_ACTION_TOPIC = 4;
   MESSAGE_ACTION_FORWARD = 5;
   MESSAGE_ACTION_REMIND = 6;
-  // Adds a thumb, on a network with reactions.
+  // Adds a thumb. A network without reactions asks to send it as a reply.
   MESSAGE_ACTION_LIKE = 7;
   // Shows all the actions.
   MESSAGE_ACTION_MENU = 8;
@@ -807,6 +836,11 @@ enum MessageAction {
   MESSAGE_ACTION_UNREAD = 11;
   // Starts the selection of many messages.
   MESSAGE_ACTION_SELECT = 12;
+  // Asks before it deletes the message.
+  MESSAGE_ACTION_DELETE = 230;
+  MESSAGE_ACTION_STAR = 231;
+  // Changes the text, where the network permits it.
+  MESSAGE_ACTION_EDIT = 232;
 }
 enum TapSpeed {
   // Same as the device.
@@ -1015,6 +1049,9 @@ message Settings {
   int32 warn_people = 99;
   // Shows the initials in place of the photos, and gets no photo from a network.
   bool initials_only = 220;
+  // Two fingers that move up on a message. Default: the selection of many
+  // messages.
+  MessageAction message_two_fingers = 230;
 }
 // What a forward from a hidden chat needs.
 enum MailReply {
@@ -1362,6 +1399,27 @@ message PinMessageRequest {
   bool pinned = 2;
 }
 message PinMessageResponse {}
+message StarMessageRequest {
+  string message_id = 1;
+  bool starred = 2;
+}
+message StarMessageResponse {}
+message ListStarredMessagesRequest {}
+message ListStarredMessagesResponse {
+  // The last star first, 200 at most.
+  repeated FoundMessage messages = 1;
+}
+message EditMessageRequest {
+  string message_id = 1;
+  string body = 2;
+}
+message EditMessageResponse {}
+message DeleteMessageRequest {
+  string message_id = 1;
+  // False deletes the message only in Tutti.
+  bool for_everyone = 2;
+}
+message DeleteMessageResponse {}
 message TranslateMessageRequest {
   string message_id = 1;
   // One of the languages that the user reads. Empty means the first one.

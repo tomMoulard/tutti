@@ -11,8 +11,8 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 -- Returns no row when the message exists already.
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -21,7 +21,7 @@ SELECT id FROM message WHERE owner_id = $1 AND client_id = $2;
 
 -- name: EditMessage :one
 UPDATE message SET body = @body, mentions = @mentions, edited_at = @at
-WHERE owner_id = @owner_id AND conversation_id = @conversation_id AND external_id = @external_id
+WHERE owner_id = @owner_id AND conversation_id = @conversation_id AND external_id = @external_id AND deleted_at IS NULL
 RETURNING id, team_id;
 
 -- name: DeleteMessage :one
@@ -95,13 +95,14 @@ WHERE m.owner_id = $1 AND (m.id = @thread_id::text OR m.thread_id = @thread_id::
 ORDER BY (m.id = @thread_id::text) DESC, m.sent_at, m.id;
 
 -- name: GetMessages :many
--- All that a screen shows of a message, in no order.
+-- All that a screen shows of a message, in no order. A message that the user
+-- removed is not here, but the first message of a thread stays without its text.
 SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
        coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
-       coalesce(qi.display_name, '')::text AS quote_name
+       coalesce(qi.display_name, '')::text AS quote_name, (q.deleted_at IS NOT NULL)::boolean AS quote_deleted
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
@@ -110,17 +111,19 @@ LEFT JOIN identity one ON one.id = m.only_identity_id
 LEFT JOIN topic_rule r ON m.team_id IS NULL AND r.person_id = peer.person_id AND r.network = c.network
 LEFT JOIN message q ON q.id = m.reply_to_id
 LEFT JOIN identity qi ON qi.id = q.sender_identity_id
-WHERE m.owner_id = $1 AND m.id = ANY (@ids::text[]);
+WHERE m.owner_id = $1 AND m.id = ANY (@ids::text[])
+  AND (NOT m.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND NOT r.removed));
 
 -- name: ListThreadSummaries :many
 SELECT m.thread_id, count(*)::integer AS replies, (count(*) FILTER (WHERE m.unread))::integer AS unread,
        max(m.sent_at)::timestamptz AS last_at,
        ARRAY(SELECT i.display_name FROM message r JOIN identity i ON i.id = r.sender_identity_id
-             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL GROUP BY i.display_name ORDER BY i.display_name)::text[] AS names,
+             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY i.display_name)::text[] AS names,
        ARRAY(SELECT min(i.person_id) FROM message r JOIN identity i ON i.id = r.sender_identity_id
-             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL GROUP BY i.display_name ORDER BY i.display_name)::text[] AS person_ids
+             WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY i.display_name)::text[] AS person_ids,
+       bool_or(m.deleted_at IS NULL AND EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status = 'failed'))::boolean AS failed
 FROM message m
-WHERE m.owner_id = $1 AND m.thread_id = ANY (@ids::text[]) AND m.scheduled_at IS NULL
+WHERE m.owner_id = $1 AND m.thread_id = ANY (@ids::text[]) AND m.scheduled_at IS NULL AND NOT m.removed
 GROUP BY m.thread_id;
 
 -- name: ListThreads :many
@@ -129,7 +132,7 @@ GROUP BY m.thread_id;
 SELECT t.id FROM message t
 JOIN LATERAL (
     SELECT max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
-    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL
+    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL AND NOT m.removed
 ) x ON x.last_at IS NOT NULL
 WHERE t.owner_id = $1 AND (NOT @only_mine::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
   AND (x.unread OR NOT @only_unread::boolean)
@@ -245,7 +248,7 @@ FROM delivery d
 JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
-WHERE d.owner_id = $1 AND d.status = 'failed' AND NOT EXISTS (
+WHERE d.owner_id = $1 AND d.status = 'failed' AND m.deleted_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
     WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at);
 
@@ -266,7 +269,7 @@ LEFT JOIN LATERAL (
            c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me
     FROM identity i
     JOIN conversation c ON c.identity_id = i.id
-    JOIN message msg ON msg.conversation_id = c.id AND msg.team_id IS NULL AND msg.scheduled_at IS NULL
+    JOIN message msg ON msg.conversation_id = c.id AND msg.team_id IS NULL AND msg.scheduled_at IS NULL AND NOT msg.removed
     WHERE i.person_id = p.id
     ORDER BY msg.sent_at DESC, msg.id DESC LIMIT 1
 ) m ON true
@@ -283,7 +286,7 @@ LEFT JOIN LATERAL (
            c.network, msg.sent_at, p.name AS sender
     FROM message msg LEFT JOIN conversation c ON c.id = msg.conversation_id
     LEFT JOIN identity i ON i.id = msg.sender_identity_id LEFT JOIN person p ON p.id = i.person_id
-    WHERE msg.team_id = t.id AND msg.scheduled_at IS NULL
+    WHERE msg.team_id = t.id AND msg.scheduled_at IS NULL AND NOT msg.removed
     ORDER BY msg.sent_at DESC, msg.id DESC LIMIT 1
 ) m ON true
 WHERE t.owner_id = $1;
@@ -315,7 +318,7 @@ INSERT INTO delivery (id, owner_id, message_id, conversation_id, body)
 VALUES ($1, $2, $3, $4, $5);
 
 -- name: ListDeliveries :many
-SELECT d.id, d.message_id, d.status, d.error, d.read_at, c.network,
+SELECT d.id, d.message_id, d.status, d.error, d.read_at, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
        coalesce(i.display_name, '')::text AS recipient
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -404,7 +407,7 @@ DELETE FROM message WHERE id = $1;
 
 -- name: GetFailedDelivery :one
 SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from FROM delivery d JOIN message m ON m.id = d.message_id
-WHERE d.owner_id = $1 AND d.id = $2 AND d.status = 'failed' FOR UPDATE OF d;
+WHERE d.owner_id = $1 AND d.id = $2 AND d.status = 'failed' AND m.deleted_at IS NULL FOR UPDATE OF d;
 
 -- name: PinMessage :exec
 -- A second pin keeps the first time, and thus the place in the list.
@@ -419,6 +422,49 @@ WHERE m.owner_id = @owner_id AND m.pinned_at IS NOT NULL AND m.deleted_at IS NUL
        OR (m.team_id IS NULL AND m.conversation_id IN (
            SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = @person_id)))
 ORDER BY m.pinned_at DESC, m.id DESC LIMIT 50;
+
+-- name: StarMessage :exec
+UPDATE message SET starred_at = CASE WHEN @starred::boolean THEN coalesce(starred_at, @at::timestamptz) END
+WHERE owner_id = @owner_id AND id = @id;
+
+-- name: ListStarredMessages :many
+-- The last star first.
+SELECT m.id FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+WHERE m.owner_id = @owner_id AND m.starred_at IS NOT NULL AND m.deleted_at IS NULL
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
+ORDER BY m.starred_at DESC, m.id DESC LIMIT 200;
+
+-- name: ListPlaces :many
+-- Each place where a message is on a network, or waits to be. The place of a
+-- message from a different app has no delivery.
+SELECT x.delivery_id, x.status, x.external_id, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
+       (c.identity_id IS NULL)::boolean AS is_group
+FROM (
+    SELECT ''::text AS delivery_id, 'sent'::text AS status, m.conversation_id, m.external_id
+    FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
+    UNION ALL
+    SELECT d.id, d.status, d.conversation_id, d.external_id FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
+) x
+JOIN conversation c ON c.id = x.conversation_id
+ORDER BY x.delivery_id;
+
+-- name: ChangeMessage :exec
+UPDATE message SET body = @body, mentions = @mentions, edited_at = @at::timestamptz
+WHERE owner_id = @owner_id AND id = @id AND deleted_at IS NULL;
+
+-- name: EraseMessage :exec
+-- Removes the content of a message, and all that Tutti keeps about it.
+WITH deliveries AS (UPDATE delivery d SET body = '' WHERE d.message_id = @id::text),
+     files AS (DELETE FROM attachment f WHERE f.message_id = @id::text),
+     reactions AS (DELETE FROM reaction r WHERE r.message_id = @id::text),
+     news AS (DELETE FROM activity a WHERE a.message_id = @id::text),
+     quiet AS (DELETE FROM silent_message s WHERE s.message_id = @id::text),
+     translations AS (DELETE FROM message_translation t WHERE t.message_id = @id::text)
+UPDATE message m SET body = '', mentions = NULL, deleted_at = coalesce(m.deleted_at, @at::timestamptz), removed = m.removed OR @removed::boolean,
+       unread = false, pinned_at = NULL, starred_at = NULL, remind_at = NULL
+WHERE m.owner_id = @owner_id AND m.id = @id::text;
 
 -- name: MarkUnread :execrows
 -- One message and the later messages of its chat. For a reply that is only in

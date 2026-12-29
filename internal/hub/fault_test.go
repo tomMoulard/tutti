@@ -143,6 +143,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListThreads":           run1(h.ListThreads, &v1.ListThreadsRequest{}),
 		"SearchMessages":        run1(h.SearchMessages, &v1.SearchMessagesRequest{Query: "Hello"}),
 		"ListActivity":          run1(h.ListActivity, &v1.ListActivityRequest{}),
+		"ListStarredMessages":   run1(h.ListStarredMessages, &v1.ListStarredMessagesRequest{}),
 		"ListTopics":            run1(h.ListTopics, &v1.ListTopicsRequest{}),
 		"ListMergeSuggestions":  run1(h.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
 		"ListMerges":            run1(h.ListMerges, &v1.ListMergesRequest{}),
@@ -187,6 +188,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"SaveModel":              run1(h.SaveModel, &v1.SaveModelRequest{Model: &v1.Model{Id: w.model, Name: "Fake", BaseUrl: w.URL + "/fake/llm/v1", Model: "fake"}}),
 		"UseModel":               run1(h.UseModel, &v1.UseModelRequest{ModelId: w.model}),
 		"SetReminder":            run1(h.SetReminder, &v1.SetReminderRequest{MessageId: w.question, At: soon}),
+		"StarMessage":            run1(h.StarMessage, &v1.StarMessageRequest{MessageId: w.question, Starred: true}),
 		"PinMessage":             run1(h.PinMessage, &v1.PinMessageRequest{MessageId: w.question, Pinned: true}),
 		"MarkUnread":             run1(h.MarkUnread, &v1.MarkUnreadRequest{MessageId: w.question}),
 		"MarkUnread in a group":  run1(h.MarkUnread, &v1.MarkUnreadRequest{MessageId: w.groupMessage}),
@@ -266,6 +268,12 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		},
 		"UpdateScheduled now": func() func(context.Context) error {
 			return run1(h.UpdateScheduled, &v1.UpdateScheduledRequest{MessageId: w.later(true), Body: "new", SendNow: true})
+		},
+		"EditMessage": func() func(context.Context) error {
+			return run1(h.EditMessage, &v1.EditMessageRequest{MessageId: w.office(), Body: "new"})
+		},
+		"DeleteMessage": func() func(context.Context) error {
+			return run1(h.DeleteMessage, &v1.DeleteMessageRequest{MessageId: w.office(), ForEveryone: true})
 		},
 		"CancelScheduled": func() func(context.Context) error {
 			return run1(h.CancelScheduled, &v1.CancelScheduledRequest{MessageId: w.later(false)})
@@ -380,6 +388,11 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		EachFault(t, always(run1(h.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: w.workflow})),
 			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries", "ListReceivers")
 	})
+}
+
+// office is a message that left to a group.
+func (w *world) office() string {
+	return left(w.t, w.Env, Must(w.SendTeamMessage(w.t.Context(), &v1.SendTeamMessageRequest{TeamId: w.group, Body: "hello"}))(w.t).MessageId).Id
 }
 
 func (w *world) call() string {

@@ -1,6 +1,9 @@
 package core
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // ForwardBody is the text that a network receives for a forwarded message. An
 // empty author means that the user does not want to name the author.
@@ -35,4 +38,15 @@ func FilesNote(body string, names []string) string {
 		body += "\n[File: " + n + "]"
 	}
 	return strings.TrimSpace(body)
+}
+
+// InTime tells if a message can still change on each network that has it.
+// limits holds the time that each one gives, and zero means never.
+func InTime(sentAt, now time.Time, limits []time.Duration) bool {
+	for _, limit := range limits {
+		if now.Sub(sentAt) >= limit {
+			return false
+		}
+	}
+	return len(limits) > 0
 }

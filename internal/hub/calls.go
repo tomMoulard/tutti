@@ -18,6 +18,7 @@ import (
 // opens its native app.
 func (h *Hub) callOptions(p *tuttiv1.Person) []*tuttiv1.CallOption {
 	var out []*tuttiv1.CallOption
+	p = answerable(p)
 	for _, network := range h.personNetworks(p) {
 		info, _ := core.FindNetwork(network)
 		c, err := h.connector(network)

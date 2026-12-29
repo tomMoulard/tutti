@@ -3,10 +3,13 @@ package hub
 import (
 	"context"
 	"slices"
+	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
@@ -30,6 +33,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		return nil, err
 	}
 	byID := make(map[string]*tuttiv1.Message, len(rows))
+	native := map[string]string{}
 	for _, r := range rows {
 		m := &tuttiv1.Message{
 			Id: r.ID, Network: r.Network, AccountId: r.AccountID, FromMe: r.SenderIdentityID == nil, SenderName: r.SenderName, Body: r.Body,
@@ -37,21 +41,30 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			TeamId: value(r.TeamID), Edited: r.EditedAt != nil, Deleted: r.DeletedAt != nil, ScheduledAt: timestamp(r.ScheduledAt),
 			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
 			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Mentions: showMentions(r.Mentions), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, SenderAddress: r.SenderAddress,
+			Starred: r.StarredAt != nil, WorkflowName: r.WorkflowName,
+		}
+		if !m.FromMe && !m.Notice {
+			m.LoginCode = loginCode(r.Body, r.SentAt)
+		}
+		if r.ExternalID != nil {
+			native[r.ID] = r.Network
 		}
 		if r.ReplyToID != nil {
 			m.ReplyTo = &tuttiv1.Quote{
-				MessageId: *r.ReplyToID, SenderName: r.QuoteName, FromMe: r.QuoteFromMe, Body: r.QuoteBody,
+				MessageId: *r.ReplyToID, SenderName: r.QuoteName, FromMe: r.QuoteFromMe, Body: r.QuoteBody, Deleted: r.QuoteDeleted,
 			}
 		}
 		byID[r.ID] = m
 	}
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return byID[id] == nil })
 	for _, id := range ids {
-		if m := byID[id]; m != nil {
-			out = append(out, m)
-		}
+		out = append(out, byID[id])
+	}
+	if err := h.addDeliveries(ctx, ids, byID, native); err != nil {
+		return nil, err
 	}
 	for _, fill := range []func(context.Context, []string, map[string]*tuttiv1.Message) error{
-		h.addDeliveries, h.addAttachments, h.addReactions, h.addThreads, h.addTranslations, h.addReceivers,
+		h.addAttachments, h.addReactions, h.addThreads, h.addTranslations, h.addReceivers,
 	} {
 		if err := fill(ctx, ids, byID); err != nil {
 			return nil, err
@@ -65,15 +78,46 @@ var deliveryStatus = map[string]tuttiv1.DeliveryStatus{
 	"sent": tuttiv1.DeliveryStatus_DELIVERY_STATUS_SENT, "failed": tuttiv1.DeliveryStatus_DELIVERY_STATUS_FAILED,
 }
 
-func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
+func loginCode(body string, at time.Time) *tuttiv1.LoginCode {
+	code, valid := core.LoginCode(body)
+	if code == "" {
+		return nil
+	}
+	out := &tuttiv1.LoginCode{Text: code}
+	if valid > 0 {
+		out.ValidUntil = timestamppb.New(at.Add(valid))
+	}
+	return out
+}
+
+// addDeliveries adds the places of the messages, and what each place permits.
+// native has the network of each message that a different app sent.
+func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message, native map[string]string) error {
+	edits, deletions := map[string][]time.Duration{}, map[string][]time.Duration{}
+	place := func(id string, caps connector.Capabilities) {
+		edits[id], deletions[id] = append(edits[id], caps.EditFor), append(deletions[id], caps.DeleteFor)
+	}
+	for id, network := range native {
+		place(id, h.capabilities(network))
+	}
 	rows, err := h.q.ListDeliveries(ctx, db.ListDeliveriesParams{OwnerID: h.ownerID, MessageIds: ids})
 	for _, r := range rows {
+		switch {
+		case r.Status == "sent" && r.IsKnown:
+			place(r.MessageID, h.capabilities(r.Network))
+		case r.Status != "failed": // It leaves now, or nobody knows where it is.
+			place(r.MessageID, connector.Capabilities{})
+		}
 		m := byID[r.MessageID]
 		m.Deliveries = append(m.Deliveries, &tuttiv1.Delivery{
 			Id: r.ID, Network: r.Network, Recipient: r.Recipient, Status: deliveryStatus[r.Status], Error: r.Error, ReadAt: timestamp(r.ReadAt),
 		})
 	}
-	for _, m := range byID {
+	for id, m := range byID {
+		if m.FromMe && !m.Deleted && !m.Notice && m.ScheduledAt == nil {
+			at, now := m.SentAt.AsTime(), time.Now()
+			m.CanEdit, m.CanDeleteForEveryone = core.InTime(at, now, edits[id]), core.InTime(at, now, deletions[id])
+		}
 		// The message is read when the last person read it.
 		for i, d := range m.Deliveries {
 			if d.ReadAt == nil {
@@ -92,6 +136,7 @@ func (h *Hub) addAttachments(ctx context.Context, ids []string, byID map[string]
 	rows, err := h.q.ListAttachments(ctx, db.ListAttachmentsParams{OwnerID: h.ownerID, MessageIds: ids})
 	for _, r := range rows {
 		m := byID[*r.MessageID]
+		m.CanEdit = false // Only a text can change.
 		m.Attachments = append(m.Attachments, &tuttiv1.Attachment{
 			Id: r.ID, Name: r.Name, MediaType: r.MediaType, Size: r.Size, Voice: r.Voice, DurationMs: r.DurationMs, Transcript: r.Transcript,
 		})
@@ -121,7 +166,7 @@ func (h *Hub) addThreads(ctx context.Context, ids []string, byID map[string]*tut
 	rows, err := h.q.ListThreadSummaries(ctx, db.ListThreadSummariesParams{OwnerID: h.ownerID, Ids: ids})
 	for _, r := range rows {
 		byID[value(r.ThreadID)].Thread = &tuttiv1.ThreadSummary{
-			Replies: r.Replies, Unread: r.Unread, LastAt: timestamppb.New(r.LastAt), Names: r.Names, PersonIds: r.PersonIds,
+			Replies: r.Replies, Unread: r.Unread, LastAt: timestamppb.New(r.LastAt), Names: r.Names, PersonIds: r.PersonIds, Failed: r.Failed,
 		}
 	}
 	return err

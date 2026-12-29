@@ -34,9 +34,9 @@ DELETE FROM blob b WHERE b.id = ANY (@blobs::text[]) AND NOT EXISTS (SELECT 1 FR
   AND NOT EXISTS (SELECT 1 FROM photo p WHERE p.blob_id = b.id);
 
 -- name: ListOldMessages :many
--- A pinned message stays, and so does the first message of an active thread.
+-- A message with a pin or a star stays, and so does the first message of an active thread.
 SELECT m.id FROM message m
-WHERE m.owner_id = @owner_id AND m.sent_at < @before::timestamptz AND m.scheduled_at IS NULL AND m.pinned_at IS NULL
+WHERE m.owner_id = @owner_id AND m.sent_at < @before::timestamptz AND m.scheduled_at IS NULL AND m.pinned_at IS NULL AND m.starred_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND r.sent_at >= @before::timestamptz)
   AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status IN ('queued', 'sending'))
 LIMIT 1000;

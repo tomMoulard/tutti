@@ -866,6 +866,18 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.PinMessage(ctx, &v1.PinMessageRequest{MessageId: id, Pinned: true})
 			return err
 		},
+		"StarMessage": func() error {
+			_, err := e.StarMessage(ctx, &v1.StarMessageRequest{MessageId: id, Starred: true})
+			return err
+		},
+		"EditMessage": func() error {
+			_, err := e.EditMessage(ctx, &v1.EditMessageRequest{MessageId: id, Body: "x"})
+			return err
+		},
+		"DeleteMessage": func() error {
+			_, err := e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: id})
+			return err
+		},
 		"MarkUnread": func() error {
 			_, err := e.MarkUnread(ctx, &v1.MarkUnreadRequest{MessageId: id})
 			return err

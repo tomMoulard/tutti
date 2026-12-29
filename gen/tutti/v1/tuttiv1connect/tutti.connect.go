@@ -72,6 +72,18 @@ const (
 	TuttiServiceSetReminderProcedure = "/tutti.v1.TuttiService/SetReminder"
 	// TuttiServicePinMessageProcedure is the fully-qualified name of the TuttiService's PinMessage RPC.
 	TuttiServicePinMessageProcedure = "/tutti.v1.TuttiService/PinMessage"
+	// TuttiServiceStarMessageProcedure is the fully-qualified name of the TuttiService's StarMessage
+	// RPC.
+	TuttiServiceStarMessageProcedure = "/tutti.v1.TuttiService/StarMessage"
+	// TuttiServiceListStarredMessagesProcedure is the fully-qualified name of the TuttiService's
+	// ListStarredMessages RPC.
+	TuttiServiceListStarredMessagesProcedure = "/tutti.v1.TuttiService/ListStarredMessages"
+	// TuttiServiceEditMessageProcedure is the fully-qualified name of the TuttiService's EditMessage
+	// RPC.
+	TuttiServiceEditMessageProcedure = "/tutti.v1.TuttiService/EditMessage"
+	// TuttiServiceDeleteMessageProcedure is the fully-qualified name of the TuttiService's
+	// DeleteMessage RPC.
+	TuttiServiceDeleteMessageProcedure = "/tutti.v1.TuttiService/DeleteMessage"
 	// TuttiServiceTranslateMessageProcedure is the fully-qualified name of the TuttiService's
 	// TranslateMessage RPC.
 	TuttiServiceTranslateMessageProcedure = "/tutti.v1.TuttiService/TranslateMessage"
@@ -347,6 +359,15 @@ type TuttiServiceClient interface {
 	SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error)
 	// Keeps a message at the top of its chat. Nobody else sees it.
 	PinMessage(context.Context, *v1.PinMessageRequest) (*v1.PinMessageResponse, error)
+	// Marks a message to find it again. Only you see it.
+	StarMessage(context.Context, *v1.StarMessageRequest) (*v1.StarMessageResponse, error)
+	ListStarredMessages(context.Context, *v1.ListStarredMessagesRequest) (*v1.ListStarredMessagesResponse, error)
+	// Changes the text of your message for all the people who got it. See
+	// Message.can_edit.
+	EditMessage(context.Context, *v1.EditMessageRequest) (*v1.EditMessageResponse, error)
+	// Deletes a message in Tutti, or your message also for all the people who got
+	// it. See Message.can_delete_for_everyone.
+	DeleteMessage(context.Context, *v1.DeleteMessageRequest) (*v1.DeleteMessageResponse, error)
 	// The LLM gets the text of this message only.
 	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
 	// Writes a voice message as text. The computer of the hub does it, and no
@@ -597,6 +618,30 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServicePinMessageProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("PinMessage")),
+			connect.WithClientOptions(opts...),
+		),
+		starMessage: connect.NewClient[v1.StarMessageRequest, v1.StarMessageResponse](
+			httpClient,
+			baseURL+TuttiServiceStarMessageProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("StarMessage")),
+			connect.WithClientOptions(opts...),
+		),
+		listStarredMessages: connect.NewClient[v1.ListStarredMessagesRequest, v1.ListStarredMessagesResponse](
+			httpClient,
+			baseURL+TuttiServiceListStarredMessagesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListStarredMessages")),
+			connect.WithClientOptions(opts...),
+		),
+		editMessage: connect.NewClient[v1.EditMessageRequest, v1.EditMessageResponse](
+			httpClient,
+			baseURL+TuttiServiceEditMessageProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("EditMessage")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteMessage: connect.NewClient[v1.DeleteMessageRequest, v1.DeleteMessageResponse](
+			httpClient,
+			baseURL+TuttiServiceDeleteMessageProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DeleteMessage")),
 			connect.WithClientOptions(opts...),
 		),
 		translateMessage: connect.NewClient[v1.TranslateMessageRequest, v1.TranslateMessageResponse](
@@ -1176,6 +1221,10 @@ type tuttiServiceClient struct {
 	setReaction            *connect.Client[v1.SetReactionRequest, v1.SetReactionResponse]
 	setReminder            *connect.Client[v1.SetReminderRequest, v1.SetReminderResponse]
 	pinMessage             *connect.Client[v1.PinMessageRequest, v1.PinMessageResponse]
+	starMessage            *connect.Client[v1.StarMessageRequest, v1.StarMessageResponse]
+	listStarredMessages    *connect.Client[v1.ListStarredMessagesRequest, v1.ListStarredMessagesResponse]
+	editMessage            *connect.Client[v1.EditMessageRequest, v1.EditMessageResponse]
+	deleteMessage          *connect.Client[v1.DeleteMessageRequest, v1.DeleteMessageResponse]
 	translateMessage       *connect.Client[v1.TranslateMessageRequest, v1.TranslateMessageResponse]
 	transcribeFile         *connect.Client[v1.TranscribeFileRequest, v1.TranscribeFileResponse]
 	markRead               *connect.Client[v1.MarkReadRequest, v1.MarkReadResponse]
@@ -1391,6 +1440,42 @@ func (c *tuttiServiceClient) SetReminder(ctx context.Context, req *v1.SetReminde
 // PinMessage calls tutti.v1.TuttiService.PinMessage.
 func (c *tuttiServiceClient) PinMessage(ctx context.Context, req *v1.PinMessageRequest) (*v1.PinMessageResponse, error) {
 	response, err := c.pinMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// StarMessage calls tutti.v1.TuttiService.StarMessage.
+func (c *tuttiServiceClient) StarMessage(ctx context.Context, req *v1.StarMessageRequest) (*v1.StarMessageResponse, error) {
+	response, err := c.starMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListStarredMessages calls tutti.v1.TuttiService.ListStarredMessages.
+func (c *tuttiServiceClient) ListStarredMessages(ctx context.Context, req *v1.ListStarredMessagesRequest) (*v1.ListStarredMessagesResponse, error) {
+	response, err := c.listStarredMessages.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// EditMessage calls tutti.v1.TuttiService.EditMessage.
+func (c *tuttiServiceClient) EditMessage(ctx context.Context, req *v1.EditMessageRequest) (*v1.EditMessageResponse, error) {
+	response, err := c.editMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteMessage calls tutti.v1.TuttiService.DeleteMessage.
+func (c *tuttiServiceClient) DeleteMessage(ctx context.Context, req *v1.DeleteMessageRequest) (*v1.DeleteMessageResponse, error) {
+	response, err := c.deleteMessage.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2257,6 +2342,15 @@ type TuttiServiceHandler interface {
 	SetReminder(context.Context, *v1.SetReminderRequest) (*v1.SetReminderResponse, error)
 	// Keeps a message at the top of its chat. Nobody else sees it.
 	PinMessage(context.Context, *v1.PinMessageRequest) (*v1.PinMessageResponse, error)
+	// Marks a message to find it again. Only you see it.
+	StarMessage(context.Context, *v1.StarMessageRequest) (*v1.StarMessageResponse, error)
+	ListStarredMessages(context.Context, *v1.ListStarredMessagesRequest) (*v1.ListStarredMessagesResponse, error)
+	// Changes the text of your message for all the people who got it. See
+	// Message.can_edit.
+	EditMessage(context.Context, *v1.EditMessageRequest) (*v1.EditMessageResponse, error)
+	// Deletes a message in Tutti, or your message also for all the people who got
+	// it. See Message.can_delete_for_everyone.
+	DeleteMessage(context.Context, *v1.DeleteMessageRequest) (*v1.DeleteMessageResponse, error)
 	// The LLM gets the text of this message only.
 	TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error)
 	// Writes a voice message as text. The computer of the hub does it, and no
@@ -2503,6 +2597,30 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServicePinMessageProcedure,
 		svc.PinMessage,
 		connect.WithSchema(tuttiServiceMethods.ByName("PinMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceStarMessageHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceStarMessageProcedure,
+		svc.StarMessage,
+		connect.WithSchema(tuttiServiceMethods.ByName("StarMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListStarredMessagesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListStarredMessagesProcedure,
+		svc.ListStarredMessages,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListStarredMessages")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceEditMessageHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceEditMessageProcedure,
+		svc.EditMessage,
+		connect.WithSchema(tuttiServiceMethods.ByName("EditMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDeleteMessageHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDeleteMessageProcedure,
+		svc.DeleteMessage,
+		connect.WithSchema(tuttiServiceMethods.ByName("DeleteMessage")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceTranslateMessageHandler := connect.NewUnaryHandlerSimple(
@@ -3093,6 +3211,14 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSetReminderHandler.ServeHTTP(w, r)
 		case TuttiServicePinMessageProcedure:
 			tuttiServicePinMessageHandler.ServeHTTP(w, r)
+		case TuttiServiceStarMessageProcedure:
+			tuttiServiceStarMessageHandler.ServeHTTP(w, r)
+		case TuttiServiceListStarredMessagesProcedure:
+			tuttiServiceListStarredMessagesHandler.ServeHTTP(w, r)
+		case TuttiServiceEditMessageProcedure:
+			tuttiServiceEditMessageHandler.ServeHTTP(w, r)
+		case TuttiServiceDeleteMessageProcedure:
+			tuttiServiceDeleteMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceTranslateMessageProcedure:
 			tuttiServiceTranslateMessageHandler.ServeHTTP(w, r)
 		case TuttiServiceTranscribeFileProcedure:
@@ -3342,6 +3468,22 @@ func (UnimplementedTuttiServiceHandler) SetReminder(context.Context, *v1.SetRemi
 
 func (UnimplementedTuttiServiceHandler) PinMessage(context.Context, *v1.PinMessageRequest) (*v1.PinMessageResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.PinMessage is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) StarMessage(context.Context, *v1.StarMessageRequest) (*v1.StarMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.StarMessage is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListStarredMessages(context.Context, *v1.ListStarredMessagesRequest) (*v1.ListStarredMessagesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListStarredMessages is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) EditMessage(context.Context, *v1.EditMessageRequest) (*v1.EditMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.EditMessage is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DeleteMessage(context.Context, *v1.DeleteMessageRequest) (*v1.DeleteMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DeleteMessage is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) TranslateMessage(context.Context, *v1.TranslateMessageRequest) (*v1.TranslateMessageResponse, error) {

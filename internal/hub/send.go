@@ -195,6 +195,9 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, err
 	}
+	if !core.CanReply(network, identity.Address) {
+		return none, precondition("you cannot reply to this sender")
+	}
 	conv, err := h.openDirect(ctx, h.q, from, identity)
 	if err != nil {
 		return none, err
