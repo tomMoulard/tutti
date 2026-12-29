@@ -150,7 +150,7 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[];
       defaultTarget={!teamId || team ? target.id : undefined}
       filterKey=""
       put={props.put}
-      thread={{ alsoIn }}
+      thread={{ alsoIn, chat: thread.chat.value }}
       sender={last?.senderAddress}
       onSend={({ target: to, receivers, mentions, ...m }) =>
         teamId

@@ -5,7 +5,7 @@ import { AttachSheet } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, errorText, useAction } from "./api";
 import { ignoreLift, onlyTouch } from "./device";
-import { draftOf, keepDraft, newClientId, type Saved } from "./drafts";
+import { draftOf, keepDraft, newClientId, onOtherWindow, type Saved } from "./drafts";
 import { EmojiMenu } from "./Emoji";
 import { withEmoji } from "./emoticons";
 import {
@@ -139,6 +139,8 @@ export function Composer(props: {
   thread?: {
     /** The name of the chat, when the reply can also show there. */
     alsoIn?: string;
+    /** The ID of the chat. A draft in a hidden chat stays in memory. */
+    chat?: string;
   };
   /** The address of the person that this answers, in an email. */
   sender?: string;
@@ -158,6 +160,8 @@ export function Composer(props: {
   // it stores the message, and then its default wins again.
   const [sent, setSent] = useState<{ to: string; before?: string; id: string }>();
   const [reply, setReply] = useState(start.reply);
+  const [receivers, setReceivers] = useState(start.receivers);
+  const [names, setNames] = useState(start.names ?? []);
   const uploads = useUploads(start.files, !start.small);
   const [also, setAlso] = useState(false);
   const [records, setRecords] = useState(false);
@@ -180,6 +184,7 @@ export function Composer(props: {
   const lastTyping = useRef(0);
   const menu = useAnchor();
   const { run, error, busy } = useAction();
+  const chat = props.thread?.chat;
   useEffect(() => {
     if (text || uploads.list.length > 0 || reply) {
       keepDraft(props.draftKey, {
@@ -191,9 +196,21 @@ export function Composer(props: {
         spoken,
         small: !uploads.full,
         clientId: clientId.current,
+        receivers,
+        names,
+        chat,
       });
     } else keepDraft(props.draftKey);
-  }, [props.draftKey, text, picked, uploads.list, uploads.full, reply, as, spoken]);
+  }, [props.draftKey, chat, text, picked, uploads.list, uploads.full, reply, as, spoken, receivers, names]);
+  // A different window sent or removed this draft. What stays in this field is
+  // a new message, and the hub must not take it for the one that left.
+  useEffect(
+    () =>
+      onOtherWindow(() => {
+        if (draftOf(props.draftKey)?.clientId !== clientId.current) clientId.current = newClientId();
+      }),
+    [props.draftKey],
+  );
 
   const voice = uploads.list.find((p) => p.file.voice);
   // Without the programs of the hub, a recording has no words to choose from.
@@ -252,7 +269,7 @@ export function Composer(props: {
   }, [hasDraft, defaultTarget]);
 
   const target = props.targets.find((x) => x.id === (picked ?? defaultTarget));
-  const mail = useMailReply(target?.mail, props.sender);
+  const mail = useMailReply(target?.mail, props.sender, receivers, setReceivers);
   const people = useAnchor();
   const [warns, setWarns] = useState<{ date?: Date }>();
   const noFiles = leaves.length > 0 && target !== undefined && !target.files;
@@ -367,7 +384,14 @@ export function Composer(props: {
     if (move.current !== undefined) field?.setSelectionRange?.(move.current, move.current);
     move.current = undefined;
   });
-  const naming = useMentions({ choices: target?.names ?? [], text, cursor, onText: putText });
+  const naming = useMentions({
+    choices: target?.names ?? [],
+    text,
+    cursor,
+    onText: putText,
+    picks: names,
+    onPicks: setNames,
+  });
 
   const onKeyPress = (e: TextInputKeyPressEvent) => {
     const key = e.nativeEvent as typeof e.nativeEvent &

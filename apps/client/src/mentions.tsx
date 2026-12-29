@@ -1,6 +1,7 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { Fragment, useState } from "react";
 import { Pressable, ScrollView, type TextInputKeyPressEvent, View } from "react-native";
+import type { NamePick } from "./drafts";
 import type { Mention, MentionSchema, Network, Team } from "./gen/tutti/v1/tutti_pb";
 import { Group } from "./icons";
 import { useTheme } from "./theme";
@@ -33,11 +34,14 @@ export function choicesOf(team: Team | undefined, networks: Network[]): Choice[]
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const letter = /[\p{L}\p{N}_]/u;
 
-/** Finds the names after an "@". Two members can have one name, so `picks` has the one that the user selected. */
+/**
+ * Finds the names after an "@". Two members can have one name, so `picks` has
+ * the member that the user selected for the name at each place.
+ */
 export function mentionsIn(
   text: string,
   choices: Choice[],
-  picks: Record<string, string>,
+  picks: NamePick[],
 ): MessageInitShape<typeof MentionSchema>[] {
   const longest = [...choices].sort((a, b) => b.name.length - a.name.length);
   const out: MessageInitShape<typeof MentionSchema>[] = [];
@@ -48,12 +52,30 @@ export function mentionsIn(
       return text.slice(at + 1, end).toLowerCase() === c.name.toLowerCase() && !letter.test(text[end] ?? "");
     };
     const found = longest.filter(has);
-    const first = found.find((c) => c.identityId && c.identityId === picks[c.name]) ?? found[0];
+    const picked = picks.find((p) => p.at === at)?.id;
+    const first = found.find((c) => c.identityId && c.identityId === picked) ?? found[0];
     if (!first) continue;
     const { identityId, name } = first;
     out.push({ start: at, length: name.length + 1, identityId, everyone: !identityId });
   }
   return out;
+}
+
+/**
+ * Moves the selected members with their names when the text changes. A name
+ * inside the changed part loses its member.
+ */
+export function movePicks(picks: NamePick[], before: string, after: string): NamePick[] {
+  if (picks.length === 0 || before === after) return picks;
+  const short = Math.min(before.length, after.length);
+  let same = 0;
+  while (same < short && before[same] === after[same]) same++;
+  let end = 0;
+  while (end < short - same && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  const by = after.length - before.length;
+  return picks.flatMap((p) =>
+    p.at < same ? [p] : p.at >= before.length - end ? [{ ...p, at: p.at + by }] : [],
+  );
 }
 
 /** The list of names that opens after an "@" in the composer. */
@@ -64,9 +86,17 @@ export function useMentions(props: {
   cursor: number;
   /** Puts the text in the field, with the cursor at a place. */
   onText: (text: string, cursor: number) => void;
+  /** The members that the user selected. They live with the draft. */
+  picks: NamePick[];
+  onPicks: (picks: NamePick[]) => void;
 }) {
-  const { choices, text, cursor } = props;
-  const [picks, setPicks] = useState<Record<string, string>>({});
+  const { choices, text, cursor, picks } = props;
+  const [seen, setSeen] = useState(text);
+  if (seen !== text) {
+    setSeen(text);
+    const moved = movePicks(picks, seen, text);
+    if (moved !== picks) props.onPicks(moved);
+  }
   const [row, setRow] = useState({ query: "", at: 0 });
   const [closed, setClosed] = useState<number>();
   const written = /(?:^|[^\p{L}\p{N}_])@([^@\n]{0,40})$/u.exec(text.slice(0, cursor));
@@ -85,15 +115,30 @@ export function useMentions(props: {
 
   const pick = (c: Choice) => {
     const name = `@${c.name} `;
-    setPicks({ ...picks, [c.name]: c.identityId });
-    props.onText(text.slice(0, start) + name + text.slice(cursor).replace(/^ /, ""), start + name.length);
+    const next = text.slice(0, start) + name + text.slice(cursor).replace(/^ /, "");
+    const others = movePicks(picks, text, next).filter((p) => p.at !== start);
+    props.onPicks(c.identityId ? [...others, { at: start, id: c.identityId }] : others);
+    setSeen(next);
+    props.onText(next, start + name.length);
   };
   return {
     found,
     at,
     pick,
-    /** The mentions of the text that leaves. */
-    mentions: (body: string) => mentionsIn(body, choices, picks),
+    /**
+     * The mentions of the text that leaves. It can differ from the text of the
+     * field, for example by an emoji, so each name takes its member by its order.
+     */
+    mentions: (body: string) => {
+      const own = mentionsIn(text, choices, picks);
+      const out = mentionsIn(body, choices, []);
+      if (out.length !== own.length) return out;
+      return out.map((m, i) => ({
+        ...m,
+        identityId: own[i]?.identityId ?? "",
+        everyone: !own[i]?.identityId,
+      }));
+    },
     /** Uses a key for the list. It returns false when the key is for the text. */
     onKey: (e: TextInputKeyPressEvent) => {
       const choice = found[at];

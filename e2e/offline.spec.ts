@@ -255,6 +255,71 @@ test("a lock without a connection removes the hidden chats from the screen", asy
   await expect(button(page, "Lock hidden chats")).toHaveCount(0);
 });
 
+test("two windows keep the drafts of each other, and a text that one sent is new in the other", async ({
+  page,
+  hub,
+  context,
+}) => {
+  const text = (p: Page) => p.getByLabel(field, { exact: true });
+  await row(page, "Bob Chen").click();
+  await text(page).fill("hello");
+  const other = await context.newPage();
+  await other.goto(hub.url);
+  await row(other, "Carol Diaz").click();
+  await text(other).fill("for Carol");
+  await row(page, "Climbing gear").first().click();
+  await text(page).fill("for the team");
+  // The second window writes its own drafts, and those of the first one stay.
+  await text(other).fill("for Carol, again");
+  const drafts = () => page.evaluate(() => localStorage.getItem("tutti-drafts") ?? "");
+  await expect.poll(drafts).toContain("for Carol, again");
+  expect(await drafts()).toContain("for the team");
+  expect(await drafts()).toContain("hello");
+
+  // The two windows show the same draft. The first one sends it.
+  await row(other, "Bob Chen").click();
+  await expect(text(other)).toHaveValue("hello");
+  await row(page, "Bob Chen").click();
+  await button(page, "Send by SMS").click();
+  await expect.poll(hub.sent).toEqual(["sms:hello"]);
+  await expect.poll(drafts).not.toContain("hello");
+  await text(other).fill("a new question");
+  await button(other, "Send by SMS").click();
+  await expect.poll(hub.sent).toEqual(["sms:hello", "sms:a new question"]);
+  await expect(text(other)).toHaveValue("");
+});
+
+test("the draft of a chat that hides while the hidden chats are locked leaves the disk", async ({
+  page,
+  hub,
+}) => {
+  const disk = () => page.evaluate(() => JSON.stringify(localStorage));
+  const { groupId } = await hub.call("CreateGroup", {
+    network: "slack",
+    title: "Desk",
+    members: [{ address: "U1", name: "Sam Fox" }],
+  });
+  await hub.call("Receive", { network: "slack", groupId, fromAddress: "U1", body: "Where do we meet?" });
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  await row(page, "Desk").click();
+  await messages(page).getByText("Where do we meet?").hover();
+  await button(page, "Reply in a thread").click();
+  await page.getByLabel("Reply in this thread", { exact: true }).fill("In the secret room");
+  await row(page, "Bob Chen").click();
+  await page.getByLabel(field, { exact: true }).fill("A secret plan");
+  await expect.poll(disk).toContain("A secret plan");
+  expect(await disk()).toContain("In the secret room");
+
+  const { chats } = await hub.call("ListChats");
+  const desk = chats.find((c: { title: string }) => c.title === "Desk").teamId;
+  await hub.call("SetChatFlags", { personId: await personOf(hub, "Bob Chen"), flags: { hidden: true } });
+  await hub.call("SetChatFlags", { teamId: desk, flags: { hidden: true } });
+  await expect(row(page, "Bob Chen")).toHaveCount(0);
+  await expect(row(page, "Desk")).toHaveCount(0);
+  await expect.poll(disk).not.toContain("A secret plan");
+  await expect.poll(disk).not.toContain("In the secret room");
+});
+
 test("the threads of a chat that hides leave the device, also without a copy of the chat", async ({
   page,
   hub,

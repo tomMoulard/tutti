@@ -253,3 +253,25 @@ test("a click on the text that a message answers opens the thread", async ({ pag
   // An answer in the thread shows its people too.
   await expect(thread.getByRole("button", { name: /Change people$/ })).toBeVisible();
 });
+
+test("the people of a reply stay with its draft", async ({ page, hub }) => {
+  const lease = page.getByRole("button", { name: /^Inès Carrel, Camille Roy: Lease for rue Oberkampf/ });
+  await openLease(page, hub);
+  await button(page, "Reply to only Inès").click();
+  await text(page).fill("Between us");
+  await expect(line(page)).toContainText("Camille does not get it");
+  // A different chat, and back.
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
+  await lease.click();
+  await expect(text(page)).toHaveValue("Between us");
+  await expect(line(page)).toContainText("Camille does not get it");
+  // A new start of the page.
+  await page.reload();
+  await lease.click();
+  await expect(text(page)).toHaveValue("Between us");
+  await expect(line(page)).toContainText("Camille does not get it");
+  await button(page, "Send by email to Only Inès").click();
+  await expect.poll(() => lastSent(hub)).toEqual(["Between us", ines.address, ""]);
+  await expect(line(page)).toContainText("Everyone in this email");
+});

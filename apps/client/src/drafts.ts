@@ -1,12 +1,21 @@
-import { fromJson, type JsonValue, toJson } from "@bufbuild/protobuf";
+import { create, fromJson, type JsonValue, toJson } from "@bufbuild/protobuf";
 import { useSyncExternalStore } from "react";
 import { isUnlocked } from "./api";
 import type { Pending, SendAs } from "./files";
-import { AttachmentSchema, type Message, MessageSchema } from "./gen/tutti/v1/tutti_pb";
+import {
+  AttachmentSchema,
+  type Message,
+  MessageSchema,
+  type Receiver,
+  ReceiverSchema,
+} from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
 
 /** The hub never sends two messages with the same value. */
 export const newClientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+/** A name in the text, and the member that the user selected for it. */
+export type NamePick = { at: number; id: string };
 
 /** A message that the user did not send. */
 export type Saved = {
@@ -23,63 +32,139 @@ export type Saved = {
   /** Why the message did not leave while its chat was closed. */
   error?: string;
   clientId?: string;
+  /** The people that the user selected for an email, and the team of the email. */
+  receivers?: { team: string; list: Receiver[] };
+  /** Two members can have one name. */
+  names?: NamePick[];
+  /** The chat of a thread. The draft of a chat has it as its key. */
+  chat?: string;
   /** Stays in memory only, because its thread can be in a hidden chat. */
   secret?: boolean;
 };
 
-type Written = Pick<Saved, "text" | "picked" | "clientId" | "as" | "spoken" | "small"> & {
+type Written = Pick<Saved, "text" | "picked" | "clientId" | "as" | "spoken" | "small" | "names" | "chat"> & {
   reply?: JsonValue;
   files?: JsonValue[];
+  receivers?: { team: string; list: JsonValue[] };
 };
 
 const drafts = new Map<string, Saved>();
 const watchers = new Set<() => void>();
+// They learn that a different window changed a draft.
+const others = new Set<() => void>();
 const name = () => keptName("drafts");
-const isSecret = (key: string, d: Saved) => d.secret || hiddenChats.has(key);
+let hiddenChats = new Set<string>();
+// The chats of the last list of the hub. A chat that is not there can be hidden.
+let listed: Set<string> | undefined;
+
+function isSecret(key: string, d: { secret?: boolean; chat?: string }) {
+  const chat = key.startsWith("thread/") ? d.chat : key;
+  if (d.secret || chat === undefined) return d.secret ?? false;
+  return hiddenChats.has(chat) || (listed !== undefined && !listed.has(chat));
+}
+
+const toDisk = (d: Saved): Written => ({
+  text: d.text,
+  picked: d.picked,
+  clientId: d.clientId,
+  as: d.as,
+  spoken: d.spoken,
+  small: d.small,
+  reply: d.reply && toJson(MessageSchema, d.reply),
+  files: d.files.filter((p) => p.file.id).map((p) => toJson(AttachmentSchema, p.file)),
+  receivers: d.receivers && {
+    team: d.receivers.team,
+    // A person that the user typed is not a message of the hub yet.
+    list: d.receivers.list.map(({ personId, name, address, copy }) =>
+      toJson(ReceiverSchema, create(ReceiverSchema, { personId, name, address, copy })),
+    ),
+  },
+  names: d.names,
+  chat: d.chat,
+});
+
+const fromDisk = (d: Written): Saved => ({
+  text: d.text,
+  picked: d.picked,
+  clientId: d.clientId,
+  as: d.as,
+  spoken: d.spoken,
+  small: d.small,
+  reply: d.reply ? fromJson(MessageSchema, d.reply) : undefined,
+  files: (d.files ?? []).map((f) => {
+    const file = fromJson(AttachmentSchema, f);
+    return { key: file.id, file };
+  }),
+  receivers: d.receivers && {
+    team: d.receivers.team,
+    list: d.receivers.list.map((r) => fromJson(ReceiverSchema, r)),
+  },
+  names: d.names,
+  chat: d.chat,
+});
+
+/** The drafts on the disk. All the windows of the browser share them. */
+function onDisk(): Record<string, Written> {
+  try {
+    return (JSON.parse(localStorage.getItem(name()) ?? "{}") ?? {}) as Record<string, Written>;
+  } catch {
+    return {}; // The device has no such storage.
+  }
+}
 
 /** Reads the drafts of the user from this device, after the login. */
 export function loadDrafts() {
   drafts.clear();
   try {
-    const all = JSON.parse(localStorage.getItem(name()) ?? "{}") as Record<string, Written>;
-    for (const [key, d] of Object.entries(all)) {
-      drafts.set(key, {
-        text: d.text,
-        picked: d.picked,
-        clientId: d.clientId,
-        as: d.as,
-        spoken: d.spoken,
-        small: d.small,
-        reply: d.reply ? fromJson(MessageSchema, d.reply) : undefined,
-        files: (d.files ?? []).map((f) => {
-          const file = fromJson(AttachmentSchema, f);
-          return { key: file.id, file };
-        }),
-      });
-    }
+    for (const [key, d] of Object.entries(onDisk())) drafts.set(key, fromDisk(d));
   } catch {
-    // An older version wrote them, or the device has no such storage.
+    // An older version wrote them.
   }
 }
 
-function write() {
+/**
+ * Writes these drafts, and no other one: a different window can have a newer
+ * value for the others. With `all`, each secret draft also leaves the disk.
+ */
+function write(keys: Iterable<string>, all = false) {
   if (typeof localStorage === "undefined") return;
-  const all: Record<string, Written> = {};
-  for (const [key, d] of drafts) {
-    if (isSecret(key, d)) continue;
-    all[key] = {
-      text: d.text,
-      picked: d.picked,
-      clientId: d.clientId,
-      as: d.as,
-      spoken: d.spoken,
-      small: d.small,
-      reply: d.reply && toJson(MessageSchema, d.reply),
-      files: d.files.filter((p) => p.file.id).map((p) => toJson(AttachmentSchema, p.file)),
-    };
+  const disk = onDisk();
+  const before = JSON.stringify(disk);
+  for (const key of keys) {
+    const d = drafts.get(key);
+    if (d && !isSecret(key, d)) disk[key] = toDisk(d);
+    else delete disk[key];
   }
-  if (Object.keys(all).length > 0) localStorage.setItem(name(), JSON.stringify(all));
+  if (all) for (const [key, d] of Object.entries(disk)) if (isSecret(key, d)) delete disk[key];
+  const after = JSON.stringify(disk);
+  if (after === before) return;
+  if (after !== "{}") localStorage.setItem(name(), after);
   else localStorage.removeItem(name());
+}
+
+// A different window wrote, sent, or removed a draft. A draft that is in memory
+// only is not on the disk, so it stays.
+if (typeof window !== "undefined")
+  window.addEventListener?.("storage", (e) => {
+    if (e.key !== null && e.key !== name()) return;
+    const disk = onDisk();
+    for (const [key, d] of drafts) if (!(key in disk) && !isSecret(key, d)) drafts.delete(key);
+    for (const [key, d] of Object.entries(disk)) {
+      const old = drafts.get(key);
+      if (old && JSON.stringify(toDisk(old)) === JSON.stringify(d)) continue;
+      try {
+        drafts.set(key, fromDisk(d));
+      } catch {
+        // A different version of the page wrote it.
+      }
+    }
+    for (const tell of [...watchers, ...others]) tell();
+  });
+
+/** Runs when a different window changed the drafts. The result stops it. */
+export function onOtherWindow(run: () => void) {
+  others.add(run);
+  return () => void others.delete(run);
 }
 
 export const draftOf = (key: string) => drafts.get(key);
@@ -90,18 +175,24 @@ export const hasUnkept = () =>
 
 export function keepDraft(key: string, value?: Saved) {
   const before = drafts.has(key);
-  const secret = drafts.get(key)?.secret || (key.startsWith("thread/") && isUnlocked());
+  // Without its chat, a thread can be in a hidden chat.
+  const secret = drafts.get(key)?.secret || (key.startsWith("thread/") && !value?.chat && isUnlocked());
   if (value) drafts.set(key, { ...value, secret });
   else if (!drafts.delete(key)) return;
-  write();
+  write([key]);
   if (before !== drafts.has(key)) for (const tell of watchers) tell();
 }
 
-let hiddenChats = new Set<string>();
-/** Tells which chats are hidden. Their drafts leave the disk. */
-export function hiddenChatsAre(ids: string[]) {
-  hiddenChats = new Set(ids);
-  if (ids.some((id) => drafts.has(id))) write();
+/**
+ * Tells which chats the list of the hub has, and which of them are hidden when
+ * the hidden chats are open. The draft of a hidden chat leaves the disk, and so
+ * does the draft of a chat that left the list, because the user can hide a chat
+ * while the hidden chats are locked.
+ */
+export function draftChatsAre(ids: string[], hidden?: string[]) {
+  listed = new Set(ids);
+  if (hidden) hiddenChats = new Set(hidden);
+  write(drafts.keys(), true);
 }
 
 /** True for a chat that was hidden when the hidden chats were open last. */

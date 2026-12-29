@@ -76,7 +76,7 @@ export async function sendAfterUploads(
     if (draft) keepDraft(key, { ...draft, error: end.error });
   } else {
     for (const p of draft?.files ?? []) stopJob(p.key);
-    keepDraft(key, way.rest ? { text: way.rest, files: [] } : undefined);
+    keepDraft(key, way.rest ? { text: way.rest, files: [], chat: draft?.chat } : undefined);
   }
   set(key);
 }

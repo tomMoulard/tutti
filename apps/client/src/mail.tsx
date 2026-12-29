@@ -116,10 +116,21 @@ const key = (list: Receiver[]) =>
     .toSorted()
     .join();
 
-/** Who gets the next answer to an email. sender is the person of the message that it answers. */
-export function useMailReply(team: Team | undefined, sender?: string) {
+/** The people that the user selected for one email. */
+export type Chosen = { team: string; list: Receiver[] };
+
+/**
+ * Who gets the next answer to an email. sender is the person of the message
+ * that it answers. The choice of the user lives with the draft, so that a
+ * private answer does not go to everyone after the screen starts again.
+ */
+export function useMailReply(
+  team: Team | undefined,
+  sender: string | undefined,
+  chosen: Chosen | undefined,
+  setChosen: (next?: Chosen) => void,
+) {
   const { mailReply, warnPeople } = usePrefs();
-  const [chosen, setChosen] = useState<{ team: string; list: Receiver[] }>();
   const mail = team?.mail;
   if (!team || !mail) return undefined;
   const everyone = mail.everyone;

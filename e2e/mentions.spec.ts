@@ -191,3 +191,35 @@ test("a mention has a name, and it tells the user in a muted chat", async ({ pag
   await openSettings(page, "Notifications");
   await expect(page.getByText("Also in a muted chat", { exact: true })).toBeVisible();
 });
+
+test("each name keeps the member that the user selected, also in a draft", async ({ page, hub }) => {
+  const { groupId } = await hub.call("CreateGroup", {
+    network: "slack",
+    title: "Desk",
+    members: [
+      { address: "U1", name: "Sam Fox" },
+      { address: "U2", name: "Sam Fox" },
+    ],
+  });
+  await hub.call("Receive", { network: "slack", groupId, fromAddress: "U1", body: "Where do we meet?" });
+  await open(page, "Desk");
+  await field(page).pressSequentially("@sam");
+  await list(page).getByRole("option").nth(1).click();
+  await page.keyboard.type("asks @sam");
+  await list(page).getByRole("option").nth(0).click();
+  await expect(field(page)).toHaveValue("@Sam Fox asks @Sam Fox ");
+  // A text before the names moves them.
+  await field(page).press("Home");
+  await page.keyboard.type("So ");
+  // A different chat, and back.
+  await open(page, "Bob Chen");
+  await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
+  await open(page, "Desk");
+  await expect(field(page)).toHaveValue("So @Sam Fox asks @Sam Fox ");
+  await field(page).press("Enter");
+  await expect.poll(async () => (await last(hub, "slack")).body).toBe("So @Sam Fox asks @Sam Fox");
+  expect((await last(hub, "slack")).mentions).toEqual([
+    { address: "U2", start: 3, length: 8 },
+    { address: "U1", start: 17, length: 8 },
+  ]);
+});

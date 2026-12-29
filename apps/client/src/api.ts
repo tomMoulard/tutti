@@ -1,7 +1,7 @@
 import { Code, ConnectError, createClient, type Interceptor } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { hiddenChatsAre } from "./drafts";
+import { draftChatsAre } from "./drafts";
 import {
   ChangeKind,
   type Chat,
@@ -38,7 +38,8 @@ const addUnlock: Interceptor = (next) => async (req) => {
 };
 
 function listed(chats: Chat[], unlocked: boolean) {
-  if (unlocked) hiddenChatsAre(chats.flatMap((c) => (c.flags?.hidden ? [c.target.value ?? ""] : [])));
+  const ids = (of: Chat[]) => of.map((c) => c.target.value ?? "");
+  draftChatsAre(ids(chats), unlocked ? ids(chats.filter((c) => c.flags?.hidden)) : undefined);
   chatsAre(chats, unlocked, (c) => {
     const limit = Math.max(completeChat, c.unread + 50);
     if (c.target.case === "teamId") return api.getTeamChat({ teamId: c.target.value, limit });
