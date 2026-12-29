@@ -277,7 +277,14 @@ test.describe("with a finger", () => {
     await shows("two.png");
     await swipe(...right);
     await shows("one.png");
-    await page.getByRole("dialog").getByRole("button", { name: "Open three.png" }).tap();
+    // A finger touches only what the screen shows. A tap in the same frame as the scroll gets lost.
+    const small = page.getByRole("dialog").getByRole("button", { name: "Open three.png" });
+    await small.scrollIntoViewIfNeeded();
+    await small.evaluate(
+      () =>
+        new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))),
+    );
+    await small.tap();
     await shows("three.png");
     await page.keyboard.press("ArrowLeft");
     await shows("two.png");
