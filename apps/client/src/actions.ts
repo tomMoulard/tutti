@@ -157,6 +157,10 @@ export function keyLabels(keys: string): string[] {
   return keys ? keys.split("+").map((k) => symbols[k] ?? k.toUpperCase()) : [];
 }
 
+/** True when the keys write a character and not the plain letter of the key. */
+const writesText = (e: Key, keys: string) =>
+  e.key === "Dead" || (e.key.length === 1 && e.key !== " " && e.key.toLowerCase() !== keys.split("+").at(-1));
+
 let paused = false;
 
 /** Stops the shortcuts while the user selects new keys. */
@@ -177,6 +181,8 @@ export function useShortcuts(list: ActionInfo[], changed: Record<string, string>
       const typing = (e.target as HTMLElement | null)?.matches?.("input, textarea");
       // Without Ctrl, Command, or Alt, the key is a part of the text.
       if (!keys || (typing && !/^(mod|alt)\+/.test(keys))) return;
+      // On a Mac, Alt and a key write a character such as "@" or an accent.
+      if (typing && isMac && keys.startsWith("alt+") && writesText(e, keys)) return;
       const info = ref.current.list.find((a) => keysOf(a, ref.current.changed) === keys);
       const action = info && findAction(info.id);
       if (!action) return;

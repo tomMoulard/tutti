@@ -1219,3 +1219,34 @@ test.describe("with real accounts", () => {
     await expect(page.getByLabel("Email address", { exact: true })).toHaveCount(0);
   });
 });
+
+test.describe("on a Mac", () => {
+  test.use({
+    userAgent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+  });
+
+  test("Alt and a key that write a character stay in the text", async ({ page }) => {
+    await page.getByRole("button", { name: /^Bob Chen/ }).click();
+    const text = page.getByLabel(field, { exact: true });
+    await text.focus();
+    /** Returns false when Tutti took the key for a shortcut. */
+    const press = (key: string, code: string, to = text) =>
+      to.evaluate(
+        (el, [key, code]) =>
+          el.dispatchEvent(
+            new KeyboardEvent("keydown", { key, code, altKey: true, bubbles: true, cancelable: true }),
+          ),
+        [key, code] as const,
+      );
+    // "@" on a German keyboard, an accent, and "@" on a Spanish keyboard.
+    expect(await press("@", "KeyL")).toBe(true);
+    expect(await press("Dead", "KeyE")).toBe(true);
+    expect(await press("@", "Digit2")).toBe(true);
+    await expect(page.getByRole("dialog", { name: "Send later" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
+    // Out of a text, the same keys are the shortcut.
+    expect(await press("@", "KeyL", page.locator("body"))).toBe(false);
+    await expect(page.getByRole("dialog", { name: "Send later" })).toBeVisible();
+  });
+});
