@@ -1064,7 +1064,7 @@ func (q *Queries) ListPersonFiles(ctx context.Context, arg ListPersonFilesParams
 
 const listPersonMessages = `-- name: ListPersonMessages :many
 SELECT x.id FROM (
-    SELECT m.id, m.sent_at
+    SELECT m.id, m.sent_at, m.removed
     FROM message m
     JOIN conversation c ON c.id = m.conversation_id
     JOIN identity peer ON peer.id = c.identity_id
@@ -1076,7 +1076,7 @@ SELECT x.id FROM (
       AND ($6::text = ''
            OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = $6::text)
     UNION ALL
-    SELECT m.id, m.sent_at
+    SELECT m.id, m.sent_at, m.removed
     FROM message m
     JOIN identity one ON one.id = m.only_identity_id
     WHERE $7::boolean AND m.owner_id = $1 AND one.person_id = $2
@@ -1084,6 +1084,7 @@ SELECT x.id FROM (
       AND (cardinality($5::text[]) = 0 OR one.network = ANY ($5::text[]))
       AND NOT m.team_id = ANY ($8::text[])
 ) x
+WHERE NOT x.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = x.id AND NOT r.removed)
 ORDER BY x.sent_at DESC, x.id DESC
 LIMIT $9
 `
@@ -1103,7 +1104,8 @@ type ListPersonMessagesParams struct {
 // The direct messages of all identities of one person. A manual topic wins over
 // the rule for the network. The replies of a thread are in the thread only,
 // unless the user wants them in the chat. private adds the answers to only this
-// person of an email with many people, but not from the hidden teams.
+// person of an email with many people, but not from the hidden teams. A removed
+// message takes no place of the page, see GetMessages.
 func (q *Queries) ListPersonMessages(ctx context.Context, arg ListPersonMessagesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listPersonMessages,
 		arg.OwnerID,
@@ -1405,6 +1407,7 @@ WHERE m.owner_id = $1 AND m.team_id = ANY ($2::text[])
   AND ($3::boolean OR m.only_identity_id IS NULL)
   AND (m.scheduled_at IS NOT NULL) = $4::boolean
   AND ($5::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND (NOT m.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND NOT r.removed))
 ORDER BY m.sent_at DESC, m.id DESC
 LIMIT $6
 `
@@ -1418,7 +1421,8 @@ type ListTeamMessagesParams struct {
 	MaxRows   int32
 }
 
-// private adds the answers to only one person of an email.
+// private adds the answers to only one person of an email. A removed message
+// takes no place of the page, see GetMessages.
 func (q *Queries) ListTeamMessages(ctx context.Context, arg ListTeamMessagesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listTeamMessages,
 		arg.OwnerID,

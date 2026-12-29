@@ -38,9 +38,10 @@ RETURNING conversation_id;
 -- The direct messages of all identities of one person. A manual topic wins over
 -- the rule for the network. The replies of a thread are in the thread only,
 -- unless the user wants them in the chat. private adds the answers to only this
--- person of an email with many people, but not from the hidden teams.
+-- person of an email with many people, but not from the hidden teams. A removed
+-- message takes no place of the page, see GetMessages.
 SELECT x.id FROM (
-    SELECT m.id, m.sent_at
+    SELECT m.id, m.sent_at, m.removed
     FROM message m
     JOIN conversation c ON c.id = m.conversation_id
     JOIN identity peer ON peer.id = c.identity_id
@@ -52,7 +53,7 @@ SELECT x.id FROM (
       AND (@topic_id::text = ''
            OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = @topic_id::text)
     UNION ALL
-    SELECT m.id, m.sent_at
+    SELECT m.id, m.sent_at, m.removed
     FROM message m
     JOIN identity one ON one.id = m.only_identity_id
     WHERE @private::boolean AND m.owner_id = @owner_id AND one.person_id = @person_id
@@ -60,6 +61,7 @@ SELECT x.id FROM (
       AND (cardinality(@networks::text[]) = 0 OR one.network = ANY (@networks::text[]))
       AND NOT m.team_id = ANY (@hidden_teams::text[])
 ) x
+WHERE NOT x.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = x.id AND NOT r.removed)
 ORDER BY x.sent_at DESC, x.id DESC
 LIMIT @max_rows;
 
@@ -78,13 +80,15 @@ ORDER BY m.sent_at DESC, m.id DESC
 LIMIT @max_rows;
 
 -- name: ListTeamMessages :many
--- private adds the answers to only one person of an email.
+-- private adds the answers to only one person of an email. A removed message
+-- takes no place of the page, see GetMessages.
 SELECT m.id
 FROM message m
 WHERE m.owner_id = @owner_id AND m.team_id = ANY (@team_ids::text[])
   AND (@private::boolean OR m.only_identity_id IS NULL)
   AND (m.scheduled_at IS NOT NULL) = @scheduled::boolean
   AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
+  AND (NOT m.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND NOT r.removed))
 ORDER BY m.sent_at DESC, m.id DESC
 LIMIT @max_rows;
 

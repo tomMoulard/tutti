@@ -219,6 +219,39 @@ func TestDeleteOnlyInTutti(t *testing.T) {
 	wantCode(t, err, connect.CodeNotFound)
 }
 
+// A deleted message takes no place of a page, so the older messages stay in reach.
+func TestDeletedMessageAndOlderMessages(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	remove := func(id string) { Must(e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: id}))(t) }
+	for _, body := range []string{"one", "two"} {
+		receive(t, e, alice(body))
+	}
+	secret, _ := receive(t, e, alice("secret"))
+	receive(t, e, alice("three"))
+	remove(secret)
+	person := personOf(t, e, "Alice")
+	for limit, want := range map[int32]string{2: "two|three", 3: "one|two|three"} {
+		c := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person, Limit: limit}))(t)
+		if got := bodies(c.Messages); got != want || c.HasMore != (limit == 2) {
+			t.Errorf("person, limit %d = %s, more = %t", limit, got, c.HasMore)
+		}
+	}
+
+	team := officeTeam(t, e)
+	var ids []string
+	for _, body := range []string{"one", "two", "secret", "three"} {
+		ids = append(ids, Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: body}))(t).MessageId)
+		left(t, e, ids[len(ids)-1])
+	}
+	remove(ids[2])
+	c := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team.Id, Limit: 2}))(t)
+	if got := bodies(c.Messages); got != "two|three" || !c.HasMore {
+		t.Errorf("team = %s, more = %t", got, c.HasMore)
+	}
+}
+
 func TestDeleteForEveryone(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
