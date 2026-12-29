@@ -30,7 +30,7 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 | `proto/tutti/v1/fake.proto` | The control of the simulated networks. |
 | `internal/core/` | The product rules. Pure functions, no I/O. |
 | `internal/connector/` | The contract of a network. `contracttest/` is its test suite, `fake/` is the simulation, `email/` is IMAP and SMTP, `telegram/` is the user API of Telegram (`telegramtest/` is a server with the same protocol), `slack/` and `teams/` use the official APIs, `applemessages/` uses the Messages app of a Mac, `bridge/` starts the programs of `bridges/`. |
-| `bridges/` | A separate Go module with one program for each of WhatsApp, SMS (Google Messages), and LinkedIn. The libraries have the GPL or the AGPL license, so the hub cannot import them. |
+| `bridges/` | A separate Go module with one program for each of WhatsApp, SMS (Google Messages), LinkedIn, and Instagram. The libraries have the GPL or the AGPL license, so the hub cannot import them. |
 | `internal/store/` | The migrations, the queries, and the generated `db/` package. |
 | `internal/hub/` | The server: users and sessions (`users.go`), one hub for each user (`server.go`), events (`ingest.go`), sending (`send.go`), files, threads, activity, teams, calls, models (`models.go`), calendars, link previews, receipts, reminders, summaries of the quiet messages (`summary.go`), space and old messages (`storage.go`), translations (`translate.go`), pictures between devices (`pictures.go`), export, workflows, assistant, lock. |
 | `internal/hubtest/` | Starts a complete hub for a Go test. `EachFault` makes each database query of a call fail, one after the other. |

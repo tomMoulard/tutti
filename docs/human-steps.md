@@ -19,6 +19,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 5 | Teams: register an app in Microsoft Entra, then copy its ID. This works only with an account of a company or a school. |
 | 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |
 | 5 | LinkedIn: copy one request of your browser, as the form tells. Use a private window and close it after the copy. LinkedIn does not permit this and can close the account. |
+| 5 | Instagram: copy the cookies `sessionid`, `csrftoken`, and `ds_user_id` of your browser (`mid` and `ig_did` are optional). Instagram does not permit this and can close the account. Then stay logged in: if you log out in the browser, Tutti loses its session too. |
 
 To start, open Tutti and create the first account. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
 

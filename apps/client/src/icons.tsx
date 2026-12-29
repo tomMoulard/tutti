@@ -48,6 +48,13 @@ export const LinkedIn = icon(
     <Path d="M6.7 9v4.6M6.7 6.5h.01M9.8 13.6V9M9.8 11c0-1.3.8-2 1.9-2s1.7.7 1.7 2v2.6" />
   </>,
 );
+export const Instagram = icon(
+  <>
+    <Rect x={3} y={3} width={14} height={14} rx={4.2} />
+    <Circle cx={10} cy={10} r={3.3} />
+    <Path d="M13.9 6.1h.01" />
+  </>,
+);
 export const Slack = path("M8 3.5L6.5 16.5M13.5 3.5L12 16.5M4 7.5h13M3 12.5h13");
 export const Group = icon(
   <>

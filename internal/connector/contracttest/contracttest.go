@@ -70,6 +70,9 @@ func Run(t *testing.T, c connector.Connector, address string) {
 	}
 
 	file := connector.File{Name: "contract.txt", MediaType: "text/plain", Size: 4, Data: []byte("data")}
+	if c.Capabilities().MediaOnly {
+		file.Name, file.MediaType = "contract.png", "image/png"
+	}
 	if c.Capabilities().Files {
 		body := "file"
 		if c.Capabilities().NoCaption {

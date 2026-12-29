@@ -64,12 +64,12 @@ web:
 bin:
 	go build -o bin/ ./cmd/...
 
-## bridges: the programs for WhatsApp, SMS, and LinkedIn. Their license is not
-## the license of the hub, so they are a separate module.
+## bridges: the programs for WhatsApp, SMS, LinkedIn, and Instagram. Their
+## license is not the license of the hub, so they are a separate module.
 .PHONY: bridges test-bridges
 bridges:
 	mkdir -p bin/bridges
-	cd bridges && go build -o ../bin/bridges/ ./whatsapp ./sms ./linkedin
+	cd bridges && go build -o ../bin/bridges/ ./whatsapp ./sms ./linkedin ./instagram
 
 ## web-cover, bin-cover: the same code, but it counts which statements run. The
 ## browser tests use these builds.

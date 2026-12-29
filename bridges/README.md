@@ -9,5 +9,6 @@ These programs contain libraries with a copyleft license. If you give a program 
 | `whatsapp` | whatsmeow (MPL 2.0) with libsignal | GPL 3.0 |
 | `sms` | libgm of mautrix-gmessages | AGPL 3.0 |
 | `linkedin` | linkedingo of mautrix-linkedin | AGPL 3.0 |
+| `instagram` | instameow of mautrix-meta | AGPL 3.0 |
 
 Never import these libraries in the module of the hub. The linter refuses it.

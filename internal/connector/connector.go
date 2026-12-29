@@ -26,6 +26,9 @@ type Capabilities struct {
 	OneFile bool
 	// NoCaption tells that a message carries a file or a text, not both.
 	NoCaption bool
+	// MediaOnly tells that a file is a picture, a video, or a sound. Send
+	// refuses the other files before it sends something.
+	MediaOnly bool
 	// Reactions tells that React works.
 	Reactions bool
 	// OneReaction tells that a new reaction replaces the last one.

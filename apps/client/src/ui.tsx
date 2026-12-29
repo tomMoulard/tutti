@@ -73,6 +73,7 @@ const marks: Record<string, I.Icon> = {
   teams: I.Group,
   imessage: I.IMessage,
   linkedin: I.LinkedIn,
+  instagram: I.Instagram,
   phone: I.Phone,
 };
 

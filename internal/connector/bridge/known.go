@@ -67,4 +67,24 @@ var all = []Driver{
 		},
 		Capabilities: connector.Capabilities{Files: true, OneFile: true, Reactions: true, Receipts: true, Typing: true},
 	},
+	{
+		Name: "instagram",
+		Login: connector.Form{
+			Help: "Tutti uses the session of your browser. Open Instagram in the browser, then the developer tools (F12), then \"Application\", then \"Cookies\". " +
+				"Copy the values of the cookies.",
+			Warning: "Instagram does not permit this. It can restrict or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
+			Links:   []connector.Link{{Label: "Open Instagram", URL: "https://www.instagram.com/direct/inbox/"}},
+			Fields: []connector.Field{
+				{Key: "sessionid", Label: "Cookie sessionid", Secret: true},
+				{Key: "csrftoken", Label: "Cookie csrftoken", Secret: true},
+				{Key: "ds_user_id", Label: "Cookie ds_user_id", Placeholder: "0123456789"},
+				{Key: "mid", Label: "Cookie mid", Secret: true, Optional: true},
+				{Key: "ig_did", Label: "Cookie ig_did", Secret: true, Optional: true},
+			},
+			Action: "Connect Instagram",
+		},
+		Capabilities: connector.Capabilities{
+			Groups: true, Files: true, OneFile: true, NoCaption: true, MediaOnly: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
+		},
+	},
 }

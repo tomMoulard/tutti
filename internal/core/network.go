@@ -33,6 +33,7 @@ var Networks = []NetworkInfo{
 		return "https://teams.microsoft.com/l/call/0/0?users=" + url.QueryEscape(a)
 	}},
 	{ID: "linkedin", Label: "LinkedIn"},
+	{ID: "instagram", Label: "Instagram"},
 }
 
 // FindNetwork returns the network with this ID.
