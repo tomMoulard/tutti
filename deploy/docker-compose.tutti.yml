@@ -79,7 +79,8 @@ services:
     read_only: true
     restart: 'always'
     security_opt: ['no-new-privileges:true']
-    tmpfs: ['/tmp']
+    # Signal loads a library from there, so the folder needs "exec".
+    tmpfs: ['/tmp:exec']
     volumes:
       # secret.key decrypts the logins of the networks. Without it, a backup of
       # the database has no login.

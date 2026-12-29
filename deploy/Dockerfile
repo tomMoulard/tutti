@@ -24,7 +24,7 @@ RUN go mod download && cd bridges && go mod download
 COPY . .
 RUN mkdir -p /out/bridges \
   && nice -n 19 go build -p 4 -trimpath -ldflags=-s -o /out/ ./cmd/hub ./cmd/tutti \
-  && cd bridges && nice -n 19 go build -p 4 -trimpath -ldflags=-s -o /out/bridges/ ./whatsapp ./sms ./linkedin
+  && cd bridges && nice -n 19 go build -p 4 -trimpath -ldflags=-s -o /out/bridges/ ./whatsapp ./sms ./linkedin ./instagram ./signal
 
 # GGML_NATIVE=OFF: the program then runs on each computer with AVX2, not only on
 # the one that builds it.
@@ -38,6 +38,13 @@ RUN curl -fsSL -o whisper.tar.gz https://github.com/ggml-org/whisper.cpp/archive
     -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
   && nice -n 19 cmake --build build --target whisper-cli -j 4
 
+# Signal needs Java.
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a AS java
+WORKDIR /src
+COPY scripts/get-signal-cli.sh ./
+RUN command -v curl > /dev/null || (apt-get update && apt-get install -y --no-install-recommends ca-certificates curl)
+RUN ./get-signal-cli.sh /out/signal-cli
+
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg tzdata \
@@ -47,9 +54,12 @@ COPY --from=whisper /src/build/bin/whisper-cli /usr/local/bin/
 COPY --from=hub /out/tutti /usr/local/bin/
 COPY --from=hub /out/hub ./
 COPY --from=hub /out/bridges bridges
+COPY --from=java /out/signal-cli bridges/signal-cli
+COPY --from=java /opt/java/openjdk /opt/java
 COPY --from=web /src/apps/client/dist web
 COPY scripts/get-whisper.sh ./
 USER 1000:1000
+ENV PATH=/opt/java/bin:$PATH
 ENV TUTTI_ADDR=0.0.0.0:7800 TUTTI_KEY_FILE=/data/secret.key TUTTI_WHISPER_MODEL=/data/whisper.bin
 EXPOSE 7800
 CMD ["./hub", "-web", "web", "-bridges", "bridges", "-android-app", "/android/Tutti.apk"]

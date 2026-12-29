@@ -17,7 +17,9 @@ rm -rf "$folder" "$folder.part"
 mkdir -p "$folder.part"
 file="$folder.part/signal-cli.tar.gz"
 curl -fL --retry 3 --no-progress-meter -o "$file" "https://github.com/AsamK/signal-cli/releases/download/v$version/signal-cli-$version.tar.gz"
-if ! echo "$sum  $file" | shasum -a 256 -c - > /dev/null; then
+check=(shasum -a 256)
+command -v shasum > /dev/null || check=(sha256sum) # Linux
+if ! echo "$sum  $file" | "${check[@]}" -c - > /dev/null; then
   rm -r "$folder.part"
   echo "signal-cli has a wrong checksum. The next start tries again." >&2
   exit 1
