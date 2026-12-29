@@ -1,7 +1,6 @@
 package core
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -154,16 +153,45 @@ func (p Plan) Warnings() []string {
 // Notice is the text that a leg receives when a relay starts. It has the names
 // of the networks, because the names of the contacts are private.
 func (p Plan) Notice(owner, team, tag string, leg Leg) string {
-	members := make([]string, len(p.Members))
-	for i, m := range p.Members {
-		members[i] = cmp.Or(m.Address.Name, m.Name) + " (" + Label(m.Address.Network) + ")"
-	}
-	s := fmt.Sprintf("%s added you to the team %q with %s. Messages of this team are copied to all these networks.",
-		owner, team, strings.Join(members, ", "))
+	s := p.added(owner, "you", team)
 	if !leg.Group {
 		s += " To write to the team, start your message with #" + tag + ". Your other messages stay private."
 	}
 	return s
+}
+
+// Joined is the text that the other legs receive when the last member of the
+// plan is new.
+func (p Plan) Joined(owner, team, tag string, groupLeg bool) string {
+	return RelayBody(tag, groupLeg, "", p.added(owner, p.Members[len(p.Members)-1].public(), team))
+}
+
+func (p Plan) added(owner, who, team string) string {
+	members := make([]string, len(p.Members))
+	for i, m := range p.Members {
+		members[i] = m.public()
+	}
+	return fmt.Sprintf("%s added %s to the team %q with %s. Messages of this team are copied to all these networks.",
+		owner, who, team, strings.Join(members, ", "))
+}
+
+// public is the name that the other members can see.
+func (m Member) public() string {
+	return PublicName(m.Address.Name, m.Address.Address) + " (" + Label(m.Address.Network) + ")"
+}
+
+// PublicName is the name of a person on the network. A number or an address is
+// private, so a person without a name stays without one.
+func PublicName(name, address string) string {
+	if name == "" || name == address || IsNumber(name) {
+		return "a person"
+	}
+	return name
+}
+
+// Stopped is the text that a leg receives when the owner ends a relay.
+func Stopped(owner, team, tag string, groupLeg bool) string {
+	return RelayBody(tag, groupLeg, "", fmt.Sprintf("%s stopped the team %q. Your messages are not copied to the other networks now.", owner, team))
 }
 
 // RelayBody is the text that a leg receives for a message. An empty sender

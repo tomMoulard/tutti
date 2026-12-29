@@ -147,10 +147,16 @@ const (
 	// TuttiServiceMergePersonsProcedure is the fully-qualified name of the TuttiService's MergePersons
 	// RPC.
 	TuttiServiceMergePersonsProcedure = "/tutti.v1.TuttiService/MergePersons"
+	// TuttiServicePreviewMergeProcedure is the fully-qualified name of the TuttiService's PreviewMerge
+	// RPC.
+	TuttiServicePreviewMergeProcedure = "/tutti.v1.TuttiService/PreviewMerge"
 	// TuttiServiceListMergesProcedure is the fully-qualified name of the TuttiService's ListMerges RPC.
 	TuttiServiceListMergesProcedure = "/tutti.v1.TuttiService/ListMerges"
 	// TuttiServiceUndoMergeProcedure is the fully-qualified name of the TuttiService's UndoMerge RPC.
 	TuttiServiceUndoMergeProcedure = "/tutti.v1.TuttiService/UndoMerge"
+	// TuttiServiceSplitPersonProcedure is the fully-qualified name of the TuttiService's SplitPerson
+	// RPC.
+	TuttiServiceSplitPersonProcedure = "/tutti.v1.TuttiService/SplitPerson"
 	// TuttiServiceGetContactsProcedure is the fully-qualified name of the TuttiService's GetContacts
 	// RPC.
 	TuttiServiceGetContactsProcedure = "/tutti.v1.TuttiService/GetContacts"
@@ -183,6 +189,8 @@ const (
 	TuttiServicePreviewTeamProcedure = "/tutti.v1.TuttiService/PreviewTeam"
 	// TuttiServiceCreateTeamProcedure is the fully-qualified name of the TuttiService's CreateTeam RPC.
 	TuttiServiceCreateTeamProcedure = "/tutti.v1.TuttiService/CreateTeam"
+	// TuttiServiceChangeTeamProcedure is the fully-qualified name of the TuttiService's ChangeTeam RPC.
+	TuttiServiceChangeTeamProcedure = "/tutti.v1.TuttiService/ChangeTeam"
 	// TuttiServiceGetTeamChatProcedure is the fully-qualified name of the TuttiService's GetTeamChat
 	// RPC.
 	TuttiServiceGetTeamChatProcedure = "/tutti.v1.TuttiService/GetTeamChat"
@@ -420,9 +428,14 @@ type TuttiServiceClient interface {
 	SetMessageTopic(context.Context, *v1.SetMessageTopicRequest) (*v1.SetMessageTopicResponse, error)
 	ListMergeSuggestions(context.Context, *v1.ListMergeSuggestionsRequest) (*v1.ListMergeSuggestionsResponse, error)
 	DismissMergeSuggestion(context.Context, *v1.DismissMergeSuggestionRequest) (*v1.DismissMergeSuggestionResponse, error)
+	// MergePersons makes one chat of many persons. Nobody on a network sees it.
 	MergePersons(context.Context, *v1.MergePersonsRequest) (*v1.MergePersonsResponse, error)
+	// PreviewMerge returns the chat as it is after the merge, and changes nothing.
+	PreviewMerge(context.Context, *v1.PreviewMergeRequest) (*v1.PreviewMergeResponse, error)
 	ListMerges(context.Context, *v1.ListMergesRequest) (*v1.ListMergesResponse, error)
 	UndoMerge(context.Context, *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error)
+	// SplitPerson gives one address of a person its own chat.
+	SplitPerson(context.Context, *v1.SplitPersonRequest) (*v1.SplitPersonResponse, error)
 	// The contacts make the merge suggestions better, name the persons without a
 	// name, and start new chats. GetContacts tells only how many are imported.
 	GetContacts(context.Context, *v1.GetContactsRequest) (*v1.GetContactsResponse, error)
@@ -452,6 +465,9 @@ type TuttiServiceClient interface {
 	// PreviewTeam shows what CreateTeam does, without any effect on a network.
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
+	// ChangeTeam changes a group on its network, when the network permits it. A
+	// change of a relay team stays in Tutti, but the members can get a message.
+	ChangeTeam(context.Context, *v1.ChangeTeamRequest) (*v1.ChangeTeamResponse, error)
 	GetTeamChat(context.Context, *v1.GetTeamChatRequest) (*v1.GetTeamChatResponse, error)
 	// LoadOlderMessages asks the networks of a chat for the messages from before
 	// the oldest one that Tutti has. Nobody gets a notification for them.
@@ -806,6 +822,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("MergePersons")),
 			connect.WithClientOptions(opts...),
 		),
+		previewMerge: connect.NewClient[v1.PreviewMergeRequest, v1.PreviewMergeResponse](
+			httpClient,
+			baseURL+TuttiServicePreviewMergeProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("PreviewMerge")),
+			connect.WithClientOptions(opts...),
+		),
 		listMerges: connect.NewClient[v1.ListMergesRequest, v1.ListMergesResponse](
 			httpClient,
 			baseURL+TuttiServiceListMergesProcedure,
@@ -816,6 +838,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceUndoMergeProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("UndoMerge")),
+			connect.WithClientOptions(opts...),
+		),
+		splitPerson: connect.NewClient[v1.SplitPersonRequest, v1.SplitPersonResponse](
+			httpClient,
+			baseURL+TuttiServiceSplitPersonProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SplitPerson")),
 			connect.WithClientOptions(opts...),
 		),
 		getContacts: connect.NewClient[v1.GetContactsRequest, v1.GetContactsResponse](
@@ -888,6 +916,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceCreateTeamProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("CreateTeam")),
+			connect.WithClientOptions(opts...),
+		),
+		changeTeam: connect.NewClient[v1.ChangeTeamRequest, v1.ChangeTeamResponse](
+			httpClient,
+			baseURL+TuttiServiceChangeTeamProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ChangeTeam")),
 			connect.WithClientOptions(opts...),
 		),
 		getTeamChat: connect.NewClient[v1.GetTeamChatRequest, v1.GetTeamChatResponse](
@@ -1302,8 +1336,10 @@ type tuttiServiceClient struct {
 	listMergeSuggestions   *connect.Client[v1.ListMergeSuggestionsRequest, v1.ListMergeSuggestionsResponse]
 	dismissMergeSuggestion *connect.Client[v1.DismissMergeSuggestionRequest, v1.DismissMergeSuggestionResponse]
 	mergePersons           *connect.Client[v1.MergePersonsRequest, v1.MergePersonsResponse]
+	previewMerge           *connect.Client[v1.PreviewMergeRequest, v1.PreviewMergeResponse]
 	listMerges             *connect.Client[v1.ListMergesRequest, v1.ListMergesResponse]
 	undoMerge              *connect.Client[v1.UndoMergeRequest, v1.UndoMergeResponse]
+	splitPerson            *connect.Client[v1.SplitPersonRequest, v1.SplitPersonResponse]
 	getContacts            *connect.Client[v1.GetContactsRequest, v1.GetContactsResponse]
 	importContacts         *connect.Client[v1.ImportContactsRequest, v1.ImportContactsResponse]
 	deleteContacts         *connect.Client[v1.DeleteContactsRequest, v1.DeleteContactsResponse]
@@ -1316,6 +1352,7 @@ type tuttiServiceClient struct {
 	setPhoto               *connect.Client[v1.SetPhotoRequest, v1.SetPhotoResponse]
 	previewTeam            *connect.Client[v1.PreviewTeamRequest, v1.PreviewTeamResponse]
 	createTeam             *connect.Client[v1.CreateTeamRequest, v1.CreateTeamResponse]
+	changeTeam             *connect.Client[v1.ChangeTeamRequest, v1.ChangeTeamResponse]
 	getTeamChat            *connect.Client[v1.GetTeamChatRequest, v1.GetTeamChatResponse]
 	loadOlderMessages      *connect.Client[v1.LoadOlderMessagesRequest, v1.LoadOlderMessagesResponse]
 	sendTeamMessage        *connect.Client[v1.SendTeamMessageRequest, v1.SendTeamMessageResponse]
@@ -1748,6 +1785,15 @@ func (c *tuttiServiceClient) MergePersons(ctx context.Context, req *v1.MergePers
 	return nil, err
 }
 
+// PreviewMerge calls tutti.v1.TuttiService.PreviewMerge.
+func (c *tuttiServiceClient) PreviewMerge(ctx context.Context, req *v1.PreviewMergeRequest) (*v1.PreviewMergeResponse, error) {
+	response, err := c.previewMerge.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ListMerges calls tutti.v1.TuttiService.ListMerges.
 func (c *tuttiServiceClient) ListMerges(ctx context.Context, req *v1.ListMergesRequest) (*v1.ListMergesResponse, error) {
 	response, err := c.listMerges.CallUnary(ctx, connect.NewRequest(req))
@@ -1760,6 +1806,15 @@ func (c *tuttiServiceClient) ListMerges(ctx context.Context, req *v1.ListMergesR
 // UndoMerge calls tutti.v1.TuttiService.UndoMerge.
 func (c *tuttiServiceClient) UndoMerge(ctx context.Context, req *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error) {
 	response, err := c.undoMerge.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SplitPerson calls tutti.v1.TuttiService.SplitPerson.
+func (c *tuttiServiceClient) SplitPerson(ctx context.Context, req *v1.SplitPersonRequest) (*v1.SplitPersonResponse, error) {
+	response, err := c.splitPerson.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -1868,6 +1923,15 @@ func (c *tuttiServiceClient) PreviewTeam(ctx context.Context, req *v1.PreviewTea
 // CreateTeam calls tutti.v1.TuttiService.CreateTeam.
 func (c *tuttiServiceClient) CreateTeam(ctx context.Context, req *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error) {
 	response, err := c.createTeam.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ChangeTeam calls tutti.v1.TuttiService.ChangeTeam.
+func (c *tuttiServiceClient) ChangeTeam(ctx context.Context, req *v1.ChangeTeamRequest) (*v1.ChangeTeamResponse, error) {
+	response, err := c.changeTeam.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2494,9 +2558,14 @@ type TuttiServiceHandler interface {
 	SetMessageTopic(context.Context, *v1.SetMessageTopicRequest) (*v1.SetMessageTopicResponse, error)
 	ListMergeSuggestions(context.Context, *v1.ListMergeSuggestionsRequest) (*v1.ListMergeSuggestionsResponse, error)
 	DismissMergeSuggestion(context.Context, *v1.DismissMergeSuggestionRequest) (*v1.DismissMergeSuggestionResponse, error)
+	// MergePersons makes one chat of many persons. Nobody on a network sees it.
 	MergePersons(context.Context, *v1.MergePersonsRequest) (*v1.MergePersonsResponse, error)
+	// PreviewMerge returns the chat as it is after the merge, and changes nothing.
+	PreviewMerge(context.Context, *v1.PreviewMergeRequest) (*v1.PreviewMergeResponse, error)
 	ListMerges(context.Context, *v1.ListMergesRequest) (*v1.ListMergesResponse, error)
 	UndoMerge(context.Context, *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error)
+	// SplitPerson gives one address of a person its own chat.
+	SplitPerson(context.Context, *v1.SplitPersonRequest) (*v1.SplitPersonResponse, error)
 	// The contacts make the merge suggestions better, name the persons without a
 	// name, and start new chats. GetContacts tells only how many are imported.
 	GetContacts(context.Context, *v1.GetContactsRequest) (*v1.GetContactsResponse, error)
@@ -2526,6 +2595,9 @@ type TuttiServiceHandler interface {
 	// PreviewTeam shows what CreateTeam does, without any effect on a network.
 	PreviewTeam(context.Context, *v1.PreviewTeamRequest) (*v1.PreviewTeamResponse, error)
 	CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error)
+	// ChangeTeam changes a group on its network, when the network permits it. A
+	// change of a relay team stays in Tutti, but the members can get a message.
+	ChangeTeam(context.Context, *v1.ChangeTeamRequest) (*v1.ChangeTeamResponse, error)
 	GetTeamChat(context.Context, *v1.GetTeamChatRequest) (*v1.GetTeamChatResponse, error)
 	// LoadOlderMessages asks the networks of a chat for the messages from before
 	// the oldest one that Tutti has. Nobody gets a notification for them.
@@ -2876,6 +2948,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("MergePersons")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServicePreviewMergeHandler := connect.NewUnaryHandlerSimple(
+		TuttiServicePreviewMergeProcedure,
+		svc.PreviewMerge,
+		connect.WithSchema(tuttiServiceMethods.ByName("PreviewMerge")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceListMergesHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceListMergesProcedure,
 		svc.ListMerges,
@@ -2886,6 +2964,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceUndoMergeProcedure,
 		svc.UndoMerge,
 		connect.WithSchema(tuttiServiceMethods.ByName("UndoMerge")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSplitPersonHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSplitPersonProcedure,
+		svc.SplitPerson,
+		connect.WithSchema(tuttiServiceMethods.ByName("SplitPerson")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceGetContactsHandler := connect.NewUnaryHandlerSimple(
@@ -2958,6 +3042,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceCreateTeamProcedure,
 		svc.CreateTeam,
 		connect.WithSchema(tuttiServiceMethods.ByName("CreateTeam")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceChangeTeamHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceChangeTeamProcedure,
+		svc.ChangeTeam,
+		connect.WithSchema(tuttiServiceMethods.ByName("ChangeTeam")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceGetTeamChatHandler := connect.NewUnaryHandlerSimple(
@@ -3410,10 +3500,14 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceDismissMergeSuggestionHandler.ServeHTTP(w, r)
 		case TuttiServiceMergePersonsProcedure:
 			tuttiServiceMergePersonsHandler.ServeHTTP(w, r)
+		case TuttiServicePreviewMergeProcedure:
+			tuttiServicePreviewMergeHandler.ServeHTTP(w, r)
 		case TuttiServiceListMergesProcedure:
 			tuttiServiceListMergesHandler.ServeHTTP(w, r)
 		case TuttiServiceUndoMergeProcedure:
 			tuttiServiceUndoMergeHandler.ServeHTTP(w, r)
+		case TuttiServiceSplitPersonProcedure:
+			tuttiServiceSplitPersonHandler.ServeHTTP(w, r)
 		case TuttiServiceGetContactsProcedure:
 			tuttiServiceGetContactsHandler.ServeHTTP(w, r)
 		case TuttiServiceImportContactsProcedure:
@@ -3438,6 +3532,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServicePreviewTeamHandler.ServeHTTP(w, r)
 		case TuttiServiceCreateTeamProcedure:
 			tuttiServiceCreateTeamHandler.ServeHTTP(w, r)
+		case TuttiServiceChangeTeamProcedure:
+			tuttiServiceChangeTeamHandler.ServeHTTP(w, r)
 		case TuttiServiceGetTeamChatProcedure:
 			tuttiServiceGetTeamChatHandler.ServeHTTP(w, r)
 		case TuttiServiceLoadOlderMessagesProcedure:
@@ -3733,12 +3829,20 @@ func (UnimplementedTuttiServiceHandler) MergePersons(context.Context, *v1.MergeP
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MergePersons is not implemented"))
 }
 
+func (UnimplementedTuttiServiceHandler) PreviewMerge(context.Context, *v1.PreviewMergeRequest) (*v1.PreviewMergeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.PreviewMerge is not implemented"))
+}
+
 func (UnimplementedTuttiServiceHandler) ListMerges(context.Context, *v1.ListMergesRequest) (*v1.ListMergesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListMerges is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) UndoMerge(context.Context, *v1.UndoMergeRequest) (*v1.UndoMergeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.UndoMerge is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SplitPerson(context.Context, *v1.SplitPersonRequest) (*v1.SplitPersonResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SplitPerson is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetContacts(context.Context, *v1.GetContactsRequest) (*v1.GetContactsResponse, error) {
@@ -3787,6 +3891,10 @@ func (UnimplementedTuttiServiceHandler) PreviewTeam(context.Context, *v1.Preview
 
 func (UnimplementedTuttiServiceHandler) CreateTeam(context.Context, *v1.CreateTeamRequest) (*v1.CreateTeamResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.CreateTeam is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ChangeTeam(context.Context, *v1.ChangeTeamRequest) (*v1.ChangeTeamResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ChangeTeam is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetTeamChat(context.Context, *v1.GetTeamChatRequest) (*v1.GetTeamChatResponse, error) {

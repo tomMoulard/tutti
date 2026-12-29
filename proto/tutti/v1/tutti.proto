@@ -88,9 +88,14 @@ service TuttiService {
 
   rpc ListMergeSuggestions(ListMergeSuggestionsRequest) returns (ListMergeSuggestionsResponse);
   rpc DismissMergeSuggestion(DismissMergeSuggestionRequest) returns (DismissMergeSuggestionResponse);
+  // MergePersons makes one chat of many persons. Nobody on a network sees it.
   rpc MergePersons(MergePersonsRequest) returns (MergePersonsResponse);
+  // PreviewMerge returns the chat as it is after the merge, and changes nothing.
+  rpc PreviewMerge(PreviewMergeRequest) returns (PreviewMergeResponse);
   rpc ListMerges(ListMergesRequest) returns (ListMergesResponse);
   rpc UndoMerge(UndoMergeRequest) returns (UndoMergeResponse);
+  // SplitPerson gives one address of a person its own chat.
+  rpc SplitPerson(SplitPersonRequest) returns (SplitPersonResponse);
 
   // The contacts make the merge suggestions better, name the persons without a
   // name, and start new chats. GetContacts tells only how many are imported.
@@ -123,6 +128,9 @@ service TuttiService {
   // PreviewTeam shows what CreateTeam does, without any effect on a network.
   rpc PreviewTeam(PreviewTeamRequest) returns (PreviewTeamResponse);
   rpc CreateTeam(CreateTeamRequest) returns (CreateTeamResponse);
+  // ChangeTeam changes a group on its network, when the network permits it. A
+  // change of a relay team stays in Tutti, but the members can get a message.
+  rpc ChangeTeam(ChangeTeamRequest) returns (ChangeTeamResponse);
   rpc GetTeamChat(GetTeamChatRequest) returns (GetTeamChatResponse);
   // LoadOlderMessages asks the networks of a chat for the messages from before
   // the oldest one that Tutti has. Nobody gets a notification for them.
@@ -1360,6 +1368,8 @@ message GetPersonChatResponse {
   map<string, string> default_accounts = 12;
   // True when a network can have messages from before the oldest one.
   bool has_older = 210;
+  // The address that the next message goes to, on the default network.
+  string default_identity_id = 270;
 }
 
 message SendMessageRequest {
@@ -1683,7 +1693,11 @@ message MergeSuggestion {
   // For example "same phone number: +33600000001".
   string reason = 3;
 }
-message ListMergeSuggestionsRequest {}
+message ListMergeSuggestionsRequest {
+  // Optional. Only the suggestions for this person. They also have weak
+  // reasons, for example the same family name.
+  string person_id = 270;
+}
 message ListMergeSuggestionsResponse {
   repeated MergeSuggestion suggestions = 1;
 }
@@ -1695,9 +1709,23 @@ message DismissMergeSuggestionResponse {}
 message MergePersonsRequest {
   string keep_person_id = 1;
   string merge_person_id = 2;
+  // Optional. More persons for the same chat.
+  repeated string more_person_ids = 270;
 }
 message MergePersonsResponse {
   string merge_id = 1;
+  // One entry for each person that is now in the chat. To undo all of them,
+  // start with the last one.
+  repeated string merge_ids = 270;
+}
+message PreviewMergeRequest {
+  string keep_person_id = 1;
+  repeated string person_ids = 2;
+  // The number of messages. 0 means the usual number.
+  int32 limit = 3;
+}
+message PreviewMergeResponse {
+  GetPersonChatResponse chat = 1;
 }
 message Merge {
   string id = 1;
@@ -1713,6 +1741,14 @@ message UndoMergeRequest {
   string merge_id = 1;
 }
 message UndoMergeResponse {}
+message SplitPersonRequest {
+  string person_id = 1;
+  string identity_id = 2;
+}
+message SplitPersonResponse {
+  // The person of the new chat.
+  string person_id = 1;
+}
 
 message GetContactsRequest {}
 message GetContactsResponse {
@@ -1913,6 +1949,32 @@ message Team {
   repeated TeamMember members = 5;
   // Set for an email with many people.
   MailTeam mail = 6;
+  // What ChangeTeam can do with this team.
+  bool can_rename = 270;
+  bool can_add = 271;
+  bool can_remove = 272;
+  bool can_leave = 273;
+  // True when you left the group, or when you stopped the relay. No message
+  // can go there.
+  bool left = 274;
+}
+message ChangeTeamRequest {
+  string team_id = 1;
+  oneof change {
+    string name = 2;
+    TeamMemberInput add = 3;
+    string remove_identity_id = 4;
+    bool leave = 5;
+  }
+  // Must be true for a change that sends messages. Show the notices to the
+  // user first.
+  bool accept_relay = 6;
+}
+message ChangeTeamResponse {
+  Team team = 1;
+  // The messages that the change sends. When accept_relay is false, nothing
+  // left and nothing changed.
+  repeated TeamNotice notices = 2;
 }
 message MailTeam {
   // The people of the last email, first its sender. An answer goes to them when

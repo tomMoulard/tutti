@@ -283,6 +283,9 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 	if err != nil {
 		return draft{}, err
 	}
+	if len(legs) == 0 {
+		return draft{}, errLeft
+	}
 	d := draft{msg: db.CreateMessageParams{ID: newID(), OwnerID: h.ownerID, TeamID: &teamID, Body: o.body}}
 	if d.msg.Mentions, err = h.checkMentions(ctx, teamID, legs, o.body, o.mentions); err != nil {
 		return draft{}, err

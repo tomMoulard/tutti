@@ -247,6 +247,24 @@ func (q *Queries) ForgetLogins(ctx context.Context, arg ForgetLoginsParams) erro
 	return err
 }
 
+const forgetMergedIdentity = `-- name: ForgetMergedIdentity :exec
+UPDATE person_merge
+SET identity_ids = array_remove(identity_ids, $1::text),
+    undone_at = CASE WHEN identity_ids = ARRAY[$1::text] THEN now() ELSE undone_at END
+WHERE owner_id = $2 AND undone_at IS NULL AND $1::text = ANY (identity_ids)
+`
+
+type ForgetMergedIdentityParams struct {
+	IdentityID string
+	OwnerID    string
+}
+
+// An undo does not move an identity that the owner split from the person.
+func (q *Queries) ForgetMergedIdentity(ctx context.Context, arg ForgetMergedIdentityParams) error {
+	_, err := q.db.Exec(ctx, forgetMergedIdentity, arg.IdentityID, arg.OwnerID)
+	return err
+}
+
 const getPerson = `-- name: GetPerson :one
 SELECT id, owner_id, name, merged_into, created_at FROM person WHERE owner_id = $1 AND id = $2 AND merged_into IS NULL
 `
@@ -309,6 +327,74 @@ func (q *Queries) ListAccountLogins(ctx context.Context, ownerID string) ([]Acco
 			&i.LastSync,
 			&i.ImportedDays,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDismissals = `-- name: ListDismissals :many
+SELECT person_a, person_b FROM merge_dismissal WHERE owner_id = $1
+`
+
+type ListDismissalsRow struct {
+	PersonA string
+	PersonB string
+}
+
+func (q *Queries) ListDismissals(ctx context.Context, ownerID string) ([]ListDismissalsRow, error) {
+	rows, err := q.db.Query(ctx, listDismissals, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDismissalsRow{}
+	for rows.Next() {
+		var i ListDismissalsRow
+		if err := rows.Scan(&i.PersonA, &i.PersonB); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFirstMessages = `-- name: ListFirstMessages :many
+SELECT i.person_id, m.body
+FROM message m
+JOIN identity i ON i.id = m.sender_identity_id
+WHERE m.owner_id = $1 AND i.person_id = ANY ($2::text[]) AND m.team_id IS NULL AND length(m.body) BETWEEN 1 AND 500
+ORDER BY m.sent_at, m.id LIMIT 1000
+`
+
+type ListFirstMessagesParams struct {
+	OwnerID   string
+	PersonIds []string
+}
+
+type ListFirstMessagesRow struct {
+	PersonID string
+	Body     string
+}
+
+// What persons wrote in their direct chats, the oldest first.
+func (q *Queries) ListFirstMessages(ctx context.Context, arg ListFirstMessagesParams) ([]ListFirstMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listFirstMessages, arg.OwnerID, arg.PersonIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFirstMessagesRow{}
+	for rows.Next() {
+		var i ListFirstMessagesRow
+		if err := rows.Scan(&i.PersonID, &i.Body); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -429,6 +515,42 @@ func (q *Queries) ListMerges(ctx context.Context, ownerID string) ([]ListMergesR
 	return items, nil
 }
 
+const listMergesInto = `-- name: ListMergesInto :many
+SELECT id, merged_person_id, identity_ids FROM person_merge
+WHERE owner_id = $1 AND kept_person_id = $2 AND undone_at IS NULL ORDER BY id DESC
+`
+
+type ListMergesIntoParams struct {
+	OwnerID      string
+	KeptPersonID string
+}
+
+type ListMergesIntoRow struct {
+	ID             string
+	MergedPersonID string
+	IdentityIds    []string
+}
+
+func (q *Queries) ListMergesInto(ctx context.Context, arg ListMergesIntoParams) ([]ListMergesIntoRow, error) {
+	rows, err := q.db.Query(ctx, listMergesInto, arg.OwnerID, arg.KeptPersonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMergesIntoRow{}
+	for rows.Next() {
+		var i ListMergesIntoRow
+		if err := rows.Scan(&i.ID, &i.MergedPersonID, &i.IdentityIds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonAccounts = `-- name: ListPersonAccounts :many
 SELECT DISTINCT ON (c.network) c.network, c.account_id
 FROM identity i
@@ -468,6 +590,30 @@ func (q *Queries) ListPersonAccounts(ctx context.Context, arg ListPersonAccounts
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonIDs = `-- name: ListPersonIDs :many
+SELECT id FROM person WHERE owner_id = $1 AND merged_into IS NULL ORDER BY id
+`
+
+func (q *Queries) ListPersonIDs(ctx context.Context, ownerID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPersonIDs, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -726,6 +872,31 @@ type MoveIdentitiesByIDParams struct {
 func (q *Queries) MoveIdentitiesByID(ctx context.Context, arg MoveIdentitiesByIDParams) error {
 	_, err := q.db.Exec(ctx, moveIdentitiesByID, arg.ToPersonID, arg.OwnerID, arg.Ids)
 	return err
+}
+
+const moveIdentity = `-- name: MoveIdentity :execrows
+UPDATE identity SET person_id = $1
+WHERE owner_id = $2 AND id = $3 AND person_id = $4
+`
+
+type MoveIdentityParams struct {
+	ToPersonID   string
+	OwnerID      string
+	ID           string
+	FromPersonID string
+}
+
+func (q *Queries) MoveIdentity(ctx context.Context, arg MoveIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveIdentity,
+		arg.ToPersonID,
+		arg.OwnerID,
+		arg.ID,
+		arg.FromPersonID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const nameAccount = `-- name: NameAccount :exec

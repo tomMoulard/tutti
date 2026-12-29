@@ -65,6 +65,24 @@ func TestWarningsNameTheCompanyNetwork(t *testing.T) {
 	}
 }
 
+func TestNewsOfARelay(t *testing.T) {
+	member := func(name, network, address string) Member {
+		return Member{Name: "Private", Address: Address{Network: network, Address: address, Name: name}}
+	}
+	p := Plan{Members: []Member{member("Bob", "sms", "+33600000001"), member("+33 6 00 00 00 02", "whatsapp", "+33600000002"), member("U0EVA", "slack", "U0EVA")}}
+	const with = `"Trip" with Bob (SMS), a person (WhatsApp), a person (Slack). Messages of this team are copied to all these networks.`
+	for got, want := range map[string]string{
+		p.Joined("Tom", "Trip", "trip", false): "[#trip] Tom added a person (Slack) to the team " + with,
+		p.Joined("Tom", "Trip", "trip", true):  "Tom added a person (Slack) to the team " + with,
+		p.Notice("Tom", "Trip", "trip", Leg{}): "Tom added you to the team " + with + " To write to the team, start your message with #trip. Your other messages stay private.",
+		Stopped("Tom", "Trip", "trip", false):  `[#trip] Tom stopped the team "Trip". Your messages are not copied to the other networks now.`,
+	} {
+		if got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+}
+
 func TestParseTag(t *testing.T) {
 	for in, want := range map[string][2]string{
 		"#trip hello":     {"trip", "hello"},

@@ -99,7 +99,33 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 		}
 	}
 	d.chats = core.SamePeople(people)
-	return d, nil
+	return d, h.readChanges(ctx, d)
+}
+
+// readChanges tells what the user can change in each team.
+func (h *Hub) readChanges(ctx context.Context, d teamDirectory) error {
+	rows, err := h.q.ListTeamNetworks(ctx, h.ownerID)
+	if err != nil {
+		return err
+	}
+	networks := map[string]string{}
+	for _, r := range rows {
+		networks[r.TeamID] = r.Network
+	}
+	for id, t := range d.teams {
+		network, ok := networks[id]
+		switch {
+		case t.Mail != nil: // Each email selects its people.
+		case !ok:
+			t.Left = true
+		case t.Mode == tuttiv1.TeamMode_TEAM_MODE_RELAY:
+			t.CanRename, t.CanAdd, t.CanRemove, t.CanLeave = true, true, len(t.Members) > 1, true
+		default:
+			c := h.capabilities(network)
+			t.CanRename, t.CanAdd, t.CanRemove, t.CanLeave = c.RenameGroups, c.AddMembers, c.RemoveMembers && len(t.Members) > 1, c.LeaveGroups
+		}
+	}
+	return nil
 }
 
 type teamPlan struct {
@@ -108,37 +134,55 @@ type teamPlan struct {
 	tag  string
 }
 
-func (h *Hub) planTeam(ctx context.Context, name string, inputs []*tuttiv1.TeamMemberInput) (teamPlan, error) {
-	p := teamPlan{name: strings.TrimSpace(name)}
-	if p.name == "" || len(p.name) > 100 {
-		return p, invalid("the team name must have 1 to 100 characters")
+func teamName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 100 {
+		return "", invalid("the team name must have 1 to 100 characters")
 	}
+	return name, nil
+}
+
+// candidate returns a person with the addresses on the connected networks.
+func (h *Hub) candidate(ctx context.Context, in *tuttiv1.TeamMemberInput) (c core.Candidate, err error) {
+	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: in.PersonId})
+	if err != nil {
+		return c, found(err, "person")
+	}
+	c = core.Candidate{PersonID: person.ID, Name: person.Name, Network: in.Network}
 	networks := h.links.networks()
+	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: person.ID, Networks: networks})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return c, err
+	}
+	for _, network := range networks {
+		identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: person.ID, Network: network})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return c, err
+		}
+		a := core.Address{IdentityID: identity.ID, Network: network, Address: identity.Address, Name: identity.DisplayName}
+		if network == last { // The network that the person uses comes first.
+			c.Addresses = slices.Insert(c.Addresses, 0, a)
+		} else {
+			c.Addresses = append(c.Addresses, a)
+		}
+	}
+	return c, nil
+}
+
+func (h *Hub) planTeam(ctx context.Context, name string, inputs []*tuttiv1.TeamMemberInput) (teamPlan, error) {
+	p := teamPlan{}
+	var err error
+	if p.name, err = teamName(name); err != nil {
+		return p, err
+	}
 	candidates := make([]core.Candidate, 0, len(inputs))
 	for _, in := range inputs {
-		person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: in.PersonId})
+		c, err := h.candidate(ctx, in)
 		if err != nil {
-			return p, found(err, "person")
-		}
-		c := core.Candidate{PersonID: person.ID, Name: person.Name, Network: in.Network}
-		last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: person.ID, Networks: networks})
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return p, err
-		}
-		for _, network := range networks {
-			identity, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: person.ID, Network: network})
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return p, err
-			}
-			a := core.Address{IdentityID: identity.ID, Network: network, Address: identity.Address, Name: identity.DisplayName}
-			if network == last { // The network that the person uses comes first.
-				c.Addresses = slices.Insert(c.Addresses, 0, a)
-			} else {
-				c.Addresses = append(c.Addresses, a)
-			}
 		}
 		candidates = append(candidates, c)
 	}

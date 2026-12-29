@@ -1,7 +1,9 @@
 package hub
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -82,17 +84,66 @@ func (h *Hub) SetMessageTopic(ctx context.Context, r *tuttiv1.SetMessageTopicReq
 }
 
 // ListMergeSuggestions implements the API.
-func (h *Hub) ListMergeSuggestions(ctx context.Context, _ *tuttiv1.ListMergeSuggestionsRequest) (*tuttiv1.ListMergeSuggestionsResponse, error) {
+func (h *Hub) ListMergeSuggestions(ctx context.Context, r *tuttiv1.ListMergeSuggestionsRequest) (*tuttiv1.ListMergeSuggestionsResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListMergeSuggestionsResponse, error) {
-		return h.listMergeSuggestions(ctx)
+		return h.listMergeSuggestions(ctx, r.PersonId)
 	})
 }
 
-func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSuggestionsResponse, error) {
+// pair is two persons, and the reason why they can be the same.
+type pair struct{ keep, merge, reason string }
+
+// listMergeSuggestions returns the pairs of all the persons, or with only one
+// person.
+func (h *Hub) listMergeSuggestions(ctx context.Context, only string) (*tuttiv1.ListMergeSuggestionsResponse, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
 		return nil, err
 	}
+	ids, err := h.q.ListPersonIDs(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return hidden[id] })
+	if only != "" && !slices.Contains(ids, only) {
+		return nil, cmp.Or(h.guard(ctx, only), found(pgx.ErrNoRows, "person"))
+	}
+	persons, err := h.persons(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	pairs, err := h.samePerson(ctx, ids, persons, only)
+	if err != nil {
+		return nil, err
+	}
+	dismissed, err := h.q.ListDismissals(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[[2]string]bool{}
+	for _, d := range dismissed {
+		seen[[2]string{d.PersonA, d.PersonB}] = true
+	}
+	res := &tuttiv1.ListMergeSuggestionsResponse{}
+	for _, p := range pairs {
+		key := [2]string{min(p.keep, p.merge), max(p.keep, p.merge)}
+		keep, merge := persons[p.keep], persons[p.merge]
+		if seen[key] || keep == nil || merge == nil || only != "" && only != p.keep && only != p.merge {
+			continue
+		}
+		seen[key] = true
+		// The chat keeps the better name.
+		if only == p.merge || only == "" && nameless(keep) && !nameless(merge) {
+			keep, merge = merge, keep
+		}
+		res.Suggestions = append(res.Suggestions, &tuttiv1.MergeSuggestion{Keep: keep, Merge: merge, Reason: p.reason})
+	}
+	return res, nil
+}
+
+// samePerson returns the possible pairs, the best reasons first: the same
+// address, the same contact, a message with the name, and then the same name.
+func (h *Hub) samePerson(ctx context.Context, ids []string, persons map[string]*tuttiv1.Person, only string) ([]pair, error) {
 	rows, err := h.q.ListMergeCandidates(ctx, db.ListMergeCandidatesParams{OwnerID: h.ownerID, NoNames: noNames})
 	if err != nil {
 		return nil, err
@@ -101,56 +152,84 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 	if err != nil {
 		return nil, err
 	}
-	type candidate struct {
-		pair   [2]string
-		reason string
-	}
-	// The best reasons come first: the same address, the same contact, and
-	// then only the same name.
-	var strong, medium, weak []candidate
+	var strong, medium, weak []pair
 	for _, r := range rows {
-		pair := [2]string{r.KeepID, r.MergeID}
 		switch {
 		case r.Phone != "":
-			strong = append(strong, candidate{pair, "same phone number: " + r.Phone})
+			strong = append(strong, pair{r.KeepID, r.MergeID, "same phone number: " + r.Phone})
 		case r.Email != "":
-			strong = append(strong, candidate{pair, "same email address: " + r.Email})
+			strong = append(strong, pair{r.KeepID, r.MergeID, "same email address: " + r.Email})
 		case unnamed(r.Name, ""):
 			// Many persons have this text in place of a name.
 		default:
-			weak = append(weak, candidate{pair, "same name"})
+			weak = append(weak, pair{r.KeepID, r.MergeID, "same name"})
 		}
 	}
 	for _, r := range fromContacts {
-		medium = append(medium, candidate{[2]string{r.KeepID, r.MergeID}, "one person in your contacts: " + r.Name})
+		medium = append(medium, pair{r.KeepID, r.MergeID, "one person in your contacts: " + r.Name})
 	}
-	res := &tuttiv1.ListMergeSuggestionsResponse{}
-	seen := map[[2]string]bool{}
-	var kept []candidate
-	var ids []string
-	for _, c := range slices.Concat(strong, medium, weak) {
-		pair := c.pair
-		if seen[pair] || hidden[pair[0]] || hidden[pair[1]] {
-			continue
-		}
-		seen[pair] = true
-		kept, ids = append(kept, c), append(ids, pair[:]...)
-	}
-	if len(kept) == 0 {
-		return res, nil
-	}
-	// One read for all the persons, not one for each pair.
-	slices.Sort(ids)
-	persons, err := h.persons(ctx, slices.Compact(ids))
+	wrote, err := h.wroteName(ctx, ids, persons, only)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range kept {
-		res.Suggestions = append(res.Suggestions, &tuttiv1.MergeSuggestion{
-			Keep: persons[c.pair[0]], Merge: persons[c.pair[1]], Reason: c.reason,
-		})
+	if only != "" {
+		for _, id := range ids {
+			if id != only && core.SameFamily(persons[only].Name, persons[id].Name, addresses(persons[id])...) {
+				weak = append(weak, pair{only, id, "same family name"})
+			}
+		}
 	}
-	return res, nil
+	return slices.Concat(strong, medium, wrote, weak), nil
+}
+
+func addresses(p *tuttiv1.Person) []string {
+	out := make([]string, len(p.Identities))
+	for i, x := range p.Identities {
+		out[i] = x.Address
+	}
+	return out
+}
+
+// nameless tells if the user sees only an address of a person.
+func nameless(p *tuttiv1.Person) bool {
+	return unnamed(p.Name, "") || slices.Contains(addresses(p), p.Name)
+}
+
+// wroteName finds the persons without a name who wrote it, for example "It is
+// Noor." When many persons have this name, only the sheet of one of them shows
+// the pair.
+func (h *Hub) wroteName(ctx context.Context, ids []string, persons map[string]*tuttiv1.Person, only string) ([]pair, error) {
+	var unknown, named []string
+	for _, id := range ids {
+		if nameless(persons[id]) {
+			unknown = append(unknown, id)
+		} else {
+			named = append(named, id)
+		}
+	}
+	rows, err := h.q.ListFirstMessages(ctx, db.ListFirstMessagesParams{OwnerID: h.ownerID, PersonIds: list(unknown)})
+	if err != nil {
+		return nil, err
+	}
+	var out []pair
+	for _, r := range rows {
+		name, quote := core.OwnName(r.Body)
+		if name == "" {
+			continue
+		}
+		var match []string
+		for _, id := range named {
+			if core.HasName(persons[id].Name, name) {
+				match = append(match, id)
+			}
+		}
+		for _, id := range match {
+			if len(match) == 1 || only != "" {
+				out = append(out, pair{id, r.PersonID, "wrote: \"" + quote + "\""})
+			}
+		}
+	}
+	return out, nil
 }
 
 // noNames are the texts of the connectors for a person without a name.
@@ -173,50 +252,201 @@ func (h *Hub) DismissMergeSuggestion(ctx context.Context, r *tuttiv1.DismissMerg
 
 // MergePersons implements the API.
 func (h *Hub) MergePersons(ctx context.Context, r *tuttiv1.MergePersonsRequest) (*tuttiv1.MergePersonsResponse, error) {
-	if r.KeepPersonId == r.MergePersonId {
+	var ids []string
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) (err error) {
+		ids, err = h.merge(onTx(ctx, tx), q, r.KeepPersonId, append([]string{r.MergePersonId}, r.MorePersonIds...))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.directory()
+	return &tuttiv1.MergePersonsResponse{MergeId: ids[0], MergeIds: ids}, nil
+}
+
+// merge moves the addresses of the persons to one of them. It returns the ID
+// of each merge.
+func (h *Hub) merge(ctx context.Context, q *db.Queries, keep string, persons []string) ([]string, error) {
+	all := append([]string{keep}, persons...)
+	slices.Sort(all)
+	if len(persons) == 0 || len(slices.Compact(all)) != len(persons)+1 {
 		return nil, invalid("select two different persons")
 	}
-	if err := h.guard(ctx, r.KeepPersonId, r.MergePersonId); err != nil {
+	if err := h.guard(ctx, all...); err != nil {
 		return nil, err
 	}
 	flags, err := h.chatFlags(ctx)
 	if err != nil {
 		return nil, err
 	}
-	id := newID()
-	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		locked, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: []string{r.KeepPersonId, r.MergePersonId}})
+	locked, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: all})
+	if err != nil {
+		return nil, err
+	}
+	if len(locked) != len(all) {
+		return nil, found(pgx.ErrNoRows, "person")
+	}
+	var out []string
+	for _, id := range persons {
+		moved, err := q.MoveIdentities(ctx, db.MoveIdentitiesParams{ToPersonID: keep, OwnerID: h.ownerID, FromPersonID: id})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if len(locked) != 2 {
-			return found(pgx.ErrNoRows, "person")
-		}
-		moved, err := q.MoveIdentities(ctx, db.MoveIdentitiesParams{ToPersonID: r.KeepPersonId, OwnerID: h.ownerID, FromPersonID: r.MergePersonId})
-		if err != nil {
-			return err
-		}
-		if err := q.CopyTopicRules(ctx, db.CopyTopicRulesParams{ToPersonID: r.KeepPersonId, OwnerID: h.ownerID, FromPersonID: r.MergePersonId}); err != nil {
-			return err
+		if err := q.CopyTopicRules(ctx, db.CopyTopicRulesParams{ToPersonID: keep, OwnerID: h.ownerID, FromPersonID: id}); err != nil {
+			return nil, err
 		}
 		// A merge must never show a hidden chat.
-		if flags[r.MergePersonId].Hidden && !flags[r.KeepPersonId].Hidden {
-			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: r.KeepPersonId}); err != nil {
-				return err
+		if flags[id].Hidden && !flags[keep].Hidden {
+			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: keep}); err != nil {
+				return nil, err
 			}
 		}
-		if err := q.SetMergedInto(ctx, db.SetMergedIntoParams{OwnerID: h.ownerID, ID: r.MergePersonId, MergedInto: &r.KeepPersonId}); err != nil {
+		if err := q.SetMergedInto(ctx, db.SetMergedIntoParams{OwnerID: h.ownerID, ID: id, MergedInto: &keep}); err != nil {
+			return nil, err
+		}
+		out = append(out, newID())
+		err = q.CreateMerge(ctx, db.CreateMergeParams{ID: out[len(out)-1], OwnerID: h.ownerID, KeptPersonID: keep, MergedPersonID: id, IdentityIds: moved})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// errPreview ends the transaction of a preview.
+var errPreview = errors.New("this is a preview")
+
+// PreviewMerge implements the API. It merges the persons, reads the chat, and
+// then forgets all of it.
+func (h *Hub) PreviewMerge(ctx context.Context, r *tuttiv1.PreviewMergeRequest) (*tuttiv1.PreviewMergeResponse, error) {
+	res := &tuttiv1.PreviewMergeResponse{}
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) (err error) {
+		ctx := onTx(ctx, tx) // The queries of the chat see the merge.
+		if _, err := h.merge(ctx, q, r.KeepPersonId, r.PersonIds); err != nil {
 			return err
 		}
-		return q.CreateMerge(ctx, db.CreateMergeParams{
-			ID: id, OwnerID: h.ownerID, KeptPersonID: r.KeepPersonId, MergedPersonID: r.MergePersonId, IdentityIds: moved,
-		})
+		if res.Chat, err = h.getPersonChat(ctx, &tuttiv1.GetPersonChatRequest{PersonId: r.KeepPersonId, Limit: r.Limit}); err != nil {
+			return err
+		}
+		return errPreview
+	})
+	if errors.Is(err, errPreview) {
+		err = nil
+	}
+	return res, err
+}
+
+// SplitPerson implements the API.
+func (h *Hub) SplitPerson(ctx context.Context, r *tuttiv1.SplitPersonRequest) (*tuttiv1.SplitPersonResponse, error) {
+	if err := h.guard(ctx, r.PersonId); err != nil {
+		return nil, err
+	}
+	res := &tuttiv1.SplitPersonResponse{}
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) (err error) {
+		res.PersonId, err = h.split(onTx(ctx, tx), q, r.PersonId, r.IdentityId)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	h.bus.directory()
-	return &tuttiv1.MergePersonsResponse{MergeId: id}, nil
+	return res, nil
+}
+
+func (h *Hub) split(ctx context.Context, q *db.Queries, personID, identityID string) (string, error) {
+	locked, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: []string{personID}})
+	if err != nil {
+		return "", err
+	}
+	if len(locked) == 0 {
+		return "", found(pgx.ErrNoRows, "person")
+	}
+	all, err := q.ListPersonIdentities(ctx, db.ListPersonIdentitiesParams{OwnerID: h.ownerID, PersonIds: []string{personID}})
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(all, func(x db.Identity) bool { return x.ID == identityID })
+	if i < 0 {
+		return "", found(pgx.ErrNoRows, "address of the person")
+	}
+	if len(all) == 1 {
+		return "", precondition("this person has only one address")
+	}
+	one := all[i]
+	var rest []string
+	for _, x := range all {
+		if x.ID != identityID {
+			rest = append(rest, x.ID)
+		}
+	}
+	merges, err := q.ListMergesInto(ctx, db.ListMergesIntoParams{OwnerID: h.ownerID, KeptPersonID: personID})
+	if err != nil {
+		return "", err
+	}
+	only := func(m db.ListMergesIntoRow, ids ...string) bool {
+		return len(m.IdentityIds) == len(ids) && !slices.ContainsFunc(ids, func(id string) bool { return !slices.Contains(m.IdentityIds, id) })
+	}
+	other := ""
+	for _, m := range merges {
+		// The user merged exactly this address, so the old person comes back with
+		// its name.
+		if only(m, identityID) || only(m, rest...) {
+			if err := h.undo(ctx, q, m.ID); err != nil {
+				return "", err
+			}
+			other = m.MergedPersonID
+			break
+		}
+	}
+	if other == "" {
+		if other, err = h.newChat(ctx, q, personID, one); err != nil {
+			return "", err
+		}
+		// When each other address came with a merge, the undo of all of them would
+		// leave the person without an address. The first ones then stay for good.
+		var moved []string
+		for _, m := range merges {
+			moved = append(moved, m.IdentityIds...)
+		}
+		if !slices.ContainsFunc(rest, func(id string) bool { return !slices.Contains(moved, id) }) {
+			if err := q.MarkMergeUndone(ctx, db.MarkMergeUndoneParams{OwnerID: h.ownerID, ID: merges[len(merges)-1].ID}); err != nil {
+				return "", err
+			}
+		}
+	}
+	// The same number must not bring the two together again as a suggestion.
+	return other, q.DismissMerge(ctx, db.DismissMergeParams{OwnerID: h.ownerID, A: personID, B: other})
+}
+
+// newChat makes a person of one address of a different person.
+func (h *Hub) newChat(ctx context.Context, q *db.Queries, from string, one db.Identity) (string, error) {
+	name := one.DisplayName
+	if unnamed(name, one.Address) {
+		known, err := contactName(ctx, q, h.ownerID, one.Phone, one.Email)
+		if err != nil {
+			return "", err
+		}
+		name = cmp.Or(known, name, one.Address)
+	}
+	id := newID()
+	if err := q.CreatePerson(ctx, db.CreatePersonParams{ID: id, OwnerID: h.ownerID, Name: name}); err != nil {
+		return "", err
+	}
+	if _, err := q.MoveIdentity(ctx, db.MoveIdentityParams{ToPersonID: id, OwnerID: h.ownerID, ID: one.ID, FromPersonID: from}); err != nil {
+		return "", err
+	}
+	if err := q.ForgetMergedIdentity(ctx, db.ForgetMergedIdentityParams{IdentityID: one.ID, OwnerID: h.ownerID}); err != nil {
+		return "", err
+	}
+	if err := q.CopyTopicRules(ctx, db.CopyTopicRulesParams{ToPersonID: id, OwnerID: h.ownerID, FromPersonID: from}); err != nil {
+		return "", err
+	}
+	// The two chats were hidden as one, so both stay hidden.
+	flags, err := h.chatFlags(ctx)
+	if err == nil && flags[from].Hidden {
+		err = q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: id})
+	}
+	return id, err
 }
 
 // ListMerges implements the API.
@@ -243,43 +473,43 @@ func (h *Hub) listMerges(ctx context.Context) (*tuttiv1.ListMergesResponse, erro
 
 // UndoMerge implements the API.
 func (h *Hub) UndoMerge(ctx context.Context, r *tuttiv1.UndoMergeRequest) (*tuttiv1.UndoMergeResponse, error) {
-	flags, err := h.chatFlags(ctx)
-	if err != nil {
-		return nil, err
-	}
-	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		ctx := onTx(ctx, tx)
-		m, err := q.LockMerge(ctx, db.LockMergeParams{OwnerID: h.ownerID, ID: r.MergeId})
-		if err != nil {
-			return found(err, "merge")
-		}
-		if err := h.guard(ctx, m.KeptPersonID); err != nil {
-			return err
-		}
-		kept, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: []string{m.KeptPersonID}})
-		if err != nil {
-			return err
-		}
-		if len(kept) == 0 {
-			return precondition("undo the later merge first")
-		}
-		// The two chats were hidden as one, so both stay hidden.
-		if flags[m.KeptPersonID].Hidden {
-			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: m.MergedPersonID}); err != nil {
-				return err
-			}
-		}
-		if err := q.MoveIdentitiesByID(ctx, db.MoveIdentitiesByIDParams{ToPersonID: m.MergedPersonID, OwnerID: h.ownerID, Ids: m.IdentityIds}); err != nil {
-			return err
-		}
-		if err := q.SetMergedInto(ctx, db.SetMergedIntoParams{OwnerID: h.ownerID, ID: m.MergedPersonID}); err != nil {
-			return err
-		}
-		return q.MarkMergeUndone(ctx, db.MarkMergeUndoneParams{OwnerID: h.ownerID, ID: m.ID})
-	})
-	if err != nil {
+	if err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error { return h.undo(onTx(ctx, tx), q, r.MergeId) }); err != nil {
 		return nil, err
 	}
 	h.bus.directory()
 	return &tuttiv1.UndoMergeResponse{}, nil
+}
+
+func (h *Hub) undo(ctx context.Context, q *db.Queries, id string) error {
+	m, err := q.LockMerge(ctx, db.LockMergeParams{OwnerID: h.ownerID, ID: id})
+	if err != nil {
+		return found(err, "merge")
+	}
+	if err := h.guard(ctx, m.KeptPersonID); err != nil {
+		return err
+	}
+	kept, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: []string{m.KeptPersonID}})
+	if err != nil {
+		return err
+	}
+	if len(kept) == 0 {
+		return precondition("undo the later merge first")
+	}
+	flags, err := h.chatFlags(ctx)
+	if err != nil {
+		return err
+	}
+	// The two chats were hidden as one, so both stay hidden.
+	if flags[m.KeptPersonID].Hidden {
+		if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: m.MergedPersonID}); err != nil {
+			return err
+		}
+	}
+	if err := q.MoveIdentitiesByID(ctx, db.MoveIdentitiesByIDParams{ToPersonID: m.MergedPersonID, OwnerID: h.ownerID, Ids: m.IdentityIds}); err != nil {
+		return err
+	}
+	if err := q.SetMergedInto(ctx, db.SetMergedIntoParams{OwnerID: h.ownerID, ID: m.MergedPersonID}); err != nil {
+		return err
+	}
+	return q.MarkMergeUndone(ctx, db.MarkMergeUndoneParams{OwnerID: h.ownerID, ID: m.ID})
 }

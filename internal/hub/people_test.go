@@ -1,0 +1,196 @@
+package hub_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+// pairs is the suggestions as text, for all the persons or for one.
+func pairs(t *testing.T, e *Env, person string) string {
+	t.Helper()
+	var out []string
+	for _, s := range Must(e.ListMergeSuggestions(t.Context(), &v1.ListMergeSuggestionsRequest{PersonId: person}))(t).Suggestions {
+		out = append(out, fmt.Sprintf("%s < %s: %s", s.Keep.Name, s.Merge.Name, s.Reason))
+	}
+	return strings.Join(out, "\n")
+}
+
+func identity(t *testing.T, e *Env, person, network string) string {
+	t.Helper()
+	all := chat(t, e, person).Person.Identities
+	i := slices.IndexFunc(all, func(x *v1.Identity) bool { return x.Network == network })
+	if i < 0 {
+		t.Fatalf("no %s in %v", network, all)
+	}
+	return all[i].Id
+}
+
+func TestSuggestionsWithTheirReasons(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	// The number comes first, but the chat keeps the name.
+	number := e.Receive("sms", "+33600000009", "", "Hi, it is Noor. New phone!")
+	noor := e.Receive("telegram", "@noorh", "Noor Haddad", "hey")
+	e.Receive("signal", "+33600000008", "", "It is Nobody.")
+	e.Receive("email", "s.haddad@studio.example", "", "the plans")
+	e.Receive("whatsapp", "+33600000003", "Bob Chen", "hello")
+	wrote := "Noor Haddad < +33600000009: wrote: \"it is Noor.\""
+	if got := pairs(t, e, ""); got != wrote {
+		t.Errorf("all = %q", got)
+	}
+	if got := pairs(t, e, noor); got != wrote+"\nNoor Haddad < s.haddad@studio.example: same family name" {
+		t.Errorf("for Noor = %q", got)
+	}
+	if got := pairs(t, e, number); got != "+33600000009 < Noor Haddad: wrote: \"it is Noor.\"" {
+		t.Errorf("for the number = %q", got)
+	}
+	// With two persons named Noor, only the user knows which one it is.
+	e.Receive("slack", "U0NOOR", "Noor Smith", "hi")
+	if got := pairs(t, e, ""); got != "" {
+		t.Errorf("two persons = %q", got)
+	}
+	if got := pairs(t, e, noor); !strings.HasPrefix(got, wrote) {
+		t.Errorf("for one of two = %q", got)
+	}
+	Must(e.DismissMergeSuggestion(ctx, &v1.DismissMergeSuggestionRequest{PersonId: noor, OtherPersonId: number}))(t)
+	if got := pairs(t, e, noor); got != "Noor Haddad < s.haddad@studio.example: same family name" {
+		t.Errorf("after the answer of the user = %q", got)
+	}
+}
+
+func TestMergeOfManyAndItsPreview(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	noor := e.Receive("telegram", "@noorh", "Noor Haddad", "one")
+	sms := e.Receive("sms", "+33600000009", "", "two")
+	mail := e.Receive("email", "noor@studio.example", "Noor", "three")
+	p := Must(e.PreviewMerge(ctx, &v1.PreviewMergeRequest{KeepPersonId: noor, PersonIds: []string{sms, mail}, Limit: 2}))(t).Chat
+	if got := bodies(p.Messages); got != "two|three" || !p.HasMore || p.Person.Name != "Noor Haddad" || len(p.Person.Identities) != 3 {
+		t.Errorf("preview = %q, %v", got, p.Person)
+	}
+	if p.DefaultNetwork != "email" || p.DefaultIdentityId != identity(t, e, mail, "email") {
+		t.Errorf("the next message goes to %s, %s", p.DefaultNetwork, p.DefaultIdentityId)
+	}
+	if got := bodies(chat(t, e, noor).Messages); got != "one" {
+		t.Errorf("the preview changed the chat: %q", got)
+	}
+	merges := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: noor, MergePersonId: sms, MorePersonIds: []string{mail}}))(t)
+	if len(merges.MergeIds) != 2 || merges.MergeId != merges.MergeIds[0] {
+		t.Errorf("merges = %v", merges)
+	}
+	if got := bodies(chat(t, e, noor).Messages); got != "one|two|three" {
+		t.Errorf("chat = %q", got)
+	}
+	for _, id := range slices.Backward(merges.MergeIds) {
+		Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: id}))(t)
+	}
+	for person, want := range map[string]string{noor: "one", sms: "two", mail: "three"} {
+		if got := bodies(chat(t, e, person).Messages); got != want {
+			t.Errorf("after the undo = %q, want %q", got, want)
+		}
+	}
+	// A merge of many is complete or does not exist.
+	_, err := e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: noor, MergePersonId: sms, MorePersonIds: []string{missing}})
+	wantCode(t, err, connect.CodeNotFound)
+	if got := bodies(chat(t, e, sms).Messages); got != "two" {
+		t.Errorf("a refused merge changed the chat: %q", got)
+	}
+}
+
+func TestSplitOneAddress(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	noor := e.Receive("telegram", "@noorh", "Noor Haddad", "one")
+	split := func(person, network string) string {
+		t.Helper()
+		return Must(e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: person, IdentityId: identity(t, e, person, network)}))(t).PersonId
+	}
+	_, err := e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: noor, IdentityId: identity(t, e, noor, "telegram")})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+
+	// The split of exactly one merge gives the old person back.
+	sms := e.Receive("sms", "+33600000009", "Noor H", "two")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: noor, MergePersonId: sms}))(t)
+	if got := split(noor, "sms"); got != sms || bodies(chat(t, e, sms).Messages) != "two" || bodies(chat(t, e, noor).Messages) != "one" {
+		t.Errorf("the old person is %s, want %s", got, sms)
+	}
+
+	// A person with two addresses from one merge has no old person for one of them.
+	mail := e.Receive("email", "noor@studio.example", "Noor", "three")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: sms, MergePersonId: mail}))(t)
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: noor, MergePersonId: sms}))(t)
+	work := Must(e.CreateTopic(ctx, &v1.CreateTopicRequest{Name: "Work"}))(t).Topic.Id
+	Must(e.SetTopicRule(ctx, &v1.SetTopicRuleRequest{PersonId: noor, Network: "email", TopicId: work}))(t)
+	own := split(noor, "email")
+	if own == mail || own == noor {
+		t.Errorf("the new person is %s", own)
+	}
+	c := chat(t, e, own)
+	if bodies(c.Messages) != "three" || c.Person.Name != "Noor" || len(c.TopicRules) != 1 {
+		t.Errorf("new chat = %v", c)
+	}
+	// The undo of the merge does not take the address back.
+	merges := Must(e.ListMerges(ctx, &v1.ListMergesRequest{}))(t).Merges
+	if len(merges) != 1 {
+		t.Fatalf("merges = %v", merges)
+	}
+	Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: merges[0].Id}))(t)
+	if got := bodies(chat(t, e, sms).Messages) + " " + bodies(chat(t, e, own).Messages); got != "two three" {
+		t.Errorf("after the undo = %q", got)
+	}
+}
+
+func TestSplitOfTheFirstAddress(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	noor := e.Receive("telegram", "@noorh", "Noor Haddad", "one")
+	sms := e.Receive("sms", "+33600000009", "", "two")
+	mail := e.Receive("email", "noor@studio.example", "Noor", "three")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: noor, MergePersonId: sms, MorePersonIds: []string{mail}}))(t)
+	own := Must(e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: noor, IdentityId: identity(t, e, noor, "telegram")}))(t).PersonId
+	if got := bodies(chat(t, e, own).Messages) + " " + bodies(chat(t, e, noor).Messages); got != "one two|three" {
+		t.Errorf("chats = %q", got)
+	}
+	// Each undo that stays leaves an address for the person.
+	for _, m := range Must(e.ListMerges(ctx, &v1.ListMergesRequest{}))(t).Merges {
+		Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: m.Id}))(t)
+	}
+	if got := bodies(chat(t, e, noor).Messages); got != "two" {
+		t.Errorf("after the undo = %q", got)
+	}
+	// The user said that these are two chats, so no suggestion comes for them.
+	if got := pairs(t, e, ""); got != "" {
+		t.Errorf("suggestions = %q", got)
+	}
+}
+
+func TestSplitOfAHiddenChatStaysHidden(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	a := e.Receive("telegram", "@a", "Ada", "one")
+	b := e.Receive("sms", "+33600000009", "", "two")
+	c := e.Receive("email", "a@b.example", "Ada", "three")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: b, MergePersonId: c}))(t)
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: a, MergePersonId: b}))(t)
+	one := identity(t, e, a, "sms")
+	open := unlocked(t, e)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: a}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	own := Must(e.SplitPerson(open, &v1.SplitPersonRequest{PersonId: a, IdentityId: one}))(t).PersonId
+	if chats := Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats; len(chats) != 0 {
+		t.Errorf("a hidden chat shows: %v", chats)
+	}
+	_, err := e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: own})
+	wantCode(t, err, connect.CodePermissionDenied)
+}

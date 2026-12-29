@@ -296,6 +296,13 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if by := res.Options.ReplyBy; len(r.Networks) == 0 && len(topicNetworks) == 0 && slices.Contains(available, by) {
 		res.DefaultNetwork = by
 	}
+	if res.DefaultNetwork != "" {
+		to, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: r.PersonId, Network: res.DefaultNetwork})
+		if err != nil {
+			return nil, err
+		}
+		res.DefaultIdentityId = to.ID
+	}
 	res.Assistant = protoLevel(assistantLevel(settings, res.DefaultNetwork, res.Options))
 	if res.DefaultAccounts, err = h.lastAccounts(ctx, r.PersonId); err != nil {
 		return nil, err

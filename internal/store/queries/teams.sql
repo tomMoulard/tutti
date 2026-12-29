@@ -47,10 +47,33 @@ SELECT i.* FROM team_member tm JOIN identity i ON i.id = tm.identity_id
 WHERE tm.owner_id = $1 AND tm.team_id = $2;
 
 -- name: ListTeamLegs :many
-SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group
+SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group,
+       coalesce(c.identity_id, '')::text AS identity_id
 FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
 WHERE l.owner_id = $1 AND l.team_id = $2
 ORDER BY l.conversation_id;
+
+-- name: ListTeamNetworks :many
+-- The networks that carry each team. A team that is not here has no
+-- conversation, because the owner left it.
+SELECT DISTINCT l.team_id, c.network
+FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
+WHERE l.owner_id = $1;
+
+-- name: RenameTeam :exec
+UPDATE team SET name = $3 WHERE owner_id = $1 AND id = $2;
+
+-- name: RemoveTeamMember :exec
+DELETE FROM team_member WHERE owner_id = $1 AND team_id = $2 AND identity_id = $3;
+
+-- name: DeleteTeamLeg :exec
+DELETE FROM team_leg WHERE owner_id = $1 AND team_id = $2 AND conversation_id = $3;
+
+-- name: DeleteTeamLegs :exec
+DELETE FROM team_leg WHERE owner_id = $1 AND team_id = $2;
+
+-- name: TeamHasScheduled :one
+SELECT EXISTS (SELECT 1 FROM message WHERE owner_id = $1 AND team_id = $2 AND scheduled_at IS NOT NULL);
 
 -- name: ListTeamsOfConversation :many
 SELECT t.* FROM team_leg l JOIN team t ON t.id = l.team_id

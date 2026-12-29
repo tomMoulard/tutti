@@ -840,8 +840,10 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 	setLLM(t, e, e.URL+"/fake/llm/v1", "")
 	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
 	secret := Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("Alice", ""), PersonId: person}))(t).Contact.Id
+	team, hiddenTeam := groupOf(t, e, "Office", "U0CAROL"), groupOf(t, e, "Party", "U0CAROL", "U0ERIN")
 	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_TeamId{TeamId: hiddenTeam}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
 	for name, call := range map[string]func() error{
 		"ListContacts": func() error {
 			_, err := e.ListContacts(ctx, &v1.ListContactsRequest{PersonId: person})
@@ -867,6 +869,23 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 		"GetThread":     func() error { _, err := e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}); return err },
 		"StartCall": func() error {
 			_, err := e.StartCall(ctx, &v1.StartCallRequest{PersonId: person, Network: "whatsapp"})
+			return err
+		},
+		"ListMergeSuggestions": func() error {
+			_, err := e.ListMergeSuggestions(ctx, &v1.ListMergeSuggestionsRequest{PersonId: person})
+			return err
+		},
+		"PreviewMerge": func() error {
+			_, err := e.PreviewMerge(ctx, &v1.PreviewMergeRequest{KeepPersonId: other, PersonIds: []string{person}})
+			return err
+		},
+		"SplitPerson": func() error { _, err := e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: person}); return err },
+		"ChangeTeam": func() error {
+			_, err := e.ChangeTeam(ctx, &v1.ChangeTeamRequest{TeamId: hiddenTeam, Change: &v1.ChangeTeamRequest_Leave{Leave: true}})
+			return err
+		},
+		"ChangeTeam with the person": func() error {
+			_, err := e.ChangeTeam(ctx, &v1.ChangeTeamRequest{TeamId: team, Change: &v1.ChangeTeamRequest_Add{Add: &v1.TeamMemberInput{PersonId: person}}})
 			return err
 		},
 		"SetReaction": func() error {

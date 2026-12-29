@@ -215,6 +215,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		if team == nil || core.Mode(team.Mode) != core.Relay {
 			return nil
 		}
+		if e.Sender != nil {
+			senderName = core.PublicName(senderName, e.Sender.Address) // The address stays private.
+		}
 		return h.forward(ctx, tx, q, *team, conv.ID, msg.ID, body, envelope{
 			sender: senderName, forwardedFrom: e.ForwardedFrom, question: question, files: names,
 		})

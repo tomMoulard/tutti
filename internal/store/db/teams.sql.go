@@ -63,6 +63,35 @@ func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) error {
 	return err
 }
 
+const deleteTeamLeg = `-- name: DeleteTeamLeg :exec
+DELETE FROM team_leg WHERE owner_id = $1 AND team_id = $2 AND conversation_id = $3
+`
+
+type DeleteTeamLegParams struct {
+	OwnerID        string
+	TeamID         string
+	ConversationID string
+}
+
+func (q *Queries) DeleteTeamLeg(ctx context.Context, arg DeleteTeamLegParams) error {
+	_, err := q.db.Exec(ctx, deleteTeamLeg, arg.OwnerID, arg.TeamID, arg.ConversationID)
+	return err
+}
+
+const deleteTeamLegs = `-- name: DeleteTeamLegs :exec
+DELETE FROM team_leg WHERE owner_id = $1 AND team_id = $2
+`
+
+type DeleteTeamLegsParams struct {
+	OwnerID string
+	TeamID  string
+}
+
+func (q *Queries) DeleteTeamLegs(ctx context.Context, arg DeleteTeamLegsParams) error {
+	_, err := q.db.Exec(ctx, deleteTeamLegs, arg.OwnerID, arg.TeamID)
+	return err
+}
+
 const getTeam = `-- name: GetTeam :one
 SELECT id, owner_id, name, mode, tag, created_at FROM team WHERE owner_id = $1 AND id = $2
 `
@@ -165,7 +194,8 @@ func (q *Queries) ListTeamIdentities(ctx context.Context, arg ListTeamIdentities
 }
 
 const listTeamLegs = `-- name: ListTeamLegs :many
-SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group
+SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group,
+       coalesce(c.identity_id, '')::text AS identity_id
 FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
 WHERE l.owner_id = $1 AND l.team_id = $2
 ORDER BY l.conversation_id
@@ -182,6 +212,7 @@ type ListTeamLegsRow struct {
 	AccountID      string
 	ExternalID     string
 	IsGroup        bool
+	IdentityID     string
 }
 
 func (q *Queries) ListTeamLegs(ctx context.Context, arg ListTeamLegsParams) ([]ListTeamLegsRow, error) {
@@ -199,6 +230,7 @@ func (q *Queries) ListTeamLegs(ctx context.Context, arg ListTeamLegsParams) ([]L
 			&i.AccountID,
 			&i.ExternalID,
 			&i.IsGroup,
+			&i.IdentityID,
 		); err != nil {
 			return nil, err
 		}
@@ -257,6 +289,39 @@ func (q *Queries) ListTeamMembers(ctx context.Context, ownerID string) ([]ListTe
 			&i.AddedBy,
 			&i.IsNew,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTeamNetworks = `-- name: ListTeamNetworks :many
+SELECT DISTINCT l.team_id, c.network
+FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
+WHERE l.owner_id = $1
+`
+
+type ListTeamNetworksRow struct {
+	TeamID  string
+	Network string
+}
+
+// The networks that carry each team. A team that is not here has no
+// conversation, because the owner left it.
+func (q *Queries) ListTeamNetworks(ctx context.Context, ownerID string) ([]ListTeamNetworksRow, error) {
+	rows, err := q.db.Query(ctx, listTeamNetworks, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTeamNetworksRow{}
+	for rows.Next() {
+		var i ListTeamNetworksRow
+		if err := rows.Scan(&i.TeamID, &i.Network); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -373,4 +438,50 @@ type RemoveOtherTeamMembersParams struct {
 func (q *Queries) RemoveOtherTeamMembers(ctx context.Context, arg RemoveOtherTeamMembersParams) error {
 	_, err := q.db.Exec(ctx, removeOtherTeamMembers, arg.OwnerID, arg.TeamID, arg.KeepIdentityIds)
 	return err
+}
+
+const removeTeamMember = `-- name: RemoveTeamMember :exec
+DELETE FROM team_member WHERE owner_id = $1 AND team_id = $2 AND identity_id = $3
+`
+
+type RemoveTeamMemberParams struct {
+	OwnerID    string
+	TeamID     string
+	IdentityID string
+}
+
+func (q *Queries) RemoveTeamMember(ctx context.Context, arg RemoveTeamMemberParams) error {
+	_, err := q.db.Exec(ctx, removeTeamMember, arg.OwnerID, arg.TeamID, arg.IdentityID)
+	return err
+}
+
+const renameTeam = `-- name: RenameTeam :exec
+UPDATE team SET name = $3 WHERE owner_id = $1 AND id = $2
+`
+
+type RenameTeamParams struct {
+	OwnerID string
+	ID      string
+	Name    string
+}
+
+func (q *Queries) RenameTeam(ctx context.Context, arg RenameTeamParams) error {
+	_, err := q.db.Exec(ctx, renameTeam, arg.OwnerID, arg.ID, arg.Name)
+	return err
+}
+
+const teamHasScheduled = `-- name: TeamHasScheduled :one
+SELECT EXISTS (SELECT 1 FROM message WHERE owner_id = $1 AND team_id = $2 AND scheduled_at IS NOT NULL)
+`
+
+type TeamHasScheduledParams struct {
+	OwnerID string
+	TeamID  *string
+}
+
+func (q *Queries) TeamHasScheduled(ctx context.Context, arg TeamHasScheduledParams) (bool, error) {
+	row := q.db.QueryRow(ctx, teamHasScheduled, arg.OwnerID, arg.TeamID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

@@ -146,6 +146,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListStarredMessages":   run1(h.ListStarredMessages, &v1.ListStarredMessagesRequest{}),
 		"ListTopics":            run1(h.ListTopics, &v1.ListTopicsRequest{}),
 		"ListMergeSuggestions":  run1(h.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
+		"PreviewMerge":          run1(h.PreviewMerge, &v1.PreviewMergeRequest{KeepPersonId: w.sam, PersonIds: []string{w.alice}}),
 		"ListMerges":            run1(h.ListMerges, &v1.ListMergesRequest{}),
 		"GetContacts":           run1(h.GetContacts, &v1.GetContactsRequest{}),
 		"ListPhotos":            run1(h.ListPhotos, &v1.ListPhotosRequest{}),
@@ -229,6 +230,18 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 
 	// The others need new data for each try.
 	ctx := t.Context()
+	// joins makes a person who is not in the relay team, also after a try that worked.
+	joins := func(network, address string) (person, identity string) {
+		person = w.Receive(network, address, "New", "new")
+		identity = w.id("SELECT id FROM identity WHERE address = $1", address)
+		w.exec("DELETE FROM team_member WHERE identity_id = $1", identity)
+		w.exec("DELETE FROM team_leg WHERE conversation_id IN (SELECT id FROM conversation WHERE identity_id = $1)", identity)
+		w.exec("UPDATE message SET scheduled_at = NULL WHERE team_id = $1", w.team)
+		return person, identity
+	}
+	addNew := func(person string) *v1.ChangeTeamRequest {
+		return &v1.ChangeTeamRequest{TeamId: w.team, Change: &v1.ChangeTeamRequest_Add{Add: &v1.TeamMemberInput{PersonId: person}}, AcceptRelay: true}
+	}
 	steps := map[string]func() func(context.Context) error{
 		"GetLinkPreview": func() func(context.Context) error {
 			w.exec("DELETE FROM link_preview")
@@ -334,6 +347,42 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			b := w.Receive("telegram", "@d"+time.Now().String(), "D", "d")
 			Must(h.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: a, MergePersonId: b}))(t)
 			return run1(h.UndoMerge, &v1.UndoMergeRequest{MergeId: w.id("SELECT id FROM person_merge WHERE merged_person_id = $1", b)})
+		},
+		"SplitPerson": func() func(context.Context) error {
+			a := w.Receive("telegram", "@e"+time.Now().String(), "E", "e")
+			b := w.Receive("telegram", "@f"+time.Now().String(), "+33", "f")
+			c := w.Receive("telegram", "@g"+time.Now().String(), "+33", "g")
+			one := w.id("SELECT id FROM identity WHERE person_id = $1", a)
+			Must(h.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: a, MergePersonId: b, MorePersonIds: []string{c}}))(t)
+			return run1(h.SplitPerson, &v1.SplitPersonRequest{PersonId: a, IdentityId: one})
+		},
+		"SplitPerson of a merge": func() func(context.Context) error {
+			a := w.Receive("telegram", "@h"+time.Now().String(), "H", "h")
+			b := w.Receive("telegram", "@i"+time.Now().String(), "I", "i")
+			one := w.id("SELECT id FROM identity WHERE person_id = $1", b)
+			Must(h.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: a, MergePersonId: b}))(t)
+			return run1(h.SplitPerson, &v1.SplitPersonRequest{PersonId: a, IdentityId: one})
+		},
+		"ChangeTeam with a new member": func() func(context.Context) error {
+			p, _ := joins("sms", "+33600000081")
+			return run1(h.ChangeTeam, addNew(p))
+		},
+		"ChangeTeam with a new member of a group": func() func(context.Context) error {
+			p, _ := joins("slack", "U0NEW")
+			return run1(h.ChangeTeam, addNew(p))
+		},
+		"ChangeTeam without a member": func() func(context.Context) error {
+			p, id := joins("sms", "+33600000081")
+			Must(h.ChangeTeam(ctx, addNew(p)))(t)
+			return run1(h.ChangeTeam, &v1.ChangeTeamRequest{TeamId: w.team, Change: &v1.ChangeTeamRequest_RemoveIdentityId{RemoveIdentityId: id}})
+		},
+		"ChangeTeam to stop": func() func(context.Context) error {
+			team := Must(h.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Old", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}, AcceptRelay: true}))(t).Team.Id
+			return run1(h.ChangeTeam, &v1.ChangeTeamRequest{TeamId: team, Change: &v1.ChangeTeamRequest_Leave{Leave: true}, AcceptRelay: true})
+		},
+		"ChangeTeam of a group": func() func(context.Context) error {
+			team := Must(h.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Old", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.alice}}}))(t).Team.Id
+			return run1(h.ChangeTeam, &v1.ChangeTeamRequest{TeamId: team, Change: &v1.ChangeTeamRequest_Name{Name: "New"}})
 		},
 		"DismissMergeSuggestion": func() func(context.Context) error {
 			return run1(h.DismissMergeSuggestion, &v1.DismissMergeSuggestionRequest{PersonId: w.sam, OtherPersonId: w.alice})

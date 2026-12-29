@@ -84,6 +84,10 @@ JOIN LATERAL (
 WHERE i.owner_id = @owner_id AND i.person_id = @person_id AND c.account_id = ANY (@accounts::text[])
 ORDER BY c.network, l.sent_at DESC, l.id DESC;
 
+-- name: MoveIdentity :execrows
+UPDATE identity SET person_id = @to_person_id
+WHERE owner_id = @owner_id AND id = @id AND person_id = @from_person_id;
+
 -- name: MoveIdentities :many
 UPDATE identity SET person_id = @to_person_id
 WHERE owner_id = @owner_id AND person_id = @from_person_id
@@ -122,6 +126,20 @@ WHERE NOT EXISTS (SELECT 1 FROM merge_dismissal d
                   WHERE d.person_a = x.keep_id AND d.person_b = x.merge_id)
 ORDER BY (x.phone <> '' OR x.email <> '') DESC, x.a_id, x.b_id, x.phone = '';
 
+-- name: ListPersonIDs :many
+SELECT id FROM person WHERE owner_id = $1 AND merged_into IS NULL ORDER BY id;
+
+-- name: ListFirstMessages :many
+-- What persons wrote in their direct chats, the oldest first.
+SELECT i.person_id, m.body
+FROM message m
+JOIN identity i ON i.id = m.sender_identity_id
+WHERE m.owner_id = @owner_id AND i.person_id = ANY (@person_ids::text[]) AND m.team_id IS NULL AND length(m.body) BETWEEN 1 AND 500
+ORDER BY m.sent_at, m.id LIMIT 1000;
+
+-- name: ListDismissals :many
+SELECT person_a, person_b FROM merge_dismissal WHERE owner_id = $1;
+
 -- name: DismissMerge :exec
 INSERT INTO merge_dismissal (owner_id, person_a, person_b)
 VALUES (@owner_id, least(@a::text, @b::text), greatest(@a::text, @b::text))
@@ -138,6 +156,17 @@ JOIN person k ON k.id = m.kept_person_id
 JOIN person p ON p.id = m.merged_person_id
 WHERE m.owner_id = $1 AND m.undone_at IS NULL
 ORDER BY m.id DESC;
+
+-- name: ListMergesInto :many
+SELECT id, merged_person_id, identity_ids FROM person_merge
+WHERE owner_id = $1 AND kept_person_id = $2 AND undone_at IS NULL ORDER BY id DESC;
+
+-- name: ForgetMergedIdentity :exec
+-- An undo does not move an identity that the owner split from the person.
+UPDATE person_merge
+SET identity_ids = array_remove(identity_ids, @identity_id::text),
+    undone_at = CASE WHEN identity_ids = ARRAY[@identity_id::text] THEN now() ELSE undone_at END
+WHERE owner_id = @owner_id AND undone_at IS NULL AND @identity_id::text = ANY (identity_ids);
 
 -- name: LockMerge :one
 SELECT * FROM person_merge WHERE owner_id = $1 AND id = $2 AND undone_at IS NULL FOR UPDATE;

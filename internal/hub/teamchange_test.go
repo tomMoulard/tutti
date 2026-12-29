@@ -1,0 +1,256 @@
+package hub_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+// groupOf makes a Slack group that Tutti did not create, and returns its team.
+func groupOf(t *testing.T, e *Env, title string, members ...string) string {
+	t.Helper()
+	var all []*v1.FakeContact
+	for _, m := range members {
+		all = append(all, &v1.FakeContact{Address: m, Name: m})
+	}
+	id := Must(e.Fake.CreateGroup(t.Context(), &v1.CreateGroupRequest{Network: "slack", Title: title, Members: all}))(t).GroupId
+	receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: members[0], GroupId: id, Body: "in " + title})
+	return chatOf(t, e, title).GetTeamId()
+}
+
+func change(t *testing.T, e *Env, r *v1.ChangeTeamRequest) *v1.ChangeTeamResponse {
+	t.Helper()
+	return Must(e.ChangeTeam(t.Context(), r))(t)
+}
+
+func add(person, network string) *v1.ChangeTeamRequest_Add {
+	return &v1.ChangeTeamRequest_Add{Add: &v1.TeamMemberInput{PersonId: person, Network: network}}
+}
+
+// team is a team in one line: its name, its members, and what it permits.
+func teamText(x *v1.Team) string {
+	var names []string
+	for _, m := range x.Members {
+		names = append(names, m.NetworkName)
+	}
+	slices.Sort(names)
+	return fmt.Sprintf("%s: %s %t%t%t%t %t", x.Name, strings.Join(names, " "), x.CanRename, x.CanAdd, x.CanRemove, x.CanLeave, x.Left)
+}
+
+func memberID(t *testing.T, x *v1.Team, name string) string {
+	t.Helper()
+	i := slices.IndexFunc(x.Members, func(m *v1.TeamMember) bool { return m.Name == name })
+	if i < 0 {
+		t.Fatalf("no %s in %v", name, x)
+	}
+	return x.Members[i].IdentityId
+}
+
+func TestChangeOfAGroup(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	alice := e.Receive("whatsapp", "+33600000002", "Alice", "a")
+	bob := e.Receive("whatsapp", "+33600000003", "Bob", "b")
+	carol := e.Receive("whatsapp", "+33600000004", "Carol", "c")
+	team := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Trip", Members: []*v1.TeamMemberInput{{PersonId: alice}, {PersonId: bob}}}))(t).Team
+	if got := teamText(team); got != "Trip: Alice Bob truetruetruetrue false" {
+		t.Errorf("team = %s", got)
+	}
+	if got := teamText(change(t, e, &v1.ChangeTeamRequest{TeamId: team.Id, Change: &v1.ChangeTeamRequest_Name{Name: " Climbing "}}).Team); !strings.HasPrefix(got, "Climbing: Alice Bob ") {
+		t.Errorf("new name = %s", got)
+	}
+	added := change(t, e, &v1.ChangeTeamRequest{TeamId: team.Id, Change: add(carol, "")})
+	if got := teamText(added.Team); !strings.HasPrefix(got, "Climbing: Alice Bob Carol ") || len(added.Notices) != 0 {
+		t.Errorf("new member = %s, %v", got, added.Notices)
+	}
+	left := change(t, e, &v1.ChangeTeamRequest{TeamId: team.Id, Change: &v1.ChangeTeamRequest_RemoveIdentityId{RemoveIdentityId: memberID(t, added.Team, "Alice")}}).Team
+	if got := teamText(left); !strings.HasPrefix(got, "Climbing: Bob Carol ") {
+		t.Errorf("without Alice = %s", got)
+	}
+	// The network has the same group.
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "hi"}))(t)
+	e.Eventually("the message", func() bool { return len(e.Sent()) == 1 })
+	sent := Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages[0]
+	slices.Sort(sent.To)
+	if got := strings.Join(sent.To, " "); got != "+33600000003 +33600000004" {
+		t.Errorf("the message went to %s", got)
+	}
+
+	// A refused change leaves all as it was.
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "not an administrator"}))(t)
+	_, err := e.ChangeTeam(ctx, &v1.ChangeTeamRequest{TeamId: team.Id, Change: &v1.ChangeTeamRequest_Name{Name: "New"}})
+	wantCode(t, err, connect.CodeUnavailable)
+	if !strings.Contains(err.Error(), "WhatsApp: not an administrator") || chatOf(t, e, "Climbing") == nil {
+		t.Errorf("error = %v", err)
+	}
+	Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: "whatsapp"}))(t)
+
+	// Nothing can leave after the user left.
+	later := Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "later", SendAt: timestamppb.New(time.Now().Add(time.Hour))}))(t).MessageId
+	leave := &v1.ChangeTeamRequest{TeamId: team.Id, Change: &v1.ChangeTeamRequest_Leave{Leave: true}}
+	_, err = e.ChangeTeam(ctx, leave)
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	Must(e.CancelScheduled(ctx, &v1.CancelScheduledRequest{MessageId: later}))(t)
+	if got := teamText(change(t, e, leave).Team); got != "Climbing: Bob Carol falsefalsefalsefalse true" {
+		t.Errorf("after the end = %s", got)
+	}
+	_, err = e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "x"})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	_, err = e.ChangeTeam(ctx, leave)
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	if got := bodies(Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team.Id}))(t).Messages); got != "hi" {
+		t.Errorf("the old messages = %q", got)
+	}
+}
+
+func TestLastMemberAndEmailsStay(t *testing.T) {
+	t.Parallel()
+	e := startMail(t)
+	ctx := t.Context()
+	team := groupOf(t, e, "Office", "U0CAROL")
+	x := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team}))(t).Teams[0]
+	if x.CanRemove || !x.CanAdd {
+		t.Errorf("team = %v", x)
+	}
+	_, err := e.ChangeTeam(ctx, &v1.ChangeTeamRequest{TeamId: team, Change: &v1.ChangeTeamRequest_RemoveIdentityId{RemoveIdentityId: x.Members[0].IdentityId}})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+
+	mail(t, e, &v1.ReceiveRequest{Subject: "Plans", Body: "x", Copy: []*v1.FakeContact{camille}}, ines)
+	_, err = e.ChangeTeam(ctx, &v1.ChangeTeamRequest{TeamId: mailChats(t, e)[0].GetTeamId(), Change: &v1.ChangeTeamRequest_Name{Name: "x"}})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+}
+
+func TestChangeOfARelay(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	team, _, bob := relayTeam(t, e)
+	eva := e.Receive("telegram", "@eva", "Eva", "hi")
+	Must(e.SaveContact(ctx, &v1.SaveContactRequest{Contact: contact("My sister", ""), PersonId: eva}))(t)
+	dan := e.Receive("whatsapp", "+33600000005", "Dan", "hi")
+	rename := change(t, e, &v1.ChangeTeamRequest{TeamId: team.Id, Change: &v1.ChangeTeamRequest_Name{Name: "Alps"}})
+	if len(rename.Notices) != 0 || rename.Team.Name != "Alps" || rename.Team.Tag != "trip" {
+		t.Errorf("rename = %v", rename)
+	}
+
+	// The user sees each message first, and nothing leaves before.
+	r := &v1.ChangeTeamRequest{TeamId: team.Id, Change: add(eva, "telegram")}
+	first := change(t, e, r)
+	if len(first.Notices) != 4 || len(first.Team.Members) != 3 || len(e.Sent()) != 3 {
+		t.Fatalf("before the answer = %v, sent %v", first, e.Sent())
+	}
+	r.AcceptRelay = true
+	if got := change(t, e, r).Team; len(got.Members) != 4 {
+		t.Errorf("team = %v", got)
+	}
+	e.Eventually("the notices", func() bool { return len(e.Sent()) == 7 })
+	var want []string
+	for _, n := range first.Notices {
+		want = append(want, n.Network+":"+n.Body)
+	}
+	got := e.Sent()[3:]
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("sent %v\nwant %v", got, want)
+	}
+	all := strings.Join(got, "\n")
+	for _, text := range []string{"sms:[#trip] ", "added Eva (Telegram) to the team \"Alps\"", "added you to the team \"Alps\""} {
+		if !strings.Contains(all, text) {
+			t.Errorf("%q is not in %s", text, all)
+		}
+	}
+	if strings.Contains(all, "sister") {
+		t.Errorf("the name of a contact left: %s", all)
+	}
+
+	// A person on WhatsApp joins the group that is there.
+	joined := change(t, e, &v1.ChangeTeamRequest{TeamId: team.Id, Change: add(dan, ""), AcceptRelay: true})
+	if len(joined.Notices) != 4 {
+		t.Errorf("notices = %v", joined.Notices)
+	}
+	e.Eventually("the notices", func() bool { return len(e.Sent()) == 11 })
+
+	// After the end of Bob, nothing goes to him, and his tag is a private text.
+	x := change(t, e, &v1.ChangeTeamRequest{TeamId: team.Id, Change: &v1.ChangeTeamRequest_RemoveIdentityId{RemoveIdentityId: memberID(t, joined.Team, "Bob")}})
+	x = change(t, e, &v1.ChangeTeamRequest{TeamId: team.Id, Change: &v1.ChangeTeamRequest_RemoveIdentityId{RemoveIdentityId: memberID(t, x.Team, "Dan")}})
+	if len(x.Notices) != 0 || len(x.Team.Members) != 3 {
+		t.Errorf("without Bob = %v", x)
+	}
+	e.Receive("sms", "+33600000003", "Bob", "#trip hello?")
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "go"}))(t)
+	e.Eventually("the message", func() bool { return len(e.Sent()) == 14 })
+	got = e.Sent()[11:]
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"slack:go", "telegram:go", "whatsapp:go"}) {
+		t.Errorf("sent %v", got)
+	}
+	if b := bodies(chat(t, e, bob).Messages); !strings.HasSuffix(b, "#trip hello?") {
+		t.Errorf("chat with Bob = %s", b)
+	}
+
+	stop := &v1.ChangeTeamRequest{TeamId: team.Id, Change: &v1.ChangeTeamRequest_Leave{Leave: true}}
+	if n := change(t, e, stop).Notices; len(n) != 3 || !strings.Contains(n[0].Body, "stopped the team") || len(e.Sent()) != 14 {
+		t.Errorf("before the end = %v", n)
+	}
+	stop.AcceptRelay = true
+	if got := change(t, e, stop).Team; !got.Left {
+		t.Errorf("after the end = %v", got)
+	}
+	e.Eventually("the last notices", func() bool { return len(e.Sent()) == 17 })
+}
+
+func TestRefusedChangesOfARelay(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	team, _, _ := relayTeam(t, e)
+	eva := e.Receive("telegram", "@eva", "Eva", "hi")
+	dan := e.Receive("whatsapp", "+33600000005", "Dan", "hi")
+	for network, person := range map[string]string{"telegram": eva, "whatsapp": dan} {
+		Must(e.Fake.SetBehavior(ctx, &v1.SetBehaviorRequest{Network: network, SendError: "no"}))(t)
+		if network == "whatsapp" {
+			_, err := e.ChangeTeam(ctx, &v1.ChangeTeamRequest{TeamId: team.Id, Change: add(person, ""), AcceptRelay: true})
+			wantCode(t, err, connect.CodeUnavailable)
+		}
+		_, err := e.ChangeTeam(ctx, &v1.ChangeTeamRequest{TeamId: team.Id, Change: add(person, "slack"), AcceptRelay: true})
+		wantCode(t, err, connect.CodeFailedPrecondition)
+	}
+	later := timestamppb.New(time.Now().Add(time.Hour))
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "later", SendAt: later}))(t)
+	for _, r := range []*v1.ChangeTeamRequest{
+		{Change: &v1.ChangeTeamRequest_Leave{Leave: true}, AcceptRelay: true},
+		{Change: &v1.ChangeTeamRequest_RemoveIdentityId{RemoveIdentityId: memberID(t, team, "Bob")}},
+	} {
+		r.TeamId = team.Id
+		_, err := e.ChangeTeam(ctx, r)
+		wantCode(t, err, connect.CodeFailedPrecondition)
+	}
+	if n := len(e.Sent()); n != 3 {
+		t.Errorf("a refused change sent %v", e.Sent()[3:])
+	}
+}
+
+func TestARelayGivesNoNumber(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	alice := e.Receive("whatsapp", "+33600000002", "Alice", "a")
+	unknown := e.Receive("sms", "+33600000009", "", "b")
+	Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Trip", Members: []*v1.TeamMemberInput{{PersonId: alice}, {PersonId: unknown}}, AcceptRelay: true}))(t)
+	e.Eventually("the notices", func() bool { return len(e.Sent()) == 2 })
+	e.Receive("sms", "+33600000009", "", "#trip hello")
+	e.Eventually("the message", func() bool { return len(e.Sent()) == 3 })
+	if all := strings.Join(e.Sent(), "\n"); strings.Contains(all, "+336") || !strings.Contains(all, "whatsapp:a person: hello") {
+		t.Errorf("sent %s", all)
+	}
+}
