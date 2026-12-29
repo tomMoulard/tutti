@@ -86,3 +86,14 @@ func EachFault(t *testing.T, prepare func() func(ctx context.Context) error, hid
 	}
 	t.Error("the call never ends")
 }
+
+// Counted returns a context that counts the queries of its calls, and the
+// number of queries until now.
+func Counted(ctx context.Context) (context.Context, func() int) {
+	f := &fault{at: -1}
+	return context.WithValue(ctx, faultKey{}, f), func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.seen
+	}
+}

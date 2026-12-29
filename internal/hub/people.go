@@ -93,7 +93,7 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.ListMergeCandidates(ctx, h.ownerID)
+	rows, err := h.q.ListMergeCandidates(ctx, db.ListMergeCandidatesParams{OwnerID: h.ownerID, NoNames: noNames})
 	if err != nil {
 		return nil, err
 	}
@@ -126,18 +126,28 @@ func (h *Hub) listMergeSuggestions(ctx context.Context) (*tuttiv1.ListMergeSugge
 	}
 	res := &tuttiv1.ListMergeSuggestionsResponse{}
 	seen := map[[2]string]bool{}
+	var kept []candidate
+	var ids []string
 	for _, c := range slices.Concat(strong, medium, weak) {
 		pair := c.pair
 		if seen[pair] || hidden[pair[0]] || hidden[pair[1]] {
 			continue
 		}
 		seen[pair] = true
-		persons, err := h.persons(ctx, pair[:])
-		if err != nil {
-			return nil, err
-		}
+		kept, ids = append(kept, c), append(ids, pair[:]...)
+	}
+	if len(kept) == 0 {
+		return res, nil
+	}
+	// One read for all the persons, not one for each pair.
+	slices.Sort(ids)
+	persons, err := h.persons(ctx, slices.Compact(ids))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range kept {
 		res.Suggestions = append(res.Suggestions, &tuttiv1.MergeSuggestion{
-			Keep: persons[pair[0]], Merge: persons[pair[1]], Reason: c.reason,
+			Keep: persons[c.pair[0]], Merge: persons[c.pair[1]], Reason: c.reason,
 		})
 	}
 	return res, nil

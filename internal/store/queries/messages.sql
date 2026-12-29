@@ -154,12 +154,14 @@ GROUP BY m.thread_id;
 
 -- name: ListThreads :many
 -- The owner takes part in the threads of a direct conversation, and in the
--- threads of a team where the owner wrote.
-SELECT t.id FROM message t
-JOIN LATERAL (
-    SELECT max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
-    FROM message m WHERE m.thread_id = t.id AND m.scheduled_at IS NULL AND NOT m.removed
-) x ON x.last_at IS NOT NULL
+-- threads of a team where the owner wrote. The query starts from the replies,
+-- which are few, and not from all the messages.
+SELECT t.id FROM (
+    SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.unread) AS unread, bool_or(m.sender_identity_id IS NULL) AS mine
+    FROM message m WHERE m.owner_id = $1 AND m.thread_id IS NOT NULL AND m.scheduled_at IS NULL AND NOT m.removed
+    GROUP BY m.thread_id
+) x
+JOIN message t ON t.id = x.thread_id
 WHERE t.owner_id = $1 AND (NOT @only_mine::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
   AND (x.unread OR NOT @only_unread::boolean)
 ORDER BY x.last_at DESC LIMIT 50;
@@ -290,12 +292,18 @@ SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')
        (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me
 FROM person p
 LEFT JOIN LATERAL (
+    -- The index gives the last message of one conversation without a sort, so
+    -- the query takes it for each conversation, and then the newest of these.
     SELECT coalesce(CASE WHEN msg.deleted_at IS NOT NULL THEN 'Deleted message' ELSE nullif(msg.body, '') END,
                     (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
            c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me
     FROM identity i
     JOIN conversation c ON c.identity_id = i.id
-    JOIN message msg ON msg.conversation_id = c.id AND msg.team_id IS NULL AND msg.scheduled_at IS NULL AND NOT msg.removed
+    JOIN LATERAL (
+        SELECT one.id, one.body, one.sent_at, one.sender_identity_id, one.deleted_at FROM message one
+        WHERE one.conversation_id = c.id AND one.team_id IS NULL AND one.scheduled_at IS NULL AND NOT one.removed
+        ORDER BY one.sent_at DESC, one.id DESC LIMIT 1
+    ) msg ON true
     WHERE i.person_id = p.id
     ORDER BY msg.sent_at DESC, msg.id DESC LIMIT 1
 ) m ON true

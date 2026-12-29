@@ -316,23 +316,35 @@ func (q *Queries) ListAccountLogins(ctx context.Context, ownerID string) ([]Acco
 }
 
 const listMergeCandidates = `-- name: ListMergeCandidates :many
-SELECT a.person_id AS keep_id, b.person_id AS merge_id,
-       CASE WHEN a.phone <> '' AND a.phone = b.phone THEN a.phone ELSE '' END::text AS phone,
-       CASE WHEN a.email <> '' AND a.email = b.email THEN a.email ELSE '' END::text AS email,
-       pa.name
-FROM identity a
-JOIN person pa ON pa.id = a.person_id
-JOIN identity b ON b.owner_id = a.owner_id AND a.person_id < b.person_id
-JOIN person pb ON pb.id = b.person_id
-WHERE a.owner_id = $1
-  AND ((a.phone <> '' AND a.phone = b.phone)
-       OR (a.email <> '' AND a.email = b.email)
-       OR lower(pa.name) = lower(pb.name))
-  AND NOT EXISTS (SELECT 1 FROM merge_dismissal d
-                  WHERE d.person_a = a.person_id AND d.person_b = b.person_id)
-ORDER BY (a.phone <> '' AND a.phone = b.phone) OR (a.email <> '' AND a.email = b.email) DESC,
-         a.id, b.id
+SELECT x.keep_id, x.merge_id, x.phone, x.email, pa.name
+FROM (
+    SELECT a.person_id AS keep_id, b.person_id AS merge_id, a.phone, ''::text AS email, a.id AS a_id, b.id AS b_id
+    FROM identity a
+    JOIN identity b ON b.owner_id = a.owner_id AND b.phone = a.phone AND a.person_id < b.person_id
+    WHERE a.owner_id = $1 AND a.phone <> ''
+    UNION ALL
+    SELECT a.person_id, b.person_id, ''::text, a.email, a.id, b.id
+    FROM identity a
+    JOIN identity b ON b.owner_id = a.owner_id AND b.email = a.email AND a.person_id < b.person_id
+    WHERE a.owner_id = $1 AND a.email <> ''
+    UNION ALL
+    SELECT a.person_id, b.person_id, ''::text, ''::text, a.id, b.id
+    FROM person one
+    JOIN person two ON two.owner_id = one.owner_id AND lower(two.name) = lower(one.name) AND one.id < two.id
+    JOIN identity a ON a.person_id = one.id
+    JOIN identity b ON b.person_id = two.id
+    WHERE one.owner_id = $1 AND NOT one.name = ANY ($2::text[])
+) x
+JOIN person pa ON pa.id = x.keep_id
+WHERE NOT EXISTS (SELECT 1 FROM merge_dismissal d
+                  WHERE d.person_a = x.keep_id AND d.person_b = x.merge_id)
+ORDER BY (x.phone <> '' OR x.email <> '') DESC, x.a_id, x.b_id, x.phone = ''
 `
+
+type ListMergeCandidatesParams struct {
+	OwnerID string
+	NoNames []string
+}
 
 type ListMergeCandidatesRow struct {
 	KeepID  string
@@ -342,9 +354,12 @@ type ListMergeCandidatesRow struct {
 	Name    string
 }
 
-// An equal name is a weak reason, so the reasons with a phone or an email come first.
-func (q *Queries) ListMergeCandidates(ctx context.Context, ownerID string) ([]ListMergeCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listMergeCandidates, ownerID)
+// An equal name is a weak reason, so the reasons with a phone or an email come
+// first. Each reason is a join on an equal value, so the work does not grow with
+// the square of the number of identities. no_names are the texts that many
+// persons have in place of a name.
+func (q *Queries) ListMergeCandidates(ctx context.Context, arg ListMergeCandidatesParams) ([]ListMergeCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listMergeCandidates, arg.OwnerID, arg.NoNames)
 	if err != nil {
 		return nil, err
 	}
