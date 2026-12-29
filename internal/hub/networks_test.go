@@ -338,15 +338,24 @@ func TestImportOlderMessages(t *testing.T) {
 	}
 	id := accountOf(t, e, "sms", "")
 	rules(ctx, t, e, "sms", &v1.NetworkRules{ImportDays: 365})
-	// The page that has the first day of the period comes completely.
-	e.Eventually("the old messages", has("700ns|600ns|500ns|340ns|300ns|200ns|100ns|80ns|new"))
+	// The page that has the first day of the period comes completely. Where it
+	// ends depends on the messages that the network gave before the import.
+	period := func() bool {
+		got := bodies(chat(t, e, sam).Messages)
+		return strings.HasSuffix(got, "|500ns|340ns|300ns|200ns|100ns|80ns|new") || got == "500ns|340ns|300ns|200ns|100ns|80ns|new"
+	}
+	e.Eventually("the old messages", period)
 	e.Eventually("the end of the import", func() bool { return count(t, e, "SELECT imported_days FROM account WHERE id = $1", id) == 365 })
 	if n := len(Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats); n != 2 {
 		t.Errorf("%d chats", n)
 	}
+	before := bodies(chat(t, e, sam).Messages)
+	if strings.Contains(before, "800ns") {
+		t.Errorf("a page after the period came: %s", before)
+	}
 	e.Restart() // The import does not start again.
 	time.Sleep(100 * time.Millisecond)
-	if !has("700ns|600ns|500ns|340ns|300ns|200ns|100ns|80ns|new")() {
+	if !has(before)() {
 		t.Errorf("chat = %s", bodies(chat(t, e, sam).Messages))
 	}
 }
