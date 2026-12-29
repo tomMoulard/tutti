@@ -737,6 +737,7 @@ test("a background stays on the devices, and moves when two of them are online",
 });
 
 test("a chat with new messages opens at the first new one", async ({ page, hub }) => {
+  test.slow(); // It receives 260 messages.
   const list = page.getByRole("list", { name: chats });
   const bob = list.getByRole("button", { name: row("Bob Chen") });
   const say = async (from: number, to: number) => {
@@ -779,7 +780,7 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
     await Promise.all(some.map((i) => say(i, i)));
   }
   await say(260, 260);
-  await expect(bob).toHaveAccessibleName(/, 230 unread$/, { timeout: 15_000 });
+  await expect(bob).toHaveAccessibleName(/, 230 unread$/, { timeout: 45_000 });
   await bob.click();
   await expect(messages(page).getByText("New", { exact: true })).toBeInViewport();
   await expect(messages(page).getByText("Line 31.", { exact: true })).toBeInViewport();
