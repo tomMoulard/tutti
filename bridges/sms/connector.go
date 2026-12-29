@@ -319,6 +319,11 @@ func (s *sms) Run(ctx context.Context, sink connector.Sink) error {
 			stop(err)
 			return
 		}
+		// The loop below can wait for the hub, and the hub can wait for this
+		// send. So the end of a send does not wait in the queue.
+		if m, ok := e.(*libgm.WrappedMessage); ok {
+			s.finish(m.Message)
+		}
 		select {
 		case queue <- e:
 		default:
@@ -470,23 +475,32 @@ func outcome(m *gmproto.Message) (ended bool, err error) {
 	return false, nil
 }
 
+// finish gives the end of a send to the Send that waits for it. It tells if
+// the message left the phone, or why not.
+func (s *sms) finish(m *gmproto.Message) (ended bool, err error) {
+	s.mu.Lock()
+	wait := s.waiting[m.GetTmpID()]
+	s.mu.Unlock()
+	ended, err = outcome(m)
+	if wait != nil && ended {
+		select {
+		case wait <- result{m.GetMessageID(), err}:
+		default:
+		}
+	}
+	return ended, err
+}
+
 func (s *sms) message(ctx context.Context, m *gmproto.Message, seen bool) []connector.Event {
 	status := m.GetMessageStatus().GetStatus()
 	mine := status > 0 && status < 100
 	s.mu.Lock()
-	wait := s.waiting[m.GetTmpID()]
 	k := s.messages[m.GetMessageID()]
 	s.mu.Unlock()
 	var out []connector.Event
 	conv, id := m.GetConversationID(), m.GetMessageID()
 	if mine {
-		ended, err := outcome(m)
-		if wait != nil && ended {
-			select {
-			case wait <- result{id, err}:
-			default:
-			}
-		}
+		ended, err := s.finish(m)
 		if !ended || err != nil {
 			return nil // The hub shows its own message until then.
 		}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -431,6 +432,67 @@ func TestSendProblems(t *testing.T) { //nolint:paralleltest // It changes sendWa
 }
 
 func second[T any](_ T, err error) error { return err }
+
+// The hub refuses an event of a chat while a send runs there, and the bridge
+// repeats the event. The end of the send must not wait behind this event.
+func TestSendWhileTheHubRefusesAnEvent(t *testing.T) {
+	t.Parallel()
+	p := newPhone()
+	s := newConnector(p)
+	var sending atomic.Bool
+	refused := make(chan struct{}, 1)
+	arrived := make(chan string, 10)
+	go func() {
+		_ = s.Run(t.Context(), func(_ context.Context, e connector.Event) error {
+			m, ok := e.(connector.MessageReceived)
+			if !ok {
+				return nil
+			}
+			if sending.Load() {
+				select {
+				case refused <- struct{}{}:
+				default:
+				}
+				return errors.New("a send is in progress in this conversation")
+			}
+			arrived <- m.ExternalID
+			return nil
+		})
+	}()
+	p.emit(nil) // It waits for Run.
+	sending.Store(true)
+	p.emit(&libgm.WrappedMessage{Message: incoming("in", "hi")})
+	<-refused
+	type end struct {
+		id  string
+		err error
+	}
+	done := make(chan end, 1)
+	go func() {
+		id, err := s.Send(t.Context(), connector.Outgoing{ConversationID: "g", Body: "x"})
+		done <- end{id, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil || r.id != "m1" {
+			t.Errorf("send = %q, %v", r.id, r.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the send waits for the loop, and the loop waits for the send")
+	}
+	sending.Store(false)
+	// The events that waited arrive after the send, each one time.
+	for _, want := range []string{"in", "m1"} {
+		select {
+		case got := <-arrived:
+			if got != want {
+				t.Errorf("event %q, want %q", got, want)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatalf("the event %q did not arrive", want)
+		}
+	}
+}
 
 func TestEnds(t *testing.T) {
 	t.Parallel()
