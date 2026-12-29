@@ -280,6 +280,14 @@ public final class Main extends Activity {
     return t;
   }
 
+  /** The user pressed a button of a notification. */
+  void touched(String to) {
+    synchronized (this) {
+      target = to;
+    }
+    call("tuttiOpen");
+  }
+
   @Override
   protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
@@ -310,6 +318,7 @@ public final class Main extends Activity {
 
   @Override
   protected void onDestroy() {
+    shell.close();
     if (page != null) page.destroy();
     super.onDestroy();
   }

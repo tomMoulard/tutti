@@ -5,8 +5,11 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -21,6 +24,9 @@ import java.io.OutputStream;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * The methods that the page can call. apps/client/src/shell.ts holds the same
@@ -28,6 +34,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class Shell {
   private static final String CHANNEL = "messages";
+  private static final String SILENT = "silent";
+  private static final String BUTTON = "app.tutti.BUTTON";
 
   private record File(Uri uri, OutputStream out) {}
 
@@ -43,6 +51,33 @@ final class Shell {
     notifications = main.getSystemService(NotificationManager.class);
     NotificationChannel c = new NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH);
     notifications.createNotificationChannel(c);
+    // For a message without a sound, or with a sound of the page.
+    NotificationChannel s = new NotificationChannel(SILENT, "Without a sound", NotificationManager.IMPORTANCE_HIGH);
+    s.setSound(null, null);
+    s.enableVibration(false);
+    notifications.createNotificationChannel(s);
+    if (Build.VERSION.SDK_INT >= 33) {
+      main.registerReceiver(buttons, new IntentFilter(BUTTON), Context.RECEIVER_NOT_EXPORTED);
+    }
+  }
+
+  private final BroadcastReceiver buttons =
+      new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+          notifications.cancel(i.getIntExtra("id", 0));
+          main.touched(i.getStringExtra("target"));
+        }
+      };
+
+  void close() {
+    if (Build.VERSION.SDK_INT >= 33) main.unregisterReceiver(buttons);
+  }
+
+  /** True while Do Not Disturb is on. */
+  @JavascriptInterface
+  public boolean isQuiet() {
+    return notifications.getCurrentInterruptionFilter() > NotificationManager.INTERRUPTION_FILTER_ALL;
   }
 
   @JavascriptInterface
@@ -70,23 +105,52 @@ final class Shell {
 
   @JavascriptInterface
   public void notify(String title, String body, String target) {
+    show(title, body, target, new JSONObject());
+  }
+
+  /** The options are "silent", "local", "public", and "buttons" with an "id" and a "label" each. */
+  @JavascriptInterface
+  public void notifyWith(String title, String body, String target, String options) throws JSONException {
+    show(title, body, target, new JSONObject(options));
+  }
+
+  private PendingIntent opens(String target) {
     Intent open = new Intent(main, Main.class).putExtra("target", target);
+    return PendingIntent.getActivity(
+        main, target.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+  }
+
+  /** Works without the app on the screen. An older Android opens the app. */
+  private PendingIntent acts(int id, String target) {
+    if (Build.VERSION.SDK_INT < 33) return opens(target);
+    Intent press =
+        new Intent(BUTTON).setPackage(main.getPackageName()).putExtra("target", target).putExtra("id", id);
+    return PendingIntent.getBroadcast(
+        main, target.hashCode(), press, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+  }
+
+  private void show(String title, String body, String target, JSONObject options) {
     int id = target.hashCode(); // One notification for each chat.
-    PendingIntent touch =
-        PendingIntent.getActivity(
-            main, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-    notifications.notify(
-        id,
-        new Notification.Builder(main, CHANNEL)
+    Notification.Builder b =
+        new Notification.Builder(main, options.optBoolean("silent") ? SILENT : CHANNEL)
             .setSmallIcon(R.drawable.notify)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new Notification.BigTextStyle().bigText(body))
             .setCategory(Notification.CATEGORY_MESSAGE)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setContentIntent(touch)
-            .setAutoCancel(true)
-            .build());
+            .setVisibility(
+                options.optBoolean("public") ? Notification.VISIBILITY_PUBLIC : Notification.VISIBILITY_PRIVATE)
+            .setLocalOnly(options.optBoolean("local")) // Not on the watch.
+            .setContentIntent(opens(target))
+            .setAutoCancel(true);
+    JSONArray list = options.optJSONArray("buttons");
+    for (int i = 0; list != null && i < list.length(); i++) {
+      JSONObject x = list.optJSONObject(i);
+      String to = target + "#" + x.optString("id");
+      PendingIntent press = x.optBoolean("opens") ? opens(to) : acts(id, to);
+      b.addAction(new Notification.Action.Builder(null, x.optString("label"), press).build());
+    }
+    notifications.notify(id, b.build());
   }
 
   void clearNotifications() {

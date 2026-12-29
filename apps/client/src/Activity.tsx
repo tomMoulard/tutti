@@ -63,7 +63,7 @@ const tabs: Tab[] = [
   { label: "Reminders", icon: Clock, kinds: [ActivityKind.REMINDER] },
 ];
 
-const kindNames: { label: string; kind: ActivityKind }[] = [
+export const kindNames: { label: string; kind: ActivityKind }[] = [
   { label: "Messages", kind: ActivityKind.MESSAGE },
   { label: "Mentions", kind: ActivityKind.MENTION },
   { label: "Threads", kind: ActivityKind.THREAD },
@@ -135,6 +135,11 @@ export function ActivityPage(props: {
   );
   const { data: workflows } = useWorkflows();
   const { run, error: readError } = useAction();
+  // The dot goes away while the user looks. The lines stay new.
+  const dot = !props.settings.activityDotByLine && (data?.dot ?? 0) > 0;
+  useEffect(() => {
+    if (dot) void api.markActivityRead({ onlyDot: true }).catch(() => undefined);
+  }, [dot]);
   const items = data?.items ?? [];
   // A message that waits for the user is new until the user decides.
   const waits =

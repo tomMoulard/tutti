@@ -25,6 +25,7 @@ type Activity struct {
 	Emoji      string
 	Unread     bool
 	CreatedAt  time.Time
+	Seen       bool
 }
 
 type AssistantMessage struct {
@@ -256,6 +257,11 @@ type Setting struct {
 	Options        []byte
 	PassphraseSalt []byte
 	PassphraseHash []byte
+}
+
+type SilentMessage struct {
+	MessageID string
+	OwnerID   string
 }
 
 type Team struct {

@@ -1,7 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { timestampDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { levels } from "./ChatOptions";
 import {
   AssistantLevel,
@@ -11,218 +9,19 @@ import {
   NetworkRulesSchema,
   type NotificationSettings,
   NotificationSettingsSchema,
-  NotifyWaySchema,
   type QuietHours,
   QuietHoursSchema,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
-import { Close, Mute } from "./icons";
-import { askToNotify, notifyState } from "./notify";
 import { chatKey } from "./prefs";
-import { shell } from "./shell";
+import type { SetOptions } from "./Settings";
 import { useTheme } from "./theme";
-import { clock, minutesOfDay, time } from "./time";
-import {
-  Avatar,
-  Button,
-  Card,
-  CheckBox,
-  Field,
-  IconButton,
-  ListRow,
-  Net,
-  OptionRow,
-  Row,
-  Section,
-  Select,
-  SwitchRow,
-  T,
-} from "./ui";
+import { clock, minutesOfDay } from "./time";
+import { Avatar, Button, Card, ListRow, Net, Row, Section, Select, T } from "./ui";
 
-type Set = (change: Partial<Omit<Settings, "$typeName" | "$unknown">>) => void;
-type Common = { settings: Settings; set: Set };
+export type Common = { settings: Settings; set: SetOptions };
 
-/** The events in the order of the page. The hub has the same defaults. */
-const events = [
-  { id: "person", title: "A person writes", banner: true, sound: true },
-  { id: "team", title: "A team writes", banner: false, sound: false },
-  { id: "mention", title: "Someone writes your name, or answers you in a team", banner: true, sound: true },
-  { id: "reaction", title: "Someone reacts", banner: false, sound: false },
-  { id: "failed", title: "A message was not sent", banner: true, sound: true },
-  { id: "assistant", title: "The assistant needs you", banner: true, sound: false },
-  { id: "call", title: "You missed a call", banner: true, sound: true },
-  { id: "reminder", title: "A reminder", banner: true, sound: true },
-];
-
-const notifications = (s: Settings) => s.notifications ?? create(NotificationSettingsSchema);
-
-/** Stops all the notifications for one hour, or starts them again. */
-export function PauseButton(props: Common) {
-  const n = notifications(props.settings);
-  const until = n.pausedUntil;
-  const paused = until && timestampDate(until).getTime() > Date.now();
-  const set = (pausedUntil: NotificationSettings["pausedUntil"]) =>
-    props.set({ notifications: { ...n, pausedUntil } });
-  return paused ? (
-    <Button label={`Paused until ${time(until)}. Start again`} onPress={() => set(undefined)} />
-  ) : (
-    <Button
-      icon={Mute}
-      label="Pause for 1 hour"
-      onPress={() => set(timestampFromMs(Date.now() + 3600_000))}
-    />
-  );
-}
-
-export function Notifications(props: Common) {
-  const t = useTheme();
-  const n = notifications(props.settings);
-  const [permission, setPermission] = useState(notifyState());
-  const [word, setWord] = useState("");
-  const set = (change: Partial<NotificationSettings>) =>
-    props.set({ notifications: { ...n, ...change } as NotificationSettings });
-  const way = (e: (typeof events)[number]) => n.ways[e.id] ?? e;
-  const box = (e: (typeof events)[number], part: "banner" | "sound") => {
-    const { banner, sound } = way(e);
-    const on = way(e)[part];
-    return (
-      <Pressable
-        role="checkbox"
-        aria-label={`${e.title}: ${part}`}
-        aria-checked={on}
-        onPress={() =>
-          set({ ways: { ...n.ways, [e.id]: create(NotifyWaySchema, { banner, sound, [part]: !on }) } })
-        }
-        style={{ width: 70, minHeight: 44, alignItems: "center", justifyContent: "center" }}
-      >
-        <CheckBox on={on} />
-      </Pressable>
-    );
-  };
-  const addWord = () => {
-    const w = word.trim();
-    if (w && !n.words.includes(w)) set({ words: [...n.words, w] });
-    setWord("");
-  };
-  return (
-    <>
-      {permission !== "granted" && permission !== "none" && (
-        <Card padded>
-          <T>
-            {permission === "denied"
-              ? "Your browser blocks the notifications of Tutti. Permit them in the options of the browser."
-              : "Your browser shows no notification until you permit it."}
-          </T>
-          {permission === "default" && (
-            <Row>
-              <Button
-                kind="solid"
-                label="Permit notifications"
-                onPress={() => void askToNotify().then(setPermission)}
-              />
-            </Row>
-          )}
-        </Card>
-      )}
-      <Section
-        title="What tells you, and how"
-        note={
-          shell()
-            ? "A banner shows only while you use a different app. Android stops Tutti after some time in the background, and then no banner arrives."
-            : "A banner shows only while you use a different window. Tutti must be open in a tab."
-        }
-      >
-        <Card>
-          <View
-            style={{
-              flexDirection: "row",
-              paddingHorizontal: 16,
-              paddingVertical: 8,
-              backgroundColor: t.panel,
-            }}
-          >
-            <T size={13} muted style={{ flex: 1 }}>
-              When
-            </T>
-            {["Banner", "Sound"].map((x) => (
-              <T key={x} size={13} muted style={{ width: 70, textAlign: "center" }}>
-                {x}
-              </T>
-            ))}
-          </View>
-          {events.map((e) => (
-            <View key={e.id} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16 }}>
-              <T style={{ flex: 1, paddingVertical: 10 }}>{e.title}</T>
-              {box(e, "banner")}
-              {box(e, "sound")}
-            </View>
-          ))}
-        </Card>
-      </Section>
-      <Section title="Quiet hours" note="A message that you could not send always tells you.">
-        <Card>
-          <OptionRow title="Every night">
-            <QuietSelect
-              label="Every night"
-              value={n.quiet}
-              none="Never"
-              onChange={(quiet) => set({ quiet })}
-            />
-          </OptionRow>
-          <SwitchRow
-            title="Weekend, for the networks of a company"
-            subtitle="Slack and Teams, on Saturday and Sunday"
-            on={n.quietWorkWeekend}
-            onChange={(quietWorkWeekend) => set({ quietWorkWeekend })}
-          />
-          <SwitchRow
-            title="While your calendar says busy"
-            subtitle="Add a calendar in the settings of the assistant"
-            on={n.quietWhenBusy}
-            onChange={(quietWhenBusy) => set({ quietWhenBusy })}
-          />
-        </Card>
-      </Section>
-      <Section title="Words that always tell you" note="Also in the quiet hours, and in a muted chat.">
-        <Card>
-          {n.words.map((w) => (
-            <ListRow
-              key={w}
-              title={w}
-              right={
-                <IconButton
-                  label={`Remove the word ${w}`}
-                  icon={Close}
-                  size={38}
-                  onPress={() => set({ words: n.words.filter((x) => x !== w) })}
-                />
-              }
-            />
-          ))}
-          <View style={{ flexDirection: "row", gap: 8, padding: 12 }}>
-            <Field
-              label="Add a word"
-              hideLabel
-              placeholder="Add a word, for example urgent"
-              value={word}
-              onChangeText={setWord}
-              onSubmitEditing={addWord}
-            />
-            <Button label="Add" hint="Add the word" disabled={!word.trim()} onPress={addWord} />
-          </View>
-        </Card>
-      </Section>
-      <Card>
-        <SwitchRow
-          title="Hide the text"
-          subtitle='The banner shows "New message" in place of the text'
-          on={n.hideText}
-          onChange={(hideText) => set({ hideText })}
-        />
-      </Card>
-    </>
-  );
-}
+export const notifications = (s: Settings) => s.notifications ?? create(NotificationSettingsSchema);
 
 const nights: [string, string][] = [
   ["20:00", "08:00"],
@@ -233,7 +32,7 @@ const nights: [string, string][] = [
 const quietText = (q: QuietHours) => `${clock(q.startMinute)} to ${clock(q.endMinute)}`;
 
 /** Selects the start and the end of the quiet hours. */
-function QuietSelect(props: {
+export function QuietSelect(props: {
   label: string;
   value?: QuietHours;
   /** The text for "no value". */

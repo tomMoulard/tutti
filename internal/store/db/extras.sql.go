@@ -37,6 +37,20 @@ func (q *Queries) AddReaction(ctx context.Context, arg AddReactionParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const addSilentMessage = `-- name: AddSilentMessage :exec
+INSERT INTO silent_message (owner_id, message_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type AddSilentMessageParams struct {
+	OwnerID   string
+	MessageID string
+}
+
+func (q *Queries) AddSilentMessage(ctx context.Context, arg AddSilentMessageParams) error {
+	_, err := q.db.Exec(ctx, addSilentMessage, arg.OwnerID, arg.MessageID)
+	return err
+}
+
 const attachFiles = `-- name: AttachFiles :execrows
 UPDATE attachment SET message_id = $1::text
 WHERE owner_id = $2 AND id = ANY ($3::text[]) AND message_id IS NULL
@@ -57,7 +71,7 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) (int64
 }
 
 const countUnreadActivity = `-- name: CountUnreadActivity :one
-SELECT count(*)::integer FROM activity a
+SELECT count(*)::integer AS unread, (count(*) FILTER (WHERE NOT a.seen))::integer AS unseen FROM activity a
 LEFT JOIN message m ON m.id = a.message_id
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
@@ -65,18 +79,25 @@ LEFT JOIN call k ON k.id = a.call_id
 LEFT JOIN identity ki ON ki.id = k.identity_id
 WHERE a.owner_id = $1 AND a.unread
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY ($2::text[])
+  AND NOT a.kind = ANY ($3::text[])
 `
 
 type CountUnreadActivityParams struct {
 	OwnerID string
 	Hidden  []string
+	Without []string
 }
 
-func (q *Queries) CountUnreadActivity(ctx context.Context, arg CountUnreadActivityParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countUnreadActivity, arg.OwnerID, arg.Hidden)
-	var column_1 int32
-	err := row.Scan(&column_1)
-	return column_1, err
+type CountUnreadActivityRow struct {
+	Unread int32
+	Unseen int32
+}
+
+func (q *Queries) CountUnreadActivity(ctx context.Context, arg CountUnreadActivityParams) (CountUnreadActivityRow, error) {
+	row := q.db.QueryRow(ctx, countUnreadActivity, arg.OwnerID, arg.Hidden, arg.Without)
+	var i CountUnreadActivityRow
+	err := row.Scan(&i.Unread, &i.Unseen)
+	return i, err
 }
 
 const createActivity = `-- name: CreateActivity :exec
@@ -212,6 +233,20 @@ func (q *Queries) DeleteReactionActivity(ctx context.Context, arg DeleteReaction
 		arg.IdentityID,
 		arg.Emoji,
 	)
+	return err
+}
+
+const deleteSilentMessages = `-- name: DeleteSilentMessages :exec
+DELETE FROM silent_message WHERE owner_id = $1 AND message_id = ANY ($2::text[])
+`
+
+type DeleteSilentMessagesParams struct {
+	OwnerID    string
+	MessageIds []string
+}
+
+func (q *Queries) DeleteSilentMessages(ctx context.Context, arg DeleteSilentMessagesParams) error {
+	_, err := q.db.Exec(ctx, deleteSilentMessages, arg.OwnerID, arg.MessageIds)
 	return err
 }
 
@@ -375,6 +410,7 @@ WHERE a.owner_id = $1
   AND (cardinality($4::text[]) = 0 OR coalesce(c.network, k.network, '') = ANY ($4::text[]))
   AND ($5::text = '' OR strpos(lower(concat_ws(E'\n', m.body, ip.name, coalesce(t.name, pp.name))), lower($5)) > 0)
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY ($6::text[])
+  AND NOT a.kind = ANY ($7::text[])
 ORDER BY a.created_at DESC, a.id DESC LIMIT 100
 `
 
@@ -385,6 +421,7 @@ type ListActivityParams struct {
 	Networks   []string
 	Words      string
 	Hidden     []string
+	Without    []string
 }
 
 type ListActivityRow struct {
@@ -411,6 +448,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 		arg.Networks,
 		arg.Words,
 		arg.Hidden,
+		arg.Without,
 	)
 	if err != nil {
 		return nil, err
@@ -570,6 +608,55 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 	return items, nil
 }
 
+const listSilentMessages = `-- name: ListSilentMessages :many
+SELECT s.message_id, (m.unread AND m.deleted_at IS NULL)::boolean AS is_new, c.network, coalesce(m.team_id, '')::text AS team_id,
+       coalesce(peer.person_id, '')::text AS person_id, coalesce(t.name, pp.name, '')::text AS title
+FROM silent_message s
+JOIN message m ON m.id = s.message_id
+JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN person pp ON pp.id = peer.person_id
+LEFT JOIN team t ON t.id = m.team_id
+WHERE s.owner_id = $1
+ORDER BY m.sent_at, m.id
+`
+
+type ListSilentMessagesRow struct {
+	MessageID string
+	IsNew     bool
+	Network   string
+	TeamID    string
+	PersonID  string
+	Title     string
+}
+
+func (q *Queries) ListSilentMessages(ctx context.Context, ownerID string) ([]ListSilentMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listSilentMessages, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSilentMessagesRow{}
+	for rows.Next() {
+		var i ListSilentMessagesRow
+		if err := rows.Scan(
+			&i.MessageID,
+			&i.IsNew,
+			&i.Network,
+			&i.TeamID,
+			&i.PersonID,
+			&i.Title,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranslations = `-- name: ListTranslations :many
 SELECT t.message_id, t.body FROM message_translation t JOIN message m ON m.id = t.message_id
 WHERE t.owner_id = $1 AND t.message_id = ANY ($3::text[]) AND t.languages = $2 AND t.source = md5(m.body)
@@ -661,6 +748,15 @@ type MarkActivityReadParams struct {
 
 func (q *Queries) MarkActivityRead(ctx context.Context, arg MarkActivityReadParams) error {
 	_, err := q.db.Exec(ctx, markActivityRead, arg.OwnerID, arg.Unread, arg.Ids)
+	return err
+}
+
+const markActivitySeen = `-- name: MarkActivitySeen :exec
+UPDATE activity SET seen = true WHERE owner_id = $1 AND NOT seen
+`
+
+func (q *Queries) MarkActivitySeen(ctx context.Context, ownerID string) error {
+	_, err := q.db.Exec(ctx, markActivitySeen, ownerID)
 	return err
 }
 

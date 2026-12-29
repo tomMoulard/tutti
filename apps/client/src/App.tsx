@@ -15,12 +15,19 @@ import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
 import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { useHighContrast } from "./device";
 import { useFont } from "./fonts";
-import { ChangeKind, type Chat, type FoundMessage, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
+import {
+  BannerButton,
+  ChangeKind,
+  type Chat,
+  ChatAction,
+  type FoundMessage,
+  SettingsSchema,
+} from "./gen/tutti/v1/tutti_pb";
 import { chatOfWindow, useChatGestures } from "./gestures";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { Gate, Welcome } from "./Login";
 import { NewTeamPage } from "./NewTeam";
-import { showCount, startNotifications } from "./notify";
+import { countBadge, readTarget, showCount, startNotifications } from "./notify";
 import { useOrder } from "./order";
 import { Palette } from "./Palette";
 import { chatKey, PrefsContext, useKept } from "./prefs";
@@ -168,7 +175,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   const [looks, setLooks] = useState(false);
   const chats = useOrder(loaded?.chats ?? [], options.chatOrder, options.keepOrder && looks);
   const waiting = waitingRuns(workflows).length;
-  const news = activity?.unread ?? 0;
+  const news = activity?.dot ?? 0;
   const chat = chats.find((c) => c.target.case === selected?.case && c.target.value === selected?.value);
   // A locked chat leaves the list. Its screen must leave too. A team can have
   // a new representative ID after a merge, so it stays open.
@@ -206,18 +213,8 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
   const visible = groupChats(chats, sections)
     .filter((g) => g.id !== "archived")
     .flatMap((g) => g.chats);
-  const unread = chats.filter((c) => c.unread > 0 && !c.flags?.muted && !c.flags?.archived).length;
+  const unread = countBadge(options.notifications, chats, activity?.items ?? [], waiting);
   useEffect(() => showCount(unread), [unread]);
-  const openLater = useRef(openChat);
-  openLater.current = openChat;
-  useEffect(
-    () =>
-      startNotifications((e) => {
-        if (e.personId) openLater.current({ case: "personId", value: e.personId });
-        else if (e.teamId) openLater.current({ case: "teamId", value: e.teamId });
-      }),
-    [],
-  );
   // The hub needs the time zone for the quiet hours.
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const otherZone = settings.settings?.timeZone !== zone;
@@ -254,6 +251,27 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     selected: chat && chatKey(chat),
     onOpen: openChat,
   });
+  /** A click on a notification, or on one of its buttons. */
+  const openTarget = (text: string) => {
+    const { kind, value, button } = readTarget(text);
+    if (kind === "activity") return go("activity");
+    const target = { case: kind as "personId" | "teamId", value };
+    const chat = chats.find((c) => c.target.case === target.case && c.target.value === value);
+    if (button === BannerButton.DRAFT) gestures.act(ChatAction.DRAFT, chat);
+    else if (button === BannerButton.READ) gestures.act(ChatAction.READ, chat);
+    else if (button !== BannerButton.ARCHIVE) openChat(target);
+    else if (!chat?.flags?.archived) gestures.act(ChatAction.ARCHIVE, chat);
+  };
+  const latest = useRef({ openTarget, options });
+  latest.current = { openTarget, options };
+  useEffect(
+    () =>
+      startNotifications(
+        () => latest.current.options.notifications,
+        (target) => latest.current.openTarget(target),
+      ),
+    [],
+  );
   const list = {
     chats,
     sections,
@@ -303,21 +321,15 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     (place === "activity" && thread !== undefined) ||
     (place === "settings" && tab !== undefined);
 
-  useShell(
-    () => {
-      if (thread) setThread(undefined);
-      else if (wide) return false;
-      else if (place === "settings" && tab !== undefined) setTab(undefined);
-      else if (place !== "chats") go("chats");
-      else if (open) setSelected(undefined);
-      else return false;
-      return true;
-    },
-    (target) => {
-      const [kind, value = ""] = target.split("/");
-      openChat({ case: kind as "personId" | "teamId", value });
-    },
-  );
+  useShell(() => {
+    if (thread) setThread(undefined);
+    else if (wide) return false;
+    else if (place === "settings" && tab !== undefined) setTab(undefined);
+    else if (place !== "chats") go("chats");
+    else if (open) setSelected(undefined);
+    else return false;
+    return true;
+  }, openTarget);
 
   const both = width >= 1180; // The thread is beside the list, and not in its place.
   const panel = thread && (

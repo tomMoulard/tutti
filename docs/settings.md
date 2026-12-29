@@ -45,8 +45,16 @@ Tutti also has these options for people who use it all day:
 | Undo send: hold each message for a time | Off |
 | Sections with a name in the chat list. The mouse moves a chat to a section, and changes the order | None |
 | Mute a section from 22:00 to 07:00, and on Saturday and Sunday | Off |
-| A banner and a sound for each kind of event | See the Notifications page |
-| Words that always tell you | None |
+| Banner, sound, badge, phone, and watch for each kind of event. A phone uses its own column in place of the banner | See the Notifications page |
+| Follow Do Not Disturb and Focus. A browser does not tell Tutti about it, so the device then plays the sound | On |
+| Words that always tell you, for all the networks or for some, and until a day | None |
+| Chats that tell you also in the quiet hours | None |
+| One summary of the messages that did not tell you, at fixed times. The assistant can write it, from the chats that it can read | Never, a list of names |
+| Sound, and a different pitch for each network | Same as the device, off |
+| Text of a banner: also on a locked phone, or never | Same as the device |
+| Buttons on a banner: draft a reply, archive, mark as read. No button sends a message | None |
+| The badge counts the chats, or each message | The chats |
+| What the activity shows, and when its dot goes away | All, when you open it |
 | Filters: tabs above the chat list, each with a rule such as `unread network:slack not:muted` | None |
 | Remind me: a message comes back in the activity at a later time | |
 | Languages that you read, for the translation of a message | English |

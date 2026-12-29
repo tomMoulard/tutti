@@ -39,7 +39,7 @@ func TestSectionOf(t *testing.T) {
 func TestNotify(t *testing.T) {
 	monday := time.Date(2027, 1, 4, 23, 0, 0, 0, time.UTC)
 	saturday := time.Date(2027, 1, 9, 12, 0, 0, 0, time.UTC)
-	all, none := Way{true, true}, Way{}
+	all, none := Way{true, true, true, true}, Way{}
 	night := Quiet{22 * 60, 7 * 60}
 	for name, c := range map[string]struct {
 		news News
@@ -52,15 +52,21 @@ func TestNotify(t *testing.T) {
 		"quiet hours":       {News{Kind: NewsPerson, Quiet: night}, monday, none},
 		"always":            {News{Kind: NewsPerson, Quiet: night, Always: true}, monday, all},
 		"muted":             {News{Kind: NewsPerson, Muted: true, Always: true}, monday, none},
-		"word wins":         {News{Kind: NewsTeam, Muted: true, Quiet: night, Body: "URGENT: call", Words: []string{"urgent"}}, monday, all},
-		"pause wins":        {News{Kind: NewsPerson, PausedUntil: monday.Add(time.Hour), Body: "urgent", Words: []string{"urgent"}}, monday, none},
+		"word wins":         {News{Kind: NewsTeam, Muted: true, Quiet: night, Body: "URGENT: call", Words: []WordRule{{Words: []string{"asap", "urgent"}}}}, monday, all},
+		"word of a network": {News{Kind: NewsTeam, Network: "slack", Body: "urgent", Words: []WordRule{{Words: []string{"urgent"}, Networks: []string{"slack"}, Until: monday.Add(time.Hour)}}}, monday, all},
+		"other network":     {News{Kind: NewsTeam, Network: "sms", Body: "urgent", Words: []WordRule{{Words: []string{"urgent"}, Networks: []string{"slack"}}}}, monday, none},
+		"old word":          {News{Kind: NewsTeam, Body: "urgent", Words: []WordRule{{Words: []string{"urgent"}, Until: monday}}}, monday, none},
+		"workflow":          {News{Kind: NewsWorkflow}, monday, Way{Banner: true}},
+		"failed":            {News{Kind: NewsFailed, Muted: true}, monday, Way{Banner: true, Sound: true, Phone: true}},
+		"assistant":         {News{Kind: NewsAssistant}, monday, Way{Banner: true, Phone: true}},
+		"pause wins":        {News{Kind: NewsPerson, PausedUntil: monday.Add(time.Hour), Body: "urgent", Words: []WordRule{{Words: []string{"urgent"}}}}, monday, none},
 		"work on a weekend": {News{Kind: NewsPerson, Work: true, WorkWeekend: true}, saturday, none},
 		"friend, weekend":   {News{Kind: NewsPerson, WorkWeekend: true}, saturday, all},
 		"section, weekend":  {News{Kind: NewsPerson, QuietSection: true}, saturday, none},
 		"section, night":    {News{Kind: NewsPerson, QuietSection: true}, monday, none},
 		"section, day":      {News{Kind: NewsPerson, QuietSection: true}, monday.Add(-11 * time.Hour), all},
 		"section, always":   {News{Kind: NewsPerson, QuietSection: true, Always: true}, saturday, all},
-		"failed at night":   {News{Kind: NewsFailed, Quiet: night}, monday, all},
+		"failed at night":   {News{Kind: NewsFailed, Quiet: night}, monday, DefaultWay(NewsFailed)},
 	} {
 		if got := Notify(c.news, c.at); got != c.want {
 			t.Errorf("%s = %v, want %v", name, got, c.want)
@@ -160,5 +166,32 @@ func TestCanTranslate(t *testing.T) {
 		if got := CanTranslate(text); got != want {
 			t.Errorf("CanTranslate(%.30q) = %v", text, got)
 		}
+	}
+}
+
+func TestNextAt(t *testing.T) {
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(day, hour int) time.Time { return time.Date(2027, 3, day, hour, 0, 0, 0, paris) }
+	times := []int32{18 * 60, 8 * 60}
+	for name, c := range map[string]struct {
+		times     []int32
+		now, want time.Time
+	}{
+		"none":     {nil, at(1, 7), time.Time{}},
+		"morning":  {times, at(1, 7), at(1, 8)},
+		"now":      {times, at(1, 8), at(1, 18)},
+		"tomorrow": {times, at(1, 19), at(2, 8)},
+		// The clock changes in this night, and 08:00 stays 08:00.
+		"summer": {times, at(27, 19), at(28, 8)},
+	} {
+		if got := NextAt(c.times, c.now); !got.Equal(c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+	if got := CountNames([]string{"Bob", "Alice", "Bob"}); got != "Bob (2), Alice" {
+		t.Errorf("names = %q", got)
 	}
 }

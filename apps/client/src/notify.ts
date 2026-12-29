@@ -1,5 +1,15 @@
 import { onNotification } from "./api";
-import type { SubscribeResponse } from "./gen/tutti/v1/tutti_pb";
+import { onlyTouch } from "./device";
+import {
+  type Activity,
+  ActivityKind,
+  BannerButton,
+  type Chat,
+  type NotificationSettings,
+  NotifySound,
+  type SubscribeResponse,
+} from "./gen/tutti/v1/tutti_pb";
+import { chatKey } from "./prefs";
 import { askShellToNotify, shell } from "./shell";
 
 /** What this browser permits. "none" means that it has no notifications. */
@@ -16,23 +26,96 @@ export const askToNotify = async () => {
   return notifyState();
 };
 
+/** The events in the order of the page. The hub has the same defaults. */
+export const events = [
+  { id: "person", title: "A person writes", start: "banner sound badge phone watch" },
+  { id: "team", title: "A team writes", start: "badge" },
+  { id: "mention", title: "Someone names you", start: "banner sound badge phone watch" },
+  { id: "reaction", title: "Someone reacts", start: "" },
+  { id: "failed", title: "A message was not sent", start: "banner sound badge phone" },
+  { id: "assistant", title: "The assistant needs you", start: "banner badge phone" },
+  { id: "workflow", title: "A workflow failed", start: "banner" },
+  { id: "call", title: "A call you missed", start: "banner sound badge phone watch" },
+  { id: "reminder", title: "A reminder", start: "banner sound badge phone watch" },
+];
+export const parts = ["banner", "sound", "badge", "phone", "watch"] as const;
+export type Part = (typeof parts)[number];
+
+/** Tells if an event uses a part, such as the badge. */
+export function uses(n: NotificationSettings | undefined, event: string, part: Part): boolean {
+  const start =
+    events
+      .find((e) => e.id === event)
+      ?.start.split(" ")
+      .includes(part) ?? false;
+  return n?.ways[event]?.[part] ?? start;
+}
+
 let audio: AudioContext | undefined;
 
-/** Two short tones. A browser permits a sound only after the first click. */
-function beep() {
+/** The pitch of each tone, and the time of one tone in seconds. */
+const tones: Record<NotifySound, { pitches: number[]; time: number; type?: OscillatorType }> = {
+  [NotifySound.UNSPECIFIED]: { pitches: [660, 880], time: 0.12 },
+  [NotifySound.TONES]: { pitches: [660, 880], time: 0.12 },
+  [NotifySound.SOFT]: { pitches: [440], time: 0.35 },
+  [NotifySound.BELL]: { pitches: [1320, 1056], time: 0.45 },
+  [NotifySound.KNOCK]: { pitches: [180, 180], time: 0.07, type: "triangle" },
+};
+
+/** Plays a sound. A browser permits it only after the first click. */
+export function play(sound: NotifySound, network = "") {
   if (typeof AudioContext === "undefined") return;
   audio ??= new AudioContext();
   if (audio.state === "suspended") return void audio.resume();
-  for (const [i, pitch] of [660, 880].entries()) {
-    const at = audio.currentTime + i * 0.11;
+  const { pitches, time, type = "sine" } = tones[sound];
+  // The same network always has the same pitch, up to half an octave away.
+  const step = network ? ([...network].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 13) - 6 : 0;
+  for (const [i, pitch] of pitches.entries()) {
+    const at = audio.currentTime + i * (time * 0.9);
     const tone = audio.createOscillator();
     const volume = audio.createGain();
-    tone.frequency.value = pitch;
+    tone.type = type;
+    tone.frequency.value = pitch * 2 ** (step / 12);
     volume.gain.setValueAtTime(0.08, at);
-    volume.gain.exponentialRampToValueAtTime(0.001, at + 0.12);
+    volume.gain.exponentialRampToValueAtTime(0.001, at + time);
     tone.connect(volume).connect(audio.destination);
     tone.start(at);
-    tone.stop(at + 0.12);
+    tone.stop(at + time);
+  }
+}
+
+export const buttons = [
+  { value: BannerButton.DRAFT, id: "draft", label: "Draft a reply", opens: true },
+  { value: BannerButton.ARCHIVE, id: "archive", label: "Archive", opens: false },
+  { value: BannerButton.READ, id: "read", label: "Mark as read", opens: false },
+];
+
+/** What a click on a notification wants: "personId/1", or "personId/1#archive". */
+export function readTarget(text: string) {
+  const [target = "", button] = text.split("#");
+  const [kind = "", value = ""] = target.split("/");
+  return { kind, value, button: buttons.find((b) => b.id === button)?.value };
+}
+
+const targetOf = (e: SubscribeResponse) =>
+  e.notification?.summary
+    ? "activity"
+    : e.personId
+      ? `personId/${e.personId}`
+      : e.teamId
+        ? `teamId/${e.teamId}`
+        : "";
+
+/** Shows a notification with buttons. It returns false when the browser cannot. */
+async function showWithButtons(title: string, options: NotificationOptions, shown: typeof buttons) {
+  try {
+    await navigator.serviceWorker.register("/notify.js");
+    const worker = await navigator.serviceWorker.ready;
+    const actions = shown.map((b) => ({ action: b.id, title: b.label }));
+    await worker.showNotification(title, { ...options, actions } as NotificationOptions);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -40,22 +123,97 @@ function beep() {
  * Shows the notifications of the hub. While the user looks at Tutti, the
  * numbers in the list are sufficient, so there is a sound only.
  */
-export function startNotifications(open: (e: SubscribeResponse) => void) {
+export function startNotifications(
+  settings: () => NotificationSettings | undefined,
+  open: (target: string) => void,
+) {
+  if (typeof navigator !== "undefined")
+    navigator.serviceWorker?.addEventListener("message", (e: MessageEvent) => {
+      const { target, button } = e.data as { target?: string; button?: string };
+      if (target) open(button ? `${target}#${button}` : target);
+    });
   onNotification((e) => {
     const n = e.notification;
     if (!n || typeof document === "undefined") return;
+    const s = settings();
     const app = shell();
     const looks = app ? app.looks() : document.hasFocus();
-    if (n.sound) beep();
-    if (looks || !n.banner || notifyState() !== "granted") return;
-    if (app) return app.notify(n.title, n.body, e.personId ? `personId/${e.personId}` : `teamId/${e.teamId}`);
-    const shown = new Notification(n.title, { body: n.body, tag: e.personId || e.teamId, silent: true });
-    shown.onclick = () => {
-      window.focus();
-      open(e);
-      shown.close();
+    const wanted = app || onlyTouch() ? n.phone : n.banner;
+    const banner = wanted && !looks && notifyState() === "granted";
+    // The device plays its sound with the banner, and it follows its own quiet
+    // time. Tutti plays a sound that the device does not have.
+    const sound = s?.sound ?? NotifySound.UNSPECIFIED;
+    const own =
+      !banner || sound !== NotifySound.UNSPECIFIED || s?.soundByNetwork || s?.ignoreDeviceQuiet || false;
+    const quiet = !s?.ignoreDeviceQuiet && (app?.isQuiet?.() ?? false);
+    if (n.sound && own && !quiet) play(sound, s?.soundByNetwork ? n.network : "");
+    if (!banner) return;
+    const target = targetOf(e);
+    const silent = own || !n.sound;
+    // A hidden chat has no target, and so it has no buttons.
+    const shown = buttons.filter((b) => target.includes("/") && s?.buttons.includes(b.value));
+    if (app?.notifyWith) {
+      const options = {
+        silent,
+        local: !n.watch,
+        public: s?.showWhenLocked ?? false,
+        buttons: shown.map(({ id, label, opens }) => ({ id, label, opens })),
+      };
+      return app.notifyWith(n.title, n.body, target, JSON.stringify(options));
+    }
+    if (app) return app.notify(n.title, n.body, target);
+    const options = { body: n.body, tag: target, silent, data: target };
+    const plain = () => {
+      const banner = new Notification(n.title, options);
+      banner.onclick = () => {
+        window.focus();
+        if (target) open(target);
+        banner.close();
+      };
     };
+    if (shown.length === 0) return plain();
+    void showWithButtons(n.title, options, shown).then((ok) => ok || plain());
   });
+}
+
+const kindEvents: Partial<Record<ActivityKind, string>> = {
+  [ActivityKind.MENTION]: "mention",
+  [ActivityKind.THREAD]: "mention",
+  [ActivityKind.REACTION]: "reaction",
+  [ActivityKind.FAILED]: "failed",
+  [ActivityKind.CALL]: "call",
+  [ActivityKind.REMINDER]: "reminder",
+};
+
+/** The number of the badge: the chats with something new, or each new thing. */
+export function countBadge(
+  n: NotificationSettings | undefined,
+  chats: Chat[],
+  lines: Activity[],
+  /** The number of messages that wait for an answer to the assistant. */
+  waiting: number,
+): number {
+  const counts = new Map<string, number>();
+  const add = (key: string, by = 1) => counts.set(key, (counts.get(key) ?? 0) + by);
+  const quiet = new Set(chats.filter((c) => c.flags?.muted || c.flags?.archived).map(chatKey));
+  const full = new Set<string>(); // The number of a chat already has its mentions.
+  for (const c of chats) {
+    const key = chatKey(c);
+    if (c.unread === 0 || quiet.has(key)) continue;
+    if (!uses(n, c.target.case === "teamId" ? "team" : "person", "badge")) continue;
+    full.add(key);
+    add(key, c.unread);
+  }
+  for (const a of lines) {
+    const event = kindEvents[a.kind];
+    const key = `${a.chat.case}/${a.chat.value}`;
+    if (!a.unread || !event || !uses(n, event, "badge")) continue;
+    if (event === "mention" && full.has(key)) continue;
+    if (quiet.has(key) && event !== "failed" && event !== "reminder") continue;
+    add(key);
+  }
+  if (waiting > 0 && uses(n, "assistant", "badge")) add("assistant", waiting);
+  return n?.badgeCountsMessages ? [...counts.values()].reduce((a, b) => a + b, 0) : counts.size;
 }
 
 /** Writes the number of new messages in the title of the page. */

@@ -96,17 +96,40 @@ WHERE a.owner_id = @owner_id
   AND (cardinality(@networks::text[]) = 0 OR coalesce(c.network, k.network, '') = ANY (@networks::text[]))
   AND (@words::text = '' OR strpos(lower(concat_ws(E'\n', m.body, ip.name, coalesce(t.name, pp.name))), lower(@words)) > 0)
   AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
+  AND NOT a.kind = ANY (@without::text[])
 ORDER BY a.created_at DESC, a.id DESC LIMIT 100;
 
 -- name: CountUnreadActivity :one
-SELECT count(*)::integer FROM activity a
+SELECT count(*)::integer AS unread, (count(*) FILTER (WHERE NOT a.seen))::integer AS unseen FROM activity a
 LEFT JOIN message m ON m.id = a.message_id
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN call k ON k.id = a.call_id
 LEFT JOIN identity ki ON ki.id = k.identity_id
 WHERE a.owner_id = @owner_id AND a.unread
-  AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[]);
+  AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
+  AND NOT a.kind = ANY (@without::text[]);
+
+-- name: MarkActivitySeen :exec
+UPDATE activity SET seen = true WHERE owner_id = $1 AND NOT seen;
+
+-- name: AddSilentMessage :exec
+INSERT INTO silent_message (owner_id, message_id) VALUES ($1, $2) ON CONFLICT DO NOTHING;
+
+-- name: ListSilentMessages :many
+SELECT s.message_id, (m.unread AND m.deleted_at IS NULL)::boolean AS is_new, c.network, coalesce(m.team_id, '')::text AS team_id,
+       coalesce(peer.person_id, '')::text AS person_id, coalesce(t.name, pp.name, '')::text AS title
+FROM silent_message s
+JOIN message m ON m.id = s.message_id
+JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN person pp ON pp.id = peer.person_id
+LEFT JOIN team t ON t.id = m.team_id
+WHERE s.owner_id = $1
+ORDER BY m.sent_at, m.id;
+
+-- name: DeleteSilentMessages :exec
+DELETE FROM silent_message WHERE owner_id = $1 AND message_id = ANY (@message_ids::text[]);
 
 -- name: MarkActivityRead :exec
 UPDATE activity SET unread = @unread

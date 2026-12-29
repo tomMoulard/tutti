@@ -22,10 +22,12 @@ type news struct {
 	kind                      core.NewsKind
 	network, personID, teamID string
 	title, body               string
+	// messageID is set for a message that a summary can hold.
+	messageID string
 }
 
 func newNews(kind core.NewsKind, network, personID, teamID, title, body string) *news {
-	return &news{kind, network, personID, teamID, title, body}
+	return &news{kind: kind, network: network, personID: personID, teamID: teamID, title: title, body: body}
 }
 
 // notify tells the clients to show a notification, when the options of the user
@@ -55,17 +57,32 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	}
 	info, _ := core.FindNetwork(n.network)
 	in := core.News{
-		Kind: n.kind, Body: n.body, Work: info.Work, Muted: flags[chatID].Muted, Always: options.AlwaysNotify,
+		Kind: n.kind, Network: n.network, Body: n.body, Work: info.Work, Muted: flags[chatID].Muted, Always: options.AlwaysNotify,
 		Ways: map[core.NewsKind]core.Way{},
 	}
 	if x := s.Notifications; x != nil {
 		for kind, w := range x.Ways {
-			in.Ways[core.NewsKind(kind)] = core.Way{Banner: w.Banner, Sound: w.Sound}
+			start := core.DefaultWay(core.NewsKind(kind))
+			way := core.Way{Banner: w.Banner, Sound: w.Sound, Phone: start.Phone, Watch: start.Watch}
+			if w.Phone != nil {
+				way.Phone = *w.Phone
+			}
+			if w.Watch != nil {
+				way.Watch = *w.Watch
+			}
+			in.Ways[core.NewsKind(kind)] = way
 		}
 		if x.PausedUntil != nil {
 			in.PausedUntil = x.PausedUntil.AsTime()
 		}
-		in.WorkWeekend, in.Words = x.QuietWorkWeekend, x.Words
+		in.WorkWeekend = x.QuietWorkWeekend
+		for _, r := range x.WordRules {
+			rule := core.WordRule{Words: r.Words, Networks: r.Networks}
+			if r.Until != nil {
+				rule.Until = r.Until.AsTime()
+			}
+			in.Words = append(in.Words, rule)
+		}
 	}
 	quiet := s.Notifications.GetQuiet()
 	if rule := s.NetworkRules[n.network]; rule.GetQuiet() != nil {
@@ -78,13 +95,19 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	if in.QuietSection, err = h.inQuietSection(ctx, n, flags); err != nil {
 		return err
 	}
-	way := core.Notify(in, time.Now().In(location(s)))
-	if !way.Banner && !way.Sound {
+	now := time.Now().In(location(s))
+	way := core.Notify(in, now)
+	if !way.Banner && !way.Phone && n.messageID != "" {
+		if err := h.holdForSummary(ctx, s, n.messageID, now); err != nil {
+			return err
+		}
+	}
+	if !way.Banner && !way.Sound && !way.Phone {
 		return nil
 	}
 	e := &tuttiv1.SubscribeResponse{
 		Kind: tuttiv1.ChangeKind_CHANGE_KIND_NOTIFICATION, PersonId: n.personID, TeamId: n.teamID,
-		Notification: &tuttiv1.Notification{Title: n.title, Body: n.body, Banner: way.Banner, Sound: way.Sound},
+		Notification: &tuttiv1.Notification{Title: n.title, Body: n.body, Banner: way.Banner, Sound: way.Sound, Phone: way.Phone, Watch: way.Watch, Network: n.network},
 	}
 	if s.Notifications.GetHideText() {
 		e.Notification.Body = "New message"
@@ -95,6 +118,7 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	}
 	if hidden[n.personID] || hidden[n.teamID] {
 		e.PersonId, e.TeamId, e.Notification.Title, e.Notification.Body = "", "", "Tutti", "New message"
+		e.Notification.Network = ""
 	}
 	h.bus.publish(e)
 	return nil
@@ -161,6 +185,7 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 	if err := h.startTriggers(ctx, tx, q, msg, network, personID); err != nil {
 		return nil, err
 	}
+	n.messageID = msg.ID
 	return n, nil
 }
 
@@ -241,7 +266,17 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 			kinds = append(kinds, name)
 		}
 	}
-	rows, err := h.q.ListActivity(ctx, db.ListActivityParams{OwnerID: h.ownerID, Kinds: kinds, OnlyUnread: r.OnlyUnread, Hidden: hidden, Networks: list(r.Networks), Words: strings.TrimSpace(r.Text)})
+	s, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	without := []string{}
+	for name, k := range activityKinds {
+		if slices.Contains(s.ActivityHidden, k) {
+			without = append(without, name)
+		}
+	}
+	rows, err := h.q.ListActivity(ctx, db.ListActivityParams{OwnerID: h.ownerID, Kinds: kinds, OnlyUnread: r.OnlyUnread, Hidden: hidden, Networks: list(r.Networks), Without: without, Words: strings.TrimSpace(r.Text)})
 	if err != nil {
 		return nil, err
 	}
@@ -258,8 +293,13 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 		}
 		res.Items = append(res.Items, item)
 	}
-	if res.Unread, err = h.q.CountUnreadActivity(ctx, db.CountUnreadActivityParams{OwnerID: h.ownerID, Hidden: hidden}); err != nil {
+	count, err := h.q.CountUnreadActivity(ctx, db.CountUnreadActivityParams{OwnerID: h.ownerID, Hidden: hidden, Without: without})
+	if err != nil {
 		return nil, err
+	}
+	res.Unread, res.Dot = count.Unread, count.Unseen
+	if s.ActivityDotByLine {
+		res.Dot = count.Unread
 	}
 	threads, err := h.listThreads(ctx, db.ListThreadsParams{OwnerID: h.ownerID, OnlyUnread: true, OnlyMine: true})
 	res.UnreadThreads = int32(len(threads)) //nolint:gosec // The query has a limit.
@@ -270,6 +310,11 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 func (h *Hub) MarkActivityRead(ctx context.Context, r *tuttiv1.MarkActivityReadRequest) (*tuttiv1.MarkActivityReadResponse, error) {
 	if r.Unread && len(r.Ids) == 0 {
 		return nil, invalid("select the lines that are new again")
+	}
+	if r.OnlyDot {
+		err := h.q.MarkActivitySeen(ctx, h.ownerID)
+		h.bus.activity()
+		return &tuttiv1.MarkActivityReadResponse{}, err
 	}
 	err := h.q.MarkActivityRead(ctx, db.MarkActivityReadParams{OwnerID: h.ownerID, Ids: list(r.Ids), Unread: r.Unread})
 	h.bus.activity()

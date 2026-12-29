@@ -7,6 +7,7 @@ import {
   type AssistantSettings,
   AssistantSettingsSchema,
   type Chat,
+  ChatOptionsSchema,
   type Network,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
@@ -47,11 +48,7 @@ export function AssistantOptions(props: {
     void run(() =>
       api.setChatOptions({
         target: c.target as { case: "personId"; value: string },
-        options: {
-          replyBy: c.options?.replyBy ?? "",
-          alwaysNotify: c.options?.alwaysNotify ?? false,
-          assistant,
-        },
+        options: { ...(c.options ?? create(ChatOptionsSchema)), assistant },
       }),
     );
   if (a.level === AssistantLevel.OFF) {

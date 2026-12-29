@@ -604,14 +604,21 @@ func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
 	switch params.Status {
 	case "sent":
 		h.messageChanged(ctx, d.msg.ID)
-	case "waiting":
+	case "waiting", "failed":
 		personID := ""
 		if t.personID != "" {
 			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
+				if params.Status == "failed" {
+					return run, nil // The user sees the run. A second one is wrong.
+				}
 				return run, err
 			}
 		}
-		h.notify(ctx, *newNews(core.NewsAssistant, t.network, personID, t.teamID, t.name+" waits for you", body))
+		n := newNews(core.NewsAssistant, t.network, personID, t.teamID, t.name+" waits for you", body)
+		if params.Status == "failed" {
+			n.kind, n.title, n.body = core.NewsWorkflow, t.name+" failed", params.Error
+		}
+		h.notify(ctx, *n)
 	}
 	return run, nil
 }

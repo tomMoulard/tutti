@@ -11,7 +11,11 @@ export type Shell = {
   notifyState: () => string;
   askToNotify: () => void;
   notify: (title: string, body: string, target: string) => void;
-  /** The target of the notification that the user touched, one time. */
+  /** Not in an app from before the options. They are a JSON object. */
+  notifyWith?: (title: string, body: string, target: string, options: string) => void;
+  /** True while Do Not Disturb is on. */
+  isQuiet?: () => boolean;
+  /** The target of the notification that the user touched, one time. After a "#" is a button. */
   takeTarget: () => string;
   /** Writes a file in the downloads, in parts, because a call has a limit. */
   saveStart: (name: string, type: string) => number;

@@ -821,6 +821,11 @@ message Settings {
   PullAction pull_down = 82;
   // A swipe on a page does not go back.
   bool no_page_swipe = 83;
+  // The kinds that the activity does not show.
+  repeated ActivityKind activity_hidden = 84;
+  // The dot of the activity stays until you read each line. At the start, it
+  // goes away when you open the activity.
+  bool activity_dot_by_line = 85;
 }
 enum DateStyle {
   // Same as the device.
@@ -866,21 +871,67 @@ message Colors {
 message NotifyWay {
   bool banner = 1;
   bool sound = 2;
+  // Unset means the default of the event.
+  optional bool badge = 3;
+  // A phone uses this in place of the banner.
+  optional bool phone = 4;
+  // The phone also shows it on its watch.
+  optional bool watch = 5;
+}
+// Words that always tell you.
+message WordRule {
+  // One of them is sufficient.
+  repeated string words = 1;
+  // Empty means all.
+  repeated string networks = 2;
+  // Unset means always.
+  google.protobuf.Timestamp until = 3;
+}
+enum NotifySound {
+  // The sound of the device for a banner, and two short tones in the page.
+  NOTIFY_SOUND_UNSPECIFIED = 0;
+  NOTIFY_SOUND_TONES = 1;
+  NOTIFY_SOUND_SOFT = 2;
+  NOTIFY_SOUND_BELL = 3;
+  NOTIFY_SOUND_KNOCK = 4;
+}
+enum BannerButton {
+  BANNER_BUTTON_UNSPECIFIED = 0;
+  // Opens the chat, and the assistant writes a draft. It never sends it.
+  BANNER_BUTTON_DRAFT = 1;
+  BANNER_BUTTON_ARCHIVE = 2;
+  BANNER_BUTTON_READ = 3;
 }
 message NotificationSettings {
   // The events that differ from the default: "person", "team", "mention",
-  // "reaction", "failed", "assistant", "call", "reminder".
+  // "reaction", "failed", "assistant", "workflow", "call", "reminder".
   map<string, NotifyWay> ways = 1;
   google.protobuf.Timestamp paused_until = 2;
   QuietHours quiet = 3;
   // No notification from a network of a company on Saturday and Sunday.
   bool quiet_work_weekend = 4;
-  // A message with one of these words always tells you.
+  // Replaced by word_rules. The hub moves the old words there.
   repeated string words = 5;
   // Shows "New message" in place of the text.
   bool hide_text = 6;
   // No notification while a calendar says that you are busy.
   bool quiet_when_busy = 7;
+  repeated WordRule word_rules = 8;
+  // Tutti makes its sound also while the device is in Do Not Disturb.
+  bool ignore_device_quiet = 9;
+  // The times of a summary of the messages that did not tell you, in minutes
+  // after midnight.
+  repeated int32 summary_minutes = 10;
+  // The assistant writes the summary. It reads only the chats that it can read.
+  bool summary_by_assistant = 11;
+  NotifySound sound = 12;
+  // Each network has its own pitch.
+  bool sound_by_network = 13;
+  // A locked phone shows the text also when the phone hides it at the start.
+  bool show_when_locked = 14;
+  repeated BannerButton buttons = 15;
+  // The badge counts the messages, and not the chats.
+  bool badge_counts_messages = 16;
 }
 // Minutes after midnight. The end can be on the next day. Two equal values
 // mean that there are no quiet hours.
@@ -1180,12 +1231,16 @@ message ListActivityResponse {
   int32 unread = 2;
   // The number of threads with new replies.
   int32 unread_threads = 3;
+  // The new lines that the dot shows.
+  int32 dot = 4;
 }
 message MarkActivityReadRequest {
   // Empty means all.
   repeated string ids = 1;
   // Makes the lines new again. This needs ids.
   bool unread = 2;
+  // Clears only the dot. The lines stay new.
+  bool only_dot = 3;
 }
 message MarkActivityReadResponse {}
 
@@ -1741,6 +1796,13 @@ message Notification {
   string body = 2;
   bool banner = 3;
   bool sound = 4;
+  // For a phone, in place of the banner.
+  bool phone = 5;
+  bool watch = 6;
+  // Empty for a hidden chat.
+  string network = 7;
+  // More than one chat. A click opens the activity.
+  bool summary = 8;
 }
 
 enum ChangeKind {

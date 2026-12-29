@@ -236,13 +236,9 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
 
 test("the notifications and the table of the networks keep each choice", async ({ page, hub }) => {
   await openSettings(page, "Notifications");
-  await flip(page, "Weekend, for the networks of a company");
+  await flip(page, "Weekend, work networks");
   await flip(page, "While your calendar says busy");
-  await flip(page, "Hide the text");
-  await page.getByLabel("Add a word").fill("urgent");
-  await page.getByLabel("Add a word").press("Enter");
-  await button(page, "Remove the word urgent").click();
-  await expect(button(page, "Remove the word urgent")).toHaveCount(0);
+  await select(page, "Show the text", "Never");
   await button(page, "Pause for 1 hour").click();
   await page.getByRole("button", { name: /^Paused until/ }).click();
   await expect(button(page, "Pause for 1 hour")).toBeVisible();

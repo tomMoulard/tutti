@@ -52,11 +52,12 @@ import {
 } from "./icons";
 import { LookPage, Sample } from "./LookPage";
 import { Models } from "./Models";
+import { NotifyPage, PauseButton } from "./NotifyPage";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
 import { chatKey, PrefsContext } from "./prefs";
-import { NetworkTable, Notifications, PauseButton } from "./Rules";
+import { NetworkTable } from "./Rules";
 import { saveFile } from "./shell";
 import { useTheme } from "./theme";
 import { when } from "./time";
@@ -132,8 +133,8 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "notifications",
     title: "Notifications",
-    text: "Banner, sound, quiet hours",
-    words: "words mute pause night weekend alert",
+    text: "Sounds, quiet hours, keywords",
+    words: "banner words mute pause night weekend alert badge phone watch summary bundle dot button",
     icon: Bell,
   },
   {
@@ -359,7 +360,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     typingSignal: false,
     hideLinkPreviews: false,
   },
-  notifications: { notifications: undefined },
+  notifications: { notifications: undefined, activityHidden: [], activityDotByLine: false },
   rules: { networkRules: {} },
   gestures: {
     chatSwipeRight: ChatAction.UNSPECIFIED,
@@ -445,10 +446,20 @@ export function SettingsPage(props: {
       {/* The key puts each page at its top. */}
       <Page
         key={tab}
-        max={tab === "look" || tab === "rules" || tab === "chats" || tab === "gestures" ? 1120 : 720}
+        max={
+          tab === "look" ||
+          tab === "rules" ||
+          tab === "chats" ||
+          tab === "gestures" ||
+          tab === "notifications"
+            ? 1120
+            : 720
+        }
       >
         {tab === "chats" ? (
           <ChatsPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
+        ) : tab === "notifications" ? (
+          <NotifyPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
         ) : tab === "gestures" ? (
           <GesturesPage settings={s} set={set} error={error} />
         ) : (
@@ -461,7 +472,6 @@ export function SettingsPage(props: {
             )}
             {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
             {tab === "people" && <People />}
-            {tab === "notifications" && <Notifications settings={s} set={set} />}
             {tab === "rules" && (
               <NetworkTable
                 settings={s}

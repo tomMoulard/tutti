@@ -102,6 +102,34 @@ test("the phone app shows the notifications and saves the files", async ({ page,
   );
   await expect(messages(page)).toContainText("hello");
 
+  // A newer app also gets the options, and Do Not Disturb stops the sound.
+  await page.evaluate(() => {
+    const g = globalThis as unknown as { calls: Calls; TuttiShell: Record<string, unknown> };
+    g.TuttiShell.isQuiet = () => true;
+    g.TuttiShell.notifyWith = (...args: unknown[]) => g.calls.push({ name: "notifyWith", args });
+  });
+  const { settings } = await hub.call("GetSettings");
+  const notifications = {
+    ways: { person: { banner: false, sound: true, phone: true, watch: false } },
+    buttons: ["BANNER_BUTTON_DRAFT", "BANNER_BUTTON_READ"],
+    showWhenLocked: true,
+  };
+  await hub.call("UpdateSettings", { settings: { ...settings, notifications } });
+  await expect(async () => {
+    await hub.call("Receive", { network: "sms", fromAddress: "+33600000001", body: "again" });
+    const last = (await calls(page, "notifyWith")).at(-1);
+    expect(last?.[2]).toBe(target);
+    expect(JSON.parse(String(last?.[3]))).toEqual({
+      silent: false,
+      local: true,
+      public: true,
+      buttons: [
+        { id: "draft", label: "Draft a reply", opens: true },
+        { id: "read", label: "Mark as read", opens: false },
+      ],
+    });
+  }).toPass();
+
   await openSettings(page, "Advanced");
   await button(page, "Export everything").click();
   await expect.poll(async () => (await calls(page, "saveEnd")).length).toBe(1);

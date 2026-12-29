@@ -401,12 +401,13 @@ test("notifications and rules by network", async ({ page, hub }) => {
   await expect(team).toHaveAttribute("aria-checked", "false");
   await team.click();
   await expect(team).toHaveAttribute("aria-checked", "true");
-  await button(page, "Every night: Never").click();
+  await button(page, "Also every night: Never").click();
   await button(page, "22:00 to 07:00").click();
-  await expect(button(page, "Every night: 22:00 to 07:00")).toBeVisible();
-  await page.getByLabel("Add a word").fill("urgent");
-  await button(page, "Add the word").click();
-  await expect(button(page, "Remove the word urgent")).toBeVisible();
+  await expect(button(page, "Also every night: 22:00 to 07:00")).toBeVisible();
+  await button(page, "Add a word").click();
+  await page.getByLabel("Words", { exact: true }).fill("urgent");
+  await button(page, "Save").click();
+  await expect(button(page, "Edit urgent")).toBeVisible();
   await button(page, "Pause for 1 hour").click();
   await expect(page.getByRole("button", { name: /^Paused until/ })).toBeVisible();
 
@@ -421,7 +422,7 @@ test("notifications and rules by network", async ({ page, hub }) => {
   expect(settings.notifications).toMatchObject({
     ways: { team: { banner: true } },
     quiet: { startMinute: 1320, endMinute: 420 },
-    words: ["urgent"],
+    wordRules: [{ words: ["urgent"] }],
   });
   expect(settings.networkRules).toEqual({
     email: { undoSendSeconds: 30 },

@@ -236,6 +236,12 @@ func (h *Hub) Lock(context.Context, *tuttiv1.LockRequest) (*tuttiv1.LockResponse
 func readOptions(s db.Setting) (*tuttiv1.Settings, error) {
 	out := &tuttiv1.Settings{}
 	err := protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(s.Options, out)
+	if n := out.Notifications; n != nil {
+		for _, w := range n.Words { // From before the rules.
+			n.WordRules = append(n.WordRules, &tuttiv1.WordRule{Words: []string{w}})
+		}
+		n.Words = nil
+	}
 	return out, err
 }
 
@@ -255,8 +261,21 @@ func autoLock(s *tuttiv1.Settings) time.Duration {
 // in the contract, or an empty string.
 func unknownChoice(s *tuttiv1.Settings) (name string) {
 	s.ProtoReflect().Range(func(f protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		if f.Kind() == protoreflect.EnumKind && f.Enum().Values().ByNumber(v.Enum()) == nil {
-			name = string(f.Name())
+		if f.Kind() != protoreflect.EnumKind {
+			return true
+		}
+		values := []protoreflect.EnumNumber{}
+		if f.IsList() {
+			for i := range v.List().Len() {
+				values = append(values, v.List().Get(i).Enum())
+			}
+		} else {
+			values = append(values, v.Enum())
+		}
+		for _, n := range values {
+			if f.Enum().Values().ByNumber(n) == nil {
+				name = string(f.Name())
+			}
 		}
 		return name == ""
 	})

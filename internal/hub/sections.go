@@ -338,8 +338,8 @@ func checkSettings(s *tuttiv1.Settings) error {
 	if err := checkQuiet(n.GetQuiet()); err != nil {
 		return err
 	}
-	if len(n.GetWords()) > maxWords {
-		return invalid("there are too many words")
+	if err := checkNotifications(n); err != nil {
+		return err
 	}
 	for kind := range n.GetWays() {
 		known := false
