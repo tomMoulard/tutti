@@ -416,9 +416,11 @@ func TestNotifications(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
 	ctx := t.Context()
-	receive(t, e, alice("first"))
-	person := personOf(t, e, "Alice")
 	next := notifications(t, e)
+	receive(t, e, alice("first"))
+	for len(next()) == 0 { // It can arrive late, and is not a part of this test.
+	}
+	person := personOf(t, e, "Alice")
 	receive(t, e, alice("hello"))
 	n := next()
 	if len(n) != 1 || n[0].Notification.Title != "Alice" || n[0].Notification.Body != "hello" || !n[0].Notification.Banner || n[0].PersonId != person {
@@ -655,9 +657,11 @@ func TestQuietSection(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
 	ctx := t.Context()
-	receive(t, e, alice("first"))
-	Must(e.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: "Work", Networks: []string{"whatsapp"}, Quiet: true}}))(t)
 	next := notifications(t, e)
+	receive(t, e, alice("first"))
+	for len(next()) == 0 { // It can arrive late, and is not a part of this test.
+	}
+	Must(e.SaveSection(ctx, &v1.SaveSectionRequest{Section: &v1.Section{Name: "Work", Networks: []string{"whatsapp"}, Quiet: true}}))(t)
 	// The section is silent at night, so find a time zone for each case.
 	at := func(hour int) {
 		t.Helper()

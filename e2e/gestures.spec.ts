@@ -34,9 +34,10 @@ test("the page of the gestures has an example that takes a swipe", async ({ page
   await openSettings(page, "Gestures");
   await page.screenshot({ path: info.outputPath("gestures.png") });
   const example = page.getByRole("img", { name: "An example chat" });
+  // One time only, because the example slides back after each swipe.
+  const box = await example.boundingBox();
+  if (!box) throw new Error("no example");
   const drag = async (by: number, shot?: string) => {
-    const box = await example.boundingBox();
-    if (!box) throw new Error("no example");
     const from = { x: box.x + 200, y: box.y + 20 };
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
@@ -250,6 +251,12 @@ test.describe("with a finger", () => {
         cdp,
         steps.map((x) => [{ x, y }]),
       );
+    // A slow browser can drop a tap that comes just after a swipe.
+    const openVic = () =>
+      expect(async () => {
+        await chat(page, "Vic").tap({ timeout: 1000 });
+        await expect(page.getByRole("link", { name: "Vic" })).toBeVisible({ timeout: 2000 });
+      }).toPass();
     const right = [60, 75, 100, 140, 190, 230];
     // On a page of the settings, one page at a time.
     await button(page, "Settings").click();
@@ -268,7 +275,7 @@ test.describe("with a finger", () => {
 
     // In a chat, a message has its own swipe, and the rest of the page goes back.
     await button(page, "Chats").click();
-    await chat(page, "Vic").tap();
+    await openVic();
     const text = messages(page).getByText("Hi", { exact: true });
     const at = async () => ((await text.boundingBox())?.y ?? 0) + 8;
     await swipe(await at(), [60, 75, 100, 140, 180, 220]);
@@ -277,7 +284,7 @@ test.describe("with a finger", () => {
     await expect(list(page)).toBeVisible();
 
     await change(hub, { messageSwipe: "MESSAGE_ACTION_BACK", noPageSwipe: true });
-    await chat(page, "Vic").tap();
+    await openVic();
     await expect(text).toBeVisible();
     await swipe(500, right);
     await expect(text).toBeVisible();
@@ -286,10 +293,9 @@ test.describe("with a finger", () => {
 
     // The left hand moves to the other side. The page of a person opens above its chat.
     await change(hub, { noPageSwipe: false, swapSides: true });
-    await page.waitForTimeout(200); // A click just after a swipe does nothing.
-    await chat(page, "Vic").tap();
+    await openVic();
     await page.getByRole("link", { name: "Vic" }).click();
-    await expect(text).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Person and topics" })).toBeVisible();
     await swipe(110, [320, 300, 260, 200, 150]);
     await expect(text).toBeVisible();
     expect(await hub.sent()).toEqual([]);
