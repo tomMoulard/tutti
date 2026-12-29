@@ -285,10 +285,11 @@ final class Shell {
 
   /**
    * Signs a text with a key that never leaves the phone. The phone asks for the face, the finger, or
-   * the PIN each time. With create, a new key replaces the old one.
+   * the PIN each time. The names have commas between them, and the first key that exists signs. With
+   * create, the name is the one of a new key, and the old keys stay.
    */
   @JavascriptInterface
-  public void sign(String name, String text, boolean create) {
+  public void sign(String names, String text, boolean create) {
     if (Build.VERSION.SDK_INT < 30) {
       answer(null, null, "This needs Android 11 or later.");
       return;
@@ -296,7 +297,9 @@ final class Shell {
     try {
       KeyStore store = KeyStore.getInstance("AndroidKeyStore");
       store.load(null);
+      String name = names;
       if (create) newKey(name);
+      else for (String n : names.split(",")) if (store.containsAlias(name = n)) break;
       if (!(store.getKey(name, null) instanceof PrivateKey key)) {
         answer(null, null, "This phone has no key for Tutti. Add it in the settings.");
         return;

@@ -26,8 +26,8 @@ export type Shell = {
   cover?: (blockScreenshots: boolean, hideInSwitcher: boolean) => void;
   /** Asks for the face, the finger, or the PIN of the phone. The answer arrives in tuttiConfirmed. */
   confirm?: () => void;
-  /** Signs a text after a face, a finger, or the PIN. The answer arrives in tuttiSigned. */
-  sign?: (key: string, text: string, create: boolean) => void;
+  /** Signs a text after a face, a finger, or the PIN, with the first of the keys that the phone has. The answer arrives in tuttiSigned. */
+  sign?: (keys: string, text: string, create: boolean) => void;
 };
 
 type Signed = { publicKey?: string; signature?: string; error?: string };
@@ -83,11 +83,11 @@ export function confirmOnPhone(app: Shell): Promise<void> {
 
 /** Answers a question of the hub with the key of the phone. */
 export function signOnPhone(app: Shell, optionsJson: string, create: boolean): Promise<string> {
-  const { key, text } = JSON.parse(optionsJson);
+  const { keys, text } = JSON.parse(optionsJson);
   return new Promise((done, fail) => {
     hooks.tuttiSigned = ({ error, ...answer }) =>
       error ? fail(new Error(error)) : done(JSON.stringify(answer));
-    app.sign?.(key, text, create);
+    app.sign?.(keys.join(), text, create);
   });
 }
 

@@ -106,7 +106,7 @@ func (h *Hub) keyOwner(ctx context.Context) (keyOwner, []db.Passkey, error) {
 	o := keyOwner{id: h.ownerID, name: h.name()}
 	var rows []db.Passkey
 	for _, r := range all {
-		if phoneOf(r) != nil {
+		if phoneOf(r).Phone != nil {
 			continue
 		}
 		rows = append(rows, r)
@@ -132,7 +132,7 @@ func (h *Hub) ListPasskeys(ctx context.Context, _ *tuttiv1.ListPasskeysRequest) 
 	rows, err := h.q.ListPasskeys(ctx, h.ownerID)
 	res := &tuttiv1.ListPasskeysResponse{}
 	for _, r := range rows {
-		res.Passkeys = append(res.Passkeys, &tuttiv1.Passkey{Id: r.ID, Name: r.Name, CreatedAt: timestamppb.New(r.CreatedAt), Phone: phoneOf(r) != nil})
+		res.Passkeys = append(res.Passkeys, &tuttiv1.Passkey{Id: r.ID, Name: r.Name, CreatedAt: timestamppb.New(r.CreatedAt), Phone: phoneOf(r).Phone != nil})
 	}
 	return res, err
 }
@@ -143,7 +143,7 @@ func (h *Hub) StartPasskey(ctx context.Context, r *tuttiv1.StartPasskeyRequest) 
 		return nil, err
 	}
 	if r.Phone {
-		id, options, err := h.askPhone("key")
+		id, options, err := h.askPhone("key", []string{"tutti-" + newID()})
 		return &tuttiv1.StartPasskeyResponse{SessionId: id, OptionsJson: options}, err
 	}
 	rp, err := relyingParty(ctx)
@@ -181,7 +181,7 @@ func (h *Hub) FinishPasskey(ctx context.Context, r *tuttiv1.FinishPasskeyRequest
 	}
 	var text []byte
 	if session.phone {
-		text, err = newPhoneKey(session.data.Challenge, r.AnswerJson)
+		text, err = newPhoneKey(string(session.data.UserID), session.data.Challenge, r.AnswerJson)
 	} else {
 		text, err = h.newPasskey(ctx, session.data, r.AnswerJson)
 	}
@@ -227,7 +227,15 @@ func (h *Hub) DeletePasskey(ctx context.Context, r *tuttiv1.DeletePasskeyRequest
 // StartPasskeyUnlock implements the API.
 func (h *Hub) StartPasskeyUnlock(ctx context.Context, r *tuttiv1.StartPasskeyUnlockRequest) (*tuttiv1.StartPasskeyUnlockResponse, error) {
 	if r.Phone {
-		id, options, err := h.askPhone("unlock")
+		rows, err := h.q.ListPasskeys(ctx, h.ownerID)
+		if err != nil {
+			return nil, err
+		}
+		keys := phoneKeys(rows)
+		if len(keys) == 0 {
+			return nil, precondition("add this phone in the settings first")
+		}
+		id, options, err := h.askPhone("unlock", keys)
 		return &tuttiv1.StartPasskeyUnlockResponse{SessionId: id, OptionsJson: options}, err
 	}
 	owner, _, err := h.keyOwner(ctx)

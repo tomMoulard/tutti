@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
+	"slices"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 
@@ -18,11 +19,13 @@ import (
 
 type phoneKey struct {
 	Phone []byte `json:"phone_key,omitempty"` // The public key, as PKIX.
+	Name  string `json:"name,omitempty"`      // Its name on the phone.
 }
 
 type phoneQuestion struct {
-	// Key is the name of the key on the phone, one for each user.
-	Key string `json:"key"`
+	// Keys are the names of the keys that the phone can use. A new key always
+	// has a new name, so an old key works until the hub accepts the new one.
+	Keys []string `json:"keys"`
 	// Text is what the phone signs.
 	Text string `json:"text"`
 }
@@ -34,10 +37,10 @@ type phoneAnswer struct {
 
 // askPhone returns a question that has one answer only. The purpose is in the
 // text, so the answer to one question never answers a different one.
-func (h *Hub) askPhone(purpose string) (session, options string, err error) {
-	q := phoneQuestion{Key: "tutti-" + h.ownerID, Text: "Tutti " + purpose + " " + rand.Text()}
+func (h *Hub) askPhone(purpose string, keys []string) (session, options string, err error) {
+	q := phoneQuestion{Keys: keys, Text: "Tutti " + purpose + " " + rand.Text()}
 	text, err := json.Marshal(q)
-	return h.passkeys.add(&webauthn.SessionData{Challenge: q.Text}, true), string(text), err
+	return h.passkeys.add(&webauthn.SessionData{Challenge: q.Text, UserID: []byte(keys[0])}, true), string(text), err
 }
 
 func signed(public []byte, text string, signature []byte) bool {
@@ -51,12 +54,12 @@ func signed(public []byte, text string, signature []byte) bool {
 }
 
 // newPhoneKey returns what the hub stores of a new key.
-func newPhoneKey(text, answer string) ([]byte, error) {
+func newPhoneKey(name, text, answer string) ([]byte, error) {
 	var a phoneAnswer
 	if err := json.Unmarshal([]byte(answer), &a); err != nil || !signed(a.PublicKey, text, a.Signature) {
 		return nil, invalid("the answer of the phone is not valid")
 	}
-	return json.Marshal(phoneKey{a.PublicKey})
+	return json.Marshal(phoneKey{a.PublicKey, name})
 }
 
 // phoneOpens tells if one of the keys signed the text.
@@ -66,18 +69,29 @@ func phoneOpens(rows []db.Passkey, text, answer string) bool {
 		return false
 	}
 	for _, r := range rows {
-		if k := phoneOf(r); k != nil && signed(k, text, a.Signature) {
+		if k := phoneOf(r); k.Phone != nil && signed(k.Phone, text, a.Signature) {
 			return true
 		}
 	}
 	return false
 }
 
-// phoneOf returns the key of a phone, or nil for a passkey of a browser.
-func phoneOf(r db.Passkey) []byte {
+// phoneOf returns the key of a phone. It is empty for a passkey of a browser.
+func phoneOf(r db.Passkey) phoneKey {
 	var k phoneKey
 	if json.Unmarshal(r.Credential, &k) != nil {
-		return nil
+		return phoneKey{}
 	}
-	return k.Phone
+	return k
+}
+
+// phoneKeys returns the names of the keys of all the phones, the last one first.
+func phoneKeys(rows []db.Passkey) []string {
+	var names []string
+	for _, r := range slices.Backward(rows) {
+		if k := phoneOf(r); k.Phone != nil {
+			names = append(names, k.Name)
+		}
+	}
+	return names
 }

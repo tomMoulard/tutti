@@ -214,11 +214,13 @@ async function usePhoneKey(page: Page) {
       return new Uint8Array([48, all.length, ...all]);
     };
     const kind = { name: "ECDSA", namedCurve: "P-256" };
-    let pair: CryptoKeyPair | undefined;
-    app.sign = async (_key: string, words: string, create: boolean) => {
+    const pairs = new Map<string, CryptoKeyPair>();
+    app.sign = async (keys: string, words: string, create: boolean) => {
       const page = globalThis as unknown as { tuttiSigned: (a: object) => void; refuse?: boolean };
+      // The new key exists before the question, as on the phone.
+      if (create) pairs.set(keys, await crypto.subtle.generateKey(kind, true, ["sign", "verify"]));
       if (page.refuse) return page.tuttiSigned({ error: "The phone did not confirm that it is you." });
-      if (create) pair = await crypto.subtle.generateKey(kind, true, ["sign", "verify"]);
+      const pair = keys.split(",").flatMap((k) => pairs.get(k) ?? [])[0];
       if (!pair) return page.tuttiSigned({ error: "This phone has no key for Tutti." });
       const how = { name: "ECDSA", hash: "SHA-256" };
       const raw = await crypto.subtle.sign(how, pair.privateKey, new TextEncoder().encode(words));
@@ -250,6 +252,12 @@ test("a finger on the phone opens the hidden chats", async ({ page, hub }) => {
   await refuse(false);
   await button(page, "Add this phone").click();
   await expect(button(page, "Remove my phone")).toBeVisible();
+  // A second try that stops leaves the first key.
+  await page.getByLabel("Name of this device").fill("again");
+  await refuse(true);
+  await button(page, "Add this phone").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await refuse(false);
 
   await button(page, "Chats").click();
   await button(page, "Lock now").click();

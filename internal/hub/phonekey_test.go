@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -19,8 +20,11 @@ import (
 // phoneSigns does what the Android app does with a question of the hub.
 func phoneSigns(t *testing.T, k *ecdsa.PrivateKey, options string) string {
 	t.Helper()
-	var q struct{ Key, Text string }
-	if err := json.Unmarshal([]byte(options), &q); err != nil || q.Key == "" {
+	var q struct {
+		Keys []string
+		Text string
+	}
+	if err := json.Unmarshal([]byte(options), &q); err != nil || len(q.Keys) == 0 {
 		t.Fatalf("question %q: %v", options, err)
 	}
 	sum := sha256.Sum256([]byte(q.Text))
@@ -61,18 +65,24 @@ func TestPhoneKeyOpensTheHiddenChats(t *testing.T) {
 	for _, bad := range []string{"", "{}", `{"publicKey":"YQ==","signature":"YQ=="}`} {
 		wantCode(t, add(open, func(string) string { return bad }), connect.CodeInvalidArgument)
 	}
-	_, err = unlock(good) // The hub does not know the key.
-	wantCode(t, err, connect.CodePermissionDenied)
+	_, err = e.StartPasskeyUnlock(ctx, &v1.StartPasskeyUnlockRequest{Phone: true})
+	wantCode(t, err, connect.CodeFailedPrecondition) // The hub does not know the key.
 	if err := add(open, good); err != nil {
 		t.Fatal(err)
 	}
 	if l := Must(e.ListPasskeys(ctx, &v1.ListPasskeysRequest{}))(t).Passkeys; len(l) != 1 || !l[0].Phone {
 		t.Fatalf("keys %v", l)
 	}
+	// A second question to add the phone has a new name. It leaves the first key.
+	name := func(q string) string { return strings.Split(q, `"`)[3] }
+	first := name(Must(e.StartPasskeyUnlock(ctx, &v1.StartPasskeyUnlockRequest{Phone: true}))(t).OptionsJson)
+	if again := name(Must(e.StartPasskey(open, &v1.StartPasskeyRequest{Phone: true}))(t).OptionsJson); again == first {
+		t.Errorf("the new key takes the name %q of the old one", first)
+	}
 	for _, bad := range []func(string) string{
 		func(string) string { return "" },
 		func(q string) string { return phoneSigns(t, other, q) },
-		func(string) string { return good(`{"key":"k","text":"a different text"}`) },
+		func(string) string { return good(`{"keys":["k"],"text":"a different text"}`) },
 	} {
 		_, err := unlock(bad)
 		wantCode(t, err, connect.CodePermissionDenied)
