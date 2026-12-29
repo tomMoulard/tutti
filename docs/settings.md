@@ -17,7 +17,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Last seen, online status | With each connector, from milestone 2 |
 | Disappearing messages, blocked people | With each connector, from milestone 2 |
 | Profile photo, name, and status text | With each connector, from milestone 2 |
-| Linked devices and login | When the hub leaves this computer |
+| Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
 | Automatic media download | Not planned yet. Tutti downloads a file when you open it. |
 | Voice messages as text | Done, on the computer of Tutti, with whisper.cpp and ffmpeg |
 | Storage use, deletion of old messages, deletion of all the data | Done |
@@ -110,5 +110,6 @@ Tutti also has these options for people who use it all day:
 | Search finds the hidden chats while they are open | On |
 | The assistant reads the hidden chats while they are open | Off |
 | Keep messages for 1 month to 3 years. Pinned messages stay. | Always |
+| New people can join: each person who opens the address can create an account. Only the first user has this option, and `SetSignUp` changes it | On |
 
 `mod` is Command on a Mac and Ctrl on other computers. The `tutti` command changes the same options with `GetSettings` and `UpdateSettings`.

@@ -14,7 +14,7 @@ test("the page uses an API with its own address", async ({ page, hub }) => {
   await page.getByLabel("Name", { exact: true }).fill("Tom");
   await page.getByLabel("Password", { exact: true }).fill("a long password");
   await page.getByLabel("Password again").fill("a long password");
-  await button(page, "Create the account").click();
+  await button(page, "Create account").click();
   await page
     .getByRole("button", { name: /^Climbing gear, / })
     .first()

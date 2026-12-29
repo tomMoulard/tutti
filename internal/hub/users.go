@@ -43,7 +43,7 @@ const (
 
 var (
 	errLogIn       = connect.NewError(connect.CodeUnauthenticated, errors.New("log in first"))
-	errWrongLogin  = connect.NewError(connect.CodePermissionDenied, errors.New("the name or the password is wrong"))
+	errWrongLogin  = connect.NewError(connect.CodePermissionDenied, errors.New("the name or the password is not right"))
 	errNameInUse   = connect.NewError(connect.CodeAlreadyExists, errors.New("a different user has this name"))
 	errOnlyFirst   = connect.NewError(connect.CodePermissionDenied, errors.New("only the first user can manage the accounts"))
 	errClosed      = connect.NewError(connect.CodePermissionDenied, errors.New("new people cannot join this server: ask the person who manages it for an account"))

@@ -12,6 +12,8 @@ Tutti ran only at home, with one address, and without HTTPS. The user has a serv
 - Only the origin of the app can read the answers of the API (CORS). The check against other sites stays, also for the other sites of the same domain.
 - On the internet, the session cookie is `__Host-tutti`. It is for the API only, and the browser sends it only with HTTPS. The three names belong to one site, so `SameSite=Strict` works.
 - Behind the proxy, all connections have the address of the proxy. The hub reads the last address in `X-Forwarded-For`, which the proxy writes. Otherwise, one person who tries passwords locks all the others.
+- Each person can be a user, so an address that a user enters must be public there: a model, a calendar, a web page of a workflow, and a mail server. The hub tests the address of each connection, and not the name, because a name can change its address. At home, all addresses work, because a model or a mail server can be on the same computer.
+- A visitor sends 64 KB in 20 seconds at most, and a user sends 32 MB in 10 minutes at most.
 - A passkey belongs to the name in the address, so each user adds a new one for the server.
 - The Android app opens an `https://` address without its tunnel, because the page then has all its functions.
 
@@ -25,7 +27,8 @@ In a new Tutti, the first visitor becomes the administrator. Thus Traefik asks f
 
 - The server has its own database and starts empty. The Tutti at home and the Tutti on the server do not know each other.
 - The Messages app of a Mac does not work on the server. The contacts come from the phone app, the Mac app, or a file.
-- After the gate opens, each person on the internet can create an account, as at home. This is not decided for the internet yet.
+- After the gate opens, each person on the internet can create an account, as at home. The first user can close this with "New people can join" on the page "Your account".
+- A mail server or a model in the private network of the server does not work.
 - The proxy stops an upload after 60 seconds, which is its default. A file of 25 MB thus needs 3.5 Mbit/s. The option `respondingTimeouts.readTimeout` of the entry point changes this.
 - The proxy blocks an address for three hours after 20 answers with an error in 10 minutes, on all the sites of the server. Many refused actions in Tutti can cause this.
 - The server of the user has an old processor. It needs 47 seconds to write a voice message of 10 seconds as text.

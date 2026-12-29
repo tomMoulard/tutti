@@ -145,7 +145,7 @@ test("a log out, and the option of the device, remove the copy", async ({ page, 
   await page.getByLabel(field, { exact: true }).fill("Not ready");
   await openSettings(page, "Your account");
   await button(page, "Log out").click();
-  await expect(page.getByText("Log in to Tutti")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
   expect(await saved(page)).toEqual([]);
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("Not ready");
 
@@ -157,7 +157,7 @@ test("a log out, and the option of the device, remove the copy", async ({ page, 
   await expect.poll(() => saved(page)).toContain("ListChats/{}");
   await context.clearCookies();
   await page.reload();
-  await expect(page.getByText("Log in to Tutti")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
   expect(await saved(page)).toEqual([]);
 });
 

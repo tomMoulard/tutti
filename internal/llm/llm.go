@@ -88,7 +88,7 @@ func Complete(ctx context.Context, s Settings, system, user string) (string, err
 }
 
 func (s Settings) do(req *http.Request) ([]byte, error) {
-	res, err := s.client().Do(req)
+	res, err := s.client().Do(req) //nolint:gosec // The user selects the address, and Transport limits it.
 	if err != nil {
 		return nil, fmt.Errorf("the LLM endpoint does not answer: %w", err)
 	}

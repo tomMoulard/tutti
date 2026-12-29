@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { record } from "./coverage.ts";
-import { button, expect, openSettings, test, user } from "./hub.ts";
+import { button, dialog, expect, openSettings, test, user } from "./hub.ts";
 
 test.use({ signedIn: false });
 
@@ -11,21 +11,19 @@ async function setUp(page: Page) {
   await field(page, "Name").fill(user.name);
   await field(page, "Password").fill(user.password);
   await field(page, "Password again").fill(user.password);
-  await button(page, "Create the account").click();
+  await button(page, "Create account").click();
   await expect(chat(page, "Bob Chen")).toBeVisible();
 }
 
 test("the first user gets the chats, and logs in again after a log out", async ({ page }, info) => {
   await expect(page.getByText("Create your account")).toBeVisible();
-  await page.getByRole("tab", { name: "Log in" }).click();
-  await expect(page.getByText("This Tutti has no account yet.")).toBeVisible();
-  await page.getByRole("tab", { name: "Sign up" }).click();
+  await expect(button(page, "Log in")).toHaveCount(0); // Nobody can log in yet.
   await field(page, "Name").fill(user.name);
   await field(page, "Password").fill(user.password);
   await field(page, "Password again").fill("something else");
   await page.screenshot({ path: info.outputPath("set-up.png") });
-  await button(page, "Create the account").click();
-  await expect(page.getByText("The two passwords are different.")).toBeVisible();
+  await expect(page.getByText("The two passwords are not the same.")).toBeVisible();
+  await expect(button(page, "Create account")).toBeDisabled();
   await setUp(page);
   await page.reload();
   await expect(chat(page, "Bob Chen")).toBeVisible();
@@ -33,12 +31,13 @@ test("the first user gets the chats, and logs in again after a log out", async (
   await openSettings(page, "Your account");
   await page.screenshot({ path: info.outputPath("account.png") });
   await button(page, "Log out").click();
-  await expect(page.getByText("Log in to Tutti")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
+  await expect(page.getByText(`On ${new URL(page.url()).host}`)).toBeVisible();
   await page.screenshot({ path: info.outputPath("log-in.png") });
   await field(page, "Name").fill("tom");
   await field(page, "Password").fill("a wrong password");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("the name or the password is wrong")).toBeVisible();
+  await expect(page.getByText("the name or the password is not right")).toBeVisible();
   await field(page, "Password").fill(user.password);
   await page.keyboard.press("Enter");
   await expect(chat(page, "Bob Chen")).toBeVisible();
@@ -47,7 +46,7 @@ test("the first user gets the chats, and logs in again after a log out", async (
 test("two users have separate chats", async ({ page, hub, browser }) => {
   await setUp(page);
   await openSettings(page, "Your account");
-  await button(page, "Add a user").click();
+  await button(page, "Add a person").click();
   await field(page, "Name").fill("Tom");
   await field(page, "Password").fill("password of Ana");
   await button(page, "Add").click();
@@ -77,14 +76,21 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
   await expect(ana.getByRole("log", { name: "Messages" })).not.toContainText("Only from Tom");
 
   await openSettings(ana, "Your account");
-  await expect(button(ana, "Add a user")).toHaveCount(0);
-  await field(ana, "Current password").fill("wrong password");
+  await expect(button(ana, "Add a person")).toHaveCount(0);
+  await expect(ana.getByText("Logged in on 1 device")).toBeVisible();
+  await button(ana, "Change the password").click();
+  await button(ana, "Cancel").click();
+  await button(ana, "Change the password").click();
+  await field(ana, "Password now").fill("wrong password");
   await field(ana, "New password").fill("another password");
-  await button(ana, "Change password").click();
+  await field(ana, "New password again").fill("another");
+  await expect(ana.getByText("The two are not the same.")).toBeVisible();
+  await field(ana, "New password again").fill("another password");
+  await button(ana, "Save").click();
   await expect(ana.getByText("the current password is wrong")).toBeVisible();
-  await field(ana, "Current password").fill("password of Ana");
-  await button(ana, "Change password").click();
-  await expect(ana.getByText("Your password is new.")).toBeVisible();
+  await field(ana, "Password now").fill("password of Ana");
+  await button(ana, "Save").click();
+  await expect(ana.getByText("Changed today")).toBeVisible();
 
   // A reset logs out Ana at once, without a touch.
   await openSettings(page, "Your account");
@@ -92,7 +98,7 @@ test("two users have separate chats", async ({ page, hub, browser }) => {
   await field(page, "Password").fill("reset password");
   await save();
   await button(page, "Save").click();
-  await expect(ana.getByText("Log in to Tutti")).toBeVisible();
+  await expect(ana.getByRole("heading", { name: "Log in" })).toBeVisible();
   await context.close();
 });
 
@@ -104,20 +110,20 @@ test("a visitor creates an account, and finds the same data on a second device",
   await setUp(page);
   await openSettings(page, "Your account");
   await button(page, "Log out").click();
-  await page.getByRole("tab", { name: "Sign up" }).click();
+  await button(page, "Create an account").click();
   await page.screenshot({ path: info.outputPath("sign-up.png") });
   await field(page, "Name").fill("Eve");
   await field(page, "Password").fill("password of Eve");
   await field(page, "Password again").fill("password of Eve");
-  await button(page, "Create the account").click();
+  await button(page, "Create account").click();
   await chat(page, "Bob Chen").click();
 
   const context = await browser.newContext();
   const phone = await context.newPage();
   const save = record(phone);
   await phone.goto(hub.url);
-  await phone.getByRole("tab", { name: "Sign up" }).click();
-  await phone.getByRole("tab", { name: "Log in" }).click();
+  await button(phone, "Create an account").click();
+  await button(phone, "Log in").click();
   await field(phone, "Name").fill("Eve");
   await field(phone, "Password").fill("password of Eve");
   await button(phone, "Log in").click();
@@ -133,6 +139,79 @@ test("a visitor creates an account, and finds the same data on a second device",
   await option(page).click();
   await expect(option(phone)).toHaveAttribute("aria-checked", "true");
   await save();
+  await context.close();
+});
+
+test("a user logs out a lost device", async ({ page, hub, browser }, info) => {
+  await setUp(page);
+  const context = await browser.newContext({
+    userAgent: "Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36",
+  });
+  const phone = await context.newPage();
+  const save = record(phone);
+  await phone.goto(hub.url);
+  await field(phone, "Name").fill(user.name);
+  await field(phone, "Password").fill(user.password);
+  await button(phone, "Log in").click();
+  await expect(chat(phone, "Bob Chen")).toBeVisible();
+
+  await openSettings(page, "Your account");
+  await expect(page.getByText("Logged in on 2 devices")).toBeVisible();
+  await expect(page.getByText("This device", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Logged in today, last seen today")).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath("devices.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: info.outputPath("devices-phone.png") });
+  await save();
+  await button(page, "Log out Chrome on Android").click();
+  await expect(page.getByText("Logged in on 1 device", { exact: true })).toBeVisible();
+  // The phone shows the login at once, without a touch.
+  await expect(phone.getByRole("heading", { name: "Log in" })).toBeVisible();
+  await context.close();
+});
+
+test("the first user closes the sign-up, and removes a person", async ({ page, hub, browser }, info) => {
+  await setUp(page);
+  await openSettings(page, "Your account");
+  for (const name of ["Claire", "Guest"]) {
+    await button(page, "Add a person").click();
+    await field(page, "Name").fill(name);
+    await field(page, "Password").fill("a password for them");
+    await button(page, "Add").click();
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+  }
+  const context = await browser.newContext();
+  const claire = await context.newPage();
+  const save = record(claire);
+  await claire.goto(hub.url);
+  await expect(button(claire, "Create an account")).toBeVisible();
+  const join = page.getByRole("switch", { name: "New people can join" });
+  await expect(join).toHaveAttribute("aria-checked", "true");
+  await join.click();
+  await expect(join).toHaveAttribute("aria-checked", "false");
+  await claire.reload();
+  await expect(claire.getByText("Ask the person who manages it for an account.")).toBeVisible();
+  await expect(button(claire, "Create an account")).toHaveCount(0);
+  await field(claire, "Name").fill("Claire");
+  await field(claire, "Password").fill("a password for them");
+  await button(claire, "Log in").click();
+  await expect(chat(claire, "Bob Chen")).toBeVisible();
+  await save();
+
+  await button(page, "Chats").click();
+  await openSettings(page, "Your account");
+  await expect(page.getByText("Last seen today", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Never logged in")).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath("people.png") });
+  await button(page, "Remove Claire").click();
+  await expect(dialog(page)).toContainText("The networks keep their copy.");
+  await button(page, "Cancel").click();
+  await button(page, "Remove Claire").click();
+  await page.screenshot({ path: info.outputPath("remove.png") });
+  await button(page, "Remove").click();
+  await expect(button(page, "Remove Claire")).toHaveCount(0);
+  await expect(claire.getByRole("heading", { name: "Log in" })).toBeVisible();
+  await expect(button(page, "Remove Guest")).toBeVisible();
   await context.close();
 });
 

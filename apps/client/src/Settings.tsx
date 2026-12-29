@@ -98,8 +98,8 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "account",
     title: "Your account",
-    text: "Password, log out, other users",
-    words: "login logout sign out session user add family name",
+    text: "Password, devices, people, log out",
+    words: "login logout sign out up session user add remove family name join server lost phone",
     icon: Person,
   },
   {
@@ -462,6 +462,7 @@ export function SettingsPage(props: {
       <Page
         key={tab}
         max={
+          tab === "account" ||
           tab === "look" ||
           tab === "rules" ||
           tab === "chats" ||
@@ -494,10 +495,11 @@ export function SettingsPage(props: {
             error={error}
             onAssistant={() => props.onTab("assistant")}
           />
+        ) : tab === "account" ? (
+          <Account />
         ) : (
           <Column>
             <ErrorText text={error} />
-            {tab === "account" && <Account />}
             {tab === "networks" && <Accounts />}
             {tab === "look" && (
               <LookPage settings={s} set={set} freeTranslation={props.current.localTranslation} />

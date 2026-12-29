@@ -53,6 +53,14 @@ export function day(ts: Timestamp | undefined): string {
   return dateText(d, { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** Inside a sentence: "today", "yesterday", or "on 3 November". */
+export function onDay(ts: Timestamp | undefined): string {
+  const name = day(ts);
+  if (!ts || name === "Today" || name === "Yesterday") return name.toLowerCase();
+  const d = timestampDate(ts);
+  return `on ${dateText(d, { ...dateOf(d), month: "long" })}`;
+}
+
 /** For a list without the days: "09:41", "Yesterday, 16:20", or "Sunday, 17:05". */
 export function dayTime(ts: Timestamp | undefined): string {
   if (!ts) return "";

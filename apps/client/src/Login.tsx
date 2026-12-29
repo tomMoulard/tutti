@@ -12,7 +12,7 @@ import type { GetSessionResponse } from "./gen/tutti/v1/users_pb";
 import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
 import { shell } from "./shell";
 import { installWebStyles, makeTheme, ThemeContext } from "./theme";
-import { Button, ErrorText, Field, Segments, T } from "./ui";
+import { Button, ErrorText, Field, T } from "./ui";
 import { startUpdates } from "./update";
 
 const UserContext = createContext<LastUser | undefined>(undefined);
@@ -69,7 +69,7 @@ export function Gate(props: { children: ReactNode }) {
     <Plain>
       {session ? (
         <LoginPage
-          first={session.needsSetUp}
+          session={session}
           onDone={(u) => {
             const next = enter(u);
             touched(); // The password also opens a locked screen.
@@ -113,24 +113,32 @@ export function Welcome(props: { title: string; text: string }) {
   );
 }
 
-function LoginPage(props: { first: boolean; onDone: (user: LastUser) => void }) {
-  const { first } = props;
+/** The rule for a new password. */
+export const passwordRule = "8 characters or more.";
+export const isLong = (password: string) => password.length >= 8;
+
+function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
+  const { needsSetUp: first, signUpClosed } = props.session;
   // Without an account, nobody can log in yet.
   const [isNew, setNew] = useState(first);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
-  const [problem, setProblem] = useState("");
   const { run, error, busy } = useAction();
+  const different = isNew && again !== "" && password !== again;
+  const ready = !busy && name.trim() && password && (!isNew || (isLong(password) && password === again));
   const enter = () => {
-    if (busy || !name.trim() || !password) return;
-    if (isNew && password !== again) return setProblem("The two passwords are different.");
-    setProblem("");
+    if (!ready) return;
     void run(async () => {
       const act = !isNew ? users.logIn : first ? users.setUp : users.signUp;
       const { user } = await act({ name, password });
       if (user) props.onDone(user);
     });
+  };
+  const change = () => {
+    setNew(!isNew);
+    setAgain("");
+    void run(async () => undefined); // The last problem was on the other page.
   };
   return (
     <ScrollView
@@ -139,32 +147,21 @@ function LoginPage(props: { first: boolean; onDone: (user: LastUser) => void }) 
       contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}
     >
       <View style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 18 }}>
-        <View style={{ gap: 8 }}>
-          <T bold size={30} heading>
-            {isNew ? "Create your account" : "Log in to Tutti"}
+        <View style={{ gap: 8, alignItems: "center" }}>
+          <T bold size={28}>
+            Tutti
           </T>
-          <T muted>
+          <T bold size={22} heading>
+            {isNew ? "Create your account" : "Log in"}
+          </T>
+          <T muted style={{ textAlign: "center" }}>
             {isNew && first
-              ? "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other users."
+              ? "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other people."
               : isNew
-                ? "Connect your own networks. Use the same account on your other devices to find the same chats there."
-                : "Your chats and settings are the same on all your devices."}
+                ? "One Tutti server can have several people. Each one sees only their own chats."
+                : `On ${location.host}`}
           </T>
         </View>
-        <Segments
-          tabs
-          value={isNew}
-          onChange={(v) => {
-            setNew(v);
-            setProblem("");
-            setAgain("");
-          }}
-          options={[
-            { label: "Log in", value: false },
-            { label: "Sign up", value: true },
-          ]}
-        />
-        {first && !isNew && <T size={14}>This Tutti has no account yet. Sign up to create the first one.</T>}
         <Field
           label="Name"
           autoFocus
@@ -177,7 +174,6 @@ function LoginPage(props: { first: boolean; onDone: (user: LastUser) => void }) 
         />
         <Field
           label="Password"
-          placeholder={isNew ? "8 characters or more" : undefined}
           secureTextEntry
           autoComplete={isNew ? "new-password" : "current-password"}
           value={password}
@@ -194,14 +190,35 @@ function LoginPage(props: { first: boolean; onDone: (user: LastUser) => void }) 
             onSubmitEditing={enter}
           />
         )}
-        <ErrorText text={problem || error} />
+        <ErrorText text={different ? "The two passwords are not the same." : error} />
+        {isNew && (
+          <T size={14} muted>
+            {passwordRule} Your Tutti server stores your messages, so write the password down.
+          </T>
+        )}
         <Button
           wide
           kind="solid"
-          label={isNew ? "Create the account" : "Log in"}
-          disabled={busy || !name.trim() || !password}
+          label={isNew ? "Create account" : "Log in"}
+          disabled={!ready}
           onPress={enter}
         />
+        {!first && (
+          <View
+            style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center" }}
+          >
+            <T size={14} muted>
+              {isNew
+                ? "You have an account?"
+                : signUpClosed
+                  ? "New on this server? Ask the person who manages it for an account."
+                  : "New on this server?"}
+            </T>
+            {(isNew || !signUpClosed) && (
+              <Button kind="quiet" label={isNew ? "Log in" : "Create an account"} onPress={change} />
+            )}
+          </View>
+        )}
       </View>
     </ScrollView>
   );
