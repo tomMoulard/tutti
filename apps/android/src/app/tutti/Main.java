@@ -12,14 +12,11 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.SystemClock;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
-import android.view.inputmethod.EditorInfo;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -30,13 +27,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
-import java.io.IOException;
 import java.util.Arrays;
 import org.json.JSONObject;
 
@@ -45,25 +40,20 @@ public final class Main extends Activity {
   static final int NOTIFY = 1;
   private static final int MICROPHONE = 2;
   private static final int FILES = 3;
-  private static final String LOCAL = "http://localhost:" + Tunnel.PORT;
   private static final int LIGHT_BARS =
       WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
           | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-
-  // One for the process, because the activity can start again.
-  private static Tunnel tunnel;
 
   volatile boolean visible;
 
   private FrameLayout root;
   private WebView page;
-  private View form;
+  private View problem;
   private Shell shell;
   private boolean failed;
-  private long left;
   private String target = "";
-  /** The address of the page. Only a server without HTTPS needs the tunnel. */
-  private String origin = LOCAL;
+  /** The only address that opens here. scripts/build-android.sh writes it in the app. */
+  private String origin;
   private ValueCallback<Uri[]> wantsFiles;
   private PermissionRequest wantsMicrophone;
 
@@ -96,34 +86,11 @@ public final class Main extends Activity {
     }
     shell = new Shell(this);
     if (state == null) readTarget(getIntent());
-    try {
-      if (tunnel == null) tunnel = new Tunnel();
-    } catch (IOException e) {
-      showForm("A different app uses the port " + Tunnel.PORT + " of this phone. Close it, then try again.");
-      return;
-    }
-    if (address().isEmpty()) showForm("");
-    else open();
-  }
-
-  private String address() {
-    return getPreferences(0).getString("address", "");
-  }
-
-  /** Reads "192.168.1.8", "192.168.1.8:7801", or a complete address. */
-  private static Uri parse(String text) {
-    String s = text.trim();
-    return Uri.parse(s.contains("://") ? s : "http://" + s);
+    origin = getString(R.string.server);
+    open();
   }
 
   private void open() {
-    Uri u = parse(address());
-    if ("https".equals(u.getScheme())) {
-      origin = "https://" + u.getHost() + (u.getPort() < 0 ? "" : ":" + u.getPort());
-    } else {
-      origin = LOCAL;
-      tunnel.to(u.getHost(), u.getPort() < 0 ? 7801 : u.getPort());
-    }
     if (page == null) page = newPage();
     failed = false;
     page.loadUrl(origin + "/");
@@ -170,14 +137,14 @@ public final class Main extends Activity {
       if (!r.isForMainFrame()) return;
       failed = true;
       v.setVisibility(View.INVISIBLE);
-      showForm("Tutti does not answer at this address. Make sure that the server runs, and that the phone is on the same Wi-Fi.");
+      showProblem();
     }
 
     @Override
     public void onPageFinished(WebView v, String url) {
       if (failed) return;
-      if (form != null) root.removeView(form);
-      form = null;
+      if (problem != null) root.removeView(problem);
+      problem = null;
       v.setVisibility(View.VISIBLE);
       v.requestFocus();
     }
@@ -321,8 +288,6 @@ public final class Main extends Activity {
     visible = true;
     if (page != null) page.onResume();
     shell.clearNotifications();
-    if (left == 0 || tunnel == null) return;
-    if (SystemClock.elapsedRealtime() - left > 30_000) tunnel.closeQuiet(10);
     if (failed) open();
   }
 
@@ -333,7 +298,6 @@ public final class Main extends Activity {
     // The page then knows that it is hidden. Its scripts still run, so it can
     // show notifications until Android stops the app.
     if (page != null) page.onPause();
-    left = SystemClock.elapsedRealtime();
   }
 
   @Override
@@ -351,54 +315,25 @@ public final class Main extends Activity {
     }
   }
 
-  /** The only screen of the app: the address of the server. */
-  void showForm(String problem) {
-    if (form != null) root.removeView(form);
+  /** The only screen of the app. The page opens without a connection, but not the first time. */
+  private void showProblem() {
+    if (problem != null) root.removeView(problem);
     int gap = (int) (16 * getResources().getDisplayMetrics().density);
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
     box.setGravity(Gravity.CENTER);
     box.setPadding(2 * gap, gap, 2 * gap, gap);
-    TextView title = new TextView(this);
-    title.setText("Tutti");
-    title.setTextSize(30);
     TextView text = new TextView(this);
-    text.setText(problem.isEmpty() ? "Enter the address of your server, for example 192.168.1.8:7801 or https://app.example.com." : problem);
+    text.setText("Tutti does not answer. Make sure that this phone has a connection.");
     text.setTextSize(16);
-    text.setPadding(0, gap / 2, 0, gap);
-    EditText field = new EditText(this);
-    field.setHint("Address of the server");
-    field.setSingleLine();
-    field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-    field.setImeOptions(EditorInfo.IME_ACTION_GO);
-    field.setText(address().isEmpty() ? getString(R.string.server) : address());
-    Button go = new Button(this);
-    go.setText("Connect");
-    Runnable connect =
-        () -> {
-          String host = parse(field.getText().toString()).getHost();
-          if (host == null || host.isEmpty()) {
-            field.setError("This is not an address");
-            return;
-          }
-          if (tunnel == null) {
-            recreate();
-            return;
-          }
-          getPreferences(0).edit().putString("address", field.getText().toString().trim()).apply();
-          text.setText("Connecting...");
-          open();
-        };
-    go.setOnClickListener(v -> connect.run());
-    field.setOnEditorActionListener(
-        (v, action, key) -> {
-          connect.run();
-          return true;
-        });
-    for (View v : new View[] {title, text, field, go}) {
+    text.setPadding(0, 0, 0, gap);
+    Button again = new Button(this);
+    again.setText("Try again");
+    again.setOnClickListener(v -> open());
+    for (View v : new View[] {text, again}) {
       box.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2));
     }
-    form = box;
+    problem = box;
     root.addView(box, new FrameLayout.LayoutParams(-1, -1));
   }
 }

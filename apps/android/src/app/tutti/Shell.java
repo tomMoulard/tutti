@@ -246,12 +246,6 @@ final class Shell {
         });
   }
 
-  /** The page can open without the server, so it also offers the form of the address. */
-  @JavascriptInterface
-  public void changeServer() {
-    main.runOnUiThread(() -> main.showForm(""));
-  }
-
   /** Asks for the face, the finger, or the PIN of the phone. */
   @JavascriptInterface
   public void confirm() {

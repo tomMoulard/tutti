@@ -266,3 +266,12 @@ test("a finger on the phone opens the hidden chats", async ({ page, hub }) => {
   await button(page, "Use your face, finger, or PIN").click();
   await expect(button(page, "Lock now")).toBeVisible();
 });
+
+test("the home screen of a phone gets a name and an icon", async ({ page, hub }) => {
+  const links = await page.locator('link[rel="manifest"], link[rel="apple-touch-icon"]').all();
+  expect(links).toHaveLength(2);
+  const { icons, display } = await (await page.request.get(`${hub.url}/manifest.json`)).json();
+  expect(display).toBe("standalone");
+  for (const src of ["/apple-touch-icon.png", ...icons.map((i: { src: string }) => i.src)])
+    expect((await page.request.get(hub.url + src)).headers()["content-type"]).toBe("image/png");
+});

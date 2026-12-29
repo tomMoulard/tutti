@@ -4,7 +4,7 @@ One chat per person, across every network. [ADR 17](https://github.com/tomMoular
 
 | Address | Content |
 |---|---|
-| `tutti.SITE` | The landing page |
+| `tutti.SITE` | The landing page, and `/mac/Tutti.zip` for a Mac |
 | `app.tutti.SITE` | The app, and `/tutti.apk` for Android |
 | `api.tutti.SITE` | The API, the files, and the export |
 
@@ -36,7 +36,7 @@ On your computer, in the repository of Tutti, with all the changes committed:
 scripts/deploy.sh tm workspace/make-my-server/tutti cyprin.eu
 ```
 
-The script sends the last commit, builds it on the server, makes a backup, and starts the new version. It also builds the Android app with the key of your computer, because Android refuses an update with a different key. `SKIP_ANDROID=1` keeps the old Android app.
+The script sends the last commit, builds it on the server, makes a backup, and starts the new version. It also builds the Android app with the key of your computer, because Android refuses an update with a different key. It builds the Mac app too, so your computer must be a Mac. `SKIP_APPS=1` keeps the two old apps.
 
 ## Backup
 

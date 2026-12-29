@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds bin/Tutti.apk with the tools of the Android SDK only. There is no
 # Gradle, because the app has no library.
-#   SERVER  the address in the form of the first start
+#   SERVER  the only address that the app opens. For a test on a phone with a cable:
+#           SERVER=http://localhost:7800, and "adb reverse tcp:7800 tcp:7800"
 #   OUT     the file to write, from the root of the repository
 #   DEBUG   not empty: a computer can inspect the page
 set -euo pipefail
@@ -23,8 +24,8 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 mkdir -p "$out/values" "$out/classes" ../../bin
 
-server=${SERVER:-}
-if [[ ! $server =~ ^[A-Za-z0-9.:/-]*$ ]]; then echo "SERVER is not an address" >&2; exit 1; fi
+server=${SERVER:-https://app.tutti.cyprin.eu}
+if [[ ! $server =~ ^(https://[A-Za-z0-9.-]+|http://localhost:[0-9]+)$ ]]; then echo "SERVER is not an https address" >&2; exit 1; fi
 echo "<resources><string name=\"server\">$server</string></resources>" >"$out/values/server.xml"
 
 # Android installs an update only when its number is not smaller.

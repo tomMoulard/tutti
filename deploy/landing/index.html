@@ -13,6 +13,7 @@
       :root {
         color-scheme: light dark;
         --text: light-dark(#17171a, #f4f4f5);
+        --line: light-dark(#dcdce0, #3a3a40);
         --page: light-dark(#ffffff, #17171a);
       }
       * {
@@ -29,7 +30,7 @@
         font: 18px/1.5 system-ui, sans-serif;
       }
       main {
-        max-width: 520px;
+        max-width: 600px;
         display: grid;
         gap: 20px;
         justify-items: start;
@@ -43,12 +44,45 @@
         line-height: 1.1;
       }
       a {
-        padding: 12px 22px;
+        padding: 10px 18px;
+        border: 1.5px solid var(--line);
         border-radius: 12px;
-        background: #ffd60a;
-        color: #17171a;
+        color: inherit;
         font-weight: 600;
         text-decoration: none;
+      }
+      a.main {
+        padding: 12px 22px;
+        border-color: #ffd60a;
+        background: #ffd60a;
+        color: #17171a;
+      }
+      section {
+        width: 100%;
+        margin-top: 28px;
+        display: grid;
+        gap: 14px;
+      }
+      h2 {
+        font-size: 22px;
+      }
+      h3 {
+        font-size: 18px;
+      }
+      .apps {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 16px;
+      }
+      article {
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        gap: 10px;
+        justify-items: start;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        font-size: 16px;
       }
     </style>
   </head>
@@ -67,7 +101,27 @@
         Tutti puts your WhatsApp, SMS, email, Telegram, Signal, Slack, Teams, LinkedIn, and Instagram messages in
         one app. You see the person first. The network is only a label on each message.
       </p>
-      <a href="/app">Open Tutti</a>
+      <a class="main" href="/app">Open Tutti</a>
+      <section aria-labelledby="apps">
+        <h2 id="apps">Get the app</h2>
+        <div class="apps">
+          <article>
+            <h3>Android</h3>
+            <p>Download the app and open the file. The phone asks if it can install an app from your browser.</p>
+            <a href="/tutti.apk">Download for Android</a>
+          </article>
+          <article>
+            <h3>iPhone</h3>
+            <p>Open Tutti in Safari. Touch the Share button, then "Add to Home Screen".</p>
+            <a href="/app">Open on your iPhone</a>
+          </article>
+          <article>
+            <h3>Mac</h3>
+            <p>Move Tutti to your Applications and open it. macOS blocks it the first time. Then open System Settings, Privacy &amp; Security, and click "Open Anyway".</p>
+            <a href="/mac/Tutti.zip">Download for Mac</a>
+          </article>
+        </div>
+      </section>
     </main>
   </body>
 </html>

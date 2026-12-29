@@ -30,4 +30,4 @@ To use the AI functions with a real model, create an API key at the provider. Th
 
 To use your calendar, copy its private address in the iCal format from the calendar service. Then add it in Settings, Assistant. Each person with this address can read your calendar, so do not share it.
 
-To install Tutti on an Android phone, open the address of the hub on the Wi-Fi, with `/tutti.apk` at the end, for example `http://192.168.1.8:7801/tutti.apk`. Android asks you to permit the browser to install apps. You do this one time, because the app shows the web app of the hub and gets each new version from it.
+To install Tutti on a phone or on a Mac, open `https://tutti.cyprin.eu`. Android asks you to permit the browser to install apps. macOS blocks the Mac app at the first start, so open System Settings, Privacy & Security, and click "Open Anyway". You do this one time, because the two apps show the web app and get each new version from it.

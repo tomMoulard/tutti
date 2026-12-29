@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 
-mkdir -p data/hub data/postgres backups android
+mkdir -p data/hub data/postgres backups android mac
+chmod 755 mac # The web server of the landing page has a different user.
 if [ ! -f .env ]; then
   site=${1:?Usage: ./setup.sh DOMAIN, for example ./setup.sh example.com}
   password=$(openssl rand -hex 16)

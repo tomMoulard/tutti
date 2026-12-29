@@ -6,7 +6,7 @@ Tutti ran only at home, with one address, and without HTTPS. The user has a serv
 
 ## Decision
 
-- `tutti.DOMAIN` is a page that shows what Tutti is. Its button opens the app. The page never opens it by itself.
+- `tutti.DOMAIN` is a page that shows what Tutti is. Its button opens the app. The page never opens it by itself. It also has the Android app, the Mac app ([ADR 18](0018-mac-app.md)), and the steps for the home screen of an iPhone, because Tutti has no iPhone app.
 - `app.tutti.DOMAIN` serves only the files of the client and the Android app. `api.tutti.DOMAIN` serves the rest. One hub answers for both names, and refuses each other name.
 - `TUTTI_APP_URL` and `TUTTI_API_URL` give the two names to the hub. The hub writes the address of the API in the page when it serves the page. Thus one build works at home and on each server. Without the two variables, all stays as before.
 - Only the origin of the app can read the answers of the API (CORS). The check against other sites stays, also for the other sites of the same domain.

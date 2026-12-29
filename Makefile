@@ -96,13 +96,17 @@ bin/TuttiContacts.app/Contents/MacOS/tutti-contacts: apps/contacts-mac/main.swif
 
 ## android: the app for a phone. It only shows the web app of the server, so it
 ## needs a new build only after a change in apps/android. The phone gets it at
-## /tutti.apk. SERVER is the address that the first start proposes.
+## /tutti.apk. SERVER is the only address that the app opens.
 .PHONY: android
 android: bin/Tutti.apk
-wifi = $(shell ipconfig getifaddr en0 2>/dev/null)
-bin/Tutti.apk: export SERVER ?= $(if $(wifi),$(wifi):7801)
 bin/Tutti.apk: scripts/build-android.sh $(shell find apps/android -type f)
 	./scripts/build-android.sh
+
+## mac: the app for a Mac, also a window for the web app of the server.
+.PHONY: mac
+mac: bin/Tutti-mac.zip
+bin/Tutti-mac.zip: scripts/build-mac.sh $(shell find apps/mac -type f)
+	./scripts/build-mac.sh
 
 .PHONY: e2e-only
 e2e-only: db
