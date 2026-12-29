@@ -271,7 +271,7 @@ test.describe("with the programs for voice messages", () => {
     await page.getByRole("button", { name: row("Bob Chen") }).click();
     await expect(messages(page).getByText("Writing it as text")).toBeVisible();
     answer.resolve();
-    const text = messages(page).getByText("In text: “I am at the door, which floor is it?”");
+    const text = messages(page).getByText("I am at the door, which floor is it?");
     await expect(text).toBeVisible();
     await page.screenshot({ path: info.outputPath("voice.png") });
     await receive("two.wav", "words:[BLANK_AUDIO]");

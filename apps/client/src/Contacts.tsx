@@ -110,7 +110,9 @@ export function Contacts(props: { onlyQuestion?: boolean }) {
               label="Import a file"
               hint="Import a contacts file"
               disabled={busy}
-              onPress={() => pickFiles((list) => list && void run(() => readFiles([...list])), types)}
+              onPress={() =>
+                pickFiles((list) => list && void run(() => readFiles([...list])), { only: types })
+              }
             />
           )}
           {has && (

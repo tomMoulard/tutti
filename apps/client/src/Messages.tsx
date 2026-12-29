@@ -15,7 +15,7 @@ import { goBack } from "./back";
 import { CodeButton, DeleteSheet, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
-import { Attachments, aboutMessage } from "./files";
+import { Attachments, aboutMessage, useShowsWords } from "./files";
 import {
   type Chat,
   DeliveryStatus,
@@ -471,6 +471,9 @@ export function Bubble(
   // The style with lines has all the messages on the left, below their names.
   const right = mine && !lines;
   const named = first && (lines || (props.showSender && !mine));
+  // The user sent the words together with the recording.
+  const said = m.fromMe && m.body !== "";
+  const showsWords = useShowsWords(m.attachments) && !said && !m.deleted;
   const added = m.notice && /^(.+?) added (.+)$/.exec(m.body);
   if (added) return <AddedLine by={added[1] ?? ""} who={added[2] ?? ""} />;
   if (m.notice) {
@@ -498,6 +501,7 @@ export function Bubble(
     props.placeOf?.(m) ?? "",
     networkNames && m.network ? label(props.networks, m.network) : "",
     m.workflowName ? `${at} by the workflow ${m.workflowName}` : at,
+    showsWords ? "text by the assistant" : "",
     m.loginCode?.validUntil && oldCode ? "code expired" : "",
     topics?.find((x) => x.id === m.topicId)?.name ?? "",
     m.edited ? (time(m.editedAt) === time(m.sentAt) ? "edited" : `edited ${time(m.editedAt)}`) : "",
@@ -660,6 +664,7 @@ export function Bubble(
               <Attachments
                 messageId={m.id}
                 list={m.attachments}
+                said={said}
                 viewer={{
                   ...aboutMessage(m),
                   onForward: forward,

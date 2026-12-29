@@ -1,7 +1,7 @@
 import { fromJson, type JsonValue, toJson } from "@bufbuild/protobuf";
 import { useSyncExternalStore } from "react";
 import { isUnlocked } from "./api";
-import type { Pending } from "./files";
+import type { Pending, SendAs } from "./files";
 import { AttachmentSchema, type Message, MessageSchema } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
 
@@ -14,12 +14,19 @@ export type Saved = {
   picked?: string;
   files: Pending[];
   reply?: Message;
+  /** How a recording leaves. */
+  as?: SendAs;
+  /** The text comes from the recording. */
+  spoken?: boolean;
   clientId?: string;
   /** Stays in memory only, because its thread can be in a hidden chat. */
   secret?: boolean;
 };
 
-type Written = { text: string; picked?: string; clientId?: string; reply?: JsonValue; files?: JsonValue[] };
+type Written = Pick<Saved, "text" | "picked" | "clientId" | "as" | "spoken"> & {
+  reply?: JsonValue;
+  files?: JsonValue[];
+};
 
 const drafts = new Map<string, Saved>();
 const watchers = new Set<() => void>();
@@ -36,6 +43,8 @@ export function loadDrafts() {
         text: d.text,
         picked: d.picked,
         clientId: d.clientId,
+        as: d.as,
+        spoken: d.spoken,
         reply: d.reply ? fromJson(MessageSchema, d.reply) : undefined,
         files: (d.files ?? []).map((f) => {
           const file = fromJson(AttachmentSchema, f);
@@ -57,6 +66,8 @@ function write() {
       text: d.text,
       picked: d.picked,
       clientId: d.clientId,
+      as: d.as,
+      spoken: d.spoken,
       reply: d.reply && toJson(MessageSchema, d.reply),
       files: d.files.filter((p) => p.file.id).map((p) => toJson(AttachmentSchema, p.file)),
     };

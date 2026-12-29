@@ -60,6 +60,12 @@ func TestTranscribeFile(t *testing.T) {
 	_, err = write("nothing")
 	wantCode(t, err, connect.CodeNotFound)
 
+	// The user reads the words of a recording before it leaves.
+	draft, _ := upload(t, e, "voice.ogg&voice=true", "words:draft")
+	if text := Must(write(draft))(t); text != "draft" {
+		t.Errorf("text of an upload = %q", text)
+	}
+
 	// Two devices ask at the same time, and the program works one time.
 	twice, both := recording("words:twice", "audio/ogg"), make(chan string, 2)
 	for range 2 {

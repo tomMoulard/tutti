@@ -108,13 +108,16 @@ export function BackgroundRow(props: {
   const { run, error, busy } = useAction();
   const { missing } = usePicture(value?.pictureId ?? "");
   const choose = () =>
-    pickFiles((list) => {
-      const file = list?.[0];
-      if (!file) return;
-      void run(async () => {
-        onChange({ pictureId: await savePicture(file), fade: value?.fade || 50 });
-      });
-    }, "image/png,image/jpeg,image/gif,image/webp,image/avif");
+    pickFiles(
+      (list) => {
+        const file = list?.[0];
+        if (!file) return;
+        void run(async () => {
+          onChange({ pictureId: await savePicture(file), fade: value?.fade || 50 });
+        });
+      },
+      { only: "image/png,image/jpeg,image/gif,image/webp,image/avif" },
+    );
   return (
     <View>
       <OptionRow

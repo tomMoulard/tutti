@@ -358,9 +358,8 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
   await expectTarget(page, "SMS");
   await keys("Alt+m");
   await expect(page.getByLabel(field, { exact: true })).toBeFocused();
-  const chooser = page.waitForEvent("filechooser");
   await keys("Alt+f");
-  await chooser;
+  await close("Send files to Sam Rivera");
   await keys("Alt+Shift+2");
   await expect(button(page, "Show only SMS")).toHaveAttribute("aria-pressed", "true");
   await expect(messages(page)).not.toContainText("The client accepted");
@@ -684,7 +683,7 @@ test("a voice message can stop, and needs the microphone", async ({ page }) => {
   await expect(recording).toContainText("0:01");
   await button(page, "Cancel the recording").click();
   await expect(recording).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "Files" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Your recording" })).toHaveCount(0);
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error("no"));
   });

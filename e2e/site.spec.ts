@@ -45,7 +45,8 @@ test("the page uses an API with its own address", async ({ page, hub }) => {
   // A file goes to the API and comes back.
   const upload = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/files?"));
   const chooser = page.waitForEvent("filechooser");
-  await button(page, "Add files").click();
+  await button(page, "Attach").click();
+  await button(page, "File").click();
   await (await chooser).setFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("a note") });
   expect((await upload).status()).toBe(200);
 

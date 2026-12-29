@@ -97,10 +97,12 @@ test("files: send, look at a photo, and refuse a network without files", async (
   await sendWith(page, "WhatsApp");
   const choose = async (name: string, mimeType: string) => {
     const chooser = page.waitForEvent("filechooser");
-    await button(page, "Add files").click();
+    await button(page, "Attach").click();
+    await button(page, "File").click();
     await (await chooser).setFiles({ name, mimeType, buffer: Buffer.from("content") });
   };
   await choose("plan.pdf", "application/pdf");
+  await button(page, "Close").click();
   const files = page.getByRole("list", { name: "Files" });
   await expect(files).toContainText("plan.pdf");
   await sendWith(page, "SMS");
@@ -137,7 +139,7 @@ test("a voice message", async ({ page, context, hub }) => {
   await button(page, "Record a voice message").click();
   await expect(page.getByRole("group", { name: "Recording" })).toContainText("0:01");
   await button(page, "Stop the recording").click();
-  await expect(page.getByRole("list", { name: "Files" })).toContainText("Voice message");
+  await expect(page.getByRole("group", { name: "Your recording" })).toBeVisible();
   await button(page, "Send by Telegram").click();
   const voice = messages(page).getByRole("group", { name: "Voice message" });
   await voice.getByRole("button", { name: "Play" }).click();
@@ -538,7 +540,7 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await button(page, "Stop the assistant").click();
     await expect(page.getByText("You stopped the assistant")).toBeVisible();
     await button(page, "Chats").click();
-    await expect(button(page, "Add files")).toBeVisible();
+    await expect(button(page, "Attach")).toBeVisible();
     await expect(button(page, "Draft a reply")).toHaveCount(0);
   });
 

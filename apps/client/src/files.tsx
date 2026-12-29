@@ -7,12 +7,15 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { Image, Platform, Pressable, View } from "react-native";
-import { api, errorText, files, isUnlocked, onLock } from "./api";
+import { api, errorText, files, isUnlocked, onLock, upload } from "./api";
 import { type Attachment, AttachmentSchema, type Message } from "./gen/tutti/v1/tutti_pb";
-import { Close, Download, File as FileIcon, Mic, Pause, Play, Stop } from "./icons";
+import { Close, Download, File as FileIcon, Mic, Pause, Play, Redo, Stop } from "./icons";
+import { keptName } from "./kept";
 import { closePdf, drawPage, openPdf } from "./pdf";
+import { shrink } from "./pictures";
 import { useKept, usePrefs } from "./prefs";
 import { savedFile, saveOpened } from "./saved";
 import { saveFile } from "./shell";
@@ -137,7 +140,13 @@ export const AlbumContext = createContext<
 >(undefined);
 
 /** The files of a message. */
-export function Attachments(props: { messageId: string; list: Attachment[]; viewer: ViewerActions }) {
+export function Attachments(props: {
+  messageId: string;
+  list: Attachment[];
+  viewer: ViewerActions;
+  /** The words of the recording are the text of the message. */
+  said: boolean;
+}) {
   const album = useContext(AlbumContext);
   const { messageId, viewer } = props;
   useEffect(() => {
@@ -157,7 +166,7 @@ export function Attachments(props: { messageId: string; list: Attachment[]; view
       )}
       {props.list.map((a) =>
         isPhoto(a) ? null : isSound(a) ? (
-          <Sound key={a.id} file={a} />
+          <Sound key={a.id} file={a} said={props.said} />
         ) : isVideo(a) && Platform.OS === "web" ? (
           <Video key={a.id} file={a} onPress={() => album?.open(a.id)} />
         ) : (
@@ -418,23 +427,75 @@ export const speeds = [1, 1.5, 2];
 /** The speed of the voice messages on this device. */
 export const useVoiceSpeed = () => useKept("voice-speed", 1);
 
+// The words that the hub wrote while this page is open. A message can be in a
+// hidden chat, so a lock forgets them.
+const heard = new Map<string, string>();
+const wordListeners = new Set<() => void>();
+let wordTurn = 0;
+const wordsChanged = () => {
+  wordTurn++;
+  for (const tell of wordListeners) tell();
+};
+onLock(() => {
+  heard.clear();
+  wordsChanged();
+});
+
+/** The recordings whose text the user does not want to see on this device. */
+const silentName = () => keptName("voice-text-hidden");
+function silentOnes(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(silentName()) ?? "[]") as string[];
+  } catch {
+    return []; // The device has no such storage.
+  }
+}
+
+function showWords(id: string, show: boolean) {
+  const others = silentOnes().filter((x) => x !== id);
+  localStorage.setItem(silentName(), JSON.stringify(show ? others : [...others, id].slice(-500)));
+  wordsChanged();
+}
+
+const useWordTurn = () =>
+  useSyncExternalStore(
+    (tell) => {
+      wordListeners.add(tell);
+      return () => wordListeners.delete(tell);
+    },
+    () => wordTurn,
+  );
+
+/** True when the text of a recording shows below it. */
+export function useShowsWords(list: Attachment[]): boolean {
+  useWordTurn();
+  const { voiceText } = usePrefs();
+  const sounds = voiceText ? list.filter(isSound) : [];
+  return sounds.some((a) => (a.transcript ?? heard.get(a.id)) && !silentOnes().includes(a.id));
+}
+
 /** The words of a recording. The hub writes them when the user looks at it. */
-function useTranscript(a: Attachment) {
+function useTranscript(a: Attachment, said: boolean) {
+  useWordTurn();
   const view = useRef<ComponentRef<typeof View>>(null);
   const { voiceText } = usePrefs();
-  const [result, setResult] = useState<{ text?: string; error?: string }>();
+  const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const ask = voiceText && a.transcript === undefined && !result;
+  const on = voiceText && !said;
+  const text = on ? (a.transcript ?? heard.get(a.id)) : undefined;
+  const ask = on && text === undefined && !error;
   useEffect(() => {
     if (!ask) return;
     const stops: (() => void)[] = [];
     let gone = false;
     const job = async () => {
       try {
-        const { text } = await api.transcribeFile({ fileId: a.id });
-        if (!gone) setResult({ text });
+        const words = await api.transcribeFile({ fileId: a.id });
+        if (gone) return;
+        heard.set(a.id, words.text);
+        wordsChanged();
       } catch (e) {
-        if (!gone) setResult({ error: errorText(e) });
+        if (!gone) setError(errorText(e));
       }
     };
     stops.push(
@@ -449,31 +510,25 @@ function useTranscript(a: Attachment) {
       setBusy(false);
     };
   }, [ask, a.id]);
-  return { view, busy, text: voiceText ? (a.transcript ?? result?.text) : undefined, error: result?.error };
+  return { view, busy, text, hidden: silentOnes().includes(a.id), error };
 }
 
-/** A recording, with its play button. */
-function Sound(props: { file: Attachment }) {
-  const t = useTheme();
-  const { file: a } = props;
+/** Plays a recording. The address comes at the first play. */
+function usePlayer(address: () => Promise<string>, ms: number, speed: number) {
   const player = useRef<HTMLAudioElement>(null);
   const [at, setAt] = useState(0);
-  const [total, setTotal] = useState(a.durationMs);
+  const [total, setTotal] = useState(ms);
   const [plays, setPlays] = useState(false);
   const [error, setError] = useState("");
-  const [speed, setSpeed] = useVoiceSpeed();
-  const words = useTranscript(a);
-  const faster = () => {
-    const next = speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1;
-    setSpeed(next);
-    if (player.current) player.current.playbackRate = next;
-  };
   useEffect(() => () => player.current?.pause(), []);
+  useEffect(() => {
+    if (player.current) player.current.playbackRate = speed;
+  }, [speed]);
   const toggle = async () => {
     setError("");
     try {
       if (!player.current) {
-        const p = new Audio(await fileUrl(a.id));
+        const p = new Audio(await address());
         p.ontimeupdate = () => setAt(p.currentTime * 1000);
         p.onloadedmetadata = () => {
           if (Number.isFinite(p.duration)) setTotal(p.duration * 1000);
@@ -490,188 +545,373 @@ function Sound(props: { file: Attachment }) {
       setError(errorText(e));
     }
   };
+  return { at, total, plays, error, toggle };
+}
+
+/** The play button, the bars, and the time. */
+function PlayLine(props: {
+  player: ReturnType<typeof usePlayer>;
+  play: string;
+  pause: string;
+  soft?: boolean;
+}) {
+  const t = useTheme();
+  const { at, total, plays, toggle } = props.player;
   const Icon = plays ? Pause : Play;
   return (
-    <View ref={words.view} style={{ gap: 4, maxWidth: 420 }}>
+    <>
+      <Pressable
+        role="button"
+        aria-label={plays ? props.pause : props.play}
+        onPress={() => void toggle()}
+        style={({ hovered }: Press) => ({
+          width: 44,
+          height: 44,
+          borderRadius: 22,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: hovered ? t.hover : props.soft ? t.soft : t.surface,
+        })}
+      >
+        <Icon color={t.ink} />
+      </Pressable>
+      <View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          overflow: "hidden",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 2.5,
+        }}
+      >
+        {bars.map((height, i) => (
+          <View
+            key={i}
+            style={{
+              width: 3,
+              height,
+              borderRadius: 2,
+              backgroundColor: total > 0 && at / total > i / bars.length ? t.ink : t.strong,
+            }}
+          />
+        ))}
+      </View>
+      <T size={13} muted>
+        {length(plays || at > 0 ? at : total)}
+      </T>
+    </>
+  );
+}
+
+/** A recording, with its play button. */
+function Sound(props: { file: Attachment; said: boolean }) {
+  const t = useTheme();
+  const { file: a } = props;
+  const [speed, setSpeed] = useVoiceSpeed();
+  const player = usePlayer(() => fileUrl(a.id), a.durationMs, speed);
+  const words = useTranscript(a, props.said);
+  return (
+    <View
+      ref={words.view}
+      style={{ gap: 4, maxWidth: 420, padding: 6, borderRadius: t.radius, backgroundColor: t.soft }}
+    >
       <View
         role="group"
         aria-label={a.voice ? "Voice message" : a.name}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          padding: 6,
-          paddingRight: 14,
-          borderRadius: t.radius,
-          backgroundColor: t.soft,
-        }}
+        style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 8, minWidth: 240 }}
       >
+        <PlayLine player={player} play="Play" pause="Pause" />
         <Pressable
           role="button"
-          aria-label={plays ? "Pause" : "Play"}
-          onPress={() => void toggle()}
-          style={({ hovered }: Press) => ({
-            width: 38,
-            height: 38,
-            borderRadius: 11,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: hovered ? t.hover : t.surface,
-          })}
+          aria-label={`Speed: ${speed}x`}
+          onPress={() => setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1)}
+          hitSlop={8}
         >
-          <Icon color={t.ink} />
-        </Pressable>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2.5 }}>
-          {bars.map((height, i) => (
-            <View
-              key={i}
-              style={{
-                width: 3,
-                height,
-                borderRadius: 2,
-                backgroundColor: total > 0 && at / total > i / bars.length ? t.ink : t.strong,
-              }}
-            />
-          ))}
-        </View>
-        <T size={13} muted>
-          {length(plays || at > 0 ? at : total)}
-        </T>
-        <Pressable role="button" aria-label={`Speed: ${speed}x`} onPress={faster} hitSlop={8}>
           <T size={13} weight="medium">
             {speed}x
           </T>
         </Pressable>
       </View>
       {words.busy && (
-        <View aria-busy>
+        <View aria-busy style={{ paddingHorizontal: 8, paddingBottom: 4 }}>
           <T size={14} muted>
             Writing it as text
           </T>
         </View>
       )}
-      {words.text !== undefined && (
-        <T size={14} muted style={{ userSelect: "text" }}>
-          {words.text ? `In text: “${words.text}”` : "No words in this recording"}
-        </T>
+      {words.text === "" && (
+        <View style={{ paddingHorizontal: 8, paddingBottom: 4 }}>
+          <T size={14} muted>
+            No words in this recording
+          </T>
+        </View>
       )}
-      <ErrorText text={error || (words.error ?? "")} />
+      {words.text && (
+        <View style={{ paddingHorizontal: 8, alignItems: "flex-start" }}>
+          {!words.hidden && <T style={{ userSelect: "text" }}>{words.text}</T>}
+          <Pressable
+            role="button"
+            onPress={() => showWords(a.id, words.hidden)}
+            style={{ minHeight: 36, justifyContent: "center" }}
+          >
+            <T size={14} weight="medium">
+              {words.hidden ? "Show text" : "Hide text"}
+            </T>
+          </Pressable>
+        </View>
+      )}
+      <ErrorText text={player.error || (words.error ?? "")} />
     </View>
   );
 }
 
+/** How a recording leaves: the sound, the sound with its words, or only the words. */
+export type SendAs = "voice" | "both" | "text";
+
 /** A file in the composer. It has an id after the upload. */
-export type Pending = { key: string; file: Attachment; error?: string };
+export type Pending = {
+  key: string;
+  file: Attachment;
+  error?: string;
+  /** The part that the hub has, from 0 to 1. */
+  part?: number;
+  /** The file of the user, for a second try. A draft on the device does not keep it. */
+  data?: Blob;
+};
 
 let nextKey = 0;
+// The uploads go on while the user looks at a different chat.
+type Job = { end: Promise<Partial<Pending>>; stop: () => void; onPart?: (part: number) => void };
+const jobs = new Map<string, Job>();
 
-/** Uploads the files that the user selects, and keeps them for the message. */
-/** Gives a file to the hub, and returns its ID. */
-async function uploadFile(data: Blob, query: URLSearchParams): Promise<string> {
-  const answer = await files(`?${query}`, {
-    method: "POST",
-    body: data,
-    headers: { "Content-Type": data.type || "application/octet-stream" },
-  });
-  return ((await answer.json()) as { id: string }).id;
+function stopJob(key: string) {
+  jobs.get(key)?.stop();
+  jobs.delete(key);
 }
 
+const isLarge = (p: Pending) => p.data !== undefined && /^image\/(png|jpeg)$/.test(p.data.type);
+/** True when the user can choose the quality of a photo. */
+export const canShrink = (list: Pending[]) => list.some(isLarge);
+
+/** A photo for a slow connection. The original stays when it is the smallest. */
+async function smaller(data: Blob): Promise<Blob> {
+  const copy = await shrink(data, 1600, 0.8).catch(() => data);
+  return copy.size < data.size ? copy : data;
+}
+
+function startJob(p: Pending, full: boolean): Job {
+  const stop = new AbortController();
+  const job: Job = {
+    stop: () => stop.abort(),
+    end: (async () => {
+      const original = p.data as Blob;
+      const data = !full && isLarge(p) ? await smaller(original) : original;
+      const name = data === original ? p.file.name : p.file.name.replace(/(\.[^.]*)?$/, ".jpg");
+      const query = new URLSearchParams({ name });
+      if (p.file.voice) {
+        query.set("voice", "true");
+        query.set("duration_ms", String(p.file.durationMs));
+      }
+      try {
+        const id = await upload(query, data, stop.signal, (part) => job.onPart?.(part));
+        const mediaType = data === original ? p.file.mediaType : data.type;
+        return { file: { ...p.file, id, name, mediaType, size: BigInt(data.size) } };
+      } catch (e) {
+        return { error: errorText(e) };
+      }
+    })(),
+  };
+  jobs.set(p.key, job);
+  return job;
+}
+
+/** Uploads the files that the user selects, and keeps them for the message. */
 export function useUploads(start: Pending[]) {
   const [list, setList] = useState(start);
-  const add = (chosen: { name: string; type: string; size: number; data: Blob }[], voiceMs?: number) => {
-    const items = chosen.map((c) => ({
-      c,
+  const [full, setFull] = useState(true);
+  const change = (key: string, to: Partial<Pending>) =>
+    setList((old) => old.map((p) => (p.key === key ? { ...p, ...to } : p)));
+  const follow = (key: string, job: Job) => {
+    job.onPart = (part) => change(key, { part });
+    void job.end.then((to) => {
+      if (jobs.get(key) === job) change(key, to);
+    });
+  };
+  const run = (items: Pending[], quality = full) => {
+    for (const p of items) {
+      stopJob(p.key);
+      follow(p.key, startJob(p, quality));
+    }
+  };
+  const [first] = useState(() => start.filter((p) => !p.file.id && !p.error));
+  const resume = useRef(follow);
+  useEffect(() => {
+    for (const { key } of first) {
+      const job = jobs.get(key);
+      if (job) resume.current(key, job);
+    }
+  }, [first]);
+  const add = (chosen: { name: string; type: string; data: Blob }[], voiceMs?: number) => {
+    const items = chosen.map(({ name, type, data }) => ({
       key: `${++nextKey}`,
+      data,
       file: create(AttachmentSchema, {
-        name: c.name,
-        mediaType: c.type,
-        size: BigInt(c.size),
+        name,
+        mediaType: type,
+        size: BigInt(data.size),
         voice: voiceMs !== undefined,
         durationMs: Math.round(voiceMs ?? 0),
       }),
     }));
-    setList((old) => [...old, ...items.map(({ key, file }) => ({ key, file }))]);
-    for (const { c, key, file } of items) {
-      const query = new URLSearchParams({ name: c.name });
-      if (file.voice) {
-        query.set("voice", "true");
-        query.set("duration_ms", String(file.durationMs));
-      }
-      uploadFile(c.data, query).then(
-        (id) => setList((old) => old.map((p) => (p.key === key ? { ...p, file: { ...p.file, id } } : p))),
-        (e) => setList((old) => old.map((p) => (p.key === key ? { ...p, error: errorText(e) } : p))),
-      );
-    }
+    setList((old) => [...old, ...items]);
+    run(items);
+  };
+  /** Starts again from the files of the user. */
+  const again = (some: Pending[], quality = full) => {
+    const items = some.map((p): Pending => {
+      const { name, type } = p.data instanceof File ? p.data : { name: p.file.name, type: p.file.mediaType };
+      const size = BigInt(p.data?.size ?? 0);
+      return { key: p.key, data: p.data, file: { ...p.file, id: "", name, mediaType: type, size } };
+    });
+    setList((old) => old.map((p) => items.find((x) => x.key === p.key) ?? p));
+    run(items, quality);
   };
   return {
     list,
     setList,
-    ready: list.every((p) => p.file.id),
     addFiles: (chosen: FileList | File[] | null) =>
-      add([...(chosen ?? [])].map((f) => ({ name: f.name, type: f.type, size: f.size, data: f }))),
+      add([...(chosen ?? [])].map((f) => ({ name: f.name, type: f.type, data: f }))),
     addVoice: (data: Blob, ms: number) => {
       const type = data.type.split(";")[0] || "audio/webm";
-      const name = `voice.${type.split("/")[1]}`;
-      add([{ name, type, size: data.size, data }], ms);
+      add([{ name: `voice.${type.split("/")[1]}`, type, data }], ms);
     },
-    remove: (key: string) => setList((old) => old.filter((p) => p.key !== key)),
+    remove: (key: string) => {
+      stopJob(key);
+      setList((old) => old.filter((p) => p.key !== key));
+    },
+    retry: (p: Pending) => again([p]),
+    /** Stops the uploads that did not end. The user can start them again. */
+    stop: () => {
+      for (const p of list) if (!p.file.id) jobs.get(p.key)?.stop();
+    },
+    full,
+    setQuality: (on: boolean) => {
+      setFull(on);
+      again(list.filter(isLarge), on);
+    },
+    /** Forgets the files after they left. */
+    clear: () => {
+      for (const p of list) stopJob(p.key);
+      setList([]);
+      setFull(true);
+    },
   };
+}
+
+/** The part of all these files that the hub has, in percent. */
+export function percent(list: Pending[]): number {
+  const all = list.reduce((n, p) => n + Number(p.file.size), 0);
+  const there = list.reduce((n, p) => n + Number(p.file.size) * (p.file.id ? 1 : (p.part ?? 0)), 0);
+  return all > 0 ? Math.floor((100 * there) / all) : 0;
 }
 
 /** Opens the file window of the browser. The phone apps do not have it yet. */
 export const canPickFiles = Platform.OS === "web";
 
-export function pickFiles(onPick: (files: FileList | null) => void, only = "", camera = false) {
+export function pickFiles(
+  onPick: (files: FileList | null) => void,
+  how: {
+    /** The types that the user can select. */
+    only?: string;
+    many?: boolean;
+    /** Opens the camera of a phone. */
+    camera?: boolean;
+  } = {},
+) {
   const input = document.createElement("input");
   input.type = "file";
-  input.multiple = only === "";
-  input.accept = only;
-  if (camera) input.setAttribute("capture", "environment");
+  input.multiple = how.many ?? false;
+  input.accept = how.only ?? "";
+  if (how.camera) input.setAttribute("capture", "environment");
   input.onchange = () => onPick(input.files);
   input.click();
 }
 
 /** The files that leave with the next message. */
-export function PendingFiles(props: { list: Pending[]; onRemove: (key: string) => void }) {
+export function PendingFiles(props: {
+  list: Pending[];
+  /** Uses one row for each file. */
+  large?: boolean;
+  onRemove: (key: string) => void;
+  onRetry: (p: Pending) => void;
+}) {
   const t = useTheme();
+  const { large } = props;
   if (props.list.length === 0) return null;
   return (
     <View
       role="list"
       aria-label="Files"
-      style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, padding: 10 }}
+      style={{
+        flexDirection: large ? "column" : "row",
+        flexWrap: large ? "nowrap" : "wrap",
+        gap: 8,
+        padding: large ? 0 : 10,
+      }}
     >
       {props.list.map((p) => (
         <View
           key={p.key}
           role="listitem"
           style={{
-            maxWidth: 300,
+            maxWidth: large ? "100%" : 300,
             flexDirection: "row",
             alignItems: "center",
-            gap: 10,
-            padding: 6,
-            borderRadius: 14,
+            gap: large ? 12 : 10,
+            padding: large ? 8 : 6,
+            borderRadius: large ? 16 : 14,
             borderWidth: 1,
-            borderColor: p.error ? t.danger : t.edge,
+            borderColor: p.error ? t.danger : large ? t.line : t.edge,
           }}
         >
-          <FileLine
-            file={p.file}
-            danger={Boolean(p.error)}
-            note={
-              p.error ?? (!p.file.id ? "Uploading" : p.file.voice ? length(p.file.durationMs) : undefined)
-            }
-          />
+          <View style={{ flexShrink: 1, flexGrow: large ? 1 : 0, minWidth: 0 }}>
+            <PendingLine pending={p} />
+          </View>
+          {p.error && p.data && (
+            <IconButton
+              label={`Upload ${p.file.name} again`}
+              icon={Redo}
+              size={large ? 44 : 36}
+              onPress={() => props.onRetry(p)}
+            />
+          )}
           <IconButton
             label={`Remove ${p.file.name}`}
             icon={Close}
-            size={36}
+            size={large ? 44 : 36}
             onPress={() => props.onRemove(p.key)}
           />
         </View>
       ))}
     </View>
+  );
+}
+
+/** The picture, the name, and the size of a file, or its progress. */
+export function PendingLine(props: {
+  pending: Pending;
+  /** The progress shows in a different place. */
+  noProgress?: boolean;
+}) {
+  const { file: a, error, part = 0 } = props.pending;
+  const about = a.voice ? length(a.durationMs) : undefined;
+  return (
+    <FileLine
+      file={a}
+      danger={Boolean(error)}
+      note={error ?? (a.id || props.noProgress ? about : `Uploading, ${Math.floor(part * 100)}%`)}
+    />
   );
 }
 
@@ -741,6 +981,46 @@ export function Recorder(props: { onDone: (data?: Blob, ms?: number) => void }) 
           }}
         />
       )}
+    </View>
+  );
+}
+
+/** The recording of the user before it leaves. */
+export function OwnRecording(props: {
+  pending: Pending;
+  onAgain: () => void;
+  onDelete: () => void;
+  onRetry: () => void;
+}) {
+  const { data, file, error } = props.pending;
+  const url = useRef("");
+  useEffect(() => () => URL.revokeObjectURL(url.current), []);
+  const address = async () => {
+    if (!data) return fileUrl(file.id);
+    url.current = URL.createObjectURL(data);
+    return url.current;
+  };
+  const player = usePlayer(address, file.durationMs, 1);
+  return (
+    <View>
+      <View
+        role="group"
+        aria-label="Your recording"
+        style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 6 }}
+      >
+        <PlayLine soft player={player} play="Play your recording" pause="Pause your recording" />
+        <IconButton label="Record again" icon={Mic} onPress={props.onAgain} />
+        <IconButton label="Delete the recording" icon={Close} onPress={props.onDelete} />
+      </View>
+      {error && (
+        <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 14, paddingRight: 6 }}>
+          <View style={{ flex: 1 }}>
+            <ErrorText text={error} />
+          </View>
+          {data && <IconButton label="Upload the recording again" icon={Redo} onPress={props.onRetry} />}
+        </View>
+      )}
+      <ErrorText text={player.error} />
     </View>
   );
 }

@@ -20,7 +20,9 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Status text | With each connector, from milestone 2 |
 | Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
 | Automatic media download | Not planned yet. Tutti downloads a file when you open it. |
-| Voice messages as text | Done, on the computer of Tutti, with whisper.cpp and ffmpeg |
+| Voice messages as text | Done, on the computer of Tutti, with whisper.cpp and ffmpeg. "Hide text" hides the text of one message, on this device only. |
+| A recording before it leaves: hear it, record it again, and send it as voice, text, or both | Done. The text needs whisper.cpp and ffmpeg. |
+| Full quality of photos | Done, for each message, in the sheet "Attach". On at the start. |
 | Storage use, deletion of old messages, deletion of all the data | Done |
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
 | Starred messages | Done. The list is a button in the activity. |

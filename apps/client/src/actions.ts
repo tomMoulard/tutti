@@ -19,7 +19,7 @@ export function actionList(networks: Network[]): ActionInfo[] {
     { id: "previous-chat", label: "Previous chat", keys: "alt+arrowup" },
     { id: "write", label: "Write a message", keys: "alt+m" },
     { id: "next-target", label: "Send with the next network", keys: "alt+n" },
-    { id: "attach", label: "Add files", keys: "alt+f" },
+    { id: "attach", label: "Attach a file", keys: "alt+f" },
     { id: "draft", label: "Draft a reply", keys: "alt+r" },
     { id: "send-later", label: "Send later", keys: "alt+l" },
     { id: "call", label: "Call", keys: "alt+c" },

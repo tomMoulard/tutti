@@ -75,7 +75,7 @@ const apiMeta = () => document.querySelector<HTMLMetaElement>('meta[name="tutti-
 const baseUrl = typeof location === "undefined" ? "http://127.0.0.1:7800" : (apiMeta() ?? location.origin);
 /** Sends the session also to an API with its own address. */
 const send: typeof fetch = (to, init) => fetch(to, { ...init, credentials: "include" });
-/** Reads or writes a file. It uses the same address and token as the API. */
+/** Reads a file. It uses the same address and token as the API. */
 export const files = (path: string, init?: RequestInit) => download(`/files${path}`, init);
 
 export async function download(path: string, init: RequestInit = {}): Promise<Response> {
@@ -85,6 +85,36 @@ export async function download(path: string, init: RequestInit = {}): Promise<Re
   if (r.status === 401) void leave();
   if (!r.ok) throw new Error((await r.text()).trim());
   return r;
+}
+
+/**
+ * Gives a file to the hub, and returns its ID. It tells which part of the file
+ * is there, from 0 to 1. The function fetch cannot tell this.
+ */
+export function upload(
+  query: URLSearchParams,
+  data: Blob,
+  signal: AbortSignal,
+  onPart: (part: number) => void,
+): Promise<string> {
+  return new Promise((done, fail) => {
+    if (signal.aborted) throw new Error("Stopped.");
+    const r = new XMLHttpRequest();
+    r.open("POST", `${baseUrl}/files?${query}`);
+    r.withCredentials = true;
+    r.setRequestHeader("Content-Type", data.type || "application/octet-stream");
+    if (unlockToken) r.setRequestHeader("Tutti-Unlock", unlockToken);
+    r.upload.onprogress = (e) => onPart(e.total > 0 ? e.loaded / e.total : 0);
+    r.onload = () => {
+      if (r.status === 401) void leave();
+      if (r.status === 200) done((JSON.parse(r.responseText) as { id: string }).id);
+      else fail(new Error(r.responseText.trim()));
+    };
+    r.onerror = () => fail(new TypeError("no connection"));
+    r.onabort = () => fail(new Error("Stopped."));
+    signal.addEventListener("abort", () => r.abort());
+    r.send(data);
+  });
 }
 
 export const api = createClient(

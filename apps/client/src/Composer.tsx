@@ -1,13 +1,26 @@
 import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, TextInput, type TextInputKeyPressEvent, View } from "react-native";
+import { AttachSheet } from "./AttachSheet";
 import { useActions } from "./actions";
-import { useAction } from "./api";
-import { ignoreLift } from "./device";
+import { api, errorText, useAction } from "./api";
+import { ignoreLift, onlyTouch } from "./device";
 import { draftOf, keepDraft, newClientId, type Saved } from "./drafts";
 import { EmojiMenu } from "./Emoji";
 import { withEmoji } from "./emoticons";
-import { canPickFiles, canRecord, maxFiles, PendingFiles, pickFiles, Recorder, useUploads } from "./files";
+import {
+  canPickFiles,
+  canRecord,
+  maxFiles,
+  OwnRecording,
+  type Pending,
+  PendingFiles,
+  PendingLine,
+  percent,
+  Recorder,
+  type SendAs,
+  useUploads,
+} from "./files";
 import { fontStyle } from "./fonts";
 import type { Message, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
 import { Attach, Check, Clock, Close, Down, Draft, Mic, Move, Pencil, Redo, Send as SendIcon } from "./icons";
@@ -33,6 +46,7 @@ import {
   Popover,
   type Press,
   Row,
+  Segments,
   Sheet,
   T,
   useAnchor,
@@ -93,6 +107,13 @@ const sendLabel = (x: Target, verb = "Send") =>
 /** Where a message goes. Your own address comes first, because only you select it. */
 const route = (x: Target) => (x.from ? `From ${x.from}` : x.detail);
 const changes = ["Shorter", "Warmer", "More formal", "In French", "Add an emoji"];
+const waysToSend: { label: string; value: SendAs }[] = [
+  { label: "Voice", value: "voice" },
+  { label: "Voice and text", value: "both" },
+  { label: "Text", value: "text" },
+];
+const sendVoice = { voice: "Send voice", both: "Send voice and text", text: "Send" };
+const countFiles = (n: number) => (n === 1 ? "1 file" : `${n} files`);
 const mark = (x: Target, next: boolean) =>
   x.people ? <Count value={x.people} next={next} /> : <Net network={x.network} next={next} />;
 
@@ -124,7 +145,7 @@ export function Composer(props: {
   onDraft?: (target: string, draft: string, change: string) => Promise<string>;
 }) {
   const t = useTheme();
-  const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend } = usePrefs();
+  const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend, voiceText } = usePrefs();
   // The first message on a network waits for an answer of the user.
   const [asks, setAsks] = useState<{ date?: Date }>();
   const [start] = useState(() => draftOf(props.draftKey) ?? noDraft);
@@ -137,6 +158,13 @@ export function Composer(props: {
   const uploads = useUploads(start.files);
   const [also, setAlso] = useState(false);
   const [records, setRecords] = useState(false);
+  const [as, setAs] = useState<SendAs>(start.as ?? "both");
+  // The text comes from the recording. The words are what the hub heard.
+  const [spoken, setSpoken] = useState(start.spoken ?? false);
+  const [words, setWords] = useState<{ key: string; text?: string; error?: string }>();
+  const [attach, setAttach] = useState(false);
+  // The user pressed the button before the end of an upload.
+  const [onWay, setOnWay] = useState<{ target: string; date?: Date }>();
   // The text that the assistant wrote, and the panel that changes it.
   const [written, setWritten] = useState(false);
   const [change, setChange] = useState<string>();
@@ -150,9 +178,48 @@ export function Composer(props: {
   const { run, error, busy } = useAction();
   useEffect(() => {
     if (text || uploads.list.length > 0 || reply) {
-      keepDraft(props.draftKey, { text, picked, files: uploads.list, reply, clientId: clientId.current });
+      keepDraft(props.draftKey, {
+        text,
+        picked,
+        files: uploads.list,
+        reply,
+        as,
+        spoken,
+        clientId: clientId.current,
+      });
     } else keepDraft(props.draftKey);
-  }, [props.draftKey, text, picked, uploads.list, reply]);
+  }, [props.draftKey, text, picked, uploads.list, reply, as, spoken]);
+
+  const voice = uploads.list.find((p) => p.file.voice);
+  // Without the programs of the hub, a recording has no words to choose from.
+  const how = !voice || !voiceText ? "both" : as;
+  const leaves = how === "text" ? uploads.list.filter((p) => p !== voice) : uploads.list;
+  const wantsWords = voice && voiceText && how !== "voice" && text === "" && words?.key !== voice.key;
+  const voiceKey = voice?.key ?? "";
+  const askWords = wantsWords ? voice.file.id : "";
+  useEffect(() => {
+    if (!askWords) return;
+    let current = true;
+    api.transcribeFile({ fileId: askWords }).then(
+      (r) => {
+        if (!current) return;
+        setWords({ key: voiceKey, text: r.text });
+        setText(r.text);
+        setSpoken(r.text !== "");
+      },
+      (e) => current && setWords({ key: voiceKey, error: errorText(e) }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [askWords, voiceKey]);
+  /** The words of a recording go away together with it. */
+  const dropVoice = () => {
+    if (voice) uploads.remove(voice.key);
+    if (spoken) setText("");
+    setSpoken(false);
+    setWords(undefined);
+  };
 
   // Only a new filter resets the choice.
   const filter = useRef(props.filterKey);
@@ -162,6 +229,7 @@ export function Composer(props: {
     setPicked(undefined);
     setSent(undefined);
     setReply(undefined);
+    setOnWay(undefined);
   }, [props.filterKey]);
 
   const hubTarget = props.defaultTarget;
@@ -182,13 +250,14 @@ export function Composer(props: {
   const mail = useMailReply(target?.mail, props.sender);
   const people = useAnchor();
   const [warns, setWarns] = useState<{ date?: Date }>();
-  const noFiles = hasFiles && target !== undefined && !target.files;
+  const noFiles = leaves.length > 0 && target !== undefined && !target.files;
   const ready =
     defaultTarget !== undefined &&
     target !== undefined &&
-    (text.trim() !== "" || hasFiles) &&
-    uploads.ready &&
-    uploads.list.length <= maxFiles &&
+    ((how !== "voice" && text.trim() !== "") || leaves.length > 0) &&
+    !(wantsWords && !voice.error) &&
+    leaves.every((p) => !p.error) &&
+    leaves.length <= maxFiles &&
     !noFiles &&
     (!mail || mail.ready) &&
     !busy;
@@ -200,6 +269,7 @@ export function Composer(props: {
 
   const send = async (date?: Date, sure = false) => {
     if (!ready || !target) return;
+    setAttach(false);
     if (askFirst && target.first && !sure) {
       setLater(false);
       setAsks({ date });
@@ -212,7 +282,13 @@ export function Composer(props: {
       return;
     }
     setWarns(undefined);
-    const body = textEmoji ? withEmoji(text.trim()) : text.trim();
+    if (leaves.some((p) => !p.file.id)) {
+      setLater(false);
+      setOnWay({ target: target.id, date });
+      return;
+    }
+    const said = how === "voice" ? "" : text.trim();
+    const body = textEmoji ? withEmoji(said) : said;
     const sendAt = date && timestampFromDate(date);
     let id = "";
     const ok = await run(async () => {
@@ -222,7 +298,7 @@ export function Composer(props: {
         mentions: naming.mentions(body),
         clientId: clientId.current,
         sendAt,
-        attachmentIds: uploads.list.map((p) => p.file.id),
+        attachmentIds: leaves.map((p) => p.file.id),
         replyTo: reply?.id ?? "",
         alsoInChat: also,
         receivers: mail?.list ?? [],
@@ -232,8 +308,12 @@ export function Composer(props: {
     if (!ok) return;
     clientId.current = newClientId();
     keepDraft(props.draftKey);
-    setText("");
-    uploads.setList([]);
+    // A text that the user wrote before the recording did not leave.
+    if (how !== "voice" || spoken) setText("");
+    setSpoken(false);
+    setWords(undefined);
+    setAs("both");
+    uploads.clear();
     setReply(undefined);
     setWritten(false);
     setChange(undefined);
@@ -243,7 +323,25 @@ export function Composer(props: {
     setLater(false);
   };
 
+  // The message leaves after its last upload. It stays here when a file failed,
+  // or when something changed the place where it goes.
+  const go = useRef(send);
+  go.current = send;
+  const arrived = leaves.every((p) => p.file.id);
+  const blocked = leaves.some((p) => p.error) || (onWay && onWay.target !== target?.id);
+  useEffect(() => {
+    if (!onWay || (!blocked && !arrived)) return;
+    setOnWay(undefined);
+    if (!blocked) void go.current(onWay.date, true);
+  }, [onWay, blocked, arrived]);
+
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+  // The field comes back after the uploads, and the user can write again.
+  const waited = useRef(false);
+  useEffect(() => {
+    if (waited.current && !onWay && !onlyTouch()) input.current?.focus();
+    waited.current = Boolean(onWay);
+  }, [onWay]);
   const putText = (value: string, at: number) => {
     setText(value);
     setCursor(at);
@@ -277,6 +375,7 @@ export function Composer(props: {
   useEffect(() => {
     if (!put || taken.has(put)) return;
     taken.add(put);
+    setOnWay(undefined);
     if (put.reply) {
       setReply(put.reply.to);
       setPicked(put.reply.target);
@@ -285,6 +384,7 @@ export function Composer(props: {
       const { message: m, target: from } = put.undo;
       setText((old) => [m.body, old].filter(Boolean).join("\n"));
       setList((old) => [...m.attachments.map((file) => ({ key: file.id, file })), ...old]);
+      if (m.attachments.some((a) => a.voice)) setAs(m.body ? "both" : "voice");
       setPicked(from);
     }
     if (put.text) setText((old) => [old, put.text].filter(Boolean).join("\n"));
@@ -334,17 +434,79 @@ export function Composer(props: {
   const many = props.targets.length > 1;
   useActions([
     { id: "write", run: () => input.current?.focus() },
-    ...(many ? [{ id: "next-target", run: () => nextTarget(1) }] : []),
-    ...(target ? [{ id: "send-later", run: () => setLater(true) }] : []),
-    ...(target && canPickFiles ? [{ id: "attach", run: () => pickFiles(addFiles) }] : []),
-    ...(target && onDraft ? [{ id: "draft", run: () => draft("") }] : []),
+    ...(many && !onWay ? [{ id: "next-target", run: () => nextTarget(1) }] : []),
+    ...(target && !onWay ? [{ id: "send-later", run: () => setLater(true) }] : []),
+    ...(target && canPickFiles && !voice && !onWay ? [{ id: "attach", run: () => setAttach(true) }] : []),
+    ...(target && onDraft && !voice && !onWay ? [{ id: "draft", run: () => draft("") }] : []),
     // A team can have two groups on one network. The first one wins.
-    ...[...props.targets]
+    ...(onWay ? [] : props.targets)
       .filter((x, i, all) => x.network && all.findIndex((y) => y.network === x.network) === i)
       .map((x) => ({ id: `send:${x.network}`, run: () => pick(x.id) })),
   ]);
   const swipe = (by: number) =>
     composerSwipe && many ? { label: "Network", icon: Move, run: () => nextTarget(by) } : undefined;
+
+  /** The place where the message goes. It opens the list of the networks. */
+  const targetButton = target && (many || !mail) && (
+    <Swipe touchOnly right={swipe(-1)} left={swipe(1)} style={{ maxWidth: "100%" }}>
+      <Pressable
+        ref={menu.ref}
+        role="button"
+        aria-haspopup="menu"
+        aria-label={`Next message: ${target.label}`}
+        onPress={menu.open}
+        style={({ pressed, hovered }: Press) => ({
+          maxWidth: "100%",
+          minHeight: 44,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          paddingHorizontal: 8,
+          paddingVertical: 2,
+          borderRadius: 12,
+          backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
+        })}
+      >
+        {mark(target, true)}
+        <View style={{ flexShrink: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
+              {sendLabel(target, props.thread && "Reply")}
+            </T>
+            <Down size={16} color={t.ink} />
+          </View>
+          <T size={13} muted={!noFiles} danger={noFiles} lines={1}>
+            {noFiles
+              ? `${target.label} cannot carry files`
+              : route(target) + (attach && hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
+          </T>
+        </View>
+      </Pressable>
+    </Swipe>
+  );
+  const sendText = mail?.ready
+    ? `Send by email to ${mail.who}`
+    : target && !mail
+      ? sendLabel(target, props.thread ? "Reply" : voice && voiceText ? sendVoice[how] : undefined)
+      : "Send";
+  const sendButton = (label: string) => (
+    <IconButton
+      solid
+      round
+      label={label}
+      icon={SendIcon}
+      disabled={!ready}
+      onPress={() => void send()}
+      onHold={
+        holdSend && target
+          ? () => {
+              ignoreLift();
+              setLater(true);
+            }
+          : undefined
+      }
+    />
+  );
 
   return (
     <View
@@ -397,9 +559,20 @@ export function Composer(props: {
           </View>
         </View>
       )}
+      {onWay && (
+        <OnItsWay
+          body={how === "voice" ? "" : text.trim()}
+          list={leaves}
+          onStop={() => {
+            setOnWay(undefined);
+            uploads.stop();
+          }}
+        />
+      )}
       <View
         ref={box}
         style={{
+          display: onWay ? "none" : "flex",
           backgroundColor: t.surface,
           borderRadius: 18,
           borderWidth: 1,
@@ -429,7 +602,44 @@ export function Composer(props: {
             />
           </View>
         )}
-        <PendingFiles list={uploads.list} onRemove={uploads.remove} />
+        <PendingFiles
+          list={uploads.list.filter((p) => p !== voice)}
+          onRemove={uploads.remove}
+          onRetry={uploads.retry}
+        />
+        {voice && !records && (
+          <OwnRecording
+            key={voice.key}
+            pending={voice}
+            onAgain={() => setRecords(true)}
+            onDelete={dropVoice}
+            onRetry={() => uploads.retry(voice)}
+          />
+        )}
+        {voice && !records && voiceText && (
+          <View style={{ gap: 10, paddingHorizontal: 12 }}>
+            <View role="group" aria-label="Send as">
+              <Segments options={waysToSend} value={how} onChange={setAs} />
+            </View>
+            {how !== "voice" && (
+              <View style={{ paddingHorizontal: 4 }} aria-busy={wantsWords && !voice.error}>
+                {words?.error ? (
+                  <ErrorText text={words.error} />
+                ) : (
+                  <T size={13} muted>
+                    {wantsWords && !voice.error
+                      ? "Writing it as text"
+                      : spoken
+                        ? "Text by the assistant. You can change it."
+                        : words?.text === ""
+                          ? "No words in this recording"
+                          : "Your text"}
+                  </T>
+                )}
+              </View>
+            )}
+          </View>
+        )}
         <TextInput
           ref={input}
           aria-label={props.thread ? "Reply in this thread" : "Message"}
@@ -474,6 +684,7 @@ export function Composer(props: {
             paddingBottom: 6,
             minHeight: 44 * t.scale,
             maxHeight: 180,
+            display: voice && (records || how === "voice") ? "none" : "flex",
           }}
         />
         {props.thread?.alsoIn && (
@@ -498,7 +709,10 @@ export function Composer(props: {
           <Recorder
             onDone={(data, ms) => {
               setRecords(false);
-              if (data && ms) uploads.addVoice(data, ms);
+              if (!data || !ms) return;
+              dropVoice();
+              if (!voice) setAs(target?.files ? "both" : "text");
+              uploads.addVoice(data, ms);
             }}
           />
         ) : (
@@ -514,45 +728,11 @@ export function Composer(props: {
             <View
               style={{ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0, alignItems: "flex-start" }}
             >
-              {target && (many || !mail) && (
-                <Swipe touchOnly right={swipe(-1)} left={swipe(1)} style={{ maxWidth: "100%" }}>
-                  <Pressable
-                    ref={menu.ref}
-                    role="button"
-                    aria-haspopup="menu"
-                    aria-label={`Next message: ${target.label}`}
-                    onPress={menu.open}
-                    style={({ pressed, hovered }: Press) => ({
-                      maxWidth: "100%",
-                      minHeight: 44,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 10,
-                      paddingHorizontal: 8,
-                      paddingVertical: 2,
-                      borderRadius: 12,
-                      backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-                    })}
-                  >
-                    {mark(target, true)}
-                    <View style={{ flexShrink: 1, minWidth: 0 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                        <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
-                          {sendLabel(target, props.thread && "Reply")}
-                        </T>
-                        <Down size={16} color={t.ink} />
-                      </View>
-                      <T size={13} muted={!noFiles} danger={noFiles} lines={1}>
-                        {noFiles ? `${target.label} cannot carry files` : route(target)}
-                      </T>
-                    </View>
-                  </Pressable>
-                </Swipe>
-              )}
+              {!attach && targetButton}
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", marginLeft: "auto" }}>
               {mail && <IconButton label="Send later" icon={Clock} onPress={() => setLater(true)} />}
-              {onDraft && target && (
+              {onDraft && target && !voice && (
                 <>
                   <IconButton
                     label={written ? "Write a different draft" : "Draft a reply"}
@@ -582,47 +762,47 @@ export function Composer(props: {
                   <View style={{ width: 1, height: 20, marginHorizontal: 4, backgroundColor: t.line }} />
                 </>
               )}
-              {canPickFiles && (
-                <IconButton label="Add files" icon={Attach} onPress={() => pickFiles(addFiles)} />
+              {canPickFiles && !voice && (
+                <IconButton label="Attach" icon={Attach} onPress={() => setAttach(true)} />
               )}
-              {canRecord() && target?.files && (
+              {canRecord() && !voice && target && (target.files || voiceText) && (
                 <IconButton label="Record a voice message" icon={Mic} onPress={() => setRecords(true)} />
               )}
-              <EmojiMenu
-                onPick={(emoji) => {
-                  // A browser keeps the cursor in the field. A phone reports it.
-                  const field = input.current as { selectionEnd?: number } | null;
-                  const at = Math.min(field?.selectionEnd ?? cursor, text.length);
-                  putText(text.slice(0, at) + emoji + text.slice(at), at + emoji.length);
-                }}
-              />
+              {!voice && (
+                <EmojiMenu
+                  onPick={(emoji) => {
+                    // A browser keeps the cursor in the field. A phone reports it.
+                    const field = input.current as { selectionEnd?: number } | null;
+                    const at = Math.min(field?.selectionEnd ?? cursor, text.length);
+                    putText(text.slice(0, at) + emoji + text.slice(at), at + emoji.length);
+                  }}
+                />
+              )}
               <View style={{ width: 4 }} />
-              <IconButton
-                solid
-                round
-                label={
-                  mail?.ready
-                    ? `Send by email to ${mail.who}`
-                    : target && !mail
-                      ? sendLabel(target, props.thread && "Reply")
-                      : "Send"
-                }
-                icon={SendIcon}
-                disabled={!ready}
-                onPress={() => void send()}
-                onHold={
-                  holdSend && target
-                    ? () => {
-                        ignoreLift();
-                        setLater(true);
-                      }
-                    : undefined
-                }
-              />
+              {sendButton(sendText)}
             </View>
           </View>
         )}
       </View>
+      {attach && (
+        <AttachSheet
+          to={props.to}
+          uploads={uploads}
+          text={text}
+          onText={setText}
+          onClose={() => setAttach(false)}
+          footer={
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}>{targetButton}</View>
+              {sendButton(
+                target && !mail && hasFiles
+                  ? sendLabel(target, `${props.thread ? "Reply with" : "Send"} ${countFiles(leaves.length)}`)
+                  : sendText,
+              )}
+            </View>
+          }
+        />
+      )}
       {menu.anchor && target && (
         <Popover anchor={menu.anchor} label="Send with" width={320} onClose={menu.close}>
           {props.targets.map((x) => (
@@ -687,6 +867,50 @@ export function Composer(props: {
           onSend={(date) => void send(date)}
         />
       )}
+    </View>
+  );
+}
+
+/** A message that waits for the end of its uploads. */
+function OnItsWay(props: { body: string; list: Pending[]; onStop: () => void }) {
+  const t = useTheme();
+  const outline = { borderWidth: 1, borderColor: t.strong, backgroundColor: t.surface };
+  return (
+    <View role="group" aria-label="On its way" style={{ alignItems: "flex-end", gap: 6 }}>
+      {props.list.map((p) => (
+        <View
+          key={p.key}
+          style={{
+            ...outline,
+            width: 300,
+            maxWidth: "90%",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            padding: 8,
+            borderRadius: 16,
+          }}
+        >
+          <PendingLine noProgress pending={p} />
+        </View>
+      ))}
+      {props.body !== "" && (
+        <View
+          style={{
+            ...outline,
+            maxWidth: "90%",
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderRadius: t.radius,
+          }}
+        >
+          <T lines={6}>{props.body}</T>
+        </View>
+      )}
+      <T size={13} muted>
+        Sending, {percent(props.list)}%
+      </T>
+      <Button label="Stop" onPress={props.onStop} />
     </View>
   );
 }

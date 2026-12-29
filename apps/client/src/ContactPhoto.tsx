@@ -133,8 +133,7 @@ export function ContactPhoto(props: { person: Person; onClose: () => void }) {
           setFile({ data: new Uint8Array(await small.arrayBuffer()), url: URL.createObjectURL(small) });
           setChosen(own);
         }),
-      "image/*",
-      camera,
+      { only: "image/*", camera },
     );
   const save = () =>
     void run(() =>
