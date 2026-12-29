@@ -109,3 +109,9 @@ func (h *Hub) KeptCalendars() int {
 
 // SendTimeout is the time that the queue gives to one delivery.
 func SendTimeout() time.Duration { return (&sendWorker{}).Timeout(nil) }
+
+// TellChat tells the clients that a chat changed.
+func (h *Hub) TellChat(personID string) { h.bus.chat(personID, "") }
+
+// EventPause is the time in which equal events become one.
+const EventPause = eventPause

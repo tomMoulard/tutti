@@ -3,13 +3,16 @@ package hub_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/hub"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -272,5 +275,91 @@ func TestOpenChatReadsOnlyItsOwnReactions(t *testing.T) {
 	Must(e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: person}, LastMessageId: last(t, e, person).Id}))(t)
 	if unread() != 0 {
 		t.Error("the reaction is new after the user opened its chat")
+	}
+}
+
+// events collects the events of one client.
+type events struct {
+	mu   sync.Mutex
+	list []*v1.SubscribeResponse
+}
+
+func listen(t *testing.T, e *Env) *events {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	stream := Must(e.Subscribe(ctx, &v1.SubscribeRequest{}))(t)
+	if !stream.Receive() || stream.Msg().Kind != v1.ChangeKind_CHANGE_KIND_READY {
+		t.Fatalf("first event = %v, %v", stream.Msg(), stream.Err())
+	}
+	out := &events{}
+	go func() {
+		defer func() { _ = stream.Close() }()
+		for stream.Receive() {
+			out.mu.Lock()
+			out.list = append(out.list, stream.Msg())
+			out.mu.Unlock()
+		}
+	}()
+	return out
+}
+
+// take waits until no event is on its way, and returns the events since the last call.
+func (x *events) take() []*v1.SubscribeResponse {
+	time.Sleep(4 * hub.EventPause)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	out := x.list
+	x.list = nil
+	return out
+}
+
+func kinds(list []*v1.SubscribeResponse, kind v1.ChangeKind) (people []string) {
+	for _, e := range list {
+		if e.Kind == kind {
+			people = append(people, e.PersonId)
+		}
+	}
+	return people
+}
+
+// Many messages that arrive together must not make each client load its lists
+// one time for each message.
+func TestEqualEventsBecomeOne(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	client := listen(t, e)
+	client.take() // The networks start.
+	for range 50 {
+		e.Hub.TellChat("a")
+	}
+	e.Hub.TellChat("b")
+	e.Hub.TellChat("a")
+	// The first one leaves at once. The others wait, and equal ones become one.
+	if got := kinds(client.take(), v1.ChangeKind_CHANGE_KIND_CHAT); !slices.Equal(got, []string{"a", "a", "b"}) {
+		t.Errorf("events = %v", got)
+	}
+	e.Hub.TellChat("c")
+	if got := kinds(client.take(), v1.ChangeKind_CHANGE_KIND_CHAT); !slices.Equal(got, []string{"c"}) {
+		t.Errorf("events after the pause = %v", got)
+	}
+}
+
+// The activity changes only when a message adds a line to it.
+func TestActivityEventOnlyForANewLine(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	g := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "telegram", Title: "Climbing", Members: []*v1.FakeContact{{Address: "@dan", Name: "Dan"}}}))(t).GroupId
+	client := listen(t, e)
+	client.take()
+	receive(t, e, &v1.ReceiveRequest{Network: "telegram", FromAddress: "@dan", GroupId: g, Body: "Who comes?"})
+	got := client.take()
+	if n := len(kinds(got, v1.ChangeKind_CHANGE_KIND_ACTIVITY)); n != 0 || len(kinds(got, v1.ChangeKind_CHANGE_KIND_CHAT)) != 1 {
+		t.Errorf("events of a group message = %v", got)
+	}
+	receive(t, e, alice("hi"))
+	if got := client.take(); len(kinds(got, v1.ChangeKind_CHANGE_KIND_ACTIVITY)) != 1 {
+		t.Errorf("events of a direct message = %v", got)
 	}
 }

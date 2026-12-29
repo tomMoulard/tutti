@@ -2,9 +2,12 @@ package hub
 
 import (
 	"context"
+	"slices"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 )
@@ -64,6 +67,11 @@ func (b *bus) directory() {
 	b.publish(&tuttiv1.SubscribeResponse{Kind: tuttiv1.ChangeKind_CHANGE_KIND_DIRECTORY})
 }
 
+// eventPause is the time in which equal events become one. A client loads a
+// list again for each event, so 1,000 emails that arrive together must not be
+// 3,000 events.
+const eventPause = 150 * time.Millisecond
+
 // Subscribe implements the API.
 func (h *Hub) Subscribe(ctx context.Context, _ *tuttiv1.SubscribeRequest, stream *connect.ServerStream[tuttiv1.SubscribeResponse]) error {
 	ch, stop := h.bus.subscribe()
@@ -77,6 +85,13 @@ func (h *Hub) Subscribe(ctx context.Context, _ *tuttiv1.SubscribeRequest, stream
 			return err
 		}
 	}
+	// The first event leaves at once. The events of the pause after it wait
+	// for its end, and equal ones become one.
+	var waiting []*tuttiv1.SubscribeResponse
+	var last time.Time
+	timer := time.NewTimer(eventPause)
+	timer.Stop()
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -85,9 +100,27 @@ func (h *Hub) Subscribe(ctx context.Context, _ *tuttiv1.SubscribeRequest, stream
 			if !ok {
 				return connect.NewError(connect.CodeUnavailable, context.DeadlineExceeded)
 			}
-			if err := stream.Send(e); err != nil {
-				return err
+			if len(waiting) == 0 {
+				if since := time.Since(last); since < eventPause {
+					timer.Reset(eventPause - since)
+				} else {
+					if err := stream.Send(e); err != nil {
+						return err
+					}
+					last = time.Now()
+					continue
+				}
 			}
+			if !slices.ContainsFunc(waiting, func(w *tuttiv1.SubscribeResponse) bool { return proto.Equal(w, e) }) {
+				waiting = append(waiting, e)
+			}
+		case <-timer.C:
+			for _, e := range waiting {
+				if err := stream.Send(e); err != nil {
+					return err
+				}
+			}
+			waiting, last = nil, time.Now()
 		}
 	}
 }

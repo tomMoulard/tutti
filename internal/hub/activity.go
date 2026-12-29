@@ -138,8 +138,10 @@ func location(s *tuttiv1.Settings) *time.Location {
 
 // noteMessage adds a new message to the activity, and starts the workflows and
 // the assistant. mentioned tells that the network says so. A message that the
-// owner read in another app is only in the list. It returns the notification to show after the commit.
-func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID, sender string, team *db.Team, files []string, mentioned bool) (*news, error) {
+// owner read in another app is only in the list. It returns the notification to
+// show after the commit, and noted when the activity has a new line.
+func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID, sender string, team *db.Team, files []string, mentioned bool) (*news, bool, error) {
+	noted := false
 	text := msg.Body
 	if strings.TrimSpace(text) == "" && len(files) > 0 {
 		text = "File: " + files[0]
@@ -155,17 +157,17 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 	if msg.ThreadID != nil && !named {
 		stored, err := q.GetSettings(ctx, h.ownerID)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		s, err := readOptions(stored)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		follow := s.FollowThreads
 		followed := follow != tuttiv1.FollowThreads_FOLLOW_THREADS_NONE && h.capabilities(network).Threads
 		if team != nil && follow == tuttiv1.FollowThreads_FOLLOW_THREADS_UNSPECIFIED {
 			if followed, err = q.IsFollowedThread(ctx, *msg.ThreadID); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
 		if followed {
@@ -180,17 +182,18 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 			ID: newID(), OwnerID: h.ownerID, Kind: kind, IdentityID: msg.SenderIdentityID, MessageID: &msg.ID, CreatedAt: msg.SentAt, IsRead: !msg.Unread,
 		})
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
+		noted = true
 	}
 	if !msg.Unread || time.Since(msg.SentAt) >= maxLateness {
-		return nil, nil // Old mail after the first connection tells nothing new.
+		return nil, noted, nil // Old mail after the first connection tells nothing new.
 	}
 	if err := h.startTriggers(ctx, tx, q, msg, network, personID); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	n.messageID = msg.ID
-	return n, nil
+	return n, noted, nil
 }
 
 // noteFailed adds a message that did not leave to the activity.

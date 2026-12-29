@@ -95,7 +95,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		defer h.groupMu.Unlock()
 	}
 	var personID, teamID string
-	var isNew bool
+	var isNew, noted bool
 	var news *news
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		conv, peer, err := h.findConversation(ctx, q, x, e.Conversation)
@@ -191,9 +191,10 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			if err := q.MarkMessageActivityRead(ctx, db.MarkMessageActivityReadParams{OwnerID: h.ownerID, MessageIds: list(read)}); err != nil {
 				return err
 			}
+			noted = len(read) > 0
 		} else if title, err := h.titleOf(ctx, q, personID, senderName); err != nil {
 			return err
-		} else if news, err = h.noteMessage(ctx, tx, q, msg, network, personID, title, team, names, e.Mentioned || connector.ForOwner(e.Mentions)); err != nil {
+		} else if news, noted, err = h.noteMessage(ctx, tx, q, msg, network, personID, title, team, names, e.Mentioned || connector.ForOwner(e.Mentions)); err != nil {
 			return err
 		}
 		if team == nil || core.Mode(team.Mode) != core.Relay {
@@ -208,7 +209,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		if e.Sender != nil {
 			h.bus.typingEnds(personID, teamID)
 		}
-		h.bus.activity()
+		if noted {
+			h.bus.activity()
+		}
 		if news != nil {
 			h.notify(ctx, *news)
 		}
