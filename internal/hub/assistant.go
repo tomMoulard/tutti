@@ -55,6 +55,14 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 		return nil, err
 	}
 	chatID := r.GetPersonId() + r.GetTeamId()
+	// An unlock lets the user read a hidden chat, and not the assistant.
+	hidden, err := h.hiddenFromAssistant(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	if hidden[chatID] {
+		return nil, precondition("the assistant does not read the hidden chats: permit it in the settings of the privacy")
+	}
 	options, err := h.chatOptions(ctx, chatID)
 	if err != nil {
 		return nil, err
