@@ -832,9 +832,9 @@ message Settings {
   ChatAction middle_click = 66;
   // Default: forward.
   MessageAction message_long_right = 67;
-  // Default: a reminder.
+  // Default: back to the page before.
   MessageAction message_swipe_left = 68;
-  // Default: nothing.
+  // Default: a reminder.
   MessageAction message_long_left = 69;
   // Default: all the actions.
   MessageAction message_hold = 70;

@@ -36,10 +36,10 @@ Tutti also has these options for people who use it all day:
 | Swipe left on a chat, short and long | Archive, hide |
 | Double tap, hold, and two fingers up on a chat | Call, preview, next unread |
 | Swipe right on a message, short and long | Answer, forward |
-| Swipe left on a message, short and long | Remind me, nothing |
+| Swipe left on a message, short and long | Back, remind me |
 | Double tap and hold on a message. The mouse selects a word with two clicks, so the thumb is for a finger only | 👍, all actions |
 | Distance of a short and of a long swipe | 30%, 60% |
-| Swipe right on a page, where no chat or message takes it. Back is also a choice for each gesture on a message | Back |
+| Swipe right on a page, or left in an open chat, where no chat or message takes it. Back is also a choice for each gesture on a message | Back |
 | Vibrate, and the speed of a double tap and of a hold | Same as the device |
 | Undo after a gesture | 5 s |
 | Swap left and right | Off |

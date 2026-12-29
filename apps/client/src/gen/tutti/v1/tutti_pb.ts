@@ -2232,14 +2232,14 @@ export type Settings = Message$1<"tutti.v1.Settings"> & {
   messageLongRight: MessageAction;
 
   /**
-   * Default: a reminder.
+   * Default: back to the page before.
    *
    * @generated from field: tutti.v1.MessageAction message_swipe_left = 68;
    */
   messageSwipeLeft: MessageAction;
 
   /**
-   * Default: nothing.
+   * Default: a reminder.
    *
    * @generated from field: tutti.v1.MessageAction message_long_left = 69;
    */

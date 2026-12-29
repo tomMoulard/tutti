@@ -5314,9 +5314,9 @@ type Settings struct {
 	MiddleClick ChatAction `protobuf:"varint,66,opt,name=middle_click,json=middleClick,proto3,enum=tutti.v1.ChatAction" json:"middle_click,omitempty"`
 	// Default: forward.
 	MessageLongRight MessageAction `protobuf:"varint,67,opt,name=message_long_right,json=messageLongRight,proto3,enum=tutti.v1.MessageAction" json:"message_long_right,omitempty"`
-	// Default: a reminder.
+	// Default: back to the page before.
 	MessageSwipeLeft MessageAction `protobuf:"varint,68,opt,name=message_swipe_left,json=messageSwipeLeft,proto3,enum=tutti.v1.MessageAction" json:"message_swipe_left,omitempty"`
-	// Default: nothing.
+	// Default: a reminder.
 	MessageLongLeft MessageAction `protobuf:"varint,69,opt,name=message_long_left,json=messageLongLeft,proto3,enum=tutti.v1.MessageAction" json:"message_long_left,omitempty"`
 	// Default: all the actions.
 	MessageHold MessageAction `protobuf:"varint,70,opt,name=message_hold,json=messageHold,proto3,enum=tutti.v1.MessageAction" json:"message_hold,omitempty"`

@@ -46,8 +46,8 @@ export function gesturesOf(s: Settings) {
   const message = {
     right: s.messageSwipe || MessageAction.QUOTE,
     longRight: s.messageLongRight || MessageAction.FORWARD,
-    left: s.messageSwipeLeft || MessageAction.REMIND,
-    longLeft: s.messageLongLeft || MessageAction.NONE,
+    left: s.messageSwipeLeft || MessageAction.BACK,
+    longLeft: s.messageLongLeft || MessageAction.REMIND,
     double: s.messageDoubleTap || MessageAction.LIKE,
     hold: s.messageHold || MessageAction.MENU,
   };

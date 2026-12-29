@@ -231,7 +231,7 @@ test.describe("with a finger", () => {
     await swipe([60, 90, 150, 200, 260, 320]);
     await expect(page.getByRole("dialog", { name: "Forward" })).toBeVisible();
     await button(page, "Close").click();
-    await swipe([300, 280, 240, 200, 160]);
+    await swipe([330, 300, 240, 180, 120, 70]);
     await expect(button(page, "Tomorrow morning")).toBeVisible();
     await button(page, "Close").click();
     await touch(cdp, [[{ x: box.x + 10, y: box.y + 8 }]], 700);
@@ -281,6 +281,19 @@ test.describe("with a finger", () => {
     await swipe(await at(), [60, 75, 100, 140, 180, 220]);
     await expect(page.getByRole("group", { name: "Answers" })).toBeVisible();
     await swipe(500, right);
+    await expect(list(page)).toBeVisible();
+    // To the left, the message goes back too. Two quick taps would start a call.
+    await change(hub, { chatDoubleTap: "CHAT_ACTION_NONE" });
+    const left = [300, 285, 260, 220, 170];
+    for (const y of [250, 500, 640]) {
+      await openVic();
+      await expect(text).toBeVisible();
+      await swipe(y, left);
+      await expect(list(page)).toBeVisible();
+    }
+    await openVic();
+    await expect(text).toBeVisible();
+    await swipe(await at(), left);
     await expect(list(page)).toBeVisible();
 
     await change(hub, { messageSwipe: "MESSAGE_ACTION_BACK", noPageSwipe: true });

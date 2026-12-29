@@ -195,7 +195,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
             ))}
             <OnOff
               title="Swipe right on a page"
-              subtitle="Where no chat or message takes it"
+              subtitle="Also left in an open chat, beside the messages"
               on="Back"
               no={s.noPageSwipe}
               onChange={(noPageSwipe) => set({ noPageSwipe })}

@@ -32,18 +32,23 @@ function taken(target: EventTarget | null, right: boolean): boolean {
   return false;
 }
 
+/** An open chat goes back with the two sides. */
+const inChat = () => document.querySelector("[role=log]") !== null;
+
 /** A finger that moves to the side goes back, where no chat or message takes it. */
 export function BackSwipe() {
   const t = useTheme();
   const { swipeDistance, pageSwipe, swapSides } = usePrefs();
   // How far the finger is, from 0 to 1. The page goes back at 1.
   const [part, setPart] = useState(0);
+  const [toRight, setToRight] = useState(true);
   const latest = useRef({ swipeDistance, right: !swapSides });
   latest.current = { swipeDistance, right: !swapSides };
   useEffect(() => {
     if (!pageSwipe || typeof document === "undefined") return;
     let from: Touch | undefined;
     let sure = false;
+    let right = true;
     let now = 0;
     const show = (to: number) => {
       if (to >= 1 && now < 1) vibrate();
@@ -64,7 +69,7 @@ export function BackSwipe() {
       stop();
       const free =
         e.touches.length === 1 && newest() && !document.querySelector("[role=dialog], [role=menu]");
-      if (!free || !e.target || taken(e.target, latest.current.right)) return;
+      if (!free || !e.target) return;
       from = e.touches[0];
       // If the page changes below the finger, only the old element gets the rest.
       touched = e.target;
@@ -76,11 +81,15 @@ export function BackSwipe() {
       const at = e.touches[0];
       if (!from || !at) return;
       if (e.touches.length > 1) return stop();
-      const dx = (at.clientX - from.clientX) * (latest.current.right ? 1 : -1);
+      if (!sure) right = at.clientX > from.clientX;
+      const dx = (at.clientX - from.clientX) * (right ? 1 : -1);
       const dy = Math.abs(at.clientY - from.clientY);
       if (!sure) {
-        if (Math.max(Math.abs(dx), dy) < 10) return;
+        if (Math.max(dx, dy) < 10) return;
         if (dx < 2 * dy) return stop(); // The page scrolls.
+        if (!touched || taken(touched, right)) return stop();
+        if (right !== latest.current.right && !inChat()) return stop();
+        setToRight(right);
         sure = true;
       }
       if (e.cancelable) e.preventDefault(); // The browser would take the finger.
@@ -105,7 +114,7 @@ export function BackSwipe() {
       style={{
         position: "absolute",
         top: "45%",
-        [swapSides ? "right" : "left"]: part * 60 - 48,
+        [toRight ? "left" : "right"]: part * 60 - 48,
         width: 48,
         height: 48,
         borderRadius: 24,
