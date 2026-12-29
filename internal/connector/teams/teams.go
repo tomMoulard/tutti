@@ -526,7 +526,10 @@ func (c *Connector) events(ch *chat, m message) []connector.Event {
 	k := ch.messages[m.ID]
 	if k == nil {
 		if m.Deleted != nil {
-			return nil
+			// Somebody deleted it while Tutti was off. The hub possibly has its
+			// text from before, and ignores a message that it does not have.
+			ch.messages[m.ID] = &known{deleted: true}
+			return []connector.Event{connector.MessageDeleted{ConversationID: ch.conv.ID, ExternalID: m.ID, At: *m.Deleted}}
 		}
 		k = &known{reactions: map[string]reaction{}}
 		ch.messages[m.ID] = k

@@ -328,7 +328,11 @@ func TestEvents(t *testing.T) {
 	// These are not messages of a person.
 	s.say(group, "alice", "joined", object{"messageType": "systemEventMessage"})
 	s.say(group, "alice", "robot", object{"from": object{"application": object{"id": "x"}}})
-	s.say(group, "alice", "gone", object{"deletedDateTime": s.now()})
+	// The hub ignores the deletion of a message that it never got.
+	gone := s.say(group, "alice", "gone", object{"deletedDateTime": s.now()})
+	if e, ok := next().(connector.MessageDeleted); !ok || e.ExternalID != gone {
+		t.Errorf("a message that was deleted before Tutti read it = %+v", e)
+	}
 	picture := s.URL + "/v1.0/chats/x/messages/y/hostedContents/z/$value"
 	s.say(direct, "carol", `<img src="`+picture+`"><img alt="sticker">`, nil)
 	if m := message(); m.Conversation.Peer.Name != "Alice" || m.Sender.Name != "Carol" || len(m.Files) != 1 || m.Body != "sticker" {
@@ -698,5 +702,30 @@ func TestPhoto(t *testing.T) {
 	s.status = 500
 	if _, err := c.Photo(t.Context(), connector.PhotoRequest{Address: "alice"}); err == nil {
 		t.Error("no error")
+	}
+}
+
+// A person deletes a message while the hub is off. The hub has the text from
+// before, so the new connector must tell the deletion.
+func TestDeletionWhileTuttiWasOff(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	id := s.say(group, "alice", "secret", nil)
+	s.change(id, func(m object) { m["deletedDateTime"] = s.now() })
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	var got []connector.Event
+	_ = s.connect(t, nil).Run(ctx, func(_ context.Context, e connector.Event) error {
+		if _, ok := e.(connector.Connected); !ok {
+			got = append(got, e)
+			stop()
+		}
+		return nil
+	})
+	if len(got) != 1 {
+		t.Fatalf("events = %+v, want one deletion", got)
+	}
+	if e, ok := got[0].(connector.MessageDeleted); !ok || e.ExternalID != id || e.ConversationID != group || e.At.IsZero() {
+		t.Errorf("event = %+v, want the deletion of %s", got[0], id)
 	}
 }
