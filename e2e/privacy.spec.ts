@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, messages, openSettings, test, user } from "./hub.ts";
+import { button, dialog, expect, type Hub, lockAgain, messages, openSettings, test, user } from "./hub.ts";
 
 const passphrase = "open sesame";
 const row = (page: Page, name: string) =>
@@ -25,7 +25,7 @@ async function openPrivacy(page: Page, hub: Hub) {
   await openSettings(page, "Privacy and data");
   await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
   await button(page, "Unlock").click();
-  await expect(button(page, "Lock now")).toBeVisible();
+  await expect(button(page, lockAgain)).toBeVisible();
 }
 
 test("each option of the privacy page stays, and needs the passphrase", async ({ page, hub }, info) => {
@@ -38,7 +38,7 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
   await openPrivacy(page, hub);
   await select(page, "Lock Tutti", "After 15 minutes");
   await select(page, "Open with", "Passphrase only");
-  await select(page, "Lock again", "After 1 hour");
+  await select(page, "Lock again by itself", "After 1 hour");
   await select(page, "When unlocked, show them", "In their own group");
   await select(page, "Forward from hidden chats", "Never");
   await select(page, "Notifications of hidden chats", "None");
@@ -62,8 +62,9 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
   await button(page, "Privacy and data").click();
   await button(page, "Reset this page").click();
   await expect(button(page, "Reset this page")).toHaveCount(0);
-  await button(page, "Lock now").click();
-  await expect(page.getByText("These options are locked too.")).toBeVisible();
+  await button(page, lockAgain).click();
+  await expect(page.getByText("These options are locked", { exact: true })).toBeVisible();
+  await expect(page.getByText("They tell which chats you hide.")).toBeVisible();
   await expect(page.getByText("Unlock the hidden chats to change it")).toBeVisible();
 });
 
@@ -87,7 +88,7 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   await expect(lock(page)).toBeVisible();
   await page.getByLabel("Passphrase", { exact: true }).fill("wrong one");
   await button(page, "Unlock").click();
-  await expect(page.getByRole("alert")).toContainText("the passphrase is wrong");
+  await expect(page.getByRole("alert")).toHaveText("This passphrase is not right. You can try 4 more times.");
   await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
   await button(page, "Unlock").click();
   await expect(row(page, "Bob Chen")).toBeVisible();
@@ -98,6 +99,11 @@ test("the screen locks after a time, and opens with the passphrase", async ({ pa
   await page.clock.runFor(70_000);
   await expect(lock(page)).toBeVisible();
   await button(page, "Log out").click();
+  const question = page.getByRole("dialog", { name: "Log out of Tutti?" });
+  await expect(question).toContainText("You need your name and account password to come back.");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await button(page, "Log out").click();
+  await button(page, "Log out now").click();
   await page.getByLabel("Name", { exact: true }).fill(user.name);
   await page.getByLabel("Password", { exact: true }).fill(user.password);
   await page.keyboard.press("Enter");
@@ -144,9 +150,9 @@ test("the phone opens the locked screen, and a notification opens its chat after
   await expect(lock(page)).toBeVisible();
   const covers = () => page.evaluate(() => (globalThis as unknown as { covers: unknown[] }).covers);
   expect((await covers()).at(-1)).toEqual([false, true]);
-  await button(page, "Use your face, finger, or PIN").click();
+  await button(page, "Use your fingerprint").click();
   await expect(page.getByRole("alert")).toContainText("The phone did not confirm");
-  await button(page, "Use your face, finger, or PIN").click();
+  await button(page, "Use your fingerprint").click();
   await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
 });
 
@@ -196,11 +202,13 @@ test("the hidden chats have their group, and a forward asks first", async ({ pag
   await expect.poll(async () => (await hub.sent()).length).toBe(1);
 
   await openSettings(page, "Privacy and data");
-  await expect(page.getByText("Bob Chen is hidden. This page is locked too.")).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Hidden now" }).getByText("Bob Chen", { exact: true }),
+  ).toBeVisible();
   const { chats } = await hub.call("ListChats");
   const { personId } = chats.find((c: { title: string }) => c.title === "Dan Okafor");
   await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
-  await expect(page.getByText(/^(Bob Chen and Dan Okafor|Dan Okafor and Bob Chen) are hidden/)).toBeVisible();
+  await expect(page.getByText(/^(Bob Chen and Dan Okafor|Dan Okafor and Bob Chen)$/)).toBeVisible();
 });
 
 test("old messages and files go away, after a question", async ({ page, hub }) => {
@@ -224,12 +232,14 @@ test("old messages and files go away, after a question", async ({ page, hub }) =
 
   await button(page, "Keep messages: Always").click();
   await button(page, "1 year").click();
-  await expect(dialog(page)).toContainText("older than 1 year");
-  await button(page, "Cancel").click();
+  await expect(dialog(page)).toHaveAttribute("aria-label", "Keep messages for 1 year?");
+  await expect(dialog(page)).toContainText(/No message is from before .+ \d{4}\. Tutti deletes/);
+  await expect(dialog(page)).toContainText("Pinned messages stay. The networks keep their copy.");
+  await button(page, "Keep all messages").click();
   expect((await options(hub)).keepDays).toBeUndefined();
   await button(page, "Keep messages: Always").click();
   await button(page, "1 year").click();
-  await button(page, "Delete the old messages").click();
+  await button(page, "Delete, then keep 1 year").click();
   await expect(button(page, "Keep messages: 1 year")).toBeVisible();
   expect((await options(hub)).keepDays).toBe(365);
   await select(page, "Keep messages", "Always");

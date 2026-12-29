@@ -11,6 +11,7 @@ import {
   openNetwork,
   openSettings,
   sendWith,
+  setPassphrase,
   startMailServer,
   test,
 } from "./hub.ts";
@@ -347,9 +348,7 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
 test("a hidden chat needs the passphrase", async ({ page }) => {
   const bob = page.getByRole("button", { name: /^Bob Chen/ });
   await openSettings(page, "Privacy and data");
-  await page.getByLabel("New passphrase").fill("open sesame");
-  await button(page, "Set passphrase").click();
-  await expect(button(page, "Change passphrase")).toBeVisible();
+  await setPassphrase(page, "open sesame");
   await button(page, "Chats").click();
   await bob.click();
   await expect(messages(page)).toContainText("in the train");
@@ -361,7 +360,7 @@ test("a hidden chat needs the passphrase", async ({ page }) => {
   await button(page, "Show hidden chats").click();
   await page.getByLabel("Passphrase", { exact: true }).fill("wrong one");
   await button(page, "Unlock").click();
-  await expect(page.getByRole("alert")).toContainText("the passphrase is wrong");
+  await expect(page.getByRole("alert")).toHaveText("This passphrase is not right. You can try 4 more times.");
   await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
   await button(page, "Unlock").click();
   await expect(button(page, "Lock now")).toBeVisible();

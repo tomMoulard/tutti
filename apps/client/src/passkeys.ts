@@ -1,5 +1,6 @@
-import { api } from "./api";
-import type { Passkey } from "./gen/tutti/v1/tutti_pb";
+import { useEffect, useState } from "react";
+import { api, useLive } from "./api";
+import { ChangeKind, type Passkey } from "./gen/tutti/v1/tutti_pb";
 import { shell, signOnPhone } from "./shell";
 
 /** The Android app has no passkeys, and it signs with a key of the phone. */
@@ -11,6 +12,33 @@ const phone = () => {
 /** True when this device can use a face, a finger, or a PIN. */
 export const canUsePasskeys = () =>
   shell() ? phone() !== undefined : typeof PublicKeyCredential !== "undefined";
+
+/** What this device asks for, in the words of its maker. */
+export function deviceCheck(): string {
+  const { userAgent } = navigator;
+  if (shell() || /Android/.test(userAgent)) return "your fingerprint";
+  if (/iPhone|iPad/.test(userAgent)) return "Face ID";
+  if (/Mac/.test(userAgent)) return "Touch ID";
+  return /Windows/.test(userAgent) ? "Windows Hello" : "your face, finger, or PIN";
+}
+
+/**
+ * The ways to open a lock on this device, without the passphrase. "device" is
+ * the check of the device itself, and "key" is a passkey of a phone or a USB key.
+ */
+export function useWays(on: boolean) {
+  const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], (hub) => hub.listPasskeys({}));
+  const [checks, setChecks] = useState(false);
+  useEffect(() => {
+    if (!shell() && canUsePasskeys())
+      void PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(
+        setChecks,
+        () => undefined,
+      );
+  }, []);
+  const has = on && hasKeyHere(data?.passkeys);
+  return { device: has && (checks || Boolean(shell())), key: has && !shell() };
+}
 
 /** True when one of the keys can be on this device. */
 export const hasKeyHere = (keys: Passkey[] = []) =>
@@ -54,7 +82,7 @@ export async function addPasskey(name: string) {
 }
 
 /** Returns the token of the unlock. */
-export async function unlockWithPasskey(): Promise<string> {
+export async function unlockWithPasskey(way: "device" | "key"): Promise<string> {
   const app = phone();
   if (app) {
     const q = await api.startPasskeyUnlock({ phone: true });
@@ -62,7 +90,12 @@ export async function unlockWithPasskey(): Promise<string> {
     return (await api.finishPasskeyUnlock({ sessionId: q.sessionId, answerJson })).token;
   }
   const { sessionId, optionsJson } = await api.startPasskeyUnlock({});
-  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(optionsJson).publicKey);
+  // The browser then shows the wanted place first. An old one ignores it.
+  const hints = way === "device" ? ["client-device"] : ["hybrid", "security-key"];
+  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON({
+    ...JSON.parse(optionsJson).publicKey,
+    hints,
+  });
   const answerJson = await ask(() => navigator.credentials.get({ publicKey }));
   return (await api.finishPasskeyUnlock({ sessionId, answerJson })).token;
 }

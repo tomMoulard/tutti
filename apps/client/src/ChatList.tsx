@@ -1152,7 +1152,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
       >
         <Pressable
           role="button"
-          aria-label={`${c.title}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}`}
+          aria-label={`${c.title}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}${c.flags?.hidden ? ", hidden" : ""}`}
           aria-current={props.selected ? "true" : undefined}
           onPress={() => !justSwiped() && props.onPress(c)}
           delayLongPress={times.hold}
@@ -1194,6 +1194,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
               </T>
               {hasDraft && <Draft size={15} color={t.muted} />}
               {c.flags?.muted && <Mute size={15} color={t.muted} />}
+              {c.flags?.hidden && <Lock size={15} color={t.muted} />}
               <Badge value={c.unread} />
               <T size={13} muted>
                 {whenShort(c.lastAt)}
@@ -1209,6 +1210,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                   </T>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                     {c.flags?.muted && <Mute size={15} color={t.muted} />}
+                    {c.flags?.hidden && <Lock size={15} color={t.muted} />}
                     {hasDraft && <Draft size={15} color={t.muted} />}
                     <T size={13} muted>
                       {whenShort(c.lastAt)}

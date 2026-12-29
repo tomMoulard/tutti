@@ -405,9 +405,10 @@ const Below = createContext(false);
 export function Segments<V>(props: {
   /**
    * The hint is for a screen reader, when the label is a sign. With a share,
-   * the choices use the complete width, each its part of it.
+   * the choices use the complete width, each its part of it. With a network,
+   * the choice shows its icon in place of the label.
    */
-  options: { label: string; hint?: string; value: V; share?: number }[];
+  options: { label: string; hint?: string; value: V; share?: number; network?: string }[];
   value: V;
   onChange: (v: V) => void;
   /** The choice shows a different form, and is not a value. */
@@ -445,9 +446,13 @@ export function Segments<V>(props: {
               backgroundColor: on ? t.thumb : pressed || hovered ? t.pressed : "transparent",
             })}
           >
-            <T size={14} weight="medium" lines={1}>
-              {o.label}
-            </T>
+            {o.network ? (
+              <Net network={o.network} next={on} />
+            ) : (
+              <T size={14} weight="medium" lines={1}>
+                {o.label}
+              </T>
+            )}
           </Pressable>
         );
       })}
@@ -892,6 +897,9 @@ export function MenuRow(props: {
   );
 }
 
+/** In a table: a value for all, a value that the user changed, or neither. */
+export type Cell = "all" | "changed" | "same";
+
 /** The button of a choice. It shows the present one. */
 export function SelectButton(props: {
   /** Read by a screen reader. */
@@ -904,10 +912,19 @@ export function SelectButton(props: {
   wide?: boolean;
   /** Has no border, for the header of a screen. */
   quiet?: boolean;
+  cell?: Cell;
   onPress: () => void;
   ref?: Ref<ComponentRef<typeof View>>;
 }) {
   const t = useTheme();
+  const none = { edge: "transparent", rest: "transparent" };
+  const look = {
+    usual: { edge: t.edge, rest: t.surface },
+    quiet: none,
+    all: { edge: t.soft, rest: t.soft },
+    changed: { edge: t.ink, rest: t.surface },
+    same: none,
+  }[props.cell ?? (props.quiet ? "quiet" : "usual")];
   return (
     <Pressable
       ref={props.ref}
@@ -926,15 +943,21 @@ export function SelectButton(props: {
         width: props.wide ? "100%" : "auto",
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: props.quiet ? "transparent" : t.edge,
-        backgroundColor: pressed ? t.pressed : hovered ? t.soft : props.quiet ? "transparent" : t.surface,
+        borderColor: look.edge,
+        backgroundColor: pressed ? t.pressed : hovered ? t.soft : look.rest,
       })}
     >
       {props.icon && <props.icon size={17} color={t.ink} />}
       {props.next ? (
         <Net network={props.next} next />
       ) : (
-        <T size={14} weight="medium" lines={1} style={props.wide ? { flex: 1 } : { flexShrink: 1 }}>
+        <T
+          size={14}
+          weight="medium"
+          muted={props.cell === "same"}
+          lines={1}
+          style={props.wide ? { flex: 1 } : { flexShrink: 1 }}
+        >
           {props.text}
         </T>
       )}
@@ -957,6 +980,7 @@ export function Select<V>(props: {
   place?: boolean;
   /** Has no border, for the header of a screen. */
   quiet?: boolean;
+  cell?: Cell;
 }) {
   const t = useTheme();
   const { ref, anchor, open, close } = useAnchor();
@@ -973,6 +997,7 @@ export function Select<V>(props: {
         wide={props.wide}
         onPress={open}
         quiet={props.quiet}
+        cell={props.cell}
       />
       {anchor && (
         <Popover anchor={anchor} label={props.label} width={Math.max(anchor.width, 220)} onClose={close}>

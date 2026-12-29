@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { api, setUnlockToken, useAction, useLive } from "./api";
-import { ChangeKind } from "./gen/tutti/v1/tutti_pb";
-import { hasKeyHere, unlockWithPasskey } from "./passkeys";
+import { api, setUnlockToken, useAction } from "./api";
+import { deviceCheck, unlockWithPasskey, useWays } from "./passkeys";
 import { confirmOnPhone, shell } from "./shell";
 import { Button, ErrorText, Field, Sheet, T } from "./ui";
 
@@ -11,28 +10,67 @@ export function lockNow() {
   void api.lock({}).then(forget, forget);
 }
 
-/** Asks for the passphrase, or for a passkey. */
+/**
+ * Shows the ways to open a lock. The passphrase shows its field at once when
+ * there is no other way.
+ */
 export function UnlockForm(props: {
   onDone?: () => void;
   focus?: boolean;
   /** Opens the locked screen only. The hidden chats stay hidden. */
   screen?: boolean;
   passphraseOnly?: boolean;
+  /** Shown below the other ways. */
+  note?: string;
 }) {
   const [passphrase, setPassphrase] = useState("");
+  const [types, setTypes] = useState(false);
   const { run, error, busy } = useAction();
-  const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], (hub) => hub.listPasskeys({}));
   const app = shell();
   const phone = props.screen && !props.passphraseOnly && app?.confirm ? app : undefined;
+  const ways = useWays(!props.passphraseOnly && !phone);
+  const more = phone || ways.device || ways.key;
   const use = (token: string) => {
     if (!props.screen) setUnlockToken(token);
   };
-  const passkey = !phone && !props.passphraseOnly && hasKeyHere(data?.passkeys);
+  const open = (act: () => Promise<unknown>) => void run(act).then((ok) => ok && props.onDone?.());
   const unlock = () =>
     void run(async () => use((await api.unlock({ passphrase })).token)).then((ok) => {
       setPassphrase("");
       if (ok) props.onDone?.();
     });
+  if (more && !types)
+    return (
+      <>
+        {(phone || ways.device) && (
+          <Button
+            wide
+            kind="solid"
+            label={`Use ${deviceCheck()}`}
+            disabled={busy}
+            onPress={() =>
+              open(async () => (phone ? confirmOnPhone(phone) : use(await unlockWithPasskey("device"))))
+            }
+          />
+        )}
+        {ways.key && (
+          <Button
+            wide
+            kind={ways.device ? "light" : "solid"}
+            label="Use a passkey"
+            disabled={busy}
+            onPress={() => open(async () => use(await unlockWithPasskey("key")))}
+          />
+        )}
+        <Button wide kind="quiet" label="Use your passphrase" onPress={() => setTypes(true)} />
+        <ErrorText text={error} />
+        {props.note && (
+          <T size={14} muted>
+            {props.note}
+          </T>
+        )}
+      </>
+    );
   return (
     <>
       <Field
@@ -40,27 +78,21 @@ export function UnlockForm(props: {
         secureTextEntry
         autoFocus={props.focus}
         value={passphrase}
-        onChangeText={setPassphrase}
+        onChangeText={(text) => {
+          setTypes(true);
+          setPassphrase(text);
+        }}
         onSubmitEditing={() => passphrase && unlock()}
       />
       <ErrorText text={error} />
       <Button wide kind="solid" label="Unlock" disabled={busy || !passphrase} onPress={unlock} />
-      {phone && (
+      {more && (
         <Button
           wide
-          label="Use your face, finger, or PIN"
-          disabled={busy}
-          onPress={() => void run(() => confirmOnPhone(phone)).then((ok) => ok && props.onDone?.())}
-        />
-      )}
-      {passkey && (
-        <Button
-          wide
-          label="Use your face, finger, or PIN"
-          disabled={busy}
-          onPress={() =>
-            void run(async () => use(await unlockWithPasskey())).then((ok) => ok && props.onDone?.())
-          }
+          kind="quiet"
+          label="Back"
+          hint="Back to the other ways"
+          onPress={() => setTypes(false)}
         />
       )}
     </>
@@ -70,11 +102,16 @@ export function UnlockForm(props: {
 export function UnlockSheet(props: { minutes: number; onClose: () => void }) {
   return (
     <Sheet title="Show hidden chats" onClose={props.onClose}>
+      <T>They appear in your chat list, with the other chats.</T>
       <T>
-        They appear in your chat list, with the other chats. They lock again after {props.minutes} min without
-        activity, or when you close Tutti.
+        They lock again after {props.minutes} {props.minutes === 1 ? "minute" : "minutes"}, or when you close
+        Tutti.
       </T>
-      <UnlockForm focus onDone={props.onClose} />
+      <UnlockForm
+        focus
+        note="Works with Touch ID, Face ID, Windows Hello and Android. Tutti never sees your face or your fingerprint."
+        onDone={props.onClose}
+      />
     </Sheet>
   );
 }

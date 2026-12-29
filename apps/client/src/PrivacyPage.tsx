@@ -1,6 +1,8 @@
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { useState } from "react";
 import { View } from "react-native";
-import { api, download, setUnlockToken, useAction, useLive, users } from "./api";
+import { lockApp } from "./AppLock";
+import { api, setUnlockToken, useAction, useLive, users } from "./api";
 import { sizeText } from "./files";
 import {
   AssistantLevel,
@@ -11,13 +13,14 @@ import {
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { lockNow, UnlockForm } from "./Hidden";
+import { exportData, KeepSelect } from "./Keep";
 import { forgetKept } from "./kept";
-import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
+import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
 import { forgetPictures } from "./pictures";
 import type { SetOptions } from "./Settings";
 import { forgetSaved, keepsData, setKeepsData } from "./saved";
-import { saveFile, shell } from "./shell";
-import { when } from "./time";
+import { shell } from "./shell";
+import { onDay } from "./time";
 import {
   Button,
   Card,
@@ -38,14 +41,6 @@ const times = [1, 5, 15, 60];
 const afterMinutes = (n: number) =>
   n === 60 ? "After 1 hour" : n === 1 ? "After 1 minute" : `After ${n} minutes`;
 const minuteOptions = times.map((value) => ({ label: afterMinutes(value), value }));
-const keepOptions = [
-  { label: "Always", value: 0 },
-  { label: "1 month", value: 30 },
-  { label: "6 months", value: 180 },
-  { label: "1 year", value: 365 },
-  { label: "3 years", value: 1095 },
-];
-
 const names = (all: string[]) =>
   all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
 
@@ -62,6 +57,10 @@ export function PrivacyPage(props: {
   const { hasPassphrase, unlocked } = current;
   // The person at the screen must know the passphrase to change the lock.
   const locked = hasPassphrase && !unlocked;
+  const ways = useWays(!s.lockPassphraseOnly);
+  const all = [ways.device && deviceCheck(), ways.key && "passkey", "passphrase"].filter(Boolean).join(", ");
+  // For example "Touch ID, passkey or passphrase".
+  const openWith = `${all.charAt(0).toUpperCase()}${all.slice(1)}`.replace(/, (\w+)$/, " or $1");
   return (
     <>
       <Column width={400}>
@@ -89,8 +88,13 @@ export function PrivacyPage(props: {
                 />
               )}
             </OptionRow>
-            {s.lockMinutes > 0 && !locked && (
-              <OptionRow title="Open with" subtitle="Face, fingerprint or PIN">
+            {hasPassphrase && (
+              <OptionRow title="Lock now">
+                <Button label="Lock" hint="Lock Tutti now" onPress={lockApp} />
+              </OptionRow>
+            )}
+            {hasPassphrase && !locked && (
+              <OptionRow title="Open with" subtitle={openWith}>
                 <Select
                   label="Open with"
                   value={s.lockPassphraseOnly}
@@ -117,6 +121,7 @@ export function PrivacyPage(props: {
         </Section>
         <HiddenChats current={current} settings={s} set={set} chats={chats} />
         {hasPassphrase && <Passkeys unlocked={unlocked} />}
+        <Passphrase has={hasPassphrase} setAt={current.passphraseSetAt} />
       </Column>
       <Column width={400}>
         <Storage settings={s} set={set} />
@@ -128,6 +133,14 @@ export function PrivacyPage(props: {
             <OptionRow title="Files" subtitle="It gets the names only">
               <T muted>Never</T>
             </OptionRow>
+          </Card>
+        </Section>
+        <Section title="In a relay team">
+          <Card padded>
+            <T size={14} muted>
+              Tutti passes messages between networks. Each person sees names only, never the number or address
+              of another person. This is always so.
+            </T>
           </Card>
         </Section>
         <YourData locked={locked} />
@@ -161,24 +174,30 @@ function HiddenChats(props: {
   const hidden = props.chats.filter((c) => c.flags?.hidden).map((c) => c.title);
   const note = !hasPassphrase
     ? "A hidden chat disappears until you enter the passphrase. If you forget the passphrase, the app cannot show the chat again."
-    : !unlocked
-      ? "These options are locked too."
-      : hidden.length > 0
-        ? `${names(hidden)} ${hidden.length === 1 ? "is" : "are"} hidden. This page is locked too.`
-        : "No chat is hidden. To hide one, open its menu.";
+    : unlocked && hidden.length === 0
+      ? "No chat is hidden. To hide one, open its menu."
+      : undefined;
   return (
     <Section title="Hidden chats" note={note}>
       {hasPassphrase && !unlocked && (
         <Card padded>
+          <View style={{ gap: 2 }}>
+            <T weight="medium">These options are locked</T>
+            <T size={14} muted>
+              They tell which chats you hide.
+            </T>
+          </View>
           <UnlockForm />
         </Card>
       )}
       {hasPassphrase && unlocked && (
         <Card>
-          <OptionRow title="Lock again" subtitle="Without a touch or a key">
-            <Button kind="quiet" label="Lock now" onPress={lockNow} />
+          <OptionRow title="Hidden now" subtitle={names(hidden) || "None"}>
+            <Button label="Lock again" hint="Lock the hidden chats again" onPress={lockNow} />
+          </OptionRow>
+          <OptionRow title="Lock again by itself" subtitle="Without a touch or a key">
             <Select
-              label="Lock again"
+              label="Lock again by itself"
               value={s.autoLockMinutes}
               onChange={(autoLockMinutes) => set({ autoLockMinutes })}
               options={minuteOptions}
@@ -232,43 +251,83 @@ function HiddenChats(props: {
           />
         </Card>
       )}
-      <Passphrase has={hasPassphrase} />
     </Section>
   );
 }
 
-function Passphrase(props: { has: boolean }) {
+function Passphrase(props: { has: boolean; setAt?: Timestamp }) {
+  const { has } = props;
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [changes, setChanges] = useState(false);
   const { run, error, busy } = useAction();
+  const different = again !== "" && again !== next;
+  const close = () => {
+    setCurrent("");
+    setNext("");
+    setAgain("");
+    setChanges(false);
+  };
   return (
-    <Card padded>
-      {props.has && (
-        <Field label="Current passphrase" secureTextEntry value={current} onChangeText={setCurrent} />
-      )}
-      <Field
-        label="New passphrase"
-        placeholder="6 characters or more"
-        secureTextEntry
-        value={next}
-        onChangeText={setNext}
-      />
-      <Button
-        label={props.has ? "Change passphrase" : "Set passphrase"}
-        disabled={busy || next.length < 6}
-        onPress={() =>
-          void run(() => api.setPassphrase({ current, new: next })).then((ok) => {
-            if (!ok) return;
-            setCurrent("");
-            setNext("");
-            setUnlockToken("");
-          })
-        }
-      />
-      <ErrorText text={error} />
-    </Card>
+    <Section
+      title="Passphrase"
+      note={
+        has
+          ? "For when no passkey is near. It is not your account password."
+          : "It locks Tutti and your hidden chats. It is not your account password."
+      }
+    >
+      <Card>
+        {has && (
+          <OptionRow title="Your passphrase" subtitle={props.setAt ? `Set ${onDay(props.setAt)}` : "Set"}>
+            {!changes && (
+              <Button label="Change" hint="Change the passphrase" onPress={() => setChanges(true)} />
+            )}
+          </OptionRow>
+        )}
+        {(!has || changes) && (
+          <View style={{ padding: 16, gap: 14 }}>
+            {has && (
+              <Field label="Passphrase now" secureTextEntry value={current} onChangeText={setCurrent} />
+            )}
+            <Field
+              label="New passphrase"
+              placeholder="Four words are easy to keep in mind"
+              secureTextEntry
+              value={next}
+              onChangeText={setNext}
+            />
+            <Field label="New passphrase again" secureTextEntry value={again} onChangeText={setAgain} />
+            <T size={14} muted>
+              6 characters or more. Tutti cannot show it to you later.
+            </T>
+            <ErrorText text={different ? "The two are not the same." : error} />
+            <Row>
+              <Button
+                kind="solid"
+                label="Save"
+                hint="Save the passphrase"
+                disabled={busy || next.length < 6 || next !== again}
+                onPress={() =>
+                  void run(() => api.setPassphrase({ current, new: next })).then((ok) => {
+                    if (!ok) return;
+                    close();
+                    setUnlockToken("");
+                  })
+                }
+              />
+              {has && <Button kind="quiet" label="Cancel" onPress={close} />}
+            </Row>
+          </View>
+        )}
+      </Card>
+    </Section>
   );
 }
+
+/** For example "3 November", or "today". */
+const dayOnly = (at?: Timestamp) => onDay(at).replace(/^on /, "");
 
 /** A face, a finger, or a PIN in place of the passphrase. */
 function Passkeys(props: { unlocked: boolean }) {
@@ -287,7 +346,7 @@ function Passkeys(props: { unlocked: boolean }) {
           <ListRow
             key={p.id}
             title={p.name}
-            subtitle={`Added ${when(p.createdAt)}`}
+            subtitle={`Added ${dayOnly(p.createdAt)}. ${p.usedAt ? `Used ${dayOnly(p.usedAt)}` : "Not used yet"}`}
             right={
               <Button
                 kind="quiet"
@@ -333,13 +392,10 @@ function Passkeys(props: { unlocked: boolean }) {
   );
 }
 
-/** A person can read more than one language. One of them stays selected. */
-
 /** The messages and the files on the computer of the hub. */
 function Storage(props: { settings: Settings; set: SetOptions }) {
   const { keepDays } = props.settings;
   const { data } = useLive("storage", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.getStorage({}));
-  const [wanted, setWanted] = useState<number>();
   const [freed, setFreed] = useState("");
   const [copies, setCopies] = useState(keepsData);
   const { run, error, busy } = useAction();
@@ -364,15 +420,10 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
           }}
         />
         <OptionRow title="Keep messages" subtitle={keepDays > 0 ? "Pinned messages stay" : undefined}>
-          <Select
+          <KeepSelect
             label="Keep messages"
             value={keepDays}
-            onChange={(days) => (days === 0 ? props.set({ keepDays: 0 }) : setWanted(days))}
-            options={
-              keepOptions.some((o) => o.value === keepDays)
-                ? keepOptions
-                : [...keepOptions, { label: `${keepDays} days`, value: keepDays }]
-            }
+            onChange={(days = 0) => props.set({ keepDays: days })}
           />
         </OptionRow>
         <OptionRow
@@ -391,27 +442,6 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
           "A clean-up removes the files that your networks still have. Tutti gets a file again when you open it."}
       </T>
       <ErrorText text={error} />
-      {wanted !== undefined && (
-        <Sheet title="Delete the old messages?" onClose={() => setWanted(undefined)}>
-          <T>
-            Tutti deletes each message that is older than {keepOptions.find((o) => o.value === wanted)?.label}
-            , now and later. Pinned messages stay. Your networks keep their copy, but Tutti does not get it
-            again.
-          </T>
-          <Row end>
-            <Button kind="quiet" label="Cancel" onPress={() => setWanted(undefined)} />
-            <Button
-              kind="danger"
-              label="Delete the old messages"
-              onPress={() => {
-                props.set({ keepDays: wanted });
-                void forgetSaved(); // The copy has the old messages too.
-                setWanted(undefined);
-              }}
-            />
-          </Row>
-        </Sheet>
-      )}
     </Section>
   );
 }
@@ -419,11 +449,6 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
 function YourData(props: { locked: boolean }) {
   const { run, error, busy } = useAction();
   const [deletes, setDeletes] = useState(false);
-  const save = async () => {
-    const url = URL.createObjectURL(await (await download("/export")).blob());
-    await saveFile(url, `tutti-${new Date().toISOString().slice(0, 10)}.zip`);
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
   return (
     <Section title="Your data">
       <Card>
@@ -439,7 +464,7 @@ function YourData(props: { locked: boolean }) {
             label={busy ? "Please wait" : "Export"}
             hint="Export everything"
             disabled={busy}
-            onPress={() => void run(save)}
+            onPress={() => void run(exportData)}
           />
         </OptionRow>
         <OptionRow title="Delete everything in Tutti" subtitle="Your networks keep their copy">

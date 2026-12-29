@@ -4,37 +4,71 @@ import { leave, onNotification, setUnlockToken, useAction, users } from "./api";
 import type { GetSettingsResponse } from "./gen/tutti/v1/tutti_pb";
 import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
-import { keptName } from "./kept";
+import { keptName, lastUser } from "./kept";
 import { startNotifications } from "./notify";
 import { keepPress } from "./presses";
 import { shell, useShell } from "./shell";
 import { useTheme } from "./theme";
-import { Button, ErrorText, T } from "./ui";
+import { Button, ErrorText, Row, Sheet, T } from "./ui";
 
 const name = "last-touch";
+/** Set while the user wants the lock, so a new load of the page stays locked. */
+const flag = "locked";
+const isWanted = () => typeof localStorage !== "undefined" && localStorage.getItem(keptName(flag)) !== null;
+
+/** Locks this browser now, with all its windows. */
+export function lockApp() {
+  localStorage.setItem(keptName(flag), "1");
+  setUnlockToken("");
+  dispatchEvent(new Event(flag)); // The browser tells only the other windows.
+}
+
+/** The user gave a passphrase, a password, or a key. */
+export function opened() {
+  if (typeof localStorage !== "undefined") localStorage.removeItem(keptName(flag));
+  touched();
+}
 
 /** Keeps the time of the last touch. All the windows of a browser share it. */
-export function touched() {
+function touched() {
   if (typeof localStorage !== "undefined") localStorage.setItem(keptName(name), String(Date.now()));
 }
 const quietFor = () =>
   typeof localStorage === "undefined" ? 0 : Date.now() - Number(localStorage.getItem(keptName(name)) ?? 0);
 
 /**
- * Locks the screen after a time without a touch or a key. The chats leave the
+ * Locks the screen after a time without a touch or a key, or when the user wants
+ * it. The chats leave the
  * page, so nobody can read them there. The session stays, so this protects a
  * device that is open on a table, and not a stolen session.
  */
 export function AppLock(props: { settings: GetSettingsResponse; children: (target: string) => ReactNode }) {
   const { settings: options, hasPassphrase } = props.settings;
   const minutes = hasPassphrase ? (options?.lockMinutes ?? 0) : 0;
-  const [locked, setLocked] = useState(() => minutes > 0 && quietFor() > minutes * 60_000);
+  const isLate = () => minutes > 0 && quietFor() > minutes * 60_000;
+  const [locked, setLocked] = useState(() => isWanted() || isLate());
   // A notification that the user touched while the screen was locked.
   const [target, setTarget] = useState("");
+  // Another window can lock, and it can open the lock for all of them.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const look = (e: Event) => {
+      if (e instanceof StorageEvent && e.key !== keptName(flag)) return;
+      if (isWanted()) setUnlockToken("");
+      setTarget("");
+      setLocked(isWanted());
+    };
+    addEventListener(flag, look);
+    addEventListener("storage", look);
+    return () => {
+      removeEventListener(flag, look);
+      removeEventListener("storage", look);
+    };
+  }, []);
   useEffect(() => {
     if (locked || typeof document === "undefined") return;
     const look = () => {
-      if (minutes === 0 || quietFor() <= minutes * 60_000) return;
+      if (!isLate()) return;
       setUnlockToken("");
       setTarget("");
       setLocked(true);
@@ -58,13 +92,14 @@ export function AppLock(props: { settings: GetSettingsResponse; children: (targe
       document.removeEventListener("visibilitychange", look);
     };
   }, [minutes, locked]);
-  if (locked && minutes > 0)
+  // Without a passphrase, nobody can open the lock.
+  if (locked && hasPassphrase && (minutes > 0 || isWanted()))
     return (
       <LockScreen
         settings={props.settings}
         onTarget={setTarget}
         onDone={() => {
-          touched();
+          opened();
           setLocked(false);
         }}
       />
@@ -78,7 +113,8 @@ function LockScreen(props: {
   onDone: () => void;
 }) {
   const t = useTheme();
-  const { run, error, busy } = useAction();
+  const user = lastUser();
+  const [leaves, setLeaves] = useState(false);
   const options = props.settings.settings;
   // A button of a notification waits until the screen is open.
   const onTarget = (target: string) => {
@@ -105,22 +141,56 @@ function LockScreen(props: {
         style={{ width: "100%", maxWidth: 360, alignSelf: "center", gap: 18 }}
       >
         <View style={{ alignItems: "center", gap: 10 }}>
-          <Lock size={32} color={t.ink} />
+          <View
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 16,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: t.ink,
+            }}
+          >
+            <Lock size={26} color={t.onInk} />
+          </View>
           <T bold size={24} heading>
             Tutti is locked
           </T>
+          <T muted style={{ textAlign: "center" }}>
+            Messages still arrive. Failed messages wait for you.
+          </T>
         </View>
         <UnlockForm focus screen passphraseOnly={options?.lockPassphraseOnly} onDone={props.onDone} />
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}>
+          <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
+            {user ? `Logged in as ${user.name}` : ""}
+          </T>
+          <Button kind="quiet" label="Log out" onPress={() => setLeaves(true)} />
+        </View>
+      </View>
+      {leaves && <LogOutSheet onClose={() => setLeaves(false)} />}
+    </ScrollView>
+  );
+}
+
+function LogOutSheet(props: { onClose: () => void }) {
+  const { run, error, busy } = useAction();
+  return (
+    <Sheet title="Log out of Tutti?" onClose={props.onClose}>
+      <T>You need your name and account password to come back.</T>
+      <T>Your messages stay on your Tutti server.</T>
+      <ErrorText text={error} />
+      <Row end>
+        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
         <Button
-          wide
-          kind="quiet"
+          kind="solid"
           label="Log out"
+          hint="Log out now"
           disabled={busy}
           onPress={() => void run(() => users.logOut({})).then((ok) => (ok ? leave() : undefined))}
         />
-        <ErrorText text={error} />
-      </View>
-    </ScrollView>
+      </Row>
+    </Sheet>
   );
 }
 

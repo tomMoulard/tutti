@@ -318,6 +318,19 @@ export const test = base.extend<
 
 export { expect };
 
+/** What a button of the lock says on the computer of the test. */
+export const deviceKey = /^Use (Touch ID|Windows Hello|your fingerprint|your face, finger, or PIN)$/;
+/** Closes the hidden chats from the page "Privacy and data". */
+export const lockAgain = "Lock the hidden chats again";
+
+/** Sets the first passphrase on the page "Privacy and data", and opens the hidden chats. */
+export async function setPassphrase(page: Page, passphrase: string) {
+  await page.getByLabel("New passphrase", { exact: true }).fill(passphrase);
+  await page.getByLabel("New passphrase again").fill(passphrase);
+  await button(page, "Save the passphrase").click();
+  await expect(button(page, "Change the passphrase")).toBeVisible();
+}
+
 export const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 /** The open sheet. The window around it is a dialog too, but it has no name. */
 export const dialog = (page: Page) => page.locator('[role="dialog"][aria-label]');

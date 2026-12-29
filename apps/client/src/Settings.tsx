@@ -50,8 +50,9 @@ import {
 } from "./icons";
 import { LookPage, Sample } from "./LookPage";
 import { Models } from "./Models";
-import { NetworksPage, needsYou, useAccounts } from "./NetworksPage";
+import { NetworksPage, needsYou, type OneNetwork, useAccounts } from "./NetworksPage";
 import { NotifyPage, PauseButton } from "./NotifyPage";
+import { allOptions, showOption, type Tab } from "./options";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
@@ -66,6 +67,7 @@ import {
   Field,
   Header,
   ListRow,
+  MenuRow,
   Net,
   Page,
   type Press,
@@ -73,22 +75,10 @@ import {
   Section,
   T,
 } from "./ui";
+import { thisVersion, useLastLook } from "./update";
 import { VersionPage } from "./Version";
 
-export type Tab =
-  | "account"
-  | "networks"
-  | "look"
-  | "chats"
-  | "notifications"
-  | "rules"
-  | "gestures"
-  | "keys"
-  | "people"
-  | "assistant"
-  | "privacy"
-  | "advanced"
-  | "version";
+export type { Tab };
 export type Change = Partial<Omit<Settings, "$typeName" | "$unknown">>;
 /** A function gets the newest values, for a change of a part of an option. */
 export type SetOptions = (change: Change | ((now: Settings) => Change)) => void;
@@ -193,6 +183,14 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   },
 ];
 
+/** For example "8 networks, 2 need you". */
+function networksText(connected: OneNetwork[]): string {
+  if (connected.length === 0) return "";
+  const count = `${connected.length} ${connected.length === 1 ? "network" : "networks"}`;
+  const broken = connected.filter(needsYou).length;
+  return broken > 0 ? `${count}, ${broken} ${broken === 1 ? "needs" : "need"} you` : count;
+}
+
 /** The list of the pages. It takes the place of the chat list. */
 export function SettingsMenu(props: {
   wide: boolean;
@@ -204,20 +202,27 @@ export function SettingsMenu(props: {
   const s = useContext(PrefsContext);
   const changes = Object.values(defaults).reduce((n, start) => n + changedOf(s, start).length, 0);
   const { networks } = useAccounts();
-  const connected = networks.filter((n) => n.accounts.length > 0);
-  const broken = connected.filter(needsYou).length;
-  const textOf = (p: { id: Tab; text: string }) => {
-    if (p.id === "keys") return `${props.commands} commands`;
-    if (p.id !== "networks" || connected.length === 0) return p.text;
-    const count = `${connected.length} ${connected.length === 1 ? "network" : "networks"}`;
-    return broken > 0 ? `${count}, ${broken} ${broken === 1 ? "needs" : "need"} you` : count;
+  const { found: newest } = useLastLook();
+  const live: Partial<Record<Tab, string>> = {
+    keys: `${props.commands} commands`,
+    networks: networksText(networks.filter((n) => n.accounts.length > 0)),
+    version: newest?.isNew ? `${thisVersion().name}, a newer one is ready` : thisVersion().name,
   };
+  const textOf = (p: { id: Tab; text: string }) => live[p.id] || p.text;
   const [search, setSearch] = useState("");
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const found = pages.filter((p) => {
     const all = `${p.title} ${p.text} ${p.words}`.toLowerCase();
     return words.every((w) => all.includes(w));
   });
+  const titleOf = (tab: Tab) => pages.find((p) => p.id === tab)?.title ?? "";
+  const options =
+    words.length === 0
+      ? []
+      : allOptions.filter((o) => {
+          const all = `${o.words} ${titleOf(o.tab)}`.toLowerCase();
+          return words.every((w) => all.includes(w));
+        });
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <View
@@ -245,7 +250,7 @@ export function SettingsMenu(props: {
           label="Search the settings"
           hideLabel
           icon={Search}
-          placeholder="Search the settings"
+          placeholder={`Search ${allOptions.length} settings`}
           value={search}
           onChangeText={setSearch}
         />
@@ -253,55 +258,75 @@ export function SettingsMenu(props: {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: props.wide ? 8 : 16, paddingBottom: 16, gap: 2 }}
       >
-        {props.wide ? (
-          found.map((p) => (
-            <Pressable
-              key={p.id}
-              role="button"
-              aria-label={p.title}
-              aria-current={p.id === props.tab ? "page" : undefined}
-              onPress={() => props.onTab(p.id)}
-              style={({ pressed, hovered }: Press) => ({
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 14,
-                minHeight: 60,
-                paddingHorizontal: 14,
-                paddingVertical: 6,
-                borderRadius: 14,
-                backgroundColor: pressed
-                  ? t.pressed
-                  : p.id === props.tab
-                    ? t.selected
-                    : hovered
-                      ? t.hover
-                      : "transparent",
-              })}
-            >
-              <p.icon color={t.ink} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <T weight="medium">{p.title}</T>
-                <T size={13} muted lines={1}>
-                  {textOf(p)}
-                </T>
-              </View>
-            </Pressable>
-          ))
-        ) : (
-          <Card>
-            {found.map((p) => (
-              <ListRow
+        {props.wide
+          ? found.map((p) => (
+              <Pressable
                 key={p.id}
-                opens
-                icon={p.icon}
-                title={p.title}
-                subtitle={textOf(p)}
+                role="button"
+                aria-label={p.title}
+                aria-current={p.id === props.tab ? "page" : undefined}
                 onPress={() => props.onTab(p.id)}
-              />
+                style={({ pressed, hovered }: Press) => ({
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 14,
+                  minHeight: 60,
+                  paddingHorizontal: 14,
+                  paddingVertical: 6,
+                  borderRadius: 14,
+                  backgroundColor: pressed
+                    ? t.pressed
+                    : p.id === props.tab
+                      ? t.selected
+                      : hovered
+                        ? t.hover
+                        : "transparent",
+                })}
+              >
+                <p.icon color={t.ink} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <T weight="medium">{p.title}</T>
+                  <T size={13} muted lines={1}>
+                    {textOf(p)}
+                  </T>
+                </View>
+              </Pressable>
+            ))
+          : found.length > 0 && (
+              <Card>
+                {found.map((p) => (
+                  <ListRow
+                    key={p.id}
+                    opens
+                    icon={p.icon}
+                    title={p.title}
+                    subtitle={textOf(p)}
+                    onPress={() => props.onTab(p.id)}
+                  />
+                ))}
+              </Card>
+            )}
+        {options.length > 0 && (
+          <View role="list" aria-label="Options" style={{ gap: 2, paddingTop: 10 }}>
+            <T size={13} muted style={{ paddingHorizontal: 14 }}>
+              Options
+            </T>
+            {options.map((o) => (
+              <View key={`${o.tab}/${o.title}`} role="listitem">
+                <MenuRow
+                  label={o.title}
+                  detail={titleOf(o.tab)}
+                  hint={`${o.title}, in ${titleOf(o.tab)}`}
+                  onPress={() => {
+                    props.onTab(o.tab);
+                    showOption(o.title, t.ink);
+                  }}
+                />
+              </View>
             ))}
-          </Card>
+          </View>
         )}
-        {found.length === 0 && (
+        {found.length + options.length === 0 && (
           <T muted style={{ padding: 12 }}>
             No setting matches this search.
           </T>
@@ -361,6 +386,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     forwardSilent: false,
     keepPhotoPlace: false,
     replyByLastUsed: false,
+    quietPinned: false,
     newEmail: false,
     autoplay: false,
     readReceipts: false,

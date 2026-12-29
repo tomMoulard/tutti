@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { View } from "react-native";
 import { api, useAction } from "./api";
-import { levels } from "./ChatOptions";
+import { everywhere, levels } from "./ChatOptions";
 import {
   AssistantLevel,
   type AssistantSettings,
@@ -68,10 +68,6 @@ export function AssistantOptions(props: {
       </Card>
     );
   }
-  // "Off" for everywhere permits exceptions. Only the red button stops all.
-  const everywhere = levels.map((l) =>
-    l.value === AssistantLevel.OFF ? { ...l, value: AssistantLevel.UNSPECIFIED } : l,
-  );
   const same = { label: "Same", value: AssistantLevel.UNSPECIFIED };
   const limit = a.maxMessagesADay || 20;
   return (

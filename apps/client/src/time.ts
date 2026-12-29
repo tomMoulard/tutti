@@ -78,6 +78,9 @@ export function onDay(ts: Timestamp | undefined): string {
   return `on ${dateText(d, { ...dateOf(d), month: "long" })}`;
 }
 
+/** For example "30 September 2026". */
+export const onDate = (d: Date) => dateText(d, { day: "numeric", month: "long", year: "numeric" });
+
 /** For a list without the days: "09:41", "Yesterday, 16:20", or "Sunday, 17:05". */
 export function dayTime(ts: Timestamp | undefined): string {
   if (!ts) return "";

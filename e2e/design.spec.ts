@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { record } from "./coverage.ts";
 import {
   button,
+  deviceKey,
   expect,
   expectTarget,
   type Hub,
@@ -10,6 +11,7 @@ import {
   openMerged,
   openSettings,
   sendWith,
+  setPassphrase,
   test,
 } from "./hub.ts";
 
@@ -308,7 +310,7 @@ test("sections group the chats", async ({ page }, info) => {
   await expect(page.getByRole("button", { name: /^Job/ })).toBeVisible();
   await page.getByRole("button", { name: row("Bob Chen") }).click();
   await button(page, "More").click();
-  await button(page, "Section: No section").click();
+  await button(page, "Section: Everything else").click();
   await button(page, "Family").click();
   await expect(button(page, "Section: Family")).toBeVisible();
   await button(page, "Close").click();
@@ -609,8 +611,7 @@ test("a passkey unlocks the hidden chats", async ({ page, context, hub }) => {
     },
   });
   await openSettings(page, "Privacy and data");
-  await page.getByLabel("New passphrase").fill("open sesame");
-  await button(page, "Set passphrase").click();
+  await setPassphrase(page, "open sesame");
   await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
   await button(page, "Unlock").click();
   await page.getByLabel("Name of this device").fill("my Mac");
@@ -625,8 +626,25 @@ test("a passkey unlocks the hidden chats", async ({ page, context, hub }) => {
   await button(page, "Lock now").click();
   await expect(bob).toHaveCount(0);
   await button(page, "Show hidden chats").click();
-  await button(page, "Use your face, finger, or PIN").click();
+  const sheet = page.getByRole("dialog", { name: "Show hidden chats" });
+  await expect(sheet).toContainText("They lock again after 5 minutes, or when you close Tutti.");
+  await expect(sheet).toContainText("Tutti never sees your face or your fingerprint.");
+  await expect(sheet.getByLabel("Passphrase", { exact: true })).toHaveCount(0);
+  await button(page, "Use your passphrase").click();
+  await expect(sheet.getByLabel("Passphrase", { exact: true })).toBeFocused();
+  await button(page, "Back to the other ways").click();
+  await button(page, deviceKey).click();
   await expect(bob).toBeVisible();
+  await expect(bob).toHaveAccessibleName(/, hidden$/);
+  await openSettings(page, "Privacy and data");
+  await expect(page.getByText("Added today. Used today")).toBeVisible();
+  // The same key opens the screen, also as "a passkey".
+  await button(page, "Lock Tutti now").click();
+  const lock = page.getByRole("region", { name: "Lock", exact: true });
+  await expect(lock).toContainText("Messages still arrive. Failed messages wait for you.");
+  await expect(lock).toContainText("Logged in as Tom");
+  await button(page, "Use a passkey").click();
+  await expect(lock).toHaveCount(0);
 });
 
 test("the new pages fit a phone", async ({ page, hub }) => {

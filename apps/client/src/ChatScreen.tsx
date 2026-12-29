@@ -33,7 +33,7 @@ import { TeamPage } from "./TeamPage";
 import { ThreadPanel } from "./Threads";
 import { accountName, offered, readTarget, targetId, targetOf, targetsOf } from "./targets";
 import { useTheme } from "./theme";
-import { Card, Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./ui";
+import { Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
 
 type Common = {
@@ -189,6 +189,8 @@ export function TeamChat(props: ComponentProps<typeof TeamView>) {
     </ChatLook>
   );
 }
+
+const counted = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const { personId, topics } = props;
@@ -474,29 +476,49 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           chat={props.chat}
           networks={props.networks}
           onClose={() => setSheet(undefined)}
-        >
-          <Card>
-            <ListRow opens icon={Person} title="Person and topics" onPress={() => openPage("person")} />
+          pages={[
             <ListRow
+              key="person"
+              opens
+              icon={Person}
+              title="Person and topics"
+              subtitle={`${counted(known.networks.length, "network")}, ${counted(topics.length, "topic")}`}
+              onPress={() => openPage("person")}
+            />,
+            <ListRow
+              key="merge"
               opens
               icon={Merge}
               title="Merge with another chat"
               subtitle="Same person, one chat"
               onPress={() => setSheet("merge")}
-            />
-            {(known.person?.identities.length ?? 0) > 1 && (
+            />,
+            (known.person?.identities.length ?? 0) > 1 && (
               <ListRow
+                key="split"
                 opens
                 icon={Split}
                 title="Split this chat"
                 subtitle="Give one network its own chat again"
                 onPress={() => openPage("person")}
               />
-            )}
-            <ListRow opens icon={Analysis} title="Analyze with AI" onPress={() => setSheet("analyze")} />
-            <ListRow opens icon={Workflow} title="Workflows" onPress={() => openPage("workflows")} />
-          </Card>
-        </ChatOptionsSheet>
+            ),
+            <ListRow
+              key="analyze"
+              opens
+              icon={Analysis}
+              title="Analyze with AI"
+              onPress={() => setSheet("analyze")}
+            />,
+            <ListRow
+              key="workflows"
+              opens
+              icon={Workflow}
+              title="Workflows"
+              onPress={() => openPage("workflows")}
+            />,
+          ]}
+        />
       )}
       {sheet === "merge" && (
         <MergeSheet
@@ -779,19 +801,26 @@ function TeamView(props: Common & { teamId: string }) {
           chat={props.chat}
           networks={props.networks}
           onClose={() => setSheet(undefined)}
-        >
-          <Card>
-            {teams.length > 0 && (
+          pages={[
+            teams.length > 0 && (
               <ListRow
+                key="members"
                 opens
                 icon={Group}
                 title={mail ? "People in this email" : "Team and members"}
                 onPress={() => openMembers()}
               />
-            )}
-            <ListRow opens icon={Analysis} title="Analyze with AI" onPress={() => setSheet("analyze")} />
-            <ListRow opens icon={Workflow} title="Workflows" onPress={openWorkflows} />
-          </Card>
+            ),
+            <ListRow
+              key="analyze"
+              opens
+              icon={Analysis}
+              title="Analyze with AI"
+              onPress={() => setSheet("analyze")}
+            />,
+            <ListRow key="workflows" opens icon={Workflow} title="Workflows" onPress={openWorkflows} />,
+          ]}
+        >
           {relays.map((x) => (
             <T key={x.id} size={14} muted>
               {x.name}: members on SMS or email start a message with #{x.tag} to write to the team. Their

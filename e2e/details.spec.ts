@@ -6,10 +6,12 @@ import {
   expectTarget,
   type Hub,
   type Json,
+  lockAgain,
   messages,
   openMerged,
   openSettings,
   sendWith,
+  setPassphrase,
   test,
 } from "./hub.ts";
 
@@ -283,13 +285,14 @@ test("the notifications and the table of the networks keep each choice", async (
   await sheet.getByRole("switch", { name: "Always tell me" }).click();
   await sheet.getByRole("button", { name: "Mute", exact: true }).click();
   await expect(sheet.getByRole("button", { name: "Unmute", exact: true })).toBeVisible();
-  await sheet.getByRole("button", { name: "Assistant in this chat: As in the settings" }).click();
-  await page
-    .getByRole("menu", { name: "Assistant in this chat" })
-    .getByRole("button", { name: "Draft", exact: true })
-    .click();
+  const level = sheet.getByRole("group", { name: "Assistant in this chat" });
+  await expect(level).toContainText("As in the settings. Everywhere: Off.");
+  await level.getByRole("button", { name: "Draft", exact: true }).click();
+  await level.getByRole("button", { name: "As in the settings" }).click();
+  await expect(level).toContainText("As in the settings.");
+  await level.getByRole("button", { name: "Draft", exact: true }).click();
   await sheet.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByText("Assistant: Draft. Always tells you. Muted")).toBeVisible();
+  await expect(page.getByText("Assistant: Draft. Always rings. Muted.")).toBeVisible();
   await button(page, "Edit Bob Chen").click();
   await expect(sheet).toBeVisible();
   await sheet.getByRole("button", { name: "Close" }).click();
@@ -1240,11 +1243,10 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   await page.goto(hub.url.replace("127.0.0.1", "localhost"));
   await page.clock.install();
   await openSettings(page, "Privacy and data");
-  await page.getByLabel("New passphrase").fill("open sesame");
-  await button(page, "Set passphrase").click();
+  await setPassphrase(page, "open sesame");
   await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
   await button(page, "Unlock").click();
-  await select(page, "Lock again", "After 1 minute");
+  await select(page, "Lock again by itself", "After 1 minute");
   await page.getByLabel("Name of this device").fill("my Mac");
   for (const [name, text] of [
     ["NotAllowedError", "You canceled the passkey."],
@@ -1262,18 +1264,25 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   });
   await button(page, "Add a passkey").click();
   await expect(page.getByRole("alert")).toContainText("The device gave no passkey.");
-  await page.getByLabel("Current passphrase").fill("wrong");
-  await page.getByLabel("New passphrase").fill("open sesame 2");
-  await button(page, "Change passphrase").click();
-  await expect(page.getByRole("alert").first()).toContainText("passphrase is wrong");
+  await button(page, "Change the passphrase").click();
+  await page.getByLabel("Passphrase now").fill("wrong");
+  await page.getByLabel("New passphrase", { exact: true }).fill("open sesame 2");
+  await page.getByLabel("New passphrase again").fill("open sesame 3");
+  await expect(page.getByText("The two are not the same.")).toBeVisible();
+  await expect(button(page, "Save the passphrase")).toBeDisabled();
+  await page.getByLabel("New passphrase again").fill("open sesame 2");
+  await button(page, "Save the passphrase").click();
+  await expect(page.getByText("This passphrase is not right. You can try 4 more times.")).toBeVisible();
+  await button(page, "Cancel").click();
+  await expect(page.getByText("Set today", { exact: true })).toBeVisible();
   await page.clock.runFor(61_000);
-  await expect(button(page, "Lock now")).toHaveCount(0);
+  await expect(button(page, lockAgain)).toHaveCount(0);
   await page.keyboard.press("Alt+u");
   await page.getByLabel("Passphrase", { exact: true }).last().fill("open sesame");
   await dialog(page).getByRole("button", { name: "Unlock", exact: true }).click();
-  await expect(button(page, "Lock now")).toBeVisible();
+  await expect(button(page, lockAgain)).toBeVisible();
   await page.keyboard.press("Alt+Shift+L");
-  await expect(button(page, "Lock now")).toHaveCount(0);
+  await expect(button(page, lockAgain)).toHaveCount(0);
 });
 
 test("the shortcuts and the text of the options can go back", async ({ page }) => {

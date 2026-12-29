@@ -35,14 +35,18 @@ type Picture = Pick<Background, "pictureId" | "fade">;
 
 const BackgroundContext = createContext<Picture | undefined>(undefined);
 
-/** Gives a chat its own font and its own background. */
+/** Gives a chat its own font, size of the text, and background. */
 export function ChatLook(props: { options?: ChatOptions; children: ReactNode }) {
   const t = useTheme();
   const app = useContext(PrefsContext);
   const font = props.options?.font || app.font;
   const ready = useFont(font);
+  const px = props.options?.textPx;
   // The same theme object, so the messages do not draw again for each event.
-  const theme = useMemo(() => (ready ? { ...t, font } : t), [t, font, ready]);
+  const theme = useMemo(
+    () => ({ ...t, font: ready ? font : t.font, scale: px ? px / 15 : t.scale }),
+    [t, font, ready, px],
+  );
   return (
     <ThemeContext value={theme}>
       <BackgroundContext value={props.options?.background ?? app.background}>

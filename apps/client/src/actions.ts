@@ -46,6 +46,7 @@ export function actionList(networks: Network[]): ActionInfo[] {
     { id: "settings", label: "Settings", keys: "mod+," },
     { id: "unlock", label: "Show the hidden chats", keys: "alt+u" },
     { id: "lock", label: "Lock the hidden chats", keys: "alt+shift+l" },
+    { id: "lock-app", label: "Lock Tutti now", keys: "alt+shift+k" },
     ...networks.map((n, i) => ({
       id: `send:${n.id}`,
       label: `Send with ${n.label}`,

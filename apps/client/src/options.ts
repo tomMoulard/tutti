@@ -1,0 +1,188 @@
+/** The pages of the settings. */
+export type Tab =
+  | "account"
+  | "networks"
+  | "look"
+  | "chats"
+  | "notifications"
+  | "rules"
+  | "gestures"
+  | "keys"
+  | "people"
+  | "assistant"
+  | "privacy"
+  | "advanced"
+  | "version";
+
+/** The options of each page, with more words for the search after a colon. */
+const byPage: Partial<Record<Tab, string[]>> = {
+  account: [
+    "Account password: change login",
+    "New people can join: sign up register",
+    "Log out: session end",
+  ],
+  look: [
+    "Follow this device: system automatic",
+    "Theme: dark light black",
+    "Destination color: highlight yellow",
+    "High contrast",
+    "Density: compact comfortable space",
+    "Text: size letters",
+    "Corners: round square",
+    "Font: letters serif",
+    "Background picture: wallpaper photo",
+    "Chat list width",
+    "When the chat list is folded",
+    "Fold it by itself: chat list narrow window",
+    "Longest line of a message: width",
+    "Message style: bubbles lines",
+    "Contact photo: picture initials",
+    "Network icon",
+    "Network names",
+    "Clock: hours 12 24 time",
+    "Dates: day month year",
+    "Group messages sent within: minutes",
+    "Movement and animation: motion",
+    "Translate messages: language",
+  ],
+  chats: [
+    "Order: sort chats",
+    "Keep the order while you look",
+    "Sections: groups pinned",
+    "Show threads: replies",
+    "Follow a thread",
+    "Lines of text for each chat: preview",
+    "Show drafts that are ready",
+    "Archive quiet chats: old days",
+    "Open Tutti on: start last chat",
+    "Send with: enter key",
+    "Undo send: cancel seconds",
+    "If sending fails: error retry",
+    "Reply by: network",
+    "Email from the main chat",
+    "Reply to an email with several people: all",
+    "Warn before a reply to many people",
+    "Ask before a first message: new person",
+    "Correct spelling",
+    "Turn :) into an emoji: smiley",
+    "Use Markdown: bold format",
+    "Quick reactions: emoji",
+    "When you forward, say who wrote it",
+    "Tell people that you read their message: receipts",
+    "Show when you are typing: signal",
+    "Show link previews: page",
+    "Play videos: autoplay",
+    "Voice messages as text: transcribe",
+    "Voice speed: listen fast",
+    "Remove the place from photos: location gps",
+  ],
+  notifications: [
+    "Also when Tutti is closed: push",
+    "Follow Do Not Disturb and Focus: quiet silent",
+    "Also every night: quiet hours",
+    "Weekend, work networks: saturday sunday quiet",
+    "While your calendar says busy: quiet meeting",
+    "Who can still reach you: exceptions quiet",
+    "Put quiet chats in one summary: time",
+    "Written by: summary assistant",
+    "What it shows: activity dot",
+    "Clear the dot: activity",
+    "Add a word: keyword alert",
+    "Sound: ring",
+    "Different sound for each network",
+    "Show the text: hide preview locked phone",
+    "Buttons on the banner: reply archive",
+    "Badge counts: number icon",
+  ],
+  gestures: [
+    "Swipe right on a page: back",
+    "Swipe distance",
+    "Long swipe starts at",
+    "Vibrate",
+    "Double tap and hold speed",
+    "Undo after a gesture: seconds",
+    "Swap left and right: hand",
+    "Two-finger swipe on a chat: trackpad",
+    "Middle click: mouse",
+    "Drag a chat onto another: merge",
+    "Drop a file on a chat",
+    "Point at a chat: hover buttons",
+    "Hold the send button: later",
+    "Swipe the network icon: composer",
+    "Pull down on the list: refresh search",
+  ],
+  rules: [
+    "Read receipts: network",
+    "Typing signal: network",
+    "Undo send: network seconds",
+    "Quiet hours: network night",
+    "Keep messages: network delete old days",
+    "Assistant: network level",
+    "Reply language: network",
+  ],
+  assistant: [
+    "The assistant can use my free and busy times: calendar",
+    "Everywhere: assistant level off draft ask",
+    "Writes to someone new: person",
+    "Sends more messages in a day than: limit",
+  ],
+  privacy: [
+    "Lock Tutti: time minutes",
+    "Lock now",
+    "Open with: touch id face fingerprint passkey",
+    "Blur Tutti in the app switcher",
+    "Block screenshots",
+    "Hidden now: chats",
+    "Lock again by itself: hidden chats minutes",
+    "When unlocked, show them: hidden chats group",
+    "Forward from hidden chats",
+    "Notifications: hidden chats",
+    "Find them in search: hidden chats",
+    "The assistant can read them: hidden chats",
+    "Your passphrase: change password lock",
+    "Stored on: server computer",
+    "Keep a copy on this device: offline",
+    "Keep messages: delete old days",
+    "Space used: clean up files disk",
+    "Chats: assistant read",
+    "Files: assistant read",
+    "Export everything: backup zip",
+    "Delete everything in Tutti: erase",
+  ],
+  version: ["Version of this device: number code", "Checked for a new version: update"],
+};
+
+export type OptionInfo = { tab: Tab; title: string; words: string };
+
+export const allOptions: OptionInfo[] = Object.entries(byPage).flatMap(([tab, lines]) =>
+  (lines ?? []).map((line) => {
+    // A title can have a colon too, for example "Turn :) into an emoji".
+    const at = line.lastIndexOf(": ");
+    const title = at < 0 ? line : line.slice(0, at);
+    return { tab: tab as Tab, title, words: line.toLowerCase() };
+  }),
+);
+
+/** Goes to an option on the page that opens now, and marks it for a moment. */
+export function showOption(title: string, color: string) {
+  let tries = 0;
+  const find = () => {
+    const row = [...document.querySelectorAll<HTMLElement>('[role="group"], [role="row"]')].find(
+      (x) => x.getAttribute("aria-label") === title,
+    );
+    if (!row) {
+      // Some options need another one, and then only the page opens.
+      if (tries++ < 40) setTimeout(find, 50);
+      return;
+    }
+    row.scrollIntoView({ block: "center" });
+    row.style.outline = `2px solid ${color}`;
+    row.style.outlineOffset = "-2px";
+    row.style.borderRadius = "12px";
+    setTimeout(() => {
+      row.style.outline = "";
+      row.style.borderRadius = "";
+    }, 3000);
+  };
+  setTimeout(find, 50);
+}

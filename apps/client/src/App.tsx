@@ -5,7 +5,7 @@ import { ScrollView, useColorScheme, useWindowDimensions, View } from "react-nat
 import { FirstAccounts } from "./Accounts";
 import { ActivityPage } from "./Activity";
 import { AnalysisPage } from "./Analyze";
-import { AppLock, useCover } from "./AppLock";
+import { AppLock, lockApp, useCover } from "./AppLock";
 import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
 import { actionList, useActions, useShortcuts } from "./actions";
@@ -330,6 +330,7 @@ function Main(props: {
       : settings.hasPassphrase
         ? [{ id: "unlock", run: () => setSheet("unlock") }]
         : []),
+    ...(settings.hasPassphrase ? [{ id: "lock-app", run: lockApp }] : []),
   ]);
   const gestures = useChatGestures({
     chats: visible,

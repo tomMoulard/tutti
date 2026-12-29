@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { StatusBar } from "expo-status-bar";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
 import { ScrollView, useColorScheme, View } from "react-native";
-import { touched } from "./AppLock";
+import { opened } from "./AppLock";
 import { leave, useAction, users } from "./api";
 import { useHighContrast } from "./device";
 import { loadDrafts } from "./drafts";
@@ -73,7 +73,7 @@ export function Gate(props: { children: ReactNode }) {
           session={session}
           onDone={(u) => {
             const next = enter(u);
-            touched(); // The password also opens a locked screen.
+            opened(); // The password also opens a locked screen.
             setUser(next);
           }}
         />

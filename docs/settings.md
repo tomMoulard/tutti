@@ -57,7 +57,7 @@ Tutti also has these options for people who use it all day:
 | Who gets a reply to an email with several people: everyone, the sender, or a question each time | Everyone |
 | Warn before a reply to many people, or to a new person outside your company | More than 10 people |
 | Sections with a name in the chat list. The mouse moves a chat to a section, and changes the order | None |
-| Mute a section from 22:00 to 07:00, and on Saturday and Sunday | Off |
+| Mute a section from 22:00 to 07:00, and on Saturday and Sunday. The pinned chats have this option too | Off |
 | Banner, sound, badge, phone, and watch for each kind of event. A phone uses its own column in place of the banner | See the Notifications page |
 | Follow Do Not Disturb and Focus. A browser does not tell Tutti about it, so the device then plays the sound | On |
 | Words that always tell you, for all the networks or for some, and until a day | None |
@@ -109,13 +109,14 @@ Tutti also has these options for people who use it all day:
 | Signature below each message that you write on a network. A forwarded message does not get it | None |
 | Import older messages of a network: 1 month, 3 months, 1 year, or 5 years. "Show older messages" in a chat asks the network for the messages from before | 1 month |
 | Name of an account, and the account that starts new chats | The address, the first account |
-| Different values for one network: read receipts, typing signal, undo send, quiet hours, assistant, language of the answers | Same as everywhere |
-| Different values for one person: network of the reply, assistant, always tell me | Same as everywhere |
+| Different values for one network: read receipts, typing signal, undo send, quiet hours, time that Tutti keeps the messages, assistant, language of the answers | Same as everywhere |
+| Different values for one person or team: network of the reply, assistant, always tell me, size of the text, undo send, one or more languages of the answers, time that Tutti keeps the messages. A person wins over a network, and a network wins over everywhere | Same as everywhere |
 | What the assistant can do: off, draft, ask me, on its own | Off |
 | Swipe on the icon of the network to change the network | Off |
 | All the options as text, to edit or to copy to another computer | Advanced page |
 | Voice messages as text | On |
 | Lock Tutti after 1 minute to 1 hour without a touch or a key | Never |
+| Lock Tutti now, with a button or a key | `alt+shift+k` |
 | Open the locked screen: as the device does, or with the passphrase only | As the device does |
 | Keep a copy on this device, to open Tutti fast and without a connection. Each device has its own choice | On |
 | Blur Tutti in the app switcher | On |
@@ -125,7 +126,8 @@ Tutti also has these options for people who use it all day:
 | Notification of a hidden chat, without a name and a text | On |
 | Search finds the hidden chats while they are open | On |
 | The assistant reads the hidden chats while they are open | Off |
-| Keep messages for 1 month to 3 years. Pinned messages stay. | Always |
+| Keep messages for 1 month to 3 years. Pinned messages stay. Tutti counts the old messages and asks before it deletes them. | Always |
+| A message that a network refuses stays in the chat and asks you. This is not a choice, because Tutti never sends again by itself | Always |
 | New people can join: each person who opens the address can create an account. Only the first user has this option, and `SetSignUp` changes it | On |
 
 `mod` is Command on a Mac and Ctrl on other computers. The `tutti` command changes the same options with `GetSettings` and `UpdateSettings`.

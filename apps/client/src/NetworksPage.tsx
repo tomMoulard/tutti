@@ -51,7 +51,7 @@ const words: Record<string, [string, string]> = {
 };
 const wordOf = (network: string) => words[network] ?? (["account", "accounts"] as const);
 
-type OneNetwork = { id: string; label: string; accounts: Account[] };
+export type OneNetwork = { id: string; label: string; accounts: Account[] };
 
 /** The networks that this hub can connect, in the order of the user. */
 export function useAccounts() {

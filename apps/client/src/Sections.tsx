@@ -1,10 +1,10 @@
-import { type ComponentRef, useEffect, useState } from "react";
+import { type ComponentRef, useContext, useEffect, useState } from "react";
 import { type LayoutRectangle, Pressable, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { api, useAction, useLive } from "./api";
+import { api, inOrder, useAction, useLive } from "./api";
 import { useGrab } from "./drag";
 import { ChangeKind, type Chat, type Section as ChatSection, type Network } from "./gen/tutti/v1/tutti_pb";
-import { ArrowDown, Bell, Grip, More, Mute, Pencil, Plus, Search, Send, Trash } from "./icons";
-import { chatKey, toggleFlag, useKept, usePrefs } from "./prefs";
+import { ArrowDown, Bell, Grip, More, Move, Mute, Pencil, Pin, Plus, Search, Send, Trash } from "./icons";
+import { chatKey, PrefsContext, toggleFlag, useKept, usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import {
   Avatar,
@@ -22,7 +22,6 @@ import {
   type Press,
   Row,
   Section,
-  Select,
   Sheet,
   SwitchRow,
   T,
@@ -167,6 +166,21 @@ export function SectionsSheet(props: {
     ].filter(Boolean);
     return more.length > 0 ? `${count}. ${more.join(" ")}` : count;
   };
+  const options = useContext(PrefsContext);
+  // The pinned chats are no saved section, so an option has their silence.
+  const quietOf = (g: Group) =>
+    g.id === pinned ? options.quietPinned : sections.find((s) => s.id === g.id)?.quiet;
+  const setQuiet = (g: Group, quiet: boolean) => {
+    const s = sections.find((x) => x.id === g.id);
+    void run(() =>
+      s
+        ? api.saveSection({ section: { ...s, quiet } })
+        : inOrder(async () => {
+            const now = (await api.getSettings({})).settings ?? options;
+            await api.updateSettings({ settings: { ...now, quietPinned: quiet } });
+          }),
+    );
+  };
   const move = (from: number, to: number) => {
     if (from === to) return;
     const sectionIds = moved(order, from, to);
@@ -240,7 +254,8 @@ export function SectionsSheet(props: {
               setRenames(true);
             }}
             onDelete={() => void run(() => api.deleteSection({ sectionId: g.id }))}
-            onQuiet={(s) => void run(() => api.saveSection({ section: { ...s, quiet: !s.quiet } }))}
+            quiet={quietOf(g)}
+            onQuiet={() => setQuiet(g, !quietOf(g))}
             onDrag={(dy) => setDrag({ from: i, to: place(i, dy), dy })}
             onDrop={(dy) => {
               setDrag(undefined);
@@ -293,6 +308,8 @@ export function SectionsSheet(props: {
           section={section}
           chats={props.chats}
           networks={props.networks}
+          quiet={quietOf(now)}
+          onQuiet={(quiet) => setQuiet(now, quiet)}
           run={run}
         />
       )}
@@ -327,7 +344,8 @@ function GroupRow(props: {
   onMove: (by: number) => void;
   onRename: () => void;
   onDelete: () => void;
-  onQuiet: (s: ChatSection) => void;
+  quiet?: boolean;
+  onQuiet: () => void;
   onDrag: (dy: number) => void;
   onDrop: (dy?: number) => void;
 }) {
@@ -347,9 +365,10 @@ function GroupRow(props: {
   const strong = props.picked || props.lifted;
   // A phone has no place for the arrows, so they are in the menu.
   const phone = useWindowDimensions().width < 600;
-  // A group that is alone, and that nobody made, has nothing in its menu.
-  const hasMenu = s !== undefined || (phone && !(props.first && props.last));
-  const menuLabel = s ? `Rename, mute or delete ${g.title}` : `Move ${g.title}`;
+  const canMove = phone && !(props.first && props.last);
+  const menuLabel = s
+    ? `Rename, mute or delete ${g.title}`
+    : `${canMove ? "Move or mute" : "Mute"} ${g.title}`;
   return (
     <View
       role="listitem"
@@ -424,38 +443,34 @@ function GroupRow(props: {
         )}
         {/* Nobody can rename or delete the pinned chats. */}
         <View ref={menu.ref} style={{ width: 44 }}>
-          {hasMenu && (
-            <IconButton label={menuLabel} icon={More} disabled={!s && props.busy} onPress={menu.open} />
-          )}
+          <IconButton label={menuLabel} icon={More} disabled={!s && props.busy} onPress={menu.open} />
         </View>
       </Row>
       {menu.anchor && (
         <Popover anchor={menu.anchor} label={g.title} width={260} onClose={menu.close}>
-          {phone && !props.first && (
+          {canMove && !props.first && (
             <MenuRow label="Move up" left={<Send color={t.ink} />} onPress={act(() => props.onMove(-1))} />
           )}
-          {phone && !props.last && (
+          {canMove && !props.last && (
             <MenuRow
               label="Move down"
               left={<ArrowDown color={t.ink} />}
               onPress={act(() => props.onMove(1))}
             />
           )}
+          {s && <MenuRow label="Rename" left={<Pencil color={t.ink} />} onPress={act(props.onRename)} />}
+          <MenuRow
+            label={props.quiet ? "Unmute at night and on weekends" : "Mute at night and on weekends"}
+            left={props.quiet ? <Bell color={t.ink} /> : <Mute color={t.ink} />}
+            onPress={act(props.onQuiet)}
+          />
           {s && (
-            <>
-              <MenuRow label="Rename" left={<Pencil color={t.ink} />} onPress={act(props.onRename)} />
-              <MenuRow
-                label={s.quiet ? "Unmute at night and on weekends" : "Mute at night and on weekends"}
-                left={s.quiet ? <Bell color={t.ink} /> : <Mute color={t.ink} />}
-                onPress={act(() => props.onQuiet(s))}
-              />
-              <MenuRow
-                label="Delete section"
-                detail="The chats stay in the list"
-                left={<Trash color={t.danger} />}
-                onPress={act(props.onDelete)}
-              />
-            </>
+            <MenuRow
+              label="Delete section"
+              detail="The chats stay in the list"
+              left={<Trash color={t.danger} />}
+              onPress={act(props.onDelete)}
+            />
           )}
         </Popover>
       )}
@@ -504,6 +519,8 @@ function Content(props: {
   section?: ChatSection;
   chats: Chat[];
   networks: Network[];
+  quiet?: boolean;
+  onQuiet: (quiet: boolean) => void;
   run: Run;
 }) {
   const { group: g, section: s, run } = props;
@@ -530,14 +547,12 @@ function Content(props: {
             </Row>
           </OptionRow>
         )}
-        {s && (
-          <SwitchRow
-            title="Mute at night and on weekends"
-            subtitle="From 22:00 to 07:00, and on Saturday and Sunday"
-            on={s.quiet}
-            onChange={(quiet) => save({ quiet })}
-          />
-        )}
+        <SwitchRow
+          title="Mute at night and on weekends"
+          subtitle="From 22:00 to 07:00, and on Saturday and Sunday"
+          on={props.quiet ?? false}
+          onChange={props.onQuiet}
+        />
       </Card>
       {menu.anchor && s && (
         <Popover anchor={menu.anchor} label="New chats from" width={240} onClose={menu.close}>
@@ -624,25 +639,52 @@ function PickChats(props: {
   );
 }
 
-/** Moves one chat to a section. */
-export function SectionSelect(props: { chat: Chat; run: (f: () => Promise<unknown>) => unknown }) {
+/** The section of one chat, and the menu that moves it. */
+export function SectionRow(props: { chat: Chat; run: (f: () => Promise<unknown>) => unknown }) {
+  const t = useTheme();
   const { sections } = useSections();
-  const { chat } = props;
-  const target = targetOf(chat);
+  const menu = useAnchor();
+  const { chat, run } = props;
+  const now = sections.find((s) => s.id === chat.sectionId);
+  const name = chat.flags?.pinned ? "Pinned" : now ? `${now.emoji} ${now.name}`.trim() : "Everything else";
+  const put = (group: string) => () => {
+    menu.close();
+    void run(() =>
+      group === "automatic"
+        ? api.setChatSection({ target: targetOf(chat), automatic: true })
+        : putChat(chat, group),
+    );
+  };
   return (
-    <Select
-      label="Section"
-      value={chat.sectionId}
-      onChange={(id) =>
-        void props.run(() =>
-          api.setChatSection(id === "automatic" ? { target, automatic: true } : { target, sectionId: id }),
-        )
-      }
-      options={[
-        { label: "No section", value: "" },
-        ...sections.map((s) => ({ label: `${s.emoji} ${s.name}`.trim(), value: s.id })),
-        { label: "Let the network decide", value: "automatic" },
-      ]}
-    />
+    <View ref={menu.ref}>
+      <ListRow
+        opens
+        icon={Move}
+        title="Section"
+        subtitle={name}
+        hint={`Section: ${name}`}
+        onPress={menu.open}
+      />
+      {menu.anchor && (
+        <Popover anchor={menu.anchor} label="Section" width={280} onClose={menu.close}>
+          <MenuRow
+            label="Pinned"
+            left={<Pin color={t.ink} />}
+            selected={chat.flags?.pinned ?? false}
+            onPress={put(pinned)}
+          />
+          {sections.map((s) => (
+            <MenuRow
+              key={s.id}
+              label={`${s.emoji} ${s.name}`.trim()}
+              selected={!chat.flags?.pinned && s.id === now?.id}
+              onPress={put(s.id)}
+            />
+          ))}
+          <MenuRow label="Everything else" selected={!chat.flags?.pinned && !now} onPress={put(others)} />
+          <MenuRow label="Let the network decide" onPress={put("automatic")} />
+        </Popover>
+      )}
+    </View>
   );
 }

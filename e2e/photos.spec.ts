@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, openSettings, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, lockAgain, openSettings, test } from "./hub.ts";
 
 const alice = { network: "whatsapp", address: "+33600000002" };
 const list = (page: Page) => page.getByRole("list", { name: "Chats" });
@@ -190,11 +190,11 @@ test("the lock removes the photo of a hidden chat", async ({ page, hub }) => {
   expect(asked).toEqual([]); // The locked device does not know the photo.
   await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
   await button(page, "Unlock").click();
-  await expect(button(page, "Lock now")).toBeVisible();
+  await expect(button(page, lockAgain)).toBeVisible();
   await button(page, "Chats").click();
   await expectColor(aliceRow(page), "red");
   await openSettings(page, "Privacy and data");
-  await button(page, "Lock now").click();
+  await button(page, lockAgain).click();
   await button(page, "Chats").click();
   await expect(aliceRow(page)).toHaveCount(0);
   await expect(row(page, "Bob Chen")).toBeVisible();

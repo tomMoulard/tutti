@@ -213,6 +213,9 @@ export function ChatsPage(props: {
                 onChange={(undoSendSeconds) => set({ undoSendSeconds })}
               />
             </OptionRow>
+            <OptionRow title="If sending fails">
+              <T muted>Keep it here and ask me</T>
+            </OptionRow>
             <OptionRow title="Reply by">
               <Select
                 label="Reply by"
