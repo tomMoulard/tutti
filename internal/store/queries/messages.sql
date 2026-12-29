@@ -229,11 +229,15 @@ FROM (
 JOIN conversation c ON c.id = x.conversation_id;
 
 -- name: HasNewerMessage :one
--- True when a later message exists in the conversation, from any person.
-SELECT EXISTS (
+-- True when a later message exists in the conversation, from any person. A
+-- team is one chat on many conversations, and a message of the owner has none.
+SELECT (EXISTS (
     SELECT 1 FROM message m JOIN message n ON n.conversation_id = m.conversation_id AND n.id > m.id
+    WHERE m.id = $1 AND m.team_id IS NULL AND n.sent_at >= m.sent_at
+) OR EXISTS (
+    SELECT 1 FROM message m JOIN message n ON n.team_id = m.team_id AND n.id > m.id
     WHERE m.id = $1 AND n.sent_at >= m.sent_at
-);
+))::boolean AS newer;
 
 -- name: CountOwnMessages :one
 SELECT count(*) FROM message m

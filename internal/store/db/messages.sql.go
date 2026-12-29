@@ -716,18 +716,22 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 }
 
 const hasNewerMessage = `-- name: HasNewerMessage :one
-SELECT EXISTS (
+SELECT (EXISTS (
     SELECT 1 FROM message m JOIN message n ON n.conversation_id = m.conversation_id AND n.id > m.id
+    WHERE m.id = $1 AND m.team_id IS NULL AND n.sent_at >= m.sent_at
+) OR EXISTS (
+    SELECT 1 FROM message m JOIN message n ON n.team_id = m.team_id AND n.id > m.id
     WHERE m.id = $1 AND n.sent_at >= m.sent_at
-)
+))::boolean AS newer
 `
 
-// True when a later message exists in the conversation, from any person.
+// True when a later message exists in the conversation, from any person. A
+// team is one chat on many conversations, and a message of the owner has none.
 func (q *Queries) HasNewerMessage(ctx context.Context, id string) (bool, error) {
 	row := q.db.QueryRow(ctx, hasNewerMessage, id)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var newer bool
+	err := row.Scan(&newer)
+	return newer, err
 }
 
 const hasSendingDelivery = `-- name: HasSendingDelivery :one
