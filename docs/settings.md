@@ -100,6 +100,11 @@ Tutti also has these options for people who use it all day:
 | Your own tabs in the activity: a name, the kinds, the networks, only what is new | None |
 | Open the last chat at the start, `:)` into an emoji, no correction of the spelling | Off |
 | Speed of a voice message | 1x |
+| Order of the networks in the composer. The mouse drags a network in the list, and a finger drags its icon | The order of Tutti |
+| Show a network in the composer. A hidden network still answers its own messages | On |
+| Signature below each message that you write on a network. A forwarded message does not get it | None |
+| Import older messages of a network: 1 month, 3 months, 1 year, or 5 years. "Show older messages" in a chat asks the network for the messages from before | 1 month |
+| Name of an account, and the account that starts new chats | The address, the first account |
 | Different values for one network: read receipts, typing signal, undo send, quiet hours, assistant, language of the answers | Same as everywhere |
 | Different values for one person: network of the reply, assistant, always tell me | Same as everywhere |
 | What the assistant can do: off, draft, ask me, on its own | Off |

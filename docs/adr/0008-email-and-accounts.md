@@ -8,7 +8,7 @@ Tutti connects a mail account with IMAP and SMTP. These rules apply:
 
 - Mail from one person goes to the chat of that person. Mail between several people is a group.
 - Tutti ignores newsletters and automatic mail. It shows the report of a failed delivery.
-- At each start, Tutti reads the last 30 days again, 1000 mails per folder at most. The hub ignores the mail that it has. If Tutti is off for more than 30 days, it misses the older mail.
+- At each start, Tutti reads the last 30 days again, or the period that the user selected, 1000 mails per folder at most. The hub ignores the mail that it has. If Tutti is off for more than this period, it misses the older mail.
 - A message answers the last mail of the chat, so the other person sees one discussion.
 - The chat hides the copy of the earlier mail in an answer. The attached files show in the chat.
 - Mail in the inbox that says it comes from the user is ignored, because the sender of a mail can be false. The folder of sent mail is the only source for the mail of the user.
@@ -25,3 +25,17 @@ A person stays one chat. Each conversation belongs to one account, and all that 
 For a new message, the selector shows one entry for each account. It starts on the account of the latest message with this person.
 
 Messages of the Mac and Google Messages permit one account only. The Mac has one Messages app, and the login of Google Messages has no number that identifies the phone.
+
+## Older messages
+
+Each network has a period for the import: 30 days at the start, and 5 years at most. A longer period reads the network again. Some networks give only a part of it, because they limit how much a program can read. Signal gives no old messages to a new device.
+
+When a chat has no more messages in Tutti, "Show older messages" asks each network of the chat for the messages from before the oldest one. The user decides this for each chat, so Tutti does not read years of messages that nobody opens.
+
+An old message is only history. It is read, it makes no notification and no activity, and it does not go to the members of a relay team.
+
+## Names, order, and the state of an account
+
+The name of an account is for the user only, and it never goes to a network. The account for new chats comes first in the list of its network. The page of a network shows the time of the last event as "Last sync". A login that the network refused shows as "Signed out", and all other failures as "No answer".
+
+If a message cannot be sent, Tutti keeps it and asks the user. The page shows this as a fixed text and not as a choice, because Tutti never sends a message on a different network.
