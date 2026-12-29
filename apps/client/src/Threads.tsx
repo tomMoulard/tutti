@@ -103,9 +103,13 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[];
   const { repliesInChat } = usePrefs();
   const root = thread.messages[0];
   const teamId = root?.teamId ?? "";
-  const { data: team } = useLive(`thread-team/${teamId}`, [ChangeKind.DIRECTORY], async (hub) =>
-    teamId ? (await hub.getTeamChat({ teamId, limit: 1 })).teams.find((x) => x.id === teamId) : undefined,
+  const { data: teams } = useLive(`thread-team/${teamId}`, [ChangeKind.DIRECTORY], async (hub) =>
+    teamId ? (await hub.getTeamChat({ teamId, limit: 1 })).teams : undefined,
   );
+  const team = teams?.find((x) => x.id === teamId);
+  // Teams with the same people are one chat, and the list of the chats names
+  // it with its first team. The draft needs this name to know a hidden chat.
+  const chat = teamId ? (teams?.[0]?.id ?? thread.chat.value) : thread.chat.value;
   if (!root) return null;
   const relay = team?.mode === TeamMode.RELAY;
   // A network without threads shows the first words of the message above the reply.
@@ -150,7 +154,7 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[];
       defaultTarget={!teamId || team ? target.id : undefined}
       filterKey=""
       put={props.put}
-      thread={{ alsoIn, chat: thread.chat.value }}
+      thread={{ alsoIn, chat }}
       sender={last?.senderAddress}
       onSend={({ target: to, receivers, mentions, ...m }) =>
         teamId

@@ -317,6 +317,33 @@ test("a text that a different window sent goes one time, also when this window s
   await expect.poll(hub.sent).toEqual(["sms:hello", "sms:and one more"]);
 });
 
+test("the draft of a thread stays on the disk for each team of a chat", async ({ page, hub }) => {
+  const disk = () => page.evaluate(() => localStorage.getItem("tutti-drafts") ?? "");
+  // Two groups with the same people are one chat. The list names it with one of them.
+  for (const body of ["Where do we meet?", "And at what time?"]) {
+    const { groupId } = await hub.call("CreateGroup", {
+      network: "slack",
+      title: "Desk",
+      members: [{ address: "U1", name: "Sam Fox" }],
+    });
+    await hub.call("Receive", { network: "slack", groupId, fromAddress: "U1", body });
+  }
+  await expect(row(page, "Desk")).toHaveCount(1);
+  await row(page, "Desk").click();
+  const reply = page.getByLabel("Reply in this thread", { exact: true });
+  const one = (body: string) => messages(page).getByRole("article").filter({ hasText: body });
+  await one("Where do we meet?").hover();
+  await one("Where do we meet?").getByLabel("Reply in a thread").click();
+  await reply.fill("In the hall");
+  await expect.poll(disk).toContain("In the hall");
+  await one("And at what time?").hover();
+  await one("And at what time?").getByLabel("Reply in a thread").click();
+  await expect(reply).toHaveValue("");
+  await reply.fill("At nine");
+  await expect.poll(disk).toContain("At nine");
+  expect(await disk()).toContain("In the hall");
+});
+
 test("the draft of a chat that hides while the hidden chats are locked leaves the disk", async ({
   page,
   hub,
