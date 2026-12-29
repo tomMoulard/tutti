@@ -185,6 +185,25 @@ export function Composer(props: {
   const menu = useAnchor();
   const { run, error, busy } = useAction();
   const chat = props.thread?.chat;
+  // The text of the field when a different window sent or removed its draft.
+  // The same text keeps its ID, so the hub does not send it a second time. A
+  // changed text is a new message, and the hub must not take it for the one
+  // that left.
+  const gone = useRef<string>(undefined);
+  const shows = useRef(text);
+  shows.current = text;
+  useEffect(
+    () =>
+      onOtherWindow(() => {
+        if (draftOf(props.draftKey)?.clientId !== clientId.current) gone.current ??= shows.current;
+      }),
+    [props.draftKey],
+  );
+  useEffect(() => {
+    if (gone.current === undefined || gone.current === text) return;
+    gone.current = undefined;
+    clientId.current = newClientId();
+  }, [text]);
   useEffect(() => {
     if (text || uploads.list.length > 0 || reply) {
       keepDraft(props.draftKey, {
@@ -202,15 +221,6 @@ export function Composer(props: {
       });
     } else keepDraft(props.draftKey);
   }, [props.draftKey, chat, text, picked, uploads.list, uploads.full, reply, as, spoken, receivers, names]);
-  // A different window sent or removed this draft. What stays in this field is
-  // a new message, and the hub must not take it for the one that left.
-  useEffect(
-    () =>
-      onOtherWindow(() => {
-        if (draftOf(props.draftKey)?.clientId !== clientId.current) clientId.current = newClientId();
-      }),
-    [props.draftKey],
-  );
 
   const voice = uploads.list.find((p) => p.file.voice);
   // Without the programs of the hub, a recording has no words to choose from.
@@ -337,6 +347,7 @@ export function Composer(props: {
 
   /** Makes the field ready for the next message. */
   const left = (to: string, id: string, rest: string) => {
+    gone.current = undefined;
     clientId.current = newClientId();
     keepDraft(props.draftKey);
     setText(rest);

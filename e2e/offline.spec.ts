@@ -289,6 +289,34 @@ test("two windows keep the drafts of each other, and a text that one sent is new
   await expect(text(other)).toHaveValue("");
 });
 
+test("a text that a different window sent goes one time, also when this window sends it again", async ({
+  page,
+  hub,
+  context,
+}) => {
+  const text = (p: Page) => p.getByLabel(field, { exact: true });
+  await row(page, "Bob Chen").click();
+  await text(page).fill("hello");
+  const other = await context.newPage();
+  await other.goto(hub.url);
+  await row(other, "Bob Chen").click();
+  await expect(text(other)).toHaveValue("hello");
+  const mark = row(other, "Bob Chen").locator('path[d^="M4 5h12M4 9h7"]');
+  await expect(mark).toHaveCount(1);
+  await button(page, "Send by SMS").click();
+  await expect.poll(hub.sent).toEqual(["sms:hello"]);
+  // The second window knows that the draft left, and its field still has the text.
+  await expect(mark).toHaveCount(0);
+  await expect(text(other)).toHaveValue("hello");
+  await button(other, "Send by SMS").click();
+  await expect(text(other)).toHaveValue("");
+  expect(await hub.sent()).toEqual(["sms:hello"]);
+  // The next text of this window is a new message.
+  await text(other).fill("and one more");
+  await button(other, "Send by SMS").click();
+  await expect.poll(hub.sent).toEqual(["sms:hello", "sms:and one more"]);
+});
+
 test("the draft of a chat that hides while the hidden chats are locked leaves the disk", async ({
   page,
   hub,
