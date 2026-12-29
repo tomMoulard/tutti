@@ -283,6 +283,9 @@ test.describe("with a finger", () => {
     const picture = (name: string) => ({ name, mediaType: "image/png", data });
     const receive = (body: string, ...files: Json[]) =>
       hub.call("Receive", { network: "whatsapp", fromAddress: "+33677777777", fromName: "Vic", body, files });
+    // The picture is at the place of the chat in the list, and the test taps faster than a person:
+    // the two taps are a double tap, which calls. The chat of Vic arrives after this change.
+    await change(hub, { chatDoubleTap: "CHAT_ACTION_NONE" });
     await receive("first", picture("one.png"));
     await receive("no picture");
     await receive("two more", picture("two.png"), picture("three.png"));
