@@ -1,6 +1,6 @@
 # Tutti
 
-One chat per person, across every network. [ADR 16](https://github.com/tomMoulard/tutti/blob/main/docs/adr/0016-server.md) explains the decisions. The repository of Tutti holds these files in `deploy/`, so change them there. `scripts/deploy.sh` replaces them here.
+One chat per person, across every network. [ADR 17](https://github.com/tomMoulard/tutti/blob/main/docs/adr/0017-server.md) explains the decisions. The repository of Tutti holds these files in `deploy/`, so change them there. `scripts/deploy.sh` replaces them here.
 
 | Address | Content |
 |---|---|
