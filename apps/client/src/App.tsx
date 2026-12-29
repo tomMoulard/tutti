@@ -26,7 +26,7 @@ import {
   type FoundMessage,
   SettingsSchema,
 } from "./gen/tutti/v1/tutti_pb";
-import { chatOfWindow, useChatGestures } from "./gestures";
+import { targetOfWindow, useChatGestures } from "./gestures";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { Gate, Welcome } from "./Login";
 import { NewChatPage } from "./NewChat";
@@ -238,9 +238,8 @@ function Main(props: {
   useEffect(() => {
     if (!loaded || started.current) return;
     started.current = true;
-    const asked = chatOfWindow();
-    if (props.target) openTarget(props.target);
-    else if (asked) setSelected(asked);
+    const asked = props.target || targetOfWindow();
+    if (asked) openTarget(asked);
     else if (settings.settings?.openLastChat && lastTarget && !selected) setSelected(lastTarget);
   }, [loaded]);
   const actions = useMemo(() => actionList(networks?.networks ?? []), [networks]);

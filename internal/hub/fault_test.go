@@ -169,6 +169,8 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"SetTopicRule removes":   run1(h.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: w.sam, Network: "whatsapp"}),
 		"SetMessageTopic":        run1(h.SetMessageTopic, &v1.SetMessageTopicRequest{MessageId: w.question, TopicId: w.topic}),
 		"SetTimeZone":            run1(h.SetTimeZone, &v1.SetTimeZoneRequest{TimeZone: "Europe/Paris"}),
+		"SavePush":               run1(h.SavePush, &v1.SavePushRequest{Endpoint: "https://push.example/1", Auth: make([]byte, 16), Key: Must(h.GetPushKey(t.Context(), &v1.GetPushKeyRequest{}))(t).Key}),
+		"RemovePush":             run1(h.RemovePush, &v1.RemovePushRequest{}),
 		"SetChatFlags":           run1(h.SetChatFlags, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: w.sam}, Flags: &v1.ChatFlags{Pinned: true}}),
 		"SetChatOptions":         run1(h.SetChatOptions, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: w.team}, Options: &v1.ChatOptions{AlwaysNotify: true}}),
 		"SetChatSection":         run1(h.SetChatSection, &v1.SetChatSectionRequest{Target: &v1.SetChatSectionRequest_PersonId{PersonId: w.sam}, SectionId: w.section}),
@@ -463,7 +465,7 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 				t.Fatal(err)
 			}
 			return connector.CallChanged{CallID: id, State: "ended", At: time.Now()}
-		}, hidden: []string{"GetSettings", "ListChatFlags", "ListSections"}}, // Only the notification is missing.
+		}, hidden: []string{"GetSettings", "ListChatFlags", "ListSections", "ListPushDevices"}}, // Only the notification is missing.
 	}
 	for name, x := range events {
 		t.Run(name, func(t *testing.T) {

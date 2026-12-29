@@ -51,6 +51,8 @@ type ServerConfig struct {
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
 	Google *email.Google
+	// Contact is an address of this server, for the push services of the browsers.
+	Contact string
 }
 
 // Server holds one hub for each user, and the sessions of the users. A request
@@ -121,7 +123,7 @@ func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Contact: s.cfg.Contact, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	for _, x := range n.Simulated {
 		cfg.Connectors = append(cfg.Connectors, x)
 	}
@@ -248,7 +250,7 @@ var ownedTables = []string{
 	"message_translation", "message_receiver", "silent_message", "activity", "reaction", "attachment", "delivery", "workflow_run",
 	"assistant_message", "workflow", "message", "call", "team_leg", "team_member", "conversation", "team",
 	"person_merge", "merge_dismissal", "topic_rule", "topic", "contact", "identity", "person", "chat_flags", "section",
-	"llm_model", "calendar", "passkey", "settings", "account",
+	"llm_model", "calendar", "passkey", "push_device", "settings", "account",
 }
 
 // erase deletes all the data of a user, but not the account and the sessions.

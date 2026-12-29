@@ -152,6 +152,11 @@ service TuttiService {
   // Changes only the time zone, so that a client can do it at its start without
   // a loss of a change by a different client.
   rpc SetTimeZone(SetTimeZoneRequest) returns (SetTimeZoneResponse);
+  // The notifications of a browser while Tutti is closed there. A log out ends
+  // them.
+  rpc GetPushKey(GetPushKeyRequest) returns (GetPushKeyResponse);
+  rpc SavePush(SavePushRequest) returns (SavePushResponse);
+  rpc RemovePush(RemovePushRequest) returns (RemovePushResponse);
   rpc SetChatFlags(SetChatFlagsRequest) returns (SetChatFlagsResponse);
 
   rpc SetChatOptions(SetChatOptionsRequest) returns (SetChatOptionsResponse);
@@ -1167,6 +1172,22 @@ message SetTimeZoneRequest {
   string time_zone = 1;
 }
 message SetTimeZoneResponse {}
+message GetPushKeyRequest {}
+message GetPushKeyResponse {
+  // The browser gives it to its push service, which then accepts this hub only.
+  bytes key = 1;
+}
+// The values come from the subscription of the browser.
+message SavePushRequest {
+  string endpoint = 1;
+  bytes key = 2;
+  bytes auth = 3;
+  // A phone uses the column Phone of the options, and not Banner.
+  bool phone = 4;
+}
+message SavePushResponse {}
+message RemovePushRequest {}
+message RemovePushResponse {}
 message SetPassphraseRequest {
   // Required when a passphrase exists.
   string current = 1;
@@ -2125,6 +2146,9 @@ message Notification {
   string network = 7;
   // More than one chat. A click opens the activity.
   bool summary = 8;
+  // A browser can get the same notification two times: from the open page, and
+  // from its push service.
+  string id = 9;
 }
 
 enum ChangeKind {

@@ -53,14 +53,46 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(caches.match(pathname, { cacheName: store }).then((file) => file ?? fetch(e.request)));
 });
 
+/**
+ * Shows a notification of the hub, also when Tutti is closed. An open page gets
+ * the same one, so the second one only takes the place of the first.
+ */
+async function showPush(n) {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  // The user looks at Tutti. Safari stops the notifications of a page that
+  // does not show one of them.
+  const { userAgent } = self.navigator;
+  const safari = /^((?!chrome|android|firefox).)*safari/i.test(userAgent);
+  // A phone stops an open page after some time, and then the page is silent.
+  const page = windows.length > 0 && !/android|iphone|ipad/i.test(userAgent);
+  if (!safari && windows.some((w) => w.focused)) return;
+  const tag = n.target || "tutti";
+  const [old] = await self.registration.getNotifications({ tag });
+  const again = old?.data?.id === n.id;
+  await self.registration.showNotification(n.title, {
+    body: n.body,
+    tag,
+    icon: "/icon-192.png",
+    data: { target: n.target, id: n.id },
+    actions: n.actions,
+    silent: n.silent || again || (n.ownSound && page),
+    renotify: !again,
+  });
+}
+self.addEventListener("push", (e) => e.waitUntil(showPush(e.data.json())));
+
 // A browser shows buttons on a notification only from a service worker.
 self.addEventListener("notificationclick", (e) => {
+  const { target } = e.notification.data;
   e.notification.close();
   const act = async () => {
     const [page] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (!page) return self.clients.openWindow("/");
+    if (!page) {
+      const chat = target + (e.action && `#${e.action}`);
+      return self.clients.openWindow(target ? `/?chat=${encodeURIComponent(chat)}` : "/");
+    }
     if (e.action !== "archive" && e.action !== "read") await page.focus();
-    page.postMessage({ target: e.notification.data, button: e.action });
+    page.postMessage({ target, button: e.action });
   };
   e.waitUntil(act());
 });

@@ -35,13 +35,16 @@ const done: Partial<Record<ChatAction, { off: string; on: string }>> = {
 type Target = Chat["target"];
 const windowName = "chat";
 
-/** The chat in the address of a new window. The address loses it, for a reload. */
-export function chatOfWindow(): Target | undefined {
+/**
+ * The chat in the address of a new window, as text for readTarget of notify.ts.
+ * The address loses it, for a reload.
+ */
+export function targetOfWindow(): string | undefined {
   if (typeof location === "undefined") return undefined;
-  const [kind, value] = (new URLSearchParams(location.search).get(windowName) ?? "").split("/");
-  if ((kind !== "personId" && kind !== "teamId") || !value) return undefined;
+  const text = new URLSearchParams(location.search).get(windowName) ?? "";
+  if (!/^(activity|(personId|teamId)\/[^/]+)$/.test(text)) return undefined;
   history.replaceState(null, "", location.pathname);
-  return { case: kind, value };
+  return text;
 }
 
 /** Reads the last messages of a chat. It marks nothing as read. */

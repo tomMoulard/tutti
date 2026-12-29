@@ -1,0 +1,130 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/url"
+
+	"github.com/jackc/pgx/v5"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/store/db"
+	"github.com/tomMoulard/tutti/internal/webpush"
+)
+
+// pushText is what the service worker of the page reads, see
+// apps/client/public/notify.js.
+type pushText struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+	Target string `json:"target"`
+	Silent bool   `json:"silent"`
+	// OwnSound means that an open page plays a sound of Tutti.
+	OwnSound bool         `json:"ownSound"`
+	Actions  []pushAction `json:"actions,omitempty"`
+}
+
+type pushAction struct {
+	Action string `json:"action"`
+	Title  string `json:"title"`
+}
+
+// pushActions has the names of src/notify.ts.
+var pushActions = map[tuttiv1.BannerButton]pushAction{
+	tuttiv1.BannerButton_BANNER_BUTTON_DRAFT:   {"draft", "Draft a reply"},
+	tuttiv1.BannerButton_BANNER_BUTTON_ARCHIVE: {"archive", "Archive"},
+	tuttiv1.BannerButton_BANNER_BUTTON_READ:    {"read", "Mark as read"},
+}
+
+// tell gives a notification to the open pages, and to the browsers without one.
+func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.SubscribeResponse) error {
+	n := e.Notification
+	n.Id = newID()
+	h.bus.publish(e)
+	if !n.Banner && !n.Phone {
+		return nil // A sound only.
+	}
+	devices, err := h.q.ListPushDevices(ctx, h.ownerID)
+	if err != nil || len(devices) == 0 {
+		return err
+	}
+	text := pushText{ID: n.Id, Title: cut(n.Title, 100), Body: cut(n.Body, 500), Silent: !n.Sound}
+	x := s.Notifications
+	text.OwnSound = x.GetSound() != tuttiv1.NotifySound_NOTIFY_SOUND_UNSPECIFIED || x.GetSoundByNetwork() || x.GetIgnoreDeviceQuiet()
+	switch {
+	case n.Summary:
+		text.Target = "activity"
+	case e.PersonId != "":
+		text.Target = "personId/" + e.PersonId
+	case e.TeamId != "":
+		text.Target = "teamId/" + e.TeamId
+	}
+	if e.PersonId+e.TeamId != "" { // A hidden chat has no buttons.
+		for _, b := range x.GetButtons() {
+			text.Actions = append(text.Actions, pushActions[b])
+		}
+	}
+	data, err := json.Marshal(text)
+	if err != nil {
+		return err
+	}
+	for _, d := range devices {
+		if d.Phone && n.Phone || !d.Phone && n.Banner {
+			go h.pushTo(context.WithoutCancel(ctx), d, data) // The sender has a time limit.
+		}
+	}
+	return nil
+}
+
+// pushTo sends one time only, because a late notification is worse than none.
+func (h *Hub) pushTo(ctx context.Context, d db.PushDevice, data []byte) {
+	err := h.push.Send(ctx, webpush.Device{Endpoint: d.Endpoint, Key: d.PublicKey, Auth: d.Auth}, data)
+	if errors.Is(err, webpush.ErrGone) {
+		err = h.q.DeleteGonePushDevice(ctx, db.DeleteGonePushDeviceParams{OwnerID: h.ownerID, Endpoint: d.Endpoint})
+	}
+	if err != nil {
+		var u *url.Error // Its text has the secret address of the browser.
+		if errors.As(err, &u) {
+			err = u.Err
+		}
+		slog.Warn("a browser did not get a notification", "error", err)
+	}
+}
+
+// cut shortens a text to a number of characters.
+func cut(s string, most int) string {
+	if r := []rune(s); len(r) > most {
+		return string(r[:most-1]) + "…"
+	}
+	return s
+}
+
+// GetPushKey implements the API.
+func (h *Hub) GetPushKey(context.Context, *tuttiv1.GetPushKeyRequest) (*tuttiv1.GetPushKeyResponse, error) {
+	return &tuttiv1.GetPushKeyResponse{Key: h.push.PublicKey()}, nil
+}
+
+// SavePush implements the API.
+func (h *Hub) SavePush(ctx context.Context, r *tuttiv1.SavePushRequest) (*tuttiv1.SavePushResponse, error) {
+	if err := (webpush.Device{Endpoint: r.Endpoint, Key: r.Key, Auth: r.Auth}).Check(); err != nil {
+		return nil, invalid("%v", err)
+	}
+	return &tuttiv1.SavePushResponse{}, h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if err := q.ForgetPushAddress(ctx, r.Endpoint); err != nil {
+			return err
+		}
+		return q.SavePushDevice(ctx, db.SavePushDeviceParams{
+			Endpoint: r.Endpoint, PublicKey: r.Key, Auth: r.Auth, Phone: r.Phone, SessionHash: hashToken(visitorOf(ctx).token), OwnerID: h.ownerID,
+		})
+	})
+}
+
+// RemovePush implements the API.
+func (h *Hub) RemovePush(ctx context.Context, _ *tuttiv1.RemovePushRequest) (*tuttiv1.RemovePushResponse, error) {
+	return &tuttiv1.RemovePushResponse{}, h.q.DeletePushDevice(ctx, db.DeletePushDeviceParams{
+		OwnerID: h.ownerID, SessionHash: hashToken(visitorOf(ctx).token),
+	})
+}

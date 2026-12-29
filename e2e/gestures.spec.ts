@@ -118,9 +118,10 @@ test("a chat that waits above another one merges with it", async ({ page, hub })
     await page.mouse.down();
     await page.mouse.move(from.x, from.y - 20, { steps: 3 });
     const to = await middle(page, "Dan Okafor");
-    await page.mouse.move(to.x, to.y, { steps: 6 });
-    if (wait) await expect(page.getByText("Merge with Dan Okafor")).toBeVisible();
-    await page.mouse.up();
+    // The two leave together, because a slow computer waits between them.
+    const over = page.mouse.move(to.x, to.y, { steps: wait ? 6 : 1 });
+    if (wait) await over.then(() => expect(page.getByText("Merge with Dan Okafor")).toBeVisible());
+    await Promise.all([over, page.mouse.up()]);
   };
   await drag(0);
   await expect(dialog(page)).toHaveCount(0);

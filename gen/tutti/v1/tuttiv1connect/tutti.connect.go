@@ -245,6 +245,12 @@ const (
 	// TuttiServiceSetTimeZoneProcedure is the fully-qualified name of the TuttiService's SetTimeZone
 	// RPC.
 	TuttiServiceSetTimeZoneProcedure = "/tutti.v1.TuttiService/SetTimeZone"
+	// TuttiServiceGetPushKeyProcedure is the fully-qualified name of the TuttiService's GetPushKey RPC.
+	TuttiServiceGetPushKeyProcedure = "/tutti.v1.TuttiService/GetPushKey"
+	// TuttiServiceSavePushProcedure is the fully-qualified name of the TuttiService's SavePush RPC.
+	TuttiServiceSavePushProcedure = "/tutti.v1.TuttiService/SavePush"
+	// TuttiServiceRemovePushProcedure is the fully-qualified name of the TuttiService's RemovePush RPC.
+	TuttiServiceRemovePushProcedure = "/tutti.v1.TuttiService/RemovePush"
 	// TuttiServiceSetChatFlagsProcedure is the fully-qualified name of the TuttiService's SetChatFlags
 	// RPC.
 	TuttiServiceSetChatFlagsProcedure = "/tutti.v1.TuttiService/SetChatFlags"
@@ -431,6 +437,11 @@ type TuttiServiceClient interface {
 	// Changes only the time zone, so that a client can do it at its start without
 	// a loss of a change by a different client.
 	SetTimeZone(context.Context, *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error)
+	// The notifications of a browser while Tutti is closed there. A log out ends
+	// them.
+	GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error)
+	SavePush(context.Context, *v1.SavePushRequest) (*v1.SavePushResponse, error)
+	RemovePush(context.Context, *v1.RemovePushRequest) (*v1.RemovePushResponse, error)
 	SetChatFlags(context.Context, *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error)
 	SetChatOptions(context.Context, *v1.SetChatOptionsRequest) (*v1.SetChatOptionsResponse, error)
 	ListSections(context.Context, *v1.ListSectionsRequest) (*v1.ListSectionsResponse, error)
@@ -949,6 +960,24 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("SetTimeZone")),
 			connect.WithClientOptions(opts...),
 		),
+		getPushKey: connect.NewClient[v1.GetPushKeyRequest, v1.GetPushKeyResponse](
+			httpClient,
+			baseURL+TuttiServiceGetPushKeyProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetPushKey")),
+			connect.WithClientOptions(opts...),
+		),
+		savePush: connect.NewClient[v1.SavePushRequest, v1.SavePushResponse](
+			httpClient,
+			baseURL+TuttiServiceSavePushProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SavePush")),
+			connect.WithClientOptions(opts...),
+		),
+		removePush: connect.NewClient[v1.RemovePushRequest, v1.RemovePushResponse](
+			httpClient,
+			baseURL+TuttiServiceRemovePushProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("RemovePush")),
+			connect.WithClientOptions(opts...),
+		),
 		setChatFlags: connect.NewClient[v1.SetChatFlagsRequest, v1.SetChatFlagsResponse](
 			httpClient,
 			baseURL+TuttiServiceSetChatFlagsProcedure,
@@ -1147,6 +1176,9 @@ type tuttiServiceClient struct {
 	getSettings            *connect.Client[v1.GetSettingsRequest, v1.GetSettingsResponse]
 	updateSettings         *connect.Client[v1.UpdateSettingsRequest, v1.UpdateSettingsResponse]
 	setTimeZone            *connect.Client[v1.SetTimeZoneRequest, v1.SetTimeZoneResponse]
+	getPushKey             *connect.Client[v1.GetPushKeyRequest, v1.GetPushKeyResponse]
+	savePush               *connect.Client[v1.SavePushRequest, v1.SavePushResponse]
+	removePush             *connect.Client[v1.RemovePushRequest, v1.RemovePushResponse]
 	setChatFlags           *connect.Client[v1.SetChatFlagsRequest, v1.SetChatFlagsResponse]
 	setChatOptions         *connect.Client[v1.SetChatOptionsRequest, v1.SetChatOptionsResponse]
 	listSections           *connect.Client[v1.ListSectionsRequest, v1.ListSectionsResponse]
@@ -1879,6 +1911,33 @@ func (c *tuttiServiceClient) SetTimeZone(ctx context.Context, req *v1.SetTimeZon
 	return nil, err
 }
 
+// GetPushKey calls tutti.v1.TuttiService.GetPushKey.
+func (c *tuttiServiceClient) GetPushKey(ctx context.Context, req *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error) {
+	response, err := c.getPushKey.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SavePush calls tutti.v1.TuttiService.SavePush.
+func (c *tuttiServiceClient) SavePush(ctx context.Context, req *v1.SavePushRequest) (*v1.SavePushResponse, error) {
+	response, err := c.savePush.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RemovePush calls tutti.v1.TuttiService.RemovePush.
+func (c *tuttiServiceClient) RemovePush(ctx context.Context, req *v1.RemovePushRequest) (*v1.RemovePushResponse, error) {
+	response, err := c.removePush.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // SetChatFlags calls tutti.v1.TuttiService.SetChatFlags.
 func (c *tuttiServiceClient) SetChatFlags(ctx context.Context, req *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error) {
 	response, err := c.setChatFlags.CallUnary(ctx, connect.NewRequest(req))
@@ -2177,6 +2236,11 @@ type TuttiServiceHandler interface {
 	// Changes only the time zone, so that a client can do it at its start without
 	// a loss of a change by a different client.
 	SetTimeZone(context.Context, *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error)
+	// The notifications of a browser while Tutti is closed there. A log out ends
+	// them.
+	GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error)
+	SavePush(context.Context, *v1.SavePushRequest) (*v1.SavePushResponse, error)
+	RemovePush(context.Context, *v1.RemovePushRequest) (*v1.RemovePushResponse, error)
 	SetChatFlags(context.Context, *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error)
 	SetChatOptions(context.Context, *v1.SetChatOptionsRequest) (*v1.SetChatOptionsResponse, error)
 	ListSections(context.Context, *v1.ListSectionsRequest) (*v1.ListSectionsResponse, error)
@@ -2691,6 +2755,24 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("SetTimeZone")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceGetPushKeyHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetPushKeyProcedure,
+		svc.GetPushKey,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetPushKey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSavePushHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSavePushProcedure,
+		svc.SavePush,
+		connect.WithSchema(tuttiServiceMethods.ByName("SavePush")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceRemovePushHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceRemovePushProcedure,
+		svc.RemovePush,
+		connect.WithSchema(tuttiServiceMethods.ByName("RemovePush")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceSetChatFlagsHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceSetChatFlagsProcedure,
 		svc.SetChatFlags,
@@ -2965,6 +3047,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceUpdateSettingsHandler.ServeHTTP(w, r)
 		case TuttiServiceSetTimeZoneProcedure:
 			tuttiServiceSetTimeZoneHandler.ServeHTTP(w, r)
+		case TuttiServiceGetPushKeyProcedure:
+			tuttiServiceGetPushKeyHandler.ServeHTTP(w, r)
+		case TuttiServiceSavePushProcedure:
+			tuttiServiceSavePushHandler.ServeHTTP(w, r)
+		case TuttiServiceRemovePushProcedure:
+			tuttiServiceRemovePushHandler.ServeHTTP(w, r)
 		case TuttiServiceSetChatFlagsProcedure:
 			tuttiServiceSetChatFlagsHandler.ServeHTTP(w, r)
 		case TuttiServiceSetChatOptionsProcedure:
@@ -3326,6 +3414,18 @@ func (UnimplementedTuttiServiceHandler) UpdateSettings(context.Context, *v1.Upda
 
 func (UnimplementedTuttiServiceHandler) SetTimeZone(context.Context, *v1.SetTimeZoneRequest) (*v1.SetTimeZoneResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetTimeZone is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetPushKey(context.Context, *v1.GetPushKeyRequest) (*v1.GetPushKeyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetPushKey is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SavePush(context.Context, *v1.SavePushRequest) (*v1.SavePushResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SavePush is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) RemovePush(context.Context, *v1.RemovePushRequest) (*v1.RemovePushResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RemovePush is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) SetChatFlags(context.Context, *v1.SetChatFlagsRequest) (*v1.SetChatFlagsResponse, error) {

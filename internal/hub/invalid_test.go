@@ -81,6 +81,7 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"rule":            {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ReplyLanguage: long}} })},
 		"quiet of rule":   {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Quiet: quiet}} })},
 		"shortcut":        {bad, set(func(s *v1.Settings) { s.Shortcuts = map[string]string{"": "a"} })},
+		"SavePush":        {bad, run1(h.SavePush, &v1.SavePushRequest{Endpoint: "push"})},
 		"SetTimeZone":     {bad, run1(h.SetTimeZone, &v1.SetTimeZoneRequest{TimeZone: "Local"})},
 		"many shortcuts": {bad, set(func(s *v1.Settings) {
 			s.Shortcuts = map[string]string{}

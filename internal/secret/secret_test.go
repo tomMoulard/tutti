@@ -29,6 +29,24 @@ func TestSealSurvivesARestart(t *testing.T) {
 	}
 }
 
+func TestDerive(t *testing.T) {
+	box, err := NewBox(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]bool{}
+	for _, use := range []string{"a", "b", "a"} {
+		key, err := box.Derive(use)
+		if err != nil || len(key) != 32 {
+			t.Fatalf("Derive = %x, %v", key, err)
+		}
+		keys[string(key)] = true
+	}
+	if len(keys) != 2 {
+		t.Errorf("%d different keys, not 2", len(keys))
+	}
+}
+
 func TestWrongKeyFile(t *testing.T) {
 	dir := t.TempDir()
 	short := filepath.Join(dir, "short")

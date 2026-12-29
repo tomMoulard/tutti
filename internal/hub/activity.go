@@ -125,8 +125,7 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 		e.PersonId, e.TeamId, e.Notification.Title, e.Notification.Body = "", "", "Tutti", "New message"
 		e.Notification.Network = ""
 	}
-	h.bus.publish(e)
-	return nil
+	return h.tell(ctx, s, e)
 }
 
 // location returns the time zone of the user.

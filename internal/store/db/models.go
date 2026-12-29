@@ -247,6 +247,16 @@ type PersonMerge struct {
 	UndoneAt       *time.Time
 }
 
+type PushDevice struct {
+	SessionHash []byte
+	OwnerID     string
+	Endpoint    string
+	PublicKey   []byte
+	Auth        []byte
+	Phone       bool
+	CreatedAt   time.Time
+}
+
 type Reaction struct {
 	ID         string
 	OwnerID    string

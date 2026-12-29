@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,6 +32,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/transcribe"
 	"github.com/tomMoulard/tutti/internal/voice"
 	"github.com/tomMoulard/tutti/internal/webpage"
+	"github.com/tomMoulard/tutti/internal/webpush"
 )
 
 // FirstUser is the ID of the user who created the first account. This user
@@ -48,7 +50,9 @@ type Config struct {
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
 	Google *email.Google
-	Pool   *pgxpool.Pool
+	// Contact is an address of this server, for the push services of the browsers.
+	Contact string
+	Pool    *pgxpool.Pool
 	// Connectors are simulated networks. With them, the hub connects no real
 	// account, so that example data never mixes with real people.
 	Connectors []connector.Connector
@@ -91,6 +95,7 @@ type Hub struct {
 
 	calendars calendars
 	pages     *webpage.Reader
+	push      *webpush.Sender
 	// translator is the address of the free translation, or empty.
 	translator  string
 	transcriber *transcribe.Program
@@ -118,6 +123,13 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
 		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4),
+	}
+	key, err := cfg.Secrets.Derive("web push")
+	if err != nil {
+		return nil, err
+	}
+	if h.push, err = webpush.New(key, cmp.Or(cfg.Contact, "mailto:nobody@example.com"), webpage.Transport(h.simulated)); err != nil {
+		return nil, err
 	}
 	h.drivers = map[string]connector.Driver{}
 	for _, d := range cfg.Drivers {

@@ -2,9 +2,12 @@
 package secret
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,7 +16,10 @@ import (
 )
 
 // Box encrypts and decrypts with one key.
-type Box struct{ aead cipher.AEAD }
+type Box struct {
+	aead cipher.AEAD
+	key  []byte
+}
 
 // LoadBox reads the 32-byte key file, and creates it when it does not exist.
 // The key stays outside the database, so a database backup alone is useless.
@@ -46,7 +52,13 @@ func NewBox(key []byte) (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Box{aead: aead}, nil
+	return &Box{aead: aead, key: bytes.Clone(key)}, nil
+}
+
+// Derive returns a different 32-byte key for each use. It is always the same
+// for the same key file.
+func (b *Box) Derive(use string) ([]byte, error) {
+	return hkdf.Key(sha256.New, b.key, nil, use, 32)
 }
 
 // Seal encrypts s. context binds the result to one use, for example an owner.

@@ -1,3 +1,7 @@
+import { createDecipheriv, createECDH, hkdfSync } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
 import { button, dialog, expect, type Hub, openSettings, test } from "./hub.ts";
 
@@ -156,7 +160,7 @@ test("the buttons of a banner act on the chat", async ({ page, hub }) => {
   expect(banner).toMatchObject({
     title: "Bob Chen",
     body: "are you there?",
-    data: `personId/${personId}`,
+    data: { target: `personId/${personId}` },
     actions: [{ action: "draft" }, { action: "archive" }, { action: "read" }],
   });
   const click = (action: string) =>
@@ -181,4 +185,160 @@ test("the buttons of a banner act on the chat", async ({ page, hub }) => {
   expect(await (await page.request.get(new URL("/notify.js", page.url()).href)).text()).toContain(
     "notificationclick",
   );
+});
+
+/** The push service of a browser. It decrypts each notification of the hub. */
+async function pushService() {
+  const own = createECDH("prime256v1");
+  own.generateKeys();
+  const auth = Buffer.alloc(16, 7);
+  const texts: string[] = [];
+  const server = createServer(async (req, res) => {
+    const parts: Buffer[] = [];
+    for await (const part of req) parts.push(part);
+    const body = Buffer.concat(parts);
+    const sender = body.subarray(21, 86);
+    const derive = (key: Buffer, salt: Buffer, use: string | Buffer, length: number) =>
+      Buffer.from(hkdfSync("sha256", key, salt, use, length));
+    const info = Buffer.concat([Buffer.from("WebPush: info\0"), own.getPublicKey(), sender]);
+    const secret = derive(own.computeSecret(sender), auth, info, 32);
+    const salt = body.subarray(0, 16);
+    const nonce = derive(secret, salt, "Content-Encoding: nonce\0", 12);
+    const open = createDecipheriv(
+      "aes-128-gcm",
+      derive(secret, salt, "Content-Encoding: aes128gcm\0", 16),
+      nonce,
+    );
+    open.setAuthTag(body.subarray(-16));
+    texts.push(
+      Buffer.concat([open.update(body.subarray(86, -16)), open.final()])
+        .subarray(0, -1)
+        .toString(),
+    );
+    res.writeHead(201).end();
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  return {
+    texts,
+    stop: () => server.close(),
+    subscription: {
+      endpoint: `http://127.0.0.1:${port}/one`,
+      p256dh: [...own.getPublicKey()],
+      auth: [...auth],
+    },
+  };
+}
+
+test("a notification arrives while Tutti is closed, and opens its chat", async ({ page, context, hub }) => {
+  const service = await pushService();
+  // The browser of a test has no push service, and no notifications without a screen.
+  await context.addInitScript((s) => {
+    const w = window as Json;
+    if (typeof PushManager === "undefined") return;
+    Object.defineProperty(Notification, "permission", { get: () => "granted" });
+    let now: Json = null;
+    PushManager.prototype.getSubscription = async () => now;
+    PushManager.prototype.subscribe = async (options?: Json) => {
+      if (w.noPush) throw new Error("no push service");
+      now = {
+        endpoint: s.endpoint,
+        options: { applicationServerKey: options.applicationServerKey.buffer },
+        getKey: (name: string) => new Uint8Array(name === "auth" ? s.auth : s.p256dh).buffer,
+        unsubscribe: async () => {
+          now = null;
+          return true;
+        },
+      };
+      return now;
+    };
+  }, service.subscription);
+  await page.reload();
+  await openSettings(page, "Notifications");
+  const choice = page.getByRole("switch", { name: "Also when Tutti is closed" });
+  await expect(choice).toHaveAttribute("aria-checked", "true");
+  const write = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
+
+  await choice.click();
+  await expect(choice).toHaveAttribute("aria-checked", "false");
+  await write("nobody hears this");
+  await page.reload();
+  await openSettings(page, "Notifications");
+  await expect(choice).toHaveAttribute("aria-checked", "false");
+  await page.evaluate(() => {
+    (window as Json).noPush = true;
+  });
+  await choice.click();
+  await expect(page.getByText("no push service")).toBeVisible();
+  await page.evaluate(() => {
+    (window as Json).noPush = false;
+  });
+  await choice.click();
+  await expect(choice).toHaveAttribute("aria-checked", "true");
+
+  await change(hub, { buttons: ["BANNER_BUTTON_READ"] });
+  await write("are you there?");
+  await expect.poll(() => service.texts.length).toBe(1);
+  const { personId } = await chat(hub, "Bob Chen");
+  const news = JSON.parse(service.texts[0] ?? "");
+  expect(news).toMatchObject({
+    title: "Bob Chen",
+    body: "are you there?",
+    target: `personId/${personId}`,
+    silent: false,
+    actions: [{ action: "read", title: "Mark as read" }],
+  });
+  service.stop();
+
+  // The service worker shows it, and a click opens the chat in a new page.
+  const text = await (await page.request.get(new URL("/notify.js", page.url()).href)).text();
+  const other = await context.newPage();
+  await other.goto(new URL("/icon-192.png", page.url()).href);
+  const run = (action: string) =>
+    other.evaluate(
+      async ({ text, news, action }) => {
+        const on: Record<string, (e: Json) => void> = {};
+        const shown: Json[] = [];
+        const opened: string[] = [];
+        const self = {
+          navigator: { userAgent: "Chrome" },
+          location,
+          addEventListener: (name: string, f: (e: Json) => void) => {
+            on[name] = f;
+          },
+          clients: { matchAll: async () => [], openWindow: async (to: string) => opened.push(to) },
+          registration: {
+            getNotifications: async ({ tag }: Json) => shown.filter((n) => n.tag === tag).slice(-1),
+            showNotification: async (title: string, options: Json) => shown.push({ title, ...options }),
+          },
+        };
+        new Function("self", text)(self);
+        const send = async (name: string, e: Json) => {
+          let done: Promise<unknown> | undefined;
+          on[name]?.({ ...e, waitUntil: (p: Promise<unknown>) => (done = p) });
+          await done;
+        };
+        await send("push", { data: { json: () => news } });
+        await send("push", { data: { json: () => news } }); // The open page showed it before.
+        await send("notificationclick", { action, notification: { ...shown[0], close: () => undefined } });
+        return { shown, opened };
+      },
+      { text, news, action },
+    );
+  const { shown, opened } = await run("");
+  expect(shown).toMatchObject([
+    { title: "Bob Chen", body: "are you there?", silent: false, renotify: true },
+    { title: "Bob Chen", silent: true, renotify: false },
+  ]);
+  await other.goto(new URL(opened[0] ?? "", page.url()).href);
+  await expect(other.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
+  expect(new URL(other.url()).search).toBe("");
+
+  await write("one more");
+  await expect.poll(async () => (await chat(hub, "Bob Chen")).unread ?? 0).toBeGreaterThan(0);
+  await other.goto(new URL("/icon-192.png", page.url()).href);
+  await other.goto(new URL((await run("read")).opened[0] ?? "", page.url()).href);
+  await expect.poll(async () => (await chat(hub, "Bob Chen")).unread ?? 0).toBe(0);
+  await other.goto(new URL("/?chat=activity", page.url()).href);
+  await expect(other.getByRole("list", { name: "Activity" })).toBeVisible();
 });

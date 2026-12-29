@@ -1,0 +1,179 @@
+package hub_test
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+// pushed is what a browser shows.
+type pushed struct {
+	ID, Title, Body, Target string
+	Silent                  bool
+	Actions                 []struct{ Action, Title string }
+}
+
+// pushBrowser is a browser with its push service.
+type pushBrowser struct {
+	t    *testing.T
+	url  string
+	key  *ecdh.PrivateKey
+	got  chan pushed
+	code atomic.Int32
+}
+
+func newPushBrowser(t *testing.T) *pushBrowser {
+	t.Helper()
+	b := &pushBrowser{t: t, key: Must(ecdh.P256().GenerateKey(rand.Reader))(t), got: make(chan pushed, 20)}
+	b.code.Store(http.StatusCreated)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(int(b.code.Load()))
+		b.got <- b.read(body)
+	}))
+	t.Cleanup(server.Close)
+	b.url = server.URL + "/secret"
+	return b
+}
+
+func (b *pushBrowser) read(body []byte) (p pushed) {
+	b.t.Helper()
+	sender := Must(ecdh.P256().NewPublicKey(body[21:86]))(b.t)
+	shared, own := Must(b.key.ECDH(sender))(b.t), b.key.PublicKey().Bytes()
+	secret := Must(hkdf.Key(sha256.New, shared, make([]byte, 16), "WebPush: info\x00"+string(own)+string(body[21:86]), 32))(b.t)
+	key := Must(hkdf.Key(sha256.New, secret, body[:16], "Content-Encoding: aes128gcm\x00", 16))(b.t)
+	nonce := Must(hkdf.Key(sha256.New, secret, body[:16], "Content-Encoding: nonce\x00", 12))(b.t)
+	aead := Must(cipher.NewGCM(Must(aes.NewCipher(key))(b.t)))(b.t)
+	text := Must(aead.Open(nil, nonce, body[86:], nil))(b.t)
+	if err := json.Unmarshal(text[:len(text)-1], &p); err != nil {
+		b.t.Error(err)
+	}
+	return p
+}
+
+func (b *pushBrowser) save(e *Env, phone bool) {
+	b.t.Helper()
+	Must(e.SavePush(b.t.Context(), &v1.SavePushRequest{Endpoint: b.url, Key: b.key.PublicKey().Bytes(), Auth: make([]byte, 16), Phone: phone}))(b.t)
+}
+
+func (b *pushBrowser) next() pushed {
+	b.t.Helper()
+	select {
+	case p := <-b.got:
+		return p
+	case <-time.After(10 * time.Second):
+		b.t.Fatal("no notification arrived")
+		return pushed{}
+	}
+}
+
+// quiet makes sure that the browser got nothing.
+func (b *pushBrowser) quiet() {
+	b.t.Helper()
+	time.Sleep(200 * time.Millisecond)
+	select {
+	case p := <-b.got:
+		b.t.Errorf("a notification arrived: %+v", p)
+	default:
+	}
+}
+
+func devices(t *testing.T, e *Env) (n int) {
+	t.Helper()
+	if err := e.Pool.QueryRow(t.Context(), "SELECT count(*) FROM push_device").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestPushWithoutAPage(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	if key := Must(e.GetPushKey(ctx, &v1.GetPushKeyRequest{}))(t).Key; len(key) != 65 {
+		t.Errorf("the key has %d bytes", len(key))
+	}
+	computer, phone := newPushBrowser(t), newPushBrowser(t)
+	computer.save(e, false)
+	phone.save(e.As("me"), true)
+	changeSettings(t, e, func(s *v1.Settings) {
+		no := false
+		s.Notifications = &v1.NotificationSettings{
+			Buttons: []v1.BannerButton{v1.BannerButton_BANNER_BUTTON_READ},
+			Ways:    map[string]*v1.NotifyWay{"reaction": {Banner: true, Phone: &no}},
+		}
+	})
+
+	sam := e.Receive("sms", "+33600000001", "Sam", strings.Repeat("é", 600))
+	p := computer.next()
+	if p.Title != "Sam" || p.Target != "personId/"+sam || p.Silent || p.ID == "" || len([]rune(p.Body)) != 500 || !strings.HasSuffix(p.Body, "é…") {
+		t.Errorf("notification = %+v", p)
+	}
+	if len(p.Actions) != 1 || p.Actions[0].Action != "read" {
+		t.Errorf("actions = %+v", p.Actions)
+	}
+	if other := phone.next(); other.ID != p.ID {
+		t.Errorf("the phone got %+v", other)
+	}
+
+	// The name and the text of a hidden chat do not leave.
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: sam}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", Body: "a secret"})
+	if p = computer.next(); p.Title != "Tutti" || p.Body != "New message" || p.Target != "" || p.Actions != nil {
+		t.Errorf("hidden = %+v", p)
+	}
+	phone.next()
+
+	// A device that had enough goes away, but not one with a short problem.
+	phone.code.Store(http.StatusGone)
+	computer.code.Store(http.StatusInternalServerError)
+	e.Receive("sms", "+33600000002", "Bob", "one")
+	computer.next()
+	phone.next()
+	e.Eventually("the phone goes away", func() bool { return devices(t, e) == 1 })
+
+	Must(e.RemovePush(ctx, &v1.RemovePushRequest{}))(t)
+	e.Receive("sms", "+33600000002", "Bob", "two")
+	computer.quiet()
+}
+
+func TestPushEndsWithTheSession(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	_, _, id := setUp(t, e)
+	browser := newPushBrowser(t)
+	browser.save(e, false)
+	browser.save(e, false) // Each start of the page saves it again.
+
+	// A different user logs in with the same browser, without a log out.
+	ana := e.As(id)
+	browser.save(ana, false)
+	e.Receive("sms", "+33600000001", "Sam", "for Tom")
+	browser.quiet()
+	ana.Receive("sms", "+33600000001", "Sam", "for Ana")
+	if p := browser.next(); p.Body != "for Ana" {
+		t.Errorf("notification = %+v", p)
+	}
+	Must(tuttiv1connect.NewUserServiceClient(ana.HTTP, ana.URL).LogOut(ctx, &v1.LogOutRequest{}))(t)
+	if n := devices(t, e); n != 0 {
+		t.Errorf("%d devices stay", n)
+	}
+}

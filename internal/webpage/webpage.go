@@ -42,9 +42,9 @@ var imageTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 // Reader loads pages.
 type Reader struct{ client *http.Client }
 
-// New creates a reader. With local, it also loads pages of this computer, for
-// a test.
-func New(local bool) *Reader {
+// Transport connects to public addresses only. With local, it also connects to
+// this computer, for a test.
+func Transport(local bool) *http.Transport {
 	dialer := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
 		// The check is here and not on the name, because a name can give a
 		// different address each time.
@@ -57,10 +57,14 @@ func New(local bool) *Reader {
 		}
 		return nil
 	}}
+	// No proxy, because the check must see the address of the page.
+	return &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 5 * time.Second, DisableKeepAlives: true}
+}
+
+// New creates a reader. With local, it also loads pages of this computer.
+func New(local bool) *Reader {
 	return &Reader{client: &http.Client{
-		Timeout: timeout,
-		// No proxy, because the check must see the address of the page.
-		Transport: &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 5 * time.Second, DisableKeepAlives: true},
+		Timeout: timeout, Transport: Transport(local),
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("too many redirects")

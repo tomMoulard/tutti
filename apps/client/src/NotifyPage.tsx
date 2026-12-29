@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { kindNames } from "./Activity";
 import { api, inOrder, useAction } from "./api";
@@ -20,6 +20,7 @@ import {
 import { Mute, Plus } from "./icons";
 import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
 import { chatKey } from "./prefs";
+import { canPush, hasPush, setPush, startPush, wantsPush } from "./push";
 import { type Common, notifications, QuietSelect } from "./Rules";
 import { shell } from "./shell";
 import { useTheme } from "./theme";
@@ -302,6 +303,35 @@ const buttonSets = [
   { label: "Read", value: [READ] },
 ];
 
+/** The choice of this browser for the time when no page of Tutti is open. */
+function WhenClosed() {
+  const [on, setOn] = useState(wantsPush() && hasPush());
+  const { run, error, busy } = useAction();
+  useEffect(() => {
+    void startPush().then(() => setOn(hasPush()));
+  }, []);
+  return (
+    <Section
+      title="This device"
+      note="The notifications go through the service of your browser, for example Google or Apple. It cannot read them."
+    >
+      <ErrorText text={error} />
+      <Card>
+        <SwitchRow
+          title="Also when Tutti is closed"
+          subtitle="A log out ends it"
+          on={on}
+          onChange={(wanted) => !busy && void run(() => setPush(wanted)).then(() => setOn(hasPush()))}
+        />
+      </Card>
+    </Section>
+  );
+}
+
+/** An iPhone gives notifications only to an app of the home screen. */
+const isIPhonePage = () =>
+  typeof navigator !== "undefined" && /iphone|ipad/i.test(navigator.userAgent) && notifyState() === "none";
+
 /** The page "Notifications". */
 export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[]; error: string }) {
   const { settings: s, chats, networks } = props;
@@ -347,12 +377,21 @@ export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[];
             )}
           </Card>
         )}
+        {isIPhonePage() && (
+          <Card padded>
+            <T>
+              To get notifications on this iPhone, add Tutti to the home screen with the Share button of
+              Safari. Then open it from there, and come back to this page.
+            </T>
+          </Card>
+        )}
+        {permission === "granted" && canPush() && <WhenClosed />}
         <Section
           title="What tells you, and how"
           note={
             shell()
-              ? "A phone uses the column Phone in place of Banner. Android stops Tutti after some time in the background, and then nothing arrives."
-              : "A banner shows only while you use a different window. Tutti must be open in a tab. A phone uses the column Phone in place of Banner."
+              ? "A phone uses the column Phone in place of Banner. Android stops Tutti after some time in the background, and then nothing arrives. To get them at all times, open Tutti in Chrome and permit its notifications."
+              : "A banner shows only while you use a different window. A phone uses the column Phone in place of Banner."
           }
         >
           <Ways value={n} onChange={(ways) => set({ ways })} />

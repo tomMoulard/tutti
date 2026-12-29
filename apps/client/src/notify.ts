@@ -10,6 +10,7 @@ import {
   type SubscribeResponse,
 } from "./gen/tutti/v1/tutti_pb";
 import { chatKey } from "./prefs";
+import { hasPush, startPush } from "./push";
 import { askShellToNotify, shell } from "./shell";
 
 /** What this browser permits. "none" means that it has no notifications. */
@@ -111,13 +112,16 @@ const targetOf = (e: SubscribeResponse) =>
         ? `teamId/${e.teamId}`
         : "";
 
-/** Shows a notification with buttons. It returns false when the browser cannot. */
-async function showWithButtons(title: string, options: NotificationOptions, shown: typeof buttons) {
+/** Shows a notification that can have buttons. It returns false when the browser cannot. */
+async function showWithWorker(title: string, options: NotificationOptions, shown: typeof buttons) {
   try {
     await navigator.serviceWorker.register("/notify.js");
     const worker = await navigator.serviceWorker.ready;
+    // The push service was faster than this page.
+    const [old] = await worker.getNotifications({ tag: options.tag });
+    if (old?.data?.id === options.data.id) return true;
     const actions = shown.map((b) => ({ action: b.id, title: b.label }));
-    await worker.showNotification(title, { ...options, actions } as NotificationOptions);
+    await worker.showNotification(title, { ...options, actions, renotify: true } as NotificationOptions);
     return true;
   } catch {
     return false;
@@ -137,6 +141,7 @@ export function startNotifications(
       const { target, button } = e.data as { target?: string; button?: string };
       if (target) open(button ? `${target}#${button}` : target);
     });
+  void startPush();
   onNotification((e) => {
     const n = e.notification;
     if (!n || typeof document === "undefined") return;
@@ -167,7 +172,7 @@ export function startNotifications(
       return app.notifyWith(n.title, n.body, target, JSON.stringify(options));
     }
     if (app) return app.notify(n.title, n.body, target);
-    const options = { body: n.body, tag: target, silent, data: target };
+    const options = { body: n.body, tag: target || "tutti", silent, data: { target, id: n.id } };
     const plain = () => {
       const banner = new Notification(n.title, options);
       banner.onclick = () => {
@@ -176,8 +181,8 @@ export function startNotifications(
         banner.close();
       };
     };
-    if (shown.length === 0) return plain();
-    void showWithButtons(n.title, options, shown).then((ok) => ok || plain());
+    if (shown.length === 0 && !hasPush()) return plain();
+    void showWithWorker(n.title, options, shown).then((ok) => ok || plain());
   });
 }
 

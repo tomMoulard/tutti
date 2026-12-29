@@ -148,10 +148,10 @@ func (h *Hub) summarize(ctx context.Context, at time.Time) error {
 	if err := h.q.DeleteSilentMessages(ctx, db.DeleteSilentMessagesParams{OwnerID: h.ownerID, MessageIds: all}); err != nil {
 		return err
 	}
-	if len(fresh) > 0 && !next.IsZero() {
-		h.bus.publish(e)
+	if len(fresh) == 0 || next.IsZero() {
+		return nil
 	}
-	return nil
+	return h.tell(ctx, s, e)
 }
 
 // writeSummary asks the LLM for a summary of the chats that the assistant can

@@ -16,7 +16,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 2 | Messages of the Mac for another user: when the Mac shows the question of Tutti, its owner permits or refuses it. This user then reads the messages of the owner. |
 | 3 | Create an account at a telephony provider and buy a number. |
 | 4 | Join the Apple Developer Program and create the signing certificates. |
-| 4 | Create a Firebase project for Android notifications. |
+| 4 | Create a Firebase project for the notifications of the Android app while it is closed. Chrome on the phone gets them without this step. |
 | 5 | Slack: create the Slack app with the button in the settings, then copy its two tokens. |
 | 5 | Teams: register an app in Microsoft Entra, then copy its ID. This works only with an account of a company or a school. |
 | 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |
