@@ -13,10 +13,14 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.hardware.biometrics.BiometricManager.Authenticators;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
+import android.os.CancellationSignal;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.WindowManager.LayoutParams;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 import java.io.IOException;
@@ -217,6 +221,47 @@ final class Shell {
     } catch (IllegalArgumentException e) {
       // The page has a color that Android does not know. Keep the old one.
     }
+  }
+
+  /** Stops the pictures of the screen, and hides the app in the list of the open apps. */
+  @JavascriptInterface
+  public void cover(boolean blockScreenshots, boolean hideInSwitcher) {
+    main.runOnUiThread(
+        () -> {
+          // Android 12 and older have one switch for the two.
+          boolean secure = blockScreenshots || (hideInSwitcher && Build.VERSION.SDK_INT < 33);
+          main.getWindow().setFlags(secure ? LayoutParams.FLAG_SECURE : 0, LayoutParams.FLAG_SECURE);
+          if (Build.VERSION.SDK_INT >= 33) main.setRecentsScreenshotEnabled(!hideInSwitcher);
+        });
+  }
+
+  /** Asks for the face, the finger, or the PIN of the phone. */
+  @JavascriptInterface
+  public void confirm() {
+    if (Build.VERSION.SDK_INT < 30) {
+      main.confirmed(false);
+      return;
+    }
+    main.runOnUiThread(
+        () ->
+            new BiometricPrompt.Builder(main)
+                .setTitle("Open Tutti")
+                .setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK | Authenticators.DEVICE_CREDENTIAL)
+                .build()
+                .authenticate(
+                    new CancellationSignal(),
+                    main.getMainExecutor(),
+                    new BiometricPrompt.AuthenticationCallback() {
+                      @Override
+                      public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                        main.confirmed(true);
+                      }
+
+                      @Override
+                      public void onAuthenticationError(int code, CharSequence text) {
+                        main.confirmed(false);
+                      }
+                    }));
   }
 
   boolean may(String permission) {

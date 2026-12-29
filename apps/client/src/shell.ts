@@ -22,10 +22,19 @@ export type Shell = {
   savePart: (id: number, base64: string) => void;
   saveEnd: (id: number) => void;
   colors: (background: string, dark: boolean) => void;
+  /** Stops the pictures of the screen, and hides Tutti in the list of the open apps. */
+  cover?: (blockScreenshots: boolean, hideInSwitcher: boolean) => void;
+  /** Asks for the face, the finger, or the PIN of the phone. The answer arrives in tuttiConfirmed. */
+  confirm?: () => void;
 };
 
 /** The functions that the Android app calls. */
-type Hooks = { tuttiBack?: () => boolean; tuttiOpen?: () => void; tuttiPermission?: () => void };
+type Hooks = {
+  tuttiBack?: () => boolean;
+  tuttiOpen?: () => void;
+  tuttiPermission?: () => void;
+  tuttiConfirmed?: (ok: boolean) => void;
+};
 const hooks = globalThis as typeof globalThis & Hooks & { TuttiShell?: Shell };
 
 /** Undefined in a browser. */
@@ -56,6 +65,14 @@ export function askShellToNotify(app: Shell): Promise<string> {
   return new Promise((done) => {
     hooks.tuttiPermission = () => done(app.notifyState());
     app.askToNotify();
+  });
+}
+
+export function confirmOnPhone(app: Shell): Promise<void> {
+  return new Promise((done, fail) => {
+    hooks.tuttiConfirmed = (ok) =>
+      ok ? done() : fail(new Error("The phone did not confirm that it is you."));
+    app.confirm?.();
   });
 }
 

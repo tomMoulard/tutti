@@ -21,6 +21,9 @@ service UserService {
   rpc LogOut(LogOutRequest) returns (LogOutResponse);
   // ChangePassword logs out the other devices of the user.
   rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
+  // DeleteMyData removes the networks, the messages, and the settings of the user
+  // from the hub. The account stays. It logs out the other devices.
+  rpc DeleteMyData(DeleteMyDataRequest) returns (DeleteMyDataResponse);
 
   // Only the first user can call these methods.
   rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
@@ -83,6 +86,11 @@ message ChangePasswordRequest {
   string new = 2;
 }
 message ChangePasswordResponse {}
+
+message DeleteMyDataRequest {
+  string password = 1;
+}
+message DeleteMyDataResponse {}
 
 message ListUsersRequest {}
 message ListUsersResponse {

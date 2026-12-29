@@ -117,6 +117,9 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 		return err
 	}
 	if hidden[n.personID] || hidden[n.teamID] {
+		if s.HiddenSilent {
+			return nil
+		}
 		e.PersonId, e.TeamId, e.Notification.Title, e.Notification.Body = "", "", "Tutti", "New message"
 		e.Notification.Network = ""
 	}

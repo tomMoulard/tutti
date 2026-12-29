@@ -23,9 +23,24 @@ export function record(page: Page) {
   const save = async () => {
     if (page.isClosed()) return; // The test closed it, for example to go offline.
     // The build for the tests counts in this variable. The product has no such code.
-    const data = await page.evaluate(() => (window as { __coverage__?: object }).__coverage__);
-    if (data) await report().add(data);
+    const parts = await page.evaluate(() => {
+      const w = window as { __coverage__?: object; __before__?: object };
+      return [w.__coverage__, w.__before__];
+    });
+    for (const data of parts) if (data) await report().add(data);
   };
+  // The app also loads its page again, for example after a log out. The storage
+  // of the tab stays then.
+  const kept = page.addInitScript(() => {
+    if (window !== top || !location.protocol.startsWith("http")) return;
+    const w = window as { __coverage__?: object; __before__?: object };
+    const before = sessionStorage.getItem("coverage");
+    if (before) w.__before__ = JSON.parse(before);
+    sessionStorage.removeItem("coverage");
+    addEventListener("pagehide", () => {
+      if (w.__coverage__) sessionStorage.setItem("coverage", JSON.stringify(w.__coverage__));
+    });
+  });
   // A new page starts from zero, so save the data of the old one before.
   const { reload, goto } = page;
   page.reload = async (...args) => {
@@ -33,6 +48,7 @@ export function record(page: Page) {
     return reload.apply(page, args);
   };
   page.goto = async (...args) => {
+    await kept;
     await save();
     return goto.apply(page, args);
   };

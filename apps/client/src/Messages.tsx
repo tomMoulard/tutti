@@ -45,7 +45,7 @@ import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
 import { Swipe } from "./Swipe";
 import { type Theme, useTheme } from "./theme";
-import { day, time, whenLater } from "./time";
+import { day, dayTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import {
   Avatar,
@@ -421,7 +421,7 @@ export function Bubble(
   const details = [
     props.placeOf?.(m) ?? "",
     networkNames && m.network ? label(props.networks, m.network) : "",
-    time(m.sentAt),
+    props.inThread ? dayTime(m.sentAt) : time(m.sentAt),
     topics?.find((x) => x.id === m.topicId)?.name ?? "",
     m.edited ? (time(m.editedAt) === time(m.sentAt) ? "edited" : `edited ${time(m.editedAt)}`) : "",
     m.pinned ? "pinned" : "",

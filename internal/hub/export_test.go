@@ -66,3 +66,12 @@ func (s *Server) Users() tuttiv1connect.UserServiceHandler { return accounts{s} 
 func WithSession(ctx context.Context, token string) context.Context {
 	return context.WithValue(ctx, visitorKey{}, visitor{token: token})
 }
+
+// DeleteOld deletes the messages that are older than the user wants.
+func (h *Hub) DeleteOld(ctx context.Context) error { return h.deleteOld(ctx) }
+
+// Erase deletes the data of a user, without the password.
+func (s *Server) Erase(ctx context.Context, ownerID string) error { return s.erase(ctx, ownerID) }
+
+// OwnedTables are the tables that Erase makes empty.
+func OwnedTables() []string { return ownedTables }

@@ -1,0 +1,260 @@
+import type { Page } from "@playwright/test";
+import { button, dialog, expect, type Hub, messages, openSettings, test, user } from "./hub.ts";
+
+const passphrase = "open sesame";
+const row = (page: Page, name: string) =>
+  page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
+const lock = (page: Page) => page.getByRole("region", { name: "Lock", exact: true });
+
+const select = async (page: Page, label: string, option: string) => {
+  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
+  await page.getByRole("menu").getByRole("button", { name: option, exact: true }).click();
+  await expect(button(page, `${label}: ${option}`)).toBeVisible();
+};
+const flip = async (page: Page, name: string) => {
+  const s = page.getByRole("switch", { name, exact: true });
+  const before = await s.getAttribute("aria-checked");
+  await s.click();
+  await expect(s).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
+};
+const options = async (hub: Hub) => (await hub.call("GetSettings")).settings;
+
+/** Sets the passphrase, and opens the options of the hidden chats. */
+async function openPrivacy(page: Page, hub: Hub) {
+  await hub.call("SetPassphrase", { new: passphrase });
+  await openSettings(page, "Privacy and data");
+  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
+  await button(page, "Unlock").click();
+  await expect(button(page, "Lock now")).toBeVisible();
+}
+
+test("each option of the privacy page stays, and needs the passphrase", async ({ page, hub }, info) => {
+  await openSettings(page, "Privacy and data");
+  await expect(page.getByText("Set a passphrase below first")).toBeVisible();
+  await flip(page, "Blur Tutti in the app switcher");
+  await flip(page, "Block screenshots");
+  await page.setViewportSize({ width: 1360, height: 1500 });
+  await page.screenshot({ path: info.outputPath("privacy.png"), fullPage: true });
+  await openPrivacy(page, hub);
+  await select(page, "Lock Tutti", "After 15 minutes");
+  await select(page, "Open with", "Passphrase only");
+  await select(page, "Lock again", "After 1 hour");
+  await select(page, "When unlocked, show them", "In their own group");
+  await select(page, "Forward from hidden chats", "Never");
+  await select(page, "Notifications of hidden chats", "None");
+  await flip(page, "Find them in search");
+  await flip(page, "The assistant can read them");
+  await page.screenshot({ path: info.outputPath("privacy-open.png"), fullPage: true });
+  expect(await options(hub)).toMatchObject({
+    showInSwitcher: true,
+    blockScreenshots: true,
+    lockMinutes: 15,
+    lockPassphraseOnly: true,
+    autoLockMinutes: 60,
+    hiddenApart: true,
+    hiddenForward: "HIDDEN_FORWARD_NEVER",
+    hiddenSilent: true,
+    hiddenNotInSearch: true,
+    assistantReadsHidden: true,
+  });
+  await button(page, "Chats of the assistant").click();
+  await expect(page.getByRole("heading", { name: "Assistant" }).first()).toBeVisible();
+  await button(page, "Privacy and data").click();
+  await button(page, "Reset this page").click();
+  await expect(button(page, "Reset this page")).toHaveCount(0);
+  await button(page, "Lock now").click();
+  await expect(page.getByText("These options are locked too.")).toBeVisible();
+  await expect(page.getByText("Unlock the hidden chats to change it")).toBeVisible();
+});
+
+test("the screen locks after a time, and opens with the passphrase", async ({ page, hub, context }) => {
+  await page.clock.install();
+  await openPrivacy(page, hub);
+  await select(page, "Lock Tutti", "After 1 minute");
+  await button(page, "Chats").click();
+  await row(page, "Bob Chen").click();
+  await expect(messages(page)).toContainText("in the train");
+  await page.clock.runFor(40_000);
+  await page.keyboard.press("Shift"); // A key starts the time again.
+  await page.clock.runFor(40_000);
+  await expect(messages(page)).toBeVisible();
+  await page.clock.runFor(30_000);
+  await expect(lock(page)).toBeVisible();
+  await expect(page.getByText("in the train")).toHaveCount(0);
+
+  // A new page is locked too.
+  await page.reload();
+  await expect(lock(page)).toBeVisible();
+  await page.getByLabel("Passphrase", { exact: true }).fill("wrong one");
+  await button(page, "Unlock").click();
+  await expect(page.getByRole("alert")).toContainText("the passphrase is wrong");
+  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
+  await button(page, "Unlock").click();
+  await expect(row(page, "Bob Chen")).toBeVisible();
+  // The screen is open, and the hidden chats stay closed.
+  await expect(button(page, "Show hidden chats")).toBeVisible();
+
+  // The password of the account also opens it, after a log out.
+  await page.clock.runFor(70_000);
+  await expect(lock(page)).toBeVisible();
+  await button(page, "Log out").click();
+  await page.getByLabel("Name", { exact: true }).fill(user.name);
+  await page.getByLabel("Password", { exact: true }).fill(user.password);
+  await page.keyboard.press("Enter");
+  await expect(row(page, "Bob Chen")).toBeVisible();
+  await hub.logIn(context);
+});
+
+test("the phone opens the locked screen, and a notification opens its chat after that", async ({
+  page,
+  hub,
+}) => {
+  await openPrivacy(page, hub);
+  await select(page, "Lock Tutti", "After 5 minutes");
+  const { chats } = await hub.call("ListChats");
+  const bob = chats.find((c: { title: string }) => c.title === "Bob Chen").personId;
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.endsWith("last-touch")) localStorage.setItem(k, "1");
+  });
+  await page.addInitScript((target) => {
+    const g = globalThis as unknown as Record<string, unknown>;
+    let next = target;
+    let ok = false;
+    const covers: unknown[] = [];
+    Object.assign(g, {
+      covers,
+      TuttiShell: {
+        looks: () => true,
+        notifyState: () => "granted",
+        colors: () => undefined,
+        takeTarget: () => {
+          const t = next;
+          next = "";
+          return t;
+        },
+        cover: (...args: unknown[]) => covers.push(args),
+        confirm: () => {
+          (g.tuttiConfirmed as (ok: boolean) => void)(ok);
+          ok = true;
+        },
+      },
+    });
+  }, `personId/${bob}`);
+  await page.reload();
+  await expect(lock(page)).toBeVisible();
+  const covers = () => page.evaluate(() => (globalThis as unknown as { covers: unknown[] }).covers);
+  expect((await covers()).at(-1)).toEqual([false, true]);
+  await button(page, "Use your face, finger, or PIN").click();
+  await expect(page.getByRole("alert")).toContainText("The phone did not confirm");
+  await button(page, "Use your face, finger, or PIN").click();
+  await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
+});
+
+test("the page is not clear while a different tab is in front", async ({ page, hub }) => {
+  const show = (state: string) =>
+    page.evaluate((s) => {
+      Object.defineProperty(document, "visibilityState", { value: s, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      return document.documentElement.style.filter;
+    }, state);
+  await expect(row(page, "Bob Chen")).toBeVisible();
+  expect(await show("hidden")).toContain("blur");
+  expect(await show("visible")).toBe("");
+  await hub.call("UpdateSettings", { settings: { ...(await options(hub)), showInSwitcher: true } });
+  await expect.poll(() => show("hidden")).toBe("");
+});
+
+test("the hidden chats have their group, and a forward asks first", async ({ page, hub }) => {
+  await openPrivacy(page, hub);
+  await select(page, "When unlocked, show them", "In their own group");
+  await button(page, "Chats").click();
+  await row(page, "Bob Chen").click();
+  await button(page, "More").click();
+  await button(page, "Hide").click();
+  await button(page, "Close").click();
+  await expect(button(page, "Hidden chats")).toBeVisible();
+  const search = page.getByLabel("Find a chat");
+  await search.fill("Bob");
+  await expect(row(page, "Bob Chen").first()).toBeVisible();
+  await search.fill("");
+
+  const message = messages(page).getByRole("article").filter({ hasText: "in the train" });
+  await message.hover();
+  await message.getByRole("button", { name: "Forward" }).click();
+  const sheet = page.getByRole("dialog", { name: "Forward" });
+  await sheet.getByRole("checkbox", { name: /^Carol Diaz/ }).click();
+  await sheet.getByRole("button", { name: "Forward the message" }).click();
+  await expect(sheet.getByRole("alert")).toContainText("This comes from a hidden chat.");
+  expect(await hub.sent()).toEqual([]);
+  await sheet.getByRole("button", { name: "Forward anyway" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(async () => (await hub.sent()).length).toBe(1);
+
+  await openSettings(page, "Privacy and data");
+  await expect(page.getByText("Bob Chen is hidden. This page is locked too.")).toBeVisible();
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Dan Okafor");
+  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
+  await expect(page.getByText(/^(Bob Chen and Dan Okafor|Dan Okafor and Bob Chen) are hidden/)).toBeVisible();
+});
+
+test("old messages and files go away, after a question", async ({ page, hub }) => {
+  await openSettings(page, "Privacy and data");
+  await expect(page.getByText(/ in \d+ files?, \d+ messages$/)).toBeVisible();
+  await expect(button(page, "Clean up")).toBeDisabled();
+  await hub.call("Receive", {
+    network: "sms",
+    fromAddress: "+33600000003",
+    body: "a file",
+    files: [{ name: "a.txt", mediaType: "text/plain", data: "aGVsbG8=" }],
+  });
+  await button(page, "Chats").click();
+  await row(page, "Bob Chen").click();
+  const wait = page.waitForEvent("download");
+  await messages(page)
+    .getByRole("button", { name: /a\.txt/ })
+    .click();
+  await wait;
+  await openSettings(page, "Privacy and data");
+  await button(page, "Clean up").click();
+  await expect(page.getByText("5 B are free again.")).toBeVisible();
+
+  await button(page, "Keep messages: Always").click();
+  await button(page, "1 year").click();
+  await expect(dialog(page)).toContainText("older than 1 year");
+  await button(page, "Cancel").click();
+  expect((await options(hub)).keepDays).toBeUndefined();
+  await button(page, "Keep messages: Always").click();
+  await button(page, "1 year").click();
+  await button(page, "Delete the old messages").click();
+  await expect(button(page, "Keep messages: 1 year")).toBeVisible();
+  expect((await options(hub)).keepDays).toBe(365);
+  await select(page, "Keep messages", "Always");
+  // A different device can set a number that is not in the list.
+  await hub.call("UpdateSettings", { settings: { ...(await options(hub)), keepDays: 90 } });
+  await expect(button(page, "Keep messages: 90 days")).toBeVisible();
+});
+
+test("the user deletes everything with the password", async ({ page, hub }) => {
+  await hub.call("CreateTopic", { name: "Trains" });
+  await page.evaluate(() => {
+    localStorage.setItem("tutti-view", '"x"');
+    localStorage.setItem("tutti-01a2b96e-65d0-7501-ad5e-42b63d58113a-view", '"of Ana"');
+  });
+  await openSettings(page, "Privacy and data");
+  await button(page, "Delete everything in Tutti").click();
+  const password = page.getByLabel("Password of your account");
+  await password.fill("wrong");
+  await button(page, "Delete everything").click();
+  await expect(dialog(page).getByRole("alert")).toContainText("the current password is wrong");
+  expect((await hub.call("ListTopics")).topics.length).toBeGreaterThan(0);
+  await password.fill(user.password);
+  await button(page, "Delete everything").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(button(page, "Settings")).toBeVisible();
+  await expect
+    .poll(async () => ((await hub.call("ListTopics")).topics ?? []).map((t: { name: string }) => t.name))
+    .not.toContain("Trains");
+  expect(await page.evaluate(() => Object.values(localStorage).join())).toContain("of Ana");
+  expect(await page.evaluate(() => localStorage.getItem("tutti-view"))).toBeNull();
+});

@@ -133,6 +133,10 @@ export function useChatGestures(props: {
       e.stopPropagation();
       go(on.double, chat);
     };
+    // With a key between them, two clicks are not a double tap.
+    const onKey = () => {
+      first.current = undefined;
+    };
     let from: number | undefined;
     const middle = (e: TouchEvent) =>
       [...e.touches].reduce((sum, p) => sum + p.clientY, 0) / e.touches.length;
@@ -146,10 +150,12 @@ export function useChatGestures(props: {
         latest.current.act(latest.current.onChat.twoFingers);
     };
     document.addEventListener("click", onClick, true);
+    document.addEventListener("keydown", onKey, true);
     document.addEventListener("touchstart", onStart, { passive: true });
     document.addEventListener("touchmove", onMove, { passive: true });
     return () => {
       document.removeEventListener("click", onClick, true);
+      document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("touchstart", onStart);
       document.removeEventListener("touchmove", onMove);
     };

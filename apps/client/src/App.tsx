@@ -5,6 +5,7 @@ import { ScrollView, useColorScheme, useWindowDimensions, View } from "react-nat
 import { Accounts } from "./Accounts";
 import { ActivityPage } from "./Activity";
 import { AnalysisPage } from "./Analyze";
+import { AppLock, useCover } from "./AppLock";
 import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
 import { actionList, useActions, useShortcuts } from "./actions";
@@ -68,6 +69,7 @@ function Signed() {
   }, []);
   useEffect(() => void shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
   useEffect(() => installWebStyles(theme, s.noMotion));
+  useCover(s.showInSwitcher, s.blockScreenshots);
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
   return (
     <ThemeContext value={theme}>
@@ -77,7 +79,12 @@ function Signed() {
           {error && !settings ? (
             <Welcome title="Tutti cannot reach the hub" text="It tries again every second." />
           ) : (
-            settings && started && <Main settings={settings} />
+            settings &&
+            started && (
+              <AppLock settings={settings}>
+                {(target) => <Main settings={settings} target={target} />}
+              </AppLock>
+            )
           )}
         </View>
       </PrefsContext>
@@ -131,7 +138,11 @@ function useAutoLock(unlocked: boolean, minutes: number) {
   }, [unlocked, minutes]);
 }
 
-function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) {
+function Main(props: {
+  settings: Awaited<ReturnType<typeof api.getSettings>>;
+  /** What to open first. */
+  target: string;
+}) {
   const { settings } = props;
   const t = useTheme();
   const { width } = useWindowDimensions();
@@ -205,7 +216,8 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
     if (!loaded || started.current) return;
     started.current = true;
     const asked = chatOfWindow();
-    if (asked) setSelected(asked);
+    if (props.target) openTarget(props.target);
+    else if (asked) setSelected(asked);
     else if (settings.settings?.openLastChat && lastTarget && !selected) setSelected(lastTarget);
   }, [loaded]);
   const actions = useMemo(() => actionList(networks?.networks ?? []), [networks]);
@@ -404,6 +416,7 @@ function Main(props: { settings: Awaited<ReturnType<typeof api.getSettings>> }) 
           actions={actions}
           networks={nets}
           chats={chats}
+          onTab={setTab}
           onBack={wide ? undefined : () => setTab(undefined)}
         />
       )}

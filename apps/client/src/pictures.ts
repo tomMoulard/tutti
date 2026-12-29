@@ -35,6 +35,12 @@ async function inStore<T>(
   });
 }
 
+/** Removes the pictures of this device. */
+export async function forgetPictures() {
+  memory.clear();
+  await inStore("readwrite", (s) => s.clear());
+}
+
 async function keep(id: string, type: string, data: ArrayBuffer) {
   const picture = { id, type, data, used: Date.now() };
   memory.set(id, picture);

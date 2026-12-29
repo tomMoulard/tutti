@@ -1,4 +1,4 @@
-import { api, setUnlockToken } from "./api";
+import { api } from "./api";
 
 /** True when this browser can use a face, a finger, or a PIN. */
 export const canUsePasskeys = () => typeof PublicKeyCredential !== "undefined";
@@ -32,9 +32,10 @@ export async function addPasskey(name: string) {
   await api.finishPasskey({ sessionId, name, answerJson });
 }
 
-export async function unlockWithPasskey() {
+/** Returns the token of the unlock. */
+export async function unlockWithPasskey(): Promise<string> {
   const { sessionId, optionsJson } = await api.startPasskeyUnlock({});
   const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(optionsJson).publicKey);
   const answerJson = await ask(() => navigator.credentials.get({ publicKey }));
-  setUnlockToken((await api.finishPasskeyUnlock({ sessionId, answerJson })).token);
+  return (await api.finishPasskeyUnlock({ sessionId, answerJson })).token;
 }

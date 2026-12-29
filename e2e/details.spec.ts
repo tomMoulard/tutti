@@ -797,7 +797,7 @@ test("the threads: answer, forward, and read all", async ({ page, hub }) => {
   await page1.hover();
   await page1.getByRole("button", { name: "Forward" }).click();
   await page.getByRole("dialog", { name: "Forward" }).getByRole("button", { name: "Close" }).click();
-  await button(page, "Reply in the thread of Carol Diaz").click();
+  // The newest thread has its field ready.
   await card.getByLabel("Reply in this thread").fill("Smaller, please");
   await card.getByRole("button", { name: "Reply by Slack" }).click();
   await expect(card.getByRole("log")).toContainText("Smaller, please");
@@ -805,9 +805,9 @@ test("the threads: answer, forward, and read all", async ({ page, hub }) => {
   await expect(page.getByText(/new repl(y|ies)$/)).toBeVisible();
   await button(page, "Mark all as read").click();
   await expect(page.getByText("No new replies")).toBeVisible();
-  await button(page, "Unread").click();
+  await select(page, "Threads to show", "Unread");
   await expect(page.getByText("You read all the replies to you.")).toBeVisible();
-  await button(page, "Yours").click();
+  await select(page, "Threads to show", "Yours");
   await expect(card).toBeVisible();
   // A long thread shows its last messages, and opens beside the list.
   const [first] = (await hub.call("ListThreads")).threads;
@@ -822,6 +822,43 @@ test("the threads: answer, forward, and read all", async ({ page, hub }) => {
   }
   await button(page, "Show all the replies").click();
   await expect(page.getByRole("region", { name: "Thread", exact: true })).toContainText("Answer 0");
+});
+
+test("a thread of a team says who gets a quote, and an older thread says its day", async ({ page, hub }) => {
+  const { chats: all } = await hub.call("ListChats");
+  const id = (name: string) => all.find((c: { title: string }) => c.title === name).personId;
+  const { team: made } = await hub.call("CreateTeam", {
+    name: "Climbers",
+    acceptRelay: true,
+    members: [
+      { personId: id("Bob Chen"), network: "sms" },
+      { personId: id("Carol Diaz"), network: "slack" },
+    ],
+  });
+  const teamId = made.id;
+  await hub.call("SendTeamMessage", { teamId, body: "Who brings the ropes?" });
+  const { messages: list } = await hub.call("GetTeamChat", { teamId, limit: 1 });
+  await hub.call("SendTeamMessage", { teamId, body: "I can do it", replyTo: list[0].id });
+  await button(page, "Threads").click();
+  const team = page.getByRole("region", { name: "Thread in Climbers" });
+  await expect(team).toContainText("Bob Chen gets it with a quote");
+  // Only the newest thread has its field ready.
+  const carol = page.getByRole("region", { name: "Thread in Carol Diaz" });
+  await expect(carol.getByLabel("Reply in this thread")).toHaveCount(0);
+  await button(page, "Reply in the thread of Carol Diaz").click();
+  await expect(carol.getByLabel("Reply in this thread")).toBeVisible();
+
+  const now = Date.now();
+  for (const [days, text] of [
+    [1, /^Yesterday, \d/],
+    [3, /^[A-Z][a-z]+day, \d/],
+    [30, /\d.*, \d+:\d\d/],
+  ] as const) {
+    await page.clock.setFixedTime(now + days * 24 * 3600_000);
+    await page.reload();
+    await button(page, "Threads").click();
+    await expect(carol.getByText(text).first()).toBeVisible();
+  }
 });
 
 test("sections move, close, and go away", async ({ page }) => {
@@ -1020,7 +1057,7 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   await button(page, "Set passphrase").click();
   await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
   await button(page, "Unlock").click();
-  await press(page, "1 min");
+  await select(page, "Lock again", "After 1 minute");
   await page.getByLabel("Name of this device").fill("my Mac");
   for (const [name, text] of [
     ["NotAllowedError", "You canceled the passkey."],

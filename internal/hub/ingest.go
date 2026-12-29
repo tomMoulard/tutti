@@ -52,6 +52,9 @@ func (h *Hub) ingest(ctx context.Context, network string, e connector.Event) err
 }
 
 func (h *Hub) ingestMessage(ctx context.Context, network string, e connector.MessageReceived) error {
+	if old, err := h.tooOld(ctx, e.At); err != nil || old {
+		return err
+	}
 	if e.Conversation.Peer == nil {
 		h.groupMu.Lock()
 		defer h.groupMu.Unlock()

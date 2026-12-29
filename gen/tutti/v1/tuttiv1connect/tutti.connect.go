@@ -217,6 +217,11 @@ const (
 	TuttiServiceApproveRunProcedure = "/tutti.v1.TuttiService/ApproveRun"
 	// TuttiServiceDismissRunProcedure is the fully-qualified name of the TuttiService's DismissRun RPC.
 	TuttiServiceDismissRunProcedure = "/tutti.v1.TuttiService/DismissRun"
+	// TuttiServiceGetStorageProcedure is the fully-qualified name of the TuttiService's GetStorage RPC.
+	TuttiServiceGetStorageProcedure = "/tutti.v1.TuttiService/GetStorage"
+	// TuttiServiceCleanUpFilesProcedure is the fully-qualified name of the TuttiService's CleanUpFiles
+	// RPC.
+	TuttiServiceCleanUpFilesProcedure = "/tutti.v1.TuttiService/CleanUpFiles"
 	// TuttiServiceGetSettingsProcedure is the fully-qualified name of the TuttiService's GetSettings
 	// RPC.
 	TuttiServiceGetSettingsProcedure = "/tutti.v1.TuttiService/GetSettings"
@@ -386,6 +391,11 @@ type TuttiServiceClient interface {
 	RunWorkflow(context.Context, *v1.RunWorkflowRequest) (*v1.RunWorkflowResponse, error)
 	ApproveRun(context.Context, *v1.ApproveRunRequest) (*v1.ApproveRunResponse, error)
 	DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error)
+	// GetStorage tells how much space the messages and the files of the user need.
+	GetStorage(context.Context, *v1.GetStorageRequest) (*v1.GetStorageResponse, error)
+	// CleanUpFiles removes the files that a network can send again. Tutti gets a
+	// file again when the user opens it.
+	CleanUpFiles(context.Context, *v1.CleanUpFilesRequest) (*v1.CleanUpFilesResponse, error)
 	GetSettings(context.Context, *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error)
 	UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error)
 	// Changes only the time zone, so that a client can do it at its start without
@@ -849,6 +859,18 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("DismissRun")),
 			connect.WithClientOptions(opts...),
 		),
+		getStorage: connect.NewClient[v1.GetStorageRequest, v1.GetStorageResponse](
+			httpClient,
+			baseURL+TuttiServiceGetStorageProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetStorage")),
+			connect.WithClientOptions(opts...),
+		),
+		cleanUpFiles: connect.NewClient[v1.CleanUpFilesRequest, v1.CleanUpFilesResponse](
+			httpClient,
+			baseURL+TuttiServiceCleanUpFilesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("CleanUpFiles")),
+			connect.WithClientOptions(opts...),
+		),
 		getSettings: connect.NewClient[v1.GetSettingsRequest, v1.GetSettingsResponse](
 			httpClient,
 			baseURL+TuttiServiceGetSettingsProcedure,
@@ -1055,6 +1077,8 @@ type tuttiServiceClient struct {
 	runWorkflow            *connect.Client[v1.RunWorkflowRequest, v1.RunWorkflowResponse]
 	approveRun             *connect.Client[v1.ApproveRunRequest, v1.ApproveRunResponse]
 	dismissRun             *connect.Client[v1.DismissRunRequest, v1.DismissRunResponse]
+	getStorage             *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
+	cleanUpFiles           *connect.Client[v1.CleanUpFilesRequest, v1.CleanUpFilesResponse]
 	getSettings            *connect.Client[v1.GetSettingsRequest, v1.GetSettingsResponse]
 	updateSettings         *connect.Client[v1.UpdateSettingsRequest, v1.UpdateSettingsResponse]
 	setTimeZone            *connect.Client[v1.SetTimeZoneRequest, v1.SetTimeZoneResponse]
@@ -1700,6 +1724,24 @@ func (c *tuttiServiceClient) DismissRun(ctx context.Context, req *v1.DismissRunR
 	return nil, err
 }
 
+// GetStorage calls tutti.v1.TuttiService.GetStorage.
+func (c *tuttiServiceClient) GetStorage(ctx context.Context, req *v1.GetStorageRequest) (*v1.GetStorageResponse, error) {
+	response, err := c.getStorage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// CleanUpFiles calls tutti.v1.TuttiService.CleanUpFiles.
+func (c *tuttiServiceClient) CleanUpFiles(ctx context.Context, req *v1.CleanUpFilesRequest) (*v1.CleanUpFilesResponse, error) {
+	response, err := c.cleanUpFiles.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // GetSettings calls tutti.v1.TuttiService.GetSettings.
 func (c *tuttiServiceClient) GetSettings(ctx context.Context, req *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error) {
 	response, err := c.getSettings.CallUnary(ctx, connect.NewRequest(req))
@@ -1999,6 +2041,11 @@ type TuttiServiceHandler interface {
 	RunWorkflow(context.Context, *v1.RunWorkflowRequest) (*v1.RunWorkflowResponse, error)
 	ApproveRun(context.Context, *v1.ApproveRunRequest) (*v1.ApproveRunResponse, error)
 	DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error)
+	// GetStorage tells how much space the messages and the files of the user need.
+	GetStorage(context.Context, *v1.GetStorageRequest) (*v1.GetStorageResponse, error)
+	// CleanUpFiles removes the files that a network can send again. Tutti gets a
+	// file again when the user opens it.
+	CleanUpFiles(context.Context, *v1.CleanUpFilesRequest) (*v1.CleanUpFilesResponse, error)
 	GetSettings(context.Context, *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error)
 	UpdateSettings(context.Context, *v1.UpdateSettingsRequest) (*v1.UpdateSettingsResponse, error)
 	// Changes only the time zone, so that a client can do it at its start without
@@ -2458,6 +2505,18 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("DismissRun")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceGetStorageHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetStorageProcedure,
+		svc.GetStorage,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetStorage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceCleanUpFilesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceCleanUpFilesProcedure,
+		svc.CleanUpFiles,
+		connect.WithSchema(tuttiServiceMethods.ByName("CleanUpFiles")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceGetSettingsHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceGetSettingsProcedure,
 		svc.GetSettings,
@@ -2730,6 +2789,10 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceApproveRunHandler.ServeHTTP(w, r)
 		case TuttiServiceDismissRunProcedure:
 			tuttiServiceDismissRunHandler.ServeHTTP(w, r)
+		case TuttiServiceGetStorageProcedure:
+			tuttiServiceGetStorageHandler.ServeHTTP(w, r)
+		case TuttiServiceCleanUpFilesProcedure:
+			tuttiServiceCleanUpFilesHandler.ServeHTTP(w, r)
 		case TuttiServiceGetSettingsProcedure:
 			tuttiServiceGetSettingsHandler.ServeHTTP(w, r)
 		case TuttiServiceUpdateSettingsProcedure:
@@ -3057,6 +3120,14 @@ func (UnimplementedTuttiServiceHandler) ApproveRun(context.Context, *v1.ApproveR
 
 func (UnimplementedTuttiServiceHandler) DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DismissRun is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetStorage(context.Context, *v1.GetStorageRequest) (*v1.GetStorageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetStorage is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) CleanUpFiles(context.Context, *v1.CleanUpFilesRequest) (*v1.CleanUpFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.CleanUpFiles is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetSettings(context.Context, *v1.GetSettingsRequest) (*v1.GetSettingsResponse, error) {

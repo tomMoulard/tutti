@@ -114,6 +114,7 @@ func TestNothingWithoutASession(t *testing.T) {
 	wantCode(t, stream.Err(), connect.CodeUnauthenticated)
 	for name, call := range map[string]func() error{
 		"ChangePassword": func() error { _, err := api.ChangePassword(ctx, &v1.ChangePasswordRequest{}); return err },
+		"DeleteMyData":   func() error { _, err := api.DeleteMyData(ctx, &v1.DeleteMyDataRequest{}); return err },
 		"ListUsers":      func() error { _, err := api.ListUsers(ctx, &v1.ListUsersRequest{}); return err },
 		"AddUser":        func() error { _, err := api.AddUser(ctx, &v1.AddUserRequest{}); return err },
 		"ResetPassword":  func() error { _, err := api.ResetPassword(ctx, &v1.ResetPasswordRequest{}); return err },
@@ -365,6 +366,20 @@ func TestUsersWithADatabaseProblem(t *testing.T) {
 			})
 		})
 	}
+	t.Run("DeleteMyData", func(t *testing.T) {
+		// The later queries are those of Erase. A hash of the password for each one is slow.
+		for at := 1; at <= 3; at++ {
+			ctx := WithFault(hub.WithSession(ctx, token("Tom")), at)
+			if _, err := api.DeleteMyData(ctx, &v1.DeleteMyDataRequest{Password: password}); err == nil {
+				t.Errorf("query %d failed, and the call gave no error", at)
+			}
+		}
+	})
+	t.Run("Erase", func(t *testing.T) {
+		EachFault(t, func() func(context.Context) error {
+			return func(ctx context.Context) error { return e.Server.Erase(ctx, id) }
+		})
+	})
 	t.Run("GetSession of a visitor", func(t *testing.T) {
 		EachFault(t, func() func(context.Context) error { return run1(api.GetSession, &v1.GetSessionRequest{}) })
 	})
@@ -419,7 +434,7 @@ func TestEachQueryHasAnOwner(t *testing.T) {
 		CreateBlob GetBlob DeleteOldUploads DeleteUnusedBlobs SetAttachmentBlob DeleteAttachments GetLinkPreview SaveLinkPreview
 		CreateContactPoints SetNextRun SetRunSteps LockDueWorkflow HasNewerMessage MarkDeliveriesRead MarkNativeRead ListReadPlaces
 		IsFollowedThread GetDelivery ClaimDelivery FinishDelivery FailUnfinishedDelivery LockScheduled UpdateScheduled ReleaseScheduled
-		SetDeliveryBody FailMessageDeliveries ListQueuedDeliveries DropDeliveries DropMessage`) {
+		DeleteBlobs SetDeliveryBody FailMessageDeliveries ListQueuedDeliveries DropDeliveries DropMessage`) {
 		internal[name] = true
 	}
 	files := Must(filepath.Glob("../store/queries/*.sql"))(t)

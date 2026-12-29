@@ -333,19 +333,43 @@ func (a accounts) ChangePassword(ctx context.Context, r *tuttiv1.ChangePasswordR
 	if err != nil {
 		return nil, err
 	}
-	o, err := a.s.q.GetOwner(ctx, u.Id)
-	if err != nil {
+	if err := a.checkPassword(ctx, u.Id, r.Current); err != nil {
 		return nil, err
 	}
-	v := visitorOf(ctx)
-	err = a.s.logins.check(v.from, func() bool { return rightPassword(o, r.Current) })
+	return &tuttiv1.ChangePasswordResponse{}, a.setPassword(ctx, u.Id, r.New, hashToken(visitorOf(ctx).token))
+}
+
+// checkPassword makes sure that the person at the screen is the user.
+func (a accounts) checkPassword(ctx context.Context, ownerID, password string) error {
+	o, err := a.s.q.GetOwner(ctx, ownerID)
+	if err != nil {
+		return err
+	}
+	err = a.s.logins.check(visitorOf(ctx).from, func() bool { return rightPassword(o, password) })
 	if errors.Is(err, errWrongLogin) {
 		err = connect.NewError(connect.CodePermissionDenied, errors.New("the current password is wrong"))
 	}
+	return err
+}
+
+// DeleteMyData implements the API.
+func (a accounts) DeleteMyData(ctx context.Context, r *tuttiv1.DeleteMyDataRequest) (*tuttiv1.DeleteMyDataResponse, error) {
+	u, err := a.user(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &tuttiv1.ChangePasswordResponse{}, a.setPassword(ctx, u.Id, r.New, hashToken(v.token))
+	if err := a.checkPassword(ctx, u.Id, r.Password); err != nil {
+		return nil, err
+	}
+	keep := hashToken(visitorOf(ctx).token)
+	ended, err := a.s.q.DeleteOtherSessions(ctx, db.DeleteOtherSessionsParams{OwnerID: u.Id, Keep: keep})
+	if err != nil {
+		return nil, err
+	}
+	err = a.s.erase(ctx, u.Id)
+	// The open streams belong to the old hub.
+	a.s.devices.end(append(ended, keep)...)
+	return &tuttiv1.DeleteMyDataResponse{}, err
 }
 
 // ListUsers implements the API.

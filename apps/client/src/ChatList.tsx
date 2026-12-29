@@ -270,7 +270,7 @@ export function ChatRail(props: ListProps) {
 
 export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const t = useTheme();
-  const { shortcuts, views } = usePrefs();
+  const { shortcuts, views, findHidden } = usePrefs();
   const [viewName, setViewName] = useKept("view", "");
   const view = views.find((v) => v.name === viewName);
   const [search, setSearch] = useState("");
@@ -281,7 +281,9 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const keys = shortcuts.palette ?? "mod+k";
   const text = search.trim().toLowerCase();
   // A person without messages is not a chat yet, but a search finds them.
-  const found = text ? props.chats.filter((c) => c.title.toLowerCase().includes(text)) : [];
+  const found = text
+    ? props.chats.filter((c) => c.title.toLowerCase().includes(text) && (findHidden || !c.flags?.hidden))
+    : [];
   const test = view && readView(view.query).test;
   const { dragMerges, dropFiles, onChat, pullDown } = usePrefs();
   const [drag, setDrag] = useState<{ chat: Chat; from: string; over?: string; merge?: Chat }>();
@@ -422,7 +424,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         chat={c}
         selected={props.selected === chatKey(c)}
         networks={props.networks}
-        grab={from && from !== "archived" ? grabOf(c, from) : undefined}
+        grab={from && from !== "archived" && from !== "hidden" ? grabOf(c, from) : undefined}
         lifted={drag && chatKey(drag.chat) === chatKey(c)}
         onPress={() => props.onSelect(c)}
         below={(drag?.merge ?? undefined) === c || filesOver === chatKey(c)}
@@ -435,7 +437,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     return (
       <View
         key={g.id}
-        id={g.id === "archived" ? undefined : `${dropPrefix}${g.id}`}
+        id={g.id === "archived" || g.id === "hidden" ? undefined : `${dropPrefix}${g.id}`}
         style={{ gap: 2, borderRadius: 14, boxShadow: over ? `inset 0 0 0 2px ${t.ink}` : undefined }}
       >
         {title && (

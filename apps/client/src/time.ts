@@ -53,6 +53,18 @@ export function day(ts: Timestamp | undefined): string {
   return dateText(d, { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** For a list without the days: "09:41", "Yesterday, 16:20", or "Sunday, 17:05". */
+export function dayTime(ts: Timestamp | undefined): string {
+  if (!ts) return "";
+  const d = timestampDate(ts);
+  const name = day(ts);
+  if (name === "Today") return hours(d);
+  const age = Date.now() - d.getTime();
+  if (name === "Yesterday" || age > 6 * 24 * 3600_000 || age < 0)
+    return `${name === "Yesterday" ? name : dateText(d, dateOf(d))}, ${hours(d)}`;
+  return `${d.toLocaleDateString([], { weekday: "long" })}, ${hours(d)}`;
+}
+
 function at(days: number, hour: number): Date {
   const d = new Date();
   d.setDate(d.getDate() + days);

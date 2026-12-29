@@ -32,6 +32,8 @@ import {
 /** The pinned chats and the other chats are groups too, but nobody made them. */
 export const pinned = "pinned";
 export const others = "others";
+/** The groups that always stay at the end, in this order. */
+export const last = [others, "hidden", "archived"];
 
 export type Group = { id: string; title: string; emoji?: string; chats: Chat[] };
 export type Sections = {
@@ -39,17 +41,22 @@ export type Sections = {
   pinnedAt: number;
   /** Chats without a message since this time are with the archived ones. */
   quietBefore?: number;
+  /** The hidden chats that are open now have their own group. */
+  hiddenApart?: boolean;
 };
 
 const none: Sections = { sections: [], pinnedAt: 0 };
 export function useSections(): Sections {
   const { data = none } = useLive("sections", [ChangeKind.DIRECTORY], () => api.listSections({}));
-  const days = usePrefs().archiveAfterDays;
-  return { ...data, quietBefore: days ? Date.now() - days * 24 * 3600_000 : undefined };
+  const { archiveAfterDays: days, hiddenApart } = usePrefs();
+  return { ...data, hiddenApart, quietBefore: days ? Date.now() - days * 24 * 3600_000 : undefined };
 }
 
 /** All the groups in the order of the screen, also the empty ones. */
-export function allGroups(chats: Chat[], { sections, pinnedAt, quietBefore }: Sections): Group[] {
+export function allGroups(all: Chat[], now: Sections): Group[] {
+  const { sections, pinnedAt, quietBefore, hiddenApart } = now;
+  const apart = hiddenApart ? all.filter((c) => c.flags?.hidden) : [];
+  const chats = all.filter((c) => !apart.includes(c));
   const away = (c: Chat) =>
     c.flags?.archived ||
     // A chat that the user put in a place stays there.
@@ -76,6 +83,7 @@ export function allGroups(chats: Chat[], { sections, pinnedAt, quietBefore }: Se
   return [
     ...groups,
     { id: others, title: "Everything else", chats: loose.filter((c) => !known.has(c.sectionId)) },
+    ...(apart.length > 0 ? [{ id: "hidden", title: "Hidden", emoji: "🔒", chats: apart }] : []),
     { id: "archived", title: "Archived", chats: chats.filter((c) => c.lastAt && away(c)) },
   ];
 }
@@ -88,7 +96,7 @@ export const groupChats = (chats: Chat[], sections: Sections) =>
 export const orderOf = (sections: Sections) =>
   allGroups([], sections)
     .map((g) => g.id)
-    .filter((id) => id !== others && id !== "archived");
+    .filter((id) => !last.includes(id));
 
 function moved(order: string[], from: number, to: number): string[] {
   const ids = [...order];

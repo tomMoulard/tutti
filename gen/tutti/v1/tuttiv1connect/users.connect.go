@@ -46,6 +46,9 @@ const (
 	// UserServiceChangePasswordProcedure is the fully-qualified name of the UserService's
 	// ChangePassword RPC.
 	UserServiceChangePasswordProcedure = "/tutti.v1.UserService/ChangePassword"
+	// UserServiceDeleteMyDataProcedure is the fully-qualified name of the UserService's DeleteMyData
+	// RPC.
+	UserServiceDeleteMyDataProcedure = "/tutti.v1.UserService/DeleteMyData"
 	// UserServiceListUsersProcedure is the fully-qualified name of the UserService's ListUsers RPC.
 	UserServiceListUsersProcedure = "/tutti.v1.UserService/ListUsers"
 	// UserServiceAddUserProcedure is the fully-qualified name of the UserService's AddUser RPC.
@@ -70,6 +73,9 @@ type UserServiceClient interface {
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
 	// ChangePassword logs out the other devices of the user.
 	ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.ChangePasswordResponse, error)
+	// DeleteMyData removes the networks, the messages, and the settings of the user
+	// from the hub. The account stays. It logs out the other devices.
+	DeleteMyData(context.Context, *v1.DeleteMyDataRequest) (*v1.DeleteMyDataResponse, error)
 	// Only the first user can call these methods.
 	ListUsers(context.Context, *v1.ListUsersRequest) (*v1.ListUsersResponse, error)
 	AddUser(context.Context, *v1.AddUserRequest) (*v1.AddUserResponse, error)
@@ -125,6 +131,12 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(userServiceMethods.ByName("ChangePassword")),
 			connect.WithClientOptions(opts...),
 		),
+		deleteMyData: connect.NewClient[v1.DeleteMyDataRequest, v1.DeleteMyDataResponse](
+			httpClient,
+			baseURL+UserServiceDeleteMyDataProcedure,
+			connect.WithSchema(userServiceMethods.ByName("DeleteMyData")),
+			connect.WithClientOptions(opts...),
+		),
 		listUsers: connect.NewClient[v1.ListUsersRequest, v1.ListUsersResponse](
 			httpClient,
 			baseURL+UserServiceListUsersProcedure,
@@ -154,6 +166,7 @@ type userServiceClient struct {
 	logIn          *connect.Client[v1.LogInRequest, v1.LogInResponse]
 	logOut         *connect.Client[v1.LogOutRequest, v1.LogOutResponse]
 	changePassword *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
+	deleteMyData   *connect.Client[v1.DeleteMyDataRequest, v1.DeleteMyDataResponse]
 	listUsers      *connect.Client[v1.ListUsersRequest, v1.ListUsersResponse]
 	addUser        *connect.Client[v1.AddUserRequest, v1.AddUserResponse]
 	resetPassword  *connect.Client[v1.ResetPasswordRequest, v1.ResetPasswordResponse]
@@ -213,6 +226,15 @@ func (c *userServiceClient) ChangePassword(ctx context.Context, req *v1.ChangePa
 	return nil, err
 }
 
+// DeleteMyData calls tutti.v1.UserService.DeleteMyData.
+func (c *userServiceClient) DeleteMyData(ctx context.Context, req *v1.DeleteMyDataRequest) (*v1.DeleteMyDataResponse, error) {
+	response, err := c.deleteMyData.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ListUsers calls tutti.v1.UserService.ListUsers.
 func (c *userServiceClient) ListUsers(ctx context.Context, req *v1.ListUsersRequest) (*v1.ListUsersResponse, error) {
 	response, err := c.listUsers.CallUnary(ctx, connect.NewRequest(req))
@@ -255,6 +277,9 @@ type UserServiceHandler interface {
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
 	// ChangePassword logs out the other devices of the user.
 	ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.ChangePasswordResponse, error)
+	// DeleteMyData removes the networks, the messages, and the settings of the user
+	// from the hub. The account stays. It logs out the other devices.
+	DeleteMyData(context.Context, *v1.DeleteMyDataRequest) (*v1.DeleteMyDataResponse, error)
 	// Only the first user can call these methods.
 	ListUsers(context.Context, *v1.ListUsersRequest) (*v1.ListUsersResponse, error)
 	AddUser(context.Context, *v1.AddUserRequest) (*v1.AddUserResponse, error)
@@ -306,6 +331,12 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(userServiceMethods.ByName("ChangePassword")),
 		connect.WithHandlerOptions(opts...),
 	)
+	userServiceDeleteMyDataHandler := connect.NewUnaryHandlerSimple(
+		UserServiceDeleteMyDataProcedure,
+		svc.DeleteMyData,
+		connect.WithSchema(userServiceMethods.ByName("DeleteMyData")),
+		connect.WithHandlerOptions(opts...),
+	)
 	userServiceListUsersHandler := connect.NewUnaryHandlerSimple(
 		UserServiceListUsersProcedure,
 		svc.ListUsers,
@@ -338,6 +369,8 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 			userServiceLogOutHandler.ServeHTTP(w, r)
 		case UserServiceChangePasswordProcedure:
 			userServiceChangePasswordHandler.ServeHTTP(w, r)
+		case UserServiceDeleteMyDataProcedure:
+			userServiceDeleteMyDataHandler.ServeHTTP(w, r)
 		case UserServiceListUsersProcedure:
 			userServiceListUsersHandler.ServeHTTP(w, r)
 		case UserServiceAddUserProcedure:
@@ -375,6 +408,10 @@ func (UnimplementedUserServiceHandler) LogOut(context.Context, *v1.LogOutRequest
 
 func (UnimplementedUserServiceHandler) ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.ChangePasswordResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.ChangePassword is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) DeleteMyData(context.Context, *v1.DeleteMyDataRequest) (*v1.DeleteMyDataResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.DeleteMyData is not implemented"))
 }
 
 func (UnimplementedUserServiceHandler) ListUsers(context.Context, *v1.ListUsersRequest) (*v1.ListUsersResponse, error) {

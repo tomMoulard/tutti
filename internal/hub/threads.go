@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -143,13 +145,21 @@ func (h *Hub) searchMessages(ctx context.Context, query string) (*tuttiv1.Search
 	if s.Empty() {
 		return res, nil
 	}
-	hidden, err := h.hiddenList(ctx)
+	options, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	find := h.hiddenNow
+	if options.HiddenNotInSearch {
+		find = h.allHidden
+	}
+	hidden, err := find(ctx)
 	if err != nil {
 		return nil, err
 	}
 	ids, err := h.q.SearchMessages(ctx, db.SearchMessagesParams{
 		OwnerID: h.ownerID, Patterns: s.Patterns(), Networks: list(s.Networks), FromMe: s.FromMe,
-		FromName: s.FromPattern(), HasFile: s.HasFile, Hidden: hidden,
+		FromName: s.FromPattern(), HasFile: s.HasFile, Hidden: list(slices.Collect(maps.Keys(hidden))),
 	})
 	if err != nil {
 		return nil, err

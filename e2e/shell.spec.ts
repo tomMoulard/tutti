@@ -130,7 +130,7 @@ test("the phone app shows the notifications and saves the files", async ({ page,
     });
   }).toPass();
 
-  await openSettings(page, "Advanced");
+  await openSettings(page, "Privacy and data");
   await button(page, "Export everything").click();
   await expect.poll(async () => (await calls(page, "saveEnd")).length).toBe(1);
   expect(await calls(page, "saveStart")).toEqual([

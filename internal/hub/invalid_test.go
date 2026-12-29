@@ -57,6 +57,8 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		code connect.Code
 		call func(context.Context) error
 	}{
+		"few days":       {bad, set(func(s *v1.Settings) { s.KeepDays = 3 })},
+		"long lock":      {bad, set(func(s *v1.Settings) { s.LockMinutes = 90 })},
 		"undo time":      {bad, set(func(s *v1.Settings) { s.UndoSendSeconds = 90 })},
 		"time zone":      {bad, set(func(s *v1.Settings) { s.TimeZone = "Moon/Base" })},
 		"languages":      {bad, set(func(s *v1.Settings) { s.Languages = make([]string, 21) })},

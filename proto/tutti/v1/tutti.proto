@@ -126,6 +126,11 @@ service TuttiService {
   rpc ApproveRun(ApproveRunRequest) returns (ApproveRunResponse);
   rpc DismissRun(DismissRunRequest) returns (DismissRunResponse);
 
+  // GetStorage tells how much space the messages and the files of the user need.
+  rpc GetStorage(GetStorageRequest) returns (GetStorageResponse);
+  // CleanUpFiles removes the files that a network can send again. Tutti gets a
+  // file again when the user opens it.
+  rpc CleanUpFiles(CleanUpFilesRequest) returns (CleanUpFilesResponse);
   rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
   rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
   // Changes only the time zone, so that a client can do it at its start without
@@ -839,6 +844,34 @@ message Settings {
   bool activity_dot_by_line = 85;
   // The emoji that a message offers first, 5 at most. Empty means 👌 ❤️ 👀 😂 👍.
   repeated string quick_reactions = 86;
+  // The screen of a device locks after this time without a touch or a key, 0 to
+  // 60. 0 means never. It needs the passphrase of the hidden chats.
+  int32 lock_minutes = 87;
+  // Only the passphrase opens the screen, and not the face, the finger, or the
+  // PIN of the device.
+  bool lock_passphrase_only = 88;
+  // The list of the open apps shows the chats. Without this, it is not clear.
+  bool show_in_switcher = 89;
+  // The phone makes no picture of the screen. The Android app only.
+  bool block_screenshots = 90;
+  // The hidden chats have their own group while they are unlocked.
+  bool hidden_apart = 91;
+  HiddenForward hidden_forward = 92;
+  // No notification for a hidden chat, and not "New message".
+  bool hidden_silent = 93;
+  // The search never finds a hidden chat, also while it is unlocked.
+  bool hidden_not_in_search = 94;
+  // The assistant and the translation read a hidden chat while it is unlocked.
+  bool assistant_reads_hidden = 95;
+  // The hub deletes a message after this time, 30 to 3650 days. 0 means never.
+  int32 keep_days = 96;
+}
+// What a forward from a hidden chat needs.
+enum HiddenForward {
+  // A question to the user first.
+  HIDDEN_FORWARD_UNSPECIFIED = 0;
+  HIDDEN_FORWARD_ALWAYS = 1;
+  HIDDEN_FORWARD_NEVER = 2;
 }
 enum DateStyle {
   // Same as the device.
@@ -972,6 +1005,18 @@ message NetworkRules {
   optional bool read_receipts = 5;
   optional bool typing_signal = 6;
 }
+message GetStorageRequest {}
+message GetStorageResponse {
+  int64 messages = 1;
+  int64 files = 2;
+  int64 file_bytes = 3;
+  // The part of file_bytes that a connected network can send again.
+  int64 free_bytes = 4;
+}
+message CleanUpFilesRequest {}
+message CleanUpFilesResponse {
+  int64 bytes = 1;
+}
 message GetSettingsRequest {}
 message GetSettingsResponse {
   Settings settings = 1;
@@ -1100,6 +1145,8 @@ message ForwardMessageRequest {
   // More messages, in the order of the chat. They leave after the first one,
   // and before the comment.
   repeated string more_message_ids = 6;
+  // The user agreed to a forward from a hidden chat.
+  bool from_hidden = 7;
 }
 message ForwardMessageResponse {}
 message SetReactionRequest {

@@ -5,14 +5,13 @@ import { Account } from "./Account";
 import { Accounts } from "./Accounts";
 import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
-import { api, download, inOrder, setUnlockToken, useAction, useLive } from "./api";
+import { api, inOrder, useAction } from "./api";
 import { Calendars } from "./Calendars";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
 import { GesturesPage } from "./GesturesPage";
 import {
   AssistantSettingsSchema,
-  ChangeKind,
   type Chat,
   ChatAction,
   ChatOrder,
@@ -23,6 +22,7 @@ import {
   FollowThreads,
   Font,
   type GetSettingsResponse,
+  HiddenForward,
   MessageAction,
   type Network,
   NotificationSettingsSchema,
@@ -33,7 +33,6 @@ import {
   TextSize,
   Theme,
 } from "./gen/tutti/v1/tutti_pb";
-import { lockNow, UnlockForm } from "./Hidden";
 import {
   Bell,
   Bot,
@@ -55,12 +54,10 @@ import { Models } from "./Models";
 import { NotifyPage, PauseButton } from "./NotifyPage";
 import { Keys } from "./Palette";
 import { People } from "./People";
-import { addPasskey, canUsePasskeys, needsLocalhost } from "./passkeys";
+import { PrivacyPage } from "./PrivacyPage";
 import { chatKey, PrefsContext } from "./prefs";
 import { NetworkTable } from "./Rules";
-import { saveFile } from "./shell";
 import { useTheme } from "./theme";
-import { when } from "./time";
 import {
   Button,
   Card,
@@ -70,12 +67,10 @@ import {
   Header,
   ListRow,
   Net,
-  OptionRow,
   Page,
   type Press,
   Row,
   Section,
-  Segments,
   T,
 } from "./ui";
 import { VersionPage } from "./Version";
@@ -176,15 +171,16 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
   {
     id: "privacy",
     title: "Privacy and data",
-    text: "Hidden chats, passphrase, lock",
-    words: "hide unlock password passkey face finger touch id",
+    text: "Lock, storage, export",
+    words:
+      "hide hidden unlock password passphrase passkey face finger touch id screenshot blur keep delete space clean export backup zip",
     icon: Hide,
   },
   {
     id: "advanced",
     title: "Advanced",
-    text: "All the options as text, export",
-    words: "configuration json file copy export backup zip",
+    text: "All the options as text",
+    words: "configuration json file copy",
     icon: SettingsIcon,
   },
   {
@@ -394,6 +390,19 @@ const defaults: Partial<Record<Tab, Change>> = {
     pullDown: PullAction.UNSPECIFIED,
   },
   keys: { shortcuts: {} },
+  privacy: {
+    autoLockMinutes: 5,
+    lockMinutes: 0,
+    lockPassphraseOnly: false,
+    showInSwitcher: false,
+    blockScreenshots: false,
+    hiddenApart: false,
+    hiddenForward: HiddenForward.UNSPECIFIED,
+    hiddenSilent: false,
+    hiddenNotInSearch: false,
+    assistantReadsHidden: false,
+    keepDays: 0,
+  },
 };
 
 const none = create(NotificationSettingsSchema);
@@ -418,6 +427,7 @@ export function SettingsPage(props: {
   actions: ActionInfo[];
   networks: Network[];
   chats: Chat[];
+  onTab: (tab: Tab) => void;
   onBack?: () => void;
 }) {
   const { tab } = props;
@@ -452,6 +462,7 @@ export function SettingsPage(props: {
           tab === "rules" ||
           tab === "chats" ||
           tab === "gestures" ||
+          tab === "privacy" ||
           tab === "notifications"
             ? 1120
             : 720
@@ -463,6 +474,15 @@ export function SettingsPage(props: {
           <NotifyPage settings={s} set={set} chats={props.chats} networks={props.networks} error={error} />
         ) : tab === "gestures" ? (
           <GesturesPage settings={s} set={set} error={error} />
+        ) : tab === "privacy" ? (
+          <PrivacyPage
+            current={props.current}
+            settings={s}
+            set={set}
+            chats={props.chats}
+            error={error}
+            onAssistant={() => props.onTab("assistant")}
+          />
         ) : (
           <Column>
             <ErrorText text={error} />
@@ -494,18 +514,8 @@ export function SettingsPage(props: {
                 <AssistantOptions settings={s} set={set} networks={props.networks} chats={props.chats} />
               </>
             )}
-            {tab === "privacy" && (
-              <HiddenChats
-                current={props.current}
-                onAutoLock={(autoLockMinutes) => set({ autoLockMinutes })}
-              />
-            )}
-            {tab === "privacy" && props.current.hasPassphrase && (
-              <Passkeys unlocked={props.current.unlocked} />
-            )}
             {tab === "version" && <VersionPage />}
             {tab === "advanced" && <AsText settings={s} />}
-            {tab === "advanced" && <Export locked={props.current.hasPassphrase && !props.current.unlocked} />}
           </Column>
         )}
         {tab === "look" && (
@@ -611,37 +621,6 @@ function Shortcuts(props: { settings: Settings; actions: ActionInfo[]; set: SetO
   );
 }
 
-/** One file with all the messages, the files, and the options. */
-function Export(props: { locked: boolean }) {
-  const { run, error, busy } = useAction();
-  const save = async () => {
-    const url = URL.createObjectURL(await (await download("/export")).blob());
-    await saveFile(url, `tutti-${new Date().toISOString().slice(0, 10)}.zip`);
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
-  return (
-    <Section
-      title="Export everything"
-      note="A ZIP file with your messages, your files, and your options. The file has no protection, so keep it in a safe place."
-    >
-      <Card padded>
-        {props.locked && (
-          <T size={14} muted>
-            The hidden chats are not in the file. To include them, unlock them first.
-          </T>
-        )}
-        <Button
-          label={busy ? "Please wait" : "Export"}
-          hint="Export everything"
-          disabled={busy}
-          onPress={() => void run(save)}
-        />
-        <ErrorText text={error} />
-      </Card>
-    </Section>
-  );
-}
-
 /** All the options as text, to copy to another computer or to keep in a file. */
 function AsText(props: { settings: Settings }) {
   const saved = toJsonString(SettingsSchema, props.settings, { prettySpaces: 2, alwaysEmitImplicit: true });
@@ -683,119 +662,3 @@ function AsText(props: { settings: Settings }) {
     </Section>
   );
 }
-
-function HiddenChats(props: { current: GetSettingsResponse; onAutoLock: (minutes: number) => void }) {
-  const { hasPassphrase, unlocked, settings } = props.current;
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const { run, error, busy } = useAction();
-  return (
-    <Section
-      title="Hidden chats"
-      note="A hidden chat disappears until you enter the passphrase. If you forget the passphrase, the app cannot show the chat again."
-    >
-      {hasPassphrase && (
-        <Card>
-          <View style={{ padding: 16, gap: 12 }}>
-            {unlocked ? <Button label="Lock now" onPress={lockNow} /> : <UnlockForm />}
-          </View>
-          <OptionRow title="Lock after" subtitle="Without a touch or a key">
-            <Segments
-              value={settings?.autoLockMinutes ?? 0}
-              onChange={props.onAutoLock}
-              options={[1, 5, 15, 60].map((m) => ({ label: `${m} min`, value: m }))}
-            />
-          </OptionRow>
-        </Card>
-      )}
-      <Card padded>
-        {hasPassphrase && (
-          <Field label="Current passphrase" secureTextEntry value={current} onChangeText={setCurrent} />
-        )}
-        <Field
-          label="New passphrase"
-          placeholder="6 characters or more"
-          secureTextEntry
-          value={next}
-          onChangeText={setNext}
-        />
-        <Button
-          label={hasPassphrase ? "Change passphrase" : "Set passphrase"}
-          disabled={busy || next.length < 6}
-          onPress={() =>
-            void run(() => api.setPassphrase({ current, new: next })).then((ok) => {
-              if (!ok) return;
-              setCurrent("");
-              setNext("");
-              setUnlockToken("");
-            })
-          }
-        />
-        <ErrorText text={error} />
-      </Card>
-    </Section>
-  );
-}
-
-/** A face, a finger, or a PIN in place of the passphrase. */
-function Passkeys(props: { unlocked: boolean }) {
-  const { data } = useLive("passkeys", [ChangeKind.DIRECTORY], () => api.listPasskeys({}));
-  const [name, setName] = useState("");
-  const { run, error, busy } = useAction();
-  const passkeys = data?.passkeys ?? [];
-  const can = canUsePasskeys() && !needsLocalhost();
-  return (
-    <Section
-      title="Face, fingerprint, or PIN"
-      note="A passkey unlocks the hidden chats in place of the passphrase. Your device keeps your face and your finger."
-    >
-      <Card>
-        {passkeys.map((p) => (
-          <ListRow
-            key={p.id}
-            title={p.name}
-            subtitle={`Added ${when(p.createdAt)}`}
-            right={
-              <Button
-                kind="quiet"
-                danger
-                label="Remove"
-                hint={`Remove ${p.name}`}
-                disabled={busy}
-                onPress={() => void run(() => api.deletePasskey({ passkeyId: p.id }))}
-              />
-            }
-          />
-        ))}
-        <View style={{ padding: 16, gap: 12 }}>
-          {can && props.unlocked ? (
-            <>
-              <Field
-                label="Name of this device"
-                placeholder="For example: my Mac"
-                value={name}
-                onChangeText={setName}
-              />
-              <Button
-                label="Add a passkey"
-                disabled={busy || !name.trim()}
-                onPress={() => void run(() => addPasskey(name.trim())).then((ok) => ok && setName(""))}
-              />
-            </>
-          ) : (
-            <T size={14} muted>
-              {can
-                ? "Unlock the hidden chats first. Then you can add a passkey."
-                : needsLocalhost()
-                  ? `A browser refuses a passkey at this address. Open Tutti at http://localhost:${location.port} to add one.`
-                  : "This browser has no passkeys."}
-            </T>
-          )}
-          <ErrorText text={error} />
-        </View>
-      </Card>
-    </Section>
-  );
-}
-
-/** A person can read more than one language. One of them stays selected. */

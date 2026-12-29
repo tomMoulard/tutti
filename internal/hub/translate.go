@@ -103,7 +103,7 @@ func (h *Hub) autoTranslate(ctx context.Context, s *tuttiv1.Settings, m located)
 		return nil, precondition("the automatic translation is off")
 	}
 	// An unlock lets the user read a hidden chat, and not a different program.
-	hidden, err := h.allHidden(ctx)
+	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {
 		return nil, err
 	}

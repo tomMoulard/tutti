@@ -244,10 +244,18 @@ public final class Main extends Activity {
     call("tuttiPermission");
   }
 
+  void confirmed(boolean ok) {
+    run("tuttiConfirmed?.(" + ok + ")");
+  }
+
   private void call(String function) {
+    run(function + "?.()");
+  }
+
+  private void run(String script) {
     runOnUiThread(
         () -> {
-          if (page != null) page.evaluateJavascript("globalThis." + function + "?.()", null);
+          if (page != null) page.evaluateJavascript("globalThis." + script, null);
         });
   }
 

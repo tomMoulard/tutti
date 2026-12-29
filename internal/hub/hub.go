@@ -181,6 +181,10 @@ func (h *Hub) run(ctx context.Context) error {
 		return nil
 	})
 	g.Go(func() error {
+		h.watchOld(ctx)
+		return nil
+	})
+	g.Go(func() error {
 		<-ctx.Done()
 		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()

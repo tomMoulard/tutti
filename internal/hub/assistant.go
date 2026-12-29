@@ -357,10 +357,11 @@ func connectMessage(err error) string {
 	return err.Error()
 }
 
-// assistantView writes the chats that the assistant can read. It never has a
-// hidden chat, because the conversation with the assistant is always visible.
+// assistantView writes the chats that the assistant can read. It has no
+// hidden chat without the option of the user, because the conversation with the
+// assistant is always visible.
 func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[string]*tuttiv1.Chat, string, error) {
-	hidden, err := h.allHidden(ctx)
+	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {
 		return nil, "", err
 	}

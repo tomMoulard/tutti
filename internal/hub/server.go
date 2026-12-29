@@ -9,13 +9,16 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
 	"github.com/tomMoulard/tutti/internal/contacts"
+	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
@@ -61,6 +64,9 @@ type Server struct {
 type userHub struct {
 	hub     *Hub
 	handler http.Handler
+	// stop ends the hub of this user only. done tells that it ended.
+	stop context.CancelFunc
+	done chan struct{}
 }
 
 // NewServer prepares the hubs of all the users. Call Run to start them.
@@ -146,7 +152,19 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	g, ctx := errgroup.WithContext(ctx)
 	s.mu.Lock()
-	s.launch = func(u *userHub) { g.Go(func() error { return u.hub.Run(ctx) }) }
+	s.launch = func(u *userHub) {
+		userCtx, stop := context.WithCancel(ctx)
+		u.stop, u.done = stop, make(chan struct{})
+		g.Go(func() error {
+			defer close(u.done)
+			defer stop()
+			err := u.hub.Run(userCtx)
+			if userCtx.Err() != nil && ctx.Err() == nil {
+				return nil // Only this user stops, so the others continue.
+			}
+			return err
+		})
+	}
 	for _, u := range s.users {
 		s.launch(u)
 	}
@@ -213,4 +231,50 @@ func (d *devices) end(sessions ...[]byte) {
 			x.cancel()
 		}
 	}
+}
+
+// ownedTables have the data of a user, in an order that the links between them
+// permit. A test makes sure that no table is missing.
+var ownedTables = []string{
+	"message_translation", "silent_message", "activity", "reaction", "attachment", "delivery", "workflow_run",
+	"assistant_message", "workflow", "message", "call", "team_leg", "team_member", "conversation", "team",
+	"person_merge", "merge_dismissal", "topic_rule", "topic", "identity", "person", "chat_flags", "section",
+	"llm_model", "calendar", "contact", "passkey", "settings", "account",
+}
+
+// erase deletes all the data of a user, but not the account and the sessions.
+// The next request starts a new hub, as for a new user.
+func (s *Server) erase(ctx context.Context, ownerID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// There is none after a first try that failed.
+	if u := s.users[ownerID]; u != nil && u.stop != nil {
+		u.stop()
+		<-u.done
+	}
+	delete(s.users, ownerID)
+	h := &Hub{ownerID: ownerID}
+	queues := []string{h.queueName(river.QueueDefault)}
+	for _, n := range core.Networks {
+		queues = append(queues, h.queueName(sendQueue(n.ID)))
+	}
+	return pgx.BeginFunc(ctx, s.cfg.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "DELETE FROM river_job WHERE queue = ANY ($1)", queues); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "SELECT blob_id FROM attachment WHERE owner_id = $1 AND blob_id IS NOT NULL", ownerID)
+		if err != nil {
+			return err
+		}
+		blobs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, table := range ownedTables {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE owner_id = $1", ownerID); err != nil {
+				return err
+			}
+		}
+		return s.q.WithTx(tx).DeleteBlobs(ctx, blobs)
+	})
 }

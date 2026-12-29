@@ -178,7 +178,7 @@ test("the clock, the emoji, the last chat, and the export follow the user", asyn
   await expect(messages(page)).toContainText(/\d\d?:\d\d\s?[AP]M/i);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
-  await openSettings(page, "Advanced");
+  await openSettings(page, "Privacy and data");
   const wait = page.waitForEvent("download");
   await button(page, "Export everything").click();
   const file = await wait;

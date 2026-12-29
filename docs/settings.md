@@ -12,12 +12,14 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Notifications, sounds, quiet hours, mute a chat | Done while Tutti is open. Push notifications come in milestone 4. |
 | Photos, files, voice messages, reactions, replies | Done, on each network that has them |
 | Read receipts, typing signal | Done, on each network that has them. Off at the start. |
-| Link previews, export of the chats | Done |
+| Link previews, export of the chats | Done. The export is on the page "Privacy and data". |
+| Lock of the app, blocked screenshots | Done. The app lock needs a passphrase. Blocked screenshots work in the Android app only. |
 | Last seen, online status | With each connector, from milestone 2 |
 | Disappearing messages, blocked people | With each connector, from milestone 2 |
 | Profile photo, name, and status text | With each connector, from milestone 2 |
 | Linked devices and login | When the hub leaves this computer |
-| Automatic media download, storage use | Not planned yet. Tutti downloads a file when you open it. |
+| Automatic media download | Not planned yet. Tutti downloads a file when you open it. |
+| Storage use, deletion of old messages, deletion of all the data | Done |
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
 | Starred messages, language of the app | Not planned yet |
 
@@ -93,5 +95,15 @@ Tutti also has these options for people who use it all day:
 | What the assistant can do: off, draft, ask me, on its own | Off |
 | Swipe on the icon of the network to change the network | Off |
 | All the options as text, to edit or to copy to another computer | Advanced page |
+| Lock Tutti after 1 minute to 1 hour without a touch or a key | Never |
+| Open the locked screen: as the device does, or with the passphrase only | As the device does |
+| Blur Tutti in the app switcher | On |
+| Block screenshots in the Android app | Off |
+| Open hidden chats: in the main list, or in their own group | In the main list |
+| Forward from a hidden chat: ask first, always, or never | Ask first |
+| Notification of a hidden chat, without a name and a text | On |
+| Search finds the hidden chats while they are open | On |
+| The assistant reads the hidden chats while they are open | Off |
+| Keep messages for 1 month to 3 years. Pinned messages stay. | Always |
 
 `mod` is Command on a Mac and Ctrl on other computers. The `tutti` command changes the same options with `GetSettings` and `UpdateSettings`.

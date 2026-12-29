@@ -151,6 +151,14 @@ func (h *Hub) allHidden(ctx context.Context) (map[string]bool, error) {
 	return out, nil
 }
 
+// hiddenFromAssistant returns the chats that the assistant must not read.
+func (h *Hub) hiddenFromAssistant(ctx context.Context, s *tuttiv1.Settings) (map[string]bool, error) {
+	if s.AssistantReadsHidden {
+		return h.hiddenNow(ctx)
+	}
+	return h.allHidden(ctx)
+}
+
 // guard refuses a request for a hidden chat without an unlock.
 func (h *Hub) guard(ctx context.Context, chatIDs ...string) error {
 	hidden, err := h.hiddenNow(ctx)
@@ -185,6 +193,7 @@ func (h *Hub) SetPassphrase(ctx context.Context, r *tuttiv1.SetPassphraseRequest
 		OwnerID: h.ownerID, PassphraseSalt: salt, PassphraseHash: hashPassphrase(r.New, salt),
 	})
 	h.lockAll()
+	h.bus.directory()
 	return &tuttiv1.SetPassphraseResponse{}, err
 }
 
@@ -318,13 +327,40 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 	if err := checkSettings(s); err != nil {
 		return nil, err
 	}
+	row, err := h.q.GetSettings(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	before, err := readOptions(row)
+	if err != nil {
+		return nil, err
+	}
+	if row.PassphraseHash != nil && !sameLock(before, s) {
+		// The person at the screen is possibly not the user.
+		if ok, err := h.unlocked(ctx); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("unlock the hidden chats before you change their options or the lock"))
+		}
+	}
 	options, err := protojson.Marshal(s)
 	if err != nil {
 		return nil, err
 	}
 	err = h.q.UpdateSettings(ctx, db.UpdateSettingsParams{OwnerID: h.ownerID, Options: options})
 	h.bus.directory()
+	if err == nil && s.KeepDays != before.KeepDays {
+		err = h.deleteOld(ctx)
+	}
 	return &tuttiv1.UpdateSettingsResponse{}, err
+}
+
+// sameLock is true when the lock and the options of the hidden chats are equal.
+func sameLock(a, b *tuttiv1.Settings) bool {
+	return a.AutoLockMinutes == b.AutoLockMinutes && a.LockMinutes == b.LockMinutes &&
+		a.LockPassphraseOnly == b.LockPassphraseOnly && a.HiddenApart == b.HiddenApart &&
+		a.HiddenForward == b.HiddenForward && a.HiddenSilent == b.HiddenSilent &&
+		a.HiddenNotInSearch == b.HiddenNotInSearch && a.AssistantReadsHidden == b.AssistantReadsHidden
 }
 
 // SetTimeZone implements the API.

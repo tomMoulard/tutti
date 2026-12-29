@@ -507,6 +507,14 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 	if len(r.MoreMessageIds) > 49 {
 		return nil, invalid("select 50 messages at most")
 	}
+	options, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := h.allHidden(ctx)
+	if err != nil {
+		return nil, err
+	}
 	sources := []located{}
 	for _, id := range append([]string{r.MessageId}, r.MoreMessageIds...) {
 		m, err := h.visibleMessage(ctx, id)
@@ -515,6 +523,16 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 		}
 		if m.Deleted || m.Notice {
 			return nil, precondition("this message has no text to forward")
+		}
+		if hidden[m.personID] || hidden[m.TeamId] {
+			switch options.HiddenForward {
+			case tuttiv1.HiddenForward_HIDDEN_FORWARD_NEVER:
+				return nil, precondition("your options do not permit a forward from a hidden chat")
+			case tuttiv1.HiddenForward_HIDDEN_FORWARD_UNSPECIFIED:
+				if !r.FromHidden {
+					return nil, precondition("this message is in a hidden chat: confirm the forward")
+				}
+			}
 		}
 		sources = append(sources, m)
 	}
@@ -577,7 +595,7 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 	}
 	// All the messages leave, or none.
 	ids := make([]string, len(items))
-	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) (err error) {
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) (err error) {
 		for i, x := range items {
 			if ids[i], err = h.queue(ctx, tx, q, x.draft, x.clientID, nil); err != nil {
 				return err

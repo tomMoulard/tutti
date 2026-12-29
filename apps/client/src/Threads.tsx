@@ -11,13 +11,12 @@ import {
   type Network,
   TeamMode,
 } from "./gen/tutti/v1/tutti_pb";
-import { Check, Close } from "./icons";
+import { Check, Close, Next } from "./icons";
 import { Bubble, Separator } from "./Messages";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
 import { useTheme } from "./theme";
-import { day } from "./time";
-import { Avatar, Badge, ErrorText, Header, IconButton, Net, Page, type Press, Segments, T } from "./ui";
+import { Avatar, Badge, ErrorText, Header, IconButton, Net, Page, type Press, Select, T } from "./ui";
 
 const kinds = [ChangeKind.CHAT, ChangeKind.DIRECTORY];
 
@@ -27,12 +26,16 @@ const empty = {
   unread: "You read all the replies to you.",
 };
 
+const firstLine = (m: Message) => m.body.trim().split("\n")[0] ?? "";
 const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 
 /** For example "Noor, Theo and you". */
 function people(messages: Message[]): string {
   const others = [...new Set(messages.filter((m) => !m.fromMe).map((m) => m.senderName))];
-  const all = messages.some((m) => m.fromMe) ? [...others, "you"] : others;
+  return names(messages.some((m) => m.fromMe) ? [...others, "you"] : others);
+}
+
+function names(all: string[]): string {
   return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? "");
 }
 
@@ -43,6 +46,7 @@ function ThreadMessages(props: {
   onMore?: () => void;
   onUnread?: (m: Message) => void;
 }) {
+  const t = useTheme();
   const { messages } = props.thread;
   const [forward, setForward] = useState<Message[]>();
   const total = messages[0]?.thread?.replies ?? 0;
@@ -57,7 +61,6 @@ function ThreadMessages(props: {
       <View role="log" aria-label="Thread">
         {messages.map((m, i) => (
           <View key={m.id}>
-            {day(messages[i - 1]?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
             <Bubble
               message={m}
               first
@@ -71,14 +74,20 @@ function ThreadMessages(props: {
             />
             {i === 0 && missing > 0 && (
               <View style={{ alignItems: "flex-start", paddingTop: 10, paddingLeft: 32 }}>
-                <Pressable role="button" aria-label="Show all the replies" onPress={props.onMore}>
+                <Pressable
+                  role="button"
+                  aria-label="Show all the replies"
+                  onPress={props.onMore}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32 }}
+                >
                   <T size={14} weight="medium">
                     {missing} more {missing === 1 ? "reply" : "replies"}
                   </T>
+                  <Next size={16} color={t.ink} />
                 </Pressable>
               </View>
             )}
-            {i === 0 && missing <= 0 && total > 0 && <Separator text={replies(total)} />}
+            {i === 0 && !props.onMore && missing <= 0 && total > 0 && <Separator text={replies(total)} />}
           </View>
         ))}
       </View>
@@ -99,6 +108,10 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
   );
   if (!root) return null;
   const relay = team?.mode === TeamMode.RELAY;
+  // A network without threads shows the first words of the message above the reply.
+  const quoted = (team?.members ?? [])
+    .filter((m) => !props.networks.find((n) => n.id === m.network)?.hasThreads)
+    .map((m) => m.name);
   const id = team ? (team.members[0]?.network ?? "") : root.network;
   const network = props.networks.find((n) => n.id === id);
   const target: Target = relay
@@ -106,7 +119,8 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[] 
         id: teamId,
         label: "All networks",
         network: "",
-        detail: "Everyone, each on their own network",
+        detail:
+          quoted.length > 0 ? `${names(quoted)} ${quoted.length === 1 ? "gets" : "get"} it with a quote` : "",
         people: team.members.length,
         files: true,
       }
@@ -154,7 +168,7 @@ export function ThreadPanel(props: { messageId: string; networks: Network[]; onC
     <View role="region" aria-label="Thread" style={{ flex: 1, minWidth: 0 }}>
       <Header
         title={root ? (root.fromMe ? "Replies to you" : `Replies to ${root.senderName}`) : "Thread"}
-        subtitle={data && `${replies(count)}. ${people(data.messages)}.`}
+        subtitle={root && (firstLine(root) || `${replies(count)}. ${people(data?.messages ?? [])}.`)}
       >
         <IconButton label="Close the thread" icon={Close} onPress={props.onClose} />
       </Header>
@@ -209,11 +223,12 @@ export function ThreadsPage(props: {
         subtitle={unread === 0 ? "No new replies" : unread === 1 ? "1 new reply" : `${unread} new replies`}
         onBack={props.onBack}
       >
-        <Segments
+        <Select
+          label="Threads to show"
           value={show}
           onChange={setShow}
           options={[
-            { label: "All", value: "all" },
+            { label: "Everything", value: "all" },
             { label: "Yours", value: "mine" },
             { label: "Unread", value: "unread" },
           ]}
@@ -228,8 +243,10 @@ export function ThreadsPage(props: {
               {empty[show]}
             </T>
           )}
-          {threads.map((x) => (
+          {threads.map((x, i) => (
             <ThreadCard
+              // The newest thread is ready for an answer.
+              ready={i === 0}
               key={x.messages[0]?.id}
               thread={x}
               networks={props.networks}
@@ -242,10 +259,16 @@ export function ThreadsPage(props: {
   );
 }
 
-function ThreadCard(props: { thread: GetThreadResponse; networks: Network[]; onOpen: () => void }) {
+function ThreadCard(props: {
+  thread: GetThreadResponse;
+  networks: Network[];
+  ready: boolean;
+  onOpen: () => void;
+}) {
   const t = useTheme();
   const { thread } = props;
-  const [writes, setWrites] = useState(false);
+  // It stays open when a different thread becomes the newest one.
+  const [writes, setWrites] = useState(props.ready);
   const root = thread.messages[0];
   const network = props.networks.find((n) => n.id === root?.network);
   return (
@@ -284,7 +307,9 @@ function ThreadCard(props: { thread: GetThreadResponse; networks: Network[]; onO
             })}
           >
             {network && <Net network={network.id} />}
-            <T muted>Reply{network ? ` by ${network.label}` : ""}</T>
+            <T muted>
+              Reply{network ? ` by ${network.id === "email" ? "email" : network.label}` : " in this thread"}
+            </T>
           </Pressable>
         )}
       </View>

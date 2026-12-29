@@ -119,6 +119,8 @@ export function usePrefs() {
     pageSwipe: !s.noPageSwipe,
     swapSides: s.swapSides,
     pullDown: s.pullDown,
+    hiddenApart: s.hiddenApart,
+    findHidden: !s.hiddenNotInSearch,
   };
 }
 
@@ -133,11 +135,24 @@ export const keepFor = (user: { id: string; admin: boolean }) => {
   owner = user.admin ? "" : `${user.id}-`;
 };
 
+/** The name of a value that this device keeps for the user. */
+export const keptName = (name: string) => `tutti-${owner}${name}`;
+
+/** Removes all that this device keeps for the user, and nothing of the others. */
+export function forgetKept() {
+  if (typeof localStorage === "undefined") return;
+  for (const name of Object.keys(localStorage)) {
+    // The ID of a different user is a UUID after the first word.
+    const mine = owner ? name.startsWith(`tutti-${owner}`) : /^tutti-(?![0-9a-f]{8}-[0-9a-f]{4}-)/.test(name);
+    if (mine) localStorage.removeItem(name);
+  }
+}
+
 /** A choice that belongs to this device, such as a folded list. */
 export function useKept<V>(name: string, start: V): [V, (v: V) => void] {
   const [value, setValue] = useState<V>(() => {
     try {
-      return JSON.parse(localStorage.getItem(`tutti-${owner}${name}`) ?? "") as V;
+      return JSON.parse(localStorage.getItem(keptName(name)) ?? "") as V;
     } catch {
       return start; // Nothing is there, or the device has no such storage.
     }
@@ -146,8 +161,7 @@ export function useKept<V>(name: string, start: V): [V, (v: V) => void] {
     value,
     (v) => {
       setValue(v);
-      if (typeof localStorage !== "undefined")
-        localStorage.setItem(`tutti-${owner}${name}`, JSON.stringify(v));
+      if (typeof localStorage !== "undefined") localStorage.setItem(keptName(name), JSON.stringify(v));
     },
   ];
 }

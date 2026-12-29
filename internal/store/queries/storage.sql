@@ -1,0 +1,51 @@
+-- The space of the messages and of the files, and what the user deletes.
+
+-- name: CountMessages :one
+SELECT count(*) FROM message WHERE owner_id = $1;
+
+-- name: GetFileSpace :one
+-- A blob is free when a connected network can send each of its files again.
+SELECT count(*) AS files, coalesce(sum(x.size), 0)::bigint AS bytes, coalesce(sum(x.size) FILTER (WHERE x.free), 0)::bigint AS free
+FROM (
+    SELECT octet_length(b.data)::bigint AS size, bool_and(a.remote <> '' AND coalesce(c.network, '') = ANY (@networks::text[])) AS free
+    FROM attachment a
+    JOIN blob b ON b.id = a.blob_id
+    LEFT JOIN message m ON m.id = a.message_id
+    LEFT JOIN conversation c ON c.id = m.conversation_id
+    WHERE a.owner_id = @owner_id
+    GROUP BY b.id
+) x;
+
+-- name: ListFreeBlobs :many
+SELECT a.blob_id::text AS id
+FROM attachment a
+LEFT JOIN message m ON m.id = a.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+WHERE a.owner_id = @owner_id AND a.blob_id IS NOT NULL
+GROUP BY a.blob_id
+HAVING bool_and(a.remote <> '' AND coalesce(c.network, '') = ANY (@networks::text[]));
+
+-- name: ForgetBlobs :exec
+UPDATE attachment SET blob_id = NULL WHERE owner_id = @owner_id AND blob_id = ANY (@blobs::text[]);
+
+-- name: DeleteBlobs :exec
+-- Another file can have the same content, for example after a forward.
+DELETE FROM blob b WHERE b.id = ANY (@blobs::text[]) AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id);
+
+-- name: ListOldMessages :many
+-- A pinned message stays, and so does the first message of an active thread.
+SELECT m.id FROM message m
+WHERE m.owner_id = @owner_id AND m.sent_at < @before::timestamptz AND m.scheduled_at IS NULL AND m.pinned_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message r WHERE r.thread_id = m.id AND r.sent_at >= @before::timestamptz)
+  AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status IN ('queued', 'sending'))
+LIMIT 1000;
+
+-- name: ListBlobsOfMessages :many
+SELECT DISTINCT blob_id::text AS id FROM attachment
+WHERE owner_id = @owner_id AND message_id = ANY (@messages::text[]) AND blob_id IS NOT NULL;
+
+-- name: DeleteDeliveriesOfMessages :exec
+DELETE FROM delivery WHERE owner_id = @owner_id AND message_id = ANY (@messages::text[]);
+
+-- name: DeleteMessages :exec
+DELETE FROM message WHERE owner_id = @owner_id AND id = ANY (@messages::text[]);

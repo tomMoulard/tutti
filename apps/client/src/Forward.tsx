@@ -8,6 +8,7 @@ import { useTheme } from "./theme";
 import { day, time } from "./time";
 import {
   Avatar,
+  Button,
   Card,
   CheckBox,
   ErrorText,
@@ -68,12 +69,14 @@ export function ForwardSheet(props: {
     }
     setTo(next);
   };
-  const send = () =>
+  const secret = /hidden chat: confirm/.test(error);
+  const send = (fromHidden = false) =>
     void run(() =>
       api.forwardMessage({
         messageId: all[0]?.id,
         moreMessageIds: all.slice(1).map((m) => m.id),
         sayAuthor,
+        fromHidden,
         comment: comment.trim(),
         clientId,
         targets: chosen.map((c) =>
@@ -94,7 +97,16 @@ export function ForwardSheet(props: {
       onClose={props.onClose}
       footer={
         <View style={{ gap: 8 }}>
-          <ErrorText text={error} />
+          {secret ? (
+            <View role="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <T size={14} style={{ flex: 1 }}>
+                This comes from a hidden chat. The copy is not hidden.
+              </T>
+              <Button label="Forward anyway" disabled={busy} onPress={() => send(true)} />
+            </View>
+          ) : (
+            <ErrorText text={error} />
+          )}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T size={14} weight="medium">
@@ -110,7 +122,7 @@ export function ForwardSheet(props: {
               label={all.length > 1 ? "Forward the messages" : "Forward the message"}
               icon={Send}
               disabled={busy || chosen.length === 0}
-              onPress={send}
+              onPress={() => send()}
             />
           </View>
         </View>

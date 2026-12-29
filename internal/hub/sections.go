@@ -290,6 +290,8 @@ func checkSettings(s *tuttiv1.Settings) error {
 		{"the longest line", s.LineWidth, 360, 960},
 		{"the minutes of a group", s.GetGroupMinutes(), 0, 60},
 		{"the days before the archive", s.ArchiveAfterDays, 0, 365},
+		{"the days before a message goes away", s.KeepDays, minKeepDays, 3650},
+		{"the minutes before the lock", s.LockMinutes, 1, 60},
 		{"the distance of a swipe", s.SwipeDistance, 15, 60},
 		{"the distance of a long swipe", s.LongSwipe, 40, 90},
 		{"the time to undo a gesture", s.GetGestureUndoSeconds(), 0, 30},
