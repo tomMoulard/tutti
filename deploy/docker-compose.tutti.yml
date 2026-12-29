@@ -172,7 +172,16 @@ services:
       LT_THREADS: 1
       LT_UPDATE_MODELS: 'true'
     healthcheck:
-      test: ['CMD', './venv/bin/python', 'scripts/healthcheck.py']
+      # The check of the image is also green during the first download. This one
+      # needs the 15 languages.
+      test:
+        - 'CMD'
+        - './venv/bin/python'
+        - '-c'
+        - |
+          import json, urllib.request
+          answer = urllib.request.urlopen('http://127.0.0.1:5000/languages', timeout=15)
+          assert len(json.load(answer)) == 15
       interval: '60s'
       start_period: '30m'
       start_interval: '10s'
