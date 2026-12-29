@@ -257,6 +257,23 @@ func (q *Queries) DeleteSilentMessages(ctx context.Context, arg DeleteSilentMess
 	return err
 }
 
+const deleteSolvedActivity = `-- name: DeleteSolvedActivity :exec
+DELETE FROM activity a WHERE a.owner_id = $1 AND a.message_id = $2::text AND a.kind = 'failed'
+  AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = a.message_id AND d.status = 'failed')
+`
+
+type DeleteSolvedActivityParams struct {
+	OwnerID   string
+	MessageID string
+}
+
+// After a new try. The line stays while a different delivery of the message is
+// failed, because a message of a team can fail on many networks.
+func (q *Queries) DeleteSolvedActivity(ctx context.Context, arg DeleteSolvedActivityParams) error {
+	_, err := q.db.Exec(ctx, deleteSolvedActivity, arg.OwnerID, arg.MessageID)
+	return err
+}
+
 const deleteUnusedBlobs = `-- name: DeleteUnusedBlobs :exec
 DELETE FROM blob b WHERE NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id)
   AND NOT EXISTS (SELECT 1 FROM photo p WHERE p.blob_id = b.id)

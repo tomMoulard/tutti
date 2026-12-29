@@ -481,12 +481,12 @@ func (h *Hub) RetryDelivery(ctx context.Context, r *tuttiv1.RetryDeliveryRequest
 		if _, err := h.visibleMessage(ctx, failed.MessageID); err != nil {
 			return err
 		}
-		if err := q.DeleteFailedActivity(ctx, db.DeleteFailedActivityParams{OwnerID: h.ownerID, MessageID: failed.MessageID}); err != nil {
-			return err
-		}
 		row, err := q.RequeueDelivery(ctx, db.RequeueDeliveryParams{OwnerID: h.ownerID, ID: r.DeliveryId})
 		if err != nil {
 			return found(err, "failed delivery")
+		}
+		if err := q.DeleteSolvedActivity(ctx, db.DeleteSolvedActivityParams{OwnerID: h.ownerID, MessageID: failed.MessageID}); err != nil {
+			return err
 		}
 		messageID = row.MessageID
 		return h.enqueueSend(ctx, tx, r.DeliveryId, row.Network)

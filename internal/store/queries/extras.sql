@@ -79,6 +79,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOT @is_read::boolean);
 -- name: DeleteFailedActivity :exec
 DELETE FROM activity WHERE owner_id = $1 AND message_id = @message_id::text AND kind = 'failed';
 
+-- name: DeleteSolvedActivity :exec
+-- After a new try. The line stays while a different delivery of the message is
+-- failed, because a message of a team can fail on many networks.
+DELETE FROM activity a WHERE a.owner_id = $1 AND a.message_id = @message_id::text AND a.kind = 'failed'
+  AND NOT EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = a.message_id AND d.status = 'failed');
+
 -- name: DeleteReactionActivity :exec
 -- other removes the lines of all the other reactions of this person on the
 -- message, and every removes all the lines.
