@@ -43,6 +43,25 @@ test("the first user gets the chats, and logs in again after a log out", async (
   await expect(chat(page, "Bob Chen")).toBeVisible();
 });
 
+test("a different device creates the first account in the meantime", async ({ page, hub, browser }) => {
+  const context = await browser.newContext();
+  const phone = await context.newPage();
+  const save = record(phone);
+  await phone.goto(hub.url);
+  await expect(phone.getByText("Create your account")).toBeVisible();
+  await setUp(page);
+  await field(phone, "Name").fill(user.name);
+  await field(phone, "Password").fill(user.password);
+  await field(phone, "Password again").fill(user.password);
+  await button(phone, "Create account").click();
+  await expect(phone.getByText("the first account exists already: log in")).toBeVisible();
+  await button(phone, "Log in").click();
+  await button(phone, "Log in").click(); // The name and the password stay.
+  await expect(chat(phone, "Bob Chen")).toBeVisible();
+  await save();
+  await context.close();
+});
+
 test("two users have separate chats", async ({ page, hub, browser }) => {
   await setUp(page);
   await openSettings(page, "Your account");

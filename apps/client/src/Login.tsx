@@ -118,7 +118,7 @@ export const passwordRule = "8 characters or more.";
 export const isLong = (password: string) => password.length >= 8;
 
 function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
-  const { needsSetUp: first, signUpClosed } = props.session;
+  const [{ needsSetUp: first, signUpClosed }, setSession] = useState(props.session);
   // Without an account, nobody can log in yet.
   const [isNew, setNew] = useState(first);
   const [name, setName] = useState("");
@@ -131,7 +131,11 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
     if (!ready) return;
     void run(async () => {
       const act = !isNew ? users.logIn : first ? users.setUp : users.signUp;
-      const { user } = await act({ name, password });
+      const { user } = await act({ name, password }).catch(async (e) => {
+        // A different device can create the first account while this page is open.
+        if (first) await users.getSession({}).then(setSession, () => undefined);
+        throw e;
+      });
       if (user) props.onDone(user);
     });
   };
