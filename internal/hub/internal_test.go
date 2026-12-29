@@ -133,16 +133,20 @@ func TestManyDevicesDoNotEndTheWaitOfAGuesser(t *testing.T) {
 
 func TestSplitLanguage(t *testing.T) {
 	t.Parallel()
-	for answer, want := range map[string][2]string{
-		"[French]\nHello":         {"Hello", "French"},
-		" [French] Hello\nyou":    {"Hello\nyou", "French"},
-		"[Swiss German]\n\nHello": {"Hello", "Swiss German"},
-		"[Photo] The door":        {"[Photo] The door", ""},
-		"Hello":                   {"Hello", ""},
-		"[12]\nHello":             {"[12]\nHello", ""},
+	for _, x := range []struct{ text, answer, body, from string }{
+		{"Bonjour", "[French]\nHello", "Hello", "French"},
+		{"Bonjour", " [French] Hello\nyou", "Hello\nyou", "French"},
+		{"Hoi", "[Swiss German]\n\nHello", "Hello", "Swiss German"},
+		{"[Photo] La porte", "[Photo] The door", "[Photo] The door", ""},
+		{"Bonjour", "Hello", "Hello", ""},
+		{"[12]\nBonjour", "[12]\nHello", "[12]\nHello", ""},
+		// The first line of the text is in brackets, for example the subject.
+		{"[Facture]\n\nBonjour", "[Invoice]\n\nHello", "[Invoice]\n\nHello", ""},
+		{"[Facture]\n\nBonjour", "[French]\n[Invoice]\n\nHello", "[Invoice]\n\nHello", "French"},
+		{"[Faktura]\n\nHej", "[Swedish]\n[Invoice]\n\nHello", "[Invoice]\n\nHello", "Swedish"},
 	} {
-		if body, from := splitLanguage(answer); body != want[0] || from != want[1] {
-			t.Errorf("splitLanguage(%q) = %q, %q", answer, body, from)
+		if body, from := splitLanguage(x.answer, x.text); body != x.body || from != x.from {
+			t.Errorf("splitLanguage(%q, %q) = %q, %q", x.answer, x.text, body, from)
 		}
 	}
 }

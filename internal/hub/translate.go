@@ -97,7 +97,7 @@ func (h *Hub) translate(ctx context.Context, text, language string, read []strin
 	if read != nil && strings.Contains(answer, sameLanguage) {
 		return "", "", nil
 	}
-	if body, from = splitLanguage(answer); slices.Contains(read, from) {
+	if body, from = splitLanguage(answer, text); slices.Contains(read, from) {
 		return "", from, nil
 	}
 	return body, from, nil
@@ -107,11 +107,16 @@ var languageLine = regexp.MustCompile(`(?s)^\[(\pL[\pL ()-]{1,38})\](\s+)(.*)$`)
 
 // splitLanguage takes the name of the language from the answer of a model. A
 // translation can also start with a word in brackets, so a name that is not
-// known needs its own line.
-func splitLanguage(answer string) (body, from string) {
+// known needs its own line. When the text starts with a bracket too, the
+// translation below the name also needs one.
+func splitLanguage(answer, text string) (body, from string) {
 	answer = strings.TrimSpace(answer)
 	x := languageLine.FindStringSubmatch(answer)
-	if x == nil || (!strings.Contains(x[2], "\n") && !translate.Known(x[1])) {
+	if x == nil {
+		return answer, ""
+	}
+	bracket := strings.HasPrefix(strings.TrimSpace(text), "[")
+	if !translate.Known(x[1]) && (!strings.Contains(x[2], "\n") || bracket && !strings.HasPrefix(x[3], "[")) {
 		return answer, ""
 	}
 	return x[3], x[1]
