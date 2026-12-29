@@ -108,12 +108,18 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "Dates", "2026-12-28");
   await button(page, "Destination color Blue").click();
   await expect(button(page, "Destination color Blue")).toHaveAttribute("aria-pressed", "true");
-  await button(page, "Add a language").click();
-  await button(page, "French").click();
-  await button(page, "Remove English").click();
-  // One language always stays.
-  await expect(button(page, "Remove French")).toHaveCount(0);
   await button(page, "Chats and messages").click();
+  await button(page, "Languages you read: English").click();
+  await button(page, "Français").click();
+  await button(page, "Deutsch").click();
+  await expect(button(page, "Languages you read: 3 languages")).toBeAttached();
+  await button(page, "Deutsch").click();
+  await button(page, "English").click();
+  // One language always stays.
+  await button(page, "Français").click();
+  await expect(button(page, "Français")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Done").click();
+  await expect(button(page, "Languages you read: Français")).toBeVisible();
   for (const name of [
     "Keep the order while you look",
     "Show drafts that are ready",

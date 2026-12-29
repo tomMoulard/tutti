@@ -455,7 +455,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	t.Run("RunWorkflow", func(t *testing.T) {
 		// A run that fails is in the log of the workflow, with its reason.
 		EachFault(t, always(run1(h.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: w.workflow})),
-			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries", "ListReceivers")
+			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries", "ListReceivers", "ListChatFlags")
 	})
 }
 

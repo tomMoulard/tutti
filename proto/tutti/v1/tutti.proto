@@ -404,6 +404,10 @@ message Message {
   string workflow_name = 233;
   // Set when the message has a code for a login.
   LoginCode login_code = 234;
+  // The language that the message needs a translation into, when none was made.
+  // The client then asks for an automatic translation when the user looks at
+  // the message.
+  string translate_into = 280;
 }
 message LoginCode {
   // As in the message, for example "482 913".
@@ -437,6 +441,8 @@ message Mention {
 message Translation {
   string body = 1;
   string language = 2;
+  // The language of the message. Empty when the model did not tell it.
+  string from = 280;
 }
 
 // Attachment is a file. "GET /files/{id}" returns its content, and
@@ -719,6 +725,9 @@ message ChatOptions {
   Font font = 4;
   // Unset means the background of the app.
   Background background = 5;
+  // The language for the messages of this chat, also when auto_translate is
+  // off. Empty means as in the settings, and "none" means no translation.
+  string translate_into = 280;
 }
 enum Font {
   FONT_UNSPECIFIED = 0;
@@ -966,8 +975,8 @@ message Settings {
   repeated ChatView views = 27;
   // The old value of languages, when the user had only one.
   string language = 28;
-  // The languages that the user reads, for example "French". A message has a
-  // translation into each of them. Empty means English. 20 at most.
+  // The languages that the user reads, for example "French". A message in one of
+  // them has no automatic translation. Empty means English. 20 at most.
   repeated string languages = 29;
   // The font of the app. The default is Geist.
   Font font = 30;
@@ -977,6 +986,9 @@ message Settings {
   // Translates each received message that the user looks at, when it is in a
   // different language. This never includes a message of a hidden chat.
   bool auto_translate = 33;
+  // The language of the translations. Empty means the first one of languages,
+  // and "device" means the language of the device that asks.
+  string translate_into = 280;
   // The size of the text of a message in pixels, 12 to 22. 0 means text_size.
   int32 text_px = 34;
   // The round corners of a message and of a card, 0 to 24. The default is 16.
@@ -1502,16 +1514,18 @@ message DeleteMessageRequest {
 message DeleteMessageResponse {}
 message TranslateMessageRequest {
   string message_id = 1;
-  // One of the languages that the user reads. Empty means the first one.
+  // Empty means translate_into of the settings.
   string language = 2;
-  // The client asks and not the user. The hub refuses this when the option is
-  // off, and it keeps the result.
+  // The client asks and not the user. The hub translates nothing when the option
+  // is off, and it keeps the result.
   bool automatic = 3;
 }
 message TranslateMessageResponse {
   // Empty when an automatic translation is not necessary.
   string body = 1;
   string language = 2;
+  // As in Translation.
+  string from = 280;
 }
 message TranscribeFileRequest {
   string file_id = 1;

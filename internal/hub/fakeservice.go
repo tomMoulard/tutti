@@ -353,10 +353,15 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 			answer += "\n" + core.DraftMark + " How long is the wall?"
 		}
 	case strings.HasPrefix(system, "Translate the text"):
-		answer = "Translation of: " + prompt
 		// The only foreign language that this model knows is a word of French.
-		if strings.Contains(system, sameLanguage) && !strings.Contains(strings.ToLower(prompt), "bonjour") {
+		french := strings.Contains(strings.ToLower(prompt), "bonjour")
+		switch {
+		case french:
+			answer = "[French]\nTranslation of: " + prompt
+		case strings.Contains(system, sameLanguage):
 			answer = sameLanguage
+		default:
+			answer = "Translation of: " + prompt // A small model forgets the name.
 		}
 	case strings.Contains(system, "Find the answer"):
 		answer = "The fake LLM found it."

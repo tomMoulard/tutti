@@ -10,7 +10,7 @@ A calendar is a private iCal address, and Tutti only reads it. This needs no log
 
 A reminder is on one message, and only the user sees it. A translation sends the text of one message to the model. The client does not store the result.
 
-The automatic translation is off at the start. When it is on, the client asks for a translation when a received message becomes visible. Thus the model never gets a chat that the user does not open. Each message is a separate request, so the text of one person cannot change the translation of another person. The hub keeps the result, so a message goes to the model one time only. The hub refuses a message of a hidden chat, also after an unlock. A text with more than 4000 characters stays as it is, because a newsletter costs too much.
+The automatic translation is off at the start. When it is on, the client asks for a translation when a received message becomes visible. Thus the model never gets a chat that the user does not open. Each message is a separate request, so the text of one person cannot change the translation of another person. The hub keeps the result for each target language, so a message goes to the model one time only for each of them. The hub finds the language of the device in the header `Accept-Language`. The hub refuses a message of a hidden chat, also after an unlock. A text with more than 4000 characters stays as it is, because a newsletter costs too much.
 
 A filter is a rule in one line of text. The client reads the rule, because it already has all the chats. A filter only shows chats, so a mistake in a rule cannot send or change a message.
 

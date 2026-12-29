@@ -646,16 +646,33 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const [dialog, setDialog] = useState<"remind" | "edit" | "delete">();
   const [emoji, setEmoji] = useState("");
   const oldCode = useOldCode(m);
-  const [chosen, setChosen] = useState<Translated>();
+  // An edit makes the translation of the user wrong.
+  const [chosen, setChosen] = useState<Translated & { of: string }>();
+  const [original, setOriginal] = useState(false);
   const [translates, setTranslates] = useState(false);
   const article = useRef<ComponentRef<typeof View>>(null);
   const automatic = useTranslation(m, article);
-  const translation = chosen ?? automatic.translation;
+  const translation = m.deleted
+    ? undefined
+    : chosen?.body && chosen.of === m.body
+      ? chosen
+      : automatic.translation;
+  const shown = translation && !original ? translation : undefined;
   // The browser gives the time of each tap. The clock at the call of this code is later
   // when the page is busy, and a double tap then looks too slow.
   const lastTap = useRef(noTap);
-  const { compact, onMessage, times, languages, lines, lineWidth, networkNames, plainText, quickReactions } =
-    usePrefs();
+  const {
+    compact,
+    onMessage,
+    times,
+    languages,
+    translateInto,
+    lines,
+    lineWidth,
+    networkNames,
+    plainText,
+    quickReactions,
+  } = usePrefs();
   const { run, error } = useAction();
   const onTwoFingers = useRef(() => {});
   const onDoubleClick = useRef((_: number) => {});
@@ -695,10 +712,15 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   // The first email of a discussion starts with its subject.
   const withSubject =
     m.subject !== "" && !m.deleted && (m.body === m.subject || m.body.startsWith(`${m.subject}\n\n`));
-  const subject = withSubject ? m.subject : "";
   // The first message of a topic shows its name. The other ones are in its thread.
   const topic = !withSubject && !m.deleted && m.network !== "email" && !m.threadId ? m.subject : "";
-  const text = withSubject ? m.body.slice(m.subject.length).trim() : m.body;
+  const body = shown?.body ?? m.body;
+  // A translation keeps the empty line below the subject, or it has no subject.
+  const end = shown ? body.indexOf("\n\n") : m.subject.length;
+  const subject = withSubject && end > 0 ? body.slice(0, end) : "";
+  const text = subject ? body.slice(end).trim() : body;
+  // The names have their places in the original only.
+  const mentions = shown ? [] : m.mentions;
   const firstName = (name = "") => name.split(" ")[0] ?? "";
   const onlyName = firstName(m.receivers[0]?.name);
   const unseen = (props.mail?.members ?? [])
@@ -762,7 +784,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     if (action === MessageAction.SELECT && !m.held) props.onSelect?.(m);
     if (action === MessageAction.MENU) setSheet(true);
     if (action === MessageAction.COPY) {
-      void run(() => Clipboard.setStringAsync(m.body)).then((ok) => {
+      void run(() => Clipboard.setStringAsync(body)).then((ok) => {
         setCopied(ok);
         setTimeout(() => setCopied(false), 1500);
       });
@@ -944,12 +966,12 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                           "This message was deleted"
                         )
                       ) : (
-                        <ShowNames {...takeNames(text, m.mentions)} color={color} />
+                        <ShowNames {...takeNames(text, mentions)} color={color} />
                       )}
                     </T>
                   ) : (
                     text !== "" && (
-                      <Markdown body={text} color={color} mentions={m.mentions} code={m.loginCode?.text} />
+                      <Markdown body={text} color={color} mentions={mentions} code={m.loginCode?.text} />
                     )
                   )}
                 </View>
@@ -998,18 +1020,6 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               No translation: {automatic.error}
             </T>
           )}
-          {translation && !m.deleted && (
-            <View
-              role="region"
-              aria-label="Translation"
-              style={{ gap: 2, padding: 12, borderRadius: t.radius, borderWidth: 1, borderColor: t.line }}
-            >
-              <T size={13} muted>
-                In {translation.language}, automatic translation
-              </T>
-              <T style={{ userSelect: textSelect() }}>{translation.body}</T>
-            </View>
-          )}
           {m.reactions.length > 0 && !m.deleted && (
             <View
               style={{
@@ -1054,9 +1064,20 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {m.thread && !props.inThread && props.onThread && (
             <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />
           )}
-          {!onlyTime &&
-            (last || open || m.remindAt || m.pinned || m.reactions.length > 0 || failed.length > 0) && (
-              <T size={13} muted style={{ paddingHorizontal: 4, textAlign: right ? "right" : "left" }}>
+          {(translation ||
+            (!onlyTime &&
+              (last || open || m.remindAt || m.pinned || m.reactions.length > 0 || failed.length > 0))) && (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                columnGap: 8,
+                justifyContent: right ? "flex-end" : "flex-start",
+                paddingHorizontal: 4,
+                maxWidth: "100%",
+              }}
+            >
+              <T size={13} muted style={{ flexShrink: 1, textAlign: right ? "right" : "left" }}>
                 {copied ? "copied" : details.join(", ")}
                 {m.onlyPersonId !== "" && !m.deleted && (
                   <>
@@ -1079,7 +1100,29 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   </>
                 )}
               </T>
-            )}
+              {translation && (
+                <>
+                  <T size={13} muted>
+                    {shown
+                      ? `Translated${translation.from ? ` from ${translation.from}` : ""}`
+                      : translation.from
+                        ? `In ${translation.from}`
+                        : "Original"}
+                  </T>
+                  <Pressable
+                    role="button"
+                    onPress={() => setOriginal(!original)}
+                    // The finger gets a large target, and the line keeps its height.
+                    style={{ height: 44, marginVertical: -13, justifyContent: "center" }}
+                  >
+                    <T size={13} weight="medium" style={{ textDecorationLine: "underline" }}>
+                      {shown ? "Show original" : "Translate"}
+                    </T>
+                  </Pressable>
+                </>
+              )}
+            </View>
+          )}
           {open && topics && (
             <Row gap={6} end={right}>
               {topics.map((x) => (
@@ -1189,7 +1232,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               )}
               {topics && <ListRow icon={Tag} title="Topic" onPress={() => act(MessageAction.TOPIC)} />}
               {m.body !== "" &&
-                languages.map((language) => (
+                [...new Set([translateInto, ...languages])].map((language) => (
                   <ListRow
                     key={language}
                     icon={Globe}
@@ -1199,8 +1242,14 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                       setSheet(false);
                       setTranslates(true);
                       void run(async () =>
-                        setChosen(await api.translateMessage({ messageId: m.id, language })),
-                      ).then(() => setTranslates(false));
+                        setChosen({
+                          ...(await api.translateMessage({ messageId: m.id, language })),
+                          of: m.body,
+                        }),
+                      ).then(() => {
+                        setOriginal(false);
+                        setTranslates(false);
+                      });
                     }}
                   />
                 ))}

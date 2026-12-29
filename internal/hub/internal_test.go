@@ -130,3 +130,19 @@ func TestManyDevicesDoNotEndTheWaitOfAGuesser(t *testing.T) {
 		t.Errorf("the right password = %v", err)
 	}
 }
+
+func TestSplitLanguage(t *testing.T) {
+	t.Parallel()
+	for answer, want := range map[string][2]string{
+		"[French]\nHello":         {"Hello", "French"},
+		" [French] Hello\nyou":    {"Hello\nyou", "French"},
+		"[Swiss German]\n\nHello": {"Hello", "Swiss German"},
+		"[Photo] The door":        {"[Photo] The door", ""},
+		"Hello":                   {"Hello", ""},
+		"[12]\nHello":             {"[12]\nHello", ""},
+	} {
+		if body, from := splitLanguage(answer); body != want[0] || from != want[1] {
+			t.Errorf("splitLanguage(%q) = %q, %q", answer, body, from)
+		}
+	}
+}

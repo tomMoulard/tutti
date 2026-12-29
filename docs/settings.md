@@ -73,8 +73,9 @@ Tutti also has these options for people who use it all day:
 | Quick reactions: the five emoji that a message offers first. The mouse shows the first three | 👌 ❤️ 👀 😂 👍 |
 | Pin a message at the top of its chat, mark it as unread, or select many messages to forward them. Each one is also a choice for a gesture | |
 | A chat opens at its oldest unread message. A message is read when the view reaches it | |
-| Languages that you read, for the translation of a message | English |
-| Automatic translation of each received message that you look at | Off |
+| Automatic translation of each received message that you look at. It takes the place of the text, and "Show original" brings the text back | Off |
+| Language of the translations: one language, or the same as the device. One chat can have a different one, or none | The first language that you read |
+| Languages that you read. A message in one of them has no automatic translation | English |
 | More than one model, and a model for each workflow | None |
 | A calendar, for quiet hours, workflows, and the assistant | None |
 | Font of the app, and of one chat | Geist |

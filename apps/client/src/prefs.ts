@@ -13,13 +13,9 @@ import {
   TapSpeed,
 } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
+import { readLanguages, translateInto } from "./languages";
 
 export const PrefsContext = createContext<Settings>(create(SettingsSchema));
-
-/** The languages that the user reads. The first one is the most important. */
-export function readLanguages(s: Settings): string[] {
-  return s.languages.length > 0 ? s.languages : [s.language || "English"];
-}
 
 const firstReactions = ["👌", "❤️", "👀", "😂", "👍"];
 /** The emoji that a message offers first. The toolbar of a mouse shows three. */
@@ -107,6 +103,7 @@ export function usePrefs() {
     quickReactions: reactionsOf(s),
     views: s.views,
     languages: readLanguages(s),
+    translateInto: translateInto(s),
     autoTranslate: s.autoTranslate,
     voiceText: !s.noVoiceText,
     assistantOn: (s.assistant?.level ?? 0) > AssistantLevel.OFF,

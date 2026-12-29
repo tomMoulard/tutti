@@ -14,6 +14,7 @@ import (
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
+	"github.com/tomMoulard/tutti/internal/translate"
 )
 
 // chatExtras fills the parts of a chat in the list that are not in its row.
@@ -95,6 +96,9 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	}
 	if tuttiv1.Font_name[int32(o.Font)] == "" {
 		return nil, invalid("unknown font")
+	}
+	if o.TranslateInto != "" && o.TranslateInto != core.NoTranslation && !translate.Known(o.TranslateInto) {
+		return nil, invalid("Tutti does not know the language %q", o.TranslateInto)
 	}
 	if err := checkBackground(o.Background); err != nil {
 		return nil, err
@@ -320,6 +324,9 @@ func checkSettings(s *tuttiv1.Settings) error {
 		if n := len(strings.TrimSpace(l)); n == 0 || len(l) > 40 {
 			return invalid("a language needs a name of 1 to 40 characters")
 		}
+	}
+	if s.TranslateInto != "" && s.TranslateInto != core.DeviceLanguage && !translate.Known(s.TranslateInto) {
+		return invalid("Tutti does not know the language %q", s.TranslateInto)
 	}
 	if len(s.Views) > maxViews {
 		return invalid("there are more than %d filters", maxViews)

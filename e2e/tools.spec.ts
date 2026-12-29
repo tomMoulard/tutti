@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Locator } from "@playwright/test";
-import { button, expect, messages, openMerged, openSettings, test } from "./hub.ts";
+import { button, dialog, expect, messages, openMerged, openSettings, test } from "./hub.ts";
 
 const field = "Message";
 const chats = "Chats";
@@ -114,7 +114,7 @@ test("a calendar gives its busy times to a workflow with its own model", async (
 test("a reminder waits on the message, and a translation stays on the screen", async ({ page, hub }) => {
   await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
   await page.getByRole("button", { name: row("Bob Chen") }).click();
-  const train = messages(page).getByRole("article").filter({ hasText: "train" });
+  const train = messages(page).getByRole("article").filter({ hasText: /train/ });
   const act = async (name: string) => {
     await train.hover();
     await train.getByRole("button", { name: "More actions" }).click();
@@ -124,14 +124,17 @@ test("a reminder waits on the message, and a translation stays on the screen", a
       .click();
   };
   await act("Translate into English");
-  await expect(train.getByRole("region", { name: "Translation" })).toContainText(
-    "Translation of: I am in the train",
-  );
+  await expect(train).toContainText("Translation of: I am in the train");
+  // This model did not tell the language of the message.
+  await expect(train.getByText("Translated", { exact: true })).toBeVisible();
+  await button(page, "Show original").click();
+  await expect(train).not.toContainText("Translation of");
+  await expect(train.getByText("Original", { exact: true })).toBeVisible();
   // A person who reads two languages selects one for each message.
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, languages: ["English", "French"] } });
   await act("Translate into French");
-  await expect(train.getByRole("region", { name: "Translation" })).toContainText("In French");
+  await expect(train).toContainText("Translation of: I am in the train");
   await act("Remind me");
   await button(page, "Tomorrow morning").click();
   await expect(train).toContainText("reminder");
@@ -196,9 +199,9 @@ test("the clock, the emoji, the last chat, and the export follow the user", asyn
 test("the messages in a different language have a translation", async ({ page, hub }) => {
   const receive = (body: string) =>
     hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
-  const translations = messages(page).getByRole("region", { name: "Translation" });
-  await receive("Bonjour Tom");
-  await openSettings(page, "Appearance");
+  const translations = messages(page).getByText("Translated from French");
+  await receive("Bonjour *Tom*");
+  await openSettings(page, "Chats and messages");
   await page.getByRole("switch", { name: "Translate messages" }).click();
   await button(page, "Chats").click();
   await page.getByRole("button", { name: row("Bob Chen") }).click();
@@ -213,18 +216,96 @@ test("the messages in a different language have a translation", async ({ page, h
   await page.reload();
   await page.getByRole("button", { name: row("Bob Chen") }).click();
   await expect(translations).toHaveCount(1);
-  await expect(translations).toContainText("Translation of: Bonjour Tom");
-  await expect(translations).toContainText("In English, automatic translation");
+  // The translation takes the place of the text, and one click brings it back.
+  const last = messages(page).getByRole("article").last();
+  await expect(last).toContainText("Translation of: Bonjour Tom");
+  // A copy has the text that the user sees.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await last.hover();
+  await last.getByRole("button", { name: "More actions" }).click();
+  await button(page, "Copy the text").click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe("Translation of: Bonjour *Tom*");
+  await button(page, "Show original").click();
+  await expect(last).not.toContainText("Translation of");
+  await expect(last.getByText("In French")).toBeVisible();
+  await button(page, "Translate").click();
+  await expect(last).toContainText("Translation of: Bonjour Tom");
   await receive("Bonjour encore");
   await expect(translations).toHaveCount(2);
   await expect(messages(page).getByText(/^No translation: /)).toHaveCount(0);
+});
+
+test.describe("with a device in French", () => {
+  test.use({ locale: "fr-FR" });
+  test("each chat can have its own language, and the list has a search", async ({ page, hub }) => {
+    await hub.call("SaveModel", {
+      model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
+    });
+    await openSettings(page, "Chats and messages");
+    await page.getByRole("switch", { name: "Translate messages" }).click();
+    await button(page, "Translate into: English").click();
+    const sheet = dialog(page).filter({ hasText: "Translate into" });
+    await expect(button(page, "English")).toHaveAttribute("aria-pressed", "true");
+    await page.getByLabel("Search a language").fill("klingon");
+    await expect(sheet).toContainText("No language has this name.");
+    // The search knows the name in English and in the language.
+    for (const search of ["japan", "日本"]) {
+      await page.getByLabel("Search a language").fill(search);
+      await expect(sheet.getByRole("group", { name: "Languages" }).getByRole("button")).toHaveText([
+        "日本語",
+      ]);
+    }
+    await page.getByLabel("Search a language").fill("");
+    await expect(sheet).toContainText("Français now");
+    await button(page, "Same as device").click();
+    await button(page, "Done").click();
+    await expect(button(page, "Translate into: Same as device")).toBeVisible();
+    await expect.poll(async () => (await hub.call("GetSettings")).settings.translateInto).toBe("device");
+
+    await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Bonjour Tom" });
+    await button(page, "Chats").click();
+    await page.getByRole("button", { name: row("Bob Chen") }).click();
+    // The hub gets the language of the device, and the message has the same one.
+    await expect(messages(page)).toContainText("Bonjour Tom");
+    await expect(messages(page).locator('[aria-busy="true"]')).toHaveCount(0);
+    await expect(messages(page).getByText(/^Translated/)).toHaveCount(0);
+
+    await button(page, "More").click();
+    await button(page, "Translate messages into: As in settings, Français").click();
+    await button(page, "Deutsch").click();
+    await button(page, "Done").click();
+    await expect(button(page, "Translate messages into: Deutsch")).toBeVisible();
+    await button(page, "Close").click();
+    await expect(messages(page).getByText("Translated from French")).toBeVisible();
+    await expect(messages(page)).toContainText("Translation of: Bonjour Tom");
+
+    await button(page, "More").click();
+    await button(page, "Translate messages into: Deutsch").click();
+    await button(page, "Do not translate").click();
+    await button(page, "Done").click();
+    await expect(button(page, "Translate messages into: Do not translate")).toBeVisible();
+    await button(page, "Close").click();
+    await expect(messages(page).getByText(/^Translated/)).toHaveCount(0);
+    await expect(messages(page)).toContainText("Bonjour Tom");
+
+    // Without the option for all the chats, this chat has no translation.
+    const { settings } = await hub.call("GetSettings");
+    await hub.call("UpdateSettings", { settings: { ...settings, autoTranslate: false } });
+    await button(page, "More").click();
+    await button(page, "Translate messages into: Do not translate").click();
+    await button(page, "As in settings").click();
+    await button(page, "Done").click();
+    await expect(button(page, "Translate messages into: As in settings, off")).toBeVisible();
+  });
 });
 
 test.describe("with the free translation", () => {
   test.use({ freeTranslation: true });
   test("the messages have a translation without a model", async ({ page, hub }) => {
     await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Bonjour Tom" });
-    await openSettings(page, "Appearance");
+    await openSettings(page, "Chats and messages");
     await expect(page.getByText("the messages stay on the computer of Tutti")).toBeVisible();
     await page.getByRole("switch", { name: "Translate messages" }).click();
     await button(page, "Chats").click();
@@ -238,7 +319,7 @@ test.describe("with the free translation", () => {
     };
     await wait();
     await page.getByRole("button", { name: row("Bob Chen") }).click();
-    const translations = messages(page).getByRole("region", { name: "Translation" });
+    const translations = messages(page).getByText(/^Translated from /);
     const pulses = messages(page).locator('[aria-busy="true"]');
     await expect(pulses.filter({ hasText: "Bonjour Tom" })).toHaveCSS("animation-name", "tutti-pulse");
     await expect(translations).toHaveCount(0);
@@ -259,7 +340,8 @@ test.describe("with the free translation", () => {
     answer();
     await expect(translations).toHaveCount(2);
     await expect(pulses).toHaveCount(0);
-    await expect(translations.last()).toContainText("Free translation of: Bonjour Tom");
+    await expect(messages(page)).toContainText("Free translation of: Bonjour Tom");
+    await expect(messages(page)).toContainText("Free translation of: I am in the train");
   });
 });
 

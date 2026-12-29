@@ -892,6 +892,57 @@ export function MenuRow(props: {
   );
 }
 
+/** The button of a choice. It shows the present one. */
+export function SelectButton(props: {
+  /** Read by a screen reader. */
+  label: string;
+  text: string;
+  opens: "menu" | "dialog";
+  icon?: I.Icon;
+  /** Shows only this network, because the next message goes there. */
+  next?: string;
+  wide?: boolean;
+  /** Has no border, for the header of a screen. */
+  quiet?: boolean;
+  onPress: () => void;
+  ref?: Ref<ComponentRef<typeof View>>;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      ref={props.ref}
+      role="button"
+      aria-label={props.label}
+      aria-haspopup={props.opens}
+      onPress={props.onPress}
+      style={({ pressed, hovered }: Press) => ({
+        minHeight: 44,
+        maxWidth: "100%",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: props.quiet ? 8 : 6,
+        paddingLeft: props.quiet ? 8 : 14,
+        paddingRight: props.quiet ? 8 : 10,
+        width: props.wide ? "100%" : "auto",
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: props.quiet ? "transparent" : t.edge,
+        backgroundColor: pressed ? t.pressed : hovered ? t.soft : props.quiet ? "transparent" : t.surface,
+      })}
+    >
+      {props.icon && <props.icon size={17} color={t.ink} />}
+      {props.next ? (
+        <Net network={props.next} next />
+      ) : (
+        <T size={14} weight="medium" lines={1} style={props.wide ? { flex: 1 } : { flexShrink: 1 }}>
+          {props.text}
+        </T>
+      )}
+      <I.Down size={props.quiet ? 14 : 16} color={t.ink} />
+    </Pressable>
+  );
+}
+
 /** One choice of a longer list. The button shows the present choice. */
 export function Select<V>(props: {
   label: string;
@@ -912,36 +963,17 @@ export function Select<V>(props: {
   const now = props.options.find((o) => o.value === props.value);
   return (
     <>
-      <Pressable
+      <SelectButton
         ref={ref}
-        role="button"
-        aria-label={props.text ? props.label : `${props.label}: ${now?.label ?? ""}`}
-        aria-haspopup="menu"
+        label={props.text ? props.label : `${props.label}: ${now?.label ?? ""}`}
+        opens="menu"
+        text={props.text ?? now?.label ?? ""}
+        icon={now?.icon}
+        next={props.place ? now?.network : undefined}
+        wide={props.wide}
         onPress={open}
-        style={({ pressed, hovered }: Press) => ({
-          minHeight: 44,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: props.quiet ? 8 : 6,
-          paddingLeft: props.quiet ? 8 : 14,
-          paddingRight: props.quiet ? 8 : 10,
-          width: props.wide ? "100%" : "auto",
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: props.quiet ? "transparent" : t.edge,
-          backgroundColor: pressed ? t.pressed : hovered ? t.soft : props.quiet ? "transparent" : t.surface,
-        })}
-      >
-        {now?.icon && <now.icon size={17} color={t.ink} />}
-        {props.place && now?.network ? (
-          <Net network={now.network} next />
-        ) : (
-          <T size={14} weight="medium" lines={1} style={props.wide ? { flex: 1 } : undefined}>
-            {props.text ?? now?.label ?? ""}
-          </T>
-        )}
-        <I.Down size={props.quiet ? 14 : 16} color={t.ink} />
-      </Pressable>
+        quiet={props.quiet}
+      />
       {anchor && (
         <Popover anchor={anchor} label={props.label} width={Math.max(anchor.width, 220)} onClose={close}>
           {props.options.map((o) => (

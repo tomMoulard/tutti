@@ -13,6 +13,7 @@ import {
   QuietHoursSchema,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
+import { languages } from "./languages";
 import { chatKey } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { useTheme } from "./theme";
@@ -68,8 +69,6 @@ const undoTimes = [0, 5, 10, 30, 60];
 const undoText = (n: number) => (n === 0 ? "Off" : `${n} s`);
 export const undoOptions = (now: number) =>
   [...new Set([...undoTimes, now])].toSorted((a, b) => a - b).map((n) => ({ label: undoText(n), value: n }));
-
-export const languages = ["English", "French", "German", "Spanish", "Italian", "Portuguese", "Dutch"];
 
 /** Changes the values of one network, and removes the entry when it is empty. */
 export function withRule(s: Settings, network: string, change: Partial<NetworkRules>) {
@@ -245,7 +244,10 @@ export function NetworkTable(
             onChange={(replyLanguage) => change(n, { replyLanguage })}
             options={[
               { label: "Same", value: "" },
-              ...[...new Set([...languages, ...(now ? [now] : [])])].map((l) => ({ label: l, value: l })),
+              ...[...new Set([...languages.map((l) => l.name), ...(now ? [now] : [])])].map((l) => ({
+                label: l,
+                value: l,
+              })),
             ]}
           />
         );

@@ -179,6 +179,27 @@ func TestWindowWait(t *testing.T) {
 	}
 }
 
+func TestTranslateInto(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		automatic                   bool
+		setting, chat, device, want string
+	}{
+		{false, "German", "", "French", ""},
+		{true, "", "", "French", "English"},
+		{true, "German", "", "French", "German"},
+		{true, DeviceLanguage, "", "French", "French"},
+		{true, DeviceLanguage, "", "", "English"},
+		{true, "German", NoTranslation, "", ""},
+		{true, "German", "Dutch", "", "Dutch"},
+		{false, "", "Dutch", "", "Dutch"},
+	} {
+		if got := TranslateInto(c.automatic, c.setting, c.chat, c.device, []string{"English", "Italian"}); got != c.want {
+			t.Errorf("TranslateInto(%+v) = %q", c, got)
+		}
+	}
+}
+
 func TestCanTranslate(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]bool{

@@ -3,9 +3,8 @@ import { type ComponentRef, type RefObject, useEffect, useState } from "react";
 import type { View } from "react-native";
 import { api, errorText } from "./api";
 import type { Message } from "./gen/tutti/v1/tutti_pb";
-import { usePrefs } from "./prefs";
 
-export type Translated = { body: string; language: string };
+export type Translated = { body: string; language: string; from: string };
 type Visible = ComponentRef<typeof View>;
 
 // A chat can show many messages at the same time. The model gets a few of them
@@ -54,15 +53,14 @@ export function whenVisible(view: Visible | null, seen: () => void, left?: () =>
   return () => observer.disconnect();
 }
 
-/** The translation of a received message, if the user wants it for all chats. */
+/** The translation of a received message. The hub tells which messages need one. */
 export function useTranslation(m: Message, view: RefObject<Visible | null>) {
-  const { autoTranslate, languages } = usePrefs();
   const [result, setResult] = useState<{ key: string; value?: Translated; error?: string }>();
   const [busy, setBusy] = useState(false);
   const { id, body } = m;
-  const key = `${id}/${languages.join()}/${body}`;
-  const wanted = autoTranslate && !m.fromMe && !m.deleted && !m.notice && body !== "";
-  const ask = wanted && !m.translation && result?.key !== key;
+  const key = `${id}/${m.translateInto}/${body}`;
+  const wanted = m.translateInto !== "";
+  const ask = wanted && result?.key !== key;
   useEffect(() => {
     if (!ask) return;
     let gone = false;
@@ -92,8 +90,7 @@ export function useTranslation(m: Message, view: RefObject<Visible | null>) {
       setBusy(false);
     };
   }, [ask, id, key, view]);
-  if (!wanted) return {};
-  const now = result?.key === key ? result : undefined;
+  const now = wanted && result?.key === key ? result : undefined;
   const value = m.translation ?? now?.value;
   return { translation: value?.body ? value : undefined, error: now?.error, busy };
 }

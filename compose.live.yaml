@@ -15,7 +15,8 @@ services:
       retries: 30
     volumes: [postgres:/var/lib/postgresql/data]
   # Translates the messages on this computer, for free. The first start downloads
-  # about 4 GB. If you add a language, also add it to internal/translate.
+  # about 4 GB. If you add a language, also add it to
+  # internal/translate and to languages.ts of the client.
   translate:
     image: libretranslate/libretranslate:v1.11.0
     restart: unless-stopped

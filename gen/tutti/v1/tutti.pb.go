@@ -2542,7 +2542,11 @@ type Message struct {
 	// The workflow that wrote the message. Empty for an old message.
 	WorkflowName string `protobuf:"bytes,233,opt,name=workflow_name,json=workflowName,proto3" json:"workflow_name,omitempty"`
 	// Set when the message has a code for a login.
-	LoginCode     *LoginCode `protobuf:"bytes,234,opt,name=login_code,json=loginCode,proto3" json:"login_code,omitempty"`
+	LoginCode *LoginCode `protobuf:"bytes,234,opt,name=login_code,json=loginCode,proto3" json:"login_code,omitempty"`
+	// The language that the message needs a translation into, when none was made.
+	// The client then asks for an automatic translation when the user looks at
+	// the message.
+	TranslateInto string `protobuf:"bytes,280,opt,name=translate_into,json=translateInto,proto3" json:"translate_into,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2850,6 +2854,13 @@ func (x *Message) GetLoginCode() *LoginCode {
 	return nil
 }
 
+func (x *Message) GetTranslateInto() string {
+	if x != nil {
+		return x.TranslateInto
+	}
+	return ""
+}
+
 type LoginCode struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// As in the message, for example "482 913".
@@ -3059,9 +3070,11 @@ func (x *Mention) GetMe() bool {
 }
 
 type Translation struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Body          string                 `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
-	Language      string                 `protobuf:"bytes,2,opt,name=language,proto3" json:"language,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Body     string                 `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
+	Language string                 `protobuf:"bytes,2,opt,name=language,proto3" json:"language,omitempty"`
+	// The language of the message. Empty when the model did not tell it.
+	From          string `protobuf:"bytes,280,opt,name=from,proto3" json:"from,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3106,6 +3119,13 @@ func (x *Translation) GetBody() string {
 func (x *Translation) GetLanguage() string {
 	if x != nil {
 		return x.Language
+	}
+	return ""
+}
+
+func (x *Translation) GetFrom() string {
+	if x != nil {
+		return x.From
 	}
 	return ""
 }
@@ -5006,7 +5026,10 @@ type ChatOptions struct {
 	// Unspecified means the font of the app.
 	Font Font `protobuf:"varint,4,opt,name=font,proto3,enum=tutti.v1.Font" json:"font,omitempty"`
 	// Unset means the background of the app.
-	Background    *Background `protobuf:"bytes,5,opt,name=background,proto3" json:"background,omitempty"`
+	Background *Background `protobuf:"bytes,5,opt,name=background,proto3" json:"background,omitempty"`
+	// The language for the messages of this chat, also when auto_translate is
+	// off. Empty means as in the settings, and "none" means no translation.
+	TranslateInto string `protobuf:"bytes,280,opt,name=translate_into,json=translateInto,proto3" json:"translate_into,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5074,6 +5097,13 @@ func (x *ChatOptions) GetBackground() *Background {
 		return x.Background
 	}
 	return nil
+}
+
+func (x *ChatOptions) GetTranslateInto() string {
+	if x != nil {
+		return x.TranslateInto
+	}
+	return ""
 }
 
 // The picture behind the messages.
@@ -6295,8 +6325,8 @@ type Settings struct {
 	Views []*ChatView `protobuf:"bytes,27,rep,name=views,proto3" json:"views,omitempty"`
 	// The old value of languages, when the user had only one.
 	Language string `protobuf:"bytes,28,opt,name=language,proto3" json:"language,omitempty"`
-	// The languages that the user reads, for example "French". A message has a
-	// translation into each of them. Empty means English. 20 at most.
+	// The languages that the user reads, for example "French". A message in one of
+	// them has no automatic translation. Empty means English. 20 at most.
 	Languages []string `protobuf:"bytes,29,rep,name=languages,proto3" json:"languages,omitempty"`
 	// The font of the app. The default is Geist.
 	Font Font `protobuf:"varint,30,opt,name=font,proto3,enum=tutti.v1.Font" json:"font,omitempty"`
@@ -6306,6 +6336,9 @@ type Settings struct {
 	// Translates each received message that the user looks at, when it is in a
 	// different language. This never includes a message of a hidden chat.
 	AutoTranslate bool `protobuf:"varint,33,opt,name=auto_translate,json=autoTranslate,proto3" json:"auto_translate,omitempty"`
+	// The language of the translations. Empty means the first one of languages,
+	// and "device" means the language of the device that asks.
+	TranslateInto string `protobuf:"bytes,280,opt,name=translate_into,json=translateInto,proto3" json:"translate_into,omitempty"`
 	// The size of the text of a message in pixels, 12 to 22. 0 means text_size.
 	TextPx int32 `protobuf:"varint,34,opt,name=text_px,json=textPx,proto3" json:"text_px,omitempty"`
 	// The round corners of a message and of a card, 0 to 24. The default is 16.
@@ -6709,6 +6742,13 @@ func (x *Settings) GetAutoTranslate() bool {
 		return x.AutoTranslate
 	}
 	return false
+}
+
+func (x *Settings) GetTranslateInto() string {
+	if x != nil {
+		return x.TranslateInto
+	}
+	return ""
 }
 
 func (x *Settings) GetTextPx() int32 {
@@ -10638,10 +10678,10 @@ func (*DeleteMessageResponse) Descriptor() ([]byte, []int) {
 type TranslateMessageRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	MessageId string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
-	// One of the languages that the user reads. Empty means the first one.
+	// Empty means translate_into of the settings.
 	Language string `protobuf:"bytes,2,opt,name=language,proto3" json:"language,omitempty"`
-	// The client asks and not the user. The hub refuses this when the option is
-	// off, and it keeps the result.
+	// The client asks and not the user. The hub translates nothing when the option
+	// is off, and it keeps the result.
 	Automatic     bool `protobuf:"varint,3,opt,name=automatic,proto3" json:"automatic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10701,8 +10741,10 @@ func (x *TranslateMessageRequest) GetAutomatic() bool {
 type TranslateMessageResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty when an automatic translation is not necessary.
-	Body          string `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
-	Language      string `protobuf:"bytes,2,opt,name=language,proto3" json:"language,omitempty"`
+	Body     string `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
+	Language string `protobuf:"bytes,2,opt,name=language,proto3" json:"language,omitempty"`
+	// As in Translation.
+	From          string `protobuf:"bytes,280,opt,name=from,proto3" json:"from,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10747,6 +10789,13 @@ func (x *TranslateMessageResponse) GetBody() string {
 func (x *TranslateMessageResponse) GetLanguage() string {
 	if x != nil {
 		return x.Language
+	}
+	return ""
+}
+
+func (x *TranslateMessageResponse) GetFrom() string {
+	if x != nil {
+		return x.From
 	}
 	return ""
 }
@@ -21199,7 +21248,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\trecipient\x18\x03 \x01(\tR\trecipient\x120\n" +
 	"\x06status\x18\x04 \x01(\x0e2\x18.tutti.v1.DeliveryStatusR\x06status\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x123\n" +
-	"\aread_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\"\xcd\v\n" +
+	"\aread_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\"\xf5\v\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x12\x17\n" +
@@ -21245,7 +21294,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\astarred\x18\xe8\x01 \x01(\bR\astarred\x12$\n" +
 	"\rworkflow_name\x18\xe9\x01 \x01(\tR\fworkflowName\x123\n" +
 	"\n" +
-	"login_code\x18\xea\x01 \x01(\v2\x13.tutti.v1.LoginCodeR\tloginCode\"\\\n" +
+	"login_code\x18\xea\x01 \x01(\v2\x13.tutti.v1.LoginCodeR\tloginCode\x12&\n" +
+	"\x0etranslate_into\x18\x98\x02 \x01(\tR\rtranslateInto\"\\\n" +
 	"\tLoginCode\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12;\n" +
 	"\vvalid_until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -21261,10 +21311,11 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\videntity_id\x18\x03 \x01(\tR\n" +
 	"identityId\x12\x1a\n" +
 	"\beveryone\x18\x04 \x01(\bR\beveryone\x12\x0e\n" +
-	"\x02me\x18\x05 \x01(\bR\x02me\"=\n" +
+	"\x02me\x18\x05 \x01(\bR\x02me\"R\n" +
 	"\vTranslation\x12\x12\n" +
 	"\x04body\x18\x01 \x01(\tR\x04body\x12\x1a\n" +
-	"\blanguage\x18\x02 \x01(\tR\blanguage\"\x9c\x02\n" +
+	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x13\n" +
+	"\x04from\x18\x98\x02 \x01(\tR\x04from\"\x9c\x02\n" +
 	"\n" +
 	"Attachment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -21432,7 +21483,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x06pinned\x18\x01 \x01(\bR\x06pinned\x12\x1a\n" +
 	"\barchived\x18\x02 \x01(\bR\barchived\x12\x16\n" +
 	"\x06hidden\x18\x03 \x01(\bR\x06hidden\x12\x14\n" +
-	"\x05muted\x18\x04 \x01(\bR\x05muted\"\xdf\x01\n" +
+	"\x05muted\x18\x04 \x01(\bR\x05muted\"\x87\x02\n" +
 	"\vChatOptions\x12\x19\n" +
 	"\breply_by\x18\x01 \x01(\tR\areplyBy\x126\n" +
 	"\tassistant\x18\x02 \x01(\x0e2\x18.tutti.v1.AssistantLevelR\tassistant\x12#\n" +
@@ -21440,7 +21491,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x04font\x18\x04 \x01(\x0e2\x0e.tutti.v1.FontR\x04font\x124\n" +
 	"\n" +
 	"background\x18\x05 \x01(\v2\x14.tutti.v1.BackgroundR\n" +
-	"background\"E\n" +
+	"background\x12&\n" +
+	"\x0etranslate_into\x18\x98\x02 \x01(\tR\rtranslateInto\"E\n" +
 	"\n" +
 	"Background\x12\x1d\n" +
 	"\n" +
@@ -21506,7 +21558,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"onlyUnread\"4\n" +
 	"\bChatView\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05query\x18\x02 \x01(\tR\x05query\"\xd0%\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\"\xf8%\n" +
 	"\bSettings\x12%\n" +
 	"\x05theme\x18\x01 \x01(\x0e2\x0f.tutti.v1.ThemeR\x05theme\x12/\n" +
 	"\ttext_size\x18\x02 \x01(\x0e2\x12.tutti.v1.TextSizeR\btextSize\x12\"\n" +
@@ -21544,7 +21596,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"background\x18\x1f \x01(\v2\x14.tutti.v1.BackgroundR\n" +
 	"background\x12(\n" +
 	"\x06colors\x18  \x01(\v2\x10.tutti.v1.ColorsR\x06colors\x12%\n" +
-	"\x0eauto_translate\x18! \x01(\bR\rautoTranslate\x12\x17\n" +
+	"\x0eauto_translate\x18! \x01(\bR\rautoTranslate\x12&\n" +
+	"\x0etranslate_into\x18\x98\x02 \x01(\tR\rtranslateInto\x12\x17\n" +
 	"\atext_px\x18\" \x01(\x05R\x06textPx\x12\x1d\n" +
 	"\acorners\x18# \x01(\x05H\x00R\acorners\x88\x01\x01\x12\x1d\n" +
 	"\n" +
@@ -21885,10 +21938,11 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x1c\n" +
-	"\tautomatic\x18\x03 \x01(\bR\tautomatic\"J\n" +
+	"\tautomatic\x18\x03 \x01(\bR\tautomatic\"_\n" +
 	"\x18TranslateMessageResponse\x12\x12\n" +
 	"\x04body\x18\x01 \x01(\tR\x04body\x12\x1a\n" +
-	"\blanguage\x18\x02 \x01(\tR\blanguage\"0\n" +
+	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x13\n" +
+	"\x04from\x18\x98\x02 \x01(\tR\x04from\"0\n" +
 	"\x15TranscribeFileRequest\x12\x17\n" +
 	"\afile_id\x18\x01 \x01(\tR\x06fileId\",\n" +
 	"\x16TranscribeFileResponse\x12\x12\n" +

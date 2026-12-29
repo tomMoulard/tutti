@@ -15,11 +15,28 @@ import (
 	"time"
 )
 
-// codes has the languages that compose.live.yaml loads. The user can select the
-// first ones to read. The others are only for the messages.
+// codes has the languages that compose.live.yaml loads. The list of the client in
+// languages.ts is the same.
 var codes = map[string]string{
 	"English": "en", "French": "fr", "German": "de", "Spanish": "es", "Italian": "it", "Portuguese": "pt", "Dutch": "nl",
 	"Chinese": "zh-Hans", "Japanese": "ja", "Korean": "ko", "Russian": "ru", "Ukrainian": "uk", "Arabic": "ar", "Polish": "pl", "Turkish": "tr",
+}
+
+// Known tells if the user can select a language.
+func Known(name string) bool { return codes[name] != "" }
+
+// FromHeader returns the first language of an Accept-Language header, for
+// example French for "fr-CH, en;q=0.8". It is empty for an unknown language.
+func FromHeader(accept string) string {
+	first, _, _ := strings.Cut(accept, ",")
+	first, _, _ = strings.Cut(first, ";")
+	first, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(first)), "-")
+	for name, code := range codes {
+		if short, _, _ := strings.Cut(code, "-"); short == first {
+			return name
+		}
+	}
+	return ""
 }
 
 // The server gives 0 for a language that it does not have, and 45 for a very

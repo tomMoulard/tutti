@@ -296,3 +296,13 @@ test("the people of a reply stay with its draft", async ({ page, hub }) => {
   await expect.poll(() => lastSent(hub)).toEqual(["Between us", ines.address, ""]);
   await expect(line(page)).toContainText("Everyone in this email");
 });
+
+test("the subject of an email stays above its translation", async ({ page, hub }) => {
+  await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
+  await change(hub, { autoTranslate: true });
+  await receive(hub, ines, { subject: "Bonjour", body: "Le plan est ici.", copy: [camille] });
+  await page.getByRole("button", { name: /^Inès Carrel, Camille Roy: Bonjour/ }).click();
+  await expect(messages(page).getByText("Translated from French")).toBeVisible();
+  await expect(messages(page).getByText("Translation of: Bonjour", { exact: true })).toBeVisible();
+  await expect(messages(page).getByText("Le plan est ici.", { exact: true })).toBeVisible();
+});

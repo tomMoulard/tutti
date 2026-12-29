@@ -223,10 +223,16 @@ WHERE m.owner_id = @owner_id AND m.id > @after_id AND NOT coalesce(m.team_id, i.
 ORDER BY m.id LIMIT 500;
 
 -- name: SaveTranslation :exec
-INSERT INTO message_translation (message_id, owner_id, languages, source, body)
-VALUES ($1, $2, $3, md5(@original::text), $4)
-ON CONFLICT (message_id) DO UPDATE SET languages = excluded.languages, source = excluded.source, body = excluded.body;
+INSERT INTO message_translation (message_id, owner_id, languages, source, body, source_language)
+VALUES ($1, $2, $3, md5(@original::text), $4, $5)
+ON CONFLICT (message_id, languages) DO UPDATE SET source = excluded.source, body = excluded.body, source_language = excluded.source_language;
 
 -- name: ListTranslations :many
-SELECT t.message_id, t.body FROM message_translation t JOIN message m ON m.id = t.message_id
-WHERE t.owner_id = $1 AND t.message_id = ANY (@message_ids::text[]) AND t.languages = $2 AND t.source = md5(m.body);
+-- A message without a translation has one row with empty languages.
+SELECT m.id AS message_id, coalesce(m.team_id, i.person_id, '')::text AS chat_id,
+       coalesce(t.languages, '')::text AS languages, coalesce(t.body, '')::text AS body, coalesce(t.source_language, '')::text AS source_language
+FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+LEFT JOIN message_translation t ON t.message_id = m.id AND t.source = md5(m.body)
+WHERE m.owner_id = $1 AND m.id = ANY (@message_ids::text[]);

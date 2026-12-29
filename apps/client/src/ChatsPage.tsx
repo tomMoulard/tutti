@@ -11,6 +11,8 @@ import {
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
+import { LanguageSelect } from "./LanguageSheet";
+import { deviceLanguage, ofDevice, ownName, readLanguages, translateInto } from "./languages";
 import { reactionsOf } from "./prefs";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
@@ -41,11 +43,13 @@ export function ChatsPage(props: {
   networks: Network[];
   error: string;
   canTranscribe: boolean;
+  freeTranslation: boolean;
 }) {
   const { settings: s, set, chats, networks } = props;
   const [sheet, setSheet] = useState<"sections" | { view?: ChatView }>();
   const [speed, setSpeed] = useVoiceSpeed();
   const count = useViewCount(chats);
+  const read = readLanguages(s);
   // The list can change while the sheet is open, so a place in it is not enough.
   const edited = typeof sheet === "object" ? sheet.view : undefined;
   const at = edited
@@ -338,6 +342,44 @@ export function ChatsPage(props: {
               on={s.typingSignal}
               onChange={(typingSignal) => set({ typingSignal })}
             />
+          </Card>
+        </Section>
+        <Section
+          title="Translation"
+          note={`${props.freeTranslation ? "It is free, and the messages stay on the computer of Tutti." : "The model of the assistant translates. It gets each message that you look at."} Each chat can have its own language. A hidden chat has no automatic translation.`}
+        >
+          <Card>
+            <SwitchRow
+              title="Translate messages"
+              subtitle="The original stays one click away"
+              on={s.autoTranslate}
+              onChange={(autoTranslate) => set({ autoTranslate })}
+            />
+            <OptionRow title="Into">
+              <LanguageSelect
+                label="Translate into"
+                title="Translate into"
+                text={s.translateInto === ofDevice ? "Same as device" : ownName(translateInto(s))}
+                first={[
+                  { label: "Same as device", detail: `${ownName(deviceLanguage(s))} now`, value: ofDevice },
+                ]}
+                selected={[s.translateInto || translateInto(s)]}
+                onPick={(into) => set({ translateInto: into })}
+              />
+            </OptionRow>
+            <OptionRow title="Languages you read" subtitle="Tutti does not translate these">
+              <LanguageSelect
+                label="Languages you read"
+                title="Languages you read"
+                text={read.length > 2 ? `${read.length} languages` : read.map(ownName).join(", ")}
+                selected={read}
+                onPick={(name) => {
+                  const next = read.includes(name) ? read.filter((x) => x !== name) : [...read, name];
+                  // One of them always stays.
+                  if (next.length > 0) set({ languages: next, language: "" });
+                }}
+              />
+            </OptionRow>
           </Card>
         </Section>
         <Section title="Files and previews">

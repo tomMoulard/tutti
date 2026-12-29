@@ -14,27 +14,13 @@ import {
   TextSize,
   Theme,
 } from "./gen/tutti/v1/tutti_pb";
-import { Close, Down, Send } from "./icons";
+import { Down, Send } from "./icons";
 import { BackgroundRow, ColorsSection, FontRow } from "./look";
 import { Bubble } from "./Messages";
-import { readLanguages } from "./prefs";
-import { languages } from "./Rules";
 import type { SetOptions } from "./Settings";
 import { contrastWanted, textPx, useTheme } from "./theme";
 import { time } from "./time";
-import {
-  Avatar,
-  Card,
-  Net,
-  OptionRow,
-  type Press,
-  Section,
-  Segments,
-  Select,
-  Slider,
-  SwitchRow,
-  T,
-} from "./ui";
+import { Avatar, Card, Net, OptionRow, Section, Segments, Select, Slider, SwitchRow, T } from "./ui";
 
 const px = (n: number) => `${n} px`;
 const marks = [
@@ -53,7 +39,7 @@ const groups = [
 const own = (s: Settings) => s.textPx > 0 || s.textSize !== TextSize.UNSPECIFIED;
 
 /** The page "Appearance". */
-export function LookPage(props: { settings: Settings; set: SetOptions; freeTranslation: boolean }) {
+export function LookPage(props: { settings: Settings; set: SetOptions }) {
   const { settings: s, set } = props;
   const follows =
     s.theme === Theme.UNSPECIFIED &&
@@ -61,7 +47,6 @@ export function LookPage(props: { settings: Settings; set: SetOptions; freeTrans
     contrastWanted(s) === Contrast.UNSPECIFIED &&
     s.dates === DateStyle.UNSPECIFIED &&
     !own(s);
-  const read = readLanguages(s);
   return (
     <>
       <Section title="This device">
@@ -300,15 +285,8 @@ export function LookPage(props: { settings: Settings; set: SetOptions; freeTrans
           />
         </Card>
       </Section>
-      <Section title="Language and region">
+      <Section title="Region">
         <Card>
-          <SwitchRow
-            title="Translate messages"
-            subtitle={`Into ${read[0]}, from any language that you do not read. ${props.freeTranslation ? "It is free, and the messages stay on the computer of Tutti." : "Your model gets each received message that you look at."} A hidden chat has no automatic translation.`}
-            on={s.autoTranslate}
-            onChange={(autoTranslate) => set({ autoTranslate })}
-          />
-          <Languages value={read} onChange={(x) => set({ languages: x, language: "" })} />
           <OptionRow title="Dates">
             <Select
               label="Dates"
@@ -350,68 +328,6 @@ function Swatch(props: { name: string; hex: string; on: boolean; onPress: () => 
   );
 }
 
-/** The languages that the user reads. One of them always stays. */
-function Languages(props: { value: string[]; onChange: (languages: string[]) => void }) {
-  const t = useTheme();
-  const { value } = props;
-  const others = languages.filter((l) => !value.includes(l));
-  return (
-    <View
-      role="group"
-      aria-label="Languages you read"
-      style={{ gap: 10, paddingHorizontal: 16, paddingVertical: 12 }}
-    >
-      <View>
-        <T weight="medium">Languages you read</T>
-        <T size={14} muted>
-          Messages in these languages stay as they are
-        </T>
-      </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {value.map((l) => (
-          <View
-            key={l}
-            style={{
-              minHeight: 44,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              paddingHorizontal: 14,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: t.edge,
-            }}
-          >
-            <T size={14} weight="medium">
-              {l}
-            </T>
-            {value.length > 1 && (
-              <Pressable
-                role="button"
-                aria-label={`Remove ${l}`}
-                hitSlop={8}
-                onPress={() => props.onChange(value.filter((x) => x !== l))}
-                style={({ hovered }: Press) => ({ opacity: hovered ? 0.6 : 1 })}
-              >
-                <Close size={15} color={t.ink} />
-              </Pressable>
-            )}
-          </View>
-        ))}
-        {others.length > 0 && (
-          <Select
-            label="Add a language"
-            text="Add"
-            value={undefined as string | undefined}
-            onChange={(l) => l && props.onChange([...value, l])}
-            options={others.map((l) => ({ label: l, value: l as string | undefined }))}
-          />
-        )}
-      </View>
-    </View>
-  );
-}
-
 const at = (hour: number, minute: number) => timestampFromDate(new Date(2027, 0, 5, hour, minute));
 const samples = [
   create(MessageSchema, {
@@ -419,7 +335,6 @@ const samples = [
     network: "whatsapp",
     body: "The agent can show us the place at 18:00.",
     senderName: "Inès Carrel",
-    translation: {},
     sentAt: at(9, 38),
   }),
   create(MessageSchema, {
@@ -434,7 +349,6 @@ const samples = [
     network: "sms",
     body: "Can you send me the door code?",
     senderName: "Inès Carrel",
-    translation: {},
     sentAt: at(9, 42),
   }),
 ];

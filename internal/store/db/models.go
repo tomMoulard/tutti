@@ -224,11 +224,12 @@ type MessageReceiver struct {
 }
 
 type MessageTranslation struct {
-	MessageID string
-	OwnerID   string
-	Languages string
-	Source    string
-	Body      string
+	MessageID      string
+	OwnerID        string
+	Languages      string
+	Source         string
+	Body           string
+	SourceLanguage string
 }
 
 type Owner struct {

@@ -55,3 +55,14 @@ func TestTranslate(t *testing.T) {
 		t.Error("a wrong address")
 	}
 }
+
+func TestFromHeader(t *testing.T) {
+	t.Parallel()
+	for header, want := range map[string]string{
+		"fr-CH, fr;q=0.9, en;q=0.8": "French", "EN": "English", "zh-CN,zh;q=0.9": "Chinese", " de;q=1": "German", "sv,en;q=0.5": "", "*": "", "": "",
+	} {
+		if got := FromHeader(header); got != want || Known(got) != (want != "") {
+			t.Errorf("FromHeader(%q) = %q", header, got)
+		}
+	}
+}

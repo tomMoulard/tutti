@@ -3,8 +3,10 @@ import { Pressable, View } from "react-native";
 import { api, inOrder, useAction } from "./api";
 import { AssistantLevel, type Background, type Chat, Font, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Bell, Hide, type Icon, Mute, Pin } from "./icons";
+import { LanguageSelect } from "./LanguageSheet";
+import { noTranslation, ownName } from "./languages";
 import { BackgroundRow, FontRow } from "./look";
-import { type Flag, toggleFlag } from "./prefs";
+import { type Flag, toggleFlag, usePrefs } from "./prefs";
 import { SectionSelect } from "./Sections";
 import { useTheme } from "./theme";
 import { Card, ErrorText, OptionRow, type Press, Section, Select, Sheet, SwitchRow, T } from "./ui";
@@ -50,6 +52,7 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
     assistant: o?.assistant ?? AssistantLevel.UNSPECIFIED,
     alwaysNotify: o?.alwaysNotify ?? false,
     font: o?.font ?? Font.UNSPECIFIED,
+    translateInto: o?.translateInto ?? "",
     background: o?.background as Pick<Background, "pictureId" | "fade"> | undefined,
   });
   const set = (change: Partial<typeof now>) => {
@@ -62,6 +65,9 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
     );
   };
   const mine = props.networks.filter((n) => chat.networks.includes(n.id));
+  const { autoTranslate, translateInto } = usePrefs();
+  const usual = autoTranslate ? ownName(translateInto) : "off";
+  const into = now.translateInto;
   return (
     <Section>
       <Card>
@@ -92,6 +98,27 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
               ...levels.filter((l) => person || l.value <= AssistantLevel.DRAFT),
             ]}
           />
+        </OptionRow>
+        <OptionRow title="Translate messages into">
+          <View style={{ maxWidth: 190 }}>
+            <LanguageSelect
+              label="Translate messages into"
+              title="Translate into"
+              text={
+                into === ""
+                  ? `As in settings, ${usual}`
+                  : into === noTranslation
+                    ? "Do not translate"
+                    : ownName(into)
+              }
+              first={[
+                { label: "As in settings", detail: autoTranslate ? usual : "Off", value: "" },
+                { label: "Do not translate", value: noTranslation },
+              ]}
+              selected={[into]}
+              onPick={(x) => set({ translateInto: x })}
+            />
+          </View>
         </OptionRow>
         <SwitchRow
           title="Always tell me"

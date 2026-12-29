@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/hub"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
@@ -459,17 +460,17 @@ func TestTranslate(t *testing.T) {
 	setLLM(t, e, e.URL+"/fake/llm/v1", "")
 	changeSettings(t, e, func(s *v1.Settings) { s.Language = "French" })
 	r := Must(e.TranslateMessage(t.Context(), &v1.TranslateMessageRequest{MessageId: id}))(t)
-	if r.Body != "Translation of: bonjour" || r.Language != "French" {
+	if r.Body != "Translation of: bonjour" || r.Language != "French" || r.From != "French" {
 		t.Errorf("translation = %v", r)
 	}
 	changeSettings(t, e, func(s *v1.Settings) { s.Languages = []string{"German", "Italian"} })
-	for ask, want := range map[string]string{"": "German", "Italian": "Italian"} {
+	for ask, want := range map[string]string{"": "German", "Italian": "Italian", "Arabic": "Arabic"} {
 		r := Must(e.TranslateMessage(t.Context(), &v1.TranslateMessageRequest{MessageId: id, Language: ask}))(t)
 		if r.Language != want {
 			t.Errorf("translation for %q = %v", ask, r)
 		}
 	}
-	_, err := e.TranslateMessage(t.Context(), &v1.TranslateMessageRequest{MessageId: id, Language: "French"})
+	_, err := e.TranslateMessage(t.Context(), &v1.TranslateMessageRequest{MessageId: id, Language: "Klingon"})
 	wantCode(t, err, connect.CodeInvalidArgument)
 	s := Must(e.GetSettings(t.Context(), &v1.GetSettingsRequest{}))(t).Settings
 	s.Languages = []string{" "}
@@ -666,17 +667,21 @@ func TestAutoTranslate(t *testing.T) {
 	}
 	french, _ := receive(t, e, alice("bonjour"))
 	setLLM(t, e, e.URL+"/fake/llm/v1", "")
-	_, err := translate(french)
-	wantCode(t, err, connect.CodeFailedPrecondition)
-	changeSettings(t, e, func(s *v1.Settings) { s.AutoTranslate = true })
-	if m := last(t, e, person()); m.Translation != nil {
-		t.Errorf("a translation that nobody asked for: %v", m.Translation)
+	if r := Must(translate(french))(t); r.Body != "" {
+		t.Errorf("a translation without the option: %v", r)
 	}
-	if r := Must(translate(french))(t); r.Body != "Translation of: bonjour" || r.Language != "English" {
+	if m := last(t, e, person()); m.TranslateInto != "" {
+		t.Errorf("the client asks for %v", m)
+	}
+	changeSettings(t, e, func(s *v1.Settings) { s.AutoTranslate = true })
+	if m := last(t, e, person()); m.Translation != nil || m.TranslateInto != "English" {
+		t.Errorf("a translation that nobody asked for: %v", m)
+	}
+	if r := Must(translate(french))(t); r.Body != "Translation of: bonjour" || r.Language != "English" || r.From != "French" {
 		t.Errorf("translation = %v", r)
 	}
-	if m := last(t, e, person()); m.Translation.GetBody() != "Translation of: bonjour" {
-		t.Errorf("stored = %v", m.Translation)
+	if m := last(t, e, person()); m.Translation.GetBody() != "Translation of: bonjour" || m.Translation.From != "French" || m.TranslateInto != "" {
+		t.Errorf("stored = %v", m)
 	}
 	english, _ := receive(t, e, alice("good morning"))
 	if r := Must(translate(english))(t); r.Body != "" {
@@ -696,7 +701,7 @@ func TestAutoTranslate(t *testing.T) {
 		t.Error("the stored translation is lost")
 	}
 	new, _ := receive(t, e, alice("bonjour encore"))
-	_, err = translate(new)
+	_, err := translate(new)
 	wantCode(t, err, connect.CodeUnavailable)
 	setLLM(t, e, e.URL+"/fake/llm/v1", "")
 	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
@@ -716,6 +721,76 @@ func TestAutoTranslate(t *testing.T) {
 	changeSettings(t, e, func(s *v1.Settings) { s.Languages = []string{"German", "Italian"} })
 	if r := Must(translate(french))(t); r.Language != "German" {
 		t.Errorf("translation = %v", r)
+	}
+}
+
+func TestTranslationLanguages(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	id, _ := receive(t, e, alice("bonjour"))
+	other, _ := receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000003", FromName: "Bob", Body: "bonjour Bob"})
+	alice, bob := personOf(t, e, "Alice"), personOf(t, e, "Bob")
+	device := func(language string) context.Context {
+		ctx, info := connect.NewClientContext(t.Context())
+		info.RequestHeader().Set("Accept-Language", language)
+		return ctx
+	}
+	shown := func(ctx context.Context, person string) *v1.Message {
+		m := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person, Limit: 1}))(t).Messages
+		return m[len(m)-1]
+	}
+	choose := func(person, into string) {
+		Must(e.SetChatOptions(t.Context(), &v1.SetChatOptionsRequest{
+			Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: &v1.ChatOptions{TranslateInto: into},
+		}))(t)
+	}
+	automatic := func(ctx context.Context, id string) *v1.TranslateMessageResponse {
+		return Must(e.TranslateMessage(ctx, &v1.TranslateMessageRequest{MessageId: id, Automatic: true}))(t)
+	}
+
+	// One chat has a translation while the option for all the chats is off.
+	choose(alice, "German")
+	if a, b := shown(t.Context(), alice), shown(t.Context(), bob); a.TranslateInto != "German" || b.TranslateInto != "" {
+		t.Errorf("into %q and %q", a.TranslateInto, b.TranslateInto)
+	}
+	if r := automatic(t.Context(), id); r.Language != "German" || r.Body == "" {
+		t.Errorf("translation = %v", r)
+	}
+	if r := automatic(t.Context(), other); r.Body != "" {
+		t.Errorf("the other chat = %v", r)
+	}
+
+	// The same as the device, and no translation in one chat.
+	changeSettings(t, e, func(s *v1.Settings) { s.AutoTranslate, s.TranslateInto = true, core.DeviceLanguage })
+	choose(alice, core.NoTranslation)
+	if m := shown(device("it"), alice); m.Translation != nil || m.TranslateInto != "" {
+		t.Errorf("a chat without a translation = %v", m)
+	}
+	for _, x := range [][2]string{{"it-IT,it;q=0.9", "Italian"}, {"es", "Spanish"}} {
+		if m := shown(device(x[0]), bob); m.TranslateInto != x[1] {
+			t.Errorf("into %q for %s", m.TranslateInto, x[0])
+		}
+		automatic(device(x[0]), other)
+	}
+	// The hub keeps both, and the model does not get the message again.
+	setLLM(t, e, "http://127.0.0.1:1", "")
+	for _, x := range [][2]string{{"it", "Italian"}, {"es", "Spanish"}} {
+		if m := shown(device(x[0]), bob); m.Translation.GetLanguage() != x[1] {
+			t.Errorf("for %s: %v", x[0], m)
+		}
+	}
+	// A device with an unknown language gets the first language of the user.
+	if m := shown(device("sv"), bob); m.TranslateInto != "English" {
+		t.Errorf("into %q", m.TranslateInto)
+	}
+	// The user reads the target language too.
+	if m := shown(device("fr"), bob); m.TranslateInto != "French" {
+		t.Errorf("into %q", m.TranslateInto)
+	}
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	if r := automatic(device("fr"), other); r.Body != "" {
+		t.Errorf("from French into French = %v", r)
 	}
 }
 

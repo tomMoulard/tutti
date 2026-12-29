@@ -115,7 +115,7 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     title: "Appearance",
     text: "Theme, density, text, messages",
     words:
-      "color font language translate date corner width fold motion animation bubble line icon palette wallpaper picture background dark light black large small compact comfortable font clock hours contrast",
+      "color font date corner width fold motion animation bubble line icon palette wallpaper picture background dark light black large small compact comfortable font clock hours contrast",
     icon: LookIcon,
   },
   {
@@ -123,7 +123,7 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     title: "Chats and messages",
     text: "Order, filters, sending",
     words:
-      "enter key send hide preview list undo thread reply group read receipt typing link filter order archive draft spelling markdown video photo place voice speed tab emoji",
+      "enter key send hide preview list undo thread reply group read receipt typing link filter order archive draft spelling markdown video photo place voice speed tab emoji language translate translation",
     icon: Draft,
   },
   {
@@ -335,9 +335,6 @@ const defaults: Partial<Record<Tab, Change>> = {
     clock: Clock.CLOCK_UNSPECIFIED,
     contrast: Contrast.UNSPECIFIED,
     highContrast: false,
-    language: "",
-    languages: [],
-    autoTranslate: false,
     font: Font.UNSPECIFIED,
     background: undefined,
     colors: undefined,
@@ -371,6 +368,10 @@ const defaults: Partial<Record<Tab, Change>> = {
     quickReactions: [],
     hideLinkPreviews: false,
     noVoiceText: false,
+    language: "",
+    languages: [],
+    autoTranslate: false,
+    translateInto: "",
   },
   notifications: { notifications: undefined, activityHidden: [], activityDotByLine: false },
   rules: { networkRules: {} },
@@ -514,6 +515,7 @@ export function SettingsPage(props: {
             chats={props.chats}
             networks={props.networks}
             error={error}
+            freeTranslation={props.current.localTranslation}
             canTranscribe={props.current.canTranscribe}
           />
         ) : tab === "notifications" ? (
@@ -534,9 +536,7 @@ export function SettingsPage(props: {
         ) : (
           <Column>
             <ErrorText text={error} />
-            {tab === "look" && (
-              <LookPage settings={s} set={set} freeTranslation={props.current.localTranslation} />
-            )}
+            {tab === "look" && <LookPage settings={s} set={set} />}
             {tab === "keys" && <Shortcuts settings={s} actions={props.actions} set={set} />}
             {tab === "people" && <People />}
             {tab === "rules" && (

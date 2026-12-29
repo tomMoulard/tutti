@@ -27,6 +27,7 @@ import (
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
+	"github.com/tomMoulard/tutti/internal/translate"
 )
 
 const (
@@ -59,6 +60,8 @@ type visitor struct {
 	from   string // The address of the device.
 	device string // The name of the device, for the list of the user.
 	public bool   // The device uses the address on the internet, with HTTPS.
+	// The language of the device, for example "French". Empty when it is unknown.
+	language string
 }
 
 type visitorKey struct{}
@@ -71,7 +74,7 @@ type visitorKey struct{}
 // address of the device at the end of a header.
 func newVisitor(r *http.Request, public bool) visitor {
 	_, port, _ := net.SplitHostPort(r.Host)
-	v := visitor{cookie: "tutti_" + port, public: public, device: core.DeviceName(r.UserAgent())}
+	v := visitor{cookie: "tutti_" + port, public: public, device: core.DeviceName(r.UserAgent()), language: translate.FromHeader(r.Header.Get("Accept-Language"))}
 	v.from, _, _ = net.SplitHostPort(r.RemoteAddr)
 	if public {
 		v.cookie = "__Host-tutti"
