@@ -773,7 +773,11 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
   await expect(page.getByRole("heading", { name: "Carol Diaz" })).toBeVisible();
   // More than one page of messages. Only the order of the first and the last is important.
   await say(31, 31);
-  await Promise.all(Array.from({ length: 228 }, (_, i) => say(32 + i, 32 + i)));
+  // A Mac queues 128 new connections, and refuses the next ones.
+  for (let from = 32; from < 260; from += 40) {
+    const some = Array.from({ length: Math.min(40, 260 - from) }, (_, i) => from + i);
+    await Promise.all(some.map((i) => say(i, i)));
+  }
   await say(260, 260);
   await expect(bob).toHaveAccessibleName(/, 230 unread$/, { timeout: 15_000 });
   await bob.click();
