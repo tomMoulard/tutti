@@ -1,7 +1,6 @@
 package hub_test
 
 import (
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,9 +40,17 @@ func TestParseSite(t *testing.T) {
 	}
 }
 
+// answer is a complete answer of the hub.
+type answer struct {
+	status  int
+	body    string
+	header  http.Header
+	cookies []*http.Cookie
+}
+
 // publicHub returns a function that sends a request to a hub on the internet,
 // as the proxy does. The headers are pairs of a name and a value.
-func publicHub(t *testing.T) func(method, url, body string, headers ...string) *http.Response {
+func publicHub(t *testing.T) func(method, url, body string, headers ...string) answer {
 	t.Helper()
 	web := t.TempDir()
 	for name, text := range map[string]string{"index.html": "<head></head>", "app.js": "run()"} {
@@ -52,14 +59,16 @@ func publicHub(t *testing.T) func(method, url, body string, headers ...string) *
 		}
 	}
 	h := hub.Handler(StartReal(t).Server, web, "", Must(hub.ParseSite(appURL, apiURL))(t))
-	return func(method, url, body string, headers ...string) *http.Response {
+	return func(method, url, body string, headers ...string) answer {
 		r := httptest.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
 		for i := 0; i < len(headers); i += 2 {
 			r.Header.Set(headers[i], headers[i+1])
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		return w.Result()
+		res := w.Result()
+		defer res.Body.Close() //nolint:errcheck // It is in memory.
+		return answer{res.StatusCode, w.Body.String(), res.Header, res.Cookies()}
 	}
 }
 
@@ -83,9 +92,8 @@ func TestSiteHasTwoAddresses(t *testing.T) {
 		{"POST", "https://evil.example" + session, 403, ""},
 	} {
 		res := send(c.method, c.url, "{}", "Content-Type", "application/json")
-		body := string(Must(io.ReadAll(res.Body))(t))
-		if res.StatusCode != c.status || !strings.Contains(body, c.body) {
-			t.Errorf("%s %s = %d %s", c.method, c.url, res.StatusCode, body)
+		if res.status != c.status || !strings.Contains(res.body, c.body) {
+			t.Errorf("%s %s = %d %s", c.method, c.url, res.status, res.body)
 		}
 	}
 }
@@ -104,12 +112,12 @@ func TestOnlyThePageReadsTheAPI(t *testing.T) {
 		"null":                     {"", 403},
 	} {
 		question := send("OPTIONS", url, "", "Origin", origin, "Access-Control-Request-Method", "POST")
-		answer := send("POST", url, "{}", "Origin", origin, "Content-Type", "application/json", "Sec-Fetch-Site", "same-site")
-		if question.StatusCode != 204 || answer.StatusCode != want.status {
-			t.Errorf("%s: %s, %s", origin, question.Status, answer.Status)
+		reply := send("POST", url, "{}", "Origin", origin, "Content-Type", "application/json", "Sec-Fetch-Site", "same-site")
+		if question.status != 204 || reply.status != want.status {
+			t.Errorf("%s: %d, %d", origin, question.status, reply.status)
 		}
-		for _, res := range []*http.Response{question, answer} {
-			if got := res.Header.Get("Access-Control-Allow-Origin"); got != want.allowed {
+		for _, res := range []answer{question, reply} {
+			if got := res.header.Get("Access-Control-Allow-Origin"); got != want.allowed {
 				t.Errorf("%s may read: %q", origin, got)
 			}
 		}
@@ -121,24 +129,23 @@ func TestSessionOnTheInternet(t *testing.T) {
 	send := publicHub(t)
 	const users = apiURL + "/tutti.v1.UserService/"
 	res := send("POST", users+"SetUp", `{"name":"Tom","password":"`+password+`"}`, "Content-Type", "application/json")
-	cookies := res.Cookies()
-	if len(cookies) != 1 {
-		t.Fatalf("cookies = %v, %s", cookies, res.Status)
+	if len(res.cookies) != 1 {
+		t.Fatalf("cookies = %v, %d", res.cookies, res.status)
 	}
-	c := cookies[0]
+	c := res.cookies[0]
 	if c.Name != "__Host-tutti" || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Domain != "" || c.Path != "/" {
 		t.Errorf("cookie = %s", c)
 	}
 	res = send("POST", users+"GetSession", "{}", "Content-Type", "application/json", "Cookie", c.Name+"="+c.Value)
-	if body := string(Must(io.ReadAll(res.Body))(t)); !strings.Contains(body, "Tom") {
-		t.Errorf("session = %s", body)
+	if !strings.Contains(res.body, "Tom") {
+		t.Errorf("session = %s", res.body)
 	}
 
 	// All connections come from the proxy. A device that tries passwords must not
 	// lock the others, and it cannot choose its own address.
 	logIn := func(password, forwarded string) int {
 		return send("POST", users+"LogIn", `{"name":"Tom","password":"`+password+`"}`,
-			"Content-Type", "application/json", "X-Forwarded-For", forwarded).StatusCode
+			"Content-Type", "application/json", "X-Forwarded-For", forwarded).status
 	}
 	for range 5 {
 		logIn("a wrong password", "203.0.113.1")

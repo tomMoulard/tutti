@@ -227,7 +227,7 @@ func setCookie(ctx context.Context, token string) {
 		return
 	}
 	v := visitorOf(ctx)
-	c := http.Cookie{ // A hub at home has no HTTPS, so a "Secure" cookie does not work on the Wi-Fi.
+	c := http.Cookie{ //nolint:gosec // A hub at home has no HTTPS, so a "Secure" cookie does not work on the Wi-Fi.
 		Name: v.cookie, Value: token, Path: "/", MaxAge: int(sessionTime.Seconds()),
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: v.public,
 	}
