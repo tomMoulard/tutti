@@ -1,60 +1,104 @@
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { hasUnkept } from "./drafts";
-import { Button, Card, ErrorText, ListRow, Section, T } from "./ui";
-import { look, thisVersion, type Version } from "./update";
+import { day, onDay, time } from "./time";
+import { Button, Card, ErrorText, OptionRow, Section, T } from "./ui";
+import { loadedAt, look, thisVersion, useLastLook } from "./update";
 
-const date = (v: Version) =>
-  v.date
-    ? new Date(v.date).toLocaleString([], { dateStyle: "long", timeStyle: "short" })
-    : "No date in this build";
+const titleOf = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The version of the app on this device, and the way to the newest one. */
 export function VersionPage() {
-  const [found, setFound] = useState<Awaited<ReturnType<typeof look>>>();
-  const [state, setState] = useState<"looks" | "done" | "failed">("looks");
+  const { found, at } = useLastLook();
+  const [state, setState] = useState<"looks" | "done" | "failed" | "loads">("looks");
   const check = useCallback(async () => {
     setState("looks");
-    const next = await look();
-    setFound(next);
-    setState(next ? "done" : "failed");
+    setState((await look()) ? "done" : "failed");
   }, []);
   useEffect(() => void check(), [check]);
+  const mine = thisVersion();
   const next = found?.isNew ? found.version : undefined;
   // A new version of the hub can have the same app.
-  const now = found && !next ? found.version : thisVersion();
+  const now = found && !next ? found.version : mine;
+  const known = new Set(mine.changes.map((c) => c.code));
+  const news = next?.changes.filter((c) => !known.has(c.code)) ?? [];
+  const checked = at === undefined ? undefined : timestampFromMs(at);
+  const load = () => {
+    setState("loads");
+    location.reload();
+  };
   return (
-    <Section
-      title="Version"
-      note="Tutti loads a new version when you come back to the app and do not write. The phone app shows the same version."
-    >
-      <Card>
-        <ListRow title={`Tutti ${now.name}`} subtitle={`${date(now)}, code ${now.code}`} />
-      </Card>
-      <Card padded>
-        <View role="status">
-          <T size={14} muted>
-            {state === "looks"
-              ? "Looks for a new version…"
-              : next
-                ? `Tutti ${next.name} is ready. ${date(next)}, code ${next.code}.`
-                : state === "done"
-                  ? "You have the latest version."
-                  : ""}
-          </T>
-        </View>
+    <>
+      <Section
+        title="This server"
+        note="Tutti loads a new version when you come back to the app and do not write. The phone app shows the same version."
+      >
+        <Card>
+          <OptionRow
+            title={`Tutti ${now.name}`}
+            name="Version of this device"
+            subtitle={`Loaded ${onDay(timestampFromMs(loadedAt()))}. Code ${now.code}`}
+          >
+            {null}
+          </OptionRow>
+          <OptionRow
+            title="Checked for a new version"
+            subtitle={
+              state === "looks"
+                ? "Looks for a new version…"
+                : checked
+                  ? `${day(checked)} at ${time(checked)}`
+                  : "Not yet"
+            }
+          >
+            <Button label="Check now" disabled={state === "looks"} onPress={() => void check()} />
+          </OptionRow>
+        </Card>
         {state === "failed" && <ErrorText text="Tutti does not answer. Try again later." />}
-        {next && hasUnkept() && (
-          <T size={14}>
-            You have a message in a hidden chat, or a file that is not ready. The new version removes it.
-          </T>
-        )}
-        {next ? (
-          <Button kind="solid" label="Load the latest version" onPress={() => location.reload()} />
-        ) : (
-          <Button label="Look for a new version" disabled={state === "looks"} onPress={() => void check()} />
-        )}
-      </Card>
-    </Section>
+      </Section>
+      {next ? (
+        <Section title={`Tutti ${next.name}`} note="Ready to load">
+          <Card padded>
+            {news.length > 0 && (
+              <View role="list" aria-label={`New in ${next.name}`} style={{ gap: 8 }}>
+                {news.map((c) => (
+                  <View key={c.code} role="listitem" style={{ flexDirection: "row", gap: 8 }}>
+                    <T size={14} muted>
+                      •
+                    </T>
+                    <T size={14} style={{ flex: 1 }}>
+                      {titleOf(c.text)}
+                    </T>
+                  </View>
+                ))}
+              </View>
+            )}
+            {hasUnkept() && (
+              <T size={14}>
+                You have a message in a hidden chat, or a file that is not ready. The new version removes it.
+              </T>
+            )}
+            <Button
+              kind="solid"
+              label={state === "loads" ? `Loading version ${next.name}` : `Load version ${next.name}`}
+              disabled={state === "loads"}
+              onPress={load}
+            />
+          </Card>
+        </Section>
+      ) : (
+        state === "done" && (
+          <Card padded>
+            <View role="status" style={{ gap: 2 }}>
+              <T weight="medium">This is the newest version</T>
+              <T size={14} muted>
+                All your devices use it from now on
+              </T>
+            </View>
+          </Card>
+        )
+      )}
+    </>
   );
 }

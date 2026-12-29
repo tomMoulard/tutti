@@ -330,11 +330,14 @@ test("a new version of the web app opens without a click, but not while the user
 test("the settings show the version, and load the latest one", async ({ page, hub }, info) => {
   await openSettings(page, "Version");
   await expect(page.getByText(/^Tutti 0\.1\.\d+$/)).toBeVisible();
+  await expect(page.getByText(/^Loaded today\. Code [0-9a-f]+/)).toBeVisible();
   const status = page.getByRole("status").filter({ hasText: "version" });
-  await expect(status).toHaveText("You have the latest version.");
+  await expect(status).toContainText("This is the newest version");
+  await expect(page.getByText(/^Today at \d\d:\d\d/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Version" })).toHaveText(/^Version0\.1\.\d+$/);
 
   await page.route("**/", (r) => r.abort());
-  await button(page, "Look for a new version").click();
+  await button(page, "Check now").click();
   await expect(page.getByText("Tutti does not answer.")).toBeVisible();
   await page.unroute("**/");
 
@@ -344,13 +347,21 @@ test("the settings show the version, and load the latest one", async ({ page, hu
     const answer = await r.fetch();
     const body = (await answer.text())
       .replace("</body>", '<script src="/new.js"></script></body>')
-      .replace(/content="0\.1\.\d+"/, 'content="0.1.9999"');
+      .replace(/content="0\.1\.\d+"/, 'content="0.1.9999"')
+      .replace('name="tutti-changes" content="', "$&fff1234567 a chat can sing &amp; dance\n");
     await r.fulfill({ response: answer, body });
   });
-  await button(page, "Look for a new version").click();
-  await expect(page.getByText(/^Tutti 0\.1\.9999 is ready/)).toBeVisible();
+  await button(page, "Check now").click();
+  await expect(page.getByRole("heading", { name: "Tutti 0.1.9999" })).toBeVisible();
+  // Only the change that this device does not have.
+  await expect(page.getByRole("list", { name: "New in 0.1.9999" }).getByRole("listitem")).toHaveText([
+    /A chat can sing & dance$/,
+  ]);
+  await expect(page.getByRole("button", { name: "Version", exact: true })).toContainText(
+    ", a newer one is ready",
+  );
   await page.screenshot({ path: info.outputPath("version.png") });
-  await button(page, "Load the latest version").click();
+  await button(page, "Load version 0.1.9999").click();
   await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
   await openSettings(page, "Version");
   await expect(page.getByText("Tutti 0.1.9999", { exact: true })).toBeVisible();
@@ -423,7 +434,7 @@ test("a finger on the phone opens the hidden chats", async ({ page, hub }) => {
   await button(page, "Chats").click();
   await button(page, "Lock now").click();
   await button(page, "Show hidden chats").click();
-  await button(page, "Use your face, finger, or PIN").click();
+  await button(page, "Use your fingerprint").click();
   await expect(button(page, "Lock now")).toBeVisible();
 });
 
