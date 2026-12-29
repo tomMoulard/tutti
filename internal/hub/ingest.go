@@ -492,6 +492,9 @@ func orNow(t time.Time) time.Time {
 // character zero, and bytes that are not UTF-8. A connector repeats an event
 // until the hub accepts it, so one such text would stop its account for all time.
 func cleanEvent(e connector.Event) connector.Event {
+	if e == nil {
+		return nil
+	}
 	v := reflect.New(reflect.TypeOf(e)).Elem()
 	v.Set(reflect.ValueOf(e))
 	cleanText(v)
