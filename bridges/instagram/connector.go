@@ -27,8 +27,9 @@ import (
 )
 
 const (
-	oldest    = 30 * 24 * time.Hour
-	maxChats  = 50 // Chats that Tutti reads at the start.
+	maxChats  = 50  // Chats that Tutti reads at the start.
+	longChats = 200 // The same, when the user wants older messages.
+	pageSize  = 20
 	maxText   = 1000
 	maxFile   = 100 << 20
 	maxUpload = 25_000_000
@@ -71,6 +72,8 @@ type reaction struct {
 }
 
 type instagram struct {
+	connector.Period
+
 	me    int64
 	site  site
 	save  func() error
@@ -88,7 +91,10 @@ type instagram struct {
 	once      sync.Once
 }
 
-var _ connector.Connector = (*instagram)(nil)
+var (
+	_ connector.Connector = (*instagram)(nil)
+	_ connector.Historian = (*instagram)(nil)
+)
 
 func newConnector(me int64, open func(handler) site) *instagram {
 	g := &instagram{
@@ -528,11 +534,12 @@ func (g *instagram) history(ctx context.Context, page threadPage, out chan<- []c
 			return false
 		}
 	}
+	limit := g.Limit(maxChats, longChats)
 	for read := 0; ; {
 		recent := false
 		for _, n := range page.Edges {
 			t := n.Node.AsIGDirectThread
-			if t == nil || time.Since(t.LastActivityTimestampMS.Time) > oldest || read == maxChats {
+			if t == nil || g.Before(t.LastActivityTimestampMS.Time) || read == limit {
 				continue
 			}
 			recent = true
@@ -551,7 +558,7 @@ func (g *instagram) history(ctx context.Context, page threadPage, out chan<- []c
 				return
 			}
 		}
-		if !recent || read == maxChats || !page.PageInfo.HasNextPage {
+		if !recent || read == limit || !page.PageInfo.HasNextPage {
 			return
 		}
 		res, err := g.site.PaginateMailbox(ctx, slidetypes.MakePaginateMailboxRequest(g.me, page.PageInfo.EndCursor, "INBOX", nil))
@@ -565,6 +572,56 @@ func (g *instagram) history(ctx context.Context, page threadPage, out chan<- []c
 		page = res.Mailbox.ThreadsByFolder
 		g.keepAll(page)
 	}
+}
+
+func oldestFirst(page *slidetypes.SlideMessages) []slidetypes.Node[*slidetypes.Message] {
+	slices.SortStableFunc(page.Edges, func(a, b slidetypes.Node[*slidetypes.Message]) int {
+		return a.Node.TimestampMS.Compare(b.Node.TimestampMS.Time)
+	})
+	return page.Edges
+}
+
+// cursorMark starts the ID of a place that Instagram gave.
+const cursorMark = "cursor:"
+
+// Older implements connector.Historian.
+func (g *instagram) Older(ctx context.Context, conversationID string, before connector.Place) (connector.Page, error) {
+	var out connector.Page
+	key, _ := strconv.ParseInt(conversationID, 10, 64)
+	g.mu.Lock()
+	c := g.chats[key]
+	thread := ""
+	if c != nil {
+		thread = c.short
+	}
+	g.mu.Unlock()
+	if thread == "" {
+		return out, errors.New("this chat is not in the last chats of Instagram")
+	}
+	r := &slidetypes.PaginateMessagesRequest{ThreadID: thread, FirstN: pageSize, InitialMessagePageCount: pageSize}
+	if cursor, ok := strings.CutPrefix(before.ID, cursorMark); ok {
+		r.AfterCursor = &cursor
+	} else if before.ID != "" {
+		r.OlderThanMessageID = &before.ID
+	}
+	res, err := g.site.PaginateMessages(ctx, r)
+	if err != nil {
+		return out, explain(err)
+	}
+	t := res.ThreadInfo.AsIGDirectThread
+	if t == nil || t.Messages == nil || len(t.Messages.Edges) == 0 {
+		return out, nil
+	}
+	all := oldestFirst(t.Messages)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, n := range all {
+		out.Events = append(out.Events, g.message(c, n.Node, true)...)
+	}
+	if t.Messages.PageInfo.HasNextPage {
+		out.Next = &connector.Place{ID: cursorMark + t.Messages.PageInfo.EndCursor, At: all[0].Node.TimestampMS.Time}
+	}
+	return out, nil
 }
 
 // open reads a thread with its last messages.
@@ -589,13 +646,10 @@ func (g *instagram) open(ctx context.Context, thread string) ([]connector.Event,
 			seen = r.WatermarkTimestampMS.Time
 		}
 	}
-	all := t.SlideMessages.Edges
-	slices.SortStableFunc(all, func(a, b slidetypes.Node[*slidetypes.Message]) int {
-		return a.Node.TimestampMS.Compare(b.Node.TimestampMS.Time)
-	})
+	all := oldestFirst(t.SlideMessages)
 	var out []connector.Event
 	for _, n := range all {
-		if time.Since(n.Node.TimestampMS.Time) < oldest {
+		if !g.Before(n.Node.TimestampMS.Time) {
 			out = append(out, g.message(c, n.Node, !n.Node.TimestampMS.After(seen))...)
 		}
 	}

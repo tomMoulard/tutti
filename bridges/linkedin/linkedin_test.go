@@ -38,6 +38,7 @@ type fakeSite struct {
 	n        int
 	list     []linkedingo.Conversation
 	messages []linkedingo.Message
+	older    bool // LinkedIn gives only the messages before the time.
 	lost     bool // LinkedIn accepts a message, but gives no ID.
 	state    linkedingo.ConversationState
 	files    map[string][]byte
@@ -111,7 +112,16 @@ func (s *fakeSite) GetConversationsBySyncToken(context.Context) (*chats, error) 
 	return &chats{Elements: s.list}, s.err
 }
 
-func (s *fakeSite) GetMessagesBefore(context.Context, linkedingo.URN, time.Time, int) (*page, error) {
+func (s *fakeSite) GetMessagesBefore(_ context.Context, _ linkedingo.URN, before time.Time, _ int) (*page, error) {
+	if s.older {
+		out := &page{}
+		for _, m := range s.messages {
+			if m.DeliveredAt.Before(before) {
+				out.Elements = append(out.Elements, m)
+			}
+		}
+		return out, s.err
+	}
 	if s.messages == nil {
 		return nil, s.link
 	}
@@ -345,9 +355,9 @@ func TestHistory(t *testing.T) {
 		c := direct()
 		c.LastReadAt.Time = time.Now().Add(-time.Hour)
 		old := direct()
-		old.LastActivityAt.Time = time.Now().Add(-2 * oldest)
+		old.LastActivityAt.Time = time.Now().Add(-60 * 24 * time.Hour)
 		s.list = []linkedingo.Conversation{c, old}
-		for i, age := range []time.Duration{time.Minute, 2 * time.Hour, 2 * oldest} {
+		for i, age := range []time.Duration{time.Minute, 2 * time.Hour, 60 * 24 * time.Hour} {
 			m := message(fmt.Sprint(i), "ALICE", fmt.Sprint(i))
 			m.DeliveredAt.Time = time.Now().Add(-age)
 			s.messages = append(s.messages, m)
@@ -540,6 +550,36 @@ func TestFromCurl(t *testing.T) {
 		if s, err := fromCurl(command); err == nil {
 			t.Errorf("%s = %+v", name, s)
 		}
+	}
+}
+
+func TestOlder(t *testing.T) {
+	t.Parallel()
+	l, s := start(func(s *fakeSite) {
+		s.older = true
+		for i, age := range []time.Duration{40, 50, 1} {
+			m := message(fmt.Sprint(i), "ALICE", fmt.Sprint(i))
+			m.DeliveredAt.Time = time.Now().Add(-age * 24 * time.Hour)
+			s.messages = append(s.messages, m)
+		}
+	})
+	c := direct()
+	id := c.EntityURN.String()
+	l.keep(c)
+	l.remember(id, "the last one")
+	page, err := l.Older(t.Context(), id, connector.Place{At: time.Now().Add(-30 * 24 * time.Hour)})
+	if err != nil || text(page.Events) != "alice to Alice: 1 true | alice to Alice: 0 true" || page.Next == nil || l.last[id] != "the last one" {
+		t.Fatalf("page = %q, %v, %v", text(page.Events), page.Next, err)
+	}
+	if page, err := l.Older(t.Context(), id, *page.Next); err != nil || page.Next != nil {
+		t.Errorf("the last page = %+v, %v", page, err)
+	}
+	if _, err := l.Older(t.Context(), "unknown", connector.Place{}); err == nil {
+		t.Error("an unknown chat is not an error")
+	}
+	s.err = errors.New("no network")
+	if _, err := l.Older(t.Context(), id, connector.Place{At: time.Now()}); err == nil {
+		t.Error("a problem of LinkedIn is not an error")
 	}
 }
 

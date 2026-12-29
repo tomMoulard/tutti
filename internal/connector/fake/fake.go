@@ -78,6 +78,8 @@ type group struct {
 
 // Network is one simulated network.
 type Network struct {
+	connector.Period
+
 	id   string
 	name string // The name in the log.
 	caps connector.Capabilities
@@ -93,6 +95,9 @@ type Network struct {
 	contacts map[string]connector.Contact
 	calls    map[string]context.CancelFunc
 	files    map[string][]byte
+	old      []connector.MessageReceived // The history, the oldest first.
+	broken   error                       // Not nil when there is no connection.
+	changed  chan struct{}               // Closed when broken changes.
 	photos   map[string]connector.Photo
 	hold     chan struct{} // Not nil while the downloads wait.
 	waiting  int           // The downloads that started.
@@ -101,6 +106,7 @@ type Network struct {
 var (
 	_ connector.Connector = (*Network)(nil)
 	_ connector.Editor    = (*Network)(nil)
+	_ connector.Historian = (*Network)(nil)
 )
 
 // New creates a network. All networks that share a log appear in one order.
@@ -112,6 +118,7 @@ func New(id string, caps connector.Capabilities, log *Log, answerAfter time.Dura
 		contacts: map[string]connector.Contact{},
 		calls:    map[string]context.CancelFunc{},
 		files:    map[string][]byte{},
+		changed:  make(chan struct{}),
 		photos:   map[string]connector.Photo{},
 	}
 }
@@ -128,17 +135,17 @@ func (n *Network) Second(address string) *Network {
 func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Photos: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
+		"whatsapp": {Photos: true, History: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour},
 		"signal":   {Photos: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour},
-		"sms":      {Photos: true, Calls: true, Numbers: true},
-		"telegram": {Photos: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always},
-		"email":    {Files: true, Replies: true, Threads: true},
-		"slack":    {Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
-		"teams":    {Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
-		"imessage": {Files: true, OneFile: true, NoCaption: true, Numbers: true},
-		"linkedin": {Photos: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
+		"sms":      {Photos: true, History: true, Calls: true, Numbers: true},
+		"telegram": {Photos: true, History: true, Groups: true, Calls: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always},
+		"email":    {History: true, Files: true, Replies: true, Threads: true},
+		"slack":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
+		"teams":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
+		"imessage": {History: true, Files: true, OneFile: true, NoCaption: true, Numbers: true},
+		"linkedin": {Photos: true, History: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
 		"instagram": {
-			Photos: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
+			Photos: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
 		},
 	}
 	var out []*Network
@@ -156,20 +163,29 @@ func (n *Network) Capabilities() connector.Capabilities { return n.caps }
 
 // Run implements connector.Connector.
 func (n *Network) Run(ctx context.Context, sink connector.Sink) error {
+	if _, problem := n.health(); problem != nil {
+		return problem
+	}
 	if err := sink(ctx, connector.Connected{}); err != nil {
 		return err
 	}
+	for _, e := range n.recent() {
+		if err := deliver(ctx, sink, e); err != nil {
+			return err
+		}
+	}
 	for {
+		changed, problem := n.health()
+		if problem != nil {
+			return problem
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-changed:
 		case e := <-n.events:
-			for sink(ctx, e) != nil {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-time.After(50 * time.Millisecond):
-				}
+			if err := deliver(ctx, sink, e); err != nil {
+				return err
 			}
 		}
 	}
@@ -467,23 +483,24 @@ func (n *Network) Receive(from connector.Contact, groupID, body string) (connect
 
 // ReceiveMessage is Receive with files, a question, or a time.
 func (n *Network) ReceiveMessage(from connector.Contact, groupID string, e connector.MessageReceived) (connector.MessageReceived, error) {
-	from = n.remember(from)
-	conv := connector.Conversation{ID: directID(from.Address), Peer: &from}
-	if groupID != "" {
-		n.mu.Lock()
-		g, ok := n.groups[groupID]
-		n.mu.Unlock()
-		if !ok {
-			return connector.MessageReceived{}, fmt.Errorf("unknown group %q", groupID)
-		}
-		conv = connector.Conversation{ID: groupID, Title: g.title, Members: g.members}
+	e, err := n.complete(from, groupID, e)
+	if err == nil {
+		n.events <- e
 	}
-	e.Conversation, e.Sender, e.ExternalID = conv, &from, uuid.NewString()
-	for i := range e.Files {
-		e.Files[i] = n.store(e.Files[i])
+	return e, err
+}
+
+func (n *Network) conversation(peer connector.Contact, groupID string) (connector.Conversation, error) {
+	if groupID == "" {
+		return connector.Conversation{ID: directID(peer.Address), Peer: &peer}, nil
 	}
-	n.events <- e
-	return e, nil
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	g, ok := n.groups[groupID]
+	if !ok {
+		return connector.Conversation{}, fmt.Errorf("unknown group %q", groupID)
+	}
+	return connector.Conversation{ID: groupID, Title: g.title, Members: g.members}, nil
 }
 
 // ReceiveMail simulates an email to the owner and to other people. The same

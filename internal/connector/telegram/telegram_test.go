@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -402,5 +403,64 @@ func TestExplain(t *testing.T) {
 		if _, err := Start(t.Context(), l); !errors.Is(err, connector.ErrLogin) {
 			t.Errorf("%+v: %v", l, err)
 		}
+	}
+}
+
+func TestOlder(t *testing.T) {
+	s := newServer()
+	c := newConnector(s.dial)
+	loved := from(alice, "old")
+	reactions := tg.MessageReactions{}
+	reactions.SetRecentReactions([]tg.MessagePeerReaction{{PeerID: &tg.PeerUser{UserID: alice}, Reaction: &tg.ReactionEmoji{Emoticon: "👍"}}})
+	loved.SetReactions(reactions)
+	loved.ID, loved.Date = 7, 1000
+	var asked *tg.MessagesGetHistoryRequest
+	var once sync.Once
+	var started atomic.Bool
+	ready := make(chan struct{})
+	s.before = func(in bin.Encoder) (bin.Encoder, error) {
+		if _, ok := in.(*tg.UpdatesGetStateRequest); ok { // Run comes here after its own read of the history.
+			once.Do(func() { started.Store(true); close(ready) })
+		}
+		r, ok := in.(*tg.MessagesGetHistoryRequest)
+		if !ok || !started.Load() {
+			return nil, nil
+		}
+		if asked = r; r.OffsetID == 5 {
+			return &tg.MessagesMessages{}, nil
+		}
+		if r.OffsetID == 4 {
+			return nil, errors.New("no network")
+		}
+		joined := &tg.MessageService{ID: 5, Date: 900, PeerID: &tg.PeerUser{UserID: alice}, Action: &tg.MessageActionPinMessage{}}
+		return &tg.MessagesMessages{Messages: []tg.MessageClass{loved, joined}, Users: users()}, nil
+	}
+	listen(t, c)
+	<-ready
+	page, err := c.Older(t.Context(), "user:2", connector.Place{ID: "9", At: time.Now()})
+	if err != nil || len(page.Events) != 2 || asked.OffsetID != 9 || page.Next == nil || page.Next.ID != "5" || page.Next.At.Unix() != 900 {
+		t.Fatalf("page = %+v, %v, %+v", page, err, asked)
+	}
+	if again, err := c.Older(t.Context(), "user:2", connector.Place{ID: "9", At: time.Now()}); err != nil || len(again.Events) != 2 {
+		t.Errorf("the same page again = %+v, %v", again, err)
+	}
+	if m := page.Events[0].(connector.MessageReceived); m.Body != "old" || !m.Seen {
+		t.Errorf("message = %+v", m)
+	}
+	if page, err := c.Older(t.Context(), "user:2", *page.Next); err != nil || page.Next != nil || len(page.Events) != 0 {
+		t.Errorf("the last page = %+v, %v", page, err)
+	}
+	if _, err := c.Older(t.Context(), "user:2", connector.Place{At: time.Unix(5000, 0)}); err != nil || asked.OffsetID != 0 || asked.OffsetDate != 5000 {
+		t.Errorf("a place without an ID = %+v, %v", asked, err)
+	}
+	for conv, id := range map[string]string{"user:2": "4", "user:99": "9"} {
+		if _, err := c.Older(t.Context(), conv, connector.Place{ID: id, At: time.Now()}); err == nil {
+			t.Errorf("%s before %s is not an error", conv, id)
+		}
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	if _, err := newConnector(s.dial).Older(ctx, "user:2", connector.Place{}); err == nil {
+		t.Error("without a connection, there is no error")
 	}
 }

@@ -71,6 +71,10 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		}
 	}
 
+	if _, ok := c.(connector.Historian); c.Capabilities().History && !ok {
+		t.Error("the connector has no Older")
+	}
+
 	if c.Capabilities().Photos {
 		source, ok := c.(connector.Photographer)
 		if !ok {

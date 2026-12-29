@@ -51,6 +51,8 @@ type Capabilities struct {
 	Typing bool
 	// Numbers tells that the connector is a Finder.
 	Numbers bool
+	// History tells that the connector is a Historian.
+	History bool
 	// Mentions tells that Send carries the mentions of persons in a group.
 	Mentions bool
 	// Everyone tells that a mention can be for all the members of a group.

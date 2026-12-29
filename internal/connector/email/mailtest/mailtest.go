@@ -98,9 +98,12 @@ func (s *Server) Sent() []Sent {
 }
 
 // Deliver puts a mail in a folder. Lines can end with "\n".
-func (s *Server) Deliver(folder, raw string) error {
+func (s *Server) Deliver(folder, raw string) error { return s.DeliverAt(folder, raw, time.Now()) }
+
+// DeliverAt is Deliver with the time of the mail.
+func (s *Server) DeliverAt(folder, raw string, at time.Time) error {
 	raw = strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\n", "\r\n")
-	_, err := s.user.Append(folder, strings.NewReader(raw), &imap.AppendOptions{Time: time.Now()})
+	_, err := s.user.Append(folder, strings.NewReader(raw), &imap.AppendOptions{Time: at})
 	return err
 }
 

@@ -24,9 +24,9 @@ import (
 )
 
 const (
-	oldest      = 30 * 24 * time.Hour
-	maxChats    = 25 // Chats that Tutti reads at the start.
-	maxMessages = 50 // Messages of each one.
+	maxChats    = 25  // Chats that Tutti reads at the start.
+	longChats   = 200 // The same, when the user wants older messages.
+	maxMessages = 50  // Messages of each one.
 )
 
 // sendWait is how long the phone has to send a message.
@@ -63,10 +63,14 @@ type known struct {
 }
 
 type sms struct {
+	connector.Period
+
 	phone phone
 	save  func() error
 	// saveEvery is the time between two copies of the login.
 	saveEvery time.Duration
+
+	reading sync.Mutex // Held while one message changes its known state.
 
 	mu       sync.Mutex
 	chats    map[string]*gmproto.Conversation
@@ -80,7 +84,10 @@ type sms struct {
 	connectWait time.Duration
 }
 
-var _ connector.Connector = (*sms)(nil)
+var (
+	_ connector.Connector = (*sms)(nil)
+	_ connector.Historian = (*sms)(nil)
+)
 
 func newConnector(p phone) *sms {
 	return &sms{
@@ -383,7 +390,7 @@ func (s *sms) Run(ctx context.Context, sink connector.Sink) error {
 		case p := <-history:
 			for i, m := range p.messages {
 				// The phone tells only that the chat has new messages, not how many.
-				give(s.message(ctx, m, !p.unread || i < len(p.messages)-1))
+				give(s.message(ctx, m, from{history: true, seen: !p.unread || i < len(p.messages)-1}))
 			}
 		case raw := <-queue:
 			if _, ok := raw.(*events.AuthTokenRefreshed); ok {
@@ -423,7 +430,7 @@ type page struct {
 // old reads the last messages of the last chats. The hub ignores a message that
 // it has.
 func (s *sms) old(ctx context.Context, out chan<- page, stop context.CancelCauseFunc) {
-	list, err := s.phone.ListConversations(ctx, &gmproto.ListConversationsRequest{Count: maxChats, Folder: gmproto.ListConversationsRequest_INBOX})
+	list, err := s.phone.ListConversations(ctx, &gmproto.ListConversationsRequest{Count: int64(s.Limit(maxChats, longChats)), Folder: gmproto.ListConversationsRequest_INBOX})
 	if err != nil {
 		stop(err)
 		return
@@ -431,7 +438,7 @@ func (s *sms) old(ctx context.Context, out chan<- page, stop context.CancelCause
 	for _, c := range list.GetConversations() {
 		s.keep(c)
 		s.readState(c)
-		if time.Since(time.UnixMicro(c.GetLastMessageTimestamp())) > oldest {
+		if s.Before(time.UnixMicro(c.GetLastMessageTimestamp())) {
 			continue
 		}
 		res, err := s.phone.FetchMessages(ctx, c.GetConversationID(), maxMessages, nil)
@@ -439,14 +446,44 @@ func (s *sms) old(ctx context.Context, out chan<- page, stop context.CancelCause
 			stop(err)
 			return
 		}
-		all := slices.DeleteFunc(res.GetMessages(), func(m *gmproto.Message) bool { return time.Since(time.UnixMicro(m.GetTimestamp())) > oldest })
-		slices.SortFunc(all, func(a, b *gmproto.Message) int { return cmp.Compare(a.GetTimestamp(), b.GetTimestamp()) })
+		all := slices.DeleteFunc(res.GetMessages(), func(m *gmproto.Message) bool { return s.Before(time.UnixMicro(m.GetTimestamp())) })
+		oldestFirst(all)
 		select {
 		case out <- page{all, c.GetUnread()}:
 		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+func oldestFirst(all []*gmproto.Message) {
+	slices.SortFunc(all, func(a, b *gmproto.Message) int { return cmp.Compare(a.GetTimestamp(), b.GetTimestamp()) })
+}
+
+// Older implements connector.Historian.
+func (s *sms) Older(ctx context.Context, conversationID string, before connector.Place) (connector.Page, error) {
+	var out connector.Page
+	var cursor *gmproto.Cursor
+	if before.ID != "" {
+		cursor = &gmproto.Cursor{LastItemID: before.ID, LastItemTimestamp: before.At.UnixMilli()}
+	}
+	res, err := s.phone.FetchMessages(ctx, conversationID, maxMessages, cursor)
+	if err != nil {
+		return out, err
+	}
+	// The phone can give the message of the cursor again.
+	all := slices.DeleteFunc(res.GetMessages(), func(m *gmproto.Message) bool {
+		return m.GetMessageID() == before.ID || time.UnixMicro(m.GetTimestamp()).After(before.At)
+	})
+	if len(all) == 0 {
+		return out, nil
+	}
+	oldestFirst(all)
+	for _, m := range all {
+		out.Events = append(out.Events, s.message(ctx, m, from{history: true, seen: true, again: true})...)
+	}
+	out.Next = &connector.Place{ID: all[0].GetMessageID(), At: time.UnixMicro(all[0].GetTimestamp())}
+	return out, nil
 }
 
 // readState stores if a chat has new messages, and tells if the owner read them now.
@@ -461,7 +498,7 @@ func (s *sms) readState(c *gmproto.Conversation) bool {
 func (s *sms) translate(ctx context.Context, raw any) []connector.Event {
 	switch e := raw.(type) {
 	case *libgm.WrappedMessage:
-		return s.message(ctx, e.Message, false)
+		return s.message(ctx, e.Message, from{})
 	case *gmproto.Conversation:
 		s.keep(e)
 		if s.readState(e) {
@@ -514,7 +551,18 @@ func (s *sms) finish(m *gmproto.Message) (ended bool, err error) {
 	return ended, err
 }
 
-func (s *sms) message(ctx context.Context, m *gmproto.Message, seen bool) []connector.Event {
+// from tells where a message comes from.
+type from struct {
+	history, seen bool
+	// again gives also what the hub has. The hub can lose a page of old
+	// messages, and then it asks for the same page again.
+	again bool
+}
+
+func (s *sms) message(ctx context.Context, m *gmproto.Message, f from) []connector.Event {
+	// Older and Run can read the same message at the same time.
+	s.reading.Lock()
+	defer s.reading.Unlock()
 	status := m.GetMessageStatus().GetStatus()
 	mine := status > 0 && status < 100
 	s.mu.Lock()
@@ -546,8 +594,8 @@ func (s *sms) message(ctx context.Context, m *gmproto.Message, seen bool) []conn
 	for _, p := range c.GetParticipants() {
 		people[p.GetID().GetParticipantID()] = p
 	}
-	if k == nil {
-		e := connector.MessageReceived{Conversation: conversation(c), ExternalID: id, At: time.UnixMicro(m.GetTimestamp()), Seen: seen, ReplyTo: m.GetReplyMessage().GetMessageID()}
+	if k == nil || f.again {
+		e := connector.MessageReceived{Conversation: conversation(c), ExternalID: id, At: time.UnixMicro(m.GetTimestamp()), Seen: f.seen, ReplyTo: m.GetReplyMessage().GetMessageID()}
 		var complete bool
 		e.Body, e.Files, complete = content(m)
 		if !complete {
@@ -565,26 +613,32 @@ func (s *sms) message(ctx context.Context, m *gmproto.Message, seen bool) []conn
 			}
 			e.Sender = from
 		}
-		k = &known{reactions: map[string]bool{}}
-		s.mu.Lock()
-		s.messages[id] = k
-		s.mu.Unlock()
+		if k == nil {
+			k = &known{reactions: map[string]bool{}}
+			s.mu.Lock()
+			s.messages[id] = k
+			s.mu.Unlock()
+		}
 		out = append(out, e)
 	}
 	if mine && status == gmproto.MessageStatusType_OUTGOING_DISPLAYED && !k.read {
 		k.read = true
 		out = append(out, connector.MessagesRead{ConversationID: conv, ExternalID: id, At: time.Now()})
 	}
-	return append(out, k.changes(m, people)...)
+	return append(out, k.changes(m, people, f)...)
 }
 
 // changes compares the reactions of a message with the ones that the hub has.
-func (k *known) changes(m *gmproto.Message, people map[string]*gmproto.Participant) []connector.Event {
+func (k *known) changes(m *gmproto.Message, people map[string]*gmproto.Participant, f from) []connector.Event {
 	var out []connector.Event
+	at := time.Now()
+	if f.history { // The phone does not tell the time of a reaction.
+		at = time.UnixMicro(m.GetTimestamp())
+	}
 	now := map[string]bool{}
 	give := func(key string, removed bool) {
 		who, emoji, _ := strings.Cut(key, " ")
-		e := connector.ReactionChanged{ConversationID: m.GetConversationID(), ExternalID: m.GetMessageID(), Emoji: emoji, Removed: removed, At: time.Now()}
+		e := connector.ReactionChanged{ConversationID: m.GetConversationID(), ExternalID: m.GetMessageID(), Emoji: emoji, Removed: removed, At: at}
 		p := people[who]
 		if p == nil {
 			return
@@ -602,7 +656,7 @@ func (k *known) changes(m *gmproto.Message, people map[string]*gmproto.Participa
 		}
 		for _, who := range r.GetParticipantIDs() {
 			key := who + " " + emoji
-			if now[key] = true; !k.reactions[key] {
+			if now[key] = true; !k.reactions[key] || f.again {
 				give(key, false)
 			}
 		}

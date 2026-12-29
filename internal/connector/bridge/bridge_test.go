@@ -17,10 +17,10 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/fake"
 )
 
-var caps = connector.Capabilities{Photos: true, Groups: true, Calls: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
+var caps = connector.Capabilities{Photos: true, History: true, Groups: true, Calls: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
 
 // example is the network of the test program.
-type example struct{}
+type example struct{ old bool }
 
 func (example) Network() string      { return "whatsapp" }
 func (example) Form() connector.Form { return connector.Form{} }
@@ -47,8 +47,16 @@ func (example) Start(_ context.Context, values map[string]string) (*connector.Pe
 	}), nil
 }
 
-func (example) Open(login json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {
+func (x example) Open(login json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {
 	n := fake.New("whatsapp", caps, &fake.Log{}, time.Millisecond)
+	for i := range 4 {
+		if x.old {
+			at := time.Now().AddDate(0, 0, i-10)
+			if _, err := n.ReceiveOld(connector.Contact{Address: "+33"}, "", connector.MessageReceived{Body: fmt.Sprint(i), At: at}); err != nil {
+				return nil, err
+			}
+		}
+	}
 	switch string(login) {
 	case `"secret"`:
 		return n, nil
@@ -146,6 +154,9 @@ func (p piped) Run(ctx context.Context, sink connector.Sink) error {
 		_ = fromBridge.Close()
 	}()
 	if err := hub.call(ctx, "open", p.login, nil); err != nil {
+		return err
+	}
+	if err := hub.call(ctx, "back", p.age, nil); err != nil {
 		return err
 	}
 	p.set(hub)
@@ -355,5 +366,40 @@ func TestKnown(t *testing.T) {
 	}
 	if !Capabilities("whatsapp").Replies || Capabilities("email").Files {
 		t.Error("wrong capabilities")
+	}
+}
+
+func TestOlder(t *testing.T) {
+	t.Parallel()
+	d := driver(t)
+	c := open(t, d, `"secret"`, nil).(*remote)
+	c.ReadBack(time.Hour)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	connected := make(chan struct{})
+	go func() {
+		_ = piped{c, example{old: true}, t}.Run(ctx, func(_ context.Context, e connector.Event) error {
+			if _, ok := e.(connector.Connected); ok {
+				close(connected)
+			}
+			return nil
+		})
+	}()
+	<-connected
+	page, err := c.Older(ctx, "direct:+33", connector.Place{At: time.Now()})
+	if err != nil || len(page.Events) != 3 || page.Next == nil || page.Events[2].(connector.MessageReceived).Body != "3" {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+	if page, err = c.Older(ctx, "direct:+33", *page.Next); err != nil || len(page.Events) != 1 || page.Next != nil {
+		t.Errorf("the last page = %+v, %v", page, err)
+	}
+	d.Capabilities.History = false
+	none := open(t, d, `"secret"`, nil).(*remote)
+	none.ReadBack(time.Hour)
+	if _, err := none.Older(ctx, "x", connector.Place{}); !errors.Is(err, connector.ErrUnsupported) || none.age != 0 {
+		t.Errorf("error = %v, age %v", err, none.age)
+	}
+	if _, err := older(ctx, saver{}, olderParams{}); !errors.Is(err, connector.ErrUnsupported) {
+		t.Errorf("a network without a history = %v", err)
 	}
 }

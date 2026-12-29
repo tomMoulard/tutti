@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/tomMoulard/tutti/internal/connector"
 )
@@ -18,7 +19,15 @@ type (
 		Title     string
 		Addresses []string
 	}
-	callParams struct{ CallID, Address string }
+	callParams  struct{ CallID, Address string }
+	olderParams struct {
+		ConversationID string
+		Before         connector.Place
+	}
+	olderPage struct {
+		Events []message
+		Next   *connector.Place
+	}
 )
 
 // server is the side of the program that has the network.
@@ -96,6 +105,15 @@ func (s *server) handle(ctx context.Context, method string, data json.RawMessage
 			return nil, connector.ErrUnsupported
 		}
 		return with(data, func(phone string) (connector.Contact, error) { return f.FindNumber(ctx, phone) })
+	case "back":
+		return with(data, only(func(age time.Duration) error {
+			if x, ok := c.(connector.Historian); ok {
+				x.ReadBack(age)
+			}
+			return nil
+		}))
+	case "older":
+		return with(data, func(p olderParams) (olderPage, error) { return older(ctx, c, p) })
 	case "photo":
 		f, ok := c.(connector.Photographer)
 		if !ok {
@@ -131,6 +149,26 @@ func (s *server) handle(ctx context.Context, method string, data json.RawMessage
 		return with(data, only(func(id string) error { return c.EndCall(ctx, id) }))
 	}
 	return nil, fmt.Errorf("unknown method %q", method)
+}
+
+func older(ctx context.Context, c connector.Connector, p olderParams) (out olderPage, err error) {
+	x, ok := c.(connector.Historian)
+	if !ok {
+		return out, connector.ErrUnsupported
+	}
+	page, err := x.Older(ctx, p.ConversationID, p.Before)
+	if err != nil {
+		return out, err
+	}
+	out.Next = page.Next
+	for _, e := range page.Events {
+		m, err := encodeEvent(e)
+		if err != nil {
+			return out, err
+		}
+		out.Events = append(out.Events, m)
+	}
+	return out, nil
 }
 
 func (s *server) login(ctx context.Context, values map[string]string) (connector.Step, error) {

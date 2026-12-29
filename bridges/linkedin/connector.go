@@ -22,7 +22,6 @@ import (
 )
 
 const (
-	oldest      = 30 * 24 * time.Hour
 	maxMessages = 20 // Messages of each chat that Tutti reads at the start.
 	maxFile     = 100 << 20
 )
@@ -50,6 +49,8 @@ type site interface {
 }
 
 type linkedIn struct {
+	connector.Period
+
 	me   string
 	site site
 	save func() error
@@ -66,7 +67,10 @@ type linkedIn struct {
 	once     sync.Once
 }
 
-var _ connector.Connector = (*linkedIn)(nil)
+var (
+	_ connector.Connector = (*linkedIn)(nil)
+	_ connector.Historian = (*linkedIn)(nil)
+)
 
 func newConnector(me string, open func(linkedingo.Handlers) site) *linkedIn {
 	l := &linkedIn{
@@ -336,7 +340,7 @@ func (l *linkedIn) history(ctx context.Context, reload <-chan struct{}, out chan
 		}
 		l.once.Do(func() { close(l.ready) })
 		for _, c := range list.Elements {
-			if time.Since(c.LastActivityAt.Time) > oldest {
+			if l.Before(c.LastActivityAt.Time) {
 				continue
 			}
 			page, err := l.site.GetMessagesBefore(ctx, c.EntityURN, time.Now(), maxMessages)
@@ -349,7 +353,7 @@ func (l *linkedIn) history(ctx context.Context, reload <-chan struct{}, out chan
 				all := page.Elements
 				slices.SortStableFunc(all, func(a, b linkedingo.Message) int { return a.DeliveredAt.Compare(b.DeliveredAt.Time) })
 				for _, m := range all {
-					if m.Conversation = c; time.Since(m.DeliveredAt.Time) < oldest {
+					if m.Conversation = c; !l.Before(m.DeliveredAt.Time) {
 						got = append(got, l.message(m, c.Read || !m.DeliveredAt.After(c.LastReadAt.Time))...)
 					}
 				}
@@ -372,6 +376,33 @@ func (l *linkedIn) remember(chat, message string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.of[message], l.last[chat] = chat, message
+}
+
+// Older implements connector.Historian.
+func (l *linkedIn) Older(ctx context.Context, conversationID string, before connector.Place) (connector.Page, error) {
+	var out connector.Page
+	l.mu.Lock()
+	c, ok := l.chats[conversationID]
+	last := l.last[conversationID]
+	l.mu.Unlock()
+	if !ok {
+		return out, errors.New("this chat is not in the last chats of LinkedIn")
+	}
+	page, err := l.site.GetMessagesBefore(ctx, c.EntityURN, before.At, maxMessages)
+	if err != nil || page == nil || len(page.Elements) == 0 {
+		return out, err
+	}
+	all := page.Elements
+	slices.SortStableFunc(all, func(a, b linkedingo.Message) int { return a.DeliveredAt.Compare(b.DeliveredAt.Time) })
+	for _, m := range all {
+		m.Conversation = c
+		out.Events = append(out.Events, l.message(m, true)...)
+	}
+	if last != "" { // An old message is not the last one of the chat.
+		l.remember(conversationID, last)
+	}
+	out.Next = &connector.Place{ID: all[0].EntityURN.String(), At: all[0].DeliveredAt.Time}
+	return out, nil
 }
 
 // keep stores a chat, and tells if the owner read it now in a different app.

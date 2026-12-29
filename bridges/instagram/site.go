@@ -27,6 +27,7 @@ type site interface {
 	Connect(ctx context.Context)
 	Disconnect()
 	PaginateMailbox(ctx context.Context, r *slidetypes.PaginateMailboxRequest) (*slidetypes.PaginateMailboxResponse, error)
+	PaginateMessages(ctx context.Context, r *slidetypes.PaginateMessagesRequest) (*slidetypes.PaginateMessagesResponse, error)
 	GetThread(ctx context.Context, r *slidetypes.GetThreadInfoRequest) (*slidetypes.ThreadInfoResponse, error)
 	FetchThreadID(ctx context.Context, key int64) (*instameow.ThreadIGIDs, error)
 	GetUserForNewDM(ctx context.Context, id int64) (*slidetypes.UserInfoResponse, error)

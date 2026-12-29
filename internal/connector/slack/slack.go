@@ -24,13 +24,15 @@ const (
 	// At each start, Tutti reads the last messages again. The hub ignores what
 	// it has already. Slack permits about 50 requests in one minute.
 	maxChats   = 40
+	longChats  = 200 // When the user wants older messages.
 	maxHistory = 50
-	history    = 30 * 24 * time.Hour
 	maxPhoto   = 2 << 20
 )
 
 // Connector is one Slack account.
 type Connector struct {
+	connector.Period
+
 	api *slack.Client
 	// host is where the files of Slack are.
 	host string
@@ -44,7 +46,10 @@ type Connector struct {
 	chats map[string]connector.Conversation
 }
 
-var _ connector.Connector = (*Connector)(nil)
+var (
+	_ connector.Connector = (*Connector)(nil)
+	_ connector.Historian = (*Connector)(nil)
+)
 
 func newConnector(api *slack.Client, address string) *Connector {
 	c := &Connector{api: api, host: ".slack.com", photoHost: ".slack-edge.com", photos: webpage.New(address != ""), users: map[string]connector.Contact{}, chats: map[string]connector.Conversation{}}
@@ -60,7 +65,7 @@ func (*Connector) Network() string { return "slack" }
 // Capabilities implements connector.Connector. An app cannot tell Slack that
 // the person types, and Slack does not tell who read a message.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Photos: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
+	return connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
 }
 
 // PlaceCall implements connector.Connector.
@@ -481,8 +486,8 @@ func (c *Connector) readHistory(ctx context.Context, sink connector.Sink) error 
 	if err != nil {
 		return explain(err)
 	}
-	oldest := fmt.Sprintf("%d.000000", time.Now().Add(-history).Unix())
-	for _, ch := range chats[:min(len(chats), maxChats)] {
+	oldest := fmt.Sprintf("%d.000000", time.Now().Add(-c.Age()).Unix())
+	for _, ch := range chats[:min(len(chats), c.Limit(maxChats, longChats))] {
 		page, err := patient(ctx, func() (*slack.GetConversationHistoryResponse, error) {
 			return c.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{ChannelID: ch.ID, Limit: maxHistory, Oldest: oldest})
 		})
@@ -498,25 +503,55 @@ func (c *Connector) readHistory(ctx context.Context, sink connector.Sink) error 
 		if err != nil {
 			return explain(err)
 		}
-		for _, m := range slices.Backward(page.Messages) { // The oldest first.
-			all := []slack.Message{m}
-			if m.ReplyCount > 0 {
-				all, err = patient(ctx, func() ([]slack.Message, error) {
-					list, _, _, err := c.api.GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{
-						ChannelID: ch.ID, Timestamp: m.Timestamp, Limit: maxHistory,
-					})
-					return list, err
+		if err := c.deliverPage(ctx, sink, ch.ID, page.Messages, info.LastRead); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deliverPage gives messages with their threads.
+func (c *Connector) deliverPage(ctx context.Context, sink connector.Sink, channel string, page []slack.Message, lastRead string) error {
+	for _, m := range slices.Backward(page) { // The oldest first.
+		all := []slack.Message{m}
+		if m.ReplyCount > 0 {
+			var err error
+			all, err = patient(ctx, func() ([]slack.Message, error) {
+				list, _, _, err := c.api.GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{
+					ChannelID: channel, Timestamp: m.Timestamp, Limit: maxHistory,
 				})
-				if err != nil {
-					return explain(err)
-				}
+				return list, err
+			})
+			if err != nil {
+				return explain(err)
 			}
-			for _, x := range all {
-				if err := c.deliverMessage(ctx, sink, ch.ID, x.Msg, info.LastRead); err != nil {
-					return err
-				}
+		}
+		for _, x := range all {
+			if err := c.deliverMessage(ctx, sink, channel, x.Msg, lastRead); err != nil {
+				return err
 			}
 		}
 	}
 	return nil
+}
+
+// Older implements connector.Historian.
+func (c *Connector) Older(ctx context.Context, conversationID string, before connector.Place) (connector.Page, error) {
+	page, err := patient(ctx, func() (*slack.GetConversationHistoryResponse, error) {
+		return c.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{
+			ChannelID: conversationID, Limit: maxHistory, Latest: fmt.Sprintf("%d.%06d", before.At.Unix(), before.At.Nanosecond()/1000),
+		})
+	})
+	if err != nil {
+		return connector.Page{}, explain(err)
+	}
+	var out connector.Page
+	out.Events, err = connector.Collect(func(sink connector.Sink) error {
+		return c.deliverPage(ctx, sink, conversationID, page.Messages, "")
+	})
+	if n := len(page.Messages); n > 0 && page.HasMore {
+		first := page.Messages[n-1].Timestamp
+		out.Next = &connector.Place{ID: first, At: timeOf(first)}
+	}
+	return out, err
 }

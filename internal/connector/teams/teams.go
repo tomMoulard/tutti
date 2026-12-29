@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	history    = 30 * 24 * time.Hour
 	maxHistory = 40 // Chats that Tutti reads at the start.
+	longChats  = 50 // The same, when the user wants older messages.
 	// An edit or a reaction does not move a chat to the top of the list, so
 	// Tutti also reads one of the last chats at each look.
 	lively = 10
@@ -134,13 +134,18 @@ type chat struct {
 
 // Connector is one Teams account.
 type Connector struct {
+	connector.Period
+
 	graph *graph
 	mu    sync.Mutex
 	me    person
 	chats map[string]*chat
 }
 
-var _ connector.Connector = (*Connector)(nil)
+var (
+	_ connector.Connector = (*Connector)(nil)
+	_ connector.Historian = (*Connector)(nil)
+)
 
 // Network implements connector.Connector.
 func (*Connector) Network() string { return "teams" }
@@ -148,7 +153,7 @@ func (*Connector) Network() string { return "teams" }
 // Capabilities implements connector.Connector. Graph does not tell who read a
 // message, but it can tell Teams that the owner read a chat.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Photos: true, Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
+	return connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Receipts: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
 }
 
 // Typing implements connector.Connector.
@@ -365,7 +370,7 @@ func (c *Connector) chat(ctx context.Context, id string) (*chat, error) {
 	if err != nil {
 		return nil, err
 	}
-	ch = &chat{conv: connector.Conversation{ID: id}, people: map[string]connector.Contact{}, messages: map[string]*known{}, since: time.Now().Add(-history)}
+	ch = &chat{conv: connector.Conversation{ID: id}, people: map[string]connector.Contact{}, messages: map[string]*known{}, since: time.Now().Add(-c.Age())}
 	if err := c.graph.read(ctx, chatPath(id), &ch.info); err != nil {
 		return nil, err
 	}
@@ -410,14 +415,21 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
 		return err
 	}
+	c.mu.Lock()
+	for _, ch := range c.chats { // The user can want an older message now.
+		if start := time.Now().Add(-c.Age()); c.Limit(0, 1) > 0 && start.Before(ch.since) {
+			ch.since, ch.last = start, time.Time{}
+		}
+	}
+	c.mu.Unlock()
 	for turn := 0; ; turn++ {
 		var list page[chatInfo]
 		query := url.Values{"$expand": {"lastMessagePreview"}, "$orderby": {"lastMessagePreview/createdDateTime desc"}, "$top": {"50"}}
 		if err := c.graph.read(ctx, "/me/chats?"+query.Encode(), &list); err != nil {
 			return err
 		}
-		for i, info := range list.Value[:min(len(list.Value), maxHistory)] {
-			if info.Last == nil || time.Since(info.Last.At) > history {
+		for i, info := range list.Value[:min(len(list.Value), c.Limit(maxHistory, longChats))] {
+			if info.Last == nil || c.Before(info.Last.At) {
 				continue
 			}
 			ch, err := c.chat(ctx, info.ID)
@@ -469,6 +481,33 @@ func (c *Connector) news(ctx context.Context, sink connector.Sink, ch *chat) err
 	}
 	ch.since = since
 	return nil
+}
+
+// Older implements connector.Historian.
+func (c *Connector) Older(ctx context.Context, conversationID string, before connector.Place) (connector.Page, error) {
+	var out connector.Page
+	ch, err := c.chat(ctx, conversationID)
+	if err != nil {
+		return out, err
+	}
+	// Run uses the state of the chat at the same time, so this is a copy
+	// without the state.
+	old := &chat{conv: ch.conv, people: ch.people, messages: map[string]*known{}}
+	query := url.Values{
+		"$orderby": {"createdDateTime desc"}, "$top": {"50"},
+		"$filter": {"createdDateTime lt " + before.At.UTC().Format("2006-01-02T15:04:05.000Z")},
+	}
+	var p page[message]
+	if err := c.graph.read(ctx, chatPath(conversationID)+"/messages?"+query.Encode(), &p); err != nil {
+		return out, err
+	}
+	for _, m := range slices.Backward(p.Value) { // The oldest first.
+		out.Events = append(out.Events, c.events(old, m)...)
+	}
+	if n := len(p.Value); n > 0 && p.Next != "" {
+		out.Next = &connector.Place{ID: p.Value[n-1].ID, At: p.Value[n-1].Created}
+	}
+	return out, nil
 }
 
 func (ch *chat) contact(p *person) *connector.Contact {

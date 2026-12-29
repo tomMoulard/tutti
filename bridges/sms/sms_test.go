@@ -165,8 +165,14 @@ func (p *fakePhone) GetOrCreateConversation(_ context.Context, r *gmproto.GetOrC
 	return &gmproto.GetOrCreateConversationResponse{Conversation: c, Status: gmproto.GetOrCreateConversationResponse_SUCCESS}, nil
 }
 
-func (p *fakePhone) FetchMessages(context.Context, string, int64, *gmproto.Cursor) (*gmproto.ListMessagesResponse, error) {
-	return &gmproto.ListMessagesResponse{Messages: p.history}, nil
+func (p *fakePhone) FetchMessages(_ context.Context, _ string, _ int64, c *gmproto.Cursor) (*gmproto.ListMessagesResponse, error) {
+	out := &gmproto.ListMessagesResponse{}
+	for _, m := range p.history {
+		if c == nil || m.GetTimestamp() <= c.GetLastItemTimestamp()*1000+999 {
+			out.Messages = append(out.Messages, m)
+		}
+	}
+	return out, p.problem()
 }
 
 func (p *fakePhone) SendMessage(_ context.Context, r *gmproto.SendMessageRequest) (*gmproto.SendMessageResponse, error) {
@@ -714,5 +720,71 @@ func TestSaveOften(t *testing.T) {
 	}
 	if err := s.Run(t.Context(), func(context.Context, connector.Event) error { return nil }); !errors.Is(err, full) {
 		t.Errorf("run = %v", err)
+	}
+}
+
+func TestOlder(t *testing.T) {
+	t.Parallel()
+	p := newPhone()
+	for i, age := range []time.Duration{40, 50, 1} {
+		m := incoming(fmt.Sprint(i), "x")
+		m.Timestamp = time.Now().Add(-age * 24 * time.Hour).UnixMicro()
+		p.history = append(p.history, m)
+	}
+	s := newConnector(p)
+	first, err := s.Older(t.Context(), "g", connector.Place{At: time.Now().Add(-30 * 24 * time.Hour)})
+	if err != nil || len(first.Events) != 2 || first.Events[0].(connector.MessageReceived).ExternalID != "1" || first.Next == nil || first.Next.ID != "1" {
+		t.Fatalf("page = %+v, %v", first, err)
+	}
+	if page, err := s.Older(t.Context(), "g", *first.Next); err != nil || len(page.Events) != 0 || page.Next != nil {
+		t.Errorf("the last page = %+v, %v", page, err)
+	}
+	p.fail(errors.New("no phone"))
+	if _, err := s.Older(t.Context(), "g", connector.Place{}); err == nil {
+		t.Error("a problem of the phone is not an error")
+	}
+}
+
+// The hub can lose a page, for example when the user closes the app. The next
+// request gives the same messages and reactions again.
+func TestOlderAgain(t *testing.T) {
+	t.Parallel()
+	p := newPhone()
+	m := incoming("1", "x")
+	m.Timestamp = time.Now().Add(-40 * 24 * time.Hour).UnixMicro()
+	m.Reactions = []*gmproto.ReactionEntry{{Data: gmproto.MakeReactionData("👍"), ParticipantIDs: []string{"3"}}}
+	p.history = append(p.history, m)
+	s := newConnector(p)
+	for range 2 {
+		page, err := s.Older(t.Context(), "g", connector.Place{At: time.Now()})
+		if err != nil || len(page.Events) != 2 || page.Events[0].(connector.MessageReceived).ExternalID != "1" || page.Events[1].(connector.ReactionChanged).Emoji != "👍" {
+			t.Errorf("page = %+v, %v", page, err)
+		}
+	}
+}
+
+// The phone does not tell when a person reacted. In the history, the reaction
+// is as old as its message.
+func TestOldReaction(t *testing.T) {
+	t.Parallel()
+	p := newPhone()
+	m := incoming("1", "x")
+	m.Timestamp = time.Now().Add(-60 * 24 * time.Hour).UnixMicro()
+	m.Reactions = []*gmproto.ReactionEntry{{Data: gmproto.MakeReactionData("👍"), ParticipantIDs: []string{"3"}}}
+	p.history = append(p.history, m)
+	s := newConnector(p)
+	s.ReadBack(90 * 24 * time.Hour)
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	var at time.Time
+	_ = s.Run(ctx, func(_ context.Context, e connector.Event) error {
+		if r, ok := e.(connector.ReactionChanged); ok {
+			at = r.At
+			stop()
+		}
+		return nil
+	})
+	if !at.Equal(time.UnixMicro(m.GetTimestamp())) {
+		t.Errorf("the reaction is from %s", at)
 	}
 }

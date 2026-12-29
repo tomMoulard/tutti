@@ -30,6 +30,8 @@ type server struct {
 	socket  *websocket.Conn
 	last    int
 	history []object
+	more    bool   // The history has older messages.
+	latest  string // The end of the last request for the history.
 	files   map[string]object
 	busy    bool   // The next request gets "too many requests".
 	refuse  string // The code of an error for each request.
@@ -179,8 +181,11 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 	case "users.conversations":
 		out["channels"] = []object{{"id": "D-ALICE", "is_im": true}, {"id": "D-BOB", "is_im": true}}
 	case "conversations.history":
+		if form("channel") == "gone" {
+			return "channel_not_found"
+		}
 		if form("channel") == "D-ALICE" {
-			out["messages"] = s.history
+			out["messages"], out["has_more"], s.latest = s.history, s.more, form("latest")
 		}
 	case "conversations.replies":
 		out["messages"] = []object{
@@ -620,5 +625,30 @@ func TestUnknownResult(t *testing.T) {
 	s.mu.Unlock()
 	if _, err := s.driver().Start(t.Context(), map[string]string{"user": "xoxp-1", "app": "xapp-1"}); err == nil {
 		t.Error("a login without the second token works")
+	}
+}
+
+func TestOlder(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := s.connect(t).(*Connector)
+	s.history = []object{
+		{"type": "message", "user": "ALICE", "text": "newer", "ts": "200.000001"},
+		{"type": "message", "user": "ALICE", "text": "question", "ts": "100.500000", "thread_ts": "100.500000", "reply_count": 1},
+	}
+	s.more = true
+	page, err := c.Older(t.Context(), "D-ALICE", connector.Place{ID: "300.000001", At: time.Unix(300, 1000)})
+	if err != nil || len(page.Events) != 3 || page.Next == nil || page.Next.ID != "100.500000" || !page.Next.At.Equal(time.Unix(100, 5e8)) {
+		t.Errorf("page = %+v, %v", page, err)
+	}
+	if s.latest != "300.000001" {
+		t.Errorf("latest = %q", s.latest)
+	}
+	s.more = false
+	if page, err := c.Older(t.Context(), "D-ALICE", connector.Place{At: time.Now()}); err != nil || page.Next != nil {
+		t.Errorf("the last page = %+v, %v", page, err)
+	}
+	if _, err := c.Older(t.Context(), "gone", connector.Place{At: time.Now()}); err == nil {
+		t.Error("an unknown channel is not an error")
 	}
 }

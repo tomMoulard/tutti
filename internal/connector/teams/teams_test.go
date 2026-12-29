@@ -241,8 +241,11 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		// The second page has the older half.
 		after := strings.TrimPrefix(r.URL.Query().Get("$filter"), "lastModifiedDateTime gt ")
 		var list []object
+		before, old := strings.CutPrefix(after, "createdDateTime lt ")
 		for _, m := range s.messages[parts[1]] {
-			if m["lastModifiedDateTime"].(string) > after {
+			if old && m["createdDateTime"].(string) < before {
+				list = append([]object{m}, list...) // The newest first.
+			} else if !old && m["lastModifiedDateTime"].(string) > after {
 				list = append(list, m)
 			}
 		}
@@ -616,6 +619,55 @@ func TestSendProblems(t *testing.T) {
 	down.Close()
 	if _, err := down.driver().Start(ctx, map[string]string{"client": client}); err == nil {
 		t.Error("a login without Microsoft works")
+	}
+}
+
+func TestOlder(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	at := func(days int) object {
+		when := time.Now().AddDate(0, 0, -days).UTC().Format("2006-01-02T15:04:05.000Z")
+		return object{"createdDateTime": when, "lastModifiedDateTime": when}
+	}
+	s.say(group, "alice", "oldest", at(90))
+	s.say(group, "alice", "old", at(60))
+	s.say(group, "alice", "new", at(1))
+	c := s.connect(t, nil)
+	var got []string
+	before := connector.Place{At: time.Now().AddDate(0, 0, -30)}
+	page, err := c.Older(t.Context(), group, before)
+	for _, e := range page.Events {
+		got = append(got, e.(connector.MessageReceived).Body)
+	}
+	if err != nil || strings.Join(got, "|") != "oldest" || page.Next == nil || !page.Next.At.Before(before.At) {
+		t.Errorf("the first page = %q, %v, %v", got, page.Next, err)
+	}
+	if page, err := c.Older(t.Context(), group, connector.Place{At: time.Now().AddDate(0, 0, -80)}); err != nil || len(page.Events) != 1 || page.Next != nil {
+		t.Errorf("the last page = %+v, %v", page, err)
+	}
+	c.ReadBack(100 * 24 * time.Hour)
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	bodies := map[string]bool{}
+	_ = c.Run(ctx, func(_ context.Context, e connector.Event) error {
+		if m, ok := e.(connector.MessageReceived); ok {
+			if bodies[m.Body] = true; len(bodies) == 3 {
+				stop()
+			}
+		}
+		return nil
+	})
+	if len(bodies) != 3 {
+		t.Errorf("a longer period = %v", bodies)
+	}
+	s.mu.Lock()
+	s.status = 500
+	s.mu.Unlock()
+	if _, err := c.Older(t.Context(), group, before); err == nil {
+		t.Error("a problem of Graph is not an error")
+	}
+	if _, err := c.Older(t.Context(), "unknown", before); err == nil {
+		t.Error("an unknown chat is not an error")
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -25,8 +26,11 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
 )
 
-// oldest is the age of the old messages that Tutti takes from the phone.
-const oldest = 30 * 24 * time.Hour
+// pageSize is the number of old messages in one answer of the phone.
+const pageSize = 50
+
+// phoneWait is how long the phone has to give older messages.
+var phoneWait = 30 * time.Second
 
 // phone is the part of the WhatsApp library that the connector uses. A test
 // replaces it.
@@ -47,6 +51,9 @@ type phone interface {
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	ParseWebMessage(chat types.JID, m *waWeb.WebMessageInfo) (*events.Message, error)
 
+	// askOlder asks the phone for the messages from before one. The answer is an
+	// event of the type ON_DEMAND.
+	askOlder(ctx context.Context, before *types.MessageInfo, count int) error
 	own() (number, hidden types.JID)
 	numberOf(ctx context.Context, hidden types.JID) types.JID
 	nameOf(ctx context.Context, jid types.JID) string
@@ -54,6 +61,11 @@ type phone interface {
 }
 
 type client struct{ *whatsmeow.Client }
+
+func (c client) askOlder(ctx context.Context, before *types.MessageInfo, count int) error {
+	_, err := c.SendPeerMessage(ctx, c.BuildHistorySyncRequest(before, count))
+	return err
+}
 
 func (c client) own() (types.JID, types.JID) {
 	return c.Store.GetJID().ToNonAD(), c.Store.GetLID().ToNonAD()
@@ -70,6 +82,8 @@ func (c client) nameOf(ctx context.Context, jid types.JID) string {
 }
 
 type whatsApp struct {
+	connector.Period
+
 	phone   phone
 	history *history
 	// photos is the start of the address of each photo.
@@ -86,6 +100,9 @@ type whatsApp struct {
 	connected   chan struct{}
 	online      sync.Once
 	connectWait time.Duration
+
+	// asked holds the requests for older messages of each chat.
+	asked map[types.JID]chan *waHistorySync.Conversation
 }
 
 // groupRetry is the time before the bridge asks again for a group that
@@ -96,12 +113,15 @@ var errNoGroup = errors.New("WhatsApp did not describe this group a short time a
 
 var _ connector.Finder = (*whatsApp)(nil)
 
-var _ connector.Connector = (*whatsApp)(nil)
+var (
+	_ connector.Connector = (*whatsApp)(nil)
+	_ connector.Historian = (*whatsApp)(nil)
+)
 
 func newConnector(p phone, h *history) *whatsApp {
 	return &whatsApp{
 		phone: p, history: h, photos: "https://", groups: map[types.JID]connector.Conversation{}, members: map[types.JID]map[string]types.JID{},
-		failed: map[types.JID]time.Time{}, connected: make(chan struct{}), connectWait: 10 * time.Second,
+		failed: map[types.JID]time.Time{}, asked: map[types.JID]chan *waHistorySync.Conversation{}, connected: make(chan struct{}), connectWait: 10 * time.Second,
 	}
 }
 
@@ -584,22 +604,85 @@ func (w *whatsApp) old(ctx context.Context, e *events.HistorySync) []connector.E
 		if err != nil {
 			continue
 		}
-		unread := int(c.GetUnreadCount())
-		var chatEvents []connector.Event
-		for _, m := range c.GetMessages() { // The newest message is first.
-			msg, err := w.phone.ParseWebMessage(chat, m.GetMessage())
-			if err != nil || time.Since(msg.Info.Timestamp) > oldest {
-				continue
-			}
-			seen := unread <= 0
-			if !msg.Info.IsFromMe {
-				unread--
-			}
-			chatEvents = append(w.message(ctx, msg, seen, c.GetName()), chatEvents...)
+		if e.Data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND {
+			w.answer(w.person(ctx, chat, types.EmptyJID), c)
+			continue
 		}
-		out = append(out, chatEvents...)
+		all, _ := w.page(ctx, chat, c, w.Before)
+		out = append(out, all...)
 	}
 	return out
+}
+
+// answer gives older messages to the request that waits for them.
+func (w *whatsApp) answer(chat types.JID, c *waHistorySync.Conversation) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	select {
+	case w.asked[chat] <- c:
+	default: // Nobody waits now.
+	}
+}
+
+// page reads the messages of a chat, and returns the place of the oldest one.
+func (w *whatsApp) page(ctx context.Context, chat types.JID, c *waHistorySync.Conversation, skip func(time.Time) bool) (out []connector.Event, first *connector.Place) {
+	unread := int(c.GetUnreadCount())
+	for _, m := range c.GetMessages() { // The newest message is first.
+		msg, err := w.phone.ParseWebMessage(chat, m.GetMessage())
+		if err != nil || skip(msg.Info.Timestamp) {
+			continue
+		}
+		seen := unread <= 0
+		if !msg.Info.IsFromMe {
+			unread--
+		}
+		out = append(w.message(ctx, msg, seen, c.GetName()), out...)
+		first = &connector.Place{ID: msg.Info.ID, At: msg.Info.Timestamp}
+	}
+	return out, first
+}
+
+// Older implements connector.Historian. Only the phone has the old messages, so
+// it must be online.
+func (w *whatsApp) Older(ctx context.Context, conversationID string, before connector.Place) (connector.Page, error) {
+	var out connector.Page
+	chat, err := types.ParseJID(conversationID)
+	if err != nil {
+		return out, err
+	}
+	if before.ID == "" {
+		return out, nil // The phone needs a message to start from.
+	}
+	info := &types.MessageInfo{ID: before.ID, Timestamp: before.At, MessageSource: types.MessageSource{Chat: chat, IsGroup: chat.Server == types.GroupServer}}
+	if m, err := w.history.get(ctx, chat, before.ID); err == nil {
+		info.Sender, info.IsFromMe = m.sender, m.sender.IsEmpty()
+	}
+	answer := make(chan *waHistorySync.Conversation, 1)
+	w.mu.Lock()
+	w.asked[chat] = answer
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		delete(w.asked, chat)
+	}()
+	if err := w.phone.askOlder(ctx, info, pageSize); err != nil {
+		return out, err
+	}
+	select {
+	case <-ctx.Done():
+		return out, ctx.Err()
+	case <-time.After(phoneWait):
+		return out, errors.New("the phone did not answer: open WhatsApp on it and try again")
+	case c := <-answer:
+		out.Events, out.Next = w.page(ctx, chat, c, func(time.Time) bool { return false })
+		switch c.GetEndOfHistoryTransferType() {
+		case waHistorySync.Conversation_COMPLETE_AND_NO_MORE_MESSAGE_REMAIN_ON_PRIMARY,
+			waHistorySync.Conversation_COMPLETE_ON_DEMAND_SYNC_WITH_MORE_MSG_ON_PRIMARY_BUT_NO_ACCESS:
+			out.Next = nil
+		}
+	}
+	return out, nil
 }
 
 // message gives the events of one message. title is the name of the group in

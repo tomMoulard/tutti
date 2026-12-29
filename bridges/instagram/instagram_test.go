@@ -130,6 +130,21 @@ func (s *fakeSite) PaginateMailbox(context.Context, *slidetypes.PaginateMailboxR
 	return &slidetypes.PaginateMailboxResponse{Mailbox: next}, s.called("next page")
 }
 
+func (s *fakeSite) PaginateMessages(_ context.Context, r *slidetypes.PaginateMessagesRequest) (*slidetypes.PaginateMessagesResponse, error) {
+	out := &slidetypes.PaginateMessagesResponse{}
+	id := ""
+	switch {
+	case r.AfterCursor != nil:
+		id = *r.AfterCursor
+	case r.OlderThanMessageID != nil:
+		id = *r.OlderThanMessageID
+	}
+	if t := s.threads[r.ThreadID]; t != nil {
+		out.ThreadInfo.AsIGDirectThread = &slidetypes.MessagesOnlyThread{Messages: t.SlideMessages}
+	}
+	return out, s.called("older than %q", id)
+}
+
 func (s *fakeSite) GetThread(_ context.Context, r *slidetypes.GetThreadInfoRequest) (*slidetypes.ThreadInfoResponse, error) {
 	return &slidetypes.ThreadInfoResponse{ThreadInfo: slidetypes.WrappedThreadInfo{AsIGDirectThread: s.threads[r.ThreadFBID]}}, s.called("thread %s", r.ThreadFBID)
 }
@@ -448,14 +463,14 @@ func TestHistory(t *testing.T) {
 		c := direct()
 		c.SlideReadReceipts = []slidetypes.ReadReceipt{{ParticipantFBID: me, WatermarkTimestampMS: at(time.Hour)}, {ParticipantFBID: alice, WatermarkTimestampMS: at(time.Hour)}}
 		c.SlideMessages = &slidetypes.SlideMessages{}
-		for i, age := range []time.Duration{time.Minute, 2 * time.Hour, 2 * oldest} {
+		for i, age := range []time.Duration{time.Minute, 2 * time.Hour, 60 * 24 * time.Hour} {
 			m := message(fmt.Sprint(i), alice, fmt.Sprint(i))
 			m.TimestampMS = at(age)
 			c.SlideMessages.Edges = append(c.SlideMessages.Edges, slidetypes.Node[*slidetypes.Message]{Node: m})
 		}
 		s.threads["short"] = c
 		old := direct()
-		old.ID, old.ThreadKey, old.LastActivityTimestampMS = "old", 9, at(2*oldest)
+		old.ID, old.ThreadKey, old.LastActivityTimestampMS = "old", 9, at(60*24*time.Hour)
 		s.next = &slidetypes.MailboxPage{ThreadsByFolder: s.page()}
 		s.threads["old"] = old
 	})
@@ -783,6 +798,40 @@ func TestClient(t *testing.T) {
 	body = `for (;;);{"error":1357004}`
 	if _, err := c.Upload(t.Context(), alice, file); err == nil {
 		t.Error("an upload with old keys works")
+	}
+}
+
+func TestOlder(t *testing.T) {
+	t.Parallel()
+	c := direct()
+	g, s := ready(func(s *fakeSite) { s.threads["short"] = c })
+	c.SlideMessages = &slidetypes.SlideMessages{}
+	for i, age := range []time.Duration{40, 50} {
+		m := message(fmt.Sprint(i), alice, fmt.Sprint(i))
+		m.TimestampMS = at(age * 24 * time.Hour)
+		c.SlideMessages.Edges = append(c.SlideMessages.Edges, slidetypes.Node[*slidetypes.Message]{Node: m})
+	}
+	c.SlideMessages.PageInfo = slidetypes.PageInfo{HasNextPage: true, EndCursor: "here"}
+	first, err := g.Older(t.Context(), "20", connector.Place{ID: "9", At: time.Now()})
+	if err != nil || text(first.Events) != "Alice to Alice: 1 true | Alice to Alice: 0 true" || first.Next == nil {
+		t.Fatalf("page = %q, %v, %v", text(first.Events), first.Next, err)
+	}
+	c.SlideMessages.PageInfo.HasNextPage = false
+	if page, err := g.Older(t.Context(), "20", *first.Next); err != nil || page.Next != nil {
+		t.Errorf("the last page = %+v, %v", page, err)
+	}
+	if got := strings.Join(s.calls, " "); got != `older than "9" older than "here"` {
+		t.Errorf("calls = %s", got)
+	}
+	c.SlideMessages = nil
+	if page, err := g.Older(t.Context(), "20", connector.Place{}); err != nil || len(page.Events) != 0 {
+		t.Errorf("an empty page = %+v, %v", page, err)
+	}
+	s.err = errors.New("no network")
+	for _, id := range []string{"20", "99"} {
+		if _, err := g.Older(t.Context(), id, connector.Place{}); err == nil {
+			t.Errorf("%s is not an error", id)
+		}
 	}
 }
 

@@ -28,8 +28,8 @@ const (
 	// At each start, Tutti reads the last messages of the newest chats again.
 	// The hub ignores what it has already.
 	maxChats   = 40
+	longChats  = 100 // When the user wants older messages.
 	maxHistory = 50
-	history    = 30 * 24 * time.Hour
 	// Telegram sends its login codes from this account.
 	serviceUser = 777000
 )
@@ -39,6 +39,8 @@ type dial func(ctx context.Context, handler telegram.UpdateHandler, fn func(ctx 
 
 // Connector is one Telegram account.
 type Connector struct {
+	connector.Period
+
 	dial dial
 
 	mu    sync.Mutex
@@ -56,7 +58,10 @@ type Connector struct {
 	reactions map[string][]string // The last known reactions of a message: "person emoji".
 }
 
-var _ connector.Connector = (*Connector)(nil)
+var (
+	_ connector.Connector = (*Connector)(nil)
+	_ connector.Historian = (*Connector)(nil)
+)
 
 // New creates a connector for a complete login.
 func New(l Login) *Connector {
@@ -96,7 +101,7 @@ func (*Connector) Network() string { return "telegram" }
 // Capabilities implements connector.Connector. The calls of Telegram need a
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Photos: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always}
+	return connector.Capabilities{Photos: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always}
 }
 
 // PlaceCall implements connector.Connector.
@@ -875,7 +880,7 @@ func (c *Connector) readHistory(ctx context.Context, api *tg.Client, sink connec
 		c.remember(list.Users, nil)
 	}
 	result, err := polite(ctx, func() (tg.MessagesDialogsClass, error) {
-		return api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}, Limit: maxChats})
+		return api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}, Limit: c.Limit(maxChats, longChats)})
 	})
 	if err != nil {
 		return err
@@ -907,28 +912,13 @@ func (c *Connector) readHistory(ctx context.Context, api *tg.Client, sink connec
 		if err != nil {
 			return err
 		}
-		if p, ok := page.(interface {
-			GetUsers() []tg.UserClass
-			GetChats() []tg.ChatClass
-		}); ok {
-			c.remember(p.GetUsers(), p.GetChats())
-		}
+		c.meet(page)
 		for _, m := range slices.Backward(messagesOf(page)) { // Oldest first.
-			if time.Since(time.Unix(int64(m.Date), 0)) > history {
+			if c.Before(time.Unix(int64(m.Date), 0)) {
 				continue
 			}
-			e, ok := c.received(ctx, m)
-			if !ok {
-				continue
-			}
-			e.Seen = m.ID <= d.ReadInboxMaxID
-			if err := connector.Deliver(ctx, sink, e); err != nil {
+			if err := c.give(ctx, sink, conversationID(d.Peer), m, m.ID <= d.ReadInboxMaxID); err != nil {
 				return err
-			}
-			if r, ok := m.GetReactions(); ok {
-				if err := c.react(ctx, sink, conversationID(d.Peer), m.ID, r); err != nil {
-					return err
-				}
 			}
 		}
 		if err := c.read(ctx, sink, conversationID(d.Peer), d.ReadOutboxMaxID, false); err != nil {
@@ -936,6 +926,85 @@ func (c *Connector) readHistory(ctx context.Context, api *tg.Client, sink connec
 		}
 	}
 	return nil
+}
+
+// meet remembers the people of a page of messages.
+func (c *Connector) meet(page tg.MessagesMessagesClass) {
+	if p, ok := page.(interface {
+		GetUsers() []tg.UserClass
+		GetChats() []tg.ChatClass
+	}); ok {
+		c.remember(p.GetUsers(), p.GetChats())
+	}
+}
+
+// give delivers an old message with its reactions.
+func (c *Connector) give(ctx context.Context, sink connector.Sink, conv string, m *tg.Message, seen bool) error {
+	e, ok := c.received(ctx, m)
+	if !ok {
+		return nil
+	}
+	e.Seen = seen
+	if err := connector.Deliver(ctx, sink, e); err != nil {
+		return err
+	}
+	if r, ok := m.GetReactions(); ok {
+		return c.react(ctx, sink, conv, m.ID, r)
+	}
+	return nil
+}
+
+// Older implements connector.Historian.
+func (c *Connector) Older(ctx context.Context, conversationID string, before connector.Place) (connector.Page, error) {
+	var out connector.Page
+	api, err := c.client(ctx)
+	if err != nil {
+		return out, err
+	}
+	peer, err := c.peer(conversationID)
+	if err != nil {
+		return out, err
+	}
+	request := &tg.MessagesGetHistoryRequest{Peer: peer, Limit: maxHistory}
+	if request.OffsetID, err = strconv.Atoi(before.ID); err != nil {
+		request.OffsetID, request.OffsetDate = 0, int(before.At.Unix())
+	}
+	page, err := polite(ctx, func() (tg.MessagesMessagesClass, error) { return api.MessagesGetHistory(ctx, request) })
+	if err != nil {
+		return out, err
+	}
+	c.meet(page)
+	c.mu.Lock()
+	for _, m := range messagesOf(page) { // The hub can lose a page and ask for it again.
+		delete(c.reactions, conversationID+"/"+strconv.Itoa(m.GetID()))
+	}
+	c.mu.Unlock()
+	out.Events, err = connector.Collect(func(sink connector.Sink) error {
+		for _, m := range slices.Backward(messagesOf(page)) { // Oldest first.
+			if err := c.give(ctx, sink, conversationID, m, true); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	out.Next = placeOf(page, before)
+	return out, err
+}
+
+// placeOf returns the place of the oldest message of a page. News such as
+// "Alice joined the group" count too, because older messages can come after them.
+func placeOf(page tg.MessagesMessagesClass, before connector.Place) *connector.Place {
+	r, ok := page.(interface{ GetMessages() []tg.MessageClass })
+	if !ok || len(r.GetMessages()) == 0 {
+		return nil
+	}
+	all := r.GetMessages()
+	last := all[len(all)-1]
+	next := &connector.Place{ID: strconv.Itoa(last.GetID()), At: before.At}
+	if m, ok := last.(interface{ GetDate() int }); ok {
+		next.At = time.Unix(int64(m.GetDate()), 0)
+	}
+	return next
 }
 
 // listen changes the updates of Telegram to events.

@@ -490,3 +490,32 @@ func TestScript(t *testing.T) {
 		t.Errorf("error = %v", err)
 	}
 }
+
+func TestOlder(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	add := func(chat, days int, text string) {
+		id := a.add(chat, "text, handle_id", "", text, 1)
+		a.exec("UPDATE message SET date = ? WHERE guid = ?", appleTime(time.Now().AddDate(0, 0, -days)), id)
+	}
+	for i := range pageSize + 1 {
+		add(1+2*(i%2), 100+i, fmt.Sprint("old ", i)) // iMessage and SMS.
+	}
+	add(2, 150, "in the group")
+	add(1, 1, "new")
+	c := a.connect()
+	page, err := c.Older(t.Context(), "direct:+33600000002", connector.Place{At: time.Now().AddDate(0, 0, -30)})
+	if err != nil || len(page.Events) != pageSize || page.Next == nil || page.Events[pageSize-1].(connector.MessageReceived).Body != "old 0" {
+		t.Fatalf("page = %d events, %v, %v", len(page.Events), page.Next, err)
+	}
+	if page, err = c.Older(t.Context(), "direct:+33600000002", *page.Next); err != nil || len(page.Events) != 1 || page.Next != nil {
+		t.Errorf("the last page = %+v, %v", page, err)
+	}
+	if page, err := c.Older(t.Context(), "iMessage;+;chat1", connector.Place{At: time.Now()}); err != nil || len(page.Events) != 1 {
+		t.Errorf("the group = %+v, %v", page, err)
+	}
+	a.exec("DROP TABLE message")
+	if _, err := c.Older(t.Context(), "direct:+33600000002", connector.Place{At: time.Now()}); err == nil {
+		t.Error("a problem of the database is not an error")
+	}
+}

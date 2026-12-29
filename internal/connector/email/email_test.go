@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -302,5 +303,59 @@ func TestSelectedReceivers(t *testing.T) {
 	must(t, err)
 	if raw := s.Sent()[1].Raw; !strings.Contains(raw, "Subject: Re: Trip") || !strings.Contains(raw, "In-Reply-To: <old@b>") {
 		t.Errorf("mail = %s", raw)
+	}
+}
+
+func TestOlder(t *testing.T) {
+	s, l := start(t)
+	old := func(folder, from, to, subject string, days int) {
+		t.Helper()
+		at := time.Now().AddDate(0, 0, -days)
+		must(t, s.DeliverAt(folder, fmt.Sprintf("From: %s\nTo: %s\nSubject: %s\nMessage-ID: <%s-%d@x>\nContent-Type: text/plain\n\nHi\n", from, to, subject, folder, days), at))
+	}
+	const me = "me@example.com"
+	for i := range batchSize + 10 {
+		old("INBOX", "sam@example.com", me, "from Sam", 200-i)
+	}
+	old("INBOX", "alice@example.com", me, "private", 100)
+	old("INBOX", "alice@example.com", me+", sam@example.com", "a group", 100)
+	old("Sent", me, "sam@example.com", "to Sam", 1000)
+	c := New(l)
+	read := func(conv string, before connector.Place) connector.Page {
+		t.Helper()
+		page, err := c.Older(t.Context(), conv, before)
+		must(t, err)
+		for i, e := range page.Events[min(1, len(page.Events)):] {
+			if timeOf(e).Before(timeOf(page.Events[i])) {
+				t.Error("the oldest mail is not first")
+			}
+		}
+		return page
+	}
+	first := read("direct:sam@example.com", connector.Place{ID: "simulated-1@example.com", At: time.Now()})
+	if len(first.Events) != batchSize+1 || first.Next == nil {
+		t.Fatalf("the first page has %d mails, next %v", len(first.Events), first.Next)
+	}
+	// The inbox has more after its oldest mail of this page. The mail of the
+	// other folder is much older, and that folder is complete.
+	if age := time.Since(first.Next.At); age > 201*24*time.Hour {
+		t.Errorf("the next page starts %s ago", age)
+	}
+	if last := read("direct:sam@example.com", *first.Next); len(last.Events) != 10 && len(last.Events) != 11 || last.Next != nil {
+		t.Errorf("the last page has %d mails, next %v", len(last.Events), last.Next)
+	}
+	page := read("group:alice@example.com,sam@example.com", connector.Place{At: time.Now()})
+	if len(page.Events) != 1 || page.Events[0].(connector.MessageReceived).Subject != "a group" {
+		t.Errorf("the group = %+v", page.Events)
+	}
+	if page := read("direct:nobody@example.com", connector.Place{At: time.Now()}); len(page.Events) != 0 || page.Next != nil {
+		t.Errorf("nobody = %+v", page)
+	}
+	if _, err := c.Older(t.Context(), "unknown", connector.Place{}); err == nil {
+		t.Error("an unknown conversation is not an error")
+	}
+	l.Password = "wrong"
+	if _, err := New(l).Older(t.Context(), "direct:sam@example.com", connector.Place{}); err == nil {
+		t.Error("a wrong password is not an error")
 	}
 }

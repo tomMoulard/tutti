@@ -59,8 +59,18 @@ type fakePhone struct {
 	sent    []*waE2E.Message
 	read    []string
 	fail    error
+	asked   []types.MessageInfo // The requests for older messages.
+	answer  *waHistorySync.HistorySync
 	photo   string // The address of the photo of Alice.
 	asked   int    // The requests for a group.
+}
+
+func (p *fakePhone) askOlder(_ context.Context, before *types.MessageInfo, _ int) error {
+	p.asked = append(p.asked, *before)
+	if p.answer != nil {
+		p.emit(&events.HistorySync{Data: p.answer})
+	}
+	return p.fail
 }
 
 func (p *fakePhone) GetProfilePictureInfo(_ context.Context, jid types.JID, r *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
@@ -450,14 +460,54 @@ func TestReceipts(t *testing.T) {
 	}
 }
 
+func old(id string, age time.Duration, fromMe bool) *waHistorySync.HistorySyncMsg {
+	return &waHistorySync.HistorySyncMsg{Message: &waWeb.WebMessageInfo{
+		Key: &waCommon.MessageKey{ID: &id, FromMe: &fromMe}, Message: text(id), MessageTimestamp: proto.Uint64(uint64(time.Now().Add(-age).Unix())), //nolint:gosec // A time of this test.
+	}}
+}
+
+func TestOlder(t *testing.T) { //nolint:paralleltest // It changes phoneWait.
+	w, p := start(t)
+	ctx := t.Context()
+	p.AddEventHandler(func(e any) { w.translate(ctx, e) })
+	w.message(ctx, message(alice, me, "first", text("hello")), true)
+	chat := &waHistorySync.Conversation{ID: proto.String(lid.String()), Messages: []*waHistorySync.HistorySyncMsg{old("b", 60*24*time.Hour, false), old("a", 90*24*time.Hour, true)}}
+	p.answer = &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum(), Conversations: []*waHistorySync.Conversation{chat}}
+	page, err := w.Older(ctx, alice.String(), connector.Place{ID: "first", At: time.Now()})
+	if err != nil || len(page.Events) != 2 || page.Events[0].(connector.MessageReceived).Body != "a" || page.Next == nil || page.Next.ID != "a" || !p.asked[0].IsFromMe {
+		t.Fatalf("page = %+v, %v, asked %+v", page, err, p.asked)
+	}
+	chat.EndOfHistoryTransferType = waHistorySync.Conversation_COMPLETE_AND_NO_MORE_MESSAGE_REMAIN_ON_PRIMARY.Enum()
+	if page, err := w.Older(ctx, alice.String(), *page.Next); err != nil || page.Next != nil {
+		t.Errorf("the last page = %+v, %v", page, err)
+	}
+	if page, err := w.Older(ctx, alice.String(), connector.Place{}); err != nil || page.Next != nil {
+		t.Errorf("without a message = %+v, %v", page, err)
+	}
+	if _, err := w.Older(ctx, "a:b:c@x", connector.Place{ID: "x"}); err == nil {
+		t.Error("a wrong chat is not an error")
+	}
+	w.translate(ctx, &events.HistorySync{Data: p.answer}) // Nobody waits for this one.
+	p.answer = nil
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := w.Older(stopped, alice.String(), connector.Place{ID: "a"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a stop = %v", err)
+	}
+	defer func(d time.Duration) { phoneWait = d }(phoneWait)
+	phoneWait = time.Millisecond
+	if _, err := w.Older(ctx, alice.String(), connector.Place{ID: "a"}); err == nil || !strings.Contains(err.Error(), "did not answer") {
+		t.Errorf("a phone that is off = %v", err)
+	}
+	p.fail = errors.New("no network")
+	if _, err := w.Older(ctx, alice.String(), connector.Place{ID: "a"}); err == nil {
+		t.Error("a problem of WhatsApp is not an error")
+	}
+}
+
 func TestHistory(t *testing.T) {
 	t.Parallel()
 	w, _ := start(t)
-	old := func(id string, age time.Duration, fromMe bool) *waHistorySync.HistorySyncMsg {
-		return &waHistorySync.HistorySyncMsg{Message: &waWeb.WebMessageInfo{
-			Key: &waCommon.MessageKey{ID: &id, FromMe: &fromMe}, Message: text(id), MessageTimestamp: proto.Uint64(uint64(time.Now().Add(-age).Unix())), //nolint:gosec // A time of this test.
-		}}
-	}
 	data := &waHistorySync.HistorySync{Conversations: []*waHistorySync.Conversation{
 		{ID: proto.String(alice.String()), UnreadCount: proto.Uint32(1), Messages: []*waHistorySync.HistorySyncMsg{
 			old("new", time.Minute, false), old("mine", time.Hour, true), old("seen", 2*time.Hour, false), old("too old", 40*24*time.Hour, false),

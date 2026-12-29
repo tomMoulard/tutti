@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,8 +16,9 @@ import (
 )
 
 const (
-	history     = 30 * 24 * time.Hour
 	maxHistory  = 3000
+	longHistory = 20000 // When the user wants older messages.
+	pageSize    = 100
 	sendTimeout = 30 * time.Second
 	// direct starts the ID of a direct conversation. iMessage and SMS with the
 	// same person are one conversation, as in the Messages app.
@@ -36,12 +38,17 @@ func appleTime(t time.Time) int64 {
 
 // Connector is the Messages app of this Mac.
 type Connector struct {
+	connector.Period
+
 	driver Driver
 	db     *sql.DB
 	send   sync.Mutex // One send at a time, so that Tutti finds its message.
 }
 
-var _ connector.Connector = (*Connector)(nil)
+var (
+	_ connector.Connector = (*Connector)(nil)
+	_ connector.Historian = (*Connector)(nil)
+)
 
 // Network implements connector.Connector.
 func (*Connector) Network() string { return "imessage" }
@@ -49,7 +56,7 @@ func (*Connector) Network() string { return "imessage" }
 // Capabilities implements connector.Connector. Tutti shows the reactions, the
 // replies, and the receipts of Messages, but an app cannot send them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Files: true, OneFile: true, NoCaption: true, Numbers: true}
+	return connector.Capabilities{History: true, Files: true, OneFile: true, NoCaption: true, Numbers: true}
 }
 
 // FindNumber implements connector.Finder. Messages does not tell if a number
@@ -218,11 +225,11 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	err := c.db.QueryRowContext(ctx, `SELECT coalesce(
 			(SELECT min(ROWID) - 1 FROM (SELECT ROWID FROM message WHERE date > ? ORDER BY ROWID DESC LIMIT ?)),
 			(SELECT max(ROWID) FROM message), 0)`,
-		appleTime(time.Now().Add(-history)), maxHistory).Scan(&row)
+		appleTime(time.Now().Add(-c.Age())), c.Limit(maxHistory, longHistory)).Scan(&row)
 	if err != nil {
 		return fmt.Errorf("read the messages of this Mac: %w", err)
 	}
-	since := appleTime(time.Now().Add(-history))
+	since := appleTime(time.Now().Add(-c.Age()))
 	if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
 		return err
 	}
@@ -257,7 +264,7 @@ type message struct {
 
 // newMessages gives the messages after a row, and returns the last row.
 func (c *Connector) newMessages(ctx context.Context, sink connector.Sink, after int64) (int64, error) {
-	list, err := c.read(ctx, after)
+	list, err := c.read(ctx, "m.ROWID > ? GROUP BY m.ROWID ORDER BY m.ROWID LIMIT 200", after)
 	if err != nil {
 		return after, err
 	}
@@ -279,7 +286,33 @@ func (c *Connector) newMessages(ctx context.Context, sink connector.Sink, after 
 	return after, nil
 }
 
-func (c *Connector) read(ctx context.Context, after int64) ([]message, error) {
+// Older implements connector.Historian.
+func (c *Connector) Older(ctx context.Context, conversationID string, before connector.Place) (connector.Page, error) {
+	var out connector.Page
+	list, err := c.read(ctx, `m.date < ? AND (c.guid = ? OR (c.style = 45 AND ? || c.chat_identifier = ?))
+		GROUP BY m.ROWID ORDER BY m.date DESC LIMIT ?`, appleTime(before.At), conversationID, direct, conversationID, pageSize)
+	if err != nil {
+		return out, err
+	}
+	for _, m := range slices.Backward(list) { // The oldest first.
+		e, err := c.event(ctx, m)
+		if err != nil {
+			return out, err
+		}
+		if e != nil {
+			out.Events = append(out.Events, e)
+		}
+	}
+	if len(list) == pageSize {
+		last := list[len(list)-1]
+		out.Next = &connector.Place{ID: last.id, At: timeOf(last.date)}
+	}
+	return out, nil
+}
+
+// read returns the messages that a condition selects.
+func (c *Connector) read(ctx context.Context, where string, args ...any) ([]message, error) {
+	//nolint:gosec // A condition is a constant of this file.
 	rows, err := c.db.QueryContext(ctx, `SELECT m.ROWID, m.guid, coalesce(m.text, ''), m.attributedBody, coalesce(m.date, 0), m.is_from_me, m.is_read,
 			coalesce(m.associated_message_type, 0), coalesce(m.item_type, 0), coalesce(m.associated_message_guid, ''), coalesce(m.associated_message_emoji, ''),
 			coalesce(m.thread_originator_guid, ''), coalesce(m.error, 0), coalesce(m.is_audio_message, 0), coalesce(m.is_spam, 0), coalesce(h.id, ''),
@@ -288,7 +321,7 @@ func (c *Connector) read(ctx context.Context, after int64) ([]message, error) {
 		LEFT JOIN handle h ON h.ROWID = m.handle_id
 		LEFT JOIN chat_message_join j ON j.message_id = m.ROWID
 		LEFT JOIN chat c ON c.ROWID = j.chat_id
-		WHERE m.ROWID > ? GROUP BY m.ROWID ORDER BY m.ROWID LIMIT 200`, after)
+		WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -419,7 +452,7 @@ func (c *Connector) changes(ctx context.Context, sink connector.Sink, since int6
 			CASE WHEN m.is_from_me THEN coalesce(m.date_read, 0) ELSE 0 END, c.guid, c.chat_identifier, c.style
 		FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID JOIN chat c ON c.ROWID = j.chat_id
 		WHERE m.date > ?1 - ?2 AND (m.date_edited > ?1 OR m.date_retracted > ?1 OR (m.is_from_me AND m.date_read > ?1))
-		GROUP BY m.ROWID ORDER BY m.ROWID`, since, int64(history))
+		GROUP BY m.ROWID ORDER BY m.ROWID`, since, int64(c.Age()))
 	if err != nil {
 		return since, err
 	}

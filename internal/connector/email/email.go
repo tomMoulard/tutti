@@ -24,11 +24,10 @@ import (
 )
 
 const (
-	// History is how far back Tutti reads the mail at each start.
-	history    = 30 * 24 * time.Hour
-	maxHistory = 1000
-	batchSize  = 50
-	maxPart    = 256 << 10
+	maxHistory  = 1000
+	longHistory = 5000 // When the user wants older mail.
+	batchSize   = 50
+	maxPart     = 256 << 10
 	// The server announces new mail in the inbox at once. Tutti looks at the
 	// folder of sent mail at this interval.
 	interval = time.Minute
@@ -38,6 +37,8 @@ const (
 
 // Connector is one mail account.
 type Connector struct {
+	connector.Period
+
 	login    Login
 	wake     chan struct{}
 	interval time.Duration
@@ -50,7 +51,10 @@ type Connector struct {
 	once    sync.Once
 }
 
-var _ connector.Connector = (*Connector)(nil)
+var (
+	_ connector.Connector = (*Connector)(nil)
+	_ connector.Historian = (*Connector)(nil)
+)
 
 // New creates a connector for a login that Prepare completed.
 func New(l Login) *Connector {
@@ -65,7 +69,7 @@ func (*Connector) Network() string { return "email" }
 // Capabilities implements connector.Connector. A mail to many people is a
 // group that exists, but a mail server cannot create an empty group.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Files: true, Replies: true, Threads: true}
+	return connector.Capabilities{History: true, Files: true, Replies: true, Threads: true}
 }
 
 // MarkRead implements connector.Connector. Email has no receipts that work.
@@ -361,7 +365,7 @@ func (c *Connector) read(ctx context.Context, client *imapclient.Client, f *fold
 	if err != nil {
 		return err
 	}
-	criteria := &imap.SearchCriteria{Since: time.Now().Add(-history)}
+	criteria := &imap.SearchCriteria{Since: time.Now().Add(-c.Age())}
 	if f.next != 0 && state.UIDValidity == f.validity {
 		if state.UIDNext != 0 && state.UIDNext <= f.next {
 			return nil
@@ -380,7 +384,7 @@ func (c *Connector) read(ctx context.Context, client *imapclient.Client, f *fold
 	}
 	uids := slices.DeleteFunc(found.AllUIDs(), func(u imap.UID) bool { return u < f.next })
 	slices.Sort(uids)
-	uids = uids[max(0, len(uids)-maxHistory):]
+	uids = uids[max(0, len(uids)-c.Limit(maxHistory, longHistory)):]
 	for batch := range slices.Chunk(uids, batchSize) {
 		alive()
 		if err := c.readBatch(ctx, client, f, batch, sink); err != nil {

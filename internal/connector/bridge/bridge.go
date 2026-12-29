@@ -116,6 +116,7 @@ type remote struct {
 	mu    sync.Mutex
 	login json.RawMessage
 	peer  *peer // Nil when the program does not run.
+	age   time.Duration
 }
 
 func (r *remote) Network() string                      { return r.driver.Name }
@@ -148,10 +149,15 @@ func (r *remote) Run(ctx context.Context, sink connector.Sink) error {
 	}
 	return r.driver.operate(ctx, handle, func(ctx context.Context, p *peer) error {
 		r.mu.Lock()
-		login := r.login
+		login, age := r.login, r.age
 		r.mu.Unlock()
 		if err := p.call(ctx, "open", login, nil); err != nil {
 			return err
+		}
+		if age > 0 {
+			if err := p.call(ctx, "back", age, nil); err != nil {
+				return err
+			}
 		}
 		r.set(p)
 		defer r.set(nil)
@@ -203,6 +209,35 @@ func (r *remote) FindNumber(ctx context.Context, phone string) (c connector.Cont
 	}
 	err = r.call(ctx, "find", phone, &c)
 	return c, err
+}
+
+// ReadBack implements connector.Historian.
+func (r *remote) ReadBack(age time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.driver.Capabilities.History {
+		r.age = age
+	}
+}
+
+// Older implements connector.Historian.
+func (r *remote) Older(ctx context.Context, conversationID string, before connector.Place) (connector.Page, error) {
+	if !r.driver.Capabilities.History {
+		return connector.Page{}, connector.ErrUnsupported
+	}
+	var raw olderPage
+	if err := r.call(ctx, "older", olderParams{conversationID, before}, &raw); err != nil {
+		return connector.Page{}, err
+	}
+	out := connector.Page{Next: raw.Next}
+	for _, m := range raw.Events {
+		e, err := decodeEvent(m)
+		if err != nil {
+			return connector.Page{}, err
+		}
+		out.Events = append(out.Events, e)
+	}
+	return out, nil
 }
 
 // Photo implements connector.Photographer.
