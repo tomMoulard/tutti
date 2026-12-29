@@ -199,3 +199,34 @@ func TestFileDownloadedTwoTimesIsKeptOneTime(t *testing.T) {
 		t.Errorf("data after = %q, %v", data, err)
 	}
 }
+
+// A bridge gives no members for a group that the network does not describe.
+func TestMessageWithoutMembersKeepsTheTeam(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	g := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "whatsapp", Title: "Family", Members: []*v1.FakeContact{
+		{Address: "+33600000002", Name: "Alice"}, {Address: "+33600000003", Name: "Bob"},
+	}}))(t).GroupId
+	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000002", FromName: "Alice", Body: "hello", GroupId: g})
+	members := func() (n int) {
+		t.Helper()
+		if err := e.Pool.QueryRow(ctx, "SELECT count(*) FROM team_member").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := members(); n != 2 {
+		t.Fatalf("%d members at the start", n)
+	}
+	alice := &connector.Contact{Address: "+33600000002", Name: "Alice"}
+	err := e.Hub.Ingest(ctx, "whatsapp", connector.MessageReceived{
+		Conversation: connector.Conversation{ID: g, Title: "WhatsApp group"}, Sender: alice, ExternalID: "later", Body: "still here", At: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := chatOf(t, e, "Family")
+	if n := members(); n != 2 || c.LastBody != "still here" {
+		t.Errorf("%d members, chat = %v", n, c)
+	}
+}

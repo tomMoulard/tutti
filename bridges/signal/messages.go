@@ -50,7 +50,7 @@ type dataMessage struct {
 		Name struct{ Nickname, Given, Family string }
 	}
 	PollCreate *struct{ Question string }
-	GroupInfo  *struct{ GroupID, Type string }
+	GroupInfo  *struct{ GroupID, GroupName, Type string }
 }
 
 type reaction struct {
@@ -226,7 +226,11 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 	if out.Body == "" && out.Files == nil {
 		return nil // A change of a group, a call, or a timer.
 	}
-	out.Conversation = s.conversation(ctx, chat, from)
+	title := ""
+	if m.GroupInfo != nil {
+		title = m.GroupInfo.GroupName
+	}
+	out.Conversation = s.conversation(ctx, chat, title)
 	inGroup := m.GroupInfo != nil && from != nil
 	if q := m.Quote; q != nil {
 		asker := cmp.Or(q.AuthorUUID, q.AuthorNumber)

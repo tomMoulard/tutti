@@ -79,14 +79,43 @@ type whatsApp struct {
 	groups map[types.JID]connector.Conversation
 	// members holds the ID that a group uses for each address.
 	members map[types.JID]map[string]types.JID
+	// failed holds the groups that WhatsApp did not describe, and when.
+	failed map[types.JID]time.Time
+
+	// connected is closed when the first connection is ready.
+	connected   chan struct{}
+	online      sync.Once
+	connectWait time.Duration
 }
+
+// groupRetry is the time before the bridge asks again for a group that
+// WhatsApp did not describe.
+const groupRetry = 5 * time.Minute
+
+var errNoGroup = errors.New("WhatsApp did not describe this group a short time ago")
 
 var _ connector.Finder = (*whatsApp)(nil)
 
 var _ connector.Connector = (*whatsApp)(nil)
 
 func newConnector(p phone, h *history) *whatsApp {
-	return &whatsApp{phone: p, history: h, photos: "https://", groups: map[types.JID]connector.Conversation{}, members: map[types.JID]map[string]types.JID{}}
+	return &whatsApp{
+		phone: p, history: h, photos: "https://", groups: map[types.JID]connector.Conversation{}, members: map[types.JID]map[string]types.JID{},
+		failed: map[types.JID]time.Time{}, connected: make(chan struct{}), connectWait: 10 * time.Second,
+	}
+}
+
+// ready waits a short time for the first connection. The hub can give a
+// message to the bridge before WhatsApp answered.
+func (w *whatsApp) ready(ctx context.Context) error {
+	select {
+	case <-w.connected:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(w.connectWait):
+		return errors.New("WhatsApp is not connected: the message did not leave")
+	}
 }
 
 func (*whatsApp) Network() string { return "whatsapp" }
@@ -160,6 +189,27 @@ func (w *whatsApp) conversation(ctx context.Context, chat types.JID, name string
 	return known, nil
 }
 
+// describe is conversation for a message that arrives. Each request waits in
+// the handler of the events, so a group that WhatsApp did not describe is not
+// asked again for some minutes.
+func (w *whatsApp) describe(ctx context.Context, chat types.JID, name string) (connector.Conversation, error) {
+	w.mu.Lock()
+	at, bad := w.failed[chat]
+	w.mu.Unlock()
+	if bad && time.Since(at) < groupRetry {
+		return connector.Conversation{}, errNoGroup
+	}
+	conv, err := w.conversation(ctx, chat, name)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err != nil {
+		w.failed[chat] = time.Now()
+	} else {
+		delete(w.failed, chat)
+	}
+	return conv, err
+}
+
 func (w *whatsApp) OpenDirect(ctx context.Context, address string) (string, error) {
 	if strings.Contains(address, "@") {
 		jid, err := types.ParseJID(address)
@@ -228,6 +278,9 @@ func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, erro
 		if msg, err = w.media(ctx, m.Files[0], m.Body, quote); err != nil {
 			return "", err
 		}
+	}
+	if err := w.ready(ctx); err != nil {
+		return "", err
 	}
 	id := w.phone.GenerateMessageID()
 	// The phone can show the message before the answer of the server.
@@ -441,6 +494,7 @@ func (w *whatsApp) Run(ctx context.Context, sink connector.Sink) error {
 	w.phone.AddEventHandler(func(raw any) {
 		if _, ok := raw.(*events.Connected); ok {
 			once.Do(func() { give(connector.Connected{}); close(connected) })
+			w.online.Do(func() { close(w.connected) })
 			return
 		}
 		if err := problem(raw); err != nil {
@@ -483,12 +537,13 @@ func problem(raw any) error {
 func (w *whatsApp) translate(ctx context.Context, raw any) []connector.Event {
 	switch e := raw.(type) {
 	case *events.Message:
-		return w.message(ctx, e, false)
+		return w.message(ctx, e, false, "")
 	case *events.HistorySync:
 		return w.old(ctx, e)
 	case *events.GroupInfo:
 		w.mu.Lock()
 		delete(w.groups, e.JID)
+		delete(w.failed, e.JID)
 		w.mu.Unlock()
 	case *events.Receipt:
 		return w.receipt(ctx, e)
@@ -539,14 +594,16 @@ func (w *whatsApp) old(ctx context.Context, e *events.HistorySync) []connector.E
 			if !msg.Info.IsFromMe {
 				unread--
 			}
-			chatEvents = append(w.message(ctx, msg, seen), chatEvents...)
+			chatEvents = append(w.message(ctx, msg, seen, c.GetName()), chatEvents...)
 		}
 		out = append(out, chatEvents...)
 	}
 	return out
 }
 
-func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool) []connector.Event {
+// message gives the events of one message. title is the name of the group in
+// the history of the phone, for a group that WhatsApp does not describe.
+func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, title string) []connector.Event {
 	i := e.Info
 	if i.Chat.Server != types.GroupServer && i.Chat.Server != types.DefaultUserServer && i.Chat.Server != types.HiddenUserServer {
 		return nil // The status page, a channel, or a list.
@@ -588,12 +645,10 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool) []
 		return nil
 	}
 	body, mentions := w.readMentions(ctx, body, info)
-	conv, err := w.conversation(ctx, chat, i.PushName)
+	conv, err := w.describe(ctx, chat, i.PushName)
 	if err != nil {
-		conv = connector.Conversation{ID: chat.String(), Title: "WhatsApp group"}
-		if from != nil {
-			conv.Members = []connector.Contact{*from}
-		}
+		// Without members, the hub keeps the members that it knows.
+		conv = connector.Conversation{ID: chat.String(), Title: cmp.Or(title, "WhatsApp group")}
 	}
 	if i.IsFromMe && conv.Peer != nil {
 		conv.Peer.Name = cmp.Or(w.phone.nameOf(ctx, chat), conv.Peer.Phone, conv.Peer.Name) // The push name is mine.

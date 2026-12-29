@@ -60,6 +60,7 @@ type fakePhone struct {
 	read    []string
 	fail    error
 	photo   string // The address of the photo of Alice.
+	asked   int // The requests for a group.
 }
 
 func (p *fakePhone) GetProfilePictureInfo(_ context.Context, jid types.JID, r *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
@@ -193,7 +194,10 @@ func (*fakePhone) CreateGroup(_ context.Context, r whatsmeow.ReqCreateGroup) (*t
 	return out, nil
 }
 
-func (*fakePhone) GetGroupInfo(_ context.Context, jid types.JID) (*types.GroupInfo, error) {
+func (p *fakePhone) GetGroupInfo(_ context.Context, jid types.JID) (*types.GroupInfo, error) {
+	p.mu.Lock()
+	p.asked++
+	p.mu.Unlock()
 	if jid != group {
 		return nil, errors.New("not in this group")
 	}
@@ -221,6 +225,14 @@ func message(chat, sender types.JID, id string, m *waE2E.Message) *events.Messag
 func text(s string) *waE2E.Message { return &waE2E.Message{Conversation: &s} }
 
 func start(t *testing.T) (*whatsApp, *fakePhone) {
+	t.Helper()
+	w, p := startOffline(t)
+	w.online.Do(func() { close(w.connected) })
+	return w, p
+}
+
+// startOffline is start before the first connection to WhatsApp.
+func startOffline(t *testing.T) (*whatsApp, *fakePhone) {
 	t.Helper()
 	db, err := files.Database(t.Context(), t.TempDir(), "x.db")
 	if err != nil {
@@ -320,7 +332,7 @@ func TestMessages(t *testing.T) {
 		t.Error("a change of the group has no effect")
 	}
 	other := one[connector.MessageReceived](t, w.translate(ctx, message(types.NewJID("9", types.GroupServer), alice, "C", text("x"))))
-	if other.Conversation.Title != "WhatsApp group" || len(other.Conversation.Members) != 1 {
+	if other.Conversation.Title != "WhatsApp group" || len(other.Conversation.Members) != 0 {
 		t.Errorf("an unknown group = %+v", other)
 	}
 	if e := one[connector.MessageReceived](t, w.translate(ctx, message(alice, me, "D", text("from the phone")))); e.Sender != nil || e.Conversation.Peer.Name != "Alice" {
@@ -459,6 +471,104 @@ func TestHistory(t *testing.T) {
 	}
 	if strings.Join(got, "|") != "seen true|mine true|new false" {
 		t.Errorf("history = %q", got)
+	}
+}
+
+// A group that WhatsApp does not describe gives no list of members: the hub
+// makes the members of the team equal to a list that is not empty.
+func TestGroupWithoutADescription(t *testing.T) {
+	t.Parallel()
+	w, p := start(t)
+	ctx := t.Context()
+	left := types.NewJID("9", types.GroupServer)
+	asked := func() int {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.asked
+	}
+	for _, id := range []string{"A", "B", "C"} {
+		m := one[connector.MessageReceived](t, w.translate(ctx, message(left, alice, id, text("x"))))
+		if m.Conversation.ID != left.String() || m.Conversation.Title != "WhatsApp group" || len(m.Conversation.Members) != 0 || m.Sender.Name != "Alice" {
+			t.Errorf("message %s = %+v", id, m)
+		}
+	}
+	if n := asked(); n != 1 {
+		t.Errorf("%d requests for a group that WhatsApp does not describe", n)
+	}
+
+	// The history of the phone has the name of the group.
+	old := &waHistorySync.HistorySyncMsg{Message: &waWeb.WebMessageInfo{
+		Key: &waCommon.MessageKey{ID: proto.String("D")}, Message: text("before"), MessageTimestamp: proto.Uint64(uint64(time.Now().Add(-time.Hour).Unix())), //nolint:gosec // A time of this test.
+	}}
+	data := &waHistorySync.HistorySync{Conversations: []*waHistorySync.Conversation{
+		{ID: proto.String(left.String()), Name: proto.String("Old friends"), Messages: []*waHistorySync.HistorySyncMsg{old}},
+	}}
+	m := one[connector.MessageReceived](t, w.translate(ctx, &events.HistorySync{Data: data}))
+	if m.Conversation.Title != "Old friends" || len(m.Conversation.Members) != 0 || asked() != 1 {
+		t.Errorf("history = %+v, %d requests", m, asked())
+	}
+
+	// The bridge asks again after some minutes, and after a change of the group.
+	w.mu.Lock()
+	w.failed[left] = time.Now().Add(-groupRetry - time.Second)
+	w.mu.Unlock()
+	w.translate(ctx, message(left, alice, "E", text("x")))
+	w.translate(ctx, &events.GroupInfo{JID: left})
+	w.translate(ctx, message(left, alice, "F", text("x")))
+	if n := asked(); n != 3 {
+		t.Errorf("%d requests after the wait and the change", n)
+	}
+
+	// A group with a description is not in this list.
+	in := one[connector.MessageReceived](t, w.translate(ctx, message(group, carol, "G", text("x"))))
+	if in.Conversation.Title != "Climbing" || len(in.Conversation.Members) != 2 || len(w.failed) != 1 {
+		t.Errorf("group = %+v, failed %v", in, w.failed)
+	}
+}
+
+// The hub can give a message to the bridge before WhatsApp answered.
+func TestSendWaitsForTheConnection(t *testing.T) {
+	t.Parallel()
+	w, p := startOffline(t)
+	ctx := t.Context()
+	sent := func() int {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return len(p.sent)
+	}
+	done := make(chan error, 1)
+	go func() { done <- second(w.Send(ctx, connector.Outgoing{ConversationID: alice.String(), Body: "early"})) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the send did not wait: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if sent() != 0 {
+		t.Fatal("a message left without a connection")
+	}
+	go func() { _ = w.Run(ctx, func(context.Context, connector.Event) error { return nil }) }()
+	select {
+	case err := <-done:
+		if err != nil || sent() != 1 {
+			t.Errorf("send = %v, %d messages left", err, sent())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the send did not continue after the connection")
+	}
+
+	// Without a connection, the message fails and nothing leaves.
+	w, p = startOffline(t)
+	w.connectWait = 20 * time.Millisecond
+	if _, err := w.Send(ctx, connector.Outgoing{ConversationID: alice.String(), Body: "never"}); err == nil || !strings.Contains(err.Error(), "not connected") || sent() != 0 {
+		t.Errorf("send without a connection = %v, %d messages left", err, sent())
+	}
+	if _, err := w.history.get(ctx, alice, "M1"); err == nil {
+		t.Error("the history has a message that did not leave")
+	}
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := w.Send(stopped, connector.Outgoing{ConversationID: alice.String(), Body: "never"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("send after the end = %v", err)
 	}
 }
 

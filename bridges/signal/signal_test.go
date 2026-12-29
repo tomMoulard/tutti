@@ -309,8 +309,13 @@ func TestMessages(t *testing.T) {
 		t.Errorf("group = %+v", in)
 	}
 	in = one[connector.MessageReceived](t, s.line(t, from(alice, `{"timestamp":1004,"message":"yes","quote":{"id":9,"authorUuid":"`+me+`"},"groupInfo":{"groupId":"other"}}`)))
-	if in.Conversation.Title != "Signal group" || len(in.Conversation.Members) != 1 || !in.Mentioned {
+	if in.Conversation.Title != "Signal group" || len(in.Conversation.Members) != 0 || !in.Mentioned {
 		t.Errorf("an unknown group = %+v", in)
+	}
+	// The message has the name of a group that Signal does not describe.
+	in = one[connector.MessageReceived](t, s.line(t, from(alice, `{"timestamp":1006,"message":"yes","groupInfo":{"groupId":"other","groupName":"Old friends"}}`)))
+	if in.Conversation.Title != "Old friends" || len(in.Conversation.Members) != 0 || in.Sender.Name != "Alice" {
+		t.Errorf("an unknown group with a name = %+v", in)
 	}
 	if got := s.line(t, from(alice, `{"timestamp":1005,"groupInfo":{"groupId":"R3JvdXA=","type":"UPDATE"}}`)); len(got) != 0 || len(s.groups) != 0 {
 		t.Errorf("a change of the group = %+v, %v", got, s.groups)

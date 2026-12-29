@@ -327,7 +327,7 @@ func (s *signal) Send(ctx context.Context, m connector.Outgoing) (string, error)
 		return "", err
 	}
 	s.echo(connector.MessageReceived{
-		Conversation: s.conversation(ctx, m.ConversationID, nil), ExternalID: id, Ref: m.Ref, Body: m.Body, Mentions: m.Mentions, At: at, ReplyTo: m.ReplyTo, Files: m.Files, Seen: true,
+		Conversation: s.conversation(ctx, m.ConversationID, ""), ExternalID: id, Ref: m.Ref, Body: m.Body, Mentions: m.Mentions, At: at, ReplyTo: m.ReplyTo, Files: m.Files, Seen: true,
 	})
 	return id, nil
 }
@@ -448,9 +448,9 @@ func (s *signal) contact(ctx context.Context, id string) connector.Contact {
 	return c
 }
 
-// conversation describes a chat. from is the author, for a group that Signal
-// does not describe.
-func (s *signal) conversation(ctx context.Context, chat string, from *connector.Contact) connector.Conversation {
+// conversation describes a chat. title is the name in the message, for a group
+// that Signal does not describe.
+func (s *signal) conversation(ctx context.Context, chat, title string) connector.Conversation {
 	group, ok := strings.CutPrefix(chat, groupPrefix)
 	if !ok {
 		peer := s.contact(ctx, chat)
@@ -471,11 +471,8 @@ func (s *signal) conversation(ctx context.Context, chat string, from *connector.
 	}
 	err := s.call(ctx, "listGroups", map[string]any{"groupId": []string{group}}, &found)
 	if err != nil || len(found) == 0 {
-		out := connector.Conversation{ID: chat, Title: "Signal group"}
-		if from != nil {
-			out.Members = []connector.Contact{*from}
-		}
-		return out
+		// Without members, the hub keeps the members that it knows.
+		return connector.Conversation{ID: chat, Title: cmp.Or(title, "Signal group")}
 	}
 	known = connector.Conversation{ID: chat, Title: cmp.Or(found[0].Name, "Signal group")}
 	var ids []string
