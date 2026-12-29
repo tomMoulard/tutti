@@ -20,6 +20,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
@@ -113,6 +114,8 @@ type Hub struct {
 	voice       *voice.Converter
 	// previewSlots limits the pages that load at the same time.
 	previewSlots chan struct{}
+	// downloads has the files that the hub gets from a network now.
+	downloads singleflight.Group
 
 	// telegram is a login that waits for its code.
 	telegramMu sync.Mutex

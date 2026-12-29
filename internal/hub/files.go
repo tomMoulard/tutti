@@ -88,12 +88,36 @@ func (h *Hub) fileData(ctx context.Context, id string) ([]byte, error) {
 	if a.BlobID != nil {
 		return h.q.GetBlob(ctx, *a.BlobID)
 	}
+	// Two devices often open the same chat at the same moment. One download
+	// serves the two, and the hub keeps one copy. The download continues when
+	// the first device leaves, because the other one waits for it.
+	result := h.downloads.DoChan(id, func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		return h.download(ctx, id)
+	})
+	select {
+	case r := <-result:
+		data, _ := r.Val.([]byte)
+		return data, r.Err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// download gets a file from its network and keeps it.
+func (h *Hub) download(ctx context.Context, id string) ([]byte, error) {
+	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: h.ownerID, ID: id})
+	if err != nil {
+		return nil, found(err, "file")
+	}
+	if a.BlobID != nil { // A download ended between the two reads.
+		return h.q.GetBlob(ctx, *a.BlobID)
+	}
 	x, err := h.linkOf(a.AccountID, a.Network)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
 	data, err := x.connector.Download(ctx, a.Remote)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, err)

@@ -188,6 +188,10 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		s.keepClean(ctx, cleanEvery)
+		return nil
+	})
 	s.mu.Lock()
 	s.launch = func(u *userHub) {
 		userCtx, stop := context.WithCancel(ctx)
@@ -226,6 +230,24 @@ func (s *Server) cleanUp(ctx context.Context) error {
 		return err
 	}
 	return s.q.DeleteUnusedBlobs(ctx)
+}
+
+// cleanEvery is the time between two removals of what no user needs.
+const cleanEvery = time.Hour
+
+// keepClean removes what no user needs again and again, because a server runs
+// for weeks. An upload that never got a message is 25 MB at most.
+func (s *Server) keepClean(ctx context.Context, every time.Duration) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+		if err := s.cleanUp(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("remove the old uploads", "error", err)
+		}
+	}
 }
 
 // devices holds the requests that run now, so that the end of a session also

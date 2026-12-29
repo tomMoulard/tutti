@@ -466,6 +466,73 @@ func TestRepeatedMessageStopsBeforeTheOtherWork(t *testing.T) {
 	}
 }
 
+// Two devices open the same chat at the same moment, and each one asks for
+// the same file. The hub keeps one copy.
+func TestFileOfTwoDevicesHasOneCopy(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	id, _ := receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", FromName: "Sam", Body: "look", Files: []*v1.FakeFile{{Name: "a.txt", MediaType: "text/plain", Data: []byte("12345")}}})
+	var file string
+	if err := e.Pool.QueryRow(ctx, "SELECT id FROM attachment WHERE message_id = $1", id).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range 8 {
+		wg.Go(func() {
+			<-start
+			if data, err := e.Hub.FileData(ctx, file); err != nil || string(data) != "12345" {
+				t.Errorf("the file = %q, %v", data, err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if n := count(t, e, "SELECT count(*) FROM blob"); n != 1 {
+		t.Errorf("%d copies of one file", n)
+	}
+	// A device that leaves does not wait, and the next one gets the file.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	other, _ := receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", FromName: "Sam", Body: "more", Files: []*v1.FakeFile{{Name: "b.txt", MediaType: "text/plain", Data: []byte("678")}}})
+	if err := e.Pool.QueryRow(ctx, "SELECT id FROM attachment WHERE message_id = $1", other).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = e.Hub.FileData(gone, file)
+	if data, err := e.Hub.FileData(ctx, file); err != nil || string(data) != "678" {
+		t.Errorf("the file after a device left = %q, %v", data, err)
+	}
+	// A second copy changes nothing for a file that has its content.
+	if _, err := e.Pool.Exec(ctx, "INSERT INTO blob (id, data) VALUES ('second', 'x')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Pool.Exec(ctx, "UPDATE attachment SET blob_id = 'second' WHERE id = $1 AND blob_id IS NULL", file); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := e.Hub.FileData(ctx, file); err != nil || string(data) != "678" {
+		t.Errorf("the file after a second copy = %q, %v", data, err)
+	}
+}
+
+// A server runs for weeks. The copy of a file that no message has goes away
+// without a new start.
+func TestUnusedFilesGoAwayWhileTheServerRuns(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	if _, err := e.Pool.Exec(t.Context(), "INSERT INTO blob (id, data) VALUES ('alone', 'x')"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Server.KeepClean(ctx, 10*time.Millisecond)
+	}()
+	e.Eventually("the copy is removed", func() bool { return count(t, e, "SELECT count(*) FROM blob WHERE id = 'alone'") == 0 })
+	cancel()
+	<-done
+}
+
 // The deletion of the data of one user can need many seconds. The other users
 // must not wait for it.
 func TestOtherUsersDoNotWaitForADeletion(t *testing.T) {

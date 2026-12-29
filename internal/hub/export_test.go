@@ -115,3 +115,6 @@ func (h *Hub) TellChat(personID string) { h.bus.chat(personID, "") }
 
 // EventPause is the time in which equal events become one.
 const EventPause = eventPause
+
+// KeepClean removes what no user needs, again and again until ctx ends.
+func (s *Server) KeepClean(ctx context.Context, every time.Duration) { s.keepClean(ctx, every) }
