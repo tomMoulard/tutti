@@ -17,8 +17,9 @@ import {
   TeamMode,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Analysis, More, Person, Phone, Tag, Workflow } from "./icons";
+import { Analysis, Group, Merge, More, Person, Phone, Split, Tag, Workflow } from "./icons";
 import { ChatLook } from "./look";
+import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
@@ -27,6 +28,7 @@ import { PinnedBar } from "./Pinned";
 import { chatKey, toggleFlag, usePrefs } from "./prefs";
 import { useReadUpTo } from "./read";
 import { SelectionBar, useSelection } from "./Selection";
+import { TeamPage } from "./TeamPage";
 import { ThreadPanel } from "./Threads";
 import { accountName, offered, readTarget, targetId, targetOf, targetsOf } from "./targets";
 import { useTheme } from "./theme";
@@ -182,7 +184,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [networks, setNetworks] = useState<string[]>([]);
   const [topicId, setTopicId] = useState("");
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
-  const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
+  const [sheet, setSheet] = useState<"call" | "more" | "analyze" | "merge">();
   const [page, setPage] = useState<"person" | "workflows">();
   const filterKey = `${networks.join()}/${topicId}`;
   const { data, error, old, reload } = useLive(
@@ -243,6 +245,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     ...(data && data.callOptions.length > 0 ? [{ id: "call", run: () => setSheet("call") }] : []),
     { id: "more", run: () => setSheet("more") },
     { id: "person", run: () => openPage("person") },
+    { id: "merge", run: () => setSheet("merge") },
     { id: "analyze", run: () => setSheet("analyze") },
     { id: "workflows", run: () => openPage("workflows") },
     ...(filterKey === "/" ? [] : [{ id: "clear-filters", run: clear }]),
@@ -463,10 +466,33 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         >
           <Card>
             <ListRow opens icon={Person} title="Person and topics" onPress={() => openPage("person")} />
+            <ListRow
+              opens
+              icon={Merge}
+              title="Merge with another chat"
+              subtitle="Same person, one chat"
+              onPress={() => setSheet("merge")}
+            />
+            {(known.person?.identities.length ?? 0) > 1 && (
+              <ListRow
+                opens
+                icon={Split}
+                title="Split this chat"
+                subtitle="Give one network its own chat again"
+                onPress={() => openPage("person")}
+              />
+            )}
             <ListRow opens icon={Analysis} title="Analyze with AI" onPress={() => setSheet("analyze")} />
             <ListRow opens icon={Workflow} title="Workflows" onPress={() => openPage("workflows")} />
           </Card>
         </ChatOptionsSheet>
+      )}
+      {sheet === "merge" && (
+        <MergeSheet
+          person={{ id: personId, name }}
+          networks={props.networks}
+          onClose={() => setSheet(undefined)}
+        />
       )}
       {sheet === "analyze" && (
         <AnalyzeSheet
@@ -497,6 +523,7 @@ function TeamView(props: Common & { teamId: string }) {
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
   const [workflows, setWorkflows] = useState(false);
+  const [members, setMembers] = useState<string>();
   const filterKey = only.join();
   const { data, error, old, reload } = useLive(
     `${teamId}/${filterKey}`,
@@ -534,9 +561,14 @@ function TeamView(props: Common & { teamId: string }) {
   };
   // An email has no call.
   const canCall = teams.some((x) => !x.mail);
+  const openMembers = (id = teams[0]?.id) => {
+    setSheet(undefined);
+    setMembers(id);
+  };
   useActions([
     ...(canCall ? [{ id: "call", run: () => setSheet("call") }] : []),
     { id: "more", run: () => setSheet("more") },
+    ...(teams[0] && !teams[0].mail ? [{ id: "person", run: () => openMembers() }] : []),
     { id: "analyze", run: () => setSheet("analyze") },
     { id: "workflows", run: openWorkflows },
     ...(only.length > 0 ? [{ id: "clear-filters", run: () => setOnly([]) }] : []),
@@ -555,13 +587,15 @@ function TeamView(props: Common & { teamId: string }) {
     } else setPut({ reply: { to: m, target: m.teamId }, text });
   };
   const level = props.chat?.options?.assistant || (assistantOn ? AssistantLevel.DRAFT : AssistantLevel.OFF);
-  const targets = teams.map((x) => {
+  const placeName = (x: Team) =>
+    `${x.mode === TeamMode.RELAY ? "All networks" : label(x.members[0]?.network ?? "")}: ${x.name}`;
+  const places = teams.map((x) => {
     const relay = x.mode === TeamMode.RELAY;
     const network = relay ? "" : (x.members[0]?.network ?? "");
     return {
       id: x.id,
       network,
-      label: `${relay ? "All networks" : label(network)}: ${x.name}`,
+      label: placeName(x),
       detail: relay ? "Everyone, each on their own network" : `The group ${x.name}`,
       people: relay ? x.members.length : undefined,
       files: some(x.id, (n) => n.canSendFiles),
@@ -570,9 +604,11 @@ function TeamView(props: Common & { teamId: string }) {
       names: choicesOf(x, props.networks),
     };
   });
-  const members = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))].join(", ");
+  // No message can go to a team that the user left.
+  const targets = places.filter((x) => !teams.find((team) => team.id === x.id)?.left);
+  const names = [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))].join(", ");
   const placeOf = (m: Message) =>
-    m.network ? label(m.network) : (targets.find((x) => x.id === m.teamId)?.label ?? "");
+    m.network ? label(m.network) : (places.find((x) => x.id === m.teamId)?.label ?? "");
   // An email has the names of its people. The other groups have their own name.
   const mail = teams.length > 0 && teams.every((x) => x.mail) ? teams[0] : undefined;
   const people = mail ? [...new Set(teams.flatMap((x) => x.members.map((m) => m.name)))] : [];
@@ -580,8 +616,11 @@ function TeamView(props: Common & { teamId: string }) {
     (n) => teams.flatMap((x) => x.members).find((m) => m.name === n)?.personId ?? "",
   );
   const name = mail ? peopleTitle(people) : (props.chat?.title ?? data?.title ?? "");
-  const relays = teams.filter((x) => x.mode === TeamMode.RELAY);
+  const relays = teams.filter((x) => x.mode === TeamMode.RELAY && !x.left);
 
+  const shownTeam = teams.find((x) => x.id === members);
+  if (shownTeam)
+    return <TeamPage team={shownTeam} networks={props.networks} onBack={() => setMembers(undefined)} />;
   if (workflows) {
     const only = props.chat ? chatKey(props.chat) : `teamId/${teamId}`;
     return <WorkflowsPage only={only} onBack={() => setWorkflows(false)} />;
@@ -602,7 +641,7 @@ function TeamView(props: Common & { teamId: string }) {
     >
       <Header
         title={name}
-        subtitle={mail ? props.chat?.subject || mail.name : members}
+        subtitle={mail ? props.chat?.subject || mail.name : names}
         left={mail && people.length > 1 && <PeopleAvatar names={people} ids={peopleIds} size={40} />}
         foot={mail && mailLine(data?.messages.findLast((m) => m.network !== "" && !m.notice))}
         onBack={props.onBack}
@@ -610,9 +649,9 @@ function TeamView(props: Common & { teamId: string }) {
         {canCall && <IconButton label="Call" icon={Phone} onPress={() => setSheet("call")} />}
         <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
       </Header>
-      {targets.length > 1 && (
+      {places.length > 1 && (
         <Filters>
-          {targets.map((x) => (
+          {places.map((x) => (
             <Chip
               key={x.id}
               label={x.label}
@@ -647,7 +686,7 @@ function TeamView(props: Common & { teamId: string }) {
             onMore={more}
             older={older}
             networks={props.networks}
-            placeOf={targets.length > 1 ? placeOf : undefined}
+            placeOf={places.length > 1 ? placeOf : undefined}
             mail={mail}
             onChat={props.onChat}
             showSender
@@ -680,24 +719,30 @@ function TeamView(props: Common & { teamId: string }) {
       {selection && (
         <SelectionBar count={chosen.length} onForward={() => setForward(chosen)} onClose={select.stop} />
       )}
-      <Composer
-        hidden={Boolean(selection)}
-        onTyping={(id) => tellTyping({ teamId: id })}
-        draftKey={teamId}
-        to="the team"
-        targets={targets}
-        defaultTarget={data?.defaultTeamId}
-        filterKey={filterKey}
-        put={put}
-        messages={data?.messages}
-        onSend={({ target, ...m }) => api.sendTeamMessage({ teamId: target, ...m })}
-        onDraft={
-          level > AssistantLevel.OFF
-            ? async (target, draft, change) =>
-                (await api.draftReply({ target: { case: "teamId", value: target }, draft, change })).body
-            : undefined
-        }
-      />
+      {teams.length > 0 && targets.length === 0 ? (
+        <T muted style={{ textAlign: "center", padding: 20 }}>
+          You are not in this team now. The messages stay here.
+        </T>
+      ) : (
+        <Composer
+          hidden={Boolean(selection)}
+          onTyping={(id) => tellTyping({ teamId: id })}
+          draftKey={teamId}
+          to="the team"
+          targets={targets}
+          defaultTarget={data?.defaultTeamId}
+          filterKey={filterKey}
+          put={put}
+          messages={data?.messages}
+          onSend={({ target, ...m }) => api.sendTeamMessage({ teamId: target, ...m })}
+          onDraft={
+            level > AssistantLevel.OFF
+              ? async (target, draft, change) =>
+                  (await api.draftReply({ target: { case: "teamId", value: target }, draft, change })).body
+              : undefined
+          }
+        />
+      )}
       {sheet === "call" && (
         <TeamCallSheet
           name={name}
@@ -715,6 +760,17 @@ function TeamView(props: Common & { teamId: string }) {
           onClose={() => setSheet(undefined)}
         >
           <Card>
+            {teams
+              .filter((x) => !x.mail)
+              .map((x) => (
+                <ListRow
+                  key={x.id}
+                  opens
+                  icon={Group}
+                  title={teams.length > 1 ? `Team and members: ${placeName(x)}` : "Team and members"}
+                  onPress={() => openMembers(x.id)}
+                />
+              ))}
             <ListRow opens icon={Analysis} title="Analyze with AI" onPress={() => setSheet("analyze")} />
             <ListRow opens icon={Workflow} title="Workflows" onPress={openWorkflows} />
           </Card>
@@ -728,7 +784,7 @@ function TeamView(props: Common & { teamId: string }) {
       )}
       {sheet === "analyze" && (
         <AnalyzeSheet
-          scope={targets
+          scope={places
             .filter((x) => only.includes(x.id))
             .map((x) => x.label)
             .join(", ")}

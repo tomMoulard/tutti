@@ -14,7 +14,7 @@ import {
   type Network,
   PullAction,
 } from "./gen/tutti/v1/tutti_pb";
-import { chatActions, MergeSheet, rowPrefix } from "./gestures";
+import { chatActions, rowPrefix } from "./gestures";
 import { lockNow } from "./Hidden";
 import {
   Analysis,
@@ -40,6 +40,7 @@ import {
   Unlock,
   Workflow,
 } from "./icons";
+import { MergeCard, MergeSheet } from "./Merge";
 import { PeopleAvatar } from "./mail";
 import { isNumber } from "./NewChat";
 import { atOnce, Near, NearList } from "./near";
@@ -676,6 +677,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           </T>
         )}
       </ScrollView>
+      {!text && <MergeCard networks={props.networks} />}
       {props.lock === "open" && (
         <View
           style={{
@@ -740,7 +742,14 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           </T>
         </View>
       )}
-      {merge && <MergeSheet {...merge} onClose={() => setMerge(undefined)} />}
+      {merge && (
+        <MergeSheet
+          person={{ id: merge.into.target.value ?? "", name: merge.into.title }}
+          with={[merge.from.target.value ?? ""]}
+          networks={props.networks}
+          onClose={() => setMerge(undefined)}
+        />
+      )}
       {organize && (
         <SectionsSheet
           chats={props.chats}

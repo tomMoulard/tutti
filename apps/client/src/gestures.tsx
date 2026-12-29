@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { runSoon } from "./actions";
 import { api, useAction, useLive } from "./api";
 import type { Focus } from "./ChatScreen";
@@ -11,6 +11,7 @@ import { doPresses, hasPresses } from "./presses";
 import { useTheme } from "./theme";
 import { time } from "./time";
 import { Button, ErrorText, Net, Row, Sheet, T } from "./ui";
+import { offerUndo, UndoBar } from "./undo";
 
 /** The actions of a gesture on a chat. `on` is the text when the flag is set. */
 export const chatActions: Partial<Record<ChatAction, { label: string; on?: string; icon: Icon }>> = {
@@ -70,16 +71,9 @@ export function useChatGestures(props: {
   opened: (chat: Chat) => void;
   view: ReactNode;
 } {
-  const t = useTheme();
   const { onChat, times, gestureUndo, assistantOn } = usePrefs();
   const { run, error } = useAction();
-  const [undo, setUndo] = useState<{ text: string; run: () => Promise<unknown> }>();
   const [peek, setPeek] = useState<Chat>();
-  useEffect(() => {
-    if (!undo) return;
-    const timer = setTimeout(() => setUndo(undefined), gestureUndo * 1000);
-    return () => clearTimeout(timer);
-  }, [undo, gestureUndo]);
 
   const act = (action: ChatAction, chat?: Chat) => {
     if (action === ChatAction.NEXT_UNREAD) {
@@ -97,7 +91,8 @@ export function useChatGestures(props: {
       const target = chat.target as { case: "personId"; value: string };
       void run(() => api.setChatFlags({ target, flags: { ...before, [flag]: !before[flag] } })).then((ok) => {
         const text = done[action]?.[before[flag] ? "on" : "off"] ?? "";
-        if (ok && gestureUndo > 0) setUndo({ text, run: () => api.setChatFlags({ target, flags: before }) });
+        const back = () => api.setChatFlags({ target, flags: before });
+        if (ok && gestureUndo > 0) offerUndo({ text, label: "Undo the gesture", run: back });
       });
     }
     if (action === ChatAction.READ) {
@@ -132,8 +127,9 @@ export function useChatGestures(props: {
       const last = await doPresses();
       if (!last || gestureUndo <= 0) return;
       const { target, before } = last;
-      setUndo({
+      offerUndo({
         text: done[ChatAction.ARCHIVE]?.off ?? "",
+        label: "Undo the gesture",
         run: () => api.setChatFlags({ target, flags: before }),
       });
     });
@@ -196,49 +192,7 @@ export function useChatGestures(props: {
 
   const view = (
     <>
-      {(undo || error) && (
-        <View
-          role="status"
-          style={{
-            position: "absolute",
-            left: 12,
-            bottom: 76,
-            maxWidth: 336,
-            minHeight: 52,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 12,
-            paddingLeft: 16,
-            paddingRight: 8,
-            borderRadius: 14,
-            backgroundColor: undo ? t.ink : t.surface,
-            boxShadow: `0 8px 24px ${t.shadow}`,
-          }}
-        >
-          {undo ? (
-            <>
-              <T size={14} color={t.onInk}>
-                {undo.text}
-              </T>
-              <Pressable
-                role="button"
-                aria-label="Undo the gesture"
-                onPress={() => {
-                  setUndo(undefined);
-                  void run(undo.run);
-                }}
-                style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 10 }}
-              >
-                <T size={14} bold color={t.onInk} style={{ textDecorationLine: "underline" }}>
-                  Undo
-                </T>
-              </Pressable>
-            </>
-          ) : (
-            <ErrorText text={error} />
-          )}
-        </View>
-      )}
+      <UndoBar error={error} />
       {peek && (
         <PeekSheet
           chat={peek}
@@ -293,37 +247,6 @@ function PeekSheet(props: { chat: Chat; onClose: () => void; onOpen: () => void 
       </T>
       <Row end>
         <Button kind="solid" label="Open the chat" onPress={props.onOpen} />
-      </Row>
-    </Sheet>
-  );
-}
-
-/** Asks before two people become one chat. */
-export function MergeSheet(props: { from: Chat; into: Chat; onClose: () => void }) {
-  const { from, into } = props;
-  const { run, error, busy } = useAction();
-  return (
-    <Sheet title="Is this the same person?" onClose={props.onClose}>
-      <T>
-        {from.title} and {into.title} become one chat with the name {into.title}. You can undo it on the page
-        People of the settings.
-      </T>
-      <ErrorText text={error} />
-      <Row end>
-        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
-        <Button
-          kind="solid"
-          label="Merge them"
-          disabled={busy}
-          onPress={() =>
-            void run(() =>
-              api.mergePersons({
-                keepPersonId: into.target.value ?? "",
-                mergePersonId: from.target.value ?? "",
-              }),
-            ).then((ok) => ok && props.onClose())
-          }
-        />
       </Row>
     </Sheet>
   );

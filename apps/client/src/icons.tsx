@@ -314,3 +314,5 @@ export const Workflow = icon(
     <Path d="M7 5h5a2.5 2.5 0 0 1 0 5H8a2.5 2.5 0 0 0 0 5h5" />
   </>,
 );
+export const Merge = path("M5 3.5v3.2c0 2 5 2.6 5 5v4.8M15 3.5v3.2c0 2-5 2.6-5 5");
+export const Split = path("M10 3.5v4.8c0 2.4-5 3-5 5v3.2M10 8.3c0 2.4 5 3 5 5v3.2");

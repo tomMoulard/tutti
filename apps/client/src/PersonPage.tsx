@@ -11,10 +11,11 @@ import {
   type Network,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Plus, Search, Tag } from "./icons";
+import { Plus, Tag } from "./icons";
+import { MergeSheet, split } from "./Merge";
+import { useTheme } from "./theme";
 import { dayAt } from "./time";
 import {
-  Avatar,
   Button,
   Card,
   Column,
@@ -31,6 +32,9 @@ import {
   T,
 } from "./ui";
 
+const numbers = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const count = (n: number) => `${numbers[n] ?? n} ${n === 1 ? "address" : "addresses"}`;
+
 /** The topics, the addresses, and the merges of one person. */
 export function PersonPage(props: {
   chat: GetPersonChatResponse;
@@ -40,17 +44,17 @@ export function PersonPage(props: {
   onReply: (m: Message, text?: string) => void;
   onBack: () => void;
 }) {
+  const t = useTheme();
   const { chat } = props;
   const person = chat.person;
   const [name, setName] = useState("");
-  const [search, setSearch] = useState("");
-  const { run, error } = useAction();
-  const { data: merges } = useLive("merges", [ChangeKind.DIRECTORY], (hub) => hub.listMerges({}));
+  const { run, error, busy } = useAction();
+  const { data: undone } = useLive("merges", [ChangeKind.DIRECTORY], (hub) => hub.listMerges({}));
   const { data: contacts } = useLive(`contact/${person?.id}`, [ChangeKind.DIRECTORY], (hub) =>
     hub.listContacts({ personId: person?.id }),
   );
   const [edits, setEdits] = useState(false);
-  const [finds, setFinds] = useState(false);
+  const [merges, setMerges] = useState(false);
   const [photo, setPhoto] = useState(false);
   const { data: chats } = useLive("chats", [ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   if (!person) return null;
@@ -63,17 +67,10 @@ export function PersonPage(props: {
     const close = () => setEdits(false);
     return <ContactPage contact={contact} person={person} onBack={close} onSaved={close} />;
   }
-  const found = search.trim()
-    ? (chats?.chats ?? []).filter(
-        (c) =>
-          c.target.case === "personId" &&
-          c.target.value !== person.id &&
-          c.title.toLowerCase().includes(search.trim().toLowerCase()),
-      )
-    : [];
   const mine = props.networks.filter((n) => person.identities.some((i) => i.network === n.id));
+  const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const lastAt = chats?.chats.find((c) => c.target.value === person.id)?.lastAt;
-  const merged = (merges?.merges ?? []).filter((m) => m.keptPersonId === person.id);
+  const merged = (undone?.merges ?? []).filter((m) => m.keptPersonId === person.id);
   return (
     <View style={{ flex: 1 }}>
       <Header title="Person and topics" onBack={props.onBack}>
@@ -141,69 +138,54 @@ export function PersonPage(props: {
           </Section>
         </Column>
         <Column>
-          <Section title="Networks" note="The next message goes to the yellow one, if no filter is on.">
+          <Section title="Networks" note={`One person, ${count(person.identities.length)}.`}>
             <Card>
               {person.identities.map((i) => (
                 <ListRow
                   key={i.id}
-                  left={<Net network={i.network} next={i.network === chat.defaultNetwork} />}
-                  title={props.networks.find((n) => n.id === i.network)?.label ?? i.network}
+                  left={<Net network={i.network} next={i.id === chat.defaultIdentityId} />}
+                  title={label(i.network)}
                   subtitle={
                     i.displayName && i.displayName !== i.address
                       ? `${i.address}, ${i.displayName}`
                       : i.address
                   }
+                  right={
+                    i.id === chat.defaultIdentityId ? (
+                      <View
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 8,
+                          backgroundColor: t.signal,
+                        }}
+                      >
+                        <T size={13} weight="medium" color={t.onSignal}>
+                          Replies go here
+                        </T>
+                      </View>
+                    ) : (
+                      person.identities.length > 1 && (
+                        <Button
+                          label="Split"
+                          hint={`Split ${label(i.network)}, ${i.address}`}
+                          disabled={busy}
+                          onPress={() => void run(() => split(person.id, i, label(i.network)))}
+                        />
+                      )
+                    )
+                  }
                 />
               ))}
             </Card>
             <Row>
-              <Button
-                icon={Plus}
-                label="Merge a chat"
-                onPress={() => {
-                  setFinds(!finds);
-                  setSearch(""); // Without the field, there are no results.
-                }}
-              />
+              <Button icon={Plus} label="Merge a chat" onPress={() => setMerges(true)} />
               {contacts && <Button kind="quiet" label="Add an address" onPress={() => setEdits(true)} />}
             </Row>
           </Section>
-          {(finds || merged.length > 0) && (
+          {merged.length > 0 && (
             <Section title="Merged chats" note="Two entries of one person become one chat. You can undo it.">
               <Card>
-                {finds && (
-                  <View style={{ padding: 12 }}>
-                    <Field
-                      label="Find a person"
-                      hideLabel
-                      icon={Search}
-                      placeholder="Find a person"
-                      value={search}
-                      onChangeText={setSearch}
-                    />
-                  </View>
-                )}
-                {found.slice(0, 5).map((c) => (
-                  <ListRow
-                    key={c.target.value}
-                    left={<Avatar name={c.title} of={c.target} size={40} />}
-                    title={c.title}
-                    right={
-                      <Button
-                        label="Merge"
-                        hint={`Merge ${c.title} into ${person.name}`}
-                        onPress={() =>
-                          void run(() =>
-                            api.mergePersons({
-                              keepPersonId: person.id,
-                              mergePersonId: c.target.value ?? "",
-                            }),
-                          ).then((ok) => ok && setSearch(""))
-                        }
-                      />
-                    }
-                  />
-                ))}
                 {merged.map((m) => (
                   <ListRow
                     key={m.id}
@@ -222,6 +204,7 @@ export function PersonPage(props: {
             </Section>
           )}
         </Column>
+        {merges && <MergeSheet person={person} networks={props.networks} onClose={() => setMerges(false)} />}
         <FilesAndLinks personId={person.id} networks={props.networks} onReply={props.onReply} />
       </Page>
     </View>

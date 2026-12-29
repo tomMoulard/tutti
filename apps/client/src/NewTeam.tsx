@@ -1,8 +1,18 @@
-import { useState } from "react";
+import { create as message } from "@bufbuild/protobuf";
+import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
-import { ChangeKind, type Chat, type Network, TeamMode } from "./gen/tutti/v1/tutti_pb";
-import { Search } from "./icons";
+import {
+  ChangeKind,
+  type Chat,
+  MessageSchema,
+  type Network,
+  TeamMode,
+  type TeamNotice,
+} from "./gen/tutti/v1/tutti_pb";
+import { Plus, Search } from "./icons";
+import { firstName, placeName } from "./Merge";
+import { Bubble } from "./Messages";
 import { useTheme } from "./theme";
 import {
   Avatar,
@@ -19,28 +29,31 @@ import {
   Row,
   Section,
   Select,
+  Sheet,
   T,
 } from "./ui";
 
-type PersonChat = Chat & { target: { case: "personId"; value: string } };
+export type PersonChat = Chat & { target: { case: "personId"; value: string } };
+
+/** The persons that can be in a team. */
+export function usePeople(): PersonChat[] {
+  const { data } = useLive("chats", [ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
+  return (data?.chats ?? []).filter((c): c is PersonChat => c.target.case === "personId");
+}
+
+const labelOf = (networks: Network[], id: string) => networks.find((n) => n.id === id)?.label ?? id;
 
 export function NewTeamPage(props: {
   networks: Network[];
   onBack: () => void;
   onCreated: (teamId: string) => void;
 }) {
-  const t = useTheme();
-  const { data } = useLive("chats", [ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
+  const people = usePeople();
   const [name, setName] = useState("");
-  const [search, setSearch] = useState("");
-  // A long list pushes the preview off the screen of a phone.
-  const [all, setAll] = useState(false);
   // The key is a person ID. The value is a network, or empty for automatic.
   const [members, setMembers] = useState<Record<string, string>>({});
+  const [sheet, setSheet] = useState<"people" | "notices">();
   const { run, error, busy } = useAction();
-  const people = (data?.chats ?? []).filter((c): c is PersonChat => c.target.case === "personId");
-  const text = search.trim().toLowerCase();
-  const shown = people.filter((c) => c.target.value in members || c.title.toLowerCase().includes(text));
   const input = {
     name,
     members: Object.entries(members).map(([personId, network]) => ({ personId, network })),
@@ -53,15 +66,28 @@ export function NewTeamPage(props: {
     async (hub) => (complete ? hub.previewTeam(input) : undefined),
   );
   const relay = preview?.mode === TeamMode.RELAY;
-  const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
+  const label = (id: string) => labelOf(props.networks, id);
   const create = () =>
     void run(async () => {
       const r = await api.createTeam({ ...input, acceptRelay: relay });
       if (r.team) props.onCreated(r.team.id);
     });
+  const toggle = (c: PersonChat) => {
+    const { [c.target.value]: old, ...rest } = members;
+    setMembers(old === undefined ? { ...members, [c.target.value]: "" } : rest);
+  };
+  const chosen = Object.keys(members).flatMap((id) => people.find((c) => c.target.value === id) ?? []);
   return (
     <View style={{ flex: 1 }}>
-      <Header title="New team" onBack={props.onBack} />
+      <Header title="New team" onBack={props.onBack}>
+        <Button
+          kind="solid"
+          label="Create team"
+          disabled={busy || !preview}
+          // Nothing leaves before the user sees each message.
+          onPress={relay ? () => setSheet("notices") : create}
+        />
+      </Header>
       <Page>
         <Column>
           <Field
@@ -70,69 +96,41 @@ export function NewTeamPage(props: {
             value={name}
             onChangeText={setName}
           />
-          <Section title="People" note="Each person can stay on their own network.">
-            <Card>
-              <View style={{ padding: 12 }}>
-                <Field
-                  label="Find a person"
-                  hideLabel
-                  icon={Search}
-                  placeholder="Find a person"
-                  value={search}
-                  onChangeText={setSearch}
-                />
-              </View>
-              {(all || text ? shown : shown.filter((c, i) => i < 8 || c.target.value in members)).map((c) => {
-                const id = c.target.value;
-                const selected = id in members;
-                const places = c.networks.map(label).join(", ");
-                return (
-                  <View
-                    key={id}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      backgroundColor: selected ? t.soft : "transparent",
-                    }}
-                  >
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <ListRow
-                        left={
-                          <>
-                            <CheckBox on={selected} />
-                            <Avatar name={c.title} of={c.target} size={40} />
-                          </>
-                        }
-                        title={c.title}
-                        subtitle={places}
-                        hint={`Member ${c.title}, ${places}`}
-                        selected={selected}
-                        onPress={() => {
-                          const { [id]: _, ...rest } = members;
-                          setMembers(selected ? rest : { ...members, [id]: "" });
-                        }}
-                      />
-                    </View>
-                    {selected && c.networks.length > 1 && (
-                      <View style={{ paddingHorizontal: 12 }}>
+          <Section title="People" note="Choose the network for each person.">
+            {chosen.length > 0 && (
+              <Card>
+                {chosen.map((c) => {
+                  const id = c.target.value;
+                  const network =
+                    members[id] ||
+                    preview?.members.find((m) => m.personId === id)?.network ||
+                    c.lastNetwork ||
+                    c.networks[0] ||
+                    "";
+                  const place = placeName(c.identities.find((i) => i.network === network));
+                  return (
+                    <ListRow
+                      key={id}
+                      left={<Avatar name={c.title} of={c.target} size={40} />}
+                      title={c.title}
+                      subtitle={place === c.title ? label(network) : place}
+                      right={
                         <Select
+                          place
                           label={`Network for ${c.title}`}
-                          value={members[id] ?? ""}
+                          value={network}
                           onChange={(n) => setMembers({ ...members, [id]: n })}
-                          options={[
-                            { label: "Automatic", value: "" },
-                            ...c.networks.map((n) => ({ label: label(n), value: n, network: n })),
-                          ]}
+                          options={c.networks.map((n) => ({ label: label(n), value: n, network: n }))}
                         />
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-              {!all && !text && shown.length > 8 && (
-                <ListRow opens title={`Show all ${shown.length} people`} onPress={() => setAll(true)} />
-              )}
-            </Card>
+                      }
+                    />
+                  );
+                })}
+              </Card>
+            )}
+            <Row>
+              <Button icon={Plus} label="Add a person" onPress={() => setSheet("people")} />
+            </Row>
           </Section>
         </Column>
         <Column>
@@ -142,65 +140,226 @@ export function NewTeamPage(props: {
               !preview
                 ? "Enter a name and select two people or more."
                 : relay
-                  ? "These people do not share a network, so Tutti copies the messages between them."
-                  : `Tutti creates a group on ${label(preview.members[0]?.network ?? "")}.`
+                  ? "Everyone sees every message and every reply, each on their own network. Tutti passes them on. Addresses stay private."
+                  : `Tutti creates a group on ${label(preview.members[0]?.network ?? "")}. Everyone in it sees the addresses of the others.`
             }
           >
-            {preview && (
-              <>
-                {preview.warnings.map((w) => (
-                  <View key={w} style={{ padding: 14, borderRadius: t.radius, backgroundColor: t.soft }}>
-                    <T weight="medium">{w}</T>
-                  </View>
-                ))}
-                <Card>
-                  {preview.members.map((m) => (
-                    <ListRow
-                      key={m.personId}
-                      left={<Net network={m.network} next />}
-                      title={m.name}
-                      subtitle={`By ${label(m.network)}`}
-                    />
-                  ))}
-                </Card>
-                {preview.notices.length > 0 && (
-                  <Section title="First message" note="Each person gets it when you start the team.">
-                    {preview.notices.map((n) => (
-                      <View key={`${n.network}${n.recipient}`} style={{ gap: 4 }}>
-                        <Row gap={7}>
-                          <Net network={n.network} next />
-                          <T size={13} muted>
-                            To {n.recipient} by {label(n.network)}
-                          </T>
-                        </Row>
-                        <View
-                          style={{
-                            borderRadius: t.radius,
-                            borderWidth: 1.5,
-                            borderColor: t.strong,
-                            paddingHorizontal: 14,
-                            paddingVertical: 10,
-                          }}
-                        >
-                          <T>{n.body}</T>
-                        </View>
-                      </View>
-                    ))}
-                  </Section>
-                )}
-                <Button
-                  wide
-                  kind="solid"
-                  disabled={busy}
-                  label={relay ? "Send these messages and start" : "Create group"}
-                  onPress={create}
-                />
-              </>
-            )}
+            {preview && <TeamPreview name={name} members={preview.members} networks={props.networks} />}
             <ErrorText text={error || previewError} />
           </Section>
         </Column>
       </Page>
+      {sheet === "people" && (
+        <PeopleSheet
+          people={people}
+          networks={props.networks}
+          chosen={Object.keys(members)}
+          onPress={toggle}
+          onClose={() => setSheet(undefined)}
+          footer={<Button wide kind="solid" label="Done" onPress={() => setSheet(undefined)} />}
+        />
+      )}
+      {sheet === "notices" && preview && (
+        <NoticesSheet
+          title="First message"
+          note="Each person gets it when you start the team."
+          warnings={preview.warnings}
+          notices={preview.notices}
+          networks={props.networks}
+          error={error}
+          button="Send these messages and start"
+          busy={busy}
+          onSend={create}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
     </View>
+  );
+}
+
+/** The team as a chat, with an example. */
+function TeamPreview(props: {
+  name: string;
+  members: { name: string; network: string }[];
+  networks: Network[];
+}) {
+  const t = useTheme();
+  const { members } = props;
+  const name = (m: (typeof members)[number]) => firstName(m.name) || m.name;
+  const places = [...new Set(members.map((m) => m.network))];
+  const answers = [
+    [members[1], "I can, from 8 to 12."],
+    [members[2] ?? members[0], "After 10, yes."],
+  ] as const;
+  return (
+    <Card>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 12, paddingLeft: 16 }}>
+        <Avatar name={props.name} group size={40} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T weight="medium" lines={1}>
+            {props.name.trim()}
+          </T>
+          <T size={13} muted lines={1}>
+            {members.map(name).join(", ")}
+          </T>
+        </View>
+      </View>
+      <View aria-hidden style={{ padding: 16, pointerEvents: "none" }}>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 4 }}>
+          <View
+            style={{
+              flexShrink: 1,
+              marginRight: 4,
+              paddingHorizontal: 15,
+              paddingVertical: 11,
+              borderRadius: t.radius,
+              backgroundColor: t.mine,
+            }}
+          >
+            <T color={t.onMine}>Who can carry boxes on Friday?</T>
+          </View>
+          {places.map((n) => (
+            <Net key={n} network={n} />
+          ))}
+        </View>
+        <T size={13} muted style={{ textAlign: "right", paddingTop: 4 }}>
+          Everyone
+        </T>
+        {answers.map(
+          ([m, body]) =>
+            m && (
+              <Bubble
+                key={body}
+                first
+                last
+                showSender
+                networks={props.networks}
+                message={message(MessageSchema, {
+                  network: m.network,
+                  body,
+                  senderName: name(m),
+                  translation: {},
+                })}
+              />
+            ),
+        )}
+      </View>
+    </Card>
+  );
+}
+
+/** Selects people. The rows have boxes when the user can select many. */
+export function PeopleSheet(props: {
+  people: PersonChat[];
+  networks: Network[];
+  chosen?: string[];
+  onPress: (c: PersonChat) => void;
+  onClose: () => void;
+  footer?: ReactNode;
+}) {
+  const { chosen } = props;
+  const [search, setSearch] = useState("");
+  const text = search.trim().toLowerCase();
+  const shown = props.people.filter((c) => (text ? c.title.toLowerCase().includes(text) : c.lastAt));
+  return (
+    <Sheet title="Add a person" onClose={props.onClose} footer={props.footer}>
+      <Field
+        label="Find a person"
+        hideLabel
+        icon={Search}
+        placeholder="Find a person"
+        value={search}
+        onChangeText={setSearch}
+      />
+      {shown.length > 0 ? (
+        <Card>
+          {shown.map((c) => {
+            const on = chosen?.includes(c.target.value) ?? false;
+            const places = c.networks.map((n) => labelOf(props.networks, n)).join(", ");
+            return (
+              <ListRow
+                key={c.target.value}
+                left={
+                  <>
+                    {chosen && <CheckBox on={on} />}
+                    <Avatar name={c.title} of={c.target} size={40} />
+                  </>
+                }
+                title={c.title}
+                subtitle={places}
+                hint={`Member ${c.title}, ${places}`}
+                selected={on}
+                onPress={() => props.onPress(c)}
+              />
+            );
+          })}
+        </Card>
+      ) : (
+        <T muted>No person matches this search.</T>
+      )}
+    </Sheet>
+  );
+}
+
+/** Shows each message of a relay before it leaves. */
+export function NoticesSheet(props: {
+  title: string;
+  note: string;
+  warnings?: string[];
+  notices: TeamNotice[];
+  networks: Network[];
+  error?: string;
+  button: string;
+  danger?: boolean;
+  busy: boolean;
+  onSend: () => void;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <Sheet
+      title={props.title}
+      onClose={props.onClose}
+      footer={
+        <Button
+          wide
+          kind={props.danger ? "danger" : "solid"}
+          disabled={props.busy}
+          label={props.button}
+          onPress={props.onSend}
+        />
+      }
+    >
+      <T muted>{props.note}</T>
+      {props.children}
+      {props.warnings?.map((w) => (
+        <View key={w} style={{ padding: 14, borderRadius: t.radius, backgroundColor: t.soft }}>
+          <T weight="medium">{w}</T>
+        </View>
+      ))}
+      {props.notices.map((n) => (
+        <View key={`${n.network}${n.recipient}`} style={{ gap: 4 }}>
+          <Row gap={7}>
+            <Net network={n.network} next />
+            <T size={13} muted>
+              To {n.recipient} by {labelOf(props.networks, n.network)}
+            </T>
+          </Row>
+          <View
+            style={{
+              borderRadius: t.radius,
+              borderWidth: 1.5,
+              borderColor: t.strong,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+            }}
+          >
+            <T>{n.body}</T>
+          </View>
+        </View>
+      ))}
+      <ErrorText text={props.error} />
+    </Sheet>
   );
 }
