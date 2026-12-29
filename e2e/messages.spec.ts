@@ -63,6 +63,8 @@ test("a pinned message stays at the top of its chat", async ({ page, hub }) => {
   for (let i = 1; i <= 30; i++) {
     await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: `Line ${i}.` });
   }
+  // The messages arrive one after the other, and an open chat follows them to its end.
+  await expect(page.getByRole("button", { name: row("Bob Chen") })).toContainText("Line 30.");
   await open(page, "Bob Chen");
   await (await actions(page, "I am in the train")).getByRole("button", { name: "Pin", exact: true }).click();
   await expect(bubble(page, "I am in the train")).toContainText("pinned");
