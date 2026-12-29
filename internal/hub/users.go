@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -143,6 +144,10 @@ func (s *Server) forUser(w http.ResponseWriter, r *http.Request) {
 		u, err = s.user(ctx, user.Id)
 	}
 	if err == nil {
+		// A page that closes was open until now, possibly for days.
+		if r.URL.Path == tuttiv1connect.TuttiServiceSubscribeProcedure {
+			defer s.leave(ctx, token)
+		}
 		u.handler.ServeHTTP(w, r.WithContext(ctx))
 		return
 	}
@@ -155,6 +160,21 @@ func (s *Server) forUser(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusUnauthorized
 	}
 	http.Error(w, err.Error(), code)
+}
+
+// leave saves the time of a session at the end of its page. The context of the
+// request ended already.
+func (s *Server) leave(ctx context.Context, token string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := s.q.SeeSession(ctx, db.SeeSessionParams{TokenHash: hashToken(token), Device: visitorOf(ctx).device}); err != nil {
+		slog.Warn("cannot save when a device was last seen", "error", err)
+	}
+}
+
+// seeOpen saves the time of the sessions that have an open page.
+func (s *Server) seeOpen(ctx context.Context) error {
+	return s.q.SeeSessions(ctx, db.SeeSessionsParams{Open: s.devices.sessions(), Before: time.Now().Add(-seenStep)})
 }
 
 // guesses slows down a device that tries passwords.
@@ -393,15 +413,15 @@ func (a accounts) ListDevices(ctx context.Context, _ *tuttiv1.ListDevicesRequest
 	if err != nil {
 		return nil, err
 	}
+	if err := a.s.seeOpen(ctx); err != nil {
+		return nil, err
+	}
 	rows, err := a.s.q.ListSessions(ctx, db.ListSessionsParams{OwnerID: u.Id, After: time.Now().Add(-sessionTime)})
 	res := &tuttiv1.ListDevicesResponse{PasswordChangedAt: timestamp(o.PasswordAt)}
 	now := hashToken(visitorOf(ctx).token)
 	for _, x := range rows {
 		d := &tuttiv1.Device{
 			Id: x.ID, Name: x.Device, Current: bytes.Equal(x.TokenHash, now), LoggedInAt: timestamppb.New(x.CreatedAt), LastSeen: timestamppb.New(x.SeenAt),
-		}
-		if a.s.devices.isOpen(x.TokenHash) { // It waits for messages, without a new request.
-			d.LastSeen = timestamppb.Now()
 		}
 		if d.Current {
 			res.Devices = slices.Insert(res.Devices, 0, d)
@@ -492,6 +512,9 @@ func (a accounts) DeleteMyData(ctx context.Context, r *tuttiv1.DeleteMyDataReque
 // ListUsers implements the API.
 func (a accounts) ListUsers(ctx context.Context, _ *tuttiv1.ListUsersRequest) (*tuttiv1.ListUsersResponse, error) {
 	if err := a.needAdmin(ctx); err != nil {
+		return nil, err
+	}
+	if err := a.s.seeOpen(ctx); err != nil {
 		return nil, err
 	}
 	owners, err := a.s.q.ListOwners(ctx)

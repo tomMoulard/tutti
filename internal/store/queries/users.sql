@@ -35,6 +35,11 @@ WHERE s.token_hash = $1 AND s.created_at > @after::timestamptz;
 WITH seen AS (UPDATE session SET seen_at = now(), device = $2 WHERE token_hash = $1 RETURNING owner_id)
 UPDATE owner SET seen_at = now() FROM seen WHERE owner.id = seen.owner_id;
 
+-- name: SeeSessions :exec
+-- The sessions with an open page wait for messages, without a new request.
+WITH seen AS (UPDATE session SET seen_at = now() WHERE token_hash = ANY (@open::bytea[]) AND seen_at < @before::timestamptz RETURNING owner_id)
+UPDATE owner SET seen_at = now() WHERE id IN (SELECT owner_id FROM seen);
+
 -- name: ListSessions :many
 SELECT * FROM session WHERE owner_id = $1 AND created_at > @after::timestamptz ORDER BY seen_at DESC, id;
 

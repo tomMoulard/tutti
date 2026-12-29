@@ -336,6 +336,22 @@ func (q *Queries) SeeSession(ctx context.Context, arg SeeSessionParams) error {
 	return err
 }
 
+const seeSessions = `-- name: SeeSessions :exec
+WITH seen AS (UPDATE session SET seen_at = now() WHERE token_hash = ANY ($1::bytea[]) AND seen_at < $2::timestamptz RETURNING owner_id)
+UPDATE owner SET seen_at = now() WHERE id IN (SELECT owner_id FROM seen)
+`
+
+type SeeSessionsParams struct {
+	Open   [][]byte
+	Before time.Time
+}
+
+// The sessions with an open page wait for messages, without a new request.
+func (q *Queries) SeeSessions(ctx context.Context, arg SeeSessionsParams) error {
+	_, err := q.db.Exec(ctx, seeSessions, arg.Open, arg.Before)
+	return err
+}
+
 const setPassword = `-- name: SetPassword :execrows
 UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now() WHERE id = $1
 `

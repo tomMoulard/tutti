@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -78,8 +77,9 @@ type Server struct {
 }
 
 type userHub struct {
-	hub     *Hub
-	handler http.Handler
+	hub       *Hub
+	handler   http.Handler
+	simulated []*fake.Network
 	// stop ends the hub of this user only. done tells that it ended.
 	stop context.CancelFunc
 	done chan struct{}
@@ -123,6 +123,24 @@ func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 	if s.ended {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("the server stops now"))
 	}
+	u, err := s.open(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	if s.cfg.Seed {
+		if err := Seed(ctx, u.hub, u.simulated); err != nil {
+			return nil, err
+		}
+	}
+	s.users[ownerID] = u
+	if s.launch != nil {
+		s.launch(u)
+	}
+	return u, nil
+}
+
+// open makes the hub of a user, and does not start it.
+func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 	owner, err := s.q.GetOwner(ctx, ownerID)
 	if err != nil {
 		return nil, err
@@ -145,17 +163,7 @@ func (s *Server) user(ctx context.Context, ownerID string) (*userHub, error) {
 	if h.simulated {
 		mux.Handle(tuttiv1connect.NewFakeServiceHandler(newFakeService(h, n.Simulated, n.Log), connect.WithReadMaxBytes(maxRequest)))
 	}
-	if s.cfg.Seed {
-		if err := Seed(ctx, h, n.Simulated); err != nil {
-			return nil, err
-		}
-	}
-	u := &userHub{hub: h, handler: mux}
-	s.users[ownerID] = u
-	if s.launch != nil {
-		s.launch(u)
-	}
-	return u, nil
+	return &userHub{hub: h, handler: mux, simulated: n.Simulated}, nil
 }
 
 // Run operates the hubs until ctx ends. A normal stop is not an error.
@@ -249,16 +257,14 @@ func (d *devices) end(sessions ...[]byte) {
 	}
 }
 
-// isOpen tells if a request of this session runs now.
-func (d *devices) isOpen(session []byte) bool {
+// sessions returns the sessions of the requests that run now.
+func (d *devices) sessions() (all [][]byte) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for x := range d.open {
-		if bytes.Equal(x.session, session) {
-			return true
-		}
+		all = append(all, x.session)
 	}
-	return false
+	return all
 }
 
 // ownedTables have the data of a user, in an order that the links between them
@@ -275,7 +281,7 @@ var ownedTables = []string{
 // and the sessions go too.
 func (s *Server) erase(ctx context.Context, ownerID string, all bool) error {
 	old, err := s.eraseData(ctx, ownerID, all)
-	if err != nil || old == nil {
+	if err != nil {
 		return err
 	}
 	// The keys of the networks that keep files, without the lock of the server,
@@ -292,13 +298,18 @@ func (s *Server) erase(ctx context.Context, ownerID string, all bool) error {
 	return nil
 }
 
-// eraseData returns the hub that it stopped, or nil.
+// eraseData returns the old hub of the user, which knows the logins.
 func (s *Server) eraseData(ctx context.Context, ownerID string, all bool) (*userHub, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// There is none after a first try that failed.
 	old := s.users[ownerID]
-	if old != nil && old.stop != nil {
+	if old == nil { // A new user has none, and also a user after a first try that failed.
+		var err error
+		if old, err = s.open(ctx, ownerID); err != nil {
+			return nil, found(err, "user")
+		}
+	}
+	if old.stop != nil {
 		old.stop()
 		<-old.done
 	}

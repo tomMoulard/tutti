@@ -102,6 +102,48 @@ func TestDevices(t *testing.T) {
 	}
 }
 
+// An open page sends no request while no message arrives.
+func TestLastSeenOfAnOpenPage(t *testing.T) {
+	t.Parallel()
+	e, ctx := StartReal(t), t.Context()
+	first, _, id := setUp(t, e)
+	seen := func() time.Duration {
+		for _, u := range Must(first.ListUsers(ctx, &v1.ListUsersRequest{}))(t).Users {
+			if u.Id == id {
+				return time.Since(u.LastSeen.AsTime())
+			}
+		}
+		t.Fatal("no Ana")
+		return 0
+	}
+	wait := func() {
+		for _, table := range []string{"session", "owner"} {
+			if _, err := e.Pool.Exec(ctx, "UPDATE "+table+" SET seen_at = now() - interval '2 days'"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	page, closePage := context.WithCancel(ctx)
+	defer closePage()
+	stream := Must(e.As(id).Subscribe(page, &v1.SubscribeRequest{}))(t)
+	if !stream.Receive() {
+		t.Fatal(stream.Err())
+	}
+	wait()
+	if d := seen(); d > time.Minute {
+		t.Errorf("last seen with an open page: %v ago", d)
+	}
+	wait()
+	closePage()
+	e.Eventually("the end of the page is saved", func() bool {
+		return count(t, e, "SELECT count(*) FROM owner WHERE id = $1 AND seen_at > now() - interval '1 minute'", id) == 1
+	})
+	wait()
+	if d := seen(); d < 24*time.Hour {
+		t.Errorf("last seen without a page: %v ago", d)
+	}
+}
+
 func TestRemoveUser(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -169,6 +211,10 @@ func TestDeletedDataHasNoKeys(t *testing.T) {
 		t.Errorf("%d keys removed, %v", d.forgets, err)
 	}
 	connectKey()
+	// A deletion that fails keeps all, and the next one finds the keys.
+	if err := e.Server.Erase(WithFault(ctx, 3), id); err == nil || d.forgets != 1 {
+		t.Errorf("%d keys removed, %v", d.forgets, err)
+	}
 	d.fail = errors.New("the disk is broken")
 	if _, err := first.RemoveUser(ctx, &v1.RemoveUserRequest{UserId: id}); err != nil || d.forgets != 2 {
 		t.Errorf("%d keys removed, %v", d.forgets, err)
