@@ -70,6 +70,38 @@ function StoredChoice(props: Omit<Parameters<typeof Choice>[0], "url"> & { photo
   return <Choice {...props} url={usePhoto(props.photoId)} />;
 }
 
+/** The large avatar of a person, with a camera mark. It opens the choice of the photo. */
+export function PhotoButton(props: { name: string; personId: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      role="button"
+      aria-label="Change contact photo"
+      onPress={props.onPress}
+      style={({ pressed, hovered }: Press) => ({ opacity: pressed || hovered ? 0.8 : 1 })}
+    >
+      <Avatar name={props.name} of={{ case: "personId", value: props.personId }} size={84} />
+      <View
+        style={{
+          position: "absolute",
+          right: -4,
+          bottom: -4,
+          width: 32,
+          height: 32,
+          borderRadius: 16,
+          borderWidth: 2,
+          borderColor: t.surface,
+          backgroundColor: t.ink,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Camera size={16} color={t.onInk} />
+      </View>
+    </Pressable>
+  );
+}
+
 /** Selects the photo of a person. It changes nothing on a network. */
 export function ContactPhoto(props: { person: Person; onClose: () => void }) {
   const { person } = props;

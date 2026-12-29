@@ -1,13 +1,12 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { api, useAction } from "./api";
-import { ContactPhoto } from "./ContactPhoto";
+import { ContactPhoto, PhotoButton } from "./ContactPhoto";
 import { region } from "./device";
 import type { Contact, Person } from "./gen/tutti/v1/tutti_pb";
-import { Camera, Close, Plus } from "./icons";
+import { Close, Plus } from "./icons";
 import type { Face } from "./photos";
 import { usePrefs } from "./prefs";
-import { useTheme } from "./theme";
 import {
   Avatar,
   Button,
@@ -61,7 +60,6 @@ export function ContactPage(props: {
   onSaved: (contact?: Contact) => void;
 }) {
   const { contact, person } = props;
-  const t = useTheme();
   const { initialsOnly } = usePrefs();
   const [photo, setPhoto] = useState(false);
   const [start] = useState(() => startOf(contact, person, props.text));
@@ -104,26 +102,7 @@ export function ContactPage(props: {
         <Column>
           {person ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
-              <Pressable role="button" aria-label="Change contact photo" onPress={() => setPhoto(true)}>
-                <Avatar name={shown} of={{ case: "personId", value: person.id }} size={84} />
-                <View
-                  style={{
-                    position: "absolute",
-                    right: -4,
-                    bottom: -4,
-                    width: 32,
-                    height: 32,
-                    borderRadius: 16,
-                    borderWidth: 2,
-                    borderColor: t.surface,
-                    backgroundColor: t.ink,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Camera size={16} color={t.onInk} />
-                </View>
-              </Pressable>
+              <PhotoButton name={shown} personId={person.id} onPress={() => setPhoto(true)} />
               <Button label="Change photo" onPress={() => setPhoto(true)} />
               {photo && <ContactPhoto person={person} onClose={() => setPhoto(false)} />}
             </View>

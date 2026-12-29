@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { ContactPage } from "./ContactPage";
-import { ContactPhoto } from "./ContactPhoto";
+import { ContactPhoto, PhotoButton } from "./ContactPhoto";
 import { FilesAndLinks } from "./FilesAndLinks";
 import {
   ChangeKind,
@@ -25,7 +25,6 @@ import {
   Net,
   OptionRow,
   Page,
-  type Press,
   Row,
   Section,
   Select,
@@ -88,14 +87,7 @@ export function PersonPage(props: {
       </Header>
       <Page>
         <View style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: 18 }}>
-          <Pressable
-            role="button"
-            aria-label="Change contact photo"
-            onPress={() => setPhoto(true)}
-            style={({ pressed, hovered }: Press) => ({ opacity: pressed || hovered ? 0.8 : 1 })}
-          >
-            <Avatar name={person.name} of={{ case: "personId", value: person.id }} size={84} />
-          </Pressable>
+          <PhotoButton name={person.name} personId={person.id} onPress={() => setPhoto(true)} />
           <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
             <T bold size={26} heading lines={2}>
               {person.name}
