@@ -30,6 +30,28 @@ const saved = (page: Page, store = "answers", db = "tutti-saved") =>
     [store, db, stores(db)] as const,
   );
 
+/** The text of the answers that the device keeps, for the names with this start. */
+const savedText = (page: Page, start = "") =>
+  page.evaluate(
+    (start) =>
+      new Promise<string>((done) => {
+        const r = indexedDB.open("tutti-saved", 1);
+        r.onsuccess = () => {
+          const s = r.result.transaction("answers").objectStore("answers");
+          const keys = s.getAllKeys();
+          const all = s.getAll();
+          all.onsuccess = () => {
+            r.result.close();
+            const texts = all.result.map((a: { data?: Uint8Array }, i) =>
+              String(keys.result[i]).startsWith(start) && a.data ? new TextDecoder().decode(a.data) : "",
+            );
+            done(texts.join("\n"));
+          };
+        };
+      }),
+    start,
+  );
+
 /** Writes one value on the device, or removes it. A file is only its size. */
 const put = (page: Page, db: string, store: string, key: string, value?: object) =>
   page.evaluate(
@@ -231,6 +253,55 @@ test("a lock without a connection removes the hidden chats from the screen", asy
   await expect(page.getByText("in the train")).toHaveCount(0);
   await expect(page.getByText("Bob Chen")).toHaveCount(0);
   await expect(button(page, "Lock hidden chats")).toHaveCount(0);
+});
+
+test("the threads of a chat that hides leave the device, also without a copy of the chat", async ({
+  page,
+  hub,
+}) => {
+  const words = "Here is the first page";
+  await ready(page, hub);
+  await button(page, "Threads").click();
+  await expect(page.getByRole("region", { name: "Thread in Carol Diaz" })).toContainText(words);
+  await button(page, "Chats").click();
+  await expect(row(page, "Bob Chen")).toBeVisible();
+  // As for a chat that is not one of the newest: the device has no copy of it.
+  const carol = await personOf(hub, "Carol Diaz");
+  await put(page, "tutti-saved", "answers", `GetPersonChat/${carol}`);
+  await expect.poll(() => savedText(page, "ListThreads")).toContain(words);
+
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  await hub.call("SetChatFlags", { personId: carol, flags: { hidden: true } });
+  await expect(row(page, "Carol Diaz")).toHaveCount(0);
+  await expect.poll(() => savedText(page), { timeout: 15_000 }).not.toContain(words);
+});
+
+test("the copy of a chat follows an edit, and a deletion while Tutti was closed", async ({ page, hub }) => {
+  await ready(page, hub);
+  const bob = await personOf(hub, "Bob Chen");
+  const copy = () => savedText(page, `GetPersonChat/${bob}`);
+  const got = await hub.call("Receive", {
+    network: "sms",
+    fromAddress: "+33600000003",
+    body: "The code is 1234",
+  });
+  await expect.poll(copy, { timeout: 15_000 }).toContain("The code is 1234");
+  // The time of the last message and the number of new ones stay the same.
+  await hub.call("EditReceived", { network: "sms", ...got, body: "The code is gone" });
+  await expect.poll(copy, { timeout: 15_000 }).toContain("The code is gone");
+
+  const { messages: all } = await hub.call("GetPersonChat", { personId: bob });
+  const last = all.at(-1).id;
+  await hub.call("MarkRead", { personId: bob, lastMessageId: last });
+  const unread = async () =>
+    (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === "Bob Chen").unread ?? 0;
+  await expect.poll(unread).toBe(0);
+  await page.waitForTimeout(3000); // The copy follows after a moment.
+  await page.goto("about:blank");
+  await hub.call("DeleteMessage", { messageId: last });
+  await page.goto(hub.url);
+  await expect(row(page, "Bob Chen")).toBeVisible();
+  await expect.poll(copy, { timeout: 15_000 }).not.toContain("The code is gone");
 });
 
 test("the oldest files make place for a new one, and no file is read or written for that", async ({

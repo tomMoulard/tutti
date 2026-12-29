@@ -29,14 +29,14 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 		h.photosWanted() // The message can have a new person.
 		return err
 	case connector.MessageEdited:
-		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
+		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (string, *string, error) {
 			delivery, signature, err := h.signatureOf(ctx, q, conv, e.ExternalID)
 			if err != nil {
-				return nil, err
+				return "", nil, err
 			}
 			body, mentions, err := h.readMentions(ctx, q, x.network, strings.TrimSuffix(e.Body, signature), e.Mentions)
 			if err != nil {
-				return nil, err
+				return "", nil, err
 			}
 			row, err := q.EditMessage(ctx, db.EditMessageParams{
 				Signature: signature, Body: body, Mentions: mentions, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
@@ -44,14 +44,14 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 			if err == nil && signature != "" { // The next change also finds the signature.
 				err = q.SetDeliveryBody(ctx, db.SetDeliveryBodyParams{ID: delivery, Body: e.Body})
 			}
-			return row.TeamID, err
+			return row.ID, row.TeamID, err
 		})
 	case connector.MessageDeleted:
-		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
+		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (string, *string, error) {
 			row, err := q.DeleteMessage(ctx, db.DeleteMessageParams{
 				At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
 			})
-			return row.TeamID, err
+			return row.ID, row.TeamID, err
 		})
 	case connector.ReactionChanged:
 		return h.ingestReaction(ctx, x, e, false)
@@ -548,7 +548,7 @@ func (h *Hub) titleOf(ctx context.Context, q *db.Queries, personID, sender strin
 
 // ingestChange applies an edit or a deletion. Tutti does not forward changes
 // to the other legs of a relay team.
-func (h *Hub) ingestChange(ctx context.Context, x *link, convExternalID string, apply func(q *db.Queries, conv string) (*string, error)) error {
+func (h *Hub) ingestChange(ctx context.Context, x *link, convExternalID string, apply func(q *db.Queries, conv string) (string, *string, error)) error {
 	conv, err := h.q.FindConversation(ctx, db.FindConversationParams{OwnerID: h.ownerID, AccountID: x.accountID, ExternalID: convExternalID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -556,14 +556,23 @@ func (h *Hub) ingestChange(ctx context.Context, x *link, convExternalID string, 
 	if err != nil {
 		return err
 	}
-	teamID, err := apply(h.q, conv.ID)
+	id, teamID, err := apply(h.q, conv.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // Tutti does not have this message.
 	}
 	if err != nil {
 		return err
 	}
-	h.bus.chat("", value(teamID))
+	// A device keeps a copy of each chat, so the event names the chat.
+	personID := ""
+	if teamID == nil {
+		target, err := h.q.GetMessageTarget(ctx, db.GetMessageTargetParams{OwnerID: h.ownerID, ID: id})
+		if err != nil {
+			return err
+		}
+		personID = target.PersonID
+	}
+	h.bus.chat(personID, value(teamID))
 	return nil
 }
 

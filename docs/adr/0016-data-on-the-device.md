@@ -12,7 +12,7 @@ Tutti sends nothing by itself when the connection comes back. A message without 
 
 The copy has no encryption of its own, because a key in the browser protects nothing. The device protects it. For this reason:
 
-- A hidden chat never goes into the copy, and its draft stays in memory. While the hidden chats are open, the device keeps no new answer, except the options.
+- A hidden chat never goes into the copy, and its draft stays in memory. The lists, threads, and files of the copy also go away when a chat leaves the list, also when the device has no copy of the chat itself. While the hidden chats are open, the device keeps no new answer, except the options.
 - A log out, or the end of the session on a different device, removes the copy and the drafts at the next contact with the hub.
 - "Keep a copy on this device" in the privacy page turns it off for one device.
 - The lock of the screen covers the copy. The options on the device can be old, so each touch counts, and the lock closes when the hub gives newer options. It does not protect the files of the browser from a person who can read the disk.

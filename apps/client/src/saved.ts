@@ -31,6 +31,8 @@ type Store = (typeof stores)[number] | typeof sizes;
 type Saved = { data: Uint8Array; at: number };
 type SavedFile = { type: string; data: ArrayBuffer; used: number };
 type Size = { size: number; used: number };
+// The chats of the last list, to know when a chat leaves it.
+const lastList = "chats";
 
 const maxFile = 25_000_000;
 const maxFiles = 300_000_000;
@@ -156,7 +158,8 @@ function isNew(answer: Proto, input: { limit: number }): boolean {
   const row = rows?.get("personId" in request ? request.personId : request.teamId);
   if (!row || (a.hasMore && a.messages.length < request.limit)) return false;
   const last = a.messages.at(-1)?.sentAt;
-  if (!last || !row.lastAt || timestampMs(last) < timestampMs(row.lastAt)) return false;
+  // A newer last message on the device is a message that the list has no more.
+  if (!last || !row.lastAt || timestampMs(last) !== timestampMs(row.lastAt)) return false;
   // The user can have read a part of the chat after the copy. Only the rest of a long chat can
   // hold more new messages than the copy.
   const unread = a.messages.filter((m) => m.unread).length;
@@ -210,19 +213,27 @@ export const savedTransport = (old: boolean): Transport => ({
 
 /**
  * Removes the chats that left the list, for example a chat that the user hid.
- * The lists, the threads, and the files can have a part of it too.
+ * The lists, the threads, and the files can have a part of it too, also when
+ * the device has no copy of the chat itself.
  */
 async function forgetOthers(chats: Chat[]) {
-  const ids = new Set(chats.filter((c) => !c.flags?.hidden).map((c) => c.target.value));
+  const ids = new Set(chats.filter((c) => !c.flags?.hidden).map((c) => c.target.value ?? ""));
   const keys = ((await inStore("answers", "readonly", (s) => s.getAllKeys())) ?? []).map(String);
+  const before = (await inStore<string[] | undefined>("answers", "readonly", (s) => s.get(lastList))) ?? [];
   const isChat = (k: string) => /^Get(Person|Team)Chat\//.test(k);
-  if (!keys.some((k) => isChat(k) && !ids.has(k.split("/")[1]))) return;
-  turn++;
-  for (const k of keys) {
-    const stays = isChat(k) ? ids.has(k.split("/")[1]) : !/^(GetThread|List)/.test(k);
-    if (!stays) await inStore("answers", "readwrite", (s) => s.delete(k));
+  const left =
+    before.some((id) => !ids.has(id)) || keys.some((k) => isChat(k) && !ids.has(k.split("/")[1] ?? ""));
+  if (left) {
+    turn++;
+    for (const k of keys) {
+      const stays = isChat(k) ? ids.has(k.split("/")[1] ?? "") : !/^(GetThread|List)/.test(k);
+      if (!stays) await inStore("answers", "readwrite", (s) => s.delete(k));
+    }
+    await inStore("files", "readwrite", (s) => s.clear());
+    await inStore(sizes, "readwrite", (s) => s.clear());
   }
-  await inStore("files", "readwrite", (s) => s.clear());
+  if (left || before.length !== ids.size)
+    await inStore("answers", "readwrite", (s) => s.put([...ids], lastList));
 }
 
 const maxChats = 100;
@@ -231,13 +242,21 @@ const day = 24 * 3600_000;
 let rows: Map<string, Chat> | undefined;
 // The state of each chat when it was saved. An event removes it.
 const had = new Map<string, string>();
+// The chats that an event named. The copy of such a chat is old, also when
+// its last message and its number of new messages did not change.
+const changed = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let works = false;
+// A list arrived during the work.
+let again = false;
 
 const stateOf = (c: Chat) => `${c.lastAt?.seconds}.${c.lastAt?.nanos}/${c.unread}`;
 
 /** The hub tells that a chat changed. */
-export const chatChanged = (id: string) => void had.delete(id);
+export function chatChanged(id: string) {
+  had.delete(id);
+  changed.add(id);
+}
 
 /**
  * Gets the list of the hub. Without the hidden chats in it, the device then
@@ -256,6 +275,7 @@ export function chatsAre(chats: Chat[], unlocked: boolean, load: (c: Chat) => Pr
 }
 
 async function keepChats(load: (c: Chat) => Promise<unknown>) {
+  again = works;
   if (works) return;
   works = true;
   try {
@@ -267,8 +287,10 @@ async function keepChats(load: (c: Chat) => Promise<unknown>) {
         .find(([id, c]) => had.get(id) !== stateOf(c));
     for (let n = next(); n && keepsData(); n = next()) {
       const [id, c] = n;
-      const known = had.has(id) ? undefined : await savedChat(c);
+      // Only the first look after a start can trust the copy of an earlier visit.
+      const known = had.has(id) || changed.has(id) ? undefined : await savedChat(c);
       had.set(id, stateOf(c));
+      changed.delete(id);
       if (!known) await load(c);
     }
   } catch {
@@ -276,6 +298,8 @@ async function keepChats(load: (c: Chat) => Promise<unknown>) {
   } finally {
     works = false;
   }
+  // A chat can be gone from the list that arrived during the work.
+  if (again) await keepChats(load);
 }
 
 /** True when a chat from an earlier visit is complete. */

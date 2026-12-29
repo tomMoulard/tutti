@@ -382,6 +382,45 @@ func TestEditAndDelete(t *testing.T) {
 	e.Eventually("delete", func() bool { m := chat(t, e, bob).Messages[0]; return m.Deleted && m.Body == "" })
 }
 
+// An edit and a deletion change no time and no number of the chat list. The
+// event must name the chat, because a device has a copy of the chat to load again.
+func TestEditAndDeleteNameTheirChat(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	r := Must(e.Fake.Receive(ctx, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000003", FromName: "Bob", Body: "helo"}))(t)
+	bob := e.Receive("sms", "+33600000003", "Bob", "second")
+	stream := Must(e.Subscribe(ctx, &v1.SubscribeRequest{}))(t)
+	if !stream.Receive() {
+		t.Fatal(stream.Err())
+	}
+	chats, done := make(chan string, 100), make(chan struct{})
+	go func() {
+		defer close(done)
+		for stream.Receive() {
+			if stream.Msg().Kind == v1.ChangeKind_CHANGE_KIND_CHAT {
+				chats <- stream.Msg().PersonId
+			}
+		}
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	next := func(what string) {
+		t.Helper()
+		select {
+		case got := <-chats:
+			if got != bob {
+				t.Errorf("%s: the event names the chat %q, want %q", what, got, bob)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s: no event", what)
+		}
+	}
+	Must(e.Fake.EditReceived(ctx, &v1.EditReceivedRequest{Network: "sms", ConversationId: r.ConversationId, ExternalId: r.ExternalId, Body: "hello"}))(t)
+	next("edit")
+	Must(e.Fake.DeleteReceived(ctx, &v1.DeleteReceivedRequest{Network: "sms", ConversationId: r.ConversationId, ExternalId: r.ExternalId}))(t)
+	next("deletion")
+}
+
 func TestScheduledMessages(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

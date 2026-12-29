@@ -151,6 +151,8 @@ export const test = base.extend<{
       const call: Call = async (method, body = {}) => {
         const service = [
           "Receive",
+          "EditReceived",
+          "DeleteReceived",
           "CreateGroup",
           "AddAccount",
           "SetBehavior",
