@@ -51,6 +51,7 @@ test("a message that waits is a bubble at the right, and it grows with its text"
   await expect(page.getByText("When Bob Chen writes, answer by SMS. Asks you first.")).toBeVisible();
   const card = page.getByRole("region", { name: "Meetings waits" });
   await expect(card).toContainText("To Bob Chen, waiting for you");
+  await expect(card.getByText("Can we meet?")).toBeVisible();
   const text = card.getByLabel("Proposed message");
   const bubble = text.locator("..");
   await expect(bubble).toHaveCSS("border-radius", "16px");
@@ -63,6 +64,10 @@ test("a message that waits is a bubble at the right, and it grows with its text"
   expect(high.height).toBeGreaterThan(low.height * 2);
   expect(high.width).toBeLessThanOrEqual(560);
   expect(high.right).toBeCloseTo(low.right, 0);
+  // A browser without "field-sizing" shows all the text too.
+  await page.addStyleTag({ content: "textarea { field-sizing: fixed !important; }" });
+  expect(await box(bubble)).toEqual(high);
+  expect(await text.evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0);
   // The option of the corners changes this bubble too.
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, corners: 4 } });
@@ -88,6 +93,42 @@ test("a phone shows the complete titles of the workflows and of a run", async ({
   const run = page.getByRole("region", { name: "Run of Meetings" });
   await expect(run.getByText("Can we meet?")).toHaveCount(1);
   await expect(run).toContainText("From Bob Chen");
+});
+
+test("a run that failed tells its problem one time", async ({ page, hub }) => {
+  await addWorkflow(hub);
+  await button(page, "Workflows").click();
+  await expect(page.getByRole("region", { name: "Meetings waits" })).toBeVisible();
+  const { models } = await hub.call("ListModels");
+  await hub.call("SaveModel", { model: { ...models[0], baseUrl: `${hub.url}/fake/nothing` } });
+  await button(page, "Details of Meetings").click();
+  await button(page, "Run now").click();
+  await button(page, "Run log").click();
+  const failed = page.getByRole("button", { name: "Meetings, Failed" });
+  await failed.click();
+  const problem = ((await failed.textContent()) ?? "").match(/Failed: (.{12})/)?.[1] ?? "";
+  expect(problem).not.toBe("");
+  await expect(page.getByRole("region", { name: "Run of Meetings" }).getByText(problem)).toHaveCount(1);
+});
+
+test("the line down from a question says yes, and the selected question has an outline", async ({
+  page,
+  hub,
+}) => {
+  await addWorkflow(hub);
+  await button(page, "Workflows").click();
+  await button(page, "New workflow").click();
+  await button(page, "Yes or no").click();
+  const question = button(page, "Question: Yes or no");
+  const yes = page.getByText("yes", { exact: true });
+  await expect(yes).toHaveCount(1);
+  await expect(question.locator("> *")).toHaveCount(3);
+  await button(page, "Read and find").click();
+  await expect(question.locator("> *")).toHaveCount(2);
+  await expect(yes).toHaveCount(1);
+  const at = await box(yes);
+  expect(at.y).toBeGreaterThan((await box(question)).bottom);
+  expect(at.bottom).toBeLessThan((await box(button(page, "AI: Read and find"))).y);
 });
 
 test("the bar of the assistant is where the bar of a chat is", async ({ page, hub }) => {

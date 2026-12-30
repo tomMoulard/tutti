@@ -126,6 +126,10 @@ export function Approval(props: {
             ...(focus && { borderColor: t.ink, boxShadow: `inset 0 0 0 0.5px ${t.ink}` }),
           }}
         >
+          {/* The same text gives the field its size, also in a browser without "field-sizing". */}
+          <View aria-hidden style={{ minWidth: 80, opacity: 0 }}>
+            <T>{`${body}\u200B`}</T>
+          </View>
           <TextInput
             aria-label="Proposed message"
             multiline
@@ -134,8 +138,12 @@ export function Approval(props: {
             onFocus={() => setFocus(true)}
             onBlur={() => setFocus(false)}
             style={{
-              minWidth: 80,
-              maxWidth: "100%",
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              paddingHorizontal: bubble.paddingHorizontal,
+              paddingVertical: bubble.paddingVertical,
               color: t.ink,
               ...fontStyle(t.font),
               fontSize: 15 * t.scale,

@@ -144,6 +144,7 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
   const { run: r, networks } = props;
   const waits = r.status === RunStatus.WAITING;
   const by = networks.find((n) => n.id === r.network)?.label;
+  const stepTells = r.steps.some((s) => s.detail === r.error);
   return (
     <View
       role="region"
@@ -168,7 +169,7 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
           </T>
         </View>
       )}
-      <ErrorText text={r.status === RunStatus.FAILED ? r.error : ""} />
+      <ErrorText text={r.status === RunStatus.FAILED && !stepTells ? r.error : ""} />
       {r.steps.length > 0 && (
         <Card padded style={{ paddingVertical: 18, gap: 16 }}>
           {r.steps.map((s, i) => {

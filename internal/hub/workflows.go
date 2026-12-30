@@ -97,7 +97,7 @@ func (h *Hub) workflowPerson(ctx context.Context, w db.Workflow) (string, error)
 	return h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *w.PersonID})
 }
 
-func (h *Hub) protoWorkflow(ctx context.Context, w db.Workflow, runs []db.WorkflowRun) (*tuttiv1.Workflow, error) {
+func (h *Hub) protoWorkflow(ctx context.Context, w db.Workflow, runs []db.ListRecentRunsRow) (*tuttiv1.Workflow, error) {
 	plan, err := readPlan(w)
 	if err != nil {
 		return nil, err
@@ -118,8 +118,10 @@ func (h *Hub) protoWorkflow(ctx context.Context, w db.Workflow, runs []db.Workfl
 		out.Target = &tuttiv1.Workflow_PersonId{PersonId: id}
 	}
 	for _, r := range runs {
-		if value(r.WorkflowID) == w.ID {
-			out.RecentRuns = append(out.RecentRuns, protoRun(r))
+		if value(r.WorkflowRun.WorkflowID) == w.ID {
+			run := protoRun(r.WorkflowRun)
+			run.Source = r.Source
+			out.RecentRuns = append(out.RecentRuns, run)
 		}
 	}
 	return out, nil

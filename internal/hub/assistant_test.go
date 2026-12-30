@@ -183,6 +183,10 @@ func TestWorkflowStartedByAMessage(t *testing.T) {
 	if run.WorkflowName != "Check in" || run.Source != "Which date is good?" || run.TargetName != "Bob" || len(run.Steps) < 3 || !strings.Contains(run.Steps[2].Detail, "found it") {
 		t.Errorf("run = %v", run)
 	}
+	// The card of the Workflows page shows the message that the run answers.
+	if recent := Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows[0].RecentRuns; len(recent) != 1 || recent[0].Source != run.Source {
+		t.Errorf("recent runs = %v", recent)
+	}
 	Must(e.StopWorkflows(ctx, &v1.StopWorkflowsRequest{}))(t)
 	if w := Must(e.ListWorkflows(ctx, &v1.ListWorkflowsRequest{}))(t).Workflows[0]; w.Enabled {
 		t.Error("the workflow is still on")

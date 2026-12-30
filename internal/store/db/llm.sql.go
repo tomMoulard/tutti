@@ -409,36 +409,44 @@ func (q *Queries) ListModels(ctx context.Context, ownerID string) ([]LlmModel, e
 }
 
 const listRecentRuns = `-- name: ListRecentRuns :many
-SELECT r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps FROM workflow w
+SELECT r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps, coalesce(m.body, '')::text AS source FROM workflow w
 CROSS JOIN LATERAL (
-    SELECT id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps FROM workflow_run x WHERE x.workflow_id = w.id ORDER BY x.id DESC LIMIT 5
-) r
+    SELECT x.id FROM workflow_run x WHERE x.workflow_id = w.id ORDER BY x.id DESC LIMIT 5
+) recent
+JOIN workflow_run r ON r.id = recent.id
+LEFT JOIN message m ON m.id = r.message_id
 WHERE w.owner_id = $1
 ORDER BY r.id DESC
 `
 
-func (q *Queries) ListRecentRuns(ctx context.Context, ownerID string) ([]WorkflowRun, error) {
+type ListRecentRunsRow struct {
+	WorkflowRun WorkflowRun
+	Source      string
+}
+
+func (q *Queries) ListRecentRuns(ctx context.Context, ownerID string) ([]ListRecentRunsRow, error) {
 	rows, err := q.db.Query(ctx, listRecentRuns, ownerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []WorkflowRun{}
+	items := []ListRecentRunsRow{}
 	for rows.Next() {
-		var i WorkflowRun
+		var i ListRecentRunsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.WorkflowID,
-			&i.Status,
-			&i.Body,
-			&i.Error,
-			&i.CreatedAt,
-			&i.PersonID,
-			&i.TeamID,
-			&i.Network,
-			&i.MessageID,
-			&i.Steps,
+			&i.WorkflowRun.ID,
+			&i.WorkflowRun.OwnerID,
+			&i.WorkflowRun.WorkflowID,
+			&i.WorkflowRun.Status,
+			&i.WorkflowRun.Body,
+			&i.WorkflowRun.Error,
+			&i.WorkflowRun.CreatedAt,
+			&i.WorkflowRun.PersonID,
+			&i.WorkflowRun.TeamID,
+			&i.WorkflowRun.Network,
+			&i.WorkflowRun.MessageID,
+			&i.WorkflowRun.Steps,
+			&i.Source,
 		); err != nil {
 			return nil, err
 		}

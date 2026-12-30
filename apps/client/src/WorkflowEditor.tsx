@@ -300,6 +300,9 @@ export function WorkflowEditor(props: {
       roomy={roomy}
     />
   );
+  const arrowAfter = (step: number) => (
+    <Arrow label={form.steps[step]?.kind === StepKind.CONDITION ? "yes" : undefined} />
+  );
   const graph = (
     // The boxes and the boxes of "no" at their side are in the middle together.
     <View style={{ width: spread(size), alignSelf: "center", paddingTop: 24, paddingBottom: 40 }}>
@@ -311,7 +314,7 @@ export function WorkflowEditor(props: {
           return (
             // The place is the only name of a step.
             <View key={i} style={{ alignItems: "center" }}>
-              <Arrow />
+              {arrowAfter(i - 1)}
               {s.kind === StepKind.CONDITION ? (
                 <Condition
                   size={size}
@@ -327,7 +330,7 @@ export function WorkflowEditor(props: {
             </View>
           );
         })}
-        <Arrow label={form.steps.at(-1)?.kind === StepKind.CONDITION ? "yes" : undefined} />
+        {arrowAfter(form.steps.length - 1)}
         {node("write", "AI", form.instructions || "Write a message", { empty: !form.instructions })}
         <Arrow />
         {node("ask", "You", form.auto ? "It does not ask me" : "Ask me before it goes")}
@@ -811,6 +814,25 @@ function Node(props: {
   );
 }
 
+/** inset: the space to the edge of the complete shape, the same at each side. */
+function Diamond(props: { width: number; height: number; color: string; inset?: number }) {
+  const { width, height, color, inset = 0 } = props;
+  const middleToSide = (width * height) / (2 * Math.hypot(width, height));
+  // A square on its corner has this side.
+  const square = height / Math.SQRT2;
+  return (
+    <View
+      style={{
+        position: "absolute",
+        width: square,
+        height: square,
+        transform: [{ scale: 1 - inset / middleToSide }, { scaleX: width / height }, { rotate: "45deg" }],
+        backgroundColor: color,
+      }}
+    />
+  );
+}
+
 /** A question. "No" goes to the side, and "yes" goes down. */
 function Condition(props: {
   size: Size;
@@ -826,8 +848,6 @@ function Condition(props: {
   // The diamond is less wide than the boxes when they have enough space.
   const width = Math.min(size.width, 220);
   const beside = (size.width - width) / 2 + size.gap;
-  // A square on its corner has this side.
-  const square = height / Math.SQRT2;
   return (
     <View style={{ width: size.width, alignItems: "center" }}>
       <Pressable
@@ -837,15 +857,8 @@ function Condition(props: {
         onPress={props.onPress}
         style={{ width, height, alignItems: "center", justifyContent: "center" }}
       >
-        <View
-          style={{
-            position: "absolute",
-            width: square,
-            height: square,
-            transform: [{ scaleX: width / height }, { rotate: "45deg" }],
-            backgroundColor: props.selected ? t.pressed : t.tile,
-          }}
-        />
+        {props.selected && <Diamond width={width} height={height} color={t.ink} />}
+        <Diamond width={width} height={height} color={t.tile} inset={props.selected ? 2 : 0} />
         <T weight="medium" lines={2} style={{ maxWidth: width * 0.62, textAlign: "center" }}>
           {props.title}
         </T>

@@ -64,10 +64,12 @@ INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *;
 
 -- name: ListRecentRuns :many
-SELECT r.* FROM workflow w
+SELECT sqlc.embed(r), coalesce(m.body, '')::text AS source FROM workflow w
 CROSS JOIN LATERAL (
-    SELECT * FROM workflow_run x WHERE x.workflow_id = w.id ORDER BY x.id DESC LIMIT 5
-) r
+    SELECT x.id FROM workflow_run x WHERE x.workflow_id = w.id ORDER BY x.id DESC LIMIT 5
+) recent
+JOIN workflow_run r ON r.id = recent.id
+LEFT JOIN message m ON m.id = r.message_id
 WHERE w.owner_id = $1
 ORDER BY r.id DESC;
 
