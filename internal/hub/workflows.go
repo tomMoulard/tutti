@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"math/rand/v2"
@@ -22,7 +21,6 @@ import (
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
-	"github.com/tomMoulard/tutti/internal/llm"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
@@ -32,13 +30,14 @@ const skipAnswer = "[SKIP]"
 var runStatus = map[string]tuttiv1.RunStatus{
 	"waiting": tuttiv1.RunStatus_RUN_STATUS_WAITING, "sent": tuttiv1.RunStatus_RUN_STATUS_SENT,
 	"dismissed": tuttiv1.RunStatus_RUN_STATUS_DISMISSED, "skipped": tuttiv1.RunStatus_RUN_STATUS_SKIPPED,
-	"failed": tuttiv1.RunStatus_RUN_STATUS_FAILED,
+	"failed": tuttiv1.RunStatus_RUN_STATUS_FAILED, "told": tuttiv1.RunStatus_RUN_STATUS_TOLD, "drafted": tuttiv1.RunStatus_RUN_STATUS_DRAFTED,
+	"paused": tuttiv1.RunStatus_RUN_STATUS_PAUSED, "running": tuttiv1.RunStatus_RUN_STATUS_RUNNING, "stopped": tuttiv1.RunStatus_RUN_STATUS_STOPPED,
 }
 
 func protoRun(r db.WorkflowRun) *tuttiv1.WorkflowRun {
 	return &tuttiv1.WorkflowRun{
 		Id: r.ID, Status: runStatus[r.Status], Body: r.Body, Error: r.Error, CreatedAt: timestamppb.New(r.CreatedAt),
-		Network: r.Network, WorkflowId: value(r.WorkflowID), Steps: protoSteps(r.Steps),
+		Network: r.Network, WorkflowId: value(r.WorkflowID), Steps: protoSteps(r.Steps), Sent: r.Sent,
 	}
 }
 
@@ -80,8 +79,23 @@ func nextRun(w db.Workflow, now time.Time) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
+	plan, err := readPlan(w)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_SET_TIME {
+		return setTime(plan.At).Next(now, loc), nil
+	}
 	window := core.Window{StartMinute: int(w.WindowStartMinute), EndMinute: int(w.WindowEndMinute), Location: loc}
 	return core.NextRun(now, seconds(w.MinIntervalSec), seconds(w.MaxIntervalSec), window, rand.Float64).Truncate(time.Second), nil
+}
+
+func setTime(at *tuttiv1.SetTime) core.SetTime {
+	out := core.SetTime{Minute: int(at.GetMinute()), Month: time.Month(at.GetMonth()), Day: int(at.GetDay())}
+	for _, d := range at.GetWeekdays() {
+		out.Weekdays = append(out.Weekdays, time.Weekday(d))
+	}
+	return out
 }
 
 func (h *Hub) workflowChanged() {
@@ -110,7 +124,7 @@ func (h *Hub) protoWorkflow(ctx context.Context, w db.Workflow, runs []db.ListRe
 	}
 	if w.TeamID != nil {
 		out.Target = &tuttiv1.Workflow_TeamId{TeamId: *w.TeamID}
-	} else {
+	} else if w.PersonID != nil {
 		id, err := h.workflowPerson(ctx, w)
 		if err != nil {
 			return nil, err
@@ -118,7 +132,7 @@ func (h *Hub) protoWorkflow(ctx context.Context, w db.Workflow, runs []db.ListRe
 		out.Target = &tuttiv1.Workflow_PersonId{PersonId: id}
 	}
 	for _, r := range runs {
-		if value(r.WorkflowRun.WorkflowID) == w.ID {
+		if value(r.WorkflowRun.WorkflowID) == w.ID && r.WorkflowRun.Status != "waiting" { // See listWorkflows.
 			run := protoRun(r.WorkflowRun)
 			run.Source = r.Source
 			out.RecentRuns = append(out.RecentRuns, run)
@@ -145,7 +159,25 @@ func (h *Hub) listWorkflows(ctx context.Context) (*tuttiv1.ListWorkflowsResponse
 	if err != nil {
 		return nil, err
 	}
+	// Each person can start a workflow without a target, so a run can be about a
+	// hidden chat.
+	if len(hidden) > 0 {
+		visible := runs[:0]
+		for _, r := range runs {
+			personID := ""
+			if id := r.WorkflowRun.PersonID; id != nil {
+				if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *id}); err != nil {
+					return nil, err
+				}
+			}
+			if !hidden[personID] {
+				visible = append(visible, r)
+			}
+		}
+		runs = visible
+	}
 	res := &tuttiv1.ListWorkflowsResponse{}
+	flows := map[string]*tuttiv1.Workflow{}
 	for _, w := range rows {
 		p, err := h.protoWorkflow(ctx, w, runs)
 		if err != nil {
@@ -153,18 +185,28 @@ func (h *Hub) listWorkflows(ctx context.Context) (*tuttiv1.ListWorkflowsResponse
 		}
 		if !hidden[p.GetPersonId()] && !hidden[p.GetTeamId()] {
 			res.Workflows = append(res.Workflows, p)
+			flows[p.Id] = p
 		}
 	}
-	waiting, err := h.runs(ctx, true)
-	for _, r := range waiting {
-		if r.WorkflowId == "" {
-			res.Waiting = append(res.Waiting, r)
+	// These have the name of the chat, and none of them is missing: a workflow
+	// for each person can have more than five.
+	open, err := h.runs(ctx, true)
+	for _, r := range slices.Backward(open) {
+		w := flows[r.WorkflowId]
+		switch {
+		case r.Status == tuttiv1.RunStatus_RUN_STATUS_DRAFTED:
+			res.Drafts = slices.Insert(res.Drafts, 0, r)
+		case r.WorkflowId == "":
+			res.Waiting = slices.Insert(res.Waiting, 0, r)
+		case w != nil:
+			w.RecentRuns = slices.Insert(w.RecentRuns, 0, r)
 		}
 	}
 	return res, err
 }
 
-// runs returns the log that this request can see.
+// runs returns the log that this request can see. With onlyWaiting, it has the
+// runs that need the user, and the drafts that no message field took.
 func (h *Hub) runs(ctx context.Context, onlyWaiting bool) ([]*tuttiv1.WorkflowRun, error) {
 	hidden, err := h.hiddenNow(ctx)
 	if err != nil {
@@ -178,7 +220,7 @@ func (h *Hub) runs(ctx context.Context, onlyWaiting bool) ([]*tuttiv1.WorkflowRu
 	for _, r := range rows {
 		run := &tuttiv1.WorkflowRun{
 			Id: r.ID, Status: runStatus[r.Status], Body: r.Body, Error: r.Error, CreatedAt: timestamppb.New(r.CreatedAt),
-			WorkflowName: r.WorkflowName, WorkflowId: value(r.WorkflowID), Network: r.Network, Steps: protoSteps(r.Steps), Source: r.Source,
+			WorkflowName: r.WorkflowName, WorkflowId: value(r.WorkflowID), Network: r.Network, Steps: protoSteps(r.Steps), Source: r.Source, Sent: r.Sent,
 		}
 		if r.WorkflowID == nil {
 			run.WorkflowName = "Assistant"
@@ -217,43 +259,130 @@ func (h *Hub) ListRuns(ctx context.Context, _ *tuttiv1.ListRunsRequest) (*tuttiv
 
 // StopWorkflows implements the API.
 func (h *Hub) StopWorkflows(ctx context.Context, _ *tuttiv1.StopWorkflowsRequest) (*tuttiv1.StopWorkflowsResponse, error) {
-	err := h.q.StopWorkflows(ctx, h.ownerID)
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if err := q.StopWorkflows(ctx, h.ownerID); err != nil {
+			return err
+		}
+		return q.StopOpenRuns(ctx, db.StopOpenRunsParams{OwnerID: h.ownerID, Error: "You stopped it."})
+	})
 	h.workflowChanged()
 	return &tuttiv1.StopWorkflowsResponse{}, err
 }
 
 const (
-	maxSteps    = 10
+	maxSteps    = 20 // With the steps inside other steps.
+	maxDepth    = 3
+	maxTimes    = 20
 	maxNoAnswer = 30 * 24 * time.Hour
 )
 
-func checkPlan(p *tuttiv1.WorkflowPlan) ([]byte, error) {
+// hasChat tells that a workflow belongs to one chat.
+func hasChat(w *tuttiv1.Workflow) bool { return w.GetPersonId() != "" || w.GetTeamId() != "" }
+
+func byMessage(p *tuttiv1.WorkflowPlan) bool {
+	return p.GetTrigger() == tuttiv1.TriggerKind_TRIGGER_KIND_MESSAGE || p.GetTrigger() == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER
+}
+
+func checkPlan(w *tuttiv1.Workflow) ([]byte, error) {
+	p := w.GetPlan()
 	if p == nil {
 		p = &tuttiv1.WorkflowPlan{}
 	}
 	if tuttiv1.TriggerKind_name[int32(p.Trigger)] == "" {
 		return nil, invalid("unknown trigger")
 	}
+	if tuttiv1.WorkflowResult_name[int32(p.Result)] == "" {
+		return nil, invalid("unknown result")
+	}
 	if d := p.NoAnswerAfter.AsDuration(); p.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER && (d < time.Minute || d > maxNoAnswer) {
 		return nil, invalid("the time without an answer must be one minute to 30 days")
 	}
-	if len(p.Steps) > maxSteps {
-		return nil, invalid("a workflow can have %d steps", maxSteps)
+	if p.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_SET_TIME && (p.At == nil || !setTime(p.At).Valid()) {
+		return nil, invalid("the time of the workflow does not exist")
 	}
-	for _, s := range p.Steps {
+	for i, n := range p.Networks {
+		if _, ok := core.FindNetwork(n); !ok || slices.Contains(p.Networks[:i], n) {
+			return nil, invalid("unknown network %q", n)
+		}
+	}
+	if !hasChat(w) {
+		switch {
+		case !byMessage(p) && p.Result != tuttiv1.WorkflowResult_WORKFLOW_RESULT_ME:
+			return nil, invalid("select a person or a team, or let the workflow write only to you")
+		case byMessage(p) && len(p.Networks) == 0:
+			return nil, invalid("select the networks where a message starts the workflow")
+		case byMessage(p) && strings.TrimSpace(p.Sender) == "" && strings.TrimSpace(p.About) == "":
+			return nil, invalid("tell what kind of person starts the workflow, or what the message is about")
+		}
+	}
+	count := 0
+	if err := checkSteps(p.Steps, 1, &count, stepRules{
+		// "Writes only to you" and "Drafts only" must be true for each step.
+		messages: p.Result == tuttiv1.WorkflowResult_WORKFLOW_RESULT_UNSPECIFIED, waits: hasChat(w) || byMessage(p),
+	}); err != nil {
+		return nil, err
+	}
+	return protojson.Marshal(p)
+}
+
+type stepRules struct{ messages, waits bool }
+
+func checkSteps(steps []*tuttiv1.WorkflowStep, depth int, count *int, rules stepRules) error {
+	if *count += len(steps); *count > maxSteps {
+		return invalid("a workflow can have %d steps", maxSteps)
+	}
+	if len(steps) > 0 && depth > maxDepth {
+		return invalid("a step can be inside %d other steps at most", maxDepth-1)
+	}
+	for _, s := range steps {
 		if s.Kind == tuttiv1.StepKind_STEP_KIND_UNSPECIFIED || tuttiv1.StepKind_name[int32(s.Kind)] == "" {
-			return nil, invalid("a step has an unknown kind")
+			return invalid("a step has an unknown kind")
 		}
-		if strings.TrimSpace(s.Text) == "" && s.Kind != tuttiv1.StepKind_STEP_KIND_CALENDAR {
-			return nil, invalid("a step has no text")
+		if strings.TrimSpace(s.Text) == "" && s.Kind != tuttiv1.StepKind_STEP_KIND_CALENDAR && s.Kind != tuttiv1.StepKind_STEP_KIND_WAIT {
+			return invalid("a step has no text")
 		}
-		if s.Kind == tuttiv1.StepKind_STEP_KIND_WEB {
+		switch s.Kind {
+		case tuttiv1.StepKind_STEP_KIND_WEB:
 			if u, err := url.Parse(s.Text); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-				return nil, invalid("%q is not a web address", s.Text)
+				return invalid("%q is not a web address", s.Text)
+			}
+		case tuttiv1.StepKind_STEP_KIND_MESSAGE:
+			if !rules.messages {
+				return invalid("this workflow does not write to the chat, so it cannot have a message in its steps")
+			}
+		case tuttiv1.StepKind_STEP_KIND_WAIT:
+			if d := s.Wait.AsDuration(); d < time.Minute || d > maxNoAnswer {
+				return invalid("the time to wait must be one minute to 30 days")
+			}
+			if !rules.waits {
+				return invalid("a workflow without a chat cannot wait for an answer")
+			}
+		case tuttiv1.StepKind_STEP_KIND_REPEAT:
+			if s.Times < 1 || s.Times > maxTimes {
+				return invalid("a workflow can repeat its steps 1 to %d times", maxTimes)
+			}
+			if len(s.Steps) == 0 {
+				return invalid("add a step to the repeat")
+			}
+			waits := slices.ContainsFunc(s.Steps, func(x *tuttiv1.WorkflowStep) bool { return x.Kind == tuttiv1.StepKind_STEP_KIND_WAIT })
+			if !waits && writes(s.Steps) {
+				return invalid("a repeat that writes a message must also wait for the answer")
+			}
+		}
+		for _, inside := range [][]*tuttiv1.WorkflowStep{s.YesSteps, s.NoSteps, s.Steps} {
+			if err := checkSteps(inside, depth+1, count, rules); err != nil {
+				return err
 			}
 		}
 	}
-	return protojson.Marshal(p)
+	return nil
+}
+
+// writes tells if one of the steps, or a step inside them, sends a message.
+func writes(steps []*tuttiv1.WorkflowStep) bool {
+	return slices.ContainsFunc(steps, func(s *tuttiv1.WorkflowStep) bool {
+		return s.Kind == tuttiv1.StepKind_STEP_KIND_MESSAGE || writes(s.YesSteps) || writes(s.NoSteps) || writes(s.Steps)
+	})
 }
 
 func (h *Hub) checkWorkflow(ctx context.Context, w *tuttiv1.Workflow) (db.SaveWorkflowParams, error) {
@@ -265,7 +394,7 @@ func (h *Hub) checkWorkflow(ctx context.Context, w *tuttiv1.Workflow) (db.SaveWo
 		AutoSend: w.GetAutoSend(), Enabled: w.GetEnabled(),
 	}
 	var err error
-	if p.Plan, err = checkPlan(w.GetPlan()); err != nil {
+	if p.Plan, err = checkPlan(w); err != nil {
 		return p, err
 	}
 	if id := w.GetPlan().GetModelId(); id != "" {
@@ -290,11 +419,23 @@ func (h *Hub) checkWorkflow(ctx context.Context, w *tuttiv1.Workflow) (db.SaveWo
 		_, err := h.q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: *p.TeamID})
 		return p, found(err, "team")
 	}
+	networks := w.GetPlan().GetNetworks()
 	if p.PersonID == nil {
-		return p, invalid("select a person or a team")
+		p.Network = ""
+		if p.Enabled {
+			err = h.canReadSome(ctx, networks)
+		}
+		return p, err
 	}
-	if _, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: *p.PersonID, Network: p.Network}); err != nil {
-		return p, found(err, "address of the person on the network "+core.Label(p.Network))
+	if len(networks) > 0 {
+		p.Network = networks[0] // For a run without a message.
+	} else {
+		networks = []string{p.Network}
+	}
+	for _, n := range networks {
+		if _, err := h.q.PickIdentity(ctx, db.PickIdentityParams{OwnerID: h.ownerID, PersonID: *p.PersonID, Network: n}); err != nil {
+			return p, found(err, "address of the person on the network "+core.Label(n))
+		}
 	}
 	return p, nil
 }
@@ -330,11 +471,10 @@ func (h *Hub) SaveWorkflow(ctx context.Context, r *tuttiv1.SaveWorkflowRequest) 
 	}
 	var saved db.Workflow
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		byTime := r.Workflow.GetPlan().GetTrigger() == tuttiv1.TriggerKind_TRIGGER_KIND_UNSPECIFIED
-		if p.Enabled && byTime {
+		if p.Enabled && !byMessage(r.Workflow.GetPlan()) {
 			next, err := nextRun(db.Workflow{
 				MinIntervalSec: p.MinIntervalSec, MaxIntervalSec: p.MaxIntervalSec, TimeZone: p.TimeZone,
-				WindowStartMinute: p.WindowStartMinute, WindowEndMinute: p.WindowEndMinute,
+				WindowStartMinute: p.WindowStartMinute, WindowEndMinute: p.WindowEndMinute, Plan: p.Plan,
 			}, time.Now())
 			if err != nil {
 				return err
@@ -342,6 +482,10 @@ func (h *Hub) SaveWorkflow(ctx context.Context, r *tuttiv1.SaveWorkflowRequest) 
 			p.NextRunAt = &next
 		}
 		if _, err := q.SaveWorkflow(ctx, p); err != nil {
+			return err
+		}
+		// A run that waits has the steps of the old workflow.
+		if err := q.StopOpenRuns(ctx, db.StopOpenRunsParams{OwnerID: h.ownerID, WorkflowID: p.ID, Error: "You changed the workflow."}); err != nil {
 			return err
 		}
 		if p.NextRunAt != nil {
@@ -414,7 +558,16 @@ func (w *workflowWorker) Work(ctx context.Context, job *river.Job[workflowArgs])
 		if err != nil {
 			return err
 		}
-		due = core.Window{StartMinute: int(wf.WindowStartMinute), EndMinute: int(wf.WindowEndMinute), Location: loc}.Contains(time.Now())
+		plan, err := readPlan(wf)
+		if err != nil {
+			return err
+		}
+		if plan.Trigger == tuttiv1.TriggerKind_TRIGGER_KIND_SET_TIME {
+			// "Happy birthday" on the next day is wrong.
+			due = time.Now().In(loc).YearDay() == job.Args.At.In(loc).YearDay()
+		} else {
+			due = core.Window{StartMinute: int(wf.WindowStartMinute), EndMinute: int(wf.WindowEndMinute), Location: loc}.Contains(time.Now())
+		}
 		if err := q.SetNextRun(ctx, db.SetNextRunParams{ID: wf.ID, NextRunAt: &next}); err != nil {
 			return err
 		}
@@ -480,7 +633,13 @@ func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) e
 			return err
 		}
 	}
-	if _, err := h.runWorkflow(ctx, wf, m.Message); err != nil {
+	if wf.PersonID == nil && wf.TeamID == nil {
+		// The user can change this at any time.
+		if ok, err := h.canRead(ctx, m.personID, m.Network); err != nil || !ok {
+			return err
+		}
+	}
+	if _, err := h.runWorkflow(ctx, wf, &m); err != nil {
 		slog.Error("workflow run", "workflow", wf.ID, "error", err)
 	}
 	h.workflowChanged()
@@ -513,162 +672,19 @@ func (h *Hub) RunWorkflow(ctx context.Context, r *tuttiv1.RunWorkflowRequest) (*
 	if err := h.guard(ctx, personID, value(wf.TeamID)); err != nil {
 		return nil, err
 	}
+	plan, err := readPlan(wf)
+	if err != nil {
+		return nil, err
+	}
+	if wf.PersonID == nil && wf.TeamID == nil && byMessage(plan) {
+		return nil, precondition("this workflow starts when somebody writes, so it cannot run now")
+	}
 	run, err := h.runWorkflow(ctx, wf, nil)
 	if err != nil {
 		return nil, err
 	}
 	h.workflowChanged()
 	return &tuttiv1.RunWorkflowResponse{Run: protoRun(run)}, nil
-}
-
-// task is one message for the LLM to write.
-type task struct {
-	workflowID *string
-	name       string
-	// personID is the original person of a workflow, see workflowPerson.
-	personID, teamID, network string
-	instructions              string
-	plan                      *tuttiv1.WorkflowPlan
-	source                    *tuttiv1.Message // The message that started the task, or nil.
-	loc                       *time.Location
-	autoSend                  bool
-	// onlyLast tells that a newer message in the chat of the source stops the
-	// send, because this message has its own run.
-	onlyLast bool
-	// mustAsk returns a reason to wait for the user in spite of autoSend.
-	mustAsk func(ctx context.Context, body string) (string, error)
-}
-
-func (h *Hub) runWorkflow(ctx context.Context, wf db.Workflow, source *tuttiv1.Message) (db.WorkflowRun, error) {
-	loc, err := time.LoadLocation(wf.TimeZone)
-	if err != nil {
-		return db.WorkflowRun{}, err
-	}
-	plan, err := readPlan(wf)
-	if err != nil {
-		return db.WorkflowRun{}, err
-	}
-	return h.runTask(ctx, task{
-		workflowID: &wf.ID, name: wf.Name, personID: value(wf.PersonID), teamID: value(wf.TeamID), network: wf.Network,
-		instructions: wf.Instructions, plan: plan, source: source, loc: loc, autoSend: wf.AutoSend,
-		onlyLast: source != nil && forTheLast(plan),
-	})
-}
-
-func (t task) destination() string {
-	if t.teamID != "" {
-		return "Send to the team"
-	}
-	return "Send by " + core.Label(t.network)
-}
-
-// runTask asks the LLM for a message, then sends it or stores it for approval.
-// A problem becomes a failed run that the user can see.
-func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
-	params := db.CreateRunParams{
-		ID: newID(), OwnerID: h.ownerID, WorkflowID: t.workflowID, PersonID: optional(t.personID), TeamID: optional(t.teamID),
-		Network: t.network, Status: "waiting",
-	}
-	if t.source != nil {
-		params.MessageID = &t.source.Id
-	}
-	body, steps, err := h.writeTask(ctx, t)
-	last := runStep{Title: t.destination(), Status: tuttiv1.StepStatus_STEP_STATUS_WAITING}
-	var d draft
-	fail := func(err error) {
-		params.Status, params.Error = "failed", connectMessage(err)
-		last.Status, last.Detail = tuttiv1.StepStatus_STEP_STATUS_FAILED, params.Error
-	}
-	switch {
-	case err != nil:
-		fail(err)
-	case body == "":
-		params.Status, last.Status = "skipped", tuttiv1.StepStatus_STEP_STATUS_STOPPED
-	default:
-		params.Body = body
-		if !t.autoSend {
-			break
-		}
-		if t.onlyLast {
-			// The model needs time to write. The run of the newer message answers.
-			var newer bool
-			if newer, err = h.q.HasNewerMessage(ctx, t.source.Id); err != nil {
-				fail(err)
-				break
-			}
-			if newer {
-				params.Body, params.Status = "", "skipped"
-				last.Status, last.Detail = tuttiv1.StepStatus_STEP_STATUS_STOPPED, "The chat got a newer message while the workflow wrote."
-				break
-			}
-		}
-		reason := ""
-		if t.mustAsk != nil {
-			if reason, err = t.mustAsk(ctx, body); err != nil {
-				fail(err)
-				break
-			}
-		}
-		if reason != "" {
-			last.Detail = reason
-			break
-		}
-		params.Status, last.Status = "sent", tuttiv1.StepStatus_STEP_STATUS_DONE
-		if d, err = h.draftTask(ctx, t, body); err != nil {
-			fail(err)
-		}
-	}
-	if params.Steps, err = json.Marshal(append(steps, last)); err != nil {
-		return db.WorkflowRun{}, err
-	}
-	var run db.WorkflowRun
-	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
-		var err error
-		if run, err = q.CreateRun(ctx, params); err != nil || params.Status != "sent" {
-			return err
-		}
-		_, err = h.queue(ctx, tx, q, d, "", nil)
-		return err
-	})
-	if err != nil {
-		return run, err
-	}
-	switch params.Status {
-	case "sent":
-		h.messageChanged(ctx, d.msg.ID)
-	case "waiting", "failed":
-		personID := ""
-		if t.personID != "" {
-			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
-				if params.Status == "failed" {
-					return run, nil // The user sees the run. A second one is wrong.
-				}
-				return run, err
-			}
-		}
-		n := newNews(core.NewsAssistant, t.network, personID, t.teamID, t.name+" waits for you", body)
-		if params.Status == "failed" {
-			n.kind, n.title, n.body = core.NewsWorkflow, t.name+" failed", params.Error
-		}
-		h.notify(ctx, *n)
-	}
-	return run, nil
-}
-
-func (h *Hub) draftTask(ctx context.Context, t task, body string) (d draft, err error) {
-	if t.teamID != "" {
-		d, err = h.draftToTeam(ctx, t.teamID, outgoing{body: body})
-	} else {
-		var personID string
-		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err == nil {
-			d, err = h.draftToPerson(ctx, personID, t.network, outgoing{body: body})
-		}
-	}
-	d.msg.Automated = true
-	if t.workflowID != nil { // The assistant has no workflow.
-		d.msg.WorkflowName = t.name
-	}
-	return d, err
 }
 
 func reversed(m []*tuttiv1.Message) []*tuttiv1.Message {
@@ -694,133 +710,6 @@ func (h *Hub) taskMessages(ctx context.Context, t task) ([]*tuttiv1.Message, err
 		PersonID: personID, Networks: []string{t.network}, MaxRows: llmMessages, Replies: true,
 	})
 	return reversed(messages), err
-}
-
-const yesNoRule = "Answer only yes or no. " + dataRule
-
-// writeTask does the steps of a task and returns the message. An empty message
-// means that there is nothing to send.
-func (h *Hub) writeTask(ctx context.Context, t task) (string, []runStep, error) {
-	var steps []runStep
-	add := func(title, detail string, status tuttiv1.StepStatus) {
-		if r := []rune(detail); len(r) > 500 {
-			detail = string(r[:500]) + "..."
-		}
-		steps = append(steps, runStep{title, detail, status})
-	}
-	const done, stopped = tuttiv1.StepStatus_STEP_STATUS_DONE, tuttiv1.StepStatus_STEP_STATUS_STOPPED
-	settings, err := h.llmSettings(ctx, t.plan.GetModelId())
-	if err != nil {
-		return "", steps, err
-	}
-	options, err := h.options(ctx)
-	if err != nil {
-		return "", steps, err
-	}
-	chat, err := h.chatOptions(ctx, t.personID+t.teamID)
-	if err != nil {
-		return "", steps, err
-	}
-	messages, err := h.taskMessages(ctx, t)
-	if err != nil {
-		return "", steps, err
-	}
-	ask := func(system, user string) (string, error) {
-		answer, err := llm.Complete(ctx, settings, system, user)
-		return strings.TrimSpace(answer), err
-	}
-	if t.source != nil {
-		add("Message from "+t.source.SenderName, "", done)
-		if about := t.plan.GetAbout(); about != "" {
-			answer, err := ask(yesNoRule, "Question: is this message about: "+about+"?\nMessage: "+t.source.Body)
-			if err != nil {
-				return "", steps, err
-			}
-			if !core.IsYes(answer) {
-				add("The message is about: "+about, "No", stopped)
-				return "", steps, nil
-			}
-			add("The message is about: "+about, "Yes", done)
-		}
-	}
-	if t.source != nil && t.plan.GetOnlyNewMessage() {
-		messages = []*tuttiv1.Message{t.source}
-	}
-	transcript := h.transcript(messages, t.loc)
-	facts, instructions := "", t.instructions
-	if t.workflowID == nil { // The assistant. A workflow has its own step.
-		if facts, err = h.busyFacts(ctx, options, t.loc); err != nil {
-			add("Look at the calendar", connectMessage(err), tuttiv1.StepStatus_STEP_STATUS_FAILED)
-			return "", steps, err
-		}
-	}
-plan:
-	for _, s := range t.plan.GetSteps() {
-		known := ""
-		if facts != "" {
-			known = "\nFacts:\n" + facts
-		}
-		switch s.Kind {
-		case tuttiv1.StepKind_STEP_KIND_FIND:
-			answer, err := ask("Find the answer in the messages. Be short. If it is not there, say that. "+dataRule,
-				"Question: "+s.Text+known+"\nMessages until now:\n"+transcript)
-			if err != nil {
-				return "", steps, err
-			}
-			facts += s.Text + ": " + answer + "\n"
-			add("Find: "+s.Text, answer, done)
-		case tuttiv1.StepKind_STEP_KIND_CONDITION:
-			answer, err := ask(yesNoRule, "Question: "+s.Text+known+"\nMessages until now:\n"+transcript)
-			if err != nil {
-				return "", steps, err
-			}
-			if core.IsYes(answer) {
-				add(s.Text, "Yes", done)
-				continue
-			}
-			if s.Otherwise == "" {
-				add(s.Text, "No", stopped)
-				return "", steps, nil
-			}
-			add(s.Text, "No: "+s.Otherwise, done)
-			instructions = s.Otherwise
-			break plan // "No" ends the other steps.
-		case tuttiv1.StepKind_STEP_KIND_CALENDAR:
-			spans, err := h.busy(ctx, t.loc)
-			if err != nil {
-				add("Look at the calendar", connectMessage(err), tuttiv1.StepStatus_STEP_STATUS_FAILED)
-				return "", steps, err
-			}
-			text := core.BusyText(spans, time.Now().In(t.loc), busyDays)
-			facts += "Your calendar in the next days:\n" + text
-			add("Look at the calendar", text, done)
-		case tuttiv1.StepKind_STEP_KIND_WEB:
-			page, err := h.readPage(ctx, s.Text)
-			if err != nil {
-				return "", steps, fmt.Errorf("load %s: %w", s.Text, err)
-			}
-			facts += "Content of " + s.Text + ": " + page + "\n"
-			add("Load "+s.Text, page, done)
-		}
-	}
-	system := "You write one chat message as " + h.name() + ". Answer with the text of the message only, " +
-		languageRule(options, t.network, chat) + ". If there is no good message to send now, answer " + skipAnswer + ". " + dataRule
-	user := "The time is " + time.Now().In(t.loc).Format("Monday 2006-01-02 15:04") + ".\nInstructions: " + instructions
-	if facts != "" {
-		user += "\nFacts:\n" + facts
-	}
-	start := time.Now()
-	body, err := ask(system, user+"\nMessages until now:\n"+transcript)
-	if err != nil {
-		return "", steps, err
-	}
-	title := fmt.Sprintf("Write the message (%s, %.0f s)", settings.Name, time.Since(start).Seconds())
-	if body == "" || strings.Contains(body, skipAnswer) {
-		add(title, "Nothing to say", stopped)
-		return "", steps, nil
-	}
-	add(title, body, done)
-	return body, steps, nil
 }
 
 // readPage loads the address of a step. The request has no data of the user.
@@ -851,14 +740,25 @@ func (h *Hub) runTarget(ctx context.Context, id string) (task, error) {
 		return task{}, found(err, "waiting message")
 	}
 	t := task{personID: value(run.PersonID), teamID: value(run.TeamID), network: run.Network}
+	anyone := true
 	if run.WorkflowID != nil {
 		wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: *run.WorkflowID})
 		if err != nil {
 			return t, err
 		}
+		anyone = wf.PersonID == nil
 		t.workflowID, t.name = &wf.ID, wf.Name
 		if t.personID == "" && t.teamID == "" { // A run of an older version.
 			t.personID, t.teamID, t.network = value(wf.PersonID), value(wf.TeamID), wf.Network
+		}
+	}
+	if run.MessageID != nil {
+		m, err := h.message(ctx, *run.MessageID)
+		if err != nil {
+			return t, err
+		}
+		if t.source = m.Message; anyone && m.personID != "" {
+			t.personID = m.personID // The writer, also after an undone merge.
 		}
 	}
 	personID := ""
@@ -904,8 +804,15 @@ func (h *Hub) ApproveRun(ctx context.Context, r *tuttiv1.ApproveRunRequest) (*tu
 		if err != nil {
 			return err
 		}
-		messageID, err = h.queue(ctx, tx, q, d, "", nil)
-		return err
+		if messageID, err = h.queue(ctx, tx, q, d, "", nil); err != nil || len(run.State) == 0 {
+			return err
+		}
+		// The run has more steps.
+		now := time.Now().Truncate(time.Millisecond)
+		if err := q.PauseRun(ctx, db.PauseRunParams{OwnerID: h.ownerID, ID: run.ID, ResumeAt: &now, Read: newID()}); err != nil {
+			return err
+		}
+		return h.insert(ctx, tx, resumeArgs{RunID: run.ID, At: now, Early: true}, onceAt(now))
 	})
 	if err != nil {
 		return nil, err
@@ -932,4 +839,44 @@ func (h *Hub) DismissRun(ctx context.Context, r *tuttiv1.DismissRunRequest) (*tu
 	}
 	h.workflowChanged()
 	return &tuttiv1.DismissRunResponse{}, nil
+}
+
+// TakeDraft implements the API.
+func (h *Hub) TakeDraft(ctx context.Context, r *tuttiv1.TakeDraftRequest) (*tuttiv1.TakeDraftResponse, error) {
+	if err := h.guard(ctx, r.GetPersonId(), r.GetTeamId()); err != nil {
+		return nil, err
+	}
+	rows, err := h.q.ListOpenDrafts(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	res := &tuttiv1.TakeDraftResponse{}
+	for _, d := range rows {
+		personID := ""
+		if d.PersonID != nil {
+			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *d.PersonID}); err != nil {
+				return nil, err
+			}
+		}
+		if personID != r.GetPersonId() || value(d.TeamID) != r.GetTeamId() {
+			continue
+		}
+		if len(ids) == 0 {
+			res.Body, res.Network = d.Body, d.Network
+		}
+		ids = append(ids, d.ID) // The newest draft takes the place of the others.
+	}
+	if len(ids) == 0 {
+		return res, nil
+	}
+	taken, err := h.q.TakeDrafts(ctx, db.TakeDraftsParams{OwnerID: h.ownerID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	h.workflowChanged()
+	if !slices.Contains(taken, ids[0]) { // A different device was faster.
+		return &tuttiv1.TakeDraftResponse{}, nil
+	}
+	return res, nil
 }

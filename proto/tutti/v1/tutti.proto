@@ -211,6 +211,8 @@ service TuttiService {
   rpc DeleteWorkflow(DeleteWorkflowRequest) returns (DeleteWorkflowResponse);
   // RunWorkflow runs it now, and does not change the next planned time.
   rpc RunWorkflow(RunWorkflowRequest) returns (RunWorkflowResponse);
+  // TakeDraft gives the draft of a workflow to one message field, one time only.
+  rpc TakeDraft(TakeDraftRequest) returns (TakeDraftResponse);
   rpc ApproveRun(ApproveRunRequest) returns (ApproveRunResponse);
   rpc DismissRun(DismissRunRequest) returns (DismissRunResponse);
 
@@ -2628,6 +2630,8 @@ message AssistantMessage {
   google.protobuf.Timestamp at = 4;
   // A workflow that the assistant made. It is off until you turn it on.
   string workflow_id = 5;
+  // The workflow that wrote this text for you. The assistant does not read it.
+  string workflow_name = 300;
 }
 message ListAssistantMessagesRequest {}
 message ListAssistantMessagesResponse {
@@ -2644,24 +2648,64 @@ enum TriggerKind {
   TRIGGER_KIND_MESSAGE = 1;
   // You did not answer for the time in no_answer_after.
   TRIGGER_KIND_NO_ANSWER = 2;
+  // At the time in at.
+  TRIGGER_KIND_SET_TIME = 300;
 }
 enum StepKind {
   STEP_KIND_UNSPECIFIED = 0;
   // The LLM reads the messages and finds something.
   STEP_KIND_FIND = 1;
-  // The LLM answers yes or no. "No" follows otherwise.
+  // The LLM answers yes or no. "Yes" does yes_steps. "No" does no_steps, or
+  // follows otherwise. After the steps of a branch, the run continues.
   STEP_KIND_CONDITION = 2;
   // Tutti loads a web address, and the LLM can read the answer.
   STEP_KIND_WEB = 3;
   // Tutti looks when you are free and busy in the next days.
   STEP_KIND_CALENDAR = 4;
+  // Does its steps again until the LLM answers yes to text, times at most.
+  STEP_KIND_REPEAT = 300;
+  // Waits for a new message in the chat, or until the time in wait ends.
+  STEP_KIND_WAIT = 301;
+  // The LLM writes a message with these instructions. It leaves in the same way
+  // as the last message of the workflow, and then the run continues.
+  STEP_KIND_MESSAGE = 302;
+}
+// Where the last text of a workflow goes.
+enum WorkflowResult {
+  // To the chat.
+  WORKFLOW_RESULT_UNSPECIFIED = 0;
+  // In the message field of the chat. You send it.
+  WORKFLOW_RESULT_DRAFT = 1;
+  // Only to you, in the conversation with the assistant.
+  WORKFLOW_RESULT_ME = 2;
+}
+// A time of the day, on some days.
+message SetTime {
+  // Minutes after midnight in the time zone of the workflow.
+  int32 minute = 1;
+  // 0 is Sunday. Empty means each day.
+  repeated int32 weekdays = 2;
+  // A date of each year, such as a birthday. Zero means that weekdays apply.
+  int32 month = 3;
+  int32 day = 4;
 }
 message WorkflowStep {
   StepKind kind = 1;
   // What to find, the question, or the address. Empty for the calendar.
   string text = 2;
-  // Only for a condition: what the message says after "no". Empty stops the run.
+  // Only for a condition without no_steps: what the message says after "no".
+  // Empty stops the run, unless go_on is true.
   string otherwise = 3;
+  // The branches of a condition.
+  repeated WorkflowStep yes_steps = 300;
+  repeated WorkflowStep no_steps = 301;
+  // The steps of a repeat, and how many times it does them at most, 1 to 20.
+  repeated WorkflowStep steps = 302;
+  int32 times = 303;
+  google.protobuf.Duration wait = 304;
+  // The run continues after a "no" of a condition without no_steps, and after
+  // the last time of a repeat. Without it, a repeat stops the run and tells you.
+  bool go_on = 305;
 }
 message WorkflowPlan {
   TriggerKind trigger = 1;
@@ -2674,6 +2718,15 @@ message WorkflowPlan {
   string model_id = 5;
   // The LLM reads only the message that started the workflow.
   bool only_new_message = 6;
+  // Only for a workflow without a target, which each person can start: the kind
+  // of person, such as "an estate agent". The LLM decides.
+  string sender = 300;
+  // The networks where a message starts the workflow. The answer goes to the
+  // conversation of this message only. Empty means the network of the workflow.
+  // Without a target, a workflow at a time reads the chats of these networks.
+  repeated string networks = 301;
+  WorkflowResult result = 302;
+  SetTime at = 303;
 }
 enum StepStatus {
   STEP_STATUS_UNSPECIFIED = 0;
@@ -2702,6 +2755,10 @@ message Workflow {
     string person_id = 3;
     string team_id = 4;
   }
+  // Without a target, each person can start the workflow, or it reads many
+  // chats and writes only to you. It never reads a hidden chat, or a chat that
+  // the assistant cannot read.
+
   // Required for a person. The LLM reads and writes on this network only.
   string network = 5;
   string instructions = 6;
@@ -2729,6 +2786,15 @@ enum RunStatus {
   // The LLM decided that there is nothing to say.
   RUN_STATUS_SKIPPED = 4;
   RUN_STATUS_FAILED = 5;
+  // The text went to you only.
+  RUN_STATUS_TOLD = 300;
+  // The text went in the message field of the chat.
+  RUN_STATUS_DRAFTED = 301;
+  // It waits for an answer in the chat.
+  RUN_STATUS_PAUSED = 302;
+  RUN_STATUS_RUNNING = 303;
+  // It ended before its last step. The error tells why.
+  RUN_STATUS_STOPPED = 304;
 }
 message WorkflowRun {
   string id = 1;
@@ -2748,12 +2814,27 @@ message WorkflowRun {
   repeated RunStep steps = 12;
   // The text of the message that started the run.
   string source = 13;
+  // The number of messages that it sent.
+  int32 sent = 300;
 }
 message ListWorkflowsRequest {}
 message ListWorkflowsResponse {
   repeated Workflow workflows = 1;
   // The answers of the assistant that wait for you. They have no workflow.
   repeated WorkflowRun waiting = 2;
+  // The drafts that no message field took until now, the newest first.
+  repeated WorkflowRun drafts = 300;
+}
+message TakeDraftRequest {
+  oneof target {
+    string person_id = 1;
+    string team_id = 2;
+  }
+}
+message TakeDraftResponse {
+  // Empty when there is no draft, or when a different device took it.
+  string body = 1;
+  string network = 2;
 }
 message SaveWorkflowRequest {
   // An empty ID creates a workflow.

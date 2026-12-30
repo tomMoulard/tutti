@@ -52,6 +52,11 @@ func (h *Hub) WorkTrigger(ctx context.Context, workflow, message string) error {
 	return (&triggerWorker{hub: h}).Work(ctx, job(1, triggerArgs{workflow, message}))
 }
 
+// WorkResume does the job at the end of a wait.
+func (h *Hub) WorkResume(ctx context.Context, run string, at time.Time) error {
+	return (&resumeWorker{hub: h}).Work(ctx, job(1, resumeArgs{RunID: run, At: at}))
+}
+
 func (h *Hub) Answer(ctx context.Context, message string) error { return h.answer(ctx, message) }
 
 // Export writes the file of all the messages.

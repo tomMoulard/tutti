@@ -122,8 +122,30 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"network of group": {bad, run1(h.SaveSection, &v1.SaveSectionRequest{Section: &v1.Section{Name: "x", Networks: []string{"fax"}}})},
 		"DeleteSection":    {unknown, run1(h.DeleteSection, &v1.DeleteSectionRequest{SectionId: missing})},
 
-		"trigger":           {bad, save(func(x *v1.Workflow) { x.Plan.Trigger = 99 })},
-		"many steps":        {bad, save(func(x *v1.Workflow) { x.Plan.Steps = make([]*v1.WorkflowStep, 11) })},
+		"trigger":         {bad, save(func(x *v1.Workflow) { x.Plan.Trigger = 99 })},
+		"many steps":      {bad, save(func(x *v1.Workflow) { x.Plan.Steps = make([]*v1.WorkflowStep, 21) })},
+		"result":          {bad, save(func(x *v1.Workflow) { x.Plan.Result = 99 })},
+		"no time":         {bad, save(func(x *v1.Workflow) { x.Plan.Trigger = atATime })},
+		"wrong date":      {bad, save(func(x *v1.Workflow) { x.Plan.Trigger, x.Plan.At = atATime, &v1.SetTime{Month: 2, Day: 30} })},
+		"network of plan": {bad, save(func(x *v1.Workflow) { x.Plan.Networks = []string{"fax"} })},
+		"same network":    {bad, save(func(x *v1.Workflow) { x.Plan.Networks = []string{"sms", "sms"} })},
+		"anyone, nowhere": {bad, save(func(x *v1.Workflow) { x.Target, x.Plan.Trigger, x.Plan.Sender = nil, onMessage, "an agent" })},
+		"anyone, no kind": {bad, save(func(x *v1.Workflow) { x.Target, x.Plan.Trigger, x.Plan.Networks = nil, onMessage, []string{"sms"} })},
+		"steps in steps": {bad, save(func(x *v1.Workflow) {
+			x.Plan.Steps = []*v1.WorkflowStep{{Kind: condition, Text: "x", YesSteps: []*v1.WorkflowStep{{Kind: condition, Text: "x", YesSteps: []*v1.WorkflowStep{{Kind: condition, Text: "x", YesSteps: []*v1.WorkflowStep{{Kind: find, Text: "x"}}}}}}}}
+		})},
+		"message in a draft": {bad, save(func(x *v1.Workflow) {
+			x.Plan.Result, x.Plan.Steps = toDraft, []*v1.WorkflowStep{{Kind: message, Text: "x"}}
+		})},
+		"short wait": {bad, step(wait, "")},
+		"wait of many chats": {bad, save(func(x *v1.Workflow) {
+			x.Target, x.Plan.Result, x.Plan.Steps = nil, toMe, []*v1.WorkflowStep{{Kind: wait, Wait: durationpb.New(time.Hour)}}
+		})},
+		"times":           {bad, step(repeat, "x")},
+		"an empty repeat": {bad, save(func(x *v1.Workflow) { x.Plan.Steps = []*v1.WorkflowStep{{Kind: repeat, Text: "x", Times: 2}} })},
+		"messages in a row": {bad, save(func(x *v1.Workflow) {
+			x.Plan.Steps = []*v1.WorkflowStep{{Kind: repeat, Text: "x", Times: 2, Steps: []*v1.WorkflowStep{{Kind: message, Text: "x"}}}}
+		})},
 		"kind of step":      {bad, step(0, "x")},
 		"empty step":        {bad, step(v1.StepKind_STEP_KIND_FIND, " ")},
 		"address of a step": {bad, step(v1.StepKind_STEP_KIND_WEB, "file:///etc/passwd")},

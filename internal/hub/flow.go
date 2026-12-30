@@ -1,0 +1,870 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+	"google.golang.org/protobuf/encoding/protojson"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/llm"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+// maxInstructions stops a run whose repeats give too much work to the model.
+const maxInstructions = 300
+
+// task is one message for the LLM to write.
+type task struct {
+	workflowID *string
+	name       string
+	// personID is the original person of a workflow, see workflowPerson.
+	personID, teamID, network string
+	instructions              string
+	plan                      *tuttiv1.WorkflowPlan
+	source                    *tuttiv1.Message // The message that started the task, or nil.
+	anyone                    bool             // The workflow has no chat of its own.
+	loc                       *time.Location
+	autoSend                  bool
+	// onlyLast tells that a newer message in the chat of the source stops the
+	// send, because this message has its own run.
+	onlyLast bool
+	// mustAsk returns a reason to wait for the user in spite of autoSend.
+	mustAsk func(ctx context.Context, body string) (string, error)
+}
+
+// runState is what a run needs to continue later. The database keeps it as JSON.
+type runState struct {
+	core.Flow
+	// Plan and Instructions are those of the start of the run.
+	Plan         json.RawMessage `json:"plan"`
+	Instructions string          `json:"instructions"`
+	Facts        string          `json:"facts,omitempty"`
+	// Read is an ID that is newer than each message that the LLM read, and than
+	// the last approval. A newer message is an answer.
+	Read    string `json:"read"`
+	Started bool   `json:"started"`
+	Done    int    `json:"done"`
+}
+
+// turn is why the steps of a run end, or stop for now.
+type turn struct {
+	body    string        // The text for the chat. With last and no text, there is nothing to say.
+	last    bool          // The text is the result of the workflow.
+	wait    time.Duration // The time to wait for an answer.
+	gaveUp  string        // Why the run cannot continue.
+	ignored bool          // The message does not start this workflow, so there is no run.
+}
+
+func (h *Hub) runWorkflow(ctx context.Context, wf db.Workflow, source *located) (db.WorkflowRun, error) {
+	t, err := h.workflowTask(ctx, wf, source)
+	if err != nil {
+		return db.WorkflowRun{}, err
+	}
+	return h.runTask(ctx, t)
+}
+
+func (h *Hub) workflowTask(ctx context.Context, wf db.Workflow, source *located) (task, error) {
+	loc, err := time.LoadLocation(wf.TimeZone)
+	if err != nil {
+		return task{}, err
+	}
+	plan, err := readPlan(wf)
+	if err != nil {
+		return task{}, err
+	}
+	t := task{
+		workflowID: &wf.ID, name: wf.Name, personID: value(wf.PersonID), teamID: value(wf.TeamID), network: wf.Network,
+		instructions: wf.Instructions, plan: plan, loc: loc, autoSend: wf.AutoSend,
+	}
+	t.anyone = t.personID == "" && t.teamID == ""
+	if source != nil {
+		t.source, t.onlyLast = source.Message, forTheLast(plan)
+		if t.teamID == "" {
+			// The answer goes to the network that the person used, and never to another one.
+			t.network = source.Network
+		}
+		if t.anyone {
+			t.personID = source.personID
+		}
+	}
+	s, err := h.options(ctx)
+	if err != nil {
+		return t, err
+	}
+	t.mustAsk = func(ctx context.Context, body string) (string, error) {
+		if t.anyone && t.source != nil {
+			if reason, err := h.risk(ctx, s, t.personID, t.network, body, t.source.Body); err != nil || reason != "" {
+				return reason, err
+			}
+		}
+		return tooMany(s, func(midnight time.Time) (int64, error) {
+			return h.q.CountSentToday(ctx, db.CountSentTodayParams{OwnerID: h.ownerID, WorkflowID: t.workflowID, LastSentAt: &midnight})
+		})
+	}
+	return t, nil
+}
+
+func (t task) result() tuttiv1.WorkflowResult { return t.plan.GetResult() }
+
+func (t task) destination() string {
+	switch {
+	case t.result() == tuttiv1.WorkflowResult_WORKFLOW_RESULT_ME:
+		return "Write to you"
+	case t.result() == tuttiv1.WorkflowResult_WORKFLOW_RESULT_DRAFT:
+		return "Save a draft"
+	case t.teamID != "":
+		return "Send to the team"
+	}
+	return "Send by " + core.Label(t.network)
+}
+
+// runTask asks the LLM for a message, then sends it or stores it for approval.
+// A problem becomes a failed run that the user can see.
+func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
+	run := db.WorkflowRun{
+		ID: newID(), OwnerID: h.ownerID, WorkflowID: t.workflowID, PersonID: optional(t.personID), TeamID: optional(t.teamID),
+		Network: t.network, CreatedAt: time.Now(),
+	}
+	if t.source != nil {
+		run.MessageID = &t.source.Id
+	}
+	plan, err := protojson.Marshal(t.plan)
+	if err != nil {
+		return run, err
+	}
+	return h.proceed(ctx, t, run, runState{Plan: plan, Instructions: t.instructions}, nil)
+}
+
+// proceed does the next steps of a run, until it ends or waits. A run without a
+// status is not in the database.
+func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runState, steps []runStep) (db.WorkflowRun, error) {
+	for {
+		now, err := h.nextTurn(ctx, t, &st, &steps)
+		if err == nil && now.ignored {
+			return run, nil
+		}
+		next := run
+		next.Status, next.Body, next.Error, next.ResumeAt, next.State = "waiting", now.body, "", nil, nil
+		last := runStep{Title: t.destination(), Status: stepWaits}
+		var d draft
+		sends := false
+		fail := func(err error) {
+			next.Status, next.Error, sends = "failed", connectMessage(err), false
+			last.Status, last.Detail = stepFailed, next.Error
+		}
+		switch {
+		case err != nil:
+			fail(err)
+		case now.gaveUp != "":
+			next.Status, next.Error, last.Status = "stopped", now.gaveUp, stepStopped
+		case now.wait > 0:
+			at := time.Now().Add(now.wait).Truncate(time.Millisecond)
+			next.Status, next.ResumeAt = "paused", &at
+			last.Title, last.Detail = "Wait for an answer", core.InWords(now.wait)+" at most"
+		case now.body == "":
+			next.Status, last.Status = "skipped", stepStopped
+		case now.last && t.result() == tuttiv1.WorkflowResult_WORKFLOW_RESULT_DRAFT:
+			next.Status, last.Status = "drafted", stepDone
+		case now.last && t.result() == tuttiv1.WorkflowResult_WORKFLOW_RESULT_ME:
+			next.Status, last.Status = "told", stepDone
+			if err := h.mayTell(ctx, t); err != nil {
+				next.Body = ""
+				fail(err)
+			}
+		case !t.autoSend:
+		default:
+			reason, outdated, err := h.whyAsk(ctx, t, run, st, now.body)
+			switch {
+			case err != nil:
+				fail(err)
+			case outdated:
+				next.Body, next.Status = "", "skipped"
+				last.Status, last.Detail = stepStopped, "The chat got a newer message while the workflow wrote."
+			case reason != "":
+				last.Detail = reason
+			default:
+				next.Status, last.Status, sends = "sent", stepDone, true
+				if d, err = h.draftTask(ctx, t, now.body); err != nil {
+					fail(err)
+				}
+			}
+		}
+		if sends {
+			sent := time.Now()
+			next.Sent, next.LastSentAt = run.Sent+1, &sent
+			if !now.last {
+				next.Status = "running"
+			}
+		}
+		if next.Status == "paused" || next.Status == "running" || (next.Status == "waiting" && !now.last) {
+			if next.State, err = json.Marshal(st); err != nil {
+				return run, err
+			}
+		}
+		if next.Steps, err = json.Marshal(append(slices.Clone(steps), last)); err != nil {
+			return run, err
+		}
+		saved, err := h.saveRun(ctx, t, run.Status, next, d, sends)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return run, nil // The user stopped it, so nothing left.
+		}
+		if err != nil {
+			return saved, err
+		}
+		h.afterTurn(ctx, t, saved, d.msg.ID)
+		if saved.Status != "running" {
+			return saved, nil
+		}
+		run, steps = saved, append(steps, last)
+		h.workflowChanged()
+	}
+}
+
+// saveRun stores a run together with what it does, so that a crash never sends
+// a message two times.
+func (h *Hub) saveRun(ctx context.Context, t task, from string, r db.WorkflowRun, d draft, sends bool) (db.WorkflowRun, error) {
+	if from != "" {
+		// The time of the job can end here. The log must not say that it still runs.
+		ctx = context.WithoutCancel(ctx)
+	}
+	saved := r
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		var err error
+		if from == "" {
+			saved, err = q.CreateRun(ctx, db.CreateRunParams{
+				ID: r.ID, OwnerID: r.OwnerID, WorkflowID: r.WorkflowID, Status: r.Status, Body: r.Body, Error: r.Error, PersonID: r.PersonID,
+				TeamID: r.TeamID, Network: r.Network, MessageID: r.MessageID, Steps: r.Steps, State: r.State, ResumeAt: r.ResumeAt,
+				Sent: r.Sent, LastSentAt: r.LastSentAt,
+			})
+		} else {
+			saved, err = q.ContinueRun(ctx, db.ContinueRunParams{
+				OwnerID: r.OwnerID, ID: r.ID, FromStatus: from, Status: r.Status, Body: r.Body, Error: r.Error, Steps: r.Steps, State: r.State,
+				ResumeAt: r.ResumeAt, Sent: r.Sent, LastSentAt: r.LastSentAt,
+			})
+		}
+		if err != nil {
+			return err
+		}
+		switch {
+		case r.Status == "paused":
+			return h.insert(ctx, tx, resumeArgs{RunID: r.ID, At: *r.ResumeAt}, onceAt(*r.ResumeAt))
+		case r.Status == "told":
+			return q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: r.Body, WorkflowName: t.name})
+		case sends:
+			_, err = h.queue(ctx, tx, q, d, "", nil)
+		}
+		return err
+	})
+	return saved, err
+}
+
+// afterTurn tells the clients what a run did. The run is safe in the database,
+// so a problem is only in the log.
+func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, messageID string) {
+	if messageID != "" && (run.Status == "sent" || run.Status == "running") {
+		h.messageChanged(ctx, messageID)
+		return
+	}
+	personID := ""
+	if t.personID != "" {
+		var err error
+		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
+			slog.Error("the person of a run", "error", err)
+			return
+		}
+	}
+	news := func(kind core.NewsKind, title, body string) {
+		h.notify(ctx, *newNews(kind, t.network, personID, t.teamID, title, body))
+	}
+	switch run.Status {
+	case "waiting":
+		news(core.NewsAssistant, t.name+" waits for you", run.Body)
+	case "drafted":
+		news(core.NewsAssistant, t.name+" wrote a draft", run.Body)
+	case "failed":
+		news(core.NewsWorkflow, t.name+" failed", run.Error)
+	case "stopped":
+		news(core.NewsWorkflow, t.name+" stopped", run.Error)
+	case "told":
+		h.assistantChanged()
+		// The text is in the conversation with the assistant, not in the chat.
+		h.notify(ctx, *newNews(core.NewsAssistant, "", "", "", t.name, run.Body))
+	case "paused":
+		// A message that came while the LLM worked has no job, because the run
+		// did not wait at that time.
+		if err := h.resumeAfterAnswer(ctx, t, run, personID); err != nil {
+			slog.Error("look for an answer", "error", err)
+		}
+	}
+}
+
+func (h *Hub) resumeAfterAnswer(ctx context.Context, t task, run db.WorkflowRun, personID string) error {
+	var st runState
+	if err := json.Unmarshal(run.State, &st); err != nil {
+		return err
+	}
+	answered, err := h.answeredSince(ctx, t, run, st, personID)
+	if err != nil || !answered {
+		return err
+	}
+	return h.inTx(ctx, func(tx pgx.Tx, _ *db.Queries) error {
+		return h.insert(ctx, tx, resumeArgs{RunID: run.ID, At: *run.ResumeAt, Early: true}, onceAt(time.Now()))
+	})
+}
+
+func (h *Hub) answeredSince(ctx context.Context, t task, run db.WorkflowRun, st runState, personID string) (bool, error) {
+	return h.q.HasAnswerSince(ctx, db.HasAnswerSinceParams{
+		OwnerID: h.ownerID, After: st.Read, Since: run.CreatedAt.Add(-maxLateness), TeamID: t.teamID, PersonID: personID, Network: t.network,
+	})
+}
+
+// whyAsk returns the reason to wait for the user in spite of autoSend.
+// outdated tells that a newer message has its own run.
+func (h *Hub) whyAsk(ctx context.Context, t task, run db.WorkflowRun, st runState, body string) (reason string, outdated bool, err error) {
+	if run.Status != "" {
+		personID := ""
+		if t.personID != "" {
+			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
+				return "", false, err
+			}
+		}
+		if newer, err := h.answeredSince(ctx, t, run, st, personID); err != nil || newer {
+			return "The chat got a newer message while the workflow wrote.", false, err
+		}
+	} else if t.onlyLast {
+		// The model needs time to write. The run of the newer message answers.
+		if newer, err := h.q.HasNewerMessage(ctx, t.source.Id); err != nil || newer {
+			return "", newer, err
+		}
+	}
+	if t.mustAsk != nil {
+		reason, err = t.mustAsk(ctx, body)
+	}
+	return reason, false, err
+}
+
+// mayTell refuses to write about a hidden chat in the conversation with the
+// assistant, because this conversation is always open.
+func (h *Hub) mayTell(ctx context.Context, t task) error {
+	hidden, err := h.allHidden(ctx)
+	if err != nil {
+		return err
+	}
+	personID := ""
+	if t.personID != "" {
+		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
+			return err
+		}
+	}
+	if hidden[personID] || hidden[t.teamID] {
+		return precondition("this chat is hidden, so the workflow does not write about it")
+	}
+	return nil
+}
+
+func (h *Hub) draftTask(ctx context.Context, t task, body string) (d draft, err error) {
+	if t.teamID != "" {
+		d, err = h.draftToTeam(ctx, t.teamID, outgoing{body: body})
+	} else {
+		o := outgoing{body: body}
+		if t.source != nil && t.source.Network == t.network && t.source.TeamId == "" {
+			o.answers = t.source.Id
+		}
+		var personID string
+		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err == nil {
+			d, err = h.draftToPerson(ctx, personID, t.network, o)
+		}
+	}
+	d.msg.Automated = true
+	if t.workflowID != nil { // The assistant has no workflow.
+		d.msg.WorkflowName = t.name
+	}
+	return d, err
+}
+
+// canRead tells if a workflow for each person, or the assistant, can read a
+// chat on one network. Nobody opens the hidden chats for a job.
+func (h *Hub) canRead(ctx context.Context, personID, network string) (bool, error) {
+	s, err := h.options(ctx)
+	if err != nil {
+		return false, err
+	}
+	options, err := h.chatOptions(ctx, personID)
+	if err != nil {
+		return false, err
+	}
+	if assistantLevel(s, network, options) < core.LevelDraft {
+		return false, nil
+	}
+	hidden, err := h.allHidden(ctx)
+	return !hidden[personID], err
+}
+
+// canReadSome refuses a workflow that never starts, because the assistant can
+// read no chat of its networks. No network means all of them.
+func (h *Hub) canReadSome(ctx context.Context, networks []string) error {
+	s, err := h.options(ctx)
+	if err != nil {
+		return err
+	}
+	flags, err := h.chatFlags(ctx)
+	if err != nil {
+		return err
+	}
+	if len(networks) == 0 {
+		for _, n := range core.Networks {
+			networks = append(networks, n.ID)
+		}
+	}
+	chats := []*tuttiv1.ChatOptions{{}}
+	for _, f := range flags {
+		options, err := readChatOptions(f)
+		if err != nil {
+			return err
+		}
+		chats = append(chats, options)
+	}
+	for _, n := range networks {
+		for _, c := range chats {
+			if assistantLevel(s, n, c) >= core.LevelDraft {
+				return nil
+			}
+		}
+	}
+	return precondition("the assistant can read no chat of this workflow: permit it in the settings of the assistant")
+}
+
+const (
+	stepDone    = tuttiv1.StepStatus_STEP_STATUS_DONE
+	stepWaits   = tuttiv1.StepStatus_STEP_STATUS_WAITING
+	stepFailed  = tuttiv1.StepStatus_STEP_STATUS_FAILED
+	stepStopped = tuttiv1.StepStatus_STEP_STATUS_STOPPED
+)
+
+const yesNoRule = "Answer only yes or no. " + dataRule
+
+// flatten gives the steps to core, and puts them in one list in the same order.
+func flatten(list []*tuttiv1.WorkflowStep) (steps []core.FlowStep, flat []*tuttiv1.WorkflowStep) {
+	for _, s := range list {
+		flat = append(flat, s)
+		x := core.FlowStep{GoOn: s.GoOn}
+		branch := func(inside []*tuttiv1.WorkflowStep) []core.FlowStep {
+			out, all := flatten(inside)
+			flat = append(flat, all...)
+			return out
+		}
+		switch s.Kind {
+		case tuttiv1.StepKind_STEP_KIND_CONDITION:
+			x.Kind, x.Yes, x.No, x.Other = core.FlowCondition, branch(s.YesSteps), branch(s.NoSteps), s.Otherwise != ""
+		case tuttiv1.StepKind_STEP_KIND_REPEAT:
+			x.Kind, x.Yes, x.Times = core.FlowRepeat, branch(s.Steps), int(s.Times)
+		}
+		steps = append(steps, x)
+	}
+	return steps, flat
+}
+
+// writer is what the steps of one turn have in common.
+type writer struct {
+	h          *Hub
+	t          task
+	settings   llm.Settings
+	options    *tuttiv1.Settings
+	chat       *tuttiv1.ChatOptions
+	st         *runState
+	steps      *[]runStep
+	transcript string
+}
+
+func (w writer) add(title, detail string, status tuttiv1.StepStatus) {
+	if r := []rune(detail); len(r) > 500 {
+		detail = string(r[:500]) + "..."
+	}
+	*w.steps = append(*w.steps, runStep{title, detail, status})
+}
+
+func (w writer) ask(ctx context.Context, system, user string) (string, error) {
+	answer, err := llm.Complete(ctx, w.settings, system, user)
+	return strings.TrimSpace(answer), err
+}
+
+// question asks the LLM about the messages.
+func (w writer) question(ctx context.Context, rule, text string) (string, error) {
+	known := ""
+	if w.st.Facts != "" {
+		known = "\nFacts:\n" + w.st.Facts
+	}
+	return w.ask(ctx, rule, "Question: "+text+known+"\nMessages until now:\n"+w.transcript)
+}
+
+// nextTurn does the steps of a run until there is a text, a time to wait, or
+// the end. The place in st is then after the last step that it did.
+func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runStep) (turn, error) {
+	w := writer{h: h, t: t, st: st, steps: steps}
+	var err error
+	if w.settings, err = h.llmSettings(ctx, t.plan.GetModelId()); err != nil {
+		return turn{}, err
+	}
+	if w.options, err = h.options(ctx); err != nil {
+		return turn{}, err
+	}
+	if w.chat, err = h.chatOptions(ctx, t.personID+t.teamID); err != nil {
+		return turn{}, err
+	}
+	read, later := newID(), st.Started
+	if w.transcript, err = h.readForTask(ctx, t, w.options, st.Started); err != nil {
+		return turn{}, err
+	}
+	if !st.Started {
+		st.Started = true
+		if starts, err := w.starts(ctx); err != nil || !starts {
+			// Without this, the log has one line for each message of each person.
+			return turn{last: true, ignored: t.anyone}, err
+		}
+		if t.workflowID == nil { // The assistant. A workflow has its own step.
+			if st.Facts, err = h.busyFacts(ctx, w.options, t.loc); err != nil {
+				w.add("Look at the calendar", connectMessage(err), stepFailed)
+				return turn{}, err
+			}
+		}
+	}
+	tree, flat := flatten(t.plan.GetSteps())
+	ops := core.Compile(tree)
+	// The wait after a message also ends with an answer that came before this turn.
+	if !later || st.At == len(ops) || flat[ops[st.At].Step].Kind != tuttiv1.StepKind_STEP_KIND_WAIT {
+		st.Read = read
+	}
+	for st.At < len(ops) {
+		if st.Done++; st.Done > maxInstructions {
+			return turn{}, errors.New("the workflow repeats too many steps")
+		}
+		op := ops[st.At]
+		s := flat[op.Step]
+		switch op.Kind {
+		case core.OpDo:
+			st.Next(op, true)
+			if now, err := w.do(ctx, s); err != nil || now.body != "" || now.wait > 0 {
+				return now, err
+			}
+			continue
+		case core.OpOther:
+			st.Instructions, st.At = s.Otherwise, len(ops)
+			continue
+		case core.OpStop:
+			return turn{last: true}, nil
+		case core.OpAsk, core.OpAgain:
+			answer, err := w.question(ctx, yesNoRule, s.Text)
+			if err != nil {
+				return turn{}, err
+			}
+			yes := core.IsYes(answer)
+			goes := st.Next(op, yes)
+			then := core.OpDo // What this step does after "no".
+			if st.At < len(ops) && ops[st.At].Step == op.Step {
+				then = ops[st.At].Kind
+			}
+			switch {
+			case yes:
+				w.add(s.Text, "Yes", stepDone)
+			case !goes:
+				w.add(s.Text, "No", stepStopped)
+				times := fmt.Sprintf("%d times", s.Times)
+				if s.Times == 1 {
+					times = "1 time"
+				}
+				return turn{gaveUp: fmt.Sprintf("%s Still no, after %s.", s.Text, times)}, nil
+			case then == core.OpStop:
+				w.add(s.Text, "No", stepStopped)
+			case then == core.OpOther:
+				w.add(s.Text, "No: "+s.Otherwise, stepDone)
+			default:
+				w.add(s.Text, "No", stepDone)
+			}
+			continue
+		}
+		st.Next(op, true)
+	}
+	body, err := w.write(ctx, st.Instructions, true)
+	return turn{body: body, last: true}, err
+}
+
+// readForTask gives the LLM only the messages that the task permits.
+func (h *Hub) readForTask(ctx context.Context, t task, s *tuttiv1.Settings, later bool) (string, error) {
+	if t.personID == "" && t.teamID == "" {
+		return h.readManyChats(ctx, t, s)
+	}
+	messages, err := h.taskMessages(ctx, t)
+	if err != nil {
+		return "", err
+	}
+	if t.source != nil && t.plan.GetOnlyNewMessage() {
+		from := t.source.SentAt.AsTime()
+		if later { // The answers belong to the message.
+			messages = slices.DeleteFunc(messages, func(m *tuttiv1.Message) bool { return m.SentAt.AsTime().Before(from) })
+		} else {
+			messages = []*tuttiv1.Message{t.source}
+		}
+	}
+	return h.transcript(messages, t.loc), nil
+}
+
+// readManyChats gives the new messages of the chats that the assistant can
+// read. The text goes to the user only.
+func (h *Hub) readManyChats(ctx context.Context, t task, s *tuttiv1.Settings) (string, error) {
+	last, err := h.q.LastRunAt(ctx, db.LastRunAtParams{OwnerID: h.ownerID, WorkflowID: t.workflowID})
+	if err != nil {
+		return "", err
+	}
+	// One day at least, so that "Run now" also has something to read.
+	now := time.Now()
+	since := now.AddDate(0, 0, -1)
+	if week := now.AddDate(0, 0, -7); last.Before(week) {
+		since = week
+	} else if last.Before(since) {
+		since = last
+	}
+	hidden, err := h.allHidden(ctx)
+	if err != nil {
+		return "", err
+	}
+	chats, err := h.chatsSince(ctx, s, hidden, t.plan.GetNetworks(), since, messagesOfOne)
+	if err != nil {
+		return "", err
+	}
+	if len(chats) == 0 {
+		return "", errNoReadable
+	}
+	chats = slices.DeleteFunc(chats, func(c readable) bool { return len(c.ids) == 0 })
+	return h.writeChats(ctx, chats, location(s))
+}
+
+// starts tells if the message that started the task is the right one.
+func (w writer) starts(ctx context.Context) (bool, error) {
+	if w.t.source == nil {
+		return true, nil
+	}
+	w.add("Message from "+w.t.source.SenderName, "", stepDone)
+	if sender := w.t.plan.GetSender(); sender != "" {
+		answer, err := w.ask(ctx, yesNoRule, "Question: did a person of this kind write the last message: "+sender+"?\nName: "+w.t.source.SenderName+
+			"\nLast message: "+w.t.source.Body+"\nMessages until now:\n"+w.transcript)
+		if err != nil || !core.IsYes(answer) {
+			return false, err
+		}
+		w.add("The writer is: "+sender, "Yes", stepDone)
+	}
+	if about := w.t.plan.GetAbout(); about != "" {
+		answer, err := w.ask(ctx, yesNoRule, "Question: is this message about: "+about+"?\nMessage: "+w.t.source.Body)
+		if err != nil {
+			return false, err
+		}
+		if !core.IsYes(answer) {
+			w.add("The message is about: "+about, "No", stepStopped)
+			return false, nil
+		}
+		w.add("The message is about: "+about, "Yes", stepDone)
+	}
+	return true, nil
+}
+
+// do does one step without branches.
+func (w writer) do(ctx context.Context, s *tuttiv1.WorkflowStep) (turn, error) {
+	switch s.Kind {
+	case tuttiv1.StepKind_STEP_KIND_FIND:
+		answer, err := w.question(ctx, "Find the answer in the messages. Be short. If it is not there, say that. "+dataRule, s.Text)
+		if err != nil {
+			return turn{}, err
+		}
+		w.st.Facts += s.Text + ": " + answer + "\n"
+		w.add("Find: "+s.Text, answer, stepDone)
+	case tuttiv1.StepKind_STEP_KIND_CALENDAR:
+		spans, err := w.h.busy(ctx, w.t.loc)
+		if err != nil {
+			w.add("Look at the calendar", connectMessage(err), stepFailed)
+			return turn{}, err
+		}
+		text := core.BusyText(spans, time.Now().In(w.t.loc), busyDays)
+		w.st.Facts += "Your calendar in the next days:\n" + text
+		w.add("Look at the calendar", text, stepDone)
+	case tuttiv1.StepKind_STEP_KIND_WEB:
+		page, err := w.h.readPage(ctx, s.Text)
+		if err != nil {
+			return turn{}, fmt.Errorf("load %s: %w", s.Text, err)
+		}
+		w.st.Facts += "Content of " + s.Text + ": " + page + "\n"
+		w.add("Load "+s.Text, page, stepDone)
+	case tuttiv1.StepKind_STEP_KIND_WAIT:
+		return turn{wait: s.Wait.AsDuration()}, nil
+	case tuttiv1.StepKind_STEP_KIND_MESSAGE:
+		body, err := w.write(ctx, s.Text, false)
+		return turn{body: body}, err
+	}
+	return turn{}, nil
+}
+
+// write asks the LLM for a text. An empty text means that there is nothing to say.
+func (w writer) write(ctx context.Context, instructions string, last bool) (string, error) {
+	kind := "one chat message as " + w.h.name() + ". Answer with the text of the message only"
+	if last && w.t.result() == tuttiv1.WorkflowResult_WORKFLOW_RESULT_ME {
+		kind = "one short text to " + w.h.name() + ", who reads it alone. Answer with this text only"
+	}
+	system := "You write " + kind + ", " + languageRule(w.options, w.t.network, w.chat) +
+		". If there is no good message to send now, answer " + skipAnswer + ". " + dataRule
+	user := "The time is " + time.Now().In(w.t.loc).Format("Monday 2006-01-02 15:04") + ".\nInstructions: " + instructions
+	if w.st.Facts != "" {
+		user += "\nFacts:\n" + w.st.Facts
+	}
+	start := time.Now()
+	body, err := w.ask(ctx, system, user+"\nMessages until now:\n"+w.transcript)
+	if err != nil {
+		return "", err
+	}
+	title := fmt.Sprintf("Write the message (%s, %.0f s)", w.settings.Name, time.Since(start).Seconds())
+	if body == "" || strings.Contains(body, skipAnswer) {
+		w.add(title, "Nothing to say", stepStopped)
+		return "", nil
+	}
+	w.add(title, body, stepDone)
+	return body, nil
+}
+
+// resumeArgs continues a run that waits for an answer.
+type resumeArgs struct {
+	RunID string `json:"run_id"`
+	// At is the end of the wait. A job of an earlier wait has a different time.
+	At time.Time `json:"at"`
+	// Early tells that the end of the wait is not necessary.
+	Early bool `json:"early,omitempty"`
+	// MessageID is the answer.
+	MessageID string `json:"message_id,omitempty"`
+}
+
+func (resumeArgs) Kind() string { return "resume_run" }
+
+type resumeWorker struct {
+	river.WorkerDefaults[resumeArgs]
+	hub *Hub
+}
+
+func (w *resumeWorker) Timeout(*river.Job[resumeArgs]) time.Duration { return 3 * time.Minute }
+
+// Work does the next steps of a run. A crash loses the run, and never sends two
+// messages.
+func (w *resumeWorker) Work(ctx context.Context, job *river.Job[resumeArgs]) error {
+	h, a := w.hub, job.Args
+	if wait := time.Until(a.At); wait > 0 && !a.Early {
+		return river.JobSnooze(wait)
+	}
+	run, err := h.q.GetRun(ctx, db.GetRunParams{OwnerID: h.ownerID, ID: a.RunID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && run.Status != "paused") {
+		return nil // The user deleted the workflow, or the run went on.
+	}
+	if err != nil {
+		return err
+	}
+	wf, err := h.q.GetWorkflow(ctx, db.GetWorkflowParams{OwnerID: h.ownerID, ID: value(run.WorkflowID)})
+	if err != nil {
+		return err
+	}
+	loc, err := time.LoadLocation(wf.TimeZone)
+	if err != nil {
+		return err
+	}
+	window := core.Window{StartMinute: int(wf.WindowStartMinute), EndMinute: int(wf.WindowEndMinute), Location: loc}
+	if wait := window.Wait(time.Now()); wait > 0 {
+		return river.JobSnooze(wait)
+	}
+	if a.MessageID != "" {
+		// A person often writes two or three messages in a row. The last one has its own job.
+		if newer, err := h.q.HasNewerMessage(ctx, a.MessageID); err != nil || newer {
+			return err
+		}
+	}
+	run, err = h.q.ClaimRun(ctx, db.ClaimRunParams{OwnerID: h.ownerID, ID: a.RunID, At: a.At})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := h.resume(ctx, wf, run); err != nil {
+		slog.Error("continue a workflow run", "workflow", wf.ID, "error", err)
+		run.Status, run.Error, run.State = "failed", connectMessage(err), nil
+		if _, err := h.saveRun(ctx, task{}, "running", run, draft{}, false); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			slog.Error("store a failed run", "workflow", wf.ID, "error", err)
+		}
+	}
+	h.workflowChanged()
+	return nil
+}
+
+func (h *Hub) resume(ctx context.Context, wf db.Workflow, run db.WorkflowRun) error {
+	var st runState
+	if err := json.Unmarshal(run.State, &st); err != nil {
+		return err
+	}
+	var source *located
+	if run.MessageID != nil {
+		m, err := h.message(ctx, *run.MessageID)
+		if err != nil {
+			return err
+		}
+		source = &m
+	}
+	t, err := h.workflowTask(ctx, wf, source)
+	if err != nil {
+		return err
+	}
+	if !json.Valid(st.Plan) || protojson.Unmarshal(st.Plan, t.plan) != nil {
+		return errors.New("the steps of the run are not valid")
+	}
+	t.personID, t.teamID, t.network = cmp.Or(t.personID, value(run.PersonID)), value(run.TeamID), run.Network
+	personID := ""
+	if t.personID != "" {
+		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
+			return err
+		}
+	}
+	steps := readSteps(run.Steps)
+	if i := len(steps) - 1; i >= 0 && steps[i].Status == stepWaits {
+		answered, err := h.answeredSince(ctx, t, run, st, personID)
+		if err != nil {
+			return err
+		}
+		if steps[i].Status, steps[i].Detail = stepDone, "No answer"; answered {
+			steps[i].Detail = "They answered"
+		}
+	}
+	reason := ""
+	if !wf.Enabled {
+		reason = "The workflow is off."
+	} else if wf.PersonID == nil && wf.TeamID == nil {
+		ok, err := h.canRead(ctx, personID, run.Network)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			reason = "The assistant cannot read this chat now."
+		}
+	}
+	if reason != "" {
+		run.Status, run.Error, run.State = "stopped", reason, nil
+		if run.Steps, err = json.Marshal(steps); err != nil {
+			return err
+		}
+		_, err := h.saveRun(ctx, t, "running", run, draft{}, false)
+		return err
+	}
+	_, err = h.proceed(ctx, t, run, st, steps)
+	return err
+}

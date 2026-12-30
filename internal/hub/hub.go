@@ -200,6 +200,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	river.AddWorker(workers, &releaseWorker{hub: h})
 	river.AddWorker(workers, &workflowWorker{hub: h})
 	river.AddWorker(workers, &triggerWorker{hub: h})
+	river.AddWorker(workers, &resumeWorker{hub: h})
 	river.AddWorker(workers, &answerWorker{hub: h})
 	river.AddWorker(workers, &remindWorker{hub: h})
 	river.AddWorker(workers, &summaryWorker{hub: h})
@@ -237,6 +238,9 @@ func (h *Hub) run(ctx context.Context) error {
 		h.noteFailed(ctx, id)
 	}
 	if err := h.q.FailInterruptedCalls(ctx, db.FailInterruptedCallsParams{OwnerID: h.ownerID, Error: "Tutti stopped during the call."}); err != nil {
+		return err
+	}
+	if err := h.q.FailInterruptedRuns(ctx, db.FailInterruptedRunsParams{OwnerID: h.ownerID, Error: "Tutti stopped during the run."}); err != nil {
 		return err
 	}
 	if err := h.jobs.Start(ctx); err != nil {

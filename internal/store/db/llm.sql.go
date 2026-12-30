@@ -48,6 +48,46 @@ func (q *Queries) AddLocalModelPart(ctx context.Context, arg AddLocalModelPartPa
 	return err
 }
 
+const claimRun = `-- name: ClaimRun :one
+UPDATE workflow_run SET status = 'running'
+WHERE owner_id = $1 AND id = $2 AND status = 'paused'
+  AND resume_at = $3::timestamptz
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, sent, last_sent_at, draft_taken
+`
+
+type ClaimRunParams struct {
+	OwnerID string
+	ID      string
+	At      time.Time
+}
+
+// An answer and the end of the time can come together. Only one continues the
+// run, and a job for an earlier wait does nothing.
+func (q *Queries) ClaimRun(ctx context.Context, arg ClaimRunParams) (WorkflowRun, error) {
+	row := q.db.QueryRow(ctx, claimRun, arg.OwnerID, arg.ID, arg.At)
+	var i WorkflowRun
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.WorkflowID,
+		&i.Status,
+		&i.Body,
+		&i.Error,
+		&i.CreatedAt,
+		&i.PersonID,
+		&i.TeamID,
+		&i.Network,
+		&i.MessageID,
+		&i.Steps,
+		&i.State,
+		&i.ResumeAt,
+		&i.Sent,
+		&i.LastSentAt,
+		&i.DraftTaken,
+	)
+	return i, err
+}
+
 const clearAssistantMessages = `-- name: ClearAssistantMessages :exec
 DELETE FROM assistant_message WHERE owner_id = $1
 `
@@ -55,6 +95,66 @@ DELETE FROM assistant_message WHERE owner_id = $1
 func (q *Queries) ClearAssistantMessages(ctx context.Context, ownerID string) error {
 	_, err := q.db.Exec(ctx, clearAssistantMessages, ownerID)
 	return err
+}
+
+const continueRun = `-- name: ContinueRun :one
+UPDATE workflow_run SET status = $1, body = $2, error = $3, steps = $4, state = $5,
+    resume_at = $6, sent = $7, last_sent_at = $8
+WHERE owner_id = $9 AND id = $10 AND status = $11::text
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, sent, last_sent_at, draft_taken
+`
+
+type ContinueRunParams struct {
+	Status     string
+	Body       string
+	Error      string
+	Steps      []byte
+	State      []byte
+	ResumeAt   *time.Time
+	Sent       int32
+	LastSentAt *time.Time
+	OwnerID    string
+	ID         string
+	FromStatus string
+}
+
+// Writes the next state of a run. A run that has a different status now, for
+// example because the user stopped it, does not change.
+func (q *Queries) ContinueRun(ctx context.Context, arg ContinueRunParams) (WorkflowRun, error) {
+	row := q.db.QueryRow(ctx, continueRun,
+		arg.Status,
+		arg.Body,
+		arg.Error,
+		arg.Steps,
+		arg.State,
+		arg.ResumeAt,
+		arg.Sent,
+		arg.LastSentAt,
+		arg.OwnerID,
+		arg.ID,
+		arg.FromStatus,
+	)
+	var i WorkflowRun
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.WorkflowID,
+		&i.Status,
+		&i.Body,
+		&i.Error,
+		&i.CreatedAt,
+		&i.PersonID,
+		&i.TeamID,
+		&i.Network,
+		&i.MessageID,
+		&i.Steps,
+		&i.State,
+		&i.ResumeAt,
+		&i.Sent,
+		&i.LastSentAt,
+		&i.DraftTaken,
+	)
+	return i, err
 }
 
 const countSentRuns = `-- name: CountSentRuns :one
@@ -75,16 +175,36 @@ func (q *Queries) CountSentRuns(ctx context.Context, arg CountSentRunsParams) (i
 	return count, err
 }
 
+const countSentToday = `-- name: CountSentToday :one
+SELECT coalesce(sum(sent), 0)::bigint FROM workflow_run
+WHERE owner_id = $1 AND workflow_id = $2 AND last_sent_at >= $3
+`
+
+type CountSentTodayParams struct {
+	OwnerID    string
+	WorkflowID *string
+	LastSentAt *time.Time
+}
+
+// The messages of one workflow since a time, for its limit.
+func (q *Queries) CountSentToday(ctx context.Context, arg CountSentTodayParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSentToday, arg.OwnerID, arg.WorkflowID, arg.LastSentAt)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createAssistantMessage = `-- name: CreateAssistantMessage :exec
-INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type CreateAssistantMessageParams struct {
-	ID         string
-	OwnerID    string
-	FromMe     bool
-	Body       string
-	WorkflowID *string
+	ID           string
+	OwnerID      string
+	FromMe       bool
+	Body         string
+	WorkflowID   *string
+	WorkflowName string
 }
 
 func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistantMessageParams) error {
@@ -94,13 +214,15 @@ func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistan
 		arg.FromMe,
 		arg.Body,
 		arg.WorkflowID,
+		arg.WorkflowName,
 	)
 	return err
 }
 
 const createRun = `-- name: CreateRun :one
-INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps
+INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps,
+                          state, resume_at, sent, last_sent_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, sent, last_sent_at, draft_taken
 `
 
 type CreateRunParams struct {
@@ -115,6 +237,10 @@ type CreateRunParams struct {
 	Network    string
 	MessageID  *string
 	Steps      []byte
+	State      []byte
+	ResumeAt   *time.Time
+	Sent       int32
+	LastSentAt *time.Time
 }
 
 func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowRun, error) {
@@ -130,6 +256,10 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowR
 		arg.Network,
 		arg.MessageID,
 		arg.Steps,
+		arg.State,
+		arg.ResumeAt,
+		arg.Sent,
+		arg.LastSentAt,
 	)
 	var i WorkflowRun
 	err := row.Scan(
@@ -145,30 +275,37 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (WorkflowR
 		&i.Network,
 		&i.MessageID,
 		&i.Steps,
+		&i.State,
+		&i.ResumeAt,
+		&i.Sent,
+		&i.LastSentAt,
+		&i.DraftTaken,
 	)
 	return i, err
 }
 
 const decideRun = `-- name: DecideRun :one
-UPDATE workflow_run SET status = $3, body = CASE WHEN $4::text = '' THEN body ELSE $4::text END
-WHERE owner_id = $1 AND id = $2 AND status = 'waiting'
-RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps
+UPDATE workflow_run SET status = $1, body = CASE WHEN $2::text = '' THEN body ELSE $2::text END,
+    sent = sent + CASE WHEN $1 = 'sent' THEN 1 ELSE 0 END,
+    last_sent_at = CASE WHEN $1 = 'sent' THEN now() ELSE last_sent_at END
+WHERE owner_id = $3 AND id = $4 AND status = 'waiting'
+RETURNING id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, sent, last_sent_at, draft_taken
 `
 
 type DecideRunParams struct {
-	OwnerID string
-	ID      string
 	Status  string
 	Body    string
+	OwnerID string
+	ID      string
 }
 
 // Changes a waiting run one time only, so two approvals send one message.
 func (q *Queries) DecideRun(ctx context.Context, arg DecideRunParams) (WorkflowRun, error) {
 	row := q.db.QueryRow(ctx, decideRun,
-		arg.OwnerID,
-		arg.ID,
 		arg.Status,
 		arg.Body,
+		arg.OwnerID,
+		arg.ID,
 	)
 	var i WorkflowRun
 	err := row.Scan(
@@ -184,6 +321,11 @@ func (q *Queries) DecideRun(ctx context.Context, arg DecideRunParams) (WorkflowR
 		&i.Network,
 		&i.MessageID,
 		&i.Steps,
+		&i.State,
+		&i.ResumeAt,
+		&i.Sent,
+		&i.LastSentAt,
+		&i.DraftTaken,
 	)
 	return i, err
 }
@@ -239,6 +381,21 @@ func (q *Queries) DeleteWorkflow(ctx context.Context, arg DeleteWorkflowParams) 
 	return result.RowsAffected(), nil
 }
 
+const failInterruptedRuns = `-- name: FailInterruptedRuns :exec
+UPDATE workflow_run SET status = 'failed', error = $1 WHERE owner_id = $2 AND status = 'running'
+`
+
+type FailInterruptedRunsParams struct {
+	Error   string
+	OwnerID string
+}
+
+// The hub calls this at startup.
+func (q *Queries) FailInterruptedRuns(ctx context.Context, arg FailInterruptedRunsParams) error {
+	_, err := q.db.Exec(ctx, failInterruptedRuns, arg.Error, arg.OwnerID)
+	return err
+}
+
 const getModel = `-- name: GetModel :one
 SELECT id, owner_id, name, base_url, model, sealed_key, key_end, in_use FROM llm_model WHERE owner_id = $1 AND (id = $2 OR ($2 = '' AND in_use))
 `
@@ -266,7 +423,7 @@ func (q *Queries) GetModel(ctx context.Context, arg GetModelParams) (LlmModel, e
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps FROM workflow_run WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, workflow_id, status, body, error, created_at, person_id, team_id, network, message_id, steps, state, resume_at, sent, last_sent_at, draft_taken FROM workflow_run WHERE owner_id = $1 AND id = $2
 `
 
 type GetRunParams struct {
@@ -290,6 +447,11 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (WorkflowRun, er
 		&i.Network,
 		&i.MessageID,
 		&i.Steps,
+		&i.State,
+		&i.ResumeAt,
+		&i.Sent,
+		&i.LastSentAt,
+		&i.DraftTaken,
 	)
 	return i, err
 }
@@ -327,9 +489,62 @@ func (q *Queries) GetWorkflow(ctx context.Context, arg GetWorkflowParams) (Workf
 	return i, err
 }
 
+const hasAnswerSince = `-- name: HasAnswerSince :one
+SELECT EXISTS (
+    SELECT 1 FROM message m
+    JOIN conversation c ON c.id = m.conversation_id
+    LEFT JOIN identity i ON i.id = c.identity_id
+    WHERE m.owner_id = $1 AND m.id > $2::text AND m.sender_identity_id IS NOT NULL
+      AND m.sent_at >= $3::timestamptz AND NOT m.notice
+      AND CASE WHEN $4::text = '' THEN m.team_id IS NULL AND i.person_id = $5::text AND c.network = $6::text
+               ELSE m.team_id = $4::text END
+)
+`
+
+type HasAnswerSinceParams struct {
+	OwnerID  string
+	After    string
+	Since    time.Time
+	TeamID   string
+	PersonID string
+	Network  string
+}
+
+// True when a person wrote in a chat after a moment. The ID of a message holds
+// the time when Tutti got it.
+func (q *Queries) HasAnswerSince(ctx context.Context, arg HasAnswerSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasAnswerSince,
+		arg.OwnerID,
+		arg.After,
+		arg.Since,
+		arg.TeamID,
+		arg.PersonID,
+		arg.Network,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const lastRunAt = `-- name: LastRunAt :one
+SELECT coalesce(max(created_at), 'epoch')::timestamptz FROM workflow_run WHERE owner_id = $1 AND workflow_id = $2
+`
+
+type LastRunAtParams struct {
+	OwnerID    string
+	WorkflowID *string
+}
+
+func (q *Queries) LastRunAt(ctx context.Context, arg LastRunAtParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, lastRunAt, arg.OwnerID, arg.WorkflowID)
+	var column_1 time.Time
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listAssistantMessages = `-- name: ListAssistantMessages :many
-SELECT id, owner_id, from_me, body, workflow_id, created_at FROM (
-    SELECT id, owner_id, from_me, body, workflow_id, created_at FROM assistant_message WHERE owner_id = $1 ORDER BY id DESC LIMIT 100
+SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name FROM (
+    SELECT id, owner_id, from_me, body, workflow_id, created_at, workflow_name FROM assistant_message WHERE owner_id = $1 ORDER BY id DESC LIMIT 100
 ) m ORDER BY id
 `
 
@@ -349,6 +564,7 @@ func (q *Queries) ListAssistantMessages(ctx context.Context, ownerID string) ([]
 			&i.Body,
 			&i.WorkflowID,
 			&i.CreatedAt,
+			&i.WorkflowName,
 		); err != nil {
 			return nil, err
 		}
@@ -452,8 +668,96 @@ func (q *Queries) ListModels(ctx context.Context, ownerID string) ([]LlmModel, e
 	return items, nil
 }
 
+const listOpenDrafts = `-- name: ListOpenDrafts :many
+SELECT id, person_id, team_id, network, body FROM workflow_run
+WHERE owner_id = $1 AND status = 'drafted' AND NOT draft_taken ORDER BY id DESC LIMIT 100
+`
+
+type ListOpenDraftsRow struct {
+	ID       string
+	PersonID *string
+	TeamID   *string
+	Network  string
+	Body     string
+}
+
+func (q *Queries) ListOpenDrafts(ctx context.Context, ownerID string) ([]ListOpenDraftsRow, error) {
+	rows, err := q.db.Query(ctx, listOpenDrafts, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenDraftsRow{}
+	for rows.Next() {
+		var i ListOpenDraftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PersonID,
+			&i.TeamID,
+			&i.Network,
+			&i.Body,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenRuns = `-- name: ListOpenRuns :many
+SELECT r.id, r.workflow_id, r.status, r.person_id, r.resume_at FROM workflow_run r
+WHERE r.owner_id = $1 AND r.workflow_id IS NOT NULL AND r.state IS NOT NULL
+  AND r.status IN ('waiting', 'paused', 'running')
+  AND CASE WHEN $2::text IS NULL THEN r.team_id IS NULL AND r.network = $3
+           ELSE r.team_id = $2::text END
+`
+
+type ListOpenRunsParams struct {
+	OwnerID string
+	TeamID  *string
+	Network string
+}
+
+type ListOpenRunsRow struct {
+	ID         string
+	WorkflowID *string
+	Status     string
+	PersonID   *string
+	ResumeAt   *time.Time
+}
+
+// The runs in this chat that did not do all their steps.
+func (q *Queries) ListOpenRuns(ctx context.Context, arg ListOpenRunsParams) ([]ListOpenRunsRow, error) {
+	rows, err := q.db.Query(ctx, listOpenRuns, arg.OwnerID, arg.TeamID, arg.Network)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenRunsRow{}
+	for rows.Next() {
+		var i ListOpenRunsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkflowID,
+			&i.Status,
+			&i.PersonID,
+			&i.ResumeAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecentRuns = `-- name: ListRecentRuns :many
-SELECT r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps, coalesce(m.body, '')::text AS source FROM workflow w
+SELECT r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps, r.state, r.resume_at, r.sent, r.last_sent_at, r.draft_taken, coalesce(m.body, '')::text AS source FROM workflow w
 CROSS JOIN LATERAL (
     SELECT x.id FROM workflow_run x WHERE x.workflow_id = w.id ORDER BY x.id DESC LIMIT 5
 ) recent
@@ -490,6 +794,11 @@ func (q *Queries) ListRecentRuns(ctx context.Context, ownerID string) ([]ListRec
 			&i.WorkflowRun.Network,
 			&i.WorkflowRun.MessageID,
 			&i.WorkflowRun.Steps,
+			&i.WorkflowRun.State,
+			&i.WorkflowRun.ResumeAt,
+			&i.WorkflowRun.Sent,
+			&i.WorkflowRun.LastSentAt,
+			&i.WorkflowRun.DraftTaken,
 			&i.Source,
 		); err != nil {
 			return nil, err
@@ -503,14 +812,14 @@ func (q *Queries) ListRecentRuns(ctx context.Context, ownerID string) ([]ListRec
 }
 
 const listRuns = `-- name: ListRuns :many
-SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps,
+SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps, r.sent, r.draft_taken,
        coalesce(w.name, '')::text AS workflow_name,
        coalesce(r.person_id, w.person_id) AS person_id, coalesce(r.team_id, w.team_id) AS team_id,
        coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source
 FROM workflow_run r
 LEFT JOIN workflow w ON w.id = r.workflow_id
 LEFT JOIN message m ON m.id = r.message_id
-WHERE r.owner_id = $1 AND (r.status = 'waiting' OR NOT $2::boolean)
+WHERE r.owner_id = $1 AND (NOT $2::boolean OR r.status = 'waiting' OR (r.status = 'drafted' AND NOT r.draft_taken))
 ORDER BY r.id DESC LIMIT 100
 `
 
@@ -527,6 +836,8 @@ type ListRunsRow struct {
 	Error        string
 	CreatedAt    time.Time
 	Steps        []byte
+	Sent         int32
+	DraftTaken   bool
 	WorkflowName string
 	PersonID     *string
 	TeamID       *string
@@ -552,6 +863,8 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.Error,
 			&i.CreatedAt,
 			&i.Steps,
+			&i.Sent,
+			&i.DraftTaken,
 			&i.WorkflowName,
 			&i.PersonID,
 			&i.TeamID,
@@ -571,7 +884,10 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 const listTriggeredWorkflows = `-- name: ListTriggeredWorkflows :many
 SELECT w.id, w.owner_id, w.name, w.person_id, w.team_id, w.network, w.instructions, w.min_interval_sec, w.max_interval_sec, w.window_start_minute, w.window_end_minute, w.time_zone, w.auto_send, w.enabled, w.next_run_at, w.plan FROM workflow w
 WHERE w.owner_id = $1 AND w.enabled AND w.next_run_at IS NULL
-  AND (w.team_id = $2::text OR w.network = $3)
+  AND CASE WHEN $2::text IS NOT NULL THEN w.team_id = $2::text
+           WHEN w.team_id IS NOT NULL THEN false
+           WHEN w.plan ? 'networks' THEN w.plan -> 'networks' @> to_jsonb($3::text)
+           ELSE w.network = $3::text END
 `
 
 type ListTriggeredWorkflowsParams struct {
@@ -580,7 +896,8 @@ type ListTriggeredWorkflowsParams struct {
 	Network string
 }
 
-// The workflows that a message of this chat can start.
+// The workflows that a message of this chat can start. A workflow with a list
+// of networks starts on each of them.
 func (q *Queries) ListTriggeredWorkflows(ctx context.Context, arg ListTriggeredWorkflowsParams) ([]Workflow, error) {
 	rows, err := q.db.Query(ctx, listTriggeredWorkflows, arg.OwnerID, arg.TeamID, arg.Network)
 	if err != nil {
@@ -685,6 +1002,30 @@ func (q *Queries) LockDueWorkflow(ctx context.Context, id string) (Workflow, err
 		&i.Plan,
 	)
 	return i, err
+}
+
+const pauseRun = `-- name: PauseRun :exec
+UPDATE workflow_run SET status = 'paused', resume_at = $1, state = jsonb_set(state, '{read}', to_jsonb($2::text))
+WHERE owner_id = $3 AND id = $4
+`
+
+type PauseRunParams struct {
+	ResumeAt *time.Time
+	Read     string
+	OwnerID  string
+	ID       string
+}
+
+// After an approval in the middle of a run, a job does the next steps. An answer
+// can come before this job, so the state has the time of the approval.
+func (q *Queries) PauseRun(ctx context.Context, arg PauseRunParams) error {
+	_, err := q.db.Exec(ctx, pauseRun,
+		arg.ResumeAt,
+		arg.Read,
+		arg.OwnerID,
+		arg.ID,
+	)
+	return err
 }
 
 const saveModel = `-- name: SaveModel :exec
@@ -814,6 +1155,23 @@ func (q *Queries) StopModel(ctx context.Context, ownerID string) error {
 	return err
 }
 
+const stopOpenRuns = `-- name: StopOpenRuns :exec
+UPDATE workflow_run SET status = 'stopped', error = $1
+WHERE owner_id = $2 AND status IN ('paused', 'running') AND ($3::text = '' OR workflow_id = $3::text)
+`
+
+type StopOpenRunsParams struct {
+	Error      string
+	OwnerID    string
+	WorkflowID string
+}
+
+// A run that works at this moment sends nothing more. Without a workflow, it stops the runs of all of them.
+func (q *Queries) StopOpenRuns(ctx context.Context, arg StopOpenRunsParams) error {
+	_, err := q.db.Exec(ctx, stopOpenRuns, arg.Error, arg.OwnerID, arg.WorkflowID)
+	return err
+}
+
 const stopWorkflows = `-- name: StopWorkflows :exec
 UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND enabled
 `
@@ -821,6 +1179,37 @@ UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND 
 func (q *Queries) StopWorkflows(ctx context.Context, ownerID string) error {
 	_, err := q.db.Exec(ctx, stopWorkflows, ownerID)
 	return err
+}
+
+const takeDrafts = `-- name: TakeDrafts :many
+UPDATE workflow_run SET draft_taken = true
+WHERE owner_id = $1 AND id = ANY ($2::text[]) AND status = 'drafted' AND NOT draft_taken
+RETURNING id
+`
+
+type TakeDraftsParams struct {
+	OwnerID string
+	Ids     []string
+}
+
+func (q *Queries) TakeDrafts(ctx context.Context, arg TakeDraftsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, takeDrafts, arg.OwnerID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const useModel = `-- name: UseModel :execrows

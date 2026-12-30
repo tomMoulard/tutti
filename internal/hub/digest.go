@@ -158,16 +158,12 @@ func (h *Hub) GetDigest(ctx context.Context, r *tuttiv1.GetDigestRequest) (*tutt
 // digestChats returns the chats that the assistant can read, with their last
 // messages since a moment. partial is true when a chat had more of them.
 func (h *Hub) digestChats(ctx context.Context, s *tuttiv1.Settings, since time.Time) (chats []readable, partial bool, err error) {
-	// One more than the digest reads tells that there are more.
-	rows, err := h.q.ListMessagesSince(ctx, db.ListMessagesSinceParams{OwnerID: h.ownerID, Since: since, OfOne: digestOfOne + 1})
+	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {
 		return nil, false, err
 	}
-	latest := make([]db.ListLatestMessagesRow, len(rows))
-	for i, r := range rows {
-		latest[i] = db.ListLatestMessagesRow(r)
-	}
-	if chats, err = h.readableChats(ctx, s, latest); err != nil {
+	// One more than the digest reads tells that there are more.
+	if chats, err = h.chatsSince(ctx, s, hidden, nil, since, digestOfOne+1); err != nil {
 		return nil, false, err
 	}
 	counts := make([]int, len(chats))
@@ -176,6 +172,22 @@ func (h *Hub) digestChats(ctx context.Context, s *tuttiv1.Settings, since time.T
 	}
 	shares := core.Shares(counts, digestOfOne, digestMessages)
 	return chats, !slices.Equal(shares, counts), h.loadLast(ctx, chats, shares)
+}
+
+// chatsSince is readableChats with the last messages of each conversation since
+// a moment.
+func (h *Hub) chatsSince(
+	ctx context.Context, s *tuttiv1.Settings, hidden map[string]bool, only []string, since time.Time, ofOne int64,
+) ([]readable, error) {
+	rows, err := h.q.ListMessagesSince(ctx, db.ListMessagesSinceParams{OwnerID: h.ownerID, Since: since, OfOne: ofOne})
+	if err != nil {
+		return nil, err
+	}
+	latest := make([]db.ListLatestMessagesRow, len(rows))
+	for i, r := range rows {
+		latest[i] = db.ListLatestMessagesRow(r)
+	}
+	return h.readableChats(ctx, s, hidden, only, latest)
 }
 
 // digestItem adds what Tutti knows to a line of the LLM.

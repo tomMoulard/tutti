@@ -228,29 +228,43 @@ func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body 
 	if newer, err := h.q.HasNewerMessage(ctx, m.Id); err != nil || newer {
 		return "The chat got a newer message while the assistant wrote.", err
 	}
-	if core.Sensitive(body, m.Body) {
+	if reason, err := h.risk(ctx, s, m.personID, m.Network, body, m.Body); err != nil || reason != "" {
+		return reason, err
+	}
+	return tooMany(s, func(midnight time.Time) (int64, error) {
+		return h.q.CountSentRuns(ctx, db.CountSentRunsParams{OwnerID: h.ownerID, CreatedAt: midnight})
+	})
+}
+
+// risk returns why a text for a person that the user did not select cannot
+// leave without the user.
+func (h *Hub) risk(ctx context.Context, s *tuttiv1.Settings, personID, network string, texts ...string) (string, error) {
+	if core.Sensitive(texts...) {
 		return "It is about a code, a password, or money.", nil
 	}
-	if !s.Assistant.GetAllowNewPeople() {
-		wrote, err := h.q.HasOwnMessage(ctx, db.HasOwnMessageParams{OwnerID: h.ownerID, PersonID: m.personID, Network: m.Network})
-		if err != nil {
-			return "", err
-		}
-		if !wrote {
-			return "You never wrote to this person on " + core.Label(m.Network) + ".", nil
-		}
+	if s.Assistant.GetAllowNewPeople() {
+		return "", nil
 	}
+	wrote, err := h.q.HasOwnMessage(ctx, db.HasOwnMessageParams{OwnerID: h.ownerID, PersonID: personID, Network: network})
+	if err != nil || wrote {
+		return "", err
+	}
+	return "You never wrote to this person on " + core.Label(network) + ".", nil
+}
+
+// tooMany returns the reason to ask the user after the limit of the day. count
+// gives the messages since midnight.
+func tooMany(s *tuttiv1.Settings, count func(midnight time.Time) (int64, error)) (string, error) {
 	limit := int64(s.Assistant.GetMaxMessagesADay())
 	if limit == 0 {
 		limit = defaultMessagesADay
 	}
 	now := time.Now().In(location(s))
-	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	n, err := h.q.CountSentRuns(ctx, db.CountSentRunsParams{OwnerID: h.ownerID, CreatedAt: midnight})
-	if err == nil && n >= limit {
-		return fmt.Sprintf("It sent %d messages today already.", n), nil
+	n, err := count(time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()))
+	if err != nil || n < limit {
+		return "", err
 	}
-	return "", err
+	return fmt.Sprintf("It sent %d messages today already.", n), nil
 }
 
 // onceAt starts a job one time only. The queue looks for jobs with a start time
@@ -298,21 +312,32 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 			}
 		}
 	}
+	working, err := h.answerRuns(ctx, tx, q, msg, network, personID)
+	if err != nil {
+		return err
+	}
 	workflows, err := q.ListTriggeredWorkflows(ctx, db.ListTriggeredWorkflowsParams{OwnerID: h.ownerID, TeamID: msg.TeamID, Network: network})
 	if err != nil {
 		return err
 	}
 	for _, w := range workflows {
+		if working[w.ID] {
+			continue // The message is an answer to this workflow.
+		}
 		if msg.TeamID == nil {
 			target, err := h.workflowPerson(ctx, w)
 			if err != nil {
 				return err
 			}
-			if target != personID {
+			if target == "" { // Each person can start it.
+				if ok, err := h.canRead(ctx, personID, network); err != nil {
+					return err
+				} else if !ok {
+					continue
+				}
+			} else if target != personID {
 				continue
 			}
-		} else if value(w.TeamID) != *msg.TeamID {
-			continue
 		}
 		plan, err := readPlan(w)
 		if err != nil {
@@ -333,13 +358,47 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 	return nil
 }
 
+// answerRuns continues the runs that wait for a message of this chat. It returns
+// the workflows with a run that did not do all its steps here, because they
+// must not start a second one.
+func (h *Hub) answerRuns(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID string) (map[string]bool, error) {
+	runs, err := q.ListOpenRuns(ctx, db.ListOpenRunsParams{OwnerID: h.ownerID, TeamID: msg.TeamID, Network: network})
+	if err != nil {
+		return nil, err
+	}
+	at := time.Now()
+	if !h.simulated { // A test does not wait.
+		at = at.Add(answerDelay)
+	}
+	working := map[string]bool{}
+	for _, r := range runs {
+		if r.PersonID != nil {
+			id, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *r.PersonID})
+			if err != nil {
+				return nil, err
+			}
+			if id != personID {
+				continue
+			}
+		}
+		working[value(r.WorkflowID)] = true
+		if r.Status != "paused" {
+			continue
+		}
+		if err := h.insert(ctx, tx, resumeArgs{RunID: r.ID, At: *r.ResumeAt, Early: true, MessageID: msg.ID}, onceAt(at)); err != nil {
+			return nil, err
+		}
+	}
+	return working, nil
+}
+
 // ListAssistantMessages implements the API.
 func (h *Hub) ListAssistantMessages(ctx context.Context, _ *tuttiv1.ListAssistantMessagesRequest) (*tuttiv1.ListAssistantMessagesResponse, error) {
 	rows, err := h.q.ListAssistantMessages(ctx, h.ownerID)
 	res := &tuttiv1.ListAssistantMessagesResponse{}
 	for _, m := range rows {
 		res.Messages = append(res.Messages, &tuttiv1.AssistantMessage{
-			Id: m.ID, FromMe: m.FromMe, Body: m.Body, At: timestamppb.New(m.CreatedAt), WorkflowId: value(m.WorkflowID),
+			Id: m.ID, FromMe: m.FromMe, Body: m.Body, At: timestamppb.New(m.CreatedAt), WorkflowId: value(m.WorkflowID), WorkflowName: m.WorkflowName,
 		})
 	}
 	return res, err
@@ -358,30 +417,85 @@ func (h *Hub) ClearAssistantMessages(ctx context.Context, _ *tuttiv1.ClearAssist
 
 const assistantPrompt = `You are the assistant inside Tutti, the message app of %s. You read some of the chats and you answer questions about them. Be short. Answer in the language of the question. You cannot send a message. %s
 
-If the user wants something to happen again and again, or when a message comes, propose a workflow. To propose one, write one or two sentences, and then this block:
+If the user wants something to happen again and again, at a time, or when a message comes, propose a workflow. To propose one, write one or two sentences, and then this block:
 ` + "```workflow" + `
-{"name": "Short name", "person": "Exact name from the list of chats", "network": "ID of the network", "instructions": "What the message says", "trigger": "message", "about": "Only for a message about this, or empty", "no_answer_hours": 0, "min_hours": 6, "max_hours": 8, "start_hour": 8, "end_hour": 20, "steps": [{"kind": "find", "text": "What to find in the messages", "otherwise": ""}]}
+{"name": "Short name", "person": "Exact name from the list of chats", "network": "ID of the network", "sender": "", "networks": [], "instructions": "What the message says", "trigger": "message", "about": "Only for a message about this, or empty", "no_answer_hours": 0, "min_hours": 6, "max_hours": 8, "start_hour": 8, "end_hour": 20, "at": "08:00", "weekdays": [1, 2, 3, 4, 5], "date": "", "result": "send", "steps": [{"kind": "find", "text": "What to find in the messages", "otherwise": ""}]}
 ` + "```" + `
-"trigger" is "times" (at random times between min_hours and max_hours), "message" (the person writes), or "no_answer" (%s did not answer for no_answer_hours). "kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no), "web" ("text" is a web address), or "calendar" (looks when the user is free, "text" is empty). Use the fewest steps. The user turns the workflow on.`
+"trigger" is "times" (at random times between min_hours and max_hours), "time" (at the time "at" on the "weekdays", 0 is Sunday, or each year on the "date", for example "03-14"), "message" (the person writes), or "no_answer" (%s did not answer for no_answer_hours).
+For a kind of person and not one person, "person" is empty, "sender" is for example "an estate agent", and "networks" has the IDs of the networks where they write. With "person", "sender", and "networks" empty, "trigger" "time", and "result" "me", the workflow reads all the chats and writes a summary.
+"result" is "send" (to the chat), "draft" (the user sends it), or "me" (only the user reads it).
+"kind" is "find", "condition" (a question with the answer yes or no, "otherwise" is what the message says after no, or "yes" and "no" are lists of steps), "repeat" (does its "steps" until the answer to the question "text" is yes, "times" at most), "message" (writes a message in the middle, "text" says what), "wait" (waits for an answer for "hours"), "web" ("text" is a web address), or "calendar" (looks when the user is free, "text" is empty). A repeat with a message also needs a wait. Use the fewest steps. The user turns the workflow on.`
 
 // proposal is the block that the LLM writes for a workflow.
 type proposal struct {
-	Name          string  `json:"name"`
-	Person        string  `json:"person"`
-	Network       string  `json:"network"`
-	Instructions  string  `json:"instructions"`
-	Trigger       string  `json:"trigger"`
-	About         string  `json:"about"`
-	NoAnswerHours float64 `json:"no_answer_hours"`
-	MinHours      float64 `json:"min_hours"`
-	MaxHours      float64 `json:"max_hours"`
-	StartHour     float64 `json:"start_hour"`
-	EndHour       float64 `json:"end_hour"`
-	Steps         []struct {
-		Kind      string `json:"kind"`
-		Text      string `json:"text"`
-		Otherwise string `json:"otherwise"`
-	} `json:"steps"`
+	Name          string         `json:"name"`
+	Person        string         `json:"person"`
+	Network       string         `json:"network"`
+	Instructions  string         `json:"instructions"`
+	Trigger       string         `json:"trigger"`
+	About         string         `json:"about"`
+	NoAnswerHours float64        `json:"no_answer_hours"`
+	MinHours      float64        `json:"min_hours"`
+	MaxHours      float64        `json:"max_hours"`
+	StartHour     float64        `json:"start_hour"`
+	EndHour       float64        `json:"end_hour"`
+	Steps         []proposedStep `json:"steps"`
+	Sender        string         `json:"sender"`
+	Networks      []string       `json:"networks"`
+	At            string         `json:"at"`
+	Weekdays      []int32        `json:"weekdays"`
+	Date          string         `json:"date"`
+	Result        string         `json:"result"`
+}
+
+type proposedStep struct {
+	Kind      string         `json:"kind"`
+	Text      string         `json:"text"`
+	Otherwise string         `json:"otherwise"`
+	Yes       []proposedStep `json:"yes"`
+	No        []proposedStep `json:"no"`
+	Steps     []proposedStep `json:"steps"`
+	Times     int32          `json:"times"`
+	Hours     float64        `json:"hours"`
+}
+
+var proposedKinds = map[string]tuttiv1.StepKind{
+	"find": tuttiv1.StepKind_STEP_KIND_FIND, "condition": tuttiv1.StepKind_STEP_KIND_CONDITION, "web": tuttiv1.StepKind_STEP_KIND_WEB,
+	"calendar": tuttiv1.StepKind_STEP_KIND_CALENDAR, "repeat": tuttiv1.StepKind_STEP_KIND_REPEAT, "message": tuttiv1.StepKind_STEP_KIND_MESSAGE,
+	"wait": tuttiv1.StepKind_STEP_KIND_WAIT,
+}
+
+func workflowSteps(steps []proposedStep) []*tuttiv1.WorkflowStep {
+	var out []*tuttiv1.WorkflowStep
+	for _, x := range steps {
+		s := &tuttiv1.WorkflowStep{
+			Kind: proposedKinds[x.Kind], Text: x.Text, Otherwise: x.Otherwise, Times: x.Times,
+			YesSteps: workflowSteps(x.Yes), NoSteps: workflowSteps(x.No), Steps: workflowSteps(x.Steps),
+		}
+		if x.Hours > 0 {
+			s.Wait = durationpb.New(hours(x.Hours))
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// proposedTime reads the time and the date that the LLM wrote.
+func proposedTime(p proposal) (*tuttiv1.SetTime, error) {
+	at, err := time.Parse("15:04", p.At)
+	if err != nil {
+		return nil, fmt.Errorf("%q is not a time", p.At)
+	}
+	out := &tuttiv1.SetTime{Minute: int32(at.Hour()*60 + at.Minute()), Weekdays: p.Weekdays} //nolint:gosec // At most 1439.
+	if p.Date == "" {
+		return out, nil
+	}
+	day, err := time.Parse("2006-01-02", "2024-"+p.Date) // 2024 has the 29th of February.
+	if err != nil {
+		return nil, fmt.Errorf("%q is not a date", p.Date)
+	}
+	out.Weekdays, out.Month, out.Day = nil, int32(day.Month()), int32(day.Day()) //nolint:gosec // At most 31.
+	return out, nil
 }
 
 // AskAssistant implements the API.
@@ -409,6 +523,8 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if err != nil {
 		return nil, err
 	}
+	// A workflow can read a chat that the assistant cannot read.
+	history = slices.DeleteFunc(history, func(m db.AssistantMessage) bool { return m.WorkflowName != "" })
 	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body})
 	if err != nil {
 		return nil, err
@@ -462,13 +578,14 @@ type readable struct {
 	messages []*tuttiv1.Message
 }
 
-// readableChats returns the chats that the assistant can read, with their
-// messages from the list. It has no hidden chat without the option of the user.
-func (h *Hub) readableChats(ctx context.Context, s *tuttiv1.Settings, latest []db.ListLatestMessagesRow) ([]readable, error) {
-	hidden, err := h.hiddenFromAssistant(ctx, s)
-	if err != nil {
-		return nil, err
-	}
+var errNoReadable = precondition("the assistant can read no chat: turn it on in the settings")
+
+// readableChats returns the chats that the assistant can read, without the
+// hidden ones, with their messages from the list. With networks, it has only
+// their messages.
+func (h *Hub) readableChats(
+	ctx context.Context, s *tuttiv1.Settings, hidden map[string]bool, only []string, latest []db.ListLatestMessagesRow,
+) ([]readable, error) {
 	list, err := h.ListChats(ctx, &tuttiv1.ListChatsRequest{})
 	if err != nil {
 		return nil, err
@@ -479,6 +596,9 @@ func (h *Hub) readableChats(ctx context.Context, s *tuttiv1.Settings, latest []d
 	}
 	inChat := map[string][]db.ListLatestMessagesRow{}
 	for _, m := range latest {
+		if len(only) > 0 && !slices.Contains(only, m.Network) {
+			continue
+		}
 		id := m.PersonID + m.TeamID
 		// Teams with the same people are one chat, with the name of the first one.
 		if chat := dir.chatOf(m.TeamID); chat != nil {
@@ -493,6 +613,9 @@ func (h *Hub) readableChats(ctx context.Context, s *tuttiv1.Settings, latest []d
 			continue
 		}
 		r := readable{Chat: c, networks: assistantNetworks(s, c.Networks, c.Options)}
+		if len(only) > 0 {
+			r.networks = slices.DeleteFunc(r.networks, func(n string) bool { return !slices.Contains(only, n) })
+		}
 		if len(r.networks) == 0 {
 			continue
 		}
@@ -532,37 +655,50 @@ func (h *Hub) loadLast(ctx context.Context, chats []readable, shares []int) erro
 	return nil
 }
 
-// assistantView writes the chats that the assistant can read. The conversation
-// with the assistant is always visible, and these chats are its content.
+// assistantView returns the chats that the assistant can read, and writes them.
 func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[string]*tuttiv1.Chat, string, error) {
+	// The conversation with the assistant is always visible, and these chats are
+	// its content.
+	hidden, err := h.hiddenFromAssistant(ctx, s)
+	if err != nil {
+		return nil, "", err
+	}
 	latest, err := h.q.ListLatestMessages(ctx, h.ownerID)
 	if err != nil {
 		return nil, "", err
 	}
-	chats, err := h.readableChats(ctx, s, latest)
+	chats, err := h.readableChats(ctx, s, hidden, nil, latest)
 	if err != nil {
 		return nil, "", err
 	}
 	if len(chats) == 0 {
-		return nil, "", precondition("the assistant can read no chat: turn it on in the settings")
+		return nil, "", errNoReadable
 	}
+	known := map[string]*tuttiv1.Chat{}
+	for _, c := range chats {
+		known[strings.ToLower(c.Title)] = &tuttiv1.Chat{Target: c.Target, Title: c.Title, Networks: c.networks}
+	}
+	text, err := h.writeChats(ctx, chats, location(s))
+	return known, text, err
+}
+
+// writeChats writes the last messages of each chat for the LLM.
+func (h *Hub) writeChats(ctx context.Context, chats []readable, loc *time.Location) (string, error) {
 	shares, budget := make([]int, len(chats)), llmMessages
 	for i, c := range chats {
-		shares[i] = min(len(c.ids), 30, budget)
+		shares[i] = min(len(c.ids), messagesOfOne, budget)
 		budget -= shares[i]
 	}
 	if err := h.loadLast(ctx, chats, shares); err != nil {
-		return nil, "", err
+		return "", err
 	}
-	known := map[string]*tuttiv1.Chat{}
 	var b strings.Builder
 	b.WriteString("The chats that you can read:\n")
 	for _, c := range chats {
-		known[strings.ToLower(c.Title)] = &tuttiv1.Chat{Target: c.Target, Title: c.Title, Networks: c.networks}
 		fmt.Fprintf(&b, "\nChat: %s (networks: %s)\n", c.Title, strings.Join(c.networks, ", "))
-		b.WriteString(h.transcript(c.messages, location(s)))
+		b.WriteString(h.transcript(c.messages, loc))
 	}
-	return known, b.String(), nil
+	return b.String(), nil
 }
 
 // splitProposal takes the workflow block out of an answer.
@@ -583,7 +719,7 @@ func (h *Hub) saveProposal(ctx context.Context, s *tuttiv1.Settings, known map[s
 		return "", errors.New("the block is not valid")
 	}
 	chat := known[strings.ToLower(strings.TrimSpace(p.Person))]
-	if chat == nil {
+	if chat == nil && p.Person != "" {
 		return "", fmt.Errorf("there is no chat with %q that I can read", p.Person)
 	}
 	if p.MinHours <= 0 {
@@ -607,23 +743,27 @@ func (h *Hub) saveProposal(ctx context.Context, s *tuttiv1.Settings, known map[s
 		w.Plan.Trigger = tuttiv1.TriggerKind_TRIGGER_KIND_MESSAGE
 	case "no_answer":
 		w.Plan.Trigger, w.Plan.NoAnswerAfter = tuttiv1.TriggerKind_TRIGGER_KIND_NO_ANSWER, durationpb.New(hours(p.NoAnswerHours))
+	case "time":
+		at, err := proposedTime(p)
+		if err != nil {
+			return "", err
+		}
+		w.Plan.Trigger, w.Plan.At = tuttiv1.TriggerKind_TRIGGER_KIND_SET_TIME, at
 	}
-	kinds := map[string]tuttiv1.StepKind{
-		"find": tuttiv1.StepKind_STEP_KIND_FIND, "condition": tuttiv1.StepKind_STEP_KIND_CONDITION, "web": tuttiv1.StepKind_STEP_KIND_WEB,
-		"calendar": tuttiv1.StepKind_STEP_KIND_CALENDAR,
+	switch p.Result {
+	case "draft":
+		w.Plan.Result = tuttiv1.WorkflowResult_WORKFLOW_RESULT_DRAFT
+	case "me":
+		w.Plan.Result = tuttiv1.WorkflowResult_WORKFLOW_RESULT_ME
 	}
-	for _, x := range p.Steps {
-		w.Plan.Steps = append(w.Plan.Steps, &tuttiv1.WorkflowStep{Kind: kinds[x.Kind], Text: x.Text, Otherwise: x.Otherwise})
-	}
-	if id := chat.GetTeamId(); id != "" {
+	w.Plan.Steps = workflowSteps(p.Steps)
+	if chat == nil {
+		w.Plan.Sender, w.Plan.Networks = p.Sender, p.Networks
+	} else if id := chat.GetTeamId(); id != "" {
 		w.Target = &tuttiv1.Workflow_TeamId{TeamId: id}
 	} else {
 		w.Target = &tuttiv1.Workflow_PersonId{PersonId: chat.GetPersonId()}
-		allowed := false
-		for _, n := range chat.Networks {
-			allowed = allowed || n == w.Network
-		}
-		if !allowed {
+		if !slices.Contains(chat.Networks, w.Network) {
 			w.Network = chat.Networks[0]
 		}
 	}

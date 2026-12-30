@@ -302,6 +302,8 @@ const (
 	// TuttiServiceRunWorkflowProcedure is the fully-qualified name of the TuttiService's RunWorkflow
 	// RPC.
 	TuttiServiceRunWorkflowProcedure = "/tutti.v1.TuttiService/RunWorkflow"
+	// TuttiServiceTakeDraftProcedure is the fully-qualified name of the TuttiService's TakeDraft RPC.
+	TuttiServiceTakeDraftProcedure = "/tutti.v1.TuttiService/TakeDraft"
 	// TuttiServiceApproveRunProcedure is the fully-qualified name of the TuttiService's ApproveRun RPC.
 	TuttiServiceApproveRunProcedure = "/tutti.v1.TuttiService/ApproveRun"
 	// TuttiServiceDismissRunProcedure is the fully-qualified name of the TuttiService's DismissRun RPC.
@@ -573,6 +575,8 @@ type TuttiServiceClient interface {
 	DeleteWorkflow(context.Context, *v1.DeleteWorkflowRequest) (*v1.DeleteWorkflowResponse, error)
 	// RunWorkflow runs it now, and does not change the next planned time.
 	RunWorkflow(context.Context, *v1.RunWorkflowRequest) (*v1.RunWorkflowResponse, error)
+	// TakeDraft gives the draft of a workflow to one message field, one time only.
+	TakeDraft(context.Context, *v1.TakeDraftRequest) (*v1.TakeDraftResponse, error)
 	ApproveRun(context.Context, *v1.ApproveRunRequest) (*v1.ApproveRunResponse, error)
 	DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error)
 	// GetStorage tells how much space the messages and the files of the user need.
@@ -1236,6 +1240,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("RunWorkflow")),
 			connect.WithClientOptions(opts...),
 		),
+		takeDraft: connect.NewClient[v1.TakeDraftRequest, v1.TakeDraftResponse](
+			httpClient,
+			baseURL+TuttiServiceTakeDraftProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("TakeDraft")),
+			connect.WithClientOptions(opts...),
+		),
 		approveRun: connect.NewClient[v1.ApproveRunRequest, v1.ApproveRunResponse](
 			httpClient,
 			baseURL+TuttiServiceApproveRunProcedure,
@@ -1521,6 +1531,7 @@ type tuttiServiceClient struct {
 	saveWorkflow           *connect.Client[v1.SaveWorkflowRequest, v1.SaveWorkflowResponse]
 	deleteWorkflow         *connect.Client[v1.DeleteWorkflowRequest, v1.DeleteWorkflowResponse]
 	runWorkflow            *connect.Client[v1.RunWorkflowRequest, v1.RunWorkflowResponse]
+	takeDraft              *connect.Client[v1.TakeDraftRequest, v1.TakeDraftResponse]
 	approveRun             *connect.Client[v1.ApproveRunRequest, v1.ApproveRunResponse]
 	dismissRun             *connect.Client[v1.DismissRunRequest, v1.DismissRunResponse]
 	getStorage             *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
@@ -2453,6 +2464,15 @@ func (c *tuttiServiceClient) RunWorkflow(ctx context.Context, req *v1.RunWorkflo
 	return nil, err
 }
 
+// TakeDraft calls tutti.v1.TuttiService.TakeDraft.
+func (c *tuttiServiceClient) TakeDraft(ctx context.Context, req *v1.TakeDraftRequest) (*v1.TakeDraftResponse, error) {
+	response, err := c.takeDraft.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ApproveRun calls tutti.v1.TuttiService.ApproveRun.
 func (c *tuttiServiceClient) ApproveRun(ctx context.Context, req *v1.ApproveRunRequest) (*v1.ApproveRunResponse, error) {
 	response, err := c.approveRun.CallUnary(ctx, connect.NewRequest(req))
@@ -2909,6 +2929,8 @@ type TuttiServiceHandler interface {
 	DeleteWorkflow(context.Context, *v1.DeleteWorkflowRequest) (*v1.DeleteWorkflowResponse, error)
 	// RunWorkflow runs it now, and does not change the next planned time.
 	RunWorkflow(context.Context, *v1.RunWorkflowRequest) (*v1.RunWorkflowResponse, error)
+	// TakeDraft gives the draft of a workflow to one message field, one time only.
+	TakeDraft(context.Context, *v1.TakeDraftRequest) (*v1.TakeDraftResponse, error)
 	ApproveRun(context.Context, *v1.ApproveRunRequest) (*v1.ApproveRunResponse, error)
 	DismissRun(context.Context, *v1.DismissRunRequest) (*v1.DismissRunResponse, error)
 	// GetStorage tells how much space the messages and the files of the user need.
@@ -3568,6 +3590,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("RunWorkflow")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceTakeDraftHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceTakeDraftProcedure,
+		svc.TakeDraft,
+		connect.WithSchema(tuttiServiceMethods.ByName("TakeDraft")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceApproveRunHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceApproveRunProcedure,
 		svc.ApproveRun,
@@ -3950,6 +3978,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceDeleteWorkflowHandler.ServeHTTP(w, r)
 		case TuttiServiceRunWorkflowProcedure:
 			tuttiServiceRunWorkflowHandler.ServeHTTP(w, r)
+		case TuttiServiceTakeDraftProcedure:
+			tuttiServiceTakeDraftHandler.ServeHTTP(w, r)
 		case TuttiServiceApproveRunProcedure:
 			tuttiServiceApproveRunHandler.ServeHTTP(w, r)
 		case TuttiServiceDismissRunProcedure:
@@ -4417,6 +4447,10 @@ func (UnimplementedTuttiServiceHandler) DeleteWorkflow(context.Context, *v1.Dele
 
 func (UnimplementedTuttiServiceHandler) RunWorkflow(context.Context, *v1.RunWorkflowRequest) (*v1.RunWorkflowResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RunWorkflow is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) TakeDraft(context.Context, *v1.TakeDraftRequest) (*v1.TakeDraftResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TakeDraft is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ApproveRun(context.Context, *v1.ApproveRunRequest) (*v1.ApproveRunResponse, error) {

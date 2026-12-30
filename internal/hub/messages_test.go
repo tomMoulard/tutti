@@ -926,6 +926,10 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: "👍"})
 			return err
 		},
+		"TakeDraft": func() error {
+			_, err := e.TakeDraft(ctx, &v1.TakeDraftRequest{Target: &v1.TakeDraftRequest_PersonId{PersonId: person}})
+			return err
+		},
 		"MarkRead": func() error {
 			_, err := e.MarkRead(ctx, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: person}, LastMessageId: id})
 			return err

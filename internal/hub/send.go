@@ -37,6 +37,9 @@ type outgoing struct {
 	moved   []*tuttiv1.Attachment
 	replyTo string
 	inChat  bool // Shows a reply also outside of its thread.
+	// answers is a message that a workflow answers. The text goes to the same
+	// address, from the same account, and it does not quote the message.
+	answers string
 	// forwardedFrom is the author of a copied message, when the user names it.
 	forwardedFrom string
 	copied        bool // A copy of a message gets no signature.
@@ -197,6 +200,13 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 			o.accountID = question.AccountId
 		}
 	}
+	if o.accountID == "" && o.answers != "" {
+		m, err := h.message(ctx, o.answers)
+		if err != nil {
+			return none, err
+		}
+		o.accountID = m.AccountId
+	}
 	from, err := h.pickLink(ctx, personID, network, o.accountID)
 	if err != nil {
 		return none, err
@@ -216,10 +226,10 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err != nil {
 		return none, err
 	}
-	if o.replyTo != "" {
+	if question := cmp.Or(o.replyTo, o.answers); question != "" {
 		// An answer goes to the address of the question. The person can have
 		// a second address with a newer message.
-		asked, err := h.q.GetQuestionIdentity(ctx, db.GetQuestionIdentityParams{OwnerID: h.ownerID, ID: o.replyTo})
+		asked, err := h.q.GetQuestionIdentity(ctx, db.GetQuestionIdentityParams{OwnerID: h.ownerID, ID: question})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return none, err
 		}

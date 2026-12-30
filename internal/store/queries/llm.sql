@@ -60,8 +60,72 @@ SELECT * FROM workflow WHERE id = $1 AND enabled AND next_run_at IS NOT NULL FOR
 UPDATE workflow SET next_run_at = $2 WHERE id = $1;
 
 -- name: CreateRun :one
-INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *;
+INSERT INTO workflow_run (id, owner_id, workflow_id, status, body, error, person_id, team_id, network, message_id, steps,
+                          state, resume_at, sent, last_sent_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *;
+
+-- name: ContinueRun :one
+-- Writes the next state of a run. A run that has a different status now, for
+-- example because the user stopped it, does not change.
+UPDATE workflow_run SET status = @status, body = @body, error = @error, steps = @steps, state = @state,
+    resume_at = @resume_at, sent = @sent, last_sent_at = @last_sent_at
+WHERE owner_id = @owner_id AND id = @id AND status = @from_status::text
+RETURNING *;
+
+-- name: ClaimRun :one
+-- An answer and the end of the time can come together. Only one continues the
+-- run, and a job for an earlier wait does nothing.
+UPDATE workflow_run SET status = 'running'
+WHERE owner_id = @owner_id AND id = @id AND status = 'paused'
+  AND resume_at = @at::timestamptz
+RETURNING *;
+
+-- name: ListOpenRuns :many
+-- The runs in this chat that did not do all their steps.
+SELECT r.id, r.workflow_id, r.status, r.person_id, r.resume_at FROM workflow_run r
+WHERE r.owner_id = @owner_id AND r.workflow_id IS NOT NULL AND r.state IS NOT NULL
+  AND r.status IN ('waiting', 'paused', 'running')
+  AND CASE WHEN sqlc.narg('team_id')::text IS NULL THEN r.team_id IS NULL AND r.network = @network
+           ELSE r.team_id = sqlc.narg('team_id')::text END;
+
+-- name: StopOpenRuns :exec
+-- A run that works at this moment sends nothing more. Without a workflow, it stops the runs of all of them.
+UPDATE workflow_run SET status = 'stopped', error = @error
+WHERE owner_id = @owner_id AND status IN ('paused', 'running') AND (@workflow_id::text = '' OR workflow_id = @workflow_id::text);
+
+-- name: FailInterruptedRuns :exec
+-- The hub calls this at startup.
+UPDATE workflow_run SET status = 'failed', error = @error WHERE owner_id = @owner_id AND status = 'running';
+
+-- name: HasAnswerSince :one
+-- True when a person wrote in a chat after a moment. The ID of a message holds
+-- the time when Tutti got it.
+SELECT EXISTS (
+    SELECT 1 FROM message m
+    JOIN conversation c ON c.id = m.conversation_id
+    LEFT JOIN identity i ON i.id = c.identity_id
+    WHERE m.owner_id = @owner_id AND m.id > @after::text AND m.sender_identity_id IS NOT NULL
+      AND m.sent_at >= @since::timestamptz AND NOT m.notice
+      AND CASE WHEN @team_id::text = '' THEN m.team_id IS NULL AND i.person_id = @person_id::text AND c.network = @network::text
+               ELSE m.team_id = @team_id::text END
+);
+
+-- name: CountSentToday :one
+-- The messages of one workflow since a time, for its limit.
+SELECT coalesce(sum(sent), 0)::bigint FROM workflow_run
+WHERE owner_id = $1 AND workflow_id = $2 AND last_sent_at >= $3;
+
+-- name: LastRunAt :one
+SELECT coalesce(max(created_at), 'epoch')::timestamptz FROM workflow_run WHERE owner_id = $1 AND workflow_id = $2;
+
+-- name: ListOpenDrafts :many
+SELECT id, person_id, team_id, network, body FROM workflow_run
+WHERE owner_id = $1 AND status = 'drafted' AND NOT draft_taken ORDER BY id DESC LIMIT 100;
+
+-- name: TakeDrafts :many
+UPDATE workflow_run SET draft_taken = true
+WHERE owner_id = @owner_id AND id = ANY (@ids::text[]) AND status = 'drafted' AND NOT draft_taken
+RETURNING id;
 
 -- name: ListRecentRuns :many
 SELECT sqlc.embed(r), coalesce(m.body, '')::text AS source FROM workflow w
@@ -75,9 +139,17 @@ ORDER BY r.id DESC;
 
 -- name: DecideRun :one
 -- Changes a waiting run one time only, so two approvals send one message.
-UPDATE workflow_run SET status = $3, body = CASE WHEN @body::text = '' THEN body ELSE @body::text END
-WHERE owner_id = $1 AND id = $2 AND status = 'waiting'
+UPDATE workflow_run SET status = @status, body = CASE WHEN @body::text = '' THEN body ELSE @body::text END,
+    sent = sent + CASE WHEN @status = 'sent' THEN 1 ELSE 0 END,
+    last_sent_at = CASE WHEN @status = 'sent' THEN now() ELSE last_sent_at END
+WHERE owner_id = @owner_id AND id = @id AND status = 'waiting'
 RETURNING *;
+
+-- name: PauseRun :exec
+-- After an approval in the middle of a run, a job does the next steps. An answer
+-- can come before this job, so the state has the time of the approval.
+UPDATE workflow_run SET status = 'paused', resume_at = @resume_at, state = jsonb_set(state, '{read}', to_jsonb(@read::text))
+WHERE owner_id = @owner_id AND id = @id;
 
 -- name: GetRun :one
 SELECT * FROM workflow_run WHERE owner_id = $1 AND id = $2;
@@ -87,14 +159,14 @@ UPDATE workflow_run SET steps = $2 WHERE id = $1;
 
 -- name: ListRuns :many
 -- An old run has no target of its own, so the workflow gives it.
-SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps,
+SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps, r.sent, r.draft_taken,
        coalesce(w.name, '')::text AS workflow_name,
        coalesce(r.person_id, w.person_id) AS person_id, coalesce(r.team_id, w.team_id) AS team_id,
        coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source
 FROM workflow_run r
 LEFT JOIN workflow w ON w.id = r.workflow_id
 LEFT JOIN message m ON m.id = r.message_id
-WHERE r.owner_id = $1 AND (r.status = 'waiting' OR NOT @only_waiting::boolean)
+WHERE r.owner_id = $1 AND (NOT @only_waiting::boolean OR r.status = 'waiting' OR (r.status = 'drafted' AND NOT r.draft_taken))
 ORDER BY r.id DESC LIMIT 100;
 
 -- name: CountSentRuns :one
@@ -106,7 +178,7 @@ WHERE owner_id = $1 AND workflow_id IS NULL AND status = 'sent' AND created_at >
 UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND enabled;
 
 -- name: CreateAssistantMessage :exec
-INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id) VALUES ($1, $2, $3, $4, $5);
+INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, workflow_name) VALUES ($1, $2, $3, $4, $5, $6);
 
 -- name: ListAssistantMessages :many
 SELECT * FROM (
@@ -117,10 +189,14 @@ SELECT * FROM (
 DELETE FROM assistant_message WHERE owner_id = $1;
 
 -- name: ListTriggeredWorkflows :many
--- The workflows that a message of this chat can start.
+-- The workflows that a message of this chat can start. A workflow with a list
+-- of networks starts on each of them.
 SELECT w.* FROM workflow w
 WHERE w.owner_id = @owner_id AND w.enabled AND w.next_run_at IS NULL
-  AND (w.team_id = sqlc.narg('team_id')::text OR w.network = @network);
+  AND CASE WHEN sqlc.narg('team_id')::text IS NOT NULL THEN w.team_id = sqlc.narg('team_id')::text
+           WHEN w.team_id IS NOT NULL THEN false
+           WHEN w.plan ? 'networks' THEN w.plan -> 'networks' @> to_jsonb(@network::text)
+           ELSE w.network = @network::text END;
 
 -- name: AddLocalModelPart :exec
 INSERT INTO local_model_part (owner_id, local_model_id, digest) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING;

@@ -214,6 +214,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			x.Id, x.Plan = w.workflow, &v1.WorkflowPlan{ModelId: w.model}
 			return x
 		}()}),
+		"TakeDraft":            run1(h.TakeDraft, &v1.TakeDraftRequest{Target: &v1.TakeDraftRequest_PersonId{PersonId: w.sam}}),
 		"StopWorkflows":        run1(h.StopWorkflows, &v1.StopWorkflowsRequest{}),
 		"SetTyping":            run1(h.SetTyping, &v1.SetTypingRequest{PersonId: w.sam, Network: "whatsapp"}),
 		"SetTyping in a group": run1(h.SetTyping, &v1.SetTypingRequest{TeamId: w.group}),

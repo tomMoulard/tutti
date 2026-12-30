@@ -34,12 +34,13 @@ type Activity struct {
 }
 
 type AssistantMessage struct {
-	ID         string
-	OwnerID    string
-	FromMe     bool
-	Body       string
-	WorkflowID *string
-	CreatedAt  time.Time
+	ID           string
+	OwnerID      string
+	FromMe       bool
+	Body         string
+	WorkflowID   *string
+	CreatedAt    time.Time
+	WorkflowName string
 }
 
 type Attachment struct {
@@ -412,4 +413,9 @@ type WorkflowRun struct {
 	Network    string
 	MessageID  *string
 	Steps      []byte
+	State      []byte
+	ResumeAt   *time.Time
+	Sent       int32
+	LastSentAt *time.Time
+	DraftTaken bool
 }

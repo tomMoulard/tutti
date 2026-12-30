@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Window is the part of each day when a workflow can run, in minutes after
 // midnight. EndMinute is not part of the window.
@@ -48,4 +51,51 @@ func (w Window) Wait(now time.Time) time.Duration {
 		start, _ = w.on(now.In(w.Location).AddDate(0, 0, 1))
 	}
 	return start.Sub(now)
+}
+
+// SetTime is a time of the day on some days of the week, or on one date of each
+// year. Without weekdays and without a date, it is each day.
+type SetTime struct {
+	Minute   int // After midnight.
+	Weekdays []time.Weekday
+	Month    time.Month
+	Day      int
+}
+
+// Valid tells if the time exists.
+func (s SetTime) Valid() bool {
+	for _, d := range s.Weekdays {
+		if d < time.Sunday || d > time.Saturday {
+			return false
+		}
+	}
+	if s.Minute < 0 || s.Minute >= 24*60 {
+		return false
+	}
+	if s.Month == 0 && s.Day == 0 {
+		return true
+	}
+	// 2024 has the 29th of February.
+	y, m, d := time.Date(2024, s.Month, s.Day, 0, 0, 0, 0, time.UTC).Date()
+	return y == 2024 && m == s.Month && d == s.Day
+}
+
+func (s SetTime) on(day time.Time) bool {
+	if s.Month == 0 {
+		return len(s.Weekdays) == 0 || slices.Contains(s.Weekdays, day.Weekday())
+	}
+	if s.Month == time.February && s.Day == 29 && day.Month() == time.February && day.Day() == 28 {
+		return day.AddDate(0, 0, 1).Month() == time.March // The year has no 29th.
+	}
+	return day.Month() == s.Month && day.Day() == s.Day
+}
+
+// Next returns the first time after now. The time must be valid.
+func (s SetTime) Next(now time.Time, loc *time.Location) time.Time {
+	y, m, d := now.In(loc).Date()
+	for ; ; d++ {
+		if at := time.Date(y, m, d, 0, s.Minute, 0, 0, loc); at.After(now) && s.on(at) {
+			return at
+		}
+	}
 }
