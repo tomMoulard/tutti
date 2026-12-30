@@ -1,4 +1,4 @@
-import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, type GestureResponderEvent, PanResponder, View, type ViewStyle } from "react-native";
 import { isDragging } from "./drag";
 import type { Icon } from "./icons";
@@ -176,6 +176,14 @@ export function Swipe(props: Props) {
     const el = element.current as unknown as HTMLElement | null;
     if (el?.dataset) el.dataset.swipe = taken;
   }, [taken]);
+  // The widths of the two sides follow the finger. They are made one time.
+  const widths = useMemo(
+    () => ({
+      right: x.interpolate({ inputRange: [0, 1000], outputRange: [0, 1000], extrapolate: "clamp" }),
+      left: x.interpolate({ inputRange: [-1000, 0], outputRange: [1000, 0], extrapolate: "clamp" }),
+    }),
+    [x],
+  );
   const mark = (side: SwipeSide | undefined, on: boolean) =>
     side && (
       <View style={{ opacity: on ? 1 : 0.55, transform: [{ scale: on ? 1.15 : 1 }] }}>
@@ -195,11 +203,7 @@ export function Swipe(props: Props) {
           top: 0,
           bottom: 0,
           [right ? "left" : "right"]: 0,
-          width: x.interpolate({
-            inputRange: right ? [0, 1000] : [-1000, 0],
-            outputRange: right ? [0, 1000] : [1000, 0],
-            extrapolate: "clamp",
-          }),
+          width: right ? widths.right : widths.left,
           overflow: "hidden",
           borderRadius: Math.min(14, t.radius),
           backgroundColor: t.ink,

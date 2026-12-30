@@ -1,11 +1,19 @@
-import { type ComponentRef, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { equals } from "@bufbuild/protobuf";
+import { type ComponentRef, memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, type TextInput, View, type ViewStyle } from "react-native";
 import { useActions } from "./actions";
 import { api, useAction } from "./api";
 import { ignoreLift, onlyTouch } from "./device";
 import { useHasDraft } from "./drafts";
 import { type Grab, idBelow, useGrab } from "./drag";
-import { type Chat, ChatAction, type FoundMessage, type Network, PullAction } from "./gen/tutti/v1/tutti_pb";
+import {
+  type Chat,
+  ChatAction,
+  ChatSchema,
+  type FoundMessage,
+  type Network,
+  PullAction,
+} from "./gen/tutti/v1/tutti_pb";
 import { chatActions, MergeSheet, rowPrefix } from "./gestures";
 import { lockNow } from "./Hidden";
 import {
@@ -423,11 +431,12 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         clearTimeout(waits.current.timer);
         const into = props.chats.find((c) => chatKey(c) === key);
         const people = chat.target.case === "personId" && into?.target.case === "personId";
+        const other = into && chatKey(into) !== chatKey(chat);
         setDrag((now) => now && { ...now, merge: undefined });
         waits.current = {
           key,
           timer:
-            dragMerges && people && into !== chat
+            dragMerges && people && other
               ? setTimeout(() => {
                   waits.current.into = into;
                   setDrag((now) => now && { ...now, merge: into });
@@ -449,6 +458,21 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   });
   const order = orderOf(props.sections);
   const messages = useSearch(text);
+  // A row draws again only when its chat changes. So its functions stay the
+  // same for ever, and call what the list has now.
+  const now = useRef({ grabOf, onSelect: props.onSelect, onAction: props.onAction });
+  now.current = { grabOf, onSelect: props.onSelect, onAction: props.onAction };
+  const fixed = useRef<Pick<RowProps, "grabOf" | "onPress" | "onAction">>({
+    grabOf: (chat, from) => ({
+      row: true,
+      onStart: (at) => now.current.grabOf(chat, from).onStart(at),
+      onMove: (at, first) => now.current.grabOf(chat, from).onMove(at, first),
+      onEnd: (at) => now.current.grabOf(chat, from).onEnd(at),
+    }),
+    onPress: (chat) => now.current.onSelect(chat),
+    onAction: (action, chat) => now.current.onAction(action, chat),
+  }).current;
+  const today = new Date().toDateString();
   const rows = (chats: Chat[], from?: string) =>
     chats.map((c) => (
       <ChatRow
@@ -456,11 +480,11 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         chat={c}
         selected={props.selected === chatKey(c)}
         networks={props.networks}
-        grab={from && from !== "archived" && from !== "hidden" ? grabOf(c, from) : undefined}
-        lifted={drag && chatKey(drag.chat) === chatKey(c)}
-        onPress={() => props.onSelect(c)}
-        below={(drag?.merge ?? undefined) === c || filesOver === chatKey(c)}
-        onAction={(action) => props.onAction(action, c)}
+        from={from && from !== "archived" && from !== "hidden" ? from : undefined}
+        lifted={drag !== undefined && chatKey(drag.chat) === chatKey(c)}
+        below={(drag?.merge && chatKey(drag.merge) === chatKey(c)) || filesOver === chatKey(c)}
+        today={today}
+        {...fixed}
       />
     ));
   const group = (g: Group, title: boolean) => {
@@ -940,22 +964,38 @@ function ChatAvatar(props: { chat: Chat; size: number; selected: boolean }) {
   );
 }
 
-function ChatRow(props: {
+type RowProps = {
   chat: Chat;
   selected: boolean;
   networks: Network[];
-  /** Lets the mouse take the chat to a different section. */
-  grab?: Grab;
+  /** The section of the chat, when the mouse can take the chat to a different one. */
+  from?: string;
+  grabOf: (chat: Chat, from: string) => Grab;
   /** True while the mouse has the chat. */
   lifted?: boolean;
-  onPress: () => void;
+  onPress: (chat: Chat) => void;
   /** The mouse holds another chat above this one, or files. */
   below?: boolean;
-  onAction: (action: ChatAction) => void;
-}) {
+  onAction: (action: ChatAction, chat: Chat) => void;
+  /** The day of the device. A different day shows other times. */
+  today: string;
+};
+
+/** The functions of a row never change, so only what the row shows counts. */
+const sameRow = (a: RowProps, b: RowProps) =>
+  a.selected === b.selected &&
+  a.networks === b.networks &&
+  a.from === b.from &&
+  a.today === b.today &&
+  !a.lifted === !b.lifted &&
+  !a.below === !b.below &&
+  (a.chat === b.chat || equals(ChatSchema, a.chat, b.chat));
+
+const ChatRow = memo(function ChatRow(props: RowProps) {
   const t = useTheme();
   const { chat: c } = props;
-  const grab = useGrab<ComponentRef<typeof View>>(props.grab);
+  const onAction = (action: ChatAction) => props.onAction(action, c);
+  const grab = useGrab<ComponentRef<typeof View>>(props.from ? props.grabOf(c, props.from) : undefined);
   const labels = c.networks.map((n) => props.networks.find((x) => x.id === n)?.label ?? n);
   const { compact, roomy, hidePreviews, longPreviews, showDrafts } = usePrefs();
   const { onChat, times, trackpad, hoverActions } = usePrefs();
@@ -971,7 +1011,7 @@ function ChatRow(props: {
   };
   const side = (action: ChatAction): SwipeSide | undefined => {
     const look = chatActions[action];
-    return look && { label: nameOf(action), icon: look.icon, run: () => props.onAction(action) };
+    return look && { label: nameOf(action), icon: look.icon, run: () => onAction(action) };
   };
   return (
     <View
@@ -997,14 +1037,14 @@ function ChatRow(props: {
           role="button"
           aria-label={`${c.title}${c.subject && `: ${c.subject}`}, ${labels.join(" and ")}${c.unread > 0 ? `, ${c.unread} unread` : ""}`}
           aria-current={props.selected ? "true" : undefined}
-          onPress={() => !justSwiped() && props.onPress()}
+          onPress={() => !justSwiped() && props.onPress(c)}
           delayLongPress={times.hold}
           onLongPress={() => {
             // The mouse moves a chat with a long press.
             if (!onlyTouch()) return;
             vibrate();
             ignoreLift();
-            props.onAction(onChat.hold);
+            onAction(onChat.hold);
           }}
           style={({ pressed, hovered }: Press) => ({
             ...rowStyle,
@@ -1097,7 +1137,7 @@ function ChatRow(props: {
                     size={34}
                     label={`${nameOf(action)}: ${c.title}`}
                     icon={look.icon}
-                    onPress={() => props.onAction(action)}
+                    onPress={() => onAction(action)}
                   />
                 )
               );
@@ -1107,4 +1147,4 @@ function ChatRow(props: {
       </Swipe>
     </View>
   );
-}
+}, sameRow);
