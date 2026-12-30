@@ -34,9 +34,9 @@ test("a local model tells its size, downloads, stops, and is then a model of the
   await button(page, "Set up for Local model").click();
   await choice(page, "Download Llama 3.2 3B").click();
   await expect(button(page, "Change for Local model")).toBeVisible();
-  ollama?.say({ status: "pulling a", digest: "a", total: 2e9, completed: 5e8 });
+  await ollama?.say({ status: "pulling a", digest: "a", total: 2e9, completed: 5e8 });
   await expect(page.getByText("Llama 3.2 3B, downloading, 25%")).toBeVisible();
-  ollama?.say({ status: "success" });
+  await ollama?.say({ status: "success" });
   await expect(page.getByText("llama3.2:3b. Runs on your computer.")).toBeVisible();
   await expect(page.getByText("In use")).toBeVisible();
 
@@ -70,7 +70,7 @@ test("the sheet tells why a local model cannot download", async ({ page, ollama 
 
   await choice(page, "Download Llama 3.2 3B").click();
   await expect(page.getByText(/^Llama 3\.2 3B, downloading/)).toBeVisible();
-  ollama.say({ error: "no connection" });
+  await ollama.say({ error: "no connection" });
   await expect(page.getByText("Llama 3.2 3B: no connection")).toBeVisible();
 
   // The disk has no space for the largest model.
