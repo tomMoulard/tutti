@@ -22,9 +22,13 @@ import {
   DeliveryStatus,
   type Message,
   MessageAction,
+  MessageSchema,
   type Network,
+  NetworkSchema,
   type Team,
+  TeamSchema,
   type Topic,
+  TopicSchema,
 } from "./gen/tutti/v1/tutti_pb";
 import { twoFingers } from "./gestures";
 import {
@@ -112,6 +116,95 @@ export type Common = {
   onChat?: (target: Chat["target"]) => void;
 };
 
+// What the user does with a message. A bubble calls them, and never shows them.
+const handlers = [
+  "onReply",
+  "onEmoji",
+  "onUnread",
+  "onSelect",
+  "onForward",
+  "onThread",
+  "onUndo",
+  "onChat",
+] as const;
+type Handler = (typeof handlers)[number];
+
+/**
+ * Gives each function of the chat one form that never changes, and that calls
+ * what the chat has now. So a bubble does not draw again for a new function.
+ */
+function useFixed(props: Common): Common {
+  const now = useRef(props);
+  now.current = props;
+  const fixed = useRef<Partial<Record<Handler, (...all: never[]) => unknown>>>({}).current;
+  const out: Common = {
+    networks: props.networks,
+    topics: props.topics,
+    placeOf: props.placeOf,
+    showSender: props.showSender,
+    canReact: props.canReact,
+    canReply: props.canReply,
+    emojiTo: props.emojiTo,
+    threads: props.threads,
+    others: props.others,
+    inThread: props.inThread,
+    mail: props.mail,
+  };
+  for (const name of handlers) {
+    if (!props[name]) continue;
+    fixed[name] ??= (...all: never[]) =>
+      (now.current[name] as ((...x: never[]) => unknown) | undefined)?.(...all);
+    (out as Record<Handler, unknown>)[name] = fixed[name];
+  }
+  return out;
+}
+
+function sameList<S extends DescMessage>(schema: S, a?: MessageShape<S>[], b?: MessageShape<S>[]) {
+  if (a === b) return true;
+  return (
+    a?.length === b?.length && (a ?? []).every((x, i) => b?.[i] !== undefined && equals(schema, x, b[i]))
+  );
+}
+
+/**
+ * True when a bubble shows the same as before. The chat loads again after each
+ * event, and all its messages are new objects that say the same. What the chat
+ * permits for a message can change with no change of the message.
+ */
+function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
+  const { message: m } = a;
+  const { message: n } = b;
+  const to = [a.emojiTo?.(m), b.emojiTo?.(n)];
+  return (
+    a.first === b.first &&
+    a.last === b.last &&
+    !a.noMark === !b.noMark &&
+    !a.found === !b.found &&
+    a.today === b.today &&
+    a.showSender === b.showSender &&
+    a.inThread === b.inThread &&
+    handlers.every((name) => a[name] === b[name]) &&
+    (m === n || equals(MessageSchema, m, n)) &&
+    sameList(NetworkSchema, a.networks, b.networks) &&
+    sameList(TopicSchema, a.topics, b.topics) &&
+    sameList(TeamSchema, a.mail && [a.mail], b.mail && [b.mail]) &&
+    a.placeOf?.(m) === b.placeOf?.(n) &&
+    a.canReact?.(m) === b.canReact?.(n) &&
+    a.canReply?.(m) === b.canReply?.(n) &&
+    a.threads?.(m) === b.threads?.(n) &&
+    to[0]?.people === to[1]?.people &&
+    to[0]?.networks.join() === to[1]?.networks.join() &&
+    a
+      .others?.(m)
+      .map((x) => x.id)
+      .join() ===
+      b
+        .others?.(n)
+        .map((x) => x.id)
+        .join()
+  );
+}
+
 /** Messages in one group have the same sender and place, and are close in time. */
 function sameGroup(a: Message | undefined, b: Message | undefined, minutes: number): boolean {
   if (!a || !b || a.notice || b.notice || day(a.sentAt) !== day(b.sentAt)) return false;
@@ -157,6 +250,9 @@ export function MessageList(
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const phone = useWindowDimensions().width < 600;
   const { messages, jump, hasMore, onMore } = props;
+  const common = useFixed(props);
+  // The times of a message name the day, so a new day draws them again.
+  const today = new Date().toDateString();
   const { groupMinutes, networkOnChange } = usePrefs();
   const last = messages.at(-1)?.id;
   // The hub marks the messages as read immediately, but the line must stay.
@@ -312,7 +408,8 @@ export function MessageList(
                     state(m) !== (next && state(next))
                   }
                   found={m.id === found?.id}
-                  {...props}
+                  today={today}
+                  {...common}
                 />
               );
               return (
@@ -330,7 +427,7 @@ export function MessageList(
               );
             })}
             {held.map((m) => (
-              <Bubble key={m.id} message={m} first last {...props} />
+              <Bubble key={m.id} message={m} first last today={today} {...common} />
             ))}
           </View>
         </Album>
@@ -476,17 +573,19 @@ const sides = {
   [MessageAction.BACK]: { label: "Back", icon: Back },
 } as const;
 
-export function Bubble(
-  props: Common & {
-    message: Message;
-    first: boolean;
-    last: boolean;
-    /** The network is the same as above, and the user does not want to see it again. */
-    noMark?: boolean;
-    /** The result of a search. */
-    found?: boolean;
-  },
-) {
+type BubbleProps = Common & {
+  message: Message;
+  first: boolean;
+  last: boolean;
+  /** The network is the same as above, and the user does not want to see it again. */
+  noMark?: boolean;
+  /** The result of a search. */
+  found?: boolean;
+  /** The day of the device. A different day shows other times. */
+  today?: string;
+};
+
+export const Bubble = memo(function Bubble(props: BubbleProps) {
   const t = useTheme();
   const { message: m, topics, first, last } = props;
   const [open, setOpen] = useState(false);
@@ -1048,7 +1147,7 @@ export function Bubble(
       </View>
     </Swipe>
   );
-}
+}, sameBubble);
 
 /** The text that a message answers. onPress opens the thread of the two. */
 export function QuoteBox(props: { name: string; body: string; color?: string; onPress?: () => void }) {
