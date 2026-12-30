@@ -259,6 +259,7 @@ type folder struct {
 	sent     bool
 	validity uint32
 	next     imap.UID
+	age      time.Duration // The period of the search by date.
 }
 
 // errRenew ends a connection before its token does.
@@ -266,7 +267,7 @@ var errRenew = errors.New("the connection needs a new token")
 
 // Run implements connector.Connector. The first run of a connector reads the
 // last month, because the hub ignores what it has already. A later run
-// continues where the one before stopped.
+// continues where the one before stopped, or reads again for a longer period.
 func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	for {
 		if err := c.connection(ctx, sink); !errors.Is(err, errRenew) {
@@ -369,8 +370,10 @@ func (c *Connector) read(ctx context.Context, client *imapclient.Client, f *fold
 	if err != nil {
 		return err
 	}
-	criteria := &imap.SearchCriteria{Since: time.Now().Add(-c.Age())}
-	if f.next != 0 && state.UIDValidity == f.validity {
+	age := c.Age()
+	criteria := &imap.SearchCriteria{Since: time.Now().Add(-age)}
+	// The user can want older mail now. The folder then starts again.
+	if f.next != 0 && state.UIDValidity == f.validity && age <= f.age {
 		if state.UIDNext != 0 && state.UIDNext <= f.next {
 			return nil
 		}
@@ -378,7 +381,7 @@ func (c *Connector) read(ctx context.Context, client *imapclient.Client, f *fold
 		criteria = &imap.SearchCriteria{UID: []imap.UIDSet{{{Start: f.next, Stop: 0}}}}
 	} else {
 		// 0 means that the search by date did not end yet.
-		f.validity, f.next = state.UIDValidity, 0
+		f.validity, f.next, f.age = state.UIDValidity, 0, age
 	}
 	var uids []imap.UID
 	if state.NumMessages > 0 {

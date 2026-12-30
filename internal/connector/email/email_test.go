@@ -435,3 +435,37 @@ func TestSecondRunReadsNewMailOnly(t *testing.T) {
 		t.Errorf("second run = %q, want the new mail only", got)
 	}
 }
+
+// The hub starts the same connector again when the user wants older mail.
+func TestLongerPeriodReadsAgain(t *testing.T) {
+	s, l := start(t)
+	old := "From: sam@example.com\nTo: me@example.com\nSubject: Old\nMessage-ID: <old@x>\nContent-Type: text/plain\n\nTwo months ago\n"
+	must(t, s.DeliverAt("INBOX", old, time.Now().AddDate(0, 0, -60)))
+	must(t, s.Receive("sam@example.com", "New", "Today", ""))
+	c := New(l)
+	run := func(last string) (bodies []string) {
+		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		defer stop()
+		_ = c.Run(ctx, func(_ context.Context, e connector.Event) error {
+			if m, ok := e.(connector.MessageReceived); ok {
+				if bodies = append(bodies, m.Body); m.Body == last {
+					stop()
+				}
+			}
+			return nil
+		})
+		return bodies
+	}
+	if got := run("New\n\nToday"); len(got) != 1 {
+		t.Fatalf("first run = %q, want the new mail only", got)
+	}
+	c.ReadBack(90 * 24 * time.Hour)
+	if got := run("New\n\nToday"); len(got) != 2 || got[0] != "Old\n\nTwo months ago" {
+		t.Errorf("a longer period = %q, want the old mail also", got)
+	}
+	c.ReadBack(0)
+	must(t, s.Receive("sam@example.com", "Next", "Later", ""))
+	if got := run("Next\n\nLater"); len(got) != 1 {
+		t.Errorf("a shorter period = %q, want the next mail only", got)
+	}
+}
