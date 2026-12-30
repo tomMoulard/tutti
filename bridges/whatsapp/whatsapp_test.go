@@ -470,7 +470,7 @@ func TestOlder(t *testing.T) { //nolint:paralleltest // It changes phoneWait.
 	w, p := start(t)
 	ctx := t.Context()
 	p.AddEventHandler(func(e any) { w.translate(ctx, e) })
-	w.message(ctx, message(alice, me, "first", text("hello")), true)
+	w.message(ctx, message(alice, me, "first", text("hello")), true, "")
 	chat := &waHistorySync.Conversation{ID: proto.String(lid.String()), Messages: []*waHistorySync.HistorySyncMsg{old("b", 60*24*time.Hour, false), old("a", 90*24*time.Hour, true)}}
 	p.answer = &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum(), Conversations: []*waHistorySync.Conversation{chat}}
 	page, err := w.Older(ctx, alice.String(), connector.Place{ID: "first", At: time.Now()})
