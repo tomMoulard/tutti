@@ -403,9 +403,11 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
   ];
 }
 
+/** The smallest columns that keep each name and each value complete. */
+const columns = { names: 130, everywhere: 72, network: 69 };
+const allColumns = (networks: number) => columns.names + columns.everywhere + columns.network * networks;
 /** The width that shows all the networks without a scroll. */
-const tableWidth = (networks: number, scale: number) =>
-  Math.round((130 + 74.5 * (networks + 1)) * Math.max(1, scale));
+const tableWidth = (networks: number, scale: number) => Math.round(allColumns(networks) * Math.max(1, scale));
 /** The largest width of the page. The table takes more than the other pages when it needs it. */
 export const rulesWidth = (networks: number, scale: number) => Math.max(960, tableWidth(networks, scale) + 2);
 
@@ -413,16 +415,16 @@ export const rulesWidth = (networks: number, scale: number) => Math.max(960, tab
 function Table(props: { rules: Rule[]; networks: Network[] }) {
   const t = useTheme();
   const { rules, networks } = props;
-  // The parts of the width: 14 for the names, and 7.8 for each column of values.
-  const parts = 14 + 7.8 * (networks.length + 1);
-  const width = (part: number) => `${(part / parts) * 100}%` as const;
-  const cell = { width: width(7.8), paddingHorizontal: 3 } as const;
+  // The columns share the width that is free.
+  const width = (column: number) => `${(column / allColumns(networks.length)) * 100}%` as const;
+  const wide = { width: width(columns.everywhere), paddingHorizontal: 3 } as const;
+  const cell = { width: width(columns.network), paddingHorizontal: 3 } as const;
   // The names of the options stay when the table scrolls.
   const first = {
     position: "sticky",
     left: 0,
     zIndex: 1,
-    width: width(14),
+    width: width(columns.names),
     paddingRight: 12,
   } as unknown as ViewStyle;
   const middle = { alignItems: "center", justifyContent: "center" } as const;
@@ -443,7 +445,7 @@ function Table(props: { rules: Rule[]; networks: Network[] }) {
                 Setting
               </T>
             </View>
-            <View role="columnheader" style={[cell, { paddingHorizontal: 0, paddingVertical: 10 }]}>
+            <View role="columnheader" style={[wide, { paddingHorizontal: 0, paddingVertical: 10 }]}>
               <T size={13} weight="medium" muted style={{ textAlign: "center" }}>
                 Everywhere
               </T>
@@ -476,7 +478,7 @@ function Table(props: { rules: Rule[]; networks: Network[] }) {
                   {r.title}
                 </T>
               </View>
-              <View role="cell" style={[cell, { justifyContent: "center", paddingVertical: 4 }]}>
+              <View role="cell" style={[wide, { justifyContent: "center", paddingVertical: 4 }]}>
                 {r.all?.({ cell: true }) ?? (
                   <View style={{ minHeight: 40, borderRadius: 10, backgroundColor: t.soft, ...middle }}>
                     <T size={14} weight="medium" style={{ textAlign: "center" }}>

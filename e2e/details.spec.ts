@@ -1469,7 +1469,7 @@ test("the shortcuts and the text of the options can go back", async ({ page }) =
     await expect(call).toHaveAttribute("aria-pressed", "false");
   };
   // Each command is on the page one time.
-  await expect(page.getByRole("button", { name: /^Change the keys of / })).toHaveCount(52);
+  await expect(page.getByRole("button", { name: /^Change the keys of / })).toHaveCount(58);
   await call.click();
   await expect(call).toContainText("Press the new keys");
   await expect(call).toContainText("Cancel");
@@ -1657,8 +1657,8 @@ test("the options of a chat are side by side, and a large text has a menu", asyn
   await expect(assistant.getByRole("button")).toHaveCount(5);
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, textPx: 22 } });
-  await expect(assistant).toHaveCount(0);
-  await sheet.getByRole("button", { name: "Assistant in this chat: As in the settings" }).click();
+  await expect(assistant.getByRole("button")).toHaveCount(1);
+  await assistant.getByRole("button", { name: "Assistant in this chat: As in the settings" }).click();
   await page
     .getByRole("menu", { name: "Assistant in this chat" })
     .getByRole("button", { name: "Draft", exact: true })

@@ -139,7 +139,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   assistant: [
     "The assistant can use my free and busy times: calendar",
-    "Everywhere: assistant level off draft ask",
+    "Assistant everywhere: level off draft ask",
     "Writes to someone new: person",
     "Sends more messages in a day than: limit",
   ],

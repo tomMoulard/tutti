@@ -276,12 +276,13 @@ function Languages(props: { known: string[]; value: string[]; onChange: (v: stri
   const t = useTheme();
   const menu = useAnchor();
   const { value } = props;
+  const text = value.join(" or ") || "Same";
   return (
     <>
       <Picker
         ref={menu.ref}
-        label="Reply language in this chat"
-        text={value.join(" or ") || "Same"}
+        label={`Reply language in this chat: ${text}`}
+        text={text}
         opens="menu"
         onPress={menu.open}
       />
