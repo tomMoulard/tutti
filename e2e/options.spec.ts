@@ -228,7 +228,8 @@ test("each network icon has the color of its network, and yellow still marks the
     .click();
   await expect(button(page, "Network icons: In one color")).toBeVisible();
   await expect.poll(async () => (await hub.call("GetSettings")).settings.networkIconsOneColor).toBe(true);
-  await expect.poll(async () => (await iconOf(page, "telegram")).icon).toBe("#18191b");
+  // The preview of a phone has one message of WhatsApp.
+  await expect.poll(async () => (await iconOf(page, "whatsapp")).icon).toBe("#18191b");
   await page.screenshot({ path: info.outputPath("one-color-phone.png"), fullPage: true });
 });
 

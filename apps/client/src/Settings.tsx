@@ -244,13 +244,9 @@ export function SettingsMenu(props: {
   // On a large screen, only these have a second line, so the complete list is visible.
   const states: Partial<Record<Tab, string>> = {
     networks: networksText(networks.filter((n) => n.accounts.length > 0)),
-    version: newest?.isNew ? `${thisVersion().name}, a newer one is ready` : "",
+    version: newest?.isNew ? `${thisVersion().name}, a newer one is ready` : thisVersion().name,
   };
-  const facts: Partial<Record<Tab, string>> = {
-    keys: `${props.commands} commands`,
-    version: thisVersion().name,
-  };
-  const textOf = (p: PageInfo) => states[p.id] || facts[p.id] || p.text;
+  const textOf = (p: PageInfo) => states[p.id] || (p.id === "keys" ? `${props.commands} commands` : p.text);
   const [search, setSearch] = useState("");
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (p: PageInfo) => {
