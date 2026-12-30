@@ -1,6 +1,8 @@
 package hub_test
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -171,7 +173,8 @@ func TestReactionInATeamOpensTheTeam(t *testing.T) {
 	}
 }
 
-// Two devices ask for a file that Tutti did not download yet.
+// Many devices ask for a file that Tutti did not download yet. One download
+// serves them all, also when the device that started it leaves.
 func TestFileDownloadedTwoTimesIsKeptOneTime(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
@@ -180,17 +183,33 @@ func TestFileDownloadedTwoTimesIsKeptOneTime(t *testing.T) {
 	receive(t, e, in)
 	file := last(t, e, personOf(t, e, "Alice")).Attachments[0].Id
 	started, release := e.Nets["whatsapp"].HoldDownloads()
+	firstCtx, leave := context.WithCancel(ctx)
+	defer leave()
+	first := make(chan error, 1)
+	go func() {
+		_, err := e.Hub.FileData(firstCtx, file)
+		first <- err
+	}()
+	e.Eventually("the download runs", func() bool { return started() == 1 })
+	others, queries := QueryNames(ctx)
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
-			if data, err := e.Hub.FileData(ctx, file); err != nil || string(data) != "png" {
+			if data, err := e.Hub.FileData(others, file); err != nil || string(data) != "png" {
 				t.Errorf("data = %q, %v", data, err)
 			}
 		})
 	}
-	e.Eventually("the two downloads run", func() bool { return started() == 2 })
+	e.Eventually("the other devices ask", func() bool { return queries("GetAttachment") == 2 })
+	leave()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Errorf("the device that left: %v", err)
+	}
 	release()
 	wg.Wait()
+	if n := started(); n != 1 {
+		t.Errorf("%d downloads", n)
+	}
 	var blobs int
 	if err := e.Pool.QueryRow(ctx, "SELECT count(*) FROM blob").Scan(&blobs); err != nil || blobs != 1 {
 		t.Errorf("%d copies of the file, %v", blobs, err)
