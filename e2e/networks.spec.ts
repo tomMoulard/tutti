@@ -57,9 +57,13 @@ test("the list shows each network, and what needs the user", async ({ page, hub 
   const mac = page.getByRole("region", { name: "Tutti cannot reach your Mac" });
   await expect(mac).toContainText(/Last answer today at .*\. Your messages wait on the Mac\./);
   await page.screenshot({ path: info.outputPath("no-answer.png") });
-  await hub.call("SetBehavior", { network: "imessage" });
+  // Tutti also connects again by itself, and then the button goes away. So the
+  // press comes before the Mac answers again.
+  const retry = page.waitForResponse((r) => r.url().endsWith("/RetryAccount"));
   await mac.getByRole("button", { name: "Try again" }).click();
-  await expect(mac).toHaveCount(0);
+  expect((await retry).ok()).toBe(true);
+  await hub.call("SetBehavior", { network: "imessage" });
+  await expect(mac).toHaveCount(0, { timeout: 15_000 });
   await expect(button(page, /^Apple Messages\. Connected/)).toBeVisible();
 });
 
@@ -208,9 +212,8 @@ test("a chat gets its older messages from the network", async ({ page, hub }, in
   await page.screenshot({ path: info.outputPath("no-older.png") });
   await hub.call("SetBehavior", { network: "sms" });
   await openNetwork(page, "SMS");
-  const again = button(page, "Try again");
-  if (await again.isVisible()) await again.click();
-  await expect(button(page, /^SMS\. Connected/)).toBeVisible();
+  // Tutti connects again by itself, after a wait of some seconds.
+  await expect(button(page, /^SMS\. Connected/)).toBeVisible({ timeout: 15_000 });
   await button(page, "Chats").click();
   await page.getByRole("button", { name: /^Zoe Lind/ }).click();
   await button(page, "Show older messages").click();
