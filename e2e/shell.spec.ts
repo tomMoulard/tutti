@@ -81,6 +81,47 @@ test("the back button of the phone closes one thing at a time", async ({ page })
   expect(await back(page)).toBe(false);
 });
 
+test("the back button of the phone closes a page inside a chat before the chat", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 860 });
+  await useShell(page);
+  const list = page.getByRole("list", { name: "Chats" });
+  const thread = page.getByRole("region", { name: "Thread" });
+  await open(page, "Carol Diaz");
+  const mockups = messages(page).getByRole("article").filter({ hasText: "I pushed the new mockups" });
+  await expect(mockups).toBeVisible();
+
+  // The page of the person is in the place of the chat.
+  await page.getByRole("link", { name: "Carol Diaz" }).click();
+  await expect(messages(page)).toHaveCount(0);
+  expect(await back(page)).toBe(true);
+  await expect(mockups).toBeVisible();
+
+  // A selection started after the chat came back, so it is the newest thing.
+  await mockups.hover();
+  await mockups.getByRole("button", { name: "More actions" }).click();
+  await page
+    .getByRole("dialog", { name: "Message", exact: true })
+    .getByRole("button", { name: "Select" })
+    .click();
+  const bar = page.getByRole("region", { name: "Selection" });
+  await expect(bar).toBeVisible();
+  expect(await back(page)).toBe(true);
+  await expect(bar).toHaveCount(0);
+  await expect(mockups).toBeVisible();
+
+  // A thread is in the place of the chat too.
+  await mockups.hover();
+  await mockups.getByRole("button", { name: "Reply" }).click();
+  await expect(thread).toBeVisible();
+  expect(await back(page)).toBe(true);
+  await expect(thread).toHaveCount(0);
+  await expect(mockups).toBeVisible();
+
+  expect(await back(page)).toBe(true);
+  await expect(list).toBeVisible();
+  expect(await back(page)).toBe(false);
+});
+
 test("the phone app shows the notifications and saves the files", async ({ page, hub }) => {
   const { chats } = await hub.call("ListChats");
   const bob = chats.find((c: { title: string }) => c.title === "Bob Chen").personId;

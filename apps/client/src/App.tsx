@@ -10,7 +10,7 @@ import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
 import { actionList, useActions, useShortcuts } from "./actions";
 import { afterReconnect, api, isUnlocked, setUnlockToken, startEvents, useLive, useSame } from "./api";
-import { BackSwipe } from "./back";
+import { BackSwipe, goBack } from "./back";
 import { CallBar } from "./CallBar";
 import { CallsPage } from "./Calls";
 import { ChatList, ChatRail, NavBar, type Place } from "./ChatList";
@@ -399,6 +399,8 @@ function Main(props: {
 
   useShell(() => {
     if (thread) setThread(undefined);
+    // A page inside a chat closes before the chat, as with the button on the screen.
+    else if (goBack()) return true;
     else if (wide) return false;
     else if (place === "settings" && tab !== undefined) setTab(undefined);
     else if (place !== "chats") go("chats");

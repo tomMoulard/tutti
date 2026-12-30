@@ -13,14 +13,21 @@ const newest = () => ways.findLast((w) => w.current);
 export function useBack(run: (() => void) | undefined) {
   const way = useRef(run);
   way.current = run;
+  // A way that starts later is newer than the pages that are open already.
+  const on = Boolean(run);
   useEffect(() => {
+    if (!on) return;
     ways.push(way);
     return () => void ways.splice(ways.indexOf(way), 1);
-  }, []);
+  }, [on]);
 }
 
-/** Closes the newest page. It does nothing on a first page. */
-export const goBack = () => newest()?.current?.();
+/** Closes the newest page. It returns false on a first page, where it does nothing. */
+export function goBack() {
+  const way = newest()?.current;
+  way?.();
+  return Boolean(way);
+}
 
 /** True for a place that needs a move to the side for itself. */
 function taken(target: EventTarget | null, right: boolean): boolean {
