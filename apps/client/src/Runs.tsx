@@ -22,12 +22,14 @@ const runText: Record<number, string> = {
   [RunStatus.STOPPED]: "Stopped",
 };
 
-/** For example "Done, sent 1 by SMS". */
+/** For example "Done, sent 1 by SMS". A run can end without a last message after it sent others. */
 export function runLine(r: WorkflowRun, networks: Network[]): string {
   // A run of an older version did not count its messages.
-  if (r.status !== RunStatus.SENT || r.sent === 0) return runText[r.status] ?? "";
+  const ended = [RunStatus.SENT, RunStatus.SKIPPED, RunStatus.DISMISSED].includes(r.status);
+  if (!ended || r.sent === 0) return runText[r.status] ?? "";
   const by = networks.find((n) => n.id === r.network)?.label;
-  return `Done, sent ${r.sent} ${by ? `by ${by}` : "to the team"}`;
+  const sent = `sent ${r.sent} ${by ? `by ${by}` : "to the team"}`;
+  return r.status === RunStatus.DISMISSED ? `You refused the last message, ${sent}` : `Done, ${sent}`;
 }
 
 /** The status in the list, with its reason. */

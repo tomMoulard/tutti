@@ -103,6 +103,16 @@ test.describe("workflows between 08:00 and 20:00", () => {
     const run = page.getByRole("region", { name: "Run of Agents" });
     await expect(run).toContainText("They answered");
     await expect(run).toContainText("Done, sent 2 by SMS");
+
+    // A run that ends without its last message still tells what it sent.
+    await hub.call("Receive", { ...bob, body: "The second flat is free." });
+    await expect(run).toContainText("Waits for you");
+    await run.getByRole("button", { name: "Send by SMS" }).click();
+    await expect(run).toContainText("Waits for an answer");
+    await hub.call("Receive", { ...bob, body: "On Friday." });
+    await expect(run).toContainText("Waits for you");
+    await run.getByRole("button", { name: "Do not send" }).click();
+    await expect(run).toContainText("You refused the last message, sent 1 by SMS");
   });
 });
 
@@ -171,6 +181,44 @@ test("a workflow puts a draft in the message field", async ({ page, hub }) => {
   await field.press("Enter");
   await expect.poll(async () => (await hub.sent()).length).toBe(1);
   await expect(messages(page)).toContainText("Hello from the fake LLM");
+  await expect(field).toHaveValue("");
+});
+
+test("a draft of a workflow waits while the user writes a different text", async ({ page, hub }) => {
+  await useAssistant(hub);
+  await newWorkflow(page, "Drafts", "Bob Chen");
+  await button(page, "Save a draft").click();
+  await button(page, "AI: Write a message").click();
+  await page.getByLabel("Instructions for the LLM").fill("Say hello");
+  await button(page, "Save workflow").click();
+  await button(page, "Details of Drafts").click();
+  await card(page, "Drafts").getByRole("button", { name: "Run now" }).click();
+  await expect(card(page, "Drafts")).toContainText("Done, wrote 1 draft");
+  // The answer of the hub is slow, so the user is faster.
+  let answer = () => {};
+  const slow = new Promise<void>((done) => {
+    answer = done;
+  });
+  let asked = false;
+  await page.route("**/TakeDraft", async (route) => {
+    const response = await route.fetch();
+    asked = true;
+    await slow;
+    await route.fulfill({ response });
+  });
+  await button(page, "Chats").click();
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  const field = page.getByLabel("Message", { exact: true });
+  await expect.poll(() => asked).toBe(true);
+  await field.fill("H");
+  const arrives = page.waitForResponse("**/TakeDraft");
+  answer();
+  await arrives;
+  await expect(field).toHaveValue("H");
+  await field.fill("");
+  await expect(field).toHaveValue(/^Hello from the fake LLM/);
+  await field.press("Enter");
+  await expect.poll(async () => (await hub.sent()).length).toBe(1);
   await expect(field).toHaveValue("");
 });
 
