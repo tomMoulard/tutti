@@ -16,3 +16,7 @@ CREATE TABLE live_location (
     secret     text UNIQUE
 );
 CREATE INDEX live_location_owner ON live_location (owner_id) WHERE ended_at IS NULL;
+
+-- True when a send ended without a result, so the message is possibly there. A
+-- second try does not take back the first one.
+ALTER TABLE delivery ADD COLUMN unsure boolean NOT NULL DEFAULT false;

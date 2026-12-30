@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -995,6 +996,20 @@ func TestPlaces(t *testing.T) {
 	received := w.message(t.Context(), message(alice, alice, "place", &waE2E.Message{LocationMessage: locationMessage(home, nil)}), false, "")
 	if len(received) != 1 || received[0].(connector.MessageReceived).Place == nil {
 		t.Errorf("received = %+v", received)
+	}
+	// JSON has no such number, so the hub would never get the event.
+	nowhere := proto.Float64(math.NaN())
+	for id, m := range map[string]*waE2E.Message{
+		"nowhere":      {LocationMessage: &waE2E.LocationMessage{DegreesLatitude: nowhere}},
+		"live nowhere": {LiveLocationMessage: &waE2E.LiveLocationMessage{DegreesLongitude: nowhere}},
+	} {
+		received := w.message(t.Context(), message(alice, alice, id, m), false, "")
+		if len(received) != 1 {
+			t.Fatalf("%s = %+v", id, received)
+		}
+		if e := received[0].(connector.MessageReceived); e.Place != nil || e.Body != "[Location in WhatsApp]" {
+			t.Errorf("%s = %+v", id, e)
+		}
 	}
 }
 

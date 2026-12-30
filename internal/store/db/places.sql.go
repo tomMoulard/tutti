@@ -72,8 +72,9 @@ func (q *Queries) EndLive(ctx context.Context, arg EndLiveParams) (int64, error)
 }
 
 const findLiveBySecret = `-- name: FindLiveBySecret :one
-SELECT place, seen_at, ends_at FROM live_location
+SELECT place, seen_at, ends_at FROM live_location l
 WHERE secret = $1::text AND ended_at IS NULL AND ends_at > now() AND place IS NOT NULL
+  AND EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = l.message_id AND (d.status <> 'failed' OR d.unsure))
 `
 
 type FindLiveBySecretRow struct {
@@ -82,7 +83,8 @@ type FindLiveBySecretRow struct {
 	EndsAt time.Time
 }
 
-// The public page. It knows the secret, and learns only the position.
+// The public page. It knows the secret, and learns only the position. The link
+// works only while ListOwnLives shows the share to the owner.
 func (q *Queries) FindLiveBySecret(ctx context.Context, secret string) (FindLiveBySecretRow, error) {
 	row := q.db.QueryRow(ctx, findLiveBySecret, secret)
 	var i FindLiveBySecretRow
@@ -150,7 +152,7 @@ LEFT JOIN identity i ON i.id = c.identity_id
 LEFT JOIN person p ON p.id = i.person_id
 LEFT JOIN team t ON t.id = m.team_id
 WHERE l.owner_id = $1 AND l.ended_at IS NULL AND l.ends_at > now() AND m.sender_identity_id IS NULL AND m.scheduled_at IS NULL
-  AND (m.external_id IS NOT NULL OR EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status <> 'failed'))
+  AND (m.external_id IS NOT NULL OR EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND (d.status <> 'failed' OR d.unsure)))
 ORDER BY l.ends_at, l.message_id
 `
 
@@ -163,7 +165,7 @@ type ListOwnLivesRow struct {
 }
 
 // The live locations of the owner that run now. A share that no network
-// accepted is not one of them.
+// accepted is not one of them, but one that possibly left is.
 func (q *Queries) ListOwnLives(ctx context.Context, ownerID string) ([]ListOwnLivesRow, error) {
 	rows, err := q.db.Query(ctx, listOwnLives, ownerID)
 	if err != nil {

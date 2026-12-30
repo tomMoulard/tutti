@@ -5,6 +5,7 @@ import type { GetSettingsResponse } from "./gen/tutti/v1/tutti_pb";
 import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { keptName, lastUser } from "./kept";
+import { LiveBar } from "./live";
 import { Page } from "./look";
 import { startNotifications } from "./notify";
 import { keepPress } from "./presses";
@@ -133,51 +134,54 @@ function LockScreen(props: {
     };
   }, []);
   return (
-    <ScrollView
-      style={{ flex: 1 }}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}
-    >
-      <View
-        role="region"
-        aria-label="Lock"
-        style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 22 }}
+    <View style={{ flex: 1 }}>
+      <LiveBar />
+      <ScrollView
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}
       >
-        <View style={{ alignItems: "center", gap: 16 }}>
-          <View
-            aria-hidden
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: 20,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: t.ink,
-            }}
-          >
-            <Lock size={28} color={t.onInk} />
+        <View
+          role="region"
+          aria-label="Lock"
+          style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 22 }}
+        >
+          <View style={{ alignItems: "center", gap: 16 }}>
+            <View
+              aria-hidden
+              style={{
+                width: 64,
+                height: 64,
+                borderRadius: 20,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: t.ink,
+              }}
+            >
+              <Lock size={28} color={t.onInk} />
+            </View>
+            <View style={{ alignItems: "center", gap: 6 }}>
+              <T bold size={24} heading>
+                Tutti is locked
+              </T>
+              <T muted style={{ textAlign: "center" }}>
+                Messages still arrive. Failed messages wait for you.
+              </T>
+            </View>
           </View>
-          <View style={{ alignItems: "center", gap: 6 }}>
-            <T bold size={24} heading>
-              Tutti is locked
+          <View style={{ gap: 14 }}>
+            <UnlockForm focus screen passphraseOnly={options?.lockPassphraseOnly} onDone={props.onDone} />
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}>
+            <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
+              {user ? `Logged in as ${user.name}` : ""}
             </T>
-            <T muted style={{ textAlign: "center" }}>
-              Messages still arrive. Failed messages wait for you.
-            </T>
+            <Button kind="quiet" label="Log out" onPress={() => setLeaves(true)} />
           </View>
         </View>
-        <View style={{ gap: 14 }}>
-          <UnlockForm focus screen passphraseOnly={options?.lockPassphraseOnly} onDone={props.onDone} />
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}>
-          <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
-            {user ? `Logged in as ${user.name}` : ""}
-          </T>
-          <Button kind="quiet" label="Log out" onPress={() => setLeaves(true)} />
-        </View>
-      </View>
-      {leaves && <LogOutSheet onClose={() => setLeaves(false)} />}
-    </ScrollView>
+        {leaves && <LogOutSheet onClose={() => setLeaves(false)} />}
+      </ScrollView>
+    </View>
   );
 }
 

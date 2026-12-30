@@ -574,7 +574,7 @@ export function Composer(props: {
       setList((old) => [...m.attachments.map((file) => ({ key: file.id, file })), ...old]);
       if (m.attachments.some((a) => a.voice)) setAs(m.body ? "both" : "voice");
       setPicked(from);
-      if (m.place) setLocates("place");
+      if (m.place) setLocates(m.live ? "live" : "place");
     }
     if (put.live) {
       setPicked(put.live);

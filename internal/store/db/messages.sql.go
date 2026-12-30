@@ -407,7 +407,7 @@ func (q *Queries) EraseMessage(ctx context.Context, arg EraseMessageParams) erro
 }
 
 const failInterruptedDeliveries = `-- name: FailInterruptedDeliveries :many
-UPDATE delivery SET status = 'failed', error = $2 WHERE owner_id = $1 AND status = 'sending'
+UPDATE delivery SET status = 'failed', error = $2, unsure = true WHERE owner_id = $1 AND status = 'sending'
 RETURNING message_id
 `
 
@@ -452,7 +452,7 @@ func (q *Queries) FailMessageDeliveries(ctx context.Context, arg FailMessageDeli
 }
 
 const failUnfinishedDelivery = `-- name: FailUnfinishedDelivery :execrows
-UPDATE delivery SET status = 'failed', error = $2 WHERE id = $1 AND status = 'sending'
+UPDATE delivery SET status = 'failed', error = $2, unsure = true WHERE id = $1 AND status = 'sending'
 `
 
 type FailUnfinishedDeliveryParams struct {
@@ -615,7 +615,7 @@ func (q *Queries) FindMessageByExternalID(ctx context.Context, arg FindMessageBy
 }
 
 const finishDelivery = `-- name: FinishDelivery :exec
-UPDATE delivery SET status = $2, external_id = $3, error = $4 WHERE id = $1
+UPDATE delivery SET status = $2, external_id = $3, error = $4, unsure = unsure OR $5 WHERE id = $1
 `
 
 type FinishDeliveryParams struct {
@@ -623,6 +623,7 @@ type FinishDeliveryParams struct {
 	Status     string
 	ExternalID *string
 	Error      string
+	Unsure     bool
 }
 
 func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) error {
@@ -631,12 +632,13 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 		arg.Status,
 		arg.ExternalID,
 		arg.Error,
+		arg.Unsure,
 	)
 	return err
 }
 
 const getDelivery = `-- name: GetDelivery :one
-SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
+SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, d.unsure, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
        m.body AS message_body, m.mentions, m.place, l.place AS live_place, l.ends_at AS live_ends_at, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
        coalesce(i.person_id, '')::text AS person_id, c.timer_seconds, coalesce(i.blocked, false)::boolean AS blocked
 FROM delivery d
@@ -657,6 +659,7 @@ type GetDeliveryRow struct {
 	Error                  string
 	ExternalID             *string
 	ReadAt                 *time.Time
+	Unsure                 bool
 	Network                string
 	AccountID              string
 	ConversationExternalID string
@@ -688,6 +691,7 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, e
 		&i.Error,
 		&i.ExternalID,
 		&i.ReadAt,
+		&i.Unsure,
 		&i.Network,
 		&i.AccountID,
 		&i.ConversationExternalID,
@@ -709,7 +713,9 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, e
 }
 
 const getFailedDelivery = `-- name: GetFailedDelivery :one
-SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from, m.copied FROM delivery d JOIN message m ON m.id = d.message_id
+SELECT d.id, d.message_id, m.team_id, m.body, m.topic_is_manual, m.topic_id, m.forwarded_from, m.copied,
+       (d.unsure AND d.body = '')::boolean AS possibly_shown
+FROM delivery d JOIN message m ON m.id = d.message_id
 WHERE d.owner_id = $1 AND d.id = $2 AND d.status = 'failed' AND m.deleted_at IS NULL FOR UPDATE OF d
 `
 
@@ -727,6 +733,7 @@ type GetFailedDeliveryRow struct {
 	TopicID       *string
 	ForwardedFrom string
 	Copied        bool
+	PossiblyShown bool
 }
 
 func (q *Queries) GetFailedDelivery(ctx context.Context, arg GetFailedDeliveryParams) (GetFailedDeliveryRow, error) {
@@ -741,6 +748,7 @@ func (q *Queries) GetFailedDelivery(ctx context.Context, arg GetFailedDeliveryPa
 		&i.TopicID,
 		&i.ForwardedFrom,
 		&i.Copied,
+		&i.PossiblyShown,
 	)
 	return i, err
 }
@@ -1886,13 +1894,13 @@ func (q *Queries) ListPinnedMessages(ctx context.Context, arg ListPinnedMessages
 }
 
 const listPlaces = `-- name: ListPlaces :many
-SELECT x.delivery_id, x.status, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
+SELECT x.delivery_id, x.status, x.unsure, x.external_id, x.body, c.id AS conversation_id, c.network, c.account_id, c.external_id AS conversation_external_id,
        (c.identity_id IS NULL)::boolean AS is_group
 FROM (
-    SELECT ''::text AS delivery_id, 'sent'::text AS status, m.conversation_id, m.external_id, ''::text AS body
+    SELECT ''::text AS delivery_id, 'sent'::text AS status, false AS unsure, m.conversation_id, m.external_id, ''::text AS body
     FROM message m WHERE m.owner_id = $1 AND m.id = $2 AND m.external_id IS NOT NULL
     UNION ALL
-    SELECT d.id, d.status, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
+    SELECT d.id, d.status, d.unsure, d.conversation_id, d.external_id, d.body FROM delivery d WHERE d.owner_id = $1 AND d.message_id = $2
 ) x
 JOIN conversation c ON c.id = x.conversation_id
 ORDER BY x.delivery_id
@@ -1906,6 +1914,7 @@ type ListPlacesParams struct {
 type ListPlacesRow struct {
 	DeliveryID             string
 	Status                 string
+	Unsure                 bool
 	ExternalID             *string
 	Body                   string
 	ConversationID         string
@@ -1929,6 +1938,7 @@ func (q *Queries) ListPlaces(ctx context.Context, arg ListPlacesParams) ([]ListP
 		if err := rows.Scan(
 			&i.DeliveryID,
 			&i.Status,
+			&i.Unsure,
 			&i.ExternalID,
 			&i.Body,
 			&i.ConversationID,

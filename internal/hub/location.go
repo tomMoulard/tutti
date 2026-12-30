@@ -277,6 +277,10 @@ func newsText(m db.CreateMessageParams, isLive bool, files []string) string {
 	return m.Body
 }
 
+// errPossiblyShown tells that only the app of the network can end a live
+// location.
+var errPossiblyShown = errors.New("the network did not tell if it has the message")
+
 // locators returns the networks that move this live location on their own map.
 func (h *Hub) locators(ctx context.Context, messageID string, p connector.PositionChanged) ([]change, error) {
 	places, err := h.q.ListPlaces(ctx, db.ListPlacesParams{OwnerID: h.ownerID, ID: messageID})
@@ -285,6 +289,9 @@ func (h *Hub) locators(ctx context.Context, messageID string, p connector.Positi
 	}
 	var all []change
 	for _, at := range places {
+		if p.Ended && at.Unsure && at.Body == "" {
+			all = append(all, change{at.Network, func(context.Context) error { return errPossiblyShown }})
+		}
 		if at.Status != "sent" || at.Body != "" || at.ExternalID == nil {
 			continue
 		}
@@ -377,7 +384,7 @@ func (h *Hub) stopOnNetworks(ctx context.Context, messageID string) error {
 	for _, n := range networks {
 		if err := n.run(ctx); err != nil && refused == nil {
 			refused = connect.NewError(connect.CodeUnavailable,
-				fmt.Errorf("the position does not change now, but %s refused the end: stop it in %s too: %w", core.Label(n.network), core.Label(n.network), err))
+				fmt.Errorf("the position does not change now, but %s did not end the live location: stop it in %s too: %w", core.Label(n.network), core.Label(n.network), err))
 		}
 	}
 	return refused

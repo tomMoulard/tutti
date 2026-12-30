@@ -11,7 +11,7 @@ FROM live_location WHERE owner_id = $1 AND message_id = ANY (@message_ids::text[
 
 -- name: ListOwnLives :many
 -- The live locations of the owner that run now. A share that no network
--- accepted is not one of them.
+-- accepted is not one of them, but one that possibly left is.
 SELECT l.message_id, l.ends_at, coalesce(m.team_id, '')::text AS team_id,
        (CASE WHEN m.team_id IS NULL THEN coalesce(i.person_id, '') ELSE '' END)::text AS person_id,
        coalesce(t.name, p.name, '')::text AS title
@@ -22,7 +22,7 @@ LEFT JOIN identity i ON i.id = c.identity_id
 LEFT JOIN person p ON p.id = i.person_id
 LEFT JOIN team t ON t.id = m.team_id
 WHERE l.owner_id = $1 AND l.ended_at IS NULL AND l.ends_at > now() AND m.sender_identity_id IS NULL AND m.scheduled_at IS NULL
-  AND (m.external_id IS NOT NULL OR EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status <> 'failed'))
+  AND (m.external_id IS NOT NULL OR EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND (d.status <> 'failed' OR d.unsure)))
 ORDER BY l.ends_at, l.message_id;
 
 -- name: MoveLive :execrows
@@ -48,6 +48,8 @@ WHERE m.id = l.message_id AND l.owner_id = @owner_id AND l.message_id = @message
 DELETE FROM live_location WHERE owner_id = $1 AND message_id = $2;
 
 -- name: FindLiveBySecret :one
--- The public page. It knows the secret, and learns only the position.
-SELECT place, seen_at, ends_at FROM live_location
-WHERE secret = @secret::text AND ended_at IS NULL AND ends_at > now() AND place IS NOT NULL;
+-- The public page. It knows the secret, and learns only the position. The link
+-- works only while ListOwnLives shows the share to the owner.
+SELECT place, seen_at, ends_at FROM live_location l
+WHERE secret = @secret::text AND ended_at IS NULL AND ends_at > now() AND place IS NOT NULL
+  AND EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = l.message_id AND (d.status <> 'failed' OR d.unsure));

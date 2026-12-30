@@ -455,16 +455,33 @@ func locationMessage(p core.Place, quote *waE2E.ContextInfo) *waE2E.LocationMess
 // placeOf reads the place of a message. A linked device gets only the first
 // position of a live location, so this one is a place that stays.
 func placeOf(m *waE2E.Message) *core.Place {
-	if x := m.GetLocationMessage(); x != nil {
-		return &core.Place{Name: x.GetName(), Address: x.GetAddress(), Latitude: x.GetDegreesLatitude(), Longitude: x.GetDegreesLongitude()}
-	}
-	if x := m.GetLiveLocationMessage(); x != nil {
-		return &core.Place{
+	var p core.Place
+	switch {
+	case m.GetLocationMessage() != nil:
+		x := m.GetLocationMessage()
+		p = core.Place{Name: x.GetName(), Address: x.GetAddress(), Latitude: x.GetDegreesLatitude(), Longitude: x.GetDegreesLongitude()}
+	case m.GetLiveLocationMessage() != nil:
+		x := m.GetLiveLocationMessage()
+		p = core.Place{
 			Name: "Live location, only its start", Address: "WhatsApp shows the next positions on your phone only.",
 			Latitude: x.GetDegreesLatitude(), Longitude: x.GetDegreesLongitude(), Accuracy: float64(x.GetAccuracyInMeters()),
 		}
+	default:
+		return nil
 	}
-	return nil
+	// The name can be long, but a point that is not a number cannot go to the hub.
+	if !(core.Place{Latitude: p.Latitude, Longitude: p.Longitude}).Valid() {
+		return nil
+	}
+	return &p
+}
+
+// lostPlace is the text of a location without a point on the map.
+func lostPlace(m *waE2E.Message) string {
+	if placeOf(m) == nil {
+		return "[Location in WhatsApp]"
+	}
+	return ""
 }
 
 func (w *whatsApp) quote(ctx context.Context, chat types.JID, id string) (*waE2E.ContextInfo, error) {
@@ -1056,9 +1073,9 @@ func content(m *waE2E.Message) (body string, info *waE2E.ContextInfo, file *conn
 			Name: "sticker.webp", MediaType: cmp.Or(x.GetMimetype(), "image/webp"), Size: int64(x.GetFileLength()), //nolint:gosec // The size of a file.
 		})
 	case m.GetLocationMessage() != nil:
-		return "", m.GetLocationMessage().GetContextInfo(), nil // See placeOf.
+		return lostPlace(m), m.GetLocationMessage().GetContextInfo(), nil
 	case m.GetLiveLocationMessage() != nil:
-		return m.GetLiveLocationMessage().GetCaption(), m.GetLiveLocationMessage().GetContextInfo(), nil
+		return cmp.Or(m.GetLiveLocationMessage().GetCaption(), lostPlace(m)), m.GetLiveLocationMessage().GetContextInfo(), nil
 	case m.GetContactMessage() != nil:
 		return "[Contact: " + m.GetContactMessage().GetDisplayName() + "]", m.GetContactMessage().GetContextInfo(), nil
 	case m.GetPollCreationMessage() != nil || m.GetPollCreationMessageV2() != nil || m.GetPollCreationMessageV3() != nil:

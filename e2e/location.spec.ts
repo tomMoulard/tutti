@@ -96,6 +96,29 @@ test("selects a place by its name, near the user, and on the map", async ({ page
   expect(sent.place).toMatchObject({ ...agency, address: "3 rue Oberkampf, Paris" });
 });
 
+test("a late position does not take the place that the user selected", async ({ page, hub }) => {
+  await page.addInitScript((coords) => {
+    navigator.geolocation.getCurrentPosition = (done) =>
+      addEventListener("found-me", () => done({ coords } as GeolocationPosition));
+  }, home);
+  await page.reload();
+  await locate(page, "Dan Okafor");
+  const sheet = dialog(page);
+  const search = sheet.getByLabel("Search a place or an address");
+  await search.fill("agence");
+  await search.press("Enter");
+  await sheet.getByRole("button", { name: "Agence Roy" }).click();
+  await page.evaluate(() => dispatchEvent(new Event("found-me")));
+  await search.fill("");
+  const here = sheet.getByRole("button", { name: "Where I am now" });
+  await expect(here).toContainText("14 rue Oberkampf");
+  await expect(here).toHaveAttribute("aria-pressed", "false");
+  await expect(sheet.getByRole("button", { name: "Square Gardette" })).toBeVisible();
+  await button(page, "Send the place by Telegram").click();
+  await expect(card(page, "Agence Roy")).toBeVisible();
+  expect((await places(hub))[0].place).toMatchObject({ latitude: agency.latitude });
+});
+
 test("the user moves the map and changes its scale", async ({ page, context, hub }) => {
   await permit(context);
   await locate(page, "Dan Okafor");
@@ -177,6 +200,60 @@ test("shares the live location until the user stops it", async ({ page, hub, con
   await expect(ended.locator("img")).toHaveCount(0);
   await button(page, "Share again").click();
   await expect(dialog(page).getByRole("tab", { name: "Live" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("the bar tells the time left, also when Tutti is open for hours", async ({ page, context }) => {
+  await page.clock.install({ time: Date.now() - 3 * 3600_000 });
+  await permit(context);
+  await page.reload();
+  await locate(page, "Dan Okafor");
+  await dialog(page).getByRole("tab", { name: "Live" }).click();
+  await page.clock.setSystemTime(Date.now());
+  await button(page, "Share your live location by Telegram").click();
+  await expect(bar(page)).toContainText("1 hour left");
+});
+
+test("the undo of a live location opens the live location again", async ({ page, hub, context }) => {
+  await permit(context);
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, undoSendSeconds: 30 } });
+  await locate(page, "Dan Okafor");
+  await dialog(page).getByRole("tab", { name: "Live" }).click();
+  await button(page, "Share your live location by Telegram").click();
+  await button(page, "Undo the message").click();
+  await expect(dialog(page).getByRole("tab", { name: "Live" })).toHaveAttribute("aria-selected", "true");
+  expect(await places(hub)).toEqual([]);
+});
+
+test("the locked screen shows the live location without a name, and stops it", async ({
+  page,
+  hub,
+  context,
+}) => {
+  await permit(context);
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, lockMinutes: 1 } });
+  await page.clock.install();
+  await page.reload();
+  await locate(page, "Dan Okafor");
+  await dialog(page).getByRole("tab", { name: "Live" }).click();
+  await button(page, "Share your live location by Telegram").click();
+  await expect(bar(page)).toContainText("Dan Okafor sees where you are");
+  await page.clock.runFor(70_000);
+  await expect(page.getByRole("region", { name: "Lock", exact: true })).toBeVisible();
+  await expect(bar(page)).toContainText("A chat sees where you are");
+  await expect(page.getByText("Dan Okafor")).toHaveCount(0);
+  await expect(bar(page).getByRole("button")).toHaveCount(1);
+  // The device still gives its position.
+  await context.setGeolocation({ ...home, latitude: 48.89 });
+  await expect(async () => {
+    await page.clock.runFor(16_000);
+    expect(await signals(hub)).toContain("move 48.8900,2.3672");
+  }).toPass();
+  await bar(page).getByRole("button", { name: "Stop sharing" }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect.poll(() => signals(hub)).toContain("stop");
 });
 
 test("tells when the device loses its position", async ({ page, context }) => {
@@ -307,6 +384,35 @@ test("everyone in a team sees the live location", async ({ page, context }) => {
 
 test.describe("on the internet", () => {
   test.use({ split: true, signedIn: false });
+
+  async function signUp(page: Page, hub: Hub) {
+    await page.getByLabel("Name", { exact: true }).fill(user.name);
+    await page.getByLabel("Password", { exact: true }).fill(user.password);
+    await page.getByLabel("Password again").fill(user.password);
+    await button(page, "Create account").click();
+    await expect(page.getByRole("button", { name: /^Climbing gear, / }).first()).toBeVisible();
+    await hub.call("LogIn", user);
+  }
+
+  test("a live location that leaves by a different network still moves", async ({ page, hub, context }) => {
+    await page.clock.install();
+    await permit(context);
+    await signUp(page, hub);
+    await openMerged(page, "Sam Rivera");
+    await sendWith(page, "WhatsApp");
+    await hub.call("SetBehavior", { network: "whatsapp", sendError: "phone offline" });
+    await page.keyboard.press("Alt+Shift+g");
+    await dialog(page).getByRole("tab", { name: "Live" }).click();
+    await button(page, "Share your live location by WhatsApp").click();
+    await button(page, "Send by SMS instead").click();
+    await expect(bar(page)).toContainText("Sam Rivera sees where you are");
+    await context.setGeolocation({ ...home, latitude: 48.87 });
+    await expect(async () => {
+      await page.clock.runFor(16_000);
+      expect(await hub.sql("SELECT place ->> 'Latitude' FROM live_location")).toEqual(["48.87"]);
+    }).toPass();
+  });
+
   test("a link shows the position to a person without an account", async ({
     page,
     hub,
@@ -315,12 +421,7 @@ test.describe("on the internet", () => {
   }) => {
     await permit(context);
     await context.grantPermissions(["geolocation", "clipboard-read", "clipboard-write"]);
-    await page.getByLabel("Name", { exact: true }).fill(user.name);
-    await page.getByLabel("Password", { exact: true }).fill(user.password);
-    await page.getByLabel("Password again").fill(user.password);
-    await button(page, "Create account").click();
-    await expect(page.getByRole("button", { name: /^Climbing gear, / }).first()).toBeVisible();
-    await hub.call("LogIn", user);
+    await signUp(page, hub);
     await locate(page, "Bob Chen");
     await dialog(page).getByRole("tab", { name: "Live" }).click();
     await expect(dialog(page)).toContainText(
@@ -339,6 +440,21 @@ test.describe("on the internet", () => {
     await expect(visitor.getByRole("status")).toContainText(/Until .+\. Seen just now\./);
     await expect(visitor.locator("img").first()).toBeVisible();
     await expect(visitor.locator("body")).not.toContainText("Tom");
+    // The map also fills a large window.
+    await visitor.setViewportSize({ width: 2560, height: 1300 });
+    const sides = () =>
+      visitor.locator("img").evaluateAll((all) => {
+        const boxes = all.map((x) => x.getBoundingClientRect());
+        return Math.min(...boxes.map((b) => b.left)) <= 0 && Math.max(...boxes.map((b) => b.right)) >= 2560;
+      });
+    await expect.poll(sides).toBe(true);
+    await expect
+      .poll(() =>
+        visitor
+          .locator("img")
+          .evaluateAll((all) => all.every((x) => (x as HTMLImageElement).naturalWidth > 0)),
+      )
+      .toBe(true);
     await own.getByRole("button", { name: "Stop sharing" }).click();
     await expect(card(page, "Live location ended")).toBeVisible();
     expect((await visitor.reload())?.status()).toBe(404);

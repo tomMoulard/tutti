@@ -25,6 +25,7 @@
     <footer role="status"><b id="title">Live location</b><span id="state"></span></footer>
     <script nonce="{{.Nonce}}">
       const zoom = {{.Zoom}};
+      const reach = {{.Reach}};
       const side = 2 ** zoom;
       const get = (id) => document.getElementById(id);
       let last;
@@ -41,8 +42,8 @@
         const x = ((last.longitude + 180) / 360) * side;
         const y = ((1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2) * side;
         const tiles = [];
-        for (let i = Math.floor(x) - 3; i <= Math.floor(x) + 3; i++) {
-          for (let j = Math.floor(y) - 3; j <= Math.floor(y) + 3; j++) {
+        for (let i = Math.floor(x) - reach; i <= Math.floor(x) + reach; i++) {
+          for (let j = Math.floor(y) - reach; j <= Math.floor(y) + reach; j++) {
             const left = map.clientWidth / 2 + (i - x) * 256;
             const top = map.clientHeight / 2 + (j - y) * 256;
             if (left < -256 || top < -256 || left > map.clientWidth || top > map.clientHeight) continue;

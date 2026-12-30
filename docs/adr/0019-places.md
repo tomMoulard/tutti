@@ -6,7 +6,7 @@ The hub gets each picture of the map and each address from OpenStreetMap, and it
 
 A place leaves alone, without a text. A network without places gets the name, the address, and a link to a map.
 
-A live location starts only after a press of the user, and it always has an end: 15 minutes, 1 hour, or 8 hours. A bar on each screen tells who sees the user, and stops it with one press. The hub keeps only the last position, and deletes it at the end. No device keeps it.
+A live location starts only after a press of the user, and it always has an end: 15 minutes, 1 hour, or 8 hours. A bar on each screen tells who sees the user, and stops it with one press. It also shows on the locked screen, without a name. The hub keeps only the last position, and deletes it at the end. No device keeps it.
 
 A network without live locations gets a link to `/live/` on the hub. The link has a random secret of 32 bytes. The page shows the position, its age, and the end, but not the name of the user. A hub without a public address has no such link, and the sheet says it. WhatsApp also gets a link, because nobody tested if a linked device can move a live location.
 
@@ -17,5 +17,6 @@ A model never gets a position: `core.HidePlaces` removes it from each text. The 
 ## Consequences
 
 - A browser stops the positions when the page is closed or the phone is locked. The other person then sees the age of the last position.
+- When a network does not tell if it has the message, the bar stays. The link then still works, and a live location of the network can only end there.
 - The bar stays for a hidden chat, without its name.
 - Tutti shows a live location of WhatsApp only with its first position.

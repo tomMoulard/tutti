@@ -674,6 +674,9 @@ func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryReque
 		if old.Live != nil && old.Live.EndedAt != nil {
 			return precondition("this live location ended: share it again")
 		}
+		if old.Live != nil && failed.PossiblyShown {
+			return precondition("this network possibly shows your live location: stop it, then share it again")
+		}
 		if old.Place != nil {
 			p := readPlace(old.Place)
 			o.place = &p
@@ -863,7 +866,7 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	if claimed == 0 {
 		return w.unfinished(ctx, job.Attempt, d)
 	}
-	result, unsure := db.FinishDeliveryParams{ID: id, Status: "sent"}, false
+	result := db.FinishDeliveryParams{ID: id, Status: "sent"}
 	x, err := h.linkOf(d.AccountID, d.Network)
 	if err == nil {
 		err = h.links.refusal(x)
@@ -882,13 +885,13 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 			externalID, err = x.connector.Send(ctx, out)
 			result.ExternalID = optional(externalID)
 			// The time ended before the network told the result.
-			unsure = err != nil && ctx.Err() != nil
+			result.Unsure = err != nil && ctx.Err() != nil
 		}
 	}
 	if err != nil {
 		result.Status, result.Error, result.ExternalID = "failed", reason(err), nil
 	}
-	if unsure {
+	if result.Unsure {
 		result.Error = "The send did not end in time. The message is possibly sent."
 	}
 	ctx = context.WithoutCancel(ctx) // Record the result during a shutdown too.

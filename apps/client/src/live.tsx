@@ -15,6 +15,7 @@ export function useNow(seconds: number, runs = true): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!runs) return;
+    setNow(Date.now()); // It can start long after the first draw.
     const timer = setInterval(() => setNow(Date.now()), seconds * 1000);
     return () => clearInterval(timer);
   }, [seconds, runs]);
@@ -75,8 +76,11 @@ const nameOf = (s: LiveShare) => s.title || "A hidden chat";
 const chatOf = (s: LiveShare): Chat["target"] =>
   s.teamId ? { case: "teamId", value: s.teamId } : { case: "personId", value: s.personId };
 
-/** Tells on each screen that somebody sees where the user is, and stops it with one press. */
-export function LiveBar(props: { onChat: (target: Chat["target"]) => void }) {
+/**
+ * Tells on each screen that somebody sees where the user is, and stops it with
+ * one press. Without onChat, it tells no name: the screen is locked.
+ */
+export function LiveBar({ onChat }: { onChat?: (target: Chat["target"]) => void }) {
   const t = useTheme();
   const { data } = useLive("live", [ChangeKind.CHAT], (hub) => hub.listLive({}));
   const now = useNow(20, Boolean(data?.shares.length));
@@ -93,9 +97,11 @@ export function LiveBar(props: { onChat: (target: Chat["target"]) => void }) {
   const many = shares.length > 1;
   const open = (s: LiveShare) => {
     setAll(false);
-    props.onChat(chatOf(s));
+    onChat?.(chatOf(s));
   };
-  const known = many || first.title !== "";
+  const opens = onChat && (many || first.title !== "");
+  const who = many ? `${shares.length} chats see` : `${onChat ? nameOf(first) : "A chat"} sees`;
+  const about = many ? opens && "Select it to see them" : until(first);
   return (
     <View
       role="region"
@@ -106,10 +112,10 @@ export function LiveBar(props: { onChat: (target: Chat["target"]) => void }) {
         <View style={{ flex: 1, minWidth: 0 }}>
           <ListRow
             icon={MapPin}
-            title={many ? `${shares.length} chats see where you are` : `${nameOf(first)} sees where you are`}
-            subtitle={lost ? "Tutti cannot see where you are" : many ? "Select it to see them" : until(first)}
+            title={`${who} where you are`}
+            subtitle={lost ? "Tutti cannot see where you are" : about || undefined}
             danger={lost}
-            onPress={known ? () => (many ? setAll(true) : open(first)) : undefined}
+            onPress={opens ? () => (many ? setAll(true) : open(first)) : undefined}
           />
         </View>
         <Button kind="light" label="Stop" hint="Stop sharing" disabled={busy} onPress={() => stop(shares)} />

@@ -25,6 +25,10 @@ const livePath = "/live/"
 // liveZoom is the only scale of the public map.
 const liveZoom = 16
 
+// liveReach is the number of pictures on each side of the position. They fill a
+// window of 4096 pixels.
+const liveReach = 8
+
 //go:embed live.html
 var liveHTML string
 
@@ -67,7 +71,7 @@ func (s *Server) showLive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; connect-src 'self'; style-src 'nonce-"+nonce+
 		"'; script-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-	if err := livePage.Execute(w, map[string]any{"Nonce": nonce, "Zoom": liveZoom}); err != nil {
+	if err := livePage.Execute(w, map[string]any{"Nonce": nonce, "Zoom": liveZoom, "Reach": liveReach}); err != nil {
 		slog.Debug("the visitor of a live location left", "error", err)
 	}
 }
@@ -94,7 +98,7 @@ func (s *Server) liveTile(w http.ResponseWriter, r *http.Request) {
 	x, errX := strconv.Atoi(r.PathValue("x"))
 	y, errY := strconv.Atoi(r.PathValue("y"))
 	atX, atY := tileOf(place, liveZoom)
-	if r.PathValue("z") != strconv.Itoa(liveZoom) || errX != nil || errY != nil || max(atX-x, x-atX, atY-y, y-atY) > 3 {
+	if r.PathValue("z") != strconv.Itoa(liveZoom) || errX != nil || errY != nil || max(atX-x, x-atX, atY-y, y-atY) > liveReach {
 		http.Error(w, "this picture is too far from the position", http.StatusNotFound)
 		return
 	}

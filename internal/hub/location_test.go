@@ -245,7 +245,7 @@ func TestLinkOfALiveLocation(t *testing.T) {
 		}
 	}
 	for tile, want := range map[string]int{
-		"16/33198/22541": 200, "16/33201/22544": 200, "16/33210/22541": 404, "15/16599/11270": 404, "16/x/22541": 404, "16/33198/x": 404,
+		"16/33198/22541": 200, "16/33206/22549": 200, "16/33210/22541": 404, "15/16599/11270": 404, "16/x/22541": 404, "16/33198/x": 404,
 	} {
 		if got := visit(t, e, path+"/map/"+tile); got.status != want {
 			t.Errorf("tile %s = %d", tile, got.status)
@@ -270,6 +270,60 @@ func TestLinkOfALiveLocation(t *testing.T) {
 	if got := visit(t, e, path).status; got != http.StatusInternalServerError {
 		t.Errorf("a problem of the database = %d", got)
 	}
+}
+
+// The hub stops before the network tells the result, so the message possibly left.
+func interrupt(t *testing.T, e *Env, m *v1.Message) *v1.Message {
+	t.Helper()
+	if _, err := e.Pool.Exec(t.Context(), "UPDATE delivery SET status = 'sending', external_id = NULL WHERE message_id = $1", m.Id); err != nil {
+		t.Fatal(err)
+	}
+	e.Restart()
+	return left(t, e, m.Id)
+}
+
+func TestLinkThatPossiblyLeft(t *testing.T) {
+	t.Parallel()
+	e := onTheInternet(t)
+	sam := mergedFriend(t, e)
+	m := interrupt(t, e, sendPlace(t, e, sam, "sms", 60))
+	path := strings.TrimPrefix(m.Live.Link, appURL)
+	if all := shares(t, e); len(all) != 1 || visit(t, e, path).status != http.StatusOK {
+		t.Errorf("shares = %v", all)
+	}
+	Must(e.StopLive(t.Context(), &v1.StopLiveRequest{MessageId: m.Id}))(t)
+	if all := shares(t, e); len(all) != 0 || visit(t, e, path).status != http.StatusNotFound {
+		t.Errorf("shares after the stop = %v", all)
+	}
+
+	// The link of a message that did not leave opens nothing.
+	failWith(t, e, "sms", "no network")
+	m = sendPlace(t, e, sam, "sms", 60)
+	if got := visit(t, e, strings.TrimPrefix(m.Live.Link, appURL)).status; got != http.StatusNotFound || len(shares(t, e)) != 0 {
+		t.Errorf("a link without a share = %d", got)
+	}
+}
+
+func TestLiveLocationThatPossiblyLeft(t *testing.T) {
+	t.Parallel()
+	e := onTheInternet(t)
+	ctx := t.Context()
+	gina := e.Receive("telegram", "@gina", "Gina", "where?")
+	m := interrupt(t, e, sendPlace(t, e, gina, "telegram", 60))
+	if all := shares(t, e); len(all) != 1 {
+		t.Errorf("shares = %v", all)
+	}
+	// A different message would hide the one that is possibly there.
+	_, err := e.ResendDelivery(ctx, &v1.ResendDeliveryRequest{DeliveryId: m.Deliveries[0].Id, Network: "telegram"})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	_, err = e.StopLive(ctx, &v1.StopLiveRequest{MessageId: m.Id})
+	if wantCode(t, err, connect.CodeUnavailable); !strings.Contains(err.Error(), "stop it in Telegram too") {
+		t.Errorf("stop = %v", err)
+	}
+	if ended := byID(t, e, m.Id); ended.Live.EndedAt == nil || len(shares(t, e)) != 0 {
+		t.Errorf("ended = %v", ended)
+	}
+	Must(e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: m.Id}))(t)
 }
 
 func TestLiveLocationInATeam(t *testing.T) {

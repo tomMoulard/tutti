@@ -146,6 +146,7 @@ type Delivery struct {
 	Error          string
 	ExternalID     *string
 	ReadAt         *time.Time
+	Unsure         bool
 }
 
 type Identity struct {

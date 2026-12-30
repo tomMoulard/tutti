@@ -53,6 +53,7 @@ import {
 } from "./icons";
 import { QuoteBox, Separator } from "./kit";
 import { LinkCard } from "./LinkCard";
+import { giveMyPosition } from "./live";
 import { Backdrop } from "./look";
 import { AddedLine, names } from "./mail";
 import { Markdown } from "./markdown";
@@ -844,6 +845,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           ? t.onMine
           : t.ink;
   const map = !m.deleted && Boolean(m.place || m.live);
+  const resend = (deliveryId: string, network: string) =>
+    void run(async () => {
+      const { messageId } = await api.resendDelivery({ deliveryId, network });
+      if (m.live) giveMyPosition(messageId);
+    });
   return (
     <Swipe
       touchOnly
@@ -1194,7 +1200,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                       network={n.id}
                       label="Send"
                       hint={`Send by ${n.label} instead`}
-                      onPress={() => void run(() => api.resendDelivery({ deliveryId: d.id, network: n.id }))}
+                      onPress={() => resend(d.id, n.id)}
                     />
                   ))}
                 </Row>

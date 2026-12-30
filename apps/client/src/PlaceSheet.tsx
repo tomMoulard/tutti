@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { type ReactNode, useEffect, useState } from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { api, useAction } from "./api";
 import type { Target } from "./Composer";
@@ -35,23 +35,28 @@ function usePlaces() {
   const [near, setNear] = useState<Place[]>([]);
   const [lost, setLost] = useState(false);
   const { run, error } = useAction();
-  /** Shows the place at once. Its address comes later, and a place without it is good too. */
-  const look = (at: Place, show: (p: Place) => void) => {
-    show(at);
-    setChosen(at);
+  // The point of the list of the places near.
+  const center = useRef<Place>(undefined);
+  /** Gets the address of a place, and the places near it. A place without them is good too. */
+  const look = (at: Place, show: Dispatch<SetStateAction<Place | undefined>>) =>
     void run(async () => {
       const around = await api.lookAround({ latitude: at.latitude, longitude: at.longitude });
       const known = placeAt(at, { address: around.here?.address, accuracy: at.accuracy });
-      show(known);
-      setChosen((now) => (now === at ? known : now));
-      setNear(around.near);
+      const complete = (now?: Place) => (now === at ? known : now);
+      show(complete);
+      setChosen(complete);
+      if (center.current === at) setNear(around.near);
     });
-  };
   const locate = () =>
     whereAmI().then(
       (fix) => {
+        const here = placeAt(fix, fix);
         setLost(false);
-        look(placeAt(fix, fix), setMe);
+        setMe(here);
+        // The position can come late. It never takes the place of what the user selected.
+        setChosen((now) => now ?? here);
+        center.current ??= here;
+        look(here, setMe);
       },
       () => setLost(true),
     );
@@ -64,7 +69,13 @@ function usePlaces() {
     error,
     chosen,
     choose: setChosen,
-    pick: (p: Point) => look(placeAt(p), setPoint),
+    pick: (p: Point) => {
+      const at = placeAt(p);
+      setPoint(at);
+      setChosen(at);
+      center.current = at;
+      look(at, setPoint);
+    },
   };
 }
 
