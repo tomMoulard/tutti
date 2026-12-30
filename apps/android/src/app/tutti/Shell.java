@@ -6,12 +6,9 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.ContentValues;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -70,7 +67,6 @@ import org.json.JSONObject;
 final class Shell {
   private static final String CHANNEL = "messages";
   private static final String SILENT = "silent";
-  private static final String BUTTON = "app.tutti.BUTTON";
 
   /** The page gets all the contacts in one text, so it has a limit. */
   private static final int MAX_PHOTOS = 2000;
@@ -144,22 +140,9 @@ final class Shell {
     s.setSound(null, null);
     s.enableVibration(false);
     notifications.createNotificationChannel(s);
-    if (Build.VERSION.SDK_INT >= 33) {
-      main.registerReceiver(buttons, new IntentFilter(BUTTON), Context.RECEIVER_NOT_EXPORTED);
-    }
   }
 
-  private final BroadcastReceiver buttons =
-      new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context c, Intent i) {
-          notifications.cancel(i.getIntExtra("id", 0));
-          main.touched(i.getStringExtra("target"));
-        }
-      };
-
   void close() {
-    if (Build.VERSION.SDK_INT >= 33) main.unregisterReceiver(buttons);
     reader.execute(() -> forget(shared));
     reader.shutdown();
   }
@@ -210,11 +193,14 @@ final class Shell {
         main, target.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
   }
 
-  /** Works without the app on the screen. An older Android opens the app. */
+  /**
+   * Works without the app on the screen, and after Android stopped the app: see Buttons. An
+   * older Android opens the app.
+   */
   private PendingIntent acts(int id, String target) {
     if (Build.VERSION.SDK_INT < 33) return opens(target);
     Intent press =
-        new Intent(BUTTON).setPackage(main.getPackageName()).putExtra("target", target).putExtra("id", id);
+        new Intent(Buttons.ACTION).setClass(main, Buttons.class).putExtra("target", target).putExtra("id", id);
     return PendingIntent.getBroadcast(
         main, target.hashCode(), press, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
   }

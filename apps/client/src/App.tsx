@@ -266,11 +266,14 @@ function Main(props: {
     if (key0) setLastChat(key0);
   }, [key0]);
   const started = useRef(false);
+  // The buttons of notifications that the user pressed before the chats came.
+  const waits = useRef<string[]>([]);
   const lastTarget = chats.find((c) => chatKey(c) === lastChat)?.target;
   useEffect(() => {
     if (!loaded || started.current) return;
     started.current = true;
     const asked = props.target || targetOfWindow();
+    for (const text of waits.current.splice(0)) openTarget(text);
     if (asked) openTarget(asked);
     else if (settings.settings?.openLastChat && lastTarget && !selected) setSelected(lastTarget);
   }, [loaded]);
@@ -325,6 +328,8 @@ function Main(props: {
   const openTarget = (text: string) => {
     const { kind, value, button } = readTarget(text);
     if (kind === "activity") return go("activity");
+    // A button needs its chat. At the start of the app, the chats are not here yet.
+    if (button !== undefined && !loaded) return void waits.current.push(text);
     const target = { case: kind as "personId" | "teamId", value };
     const chat = chats.find((c) => c.target.case === target.case && c.target.value === value);
     if (button === BannerButton.DRAFT) gestures.act(ChatAction.DRAFT, chat);

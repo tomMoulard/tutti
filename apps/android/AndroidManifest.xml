@@ -32,5 +32,11 @@
         <data android:mimeType="*/*" />
       </intent-filter>
     </activity>
+    <!-- The buttons of a notification, also after Android stopped the app. -->
+    <receiver android:name=".Buttons" android:exported="false">
+      <intent-filter>
+        <action android:name="app.tutti.BUTTON" />
+      </intent-filter>
+    </receiver>
   </application>
 </manifest>

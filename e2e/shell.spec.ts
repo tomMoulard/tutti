@@ -3,11 +3,11 @@ import { button, expect, messages, openSettings, test, user } from "./hub.ts";
 
 type Calls = { name: string; args: unknown[] }[];
 
-/** Does what the Android app does, and keeps each call. */
-async function useShell(page: Page, target = "") {
-  await page.addInitScript((first) => {
+/** Does what the Android app does, and keeps each call. Some targets can wait at the start. */
+async function useShell(page: Page, ...targets: string[]) {
+  await page.addInitScript((waits) => {
     const calls: Calls = [];
-    let next = first;
+    let next = waits.shift() ?? "";
     let state = "default";
     const keep =
       (name: string) =>
@@ -30,7 +30,7 @@ async function useShell(page: Page, target = "") {
         },
         takeTarget: () => {
           const t = next;
-          next = "";
+          next = waits.shift() ?? "";
           return t;
         },
         ...Object.fromEntries(
@@ -38,7 +38,7 @@ async function useShell(page: Page, target = "") {
         ),
       },
     });
-  }, target);
+  }, targets);
   await page.reload();
 }
 
@@ -120,6 +120,18 @@ test("the back button of the phone closes a page inside a chat before the chat",
   expect(await back(page)).toBe(true);
   await expect(list).toBeVisible();
   expect(await back(page)).toBe(false);
+});
+
+test("the buttons of notifications that started the phone app wait for the chats", async ({ page, hub }) => {
+  const person = async (name: string) =>
+    (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === name);
+  const bob = (await person("Bob Chen")).personId;
+  const dan = (await person("Dan Okafor")).personId;
+  // Android stopped the app, and the user pressed two buttons. The page asks
+  // for them at its start, before it has the chats.
+  await useShell(page, `personId/${bob}#archive`, `personId/${dan}#archive`);
+  await expect.poll(async () => (await person("Bob Chen")).flags?.archived).toBe(true);
+  await expect.poll(async () => (await person("Dan Okafor")).flags?.archived).toBe(true);
 });
 
 test("the phone app shows the notifications and saves the files", async ({ page, hub }) => {

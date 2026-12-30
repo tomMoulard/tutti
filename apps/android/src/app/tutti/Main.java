@@ -49,6 +49,9 @@ public final class Main extends Activity {
 
   volatile boolean visible;
 
+  /** The window that lives, for a button of a notification. */
+  static volatile Main live;
+
   private FrameLayout root;
   private WebView page;
   private View problem;
@@ -93,6 +96,7 @@ public final class Main extends Activity {
           .registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
     }
     shell = new Shell(this);
+    live = this;
     if (state == null) {
       readTarget(getIntent());
       shell.share(getIntent(), true);
@@ -350,14 +354,12 @@ public final class Main extends Activity {
   synchronized String takeTarget() {
     String t = target;
     target = "";
-    return t;
+    // The page asks again until nothing waits.
+    return t.isEmpty() ? Buttons.take(this) : t;
   }
 
-  /** The user pressed a button of a notification. */
-  void touched(String to) {
-    synchronized (this) {
-      target = to;
-    }
+  /** The user pressed a button of a notification. Buttons keeps what it wants. */
+  void touched() {
     call("tuttiOpen");
   }
 
@@ -389,6 +391,7 @@ public final class Main extends Activity {
 
   @Override
   protected void onDestroy() {
+    if (live == this) live = null;
     shell.close();
     if (page != null) page.destroy();
     super.onDestroy();

@@ -22,5 +22,6 @@ A native app gives faster gestures, but each screen then needs its work and its 
 
 - The app works only while the phone can reach the hub.
 - Android stops the page some time after the user leaves the app. Then no notification arrives. A permanent service or a push service can change this.
+- A notification stays on the screen after Android stopped the page. The buttons "Archive" and "Mark as read" then still take the press (`Buttons.java`, on Android 13 and newer): the notification goes away, the press waits on the phone, and the page does it at its next start.
 - The app does not open a hub at home. Use the browser of the phone for that.
 - A change in `apps/android/` needs a new install. The build signs each version with the debug key of this computer, because Android refuses an update with a different key.

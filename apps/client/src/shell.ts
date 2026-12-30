@@ -15,7 +15,10 @@ export type Shell = {
   notifyWith?: (title: string, body: string, target: string, options: string) => void;
   /** True while Do Not Disturb is on. */
   isQuiet?: () => boolean;
-  /** The target of the notification that the user touched, one time. After a "#" is a button. */
+  /**
+   * The target of the notification that the user touched, one time. After a "#" is a button.
+   * Some buttons can wait in the app, so the page asks until the answer is empty.
+   */
   takeTarget: () => string;
   /** Writes a file in the downloads, in parts, because a call has a limit. */
   saveStart: (name: string, type: string) => number;
@@ -89,8 +92,12 @@ export function useShell(back: () => boolean, open: (target: string) => void) {
       return now.current.back();
     };
     hooks.tuttiOpen = () => {
-      const target = shell()?.takeTarget();
-      if (target) now.current.open(target);
+      // The limit is for an app that gives the same target each time.
+      for (let i = 0; i < 100; i++) {
+        const target = shell()?.takeTarget();
+        if (!target) return;
+        now.current.open(target);
+      }
     };
     hooks.tuttiOpen(); // The notification can start the app.
   }, []);
