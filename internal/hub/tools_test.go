@@ -340,7 +340,14 @@ func TestSlowCalendarIsKept(t *testing.T) {
 	}
 
 	left, leave := context.WithCancel(ctx)
-	time.AfterFunc(100*time.Millisecond, leave)
+	defer leave()
+	// The caller leaves during the request to the calendar, not during a query of the database.
+	go func() {
+		for hits.Load() < 2 && left.Err() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		leave()
+	}()
 	list(left)
 	if got := short(); got == "" || hits.Load() != 3 {
 		t.Fatalf("a slow server = %q after %d requests", got, hits.Load())
