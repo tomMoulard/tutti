@@ -72,6 +72,8 @@ export const Instagram = icon(
   </>,
 );
 export const Slack = path("M8 3.5L6.5 16.5M13.5 3.5L12 16.5M4 7.5h13M3 12.5h13");
+export const Zulip = path("M5 4.5h10.5L8.2 12M11.8 8L4.5 15.5H15M8 8.2h1.5M10.5 11.8H12");
+export const Irc = path("M7.5 5.5L6 14.5M12 5.5l-1.5 9M4.5 8.5h9M4 11.5h9M15.5 14.5h2");
 export const Group = icon(
   <>
     <Circle cx={7.5} cy={7} r={2.7} />

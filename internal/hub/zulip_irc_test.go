@@ -1,0 +1,129 @@
+package hub_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector/irc"
+	"github.com/tomMoulard/tutti/internal/connector/irc/irctest"
+	"github.com/tomMoulard/tutti/internal/connector/zulip"
+	"github.com/tomMoulard/tutti/internal/connector/zulip/zuliptest"
+	. "github.com/tomMoulard/tutti/internal/hubtest"
+)
+
+func formLogin(network string, values map[string]string) *v1.ConnectAccountRequest {
+	return &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Form{Form: &v1.FormLogin{Network: network, Values: values}}}
+}
+
+func startZulip(t *testing.T) (*zuliptest.Server, *v1.ConnectAccountRequest) {
+	t.Helper()
+	s := Must(zuliptest.Start("me@example.com", "key"))(t)
+	t.Cleanup(s.Close)
+	return s, formLogin("zulip", map[string]string{"server": s.URL, "email": "me@example.com", "key": "key"})
+}
+
+func startIRC(t *testing.T, o irctest.Options) (*irctest.Server, *v1.ConnectAccountRequest) {
+	t.Helper()
+	s := Must(irctest.Start(o))(t)
+	t.Cleanup(s.Close)
+	return s, formLogin("irc", map[string]string{"server": s.Addr, "nick": "sam", "channels": "#tutti"})
+}
+
+// zulipAndIRC starts a server of each network, and returns their logins.
+func zulipAndIRC(t *testing.T) (zulipLogin, ircLogin *v1.ConnectAccountRequest) {
+	t.Helper()
+	_, zulipLogin = startZulip(t)
+	_, ircLogin = startIRC(t, irctest.Options{})
+	return zulipLogin, ircLogin
+}
+
+// messagesIn waits for the team with this name, and returns its messages.
+func messagesIn(t *testing.T, e *Env, name string, n int) (id string, out []*v1.Message) {
+	t.Helper()
+	e.Eventually(name+" has its messages", func() bool {
+		for _, c := range Must(e.ListChats(t.Context(), &v1.ListChatsRequest{}))(t).Chats {
+			if c.Title == name {
+				id = c.GetTeamId()
+			}
+		}
+		if id == "" {
+			return false
+		}
+		out = Must(e.GetTeamChat(t.Context(), &v1.GetTeamChatRequest{TeamId: id}))(t).Messages
+		return len(out) == n
+	})
+	return id, out
+}
+
+func TestZulipTopicsAreThreads(t *testing.T) {
+	t.Parallel()
+	s, login := startZulip(t)
+	s.SayIn(zuliptest.Bob, "release", "Who writes the notes?")
+	s.SayIn(zuliptest.Alice, "release", "I do.")
+	s.SayIn(zuliptest.Alice, "", "Good morning")
+	s.Say(zuliptest.Alice, "Hello")
+	e, ctx := StartReal(t, zulip.Driver{}), t.Context()
+	Must(e.ConnectAccount(ctx, login))(t)
+
+	// The chat has the first message of a topic. The other ones are in its thread.
+	team, all := messagesIn(t, e, "#general", 2)
+	root := all[0]
+	if root.Body != "Who writes the notes?" || root.Subject != "release" || all[1].Body != "Good morning" {
+		t.Fatalf("messages = %v", all)
+	}
+	thread := func(want ...string) func() bool {
+		return func() bool {
+			var got []string
+			for _, m := range Must(e.GetThread(ctx, &v1.GetThreadRequest{MessageId: root.Id}))(t).Messages {
+				got = append(got, m.Body)
+			}
+			return slices.Equal(got, want)
+		}
+	}
+	e.Eventually("the topic is a thread", thread("Who writes the notes?", "I do."))
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{ClientId: "a", TeamId: team, Body: "Thank you", ReplyTo: root.Id}))(t)
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{ClientId: "b", TeamId: team, Body: "Hi all"}))(t)
+	e.Eventually("the messages leave", func() bool { return len(s.Topics()) == 6 })
+	if topics := s.Topics(); topics["Thank you"] != "release" || topics["Hi all"] != "" {
+		t.Errorf("topics = %v", topics)
+	}
+	// The echo of a message is not a second message, and the topic continues.
+	s.SayIn(zuliptest.Bob, "release", "Good")
+	e.Eventually("the topic continues", thread("Who writes the notes?", "I do.", "Thank you", "Good"))
+	messagesIn(t, e, "#general", 3)
+}
+
+func TestIRC(t *testing.T) {
+	t.Parallel()
+	s, login := startIRC(t, irctest.Options{Modern: true, History: true})
+	e, ctx := StartReal(t, irc.Driver{}), t.Context()
+	Must(e.ConnectAccount(ctx, login))(t)
+	// The user can write in a channel where nobody writes.
+	team, _ := messagesIn(t, e, "#tutti", 1)
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{ClientId: "a", TeamId: team, Body: "one\ntwo"}))(t)
+	e.Eventually("the message leaves", func() bool {
+		return slices.Contains(s.Received(), "PRIVMSG #tutti :two")
+	})
+	s.Say("alice", "#tutti", "sam: hello")
+	_, all := messagesIn(t, e, "#tutti", 3)
+	if m := all[2]; m.Body != "sam: hello" || m.SenderName != "alice" {
+		t.Errorf("message = %v", m)
+	}
+	// After a new start, the history of the server adds nothing again.
+	e.Restart()
+	s.Say("alice", "sam", "a private word")
+	e.Eventually("the direct message is there", func() bool {
+		return slices.ContainsFunc(Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats, func(c *v1.Chat) bool { return c.LastBody == "a private word" })
+	})
+	s.Say("bob", "#tutti", "last")
+	_, all = messagesIn(t, e, "#tutti", 4)
+	var texts []string
+	for _, m := range all {
+		texts = append(texts, m.Body)
+	}
+	if got := strings.Join(texts, "|"); got != "[You joined this channel]|one\ntwo|sam: hello|last" {
+		t.Errorf("messages = %q", got)
+	}
+}

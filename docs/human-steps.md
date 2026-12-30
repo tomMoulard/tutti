@@ -21,6 +21,8 @@ An agent cannot do these steps. The simulated networks need no step.
 | 4 | The image of the server: after the first version, open the package `tutti` in "Packages" of the GitHub account and make it public. Without this step, the server needs `docker login ghcr.io`. |
 | 5 | Slack: create the Slack app with the button in the settings, then copy its two tokens. |
 | 5 | Teams: register an app in Microsoft Entra, then copy its ID. This works only with an account of a company or a school. |
+| 5 | Zulip: in Zulip, open the personal settings, then "Account & privacy". Select "Show/change your API key" and enter your password. Then open Tutti, Settings, Networks, Zulip, and enter the address of the server, your email address, and the key. If you log in to Zulip with Google or GitHub only, create a password first with "Forgot your password?" on the login page of Zulip. |
+| 5 | IRC: choose a server and a nickname. To keep the nickname, register it one time in an IRC program: `/msg NickServ REGISTER password address`, then follow the email. Then open Tutti, Settings, Networks, IRC, and enter the server, the nickname, its password, and your channels. The server must accept TLS, usually on port 6697. |
 | 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |
 | 5 | LinkedIn: copy one request of your browser, as the form tells. Use a private window and close it after the copy. LinkedIn does not permit this and can close the account. |
 | 5 | Instagram: copy the cookies `sessionid`, `csrftoken`, and `ds_user_id` of your browser (`mid` and `ig_did` are optional). Instagram does not permit this and can close the account. Then stay logged in: if you log out in the browser, Tutti loses its session too. |

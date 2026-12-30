@@ -93,9 +93,15 @@ export async function startMailServer(address = "me@example.com") {
     stdio: ["ignore", "pipe", "inherit"],
   });
   const [line] = await once(server.stdout, "data");
-  const login: { address: string; password: string; imap: string; smtp: string; google: string } = JSON.parse(
-    String(line),
-  );
+  const login: {
+    address: string;
+    password: string;
+    imap: string;
+    smtp: string;
+    google: string;
+    zulip: string;
+    irc: string;
+  } = JSON.parse(String(line));
   return { ...login, stop: () => server.kill("SIGTERM") };
 }
 

@@ -676,6 +676,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const withSubject =
     m.subject !== "" && !m.deleted && (m.body === m.subject || m.body.startsWith(`${m.subject}\n\n`));
   const subject = withSubject ? m.subject : "";
+  // The first message of a topic shows its name. The other ones are in its thread.
+  const topic = !withSubject && !m.deleted && m.network !== "email" && !m.threadId ? m.subject : "";
   const text = withSubject ? m.body.slice(m.subject.length).trim() : m.body;
   const firstName = (name = "") => name.split(" ")[0] ?? "";
   const onlyName = firstName(m.receivers[0]?.name);
@@ -894,6 +896,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     color={color}
                     onPress={props.onThread && (() => props.onThread?.(m.id))}
                   />
+                )}
+                {topic !== "" && (
+                  <T size={13} color={color} weight="medium">
+                    {topic}
+                  </T>
                 )}
                 {subject !== "" && (
                   <T color={color} weight="medium" style={{ userSelect: textSelect() }}>

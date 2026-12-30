@@ -46,6 +46,8 @@ const words: Record<string, [string, string]> = {
   signal: ["number", "numbers"],
   email: ["address", "addresses"],
   slack: ["workspace", "workspaces"],
+  zulip: ["organization", "organizations"],
+  irc: ["server", "servers"],
 };
 const wordOf = (network: string) => words[network] ?? (["account", "accounts"] as const);
 
@@ -522,7 +524,13 @@ function Rename(props: { account: Account; onClose: () => void }) {
   );
 }
 
-const examples: Record<string, string> = { slack: "Side project", teams: "Client", imessage: "Personal" };
+const examples: Record<string, string> = {
+  slack: "Side project",
+  zulip: "Side project",
+  irc: "Free software",
+  teams: "Client",
+  imessage: "Personal",
+};
 
 export function NameField(props: {
   network: string;

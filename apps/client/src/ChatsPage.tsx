@@ -83,7 +83,7 @@ export function ChatsPage(props: {
             <OptionRow title="Sections" subtitle={names}>
               <Button label="Organize" hint="Organize the sections" onPress={() => setSheet("sections")} />
             </OptionRow>
-            <OptionRow title="Show threads" subtitle="Email, Slack, and Teams">
+            <OptionRow title="Show threads" subtitle="Email, Slack, Teams, and Zulip">
               <Select
                 label="Show threads"
                 value={s.repliesInChat}
