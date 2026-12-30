@@ -443,6 +443,9 @@ export function SettingsPage(props: {
   networks: Network[];
   chats: Chat[];
   onTab: (tab: Tab) => void;
+  /** The network that is open on its page. */
+  network?: string;
+  onNetwork: (id?: string) => void;
   onBack?: () => void;
 }) {
   const { tab } = props;
@@ -463,6 +466,8 @@ export function SettingsPage(props: {
   if (tab === "networks")
     return (
       <NetworksPage
+        open={props.network}
+        onOpen={props.onNetwork}
         settings={s}
         set={set}
         known={props.networks}

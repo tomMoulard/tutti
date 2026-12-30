@@ -193,7 +193,13 @@ function Main(props: {
   const [thread, setThread] = useState<string>();
   const [edit, setEdit] = useState<string>();
   // Undefined on a phone means the list of the settings.
-  const [tab, setTab] = useState<Tab>();
+  // It stays while the user is elsewhere, so that the settings open where they were.
+  const [tab, setTabOnly] = useState<Tab>();
+  const [network, setNetwork] = useState<string>();
+  const setTab = (to?: Tab) => {
+    setTabOnly(to);
+    setNetwork(undefined);
+  };
   const [sheet, setSheet] = useState<"palette" | "unlock" | "starred">();
   const [byHand, setByHand] = useKept("folded", false);
   // In a narrow window the list folds by itself, until the user opens it.
@@ -223,7 +229,6 @@ function Main(props: {
   const open = hiddenPerson || locked ? undefined : selected;
   const go = (to: Place) => {
     setPlace(to);
-    setTab(undefined);
     setThread(undefined);
     setEdit(undefined);
   };
@@ -501,6 +506,8 @@ function Main(props: {
           networks={nets}
           chats={chats}
           onTab={setTab}
+          network={network}
+          onNetwork={setNetwork}
           onBack={wide ? undefined : () => setTab(undefined)}
         />
       )}

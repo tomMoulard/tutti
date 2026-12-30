@@ -90,16 +90,24 @@ export function stateOf(n: OneNetwork): State {
 const nameOf = (a: Account) => a.name || a.address || "First account";
 
 export function NetworksPage(
-  props: Common & { known: Network[]; title: string; text: string; error?: string; onBack?: () => void },
+  props: Common & {
+    known: Network[];
+    title: string;
+    text: string;
+    error?: string;
+    /** The network that is open. */
+    open?: string;
+    onOpen: (id?: string) => void;
+    onBack?: () => void;
+  },
 ) {
   const { settings: s, set } = props;
   const { width } = useWindowDimensions();
   const both = width >= 1100;
   const accounts = useAccounts();
   const { all, networks, error } = accounts;
-  const [open, setOpen] = useState<string>();
   const [add, setAdd] = useState<{ network?: string; account?: Account }>();
-  const now = networks.find((n) => n.id === open) ?? (both ? networks[0] : undefined);
+  const now = networks.find((n) => n.id === props.open) ?? (both ? networks[0] : undefined);
   const simulated = all.some((a) => a.simulated);
   const problem = <ErrorText text={error || props.error} />;
   const detail = now && (
@@ -117,7 +125,7 @@ export function NetworksPage(
   if (now && !both) {
     return (
       <View style={{ flex: 1 }}>
-        <Header title={now.label} subtitle={stateOf(now).text} onBack={() => setOpen(undefined)} />
+        <Header title={now.label} subtitle={stateOf(now).text} onBack={() => props.onOpen(undefined)} />
         <Page key={now.id} max={720}>
           <Column>
             {problem}
@@ -146,7 +154,7 @@ export function NetworksPage(
               networks={networks}
               settings={s}
               selected={both ? now?.id : undefined}
-              onOpen={setOpen}
+              onOpen={props.onOpen}
               onOrder={(networkOrder) => set({ networkOrder })}
             />
             {simulated ? (
