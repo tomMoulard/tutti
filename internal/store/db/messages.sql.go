@@ -228,7 +228,7 @@ WHERE message.owner_id = $4 AND message.id = (
     UNION ALL
     SELECT m.id FROM delivery d JOIN message m ON m.id = d.message_id
     WHERE d.owner_id = $4 AND d.conversation_id = $5 AND d.external_id = $6::text
-      AND m.sender_identity_id IS NULL AND (d.body = m.body OR m.edited_at IS NOT NULL)
+      AND m.sender_identity_id IS NULL AND (d.body = m.body || $7::text OR m.edited_at IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> d.id)
     LIMIT 1) AND message.deleted_at IS NULL
 RETURNING id, team_id
@@ -241,6 +241,7 @@ type EditMessageParams struct {
 	OwnerID        string
 	ConversationID *string
 	ExternalID     string
+	Signature      string
 }
 
 type EditMessageRow struct {
@@ -251,7 +252,8 @@ type EditMessageRow struct {
 // A message that Tutti sent has its network ID in the delivery. A change of the
 // network applies to it only when it left in one conversation and with its own
 // text: the text of a relay, or of a quote as text, is not the text of the
-// message. After a first change, the text of the delivery is old.
+// message. After a first change, the text of the delivery is old. The signature
+// is below the text on the network only.
 func (q *Queries) EditMessage(ctx context.Context, arg EditMessageParams) (EditMessageRow, error) {
 	row := q.db.QueryRow(ctx, editMessage,
 		arg.Body,
@@ -260,6 +262,7 @@ func (q *Queries) EditMessage(ctx context.Context, arg EditMessageParams) (EditM
 		arg.OwnerID,
 		arg.ConversationID,
 		arg.ExternalID,
+		arg.Signature,
 	)
 	var i EditMessageRow
 	err := row.Scan(&i.ID, &i.TeamID)
@@ -383,6 +386,31 @@ func (q *Queries) FindConversation(ctx context.Context, arg FindConversationPara
 		&i.OlderID,
 		&i.OlderDone,
 	)
+	return i, err
+}
+
+const findDeliveredText = `-- name: FindDeliveredText :one
+SELECT d.id, d.body AS sent, m.body FROM delivery d JOIN message m ON m.id = d.message_id
+WHERE d.owner_id = $1 AND d.conversation_id = $2 AND d.external_id = $3::text AND m.sender_identity_id IS NULL
+`
+
+type FindDeliveredTextParams struct {
+	OwnerID        string
+	ConversationID string
+	ExternalID     string
+}
+
+type FindDeliveredTextRow struct {
+	ID   string
+	Sent string
+	Body string
+}
+
+// The text that the network has of a message of the user, and the text in Tutti.
+func (q *Queries) FindDeliveredText(ctx context.Context, arg FindDeliveredTextParams) (FindDeliveredTextRow, error) {
+	row := q.db.QueryRow(ctx, findDeliveredText, arg.OwnerID, arg.ConversationID, arg.ExternalID)
+	var i FindDeliveredTextRow
+	err := row.Scan(&i.ID, &i.Sent, &i.Body)
 	return i, err
 }
 

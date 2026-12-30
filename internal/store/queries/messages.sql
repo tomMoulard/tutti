@@ -23,7 +23,8 @@ SELECT id FROM message WHERE owner_id = $1 AND client_id = $2;
 -- A message that Tutti sent has its network ID in the delivery. A change of the
 -- network applies to it only when it left in one conversation and with its own
 -- text: the text of a relay, or of a quote as text, is not the text of the
--- message. After a first change, the text of the delivery is old.
+-- message. After a first change, the text of the delivery is old. The signature
+-- is below the text on the network only.
 UPDATE message SET body = @body, mentions = @mentions, edited_at = @at
 WHERE message.owner_id = @owner_id AND message.id = (
     SELECT m.id FROM message m
@@ -31,10 +32,15 @@ WHERE message.owner_id = @owner_id AND message.id = (
     UNION ALL
     SELECT m.id FROM delivery d JOIN message m ON m.id = d.message_id
     WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.external_id = @external_id::text
-      AND m.sender_identity_id IS NULL AND (d.body = m.body OR m.edited_at IS NOT NULL)
+      AND m.sender_identity_id IS NULL AND (d.body = m.body || @signature::text OR m.edited_at IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM delivery o WHERE o.message_id = m.id AND o.id <> d.id)
     LIMIT 1) AND message.deleted_at IS NULL
 RETURNING id, team_id;
+
+-- name: FindDeliveredText :one
+-- The text that the network has of a message of the user, and the text in Tutti.
+SELECT d.id, d.body AS sent, m.body FROM delivery d JOIN message m ON m.id = d.message_id
+WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.external_id = @external_id::text AND m.sender_identity_id IS NULL;
 
 -- name: DeleteMessage :one
 -- A message that Tutti sent in one conversation is deleted with its delivery.

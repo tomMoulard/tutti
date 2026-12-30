@@ -192,6 +192,28 @@ func TestEditKeepsTheSignature(t *testing.T) {
 	}
 }
 
+// The user changes a message in the app of the network. Its signature stays
+// out of Tutti, also after the option changed.
+func TestNetworkEditKeepsTheSignature(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	person := e.Receive("whatsapp", "+33600000002", "Alice", "hi")
+	rules(ctx, t, e, "whatsapp", &v1.NetworkRules{Signature: "Tom, Paris"})
+	sent := sendTo(t, e, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "at nien"})
+	rules(ctx, t, e, "whatsapp", &v1.NetworkRules{Signature: "Tom, Rome"})
+	for _, c := range []struct{ body, want string }{
+		{"at nine\n\nTom, Paris", "at nine"},
+		{"at ten\n\nTom, Paris", "at ten"},
+		{"at noon", "at noon"}, // The user removed it there.
+		{"at one", "at one"},
+	} {
+		err := e.Hub.Ingest(ctx, "whatsapp", connector.MessageEdited{ConversationID: sent.ConversationId, ExternalID: sent.ExternalId, Body: c.body, At: time.Now()})
+		if m := last(t, e, person); err != nil || m.Body != c.want || !m.Edited {
+			t.Errorf("message = %v, %v", m, err)
+		}
+	}
+}
+
 func TestBrokenAccount(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()

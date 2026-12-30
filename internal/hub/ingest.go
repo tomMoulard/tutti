@@ -29,13 +29,20 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 		return err
 	case connector.MessageEdited:
 		return h.ingestChange(ctx, x, e.ConversationID, func(q *db.Queries, conv string) (*string, error) {
-			body, mentions, err := h.readMentions(ctx, q, x.network, e.Body, e.Mentions)
+			delivery, signature, err := h.signatureOf(ctx, q, conv, e.ExternalID)
+			if err != nil {
+				return nil, err
+			}
+			body, mentions, err := h.readMentions(ctx, q, x.network, strings.TrimSuffix(e.Body, signature), e.Mentions)
 			if err != nil {
 				return nil, err
 			}
 			row, err := q.EditMessage(ctx, db.EditMessageParams{
-				Body: body, Mentions: mentions, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
+				Signature: signature, Body: body, Mentions: mentions, At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
 			})
+			if err == nil && signature != "" { // The next change also finds the signature.
+				err = q.SetDeliveryBody(ctx, db.SetDeliveryBodyParams{ID: delivery, Body: e.Body})
+			}
 			return row.TeamID, err
 		})
 	case connector.MessageDeleted:
@@ -58,6 +65,20 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 	default:
 		return fmt.Errorf("unknown event %T", e)
 	}
+}
+
+// signatureOf returns the delivery of a message of the user, and the signature
+// that the network has below its text, with the empty line before it. Tutti does
+// not show the signature.
+func (h *Hub) signatureOf(ctx context.Context, q *db.Queries, conv, externalID string) (delivery, signature string, err error) {
+	d, err := q.FindDeliveredText(ctx, db.FindDeliveredTextParams{OwnerID: h.ownerID, ConversationID: conv, ExternalID: externalID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if rest, ok := strings.CutPrefix(d.Sent, d.Body); ok && strings.HasPrefix(rest, "\n\n") {
+		signature = rest
+	}
+	return d.ID, signature, err
 }
 
 // oldAge is the age of a message or a reaction that is only a part of the
