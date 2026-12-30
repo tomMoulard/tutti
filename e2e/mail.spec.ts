@@ -33,6 +33,8 @@ async function openLease(page: Page, hub: Hub) {
     copy: [camille],
   });
   await page.getByRole("button", { name: /^Inès Carrel, Camille Roy: Lease for rue Oberkampf/ }).click();
+  // The buttons of the send bar move when the email arrives.
+  await expect(line(page)).toBeVisible();
   return id;
 }
 

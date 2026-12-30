@@ -386,8 +386,9 @@ export function MessageList(
         style={{ flex: 1 }}
         scrollEventThrottle={50}
         onScroll={({ nativeEvent: e }) => {
-          // The event can come after the list grew, and before onContentSizeChange.
-          atEnd.current = height.current - e.contentOffset.y - e.layoutMeasurement.height < 40;
+          // The list can grow before this event, and onContentSizeChange moves the view only after it.
+          const bottom = e.contentOffset.y + e.layoutMeasurement.height;
+          atEnd.current = [height.current, e.contentSize.height].some((end) => Math.abs(end - bottom) < 40);
           setAway(!atEnd.current);
           keepTop.current();
           look.current();
