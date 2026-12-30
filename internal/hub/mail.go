@@ -165,8 +165,12 @@ func (h *Hub) readMailTeams(ctx context.Context, d teamDirectory) (map[string]st
 		return nil, err
 	}
 	for _, r := range rows {
+		team, ok := d.teams[r.TeamID]
+		if !ok {
+			continue // It is newer than the list of the teams.
+		}
 		m := &tuttiv1.MailTeam{Company: core.Company(r.OwnAddress), SenderAddress: r.SenderAddress}
-		d.teams[r.TeamID].Mail = m
+		team.Mail = m
 		if len(receivers[r.LastID]) == 0 {
 			continue // readTeams uses the members.
 		}

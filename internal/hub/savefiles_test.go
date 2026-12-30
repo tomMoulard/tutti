@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
@@ -260,5 +261,43 @@ func TestCameraRollOfANewGroupOfAChat(t *testing.T) {
 	}
 	if marked != 0 {
 		t.Error("the first photo of the new group is for the phone")
+	}
+}
+
+// New groups can arrive while the hub stores the file of a person.
+func TestFileArrivesTogetherWithNewGroups(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	var g errgroup.Group
+	for _, network := range []string{"slack", "email"} {
+		sender := connector.Contact{Address: "carol@example.com", Name: "Carol"}
+		send := func(i int, in connector.Conversation, files ...connector.File) error {
+			id := fmt.Sprintf("%s %s %d", network, in.ID, i)
+			return e.Hub.Ingest(ctx, network, connector.MessageReceived{Conversation: in, Sender: &sender, ExternalID: id, Body: id, At: time.Now(), Files: files})
+		}
+		// The groups and the files come from a person that the hub knows.
+		if err := send(-1, connector.Conversation{ID: "direct", Peer: &sender}); err != nil {
+			t.Fatal(err)
+		}
+		g.Go(func() error {
+			for i := range 100 {
+				group := connector.Conversation{ID: fmt.Sprintf("group:%d", i), Title: "Group", Members: []connector.Contact{sender}}
+				if err := send(i, group); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		g.Go(func() error {
+			for i := range 100 {
+				if err := send(i, connector.Conversation{ID: "direct", Peer: &sender}, connector.File{Name: "a.png", MediaType: "image/png", Data: []byte("a")}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		t.Fatal(err)
 	}
 }

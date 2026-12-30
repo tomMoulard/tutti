@@ -84,7 +84,10 @@ func (h *Hub) readTeams(ctx context.Context) (teamDirectory, error) {
 		return d, err
 	}
 	for _, m := range members {
-		t := d.teams[m.TeamID]
+		t, ok := d.teams[m.TeamID]
+		if !ok {
+			continue // Outside a snapshot, a team can be newer than the list of the teams.
+		}
 		t.Members = append(t.Members, &tuttiv1.TeamMember{
 			PersonId: m.PersonID, Name: m.Name, Network: m.Network, Address: m.Address, IdentityId: m.IdentityID, NetworkName: m.DisplayName,
 			Outside: t.Mail != nil && core.IsOutside(own[m.TeamID], m.Address), New: m.IsNew, AddedBy: m.AddedBy,

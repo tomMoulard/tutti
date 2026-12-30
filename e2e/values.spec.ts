@@ -69,6 +69,14 @@ test("a person has values that win over the network", async ({ page, hub }, info
     keepDays: 0,
   });
 
+  // A network with files also has the choices for them.
+  await select(page, "Add a person or a team", "Carol Diaz");
+  const carol = page.getByRole("dialog", { name: "Carol Diaz" });
+  await select(page, "Save files by itself", "Photos only");
+  await carol.getByRole("button", { name: "Do not save" }).click();
+  await carol.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText("Save files: photos only. Does not save photos.")).toBeVisible();
+
   // The text of the messages has this size, and a message leaves at once.
   await button(page, "Chats").click();
   await row(page, "Bob Chen").click();
