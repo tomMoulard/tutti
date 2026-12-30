@@ -36,6 +36,7 @@ import type { Attachment, Message } from "./gen/tutti/v1/tutti_pb";
 import { Back, Bot, Download, Forward } from "./icons";
 import { NoPreview, PdfPages } from "./Preview";
 import { usePrefs } from "./prefs";
+import { takeMoves } from "./Swipe";
 import { useTheme } from "./theme";
 import { Button, ErrorText, IconButton, Net, T } from "./ui";
 
@@ -245,6 +246,17 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
 // The browser keeps the zoom with two fingers. The moves to the side are for the pages.
 const pages = { touchAction: "pan-y pinch-zoom", userSelect: "none", overflow: "hidden" } as ViewStyle;
 
+/** False for a finger that the pages leave alone. `y` is where it went down. */
+const forPages = (target: unknown, y: number) => {
+  // One finger moves a large picture.
+  if ((globalThis.visualViewport?.scale ?? 1) > 1.01) return false;
+  if (typeof HTMLVideoElement !== "undefined" && target instanceof HTMLVideoElement) {
+    // The controls of a video are at the bottom, and one of them moves the time.
+    if (y > target.getBoundingClientRect().bottom - 80) return false;
+  }
+  return true;
+};
+
 /** The picture follows the finger, with its neighbors at the two sides. */
 function Pages(props: { pictures: Picture[]; at: number; go: (by: number) => void }) {
   const { pictures, at } = props;
@@ -283,13 +295,8 @@ function Pages(props: { pictures: Picture[]; at: number; go: (by: number) => voi
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (e, g) => {
-        const target = e.target as unknown;
-        if (typeof HTMLVideoElement !== "undefined" && target instanceof HTMLVideoElement) {
-          // The controls of a video are at the bottom, and one of them moves the time.
-          if (g.y0 > target.getBoundingClientRect().bottom - 80) return false;
-        }
-        // Two fingers zoom, and one finger moves a large picture.
-        if (g.numberActiveTouches > 1 || (globalThis.visualViewport?.scale ?? 1) > 1.01) return false;
+        // Two fingers zoom.
+        if (g.numberActiveTouches > 1 || !forPages(e.target, g.y0)) return false;
         if (Math.abs(g.dx) < 10 || Math.abs(g.dx) < 1.5 * Math.abs(g.dy)) return false;
         before.current = g.dx; // The library counts from here.
         return true;
@@ -321,9 +328,14 @@ function Pages(props: { pictures: Picture[]; at: number; go: (by: number) => voi
       latest.current.go(Math.sign(sum));
     };
     el.addEventListener("wheel", wheel, { passive: false });
+    const give = takeMoves(
+      el,
+      (dx, dy, from, e) => Math.abs(dx) > 1.5 * Math.abs(dy) && forPages(e.target, from.clientY),
+    );
     return () => {
       clearTimeout(timer);
       el.removeEventListener("wheel", wheel);
+      give();
     };
   }, []);
   return (

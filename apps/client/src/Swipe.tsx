@@ -38,6 +38,34 @@ const still = { userSelect: "none" } as ViewStyle;
 /** The end of a swipe is also a click. True until the next press. */
 export const justSwiped = () => swiped;
 
+/**
+ * Tells the browser that the page takes the moves of one finger that `mine` accepts.
+ * A quick finger starts a fling in the browser, also where "touch-action" leaves the move to
+ * the page and nothing scrolls. Until this fling ends, the browser reads the next tap as its
+ * stop, and the tap does nothing. The browser starts no fling for a move that the page takes.
+ * Returns the function that stops this.
+ */
+export function takeMoves(
+  el: HTMLElement,
+  mine: (dx: number, dy: number, from: Touch, e: TouchEvent) => boolean,
+) {
+  let from: Touch | undefined;
+  const start = (e: TouchEvent) => {
+    from = e.touches.length === 1 ? e.touches[0] : undefined;
+  };
+  const move = (e: TouchEvent) => {
+    const at = e.touches[0];
+    if (!from || !at || e.touches.length > 1 || !e.cancelable) return;
+    if (mine(at.clientX - from.clientX, at.clientY - from.clientY, from, e)) e.preventDefault();
+  };
+  el.addEventListener("touchstart", start, { passive: true });
+  el.addEventListener("touchmove", move, { passive: false });
+  return () => {
+    el.removeEventListener("touchstart", start);
+    el.removeEventListener("touchmove", move);
+  };
+}
+
 /** Moves with the finger, and runs the action of the distance at the end. */
 export function Swipe(props: Props) {
   const t = useTheme();
@@ -132,6 +160,15 @@ export function Swipe(props: Props) {
       el.removeEventListener("wheel", wheel);
     };
   }, [props.trackpad, short]);
+  useEffect(() => {
+    const el = element.current as unknown as HTMLElement | null;
+    if (typeof el?.addEventListener !== "function") return;
+    return takeMoves(el, (dx, dy) => {
+      const { right, longRight, left, longLeft } = latest.current;
+      if (isDragging() || Math.abs(dx) <= 2 * Math.abs(dy)) return false;
+      return Boolean(dx > 0 ? (right ?? longRight) : (left ?? longLeft));
+    });
+  }, []);
   // The swipe of the page leaves these sides alone.
   const sides = [(props.right ?? props.longRight) && "right", (props.left ?? props.longLeft) && "left"];
   const taken = sides.filter(Boolean).join(" ");

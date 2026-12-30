@@ -265,7 +265,9 @@ test.describe("with a finger", () => {
       );
     await swipe([60, 90, 150, 200, 260, 320]);
     await expect(page.getByRole("dialog", { name: "Forward" })).toBeVisible();
-    await button(page, "Close").click();
+    // With a finger: a browser that makes a fling of a quick swipe must not lose the tap after it.
+    await button(page, "Close").tap();
+    await expect(page.getByRole("dialog", { name: "Forward" })).toHaveCount(0);
     await swipe([330, 300, 240, 180, 120, 70]);
     await expect(button(page, "Tomorrow morning")).toBeVisible();
     await button(page, "Close").click();
