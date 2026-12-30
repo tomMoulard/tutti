@@ -247,6 +247,10 @@ test("a photo loads when the user sees it, and leaves the memory after the chat"
   await page.waitForTimeout(700);
   expect(asked).toEqual([]);
 
+  // The picture can be so far above the view that only its empty place is there.
+  const sent = (await hub.call("GetPersonChat", { personId })).messages;
+  const { id: hutId } = sent.find((m: Json) => m.body === "The hut");
+  await messages(page).locator(`[id="message-${hutId}"]`).scrollIntoViewIfNeeded();
   await hut.scrollIntoViewIfNeeded();
   await expect(hut.locator("img")).toBeAttached();
   expect(asked).toHaveLength(1);
