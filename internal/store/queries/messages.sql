@@ -305,12 +305,28 @@ ORDER BY m.sent_at DESC, m.id DESC LIMIT 50;
 -- name: ListLatestMessages :many
 -- For the assistant. The hub removes the chats that it must not read. The row
 -- has the chat of the message.
-SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id
+SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
+       coalesce(c.network, '')::text AS network
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 600;
+
+-- name: ListMessagesSince :many
+-- The same rows from a moment until now, with the last ones of each
+-- conversation. So a busy conversation does not hide the others.
+SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
+       coalesce(c.network, '')::text AS network
+FROM (
+    SELECT x.*, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS place
+    FROM message x
+    WHERE x.owner_id = @owner_id AND x.sent_at >= @since AND x.scheduled_at IS NULL AND x.deleted_at IS NULL AND NOT x.notice
+) m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
+WHERE m.place <= @of_one::bigint
+ORDER BY m.sent_at DESC, m.id DESC;
 
 -- name: FindMessageByExternalID :one
 -- A message of the network, or a message that Tutti sent there.

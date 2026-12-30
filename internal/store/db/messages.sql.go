@@ -1121,7 +1121,8 @@ func (q *Queries) ListFailedChats(ctx context.Context, ownerID string) ([]string
 }
 
 const listLatestMessages = `-- name: ListLatestMessages :many
-SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id
+SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
+       coalesce(c.network, '')::text AS network
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
@@ -1133,6 +1134,7 @@ type ListLatestMessagesRow struct {
 	ID       string
 	TeamID   string
 	PersonID string
+	Network  string
 }
 
 // For the assistant. The hub removes the chats that it must not read. The row
@@ -1146,7 +1148,12 @@ func (q *Queries) ListLatestMessages(ctx context.Context, ownerID string) ([]Lis
 	items := []ListLatestMessagesRow{}
 	for rows.Next() {
 		var i ListLatestMessagesRow
-		if err := rows.Scan(&i.ID, &i.TeamID, &i.PersonID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.PersonID,
+			&i.Network,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1196,6 +1203,60 @@ func (q *Queries) ListMessageTargets(ctx context.Context, arg ListMessageTargets
 			&i.ThreadID,
 			&i.PersonID,
 			&i.Title,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessagesSince = `-- name: ListMessagesSince :many
+SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
+       coalesce(c.network, '')::text AS network
+FROM (
+    SELECT x.id, x.owner_id, x.conversation_id, x.team_id, x.sender_identity_id, x.external_id, x.client_id, x.body, x.notice, x.topic_is_manual, x.topic_id, x.sent_at, x.edited_at, x.deleted_at, x.automated, x.scheduled_at, x.unread, x.reply_to_id, x.thread_id, x.also_in_chat, x.forwarded_from, x.held, x.read_at, x.remind_at, x.pinned_at, x.subject, x.only_identity_id, x.mentions, x.starred_at, x.removed, x.workflow_name, x.copied, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS place
+    FROM message x
+    WHERE x.owner_id = $1 AND x.sent_at >= $2 AND x.scheduled_at IS NULL AND x.deleted_at IS NULL AND NOT x.notice
+) m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
+WHERE m.place <= $3::bigint
+ORDER BY m.sent_at DESC, m.id DESC
+`
+
+type ListMessagesSinceParams struct {
+	OwnerID string
+	Since   time.Time
+	OfOne   int64
+}
+
+type ListMessagesSinceRow struct {
+	ID       string
+	TeamID   string
+	PersonID string
+	Network  string
+}
+
+// The same rows from a moment until now, with the last ones of each
+// conversation. So a busy conversation does not hide the others.
+func (q *Queries) ListMessagesSince(ctx context.Context, arg ListMessagesSinceParams) ([]ListMessagesSinceRow, error) {
+	rows, err := q.db.Query(ctx, listMessagesSince, arg.OwnerID, arg.Since, arg.OfOne)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMessagesSinceRow{}
+	for rows.Next() {
+		var i ListMessagesSinceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.PersonID,
+			&i.Network,
 		); err != nil {
 			return nil, err
 		}

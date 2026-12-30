@@ -9323,6 +9323,8 @@ type GetPersonChatResponse struct {
 	HasOlder bool `protobuf:"varint,210,opt,name=has_older,json=hasOlder,proto3" json:"has_older,omitempty"`
 	// The address that the next message goes to, on the default network.
 	DefaultIdentityId string `protobuf:"bytes,270,opt,name=default_identity_id,json=defaultIdentityId,proto3" json:"default_identity_id,omitempty"`
+	// The networks where the assistant can write a draft.
+	AssistantNetworks []string `protobuf:"bytes,390,rep,name=assistant_networks,json=assistantNetworks,proto3" json:"assistant_networks,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -9453,6 +9455,13 @@ func (x *GetPersonChatResponse) GetDefaultIdentityId() string {
 		return x.DefaultIdentityId
 	}
 	return ""
+}
+
+func (x *GetPersonChatResponse) GetAssistantNetworks() []string {
+	if x != nil {
+		return x.AssistantNetworks
+	}
+	return nil
 }
 
 type SendMessageRequest struct {
@@ -16069,9 +16078,11 @@ type GetTeamChatResponse struct {
 	Scheduled     []*Message `protobuf:"bytes,6,rep,name=scheduled,proto3" json:"scheduled,omitempty"`
 	Pinned        []*Message `protobuf:"bytes,7,rep,name=pinned,proto3" json:"pinned,omitempty"`
 	// True when a network can have messages from before the oldest one.
-	HasOlder      bool `protobuf:"varint,210,opt,name=has_older,json=hasOlder,proto3" json:"has_older,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	HasOlder bool `protobuf:"varint,210,opt,name=has_older,json=hasOlder,proto3" json:"has_older,omitempty"`
+	// The teams of this chat where the assistant can write a draft.
+	AssistantTeamIds []string `protobuf:"bytes,390,rep,name=assistant_team_ids,json=assistantTeamIds,proto3" json:"assistant_team_ids,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetTeamChatResponse) Reset() {
@@ -16158,6 +16169,13 @@ func (x *GetTeamChatResponse) GetHasOlder() bool {
 		return x.HasOlder
 	}
 	return false
+}
+
+func (x *GetTeamChatResponse) GetAssistantTeamIds() []string {
+	if x != nil {
+		return x.AssistantTeamIds
+	}
+	return nil
 }
 
 type LoadOlderMessagesRequest struct {
@@ -18886,7 +18904,10 @@ type GetDigestResponse struct {
 	Waiting  []*DigestItem `protobuf:"bytes,5,rep,name=waiting,proto3" json:"waiting,omitempty"`
 	Promised []*DigestItem `protobuf:"bytes,6,rep,name=promised,proto3" json:"promised,omitempty"`
 	// True when the assistant is off in all the chats. The rest is then empty.
-	NoChats       bool `protobuf:"varint,7,opt,name=no_chats,json=noChats,proto3" json:"no_chats,omitempty"`
+	NoChats bool `protobuf:"varint,7,opt,name=no_chats,json=noChats,proto3" json:"no_chats,omitempty"`
+	// True when a chat had more messages than the LLM can read. It then read the
+	// last ones.
+	Partial       bool `protobuf:"varint,8,opt,name=partial,proto3" json:"partial,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -18966,6 +18987,13 @@ func (x *GetDigestResponse) GetPromised() []*DigestItem {
 func (x *GetDigestResponse) GetNoChats() bool {
 	if x != nil {
 		return x.NoChats
+	}
+	return false
+}
+
+func (x *GetDigestResponse) GetPartial() bool {
+	if x != nil {
+		return x.Partial
 	}
 	return false
 }
@@ -19221,12 +19249,15 @@ type DraftReplyRequest struct {
 	//	*DraftReplyRequest_PersonId
 	//	*DraftReplyRequest_TeamId
 	Target isDraftReplyRequest_Target `protobuf_oneof:"target"`
-	// Required for a person. The LLM reads this network only.
+	// Required for a person. The LLM reads this network only. In a team, it reads
+	// the networks where the assistant is not off.
 	Network string `protobuf:"bytes,3,opt,name=network,proto3" json:"network,omitempty"`
 	// The text in the message field. The LLM changes it.
 	Draft string `protobuf:"bytes,4,opt,name=draft,proto3" json:"draft,omitempty"`
 	// What must change, for example "shorter".
-	Change        string `protobuf:"bytes,5,opt,name=change,proto3" json:"change,omitempty"`
+	Change string `protobuf:"bytes,5,opt,name=change,proto3" json:"change,omitempty"`
+	// Optional. The message that the draft answers. Empty means the last ones.
+	MessageId     string `protobuf:"bytes,390,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19303,6 +19334,13 @@ func (x *DraftReplyRequest) GetDraft() string {
 func (x *DraftReplyRequest) GetChange() string {
 	if x != nil {
 		return x.Change
+	}
+	return ""
+}
+
+func (x *DraftReplyRequest) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
 	}
 	return ""
 }
@@ -22657,7 +22695,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x1a\n" +
 	"\bnetworks\x18\x02 \x03(\tR\bnetworks\x12\x19\n" +
 	"\btopic_id\x18\x03 \x01(\tR\atopicId\x12\x14\n" +
-	"\x05limit\x18\x04 \x01(\x05R\x05limit\"\xff\x05\n" +
+	"\x05limit\x18\x04 \x01(\x05R\x05limit\"\xaf\x06\n" +
 	"\x15GetPersonChatResponse\x12(\n" +
 	"\x06person\x18\x01 \x01(\v2\x10.tutti.v1.PersonR\x06person\x12-\n" +
 	"\bmessages\x18\x02 \x03(\v2\x11.tutti.v1.MessageR\bmessages\x12\x19\n" +
@@ -22674,7 +22712,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x06pinned\x18\v \x03(\v2\x11.tutti.v1.MessageR\x06pinned\x12_\n" +
 	"\x10default_accounts\x18\f \x03(\v24.tutti.v1.GetPersonChatResponse.DefaultAccountsEntryR\x0fdefaultAccounts\x12\x1c\n" +
 	"\thas_older\x18\xd2\x01 \x01(\bR\bhasOlder\x12/\n" +
-	"\x13default_identity_id\x18\x8e\x02 \x01(\tR\x11defaultIdentityId\x1aB\n" +
+	"\x13default_identity_id\x18\x8e\x02 \x01(\tR\x11defaultIdentityId\x12.\n" +
+	"\x12assistant_networks\x18\x86\x03 \x03(\tR\x11assistantNetworks\x1aB\n" +
 	"\x14DefaultAccountsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcf\x02\n" +
@@ -23093,7 +23132,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x12GetTeamChatRequest\x12\x17\n" +
 	"\ateam_id\x18\x01 \x01(\tR\x06teamId\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\"\n" +
-	"\ronly_team_ids\x18\x03 \x03(\tR\vonlyTeamIds\"\xbd\x02\n" +
+	"\ronly_team_ids\x18\x03 \x03(\tR\vonlyTeamIds\"\xec\x02\n" +
 	"\x13GetTeamChatResponse\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12$\n" +
 	"\x05teams\x18\x02 \x03(\v2\x0e.tutti.v1.TeamR\x05teams\x12-\n" +
@@ -23102,7 +23141,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x0fdefault_team_id\x18\x05 \x01(\tR\rdefaultTeamId\x12/\n" +
 	"\tscheduled\x18\x06 \x03(\v2\x11.tutti.v1.MessageR\tscheduled\x12)\n" +
 	"\x06pinned\x18\a \x03(\v2\x11.tutti.v1.MessageR\x06pinned\x12\x1c\n" +
-	"\thas_older\x18\xd2\x01 \x01(\bR\bhasOlder\"l\n" +
+	"\thas_older\x18\xd2\x01 \x01(\bR\bhasOlder\x12-\n" +
+	"\x12assistant_team_ids\x18\x86\x03 \x03(\tR\x10assistantTeamIds\"l\n" +
 	"\x18LoadOlderMessagesRequest\x12\x1b\n" +
 	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x17\n" +
 	"\ateam_id\x18\x02 \x01(\tR\x06teamId\x12\x1a\n" +
@@ -23277,7 +23317,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x04call\x18\a \x01(\bR\x04call\x12,\n" +
 	"\x03due\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x03due\x12\x1e\n" +
 	"\vdue_all_day\x18\t \x01(\bR\tdueAllDayB\b\n" +
-	"\x06target\"\x8a\x02\n" +
+	"\x06target\"\xa4\x02\n" +
 	"\x11GetDigestResponse\x12\x18\n" +
 	"\achanged\x18\x01 \x01(\tR\achanged\x12\x1a\n" +
 	"\bnetworks\x18\x02 \x03(\tR\bnetworks\x12#\n" +
@@ -23286,7 +23326,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"chat_count\x18\x04 \x01(\x05R\tchatCount\x12.\n" +
 	"\awaiting\x18\x05 \x03(\v2\x14.tutti.v1.DigestItemR\awaiting\x120\n" +
 	"\bpromised\x18\x06 \x03(\v2\x14.tutti.v1.DigestItemR\bpromised\x12\x19\n" +
-	"\bno_chats\x18\a \x01(\bR\anoChats\"Z\n" +
+	"\bno_chats\x18\a \x01(\bR\anoChats\x12\x18\n" +
+	"\apartial\x18\b \x01(\bR\apartial\"Z\n" +
 	"\n" +
 	"FileToRead\x12\x17\n" +
 	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12\x14\n" +
@@ -23305,13 +23346,15 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x05draft\x18\x02 \x01(\tR\x05draft\x12\x1e\n" +
 	"\n" +
 	"incomplete\x18\x03 \x03(\tR\n" +
-	"incomplete\"\x9f\x01\n" +
+	"incomplete\"\xbf\x01\n" +
 	"\x11DraftReplyRequest\x12\x1d\n" +
 	"\tperson_id\x18\x01 \x01(\tH\x00R\bpersonId\x12\x19\n" +
 	"\ateam_id\x18\x02 \x01(\tH\x00R\x06teamId\x12\x18\n" +
 	"\anetwork\x18\x03 \x01(\tR\anetwork\x12\x14\n" +
 	"\x05draft\x18\x04 \x01(\tR\x05draft\x12\x16\n" +
-	"\x06change\x18\x05 \x01(\tR\x06changeB\b\n" +
+	"\x06change\x18\x05 \x01(\tR\x06change\x12\x1e\n" +
+	"\n" +
+	"message_id\x18\x86\x03 \x01(\tR\tmessageIdB\b\n" +
 	"\x06target\"(\n" +
 	"\x12DraftReplyResponse\x12\x12\n" +
 	"\x04body\x18\x01 \x01(\tR\x04body\")\n" +

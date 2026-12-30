@@ -50,7 +50,7 @@ export function day(ts: Timestamp | undefined): string {
   yesterday.setDate(yesterday.getDate() - 1);
   if (d.toDateString() === new Date().toDateString()) return "Today";
   if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return dateText(d, { weekday: "long", day: "numeric", month: "long" });
+  return dateText(d, { ...dateOf(d), weekday: "long", month: "long" });
 }
 
 /** The title of a group: "Today", "Sunday", or a date for a time before this week. */

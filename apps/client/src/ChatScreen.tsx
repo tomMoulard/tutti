@@ -9,7 +9,6 @@ import { ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
 import { ForwardSheet } from "./Forward";
 import {
-  AssistantLevel,
   ChangeKind,
   type Chat,
   type Message,
@@ -26,7 +25,7 @@ import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
 import { PersonPage } from "./PersonPage";
 import { PinnedBar } from "./Pinned";
-import { chatKey, toggleFlag, usePrefs } from "./prefs";
+import { chatKey, toggleFlag } from "./prefs";
 import { useReadUpTo } from "./read";
 import { SelectionBar, useSelection } from "./Selection";
 import { TeamPage } from "./TeamPage";
@@ -82,7 +81,17 @@ export type Focus = {
   target?: string;
   /** A text for the composer. The user reads it, and sends it or not. */
   text?: string;
+  /** The message in a thread that the target answers. */
+  reply?: Message;
+  /** The message that a draft of the assistant answers. */
+  question?: string;
 };
+
+/** What the composer gets when the chat opens. */
+function putOf({ files, target, text, reply }: Focus = {}): Put | undefined {
+  if (!files && !target && !text) return undefined;
+  return { files, target, text, reply: reply && target ? { to: reply, target } : undefined };
+}
 
 /** The thread is beside the chat, or in its place on a small screen. */
 function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
@@ -216,10 +225,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   // The filter buttons stay on the screen while a filter loads.
   const [known, setKnown] = useState({ networks: mine, person: data?.person });
   if (data && data.person !== known.person) setKnown({ networks: mine, person: data.person });
-  const [put, setPut] = useState<Put | undefined>(() => {
-    const { files, target, text } = props.focus ?? {};
-    return files || target || text ? { files, target, text } : undefined;
-  });
+  const [put, setPut] = useState(() => putOf(props.focus));
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>
     props.focus?.messageId ? { id: props.focus.messageId } : undefined,
@@ -436,7 +442,11 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
               (id) => readTarget(id ?? "").network,
             ),
           ),
-          (n) => ({ detail: address(n.id), first: data?.newNetworks.includes(n.id) }),
+          (n) => ({
+            detail: address(n.id),
+            drafts: data?.assistantNetworks.includes(n.id),
+            first: data?.newNetworks.includes(n.id),
+          }),
         )}
         defaultTarget={
           data && targetId(network(data.defaultNetwork), data.defaultAccounts[data.defaultNetwork])
@@ -447,19 +457,11 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         onSend={({ target, receivers: _r, mentions: _m, ...m }) =>
           api.sendMessage({ personId, ...readTarget(target), topicId, ...m })
         }
-        onDraft={
-          data && data.assistant > AssistantLevel.OFF
-            ? async (target, draft, change) =>
-                (
-                  await api.draftReply({
-                    target: { case: "personId", value: personId },
-                    network: readTarget(target).network,
-                    draft,
-                    change,
-                  })
-                ).body
-            : undefined
-        }
+        onDraft={async (target, draft) => {
+          const { network } = readTarget(target);
+          return (await api.draftReply({ target: { case: "personId", value: personId }, network, ...draft }))
+            .body;
+        }}
       />
       {sheet === "call" && data && (
         <CallSheet
@@ -566,10 +568,7 @@ function TeamView(props: Common & { teamId: string }) {
   useLimit(limit, reload);
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
-  const [put, setPut] = useState<Put | undefined>(() => {
-    const { files, target, text } = props.focus ?? {};
-    return files || target || text ? { files, target, text } : undefined;
-  });
+  const [put, setPut] = useState(() => putOf(props.focus));
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>
     props.focus?.messageId ? { id: props.focus.messageId } : undefined,
@@ -577,7 +576,6 @@ function TeamView(props: Common & { teamId: string }) {
   const [newFrom, setNewFrom] = useState<string>();
   const [thread, setThread] = useState(props.focus?.threadId);
   const [threadPut, setThreadPut] = useState<Put>();
-  const { assistantOn } = usePrefs();
   const { run, error: flagError } = useAction();
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
   const older = useOlder(data?.hasOlder, { teamId }, more);
@@ -619,7 +617,6 @@ function TeamView(props: Common & { teamId: string }) {
       setThreadPut({ text });
     } else setPut({ reply: { to: m, target: m.teamId }, text });
   };
-  const level = props.chat?.options?.assistant || (assistantOn ? AssistantLevel.DRAFT : AssistantLevel.OFF);
   const placeName = (x: Team) =>
     `${x.mode === TeamMode.RELAY ? "All networks" : label(x.members[0]?.network ?? "")}: ${x.name}`;
   const places = teams.map((x) => {
@@ -634,6 +631,7 @@ function TeamView(props: Common & { teamId: string }) {
       people: relay ? x.members.length : undefined,
       files: some(x.id, (n) => n.canSendFiles),
       signature: props.networks.find((n) => n.id === network)?.signature,
+      drafts: data?.assistantTeamIds.includes(x.id),
       mail: x.mail && x,
       names: choicesOf(x, props.networks),
     };
@@ -778,11 +776,8 @@ function TeamView(props: Common & { teamId: string }) {
           put={put}
           messages={data?.messages}
           onSend={({ target, ...m }) => api.sendTeamMessage({ teamId: target, ...m })}
-          onDraft={
-            level > AssistantLevel.OFF
-              ? async (target, draft, change) =>
-                  (await api.draftReply({ target: { case: "teamId", value: target }, draft, change })).body
-              : undefined
+          onDraft={async (target, draft) =>
+            (await api.draftReply({ target: { case: "teamId", value: target }, ...draft })).body
           }
         />
       )}

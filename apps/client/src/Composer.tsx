@@ -98,6 +98,8 @@ export type Target = {
   signature?: string;
   /** True when the network carries files. */
   files?: boolean;
+  /** True when the assistant can write a draft there. */
+  drafts?: boolean;
   /** True when the user never wrote to this person there. */
   first?: boolean;
   /** Set for an email with many people. */
@@ -203,8 +205,8 @@ export function Composer(props: {
   sender?: string;
   /** Tells the network that the user writes. The hub looks at the options. */
   onTyping?: (target: string) => void;
-  /** Asks the assistant for a text. Undefined when the assistant is off. */
-  onDraft?: (target: string, draft: string, change: string) => Promise<string>;
+  /** Asks the assistant for a text. Only a target with drafts uses it. */
+  onDraft?: (target: string, draft: { draft: string; change: string; messageId?: string }) => Promise<string>;
 }) {
   const t = useTheme();
   const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend, voiceText } = usePrefs();
@@ -541,13 +543,13 @@ export function Composer(props: {
     };
   }, []);
 
-  const { onDraft } = props;
+  const onDraft = target?.drafts ? props.onDraft : undefined;
   const latestText = useRef(text);
   latestText.current = text;
-  const draft = (what: string) => {
+  const draft = (what: string, messageId?: string) => {
     if (!onDraft || !target) return;
     void drafting.run(async () => {
-      const body = await onDraft(target.id, what ? text : "", what);
+      const body = await onDraft(target.id, { draft: what ? text : "", change: what, messageId });
       // The assistant never replaces a text that the user wrote in that time.
       if (latestText.current !== text) return;
       setText(body);
@@ -567,7 +569,9 @@ export function Composer(props: {
     ...(many && !onWay ? [{ id: "next-target", run: () => nextTarget(1) }] : []),
     ...(target && !onWay ? [{ id: "send-later", run: () => setLater(true) }] : []),
     ...(target && canPickFiles && !voice && !onWay ? [{ id: "attach", run: () => setAttach(true) }] : []),
-    ...(target && onDraft && !voice && !onWay ? [{ id: "draft", run: () => draft("") }] : []),
+    ...(target && onDraft && !voice && !onWay
+      ? [{ id: "draft", run: (messageId?: string) => draft("", messageId) }]
+      : []),
     // A team can have two groups on one network. The first one wins.
     ...(onWay ? [] : props.targets)
       .filter((x, i, all) => x.network && all.findIndex((y) => y.network === x.network) === i)

@@ -34,6 +34,24 @@ func assistantLevel(s *tuttiv1.Settings, network string, chat *tuttiv1.ChatOptio
 	return core.AssistantLevel(core.Level(s.Assistant.GetLevel()), core.Level(s.NetworkRules[network].GetAssistant()), core.Level(chat.GetAssistant()))
 }
 
+// assistantNetworks returns the networks of a chat that the assistant can read,
+// and where it can write a draft.
+func assistantNetworks(s *tuttiv1.Settings, networks []string, chat *tuttiv1.ChatOptions) []string {
+	var out []string
+	for _, n := range networks {
+		if assistantLevel(s, n, chat) >= core.LevelDraft {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// isOn tells if a message is on one of the networks. A message of the owner to
+// a team on many networks has no network.
+func isOn(networks []string, network string) bool {
+	return network == "" || slices.Contains(networks, network)
+}
+
 func protoLevel(l core.Level) tuttiv1.AssistantLevel {
 	return tuttiv1.AssistantLevel(l) //nolint:gosec // The levels are 0 to 4.
 }
@@ -76,12 +94,9 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if hidden[chatID] {
 		return nil, precondition("the assistant does not read the hidden chats: permit it in the settings of the privacy")
 	}
-	options, err := h.chatOptions(ctx, chatID)
+	networks, options, err := h.draftNetworks(ctx, s, chatID, r)
 	if err != nil {
 		return nil, err
-	}
-	if assistantLevel(s, r.Network, options) < core.LevelDraft {
-		return nil, errAssistantOff
 	}
 	settings, err := h.llmSettings(ctx, "")
 	if err != nil {
@@ -96,6 +111,7 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
+	messages = slices.DeleteFunc(messages, func(m *tuttiv1.Message) bool { return !isOn(networks, m.Network) })
 	system := "You write one chat message as " + h.name() + ". Answer with the text of the message only, " +
 		languageRule(s, r.Network, options) + ". " + dataRule
 	user := "The time is " + time.Now().In(loc).Format("Monday 2006-01-02 15:04") + ".\n" + busy
@@ -105,11 +121,44 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if change := strings.TrimSpace(r.Change); change != "" {
 		user += "Change the draft: " + change + "\n"
 	}
+	if r.MessageId != "" {
+		i := slices.IndexFunc(messages, func(m *tuttiv1.Message) bool { return m.Id == r.MessageId })
+		if i < 0 {
+			return nil, found(pgx.ErrNoRows, "message")
+		}
+		user += "Answer this message: " + h.transcript(messages[i:i+1], loc)
+	}
 	body, err := llm.Complete(ctx, settings, system, user+"Messages until now:\n"+h.transcript(messages, loc))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}
 	return &tuttiv1.DraftReplyResponse{Body: strings.TrimSpace(body)}, nil
+}
+
+// draftNetworks returns the networks that a draft reads, and the options of the
+// chat. It is an error when the assistant is off on all of the networks.
+func (h *Hub) draftNetworks(ctx context.Context, s *tuttiv1.Settings, chatID string, r *tuttiv1.DraftReplyRequest) ([]string, *tuttiv1.ChatOptions, error) {
+	networks := []string{r.Network}
+	if id := r.GetTeamId(); id != "" {
+		dir, err := h.loadTeams(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		chat := dir.chatOf(id)
+		if chat == nil {
+			return nil, nil, found(pgx.ErrNoRows, "team")
+		}
+		// Teams with the same people are one chat, and the first one has its options.
+		networks, chatID = dir.networks([]string{id}), chat[0]
+	}
+	options, err := h.chatOptions(ctx, chatID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if networks = assistantNetworks(s, networks, options); len(networks) == 0 {
+		return nil, nil, errAssistantOff
+	}
+	return networks, options, nil
 }
 
 type answerArgs struct {
@@ -402,13 +451,15 @@ type readable struct {
 	*tuttiv1.Chat
 	// networks are the ones that it can read.
 	networks []string
-	// messages are the last ones on these networks, the newest first.
+	// ids are the messages on these networks, the newest first.
+	ids []string
+	// messages are the ones that loadLast selected, the oldest first.
 	messages []*tuttiv1.Message
 }
 
-// readableChats returns the chats that the assistant can read. It has no
-// hidden chat without the option of the user.
-func (h *Hub) readableChats(ctx context.Context, s *tuttiv1.Settings) ([]readable, error) {
+// readableChats returns the chats that the assistant can read, with their
+// messages from the list. It has no hidden chat without the option of the user.
+func (h *Hub) readableChats(ctx context.Context, s *tuttiv1.Settings, latest []db.ListLatestMessagesRow) ([]readable, error) {
 	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {
 		return nil, err
@@ -417,31 +468,18 @@ func (h *Hub) readableChats(ctx context.Context, s *tuttiv1.Settings) ([]readabl
 	if err != nil {
 		return nil, err
 	}
-	latest, err := h.q.ListLatestMessages(ctx, h.ownerID)
-	if err != nil {
-		return nil, err
-	}
 	dir, err := h.loadTeams(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// The query gives the chat of each message. One more load for each of
-	// the 600 messages needs about 5,000 queries.
-	ids, chatOf := make([]string, len(latest)), make(map[string]string, len(latest))
-	for i, m := range latest {
-		ids[i], chatOf[m.ID] = m.ID, m.PersonID+m.TeamID
+	inChat := map[string][]db.ListLatestMessagesRow{}
+	for _, m := range latest {
+		id := m.PersonID + m.TeamID
 		// Teams with the same people are one chat, with the name of the first one.
 		if chat := dir.chatOf(m.TeamID); chat != nil {
-			chatOf[m.ID] = chat[0]
+			id = chat[0]
 		}
-	}
-	targets := map[string][]*tuttiv1.Message{}
-	messages, err := h.loadMessages(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range messages {
-		targets[chatOf[m.Id]] = append(targets[chatOf[m.Id]], m)
+		inChat[id] = append(inChat[id], m)
 	}
 	var out []readable
 	for _, c := range list.Chats {
@@ -449,18 +487,13 @@ func (h *Hub) readableChats(ctx context.Context, s *tuttiv1.Settings) ([]readabl
 		if hidden[id] {
 			continue
 		}
-		r := readable{Chat: c}
-		for _, n := range c.Networks {
-			if assistantLevel(s, n, c.Options) >= core.LevelDraft {
-				r.networks = append(r.networks, n)
-			}
-		}
+		r := readable{Chat: c, networks: assistantNetworks(s, c.Networks, c.Options)}
 		if len(r.networks) == 0 {
 			continue
 		}
-		for _, m := range targets[id] {
-			if m.Network == "" || slices.Contains(r.networks, m.Network) {
-				r.messages = append(r.messages, m)
+		for _, m := range inChat[id] {
+			if isOn(r.networks, m.Network) {
+				r.ids = append(r.ids, m.ID)
 			}
 		}
 		out = append(out, r)
@@ -468,26 +501,61 @@ func (h *Hub) readableChats(ctx context.Context, s *tuttiv1.Settings) ([]readabl
 	return out, nil
 }
 
+// loadLast loads the last messages of each chat. shares has their numbers. One
+// load for all the chats needs far fewer queries than one for each.
+func (h *Hub) loadLast(ctx context.Context, chats []readable, shares []int) error {
+	var ids []string
+	for i, c := range chats {
+		ids = append(ids, c.ids[:shares[i]]...)
+	}
+	loaded, err := h.loadMessages(ctx, ids)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]*tuttiv1.Message, len(loaded))
+	for _, m := range loaded {
+		byID[m.Id] = m
+	}
+	for i := range chats {
+		for _, id := range slices.Backward(chats[i].ids[:shares[i]]) {
+			// A message can go away between the two queries.
+			if m := byID[id]; m != nil {
+				chats[i].messages = append(chats[i].messages, m)
+			}
+		}
+	}
+	return nil
+}
+
 // assistantView writes the chats that the assistant can read. The conversation
 // with the assistant is always visible, and these chats are its content.
 func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[string]*tuttiv1.Chat, string, error) {
-	chats, err := h.readableChats(ctx, s)
+	latest, err := h.q.ListLatestMessages(ctx, h.ownerID)
+	if err != nil {
+		return nil, "", err
+	}
+	chats, err := h.readableChats(ctx, s, latest)
 	if err != nil {
 		return nil, "", err
 	}
 	if len(chats) == 0 {
 		return nil, "", precondition("the assistant can read no chat: turn it on in the settings")
 	}
+	shares, budget := make([]int, len(chats)), llmMessages
+	for i, c := range chats {
+		shares[i] = min(len(c.ids), 30, budget)
+		budget -= shares[i]
+	}
+	if err := h.loadLast(ctx, chats, shares); err != nil {
+		return nil, "", err
+	}
 	known := map[string]*tuttiv1.Chat{}
 	var b strings.Builder
 	b.WriteString("The chats that you can read:\n")
-	budget := llmMessages
 	for _, c := range chats {
 		known[strings.ToLower(c.Title)] = &tuttiv1.Chat{Target: c.Target, Title: c.Title, Networks: c.networks}
 		fmt.Fprintf(&b, "\nChat: %s (networks: %s)\n", c.Title, strings.Join(c.networks, ", "))
-		shown := c.messages[:min(len(c.messages), 30, budget)]
-		budget -= len(shown)
-		b.WriteString(h.transcript(reversed(shown), location(s)))
+		b.WriteString(h.transcript(c.messages, location(s)))
 	}
 	return known, b.String(), nil
 }

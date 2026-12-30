@@ -1,13 +1,20 @@
 import type { Page } from "@playwright/test";
 import { button, dialog, expect, expectTarget, type Hub, messages, openMerged, test } from "./hub.ts";
 
+const [off, draft] = ["ASSISTANT_LEVEL_OFF", "ASSISTANT_LEVEL_DRAFT"];
 /** Adds the simulated model, and permits the assistant to read the chats. */
-const readAll = async (hub: Hub) => {
+const readAll = async (hub: Hub, options: object = { assistant: { level: draft } }) => {
   await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
   const { settings } = await hub.call("GetSettings");
-  await hub.call("UpdateSettings", {
-    settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_DRAFT" } },
-  });
+  await hub.call("UpdateSettings", { settings: { ...settings, ...options } });
+};
+/** The messages of a person, after the last one arrived. */
+const messagesOf = async (hub: Hub, title: string, last: string) => {
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === title);
+  const load = async () => (await hub.call("GetPersonChat", { personId })).messages;
+  await expect.poll(async () => (await load()).at(-1).body).toBe(last);
+  return load();
 };
 const analysis = (page: Page) => page.getByRole("button", { name: "Analysis", exact: true }).click();
 const field = (page: Page) => page.getByLabel("Message", { exact: true });
@@ -18,6 +25,7 @@ test("the analysis opens with a digest of all the chats", async ({ page, hub }) 
   await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
   await expect(page.getByText(/^The assistant can read no chat\./)).toBeVisible();
   await readAll(hub);
+  const partial = page.getByText("The assistant read only the last messages of the busy chats.");
   // A new visit asks again. The page needs no question from the user.
   await button(page, "Chats").click();
   await analysis(page);
@@ -31,6 +39,14 @@ test("the analysis opens with a digest of all the chats", async ({ page, hub }) 
   await button(page, "7 days").click();
   await expect(button(page, "7 days")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/^Fake digest of \d+ messages\.$/)).toBeVisible();
+
+  // A chat with many messages gives only the last ones.
+  await expect(partial).toHaveCount(0);
+  for (let i = 0; i < 41; i++)
+    await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: `Number ${i}` });
+  await messagesOf(hub, "Bob Chen", "Number 40");
+  await button(page, "Today").click();
+  await expect(partial).toBeVisible();
 
   // A problem of the model has a second try.
   await page.route("**/GetDigest", (r) => r.abort());
@@ -74,6 +90,65 @@ test("a question waits for a draft on its network, or for a call", async ({ page
   expect(await hub.sent()).toEqual([]);
 });
 
+test("a call does not change the network of a text that waits", async ({ page, hub }) => {
+  await readAll(hub);
+  await openMerged(page, "Sam Rivera");
+  await expectTarget(page, "WhatsApp");
+  await field(page).fill("My own words");
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000001", body: "Can you call me?" });
+  await analysis(page);
+  await button(page, "Call: Sam Rivera asks: Can you call me?").click();
+  await dialog(page).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(field(page)).toHaveValue("My own words");
+  await expectTarget(page, "WhatsApp");
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a draft follows the rule of the network of its question", async ({ page, hub }) => {
+  // The next message to Sam goes to WhatsApp, where the assistant is off.
+  await readAll(hub, { assistant: { level: draft }, networkRules: { whatsapp: { assistant: off } } });
+  await openMerged(page, "Sam Rivera");
+  await expectTarget(page, "WhatsApp");
+  await expect(button(page, "Draft a reply")).toHaveCount(0);
+  await analysis(page);
+  await button(page, "Draft a reply: Sam Rivera asks: Are you free for a beer on Friday?").click();
+  await expect(field(page)).toHaveValue(/^Fake draft/);
+  await expectTarget(page, "SMS");
+  await expect(page.getByRole("group", { name: "Answers" })).toHaveCount(0);
+
+  // A group follows the rule of its network, also without a level for all the chats.
+  await readAll(hub, { assistant: {}, networkRules: { whatsapp: { assistant: draft } } });
+  await button(page, "Chats").click();
+  await analysis(page);
+  await button(page, "Draft a reply: Alice Martin asks: Who comes on Sunday?").click();
+  await expect(page.getByRole("heading", { name: "Climbing", exact: true })).toBeVisible();
+  await expect(field(page)).toHaveValue(/^Fake draft/);
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a draft answers its question, and stays in its thread", async ({ page, hub }) => {
+  await readAll(hub);
+  const carol = { network: "slack", fromAddress: "U0CAROL" };
+  const { externalId } = await hub.call("Receive", { ...carol, body: "I moved the review." });
+  await hub.call("Receive", { ...carol, body: "Is Thursday good?", replyTo: externalId });
+  await hub.call("Receive", { ...carol, body: "Did you eat?" });
+  const list = await messagesOf(hub, "Carol Diaz", "Did you eat?");
+  const root = list.find((m: { body: string }) => m.body === "I moved the review.").id;
+  const { messages: thread } = await hub.call("GetThread", { messageId: root });
+
+  await analysis(page);
+  const asked = page.waitForRequest("**/DraftReply");
+  await button(page, "Draft a reply: Carol Diaz asks: Is Thursday good?").click();
+  expect((await asked).postDataJSON().messageId).toBe(thread[1].id);
+  await expect(field(page)).toHaveValue(/^Fake draft/);
+  await expect(page.getByRole("group", { name: "Answers" })).toContainText("Is Thursday good?");
+  await button(page, "Send by Slack").click();
+  await expect
+    .poll(async () => (await hub.call("GetThread", { messageId: root })).messages.at(-1).body)
+    .toMatch(/^Fake draft/);
+  expect((await hub.sent()).length).toBe(1);
+});
+
 test("a promise opens its message", async ({ page, hub }) => {
   await readAll(hub);
   const { chats } = await hub.call("ListChats");
@@ -107,7 +182,7 @@ test("a promise opens its message", async ({ page, hub }) => {
     /To Bob Chen, today at (18:00|06:00 PM)/,
   );
   await expect(button(page, "Open the message: wash the car")).toContainText(/To Bob Chen, today$/);
-  await expect(button(page, "Open the message: pay")).toContainText(/To Bob Chen, Thursday/);
+  await expect(button(page, "Open the message: pay")).toContainText(/To Bob Chen, .*2031$/);
   await expect(button(page, "Open the message: think")).toContainText("To Bob Chen, no date");
   await expect(page.getByText(/ in Work$/)).toBeVisible();
   await button(page, "Open the message: bring the tape").click();
