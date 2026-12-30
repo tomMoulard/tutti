@@ -1633,6 +1633,12 @@ test("the options of a chat are side by side, and a large text has a menu", asyn
   await expect(sheet.getByRole("button", { name: "Person and topics" })).toContainText("2 networks");
   const reply = sheet.getByRole("group", { name: "Reply by" });
   await expect(reply.getByRole("button", { name: "Last used" })).toHaveAttribute("aria-pressed", "true");
+  // The note follows the option of the settings.
+  await expect(sheet).toContainText("“Last used” means the network of the newest message.");
+  const before = (await hub.call("GetSettings")).settings;
+  await hub.call("UpdateSettings", { settings: { ...before, replyByLastUsed: true } });
+  await expect(sheet).toContainText("“Last used” means the network that you used last.");
+  await hub.call("UpdateSettings", { settings: before });
   for (const label of ["SMS", "WhatsApp"]) {
     await reply.getByRole("button", { name: label, exact: true }).click();
     await expect(sheet).toContainText(`A new message goes by ${label}.`);
@@ -1663,4 +1669,36 @@ test("the options of a chat are side by side, and a large text has a menu", asyn
     "aria-pressed",
     "true",
   );
+});
+
+test("the ways to call keep a complete number on a narrow phone with a large text", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "Call").click();
+  const sheet = page.getByRole("dialog", { name: "Call Sam Rivera" });
+  const number = sheet.getByText("+33600000001", { exact: true }).first();
+  const call = button(page, "Call with WhatsApp");
+  /** The number is on one line, and the title is complete. */
+  const complete = async () => {
+    const lines = await number.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    });
+    const title = sheet.getByText("WhatsApp", { exact: true });
+    return lines === 1 && (await title.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  };
+  const top = async (x: typeof call) => (await x.boundingBox())?.y ?? 0;
+  const { settings } = await hub.call("GetSettings");
+  for (const [width, textPx, below] of [
+    [390, 15, false],
+    [320, 15, true],
+    [320, 22, true],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await hub.call("UpdateSettings", { settings: { ...settings, textPx } });
+    await expect.poll(complete).toBe(true);
+    // The buttons go below the number only when there is no space beside it.
+    await expect.poll(async () => (await top(call)) > (await top(number)) + 10).toBe(below);
+  }
 });

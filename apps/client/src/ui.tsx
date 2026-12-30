@@ -628,14 +628,15 @@ export function ListRow(props: {
   danger?: boolean;
   /** Shows an arrow, because the row opens something. */
   opens?: boolean;
-  /** Shows the complete subtitle, on as many lines as it needs. */
+  /** Shows the complete subtitle. The controls on the right go below it when they leave no space for a word. */
   whole?: boolean;
   height?: number;
   onPress?: () => void;
 }) {
   const t = useTheme();
   const Icon = props.icon;
-  const content = (
+  const { whole } = props;
+  const name = (
     <>
       {props.left}
       {Icon && <Icon color={t.ink} />}
@@ -644,20 +645,44 @@ export function ListRow(props: {
           {props.title}
         </T>
         {props.subtitle && (
-          <T size={14} muted danger={props.danger} lines={props.whole ? undefined : 2}>
+          <T size={14} muted danger={props.danger} lines={whole ? undefined : 2}>
             {props.subtitle}
           </T>
         )}
       </View>
-      {props.right}
+    </>
+  );
+  const content = (
+    <>
+      {whole ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 140 * t.scale,
+            // Never smaller than its longest word, such as a phone number.
+            minWidth: "auto",
+          }}
+        >
+          {name}
+        </View>
+      ) : (
+        name
+      )}
+      {whole ? <View style={{ marginLeft: "auto" }}>{props.right}</View> : props.right}
       {props.opens && <I.Next color={t.ink} />}
     </>
   );
   const style: ViewStyle = {
     minHeight: props.height ?? 60,
     flexDirection: "row",
+    flexWrap: whole ? "wrap" : "nowrap",
     alignItems: "center",
-    gap: 12,
+    columnGap: 12,
+    rowGap: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
   };
