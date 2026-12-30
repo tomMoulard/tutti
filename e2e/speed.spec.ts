@@ -514,6 +514,7 @@ test("a message far away shows after few loads", async ({ page, hub }) => {
   await keepNothing(page);
   const loads = calls(page, "GetPersonChat");
   await page.getByLabel("Find a chat").fill("Old 1500.");
+  await page.getByLabel("Find a chat").press("Enter");
   await page.getByRole("button", { name: /Old 1500\./ }).click();
   await expect(bubble(page, "Old 1500.")).toBeInViewport({ timeout: 30_000 });
   // 200, 400, 800, and 1,600 messages. Steps of 400 need one more load.

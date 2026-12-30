@@ -417,7 +417,8 @@ type TuttiServiceClient interface {
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
 	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
-	// SearchMessages reads the text of all the chats that are not hidden.
+	// SearchMessages reads the text and the names of the files of all the chats
+	// that are not hidden.
 	SearchMessages(context.Context, *v1.SearchMessagesRequest) (*v1.SearchMessagesResponse, error)
 	ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error)
 	MarkActivityRead(context.Context, *v1.MarkActivityReadRequest) (*v1.MarkActivityReadResponse, error)
@@ -2567,7 +2568,8 @@ type TuttiServiceHandler interface {
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
 	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
-	// SearchMessages reads the text of all the chats that are not hidden.
+	// SearchMessages reads the text and the names of the files of all the chats
+	// that are not hidden.
 	SearchMessages(context.Context, *v1.SearchMessagesRequest) (*v1.SearchMessagesResponse, error)
 	ListActivity(context.Context, *v1.ListActivityRequest) (*v1.ListActivityResponse, error)
 	MarkActivityRead(context.Context, *v1.MarkActivityReadRequest) (*v1.MarkActivityReadResponse, error)

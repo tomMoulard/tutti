@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -194,7 +195,7 @@ func TestDeleteOnlyInTutti(t *testing.T) {
 		t.Errorf("chat = %v", c)
 	}
 	for name, got := range map[string]string{
-		"search": Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).String(), "activity": activity(t, e).String(),
+		"search": fmt.Sprint(Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).Messages), "activity": activity(t, e).String(),
 		"starred": Must(e.ListStarredMessages(ctx, &v1.ListStarredMessagesRequest{}))(t).String(),
 	} {
 		if strings.Contains(got, "secret") || strings.Contains(got, id) {

@@ -5,8 +5,10 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -184,22 +186,22 @@ func (h *Hub) listThreads(ctx context.Context, onlyUnread, onlyMine bool) ([]str
 // SearchMessages implements the API.
 func (h *Hub) SearchMessages(ctx context.Context, r *tuttiv1.SearchMessagesRequest) (*tuttiv1.SearchMessagesResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.SearchMessagesResponse, error) {
-		return h.searchMessages(ctx, r.Query)
+		return h.searchMessages(ctx, r)
 	})
 }
 
-func (h *Hub) searchMessages(ctx context.Context, query string) (*tuttiv1.SearchMessagesResponse, error) {
-	res := &tuttiv1.SearchMessagesResponse{}
-	if len(query) > 500 {
+func (h *Hub) searchMessages(ctx context.Context, r *tuttiv1.SearchMessagesRequest) (*tuttiv1.SearchMessagesResponse, error) {
+	if len(r.Query) > 500 {
 		return nil, invalid("the question is too long")
-	}
-	s := core.ParseSearch(query)
-	if s.Empty() {
-		return res, nil
 	}
 	options, err := h.options(ctx)
 	if err != nil {
 		return nil, err
+	}
+	s := core.ParseSearch(r.Query, time.Now().In(location(options)))
+	res := &tuttiv1.SearchMessagesResponse{Words: s.Words}
+	if s.Empty() {
+		return res, nil
 	}
 	find := h.hiddenNow
 	if options.HiddenNotInSearch {
@@ -209,24 +211,80 @@ func (h *Hub) searchMessages(ctx context.Context, query string) (*tuttiv1.Search
 	if err != nil {
 		return nil, err
 	}
-	params := db.SearchMessagesParams{
-		OwnerID: h.ownerID, Patterns: s.Patterns(), Networks: list(s.Networks), FromMe: s.FromMe,
-		FromName: s.FromPattern(), HasFile: s.HasFile, Hidden: list(slices.Collect(maps.Keys(hidden))),
+	limit := min(r.Limit, 1000)
+	if limit <= 0 {
+		limit = 50
 	}
-	var ids []string
+	params := db.SearchMessagesParams{
+		OwnerID: h.ownerID, Patterns: s.Patterns(), Networks: list(s.Networks), FromMe: s.FromMe, FromName: s.FromPattern(),
+		HasFile: s.HasFile, Since: s.Since, Hidden: list(slices.Collect(maps.Keys(hidden))), MaxRows: limit,
+	}
+	var rows []db.SearchMessagesRow
 	if word := s.IndexPattern(); word != "" {
-		ids, err = h.q.SearchMessagesByWord(ctx, db.SearchMessagesByWordParams{
-			OwnerID: h.ownerID, Word: word, Patterns: params.Patterns, Networks: params.Networks, FromMe: params.FromMe,
-			FromName: params.FromName, HasFile: params.HasFile, Hidden: params.Hidden,
+		var byWord []db.SearchMessagesByWordRow
+		byWord, err = h.q.SearchMessagesByWord(ctx, db.SearchMessagesByWordParams{
+			OwnerID: h.ownerID, Word: word, Patterns: params.Patterns, Networks: params.Networks, FromMe: params.FromMe, FromName: params.FromName,
+			HasFile: params.HasFile, Since: params.Since, Hidden: params.Hidden, MaxRows: limit,
 		})
+		for _, row := range byWord {
+			rows = append(rows, db.SearchMessagesRow(row))
+		}
 	} else {
-		ids, err = h.q.SearchMessages(ctx, params)
+		rows, err = h.q.SearchMessages(ctx, params)
 	}
 	if err != nil {
 		return nil, err
 	}
-	res.Messages, err = h.locate(ctx, ids)
-	return res, err
+	files, err := h.q.SearchFiles(ctx, db.SearchFilesParams{
+		OwnerID: h.ownerID, Patterns: params.Patterns, Networks: params.Networks, FromMe: params.FromMe, FromName: params.FromName,
+		Since: params.Since, Hidden: params.Hidden, MaxRows: limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows)+len(files) == 0 {
+		return res, h.explainNothing(ctx, options, params.Hidden, res)
+	}
+	var ids []string
+	for _, row := range rows {
+		ids, res.MessagesTotal = append(ids, row.ID), row.Total
+	}
+	for _, f := range files {
+		ids, res.FilesTotal = append(ids, f.MessageID), f.Total
+	}
+	slices.Sort(ids)
+	all, err := h.locate(ctx, slices.Compact(ids))
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*tuttiv1.FoundMessage, len(all))
+	for _, m := range all {
+		byID[m.Message.Id] = m
+	}
+	for _, row := range rows {
+		res.Messages = append(res.Messages, byID[row.ID])
+	}
+	for _, f := range files {
+		res.Files = append(res.Files, &tuttiv1.FoundFile{FileId: f.ID, Found: byID[f.MessageID]})
+	}
+	return res, nil
+}
+
+// explainNothing tells how far back a search without a result went, and which
+// networks still give their old messages.
+func (h *Hub) explainNothing(ctx context.Context, s *tuttiv1.Settings, hidden []string, res *tuttiv1.SearchMessagesResponse) error {
+	oldest, err := h.q.OldestMessage(ctx, db.OldestMessageParams{OwnerID: h.ownerID, Hidden: hidden})
+	for _, at := range oldest {
+		res.Oldest = timestamppb.New(at)
+	}
+	for _, x := range h.links.list() {
+		now := h.links.status(x)
+		imports := canImport(x) && now.state == tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED && s.NetworkRules[x.network].GetImportDays() > now.importedDays
+		if imports && !slices.Contains(res.Importing, x.network) {
+			res.Importing = append(res.Importing, x.network)
+		}
+	}
+	return err
 }
 
 // locate returns messages of different chats, with the name of each chat. One

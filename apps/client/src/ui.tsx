@@ -496,12 +496,14 @@ export function Field(
     right?: ReactNode;
     /** As high as the button beside it. */
     low?: boolean;
+    /** The main field of a page. */
+    large?: boolean;
     ref?: Ref<ComponentRef<typeof TextInput>>;
   },
 ) {
   const t = useTheme();
   const [focus, setFocus] = useState(false);
-  const { label, hideLabel, style, icon: Icon, adds, right, low, ...rest } = props;
+  const { label, hideLabel, style, icon: Icon, adds, right, low, large, ...rest } = props;
   return (
     <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
       {!hideLabel && (
@@ -515,17 +517,17 @@ export function Field(
           alignItems: "center",
           gap: right ? 8 : 10,
           // A search field is lower than a field with a label.
-          minHeight: Icon || low ? 44 : 46,
+          minHeight: large ? 48 : Icon || low ? 44 : 46,
           paddingLeft: 14,
-          paddingRight: right ? 8 : 14,
-          borderRadius: 12,
+          paddingRight: right ? (large ? 3 : 8) : 14,
+          borderRadius: large ? 14 : 12,
           borderWidth: 1,
-          borderColor: focus ? t.ink : Icon && !adds ? t.line : t.edge,
+          borderColor: focus ? t.ink : Icon && !adds && !large ? t.line : t.edge,
           boxShadow: focus ? `0 0 0 1px ${t.ink}` : undefined,
           backgroundColor: t.surface,
         }}
       >
-        {Icon && <Icon color={adds ? t.ink : t.muted} />}
+        {Icon && <Icon color={adds || large ? t.ink : t.muted} />}
         <TextInput
           aria-label={label}
           placeholderTextColor={t.muted}
@@ -537,7 +539,7 @@ export function Field(
               minWidth: 0,
               color: t.ink,
               paddingVertical: Icon || low ? 10 : 11,
-              fontSize: 15 * t.scale,
+              fontSize: (large ? 16 : 15) * t.scale,
               ...fontStyle(t.font),
             },
             // A long placeholder ends with "...", not in the middle of a letter.

@@ -142,6 +142,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"GetThread":             run1(h.GetThread, &v1.GetThreadRequest{MessageId: w.groupMessage}),
 		"ListThreads":           run1(h.ListThreads, &v1.ListThreadsRequest{}),
 		"SearchMessages":        run1(h.SearchMessages, &v1.SearchMessagesRequest{Query: "Hello"}),
+		"SearchMessages: none":  run1(h.SearchMessages, &v1.SearchMessagesRequest{Query: "ze"}),
 		"ListActivity":          run1(h.ListActivity, &v1.ListActivityRequest{}),
 		"ListStarredMessages":   run1(h.ListStarredMessages, &v1.ListStarredMessagesRequest{}),
 		"ListTopics":            run1(h.ListTopics, &v1.ListTopicsRequest{}),

@@ -3,19 +3,11 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { type ComponentRef, memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, type TextInput, View, type ViewStyle } from "react-native";
 import { keyLabels, useActions } from "./actions";
-import { api, useAction } from "./api";
+import { useAction } from "./api";
 import { ignoreLift, onlyTouch } from "./device";
 import { useHasDraft } from "./drafts";
 import { type Grab, idBelow, useGrab } from "./drag";
-import {
-  type Chat,
-  ChatAction,
-  ChatSchema,
-  Font,
-  type FoundMessage,
-  type Network,
-  PullAction,
-} from "./gen/tutti/v1/tutti_pb";
+import { type Chat, ChatAction, ChatSchema, Font, type Network, PullAction } from "./gen/tutti/v1/tutti_pb";
 import { chatActions, rowPrefix } from "./gestures";
 import { lockNow, minutesText } from "./Hidden";
 import {
@@ -44,6 +36,7 @@ import {
 } from "./icons";
 import { MergeCard, MergeSheet } from "./Merge";
 import { PeopleAvatar } from "./mail";
+import { folded } from "./match";
 import { isNumber } from "./NewChat";
 import { atOnce, Near, NearList } from "./near";
 import { Keys } from "./Palette";
@@ -88,6 +81,7 @@ export type Place =
   | "workflows"
   | "analysis"
   | "settings"
+  | "search"
   | "team"
   | "new"
   | "contact";
@@ -109,7 +103,7 @@ type Nav = {
   onPlace: (p: Place) => void;
 };
 
-const inChats = (p: Place) => ["chats", "team", "new", "assistant", "threads", "calls"].includes(p);
+const inChats = (p: Place) => ["chats", "search", "team", "new", "assistant", "threads", "calls"].includes(p);
 
 /** The navigation below the chat list. A folded list shows it as a column. */
 export function NavBar(props: Nav & { column?: boolean }) {
@@ -200,7 +194,8 @@ type ListProps = Nav & {
   newCalls: number;
   /** The time of the newest message that waits for an approval. */
   waitsAt?: Timestamp;
-  onMessage: (m: FoundMessage) => void;
+  /** Opens the page that searches in the messages and the files. */
+  onSearch: (text: string) => void;
   /** The user wants to write to a phone number. */
   onNumber: (phone: string) => void;
   networks: Network[];
@@ -389,9 +384,10 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const [closed, setClosed] = useKept<Record<string, boolean>>("closed-sections", { archived: true });
   const field = useRef<ComponentRef<typeof TextInput>>(null);
   const { run, error } = useAction();
-  useActions([{ id: "search", run: () => field.current?.focus() }]);
+  // A phone has a button for the search in place of the field.
+  useActions(props.wide ? [{ id: "search", run: () => field.current?.focus() }] : []);
   const keys = shortcuts.palette ?? "mod+k";
-  const text = search.trim().toLowerCase();
+  const text = props.wide ? search.trim().toLowerCase() : "";
   const byNumber = isNumber(text) && props.networks.some((n) => n.canFindNumbers);
   const add = useAnchor();
   const startNew = (to: Place) => {
@@ -400,7 +396,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   };
   // A person without messages is not a chat yet, but a search finds them.
   const found = text
-    ? props.chats.filter((c) => named(c).includes(text) && (findHidden || !c.flags?.hidden))
+    ? props.chats.filter((c) => folded(named(c)).includes(folded(text)) && (findHidden || !c.flags?.hidden))
     : [];
   const test = view && readView(view.query).test;
   const { dragMerges, dropFiles, onChat, pullDown } = usePrefs();
@@ -461,7 +457,8 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
       from = undefined;
       if (!pulled || latest.current.pullDown === PullAction.NONE) return;
       if (latest.current.pullDown === PullAction.QUICK_ACCESS) latest.current.props.onPalette();
-      else field.current?.focus();
+      else if (field.current) field.current.focus();
+      else latest.current.props.onSearch("");
     };
     const all = Object.entries({
       mousedown: onDown,
@@ -536,7 +533,6 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     },
   });
   const order = orderOf(props.sections);
-  const messages = useSearch(text);
   // A row draws again only when its chat changes. So its functions stay the
   // same for ever, and call what the list has now.
   const now = useRef({ grabOf, onSelect: props.onSelect, onAction: props.onAction });
@@ -613,6 +609,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           </T>
         </View>
         <LockButton {...props} />
+        {!props.wide && <IconButton label="Search" icon={Search} onPress={() => props.onSearch("")} />}
         <View ref={add.ref}>
           <IconButton label="New" icon={Plus} onPress={add.open} />
         </View>
@@ -630,25 +627,24 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         {props.onFold && <IconButton label="Fold the chat list" icon={Fold} onPress={props.onFold} />}
       </View>
       <View style={{ paddingHorizontal: 16, paddingBottom: 10, gap: 8 }}>
-        <Field
-          ref={field}
-          label="Find a chat"
-          hideLabel
-          icon={SearchMark}
-          placeholder="Search people and messages"
-          value={search}
-          onChangeText={setSearch}
-          right={
-            <Pressable role="button" aria-label="Quick access" onPress={props.onPalette} hitSlop={8}>
-              {/* A phone has no keyboard, and the user can remove the shortcut. */}
-              {props.wide && keys && keysFit(keys, listWidth || 344, t) ? (
-                <Keys keys={keys} />
-              ) : (
-                <More color={t.muted} />
-              )}
-            </Pressable>
-          }
-        />
+        {props.wide && (
+          <Field
+            ref={field}
+            label="Find a chat"
+            hideLabel
+            icon={SearchMark}
+            placeholder="Search people and messages"
+            value={search}
+            onChangeText={setSearch}
+            onSubmitEditing={() => text && props.onSearch(search.trim())}
+            right={
+              <Pressable role="button" aria-label="Quick access" onPress={props.onPalette} hitSlop={8}>
+                {/* The user can remove the shortcut. */}
+                {keys && keysFit(keys, listWidth || 344, t) ? <Keys keys={keys} /> : <More color={t.muted} />}
+              </Pressable>
+            }
+          />
+        )}
         {views.length > 0 && !text && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
             <View role="group" aria-label="Filters" style={{ flexDirection: "row", gap: 6 }}>
@@ -724,6 +720,14 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             />
           </>
         )}
+        {text !== "" && (
+          <PlaceRow
+            label="Search messages and files"
+            on={false}
+            left={<Search color={t.ink} />}
+            onPress={() => props.onSearch(search.trim())}
+          />
+        )}
         <NearList scroll={scroll}>
           <View role="list" aria-label="Chats" style={{ gap: 2 }}>
             {text ? (
@@ -744,19 +748,9 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             onPress={() => props.onNumber(text)}
           />
         )}
-        {messages.length > 0 && (
-          <View role="list" aria-label="Found messages" style={{ gap: 2 }}>
-            <T size={13} weight="medium" muted style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
-              Messages
-            </T>
-            {messages.map((m) => (
-              <FoundRow key={m.message?.id} found={m} onPress={() => props.onMessage(m)} />
-            ))}
-          </View>
-        )}
-        {!byNumber && (text ? [...found, ...messages] : groups).length === 0 && (
+        {!byNumber && (text ? found : groups).length === 0 && (
           <T muted style={{ padding: 12 }}>
-            {text ? "Nothing matches this search." : view ? "No chat matches this filter." : "No chats yet."}
+            {text ? "No chat matches this search." : view ? "No chat matches this filter." : "No chats yet."}
           </T>
         )}
       </ScrollView>
@@ -906,63 +900,6 @@ function PlaceRow(props: {
   );
 }
 
-/** Finds the text in all the messages, a moment after the last key. */
-function useSearch(text: string): FoundMessage[] {
-  const [found, setFound] = useState<{ text: string; messages: FoundMessage[] }>();
-  useEffect(() => {
-    if (text.length < 2) return;
-    let current = true;
-    const timer = setTimeout(() => {
-      api.searchMessages({ query: text }).then(
-        (r) => current && setFound({ text, messages: r.messages }),
-        () => undefined, // The hub is not there. The list says it.
-      );
-    }, 200);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [text]);
-  return text.length > 1 && found ? found.messages : [];
-}
-
-function FoundRow(props: { found: FoundMessage; onPress: () => void }) {
-  const t = useTheme();
-  const { message: m, title } = props.found;
-  if (!m) return null;
-  const files = m.attachments.map((a) => a.name).join(", ");
-  return (
-    <View role="listitem">
-      <Pressable
-        role="button"
-        aria-label={`${title}: ${m.body || files}`}
-        onPress={props.onPress}
-        style={({ pressed, hovered }: Press) => ({
-          gap: 2,
-          paddingHorizontal: 12,
-          paddingVertical: 8,
-          borderRadius: 14,
-          backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
-        })}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-          {m.network !== "" && <Net network={m.network} size={18} />}
-          <T size={14} weight="medium" lines={1} style={{ flex: 1 }}>
-            {title}
-          </T>
-          <T size={13} muted>
-            {whenShort(m.sentAt)}
-          </T>
-        </View>
-        <T size={14} muted lines={2}>
-          {m.fromMe ? "You: " : ""}
-          {m.body || files}
-        </T>
-      </Pressable>
-    </View>
-  );
-}
-
 function SectionHead(props: {
   group: Group;
   closed: boolean;
@@ -1071,9 +1008,9 @@ const rowStyle = {
 } as const;
 
 /** All the names of a chat, for the search. */
-const named = (c: Chat) => [c.title, ...c.people, c.subject].join(" ").toLowerCase();
+export const named = (c: Chat) => [c.title, ...c.people, c.subject].join(" ").toLowerCase();
 
-function ChatAvatar(props: { chat: Chat; size: number; selected: boolean }) {
+export function ChatAvatar(props: { chat: Chat; size: number; selected: boolean }) {
   const { chat: c, ...look } = props;
   return c.people.length > 1 ? (
     <PeopleAvatar names={c.people} ids={c.peopleIds} {...look} />

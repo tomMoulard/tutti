@@ -276,11 +276,18 @@ func (d teamDirectory) title(chat []string) string {
 // mailPeople returns the names and the persons when all the teams of a chat are
 // emails.
 func (d teamDirectory) mailPeople(chat []string) (names, ids []string) {
-	seen := map[string]bool{}
 	for _, id := range chat {
 		if d.teams[id].Mail == nil {
 			return nil, nil
 		}
+	}
+	return d.people(chat)
+}
+
+// people returns the names and the persons of the members of a chat.
+func (d teamDirectory) people(chat []string) (names, ids []string) {
+	seen := map[string]bool{}
+	for _, id := range chat {
 		for _, m := range d.teams[id].Members {
 			if !seen[m.PersonId] {
 				seen[m.PersonId] = true

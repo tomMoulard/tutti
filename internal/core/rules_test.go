@@ -8,7 +8,9 @@ import (
 )
 
 func TestParseSearch(t *testing.T) {
-	got := ParseSearch("lease 100% network:email,slack from:In has:file http://x")
+	now := time.Date(2027, 1, 6, 1, 30, 0, 0, time.FixedZone("Paris", 3600)) // A Wednesday, and still Tuesday in UTC.
+	parse := func(query string) Search { return ParseSearch(query, now) }
+	got := parse("lease 100% network:email,slack from:In has:file http://x")
 	if !slices.Equal(got.Words, []string{"lease", "100%", "http://x"}) || !slices.Equal(got.Networks, []string{"email", "slack"}) ||
 		got.From != "in" || !got.HasFile || got.FromMe {
 		t.Errorf("search = %+v", got)
@@ -20,17 +22,34 @@ func TestParseSearch(t *testing.T) {
 	if p := got.IndexPattern(); p != `%http://x%` {
 		t.Errorf("index pattern = %s", p)
 	}
-	if p := ParseSearch("ab 10% é_").IndexPattern() + ParseSearch("from:me").IndexPattern(); p != `%10\%%` {
+	if p := parse("ab 10% é_").IndexPattern() + parse("from:me").IndexPattern(); p != `%10\%%` {
 		t.Errorf("index pattern of short words = %q", p)
 	}
-	if s := ParseSearch("from:me"); !s.FromMe || s.From != "" || s.Empty() {
+	if s := parse("from:me"); !s.FromMe || s.From != "" || s.Empty() {
 		t.Errorf("from me = %+v", s)
 	}
-	if s := ParseSearch("network:nothing"); len(s.Words) != 1 {
+	if s := parse("network:nothing"); len(s.Words) != 1 {
 		t.Errorf("unknown network = %+v", s)
 	}
-	if !ParseSearch("  ").Empty() {
+	if !parse("  ").Empty() {
 		t.Error("spaces are not a question")
+	}
+	if p := parse("Inès from:éva"); p.Patterns()[0] != "%Ines%" || p.FromPattern() != "eva%" {
+		t.Errorf("the accents stay: %v, %s", p.Patterns(), p.FromPattern())
+	}
+	for value, want := range map[string]string{
+		"today": "2027-01-06", "yesterday": "2027-01-05", "Wednesday": "2027-01-06", "thu": "2026-12-31", "monday": "2027-01-04",
+		"2026": "2026-01-01", "2026-03": "2026-03-01", "2026-03-31": "2026-03-31",
+	} {
+		s := parse("since:" + value)
+		if got := s.Since.Format(time.DateOnly); got != want || !s.Since.Equal(s.Since.Truncate(time.Hour)) || s.Since.Location() != now.Location() || s.Empty() || len(s.Words) != 0 {
+			t.Errorf("since:%s = %+v, want %s", value, s, want)
+		}
+	}
+	for _, word := range []string{"since:", "since:never", "since:2026-13", "since"} {
+		if s := parse(word); len(s.Words) != 1 || !s.Since.IsZero() {
+			t.Errorf("%s = %+v", word, s)
+		}
 	}
 }
 

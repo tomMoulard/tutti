@@ -39,6 +39,7 @@ Tutti also has these options for people who use it all day:
 | Option | Default |
 |---|---|
 | Quick access: find a person or an action from the keyboard | `mod+k` |
+| Search in people, messages, and files. The filters are `from:`, `network:`, `has:file`, and `since:` | `alt+shift+f` |
 | A shortcut for each action, which the user can change | See the Shortcuts page |
 | Swipe right on a chat, short and long | Draft a reply, pin |
 | Swipe left on a chat, short and long | Archive, hide |

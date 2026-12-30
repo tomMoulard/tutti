@@ -191,12 +191,12 @@ test("a search shows a message and leaves the older ones unread", async ({ page,
   }
   const bob = page.getByRole("list", { name: "Chats" }).getByRole("button", { name: row("Bob Chen") });
   await expect(bob).toHaveAccessibleName(/, 61 unread$/);
-  // The results of the search are in the place of the list.
   const unread = async () => {
     const { chats } = await hub.call("ListChats");
     return chats.find((c: Json) => c.title === "Bob Chen").unread ?? 0;
   };
   await page.getByLabel("Find a chat").fill("Line 40.");
+  await page.getByLabel("Find a chat").press("Enter");
   await page.getByRole("button", { name: /Line 40\./ }).click();
   await expect(bubble(page, "Line 40.")).toBeInViewport();
   await expect(button(page, "Go to the last message")).toHaveText("Last message, 61 new");
@@ -227,6 +227,7 @@ test("the list stays at its end after a jump, when a message becomes longer", as
   const bob = page.getByRole("list", { name: "Chats" }).getByRole("button", { name: row("Bob Chen") });
   await expect(bob).toHaveAccessibleName(/, 62 unread$/);
   await page.getByLabel("Find a chat").fill("Line 20.");
+  await page.getByLabel("Find a chat").press("Enter");
   await page.getByRole("button", { name: /Line 20\./ }).click();
   await expect(bubble(page, "Line 20.")).toBeInViewport();
   await button(page, "Go to the last message").click();
@@ -295,6 +296,7 @@ test("a jump to a message that is not loaded asks for more one time for each ans
     if (r.url().endsWith("/GetPersonChat")) limits.push(r.postDataJSON().limit ?? 0);
   });
   await page.getByLabel("Find a chat").fill("The oldest one.");
+  await page.getByLabel("Find a chat").press("Enter");
   await page.getByRole("button", { name: /The oldest one\./ }).click();
   await expect(bubble(page, "The oldest one.")).toBeInViewport();
   // The first 200 messages do not have it. A jump doubles the number, one time here.

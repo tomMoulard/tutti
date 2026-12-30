@@ -2289,6 +2289,41 @@ func (q *Queries) MarkUnread(ctx context.Context, arg MarkUnreadParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const oldestMessage = `-- name: OldestMessage :many
+SELECT m.sent_at FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($2::text[])
+ORDER BY m.sent_at, m.id LIMIT 1
+`
+
+type OldestMessageParams struct {
+	OwnerID string
+	Hidden  []string
+}
+
+// The time of the first message that a search can find.
+func (q *Queries) OldestMessage(ctx context.Context, arg OldestMessageParams) ([]time.Time, error) {
+	rows, err := q.db.Query(ctx, oldestMessage, arg.OwnerID, arg.Hidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []time.Time{}
+	for rows.Next() {
+		var sent_at time.Time
+		if err := rows.Scan(&sent_at); err != nil {
+			return nil, err
+		}
+		items = append(items, sent_at)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pinMessage = `-- name: PinMessage :exec
 UPDATE message SET pinned_at = CASE WHEN $1::boolean THEN coalesce(pinned_at, $2::timestamptz) END
 WHERE owner_id = $3 AND id = $4
@@ -2350,20 +2385,84 @@ func (q *Queries) RequeueDelivery(ctx context.Context, arg RequeueDeliveryParams
 	return i, err
 }
 
+const searchFiles = `-- name: SearchFiles :many
+SELECT a.id, a.message_id::text AS message_id, (count(*) OVER ())::integer AS total FROM attachment a
+JOIN message m ON m.id = a.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+WHERE a.owner_id = $1 AND NOT a.voice AND NOT a.once AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND fold_text(a.name) ILIKE ALL ($2::text[])
+  AND (cardinality($3::text[]) = 0 OR c.network = ANY ($3::text[]))
+  AND (NOT $4::boolean OR m.sender_identity_id IS NULL)
+  AND ($5::text = '' OR fold_text(i.display_name) ILIKE $5::text)
+  AND m.sent_at >= $6::timestamptz
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($7::text[])
+ORDER BY m.sent_at DESC, m.id DESC, a.id LIMIT $8
+`
+
+type SearchFilesParams struct {
+	OwnerID  string
+	Patterns []string
+	Networks []string
+	FromMe   bool
+	FromName string
+	Since    time.Time
+	Hidden   []string
+	MaxRows  int32
+}
+
+type SearchFilesRow struct {
+	ID        string
+	MessageID string
+	Total     int32
+}
+
+// The files with the words in their name. A recording has no name of its own,
+// and a file that opens one time opens only in its chat.
+func (q *Queries) SearchFiles(ctx context.Context, arg SearchFilesParams) ([]SearchFilesRow, error) {
+	rows, err := q.db.Query(ctx, searchFiles,
+		arg.OwnerID,
+		arg.Patterns,
+		arg.Networks,
+		arg.FromMe,
+		arg.FromName,
+		arg.Since,
+		arg.Hidden,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchFilesRow{}
+	for rows.Next() {
+		var i SearchFilesRow
+		if err := rows.Scan(&i.ID, &i.MessageID, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchMessages = `-- name: SearchMessages :many
-SELECT m.id FROM message m
+SELECT m.id, (count(*) OVER ())::integer AS total FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND (m.body ILIKE ALL ($2::text[])
-       OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.name ILIKE ALL ($2::text[])))
+  AND fold_text(m.body) ILIKE ALL ($2::text[])
   AND (cardinality($3::text[]) = 0 OR c.network = ANY ($3::text[]))
   AND (NOT $4::boolean OR m.sender_identity_id IS NULL)
-  AND ($5::text = '' OR i.display_name ILIKE $5::text)
+  AND ($5::text = '' OR fold_text(i.display_name) ILIKE $5::text)
   AND (NOT $6::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
-  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($7::text[])
-ORDER BY m.sent_at DESC, m.id DESC LIMIT 50
+  AND m.sent_at >= $7::timestamptz
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($8::text[])
+ORDER BY m.sent_at DESC, m.id DESC LIMIT $9
 `
 
 type SearchMessagesParams struct {
@@ -2373,10 +2472,18 @@ type SearchMessagesParams struct {
 	FromMe   bool
 	FromName string
 	HasFile  bool
+	Since    time.Time
 	Hidden   []string
+	MaxRows  int32
 }
 
-func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]string, error) {
+type SearchMessagesRow struct {
+	ID    string
+	Total int32
+}
+
+// Each row also has the number of all the results.
+func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.OwnerID,
 		arg.Patterns,
@@ -2384,19 +2491,21 @@ func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) 
 		arg.FromMe,
 		arg.FromName,
 		arg.HasFile,
+		arg.Since,
 		arg.Hidden,
+		arg.MaxRows,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []SearchMessagesRow{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var i SearchMessagesRow
+		if err := rows.Scan(&i.ID, &i.Total); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2405,24 +2514,19 @@ func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) 
 }
 
 const searchMessagesByWord = `-- name: SearchMessagesByWord :many
-SELECT m.id FROM (
-    SELECT b.id FROM message b WHERE b.owner_id = $1 AND b.body ILIKE $2::text
-    UNION
-    SELECT a.message_id FROM attachment a WHERE a.owner_id = $1 AND a.name ILIKE $2::text
-) hit
-JOIN message m ON m.id = hit.id
+SELECT m.id, (count(*) OVER ())::integer AS total FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND (m.body ILIKE ALL ($3::text[])
-       OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.name ILIKE ALL ($3::text[])))
+  AND fold_text(m.body) ILIKE $2::text AND fold_text(m.body) ILIKE ALL ($3::text[])
   AND (cardinality($4::text[]) = 0 OR c.network = ANY ($4::text[]))
   AND (NOT $5::boolean OR m.sender_identity_id IS NULL)
-  AND ($6::text = '' OR i.display_name ILIKE $6::text)
+  AND ($6::text = '' OR fold_text(i.display_name) ILIKE $6::text)
   AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
-  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($8::text[])
-ORDER BY m.sent_at DESC, m.id DESC LIMIT 50
+  AND m.sent_at >= $8::timestamptz
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY ($9::text[])
+ORDER BY m.sent_at DESC, m.id DESC LIMIT $10
 `
 
 type SearchMessagesByWordParams struct {
@@ -2433,13 +2537,20 @@ type SearchMessagesByWordParams struct {
 	FromMe   bool
 	FromName string
 	HasFile  bool
+	Since    time.Time
 	Hidden   []string
+	MaxRows  int32
+}
+
+type SearchMessagesByWordRow struct {
+	ID    string
+	Total int32
 }
 
 // The same search, for a word of three characters or more. It starts from the
 // messages that the index of the text finds for this word, and not from each
 // message of the owner.
-func (q *Queries) SearchMessagesByWord(ctx context.Context, arg SearchMessagesByWordParams) ([]string, error) {
+func (q *Queries) SearchMessagesByWord(ctx context.Context, arg SearchMessagesByWordParams) ([]SearchMessagesByWordRow, error) {
 	rows, err := q.db.Query(ctx, searchMessagesByWord,
 		arg.OwnerID,
 		arg.Word,
@@ -2448,19 +2559,21 @@ func (q *Queries) SearchMessagesByWord(ctx context.Context, arg SearchMessagesBy
 		arg.FromMe,
 		arg.FromName,
 		arg.HasFile,
+		arg.Since,
 		arg.Hidden,
+		arg.MaxRows,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []SearchMessagesByWordRow{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var i SearchMessagesByWordRow
+		if err := rows.Scan(&i.ID, &i.Total); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

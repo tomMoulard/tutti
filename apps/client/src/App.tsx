@@ -44,6 +44,7 @@ import { PhotosContext, usePhotoIds } from "./photos";
 import { chatKey, PrefsContext, useKept } from "./prefs";
 import { keepPress } from "./presses";
 import { startPush } from "./push";
+import { SearchPage } from "./SearchPage";
 import { groupChats, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
@@ -241,10 +242,20 @@ function Main(props: {
   const unlocked = settings.unlocked && isUnlocked();
   const locked = !unlocked && isHiddenChat(selected?.value ?? "");
   const open = hiddenPerson || locked ? undefined : selected;
+  const [query, setQuery] = useState("");
+  // The words that the search gives to the assistant.
+  const [question, setQuestion] = useState("");
+  // True when the open chat came from the search, so the way back goes there.
+  const [fromSearch, setFromSearch] = useState(false);
   const go = (to: Place) => {
     setPlace(to);
+    setQuestion("");
     setThread(undefined);
     setEdit(undefined);
+  };
+  const openSearch = (text = "") => {
+    setQuery(text);
+    go("search");
   };
   const [number, setNumber] = useState("");
   // The contact of the form, or the contact that the user just saved.
@@ -266,7 +277,12 @@ function Main(props: {
     setFocus({ ...at, n: focus.n + 1 });
     setSelected(target);
     setFirst(false);
+    setFromSearch(place === "search");
     go("chats");
+  };
+  const closeChat = () => {
+    setSelected(undefined);
+    if (fromSearch) go("search");
   };
   // The last chat of this device. A hidden chat leaves no trace here.
   const [lastChat, setLastChat] = useKept("last-chat", "");
@@ -309,6 +325,9 @@ function Main(props: {
   };
   useActions([
     { id: "palette", run: () => setSheet("palette") },
+    { id: "search-all", run: () => openSearch() },
+    // The field of the chat list is not on the screen.
+    ...(wide && !folded && place !== "settings" ? [] : [{ id: "search", run: () => openSearch() }]),
     { id: "next-chat", run: () => step(1) },
     { id: "previous-chat", run: () => step(-1) },
     { id: "new-chat", run: () => newChat("") },
@@ -360,18 +379,19 @@ function Main(props: {
       ),
     [],
   );
+  const onMessage = (m: FoundMessage) =>
+    openChat(m.chat as Chat["target"], {
+      messageId: m.message?.id,
+      // The chat does not show each reply, but its thread does.
+      threadId: m.message?.threadId || undefined,
+    });
   const list = {
     chats,
     sections,
     news,
     newCalls: activity?.unreadCalls ?? 0,
     newThreads: activity?.unreadThreads ?? 0,
-    onMessage: (m: FoundMessage) =>
-      openChat(m.chat as Chat["target"], {
-        messageId: m.message?.id,
-        // The chat does not show each reply, but its thread does.
-        threadId: m.message?.threadId || undefined,
-      }),
+    onSearch: openSearch,
     networks: nets,
     place,
     waiting,
@@ -399,7 +419,7 @@ function Main(props: {
     chat,
     focus,
     onChat: (target: Chat["target"]) => openChat(target),
-    onBack: wide ? undefined : () => setSelected(undefined),
+    onBack: wide ? undefined : closeChat,
   };
   // A new key on lock and unlock removes the messages from the screen.
   const key = `${open?.case}/${open?.value}/${unlocked}/${focus.n}`;
@@ -412,6 +432,7 @@ function Main(props: {
     place === "team" ||
     place === "new" ||
     place === "contact" ||
+    place === "search" ||
     place === "assistant" ||
     place === "threads" ||
     place === "calls" ||
@@ -425,7 +446,7 @@ function Main(props: {
     else if (wide) return false;
     else if (place === "settings" && tab !== undefined) setTab(undefined);
     else if (place !== "chats") go("chats");
-    else if (open) setSelected(undefined);
+    else if (open) closeChat();
     else return false;
     return true;
   }, openTarget);
@@ -489,8 +510,27 @@ function Main(props: {
           onCreated={(value) => openChat({ case: "teamId", value })}
         />
       )}
+      {place === "search" && (
+        <SearchPage
+          wide={wide}
+          chats={chats}
+          networks={nets}
+          query={query}
+          onQuery={setQuery}
+          onChat={list.onSelect}
+          onMessage={onMessage}
+          onNumber={list.onNumber}
+          onAssistant={(words) => {
+            go("assistant");
+            setQuestion(words);
+          }}
+          onPalette={list.onPalette}
+          onClose={() => go("chats")}
+        />
+      )}
       {place === "assistant" && (
         <AssistantPage
+          start={question}
           chats={chats}
           networks={nets}
           onBack={backToChats}
@@ -597,7 +637,7 @@ function Main(props: {
         <StarredSheet
           onOpen={(m) => {
             setSheet(undefined);
-            list.onMessage(m);
+            onMessage(m);
           }}
           onClose={() => setSheet(undefined)}
         />
