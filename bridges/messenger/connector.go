@@ -43,6 +43,8 @@ var (
 	readWait = 2 * time.Second
 	// answerWait is the time for an answer that arrives apart from its question.
 	answerWait = 15 * time.Second
+	// secretWait is the time for the connection to the encrypted chats.
+	secretWait = time.Minute
 	// lateWait is the time for the second copy of a message that the keys did
 	// not open.
 	lateWait = time.Minute
@@ -99,6 +101,8 @@ type messenger struct {
 	connected chan struct{}
 	secret    secret
 	secretUp  chan struct{}
+	linked    context.Context //nolint:containedctx // It ends when the encrypted connection ends.
+	unlink    context.CancelFunc
 	chats     map[int64]*chat
 	alias     map[int64]int64 // The key of a chat for its other IDs.
 	people    map[int64]person
@@ -107,7 +111,6 @@ type messenger struct {
 	asked     map[int64]bool                // The chats and persons that Tutti asked for.
 	waiting   map[int64]chan *table.LSTable // The questions about a chat.
 	edits     map[string]chan string        // The edits that wait for an answer.
-	late      map[string]bool               // The messages that Tutti showed without their text.
 	ready     chan struct{}                 // Closed when the first chats are here.
 	once      sync.Once
 }
@@ -128,8 +131,9 @@ func newConnector(ctx context.Context, me int64, s *store, open func(handler) si
 	g := &messenger{
 		me: me, store: s, save: func() error { return nil }, queue: make(chan job, 4096), ctx: context.Background(), stop: func(error) {},
 		connected: make(chan struct{}), secretUp: make(chan struct{}), chats: chats, alias: alias, people: map[int64]person{}, reactions: map[string]string{},
-		sent: map[string]string{}, asked: map[int64]bool{}, waiting: map[int64]chan *table.LSTable{}, edits: map[string]chan string{}, late: map[string]bool{}, ready: make(chan struct{}),
+		sent: map[string]string{}, asked: map[int64]bool{}, waiting: map[int64]chan *table.LSTable{}, edits: map[string]chan string{}, ready: make(chan struct{}),
 	}
+	g.linked, g.unlink = context.WithCancel(context.Background())
 	g.site = open(g.handle)
 	return g, nil
 }
@@ -215,6 +219,9 @@ func (g *messenger) OpenDirect(ctx context.Context, address string) (string, err
 	return number(c.key), err
 }
 
+// errRefused tells that Messenger answered, and does not do what Tutti asked.
+var errRefused = errors.New("Messenger refused this") //nolint:staticcheck // Messenger is a name.
+
 // execute does a change, and reads the refusal of Messenger.
 func (g *messenger) execute(ctx context.Context, tasks ...socket.Task) (*table.LSTable, error) {
 	t, err := g.site.ExecuteTasks(ctx, tasks...)
@@ -225,7 +232,7 @@ func (g *messenger) execute(ctx context.Context, tasks ...socket.Task) (*table.L
 		return &table.LSTable{}, nil
 	}
 	for _, e := range t.LSIssueNewError {
-		return nil, fmt.Errorf("Messenger refused this: %s", cmp.Or(e.ErrorMessage, e.ErrorTitle, "it gave no reason")) //nolint:staticcheck // Messenger is a name.
+		return nil, fmt.Errorf("%w: %s", errRefused, cmp.Or(e.ErrorMessage, e.ErrorTitle, "it gave no reason"))
 	}
 	return t, nil
 }
@@ -657,9 +664,9 @@ func up(c chan struct{}) {
 func (g *messenger) Run(ctx context.Context, sink connector.Sink) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	connected := make(chan struct{})
+	connected, secretUp := make(chan struct{}), make(chan struct{})
 	g.mu.Lock()
-	g.ctx, g.stop, g.connected, g.secretUp = ctx, stop, connected, make(chan struct{})
+	g.ctx, g.stop, g.connected, g.secretUp = ctx, stop, connected, secretUp
 	clear(g.asked)
 	g.mu.Unlock()
 	_, first, err := g.site.LoadMessagesPage(ctx)
@@ -680,21 +687,32 @@ func (g *messenger) Run(ctx context.Context, sink connector.Sink) error {
 	case <-ctx.Done():
 		return context.Cause(ctx)
 	}
+	s, since, err := g.openSecret(ctx)
+	if err != nil {
+		return err
+	}
+	var reading sync.WaitGroup
+	defer reading.Wait()
+	defer func() {
+		stop(nil) // First, because an event can wait for the end of the Run.
+		s.Disconnect()
+	}()
+	select {
+	case <-secretUp:
+	case <-time.After(secretWait):
+		return errors.New("no connection to the encrypted chats of Messenger")
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+	// The hub waits longer after each problem, until it gets Connected. Thus the
+	// two connections must work before.
 	for _, e := range append([]connector.Event{connector.Connected{}}, news...) {
 		if err := connector.Deliver(ctx, sink, e); err != nil {
 			return context.Cause(ctx)
 		}
 	}
-	s, since, err := g.openSecret(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		stop(nil) // First, because an event can wait for the end of the Run.
-		s.Disconnect()
-	}()
 	old := make(chan []connector.Event)
-	go g.history(ctx, since, old, stop)
+	reading.Go(func() { g.history(ctx, since, old, stop) })
 	for {
 		var all []connector.Event
 		var j job
@@ -782,6 +800,12 @@ func (g *messenger) history(ctx context.Context, since time.Time, out chan<- []c
 				continue
 			}
 			t, err := g.page(ctx, c.open, c.oldest)
+			if errors.Is(err, errRefused) { // Only this chat has a problem.
+				if !pause() {
+					return
+				}
+				continue
+			}
 			if err != nil {
 				stop(err)
 				return

@@ -167,10 +167,38 @@ func TestSecretEvents(t *testing.T) {
 	do(late, "edited 20 secret")
 	do(lateMessage{late.Info}, "")
 
+	// Nobody changes the message of another person, or a message that is not here.
+	mine := &waCommon.MessageKey{ID: proto.String("2"), FromMe: proto.Bool(true)}
+	other := &waCommon.MessageText{Text: proto.String("I agree")}
+	do(received(alice, alice, "40", editOf(mine, other)), "")
+	do(received(alice, alice, "41", removalOf(mine)), "")
+	do(received(alice, me, "42", editOf(mine, other)), "edited 2 I agree")
+	do(received(hidden, alice, "43", removalOf(key)), "")
+	do(received(alice, alice, "44", removalOf(&waCommon.MessageKey{ID: proto.String("none")})), "")
+	do(received(alice, me, "20", say("not from Alice")), "")
+
 	g.chats[alice].spam = true
 	do(received(alice, alice, "30", say("buy")), "")
 	if _, err := g.secretEvent(t.Context(), 5); err == nil {
 		t.Error("an unknown event works")
+	}
+}
+
+// The second copy of a message can arrive after a restart of Tutti.
+func TestLateMessageAfterRestart(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	late := received(alice, alice, "20", say("secret"))
+	for i, tt := range []struct {
+		event any
+		want  string
+	}{{lateMessage{late.Info}, "Alice to Alice: " + lateText + " false"}, {late, "edited 20 secret"}} {
+		g, s := start(t, folder, nil)
+		_, err := g.table(t.Context(), s.first, false)
+		must(t, err)
+		if got, err := g.secretEvent(t.Context(), tt.event); err != nil || text(got) != tt.want {
+			t.Errorf("%d = %q, %v, want %q", i, text(got), err, tt.want)
+		}
 	}
 }
 

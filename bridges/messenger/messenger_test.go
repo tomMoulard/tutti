@@ -39,7 +39,7 @@ import (
 
 func TestMain(m *testing.M) {
 	silence()
-	readWait, answerWait, lateWait = time.Millisecond, 50*time.Millisecond, time.Millisecond
+	readWait, answerWait, secretWait, lateWait = time.Millisecond, 50*time.Millisecond, 2*time.Second, time.Millisecond
 	// A closed port, so that no test speaks to Messenger.
 	_ = os.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	os.Exit(m.Run())
@@ -67,6 +67,8 @@ type fakeSite struct {
 	calls   []string
 	quiet   bool   // Messenger accepts a message, but gives no ID.
 	refuses string // The reason of a refusal.
+	closed  int64  // Messenger refuses to open this chat.
+	keyless error  // The answer to a new device.
 	edited  string // The text in the first answer to an edit.
 	owner   int64
 	device  *waStore.Device
@@ -82,6 +84,8 @@ type fakeSecret struct {
 	emit  whatsmeow.EventHandlerWithSuccessStatus
 	files map[string][]byte
 	down  bool // It never connects.
+	ends  any  // It answers a connection with this event.
+	cut   bool // The connection ends after a message, and works again.
 	err   error
 }
 
@@ -239,6 +243,9 @@ func (s *fakeSite) ExecuteTasks(_ context.Context, tasks ...socket.Task) (*table
 		switch x := x.(type) {
 		case *socket.CreateThreadTask:
 			err = s.called("open %d", x.ThreadFBID)
+			if x.ThreadFBID == s.closed {
+				out.LSIssueNewError = []*table.LSIssueNewError{{ErrorMessage: "this chat is not available"}}
+			}
 			page(x.ThreadFBID)
 		case *socket.GetContactsFullTask:
 			err = s.called("who is %d", x.ContactID)
@@ -316,6 +323,9 @@ func (s *fakeSite) SetDevice(d *waStore.Device) { s.device = d }
 
 // RegisterE2EE gives the device what the library gives it.
 func (s *fakeSite) RegisterE2EE(_ context.Context, id int64) error {
+	if s.keyless != nil {
+		return errors.Join(s.called("register"), s.keyless)
+	}
 	jid := watypes.JID{User: number(id), Device: s.number, Server: watypes.MessengerServer}
 	s.device.ID = &jid
 	s.device.Account = &waAdv.ADVSignedDeviceIdentity{Details: []byte{}, AccountSignatureKey: make([]byte, 32), AccountSignature: make([]byte, 64), DeviceSignature: make([]byte, 64)}
@@ -352,7 +362,10 @@ func (x *fakeSecret) AddEventHandlerWithSuccessStatus(h whatsmeow.EventHandlerWi
 }
 
 func (x *fakeSecret) Connect() error {
-	if !x.down {
+	switch {
+	case x.ends != nil:
+		go x.emit(x.ends)
+	case !x.down:
 		go x.emit(&events.Connected{})
 	}
 	return x.err
@@ -360,8 +373,17 @@ func (x *fakeSecret) Connect() error {
 func (*fakeSecret) Disconnect() {}
 
 // SendFBMessage shows the message on all the devices, as Messenger does.
-func (x *fakeSecret) SendFBMessage(_ context.Context, to watypes.JID, m armadillo.RealMessageApplicationSub, about *waMsgApplication.MessageApplication_Metadata, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+func (x *fakeSecret) SendFBMessage(ctx context.Context, to watypes.JID, m armadillo.RealMessageApplicationSub, about *waMsgApplication.MessageApplication_Metadata, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
 	_ = x.site.called("secret to %s", to)
+	if x.cut { // The library sends the message again after the new connection.
+		x.emit(&events.Disconnected{})
+		select {
+		case <-ctx.Done():
+			return whatsmeow.SendResponse{}, whatsmeow.ErrNotConnected
+		case <-time.After(time.Second):
+			_ = x.site.called("secret again to %s", to)
+		}
+	}
 	if x.err == nil && x.emit != nil {
 		from := watypes.NewJID("1", watypes.MessengerServer)
 		go x.emit(&events.FBMessage{
@@ -677,6 +699,16 @@ func TestHistory(t *testing.T) {
 		t.Errorf("the end = %v", err)
 	}
 
+	// A chat that Messenger does not open stops nothing.
+	refusing, s2 := start(t, t.TempDir(), func(s *fakeSite) {
+		a, b := s.first.LSDeleteThenInsertThread[1], s.first.LSDeleteThenInsertThread[2]
+		a.LastActivityTimestampMs, b.LastActivityTimestampMs = ms(time.Hour), ms(time.Minute)
+		s.closed, s.pages[bob] = group, upsert(false, old("one", bob, 2*time.Hour))
+	})
+	if got, err := run(t, refusing, "Bob to Bob: one"); !errors.Is(err, context.Canceled) || !strings.Contains(s2.did(), "open 300 | open 21") {
+		t.Errorf("after a closed chat = %q, %v", got, err)
+	}
+
 	out := make(chan []connector.Event, 100)
 	var why error
 	s.err = errors.New("problem")
@@ -711,7 +743,8 @@ func TestConnectionProblems(t *testing.T) {
 		{nil, website(&messagix.TransientDisconnectEvent{Err: problem, ConnectionAttempts: 5}), false, "no connection to Messenger"},
 		{nil, website(&messagix.PermanentErrorEvent{Err: httpclient.ErrTokenInvalidatedRedirect}), true, "closed the session"},
 		{nil, website(&messagix.PermanentErrorEvent{Err: messagix.ErrFatalSocketSyncError}), false, messagix.ErrFatalSocketSyncError.Error()},
-		{nil, secretly(&events.StreamReplaced{}), false, "closed the connection of the encrypted chats"},
+		{nil, secretly(&events.StreamReplaced{}), true, "another program uses"},
+		{nil, secretly(&events.CATRefreshError{Error: problem}), false, "closed the connection of the encrypted chats"},
 	} {
 		g, s := start(t, t.TempDir(), tt.change)
 		ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
@@ -746,6 +779,48 @@ func TestConnectionProblems(t *testing.T) {
 	}
 }
 
+// The hub starts a failed account again after one second when it was connected.
+// Thus the account is connected only when the encrypted chats work.
+func TestNoFastRepetition(t *testing.T) {
+	t.Parallel()
+	refused, network := errors.New("unexpected status code 401"), &url.Error{Op: "Post", URL: "https://x/?key=1", Err: errors.New("no route")}
+	for i, tt := range []struct {
+		change func(*fakeSite)
+		login  bool
+		want   string
+	}{
+		{func(s *fakeSite) { s.keyless = refused }, true, "did not accept Tutti as a device"},
+		{func(s *fakeSite) { s.keyless = network }, false, "no connection to Messenger: no route"},
+		{func(s *fakeSite) { s.secret.down = true }, false, "no connection to the encrypted chats"},
+		{func(s *fakeSite) { s.secret.ends = &events.TemporaryBan{} }, true, "blocked this account for a time"},
+		{func(s *fakeSite) { s.secret.ends = &events.ClientOutdated{} }, true, "Install a new version"},
+		{func(s *fakeSite) { s.secret.ends = &events.ConnectFailure{Reason: events.ConnectFailureGeneric} }, false, "closed the connection of the encrypted chats"},
+	} {
+		g, _ := start(t, t.TempDir(), tt.change)
+		connected := false
+		err := g.Run(t.Context(), func(_ context.Context, e connector.Event) error {
+			_, first := e.(connector.Connected)
+			connected = connected || first
+			return nil
+		})
+		if err == nil || !strings.Contains(err.Error(), tt.want) || errors.Is(err, connector.ErrLogin) != tt.login || connected || strings.Contains(err.Error(), "key=") {
+			t.Errorf("%d = %v, connected %t, want %q", i, err, connected, tt.want)
+		}
+	}
+
+	// Tutti does not repeat a refused registration. One that did not arrive does not count.
+	folder := t.TempDir()
+	for i, tt := range []struct {
+		keyless error
+		calls   string
+	}{{network, "page | register"}, {refused, "page | register"}, {nil, "page"}} {
+		g, s := start(t, folder, func(s *fakeSite) { s.keyless = tt.keyless })
+		if _, err := run(t, g, ""); err == nil || s.did() != tt.calls {
+			t.Errorf("registration %d = %v", i, err)
+		}
+	}
+}
+
 // waitUp closes when the encrypted chats of the Run are connected.
 func (g *messenger) waitUp(ctx context.Context) chan struct{} {
 	out := make(chan struct{})
@@ -754,6 +829,9 @@ func (g *messenger) waitUp(ctx context.Context) chan struct{} {
 		for ctx.Err() == nil {
 			g.mu.Lock()
 			up := g.secretUp
+			if g.ctx.Err() != nil { // The last Run ended, and the next one did not start.
+				up = nil
+			}
 			g.mu.Unlock()
 			select {
 			case <-up:
@@ -954,7 +1032,18 @@ func TestSendProblems(t *testing.T) {
 			t.Errorf("encrypted %d = %v", i, err)
 		}
 	}
+	// The connection ends before the answer, so the first copy can have left.
 	g, s := ready(t, nil)
+	s.did()
+	s.secret.emit, s.secret.cut = g.handleSecret, true
+	if _, err := g.Send(t.Context(), connector.Outgoing{ConversationID: "20", Body: "x"}); !errors.Is(err, meta.ErrLost) || s.did() != "secret to 20@msgr" {
+		t.Errorf("a lost connection = %v", err)
+	}
+	s.secret.cut = false
+	if _, err := g.Send(t.Context(), connector.Outgoing{ConversationID: "20", Body: "x"}); err != nil {
+		t.Errorf("after a new connection = %v", err)
+	}
+	g, s = ready(t, nil)
 	s.quiet = true
 	if _, err := g.Send(t.Context(), connector.Outgoing{ConversationID: "21"}); !errors.Is(err, meta.ErrLost) {
 		t.Errorf("no ID = %v", err)
@@ -1235,15 +1324,17 @@ func TestLogin(t *testing.T) {
 		t.Fatalf("cookies = %v", err)
 	}
 	_, s := start(t, t.TempDir(), nil)
-	// The cookies are from messenger.com, so facebook.com refuses them.
-	step, err := d.connect(t.Context(), jar, func() site {
-		s.err = nil
-		if jar.Platform == types.Facebook {
+	// The cookies are from messenger.com, so facebook.com refuses and removes them.
+	var used *cookies.Cookies
+	step, err := d.connect(t.Context(), jar, func(x *cookies.Cookies) site {
+		s.err, used = nil, x
+		if !x.IsLoggedIn() || x.Platform == types.Facebook {
 			s.err = httpclient.ErrTokenInvalidated
+			x.UpdateValues(nil)
 		}
 		return s
 	})
-	if err != nil || step.Address != "Ada" || jar.Platform != types.Messenger {
+	if err != nil || step.Address != "Ada" || used.Platform != types.Messenger {
 		t.Fatalf("step = %+v, %v", step, err)
 	}
 	for want, change := range map[string]func(){
@@ -1251,12 +1342,12 @@ func TestLogin(t *testing.T) {
 		"has a question": func() { s.err = httpclient.ErrCheckpointRequired }, "closed the session": func() { s.err = httpclient.ErrTokenInvalidated },
 	} {
 		change()
-		if _, err := d.connect(t.Context(), jar, func() site { return s }); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := d.connect(t.Context(), jar, func(*cookies.Cookies) site { return s }); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s = %v", want, err)
 		}
 	}
 	s.err, s.owner = nil, me
-	if _, err := (driver{"/none"}).connect(t.Context(), jar, func() site { return s }); err == nil {
+	if _, err := (driver{"/none"}).connect(t.Context(), jar, func(*cookies.Cookies) site { return s }); err == nil {
 		t.Error("a login without a folder works")
 	}
 	if _, err := (driver{"/none"}).Open(step.Login, nil); err == nil {
@@ -1288,7 +1379,7 @@ func TestLogin(t *testing.T) {
 	}
 
 	// A new login of the same account keeps the keys. A disconnection removes them.
-	again, err := d.connect(t.Context(), jar, func() site { return s })
+	again, err := d.connect(t.Context(), jar, func(*cookies.Cookies) site { return s })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1369,7 +1460,7 @@ func TestStoreProblems(t *testing.T) {
 		"read":    second(g.table(t.Context(), &table.LSTable{LSMarkThreadReadV2: []*table.LSMarkThreadReadV2{{ThreadKey: bob, LastReadWatermarkTimestampMs: 5}}}, true)),
 		"move":    second(g.table(t.Context(), &table.LSTable{LSMoveThreadToE2EECutoverFolder: []*table.LSMoveThreadToE2EECutoverFolder{{ThreadKey: bob}}}, true)),
 		"receipt": second(g.secretEvent(t.Context(), &events.Receipt{Type: watypes.ReceiptTypeRead, MessageIDs: []string{"1"}})), "secret": second(g.secretEvent(t.Context(), received(alice, alice, "1", say("x")))),
-		"device": g.forgetDevice(t.Context()), "keys": func() error { _, _, err := g.openSecret(t.Context()); return err }(), "seen": g.MarkRead(t.Context(), "21", "mid.$cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
+		"late": g.store.addLate(t.Context(), "1"), "is late": second(g.store.isLate(t.Context(), "1")), "register": g.register(t.Context(), time.Time{}), "device": g.forgetDevice(t.Context()), "keys": func() error { _, _, err := g.openSecret(t.Context()); return err }(), "seen": g.MarkRead(t.Context(), "21", "mid.$cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
 		"load": func() error { _, _, err := g.store.load(t.Context()); return err }(),
 	} {
 		if err == nil {

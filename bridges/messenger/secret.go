@@ -11,6 +11,7 @@ import (
 	_ "image/gif"  // The size of a picture.
 	_ "image/jpeg" // The size of a picture.
 	_ "image/png"  // The size of a picture.
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -76,11 +77,13 @@ func (g *messenger) openSecret(ctx context.Context) (secret, time.Time, error) {
 	}
 	if device == nil {
 		if time.Since(since) < time.Hour {
-			return nil, since, fmt.Errorf("%w: Messenger removed the device of Tutti two times in one hour. Look at your devices on Messenger, then connect again", connector.ErrLogin)
+			return nil, since, fmt.Errorf("%w: Tutti asked to be a device of your account less than one hour ago, and it is not one now. Look at your devices on Messenger, wait one hour, then connect again", connector.ErrLogin)
 		}
 		device = g.store.devices.NewDevice()
 		g.site.SetDevice(device)
-		if err := g.site.RegisterE2EE(ctx, g.me); err != nil {
+		if err := g.register(ctx, since); errors.Is(err, connector.ErrLogin) {
+			return nil, since, err
+		} else if err != nil {
 			return fail("no new device", err)
 		}
 		old, err := g.store.devices.GetDevice(ctx, *device.ID)
@@ -113,6 +116,24 @@ func (g *messenger) openSecret(ctx context.Context) (secret, time.Time, error) {
 	return s, since, nil
 }
 
+// register asks Messenger to accept a new device. It stores the time first, so
+// that no problem makes Tutti ask again and again. A connection
+// problem does not count.
+func (g *messenger) register(ctx context.Context, last time.Time) error {
+	if err := g.store.setDevice(ctx, watypes.JID{}, time.Now()); err != nil {
+		return err
+	}
+	err := g.site.RegisterE2EE(ctx, g.me)
+	var network *url.Error
+	switch {
+	case errors.As(err, &network):
+		return errors.Join(err, g.store.setDevice(context.WithoutCancel(ctx), watypes.JID{}, last))
+	case err != nil:
+		return fmt.Errorf("%w: Messenger did not accept Tutti as a device: %w", connector.ErrLogin, err)
+	}
+	return nil
+}
+
 // lateMessage is a message that the keys did not open. The library asks the
 // sender for a second copy.
 type lateMessage struct{ info watypes.MessageInfo }
@@ -126,6 +147,9 @@ func (g *messenger) handleSecret(e any) bool {
 	switch e := e.(type) {
 	case *events.Connected:
 		up(g.secretUp)
+	case *events.Disconnected:
+		g.unlink()
+		g.linked, g.unlink = context.WithCancel(context.Background())
 	case *events.UndecryptableMessage:
 		if e.DecryptFailMode != events.DecryptFailHide {
 			time.AfterFunc(lateWait, func() {
@@ -149,10 +173,24 @@ func (g *messenger) handleSecret(e any) bool {
 				stop(err)
 			}
 		}
-		stop(fmt.Errorf("Messenger closed the connection of the encrypted chats: %s", e.PermanentDisconnectDescription())) //nolint:staticcheck // Messenger is a name.
+		stop(closed(e))
 	}
 	g.mu.Unlock()
 	return true
+}
+
+// closed explains the end of the connection. When a new try cannot help, or can
+// harm the account, the user decides.
+func closed(e events.PermanentDisconnect) error {
+	switch e.(type) {
+	case *events.TemporaryBan:
+		return fmt.Errorf("%w: Messenger blocked this account for a time. Open Messenger to see the reason, then connect again later", connector.ErrLogin)
+	case *events.ClientOutdated:
+		return fmt.Errorf("%w: this version of Tutti is too old for the encrypted chats of Messenger. Install a new version", connector.ErrLogin)
+	case *events.StreamReplaced:
+		return fmt.Errorf("%w: another program uses the encrypted chats with the keys of Tutti. Stop it, then connect again", connector.ErrLogin)
+	}
+	return fmt.Errorf("Messenger closed the connection of the encrypted chats: %s", e.PermanentDisconnectDescription()) //nolint:staticcheck // Messenger is a name.
 }
 
 // removed tells that Messenger does not know this device now.
@@ -235,8 +273,11 @@ func (g *messenger) secretEvent(ctx context.Context, e any) ([]connector.Event, 
 		if _, err := g.store.get(ctx, e.info.ID); !errors.Is(err, errUnknown) {
 			return nil, err // The second copy arrived.
 		}
-		g.late[e.info.ID] = true
-		return g.received(ctx, c, connector.MessageReceived{ExternalID: e.info.ID, Body: lateText, At: e.info.Timestamp}, sender, e.info.ID)
+		out, err := g.received(ctx, c, connector.MessageReceived{ExternalID: e.info.ID, Body: lateText, At: e.info.Timestamp}, sender, e.info.ID)
+		if err == nil {
+			err = g.store.addLate(ctx, e.info.ID)
+		}
+		return out, err
 	}
 	return g.secretMessage(ctx, c, e.(*events.FBMessage), sender) //nolint:forcetypeassert // The first switch tells it.
 }
@@ -256,6 +297,17 @@ func (g *messenger) receipt(ctx context.Context, e *events.Receipt) ([]connector
 	return []connector.Event{connector.MessagesRead{ConversationID: number(last.chat), ExternalID: last.id, ByOwner: own, At: e.Timestamp}}, err
 }
 
+// wrote tells that a person is the author of a message in a chat. The servers of
+// Messenger cannot read a change of an encrypted message, so only the receiver
+// can check that nobody changes the message of another person.
+func (g *messenger) wrote(ctx context.Context, c *chat, sender int64, id string) (bool, error) {
+	e, err := g.store.get(ctx, id)
+	if errors.Is(err, errUnknown) {
+		return false, nil
+	}
+	return e.sender == sender && g.key(e.chat) == c.key, err
+}
+
 func (g *messenger) secretMessage(ctx context.Context, c *chat, e *events.FBMessage, sender int64) ([]connector.Event, error) {
 	chatID, at := number(c.key), e.Info.Timestamp
 	about := e.FBApplication.GetMetadata().GetQuotedMessage()
@@ -263,12 +315,18 @@ func (g *messenger) secretMessage(ctx context.Context, c *chat, e *events.FBMess
 	if jid, err := watypes.ParseJID(about.GetParticipant()); err == nil {
 		m.Mentioned = m.ReplyTo != "" && parseID(jid.User) == g.me
 	}
+	change := func(id string, x connector.Event) ([]connector.Event, error) {
+		if own, err := g.wrote(ctx, c, sender, id); err != nil || !own {
+			return nil, err
+		}
+		return []connector.Event{x}, nil
+	}
 	var p parts
 	switch x := e.Message.(type) {
 	case *waConsumerApplication.ConsumerApplication:
 		payload := x.GetPayload()
 		if key := payload.GetApplicationData().GetRevoke().GetKey(); key != nil {
-			return []connector.Event{connector.MessageDeleted{ConversationID: chatID, ExternalID: key.GetID(), At: at}}, nil
+			return change(key.GetID(), connector.MessageDeleted{ConversationID: chatID, ExternalID: key.GetID(), At: at})
 		}
 		content := payload.GetContent()
 		if r := content.GetReactionMessage(); r != nil {
@@ -276,7 +334,7 @@ func (g *messenger) secretMessage(ctx context.Context, c *chat, e *events.FBMess
 		}
 		if r := content.GetEditMessage(); r != nil {
 			body, mentions := g.readText(r.GetMessage())
-			return []connector.Event{connector.MessageEdited{ConversationID: chatID, ExternalID: r.GetKey().GetID(), Body: body, Mentions: mentions, At: at}}, nil
+			return change(r.GetKey().GetID(), connector.MessageEdited{ConversationID: chatID, ExternalID: r.GetKey().GetID(), Body: body, Mentions: mentions, At: at})
 		}
 		if content == nil {
 			return nil, nil
@@ -298,9 +356,12 @@ func (g *messenger) secretMessage(ctx context.Context, c *chat, e *events.FBMess
 		p.text.add(onlyThere)
 	}
 	m.Body, m.Files, m.Mentions = strings.Join(p.text, "\n"), p.files, p.mentions
-	if g.late[m.ExternalID] { // The hub has a text that Tutti wrote.
-		delete(g.late, m.ExternalID)
-		return []connector.Event{connector.MessageEdited{ConversationID: chatID, ExternalID: m.ExternalID, Body: cmp.Or(m.Body, noFile), Mentions: m.Mentions, At: at}}, nil
+	late, err := g.store.isLate(ctx, m.ExternalID)
+	if err != nil {
+		return nil, err
+	}
+	if late { // The hub has a text that Tutti wrote.
+		return change(m.ExternalID, connector.MessageEdited{ConversationID: chatID, ExternalID: m.ExternalID, Body: cmp.Or(m.Body, noFile), Mentions: m.Mentions, At: at})
 	}
 	return g.received(ctx, c, m, sender, e.Info.ID)
 }
@@ -562,13 +623,31 @@ func removalOf(key *waCommon.MessageKey) *waConsumerApplication.ConsumerApplicat
 	}}}
 }
 
+var errUnlinked = errors.New("the connection to the encrypted chats ended before the answer")
+
+// send gives a message to the library. After a lost connection, the library
+// sends the same message again, so the end of the connection also ends the send.
+func (g *messenger) send(ctx context.Context, s secret, c chat, m *waConsumerApplication.ConsumerApplication, about *waMsgApplication.MessageApplication_Metadata, id string) (whatsmeow.SendResponse, error) {
+	g.mu.Lock()
+	linked := g.linked
+	g.mu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(linked, cancel)()
+	res, err := s.SendFBMessage(ctx, c.jid, m, about, whatsmeow.SendRequestExtra{ID: id})
+	if err != nil && linked.Err() != nil {
+		err = errUnlinked // The first copy can have left.
+	}
+	return res, err
+}
+
 // change sends a reaction, an edit, or a deletion.
 func (g *messenger) change(ctx context.Context, c chat, m *waConsumerApplication.ConsumerApplication) error {
 	s, err := g.connection(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = s.SendFBMessage(ctx, c.jid, m, &waMsgApplication.MessageApplication_Metadata{}, whatsmeow.SendRequestExtra{ID: secretID(methods.GenerateEpochID())})
+	_, err = g.send(ctx, s, c, m, &waMsgApplication.MessageApplication_Metadata{}, secretID(methods.GenerateEpochID()))
 	return explain(err)
 }
 
@@ -596,7 +675,7 @@ func (g *messenger) sendSecret(ctx context.Context, c chat, m connector.Outgoing
 		}
 	}
 	g.expect(id, m.Ref)
-	res, err := s.SendFBMessage(ctx, c.jid, message, about, whatsmeow.SendRequestExtra{ID: id})
+	res, err := g.send(ctx, s, c, message, about, id)
 	if err != nil {
 		if slices.ContainsFunc(refusals, func(x error) bool { return errors.Is(err, x) }) {
 			return "", fmt.Errorf("the message did not leave: %w", err)

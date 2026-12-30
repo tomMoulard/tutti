@@ -35,7 +35,8 @@ func newStore(ctx context.Context, db *sql.DB) (*store, error) {
 		CREATE TABLE IF NOT EXISTS tutti_message (
 			id TEXT PRIMARY KEY, chat INTEGER NOT NULL, sender INTEGER NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL
 		);
-		CREATE INDEX IF NOT EXISTS tutti_message_at ON tutti_message (chat, at);`)
+		CREATE INDEX IF NOT EXISTS tutti_message_at ON tutti_message (chat, at);
+		CREATE TABLE IF NOT EXISTS tutti_late (id TEXT PRIMARY KEY);`)
 	return &store{db, devices}, err
 }
 
@@ -123,6 +124,17 @@ var errUnknown = errors.New("Tutti does not know this message on Messenger") //n
 func (s *store) add(ctx context.Context, e entry, seen bool) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO tutti_message (id, chat, sender, at, seen) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, e.id, e.chat, e.sender, e.at.UnixMilli(), seen)
 	return err
+}
+
+// addLate marks a message that Tutti shows without its text.
+func (s *store) addLate(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO tutti_late (id) VALUES (?) ON CONFLICT DO NOTHING`, id)
+	return err
+}
+
+func (s *store) isLate(ctx context.Context, id string) (late bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tutti_late WHERE id = ?)`, id).Scan(&late)
+	return late, err
 }
 
 func (s *store) one(ctx context.Context, query string, args ...any) (entry, error) {

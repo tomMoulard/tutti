@@ -81,16 +81,20 @@ func (d driver) Start(_ context.Context, fields map[string]string) (*connector.P
 		return nil, err
 	}
 	return connector.Begin(func(ctx context.Context, _ func(connector.Step)) (connector.Step, error) {
-		return d.connect(ctx, jar, func() site { return newClient(jar, nil, meta.Transport()) })
+		return d.connect(ctx, jar, func(jar *cookies.Cookies) site { return newClient(jar, nil, meta.Transport()) })
 	}), nil
 }
 
-// connect finds the website of the cookies.
-func (d driver) connect(ctx context.Context, jar *cookies.Cookies, open func() site) (connector.Step, error) {
+// connect finds the website of the cookies. Each website gets its own copy,
+// because an answer can change the cookies or remove them.
+func (d driver) connect(ctx context.Context, given *cookies.Cookies, open func(*cookies.Cookies) site) (connector.Step, error) {
+	var jar *cookies.Cookies
 	var user types.UserInfo
 	var err error
-	for _, jar.Platform = range platforms {
-		if user, _, err = open().LoadMessagesPage(ctx); !errors.Is(err, httpclient.ErrTokenInvalidated) {
+	for _, p := range platforms {
+		jar = &cookies.Cookies{Platform: p}
+		jar.UpdateValues(given.GetAll())
+		if user, _, err = open(jar).LoadMessagesPage(ctx); !errors.Is(err, httpclient.ErrTokenInvalidated) {
 			break
 		}
 	}

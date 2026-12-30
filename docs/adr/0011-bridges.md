@@ -30,9 +30,11 @@ The rules of the networks are different:
   - A chat that moves to encryption stays one chat in Tutti. The program stores the IDs of the two forms. It selects the form one time for each message, and never tries the other one. A reaction, an edit, or a deletion goes to the form that has the message. An encrypted answer cannot show a question from before the encryption.
   - A message has one file or one text. The website of Messenger does not show the text below an encrypted picture. A file has 25 MB at most, or 100 MB in an encrypted chat.
   - Tutti shows no typing signal of the other person in an encrypted chat. Messenger gives this signal only to a device that is "online", and the phone then stops its own notifications.
-  - When the keys do not open a message, the library asks for a second copy. After one minute without it, Tutti shows a line with the reason.
-  - When Messenger removes the device, Tutti registers a new one. If this occurs two times in one hour, the account shows "Signed out", so that Tutti does not register again and again.
-  - Tutti sends each message one time, and never repeats it. Without an answer, the message fails, and the user looks at Messenger.
+  - When the keys do not open a message, the library asks for a second copy. After one minute without it, Tutti shows a line with the reason. The second copy then takes the place of this line, also after a restart.
+  - The servers of Messenger cannot read an edit or a deletion of an encrypted message, so they cannot check it. Tutti accepts one only from the author of the message.
+  - When Messenger removes the device, Tutti registers a new one. If this occurs two times in one hour, or if Messenger refuses the new device, the account shows "Signed out", so that Tutti does not register again and again. A temporary block of the account and a version that is too old also show "Signed out".
+  - The account is connected only when the website and the encrypted chats work. Until then, Tutti waits longer after each problem, up to five minutes.
+  - Tutti sends each message one time, and never repeats it. The library sends an encrypted message again after a lost connection, so Tutti ends the send when the connection ends. Without an answer, the message fails, and the user looks at Messenger.
   - Tutti has no calls, no polls, and no channels of a community. The connection of Tutti is the normal one of Go, as for Instagram.
 - Slack and Teams: Tutti uses the official API with an app that the user creates. Teams gives no events to a program on a personal computer, so Tutti asks each five seconds.
 
