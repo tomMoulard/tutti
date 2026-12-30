@@ -22,6 +22,7 @@ var (
 	pingEvery = 90 * time.Second
 	silence   = 4 * time.Minute // The server is gone after this time.
 	nickWait  = 10 * time.Second
+	quitWait  = 2 * time.Second // For the answer of the server to QUIT.
 )
 
 // session is one connection to a server.
@@ -29,6 +30,8 @@ type session struct {
 	conn net.Conn
 	in   *bufio.Reader
 	stop func() bool
+	// reading closes when listen ends. It is nil when nothing listens.
+	reading chan struct{}
 
 	writing sync.Mutex
 	// These do not change after the login, except nick, which the lock of the
@@ -63,10 +66,29 @@ func (l Login) dial(ctx context.Context, open connector.Dial) (*session, error) 
 	}, nil
 }
 
+// close leaves the server, and waits until the server ends the connection. The
+// nickname is free then, and the next connection can use it at once.
 func (s *session) close() {
+	defer s.conn.Close() //nolint:errcheck // The connection is over.
 	s.stop()
-	_ = s.write("QUIT")
-	_ = s.conn.Close()
+	_ = s.conn.SetWriteDeadline(time.Now().Add(quitWait)) // It also ends a write that blocks.
+	if s.write("QUIT") != nil {
+		return
+	}
+	if s.reading != nil {
+		select {
+		case <-s.reading:
+		case <-time.After(quitWait):
+		}
+		return
+	}
+	timeout := time.AfterFunc(quitWait, func() { _ = s.conn.Close() })
+	defer timeout.Stop()
+	for {
+		if _, err := s.read(); err != nil {
+			return
+		}
+	}
 }
 
 // write sends commands. The last parameter of each one can have spaces.
@@ -229,9 +251,9 @@ func (s *session) authenticate(l Login) error {
 // NICKSERV and never a message, because a stranger can have the name NickServ
 // on a server without this service.
 func (s *session) nickServ(l Login) error {
-	text := "NICKSERV IDENTIFY " + l.Password
-	if l.Account != "" && fold(l.Account) != fold(l.Nick) {
-		text = "NICKSERV IDENTIFY " + l.Account + " " + l.Password
+	text := "NICKSERV IDENTIFY " + l.Password // Each service knows this form.
+	if fold(l.account()) != fold(s.nick) {
+		text = "NICKSERV IDENTIFY " + l.account() + " " + l.Password
 	}
 	if err := s.write(text); err != nil {
 		return err
@@ -258,8 +280,14 @@ func (s *session) nickServ(l Login) error {
 				if !strings.Contains(low, "not ") {
 					return nil
 				}
-			case strings.Contains(low, "invalid"), strings.Contains(low, "incorrect"), strings.Contains(low, "wrong"),
-				strings.Contains(low, "isn't registered"), strings.Contains(low, "not registered"), strings.Contains(low, "not a registered"):
+			case strings.Contains(low, "invalid"), strings.Contains(low, "incorrect"), strings.Contains(low, "wrong"):
+				return fmt.Errorf("%w: %s", connector.ErrLogin, text)
+			case strings.Contains(low, "isn't registered"), strings.Contains(low, "not registered"), strings.Contains(low, "not a registered"):
+				if fold(s.nick) != fold(l.Nick) {
+					// An old service only looks at the present nickname. The
+					// password can be correct, so Tutti tries again.
+					return fmt.Errorf("the nickname %s is in use on the server, so NickServ cannot check its password now", l.Nick)
+				}
 				return fmt.Errorf("%w: %s", connector.ErrLogin, text)
 			}
 		}

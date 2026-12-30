@@ -146,6 +146,19 @@ func (p *Pending) Close() { p.cancel() }
 // Dial opens a connection. It limits the servers that a connector can reach.
 type Dial func(ctx context.Context, network, address string) (net.Conn, error)
 
+// Exclusive is a Driver of a network that permits one connection for each
+// account. The hub stops the account during a new login.
+type Exclusive interface {
+	Driver
+	// Address returns the address of the account that Start would log in to, or
+	// nothing when the values are not valid. The case of a letter is not
+	// important.
+	Address(values map[string]string) string
+	// Continue returns the new login with what the stopped connector of the same
+	// account remembers.
+	Continue(login json.RawMessage, old Connector) (json.RawMessage, error)
+}
+
 // Limiter is a Driver that connects to a server that the user enters. A hub on
 // the internet gives it a Dial that refuses the private addresses.
 type Limiter interface {

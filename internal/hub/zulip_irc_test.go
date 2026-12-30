@@ -127,3 +127,92 @@ func TestIRC(t *testing.T) {
 		t.Errorf("messages = %q", got)
 	}
 }
+
+// The channels change with a new login. Tutti itself has the nickname, so it
+// leaves the server first.
+func TestIRCNewChannels(t *testing.T) {
+	t.Parallel()
+	s, login := startIRC(t, irctest.Options{Modern: true, History: true})
+	e, ctx := StartReal(t, irc.Driver{}), t.Context()
+	Must(e.ConnectAccount(ctx, login))(t)
+	team, _ := messagesIn(t, e, "#tutti", 1)
+	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{ClientId: "a", TeamId: team, Body: "one\ntwo"}))(t)
+	e.Eventually("the message leaves", func() bool { return slices.Contains(s.Received(), "PRIVMSG #tutti :two") })
+	s.Say("alice", "#tutti", "hello")
+	messagesIn(t, e, "#tutti", 3)
+
+	values := login.GetForm().Values
+	values["nick"], values["channels"] = "Sam", "#tutti, #help"
+	Must(e.ConnectAccount(ctx, login))(t)
+	messagesIn(t, e, "#help", 1)
+	s.Say("bob", "#tutti", "after")
+	// The history gives the second line of the long message again, and Tutti
+	// still knows it.
+	if _, all := messagesIn(t, e, "#tutti", 4); all[2].Body != "hello" || !all[2].Unread {
+		t.Errorf("messages = %v", all)
+	}
+	accounts := func() (out []*v1.Account) {
+		for _, a := range Must(e.ListAccounts(ctx, &v1.ListAccountsRequest{}))(t).Accounts {
+			if a.Network == "irc" {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	if all := accounts(); len(all) != 1 || all[0].Address != "sam on 127.0.0.1" {
+		t.Errorf("accounts = %v", all)
+	}
+	if slices.Contains(s.Received(), "NICK Sam_") {
+		t.Error("the nickname was in use")
+	}
+
+	// After a login that fails, the account works as before.
+	s.Take("sam")
+	if _, err := e.ConnectAccount(ctx, login); err == nil || !strings.Contains(err.Error(), "a person uses this nickname") {
+		t.Fatalf("a used nickname = %v", err)
+	}
+	s.Take("")
+	e.Eventually("the account is connected again", func() bool { return accounts()[0].State == v1.AccountState_ACCOUNT_STATE_CONNECTED })
+	e.Eventually("the message arrives", func() bool {
+		s.Say("bob", "#help", "still here")
+		return slices.ContainsFunc(Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats, func(c *v1.Chat) bool { return c.LastBody == "still here" })
+	})
+}
+
+// A text of Tutti in a channel does not make the other messages read, also when
+// the option to delete old messages removed the first one.
+func TestIRCNoticeReadsNothing(t *testing.T) {
+	t.Parallel()
+	s, login := startIRC(t, irctest.Options{Modern: true})
+	e, ctx := StartReal(t, irc.Driver{}), t.Context()
+	Must(e.ConnectAccount(ctx, login))(t)
+	messagesIn(t, e, "#tutti", 1)
+	s.Say("alice", "#tutti", "unread")
+	messagesIn(t, e, "#tutti", 2)
+	if _, err := e.Pool.Exec(ctx, "DELETE FROM message WHERE body = '[You joined this channel]'"); err != nil {
+		t.Fatal(err)
+	}
+	s.Refuse("#tutti", ":x 473 sam #tutti :Cannot join channel (+i)")
+	s.Drop()
+	_, all := messagesIn(t, e, "#tutti", 2)
+	if all[0].Body != "unread" || !all[0].Unread || !strings.Contains(all[1].Body, "Cannot join channel (+i)") {
+		t.Errorf("messages = %v", all)
+	}
+	s.Refuse("#tutti", "")
+	s.Drop()
+	s.Say("alice", "sam", "private")
+	e.Eventually("the account is back", func() bool {
+		s.Say("alice", "#tutti", "back")
+		return slices.ContainsFunc(Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats, func(c *v1.Chat) bool { return c.LastBody == "back" })
+	})
+	for _, c := range Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats {
+		if c.GetTeamId() == "" {
+			continue
+		}
+		for _, m := range Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: c.GetTeamId()}))(t).Messages {
+			if m.Body == "[You joined this channel]" {
+				t.Error("the first message of the channel came again")
+			}
+		}
+	}
+}

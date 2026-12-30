@@ -194,7 +194,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 				return err
 			}
 		}
-		if history {
+		if history || e.Notice {
 			return nil
 		}
 		if e.Sender == nil {

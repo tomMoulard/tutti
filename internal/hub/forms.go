@@ -90,6 +90,7 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 	if d == nil {
 		return nil, invalid("Tutti cannot connect the network %q", in.Network)
 	}
+	var account *link
 	if !in.Wait {
 		values := map[string]string{}
 		for _, f := range d.Form().Fields {
@@ -97,6 +98,11 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 			if values[f.Key] == "" && !f.Optional {
 				return nil, invalid("enter the value %q", f.Label)
 			}
+		}
+		if one, ok := d.(connector.Exclusive); ok {
+			var resume func()
+			account, resume = h.pause(in.Network, one.Address(values))
+			defer resume()
 		}
 		p, err := d.Start(ctx, values)
 		if err != nil {
@@ -118,6 +124,12 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 	if step.Kind == connector.StepDone {
 		if !h.logins.complete(in.Network, x) {
 			return nil, precondition("a different login started")
+		}
+		if account != nil {
+			step.Address = account.address // "Sam" and "sam" are one account.
+			if step.Login, err = d.(connector.Exclusive).Continue(step.Login, account.connector); err != nil {
+				return nil, err
+			}
 		}
 		c, err := d.Open(step.Login, h.keepLogin(in.Network, step.Address))
 		if err != nil {
@@ -141,6 +153,29 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 		res.QrCode, res.Text = code.PNG(), ""
 	}
 	return res, nil
+}
+
+// pause stops the account with an address, so a new login can take its place on
+// the network. After a login that failed, resume starts the account again.
+func (h *Hub) pause(network, address string) (x *link, resume func()) {
+	h.links.change.Lock()
+	defer h.links.change.Unlock()
+	for _, x := range h.links.of(network) {
+		if !strings.EqualFold(x.address, address) {
+			continue
+		}
+		running := h.links.refusal(x) == nil
+		h.links.pause(x)
+		return x, func() {
+			h.links.change.Lock()
+			defer h.links.change.Unlock()
+			if running && h.links.get(x.accountID) == x { // No new login replaced it.
+				h.restart(x)
+				h.bus.account()
+			}
+		}
+	}
+	return nil, func() {}
 }
 
 // keepLogin stores a login that the network changed. The network runs then, so

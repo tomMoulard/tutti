@@ -20,12 +20,14 @@ type Options struct {
 	Modern bool
 	// History keeps the messages. It needs Modern.
 	History bool
-	// Password is the one of the nickname "sam". NickServ checks it when SASL is
-	// false.
+	// Password is the one of the accounts "sam" and "other". NickServ checks it
+	// when SASL is false.
 	Password string
 	SASL     bool
 	// Reply makes the person "alice" answer each direct message.
 	Reply bool
+	// OldServices makes NickServ look at the present nickname only.
+	OldServices bool
 }
 
 // message is a message that the server keeps.
@@ -94,8 +96,8 @@ func (s *Server) Drop() {
 	}
 }
 
-// Refuse makes the server answer a command, or a message to a target, with this
-// line. An empty line ends it.
+// Refuse makes the server answer a command, a message to a target, or the entry
+// in a channel with this line. An empty line ends it.
 func (s *Server) Refuse(what, answer string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -104,11 +106,11 @@ func (s *Server) Refuse(what, answer string) {
 	}
 }
 
-// Silence makes the server ignore a command.
-func (s *Server) Silence(command string) {
+// Silence makes the server ignore a command, or a message with this text.
+func (s *Server) Silence(what string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.silent[command] = true
+	s.silent[what] = true
 }
 
 // Take gives a nickname to a person of the server. An empty one makes it free.
@@ -223,7 +225,7 @@ func (s *Server) handle(c *client, text string) {
 	}
 	args = append(args, "", "", "", "")
 	command := args[0]
-	if s.silent[command] {
+	if s.silent[command] || (command == "PRIVMSG" && s.silent[args[2]]) {
 		return
 	}
 	answer, refused := s.refuse[command]
@@ -249,7 +251,7 @@ func (s *Server) handle(c *client, text string) {
 			c.send(":irc.example 904 sam :SASL authentication failed")
 		}
 	case "NICK":
-		if strings.EqualFold(args[1], s.taken) {
+		if strings.EqualFold(args[1], s.taken) || slices.ContainsFunc(s.clients, func(x *client) bool { return x != c && strings.EqualFold(x.nick, args[1]) }) {
 			c.send(":irc.example 433 * " + args[1] + " :Nickname is already in use")
 			return
 		}
@@ -262,19 +264,35 @@ func (s *Server) handle(c *client, text string) {
 		c.caps["user"] = true
 		s.welcome(c)
 	case "NICKSERV":
-		if args[2] == s.options.Password || args[3] == s.options.Password {
-			c.send(":NickServ!NickServ@services. NOTICE sam :You are now identified for \x02sam\x02.")
-		} else {
-			c.send(":NickServ!NickServ@services. NOTICE sam :Invalid password for \x02sam\x02.")
+		account, password := c.nick, args[2]
+		if args[3] != "" && !s.options.OldServices {
+			account, password = args[2], args[3]
 		}
+		text := "Invalid password for \x02" + account + "\x02."
+		if account = strings.ToLower(account); account != "sam" && account != "other" {
+			text = "\x02" + account + "\x02 is not a registered nickname."
+		} else if password == s.options.Password {
+			text = "You are now identified for \x02" + account + "\x02."
+		}
+		c.send(":NickServ!NickServ@services. NOTICE " + c.nick + " :" + text)
 	case "PING":
 		c.send(":irc.example PONG irc.example :" + args[1])
 	case "JOIN":
-		c.in = append(c.in, strings.ToLower(args[1]))
-		c.send(
-			":"+mask(c.nick)+" JOIN "+args[1], ":irc.example 353 "+c.nick+" = "+args[1]+" :"+c.nick+" @alice +bob",
-			":irc.example 366 "+c.nick+" "+args[1]+" :End of /NAMES list.",
-		)
+		for name := range strings.SplitSeq(args[1], ",") {
+			if answer, refused := s.refuse[name]; refused {
+				c.send(answer)
+				continue
+			}
+			c.in = append(c.in, strings.ToLower(name))
+			people := c.nick + " @alice +bob"
+			if name == "#help" { // Tutti shows two groups with the same people as one chat.
+				people += " carol"
+			}
+			c.send(
+				":"+mask(c.nick)+" JOIN "+name, ":irc.example 353 "+c.nick+" = "+name+" :"+people,
+				":irc.example 366 "+c.nick+" "+name+" :End of /NAMES list.",
+			)
+		}
 	case "PRIVMSG":
 		s.say(c, c.nick, args[1], args[2])
 		if s.options.Reply && !strings.HasPrefix(args[1], "#") {
@@ -282,7 +300,8 @@ func (s *Server) handle(c *client, text string) {
 		}
 	case "CHATHISTORY":
 		s.history(c, args)
-	case "QUIT":
+	case "QUIT": // The nickname is free before the client sees the end.
+		s.clients = slices.DeleteFunc(s.clients, func(x *client) bool { return x == c })
 		_ = c.conn.Close()
 	}
 }

@@ -26,6 +26,11 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	if err := s.register(c.login, false); err != nil {
 		return err
 	}
+	// From now on, the end of ctx leaves the server with QUIT, see close.
+	if !s.stop() {
+		return ctx.Err()
+	}
+	s.stop = context.AfterFunc(ctx, func() { _ = s.conn.SetWriteDeadline(time.Now().Add(quitWait)) })
 	c.mu.Lock()
 	c.session, c.waiting = s, nil
 	clear(c.channels)
@@ -36,13 +41,15 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	if err := connector.Deliver(ctx, sink, connector.Connected{}); err != nil {
 		return err
 	}
-	for _, name := range c.login.Channels {
-		if err := s.write("JOIN " + name); err != nil {
-			return err
-		}
+	if err := s.join(c.login.Channels); err != nil {
+		return err
 	}
 	ended := make(chan error, 1)
-	go func() { ended <- c.listen(s) }()
+	s.reading = make(chan struct{})
+	go func() {
+		defer close(s.reading)
+		ended <- c.listen(s)
+	}()
 	if readsBack {
 		go c.readHistory(ctx)
 	}
@@ -57,6 +64,7 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 			if err := connector.Deliver(ctx, sink, e); err != nil {
 				return err
 			}
+			c.told(e)
 		}
 		return nil
 	}
@@ -83,6 +91,23 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 			}
 		}
 	}
+}
+
+// join enters the channels with few lines, because a server closes the
+// connection of a client that sends many lines at once.
+func (s *session) join(channels []string) error {
+	for text := ""; len(channels) > 0 || text != ""; {
+		if len(channels) > 0 && len(text)+len(channels[0]) < 400 {
+			text += "," + channels[0]
+			channels = channels[1:]
+			continue
+		}
+		if err := s.write("JOIN " + text[1:]); err != nil {
+			return err
+		}
+		text = ""
+	}
+	return nil
 }
 
 // end stops everything that waits for the server.
@@ -128,11 +153,25 @@ func (c *Connector) listen(s *session) error {
 	}
 }
 
-// sendErrors are the numbers of the errors of a message.
-var sendErrors = []string{"401", "402", "403", "404", "407", "412", "413", "414", "415", "477", "486", "489", "494", "531", "716"}
+// refuses tells if a line is an error for the message that leaves now. Each
+// server has its own numbers, so all the errors that name the target count.
+func (x *sending) refuses(m line) bool {
+	switch code := m.command; {
+	case code == "FAIL":
+		return m.arg(0) == "PRIVMSG"
+	case code == "411" || code == "412" || code == "417":
+		return true // They name no target.
+	case len(code) != 3 || code >= "431" && code <= "438": // An error of a nickname.
+		return false
+	case code >= "400" && code <= "599" || code == "707" || code == "716":
+		return fold(m.arg(1)) == fold(x.target)
+	}
+	return false
+}
 
-// joinErrors are the numbers of a channel that does not accept the user.
-var joinErrors = []string{"403", "405", "471", "473", "474", "475", "476", "477", "489"}
+// joinErrors are the numbers of a channel that does not accept the user. After
+// 470, the server put the user in a different channel.
+var joinErrors = []string{"403", "405", "437", "470", "471", "473", "474", "475", "476", "477", "489"}
 
 // receive changes the state after one line. The caller holds the lock.
 func (c *Connector) receive(s *session, m line) {
@@ -146,7 +185,22 @@ func (c *Connector) receive(s *session, m line) {
 		c.message(s, m)
 	case "PONG":
 		if x := c.sending; x != nil && m.arg(-1) == x.token {
-			x.finish(nil)
+			x.answered = true
+			if !s.has("echo-message") || len(x.ids) == len(x.lines) || x.problem != nil {
+				x.finish(nil)
+				return
+			}
+			// A program between Tutti and the server can answer before the
+			// server repeats the message.
+			time.AfterFunc(echoWait, func() {
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				problem := errUnsure
+				if len(x.ids) > 0 {
+					problem = fmt.Errorf("the IRC server confirmed only %d of the %d lines of the message: look at it before you send it again", len(x.ids), len(x.lines))
+				}
+				x.finish(problem)
+			})
 		}
 	case "NICK":
 		if mine {
@@ -183,13 +237,16 @@ func (c *Connector) receive(s *session, m line) {
 	case "366":
 		c.joined(fold(m.arg(1)))
 	default:
-		if x := c.sending; x != nil && slices.Contains(sendErrors, m.command) && fold(m.arg(1)) == fold(x.target) && x.problem == nil {
+		if x := c.sending; x != nil && x.problem == nil && x.refuses(m) {
 			x.problem = fmt.Errorf("the IRC server refused the message: %s", m.arg(-1))
 			if len(x.ids) > 0 {
 				x.problem = fmt.Errorf("the IRC server refused a part of the message, and sent the lines before it: %s", m.arg(-1))
 			}
-		} else if slices.Contains(joinErrors, m.command) {
-			slog.Warn("the IRC server refused a channel", "code", m.command)
+			if x.answered {
+				x.finish(nil)
+			}
+		} else if name := fold(m.arg(1)); slices.Contains(joinErrors, m.command) && c.channels[name] == nil {
+			c.refused(name, m)
 		}
 	}
 }
@@ -202,16 +259,48 @@ func (c *Connector) leave(name, nick string, mine bool) {
 	}
 }
 
+// refused tells the user, in the chat of the channel, why it stays empty. The
+// hub keeps one message for each reason.
+func (c *Connector) refused(name string, m line) {
+	i := slices.IndexFunc(c.login.Channels, func(x string) bool { return fold(x) == name })
+	if i < 0 {
+		return
+	}
+	text, _ := readText(m.arg(-1))
+	c.push(connector.MessageReceived{
+		Conversation: c.conversation(name, c.login.Channels[i]), ExternalID: own + "refused-" + m.command + "-" + name,
+		Body: "[You are not in this channel. The server answered: " + text + "]", At: time.Now(), Seen: true, Notice: true,
+	})
+}
+
+const joinedID = own + "joined-"
+
+// told remembers that the user has the first message of a channel. Without this,
+// it comes again after the user deleted the old messages.
+func (c *Connector) told(e connector.Event) {
+	m, ok := e.(connector.MessageReceived)
+	if !ok || !strings.HasPrefix(m.ExternalID, joinedID) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.login.Joined = append(slices.Clone(c.login.Joined), m.Conversation.ID)
+	c.keep()
+}
+
 // joined gives a chat to a new channel. Without this message, the user cannot
-// write in a channel where nobody writes. The hub keeps the first one only.
+// write in a channel where nobody writes.
 func (c *Connector) joined(name string) {
 	in := c.channels[name]
 	if in == nil || in.known {
 		return
 	}
 	in.known = true
+	if slices.Contains(c.login.Joined, name) {
+		return
+	}
 	c.push(connector.MessageReceived{
-		Conversation: c.conversation(name, name), ExternalID: own + "joined-" + name, Body: "[You joined this channel]", At: time.Now(), Seen: true,
+		Conversation: c.conversation(name, name), ExternalID: joinedID + name, Body: "[You joined this channel]", At: time.Now(), Seen: true, Notice: true,
 	})
 }
 
@@ -224,7 +313,9 @@ func (c *Connector) message(s *session, m line) {
 		if len(x.ids) == 0 {
 			x.at = m.at()
 		}
-		x.ids = append(x.ids, m.id())
+		if x.ids = append(x.ids, m.id()); x.answered && len(x.ids) == len(x.lines) {
+			x.finish(nil)
+		}
 		return
 	}
 	if e, ok := c.event(s, m); ok {

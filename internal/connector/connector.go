@@ -345,6 +345,9 @@ type MessageReceived struct {
 	Receivers []Receiver
 	// Seen is true when the owner read the message in a different app.
 	Seen bool
+	// Notice is true when the connector wrote the text, and Sender is nil. It
+	// does not tell that the owner read the other messages.
+	Notice bool
 }
 
 // ReactionChanged is a new reaction, or a reaction that a person removed.

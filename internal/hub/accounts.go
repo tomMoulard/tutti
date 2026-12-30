@@ -132,14 +132,9 @@ func (l *links) set(accountID string, x *link) {
 	l.mu.Lock()
 	old := l.all[accountID]
 	delete(l.all, accountID)
-	var done chan struct{}
-	if old != nil && old.stop != nil {
-		old.stop()
-		done = old.done
-	}
 	l.mu.Unlock()
-	if done != nil {
-		<-done
+	if old != nil {
+		l.pause(old)
 	}
 	if x == nil {
 		return
@@ -152,6 +147,17 @@ func (l *links) set(accountID string, x *link) {
 	l.all[accountID] = x
 	if l.start != nil {
 		l.start(x)
+	}
+}
+
+// pause stops a link, and waits until it stopped.
+func (l *links) pause(x *link) {
+	l.mu.RLock()
+	stop, done := x.stop, x.done
+	l.mu.RUnlock()
+	if stop != nil {
+		stop()
+		<-done
 	}
 }
 

@@ -29,6 +29,8 @@ type Login struct {
 	// Parts holds the IDs of the lines after the first one of the long messages
 	// of the user. The history of the server gives each line as a message.
 	Parts []string `json:"parts,omitempty"`
+	// Joined holds the channels that have their first message in Tutti.
+	Joined []string `json:"joined,omitempty"`
 }
 
 // Driver logs in to an IRC server.
@@ -37,7 +39,10 @@ type Driver struct {
 	Dial connector.Dial
 }
 
-var _ connector.Limiter = Driver{}
+var (
+	_ connector.Limiter   = Driver{}
+	_ connector.Exclusive = Driver{}
+)
 
 // Network implements connector.Driver.
 func (Driver) Network() string { return "irc" }
@@ -49,7 +54,7 @@ func (Driver) Limit(dial connector.Dial) connector.Driver { return Driver{Dial: 
 func (Driver) Form() connector.Form {
 	return connector.Form{
 		Help: "Tutti connects to the server with TLS, and joins your channels each time. " +
-			"The password is the one of your nickname, which you gave to NickServ. To change the channels, connect the account again.",
+			"The password is the one of your nickname, which you gave to NickServ. To change the channels, select \"Add another account\". Then enter the same server and nickname, and all your channels.",
 		Warning: "IRC keeps no messages. If the server has no history, you do not get what people write while Tutti is not connected. " +
 			"The other people can see the internet address of Tutti on some servers.",
 		Links: []connector.Link{{Label: "About Libera.Chat", URL: "https://libera.chat/guides/"}},
@@ -115,6 +120,8 @@ func (l Login) host() string {
 	return host
 }
 
+func (l Login) address() string { return l.Nick + " on " + l.host() }
+
 func (l Login) account() string { return cmp.Or(l.Account, l.Nick) }
 
 // Start implements connector.Driver. It logs in one time, and joins no channel.
@@ -136,7 +143,31 @@ func (d Driver) Start(ctx context.Context, values map[string]string) (*connector
 		}
 		return nil, err
 	}
-	return connector.Done(l, l.Nick+" on "+l.host())
+	return connector.Done(l, l.address())
+}
+
+// Address implements connector.Exclusive. A server gives a nickname to one
+// connection only.
+func (Driver) Address(values map[string]string) string {
+	l, err := newLogin(values)
+	if err != nil {
+		return ""
+	}
+	return l.address()
+}
+
+// Continue implements connector.Exclusive.
+func (Driver) Continue(login json.RawMessage, old connector.Connector) (json.RawMessage, error) {
+	var l Login
+	if err := json.Unmarshal(login, &l); err != nil {
+		return nil, err
+	}
+	if c, ok := old.(*Connector); ok {
+		c.mu.Lock()
+		l.Parts, l.Joined = c.login.Parts, c.login.Joined
+		c.mu.Unlock()
+	}
+	return json.Marshal(l) //nolint:gosec // The hub encrypts the login.
 }
 
 // Open implements connector.Driver.

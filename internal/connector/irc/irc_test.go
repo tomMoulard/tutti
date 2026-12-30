@@ -20,6 +20,7 @@ import (
 
 func TestMain(m *testing.M) {
 	pace, nickWait, pingEvery, answerTime, comeBack = time.Millisecond, 100*time.Millisecond, 50*time.Millisecond, 2*time.Second, time.Second
+	echoWait, quitWait = 100*time.Millisecond, 500*time.Millisecond
 	os.Exit(m.Run())
 }
 
@@ -258,6 +259,133 @@ func TestNicknameInUse(t *testing.T) {
 	}
 }
 
+// The last connection of the user still has the nickname, for example after the
+// network went away for a moment. The password is still correct.
+func TestPasswordWithNicknameInUse(t *testing.T) {
+	t.Parallel()
+	for _, account := range []string{"", "sam"} {
+		s := start(t, irctest.Options{Password: "p"})
+		s.Take("sam")
+		next, _ := listen(t, connect(t, Login{Server: s.Addr, Nick: "sam", Account: account, Password: "p"}, nil))
+		s.Say("alice", "sam_", "hello")
+		if m := next(); m.Body != "hello" {
+			t.Errorf("message = %+v", m)
+		}
+		if !slices.Contains(s.Received(), "NICKSERV IDENTIFY sam p") {
+			t.Errorf("lines = %q", s.Received())
+		}
+	}
+	// A wrong password stays a wrong password.
+	s := start(t, irctest.Options{Password: "p"})
+	s.Take("sam")
+	if err := connect(t, Login{Server: s.Addr, Nick: "sam", Password: "bad"}, nil).Run(t.Context(), nil); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("a wrong password = %v", err)
+	}
+	// An old service cannot check it now, so the hub tries again.
+	s = start(t, irctest.Options{Password: "p", OldServices: true})
+	s.Take("sam")
+	if err := connect(t, Login{Server: s.Addr, Nick: "sam", Password: "p"}, nil).Run(t.Context(), nil); err == nil || errors.Is(err, connector.ErrLogin) {
+		t.Errorf("an old service = %v", err)
+	}
+}
+
+// The nickname is free at the moment when Run and Start return.
+func TestNicknameIsFreeAgain(t *testing.T) {
+	t.Parallel()
+	s := start(t, irctest.Options{})
+	values := map[string]string{"server": s.Addr, "nick": "sam"}
+	for range 10 {
+		if _, err := (Driver{}).Start(t.Context(), values); err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		err := connect(t, Login{Server: s.Addr, Nick: "sam"}, nil).Run(ctx, func(context.Context, connector.Event) error { stop(); return nil })
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run = %v", err)
+		}
+	}
+	if slices.Contains(s.Received(), "NICK sam_") {
+		t.Errorf("the nickname was in use: %q", s.Received())
+	}
+	// A server that ignores QUIT does not stop the hub for a long time.
+	s.Silence("QUIT")
+	ctx, stop := context.WithCancel(t.Context())
+	begin := time.Now()
+	c := connect(t, Login{Server: s.Addr, Nick: "sam"}, nil)
+	_ = c.Run(ctx, func(context.Context, connector.Event) error { time.AfterFunc(20*time.Millisecond, stop); return nil })
+	if time.Since(begin) > 3*time.Second {
+		t.Error("the end takes too long")
+	}
+	s.Drop()
+	if d := (Driver{}); d.Address(values) != "sam on 127.0.0.1" || d.Address(nil) != "" {
+		t.Errorf("address = %q", d.Address(values))
+	}
+	if _, err := (Driver{}).Continue(json.RawMessage(`"`), nil); err == nil {
+		t.Error("a broken login continues")
+	}
+}
+
+func TestRefusedChannels(t *testing.T) {
+	t.Parallel()
+	s, keep := start(t, irctest.Options{}), &saved{}
+	s.Refuse("#Private", ":x 473 sam #private :Cannot join channel (+i)")
+	login := Login{Server: s.Addr, Nick: "sam", Channels: append(strings.Split(many(40), ","), "#Private")}
+	c := connect(t, login, keep.save)
+	next, _ := listen(t, c)
+	got := map[string]connector.MessageReceived{}
+	for range 41 {
+		m := next()
+		got[m.Conversation.Title] = m
+		if !m.Notice || !m.Seen || m.Sender != nil {
+			t.Errorf("notice = %+v", m)
+		}
+	}
+	if m := got["#Private"]; m.Conversation.ID != "#private" || !strings.Contains(m.Body, "Cannot join channel (+i)") {
+		t.Errorf("refused channel = %+v", m)
+	}
+	joins := 0
+	for _, x := range s.Received() {
+		if strings.HasPrefix(x, "JOIN ") {
+			joins++
+			if len(x) > lineSize {
+				t.Errorf("the line has %d bytes", len(x))
+			}
+		}
+	}
+	if joins != 1 {
+		t.Errorf("%d lines for the channels", joins)
+	}
+	if err := (&session{conn: closed(t)}).join([]string{"#a"}); err == nil {
+		t.Error("a closed connection joins")
+	}
+	// The user has the first message of each channel, so it does not come again.
+	s.Say("alice", "sam", "hello")
+	next()
+	keep.mu.Lock()
+	login = keep.last
+	keep.mu.Unlock()
+	if len(login.Joined) != 40 {
+		t.Fatalf("joined = %v", login.Joined)
+	}
+	s = start(t, irctest.Options{})
+	login.Server = s.Addr
+	next, _ = listen(t, connect(t, login, nil))
+	if m := next(); m.Conversation.ID != "#private" || m.Body != "[You joined this channel]" {
+		t.Errorf("message = %+v", m)
+	}
+	s.Say("alice", "sam", "hello")
+	if m := next(); m.Body != "hello" {
+		t.Errorf("message = %+v", m)
+	}
+}
+
+func closed(t *testing.T) net.Conn {
+	t.Helper()
+	a, b := net.Pipe()
+	_, _ = a.Close(), b.Close()
+	return a
+}
+
 func TestChannels(t *testing.T) {
 	t.Parallel()
 	s := start(t, irctest.Options{Modern: true})
@@ -367,6 +495,58 @@ func TestSend(t *testing.T) {
 		}
 		if err := <-ended; err == nil {
 			t.Errorf("%s: Run has no error", name)
+		}
+	}
+}
+
+// A server drops a message for many reasons, and each one has its own number.
+func TestSendDropped(t *testing.T) {
+	t.Parallel()
+	for name, o := range map[string]irctest.Options{"old": {}, "modern": {Modern: true}} {
+		s := start(t, o)
+		c := connect(t, Login{Server: s.Addr, Nick: "sam"}, nil)
+		listen(t, c)
+		for _, answer := range []string{
+			":x 707 sam alice :Targets changing too fast, message dropped", ":x 439 sam alice :Message target change too fast",
+			":x 599 sam Alice :No", ":x 417 sam :Input line was too long", ":x FAIL PRIVMSG BLOCKED alice :No",
+		} {
+			s.Refuse("alice", answer)
+			if id, err := c.Send(t.Context(), connector.Outgoing{ConversationID: "alice", Body: "x"}); err == nil || !strings.Contains(err.Error(), "refused the message") {
+				t.Errorf("%s: %q = %q, %v", name, answer, id, err)
+			}
+		}
+		// These ones are not about the message.
+		for _, answer := range []string{":x 301 sam alice :I am away", ":x 433 sam alice :Nickname is already in use", ":x 404 sam #other :No"} {
+			s.Refuse("alice", answer)
+			_, err := c.Send(t.Context(), connector.Outgoing{ConversationID: "alice", Body: "x"})
+			if modern := name == "modern"; modern != errors.Is(err, errUnsure) || !modern && err != nil {
+				t.Errorf("%s: %q = %v", name, answer, err)
+			}
+		}
+	}
+	s := start(t, irctest.Options{Modern: true})
+	c := connect(t, Login{Server: s.Addr, Nick: "sam"}, nil)
+	listen(t, c)
+	s.Silence("two")
+	if _, err := c.Send(t.Context(), connector.Outgoing{ConversationID: "alice", Body: "one\ntwo\nthree"}); err == nil || !strings.Contains(err.Error(), "only 2 of the 3 lines") {
+		t.Errorf("a line that the server dropped = %v", err)
+	}
+	// The answer to PING comes before the copy, or before the error.
+	for last, want := range map[string]string{":sam!a@b PRIVMSG alice :late": "", ":x 404 sam alice :No": "refused"} {
+		s.Silence("late")
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.Send(t.Context(), connector.Outgoing{ConversationID: "alice", Body: "late"})
+			done <- err
+		}()
+		for answered := false; !answered; time.Sleep(time.Millisecond) {
+			c.mu.Lock()
+			answered = c.sending != nil && c.sending.answered
+			c.mu.Unlock()
+		}
+		s.Raw(last)
+		if err := <-done; (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q after the answer = %v", last, err)
 		}
 	}
 }

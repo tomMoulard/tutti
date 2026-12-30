@@ -35,6 +35,8 @@ var (
 	burst      = 4
 	pace       = time.Second
 	answerTime = 30 * time.Second
+	// echoWait is the time for the copies of a message after the answer to PING.
+	echoWait = 5 * time.Second
 	// comeBack is the time that a message waits for a new connection.
 	comeBack = 5 * time.Second
 )
@@ -58,6 +60,7 @@ type sending struct {
 	lines         []string
 	ids           []string
 	at            time.Time
+	answered      bool // The answer to the PING came.
 	problem       error
 	done          chan struct{}
 }
@@ -261,8 +264,13 @@ func (c *Connector) keepParts(ids []string) {
 	}
 	c.login.Parts = append(slices.Clone(c.login.Parts), ids...)
 	c.login.Parts = c.login.Parts[max(0, len(c.login.Parts)-maxParts):]
+	c.keep()
+}
+
+// keep stores the login. The caller holds the lock.
+func (c *Connector) keep() {
 	if text, err := json.Marshal(c.login); err == nil && c.save != nil { //nolint:gosec // The hub encrypts the login.
-		// The message is sent, so a problem here is not a problem of the send.
+		// The worst result of a problem here is a message that comes two times.
 		_ = c.save(text)
 	}
 }
