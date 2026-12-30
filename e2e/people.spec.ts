@@ -255,6 +255,13 @@ test("the group of a network changes its name and its members", async ({ page, h
   });
   await chat(page, "Office").click();
   await expect(messages(page)).toContainText("Lunch?");
+  // The title of the chat opens the members, and a member opens their own chat.
+  await page.getByRole("link", { name: "Office" }).click();
+  await expect(page.getByText("2 without you.")).toBeVisible();
+  await button(page, "Open the chat with Carol Diaz").click();
+  await expect(page.getByRole("heading", { name: "Carol Diaz", exact: true })).toBeVisible();
+  await chat(page, "Office").click();
+  await expect(messages(page)).toContainText("Lunch?");
   await page.keyboard.press("Alt+i");
   await expect(page.getByText("This is a group on Slack.")).toBeVisible();
   await page.getByLabel("Team name").fill("Kitchen");

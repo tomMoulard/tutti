@@ -561,14 +561,14 @@ function TeamView(props: Common & { teamId: string }) {
   };
   // An email has no call.
   const canCall = teams.some((x) => !x.mail);
-  const openMembers = (id = teams[0]?.id) => {
+  const openMembers = () => {
     setSheet(undefined);
-    setMembers(id);
+    setMembers(teams[0]?.id);
   };
   useActions([
     ...(canCall ? [{ id: "call", run: () => setSheet("call") }] : []),
     { id: "more", run: () => setSheet("more") },
-    ...(teams[0] && !teams[0].mail ? [{ id: "person", run: () => openMembers() }] : []),
+    ...(teams[0] ? [{ id: "person", run: () => openMembers() }] : []),
     { id: "analyze", run: () => setSheet("analyze") },
     { id: "workflows", run: openWorkflows },
     ...(only.length > 0 ? [{ id: "clear-filters", run: () => setOnly([]) }] : []),
@@ -618,9 +618,17 @@ function TeamView(props: Common & { teamId: string }) {
   const name = mail ? peopleTitle(people) : (props.chat?.title ?? data?.title ?? "");
   const relays = teams.filter((x) => x.mode === TeamMode.RELAY && !x.left);
 
-  const shownTeam = teams.find((x) => x.id === members);
-  if (shownTeam)
-    return <TeamPage team={shownTeam} networks={props.networks} onBack={() => setMembers(undefined)} />;
+  if (members)
+    return (
+      <TeamPage
+        teams={teams}
+        first={members}
+        nameOf={placeName}
+        networks={props.networks}
+        onChat={props.onChat}
+        onBack={() => setMembers(undefined)}
+      />
+    );
   if (workflows) {
     const only = props.chat ? chatKey(props.chat) : `teamId/${teamId}`;
     return <WorkflowsPage only={only} onBack={() => setWorkflows(false)} />;
@@ -643,6 +651,7 @@ function TeamView(props: Common & { teamId: string }) {
         title={name}
         subtitle={mail ? props.chat?.subject || mail.name : names}
         left={mail && people.length > 1 && <PeopleAvatar names={people} ids={peopleIds} size={40} />}
+        onTitle={teams.length > 0 ? () => openMembers() : undefined}
         foot={mail && mailLine(data?.messages.findLast((m) => m.network !== "" && !m.notice))}
         onBack={props.onBack}
       >
@@ -760,17 +769,14 @@ function TeamView(props: Common & { teamId: string }) {
           onClose={() => setSheet(undefined)}
         >
           <Card>
-            {teams
-              .filter((x) => !x.mail)
-              .map((x) => (
-                <ListRow
-                  key={x.id}
-                  opens
-                  icon={Group}
-                  title={teams.length > 1 ? `Team and members: ${placeName(x)}` : "Team and members"}
-                  onPress={() => openMembers(x.id)}
-                />
-              ))}
+            {teams.length > 0 && (
+              <ListRow
+                opens
+                icon={Group}
+                title={mail ? "People in this email" : "Team and members"}
+                onPress={() => openMembers()}
+              />
+            )}
             <ListRow opens icon={Analysis} title="Analyze with AI" onPress={() => setSheet("analyze")} />
             <ListRow opens icon={Workflow} title="Workflows" onPress={openWorkflows} />
           </Card>

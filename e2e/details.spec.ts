@@ -445,6 +445,14 @@ test("a team has a filter, an analysis, workflows, and a call to order", async (
   }
   await expect(page.getByRole("button", { name: row("Climbing") })).toHaveCount(1);
   await open(page, "Climbing");
+  // The title shows who is in each of the two groups.
+  await page.getByRole("link", { name: "Climbing" }).click();
+  await expect(page.getByText(/^This is a group on/)).toBeVisible();
+  for (const network of ["Telegram", "WhatsApp"]) {
+    await page.getByRole("button", { name: new RegExp(`^Show the members of ${network}`) }).click();
+    await expect(page.getByText(`This is a group on ${network}.`)).toBeVisible();
+  }
+  await button(page, "Back").click();
   const only = page.getByRole("button", { name: /^Show only Telegram/ });
   await only.click();
   await expect(messages(page)).not.toContainText("Who comes on Sunday?");

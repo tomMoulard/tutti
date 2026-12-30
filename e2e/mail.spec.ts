@@ -79,6 +79,24 @@ test("an email with several people is one chat, and each reply shows who gets it
   await expect(messages(page)).toContainText("Thank you both");
 });
 
+test("the title of an email opens the list of its people", async ({ page, hub }) => {
+  await openLease(page, hub);
+  await page.getByRole("link", { name: "Inès Carrel, Camille Roy" }).click();
+  await expect(page.getByRole("heading", { name: "People in this email" })).toBeVisible();
+  await expect(page.getByText(ines.address)).toBeVisible();
+  await expect(page.getByText(camille.address)).toBeVisible();
+  // The people of an email change with each reply, not here.
+  await expect(button(page, "Add a person")).toHaveCount(0);
+  await expect(page.getByText("Change this group in the app")).toHaveCount(0);
+  await button(page, "Back").click();
+  await expect(messages(page)).toContainText("Here is the lease.");
+  await button(page, "More").click();
+  await button(page, "People in this email").click();
+  await button(page, "Open the chat with Camille Roy").click();
+  await expect(page.getByRole("heading", { name: "Camille Roy", exact: true })).toBeVisible();
+  expect(await hub.sent()).toEqual([]);
+});
+
 test("the user changes who gets a reply", async ({ page, hub }) => {
   await openLease(page, hub);
   await line(page).click();

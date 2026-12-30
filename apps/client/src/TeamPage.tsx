@@ -1,13 +1,14 @@
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
-import { type Network, type Team, type TeamMember, TeamMode } from "./gen/tutti/v1/tutti_pb";
+import { type Chat, type Network, type Team, type TeamMember, TeamMode } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
 import { NoticesSheet, PeopleSheet, type PersonChat, usePeople } from "./NewTeam";
 import {
   Avatar,
   Button,
   Card,
+  Chip,
   Column,
   ErrorText,
   Field,
@@ -28,9 +29,54 @@ type Change =
   | { case: "add"; value: { personId: string; network: string } }
   | { case: "leave"; value: boolean };
 
+/** Who is in a chat. A chat of several teams has one choice for each of them. */
+export function TeamPage(
+  props: Omit<ComponentProps<typeof OneTeam>, "team" | "choice"> & {
+    teams: Team[];
+    /** The team that the page starts with. */
+    first: string;
+    nameOf: (team: Team) => string;
+  },
+) {
+  const { teams, first, nameOf, ...rest } = props;
+  const [id, setId] = useState(first);
+  const team = teams.find((x) => x.id === id) ?? teams[0];
+  if (!team) return null;
+  return (
+    <OneTeam
+      {...rest}
+      key={team.id}
+      team={team}
+      choice={
+        teams.length > 1 && (
+          <Row>
+            {teams.map((x) => (
+              <Chip
+                key={x.id}
+                label={nameOf(x)}
+                hint={`Show the members of ${nameOf(x)}`}
+                selected={x.id === team.id}
+                onPress={() => setId(x.id)}
+              />
+            ))}
+          </Row>
+        )
+      }
+    />
+  );
+}
+
 /** The name and the members of a team, and what the network lets the user change. */
-export function TeamPage(props: { team: Team; networks: Network[]; onBack: () => void }) {
-  const { team } = props;
+function OneTeam(props: {
+  team: Team;
+  networks: Network[];
+  choice: ReactNode;
+  /** Opens the chat of a member. */
+  onChat?: (target: Chat["target"]) => void;
+  onBack: () => void;
+}) {
+  const { team, onChat } = props;
+  const mail = Boolean(team.mail);
   const relay = team.mode === TeamMode.RELAY;
   const network = team.members[0]?.network ?? "";
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
@@ -48,12 +94,15 @@ export function TeamPage(props: { team: Team; networks: Network[]; onBack: () =>
   const none = !team.canRename && !team.canAdd && !team.canRemove && !team.canLeave;
   const kind = relay
     ? "Tutti copies the messages between the networks of the members."
-    : `This is a group on ${label(network)}.`;
+    : mail
+      ? "This is an email with several people."
+      : `This is a group on ${label(network)}.`;
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Team and members" onBack={props.onBack} />
+      <Header title={mail ? "People in this email" : "Team and members"} onBack={props.onBack} />
       <Page max={640}>
         <Column>
+          {props.choice}
           <Section title={team.canRename ? undefined : team.name} note={kind}>
             {team.canRename && (
               <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
@@ -73,28 +122,31 @@ export function TeamPage(props: { team: Team; networks: Network[]; onBack: () =>
             )}
             <ErrorText text={error} />
           </Section>
-          <Section title="Members">
+          <Section title={mail ? "People" : "Members"} note={`${team.members.length} without you.`}>
             <Card>
               {team.members.map((m) => (
-                <ListRow
-                  key={m.identityId}
-                  left={<Avatar name={m.name} of={{ case: "personId", value: m.personId }} size={40} />}
-                  title={m.name}
-                  subtitle={label(m.network)}
-                  right={
-                    <>
-                      <Net network={m.network} />
-                      {team.canRemove && (
-                        <Button
-                          label="Remove"
-                          hint={`Remove ${m.name}`}
-                          disabled={busy}
-                          onPress={() => setRemoves(m)}
-                        />
-                      )}
-                    </>
-                  }
-                />
+                <View key={m.identityId} style={{ flexDirection: "row", alignItems: "center" }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <ListRow
+                      left={<Avatar name={m.name} of={{ case: "personId", value: m.personId }} size={40} />}
+                      title={m.name}
+                      subtitle={mail ? m.address : label(m.network)}
+                      hint={`Open the chat with ${m.name}`}
+                      right={<Net network={m.network} />}
+                      onPress={onChat && (() => onChat({ case: "personId", value: m.personId }))}
+                    />
+                  </View>
+                  {team.canRemove && (
+                    <View style={{ paddingRight: 16 }}>
+                      <Button
+                        label="Remove"
+                        hint={`Remove ${m.name}`}
+                        disabled={busy}
+                        onPress={() => setRemoves(m)}
+                      />
+                    </View>
+                  )}
+                </View>
               ))}
             </Card>
             {relay && team.canRemove && (
@@ -112,7 +164,7 @@ export function TeamPage(props: { team: Team; networks: Network[]; onBack: () =>
                 />
               )}
             </Row>
-            {none && (
+            {none && !mail && (
               <T size={14} muted>
                 {team.left
                   ? "You are not in this team now."
