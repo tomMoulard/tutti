@@ -418,6 +418,8 @@ test("a picture in a chat keeps the shape of the original, and stays small", asy
     });
   await open(page, "Vic");
   const size = async (name: string) => {
+    // A picture loads when the user sees it, and then it gets its shape.
+    await button(page, `Open ${name}`).scrollIntoViewIfNeeded();
     const box = await button(page, `Open ${name}`).boundingBox();
     return `${Math.round(box?.width ?? 0)} x ${Math.round(box?.height ?? 0)}`;
   };

@@ -22,15 +22,16 @@ export type Hub = {
   sent: () => Promise<string[]>;
   /** Logs in all the pages of a context as the first user. */
   logIn: (context: BrowserContext) => Promise<void>;
+  /** Changes the database of this hub, for a chat with thousands of messages. */
+  sql: (statement: string) => Promise<unknown>;
 };
 
 /** The first user of each hub. */
 export const user = { name: "Tom", password: "a long password" };
 
-function sql(statement: string) {
-  return run("docker", ["compose", "exec", "-T", "postgres", "psql", "-U", "tutti", "-qc", statement], {
-    cwd: root,
-  });
+function sql(statement: string, database = "tutti") {
+  const to = ["-U", "tutti", "-d", database, "-v", "ON_ERROR_STOP=1", "-qc", statement];
+  return run("docker", ["compose", "exec", "-T", "postgres", "psql", ...to], { cwd: root });
 }
 
 async function freePort(): Promise<number> {
@@ -205,7 +206,7 @@ export const test = base.extend<{
             .toBe(simulated ? 12 : 0);
         }
         await page.goto(split ? place("app") : url);
-        await use({ url, call, sent, logIn });
+        await use({ url, call, sent, logIn, sql: (statement) => sql(statement, db) });
       } finally {
         await save();
         const exit = once(hub, "exit");
