@@ -210,8 +210,8 @@ async function pushService() {
 }
 
 test("a notification of the Mac app still acts after the page loaded again", async ({ page, hub }) => {
-  const script = readFileSync(new URL("../apps/mac/page.js", import.meta.url), "utf8");
-  // It keeps the messages of page.js for main.swift.
+  const script = readFileSync(new URL("../apps/apple/page.js", import.meta.url), "utf8");
+  // It keeps the messages of page.js for Page.swift.
   await page.addInitScript(`
     var tuttiPermission = "granted";
     document.hasFocus = () => false;

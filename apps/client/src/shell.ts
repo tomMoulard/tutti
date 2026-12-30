@@ -85,7 +85,7 @@ type Hooks = {
   tuttiShared?: () => void;
   tuttiSharedPart?: (part: SharedPart) => void;
 };
-/** What page.js of the Mac app (apps/mac) gives to this page. It can be older too. */
+/** What page.js of the Mac app and the iPhone app (apps/apple) gives to this page. It can be older too. */
 type MacApp = {
   tuttiReadContacts?: () => Promise<BookAnswer>;
   webkit?: { messageHandlers?: { tutti?: object } };
@@ -231,7 +231,7 @@ export function deviceBook(): { on: "phone" | "Mac"; read: () => Promise<DeviceB
     if (error) throw new Error(error);
     return { region, contacts };
   };
-  return { on: app ? "phone" : "Mac", read };
+  return { on: app || /iPhone/.test(navigator.userAgent) ? "phone" : "Mac", read };
 }
 
 /** True in an app from before the contacts. */

@@ -1,0 +1,5 @@
+<!-- The icon of all the apps. scripts/draw-icons.sh makes the PNG files from it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#18181a"/>
+  <path fill="#ffd60a" d="M404 382H620a75 75 0 0 1 75 75V582a75 75 0 0 1-75 75H512L420.5 733V657H404a75 75 0 0 1-75-75V457a75 75 0 0 1 75-75Z"/>
+</svg>

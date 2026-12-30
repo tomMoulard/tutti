@@ -110,8 +110,13 @@ bin/Tutti.apk: scripts/build-android.sh $(shell find apps/android -type f -not -
 ## mac: the app for a Mac, also a window for the web app of the server.
 .PHONY: mac
 mac: bin/Tutti-mac.zip
-bin/Tutti-mac.zip: scripts/build-mac.sh $(shell find apps/mac -type f)
+bin/Tutti-mac.zip: scripts/build-mac.sh $(shell find apps/mac apps/apple -type f)
 	./scripts/build-mac.sh
+
+## ios: makes sure that the iPhone app builds. It needs Xcode.
+.PHONY: ios
+ios:
+	./scripts/build-ios.sh
 
 .PHONY: e2e-only
 e2e-only: db

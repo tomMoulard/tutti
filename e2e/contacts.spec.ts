@@ -229,8 +229,8 @@ test("the phone app gives the contacts of the phone", async ({ page, hub }) => {
 });
 
 test("the Mac app gives the contacts of the Mac", async ({ page, hub }) => {
-  const script = readFileSync(new URL("../apps/mac/page.js", import.meta.url), "utf8");
-  // It does what main.swift does with the messages of page.js.
+  const script = readFileSync(new URL("../apps/apple/page.js", import.meta.url), "utf8");
+  // It does what Page.swift does with the messages of page.js.
   await page.addInitScript(`
     var tuttiPermission = "granted";
     window.webkit = { messageHandlers: { tutti: { postMessage: (m) => {
