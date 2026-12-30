@@ -54,7 +54,8 @@ func (h *Hub) ListNetworks(ctx context.Context, _ *tuttiv1.ListNetworksRequest) 
 			CanSendFiles: caps.Files, CanReact: caps.Reactions, HasThreads: caps.Threads,
 			HasReceipts: caps.Receipts, OwnReceipts: caps.OwnReceipts, HasTyping: caps.Typing, Accounts: accounts, CanFindNumbers: caps.Numbers,
 			CanMentionEveryone: caps.Groups && caps.Everyone,
-			HideInComposer:     rule.GetHideInComposer(), Signature: strings.TrimSpace(rule.GetSignature()),
+			HasPlaces:          caps.Places, Live: h.liveWay(caps),
+			HideInComposer: rule.GetHideInComposer(), Signature: strings.TrimSpace(rule.GetSignature()),
 			HasTimers: caps.Timed, CanBlock: caps.Block, CanUnblock: caps.Unblock, HasPresence: caps.Presence, HasProfile: caps.Profile,
 		})
 	}

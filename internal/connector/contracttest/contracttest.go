@@ -151,6 +151,7 @@ func Run(t *testing.T, c connector.Connector, address string) {
 
 	checkEditor(ctx, t, c, conv, echo.ExternalID, next)
 	checkSafety(ctx, t, c, conv, address)
+	checkPlaces(ctx, t, c, conv, next)
 
 	if err := c.MarkRead(ctx, conv, echo.ExternalID); errors.Is(err, connector.ErrUnsupported) == c.Capabilities().Receipts {
 		t.Errorf("MarkRead = %v, but Receipts is %v", err, c.Capabilities().Receipts)
@@ -234,6 +235,49 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		}
 		if e, ok := next(t).(connector.CallChanged); !ok || e.CallID != "call-1" || e.State != want {
 			t.Errorf("call event = %+v, want %s", e, want)
+		}
+	}
+}
+
+// checkPlaces sends a place, then a live location, and ends it.
+func checkPlaces(ctx context.Context, t *testing.T, c connector.Connector, conv string, next func(*testing.T) connector.Event) {
+	t.Helper()
+	send := func(ref string, live time.Duration) (string, connector.MessageReceived) {
+		t.Helper()
+		id, err := c.Send(ctx, connector.Outgoing{Ref: ref, ConversationID: conv, Place: &core.Place{Name: "Office", Latitude: 48.5, Longitude: 2.5}, LiveFor: live})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := next(t).(connector.MessageReceived)
+		if !ok || got.Place == nil || got.Place.Latitude != 48.5 || got.Place.Longitude != 2.5 {
+			t.Fatalf("the echo of a place = %+v", got)
+		}
+		return id, got
+	}
+	if c.Capabilities().Places {
+		if _, got := send("ref-place", 0); got.Place.Name != "Office" || !got.LiveUntil.IsZero() {
+			t.Errorf("the echo of a place = %+v until %s", got.Place, got.LiveUntil)
+		}
+	}
+	if !c.Capabilities().Live {
+		return
+	}
+	mover, ok := c.(connector.Locator)
+	if !ok {
+		t.Fatal("the connector has no MoveLive")
+	}
+	id, got := send("ref-live", time.Hour)
+	if left := time.Until(got.LiveUntil); left < 59*time.Minute || left > time.Hour+time.Second {
+		t.Errorf("the live location runs for %s", left)
+	}
+	for _, move := range []connector.PositionChanged{{Place: core.Place{Latitude: 49.5, Longitude: 3.5}}, {Ended: true}} {
+		move.ConversationID, move.ExternalID = conv, id
+		if err := mover.MoveLive(ctx, move); err != nil {
+			t.Fatal(err)
+		}
+		e, ok := next(t).(connector.PositionChanged)
+		if !ok || e.ConversationID != conv || e.ExternalID != id || e.Ended != move.Ended || !move.Ended && e.Place.Latitude != 49.5 {
+			t.Errorf("position = %+v", e)
 		}
 	}
 }

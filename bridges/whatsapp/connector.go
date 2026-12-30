@@ -24,6 +24,7 @@ import (
 
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 // pageSize is the number of old messages in one answer of the phone.
@@ -379,6 +380,9 @@ func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, erro
 	}
 	quote = expire(quote, m.Timer)
 	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: &m.Body, ContextInfo: quote}}
+	if m.Place != nil {
+		msg = &waE2E.Message{LocationMessage: locationMessage(*m.Place, quote)}
+	}
 	if len(m.Files) > 0 {
 		if msg, err = w.media(ctx, m.Files[0], m.Body, quote); err != nil {
 			return "", err
@@ -440,6 +444,27 @@ func (w *whatsApp) giveEchoes(ctx context.Context, sink connector.Sink) {
 		case <-w.wake:
 		}
 	}
+}
+
+func locationMessage(p core.Place, quote *waE2E.ContextInfo) *waE2E.LocationMessage {
+	return &waE2E.LocationMessage{
+		DegreesLatitude: &p.Latitude, DegreesLongitude: &p.Longitude, Name: optional(p.Name), Address: optional(p.Address), ContextInfo: quote,
+	}
+}
+
+// placeOf reads the place of a message. A linked device gets only the first
+// position of a live location, so this one is a place that stays.
+func placeOf(m *waE2E.Message) *core.Place {
+	if x := m.GetLocationMessage(); x != nil {
+		return &core.Place{Name: x.GetName(), Address: x.GetAddress(), Latitude: x.GetDegreesLatitude(), Longitude: x.GetDegreesLongitude()}
+	}
+	if x := m.GetLiveLocationMessage(); x != nil {
+		return &core.Place{
+			Name: "Live location, only its start", Address: "WhatsApp shows the next positions on your phone only.",
+			Latitude: x.GetDegreesLatitude(), Longitude: x.GetDegreesLongitude(), Accuracy: float64(x.GetAccuracyInMeters()),
+		}
+	}
+	return nil
 }
 
 func (w *whatsApp) quote(ctx context.Context, chat types.JID, id string) (*waE2E.ContextInfo, error) {
@@ -946,7 +971,8 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, ti
 		return nil // Keys and settings of the devices.
 	}
 	body, info, file := content(m)
-	if body == "" && file == nil {
+	place := placeOf(m)
+	if body == "" && file == nil && place == nil {
 		return nil
 	}
 	body, mentions := w.readMentions(ctx, body, info)
@@ -961,7 +987,7 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, ti
 	// Without this entry, an answer to the message fails. The message itself is more important.
 	_ = w.history.add(ctx, entry{id: i.ID, chat: chat, sender: author, text: body, at: i.Timestamp}, seen)
 	out := connector.MessageReceived{
-		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, Mentions: mentions, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Seen: seen, Timer: timerOf(info.GetExpiration()),
+		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, Mentions: mentions, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Seen: seen, Timer: timerOf(info.GetExpiration()), Place: place,
 		Mentioned: i.IsGroup && from != nil && info.GetNonJIDMentions() > 0,
 	}
 	if file != nil {
@@ -1030,9 +1056,9 @@ func content(m *waE2E.Message) (body string, info *waE2E.ContextInfo, file *conn
 			Name: "sticker.webp", MediaType: cmp.Or(x.GetMimetype(), "image/webp"), Size: int64(x.GetFileLength()), //nolint:gosec // The size of a file.
 		})
 	case m.GetLocationMessage() != nil:
-		x := m.GetLocationMessage()
-		text := fmt.Sprintf("https://www.openstreetmap.org/?mlat=%.6f&mlon=%.6f", x.GetDegreesLatitude(), x.GetDegreesLongitude())
-		return strings.TrimSpace(x.GetName() + "\n" + text), x.GetContextInfo(), nil
+		return "", m.GetLocationMessage().GetContextInfo(), nil // See placeOf.
+	case m.GetLiveLocationMessage() != nil:
+		return m.GetLiveLocationMessage().GetCaption(), m.GetLiveLocationMessage().GetContextInfo(), nil
 	case m.GetContactMessage() != nil:
 		return "[Contact: " + m.GetContactMessage().GetDisplayName() + "]", m.GetContactMessage().GetContextInfo(), nil
 	case m.GetPollCreationMessage() != nil || m.GetPollCreationMessageV2() != nil || m.GetPollCreationMessageV3() != nil:

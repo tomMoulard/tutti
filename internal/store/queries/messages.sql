@@ -11,8 +11,8 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 -- Returns no row when the message exists already.
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at, place)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -60,7 +60,7 @@ WHERE d.owner_id = @owner_id AND d.conversation_id = @conversation_id AND d.exte
 -- name: DeleteMessage :one
 -- A message that Tutti sent in one conversation is deleted with its delivery.
 -- A message of a relay stays, because the other conversations still have it.
-UPDATE message SET body = '', mentions = NULL, deleted_at = @at
+UPDATE message SET body = '', mentions = NULL, place = NULL, deleted_at = @at
 WHERE message.owner_id = @owner_id AND message.id = (
     SELECT m.id FROM message m
     WHERE m.owner_id = @owner_id AND m.conversation_id = @conversation_id AND m.external_id = @external_id::text
@@ -246,7 +246,8 @@ SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
        coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
-       coalesce(qi.display_name, '')::text AS quote_name, (q.deleted_at IS NOT NULL)::boolean AS quote_deleted
+       coalesce(qi.display_name, '')::text AS quote_name, (q.deleted_at IS NOT NULL)::boolean AS quote_deleted,
+       (q.place IS NOT NULL OR EXISTS (SELECT 1 FROM live_location l WHERE l.message_id = q.id))::boolean AS quote_place
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
@@ -632,12 +633,13 @@ ORDER BY d.id;
 
 -- name: GetDelivery :one
 SELECT d.*, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
-       m.body AS message_body, m.mentions, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
+       m.body AS message_body, m.mentions, m.place, l.place AS live_place, l.ends_at AS live_ends_at, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
        coalesce(i.person_id, '')::text AS person_id, c.timer_seconds, coalesce(i.blocked, false)::boolean AS blocked
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
 JOIN message m ON m.id = d.message_id
 LEFT JOIN identity i ON i.id = c.identity_id
+LEFT JOIN live_location l ON l.message_id = m.id
 WHERE d.id = $1;
 
 -- name: ClaimDelivery :execrows
@@ -798,8 +800,9 @@ WITH deliveries AS (UPDATE delivery d SET body = '' WHERE d.message_id = @id::te
      reactions AS (DELETE FROM reaction r WHERE r.message_id = @id::text),
      news AS (DELETE FROM activity a WHERE a.message_id = @id::text),
      quiet AS (DELETE FROM silent_message s WHERE s.message_id = @id::text),
+     live AS (DELETE FROM live_location l WHERE l.message_id = @id::text),
      translations AS (DELETE FROM message_translation t WHERE t.message_id = @id::text)
-UPDATE message m SET body = '', mentions = NULL, deleted_at = coalesce(m.deleted_at, @at::timestamptz), removed = m.removed OR @removed::boolean,
+UPDATE message m SET body = '', mentions = NULL, place = NULL, deleted_at = coalesce(m.deleted_at, @at::timestamptz), removed = m.removed OR @removed::boolean,
        unread = false, pinned_at = NULL, starred_at = NULL, remind_at = NULL
 WHERE m.owner_id = @owner_id AND m.id = @id::text;
 

@@ -132,7 +132,7 @@ func TestGroupsAndChannels(t *testing.T) {
 		}
 	}
 	if e, _ := c.received(ctx, at(&tg.Message{Media: &tg.MessageMediaGeo{Geo: &tg.GeoPointEmpty{}}}, 8, small, bob)); e.Body != "[This message is only in Telegram]" {
-		t.Errorf("a place = %q", e.Body)
+		t.Errorf("a place without a point = %q", e.Body)
 	}
 
 	// The names of a person.

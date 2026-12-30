@@ -198,7 +198,12 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		s.parts[r.FileID] = append(s.parts[r.FileID], r.Bytes...)
 		return &tg.BoolBox{Bool: &tg.BoolTrue{}}, nil
 	case *tg.MessagesSendMediaRequest:
-		media := r.Media.(*tg.InputMediaUploadedDocument)
+		media, ok := r.Media.(*tg.InputMediaUploadedDocument)
+		if !ok {
+			m := &tg.Message{Out: true, PeerID: peerOf(r.Peer), Date: int(time.Now().Unix())}
+			m.SetMedia(shown(r.Media))
+			return &tg.Updates{Updates: []tg.UpdateClass{&tg.UpdateMessageID{ID: s.add(m), RandomID: r.RandomID}}}, nil
+		}
 		id := media.File.(*tg.InputFile).ID
 		s.mu.Lock()
 		s.files[id] = s.parts[id]
@@ -228,7 +233,10 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		s.push(&tg.UpdateMessageReactions{Peer: peerOf(r.Peer), MsgID: r.MsgID, Reactions: list})
 		return &tg.Updates{}, nil
 	case *tg.MessagesEditMessageRequest:
-		m := &tg.Message{Out: true, ID: r.ID, PeerID: peerOf(r.Peer), Message: r.Message, EditDate: int(time.Now().Unix())}
+		m := &tg.Message{Out: true, ID: r.ID, PeerID: peerOf(r.Peer), Message: r.Message, Date: int(time.Now().Unix()), EditDate: int(time.Now().Unix())}
+		if r.Media != nil {
+			m.SetMedia(shown(r.Media))
+		}
 		named(m, r.Entities)
 		s.push(&tg.UpdateEditMessage{Message: m, Pts: s.step(), PtsCount: 1})
 		return &tg.Updates{}, nil
@@ -255,6 +263,27 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 		}}}, nil
 	}
 	return nil, errors.New("the test server does not know this request")
+}
+
+// shown returns the place of a request as Telegram shows it. The end of a live
+// location makes its time shorter.
+func shown(in tg.InputMediaClass) tg.MessageMediaClass {
+	point := func(p tg.InputGeoPointClass) tg.GeoPointClass {
+		if p, ok := p.(*tg.InputGeoPoint); ok {
+			return &tg.GeoPoint{Lat: p.Lat, Long: p.Long, AccuracyRadius: p.AccuracyRadius}
+		}
+		return &tg.GeoPointEmpty{}
+	}
+	switch in := in.(type) {
+	case *tg.InputMediaVenue:
+		return &tg.MessageMediaVenue{Geo: point(in.GeoPoint), Title: in.Title, Address: in.Address}
+	case *tg.InputMediaGeoLive:
+		if in.Stopped {
+			return &tg.MessageMediaGeoLive{Geo: &tg.GeoPoint{}}
+		}
+		return &tg.MessageMediaGeoLive{Geo: point(in.GeoPoint), Period: max(in.Period, 60)}
+	}
+	return &tg.MessageMediaGeo{Geo: point(in.(*tg.InputMediaGeoPoint).GeoPoint)}
 }
 
 // named gives a message the mentions of its request, as Telegram does.

@@ -3,6 +3,7 @@ syntax = "proto3";
 package tutti.v1;
 
 import "google/protobuf/duration.proto";
+import "tutti/v1/tutti.proto";
 
 option go_package = "github.com/tomMoulard/tutti/gen/tutti/v1;tuttiv1";
 
@@ -19,6 +20,8 @@ service FakeService {
   // CreateGroup simulates a group that exists on a network already.
   rpc CreateGroup(CreateGroupRequest) returns (CreateGroupResponse);
   rpc EditReceived(EditReceivedRequest) returns (EditReceivedResponse);
+  // MoveReceived simulates a new position of a live location.
+  rpc MoveReceived(MoveReceivedRequest) returns (MoveReceivedResponse);
   rpc DeleteReceived(DeleteReceivedRequest) returns (DeleteReceivedResponse);
   // ReactReceived simulates a reaction of another person.
   rpc ReactReceived(ReactReceivedRequest) returns (ReactReceivedResponse);
@@ -74,6 +77,9 @@ message ReceiveRequest {
   // The message deletes itself after this time. 0 means the timer of the
   // conversation.
   int32 timer_seconds = 420;
+  // A place in place of a text. With live_minutes, it is a live location.
+  Place place = 520;
+  int32 live_minutes = 521;
 }
 // FakeMention is a person that a text names. The text can have a number there.
 message FakeMention {
@@ -126,6 +132,15 @@ message EditReceivedRequest {
   repeated FakeMention mentions = 14;
 }
 message EditReceivedResponse {}
+message MoveReceivedRequest {
+  string network = 1;
+  string conversation_id = 2;
+  string external_id = 3;
+  Place place = 4;
+  // The person stopped before the end.
+  bool ended = 5;
+}
+message MoveReceivedResponse {}
 message DeleteReceivedRequest {
   string network = 1;
   string conversation_id = 2;
@@ -162,6 +177,10 @@ message SentMessage {
   // The names that all the receivers of an email see.
   repeated string names = 13;
   repeated FakeMention mentions = 20;
+  // A place that the network shows itself.
+  Place place = 520;
+  // More than zero for a live location.
+  int32 live_minutes = 521;
 }
 message ListSentRequest {}
 message ListSentResponse {

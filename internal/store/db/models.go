@@ -169,6 +169,16 @@ type LinkPreview struct {
 	CreatedAt   time.Time
 }
 
+type LiveLocation struct {
+	MessageID string
+	OwnerID   string
+	Place     []byte
+	SeenAt    time.Time
+	EndsAt    time.Time
+	EndedAt   *time.Time
+	Secret    *string
+}
+
 type LlmModel struct {
 	ID        string
 	OwnerID   string
@@ -229,6 +239,7 @@ type Message struct {
 	TimerSeconds     int32
 	ExpiresAt        *time.Time
 	Kept             bool
+	Place            []byte
 }
 
 type MessageReceiver struct {

@@ -39,6 +39,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/voice"
 	"github.com/tomMoulard/tutti/internal/webpage"
 	"github.com/tomMoulard/tutti/internal/webpush"
+	"github.com/tomMoulard/tutti/internal/worldmap"
 )
 
 // FirstUser is the ID of the user who created the first account. This user
@@ -72,6 +73,11 @@ type Config struct {
 	Public bool
 	// Install tells how this server was installed.
 	Install Install
+	// World gets the map.
+	World *worldmap.Map
+	// LiveURL starts the address of each public page of a live location. It is
+	// empty for a hub without a public address.
+	LiveURL string
 	Pool    *pgxpool.Pool
 	// Connectors are simulated networks. With them, the hub connects no real
 	// account, so that example data never mixes with real people.
@@ -134,6 +140,10 @@ type Hub struct {
 	voice       *voice.Converter
 	ollama      *ollama.Server
 	localModel  localModelDownload
+	world       *worldmap.Map
+	liveURL     string
+	// liveMu makes the end of a live location the last thing that a network gets.
+	liveMu sync.Mutex
 	// previewSlots limits the pages that load at the same time.
 	previewSlots chan struct{}
 	// downloads has the files that the hub gets from a network now.
@@ -158,7 +168,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, speech: cfg.Speech, voice: cfg.Voice, google: cfg.Google, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, speech: cfg.Speech, voice: cfg.Voice, world: cfg.World, liveURL: cfg.LiveURL, google: cfg.Google, firebase: cfg.Firebase, ollama: cfg.Ollama, apple: cfg.Apple, install: cfg.Install,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1), timerWake: make(chan struct{}, 1), blocks: blocks{all: map[[2]string]bool{}},
 	}
 	if cfg.Public {
@@ -213,6 +223,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	river.AddWorker(workers, &summaryWorker{hub: h})
 	river.AddWorker(workers, &fileWorker{hub: h})
 	river.AddWorker(workers, &sortWorker{hub: h})
+	river.AddWorker(workers, &endLiveWorker{hub: h})
 	h.jobs, err = river.NewClient(riverpgxv5.New(cfg.Pool), &river.Config{
 		// Each user has a client, and two clients must not have the same ID.
 		ID:     "tutti_" + newID(),

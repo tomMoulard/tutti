@@ -48,6 +48,10 @@ type outgoing struct {
 	// receivers are the people of an email. Empty means everyone.
 	receivers []*tuttiv1.Receiver
 	mentions  []*tuttiv1.Mention // Only for a team.
+	// place takes the place of the text and the files. With live, it is the first
+	// position of a live location.
+	place *core.Place
+	live  *live
 }
 
 // draft is a message that is ready to go in the queue.
@@ -60,6 +64,8 @@ type draft struct {
 	// receivers are the people of an email with many people.
 	receivers []connector.Receiver
 	private   bool // Only one of them gets it.
+	place     *core.Place
+	live      *live
 }
 
 type draftDelivery struct {
@@ -84,8 +90,8 @@ func (o outgoing) check() error {
 	if o.count() > maxFiles {
 		return invalid("a message can have %d files", maxFiles)
 	}
-	if o.count() > 0 && len(o.body) <= maxBody {
-		return nil // A file needs no text.
+	if (o.count() > 0 || o.place != nil) && len(o.body) <= maxBody {
+		return nil // A file and a place need no text.
 	}
 	return checkBody(o.body)
 }
@@ -100,6 +106,8 @@ type envelope struct {
 	voice         bool // The only file is a recording.
 	// rules has the signatures. It is nil for a text that the user did not write.
 	rules map[string]*tuttiv1.NetworkRules
+	place *core.Place
+	live  *live
 }
 
 // wire returns the text for one conversation. A network that cannot show a
@@ -107,6 +115,9 @@ type envelope struct {
 // without the question.
 func (e envelope) wire(network string, caps connector.Capabilities, isGroup bool, body string) string {
 	written := body != ""
+	if e.place != nil {
+		body = e.withPlace(caps, isGroup, body)
+	}
 	body = core.ForwardBody(e.forwardedFrom, body)
 	if len(e.files) > 0 && !caps.Files {
 		body = core.FilesNote(body, e.files)
@@ -133,7 +144,11 @@ func (e envelope) leavesApart(body string) bool {
 // prepare fills the parts of a draft that a person and a team have in common.
 // inChat tells if the question is in the same chat.
 func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, inChat func(*tuttiv1.Message, string) error) (envelope, error) {
-	e := envelope{forwardedFrom: o.forwardedFrom}
+	e := envelope{forwardedFrom: o.forwardedFrom, place: o.place, live: o.live}
+	d.place, d.live = o.place, o.live
+	if o.live == nil {
+		d.msg.Place = storePlace(o.place)
+	}
 	if len(o.files) > 0 {
 		uploads, err := h.q.ListUploads(ctx, db.ListUploadsParams{OwnerID: h.ownerID, Ids: o.files})
 		if err != nil {
@@ -263,7 +278,11 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if err := checkFiles(network, caps, e, o.body, core.ForwardBody(o.forwardedFrom, o.body)); err != nil {
 		return none, err
 	}
-	d.deliveries = []draftDelivery{{conv.ID, network, e.wire(network, caps, false, o.body)}}
+	text := e.wire(network, caps, false, o.body)
+	if err := checkLive(network, o.live, text); err != nil {
+		return none, err
+	}
+	d.deliveries = []draftDelivery{{conv.ID, network, text}}
 	if o.topicID == "" {
 		return d, nil
 	}
@@ -335,6 +354,9 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 		if err := checkFiles(leg.Network, x.connector.Capabilities(), e, o.body, text); err != nil {
 			return draft{}, err
 		}
+		if err := checkLive(leg.Network, o.live, text); err != nil {
+			return draft{}, err
+		}
 		d.deliveries = append(d.deliveries, draftDelivery{leg.ConversationID, leg.Network, text})
 	}
 	return d, nil
@@ -385,6 +407,9 @@ func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clie
 		return "", err
 	}
 	if err := h.storeReceivers(ctx, q, id, d.receivers, identities); err != nil {
+		return "", err
+	}
+	if err := h.storeLive(ctx, tx, q, id, d); err != nil {
 		return "", err
 	}
 	if len(d.files) > 0 {
@@ -555,10 +580,14 @@ func (h *Hub) SendMessage(ctx context.Context, r *tuttiv1.SendMessageRequest) (*
 	if err := h.guard(ctx, r.PersonId); err != nil {
 		return nil, err
 	}
-	d, err := h.draftToPerson(ctx, r.PersonId, r.Network, outgoing{
+	o := outgoing{
 		accountID: r.AccountId,
 		body:      r.Body, topicID: r.TopicId, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat,
-	})
+	}
+	if err := h.addPlace(&o, r.Place, r.LiveMinutes, r.SendAt != nil); err != nil {
+		return nil, err
+	}
+	d, err := h.draftToPerson(ctx, r.PersonId, r.Network, o)
 	if err != nil {
 		return nil, err
 	}
@@ -574,9 +603,13 @@ func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageReq
 	if err := h.guard(ctx, r.TeamId); err != nil {
 		return nil, err
 	}
-	d, err := h.draftToTeam(ctx, r.TeamId, outgoing{
+	o := outgoing{
 		body: r.Body, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat, receivers: r.Receivers, mentions: r.Mentions,
-	})
+	}
+	if err := h.addPlace(&o, r.Place, r.LiveMinutes, r.SendAt != nil); err != nil {
+		return nil, err
+	}
+	d, err := h.draftToTeam(ctx, r.TeamId, o)
 	if err != nil {
 		return nil, err
 	}
@@ -638,6 +671,16 @@ func (h *Hub) ResendDelivery(ctx context.Context, r *tuttiv1.ResendDeliveryReque
 		if failed.TopicIsManual {
 			o.topicID = value(failed.TopicID)
 		}
+		if old.Live != nil && old.Live.EndedAt != nil {
+			return precondition("this live location ended: share it again")
+		}
+		if old.Place != nil {
+			p := readPlace(old.Place)
+			o.place = &p
+		}
+		if old.Live != nil {
+			o.live = h.newLive(old.Live.EndsAt.AsTime())
+		}
 		d, err := h.draftToPerson(ctx, old.personID, r.Network, o)
 		if err != nil {
 			return err
@@ -690,6 +733,9 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 		}
 		if m.Deleted || m.Notice {
 			return nil, precondition("this message has no text to forward")
+		}
+		if m.Live != nil {
+			return nil, precondition("a live location stays in its chat")
 		}
 		if hidden[m.personID] || hidden[m.TeamId] {
 			switch options.HiddenForward {
@@ -749,7 +795,12 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 			if n > 0 {
 				name = fmt.Sprintf("/%d", n)
 			}
-			if err := add(outgoing{body: source.Body, forwardedFrom: author, copied: true, files: files}, name); err != nil {
+			o := outgoing{body: source.Body, forwardedFrom: author, copied: true, files: files}
+			if source.Place != nil {
+				p := readPlace(source.Place)
+				o.place = &p
+			}
+			if err := add(o, name); err != nil {
 				return nil, err
 			}
 		}
@@ -824,7 +875,10 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	if err == nil {
 		var externalID string
 		out := connector.Outgoing{Ref: id, ConversationID: d.ConversationExternalID, Body: d.Body, Timer: time.Duration(d.TimerSeconds) * time.Second}
-		if err = h.addToOutgoing(ctx, &out, d, x.connector.Capabilities()); err == nil {
+		if err = placeToSend(&out, d); err == nil {
+			err = h.addToOutgoing(ctx, &out, d, x.connector.Capabilities())
+		}
+		if err == nil {
 			externalID, err = x.connector.Send(ctx, out)
 			result.ExternalID = optional(externalID)
 			// The time ended before the network told the result.
@@ -844,6 +898,8 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	h.messageChanged(ctx, d.MessageID)
 	if result.Status == "failed" {
 		h.noteFailed(ctx, d.MessageID)
+	} else if d.LiveEndsAt != nil {
+		h.stopLate(ctx, d.MessageID)
 	}
 	return nil
 }
@@ -1060,6 +1116,9 @@ func (h *Hub) UpdateScheduled(ctx context.Context, r *tuttiv1.UpdateScheduledReq
 }
 
 func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message) error {
+	if m.Place != nil {
+		return invalid("a place has no text")
+	}
 	deliveries, err := q.ListQueuedDeliveries(ctx, m.ID)
 	if err != nil {
 		return err

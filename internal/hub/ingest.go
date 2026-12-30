@@ -52,8 +52,13 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 			row, err := q.DeleteMessage(ctx, db.DeleteMessageParams{
 				At: &e.At, OwnerID: h.ownerID, ConversationID: &conv, ExternalID: e.ExternalID,
 			})
+			if err == nil {
+				err = q.DeleteLive(ctx, db.DeleteLiveParams{OwnerID: h.ownerID, MessageID: row.ID})
+			}
 			return row.ID, row.TeamID, err
 		})
+	case connector.PositionChanged:
+		return h.ingestPosition(ctx, x, e)
 	case connector.ReactionChanged:
 		return h.ingestReaction(ctx, x, e, false)
 	case connector.MessagesRead:
@@ -205,6 +210,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 				return err
 			}
 		}
+		if e.LiveUntil.IsZero() {
+			msg.Place = storePlace(e.Place)
+		}
 		_, err = q.CreateMessage(ctx, msg)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // The event is a repetition.
@@ -221,6 +229,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			if rules, err = h.fileRules(onTx(ctx, tx)); err != nil {
 				return err
 			}
+		}
+		if err := h.receivePlace(ctx, tx, q, msg.ID, e); err != nil {
+			return err
 		}
 		names := make([]string, len(e.Files))
 		for i, f := range e.Files {
@@ -250,7 +261,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			noted = len(read) > 0
 		} else if title, err := h.titleOf(ctx, q, personID, senderName); err != nil {
 			return err
-		} else if news, noted, err = h.noteMessage(ctx, tx, q, msg, network, x.accountID, personID, title, team, names, e.Mentioned || connector.ForOwner(e.Mentions)); err != nil {
+		} else if news, noted, err = h.noteMessage(ctx, tx, q, msg, network, x.accountID, personID, title, team, newsText(msg, !e.LiveUntil.IsZero(), names), e.Mentioned || connector.ForOwner(e.Mentions)); err != nil {
 			return err
 		}
 		if team == nil || core.Mode(team.Mode) != core.Relay {
@@ -259,9 +270,13 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		if e.Sender != nil {
 			senderName = core.PublicName(senderName, e.Sender.Address) // The address stays private.
 		}
-		return h.forward(ctx, tx, q, *team, conv.ID, msg.ID, body, envelope{
-			sender: senderName, forwardedFrom: e.ForwardedFrom, question: question, files: names,
-		})
+		copied := envelope{sender: senderName, forwardedFrom: e.ForwardedFrom, question: question, files: names}
+		if !e.LiveUntil.IsZero() {
+			body = strings.TrimSpace(body + "\n[Live location, only on " + core.Label(network) + "]")
+		} else {
+			copied.place = e.Place
+		}
+		return h.forward(ctx, tx, q, *team, conv.ID, msg.ID, body, copied)
 	})
 	if err == nil && (timed != nil || (isNew && e.Timer > 0)) {
 		h.timersChanged()

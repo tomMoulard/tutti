@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 // Settings selects the endpoint and the model.
@@ -59,9 +61,10 @@ type Part struct {
 	JPEG []byte
 }
 
-// Complete sends one system prompt and one user prompt, and returns the text.
+// Complete sends one system prompt and one user prompt, and returns the text. A
+// model never gets a position on the map, also when a message has it as a text.
 func Complete(ctx context.Context, s Settings, system, user string) (string, error) {
-	return complete(ctx, s, system, user)
+	return complete(ctx, s, system, core.HidePlaces(user))
 }
 
 // Ask is Complete with pictures. The model must be able to see.
@@ -72,7 +75,7 @@ func Ask(ctx context.Context, s Settings, system string, parts []Part) (string, 
 			address := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(p.JPEG)
 			list = append(list, map[string]any{"type": "image_url", "image_url": map[string]string{"url": address}})
 		} else {
-			list = append(list, map[string]any{"type": "text", "text": p.Text})
+			list = append(list, map[string]any{"type": "text", "text": core.HidePlaces(p.Text)})
 		}
 	}
 	return complete(ctx, s, system, list)

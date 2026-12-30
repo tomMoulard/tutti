@@ -33,6 +33,8 @@ type Sent struct {
 	Names          []string // The names in the header of an email.
 	Subject        string
 	Mentions       []connector.Mention
+	Place          *core.Place
+	LiveFor        time.Duration
 }
 
 // Log records the messages of all the fake networks in order.
@@ -116,6 +118,7 @@ var (
 	_ connector.Blocker        = (*Network)(nil)
 	_ connector.Watcher        = (*Network)(nil)
 	_ connector.Profiler       = (*Network)(nil)
+	_ connector.Locator        = (*Network)(nil)
 )
 
 // New creates a network. All networks that share a log appear in one order.
@@ -148,10 +151,10 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 	log := &Log{}
 	const day = 24 * time.Hour
 	caps := map[string]connector.Capabilities{
-		"whatsapp": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Video: true, Files: true, NoVoiceCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour, Timed: true, Timers: []time.Duration{day, 7 * day, 90 * day}, Block: true, Unblock: true, Profile: true},
+		"whatsapp": {Places: true, Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Video: true, Files: true, NoVoiceCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour, Timed: true, Timers: []time.Duration{day, 7 * day, 90 * day}, Block: true, Unblock: true, Profile: true},
 		"signal":   {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 24 * time.Hour, DeleteFor: 24 * time.Hour, Timed: true, Timers: []time.Duration{time.Hour, day, 7 * day}, TimerAfterRead: true, Block: true, Unblock: true, Profile: true},
 		"sms":      {Photos: true, History: true, Calls: true, Mute: true, Numbers: true},
-		"telegram": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always, Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true},
+		"telegram": {Places: true, Live: true, Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Mute: true, Files: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always, Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true},
 		"email":    {History: true, Files: true, Replies: true, Threads: true},
 		"slack":    {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Presence: true},
 		"teams":    {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
@@ -296,7 +299,10 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	if sendErr != "" {
 		return "", errors.New(sendErr)
 	}
-	sent := Sent{Network: n.name, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread, Subject: m.Subject, Mentions: m.Mentions}
+	sent := Sent{Network: n.name, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread, Subject: m.Subject, Mentions: m.Mentions, Place: m.Place, LiveFor: m.LiveFor}
+	if m.LiveFor > 0 && !n.caps.Live || m.Place != nil && !n.caps.Places {
+		return "", connector.ErrUnsupported
+	}
 	if len(m.Files) > 0 && !n.caps.Files {
 		return "", connector.ErrUnsupported
 	}
@@ -332,11 +338,33 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 	id := uuid.NewString()
 	sent.ExternalID = id
 	n.log.add(sent)
-	n.events <- connector.MessageReceived{
+	echo := connector.MessageReceived{
 		Conversation: conv, ExternalID: id, Ref: m.Ref, Body: m.Body, At: time.Now(),
-		ReplyTo: m.ReplyTo, Files: files, Mentions: m.Mentions, Timer: n.timer(m.ConversationID),
+		ReplyTo: m.ReplyTo, Files: files, Mentions: m.Mentions, Timer: n.timer(m.ConversationID), Place: m.Place,
 	}
+	if m.LiveFor > 0 {
+		echo.LiveUntil = echo.At.Add(m.LiveFor)
+	}
+	n.events <- echo
 	return id, nil
+}
+
+// MoveLive implements connector.Locator.
+func (n *Network) MoveLive(_ context.Context, p connector.PositionChanged) error {
+	if !n.caps.Live {
+		return connector.ErrUnsupported
+	}
+	if err := n.problem(); err != nil {
+		return err
+	}
+	what := fmt.Sprintf("move %.4f,%.4f", p.Place.Latitude, p.Place.Longitude)
+	if p.Ended {
+		what = "stop"
+	}
+	n.log.signal(n.name, what, p.ConversationID)
+	p.At = time.Now()
+	n.events <- p
+	return nil
 }
 
 // store keeps the content of a file, as the server of a network does.

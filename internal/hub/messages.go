@@ -43,6 +43,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
 			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Mentions: showMentions(r.Mentions), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, SenderAddress: r.SenderAddress,
 			Starred: r.StarredAt != nil, WorkflowName: r.WorkflowName, TimerSeconds: r.TimerSeconds, ExpiresAt: timestamp(r.ExpiresAt), KeepsCopy: r.Kept,
+			Place: protoPlace(storedPlace(r.Place)),
 		}
 		if r.TimerSeconds > 0 {
 			timed[r.ID] = cmp.Or(value(r.TeamID), r.PersonID)
@@ -55,7 +56,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		}
 		if r.ReplyToID != nil {
 			m.ReplyTo = &tuttiv1.Quote{
-				MessageId: *r.ReplyToID, SenderName: r.QuoteName, FromMe: r.QuoteFromMe, Body: r.QuoteBody, Deleted: r.QuoteDeleted,
+				MessageId: *r.ReplyToID, SenderName: r.QuoteName, FromMe: r.QuoteFromMe, Body: r.QuoteBody, Deleted: r.QuoteDeleted, Place: r.QuotePlace,
 			}
 		}
 		byID[r.ID] = m
@@ -71,7 +72,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		return nil, err
 	}
 	for _, fill := range []func(context.Context, []string, map[string]*tuttiv1.Message) error{
-		h.addAttachments, h.addReactions, h.addThreads, h.addTranslations, h.addReceivers,
+		h.addAttachments, h.addReactions, h.addThreads, h.addTranslations, h.addReceivers, h.addLives,
 	} {
 		if err := fill(ctx, ids, byID); err != nil {
 			return nil, err

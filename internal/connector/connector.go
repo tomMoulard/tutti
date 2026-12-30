@@ -89,6 +89,11 @@ type Capabilities struct {
 	Presence bool
 	// Profile tells that the connector is a Profiler.
 	Profile bool
+	// Places tells that Send carries a place.
+	Places bool
+	// Live tells that Send carries a live location. The connector is then a
+	// Locator.
+	Live bool
 }
 
 // VoiceWithText tells if one message carries a recording together with a text.
@@ -192,6 +197,13 @@ type Named interface {
 	AccountName() string
 }
 
+// Locator is a connector that moves a live location that the owner sent.
+type Locator interface {
+	// MoveLive gives the new position, or ends the live location. The network can
+	// echo it as an event.
+	MoveLive(ctx context.Context, p PositionChanged) error
+}
+
 // Edit is a new text for a message of the owner.
 type Edit struct {
 	ConversationID, ExternalID, Body string
@@ -285,6 +297,10 @@ type Outgoing struct {
 	// themselves, as far as the hub knows. The echo tells the time that the
 	// message really has.
 	Timer time.Duration
+	// Place takes the place of the text and the files. With LiveFor, it is the
+	// first position of a live location that ends after this time.
+	Place   *core.Place
+	LiveFor time.Duration
 }
 
 // Receiver is a person who gets an email.
@@ -361,7 +377,8 @@ func Deliver(ctx context.Context, sink Sink, e Event) error {
 
 // Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted,
 // ReactionChanged, MessagesRead, Typing, CallReceived, CallChanged,
-// PhotoChanged, TimerChanged, BlocksChanged, or PresenceChanged.
+// PhotoChanged, TimerChanged, BlocksChanged, PresenceChanged, or
+// PositionChanged.
 type Event interface{ event() }
 
 // Connected tells that the login succeeded.
@@ -412,6 +429,18 @@ type MessageReceived struct {
 	// Timer is the time after which the message deletes itself. Zero means
 	// never, or that the network did not tell it.
 	Timer time.Duration
+	// Place is set when the message is a place. The body is then empty.
+	Place *core.Place
+	// LiveUntil is the end of a live location. It is zero for a place that stays.
+	LiveUntil time.Time
+}
+
+// PositionChanged is a new position of a live location, or its end.
+type PositionChanged struct {
+	ConversationID, ExternalID string
+	Place                      core.Place
+	Ended                      bool // Place has no meaning then.
+	At                         time.Time
 }
 
 // ReactionChanged is a new reaction, or a reaction that a person removed.
@@ -488,3 +517,4 @@ func (Typing) event()          {}
 func (CallReceived) event()    {}
 func (CallChanged) event()     {}
 func (PhotoChanged) event()    {}
+func (PositionChanged) event() {}

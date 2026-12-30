@@ -234,6 +234,16 @@ const (
 	// TuttiServiceSendTeamMessageProcedure is the fully-qualified name of the TuttiService's
 	// SendTeamMessage RPC.
 	TuttiServiceSendTeamMessageProcedure = "/tutti.v1.TuttiService/SendTeamMessage"
+	// TuttiServiceFindPlacesProcedure is the fully-qualified name of the TuttiService's FindPlaces RPC.
+	TuttiServiceFindPlacesProcedure = "/tutti.v1.TuttiService/FindPlaces"
+	// TuttiServiceLookAroundProcedure is the fully-qualified name of the TuttiService's LookAround RPC.
+	TuttiServiceLookAroundProcedure = "/tutti.v1.TuttiService/LookAround"
+	// TuttiServiceMoveLiveProcedure is the fully-qualified name of the TuttiService's MoveLive RPC.
+	TuttiServiceMoveLiveProcedure = "/tutti.v1.TuttiService/MoveLive"
+	// TuttiServiceStopLiveProcedure is the fully-qualified name of the TuttiService's StopLive RPC.
+	TuttiServiceStopLiveProcedure = "/tutti.v1.TuttiService/StopLive"
+	// TuttiServiceListLiveProcedure is the fully-qualified name of the TuttiService's ListLive RPC.
+	TuttiServiceListLiveProcedure = "/tutti.v1.TuttiService/ListLive"
 	// TuttiServiceStartCallProcedure is the fully-qualified name of the TuttiService's StartCall RPC.
 	TuttiServiceStartCallProcedure = "/tutti.v1.TuttiService/StartCall"
 	// TuttiServiceAnswerCallProcedure is the fully-qualified name of the TuttiService's AnswerCall RPC.
@@ -565,6 +575,19 @@ type TuttiServiceClient interface {
 	// the oldest one that Tutti has. Nobody gets a notification for them.
 	LoadOlderMessages(context.Context, *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error)
 	SendTeamMessage(context.Context, *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error)
+	// FindPlaces searches a place or an address by its name. The hub asks the map
+	// service, which does not see your device. "GET /map/{z}/{x}/{y}" returns one
+	// picture of the map.
+	FindPlaces(context.Context, *v1.FindPlacesRequest) (*v1.FindPlacesResponse, error)
+	// LookAround returns the address of a point, and the places near it.
+	LookAround(context.Context, *v1.LookAroundRequest) (*v1.LookAroundResponse, error)
+	// MoveLive gives a new position to one of your live locations. The hub keeps
+	// only the last position, and it works also while the hidden chats are locked.
+	MoveLive(context.Context, *v1.MoveLiveRequest) (*v1.MoveLiveResponse, error)
+	// StopLive ends one of your live locations, also in a locked chat.
+	StopLive(context.Context, *v1.StopLiveRequest) (*v1.StopLiveResponse, error)
+	// ListLive returns your live locations that run now.
+	ListLive(context.Context, *v1.ListLiveRequest) (*v1.ListLiveResponse, error)
 	StartCall(context.Context, *v1.StartCallRequest) (*v1.StartCallResponse, error)
 	AnswerCall(context.Context, *v1.AnswerCallRequest) (*v1.AnswerCallResponse, error)
 	EndCall(context.Context, *v1.EndCallRequest) (*v1.EndCallResponse, error)
@@ -1135,6 +1158,36 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("SendTeamMessage")),
 			connect.WithClientOptions(opts...),
 		),
+		findPlaces: connect.NewClient[v1.FindPlacesRequest, v1.FindPlacesResponse](
+			httpClient,
+			baseURL+TuttiServiceFindPlacesProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("FindPlaces")),
+			connect.WithClientOptions(opts...),
+		),
+		lookAround: connect.NewClient[v1.LookAroundRequest, v1.LookAroundResponse](
+			httpClient,
+			baseURL+TuttiServiceLookAroundProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("LookAround")),
+			connect.WithClientOptions(opts...),
+		),
+		moveLive: connect.NewClient[v1.MoveLiveRequest, v1.MoveLiveResponse](
+			httpClient,
+			baseURL+TuttiServiceMoveLiveProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("MoveLive")),
+			connect.WithClientOptions(opts...),
+		),
+		stopLive: connect.NewClient[v1.StopLiveRequest, v1.StopLiveResponse](
+			httpClient,
+			baseURL+TuttiServiceStopLiveProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("StopLive")),
+			connect.WithClientOptions(opts...),
+		),
+		listLive: connect.NewClient[v1.ListLiveRequest, v1.ListLiveResponse](
+			httpClient,
+			baseURL+TuttiServiceListLiveProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListLive")),
+			connect.WithClientOptions(opts...),
+		),
 		startCall: connect.NewClient[v1.StartCallRequest, v1.StartCallResponse](
 			httpClient,
 			baseURL+TuttiServiceStartCallProcedure,
@@ -1622,6 +1675,11 @@ type tuttiServiceClient struct {
 	getTeamChat            *connect.Client[v1.GetTeamChatRequest, v1.GetTeamChatResponse]
 	loadOlderMessages      *connect.Client[v1.LoadOlderMessagesRequest, v1.LoadOlderMessagesResponse]
 	sendTeamMessage        *connect.Client[v1.SendTeamMessageRequest, v1.SendTeamMessageResponse]
+	findPlaces             *connect.Client[v1.FindPlacesRequest, v1.FindPlacesResponse]
+	lookAround             *connect.Client[v1.LookAroundRequest, v1.LookAroundResponse]
+	moveLive               *connect.Client[v1.MoveLiveRequest, v1.MoveLiveResponse]
+	stopLive               *connect.Client[v1.StopLiveRequest, v1.StopLiveResponse]
+	listLive               *connect.Client[v1.ListLiveRequest, v1.ListLiveResponse]
 	startCall              *connect.Client[v1.StartCallRequest, v1.StartCallResponse]
 	answerCall             *connect.Client[v1.AnswerCallRequest, v1.AnswerCallResponse]
 	endCall                *connect.Client[v1.EndCallRequest, v1.EndCallResponse]
@@ -2352,6 +2410,51 @@ func (c *tuttiServiceClient) LoadOlderMessages(ctx context.Context, req *v1.Load
 // SendTeamMessage calls tutti.v1.TuttiService.SendTeamMessage.
 func (c *tuttiServiceClient) SendTeamMessage(ctx context.Context, req *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error) {
 	response, err := c.sendTeamMessage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// FindPlaces calls tutti.v1.TuttiService.FindPlaces.
+func (c *tuttiServiceClient) FindPlaces(ctx context.Context, req *v1.FindPlacesRequest) (*v1.FindPlacesResponse, error) {
+	response, err := c.findPlaces.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// LookAround calls tutti.v1.TuttiService.LookAround.
+func (c *tuttiServiceClient) LookAround(ctx context.Context, req *v1.LookAroundRequest) (*v1.LookAroundResponse, error) {
+	response, err := c.lookAround.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// MoveLive calls tutti.v1.TuttiService.MoveLive.
+func (c *tuttiServiceClient) MoveLive(ctx context.Context, req *v1.MoveLiveRequest) (*v1.MoveLiveResponse, error) {
+	response, err := c.moveLive.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// StopLive calls tutti.v1.TuttiService.StopLive.
+func (c *tuttiServiceClient) StopLive(ctx context.Context, req *v1.StopLiveRequest) (*v1.StopLiveResponse, error) {
+	response, err := c.stopLive.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListLive calls tutti.v1.TuttiService.ListLive.
+func (c *tuttiServiceClient) ListLive(ctx context.Context, req *v1.ListLiveRequest) (*v1.ListLiveResponse, error) {
+	response, err := c.listLive.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3120,6 +3223,19 @@ type TuttiServiceHandler interface {
 	// the oldest one that Tutti has. Nobody gets a notification for them.
 	LoadOlderMessages(context.Context, *v1.LoadOlderMessagesRequest) (*v1.LoadOlderMessagesResponse, error)
 	SendTeamMessage(context.Context, *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error)
+	// FindPlaces searches a place or an address by its name. The hub asks the map
+	// service, which does not see your device. "GET /map/{z}/{x}/{y}" returns one
+	// picture of the map.
+	FindPlaces(context.Context, *v1.FindPlacesRequest) (*v1.FindPlacesResponse, error)
+	// LookAround returns the address of a point, and the places near it.
+	LookAround(context.Context, *v1.LookAroundRequest) (*v1.LookAroundResponse, error)
+	// MoveLive gives a new position to one of your live locations. The hub keeps
+	// only the last position, and it works also while the hidden chats are locked.
+	MoveLive(context.Context, *v1.MoveLiveRequest) (*v1.MoveLiveResponse, error)
+	// StopLive ends one of your live locations, also in a locked chat.
+	StopLive(context.Context, *v1.StopLiveRequest) (*v1.StopLiveResponse, error)
+	// ListLive returns your live locations that run now.
+	ListLive(context.Context, *v1.ListLiveRequest) (*v1.ListLiveResponse, error)
 	StartCall(context.Context, *v1.StartCallRequest) (*v1.StartCallResponse, error)
 	AnswerCall(context.Context, *v1.AnswerCallRequest) (*v1.AnswerCallResponse, error)
 	EndCall(context.Context, *v1.EndCallRequest) (*v1.EndCallResponse, error)
@@ -3686,6 +3802,36 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("SendTeamMessage")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceFindPlacesHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceFindPlacesProcedure,
+		svc.FindPlaces,
+		connect.WithSchema(tuttiServiceMethods.ByName("FindPlaces")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceLookAroundHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceLookAroundProcedure,
+		svc.LookAround,
+		connect.WithSchema(tuttiServiceMethods.ByName("LookAround")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceMoveLiveHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceMoveLiveProcedure,
+		svc.MoveLive,
+		connect.WithSchema(tuttiServiceMethods.ByName("MoveLive")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceStopLiveHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceStopLiveProcedure,
+		svc.StopLive,
+		connect.WithSchema(tuttiServiceMethods.ByName("StopLive")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListLiveHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListLiveProcedure,
+		svc.ListLive,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListLive")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceStartCallHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceStartCallProcedure,
 		svc.StartCall,
@@ -4244,6 +4390,16 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceLoadOlderMessagesHandler.ServeHTTP(w, r)
 		case TuttiServiceSendTeamMessageProcedure:
 			tuttiServiceSendTeamMessageHandler.ServeHTTP(w, r)
+		case TuttiServiceFindPlacesProcedure:
+			tuttiServiceFindPlacesHandler.ServeHTTP(w, r)
+		case TuttiServiceLookAroundProcedure:
+			tuttiServiceLookAroundHandler.ServeHTTP(w, r)
+		case TuttiServiceMoveLiveProcedure:
+			tuttiServiceMoveLiveHandler.ServeHTTP(w, r)
+		case TuttiServiceStopLiveProcedure:
+			tuttiServiceStopLiveHandler.ServeHTTP(w, r)
+		case TuttiServiceListLiveProcedure:
+			tuttiServiceListLiveHandler.ServeHTTP(w, r)
 		case TuttiServiceStartCallProcedure:
 			tuttiServiceStartCallHandler.ServeHTTP(w, r)
 		case TuttiServiceAnswerCallProcedure:
@@ -4683,6 +4839,26 @@ func (UnimplementedTuttiServiceHandler) LoadOlderMessages(context.Context, *v1.L
 
 func (UnimplementedTuttiServiceHandler) SendTeamMessage(context.Context, *v1.SendTeamMessageRequest) (*v1.SendTeamMessageResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SendTeamMessage is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) FindPlaces(context.Context, *v1.FindPlacesRequest) (*v1.FindPlacesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.FindPlaces is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) LookAround(context.Context, *v1.LookAroundRequest) (*v1.LookAroundResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.LookAround is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) MoveLive(context.Context, *v1.MoveLiveRequest) (*v1.MoveLiveResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MoveLive is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) StopLive(context.Context, *v1.StopLiveRequest) (*v1.StopLiveResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.StopLive is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListLive(context.Context, *v1.ListLiveRequest) (*v1.ListLiveResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListLive is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) StartCall(context.Context, *v1.StartCallRequest) (*v1.StartCallResponse, error) {

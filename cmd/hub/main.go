@@ -38,6 +38,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/store"
 	"github.com/tomMoulard/tutti/internal/transcribe"
 	"github.com/tomMoulard/tutti/internal/voice"
+	"github.com/tomMoulard/tutti/internal/worldmap"
 )
 
 func main() {
@@ -195,9 +196,15 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	world := worldmap.New(worldmap.Services{
+		Tiles: env("TUTTI_MAP_URL", worldmap.DefaultTiles), Search: env("TUTTI_PLACES_URL", worldmap.DefaultSearch), Near: os.Getenv("TUTTI_NEAR_URL"),
+	})
+	if *fakes {
+		world = worldmap.Simulated()
+	}
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
-		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site,
+		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world,
 		Speech:  speech.New(filepath.Join(filepath.Dir(*keyFile), "speech"), speech.Pinned),
 		Install: hub.Install{Image: os.Getenv("TUTTI_IMAGE"), Commands: os.Getenv("TUTTI_UPDATE_COMMANDS"), Updates: os.Getenv("TUTTI_UPDATE_FOLDER")},
 	})

@@ -148,6 +148,12 @@ func (h *Hub) DeleteMessage(ctx context.Context, r *tuttiv1.DeleteMessageRequest
 	}) {
 		return nil, precondition("this message leaves now: try again in a moment")
 	}
+	if m.FromMe && m.Live != nil && m.Live.EndedAt == nil {
+		// Without the message, the user would not see that the share continues.
+		if err := h.stopLive(context.WithoutCancel(ctx), r.MessageId); err != nil {
+			return nil, err
+		}
+	}
 	if r.ForEveryone {
 		if !m.CanDeleteForEveryone {
 			return nil, precondition("this message can only be deleted in Tutti now")

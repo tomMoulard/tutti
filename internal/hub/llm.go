@@ -40,6 +40,9 @@ func (h *Hub) transcript(messages []*tuttiv1.Message, loc *time.Location) string
 		for _, f := range m.Attachments {
 			body = strings.TrimSpace(body + " [File: " + f.Name + "]")
 		}
+		if m.Place != nil || m.Live != nil {
+			body = "[Location]" // Never the position.
+		}
 		fmt.Fprintf(&b, "[%s%s] %s: %s\n", m.SentAt.AsTime().In(loc).Format("2006-01-02 15:04"), via, name, body)
 	}
 	return b.String()

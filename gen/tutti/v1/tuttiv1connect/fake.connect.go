@@ -42,6 +42,9 @@ const (
 	// FakeServiceEditReceivedProcedure is the fully-qualified name of the FakeService's EditReceived
 	// RPC.
 	FakeServiceEditReceivedProcedure = "/tutti.v1.FakeService/EditReceived"
+	// FakeServiceMoveReceivedProcedure is the fully-qualified name of the FakeService's MoveReceived
+	// RPC.
+	FakeServiceMoveReceivedProcedure = "/tutti.v1.FakeService/MoveReceived"
 	// FakeServiceDeleteReceivedProcedure is the fully-qualified name of the FakeService's
 	// DeleteReceived RPC.
 	FakeServiceDeleteReceivedProcedure = "/tutti.v1.FakeService/DeleteReceived"
@@ -86,6 +89,8 @@ type FakeServiceClient interface {
 	// CreateGroup simulates a group that exists on a network already.
 	CreateGroup(context.Context, *v1.CreateGroupRequest) (*v1.CreateGroupResponse, error)
 	EditReceived(context.Context, *v1.EditReceivedRequest) (*v1.EditReceivedResponse, error)
+	// MoveReceived simulates a new position of a live location.
+	MoveReceived(context.Context, *v1.MoveReceivedRequest) (*v1.MoveReceivedResponse, error)
 	DeleteReceived(context.Context, *v1.DeleteReceivedRequest) (*v1.DeleteReceivedResponse, error)
 	// ReactReceived simulates a reaction of another person.
 	ReactReceived(context.Context, *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error)
@@ -144,6 +149,12 @@ func NewFakeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+FakeServiceEditReceivedProcedure,
 			connect.WithSchema(fakeServiceMethods.ByName("EditReceived")),
+			connect.WithClientOptions(opts...),
+		),
+		moveReceived: connect.NewClient[v1.MoveReceivedRequest, v1.MoveReceivedResponse](
+			httpClient,
+			baseURL+FakeServiceMoveReceivedProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("MoveReceived")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteReceived: connect.NewClient[v1.DeleteReceivedRequest, v1.DeleteReceivedResponse](
@@ -233,6 +244,7 @@ type fakeServiceClient struct {
 	receive         *connect.Client[v1.ReceiveRequest, v1.ReceiveResponse]
 	createGroup     *connect.Client[v1.CreateGroupRequest, v1.CreateGroupResponse]
 	editReceived    *connect.Client[v1.EditReceivedRequest, v1.EditReceivedResponse]
+	moveReceived    *connect.Client[v1.MoveReceivedRequest, v1.MoveReceivedResponse]
 	deleteReceived  *connect.Client[v1.DeleteReceivedRequest, v1.DeleteReceivedResponse]
 	reactReceived   *connect.Client[v1.ReactReceivedRequest, v1.ReactReceivedResponse]
 	setBehavior     *connect.Client[v1.SetBehaviorRequest, v1.SetBehaviorResponse]
@@ -278,6 +290,15 @@ func (c *fakeServiceClient) CreateGroup(ctx context.Context, req *v1.CreateGroup
 // EditReceived calls tutti.v1.FakeService.EditReceived.
 func (c *fakeServiceClient) EditReceived(ctx context.Context, req *v1.EditReceivedRequest) (*v1.EditReceivedResponse, error) {
 	response, err := c.editReceived.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// MoveReceived calls tutti.v1.FakeService.MoveReceived.
+func (c *fakeServiceClient) MoveReceived(ctx context.Context, req *v1.MoveReceivedRequest) (*v1.MoveReceivedResponse, error) {
+	response, err := c.moveReceived.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -410,6 +431,8 @@ type FakeServiceHandler interface {
 	// CreateGroup simulates a group that exists on a network already.
 	CreateGroup(context.Context, *v1.CreateGroupRequest) (*v1.CreateGroupResponse, error)
 	EditReceived(context.Context, *v1.EditReceivedRequest) (*v1.EditReceivedResponse, error)
+	// MoveReceived simulates a new position of a live location.
+	MoveReceived(context.Context, *v1.MoveReceivedRequest) (*v1.MoveReceivedResponse, error)
 	DeleteReceived(context.Context, *v1.DeleteReceivedRequest) (*v1.DeleteReceivedResponse, error)
 	// ReactReceived simulates a reaction of another person.
 	ReactReceived(context.Context, *v1.ReactReceivedRequest) (*v1.ReactReceivedResponse, error)
@@ -464,6 +487,12 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 		FakeServiceEditReceivedProcedure,
 		svc.EditReceived,
 		connect.WithSchema(fakeServiceMethods.ByName("EditReceived")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fakeServiceMoveReceivedHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceMoveReceivedProcedure,
+		svc.MoveReceived,
+		connect.WithSchema(fakeServiceMethods.ByName("MoveReceived")),
 		connect.WithHandlerOptions(opts...),
 	)
 	fakeServiceDeleteReceivedHandler := connect.NewUnaryHandlerSimple(
@@ -554,6 +583,8 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 			fakeServiceCreateGroupHandler.ServeHTTP(w, r)
 		case FakeServiceEditReceivedProcedure:
 			fakeServiceEditReceivedHandler.ServeHTTP(w, r)
+		case FakeServiceMoveReceivedProcedure:
+			fakeServiceMoveReceivedHandler.ServeHTTP(w, r)
 		case FakeServiceDeleteReceivedProcedure:
 			fakeServiceDeleteReceivedHandler.ServeHTTP(w, r)
 		case FakeServiceReactReceivedProcedure:
@@ -603,6 +634,10 @@ func (UnimplementedFakeServiceHandler) CreateGroup(context.Context, *v1.CreateGr
 
 func (UnimplementedFakeServiceHandler) EditReceived(context.Context, *v1.EditReceivedRequest) (*v1.EditReceivedResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.EditReceived is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) MoveReceived(context.Context, *v1.MoveReceivedRequest) (*v1.MoveReceivedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.MoveReceived is not implemented"))
 }
 
 func (UnimplementedFakeServiceHandler) DeleteReceived(context.Context, *v1.DeleteReceivedRequest) (*v1.DeleteReceivedResponse, error) {

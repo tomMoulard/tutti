@@ -63,6 +63,7 @@ type Connector struct {
 var (
 	_ connector.Connector = (*Connector)(nil)
 	_ connector.Historian = (*Connector)(nil)
+	_ connector.Locator   = (*Connector)(nil)
 )
 
 // New creates a connector for a complete login.
@@ -112,7 +113,7 @@ func (*Connector) Network() string { return "telegram" }
 func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{
 		Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always,
-		Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true,
+		Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true, Places: true, Live: true,
 	}
 }
 
@@ -247,7 +248,7 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 	}
 	mentions := c.writeMentions(m.Mentions)
 	var sent tg.UpdatesClass
-	if len(m.Files) == 0 {
+	if len(m.Files) == 0 && m.Place == nil {
 		r := &tg.MessagesSendMessageRequest{Peer: peer, Message: m.Body, RandomID: randomID(m.Ref)}
 		if reply != nil {
 			r.SetReplyTo(reply)
@@ -257,9 +258,11 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 		}
 		sent, err = api.MessagesSendMessage(ctx, r)
 	} else {
-		media, uploadErr := upload(ctx, api, m.Files[0])
-		if uploadErr != nil {
-			return "", uploadErr
+		var media tg.InputMediaClass
+		if m.Place != nil {
+			media = placeMedia(*m.Place, m.LiveFor)
+		} else if media, err = upload(ctx, api, m.Files[0]); err != nil {
+			return "", err
 		}
 		r := &tg.MessagesSendMediaRequest{Peer: peer, Media: media, Message: m.Body, RandomID: randomID(m.Ref)}
 		if reply != nil {
@@ -660,7 +663,7 @@ func (c *Connector) received(ctx context.Context, m *tg.Message) (e connector.Me
 		}
 		f.Remote = string(place)
 		e.Files = []connector.File{f}
-	} else if e.Body == "" {
+	} else if e.Place, e.LiveUntil = placeOfMessage(m); e.Place == nil && e.Body == "" {
 		e.Body = "[This message is only in Telegram]"
 	}
 	c.place(m.ID, conv.ID)
@@ -1167,7 +1170,13 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 	edit := func(ctx context.Context, e tg.Entities, m tg.MessageClass) error {
 		entities(e)
 		message, ok := m.(*tg.Message)
-		if !ok || message.EditHide {
+		if !ok {
+			return nil
+		}
+		if position, ok := moved(message); ok {
+			return connector.Deliver(ctx, sink, position)
+		}
+		if message.EditHide {
 			return nil // Only a reaction or a counter changed.
 		}
 		return connector.Deliver(ctx, sink, connector.MessageEdited{

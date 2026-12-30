@@ -171,6 +171,20 @@ service TuttiService {
   rpc LoadOlderMessages(LoadOlderMessagesRequest) returns (LoadOlderMessagesResponse);
   rpc SendTeamMessage(SendTeamMessageRequest) returns (SendTeamMessageResponse);
 
+  // FindPlaces searches a place or an address by its name. The hub asks the map
+  // service, which does not see your device. "GET /map/{z}/{x}/{y}" returns one
+  // picture of the map.
+  rpc FindPlaces(FindPlacesRequest) returns (FindPlacesResponse);
+  // LookAround returns the address of a point, and the places near it.
+  rpc LookAround(LookAroundRequest) returns (LookAroundResponse);
+  // MoveLive gives a new position to one of your live locations. The hub keeps
+  // only the last position, and it works also while the hidden chats are locked.
+  rpc MoveLive(MoveLiveRequest) returns (MoveLiveResponse);
+  // StopLive ends one of your live locations, also in a locked chat.
+  rpc StopLive(StopLiveRequest) returns (StopLiveResponse);
+  // ListLive returns your live locations that run now.
+  rpc ListLive(ListLiveRequest) returns (ListLiveResponse);
+
   rpc StartCall(StartCallRequest) returns (StartCallResponse);
   rpc AnswerCall(AnswerCallRequest) returns (AnswerCallResponse);
   rpc EndCall(EndCallRequest) returns (EndCallResponse);
@@ -343,6 +357,18 @@ message Network {
   bool has_presence = 423;
   // True when GetProfile works.
   bool has_profile = 424;
+  // True when the network shows a place. If not, a place leaves as a map link.
+  bool has_places = 520;
+  // How the network shows your live location.
+  LiveWay live = 521;
+}
+enum LiveWay {
+  // Not at all: the hub has no public address for a link.
+  LIVE_WAY_UNSPECIFIED = 0;
+  // The network moves it on its own map.
+  LIVE_WAY_NETWORK = 1;
+  // A link to a map on this hub.
+  LIVE_WAY_LINK = 2;
 }
 
 message StartChatRequest {
@@ -488,6 +514,31 @@ message Message {
   google.protobuf.Timestamp expires_at = 421;
   // Tutti keeps its copy when the time is over.
   bool keeps_copy = 422;
+  // Set when the message is a place. For a live location, it is the last
+  // position, and it is gone after the end. The body is then empty.
+  Place place = 520;
+  Live live = 521;
+}
+// Place is a point on the map.
+message Place {
+  // The name and the address can be empty.
+  string name = 1;
+  string address = 2;
+  double latitude = 3;
+  double longitude = 4;
+  // The meters around the point, when a device measured it.
+  double accuracy = 5;
+}
+// Live tells that the place of a message moves for a time.
+message Live {
+  // Empty when the network does not tell the end.
+  google.protobuf.Timestamp ends_at = 1;
+  // Set after the end.
+  google.protobuf.Timestamp ended_at = 2;
+  // The time of the last position.
+  google.protobuf.Timestamp seen_at = 3;
+  // The map for a person whose network has no live location. Only for yours.
+  string link = 4;
 }
 message LoginCode {
   // As in the message, for example "482 913".
@@ -558,6 +609,8 @@ message Quote {
   bool from_me = 3;
   string body = 4;
   bool deleted = 230;
+  // True when the message is a place, so its body is empty.
+  bool place = 520;
 }
 message ThreadSummary {
   int32 replies = 1;
@@ -1773,6 +1826,11 @@ message SendMessageRequest {
   // Your account that sends the message. Empty means the account of the question,
   // or the one that the latest message with this person used.
   string account_id = 10;
+  // Sends a place in place of a text and files.
+  Place place = 520;
+  // 15, 60, or 480 shares your live location for this time. The place is then
+  // the first position, and MoveLive gives the next ones.
+  int32 live_minutes = 521;
 }
 message SendMessageResponse {
   string message_id = 1;
@@ -2504,6 +2562,11 @@ message SendTeamMessageRequest {
   // The members of the team that the text names, in the order of the text. A
   // network without mentions gets the text only.
   repeated Mention mentions = 18;
+  // Sends a place in place of a text and files.
+  Place place = 520;
+  // 15, 60, or 480 shares your live location for this time. The place is then
+  // the first position, and MoveLive gives the next ones.
+  int32 live_minutes = 521;
 }
 message SendTeamMessageResponse {
   string message_id = 1;
@@ -3218,4 +3281,46 @@ message Typing {
   // Empty when the message arrived, so nobody writes now.
   string name = 1;
   string network = 2;
+}
+
+message FindPlacesRequest {
+  string query = 1;
+  // Optional. The places near it come first.
+  Place near = 2;
+}
+message FindPlacesResponse {
+  repeated Place places = 1;
+}
+message LookAroundRequest {
+  double latitude = 1;
+  double longitude = 2;
+}
+message LookAroundResponse {
+  // The address of the point. It is empty when the map has none.
+  Place here = 1;
+  // The places with a name, the nearest first. The operator of the hub selects
+  // the service, and it is empty without one.
+  repeated Place near = 2;
+}
+message MoveLiveRequest {
+  string message_id = 1;
+  Place place = 2;
+}
+message MoveLiveResponse {}
+message StopLiveRequest {
+  string message_id = 1;
+}
+message StopLiveResponse {}
+message ListLiveRequest {}
+message ListLiveResponse {
+  repeated LiveShare shares = 1;
+}
+// LiveShare is one chat that sees where you are.
+message LiveShare {
+  string message_id = 1;
+  // The chat and its name. All are empty for a locked chat.
+  string person_id = 2;
+  string team_id = 3;
+  string title = 4;
+  google.protobuf.Timestamp ends_at = 5;
 }

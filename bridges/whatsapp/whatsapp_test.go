@@ -960,9 +960,7 @@ func TestFiles(t *testing.T) {
 		}
 	}
 	for want, m := range map[string]*waE2E.Message{
-		"Home\nhttps://www.openstreetmap.org/?mlat=1.500000&mlon=2.000000": {LocationMessage: &waE2E.LocationMessage{
-			Name: proto.String("Home"), DegreesLatitude: proto.Float64(1.5), DegreesLongitude: proto.Float64(2),
-		}},
+		"on my way":                 {LiveLocationMessage: &waE2E.LiveLocationMessage{Caption: proto.String("on my way")}},
 		"[Contact: Bob]":            {ContactMessage: &waE2E.ContactMessage{DisplayName: proto.String("Bob")}},
 		"[Poll in WhatsApp: When?]": {PollCreationMessageV3: &waE2E.PollCreationMessage{Name: proto.String("When?")}},
 	} {
@@ -972,6 +970,31 @@ func TestFiles(t *testing.T) {
 	}
 	if _, _, f := content(&waE2E.Message{StickerMessage: &waE2E.StickerMessage{}}); f == nil || f.MediaType != "image/webp" {
 		t.Errorf("sticker = %+v", f)
+	}
+}
+
+func TestPlaces(t *testing.T) {
+	t.Parallel()
+	w, p := start(t)
+	home := core.Place{Name: "Home", Address: "1 Long Road", Latitude: 1.5, Longitude: 2}
+	if _, err := w.Send(t.Context(), connector.Outgoing{ConversationID: alice.String(), Place: &home}); err != nil {
+		t.Fatal(err)
+	}
+	if got := placeOf(p.sent[0]); got == nil || *got != home {
+		t.Errorf("the place left as %+v", got)
+	}
+	live := placeOf(&waE2E.Message{LiveLocationMessage: &waE2E.LiveLocationMessage{
+		DegreesLatitude: proto.Float64(1.5), DegreesLongitude: proto.Float64(2), AccuracyInMeters: proto.Uint32(9),
+	}})
+	if live == nil || live.Latitude != 1.5 || live.Accuracy != 9 || !strings.Contains(live.Address, "on your phone only") {
+		t.Errorf("a live location = %+v", live)
+	}
+	if got := placeOf(&waE2E.Message{}); got != nil {
+		t.Errorf("a text has the place %+v", got)
+	}
+	received := w.message(t.Context(), message(alice, alice, "place", &waE2E.Message{LocationMessage: locationMessage(home, nil)}), false, "")
+	if len(received) != 1 || received[0].(connector.MessageReceived).Place == nil {
+		t.Errorf("received = %+v", received)
 	}
 }
 

@@ -35,6 +35,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/store"
 	"github.com/tomMoulard/tutti/internal/transcribe"
 	"github.com/tomMoulard/tutti/internal/voice"
+	"github.com/tomMoulard/tutti/internal/worldmap"
 )
 
 // Env is a hub that runs.
@@ -72,6 +73,8 @@ type Env struct {
 	Apple *apple.Sender
 	// SignOfLife is the time between two signs of life to a phone, for the next start.
 	SignOfLife time.Duration
+	// World gets the map after the next start.
+	World *worldmap.Map
 	// Site has the addresses of a hub on the internet, for the next start.
 	Site hub.Site
 	// Install tells how the server was installed, for the next start.
@@ -87,7 +90,7 @@ type Env struct {
 func Start(t *testing.T) *Env {
 	t.Helper()
 	nets, log := fake.Defaults(20 * time.Millisecond)
-	e := &Env{Nets: map[string]*fake.Network{}, Pool: database(t), Contacts: contacts.Simulated, t: t, fakes: nets, log: log}
+	e := &Env{Nets: map[string]*fake.Network{}, Pool: database(t), Contacts: contacts.Simulated, World: worldmap.Simulated(), t: t, fakes: nets, log: log}
 	for _, n := range nets {
 		e.Nets[n.Network()] = n
 	}
@@ -257,7 +260,7 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Speech: cmp.Or(e.Speech, speech.New(e.t.TempDir(), nil)), Voice: e.Voice, Google: e.Google, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, Install: e.Install})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Speech: cmp.Or(e.Speech, speech.New(e.t.TempDir(), nil)), Voice: e.Voice, Google: e.Google, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, World: e.World, Install: e.Install})
 	if err != nil {
 		e.t.Fatal(err)
 	}

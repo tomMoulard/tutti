@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Live location</title>
+    <style nonce="{{.Nonce}}">
+      body { margin: 0; font: 16px/1.4 system-ui, sans-serif; color: #161616; background: #fff; }
+      #map { position: fixed; inset: 0 0 88px; overflow: hidden; background: #eeece6; }
+      #map img { position: absolute; width: 256px; height: 256px; }
+      #dot { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border-radius: 50%;
+        background: #161616; box-shadow: 0 0 0 25px rgb(22 22 22 / 12%); }
+      #credit { position: absolute; right: 0; bottom: 0; padding: 2px 6px; font-size: 12px; color: #333; background: rgb(255 255 255 / 85%); }
+      footer { position: fixed; inset: auto 0 0; height: 88px; box-sizing: border-box; padding: 16px 20px; }
+      b { display: block; }
+    </style>
+  </head>
+  <body>
+    <main id="map" aria-label="Map">
+      <div id="tiles"></div>
+      <div id="dot"></div>
+      <a id="credit" href="https://www.openstreetmap.org/copyright" rel="noreferrer">© OpenStreetMap contributors</a>
+    </main>
+    <footer role="status"><b id="title">Live location</b><span id="state"></span></footer>
+    <script nonce="{{.Nonce}}">
+      const zoom = {{.Zoom}};
+      const side = 2 ** zoom;
+      const get = (id) => document.getElementById(id);
+      let last;
+
+      function ago(seconds) {
+        if (seconds < 60) return "just now";
+        const minutes = Math.floor(seconds / 60);
+        return minutes === 1 ? "1 minute ago" : minutes + " minutes ago";
+      }
+
+      function draw() {
+        const map = get("map");
+        const latitude = (Math.max(-85.0511, Math.min(85.0511, last.latitude)) * Math.PI) / 180;
+        const x = ((last.longitude + 180) / 360) * side;
+        const y = ((1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2) * side;
+        const tiles = [];
+        for (let i = Math.floor(x) - 3; i <= Math.floor(x) + 3; i++) {
+          for (let j = Math.floor(y) - 3; j <= Math.floor(y) + 3; j++) {
+            const left = map.clientWidth / 2 + (i - x) * 256;
+            const top = map.clientHeight / 2 + (j - y) * 256;
+            if (left < -256 || top < -256 || left > map.clientWidth || top > map.clientHeight) continue;
+            const tile = new Image();
+            tile.alt = "";
+            tile.src = location.pathname + "/map/" + zoom + "/" + i + "/" + j;
+            tile.style.left = left + "px";
+            tile.style.top = top + "px";
+            tiles.push(tile);
+          }
+        }
+        get("tiles").replaceChildren(...tiles);
+      }
+
+      async function load() {
+        const answer = await fetch(location.pathname + "/position").catch(() => undefined);
+        if (answer?.status === 404) {
+          get("map").hidden = true;
+          get("title").textContent = "Live location ended";
+          get("state").textContent = "";
+          return;
+        }
+        if (answer?.ok) {
+          const next = await answer.json();
+          const moved = !last || last.latitude !== next.latitude || last.longitude !== next.longitude;
+          last = next;
+          if (moved) draw();
+          const end = new Date(last.end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          get("state").textContent = "Until " + end + ". Seen " + ago(last.seen) + ".";
+        }
+        setTimeout(load, 10000);
+      }
+
+      addEventListener("resize", () => last && draw());
+      load();
+    </script>
+  </body>
+</html>

@@ -156,12 +156,8 @@ func location(s *tuttiv1.Settings) *time.Location {
 // the assistant. mentioned tells that the network says so. A message that the
 // owner read in another app is only in the list. It returns the notification to
 // show after the commit, and noted when the activity has a new line.
-func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, accountID, personID, sender string, team *db.Team, files []string, mentioned bool) (*news, bool, error) {
+func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, accountID, personID, sender string, team *db.Team, text string, mentioned bool) (*news, bool, error) {
 	noted := false
-	text := msg.Body
-	if strings.TrimSpace(text) == "" && len(files) > 0 {
-		text = "File: " + files[0]
-	}
 	named := false
 	kind, n := "message", newNews(core.NewsPerson, network, personID, "", sender, text)
 	if team != nil {

@@ -177,3 +177,8 @@ func HashPassword(password string, salt []byte) []byte { return hashPassphrase(p
 func (h *Hub) ChatOptions(ctx context.Context, chatID string) (*tuttiv1.ChatOptions, error) {
 	return h.chatOptions(ctx, chatID)
 }
+
+// WorkEndLive removes the position of a live location at its end.
+func (h *Hub) WorkEndLive(ctx context.Context, message string) error {
+	return (&endLiveWorker{hub: h}).Work(ctx, job(1, endLiveArgs{message}))
+}

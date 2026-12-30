@@ -134,7 +134,12 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		return func() func(context.Context) error { return call }
 	}
 	soon := timestamppb.New(time.Now().Add(time.Hour))
+	here, gina := &v1.Place{Latitude: 48.865, Longitude: 2.378}, w.Receive("telegram", "@gina", "Gina", "where?")
+	share := func() string {
+		return left(t, w.Env, Must(w.SendMessage(t.Context(), &v1.SendMessageRequest{PersonId: gina, Network: "telegram", Place: here, LiveMinutes: 60}))(t).MessageId).Id
+	}
 	reads := map[string]func(context.Context) error{
+		"ListLive":              run1(h.ListLive, &v1.ListLiveRequest{}),
 		"ListAccounts":          run1(h.ListAccounts, &v1.ListAccountsRequest{}),
 		"ListChats":             run1(h.ListChats, &v1.ListChatsRequest{}),
 		"GetPersonChat":         run1(h.GetPersonChat, &v1.GetPersonChatRequest{PersonId: w.sam, TopicId: w.topic}),
@@ -473,6 +478,11 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 			id := w.id("SELECT id FROM attachment WHERE message_id = $1", m)
 			return func(ctx context.Context) error { _, err := h.FileData(ctx, id); return err }
 		},
+		"SendMessage with a live location": always(run1(h.SendMessage, &v1.SendMessageRequest{PersonId: gina, Network: "telegram", Place: here, LiveMinutes: 60})),
+		"MoveLive": func() func(context.Context) error {
+			return run1(h.MoveLive, &v1.MoveLiveRequest{MessageId: share(), Place: here})
+		},
+		"StopLive": func() func(context.Context) error { return run1(h.StopLive, &v1.StopLiveRequest{MessageId: share()}) },
 		"UpdateSettings": func() func(context.Context) error {
 			s := Must(h.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
 			return run1(h.UpdateSettings, &v1.UpdateSettingsRequest{Settings: s})
@@ -490,7 +500,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 	t.Run("RunWorkflow", func(t *testing.T) {
 		// A run that fails is in the log of the workflow, with its reason.
 		EachFault(t, always(run1(h.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: w.workflow})),
-			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries", "ListReceivers", "ListChatFlags", "ListClosedAccounts",
+			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries", "ListReceivers", "ListLives", "ListChatFlags", "ListClosedAccounts",
 			"ListChatAccounts", "ListPersonAccounts", "begin", "LockWorkflow", "ListOpenRuns", "CreateRun", "commit")
 	})
 }
@@ -587,6 +597,15 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 		"read a new group name on my phone": {network: "whatsapp", event: func() connector.Event {
 			receive(t, w.Env, alice("unread"))
 			return connector.MessagesRead{ConversationID: w.aliceConv, ExternalID: "not in Tutti", SentAt: time.Now(), ByOwner: true}
+		}},
+		"a live location": {network: "whatsapp", event: func() connector.Event {
+			return connector.MessageReceived{Conversation: direct, Sender: peer, ExternalID: unique("m"), Place: &core.Place{Latitude: 1}, At: time.Now(), LiveUntil: time.Now().Add(time.Hour)}
+		}},
+		"a new position": {network: "whatsapp", event: func() connector.Event {
+			return connector.PositionChanged{ConversationID: w.aliceConv, ExternalID: external(first), Place: core.Place{Latitude: 2}, At: time.Now()}
+		}},
+		"the end of a live location": {network: "whatsapp", event: func() connector.Event {
+			return connector.PositionChanged{ConversationID: w.aliceConv, ExternalID: external(first), Ended: true, At: time.Now()}
 		}},
 		"typing": {network: "whatsapp", event: func() connector.Event {
 			return connector.Typing{ConversationID: w.aliceConv, From: *peer}

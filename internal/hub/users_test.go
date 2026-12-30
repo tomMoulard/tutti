@@ -131,7 +131,7 @@ func TestNothingWithoutASession(t *testing.T) {
 			t.Errorf("%s = %v", name, err)
 		}
 	}
-	for _, path := range []string{"/export", "/files/x", "/speech/x"} {
+	for _, path := range []string{"/export", "/files/x", "/speech/x", "/map/1/0/0"} {
 		for token, want := range map[string]int{"": http.StatusUnauthorized, "wrong": http.StatusUnauthorized} {
 			if got := status(t, http.DefaultClient, e.URL+path, token); got != want {
 				t.Errorf("%s with %q = %d", path, token, got)
@@ -188,6 +188,13 @@ func TestUsersAreSeparate(t *testing.T) {
 	Must(e.EndCall(ctx, &v1.EndCallRequest{CallId: call}))(t)
 	if c := Must(ana.ListCalls(ctx, &v1.ListCallsRequest{}))(t).Calls; len(c) != 0 {
 		t.Errorf("Ana sees the calls of Tom: %v", c)
+	}
+	here := &v1.Place{Latitude: 48.865, Longitude: 2.378}
+	gina := e.Receive("telegram", "@gina", "Gina", "where?")
+	live := left(t, e, Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: gina, Network: "telegram", Place: here, LiveMinutes: 60}))(t).MessageId).Id
+	Must(ana.StopLive(ctx, &v1.StopLiveRequest{MessageId: live}))(t) // It stops nothing of Tom.
+	if own, other := Must(e.ListLive(ctx, &v1.ListLiveRequest{}))(t).Shares, Must(ana.ListLive(ctx, &v1.ListLiveRequest{}))(t).Shares; len(own) != 1 || len(other) != 0 {
+		t.Errorf("Tom shares %v, and Ana sees %v", own, other)
 	}
 	own, account := chats[0].GetPersonId(), accountOf(t, e, "sms", "")
 	Must(ana.LoadOlderMessages(ctx, &v1.LoadOlderMessagesRequest{PersonId: sam}))(t) // It finds no chat.
@@ -253,6 +260,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"StartCall":        run1(ana.StartCall, &v1.StartCallRequest{PersonId: sam, Network: "sms"})(ctx),
 		"UpdateAccount":    run1(ana.UpdateAccount, &v1.UpdateAccountRequest{AccountId: account, NewChats: true})(ctx),
 		"RetryAccount":     run1(ana.RetryAccount, &v1.RetryAccountRequest{AccountId: account})(ctx),
+		"MoveLive":         run1(ana.MoveLive, &v1.MoveLiveRequest{MessageId: live, Place: here})(ctx),
 		"UpdateCall":       run1(ana.UpdateCall, &v1.UpdateCallRequest{CallId: call})(ctx),
 	} {
 		if err == nil {

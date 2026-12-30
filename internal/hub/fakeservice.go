@@ -79,6 +79,13 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 	for _, f := range r.Files {
 		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data, Once: f.Once})
 	}
+	if r.Place != nil {
+		p := readPlace(r.Place)
+		m.Place = &p
+	}
+	if r.LiveMinutes > 0 {
+		m.LiveUntil = m.At.Add(time.Duration(r.LiveMinutes) * time.Minute)
+	}
 	from := connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}
 	if !core.IsMail(r.Network) {
 		m.Subject = r.Subject // The topic of a stream.
@@ -142,6 +149,16 @@ func (s *FakeService) EditReceived(_ context.Context, r *tuttiv1.EditReceivedReq
 	}
 	n.Emit(connector.MessageEdited{ConversationID: r.ConversationId, ExternalID: r.ExternalId, Body: r.Body, Mentions: fakeMentions(r.Mentions), At: time.Now()})
 	return &tuttiv1.EditReceivedResponse{}, nil
+}
+
+// MoveReceived implements the API.
+func (s *FakeService) MoveReceived(_ context.Context, r *tuttiv1.MoveReceivedRequest) (*tuttiv1.MoveReceivedResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.Emit(connector.PositionChanged{ConversationID: r.ConversationId, ExternalID: r.ExternalId, Place: readPlace(r.Place), Ended: r.Ended, At: time.Now()})
+	return &tuttiv1.MoveReceivedResponse{}, nil
 }
 
 // DeleteReceived implements the API.
@@ -258,6 +275,7 @@ func (s *FakeService) ListSent(context.Context, *tuttiv1.ListSentRequest) (*tutt
 			Network:  m.Network, ConversationId: m.ConversationID, To: m.To, Body: m.Body, Group: m.Group,
 			ExternalId: m.ExternalID, ReplyTo: m.ReplyTo, FileNames: m.Files, FileData: m.Data, NewThread: m.NewThread,
 			Copy: m.Copy, Subject: m.Subject, Names: m.Names,
+			Place: protoPlace(m.Place), LiveMinutes: int32(m.LiveFor.Round(time.Minute) / time.Minute), //nolint:gosec // 8 hours at most.
 		})
 	}
 	return res, nil

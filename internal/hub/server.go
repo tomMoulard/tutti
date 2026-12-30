@@ -29,6 +29,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/store/db"
 	"github.com/tomMoulard/tutti/internal/transcribe"
 	"github.com/tomMoulard/tutti/internal/voice"
+	"github.com/tomMoulard/tutti/internal/worldmap"
 )
 
 // Networks is what one user can connect.
@@ -70,6 +71,8 @@ type ServerConfig struct {
 	// SignOfLife is the time between two signs of life to an Android app that
 	// keeps a connection. Zero is the normal time. A test makes it shorter.
 	SignOfLife time.Duration
+	// World gets the map for all the users.
+	World *worldmap.Map
 	// Site has the addresses of a hub on the internet, or is zero at home.
 	Site Site
 	// Install tells how this server was installed.
@@ -180,9 +183,12 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Speech: s.cfg.Speech, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Speech: s.cfg.Speech, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, World: s.cfg.World, Public: s.cfg.Site.public(), Install: s.cfg.Install, Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	if ownerID == FirstUser && !cfg.Public {
 		cfg.Ollama = s.cfg.Ollama
+	}
+	if cfg.Public {
+		cfg.LiveURL = s.cfg.Site.app.String() + livePath
 	}
 	for _, x := range n.Simulated {
 		cfg.Connectors = append(cfg.Connectors, x)
@@ -199,6 +205,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 	mux.HandleFunc("POST /files", h.uploadFile)
 	mux.HandleFunc("GET /speech/{name}", h.serveSpeech)
 	mux.HandleFunc("GET /export", h.serveExport)
+	mux.HandleFunc("GET "+tilePath, h.serveTile)
 	if h.simulated {
 		mux.Handle(tuttiv1connect.NewFakeServiceHandler(newFakeService(h, n.Simulated, n.Log), connect.WithReadMaxBytes(maxRequest)))
 	}
@@ -338,7 +345,7 @@ func (d *devices) sessions() (all [][]byte) {
 // permit. A test makes sure that no table is missing.
 var ownedTables = []string{
 	"photo", "message_translation", "message_receiver", "silent_message", "activity", "reaction", "attachment", "delivery", "workflow_run",
-	"assistant_message", "workflow", "message", "call", "team_leg", "team_member", "conversation", "team",
+	"assistant_message", "workflow", "live_location", "message", "call", "team_leg", "team_member", "conversation", "team",
 	"person_merge", "merge_dismissal", "topic_rule", "topic", "contact", "identity", "person", "chat_flags", "space_chat", "section",
 	"llm_model", "local_model_part", "calendar", "passkey", "push_device", "settings", "space", "account",
 }
