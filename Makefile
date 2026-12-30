@@ -2,7 +2,7 @@
 MAKEFLAGS += --no-print-directory
 tool = go tool -modfile=tools/$(1)/go.mod
 
-.PHONY: test-update test-deploy check check-static check-tests static programs gen gen-buf gen-sql gen-check db node_modules lint-go lint-bridges lint-ts lint-proto type-client type-e2e test build web bin e2e dev fmt
+.PHONY: test-update test-backup check check-static check-tests static programs gen gen-buf gen-sql gen-check db node_modules lint-go lint-bridges lint-ts lint-proto type-client type-e2e test build web bin e2e dev fmt
 
 ## check: the only gate. It runs the independent parts at the same time, and
 ## then the browser tests alone, because the two compete for the CPU. At the
@@ -23,7 +23,7 @@ check-tests: node_modules
 	$(MAKE) e2e-only
 	./scripts/check-coverage.sh
 
-static: lint-go lint-bridges lint-ts lint-proto type-client type-e2e test-update test-deploy
+static: lint-go lint-bridges lint-ts lint-proto type-client type-e2e test-update test-backup
 programs: test test-bridges web bin bridges web-cover bin-cover contacts-app android
 
 node_modules:
@@ -47,8 +47,8 @@ lint-bridges:
 	cd bridges && go tool -modfile=../tools/lint/go.mod golangci-lint run --allow-parallel-runners ./...
 test-update:
 	./scripts/test-update.sh
-test-deploy:
-	./scripts/test-deploy.sh
+test-backup:
+	./scripts/test-backup.sh
 lint-ts:
 	pnpm exec biome ci .
 lint-proto:

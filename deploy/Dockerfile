@@ -1,30 +1,5 @@
-# The hub for a server: the web client, the bridges, and the programs that write
-# voice messages as text. Build it from the root of the repository. The heavy
-# steps run with a low priority, because the server has other work.
-
-FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
-WORKDIR /src
-RUN npm install --global pnpm@12.30.1
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/client/package.json apps/client/
-COPY e2e/package.json e2e/
-RUN pnpm install --frozen-lockfile --filter @tutti/client...
-COPY scripts/stamp-version.sh scripts/copy-pdf.sh scripts/
-COPY apps/client apps/client
-# There is no Git in the build, so the version comes from outside.
-ARG TUTTI_NUMBER TUTTI_CODE TUTTI_DATE
-RUN CI=1 nice -n 19 pnpm --filter @tutti/client build
-
-FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS hub
-WORKDIR /src
-ENV CGO_ENABLED=0
-COPY go.mod go.sum ./
-COPY bridges/go.mod bridges/go.sum bridges/
-RUN go mod download && cd bridges && go mod download
-COPY . .
-RUN mkdir -p /out/bridges \
-  && nice -n 19 go build -p 4 -trimpath -ldflags=-s -o /out/ ./cmd/hub ./cmd/tutti \
-  && cd bridges && nice -n 19 go build -p 4 -trimpath -ldflags=-s -o /out/bridges/ ./whatsapp ./sms ./linkedin ./instagram ./signal
+# The image of the server. GoReleaser (.goreleaser.yaml) builds the programs and
+# the page first, and gives them to this file.
 
 # GGML_NATIVE=OFF: the program then runs on each computer with AVX2, not only on
 # the one that builds it.
@@ -51,12 +26,13 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=whisper /src/build/bin/whisper-cli /usr/local/bin/
-COPY --from=hub /out/tutti /usr/local/bin/
-COPY --from=hub /out/hub ./
-COPY --from=hub /out/bridges bridges
+ARG TARGETPLATFORM
+COPY $TARGETPLATFORM/tutti /usr/local/bin/
+COPY $TARGETPLATFORM/hub ./
+COPY $TARGETPLATFORM/whatsapp $TARGETPLATFORM/sms $TARGETPLATFORM/linkedin $TARGETPLATFORM/instagram $TARGETPLATFORM/signal bridges/
 COPY --from=java /out/signal-cli bridges/signal-cli
 COPY --from=java /opt/java/openjdk /opt/java
-COPY --from=web /src/apps/client/dist web
+COPY apps/client/dist web
 COPY scripts/get-whisper.sh ./
 USER 1000:1000
 ENV PATH=/opt/java/bin:$PATH

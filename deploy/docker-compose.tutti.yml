@@ -14,13 +14,7 @@ services:
   # The page, the API, and the bridges to the networks.
   tutti:
     image: 'tutti:${TUTTI_VERSION:?run setup.sh first}'
-    build:
-      context: './src'
-      dockerfile: 'deploy/Dockerfile'
-      args:
-        TUTTI_NUMBER: '${TUTTI_NUMBER:-}'
-        TUTTI_CODE: '${TUTTI_CODE:-}'
-        TUTTI_DATE: '${TUTTI_DATE:-}'
+    pull_policy: 'never' # update.sh gets it from ghcr.io.
     cap_drop: ['ALL']
     depends_on:
       tutti-db:

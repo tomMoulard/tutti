@@ -23,4 +23,4 @@ case "${1:-}" in
     ;;
 esac
 sed -i "s/^COMPOSE_FILE=.*/COMPOSE_FILE=$files/" .env
-docker compose up -d --no-build --wait tutti
+docker compose up -d --wait tutti

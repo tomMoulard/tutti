@@ -54,7 +54,7 @@ main() {
   sed "s/^TUTTI_VERSION=.*/TUTTI_VERSION=$new/" .env > "$tmp/env"
   cat "$tmp/env" > .env # The file keeps its permissions.
   docker compose run --rm --no-deps -T tutti ./get-whisper.sh /data/whisper.bin < /dev/null
-  docker compose up -d --no-build
+  docker compose up -d
 
   # The version before this one stays, for the way back. The older ones go.
   docker image rm "$image" > /dev/null # The name "tutti" keeps the image.

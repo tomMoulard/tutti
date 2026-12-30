@@ -1,6 +1,6 @@
 # Tutti
 
-One chat per person, across every network. [ADR 17](https://github.com/tomMoulard/tutti/blob/main/docs/adr/0017-server.md) explains the decisions. The repository of Tutti holds these files in `deploy/`, so change them there. `scripts/deploy.sh` replaces them here.
+One chat per person, across every network. [ADR 17](https://github.com/tomMoulard/tutti/blob/main/docs/adr/0017-server.md) explains the decisions. The repository of Tutti holds these files in `deploy/`, so change them there. `update.sh` replaces them here.
 
 | Address | Content |
 |---|---|
@@ -17,9 +17,20 @@ This folder is its own Compose project, so `docker compose` in this folder never
 | `data/hub/bridges/` | The sessions of WhatsApp, Signal, SMS, LinkedIn, and Instagram |
 | `data/postgres/` | The database |
 | `backups/` | The last backup of each of the last 14 days, and all the backups of the newest day |
-| `src/` | The source code of the version that runs |
+
+GitHub builds each version, and the server only gets it. Nothing is built here.
 
 ## The first start
+
+On a server with Docker and Traefik, in a new folder:
+
+```sh
+curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-deploy.tar.gz | tar -xz
+./setup.sh example.com
+./update.sh
+```
+
+Then:
 
 1. Read the temporary password: `grep GATE_PASSWORD .env`
 2. Open `https://app.tutti.SITE`. The name is `tutti`.
@@ -46,17 +57,7 @@ To get each new version without a command, run this one time in this folder:
 
 The server then looks for a new version each five minutes. A commit whose tests fail gives no version, so the server keeps the one that runs. `update.log` shows each update and each problem. `crontab -e` removes the line.
 
-GitHub signs the Android app with its own key (`docs/human-steps.md`), and Android refuses an update with a different key. Thus do not mix the apps of the two ways.
-
-### Without GitHub
-
-On your computer, in the repository of Tutti, with all the changes committed:
-
-```sh
-scripts/deploy.sh my-server tutti example.com
-```
-
-The script sends the last commit, builds it on the server, makes a backup, and starts the new version. It also builds the Android app with the key of your computer, because Android refuses an update with a different key. It builds the Mac app too, so your computer must be a Mac. `SKIP_APPS=1` keeps the two old apps.
+GitHub signs the Android app with its own key (`docs/human-steps.md`), and Android refuses an update with a different key. An app from `make android` thus needs a new install.
 
 ## Sign in with Google
 
@@ -97,7 +98,7 @@ docker compose up -d
 `docker image ls tutti` shows the versions. A new version can change the database, and an older one does not know this change. Thus restore the backup from before the update too.
 
 1. Set the older version in `TUTTI_VERSION` in `.env`.
-2. Do the steps of "Restore" with the backup that `deploy.sh` made before the update.
+2. Do the steps of "Restore" with the backup that `update.sh` made before the update.
 
 ## A lost password of the administrator
 

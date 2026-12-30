@@ -70,6 +70,11 @@ grep -q 'docker image rm tutti:0.1.7' "$root/server/calls" || fail "the old imag
 ! grep -q 'docker image rm tutti:0.1.9-abc1234' "$root/server/calls" || fail "the version before is gone"
 [ -z "$(find "$root/server" -name 'update.*' -type d)" ] || fail "the temporary folder stays"
 
+# The first start, after setup.sh: any version is newer than none.
+start none
+run > /dev/null
+grep -q '^TUTTI_VERSION=0.1.12$' "$root/server/.env" || fail "the first start got no version"
+
 # The same version, and an older one: nothing happens.
 for version in 0.1.12 0.1.30-def5678; do
   start $version

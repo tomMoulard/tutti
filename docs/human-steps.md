@@ -79,7 +79,7 @@ There are two values. The app and the server must use the same project.
 
 ### Give the value to the app
 
-1. For a build on your computer (`make android` and `scripts/deploy.sh`), copy `google-services.json` to `apps/android/google-services.json` in the repository. Git ignores this file.
+1. For a build on your computer (`make android`), copy `google-services.json` to `apps/android/google-services.json` in the repository. Git ignores this file.
 2. For the builds of GitHub, run `gh secret set ANDROID_FIREBASE < google-services.json` in the repository. Without this secret, the build works, and its app has no Firebase.
 3. Build the app again, and install it on the phone. A phone keeps its old app until you install the new one.
 

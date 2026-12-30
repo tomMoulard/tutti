@@ -62,7 +62,7 @@ checksum:
 dockers_v2:
   - images: ['ghcr.io/{{ tolower .Env.GITHUB_REPOSITORY }}']
     tags: ['{{ .Version }}', latest]
-    dockerfile: deploy/Dockerfile.release
+    dockerfile: deploy/Dockerfile
     platforms: [linux/amd64]
     sbom: false
     extra_files:

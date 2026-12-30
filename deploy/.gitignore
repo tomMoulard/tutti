@@ -1,10 +1,8 @@
-# Secrets, data, and the source code of the build.
+# Secrets, data, and the traces of an update.
 .env
 data/
 backups/
 android/
-src/
-src.new/
 try/
 update.log
 .update.lock
