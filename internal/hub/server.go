@@ -22,6 +22,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/firebase"
+	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store/db"
 	"github.com/tomMoulard/tutti/internal/transcribe"
@@ -55,6 +56,9 @@ type ServerConfig struct {
 	Google *email.Google
 	// Firebase sends the notifications to the Android app, or nil.
 	Firebase *firebase.Sender
+	// Ollama runs the models of this computer, or is nil. Only the first user of
+	// a hub at home can use it.
+	Ollama *ollama.Server
 	// Contact is an address of this server, for the push services of the browsers.
 	Contact string
 	// Site has the addresses of a hub on the internet, or is zero at home.
@@ -163,6 +167,9 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
 	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Contact: s.cfg.Contact, Public: s.cfg.Site.public(), Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	if ownerID == FirstUser && !cfg.Public {
+		cfg.Ollama = s.cfg.Ollama
+	}
 	for _, x := range n.Simulated {
 		cfg.Connectors = append(cfg.Connectors, x)
 	}

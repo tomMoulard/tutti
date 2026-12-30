@@ -158,6 +158,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListCalls":             run1(h.ListCalls, &v1.ListCallsRequest{}),
 		"ListActiveCalls":       run1(h.ListActiveCalls, &v1.ListActiveCallsRequest{}),
 		"ListModels":            run1(h.ListModels, &v1.ListModelsRequest{}),
+		"ListLocalModels":       run1(h.ListLocalModels, &v1.ListLocalModelsRequest{}),
 		"TestModel":             run1(h.TestModel, &v1.TestModelRequest{ModelId: w.model}),
 		"ListCalendars":         run1(h.ListCalendars, &v1.ListCalendarsRequest{}),
 		"ListEvents":            run1(h.ListEvents, &v1.ListEventsRequest{}),

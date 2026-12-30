@@ -211,6 +211,8 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"name of model":             {bad, run1(h.SaveModel, &v1.SaveModelRequest{Model: &v1.Model{Name: "x", BaseUrl: w.URL}})},
 		"DeleteModel":               {unknown, run1(h.DeleteModel, &v1.DeleteModelRequest{ModelId: missing})},
 		"UseModel":                  {unknown, run1(h.UseModel, &v1.UseModelRequest{ModelId: missing})},
+		"DownloadLocalModel":        {connect.CodePermissionDenied, run1(h.DownloadLocalModel, &v1.DownloadLocalModelRequest{LocalModelId: missing})},
+		"StopLocalModelDownload":    {connect.CodePermissionDenied, run1(h.StopLocalModelDownload, &v1.StopLocalModelDownloadRequest{})},
 		"TestModel":                 {bad, run1(h.TestModel, &v1.TestModelRequest{})},
 		"emoji":                     {bad, run1(h.SetReaction, &v1.SetReactionRequest{MessageId: w.question})},
 		"other thread":              {bad, run1(h.MarkRead, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_ThreadId{ThreadId: w.groupMessage}, LastMessageId: w.question})},

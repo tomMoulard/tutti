@@ -918,6 +918,8 @@ export function MenuRow(props: {
   detail?: string;
   left?: ReactNode;
   selected?: boolean;
+  /** As high as a row of a card. */
+  tall?: boolean;
   onPress: () => void;
 }) {
   const t = useTheme();
@@ -928,11 +930,11 @@ export function MenuRow(props: {
       aria-pressed={props.selected}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
-        minHeight: 48,
+        minHeight: props.tall ? 60 : 48,
         flexDirection: "row",
         alignItems: "center",
         gap: 10,
-        paddingHorizontal: 10,
+        paddingHorizontal: props.tall ? 12 : 10,
         paddingVertical: 4,
         borderRadius: 12,
         backgroundColor: pressed ? t.pressed : hovered || props.selected ? t.soft : "transparent",
@@ -940,11 +942,11 @@ export function MenuRow(props: {
     >
       {props.left}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T size={14} weight="medium" lines={1}>
+        <T size={props.tall ? 15 : 14} weight="medium" lines={1}>
           {props.label}
         </T>
         {props.detail && (
-          <T size={13} muted lines={1}>
+          <T size={props.tall ? 14 : 13} muted lines={1}>
             {props.detail}
           </T>
         )}

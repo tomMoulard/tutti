@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, errorText, useAction, useLive } from "./api";
 import { ChangeKind, type Model, ModelSchema } from "./gen/tutti/v1/tutti_pb";
 import { Check } from "./icons";
+import { LocalModelRow, useLocalModels } from "./LocalModel";
 import { useTheme } from "./theme";
 import { Button, Card, ErrorText, Field, ListRow, OptionRow, Row, Section, Select, Sheet, T } from "./ui";
 
@@ -11,6 +12,9 @@ export function useModels() {
   const { data } = useLive("models", [ChangeKind.TOOLS], (hub) => hub.listModels({}));
   return { models: data?.models ?? [], known: Boolean(data), inUse: data?.models.find((m) => m.inUse) };
 }
+
+/** Where Ollama answers, on the computer of the hub. */
+const ollamaUrl = "http://localhost:11434/v1";
 
 /** The usual choices. A model with the same address takes the place of one. */
 const presets = [
@@ -30,7 +34,7 @@ const presets = [
   },
   {
     name: "Local model",
-    baseUrl: "http://localhost:11434/v1",
+    baseUrl: ollamaUrl,
     model: "",
     subtitle: "Runs on your computer, for example with Ollama",
     action: "Set up",
@@ -55,7 +59,12 @@ export function Models() {
   const { models, known } = useModels();
   const [edit, setEdit] = useState<Model>();
   const { run, error } = useAction();
-  const rest = presets.filter((p) => !models.some((m) => m.baseUrl === p.baseUrl));
+  const local = useLocalModels();
+  // Without a download, the user enters the address of a program that has models.
+  const downloads = local.data?.offered ? local.data : undefined;
+  const rest = presets.filter(
+    (p) => !models.some((m) => m.baseUrl === p.baseUrl) && !(downloads && p.baseUrl === ollamaUrl),
+  );
   return (
     <Section
       title="Model"
@@ -88,6 +97,7 @@ export function Models() {
           />
         ))}
         {known &&
+          (local.data || local.error) &&
           rest.map((p) => (
             <ListRow
               key={p.name}
@@ -104,6 +114,13 @@ export function Models() {
               }
             />
           ))}
+        {downloads && (
+          <LocalModelRow
+            list={downloads}
+            used={models.some((m) => downloads.models.some((x) => x.id === m.model) && isLocal(m))}
+            reload={local.reload}
+          />
+        )}
         <ListRow
           title="A different model"
           subtitle="Each address with the OpenAI chat format"

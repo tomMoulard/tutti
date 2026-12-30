@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { goCoverage, record } from "./coverage.ts";
+import { startOllama } from "./ollama.ts";
 import { startFirebase } from "./push.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -125,6 +126,8 @@ export const test = base.extend<
     mail: Awaited<ReturnType<typeof startMailServer>> | undefined;
     withFirebase: boolean;
     firebase: Awaited<ReturnType<typeof startFirebase>> | undefined;
+    withOllama: boolean;
+    ollama: Awaited<ReturnType<typeof startOllama>> | undefined;
   },
   { sql: ReturnType<typeof openDatabase>["sql"] }
 >({
@@ -161,10 +164,30 @@ export const test = base.extend<
     await use(firebase);
     firebase?.stop();
   },
+  // The computer of the hub has a simulated Ollama.
+  withOllama: [false, { option: true }],
+  ollama: async ({ withOllama }, use) => {
+    const ollama = withOllama ? await startOllama() : undefined;
+    await use(ollama);
+    ollama?.stop();
+  },
   // Automatic, so that a test with only a page also has a hub.
   hub: [
     async (
-      { page, sql, simulated, signedIn, bridges, web, freeTranslation, voiceText, split, mail, firebase },
+      {
+        page,
+        sql,
+        simulated,
+        signedIn,
+        bridges,
+        web,
+        freeTranslation,
+        voiceText,
+        split,
+        mail,
+        firebase,
+        ollama,
+      },
       use,
       info,
     ) => {
@@ -206,6 +229,8 @@ export const test = base.extend<
         }),
         ...firebase?.env,
         ...(split && { TUTTI_APP_URL: place("app"), TUTTI_API_URL: place("api") }),
+        // A hub with real accounts must not find the Ollama of this computer.
+        TUTTI_OLLAMA_URL: ollama?.url ?? (simulated ? "" : "http://127.0.0.1:9"),
         TUTTI_TRANSLATE_URL: freeTranslation ? `http://${addr}/fake` : "",
       };
       const hub = spawn(resolve(root, "bin/cover/hub"), args, {

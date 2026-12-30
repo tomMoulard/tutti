@@ -57,6 +57,17 @@ func TestStart(t *testing.T) {
 		t.Errorf("only one address = %v", err)
 	}
 	t.Setenv("TUTTI_APP_URL", "")
+	t.Setenv("TUTTI_OLLAMA_URL", "http://192.168.1.2:11434")
+	if err := start(t.Context(), "-key-file", key); err == nil || !strings.Contains(err.Error(), "TUTTI_OLLAMA_URL") {
+		t.Errorf("an Ollama on a different computer = %v", err)
+	}
+	t.Setenv("TUTTI_OLLAMA_URL", "http://127.0.0.1:9")
+	if s, err := ollamaServer(true); err != nil {
+		t.Error(err)
+	} else if free, err := s.Free(); err != nil || free != 50e9 {
+		t.Errorf("the simulated disk = %d, %v", free, err)
+	}
+	t.Setenv("TUTTI_OLLAMA_URL", "")
 	ctx, stop := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
 	go func() { ended <- start(ctx, "-key-file", key, "-fake", "-seed", "-web", "", "-addr", address) }()

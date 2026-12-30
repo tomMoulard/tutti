@@ -232,6 +232,15 @@ const (
 	TuttiServiceUseModelProcedure = "/tutti.v1.TuttiService/UseModel"
 	// TuttiServiceTestModelProcedure is the fully-qualified name of the TuttiService's TestModel RPC.
 	TuttiServiceTestModelProcedure = "/tutti.v1.TuttiService/TestModel"
+	// TuttiServiceListLocalModelsProcedure is the fully-qualified name of the TuttiService's
+	// ListLocalModels RPC.
+	TuttiServiceListLocalModelsProcedure = "/tutti.v1.TuttiService/ListLocalModels"
+	// TuttiServiceDownloadLocalModelProcedure is the fully-qualified name of the TuttiService's
+	// DownloadLocalModel RPC.
+	TuttiServiceDownloadLocalModelProcedure = "/tutti.v1.TuttiService/DownloadLocalModel"
+	// TuttiServiceStopLocalModelDownloadProcedure is the fully-qualified name of the TuttiService's
+	// StopLocalModelDownload RPC.
+	TuttiServiceStopLocalModelDownloadProcedure = "/tutti.v1.TuttiService/StopLocalModelDownload"
 	// TuttiServiceListCalendarsProcedure is the fully-qualified name of the TuttiService's
 	// ListCalendars RPC.
 	TuttiServiceListCalendarsProcedure = "/tutti.v1.TuttiService/ListCalendars"
@@ -498,6 +507,13 @@ type TuttiServiceClient interface {
 	UseModel(context.Context, *v1.UseModelRequest) (*v1.UseModelResponse, error)
 	// Asks the model one short question, without a message of a chat.
 	TestModel(context.Context, *v1.TestModelRequest) (*v1.TestModelResponse, error)
+	// Lists the models that the computer of the hub can download and run.
+	ListLocalModels(context.Context, *v1.ListLocalModelsRequest) (*v1.ListLocalModelsResponse, error)
+	// Starts the download of a model, in place of a download that runs. At the
+	// end, the model is in ListModels. A model that is on the computer already
+	// needs no download.
+	DownloadLocalModel(context.Context, *v1.DownloadLocalModelRequest) (*v1.DownloadLocalModelResponse, error)
+	StopLocalModelDownload(context.Context, *v1.StopLocalModelDownloadRequest) (*v1.StopLocalModelDownloadResponse, error)
 	// A calendar gives your free and busy times. Tutti only reads it.
 	ListCalendars(context.Context, *v1.ListCalendarsRequest) (*v1.ListCalendarsResponse, error)
 	AddCalendar(context.Context, *v1.AddCalendarRequest) (*v1.AddCalendarResponse, error)
@@ -1033,6 +1049,24 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("TestModel")),
 			connect.WithClientOptions(opts...),
 		),
+		listLocalModels: connect.NewClient[v1.ListLocalModelsRequest, v1.ListLocalModelsResponse](
+			httpClient,
+			baseURL+TuttiServiceListLocalModelsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListLocalModels")),
+			connect.WithClientOptions(opts...),
+		),
+		downloadLocalModel: connect.NewClient[v1.DownloadLocalModelRequest, v1.DownloadLocalModelResponse](
+			httpClient,
+			baseURL+TuttiServiceDownloadLocalModelProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DownloadLocalModel")),
+			connect.WithClientOptions(opts...),
+		),
+		stopLocalModelDownload: connect.NewClient[v1.StopLocalModelDownloadRequest, v1.StopLocalModelDownloadResponse](
+			httpClient,
+			baseURL+TuttiServiceStopLocalModelDownloadProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("StopLocalModelDownload")),
+			connect.WithClientOptions(opts...),
+		),
 		listCalendars: connect.NewClient[v1.ListCalendarsRequest, v1.ListCalendarsResponse](
 			httpClient,
 			baseURL+TuttiServiceListCalendarsProcedure,
@@ -1383,6 +1417,9 @@ type tuttiServiceClient struct {
 	deleteModel            *connect.Client[v1.DeleteModelRequest, v1.DeleteModelResponse]
 	useModel               *connect.Client[v1.UseModelRequest, v1.UseModelResponse]
 	testModel              *connect.Client[v1.TestModelRequest, v1.TestModelResponse]
+	listLocalModels        *connect.Client[v1.ListLocalModelsRequest, v1.ListLocalModelsResponse]
+	downloadLocalModel     *connect.Client[v1.DownloadLocalModelRequest, v1.DownloadLocalModelResponse]
+	stopLocalModelDownload *connect.Client[v1.StopLocalModelDownloadRequest, v1.StopLocalModelDownloadResponse]
 	listCalendars          *connect.Client[v1.ListCalendarsRequest, v1.ListCalendarsResponse]
 	addCalendar            *connect.Client[v1.AddCalendarRequest, v1.AddCalendarResponse]
 	deleteCalendar         *connect.Client[v1.DeleteCalendarRequest, v1.DeleteCalendarResponse]
@@ -2105,6 +2142,33 @@ func (c *tuttiServiceClient) TestModel(ctx context.Context, req *v1.TestModelReq
 	return nil, err
 }
 
+// ListLocalModels calls tutti.v1.TuttiService.ListLocalModels.
+func (c *tuttiServiceClient) ListLocalModels(ctx context.Context, req *v1.ListLocalModelsRequest) (*v1.ListLocalModelsResponse, error) {
+	response, err := c.listLocalModels.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DownloadLocalModel calls tutti.v1.TuttiService.DownloadLocalModel.
+func (c *tuttiServiceClient) DownloadLocalModel(ctx context.Context, req *v1.DownloadLocalModelRequest) (*v1.DownloadLocalModelResponse, error) {
+	response, err := c.downloadLocalModel.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// StopLocalModelDownload calls tutti.v1.TuttiService.StopLocalModelDownload.
+func (c *tuttiServiceClient) StopLocalModelDownload(ctx context.Context, req *v1.StopLocalModelDownloadRequest) (*v1.StopLocalModelDownloadResponse, error) {
+	response, err := c.stopLocalModelDownload.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ListCalendars calls tutti.v1.TuttiService.ListCalendars.
 func (c *tuttiServiceClient) ListCalendars(ctx context.Context, req *v1.ListCalendarsRequest) (*v1.ListCalendarsResponse, error) {
 	response, err := c.listCalendars.CallUnary(ctx, connect.NewRequest(req))
@@ -2648,6 +2712,13 @@ type TuttiServiceHandler interface {
 	UseModel(context.Context, *v1.UseModelRequest) (*v1.UseModelResponse, error)
 	// Asks the model one short question, without a message of a chat.
 	TestModel(context.Context, *v1.TestModelRequest) (*v1.TestModelResponse, error)
+	// Lists the models that the computer of the hub can download and run.
+	ListLocalModels(context.Context, *v1.ListLocalModelsRequest) (*v1.ListLocalModelsResponse, error)
+	// Starts the download of a model, in place of a download that runs. At the
+	// end, the model is in ListModels. A model that is on the computer already
+	// needs no download.
+	DownloadLocalModel(context.Context, *v1.DownloadLocalModelRequest) (*v1.DownloadLocalModelResponse, error)
+	StopLocalModelDownload(context.Context, *v1.StopLocalModelDownloadRequest) (*v1.StopLocalModelDownloadResponse, error)
 	// A calendar gives your free and busy times. Tutti only reads it.
 	ListCalendars(context.Context, *v1.ListCalendarsRequest) (*v1.ListCalendarsResponse, error)
 	AddCalendar(context.Context, *v1.AddCalendarRequest) (*v1.AddCalendarResponse, error)
@@ -3179,6 +3250,24 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("TestModel")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceListLocalModelsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListLocalModelsProcedure,
+		svc.ListLocalModels,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListLocalModels")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDownloadLocalModelHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDownloadLocalModelProcedure,
+		svc.DownloadLocalModel,
+		connect.WithSchema(tuttiServiceMethods.ByName("DownloadLocalModel")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceStopLocalModelDownloadHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceStopLocalModelDownloadProcedure,
+		svc.StopLocalModelDownload,
+		connect.WithSchema(tuttiServiceMethods.ByName("StopLocalModelDownload")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceListCalendarsHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceListCalendarsProcedure,
 		svc.ListCalendars,
@@ -3601,6 +3690,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceUseModelHandler.ServeHTTP(w, r)
 		case TuttiServiceTestModelProcedure:
 			tuttiServiceTestModelHandler.ServeHTTP(w, r)
+		case TuttiServiceListLocalModelsProcedure:
+			tuttiServiceListLocalModelsHandler.ServeHTTP(w, r)
+		case TuttiServiceDownloadLocalModelProcedure:
+			tuttiServiceDownloadLocalModelHandler.ServeHTTP(w, r)
+		case TuttiServiceStopLocalModelDownloadProcedure:
+			tuttiServiceStopLocalModelDownloadHandler.ServeHTTP(w, r)
 		case TuttiServiceListCalendarsProcedure:
 			tuttiServiceListCalendarsHandler.ServeHTTP(w, r)
 		case TuttiServiceAddCalendarProcedure:
@@ -3998,6 +4093,18 @@ func (UnimplementedTuttiServiceHandler) UseModel(context.Context, *v1.UseModelRe
 
 func (UnimplementedTuttiServiceHandler) TestModel(context.Context, *v1.TestModelRequest) (*v1.TestModelResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.TestModel is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListLocalModels(context.Context, *v1.ListLocalModelsRequest) (*v1.ListLocalModelsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListLocalModels is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DownloadLocalModel(context.Context, *v1.DownloadLocalModelRequest) (*v1.DownloadLocalModelResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DownloadLocalModel is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) StopLocalModelDownload(context.Context, *v1.StopLocalModelDownloadRequest) (*v1.StopLocalModelDownloadResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.StopLocalModelDownload is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListCalendars(context.Context, *v1.ListCalendarsRequest) (*v1.ListCalendarsResponse, error) {

@@ -229,6 +229,8 @@ func TestUsersAreSeparate(t *testing.T) {
 		"SaveModel":        run1(ana.SaveModel, &v1.SaveModelRequest{Model: model})(ctx),
 		"UseModel":         run1(ana.UseModel, &v1.UseModelRequest{ModelId: model.Id})(ctx),
 		"DeleteModel":      run1(ana.DeleteModel, &v1.DeleteModelRequest{ModelId: model.Id})(ctx),
+		"DownloadModel":    run1(ana.DownloadLocalModel, &v1.DownloadLocalModelRequest{LocalModelId: "llama3.2:3b"})(ctx),
+		"StopDownload":     run1(ana.StopLocalModelDownload, &v1.StopLocalModelDownloadRequest{})(ctx),
 		"UpdateScheduled":  run1(ana.UpdateScheduled, &v1.UpdateScheduledRequest{MessageId: m.Id, Body: "x"})(ctx),
 		"StartCall":        run1(ana.StartCall, &v1.StartCallRequest{PersonId: sam, Network: "sms"})(ctx),
 		"UpdateAccount":    run1(ana.UpdateAccount, &v1.UpdateAccountRequest{AccountId: account, NewChats: true})(ctx),

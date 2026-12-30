@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/hub"
+	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store"
 	"github.com/tomMoulard/tutti/internal/transcribe"
@@ -98,6 +100,24 @@ func firebaseSender() (*firebase.Sender, error) {
 	return s, nil
 }
 
+// ollamaServer returns the program that runs the models of this computer. A hub
+// with simulated networks has one only for a browser test, which simulates the
+// program and its disk too.
+func ollamaServer(simulated bool) (*ollama.Server, error) {
+	address := os.Getenv("TUTTI_OLLAMA_URL")
+	if address == "" && simulated {
+		return nil, nil //nolint:nilnil // The function is optional.
+	}
+	s, err := ollama.New(cmp.Or(address, "http://localhost:11434"))
+	if err != nil {
+		return nil, fmt.Errorf("TUTTI_OLLAMA_URL: %w", err)
+	}
+	if simulated {
+		s.Free = func() (int64, error) { return 50e9, nil }
+	}
+	return s, nil
+}
+
 func run(ctx context.Context) error {
 	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
@@ -149,9 +169,13 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	local, err := ollamaServer(*fakes)
+	if err != nil {
+		return err
+	}
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
-		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site,
+		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Ollama: local, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site,
 	})
 	if err != nil {
 		return err

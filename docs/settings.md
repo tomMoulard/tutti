@@ -78,6 +78,7 @@ Tutti also has these options for people who use it all day:
 | Language of the translations: one language, or the same as the device. One chat can have a different one, or none | The first language that you read |
 | Languages that you read. A message in one of them has no automatic translation | English |
 | More than one model, and a model for each workflow | None |
+| A local model from a list of seven. The first user downloads it to the computer of Tutti, with Ollama. The download needs 2 GB of free space more than the size of the model | None |
 | A calendar, for quiet hours, workflows, and the assistant | None |
 | Font of the app, and of one chat | Geist |
 | Colors of the app: seven palettes, or your own color for six parts | Same as the theme |

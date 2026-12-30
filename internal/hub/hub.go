@@ -30,6 +30,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/contacts"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/firebase"
+	"github.com/tomMoulard/tutti/internal/ollama"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store/db"
 	"github.com/tomMoulard/tutti/internal/transcribe"
@@ -55,6 +56,8 @@ type Config struct {
 	Google *email.Google
 	// Firebase sends the notifications to the Android app, or nil.
 	Firebase *firebase.Sender
+	// Ollama downloads models to this computer, or nil when this user cannot.
+	Ollama *ollama.Server
 	// Contact is an address of this server, for the push services of the browsers.
 	Contact string
 	// Public tells that the hub is on the internet. Then an address that a user
@@ -114,6 +117,8 @@ type Hub struct {
 	translator  string
 	transcriber *transcribe.Program
 	voice       *voice.Converter
+	ollama      *ollama.Server
+	localModel  localModelDownload
 	// previewSlots limits the pages that load at the same time.
 	previewSlots chan struct{}
 	// downloads has the files that the hub gets from a network now.
@@ -137,7 +142,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google, firebase: cfg.Firebase,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google, firebase: cfg.Firebase, ollama: cfg.Ollama,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1),
 	}
 	if cfg.Public {
@@ -238,6 +243,11 @@ func (h *Hub) run(ctx context.Context) error {
 	})
 	g.Go(func() error {
 		h.watchPhotos(ctx)
+		return nil
+	})
+	g.Go(func() error {
+		<-ctx.Done()
+		h.localModel.end()
 		return nil
 	})
 	g.Go(func() error {

@@ -38,7 +38,7 @@ export function sizeText(bytes: bigint | number): string {
   if (n < 1000) return `${n} B`;
   if (n < 1_000_000) return `${Math.round(n / 1000)} KB`;
   if (n < 1_000_000_000) return `${(n / 1_000_000).toFixed(1)} MB`;
-  return `${(n / 1_000_000_000).toFixed(1)} GB`;
+  return `${(n / 1_000_000_000).toFixed(n < 10_000_000_000 ? 1 : 0)} GB`;
 }
 
 const kindText = (a: Attachment) =>

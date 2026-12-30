@@ -160,6 +160,13 @@ service TuttiService {
   rpc UseModel(UseModelRequest) returns (UseModelResponse);
   // Asks the model one short question, without a message of a chat.
   rpc TestModel(TestModelRequest) returns (TestModelResponse);
+  // Lists the models that the computer of the hub can download and run.
+  rpc ListLocalModels(ListLocalModelsRequest) returns (ListLocalModelsResponse);
+  // Starts the download of a model, in place of a download that runs. At the
+  // end, the model is in ListModels. A model that is on the computer already
+  // needs no download.
+  rpc DownloadLocalModel(DownloadLocalModelRequest) returns (DownloadLocalModelResponse);
+  rpc StopLocalModelDownload(StopLocalModelDownloadRequest) returns (StopLocalModelDownloadResponse);
   // A calendar gives your free and busy times. Tutti only reads it.
   rpc ListCalendars(ListCalendarsRequest) returns (ListCalendarsResponse);
   rpc AddCalendar(AddCalendarRequest) returns (AddCalendarResponse);
@@ -2277,6 +2284,41 @@ message TestModelRequest {
 message TestModelResponse {
   string answer = 1;
 }
+message LocalModel {
+  string id = 1;
+  // For example "Llama 3.2 3B".
+  string name = 2;
+  string maker = 3;
+  int64 bytes = 4;
+  // The model is on the computer of the hub.
+  bool installed = 5;
+  // The disk has space for it.
+  bool fits = 6;
+}
+message ListLocalModelsRequest {}
+message ListLocalModelsResponse {
+  // Only the first user can download a model, and only at home. The other
+  // fields are empty when this is false.
+  bool offered = 1;
+  // The program that runs the models, Ollama, answers.
+  bool ready = 2;
+  repeated LocalModel models = 3;
+  int64 free_bytes = 4;
+  // The download that runs, or the last one when it failed. Unset for none.
+  LocalModelDownload download = 5;
+}
+message LocalModelDownload {
+  string local_model_id = 1;
+  int64 done_bytes = 2;
+  // Empty while the download runs.
+  string error = 3;
+}
+message DownloadLocalModelRequest {
+  string local_model_id = 1;
+}
+message DownloadLocalModelResponse {}
+message StopLocalModelDownloadRequest {}
+message StopLocalModelDownloadResponse {}
 
 message Calendar {
   string id = 1;
@@ -2640,6 +2682,8 @@ enum ChangeKind {
   CHANGE_KIND_TOOLS = 11;
   // The photo of a person or of a group changed.
   CHANGE_KIND_PHOTO = 220;
+  // The download of a local model started, continued, or ended.
+  CHANGE_KIND_LOCAL_MODEL = 570;
 }
 message SubscribeRequest {}
 message SubscribeResponse {
