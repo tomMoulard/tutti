@@ -13,8 +13,9 @@ import {
   SaveFiles,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
-import { Down, ErrorMark, More, Next, Pencil, Plus, Trash, Up } from "./icons";
+import { Down, ErrorMark, More, Next, Pencil, Person, Plus, Trash, Up } from "./icons";
 import { type Common, clearNetworkPage, hasNetworkPage, withRule } from "./Rules";
+import { ProfileSheet } from "./Safety";
 import { canRoll, fileChoices, rollNote } from "./saving";
 import { useTheme } from "./theme";
 import { day, dayTime, time } from "./time";
@@ -350,7 +351,7 @@ function OnePage(
         {(accounts.length > 0 || !simulated) && (
           <Card>
             {accounts.map((a) => (
-              <OneAccount key={a.id} account={a} many={many} />
+              <OneAccount key={a.id} account={a} many={many} hasProfile={known?.hasProfile ?? false} />
             ))}
             {!simulated && !(accounts.length > 0 && accounts[0]?.single) && (
               <PlusRow
@@ -481,11 +482,12 @@ function PlusRow(props: { label: string; onPress: () => void }) {
   return <ListRow icon={Plus} title={props.label} onPress={props.onPress} />;
 }
 
-function OneAccount(props: { account: Account; many: boolean }) {
+function OneAccount(props: { account: Account; many: boolean; hasProfile: boolean }) {
   const t = useTheme();
   const { account: a, many } = props;
   const menu = useAnchor();
   const [renames, setRenames] = useState(false);
+  const [profile, setProfile] = useState(false);
   const { run, error, busy } = useAction();
   const act = (f: () => void) => () => {
     menu.close();
@@ -522,6 +524,14 @@ function OneAccount(props: { account: Account; many: boolean }) {
             left={<Pencil color={t.ink} />}
             onPress={act(() => setRenames(true))}
           />
+          {props.hasProfile && (
+            <MenuRow
+              label="Your profile"
+              detail={`What people see on ${a.label}`}
+              left={<Person color={t.ink} />}
+              onPress={act(() => setProfile(true))}
+            />
+          )}
           {many && !a.newChats && (
             <MenuRow
               label="Start new chats here"
@@ -541,6 +551,7 @@ function OneAccount(props: { account: Account; many: boolean }) {
           )}
         </Popover>
       )}
+      {profile && <ProfileSheet accountId={a.id} label={a.label} onClose={() => setProfile(false)} />}
       {renames && <Rename account={a} onClose={() => setRenames(false)} />}
     </View>
   );

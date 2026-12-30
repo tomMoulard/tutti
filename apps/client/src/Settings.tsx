@@ -513,6 +513,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     assistantReadsHidden: false,
     hiddenCameraRoll: false,
     keepDays: 0,
+    keepTimed: false,
   },
 };
 

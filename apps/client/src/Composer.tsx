@@ -62,6 +62,7 @@ import { onWayEnd, sendAfterUploads, stopWay, useOnWay } from "./onway";
 import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { MissingLanguage, useVoiceText, wordsOf } from "./speech";
+import { TimerStrip } from "./Timers";
 import { useTheme } from "./theme";
 import { laterChoices, parseLocal, whenFull, whenLater } from "./time";
 import {
@@ -108,6 +109,8 @@ export type Target = {
   first?: boolean;
   /** Set for an email with many people. */
   mail?: Team;
+  /** What happens to a message there, when the chat has a timer. */
+  timer?: string;
   /** The members that a message can name. */
   names?: Choice[];
 };
@@ -209,6 +212,8 @@ export function Composer(props: {
   sender?: string;
   /** Tells the network that the user writes. The hub looks at the options. */
   onTyping?: (target: string) => void;
+  /** Opens the options of the messages that delete themselves. */
+  onTimer?: () => void;
   /** Asks the assistant for a text. Only a target with drafts uses it. */
   onDraft?: (target: string, draft: { draft: string; change: string; messageId?: string }) => Promise<string>;
 }) {
@@ -791,6 +796,14 @@ export function Composer(props: {
         }}
       >
         {replyLine({ above: true, behind: attach })}
+        {target?.timer && props.onTimer && (
+          <TimerStrip
+            network={target.network}
+            label={target.label}
+            text={target.timer}
+            onPress={props.onTimer}
+          />
+        )}
         {focus && <MentionList {...naming} />}
         {reply && (
           <View

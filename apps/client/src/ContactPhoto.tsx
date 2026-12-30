@@ -16,7 +16,7 @@ const own = "own";
 const maxSide = 512;
 
 /** A photo at any size. The initials take its place when there is none. */
-function Preview(props: { name: string; size: number; url?: string }) {
+export function Preview(props: { name: string; size: number; url?: string }) {
   if (!props.url) return <Avatar name={props.name} size={props.size} />;
   const style = { width: props.size, height: props.size, borderRadius: props.size / 2 };
   return <Image aria-hidden source={{ uri: props.url }} resizeMode="cover" style={style} />;

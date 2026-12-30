@@ -214,6 +214,20 @@ function isNew(answer: Proto, input: { limit: number }): boolean {
   return unread === row.unread || (a.hasMore && unread > 0 && unread < row.unread);
 }
 
+/** Removes the messages whose time ended, as the hub does. The device can be without a connection. */
+function dropExpired(answer: Proto): boolean {
+  const a = answer as Proto & { messages?: Message[]; pinned?: Message[] };
+  const stays = (m: Message) => m.keepsCopy || !m.expiresAt || timestampMs(m.expiresAt) > Date.now();
+  let dropped = false;
+  for (const name of ["messages", "pinned"] as const) {
+    const all = a[name];
+    if (!all || all.every(stays)) continue;
+    a[name] = all.filter(stays);
+    dropped = true;
+  }
+  return dropped;
+}
+
 /** Applies the filter of a chat, as the hub does. */
 function filtered(answer: Proto, input: Proto): Proto {
   if (answer.$typeName === GetPersonChatResponseSchema.typeName) {
@@ -247,6 +261,10 @@ export const savedTransport = (old: boolean): Transport => ({
     const key = keepsData() ? keyOf(method.input, method.name, request, false) : undefined;
     const saved = key && (await inStore<Saved | undefined>("answers", "readonly", (s) => s.get(key)));
     const answer = saved ? fromBinary(method.output, saved.data) : undefined;
+    if (key && saved && answer && dropExpired(answer))
+      void inStore("answers", "readwrite", (s) =>
+        s.put({ ...saved, data: toBinary(method.output, answer) } satisfies Saved, key),
+      ).catch(() => undefined);
     const isChat = method.name === "GetPersonChat" || method.name === "GetTeamChat";
     if (!answer || (isChat && !old && !isNew(answer, request as unknown as { limit: number })))
       throw new ConnectError("This device has no copy of it.", Code.NotFound);

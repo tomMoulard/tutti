@@ -14,6 +14,7 @@ import {
 import { Plus, Tag } from "./icons";
 import { MergeSheet, split } from "./Merge";
 import { changeChat, PrefsContext } from "./prefs";
+import { BlockButton } from "./Safety";
 import { hasRollChoice, savesPhotos } from "./saving";
 import { TopicsOfPerson } from "./Topics";
 import { placeName, whoThere } from "./targets";
@@ -181,20 +182,27 @@ export function PersonPage(props: {
                   key={i.id}
                   left={<Net network={i.network} />}
                   title={label(i.network)}
-                  subtitle={whoThere(i)}
+                  subtitle={(i.blocked ? "Blocked. " : "") + whoThere(i)}
                   right={
-                    i.id === chat.defaultIdentityId ? (
-                      <NextMark />
-                    ) : (
-                      person.identities.length > 1 && (
-                        <Button
-                          label="Split"
-                          hint={`Split ${label(i.network)}, ${placeName(i)}`}
-                          disabled={busy}
-                          onPress={() => void run(() => split(person.id, i, label(i.network)))}
-                        />
-                      )
-                    )
+                    <Row gap={6} end>
+                      <BlockButton
+                        name={person.name}
+                        identity={i}
+                        network={props.networks.find((n) => n.id === i.network)}
+                      />
+                      {i.id === chat.defaultIdentityId ? (
+                        <NextMark />
+                      ) : (
+                        person.identities.length > 1 && (
+                          <Button
+                            label="Split"
+                            hint={`Split ${label(i.network)}, ${placeName(i)}`}
+                            disabled={busy}
+                            onPress={() => void run(() => split(person.id, i, label(i.network)))}
+                          />
+                        )
+                      )}
+                    </Row>
                   }
                 />
               ))}

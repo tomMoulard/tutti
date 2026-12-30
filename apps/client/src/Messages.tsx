@@ -62,6 +62,7 @@ import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
 import { Swipe } from "./Swipe";
+import { TimeLeft, useOver } from "./Timers";
 import { mix, type Theme, useTheme } from "./theme";
 import { day, dayTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
@@ -633,6 +634,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const [dialog, setDialog] = useState<"remind" | "edit" | "delete">();
   const [emoji, setEmoji] = useState("");
   const oldCode = useOldCode(m);
+  const over = useOver(m);
   // An edit makes the translation of the user wrong.
   const [chosen, setChosen] = useState<Translated & { of: string }>();
   const [original, setOriginal] = useState(false);
@@ -687,6 +689,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const named = first && (lines || (props.showSender && !mine));
   const said = m.fromMe ? m.body || (props.after ?? "") : "";
   const showsWords = useShowsWords(m.attachments, said) && !m.deleted;
+  // The hub deletes it a moment later. Without a connection, the device must not show it.
+  if (over && !m.keepsCopy) return null;
   const added = m.notice && /^(.+?) added (.+)$/.exec(m.body);
   if (added) return <AddedLine by={added[1] ?? ""} who={added[2] ?? ""} />;
   if (m.notice) {
@@ -1066,6 +1070,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             >
               <T size={13} muted style={{ flexShrink: 1, textAlign: right ? "right" : "left" }}>
                 {copied ? "copied" : details.join(", ")}
+                {over && `. Kept in Tutti. Gone from ${label(props.networks, placesOf(m)[0] ?? "")}.`}
                 {m.onlyPersonId !== "" && !m.deleted && (
                   <>
                     .{" "}
@@ -1108,6 +1113,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   </Pressable>
                 </>
               )}
+              {m.expiresAt && !over && !m.deleted && <TimeLeft message={m} networks={props.networks} />}
             </View>
           )}
           {open && topics && (

@@ -19,6 +19,7 @@ import { forgetKept } from "./kept";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
 import { Proof, withProof } from "./password";
 import { forgetPictures } from "./pictures";
+import { BlockedPeople } from "./Safety";
 import type { SetOptions } from "./Settings";
 import { forgetSaved, keepsData, setKeepsData } from "./saved";
 import { rollNote } from "./saving";
@@ -143,6 +144,7 @@ export function PrivacyPage(props: {
             </OptionRow>
           </Card>
         </Section>
+        <BlockedPeople />
         <Section title="In a relay team">
           <Card padded>
             <T size={14} muted>
@@ -447,6 +449,12 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
             onChange={(days = 0) => props.set({ keepDays: days })}
           />
         </OptionRow>
+        <SwitchRow
+          title="Keep messages that delete themselves"
+          subtitle="Off: Tutti deletes its copy when the time is over"
+          on={props.settings.keepTimed}
+          onChange={(keepTimed) => props.set({ keepTimed })}
+        />
         <OptionRow
           title="Space used"
           subtitle={data && `${sizeText(data.fileBytes)} in ${files}, ${data.messages} messages`}

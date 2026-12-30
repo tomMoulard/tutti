@@ -28,9 +28,11 @@ import { PersonPage } from "./PersonPage";
 import { PinnedBar } from "./Pinned";
 import { chatKey, toggleFlag } from "./prefs";
 import { useReadUpTo } from "./read";
+import { PresenceLine } from "./Safety";
 import { SelectionBar, useSelection } from "./Selection";
 import { TeamPage } from "./TeamPage";
 import { ThreadPanel } from "./Threads";
+import { TimerBar, TimerSheet, timerOf } from "./Timers";
 import { noTopic, noTopicName, plural, topicFilter, topicsOf } from "./Topics";
 import { accountName, offered, readTarget, targetId, targetOf, targetsOf, whoThere } from "./targets";
 import { useTheme } from "./theme";
@@ -208,6 +210,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
   const [sheet, setSheet] = useState<"call" | "more" | "analyze" | "merge">();
   const [page, setPage] = useState<"person" | "workflows">();
+  const [timing, setTiming] = useState(false);
   const filterKey = `${networks.join()}/${topicId}`;
   const { data, error, old, reload } = useLive(
     `${personId}/${filterKey}`,
@@ -271,6 +274,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   useActions([
     ...(data && data.callOptions.length > 0 ? [{ id: "call", run: () => setSheet("call") }] : []),
     { id: "more", run: () => setSheet("more") },
+    ...(data && data.timers.length > 0 ? [{ id: "timers", run: () => setTiming(true) }] : []),
     { id: "person", run: () => openPage("person") },
     { id: "merge", run: () => setSheet("merge") },
     { id: "analyze", run: () => setSheet("analyze") },
@@ -285,6 +289,13 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     ...flagActions(props.chat, run),
   ]);
   const name = props.chat?.title ?? known.person?.name ?? "";
+  // A short name reads better in a sentence.
+  const timers = { timers: data?.timers ?? [], networks: props.networks, chat: props.chat };
+  const firstName = name.split(" ")[0] || name;
+  const openTimers = () => {
+    setSheet(undefined);
+    setTiming(true);
+  };
   const address = (network: string) => {
     const all = known.person?.identities.filter((i) => i.network === network) ?? [];
     return all.length > 1 ? "The address with the latest message" : whoThere(all[0]);
@@ -335,6 +346,9 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             {known.networks.map((n) => (
               <Net key={n.id} network={n.id} />
             ))}
+            {known.networks.some((n) => n.hasPresence) && (
+              <PresenceLine personId={personId} networks={known.networks} />
+            )}
           </Row>
         }
       >
@@ -383,6 +397,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         </Filters>
       )}
       <Problem text={error || callError || older.error} />
+      <TimerBar {...timers} to={firstName} onOpen={openTimers} />
       {data && (
         <PinnedBar
           messages={data.pinned}
@@ -469,7 +484,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             drafts: data?.assistantNetworks.includes(n.id),
             first: data?.newNetworks.includes(n.id),
           }),
-        )}
+        ).map((x) => ({ ...x, timer: timerOf(timers, x.id, firstName) }))}
+        onTimer={openTimers}
         defaultTarget={
           data && targetId(network(data.defaultNetwork), data.defaultAccounts[data.defaultNetwork])
         }
@@ -531,6 +547,9 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
                 onPress={() => openPage("person")}
               />
             ),
+            timers.timers.length > 0 && (
+              <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
+            ),
             ...aiRows(
               () => setSheet("analyze"),
               () => openPage("workflows"),
@@ -543,6 +562,15 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           person={{ id: personId, name }}
           networks={props.networks}
           onClose={() => setSheet(undefined)}
+        />
+      )}
+      {timing && data && (
+        <TimerSheet
+          {...timers}
+          to={firstName}
+          personId={personId}
+          onDone={() => void reload()}
+          onClose={() => setTiming(false)}
         />
       )}
       {sheet === "analyze" && (
@@ -582,6 +610,7 @@ function TeamView(props: Common & { teamId: string }) {
   const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
   const [workflows, setWorkflows] = useState(false);
   const [members, setMembers] = useState<string>();
+  const [timing, setTiming] = useState(false);
   const filterKey = only.join();
   const { data, error, old, reload } = useLive(
     `${teamId}/${filterKey}`,
@@ -624,6 +653,7 @@ function TeamView(props: Common & { teamId: string }) {
     ...(canCall ? [{ id: "call", run: () => setSheet("call") }] : []),
     { id: "more", run: () => setSheet("more") },
     ...(teams[0] ? [{ id: "person", run: () => openMembers() }] : []),
+    ...(data && data.timers.length > 0 ? [{ id: "timers", run: () => setTiming(true) }] : []),
     { id: "analyze", run: () => setSheet("analyze") },
     { id: "workflows", run: openWorkflows },
     ...(only.length > 0 ? [{ id: "clear-filters", run: () => setOnly([]) }] : []),
@@ -672,6 +702,11 @@ function TeamView(props: Common & { teamId: string }) {
     (n) => teams.flatMap((x) => x.members).find((m) => m.name === n)?.personId ?? "",
   );
   const name = mail ? peopleTitle(people) : (props.chat?.title ?? data?.title ?? "");
+  const timers = { timers: data?.timers ?? [], networks: props.networks, chat: props.chat };
+  const openTimers = () => {
+    setSheet(undefined);
+    setTiming(true);
+  };
   const relays = teams.filter((x) => x.mode === TeamMode.RELAY && !x.left);
 
   if (members)
@@ -729,6 +764,7 @@ function TeamView(props: Common & { teamId: string }) {
         </Filters>
       )}
       <Problem text={error || flagError || older.error} />
+      <TimerBar {...timers} to={"The group"} onOpen={openTimers} />
       {data && (
         <PinnedBar
           messages={data.pinned}
@@ -794,7 +830,15 @@ function TeamView(props: Common & { teamId: string }) {
           onTyping={(id) => tellTyping({ teamId: id })}
           draftKey={teamId}
           to="the team"
-          targets={targets}
+          targets={targets.map((x) => ({
+            ...x,
+            timer: timerOf(
+              { ...timers, timers: timers.timers.filter((y) => y.teamId === x.id) },
+              x.network,
+              "the group",
+            ),
+          }))}
+          onTimer={openTimers}
           defaultTarget={data?.defaultTeamId}
           filterKey={filterKey}
           put={put}
@@ -828,6 +872,9 @@ function TeamView(props: Common & { teamId: string }) {
                 onPress={() => openMembers()}
               />
             ),
+            timers.timers.length > 0 && (
+              <ListRow key="timers" opens title="Messages that delete themselves" onPress={openTimers} />
+            ),
             ...aiRows(() => setSheet("analyze"), openWorkflows),
           ]}
         >
@@ -838,6 +885,14 @@ function TeamView(props: Common & { teamId: string }) {
             </T>
           ))}
         </ChatOptionsSheet>
+      )}
+      {timing && data && (
+        <TimerSheet
+          {...timers}
+          to="The group"
+          onDone={() => void reload()}
+          onClose={() => setTiming(false)}
+        />
       )}
       {sheet === "analyze" && (
         <AnalyzeSheet

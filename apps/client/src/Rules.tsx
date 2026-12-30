@@ -106,6 +106,7 @@ export function withRule(s: Settings, network: string, change: Partial<NetworkRu
     rule.readReceipts === undefined &&
     rule.typingSignal === undefined &&
     rule.keepDays === undefined &&
+    rule.keepTimed === undefined &&
     !rule.quiet &&
     !rule.assistant &&
     rule.replyLanguage === "" &&
@@ -152,6 +153,7 @@ export const clearRules = (s: Settings) => ({
     readReceipts: undefined,
     typingSignal: undefined,
     keepDays: undefined,
+    keepTimed: undefined,
     quiet: undefined,
     assistant: AssistantLevel.UNSPECIFIED,
     replyLanguage: "",
@@ -170,6 +172,10 @@ const onOff = [
   { label: "On", value: true },
 ];
 
+const copies = [
+  { label: "Delete", value: false },
+  { label: "Keep", value: true },
+];
 const yesNo = [
   { label: "No", value: false },
   { label: "Yes", value: true },
@@ -229,6 +235,29 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
   return [
     signal("Read receipts", "readReceipts", "hasReceipts"),
     signal("Typing signal", "typingSignal", "hasTyping"),
+    {
+      title: "Timed messages",
+      now: s.keepTimed ? "Keep" : "Delete",
+      has: (n) => n.hasTimers,
+      all: (look) => (
+        <Select
+          {...look}
+          label="Timed messages everywhere"
+          value={s.keepTimed}
+          onChange={(keepTimed) => set({ keepTimed })}
+          options={copies}
+        />
+      ),
+      one: (n, same, look) => (
+        <Select
+          {...look(rule(n)?.keepTimed === undefined)}
+          label={`Timed messages for ${n.label}`}
+          value={rule(n)?.keepTimed}
+          onChange={(keepTimed) => change(n, { keepTimed })}
+          options={[{ label: same, value: undefined as boolean | undefined }, ...copies]}
+        />
+      ),
+    },
     {
       title: "Undo send",
       now: undoText(s.undoSendSeconds),
@@ -608,8 +637,8 @@ export function NetworkTable(
         title="Values by network"
         note={
           phone
-            ? "“Same” follows Everywhere. A dark outline marks a value you changed."
-            : "“Same” follows the Everywhere column. An outline marks a value you changed. “None” means the network does not have it."
+            ? "“Same” follows Everywhere. A dark outline marks a value you changed. “Timed messages” delete themselves."
+            : "“Same” follows the Everywhere column. An outline marks a value you changed. “None” means the network does not have it. “Timed messages” delete themselves."
         }
       >
         {phone ? <OneByOne rules={rules} networks={networks} /> : <Table rules={rules} networks={networks} />}
@@ -652,6 +681,7 @@ function personText(c: Chat, networks: Network[]): string {
     o?.keepDays !== undefined && (o.keepDays ? `Delete after ${keepText(o.keepDays)}` : "Keep all messages"),
     o?.saveFiles && `Save files: ${filesText(o.saveFiles).toLowerCase()}`,
     o?.cameraRoll !== undefined && (o.cameraRoll ? "Saves photos" : "Does not save photos"),
+    o?.keepTimed !== undefined && `${o.keepTimed ? "Keeps" : "Deletes"} timed messages`,
     o?.replyBy && `Reply by ${networks.find((n) => n.id === o.replyBy)?.label ?? o.replyBy}`,
   ].filter(Boolean);
   return all.length > 0 ? `${all.join(". ")}.` : "";

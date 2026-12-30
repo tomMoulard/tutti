@@ -31,6 +31,7 @@ export function actionList(networks: Network[]): ActionInfo[] {
     { id: "more", label: "Chat options", keys: "alt+o" },
     { id: "person", label: "Person and topics, or members", keys: "alt+i" },
     { id: "merge", label: "Merge with another chat", keys: "alt+shift+m" },
+    { id: "timers", label: "Messages that delete themselves", keys: "alt+shift+t" },
     { id: "analyze", label: "Analyze with AI", keys: "alt+y" },
     { id: "workflows", label: "Workflows", keys: "alt+w" },
     { id: "clear-filters", label: "Show all messages", keys: "alt+0" },

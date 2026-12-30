@@ -28,6 +28,7 @@ import {
 export function Account() {
   const user = useUser();
   const [data, setData] = useState<ListDevicesResponse>();
+  const [renames, setRenames] = useState(false);
   const { run, error, busy } = useAction();
   const load = useCallback(() => run(async () => setData(await users.listDevices({}))), [run]);
   useEffect(() => void load(), [load]);
@@ -43,6 +44,7 @@ export function Account() {
               left={<Avatar name={user.name} size={40} />}
               title={user.name}
               subtitle={count ? `Logged in on ${count} ${count === 1 ? "device" : "devices"}` : undefined}
+              right={<Button label="Edit" hint="Change your name" onPress={() => setRenames(true)} />}
             />
             <ListRow title="Server" subtitle={location.host} />
             <OptionRow title="Log out" subtitle="Your messages stay on the server">
@@ -50,6 +52,7 @@ export function Account() {
             </OptionRow>
           </Card>
           <ErrorText text={error} />
+          {renames && <NameSheet name={user.name} onClose={() => setRenames(false)} />}
         </Section>
         {data && <Devices data={data} onChange={load} />}
         {(data?.google || data?.googleAddress) && <LogInWith data={data} onChange={load} />}
@@ -61,6 +64,40 @@ export function Account() {
         </Column>
       )}
     </>
+  );
+}
+
+function NameSheet(props: { name: string; onClose: () => void }) {
+  const [name, setName] = useState(props.name);
+  const { run, error, busy } = useAction();
+  const save = () =>
+    // Many screens have the name, so the page starts again with the new one.
+    void run(() => users.changeName({ name: name.trim() })).then((ok) => ok && location.reload());
+  return (
+    <Sheet title="Your name in Tutti" onClose={props.onClose}>
+      <Field
+        label="Name"
+        autoFocus
+        autoComplete="username"
+        maxLength={60}
+        value={name}
+        onChangeText={setName}
+        onSubmitEditing={save}
+      />
+      <T size={14} muted>
+        You log in with this name. The people on your networks do not see it.
+      </T>
+      <ErrorText text={error} />
+      <Row end>
+        <Button kind="quiet" label="Cancel" onPress={props.onClose} />
+        <Button
+          kind="solid"
+          label="Save"
+          disabled={busy || !name.trim() || name.trim() === props.name}
+          onPress={save}
+        />
+      </Row>
+    </Sheet>
   );
 }
 
