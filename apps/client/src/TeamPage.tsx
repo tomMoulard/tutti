@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
-import { type Network, type Team, TeamMode } from "./gen/tutti/v1/tutti_pb";
+import { type Network, type Team, type TeamMember, TeamMode } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
 import { NoticesSheet, PeopleSheet, type PersonChat, usePeople } from "./NewTeam";
 import {
@@ -38,6 +38,7 @@ export function TeamPage(props: { team: Team; networks: Network[]; onBack: () =>
   const [adds, setAdds] = useState(false);
   const [person, setPerson] = useState<PersonChat>();
   const [leaves, setLeaves] = useState(false);
+  const [removes, setRemoves] = useState<TeamMember>();
   const { run, error, busy } = useAction();
   const people = usePeople().filter(
     (c) =>
@@ -88,7 +89,7 @@ export function TeamPage(props: { team: Team; networks: Network[]; onBack: () =>
                           label="Remove"
                           hint={`Remove ${m.name}`}
                           disabled={busy}
-                          onPress={() => void change({ case: "removeIdentityId", value: m.identityId })}
+                          onPress={() => setRemoves(m)}
                         />
                       )}
                     </>
@@ -140,6 +141,28 @@ export function TeamPage(props: { team: Team; networks: Network[]; onBack: () =>
           networks={props.networks}
           onClose={() => setPerson(undefined)}
         />
+      )}
+      {removes && (
+        <Sheet title={`Remove ${removes.name}`} onClose={() => setRemoves(undefined)}>
+          <T>
+            {relay
+              ? `${removes.name} gets no more messages of ${team.name}.`
+              : `You remove ${removes.name} from ${team.name} on ${label(network)}. The members can see it.`}
+          </T>
+          <Row end>
+            <Button kind="quiet" label="Cancel" onPress={() => setRemoves(undefined)} />
+            <Button
+              kind="danger"
+              label="Remove"
+              disabled={busy}
+              onPress={() =>
+                void change({ case: "removeIdentityId", value: removes.identityId }).then(() =>
+                  setRemoves(undefined),
+                )
+              }
+            />
+          </Row>
+        </Sheet>
       )}
       {leaves &&
         (relay ? (

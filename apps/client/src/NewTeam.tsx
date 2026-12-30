@@ -101,19 +101,19 @@ export function NewTeamPage(props: {
               <Card>
                 {chosen.map((c) => {
                   const id = c.target.value;
-                  const network =
-                    members[id] ||
-                    preview?.members.find((m) => m.personId === id)?.network ||
-                    c.lastNetwork ||
-                    c.networks[0] ||
-                    "";
-                  const place = placeName(c.identities.find((i) => i.network === network));
+                  const used = preview?.members.find((m) => m.personId === id);
+                  const network = members[id] || used?.network || c.lastNetwork || c.networks[0] || "";
+                  // With many addresses on the network, only the hub knows which one it uses.
+                  const here = c.identities.filter((i) => i.network === network);
+                  const place = placeName(
+                    here.length > 1 ? here.find((i) => i.id === used?.identityId) : here[0],
+                  );
                   return (
                     <ListRow
                       key={id}
                       left={<Avatar name={c.title} of={c.target} size={40} />}
                       title={c.title}
-                      subtitle={place === c.title ? label(network) : place}
+                      subtitle={!place || place === c.title ? label(network) : place}
                       right={
                         <Select
                           place

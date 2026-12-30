@@ -167,6 +167,7 @@ test("a new team has a preview, and each person has a network", async ({ page, h
   await expect(button(page, "Remove Dan Okafor")).toBeVisible();
   await expect.poll(async () => (await hub.sent()).length).toBe(7);
   await button(page, "Remove Dan Okafor").click();
+  await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(button(page, "Remove Dan Okafor")).toHaveCount(0);
   expect(await hub.sent()).toHaveLength(7);
 
@@ -199,6 +200,35 @@ test("a person with many networks joins a team on the network of the user", asyn
   await expect(button(page, "Network for Sam Rivera: SMS")).toBeVisible();
   await expect(page.getByText("Tutti passes them on.")).toBeVisible();
   expect(await hub.sent()).toEqual([]);
+});
+
+test("a new team shows the address that gets the first message", async ({ page, hub }) => {
+  const from = async (fromAddress: string, body: string) => {
+    await hub.call("Receive", { network: "sms", fromAddress, fromName: "Zoe Park", body });
+    let id = "";
+    await expect
+      .poll(async () => {
+        id = (await hub.call("ListChats")).chats.find((c: Json) => c.lastBody === body)?.personId ?? "";
+        return id;
+      })
+      .not.toBe("");
+    return id;
+  };
+  const keepPersonId = await from("+33600000103", "from my old number");
+  await hub.call("MergePersons", {
+    keepPersonId,
+    mergePersonId: await from("+33600000199", "from my new one"),
+  });
+  await button(page, "New").click();
+  await button(page, "New team").click();
+  await addTo(page, "Zoe Park, SMS", "Alice Martin, WhatsApp");
+  await button(page, "Done").click();
+  // Before the hub selects the address, the page names none.
+  await expect(button(page, "Network for Zoe Park: SMS")).toBeVisible();
+  await expect(page.getByText("+33600000103")).toHaveCount(0);
+  await page.getByLabel("Team name").fill("Trip");
+  await expect(page.getByText("+33600000199")).toBeVisible();
+  await expect(page.getByText("+33600000103")).toHaveCount(0);
 });
 
 test("the group of a network changes its name and its members", async ({ page, hub }) => {
@@ -236,10 +266,17 @@ test("the group of a network changes its name and its members", async ({ page, h
   await button(page, "Member Alice Martin, Slack").click();
   await expect(button(page, "Remove Alice Martin")).toBeVisible();
   await button(page, "Remove Erin").click();
+  await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(button(page, "Remove Erin")).toHaveCount(0);
 
   await hub.call("SetBehavior", { network: "slack", sendError: "you are not an administrator" });
   await button(page, "Remove Alice Martin").click();
+  await expect(dialog(page)).toContainText("You remove Alice Martin from Kitchen on Slack.");
+  await dialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await button(page, "Remove Alice Martin").click();
+  await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Slack: you are not an administrator");
   await hub.call("SetBehavior", { network: "slack" });
   await button(page, "Leave the group").click();
