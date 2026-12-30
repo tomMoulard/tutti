@@ -125,14 +125,15 @@ test("the order of the chats follows the user, and waits while the user looks", 
     .toBe(true);
   await change(hub, { chatOrder: "CHAT_ORDER_UNSPECIFIED", keepOrder: true });
   await page.mouse.move(700, 400);
-  // The page can still show the order by name for a moment.
+  // The page gets the new order some time after the hub. A read before that
+  // gives the order by name, and the list then changes under the mouse.
+  let before: string[] = [];
   await expect
     .poll(async () => {
-      const now = await names();
-      return now.length > 2 && now.join() !== now.toSorted().join();
+      before = await names();
+      return before.length > 2 && before.join() !== before.toSorted().join();
     })
     .toBe(true);
-  const before = await names();
   const last = list(page).getByRole("button", { name: row(before.at(-1) ?? "") });
   await last.hover();
   const { chats } = await hub.call("ListChats");

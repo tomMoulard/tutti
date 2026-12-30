@@ -122,7 +122,9 @@ test("two fingers on the trackpad archive a chat", async ({ page }) => {
   await page.mouse.wheel(30, 0);
   await page.waitForTimeout(250);
   await expect(chat(page, "Bob Chen")).toBeVisible();
-  for (let i = 0; i < 8; i++) await page.mouse.wheel(30, 0);
+  // Few large moves: a pause of the computer between many small ones starts
+  // the sum again.
+  for (let i = 0; i < 3; i++) await page.mouse.wheel(80, 0);
   await expect(chat(page, "Bob Chen")).toHaveCount(0);
   await expect(page.getByRole("status")).toContainText("Archived");
 });
@@ -252,10 +254,16 @@ test.describe("with a finger", () => {
     });
     await chat(page, "Vic").tap();
     const text = messages(page).getByText("Good idea");
-    await text.tap();
-    await text.tap();
+    await expect(text).toBeVisible();
+    const first = await text.boundingBox();
+    if (!first) throw new Error("no message");
+    // The two taps go to the page without the checks of a locator, because
+    // a double tap has a limit of time.
+    for (let i = 0; i < 2; i++)
+      await page.touchscreen.tap(first.x + first.width / 2, first.y + first.height / 2);
     await expect(button(page, "👍 from You")).toBeVisible();
     const cdp = await context.newCDPSession(page);
+    // The reaction moved the message.
     const box = await text.boundingBox();
     if (!box) throw new Error("no message");
     const swipe = (steps: number[]) =>

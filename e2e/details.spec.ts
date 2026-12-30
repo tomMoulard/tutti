@@ -52,6 +52,16 @@ const open = (page: Page, name: string) =>
     .getByRole("button", { name: row(name) })
     .click();
 
+/**
+ * The same time of the day, some days after a message. The name of a day
+ * counts from the message, and midnight can come between it and the test.
+ */
+function daysAfter(sentAt: string, days: number) {
+  const at = new Date(sentAt);
+  at.setDate(at.getDate() + days);
+  return at;
+}
+
 /** The keyboard of this computer must not change the result. */
 const plainKeyboard = async (page: Page) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "keyboard", { value: undefined }));
@@ -579,10 +589,11 @@ test("photos, files, and sounds that arrive", async ({ page, hub }) => {
   await expect(photo).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Answers" })).toBeVisible();
 
-  // One second of silence, and a file with its size.
-  const wav = Buffer.alloc(8044);
+  // Four seconds of silence, so a slow computer can press Pause before the
+  // end. And a file with its size.
+  const wav = Buffer.alloc(32044);
   wav.write("RIFF", 0);
-  wav.writeUInt32LE(8036, 4);
+  wav.writeUInt32LE(32036, 4);
   wav.write("WAVEfmt ", 8);
   wav.writeUInt32LE(16, 16);
   wav.writeUInt16LE(1, 20);
@@ -592,7 +603,7 @@ test("photos, files, and sounds that arrive", async ({ page, hub }) => {
   wav.writeUInt16LE(1, 32);
   wav.writeUInt16LE(8, 34);
   wav.write("data", 36);
-  wav.writeUInt32LE(8000, 40);
+  wav.writeUInt32LE(32000, 40);
   wav.fill(128, 44);
   await receive([
     { name: "song.wav", mediaType: "audio/wav", data: wav.toString("base64") },
@@ -612,7 +623,7 @@ test("photos, files, and sounds that arrive", async ({ page, hub }) => {
   }
   await song.getByRole("button", { name: "Play" }).click();
   await expect(song.getByRole("button", { name: "Pause" })).toBeVisible();
-  await expect(song.getByRole("button", { name: "Play" })).toBeVisible();
+  await expect(song.getByRole("button", { name: "Play" })).toBeVisible({ timeout: 10_000 });
 
   // Each file tells its own problem.
   await page.route("**/files/*", (r) => r.fulfill({ status: 502, body: "the phone is offline" }));
@@ -966,13 +977,16 @@ test("a thread of a team says who gets a quote, and an older thread says its day
   await button(page, "Reply in the thread of Carol Diaz").click();
   await expect(carol.getByLabel("Reply in this thread")).toBeVisible();
 
-  const now = Date.now();
+  // The days count from the message and not from the clock of the test,
+  // because midnight can come between the two.
+  const inThreads: Json[] = (await hub.call("ListThreads")).threads.flatMap((x: Json) => x.messages);
+  const sentAt = inThreads.find((m) => m.body.includes("the new mockups")).sentAt;
   for (const [days, text] of [
     [1, /^Yesterday, \d/],
     [3, /^[A-Z][a-z]+day, \d/],
     [30, /\d.*, \d+:\d\d/],
   ] as const) {
-    await page.clock.setFixedTime(now + days * 24 * 3600_000);
+    await page.clock.setFixedTime(daysAfter(sentAt, days));
     await page.reload();
     await button(page, "Threads").click();
     await expect(carol.getByText(text).first()).toBeVisible();
@@ -1151,16 +1165,18 @@ test("a click on a banner opens its chat", async ({ page, hub }) => {
   await clickLast("Design");
 });
 
-test("the days of old messages have a name", async ({ page }) => {
-  const day = 24 * 3600_000;
+test("the days of old messages have a name", async ({ page, hub }) => {
   await open(page, "Bob Chen");
   await expect(messages(page)).toContainText("in the train");
+  const bob = (await hub.call("ListChats")).chats.find((c: Json) => c.title === "Bob Chen").personId;
+  const chat = await hub.call("GetPersonChat", { personId: bob });
+  const sentAt = chat.messages.find((m: Json) => m.body.includes("in the train")).sentAt;
   for (const [days, text] of [
     [1, /Yesterday/],
     [3, /day, /],
     [400, /20\d\d|day/],
   ] as const) {
-    await page.clock.setFixedTime(Date.now() + days * day);
+    await page.clock.setFixedTime(daysAfter(sentAt, days));
     await page.reload();
     await open(page, "Bob Chen");
     await expect(messages(page)).toContainText(text);
