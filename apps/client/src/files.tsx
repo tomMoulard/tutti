@@ -3,6 +3,7 @@ import {
   type ComponentRef,
   createContext,
   createElement,
+  type RefObject,
   useContext,
   useEffect,
   useRef,
@@ -56,12 +57,34 @@ type Urls = Map<string, Promise<string>>;
 const urls: Urls = new Map();
 /** The first page of each PDF, as a picture. */
 const covers: Urls = new Map();
+// The number of views that show each file now.
+const users = new Map<string, number>();
 onLock(() => {
   for (const known of [urls, covers]) {
     for (const url of known.values()) url.then(URL.revokeObjectURL, () => undefined);
     known.clear();
   }
 });
+
+/** The memory of the page gets a file back after this time without a view. */
+const freeAfter = 5000;
+
+/** A view shows the file. The result tells that it stopped. */
+function hold(id: string): () => void {
+  users.set(id, (users.get(id) ?? 0) + 1);
+  return () => {
+    const left = (users.get(id) ?? 1) - 1;
+    if (left > 0) return void users.set(id, left);
+    users.delete(id);
+    // A view that opens at the same time, for example the complete screen, keeps the file.
+    setTimeout(() => {
+      const url = urls.get(id);
+      if (!url || users.has(id)) return;
+      urls.delete(id);
+      url.then(URL.revokeObjectURL, () => undefined);
+    }, freeAfter);
+  };
+}
 
 export async function getFile(id: string): Promise<Blob> {
   const copy = await savedFile(id);
@@ -83,6 +106,12 @@ function urlIn(known: Urls, id: string, make: () => Promise<Blob>): Promise<stri
 
 const fileUrl = (id: string) => urlIn(urls, id, () => getFile(id));
 
+/** The address for a player or a download. It can use it at any time, so it stays. */
+function keptUrl(id: string) {
+  users.set(id, Number.POSITIVE_INFINITY);
+  return fileUrl(id);
+}
+
 const coverUrl = (id: string) =>
   urlIn(covers, id, async () => {
     const pdf = await openPdf(await getFile(id));
@@ -93,23 +122,61 @@ const coverUrl = (id: string) =>
     }
   });
 
-export function useFileUrl(id: string) {
+/**
+ * Calls seen when the user looks at the view for a moment. A long chat shows
+ * its start for an instant before it moves to its end, and a fast scroll
+ * passes many files.
+ */
+function whenStays(view: ComponentRef<typeof View> | null, seen: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = whenVisible(
+    view,
+    () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        stop();
+        seen();
+      }, 150);
+    },
+    () => clearTimeout(timer),
+  );
+  return () => {
+    clearTimeout(timer);
+    stop();
+  };
+}
+
+/**
+ * The address of a file for a view. With `place`, the file loads only when the
+ * user sees this place, and not for each message of a long chat. The address
+ * goes away after the last view of the file.
+ */
+export function useFileUrl(id: string, place?: RefObject<ComponentRef<typeof View> | null>) {
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
     let current = true;
-    fileUrl(id).then(
-      (url) => current && setState({ url }),
-      (e) => current && setState({ error: errorText(e) }),
-    );
+    let done = () => {};
+    const load = () => {
+      done = hold(id);
+      fileUrl(id).then(
+        (url) => current && setState({ url }),
+        (e) => current && setState({ error: errorText(e) }),
+      );
+    };
+    let stop = () => {};
+    if (place) stop = whenStays(place.current, load);
+    else load();
     return () => {
       current = false;
+      stop();
+      done();
     };
-  }, [id]);
+  }, [id, place]);
   return state;
 }
 
 export async function save(a: Attachment) {
-  await saveFile(await fileUrl(a.id), a.name);
+  await saveFile(await keptUrl(a.id), a.name);
 }
 
 /** What the viewer can do with the message of the file. */
@@ -194,7 +261,8 @@ export function photoBox(shape: number | undefined, small: boolean) {
 function Photo(props: { file: Attachment; small: boolean; onPress: () => void }) {
   const t = useTheme();
   const { id } = props.file;
-  const { url, error } = useFileUrl(id);
+  const place = useRef<ComponentRef<typeof View>>(null);
+  const { url, error } = useFileUrl(id, place);
   const [shape, setShape] = useState(shapes.get(id));
   useEffect(() => {
     if (!url || shapes.has(id)) return;
@@ -214,6 +282,7 @@ function Photo(props: { file: Attachment; small: boolean; onPress: () => void })
   }, [url, id]);
   return (
     <Pressable
+      ref={place}
       role="button"
       aria-label={`Open ${props.file.name}`}
       onPress={props.onPress}
@@ -237,10 +306,12 @@ function Photo(props: { file: Attachment; small: boolean; onPress: () => void })
 /** A video in the chat. A press opens it on the complete screen, with its controls. */
 function Video(props: { file: Attachment; onPress: () => void }) {
   const t = useTheme();
-  const { url, error } = useFileUrl(props.file.id);
+  const place = useRef<ComponentRef<typeof View>>(null);
+  const { url, error } = useFileUrl(props.file.id, place);
   const { autoplay } = usePrefs();
   return (
     <Pressable
+      ref={place}
       role="button"
       aria-label={`Open ${props.file.name}`}
       onPress={props.onPress}
@@ -646,7 +717,7 @@ function Sound(props: { file: Attachment; said: string }) {
   const t = useTheme();
   const { file: a } = props;
   const [speed, setSpeed] = useVoiceSpeed();
-  const player = usePlayer(() => fileUrl(a.id), a.durationMs, speed);
+  const player = usePlayer(() => keptUrl(a.id), a.durationMs, speed);
   const words = useTranscript(a, props.said);
   return (
     <View
@@ -1040,7 +1111,7 @@ export function OwnRecording(props: {
   const url = useRef("");
   useEffect(() => () => URL.revokeObjectURL(url.current), []);
   const address = async () => {
-    if (!data) return fileUrl(file.id);
+    if (!data) return keptUrl(file.id);
     url.current = URL.createObjectURL(data);
     return url.current;
   };

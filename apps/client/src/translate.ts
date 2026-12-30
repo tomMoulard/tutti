@@ -35,13 +35,17 @@ export function later(job: () => Promise<void>): () => void {
   return () => void waiting.delete(job);
 }
 
-/** Calls seen when the user looks at the view. */
-export function whenVisible(view: Visible | null, seen: () => void): () => void {
+/**
+ * Calls seen when the user looks at the view. With `left`, it continues to
+ * look: it calls left when the view goes away, and seen when it comes back.
+ */
+export function whenVisible(view: Visible | null, seen: () => void, left?: () => void): () => void {
   if (typeof IntersectionObserver === "undefined" || !(view instanceof Element)) {
     seen();
     return () => undefined;
   }
   const observer = new IntersectionObserver((entries) => {
+    if (left) return entries.at(-1)?.isIntersecting ? seen() : left();
     if (!entries.some((e) => e.isIntersecting)) return;
     observer.disconnect();
     seen();
