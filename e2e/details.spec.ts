@@ -1229,6 +1229,8 @@ test.describe("on a Mac", () => {
   test("Alt and a key that write a character stay in the text", async ({ page }) => {
     await page.getByRole("button", { name: /^Bob Chen/ }).click();
     const text = page.getByLabel(field, { exact: true });
+    // Before the chat is here, there is no message to send later, and no shortcut for it.
+    await expect(page.getByRole("button", { name: "Next message: SMS" })).toBeVisible();
     await text.focus();
     /** Returns false when Tutti took the key for a shortcut. */
     const press = (key: string, code: string, to = text) =>
