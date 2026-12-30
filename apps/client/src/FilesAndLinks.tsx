@@ -74,13 +74,13 @@ function Tile(props: {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   return (
-    <View role="listitem" style={{ width: phone ? "50%" : "25%", padding: 4 }}>
+    <View role="listitem" style={{ width: phone ? `${100 / 3}%` : "25%", padding: 4 }}>
       <Pressable
         role={props.role}
         aria-label={props.label}
         onPress={props.onPress}
         style={({ pressed, hovered }: Press) => ({
-          height: 94,
+          height: 92,
           borderRadius: 12,
           borderWidth: 1,
           borderColor: t.line,

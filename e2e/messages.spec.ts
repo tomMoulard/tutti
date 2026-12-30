@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, dialog, expect, type Hub, type Json, messages, test } from "./hub.ts";
 
 const row = (name: string) => new RegExp(`^${name}`);
@@ -38,6 +38,10 @@ test("the toolbar of a message has the actions of the design", async ({ page }) 
     "Remind me",
     "More actions",
   ]);
+  // The toolbar ends where the message starts, so it covers no text of it.
+  const bar = await box(mockups.getByRole("toolbar"));
+  const text = await box(mockups.getByText("I pushed the new mockups"));
+  expect(bar.y + bar.height).toBeLessThanOrEqual(text.y);
   await mockups.getByRole("button", { name: "Reply in a thread" }).click();
   await expect(page.getByRole("region", { name: "Thread", exact: true })).toBeVisible();
   await button(page, "Close the thread").click();
@@ -295,7 +299,7 @@ const write = async (page: Page, text: string) => {
   // Nothing leaves while the chat loads.
   await expect(button(page, /^Send by /)).toBeEnabled();
   await page.getByLabel("Message", { exact: true }).press("Enter");
-  await expect(bubble(page, text)).toContainText("sent");
+  await expect(bubble(page, text)).toHaveAccessibleName(/^You, .*, sent$/);
 };
 
 test("you change your message, and then delete it for everyone", async ({ page, hub }, info) => {
@@ -476,6 +480,8 @@ test("a thread tells that a reply did not leave", async ({ page, hub }) => {
   await button(page, "Retry by Slack").click();
   await button(page, "Close the thread").click();
   await expect(messages(page)).toContainText("Last reply at");
+  const link = await box(page.getByRole("button", { name: /^\d+ repl(y|ies)$/ }));
+  expect([link.width, link.height]).toEqual([380, 44]);
 });
 
 test("a picture in a chat keeps the shape of the original, and stays small", async ({ page, hub }) => {
@@ -513,4 +519,69 @@ test("a picture in a chat keeps the shape of the original, and stays small", asy
   await expect.poll(() => size("tall.png")).toBe("200 x 300");
   await expect.poll(() => size("wide.png")).toBe("260 x 130");
   await expect.poll(() => size("long.png")).toBe("150 x 300");
+});
+
+const box = async (at: Locator) => {
+  const b = await at.boundingBox();
+  if (!b) throw new Error("it is not on the screen");
+  return b;
+};
+
+test("two pictures of a message are two equal cells, and one picture has the corners of a message", async ({
+  page,
+  hub,
+}) => {
+  const data =
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR42mNwaDgARAwoFABblQkBBj8AJwAAAABJRU5ErkJggg==";
+  const from = { network: "whatsapp", fromAddress: "+33677777777", fromName: "Vic" };
+  const picture = (name: string) => ({ name, mediaType: "image/png", data });
+  await hub.call("Receive", { ...from, body: "one", files: [picture("one.png")] });
+  await hub.call("Receive", { ...from, body: "two", files: [picture("left.png"), picture("right.png")] });
+  await open(page, "Vic");
+  const [left, right] = [await box(button(page, "Open left.png")), await box(button(page, "Open right.png"))];
+  expect([left.height, right.height]).toEqual([118, 118]);
+  expect(right.width).toBe(left.width);
+  expect(right.x - left.x - left.width).toBe(4);
+  const frame = button(page, "Open one.png").locator("xpath=..");
+  await expect(frame).toHaveCSS("border-radius", "16px");
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, corners: 4 } });
+  await expect(frame).toHaveCSS("border-radius", "4px");
+});
+
+test("a message that one person did not get stays solid, and one that nobody got has a red line in place of its time", async ({
+  page,
+  hub,
+}) => {
+  const { chats } = await hub.call("ListChats");
+  const id = (n: string) => chats.find((c: Json) => c.title === n).personId;
+  const { team } = await hub.call("CreateTeam", {
+    name: "Climbers",
+    acceptRelay: true,
+    members: [
+      { personId: id("Bob Chen"), network: "sms" },
+      { personId: id("Carol Diaz"), network: "slack" },
+    ],
+  });
+  await hub.call("SetBehavior", { network: "sms", sendError: "no signal" });
+  await hub.call("SendTeamMessage", { teamId: team.id, body: "I bring the van." });
+  await open(page, "Climbers");
+  const back = (text: string) =>
+    bubble(page, text)
+      .getByText(text, { exact: true })
+      .locator("xpath=ancestor::*[contains(@style, 'background-color')][1]");
+  await expect(bubble(page, "the van")).toContainText("1 of 2 people");
+  await expect(button(page, "Retry for Bob Chen by SMS")).toBeVisible();
+  await expect(back("I bring the van.")).toHaveCSS("background-color", "rgb(24, 25, 27)");
+
+  await hub.call("SendMessage", { personId: id("Bob Chen"), network: "sms", body: "I am late." });
+  await open(page, "Bob Chen");
+  const late = bubble(page, "I am late.");
+  const reason = late.getByText("Not sent by SMS: no signal");
+  await expect(reason).toBeVisible();
+  await expect(back("I am late.")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(late.getByText(/\d\d:\d\d/)).toHaveCount(0);
+  await expect(late).toHaveAccessibleName(/^You, \d\d:\d\d/);
+  const above = await box(back("I am late."));
+  expect(Math.round((await box(reason)).y - above.y - above.height)).toBe(5);
 });

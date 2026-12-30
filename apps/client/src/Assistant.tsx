@@ -97,7 +97,7 @@ export function AssistantPage(props: {
         <View role="log" aria-label="Conversation with the assistant" style={{ gap: 10 }}>
           {messages.map((m, i) => (
             <View key={m.id} style={{ gap: 10 }}>
-              {day(messages[i - 1]?.at) !== day(m.at) && <Separator text={day(m.at)} />}
+              {day(messages[i - 1]?.at) !== day(m.at) && <Separator text={day(m.at)} below={14} />}
               <Said body={m.body} fromMe={m.fromMe} at={time(m.at)} />
               {m.workflowId !== "" && (
                 <Proposal

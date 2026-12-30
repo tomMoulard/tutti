@@ -53,7 +53,7 @@ test("one friend, two networks: the filter moves the send selector", async ({ pa
   await page.getByLabel("Message", { exact: true }).fill("Sent just now");
   await button(page, "Send by WhatsApp").click();
   await expect(log).toContainText("Sent just now");
-  await expect(log.getByRole("article").last()).toContainText(", sent");
+  await expect(log.getByRole("article").last()).toHaveAccessibleName(/^You, .*, sent$/);
   expect(await hub.sent()).toEqual(["whatsapp:Sent just now"]);
 
   await button(page, "Show only WhatsApp").click();
@@ -101,7 +101,7 @@ test("a failed message shows an error and stays on its network", async ({ page, 
   await sendWith(page, "WhatsApp");
   await page.getByLabel("Message", { exact: true }).fill("contract attached");
   await button(page, "Send by WhatsApp").click();
-  await expect(page.getByRole("alert")).toContainText("Not sent by WhatsApp to Sam Rivera: phone offline");
+  await expect(page.getByRole("alert")).toContainText("Not sent by WhatsApp: phone offline");
   expect(await hub.sent()).toEqual([]);
   await hub.call("SetBehavior", { network: "whatsapp" });
   await button(page, "Retry by WhatsApp").click();

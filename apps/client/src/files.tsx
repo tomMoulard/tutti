@@ -226,9 +226,11 @@ export function Attachments(props: {
   useEffect(() => {
     album?.actions.set(messageId, viewer);
   });
+  const t = useTheme();
   const once = props.list.filter((a) => a.once);
   const list = props.list.filter((a) => !a.once);
   const photos = list.filter(isPhoto);
+  const many = photos.length > 1;
   return (
     <>
       {once.map((a) => (
@@ -236,10 +238,18 @@ export function Attachments(props: {
       ))}
       {photos.length > 0 && (
         <View
-          style={{ flexDirection: "row", flexWrap: "wrap", gap: 3, borderRadius: 14, overflow: "hidden" }}
+          style={{
+            width: many ? 300 : "auto",
+            maxWidth: "100%",
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: 4,
+            borderRadius: t.radius,
+            overflow: "hidden",
+          }}
         >
           {photos.map((a) => (
-            <Photo key={a.id} file={a} small={photos.length > 1} onPress={() => album?.open(a.id)} />
+            <Photo key={a.id} file={a} cell={many} onPress={() => album?.open(a.id)} />
           ))}
         </View>
       )}
@@ -261,16 +271,19 @@ export function Attachments(props: {
 const shapes = new Map<string, number>();
 
 /** The size of a picture in a chat: its own shape, but never large. */
-export function photoBox(shape: number | undefined, small: boolean) {
-  const [maxWidth, maxHeight] = small ? [150, 160] : [260, 300];
-  if (!shape) return { width: maxWidth, height: small ? 120 : 180 };
+export function photoBox(shape: number | undefined) {
+  const [maxWidth, maxHeight] = [260, 300];
+  if (!shape) return { width: maxWidth, height: 180 };
   // A very long or very wide picture shows its middle part.
   const ratio = Math.min(Math.max(shape, 0.5), 2.5);
   const width = Math.min(maxWidth, maxHeight * ratio);
   return { width: Math.round(width), height: Math.round(width / ratio) };
 }
 
-function Photo(props: { file: Attachment; small: boolean; onPress: () => void }) {
+/** One of many pictures: two equal cells in each row, and a last one alone takes the row. */
+const cell = { flexGrow: 1, flexBasis: "40%", height: 118 } as const;
+
+function Photo(props: { file: Attachment; cell: boolean; onPress: () => void }) {
   const t = useTheme();
   const { id } = props.file;
   const place = useRef<ComponentRef<typeof View>>(null);
@@ -299,7 +312,7 @@ function Photo(props: { file: Attachment; small: boolean; onPress: () => void })
       aria-label={`Open ${props.file.name}`}
       onPress={props.onPress}
       style={{
-        ...photoBox(shape, props.small),
+        ...(props.cell ? cell : photoBox(shape)),
         backgroundColor: t.tile,
         alignItems: "center",
         justifyContent: "center",
@@ -330,7 +343,7 @@ function Video(props: { file: Attachment; onPress: () => void }) {
       style={{
         width: 260,
         height: 180,
-        borderRadius: 14,
+        borderRadius: t.radius,
         overflow: "hidden",
         backgroundColor: t.tile,
         alignItems: "center",
@@ -387,9 +400,9 @@ function FileCard(props: { file: Attachment; onPress: () => void }) {
           flexDirection: "row",
           alignItems: "center",
           paddingRight: 6,
-          borderRadius: 14,
+          borderRadius: t.radius,
           borderWidth: 1,
-          borderColor: t.edge,
+          borderColor: t.line,
           backgroundColor: t.surface,
         }}
       >
@@ -401,7 +414,7 @@ function FileCard(props: { file: Attachment; onPress: () => void }) {
             flex: 1,
             minWidth: 0,
             padding: 8,
-            borderRadius: 13,
+            borderRadius: Math.max(t.radius - 1, 0),
             backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
           })}
         >
@@ -535,7 +548,7 @@ function PdfCover(props: { file: Attachment }) {
   );
 }
 
-const bars = [6, 16, 10, 20, 12, 6, 14, 22, 10, 4, 16, 10, 20, 8, 4, 14, 18, 10, 6, 12, 4];
+const bars = [7, 14, 21, 11, 17, 24, 14, 7, 15, 21, 11, 7, 19, 24, 15, 9, 17, 11, 21, 11, 7];
 
 export const speeds = [1, 1.5, 2];
 /** The speed of the voice messages on this device. */
@@ -742,22 +755,20 @@ function Sound(props: { file: Attachment; said: string }) {
   return (
     // The first box keeps the second one, and its 420, inside a narrow bubble.
     <View style={{ maxWidth: "100%" }}>
-      <View
-        ref={words.view}
-        style={{ gap: 4, maxWidth: 420, padding: 6, borderRadius: t.radius, backgroundColor: t.soft }}
-      >
+      <View ref={words.view} style={{ maxWidth: 420, borderRadius: t.radius, backgroundColor: t.soft }}>
         <View
           role="group"
           aria-label={a.voice ? "Voice message" : a.name}
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            paddingRight: 8,
-            // As wide as the text below it, or 284, but never wider than the screen permits.
-            width: 284,
+            // As wide as the text below it, or 300, but never wider than the screen permits.
+            width: 300,
             minWidth: "100%",
             maxWidth: "100%",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            padding: 6,
+            paddingRight: 14,
           }}
         >
           <PlayLine player={player} play="Play" pause="Pause" />
@@ -773,26 +784,34 @@ function Sound(props: { file: Attachment; said: string }) {
           </Pressable>
         </View>
         {words.busy && (
-          <View aria-busy style={{ paddingHorizontal: 8, paddingBottom: 4 }}>
+          <View aria-busy style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
             <T size={14} muted>
               Writing it as text
             </T>
           </View>
         )}
         {words.text === "" && (
-          <View style={{ paddingHorizontal: 8, paddingBottom: 4 }}>
+          <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
             <T size={14} muted>
               No words in this recording
             </T>
           </View>
         )}
         {words.text && (
-          <View style={{ paddingHorizontal: 8, alignItems: "flex-start" }}>
-            {!words.hidden && <T style={{ userSelect: "text" }}>{words.text}</T>}
+          <View style={{ alignItems: "flex-start" }}>
+            {!words.hidden && (
+              <T style={{ userSelect: "text", paddingTop: 2, paddingHorizontal: 14 }}>{words.text}</T>
+            )}
             <Pressable
               role="button"
               onPress={() => showWords(a.id, words.hidden)}
-              style={{ minHeight: 36, justifyContent: "center" }}
+              style={({ pressed, hovered }: Press) => ({
+                minHeight: 44,
+                justifyContent: "center",
+                paddingHorizontal: 14,
+                borderRadius: Math.min(t.radius, 12),
+                backgroundColor: pressed ? t.pressed : hovered ? t.selected : "transparent",
+              })}
             >
               <T size={14} weight="medium">
                 {words.hidden ? "Show text" : "Hide text"}
@@ -800,7 +819,11 @@ function Sound(props: { file: Attachment; said: string }) {
             </Pressable>
           </View>
         )}
-        <ErrorText text={player.error || (words.error ?? "")} />
+        {(player.error || words.error) && (
+          <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
+            <ErrorText text={player.error || words.error} />
+          </View>
+        )}
       </View>
     </View>
   );

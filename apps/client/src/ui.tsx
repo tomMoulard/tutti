@@ -228,6 +228,8 @@ export function Button(props: {
   next?: boolean;
   /** Red text. The kind "danger" has a red background. */
   danger?: boolean;
+  /** True while the thing that the button opens is on the screen. */
+  open?: boolean;
   disabled?: boolean;
   /** Uses the complete width. */
   wide?: boolean;
@@ -253,6 +255,7 @@ export function Button(props: {
     <Pressable
       role="button"
       aria-label={props.hint ?? props.label}
+      aria-pressed={props.open}
       disabled={disabled}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
@@ -265,7 +268,7 @@ export function Button(props: {
         paddingHorizontal: 16,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: !disabled ? look.edge : kind === "light" ? t.line : "transparent",
+        borderColor: props.open ? t.ink : !disabled ? look.edge : kind === "light" ? t.line : "transparent",
         backgroundColor: disabled
           ? kind === "quiet"
             ? "transparent"
@@ -992,6 +995,8 @@ export function Header(props: {
   onTitle?: () => void;
   /** The first screen of a tab on a phone has a large title. */
   large?: boolean;
+  /** The top of a narrow panel, where the title starts nearer to the side. */
+  narrow?: boolean;
   children?: ReactNode;
 }) {
   const t = useTheme();
@@ -1018,7 +1023,7 @@ export function Header(props: {
   );
   // On a phone, the arrow and the buttons are near the edges.
   const tight = phone && props.onBack !== undefined;
-  const start = tight ? 4 : props.onBack ? 8 : props.large ? 20 : 28;
+  const start = tight ? 4 : props.onBack ? 8 : props.large || props.narrow ? 20 : 28;
   return (
     <View
       style={{
@@ -1034,7 +1039,7 @@ export function Header(props: {
           alignItems: "center",
           gap: tight ? 4 : 10,
           paddingLeft: start,
-          paddingRight: tight ? 8 : props.large ? 12 : 20,
+          paddingRight: tight ? 8 : props.large || props.narrow ? 12 : 20,
           paddingVertical: 10,
         }}
       >
@@ -1081,7 +1086,7 @@ export function Header(props: {
 }
 
 /** The body of a screen. The columns go below each other on a phone. */
-export function Page(props: { children: ReactNode; max?: number }) {
+export function Page(props: { children: ReactNode; max?: number; gap?: number }) {
   const phone = useWindowDimensions().width < 600;
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: phone ? 16 : 28, paddingBottom: 48 }}>
@@ -1093,7 +1098,7 @@ export function Page(props: { children: ReactNode; max?: number }) {
           flexDirection: "row",
           flexWrap: "wrap",
           alignItems: "flex-start",
-          gap: 26,
+          gap: props.gap ?? 26,
         }}
       >
         {props.children}
@@ -1102,7 +1107,7 @@ export function Page(props: { children: ReactNode; max?: number }) {
   );
 }
 
-export function Column(props: { children: ReactNode; width?: number }) {
+export function Column(props: { children: ReactNode; width?: number; gap?: number }) {
   return (
     <View
       style={{
@@ -1111,7 +1116,7 @@ export function Column(props: { children: ReactNode; width?: number }) {
         flexBasis: props.width ?? 320,
         minWidth: 0,
         maxWidth: "100%",
-        gap: 26,
+        gap: props.gap ?? 26,
       }}
     >
       {props.children}

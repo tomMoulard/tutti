@@ -280,6 +280,8 @@ test("the page of a person has the files and the links", async ({ page, hub }, i
   await openMerged(page, "Sam Rivera");
   await page.keyboard.press("Alt+i");
   await expect(page.getByText(/^Last message at \d\d:\d\d/)).toBeVisible();
+  // One address has the mark, and it is the one of the field for a new message.
+  await expect(page.getByText("Replies go here")).toHaveCount(1);
   const list = page.getByRole("list", { name: "Files and links" });
   const link = list.getByRole("link", { name: /^Two rooms, 14 rue Oberkampf/ });
   await expect(link).toBeVisible();

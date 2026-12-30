@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import type { Locator } from "@playwright/test";
 import { button, expect, messages, openMerged, openSettings, test } from "./hub.ts";
 
 const field = "Message";
@@ -46,7 +47,7 @@ test("the chat shows who writes, and who read a message", async ({ page, hub }) 
   await page.getByLabel(field, { exact: true }).fill("Yes, at eight");
   await button(page, "Send by Telegram").click();
   const mine = messages(page).getByRole("article").filter({ hasText: "Yes, at eight" });
-  await expect(mine).toContainText("sent");
+  await expect(mine).toHaveAccessibleName(/^You, .*, sent$/);
   const [sent] = (await hub.call("ListSent")).messages;
   await hub.call("ReadReceived", {
     network: "telegram",
@@ -63,6 +64,9 @@ test("a link shows its page, and the option turns it off", async ({ page, hub })
   const card = page.getByRole("link", { name: "Two rooms, 14 rue Oberkampf, 127.0.0.1" });
   await expect(card).toBeVisible();
   await expect(card).toBeInViewport();
+  // The page comes before the text.
+  const top = async (at: Locator) => (await at.boundingBox())?.y ?? 0;
+  expect(await top(card)).toBeLessThan(await top(messages(page).getByText("Look:")));
   const picture = card.locator("img");
   await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(480);
   await openSettings(page, "Chats and messages");

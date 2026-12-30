@@ -109,6 +109,7 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
       label="Ask"
       hint="Ask about this file"
       wide={phone}
+      open={asks}
       onPress={() => setAsks(!asks)}
     />
   );
@@ -139,9 +140,10 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 8,
+              gap: phone ? 4 : 10,
               minHeight: 68,
-              paddingLeft: 8,
+              paddingVertical: 10,
+              paddingLeft: phone ? 4 : 16,
               paddingRight: phone ? 8 : 20,
               borderBottomWidth: 1,
               borderColor: t.line,
@@ -150,7 +152,7 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
           >
             <IconButton label="Back" icon={Back} onPress={close} />
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <T bold lines={1}>
+              <T bold size={17} lines={1} style={{ letterSpacing: 17 * t.scale * -0.01 }}>
                 {a.name}
               </T>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -196,7 +198,7 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
             }}
           >
             {phone && (ask || answer) && (
-              <View style={{ flexDirection: "row", gap: 8, padding: 12, paddingBottom: 0 }}>
+              <View style={{ flexDirection: "row", gap: 8, padding: 16, paddingTop: 12, paddingBottom: 0 }}>
                 {ask && <View style={{ flex: 1 }}>{ask}</View>}
                 {answer && <View style={{ flex: 1 }}>{answer}</View>}
               </View>
@@ -205,7 +207,15 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
               <ScrollView
                 horizontal
                 style={{ flexGrow: 0 }}
-                contentContainerStyle={{ gap: 8, padding: 12, flexGrow: 1, justifyContent: "center" }}
+                contentContainerStyle={{
+                  gap: 10,
+                  paddingHorizontal: 16,
+                  paddingTop: 14,
+                  // A phone has the bar of its system here.
+                  paddingBottom: phone ? 34 : 14,
+                  flexGrow: 1,
+                  justifyContent: "center",
+                }}
               >
                 {pictures.map(({ file }) => (
                   <Pressable
@@ -221,7 +231,7 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
                       borderColor: file.id === a.id ? t.ink : t.line,
                       borderRadius: 12,
                       overflow: "hidden",
-                      backgroundColor: t.panel,
+                      backgroundColor: t.surface,
                     }}
                   >
                     <Cover file={file} />
@@ -229,7 +239,7 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
                 ))}
               </ScrollView>
             ) : (
-              <View style={{ height: 12 }} />
+              <View style={{ height: 34 }} />
             )}
           </View>
         </View>
@@ -261,6 +271,7 @@ const forPages = (target: unknown, y: number) => {
 
 /** The picture follows the finger, with its neighbors at the two sides. */
 function Pages(props: { pictures: Picture[]; at: number; go: (by: number) => void }) {
+  const t = useTheme();
   const { pictures, at } = props;
   const phone = useWindowDimensions().width < 600;
   const { swipeDistance } = usePrefs();
@@ -344,7 +355,7 @@ function Pages(props: { pictures: Picture[]; at: number; go: (by: number) => voi
     <View
       ref={element}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={[{ flex: 1 }, pages]}
+      style={[{ flex: 1, backgroundColor: t.soft }, pages]}
       {...pan.panHandlers}
     >
       <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }}>
@@ -361,7 +372,7 @@ function Pages(props: { pictures: Picture[]; at: number; go: (by: number) => voi
                     bottom: 0,
                     left: i * width,
                     width,
-                    padding: phone ? 8 : 32,
+                    padding: phone ? 16 : 36,
                   }}
                 >
                   {isVideo(file) ? (

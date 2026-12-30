@@ -86,6 +86,7 @@ export function AskPanel(props: {
   const { known, inUse } = useModels();
   const { enterIsSend } = usePrefs();
   const [text, setText] = useState("");
+  const [focus, setFocus] = useState(false);
   const [asked, setAsked] = useState("");
   const { run, error, busy } = useAction();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -118,13 +119,18 @@ export function AskPanel(props: {
   }, [turns.length, asked]);
   return (
     <View role="region" aria-label="Ask about this file" style={{ flex: 1, backgroundColor: t.surface }}>
-      <Header title="Ask about this file" subtitle="Only you see this.">
+      <Header narrow title="Ask about this file" subtitle="Only you see this.">
         <IconButton label="Close" icon={Close} onPress={props.onClose} />
       </Header>
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: 16 }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "flex-end",
+          paddingHorizontal: 16,
+          paddingVertical: 20,
+        }}
       >
         <View role="log" aria-label="Questions about this file" style={{ gap: 16 }}>
           {turns.map((x, i) => (
@@ -155,7 +161,7 @@ export function AskPanel(props: {
           )}
         </View>
       </ScrollView>
-      <View style={{ padding: 12, gap: 8 }}>
+      <View style={{ paddingHorizontal: 12, paddingBottom: 14, gap: 8 }}>
         <ErrorText text={error} />
         {known && !inUse && (
           <T size={14} muted>
@@ -168,11 +174,18 @@ export function AskPanel(props: {
           </T>
         )}
         <View
-          style={{ borderRadius: 18, borderWidth: 1.5, borderColor: t.strong, backgroundColor: t.surface }}
+          style={{
+            borderRadius: 20,
+            borderWidth: 1,
+            borderColor: focus ? t.ink : t.edge,
+            backgroundColor: t.surface,
+          }}
         >
           <TextInput
             aria-label={`Question about ${file.name}`}
             multiline
+            onFocus={() => setFocus(true)}
+            onBlur={() => setFocus(false)}
             value={text}
             onChangeText={setText}
             placeholder={`Ask about ${file.name}`}
@@ -188,14 +201,24 @@ export function AskPanel(props: {
             style={{
               minHeight: 44,
               maxHeight: 160,
-              padding: 14,
-              paddingBottom: 6,
+              paddingTop: 12,
+              paddingHorizontal: 16,
+              paddingBottom: 2,
               ...fontStyle(t.font),
               fontSize: 15 * t.scale,
               color: t.ink,
             }}
           />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 6, paddingLeft: 14 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              padding: 6,
+              paddingTop: 4,
+              paddingLeft: 14,
+            }}
+          >
             <Robot next />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T size={14} weight="medium" lines={1}>
@@ -246,7 +269,7 @@ function Mine(props: { text: string }) {
       aria-label={`You: ${props.text}`}
       style={{
         alignSelf: "flex-end",
-        maxWidth: "90%",
+        maxWidth: "88%",
         paddingHorizontal: 14,
         paddingVertical: 10,
         borderRadius: t.radius,
@@ -264,9 +287,9 @@ function Answer(props: { text: string; children?: React.ReactNode }) {
     <View
       role="article"
       aria-label={`Assistant: ${props.text}`}
-      style={{ flexDirection: "row", gap: 8, maxWidth: "95%" }}
+      style={{ flexDirection: "row", gap: 8, maxWidth: "94%" }}
     >
-      <View style={{ paddingTop: 10 }}>
+      <View style={{ paddingTop: 11 }}>
         <Robot />
       </View>
       <View style={{ flexShrink: 1, minWidth: 0, gap: 8, alignItems: "flex-start" }}>

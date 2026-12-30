@@ -103,7 +103,7 @@ function PdfPage(props: { pdf: Pdf; at: number; shape: number; width: number; na
       style={{
         width,
         aspectRatio: page?.shape ?? props.shape,
-        borderRadius: 6,
+        borderRadius: 8,
         borderWidth: 1,
         borderColor: t.line,
         backgroundColor: "#FFFFFF",

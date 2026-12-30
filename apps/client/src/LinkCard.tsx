@@ -74,25 +74,26 @@ export function useLinkPreview(message: Message) {
   return { place, preview, wanted };
 }
 
-/** The page of the first link, below its message. */
+/** The page of the first link, above its message. */
 export function LinkCard(props: { message: Message }) {
   const t = useTheme();
   const { place, preview, wanted } = useLinkPreview(props.message);
   if (!wanted) return null;
   return (
-    <View ref={place} style={{ minHeight: 1, maxWidth: "100%" }}>
+    // Before the page is here, it takes no space above the text.
+    <View ref={place} style={preview ? { maxWidth: "100%" } : { position: "absolute", width: 1, height: 1 }}>
       {preview && (
         <Pressable
           role="link"
           aria-label={`${preview.title}, ${preview.site}`}
           onPress={() => void Linking.openURL(preview.url)}
           style={({ pressed, hovered }: Press) => ({
-            width: 340,
+            width: 300,
             maxWidth: "100%",
             overflow: "hidden",
             borderRadius: t.radius,
             borderWidth: 1,
-            borderColor: t.edge,
+            borderColor: t.line,
             backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
           })}
         >
@@ -100,10 +101,10 @@ export function LinkCard(props: { message: Message }) {
             <Image
               source={{ uri: preview.picture }}
               resizeMode="cover"
-              style={{ width: "100%", height: 160 }}
+              style={{ width: "100%", height: 118 }}
             />
           )}
-          <View style={{ paddingHorizontal: 14, paddingVertical: 10, gap: 2 }}>
+          <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
             <T size={14} weight="medium" lines={2}>
               {preview.title}
             </T>

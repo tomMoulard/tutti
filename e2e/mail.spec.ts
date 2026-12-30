@@ -50,6 +50,9 @@ test("an email with several people is one chat, and each reply shows who gets it
   await openLease(page, hub);
   await expect(page.getByRole("heading", { name: "Inès Carrel, Camille Roy" })).toBeVisible();
   await expect(page.getByText("From Inès. To you. Copy Camille.")).toBeVisible();
+  // The subject is stronger than the text. Each weight of a font is its own family.
+  const subject = messages(page).getByText("Lease for rue Oberkampf", { exact: true });
+  await expect(subject).toHaveCSS("font-family", /_semibold/);
   await expect(line(page)).toHaveAccessibleName(
     "This reply goes to Inès and Camille. Everyone in this email. Change people",
   );

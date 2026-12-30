@@ -11,7 +11,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { Album } from "./Album";
-import { api, useAction } from "./api";
+import { api, useAction, useOffline } from "./api";
 import { goBack } from "./back";
 import { CodeButton, DeleteSheet, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
@@ -61,7 +61,7 @@ import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
 import { Swipe } from "./Swipe";
-import { type Theme, useTheme } from "./theme";
+import { contrastOf, mix, type Theme, useTheme } from "./theme";
 import { day, dayTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import {
@@ -179,6 +179,7 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
   return (
     a.first === b.first &&
     a.last === b.last &&
+    !a.flat === !b.flat &&
     !a.noMark === !b.noMark &&
     !a.found === !b.found &&
     a.today === b.today &&
@@ -419,10 +420,13 @@ export function MessageList(
               {messages.map((m, i) => {
                 const before = messages[i - 1];
                 const next = messages[i + 1];
+                const picks = props.selection && !m.deleted && !m.notice;
+                const first = !sameGroup(before, m, groupMinutes);
                 const bubble = (
                   <Bubble
                     message={m}
-                    first={!sameGroup(before, m, groupMinutes)}
+                    first={first}
+                    flat={picks}
                     noMark={networkOnChange && before?.network === m.network && !before.notice}
                     // A message with its own state shows it, also inside a group.
                     last={
@@ -439,9 +443,9 @@ export function MessageList(
                 return (
                   <Near key={m.id} id={`message-${m.id}`} now={atStart(i)} height={heightOf(m)}>
                     {day(before?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
-                    {m.id === newLine && i > 0 && <Separator text="New" />}
-                    {props.selection && !m.deleted && !m.notice ? (
-                      <Selectable message={m} selection={props.selection}>
+                    {m.id === newLine && i > 0 && <Separator text="New" below={first ? undefined : 9} />}
+                    {props.selection && picks ? (
+                      <Selectable message={m} first={first} selection={props.selection}>
                         {bubble}
                       </Selectable>
                     ) : (
@@ -488,7 +492,7 @@ export function MessageList(
 }
 
 /** A message that a click selects. Its own buttons do not work during a selection. */
-function Selectable(props: { message: Message; selection: Selection; children: ReactNode }) {
+function Selectable(props: { message: Message; first: boolean; selection: Selection; children: ReactNode }) {
   const t = useTheme();
   const { message: m, selection } = props;
   const on = selection.has(m);
@@ -502,11 +506,11 @@ function Selectable(props: { message: Message; selection: Selection; children: R
         flexDirection: "row",
         alignItems: "center",
         gap: 12,
-        paddingHorizontal: 8,
-        paddingBottom: 6,
-        marginTop: 2,
-        borderRadius: t.radius,
-        backgroundColor: on ? t.soft : hovered ? t.panel : "transparent",
+        padding: 8,
+        marginTop: props.first ? 6 : 2,
+        borderRadius: Math.max(t.radius - 2, 0),
+        // Lighter than a message of the other person, so its edge stays visible.
+        backgroundColor: on || hovered ? mix(t.surface, t.soft, on ? 0.5 : 0.25) : "transparent",
       })}
     >
       <CheckBox on={on} />
@@ -515,11 +519,21 @@ function Selectable(props: { message: Message; selection: Selection; children: R
   );
 }
 
-export function Separator(props: { text: string }) {
+/** A line with a day. The space below it comes from the message, or from `below`. */
+export function Separator(props: { text: string; below?: number }) {
   const t = useTheme();
+  const { compact } = usePrefs();
   const line = <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 8 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 14,
+        paddingTop: compact ? 8 : 14,
+        paddingBottom: props.below,
+      }}
+    >
       {line}
       <T size={13} muted>
         {props.text}
@@ -548,16 +562,24 @@ function progress(m: Message): string {
   return deliveries.some((d) => d.status === DeliveryStatus.SENDING) ? "sending" : "waiting";
 }
 
-function bubble(t: Theme, m: Message): ViewStyle {
+/** True when no person got the message. */
+const nobody = (m: Message) =>
+  m.deliveries.length > 0 && m.deliveries.every((d) => d.status === DeliveryStatus.FAILED);
+const moves = (m: Message) =>
+  m.held ||
+  m.deliveries.some((d) => d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.SENDING);
+
+/** `waits` is for a message that needs a connection to leave. */
+function bubble(t: Theme, m: Message, waits: boolean): ViewStyle {
   const base: ViewStyle = { borderWidth: 1.5, borderColor: "transparent", backgroundColor: t.theirs };
   if (m.deleted)
     return { ...base, borderColor: t.line, backgroundColor: t.picture ? t.surface : "transparent" };
   if (!m.fromMe) return base;
-  if (m.held) return { ...base, borderColor: t.strong, backgroundColor: t.surface };
-  if (m.deliveries.some((d) => d.status === DeliveryStatus.FAILED)) {
-    return { ...base, borderColor: t.danger, backgroundColor: t.surface };
+  if (nobody(m)) return { ...base, borderColor: t.danger, backgroundColor: t.surface };
+  if (moves(m)) {
+    const borderStyle = waits ? "dashed" : "solid";
+    return { ...base, borderColor: t.strong, borderStyle, backgroundColor: t.surface };
   }
-  if (state(m) !== undefined) return { ...base, borderColor: t.strong, backgroundColor: t.surface };
   if (m.onlyPersonId)
     return { ...base, borderColor: t.ink, borderStyle: "dashed", backgroundColor: t.surface };
   return { ...base, backgroundColor: t.mine };
@@ -607,6 +629,8 @@ type BubbleProps = Common & {
   message: Message;
   first: boolean;
   last: boolean;
+  /** The place around it gives the space above it. */
+  flat?: boolean;
   /** The network is the same as above, and the user does not want to see it again. */
   noMark?: boolean;
   /** The result of a search. */
@@ -637,6 +661,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const { compact, onMessage, times, languages, lines, lineWidth, networkNames, plainText, quickReactions } =
     usePrefs();
   const { run, error } = useAction();
+  const offline = useOffline();
   const onTwoFingers = useRef(() => {});
   const onDoubleClick = useRef((_: number) => {});
   useEffect(() => {
@@ -702,7 +727,15 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     m.remindAt ? `reminder ${whenLater(timestampDate(m.remindAt))}` : "",
     m.held ? "sending" : mine ? progress(m) : "",
   ].filter(Boolean);
-  const details = m.deleted ? [at] : all;
+  const waits = offline && moves(m);
+  const details = m.deleted
+    ? [at]
+    : moves(m) && failed.length === 0
+      ? [waits ? "Waits for a connection" : "Sending"]
+      : all.filter((x) => x !== "sent"); // The solid color tells it already.
+  // The reason of the failure takes the place of the time.
+  const onlyTime = failed.length > 0 && nobody(m) && details.length === 1 && !copied && m.onlyPersonId === "";
+  const gap = lines ? 1 : compact ? 3 : 5;
   const canReact = !m.deleted && !m.held && props.canReact?.(m);
   // An email with one emoji helps nobody, and a private answer stays private.
   const emojiTo = props.emojiTo?.(m) ?? { networks: [] };
@@ -777,7 +810,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const reply = props.threads?.(m)
     ? { label: "Reply in a thread", icon: Thread }
     : { label: "Reply", icon: Reply };
-  const shape = bubble(t, m);
+  const shape = bubble(t, m, waits);
   // An outline still tells that a message did not leave.
   const bare = lines && shape.borderColor === "transparent";
   const look = bare ? { ...shape, backgroundColor: "transparent" } : shape;
@@ -801,12 +834,13 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       <View
         ref={article}
         role="article"
+        aria-label={mine && !m.deleted ? `You, ${all.join(", ")}` : undefined}
         style={{
           alignSelf: right ? "flex-end" : "flex-start",
           maxWidth: "94%",
           flexDirection: right ? "row-reverse" : "row",
           gap: 8,
-          paddingTop: first ? (compact ? 8 : 14) : 4,
+          paddingTop: props.flat ? 0 : first ? (compact ? 8 : 14) : gap,
           borderRadius: t.radius,
           backgroundColor: props.found ? t.selected : "transparent",
         }}
@@ -815,7 +849,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           style={{
             width: markWidth(m),
             alignItems: "center",
-            paddingTop: named && !lines ? 33 : lines ? 0 : 12,
+            paddingTop: lines ? 0 : 12,
           }}
         >
           {first && !props.noMark && <Mark message={m} networks={props.networks} />}
@@ -825,7 +859,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             flexShrink: 1,
             minWidth: 0,
             maxWidth: lineWidth,
-            gap: lines ? 1 : 4,
+            gap,
             alignItems: right ? "flex-end" : "flex-start",
           }}
         >
@@ -856,8 +890,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               </T>
             </View>
           )}
-          {/* The toolbar covers the files too. */}
-          <View style={{ maxWidth: "100%", gap: 4, alignItems: right ? "flex-end" : "flex-start" }}>
+          <View style={{ maxWidth: "100%", gap, alignItems: right ? "flex-end" : "flex-start" }}>
             {!m.deleted && m.attachments.length > 0 && (
               <Attachments
                 messageId={m.id}
@@ -870,6 +903,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 }}
               />
             )}
+            {!m.deleted && !m.held && <LinkCard message={m} />}
             {(m.body !== "" || m.deleted || m.attachments.length === 0) && (
               <Pressable
                 tabIndex={-1}
@@ -894,6 +928,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     name={m.replyTo.fromMe ? "You" : m.replyTo.senderName}
                     body={m.replyTo.deleted ? "This message was deleted" : m.replyTo.body}
                     color={color}
+                    on={bare ? t.surface : String(look.backgroundColor)}
                     onPress={props.onThread && (() => props.onThread?.(m.id))}
                   />
                 )}
@@ -903,7 +938,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   </T>
                 )}
                 {subject !== "" && (
-                  <T color={color} weight="medium" style={{ userSelect: textSelect() }}>
+                  <T color={color} bold style={{ userSelect: textSelect() }}>
                     {subject}
                   </T>
                 )}
@@ -929,44 +964,43 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               </Pressable>
             )}
             {!oldCode && <CodeButton message={m} />}
-            {!m.deleted && !m.held && <LinkCard message={m} />}
-            {!m.deleted && !m.held && (
-              <View
-                role="toolbar"
-                aria-label="Message actions"
-                style={{
-                  position: "absolute",
-                  top: -36,
-                  [right ? "right" : "left"]: 0,
-                  flexDirection: "row",
-                  padding: 2,
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: t.edge,
-                  backgroundColor: t.surface,
-                  boxShadow: `0 6px 18px ${t.shadow}`,
-                }}
-              >
-                {canPick && (
-                  <>
-                    {quickReactions.slice(0, 3).map((e) => (
-                      <EmojiButton key={e} emoji={e} onPress={() => react(e)} />
-                    ))}
-                    <EmojiMenu label="Other reaction" size={38} onPick={react} />
-                  </>
-                )}
-                {onReply && <IconButton {...reply} size={38} onPress={() => act(MessageAction.QUOTE)} />}
-                {forward && <IconButton label="Forward" icon={Forward} size={38} onPress={forward} />}
-                <IconButton
-                  label="Remind me"
-                  icon={Clock}
-                  size={38}
-                  onPress={() => act(MessageAction.REMIND)}
-                />
-                <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
-              </View>
-            )}
           </View>
+          {!m.deleted && !m.held && (
+            <View
+              role="toolbar"
+              aria-label="Message actions"
+              style={{
+                position: "absolute",
+                top: -44,
+                [right ? "right" : "left"]: 0,
+                flexDirection: "row",
+                padding: 2,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: t.edge,
+                backgroundColor: t.surface,
+                boxShadow: `0 6px 18px ${t.shadow}`,
+              }}
+            >
+              {canPick && (
+                <>
+                  {quickReactions.slice(0, 3).map((e) => (
+                    <EmojiButton key={e} emoji={e} onPress={() => react(e)} />
+                  ))}
+                  <EmojiMenu label="Other reaction" size={38} onPick={react} />
+                </>
+              )}
+              {onReply && <IconButton {...reply} size={38} onPress={() => act(MessageAction.QUOTE)} />}
+              {forward && <IconButton label="Forward" icon={Forward} size={38} onPress={forward} />}
+              <IconButton
+                label="Remind me"
+                icon={Clock}
+                size={38}
+                onPress={() => act(MessageAction.REMIND)}
+              />
+              <IconButton label="More actions" icon={More} size={38} onPress={() => setSheet(true)} />
+            </View>
+          )}
           {automatic.error && !translation && (
             <T size={12} muted>
               No translation: {automatic.error}
@@ -991,7 +1025,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 flexWrap: "wrap",
                 gap: 4,
                 paddingHorizontal: 8,
-                marginTop: lines ? 0 : -12,
+                marginTop: lines ? 0 : -5 - gap,
               }}
             >
               {m.reactions.map((r) => {
@@ -1008,16 +1042,16 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                       flexDirection: "row",
                       alignItems: "center",
                       gap: 4,
-                      minHeight: 26,
+                      minHeight: 30,
                       paddingHorizontal: 9,
-                      borderRadius: 13,
-                      borderWidth: 1,
+                      borderRadius: 15,
+                      borderWidth: 2,
                       borderColor: r.mine ? t.ink : t.surface,
                       backgroundColor: hovered && canReact ? t.pressed : t.tile,
                     })}
                   >
                     <T size={13}>{r.emoji}</T>
-                    <T size={12} weight="medium">
+                    <T size={13} weight="medium">
                       {names.length}
                     </T>
                   </Pressable>
@@ -1028,31 +1062,32 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {m.thread && !props.inThread && props.onThread && (
             <ThreadLink message={m} onPress={() => props.onThread?.(m.id)} />
           )}
-          {(last || open || m.remindAt || m.pinned || m.reactions.length > 0) && (
-            <T size={13} muted style={{ paddingHorizontal: 4 }}>
-              {copied ? "copied" : details.join(", ")}
-              {m.onlyPersonId !== "" && !m.deleted && (
-                <>
-                  .{" "}
-                  {props.mail
-                    ? `${unseen.length > 3 ? `The other ${unseen.length}` : names(unseen)} ${unseen.length === 1 ? "does" : "do"} not see it. `
-                    : "From "}
-                  <T
-                    size={13}
-                    onPress={() =>
-                      props.onChat?.(
-                        props.mail
-                          ? { case: "personId", value: m.onlyPersonId }
-                          : { case: "teamId", value: m.teamId },
-                      )
-                    }
-                  >
-                    {props.mail ? `Also in your chat with ${onlyName}` : m.subject}
-                  </T>
-                </>
-              )}
-            </T>
-          )}
+          {!onlyTime &&
+            (last || open || m.remindAt || m.pinned || m.reactions.length > 0 || failed.length > 0) && (
+              <T size={13} muted style={{ paddingHorizontal: 4 }}>
+                {copied ? "copied" : details.join(", ")}
+                {m.onlyPersonId !== "" && !m.deleted && (
+                  <>
+                    .{" "}
+                    {props.mail
+                      ? `${unseen.length > 3 ? `The other ${unseen.length}` : names(unseen)} ${unseen.length === 1 ? "does" : "do"} not see it. `
+                      : "From "}
+                    <T
+                      size={13}
+                      onPress={() =>
+                        props.onChat?.(
+                          props.mail
+                            ? { case: "personId", value: m.onlyPersonId }
+                            : { case: "teamId", value: m.teamId },
+                        )
+                      }
+                    >
+                      {props.mail ? `Also in your chat with ${onlyName}` : m.subject}
+                    </T>
+                  </>
+                )}
+              </T>
+            )}
           {open && topics && (
             <Row gap={6} end={right}>
               {topics.map((x) => (
@@ -1082,16 +1117,17 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {failed.map((d) => {
             const by = label(props.networks, d.network);
             return (
-              <View key={d.id} style={{ alignItems: right ? "flex-end" : "flex-start", gap: 6 }}>
+              <View key={d.id} style={{ alignItems: right ? "flex-end" : "flex-start", gap: 5 }}>
                 <View role="alert">
                   <T size={13} danger style={{ paddingHorizontal: 4 }}>
                     Not sent by {by}
-                    {d.recipient ? ` to ${d.recipient}` : ""}: {d.error}
+                    {m.teamId && d.recipient ? ` to ${d.recipient}` : ""}: {d.error}
                   </T>
                 </View>
                 <Row end={right}>
                   <Button
-                    kind="solid"
+                    // Soft when the other people got the message.
+                    kind={nobody(m) ? "solid" : "soft"}
                     network={d.network}
                     label={m.teamId && d.recipient ? `Retry for ${d.recipient}` : "Retry"}
                     hint={m.teamId && d.recipient ? `Retry for ${d.recipient} by ${by}` : `Retry by ${by}`}
@@ -1197,8 +1233,19 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   );
 }, sameBubble);
 
-/** The text that a message answers. onPress opens the thread of the two. */
-export function QuoteBox(props: { name: string; body: string; color?: string; onPress?: () => void }) {
+/** The text that a message answers. `on` is the color behind it. onPress opens the thread of the two. */
+export function QuoteBox(props: {
+  name: string;
+  body: string;
+  color?: string;
+  on?: string;
+  onPress?: () => void;
+}) {
+  const t = useTheme();
+  const { color = t.ink, on = t.surface } = props;
+  const softer = mix(on, color, 0.8);
+  // The colors of the user can be near each other, and then the text keeps its own one.
+  const text = contrastOf(softer, on) >= 4.5 ? softer : color;
   return (
     <Pressable
       role={props.onPress && "button"}
@@ -1206,18 +1253,12 @@ export function QuoteBox(props: { name: string; body: string; color?: string; on
       tabIndex={props.onPress ? undefined : -1}
       disabled={!props.onPress}
       onPress={props.onPress}
-      style={{
-        borderLeftWidth: 2,
-        borderColor: props.color,
-        paddingLeft: 9,
-        marginVertical: 3,
-        opacity: 0.8,
-      }}
+      style={{ borderLeftWidth: 3, borderColor: t.strong, paddingLeft: 10, marginBottom: 6 }}
     >
-      <T size={13} weight="medium" color={props.color} lines={1}>
+      <T size={14} color={text} lines={1}>
         {props.name}
       </T>
-      <T size={13} color={props.color} lines={2}>
+      <T size={14} color={text} lines={2}>
         {props.body || "File"}
       </T>
     </Pressable>
@@ -1235,7 +1276,7 @@ function EmojiButton(props: { emoji?: string; label?: string; large?: boolean; o
       style={({ pressed, hovered }: Press) => ({
         width: props.large ? 52 : 38,
         height: props.large ? 48 : 38,
-        borderRadius: props.large ? 14 : 12,
+        borderRadius: props.large ? 14 : 10,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: pressed
@@ -1259,6 +1300,7 @@ const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 /** Opens the thread below its first message. */
 function ThreadLink(props: { message: Message; onPress: () => void }) {
   const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
   const s = props.message.thread;
   if (!s) return null;
   return (
@@ -1267,28 +1309,30 @@ function ThreadLink(props: { message: Message; onPress: () => void }) {
       aria-label={`${replies(s.replies)}${s.unread ? `, ${s.unread} new` : ""}${s.failed ? ", not sent" : ""}`}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
+        width: 380,
         maxWidth: "100%",
-        minHeight: 40,
+        minHeight: 44,
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        paddingHorizontal: 9,
+        paddingHorizontal: 8,
+        paddingVertical: 6,
         borderRadius: 12,
         borderWidth: 1,
         borderColor: t.edge,
         backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
       })}
     >
-      <View style={{ flexDirection: "row", gap: 2 }}>
-        {s.names.slice(0, 3).map((n, i) => (
-          <Avatar key={n} name={n} of={{ case: "personId", value: s.personIds[i] ?? "" }} size={24} />
+      <View style={{ flexDirection: "row", gap: 4 }}>
+        {s.names.slice(0, phone ? 2 : 3).map((n, i) => (
+          <Avatar key={n} name={n} of={{ case: "personId", value: s.personIds[i] ?? "" }} size={26} />
         ))}
       </View>
-      <T size={14} weight="medium">
+      <T size={14} bold lines={1}>
         {replies(s.replies)}
       </T>
-      <T size={13} muted={!s.failed} danger={s.failed} lines={1} style={{ flexShrink: 1 }}>
-        {s.failed ? "Not sent. Open to retry." : `Last reply at ${time(s.lastAt)}`}
+      <T size={14} muted={!s.failed} danger={s.failed} lines={1} style={{ flex: 1, minWidth: 0 }}>
+        {s.failed ? "Not sent. Open to retry." : `Last ${phone ? "" : "reply at "}${time(s.lastAt)}`}
       </T>
       <Badge value={s.unread} />
       <Next size={16} color={t.ink} />
@@ -1311,7 +1355,7 @@ function Scheduled(props: Common & { message: Message }) {
       <View style={{ width: markWidth(m), alignItems: "center", paddingTop: 12 }}>
         <Mark message={m} networks={props.networks} />
       </View>
-      <View style={{ flexShrink: 1, maxWidth: 560, minWidth: 220, gap: 6, alignItems: "flex-end" }}>
+      <View style={{ flexShrink: 1, maxWidth: 560, minWidth: 220, gap: 5, alignItems: "flex-end" }}>
         {text === undefined ? (
           <View
             style={{
@@ -1321,6 +1365,7 @@ function Scheduled(props: Common & { message: Message }) {
               borderWidth: 1.5,
               borderStyle: "dashed",
               borderColor: t.strong,
+              backgroundColor: t.surface,
             }}
           >
             <T>{m.body || m.attachments.map((a) => a.name).join(", ")}</T>
@@ -1339,25 +1384,15 @@ function Scheduled(props: Common & { message: Message }) {
           {place ? `${place}, goes ${goes}` : `Goes ${goes}`}
         </T>
         <Row end>
-          <Button
-            kind="quiet"
-            label="Cancel"
-            hint={text === undefined ? "Cancel the message" : "Cancel the change"}
-            disabled={busy}
-            onPress={() =>
-              text === undefined
-                ? void run(() => api.cancelScheduled({ messageId: m.id }))
-                : setText(undefined)
-            }
-          />
           {text === undefined ? (
             <>
-              <Button label="Edit" onPress={() => setText(m.body)} />
               <Button
                 label="Send now"
+                network={m.network || undefined}
                 disabled={busy}
                 onPress={() => void run(() => api.updateScheduled({ messageId: m.id, sendNow: true }))}
               />
+              <Button label="Edit" onPress={() => setText(m.body)} />
             </>
           ) : (
             <Button
@@ -1371,6 +1406,17 @@ function Scheduled(props: Common & { message: Message }) {
               }
             />
           )}
+          <Button
+            kind="quiet"
+            label="Cancel"
+            hint={text === undefined ? "Cancel the message" : "Cancel the change"}
+            disabled={busy}
+            onPress={() =>
+              text === undefined
+                ? void run(() => api.cancelScheduled({ messageId: m.id }))
+                : setText(undefined)
+            }
+          />
         </Row>
         <ErrorText text={error} />
       </View>

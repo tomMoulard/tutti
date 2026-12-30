@@ -65,6 +65,7 @@ function ThreadMessages(props: {
               message={m}
               first
               last
+              flat={i === 0 && props.onMore !== undefined}
               inThread
               showSender
               networks={props.networks}
@@ -73,12 +74,20 @@ function ThreadMessages(props: {
               onUnread={props.onUnread}
             />
             {i === 0 && missing > 0 && (
-              <View style={{ alignItems: "flex-start", paddingTop: 10, paddingLeft: 32 }}>
+              <View style={{ alignItems: "flex-start", paddingTop: 14, paddingLeft: 21 }}>
                 <Pressable
                   role="button"
                   aria-label="Show all the replies"
                   onPress={props.onMore}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32 }}
+                  style={({ pressed, hovered }: Press) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    minHeight: 44,
+                    paddingHorizontal: 12,
+                    borderRadius: 12,
+                    backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
+                  })}
                 >
                   <T size={14} weight="medium">
                     {missing} more {missing === 1 ? "reply" : "replies"}
@@ -181,6 +190,7 @@ export function ThreadPanel(props: {
   const stopReading = useMarkRead({ case: "threadId", value: root?.id ?? "" }, data?.messages);
   const count = (data?.messages.length ?? 1) - 1;
   useBack(props.onClose);
+  const side = useWindowDimensions().width < 600 ? 16 : 28;
   return (
     <View role="region" aria-label="Thread" style={{ flex: 1, minWidth: 0 }}>
       <Header
@@ -189,7 +199,10 @@ export function ThreadPanel(props: {
       >
         <IconButton label="Close the thread" icon={Close} onPress={props.onClose} />
       </Header>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: side }}
+      >
         <ErrorText text={error ?? unreadError} />
         {data && (
           <ThreadMessages
@@ -321,12 +334,10 @@ function ThreadCard(props: {
           borderRadius: t.radius && t.radius + 2,
           borderWidth: 1,
           borderColor: t.line,
+          backgroundColor: t.surface,
         }}
       >
-        {/* The first message has a space above it, and so has the card. */}
-        <View style={{ marginTop: -6 }}>
-          <ThreadMessages thread={thread} networks={props.networks} onMore={props.onOpen} />
-        </View>
+        <ThreadMessages thread={thread} networks={props.networks} onMore={props.onOpen} />
         {writes ? (
           // The message field of a chat has a space around it. Here the card has it.
           <View style={{ marginTop: -4, marginHorizontal: -12, marginBottom: -14 }}>

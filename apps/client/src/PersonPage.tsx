@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { ContactPage } from "./ContactPage";
 import { ContactPhoto, PhotoButton } from "./ContactPhoto";
@@ -35,6 +35,18 @@ import {
 const numbers = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const count = (n: number) => `${numbers[n] ?? n} ${n === 1 ? "address" : "addresses"}`;
 
+/** Tells which address gets the next message, also without the color. */
+function NextMark() {
+  const t = useTheme();
+  return (
+    <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7, backgroundColor: t.signal }}>
+      <T size={13} weight="medium" color={t.onSignal} lines={1}>
+        Replies go here
+      </T>
+    </View>
+  );
+}
+
 /** The topics, the addresses, and the merges of one person. */
 export function PersonPage(props: {
   chat: GetPersonChatResponse;
@@ -44,7 +56,6 @@ export function PersonPage(props: {
   onReply: (m: Message, text?: string) => void;
   onBack: () => void;
 }) {
-  const t = useTheme();
   const { chat } = props;
   const person = chat.person;
   const [name, setName] = useState("");
@@ -56,6 +67,7 @@ export function PersonPage(props: {
   const [edits, setEdits] = useState(false);
   const [merges, setMerges] = useState(false);
   const [photo, setPhoto] = useState(false);
+  const gap = useWindowDimensions().width < 600 ? 22 : 28;
   const { data: chats } = useLive("chats", [ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   if (!person) return null;
   // The contact that the user made comes before the one of an address book. Two
@@ -82,14 +94,18 @@ export function PersonPage(props: {
           />
         )}
       </Header>
-      <Page>
+      <Page max={880} gap={gap}>
         <View style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: 18 }}>
           <PhotoButton name={person.name} personId={person.id} onPress={() => setPhoto(true)} />
           <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
             <T bold size={26} heading lines={2}>
               {person.name}
             </T>
-            {lastAt && <T muted>Last message {dayAt(lastAt).replace("today ", "")}</T>}
+            {lastAt && (
+              <T size={14} muted>
+                Last message {dayAt(lastAt).replace("today ", "")}
+              </T>
+            )}
           </View>
         </View>
         {photo && <ContactPhoto person={person} onClose={() => setPhoto(false)} />}
@@ -98,7 +114,7 @@ export function PersonPage(props: {
             <ErrorText text={error} />
           </View>
         )}
-        <Column>
+        <Column gap={gap}>
           <Section
             title="Topics"
             note="All the messages of a network get its topic. You can change the topic of one message in the chat."
@@ -137,13 +153,13 @@ export function PersonPage(props: {
             </Card>
           </Section>
         </Column>
-        <Column>
+        <Column gap={gap}>
           <Section title="Networks" note={`One person, ${count(person.identities.length)}.`}>
             <Card>
               {person.identities.map((i) => (
                 <ListRow
                   key={i.id}
-                  left={<Net network={i.network} next={i.id === chat.defaultIdentityId} />}
+                  left={<Net network={i.network} />}
                   title={label(i.network)}
                   subtitle={
                     i.displayName && i.displayName !== i.address
@@ -152,18 +168,7 @@ export function PersonPage(props: {
                   }
                   right={
                     i.id === chat.defaultIdentityId ? (
-                      <View
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 4,
-                          borderRadius: 8,
-                          backgroundColor: t.signal,
-                        }}
-                      >
-                        <T size={13} weight="medium" color={t.onSignal}>
-                          Replies go here
-                        </T>
-                      </View>
+                      <NextMark />
                     ) : (
                       person.identities.length > 1 && (
                         <Button

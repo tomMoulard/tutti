@@ -87,21 +87,23 @@ export type Focus = {
 /** The thread is beside the chat, or in its place on a small screen. */
 function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
   const t = useTheme();
-  const both = useWindowDimensions().width >= 1180;
+  const both = useWindowDimensions().width >= 1220;
   const pane = usePaneOpen();
-  // The panel of the files covers the thread, or it takes a part of the chat.
-  if (!props.panel) {
+  // The panel of the files covers the thread beside the chat, or it takes a part of the page.
+  if (!props.panel || !both) {
     return (
-      <View key="alone" style={{ flex: 1, minWidth: 0, marginRight: pane ? paneWidth : 0 }}>
-        {props.children}
+      <View
+        key={props.panel ? "thread" : "alone"}
+        style={{ flex: 1, minWidth: 0, marginRight: pane ? paneWidth : 0 }}
+      >
+        {props.panel ?? props.children}
       </View>
     );
   }
-  if (!both) return props.panel;
   return (
     <View style={{ flex: 1, flexDirection: "row" }}>
       <View style={{ flex: 1, minWidth: 0 }}>{props.children}</View>
-      <View style={{ width: 400, borderLeftWidth: 1, borderColor: t.line }}>{props.panel}</View>
+      <View style={{ width: 440, borderLeftWidth: 1, borderColor: t.line }}>{props.panel}</View>
     </View>
   );
 }

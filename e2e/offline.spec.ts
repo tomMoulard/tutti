@@ -120,6 +120,29 @@ test("without a connection, the user opens Tutti, reads, and writes", async ({
   await expect(page.getByLabel(field, { exact: true })).toHaveValue("");
 });
 
+test("a message that is on its way tells when it waits for a connection", async ({ page, hub, context }) => {
+  await ready(page, hub);
+  const personId = await personOf(hub, "Bob Chen");
+  await hub.call("SendMessage", { personId, network: "sms", body: "On my way" });
+  await expect.poll(hub.sent).toEqual(["sms:On my way"]);
+  // The answer of the hub is from before the end of the send.
+  const json = await hub.call("GetPersonChat", { personId });
+  for (const m of json.messages) for (const d of m.deliveries ?? []) d.status = "DELIVERY_STATUS_QUEUED";
+  await page.route("**/GetPersonChat", (r) => r.fulfill({ json }));
+  await page.reload();
+  await row(page, "Bob Chen").click();
+  const mine = messages(page).getByRole("article").filter({ hasText: "On my way" });
+  await expect(mine.getByText("Sending", { exact: true })).toBeVisible();
+  const height = async () => (await mine.boundingBox())?.height;
+  const before = await height();
+  await context.setOffline(true);
+  await expect(bar(page)).toBeVisible();
+  await expect(mine.getByText("Waits for a connection")).toBeVisible();
+  expect(await height()).toBe(before);
+  await context.setOffline(false);
+  await expect(mine.getByText("Sending", { exact: true })).toBeVisible();
+});
+
 test("a chat from the device moves to its first new message when the hub answers", async ({
   page,
   hub,
