@@ -1,7 +1,8 @@
 import { equals } from "@bufbuild/protobuf";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { type ComponentRef, memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, type TextInput, View, type ViewStyle } from "react-native";
-import { useActions } from "./actions";
+import { keyLabels, useActions } from "./actions";
 import { api, useAction } from "./api";
 import { ignoreLift, onlyTouch } from "./device";
 import { useHasDraft } from "./drafts";
@@ -10,6 +11,7 @@ import {
   type Chat,
   ChatAction,
   ChatSchema,
+  Font,
   type FoundMessage,
   type Network,
   PullAction,
@@ -58,7 +60,7 @@ import {
   SectionsSheet,
 } from "./Sections";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
-import { useTheme } from "./theme";
+import { type Theme, useTheme } from "./theme";
 import { whenShort } from "./time";
 import {
   Avatar,
@@ -161,11 +163,11 @@ export function NavBar(props: Nav & { column?: boolean }) {
                   {...{ dataSet: { dot: p.id } }}
                   style={{
                     position: "absolute",
-                    top: -3,
+                    top: -2,
                     right: -5,
-                    width: 10,
-                    height: 10,
-                    borderRadius: 5,
+                    width: 12,
+                    height: 12,
+                    borderRadius: 6,
                     borderWidth: 2,
                     borderColor: t.panel,
                     backgroundColor: t.ink,
@@ -196,6 +198,8 @@ type ListProps = Nav & {
   newThreads: number;
   /** The missed calls that are new. */
   newCalls: number;
+  /** The time of the newest message that waits for an approval. */
+  waitsAt?: Timestamp;
   onMessage: (m: FoundMessage) => void;
   /** The user wants to write to a phone number. */
   onNumber: (phone: string) => void;
@@ -225,7 +229,7 @@ export function ChatRail(props: ListProps) {
   const { hideFoldedChats } = useContext(PrefsContext);
   const groups = groupChats(props.chats, props.sections).filter((g) => g.id !== "archived");
   const label = props.waiting === 1 ? "1 message waits" : `${props.waiting} messages wait`;
-  const item = (name: string, on: boolean, onPress: () => void, content: ReactNode) => (
+  const item = (name: string, on: boolean, onPress: () => void, content: ReactNode, height = 52) => (
     <Pressable
       key={name}
       role="button"
@@ -233,7 +237,7 @@ export function ChatRail(props: ListProps) {
       onPress={onPress}
       style={({ pressed, hovered }: Press) => ({
         width: 52,
-        height: 52,
+        height,
         borderRadius: 14,
         alignItems: "center",
         justifyContent: "center",
@@ -249,17 +253,14 @@ export function ChatRail(props: ListProps) {
         c.title,
         props.selected === chatKey(c),
         () => props.onSelect(c),
-        <View>
+        <>
           <ChatAvatar chat={c} size={40} selected={props.selected === chatKey(c)} />
-          {c.unread > 0 && !c.flags?.muted && (
-            <View style={{ position: "absolute", top: -5, right: -7 }}>
-              <Badge value={c.unread} />
-            </View>
-          )}
-        </View>,
+          <RailBadge value={c.flags?.muted ? 0 : c.unread} failed={c.failed} />
+        </>,
       )}
     </View>
   );
+  const more = (value: number) => (value > 0 ? `, ${value} new` : "");
   return (
     <View style={{ width: 72, borderRightWidth: 1, borderColor: t.line, backgroundColor: t.panel }}>
       <View style={{ alignItems: "center", paddingTop: 12, paddingBottom: 4 }}>
@@ -270,28 +271,49 @@ export function ChatRail(props: ListProps) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ alignItems: "center", gap: 2 }}
       >
-        {props.waiting > 0 &&
-          item(
-            `Assistant, ${label}`,
-            false,
-            () => props.onPlace("assistant"),
-            <Avatar name="Assistant" short="Ai" group size={40} />,
-          )}
+        {item(
+          props.waiting > 0 ? `Assistant, ${label}` : "Assistant",
+          props.place === "assistant",
+          () => props.onPlace("assistant"),
+          <>
+            <Avatar name="Assistant" short="Ai" group size={40} selected={props.place === "assistant"} />
+            <RailBadge value={props.waiting} />
+          </>,
+        )}
+        {item(
+          `Threads${more(props.newThreads)}`,
+          props.place === "threads",
+          () => props.onPlace("threads"),
+          <>
+            <Thread color={t.ink} />
+            <RailBadge value={props.newThreads} />
+          </>,
+          44,
+        )}
+        {item(
+          `Activity${more(props.news)}`,
+          props.place === "activity",
+          () => props.onPlace("activity"),
+          <>
+            <Bell color={t.ink} />
+            <RailBadge value={props.news} />
+          </>,
+          44,
+        )}
         {item(
           props.newCalls > 0 ? `Calls, ${props.newCalls} missed` : "Calls",
           props.place === "calls",
           () => props.onPlace("calls"),
-          <View>
+          <>
             <Phone color={t.ink} />
-            <View style={{ position: "absolute", top: -12, right: -14 }}>
-              <Badge value={props.newCalls} />
-            </View>
-          </View>,
+            <RailBadge value={props.newCalls} />
+          </>,
+          44,
         )}
         <View role="list" aria-label="Chats" style={{ gap: 2, alignItems: "center" }}>
-          {groups.map((g, i) => (
+          {groups.map((g) => (
             <View key={g.id} style={{ gap: 2, alignItems: "center" }}>
-              {i > 0 && !hideFoldedChats && (
+              {!hideFoldedChats && (
                 <View style={{ width: 28, height: 1, marginVertical: 5, backgroundColor: t.edge }} />
               )}
               {!hideFoldedChats && g.chats.map(row)}
@@ -304,9 +326,63 @@ export function ChatRail(props: ListProps) {
   );
 }
 
+/** The mark on a folded chat. It is smaller than a badge of the list. */
+function RailBadge(props: { value: number; failed?: boolean }) {
+  const t = useTheme();
+  if (props.value === 0 && !props.failed) return null;
+  return (
+    <View
+      style={{
+        position: "absolute",
+        top: 2,
+        right: 2,
+        borderRadius: 9,
+        // The ring keeps the mark apart from a photo.
+        boxShadow: `0 0 0 2px ${t.panel}`,
+      }}
+    >
+      {props.failed ? (
+        <FailedMark />
+      ) : (
+        <View
+          style={{
+            minWidth: 18,
+            height: 18,
+            paddingHorizontal: 5,
+            borderRadius: 9,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: t.ink,
+          }}
+        >
+          <T size={11 / t.scale} bold color={t.onInk} style={{ lineHeight: 18 }}>
+            {props.value > 99 ? "99+" : props.value}
+          </T>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** The icon of a search field. */
+const SearchMark: Icon = (props) => (
+  <View style={{ marginRight: 2 }}>
+    <Search {...props} size={18} />
+  </View>
+);
+
+/** Tells if the text of the search field and the keys have a place side by side. */
+function keysFit(keys: string, listWidth: number, t: Theme): boolean {
+  const caps = keyLabels(keys).reduce((sum, k) => sum + Math.max(30, 20 + 7 * k.length), 0);
+  // The letters of the monospace font are wider.
+  const text = (t.font === Font.MONO ? 236 : 204) * t.scale;
+  return listWidth - 92 - caps >= text;
+}
+
 export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const t = useTheme();
   const { shortcuts, views, findHidden } = usePrefs();
+  const { listWidth } = useContext(PrefsContext);
   const [viewName, setViewName] = useKept("view", "");
   const view = views.find((v) => v.name === viewName);
   const [search, setSearch] = useState("");
@@ -558,14 +634,18 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           ref={field}
           label="Find a chat"
           hideLabel
-          icon={Search}
+          icon={SearchMark}
           placeholder="Search people and messages"
           value={search}
           onChangeText={setSearch}
           right={
             <Pressable role="button" aria-label="Quick access" onPress={props.onPalette} hitSlop={8}>
               {/* A phone has no keyboard, and the user can remove the shortcut. */}
-              {props.wide && keys ? <Keys keys={keys} /> : <More color={t.muted} />}
+              {props.wide && keys && keysFit(keys, listWidth || 344, t) ? (
+                <Keys keys={keys} />
+              ) : (
+                <More color={t.muted} />
+              )}
             </Pressable>
           }
         />
@@ -603,6 +683,8 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           <>
             <PlaceRow
               label="Assistant"
+              tall
+              time={props.waiting > 0 ? whenShort(props.waitsAt) : ""}
               on={props.place === "assistant"}
               left={<Avatar name="Assistant" short="Ai" group selected={props.place === "assistant"} />}
               onPress={() => props.onPlace("assistant")}
@@ -615,6 +697,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
                       ? "message waits for your approval"
                       : "messages wait for your approval"}
                   </T>
+                  <View style={{ width: 24 }} />
                 </View>
               )}
             </PlaceRow>
@@ -778,6 +861,9 @@ function PlaceRow(props: {
   on: boolean;
   left: ReactNode;
   badge?: number;
+  /** As high as a chat, with a time and a second line. */
+  tall?: boolean;
+  time?: string;
   onPress: () => void;
   children?: ReactNode;
 }) {
@@ -790,13 +876,23 @@ function PlaceRow(props: {
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
         ...rowStyle,
-        minHeight: 48,
+        minHeight: props.tall ? 66 : 52,
+        paddingVertical: props.tall ? 8 : 4,
         backgroundColor: pressed ? t.pressed : props.on ? t.selected : hovered ? t.hover : "transparent",
       })}
     >
       <View style={{ width: 46, alignItems: "center" }}>{props.left}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-        <T weight="medium">{props.label}</T>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <T weight={props.tall ? "medium" : "semibold"} lines={1} style={{ flex: 1 }}>
+            {props.label}
+          </T>
+          {props.time ? (
+            <T size={13} muted>
+              {props.time}
+            </T>
+          ) : null}
+        </View>
         {props.children}
       </View>
       <Badge value={props.badge ?? 0} />
@@ -917,7 +1013,7 @@ function SectionHead(props: {
       </Pressable>
       {!quiet && (
         <View ref={menu.ref} {...{ dataSet: { reveal: "" } }}>
-          <IconButton label={`Menu of ${g.title}`} icon={More} size={36} onPress={menu.open} />
+          <IconButton quiet label={`Menu of ${g.title}`} icon={More} size={36} onPress={menu.open} />
         </View>
       )}
       {menu.anchor && (
@@ -1020,6 +1116,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
   const { compact, roomy, hidePreviews, longPreviews, showDrafts } = usePrefs();
   const { onChat, times, trackpad, hoverActions } = usePrefs();
   const [over, setOver] = useState(false);
+  const acts = over && hoverActions && !props.lifted;
   const hasDraft = useHasDraft(c.target.value ?? "") && showDrafts;
   const preview = hidePreviews ? "" : c.subject || `${c.lastSender && `${c.lastSender}: `}${c.lastBody}`;
   // A message to many people has no network of its own.
@@ -1110,11 +1207,13 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                   <T weight={c.unread > 0 ? "semibold" : "medium"} lines={1} style={{ flex: 1 }}>
                     {c.title}
                   </T>
-                  {c.flags?.muted && <Mute size={15} color={t.muted} />}
-                  {hasDraft && <Draft size={15} color={t.muted} />}
-                  <T size={13} muted>
-                    {whenShort(c.lastAt)}
-                  </T>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    {c.flags?.muted && <Mute size={15} color={t.muted} />}
+                    {hasDraft && <Draft size={15} color={t.muted} />}
+                    <T size={13} muted>
+                      {whenShort(c.lastAt)}
+                    </T>
+                  </View>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
                   {(preview !== "" ? [network] : c.networks).map((n) => (
@@ -1125,23 +1224,30 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                     muted={c.unread === 0}
                     danger={c.failed}
                     lines={longPreviews ? 2 : 1}
-                    style={{ flex: 1 }}
+                    // The text ends before the buttons of the mouse.
+                    style={{ flex: 1, marginRight: acts ? 66 : 0 }}
                   >
                     {c.failed ? "Not sent. Open to retry." : preview || labels.join(", ")}
                   </T>
-                  <Badge value={c.unread} />
+                  {/* Each text ends at the same place, also without a number. */}
+                  <View style={{ minWidth: 24, alignItems: "flex-end" }}>
+                    <Badge value={c.unread} />
+                  </View>
                 </View>
               </View>
             </>
           )}
         </Pressable>
-        {over && hoverActions && !props.lifted && (
+        {acts && (
           <View
             style={{
               position: "absolute",
               top: 0,
               bottom: 0,
-              right: 6,
+              right: 0,
+              paddingRight: 6,
+              borderTopRightRadius: compact ? 9 : 14,
+              borderBottomRightRadius: compact ? 9 : 14,
               flexDirection: "row",
               alignItems: "center",
               backgroundColor: props.selected ? t.selected : t.hover,

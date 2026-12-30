@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { api, useAction, useLive } from "./api";
 import { useBack } from "./back";
@@ -213,6 +213,7 @@ export function ThreadsPage(props: {
   onThread: (id: string) => void;
   onBack?: () => void;
 }) {
+  const phone = useWindowDimensions().width < 600;
   const [show, setShow] = useState<keyof typeof empty>("all");
   const { data, error } = useLive(`threads/${show}`, kinds, (hub) =>
     hub.listThreads({ onlyUnread: show === "unread", onlyMine: show === "mine" }),
@@ -241,6 +242,7 @@ export function ThreadsPage(props: {
         onBack={props.onBack}
       >
         <Select
+          quiet
           label="Threads to show"
           value={show}
           onChange={setShow}
@@ -253,7 +255,7 @@ export function ThreadsPage(props: {
         <IconButton label="Mark all as read" icon={Check} disabled={unread === 0} onPress={markAll} />
       </Header>
       <Page max={760}>
-        <View style={{ width: "100%", gap: 28 }}>
+        <View style={{ width: "100%", gap: phone ? 26 : 30 }}>
           <ErrorText text={error ?? readError} />
           {data && threads.length === 0 && (
             <T muted style={{ textAlign: "center", padding: 24 }}>
@@ -283,6 +285,7 @@ function ThreadCard(props: {
   onOpen: () => void;
 }) {
   const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
   const { thread } = props;
   // It stays open when a different thread becomes the newest one.
   const [writes, setWrites] = useState(props.ready);
@@ -290,10 +293,18 @@ function ThreadCard(props: {
   const network = props.networks.find((n) => n.id === root?.network);
   return (
     <View role="region" aria-label={`Thread in ${thread.title}`} style={{ gap: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          paddingHorizontal: 4,
+          paddingVertical: 2,
+        }}
+      >
         <Avatar name={thread.title} of={thread.chat} group={thread.chat.case === "teamId"} size={40} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="medium" lines={1}>
+          <T bold lines={1}>
             {thread.title}
           </T>
           <T size={13} muted lines={1}>
@@ -302,10 +313,25 @@ function ThreadCard(props: {
         </View>
         <Badge value={root?.thread?.unread ?? 0} />
       </View>
-      <View style={{ padding: 16, gap: 14, borderRadius: t.radius, borderWidth: 1, borderColor: t.line }}>
-        <ThreadMessages thread={thread} networks={props.networks} onMore={props.onOpen} />
+      <View
+        style={{
+          padding: phone ? 12 : 18,
+          gap: 14,
+          // The card is around the messages, so its corners are larger than theirs.
+          borderRadius: t.radius && t.radius + 2,
+          borderWidth: 1,
+          borderColor: t.line,
+        }}
+      >
+        {/* The first message has a space above it, and so has the card. */}
+        <View style={{ marginTop: -6 }}>
+          <ThreadMessages thread={thread} networks={props.networks} onMore={props.onOpen} />
+        </View>
         {writes ? (
-          <ThreadComposer thread={thread} networks={props.networks} />
+          // The message field of a chat has a space around it. Here the card has it.
+          <View style={{ marginTop: -4, marginHorizontal: -12, marginBottom: -14 }}>
+            <ThreadComposer thread={thread} networks={props.networks} />
+          </View>
         ) : (
           <Pressable
             role="button"

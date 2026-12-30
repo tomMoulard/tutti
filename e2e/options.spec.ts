@@ -214,6 +214,17 @@ test("each network icon has the color of its network, and yellow still marks the
   await page.screenshot({ path: info.outputPath("one-color-phone.png"), fullPage: true });
 });
 
+test("the search field shows the keys when they have a place", async ({ page, hub }) => {
+  const keys = button(page, "Quick access");
+  await expect(keys.getByText("K")).toHaveCount(0);
+  await change(hub, { listWidth: 440 });
+  await expect(keys.getByText("K")).toBeVisible();
+  await change(hub, { listWidth: 440, textPx: 22 });
+  await expect(keys.getByText("K")).toHaveCount(0);
+  await keys.click();
+  await expect(dialog(page)).toBeVisible();
+});
+
 test("the list folds in a narrow window, and opens again", async ({ page, hub }) => {
   await change(hub, { autoFold: true, hideFoldedChats: true });
   await page.setViewportSize({ width: 1000, height: 800 });

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, expect, test } from "./hub.ts";
+import { button, expect, type Json, test } from "./hub.ts";
 
 const bar = (page: Page) => page.getByRole("navigation", { name: "Main" });
 const link = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true });
@@ -90,4 +90,48 @@ test.describe("on a phone", () => {
     await expect(button(page, "Privacy and data")).toBeVisible();
     await expect(privacy).toHaveCount(0);
   });
+});
+
+test("the folded list has the places above the chats, and a mark on each avatar", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { chats } = await hub.call("ListChats");
+  const id = chats.find((c: Json) => c.title === "Carol Diaz").personId;
+  await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
+  await hub.call("SendMessage", { personId: id, network: "slack", body: "Hello" });
+  await button(page, "Fold the chat list").click();
+  const rows = page.getByRole("list", { name: "Chats" });
+  const boxOf = async (name: string | RegExp) => {
+    const box = await page.getByRole("button", { name }).first().boundingBox();
+    if (!box) throw new Error(`${name} is not on the page`);
+    return box;
+  };
+  const assistant = await boxOf(/^Assistant/);
+  const threads = await boxOf(/^Threads/);
+  const activity = await boxOf(/^Activity, \d+ new$/);
+  const calls = await boxOf("Calls");
+  expect([threads.width, threads.height, activity.height, calls.height]).toEqual([52, 44, 44, 44]);
+  expect(assistant.y).toBeLessThan(threads.y);
+  expect(threads.y).toBeLessThan(activity.y);
+  expect(activity.y).toBeLessThan(calls.y);
+  expect(calls.y).toBeLessThan((await rows.boundingBox())?.y ?? 0);
+  // The mark is inside the box of the chat, and red after a problem.
+  const mark = rows.getByRole("button", { name: "Bob Chen", exact: true }).getByText("1", { exact: true });
+  const bob = await boxOf("Bob Chen");
+  const badge = await mark.locator("..").boundingBox();
+  expect(badge?.height).toBe(18);
+  expect((badge?.x ?? 0) + (badge?.width ?? 0)).toBe(bob.x + bob.width - 2);
+  await expect(rows.getByRole("button", { name: "Carol Diaz", exact: true }).getByText("!")).toBeVisible();
+
+  await page.getByRole("button", { name: /^Threads/ }).click();
+  await expect(page.getByRole("heading", { name: "Threads" })).toBeVisible();
+  await page.getByRole("button", { name: /^Activity, / }).click();
+  await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
+  await button(page, "Calls").click();
+  await expect(page.getByRole("heading", { name: "Calls" })).toBeVisible();
+  await button(page, "Assistant").click();
+  await expect(page.getByRole("heading", { name: "Assistant" })).toBeVisible();
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, hideFoldedChats: true } });
+  await expect(rows.getByRole("listitem")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Threads/ })).toBeVisible();
 });

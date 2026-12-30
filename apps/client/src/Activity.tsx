@@ -15,6 +15,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import {
   At,
+  Chats,
   Check,
   Clock,
   Close,
@@ -25,7 +26,6 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
-  Sms,
   Star,
   Thread,
 } from "./icons";
@@ -57,7 +57,7 @@ type Tab = { label: string; icon?: Icon; kinds: ActivityKind[]; own?: ActivityTa
 
 const tabs: Tab[] = [
   { label: "All", kinds: [] },
-  { label: "People", icon: Sms, kinds: [ActivityKind.MESSAGE, ActivityKind.CALL, ActivityKind.REACTION] },
+  { label: "People", icon: Chats, kinds: [ActivityKind.MESSAGE, ActivityKind.CALL, ActivityKind.REACTION] },
   { label: "Mentions", icon: At, kinds: [ActivityKind.MENTION] },
   { label: "Threads", icon: Thread, kinds: [ActivityKind.THREAD] },
   { label: "Not sent", icon: Close, kinds: [ActivityKind.FAILED] },
@@ -75,7 +75,7 @@ export const kindNames: { label: string; kind: ActivityKind }[] = [
 ];
 
 const icons: Partial<Record<ActivityKind, Icon>> = {
-  [ActivityKind.MESSAGE]: Sms,
+  [ActivityKind.MESSAGE]: Chats,
   [ActivityKind.MENTION]: At,
   [ActivityKind.THREAD]: Thread,
   [ActivityKind.FAILED]: Close,
@@ -182,14 +182,16 @@ export function ActivityPage(props: {
         horizontal
         showsHorizontalScrollIndicator={false}
         style={{ flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderColor: t.line }}
-        contentContainerStyle={{ paddingHorizontal: 18, alignItems: "stretch" }}
+        contentContainerStyle={{ paddingHorizontal: wide ? 18 : 8, alignItems: "stretch" }}
       >
         {all.map((x, i) => (
           <TabButton
             // Two tabs can have the same name.
             key={`${i}/${x.label}`}
             label={x.label}
-            icon={x.icon}
+            // A phone shows more tabs without their icons.
+            icon={wide ? x.icon : undefined}
+            tight={!wide}
             selected={x === tab}
             onPress={() => go(i)}
           />
@@ -202,7 +204,7 @@ export function ActivityPage(props: {
           flexWrap: "wrap",
           alignItems: "center",
           gap: 8,
-          paddingHorizontal: 18,
+          paddingHorizontal: wide ? 18 : 12,
           paddingVertical: 10,
           borderBottomWidth: 1,
           borderColor: t.line,
@@ -320,7 +322,13 @@ export function ActivityPage(props: {
 }
 
 /** A tab with a line under it. */
-function TabButton(props: { label: string; icon?: Icon; selected: boolean; onPress: () => void }) {
+function TabButton(props: {
+  label: string;
+  icon?: Icon;
+  tight: boolean;
+  selected: boolean;
+  onPress: () => void;
+}) {
   const t = useTheme();
   const { icon: Mark, selected } = props;
   const color = selected ? t.ink : t.muted;
@@ -334,15 +342,15 @@ function TabButton(props: { label: string; icon?: Icon; selected: boolean; onPre
         minHeight: 46,
         flexDirection: "row",
         alignItems: "center",
-        gap: 7,
-        paddingHorizontal: 12,
+        gap: 6,
+        paddingHorizontal: props.tight ? 9 : 12,
         borderBottomWidth: 2,
         borderColor: selected ? t.ink : "transparent",
         backgroundColor: hovered ? t.soft : "transparent",
       })}
     >
-      {Mark && <Mark size={16} color={color} />}
-      <T size={14} bold={selected} weight="medium" color={color}>
+      {Mark && <Mark size={18} color={color} />}
+      <T size={14} weight={selected ? "semibold" : "medium"} color={color}>
         {props.label}
       </T>
     </Pressable>
@@ -367,7 +375,7 @@ function BarButton(props: { label: string; on: boolean; onPress: () => void }) {
         backgroundColor: props.on ? t.ink : hovered ? t.soft : t.surface,
       })}
     >
-      <T size={14} weight="medium" color={props.on ? t.onInk : t.ink}>
+      <T weight="medium" color={props.on ? t.onInk : t.ink}>
         {props.label}
       </T>
     </Pressable>
@@ -391,18 +399,15 @@ function NetworkMenu(props: { networks: Network[]; value: string[]; onChange: (v
           height: 44,
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingLeft: 16,
-          paddingRight: 10,
+          gap: 8,
+          paddingHorizontal: 16,
           borderRadius: 12,
           borderWidth: 1,
           borderColor: names.length > 0 ? t.ink : t.edge,
           backgroundColor: hovered ? t.soft : t.surface,
         })}
       >
-        <T size={14} weight="medium">
-          {names.length > 1 ? `${names.length} networks` : (names[0] ?? "Networks")}
-        </T>
+        <T weight="medium">{names.length > 1 ? `${names.length} networks` : (names[0] ?? "Networks")}</T>
         <Down size={16} color={t.ink} />
       </Pressable>
       {anchor && (
@@ -501,7 +506,8 @@ function Line(props: {
   mark: ReactNode;
   text: string;
   network: string;
-  place: string;
+  place?: string;
+  time: string;
   unread: boolean;
   wide: boolean;
   danger?: boolean;
@@ -511,62 +517,71 @@ function Line(props: {
 }) {
   const t = useTheme();
   const { wide, unread } = props;
-  const name = (
-    <T
-      size={wide ? undefined : 14}
-      bold={unread}
-      weight="medium"
-      lines={1}
-      style={wide ? { width: 130 } : undefined}
-    >
-      {props.name}
-    </T>
-  );
+  const [over, setOver] = useState(false);
+  const side = wide ? 18 : 12;
+  // The name and the text have the same center as the avatar, for each size of the text.
+  const size = 15 * t.scale;
+  const line = Math.round(size * (size > 18 ? 1.25 : 1.45)); // As in T.
+  const top = Math.max(0, 15 - line / 2);
+  const middle = top + line / 2 - 10;
   return (
     <View
       role="listitem"
+      // The avatar is above the line, and the line stays the same color below it.
+      onPointerEnter={(e) => setOver(e.nativeEvent.pointerType === "mouse")}
+      onPointerLeave={() => setOver(false)}
       style={{
-        flexDirection: "row",
-        alignItems: "flex-start",
         borderBottomWidth: 1,
         borderColor: t.line,
-        backgroundColor: props.open ? t.pressed : "transparent",
+        backgroundColor: props.open ? t.selected : over ? t.hover : "transparent",
       }}
     >
-      <View style={{ paddingLeft: 18, paddingTop: 11 }}>{props.avatar}</View>
+      <View style={{ position: "absolute", zIndex: 1, left: side, top: 11 }}>{props.avatar}</View>
       <Pressable
         role="button"
         aria-label={props.label}
         onPress={props.onPress}
         onLongPress={props.onHold}
-        style={({ pressed, hovered }: Press) => ({
-          flex: 1,
-          minWidth: 0,
+        style={({ pressed }: Press) => ({
           minHeight: 72,
           flexDirection: "row",
           alignItems: "flex-start",
           gap: 10,
-          paddingLeft: 10,
-          paddingRight: 18,
-          paddingVertical: 12,
-          backgroundColor: pressed ? t.pressed : hovered && !props.open ? t.soft : "transparent",
+          paddingLeft: side + 32 + 10,
+          paddingRight: side,
+          paddingVertical: 11,
+          backgroundColor: pressed ? t.pressed : "transparent",
         })}
       >
-        {wide && name}
-        <View style={{ width: 24, alignItems: "center", paddingTop: 1 }}>{props.mark}</View>
-        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-          {!wide && name}
+        <T
+          weight={unread ? "semibold" : "medium"}
+          lines={1}
+          style={{ width: wide ? 128 : 78, marginTop: top }}
+        >
+          {props.name}
+        </T>
+        <View style={{ width: 24, alignItems: "center", paddingTop: middle }}>{props.mark}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: 3, paddingTop: top }}>
           <T bold={unread} danger={props.danger} lines={1}>
             {props.text}
           </T>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-            {props.network !== "" && <Net network={props.network} size={20} />}
-            <T size={13} muted lines={1}>
-              {props.place}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            {props.network !== "" && <Net network={props.network} />}
+            {props.place !== undefined && (
+              <T size={13} muted lines={1} style={{ flexShrink: 1 }}>
+                {props.place}
+              </T>
+            )}
+            <T size={13} muted style={{ flexShrink: 0 }}>
+              {props.time}
             </T>
           </View>
         </View>
-        <Badge value={unread ? 1 : 0} />
+        {unread && (
+          <View style={{ paddingTop: middle }}>
+            <Badge value={1} />
+          </View>
+        )}
       </Pressable>
     </View>
   );
@@ -585,7 +600,7 @@ function WaitItem(props: { waits: Waits; wide: boolean; onPress: () => void }) {
       mark={<Check color={t.ink} />}
       text={text}
       network={network}
-      place={whenShort(run.createdAt)}
+      time={whenShort(run.createdAt)}
       unread
       wide={props.wide}
       onPress={props.onPress}
@@ -614,10 +629,12 @@ function Item(props: {
   const name = own ? a.title : a.name || "You";
   const place = failed ? "Open to retry" : own || a.title === a.name ? "Direct chat" : a.title;
   const words = text(a);
+  // A phone has a place for the first name of a person.
+  const person = !props.wide && !(own && a.chat.case === "teamId") && /^\p{L}/u.test(name);
   return (
     <Line
       label={`${name}, ${words}${a.unread ? ", new" : ""}`}
-      name={name}
+      name={person ? (name.split(" ")[0] ?? name) : name}
       avatar={
         <Pressable
           role="checkbox"
@@ -643,10 +660,19 @@ function Item(props: {
           </View>
         </Pressable>
       }
-      mark={a.emoji ? <T size={17}>{a.emoji}</T> : Kind && <Kind color={failed ? t.danger : t.ink} />}
+      mark={
+        a.emoji ? (
+          <T size={18 / t.scale} style={{ lineHeight: 20 }}>
+            {a.emoji}
+          </T>
+        ) : (
+          Kind && <Kind color={failed ? t.danger : t.ink} />
+        )
+      }
       text={words}
       network={a.network}
-      place={`${place}  ${whenShort(a.at)}`}
+      place={place}
+      time={whenShort(a.at)}
       unread={a.unread}
       danger={failed}
       wide={props.wide}

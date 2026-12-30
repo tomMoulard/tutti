@@ -1,5 +1,5 @@
 import { type ComponentRef, useEffect, useState } from "react";
-import { type LayoutRectangle, Pressable, View, type ViewStyle } from "react-native";
+import { type LayoutRectangle, Pressable, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { useGrab } from "./drag";
 import { ChangeKind, type Chat, type Section as ChatSection, type Network } from "./gen/tutti/v1/tutti_pb";
@@ -263,6 +263,7 @@ export function SectionsSheet(props: {
         <Field
           label="Name of a new section"
           hideLabel
+          low
           placeholder="Name a new section"
           value={name}
           onChangeText={setName}
@@ -344,6 +345,9 @@ function GroupRow(props: {
     run();
   };
   const strong = props.picked || props.lifted;
+  // A phone has no place for the arrows, so they are in the menu.
+  const phone = useWindowDimensions().width < 600;
+  const menuLabel = s ? `Rename, mute or delete ${g.title}` : `Move ${g.title}`;
   return (
     <View
       role="listitem"
@@ -356,11 +360,7 @@ function GroupRow(props: {
           borderRadius: strong ? 14 : 0,
           zIndex: props.lifted ? 2 : strong ? 1 : 0,
           backgroundColor: strong ? t.surface : undefined,
-          boxShadow: props.lifted
-            ? `0 0 0 2px ${t.ink}, 0 8px 24px ${t.shadow}`
-            : strong
-              ? `0 0 0 2px ${t.ink}`
-              : undefined,
+          boxShadow: strong ? `0 0 0 2px ${t.ink}, 0 8px 24px ${t.shadow}` : undefined,
           transform: [{ translateY: props.shift }],
         },
         props.moves && !props.lifted && ({ transition: "transform 120ms" } as ViewStyle),
@@ -403,47 +403,58 @@ function GroupRow(props: {
           </T>
         </View>
       </Pressable>
-      <Row gap={0} wrap={false}>
-        <IconButton
-          label={`Move ${g.title} up`}
-          icon={Send}
-          size={40}
-          disabled={props.busy || props.first}
-          onPress={() => props.onMove(-1)}
-        />
-        <IconButton
-          label={`Move ${g.title} down`}
-          icon={ArrowDown}
-          size={40}
-          disabled={props.busy || props.last}
-          onPress={() => props.onMove(1)}
-        />
-        {/* Nobody can rename or delete the pinned chats. */}
-        <View ref={menu.ref} style={{ width: 40 }}>
-          {s && (
+      <Row gap={10} wrap={false}>
+        {!phone && (
+          <>
             <IconButton
-              label={`Rename, mute or delete ${g.title}`}
-              icon={More}
-              size={40}
-              onPress={menu.open}
+              label={`Move ${g.title} up`}
+              icon={Send}
+              disabled={props.busy || props.first}
+              onPress={() => props.onMove(-1)}
             />
+            <IconButton
+              label={`Move ${g.title} down`}
+              icon={ArrowDown}
+              disabled={props.busy || props.last}
+              onPress={() => props.onMove(1)}
+            />
+          </>
+        )}
+        {/* Nobody can rename or delete the pinned chats. */}
+        <View ref={menu.ref} style={{ width: 44 }}>
+          {(s || phone) && (
+            <IconButton label={menuLabel} icon={More} disabled={!s && props.busy} onPress={menu.open} />
           )}
         </View>
       </Row>
-      {menu.anchor && s && (
+      {menu.anchor && (
         <Popover anchor={menu.anchor} label={g.title} width={260} onClose={menu.close}>
-          <MenuRow label="Rename" left={<Pencil color={t.ink} />} onPress={act(props.onRename)} />
-          <MenuRow
-            label={s.quiet ? "Unmute at night and on weekends" : "Mute at night and on weekends"}
-            left={s.quiet ? <Bell color={t.ink} /> : <Mute color={t.ink} />}
-            onPress={act(() => props.onQuiet(s))}
-          />
-          <MenuRow
-            label="Delete section"
-            detail="The chats stay in the list"
-            left={<Trash color={t.danger} />}
-            onPress={act(props.onDelete)}
-          />
+          {phone && !props.first && (
+            <MenuRow label="Move up" left={<Send color={t.ink} />} onPress={act(() => props.onMove(-1))} />
+          )}
+          {phone && !props.last && (
+            <MenuRow
+              label="Move down"
+              left={<ArrowDown color={t.ink} />}
+              onPress={act(() => props.onMove(1))}
+            />
+          )}
+          {s && (
+            <>
+              <MenuRow label="Rename" left={<Pencil color={t.ink} />} onPress={act(props.onRename)} />
+              <MenuRow
+                label={s.quiet ? "Unmute at night and on weekends" : "Mute at night and on weekends"}
+                left={s.quiet ? <Bell color={t.ink} /> : <Mute color={t.ink} />}
+                onPress={act(() => props.onQuiet(s))}
+              />
+              <MenuRow
+                label="Delete section"
+                detail="The chats stay in the list"
+                left={<Trash color={t.danger} />}
+                onPress={act(props.onDelete)}
+              />
+            </>
+          )}
         </Popover>
       )}
     </View>

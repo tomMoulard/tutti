@@ -1037,6 +1037,32 @@ test("sections move, close, and go away", async ({ page }) => {
   await expect(button(page, "Change Office")).toHaveCount(0);
 });
 
+test("a phone moves a section from its menu", async ({ page, hub }) => {
+  await hub.call("SaveSection", { section: { name: "Job" } });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSettings(page, "Chats and messages");
+  await button(page, "Organize the sections").click();
+  const names = page.getByRole("list", { name: "Order of the sections" }).getByRole("button", {
+    name: /^Change /,
+  });
+  const order = () => names.evaluateAll((all) => all.map((e) => e.getAttribute("aria-label")));
+  await expect.poll(order).toEqual(["Change Pinned", "Change Job"]);
+  await expect(button(page, "Move Job up")).toHaveCount(0);
+  await button(page, "Rename, mute or delete Job").click();
+  await expect(button(page, "Move down")).toHaveCount(0);
+  await expect(button(page, "Rename")).toBeVisible();
+  await button(page, "Move up").click();
+  await expect.poll(order).toEqual(["Change Job", "Change Pinned"]);
+  // Nobody can rename the pinned chats, so their menu only moves them.
+  await button(page, "Move Pinned").click();
+  await expect(button(page, "Rename")).toHaveCount(0);
+  await button(page, "Move up").click();
+  await expect.poll(order).toEqual(["Change Pinned", "Change Job"]);
+  await button(page, "Move Pinned").click();
+  await button(page, "Move down").click();
+  await expect.poll(order).toEqual(["Change Job", "Change Pinned"]);
+});
+
 test("a filter knows each of its words", async ({ page, hub }) => {
   const send = (network: string, fromAddress: string, body: string) =>
     hub.call("Receive", { network, fromAddress, body });

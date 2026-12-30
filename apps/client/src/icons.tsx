@@ -233,7 +233,7 @@ export const Pause = path("M7 5v10M13 5v10");
 export const Redo = path("M4 10a6 6 0 0 1 10.3-4.2M14.8 3v3.2h-3.2M16 10a6 6 0 0 1-10.3 4.2M5.2 17v-3.2h3.2");
 export const Reply = path("M8 5L3.5 9.5 8 14M3.5 9.5H11a5 5 0 0 1 5 5");
 export const Stop = icon(<Rect x={5.5} y={5.5} width={9} height={9} rx={1.5} />);
-export const Thread = path("M3 4h11v7.5H8L5 14v-2.5H3zM16.5 8v8.5L14 14.5H8.5");
+export const Thread = path("M4 4.5h12v6.5H9l-3.5 3v-3H4zM9.5 14h4l2.5 2.2V11");
 export const Up = path("M5 12l5-5 5 5");
 export const Move = path("M3 7h13M13 4l3 3-3 3M17 13H4M7 10l-3 3 3 3");
 export const Next = path("M8 5l5 5-5 5");

@@ -301,6 +301,8 @@ export function IconButton(props: {
   raised?: boolean;
   round?: boolean;
   active?: boolean;
+  /** A small button beside a title. Its icon is as strong as the title. */
+  quiet?: boolean;
   /** Runs after a long press. */
   onHold?: () => void;
 }) {
@@ -319,7 +321,7 @@ export function IconButton(props: {
       style={({ pressed, hovered }: Press) => ({
         width: props.width ?? size,
         height: size,
-        borderRadius: props.round ? size / 2 : 12,
+        borderRadius: props.round ? size / 2 : props.quiet ? 10 : 12,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: solid
@@ -339,7 +341,10 @@ export function IconButton(props: {
               : "transparent",
       })}
     >
-      <Icon color={disabled && !strong ? t.strong : solid ? t.onInk : t.ink} />
+      <Icon
+        size={props.quiet ? 18 : undefined}
+        color={disabled && !strong ? t.strong : solid ? t.onInk : props.quiet ? t.muted : t.ink}
+      />
     </Pressable>
   );
 }
@@ -896,6 +901,8 @@ export function Select<V>(props: {
   text?: string;
   /** Shows only the network, because the next message goes there. */
   place?: boolean;
+  /** Has no border, for the header of a screen. */
+  quiet?: boolean;
 }) {
   const t = useTheme();
   const { ref, anchor, open, close } = useAnchor();
@@ -912,14 +919,14 @@ export function Select<V>(props: {
           minHeight: 44,
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingLeft: 14,
-          paddingRight: 10,
+          gap: props.quiet ? 8 : 6,
+          paddingLeft: props.quiet ? 8 : 14,
+          paddingRight: props.quiet ? 8 : 10,
           width: props.wide ? "100%" : "auto",
           borderRadius: 12,
           borderWidth: 1,
-          borderColor: t.edge,
-          backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
+          borderColor: props.quiet ? "transparent" : t.edge,
+          backgroundColor: pressed ? t.pressed : hovered ? t.soft : props.quiet ? "transparent" : t.surface,
         })}
       >
         {now?.icon && <now.icon size={17} color={t.ink} />}
@@ -930,7 +937,7 @@ export function Select<V>(props: {
             {props.text ?? now?.label ?? ""}
           </T>
         )}
-        <I.Down size={16} color={t.ink} />
+        <I.Down size={props.quiet ? 14 : 16} color={t.ink} />
       </Pressable>
       {anchor && (
         <Popover anchor={anchor} label={props.label} width={Math.max(anchor.width, 220)} onClose={close}>

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, expect, test } from "./hub.ts";
 
 const list = (page: Page) => page.getByRole("list", { name: "Activity" });
@@ -79,3 +79,114 @@ test("the user adds a tab to the activity, changes it, and removes it", async ({
   await button(page, "Activity settings").click();
   await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
 });
+
+const boxOf = async (l: Locator) => {
+  const box = await l.boundingBox();
+  if (!box) throw new Error("it is not on the page");
+  return box;
+};
+const middle = async (l: Locator) => {
+  const box = await boxOf(l);
+  return box.y + box.height / 2;
+};
+
+test("a phone shows a line of the activity in two rows", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const line = lines(page).filter({ hasText: "in the train" });
+  const avatar = line.getByRole("checkbox");
+  const name = line.getByText("Bob", { exact: true });
+  const text = line.getByText("I am in the train", { exact: false });
+  await expect(line.getByRole("button")).toHaveAccessibleName(/^Bob Chen, /);
+  await expect(name).toBeVisible();
+  const { height } = await boxOf(line);
+  expect(height).toBeGreaterThanOrEqual(70);
+  expect(height).toBeLessThanOrEqual(76);
+  expect((await boxOf(avatar)).x).toBe(12);
+  expect(await boxOf(name)).toMatchObject({ x: 54, width: 78 });
+  expect((await boxOf(text)).x).toBe(176);
+  expect((await boxOf(text)).y).toBe((await boxOf(name)).y);
+  expect(Math.abs((await middle(line.locator("svg").first())) - (await middle(avatar)))).toBeLessThan(1.5);
+  await expect(button(page, "Not sent")).toBeInViewport({ ratio: 1 });
+
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, textPx: 22 } });
+  await expect.poll(async () => (await boxOf(line)).height).toBeGreaterThan(76);
+  const time = await boxOf(line.getByText(/^\d+:\d\d/));
+  expect((await boxOf(text)).y + (await boxOf(text)).height).toBeLessThanOrEqual(time.y);
+  expect(time.x + time.width).toBeLessThanOrEqual(390);
+});
+
+test("a long place does not hide the time of a line", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const title = "The people who help with the move to the new house in the spring";
+  const who = { fromAddress: "+33633333333", fromName: "Yann" };
+  const { groupId } = await hub.call("CreateGroup", {
+    network: "whatsapp",
+    title,
+    members: [{ address: who.fromAddress, name: who.fromName }],
+  });
+  const mentions = [{ everyone: true, start: 0, length: 9 }];
+  await hub.call("Receive", {
+    network: "whatsapp",
+    groupId,
+    ...who,
+    body: "@everyone who has a van?",
+    mentions,
+  });
+  const line = lines(page).filter({ hasText: "who has a van?" });
+  const place = line.getByText(title);
+  await expect(place).toBeVisible();
+  expect(await place.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+  const time = line.getByText(/^\d+:\d\d/);
+  expect(await time.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  expect((await boxOf(time)).x - (await boxOf(place)).x - (await boxOf(place)).width).toBe(6);
+  await expect(time).toBeInViewport({ ratio: 1 });
+});
+
+test("the mouse and the news change the complete line", async ({ page, hub }) => {
+  const line = lines(page).filter({ hasText: "in the train" });
+  const name = line.getByText("Bob Chen", { exact: true });
+  const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
+  await expect(name).toHaveCSS("font-family", /_semibold/);
+  await expect(button(page, "All").getByText("All")).toHaveCSS("font-family", /_semibold/);
+  await expect(button(page, "People").getByText("People")).toHaveCSS("font-family", /_medium/);
+  for (const part of [line.getByRole("checkbox"), line.getByRole("button")]) {
+    await page.mouse.move(2, 2);
+    await expect.poll(() => color(line)).toBe("rgba(0, 0, 0, 0)");
+    await part.hover();
+    await expect.poll(() => color(line)).toBe("rgb(237, 237, 234)");
+  }
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, font: "FONT_SERIF" } });
+  await expect(name).toHaveCSS("font-family", /Lora_semibold/);
+  await button(page, "Mark all as read").click();
+  await expect(name).toHaveCSS("font-family", /Lora_medium/);
+  const thread = lines(page).filter({ hasText: "Is the title" });
+  await thread.getByRole("button").click();
+  await expect(page.getByRole("region", { name: "Thread" })).toBeVisible();
+  await expect.poll(() => color(thread)).toBe("rgb(230, 230, 226)");
+});
+
+for (const [size, width, height, side, space] of [
+  ["a phone", 390, 844, 13, 26],
+  ["a computer", 1440, 900, 19, 30],
+] as const)
+  test(`the message field fills the card of a thread on ${size}`, async ({ page }) => {
+    await button(page, "Chats").click();
+    await button(page, "Threads").click();
+    await page.setViewportSize({ width, height });
+    const thread = page.getByRole("region", { name: "Thread in Carol Diaz" });
+    // A picture of the thread loads, and then the card is higher.
+    await expect(async () => {
+      const card = await boxOf(thread.locator("> div").nth(1));
+      // The border of the field is around the text and the buttons.
+      const field = await boxOf(thread.getByLabel("Reply in this thread").locator(".."));
+      expect(field.x - card.x).toBe(side);
+      expect(field.width).toBe(card.width - 2 * side);
+      expect(card.y + card.height - field.y - field.height).toBeCloseTo(side, 0);
+      const first = await boxOf(thread.getByText("Carol Diaz", { exact: true }).nth(1));
+      expect(first.y - card.y).toBeGreaterThanOrEqual(20);
+      expect(first.y - card.y).toBeLessThanOrEqual(30);
+    }).toPass();
+    await expect(thread.locator("..")).toHaveCSS("row-gap", `${space}px`);
+  });

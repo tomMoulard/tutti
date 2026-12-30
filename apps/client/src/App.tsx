@@ -126,15 +126,22 @@ const Photos = (props: { children: ReactNode }) => (
 
 /** The first screen, before a network is connected. */
 function FirstNetwork(props: { connected: boolean; onDone: () => void }) {
+  const t = useTheme();
   const phone = useWindowDimensions().width < 600;
+  const size = phone ? 26 : 30;
   return (
     <ScrollView
       style={{ flex: 1 }}
-      contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: phone ? 20 : 28 }}
+      contentContainerStyle={{
+        flexGrow: 1,
+        justifyContent: "center",
+        paddingVertical: phone ? 20 : 28,
+        paddingHorizontal: phone ? 16 : 28,
+      }}
     >
-      <View style={{ width: "100%", maxWidth: 560, alignSelf: "center", gap: 24 }}>
-        <View style={{ gap: 8 }}>
-          <T bold size={30} heading>
+      <View style={{ width: "100%", maxWidth: 460, alignSelf: "center", gap: 20 }}>
+        <View style={{ gap: 12 }}>
+          <T bold size={size} heading style={{ lineHeight: Math.round(size * t.scale * 1.15) }}>
             {props.connected ? "Your network is connected" : "Connect your first network"}
           </T>
           <T muted>
@@ -223,7 +230,8 @@ function Main(props: {
   const options = settings.settings ?? noSettings;
   const [looks, setLooks] = useState(false);
   const chats = useOrder(loaded?.chats ?? [], options.chatOrder, options.keepOrder && looks);
-  const waiting = waitingRuns(workflows).length;
+  const held = waitingRuns(workflows);
+  const waiting = held.length;
   const news = activity?.dot ?? 0;
   const chat = chats.find((c) => c.target.case === selected?.case && c.target.value === selected?.value);
   // A locked chat leaves the list. Its screen must leave too. A team can have
@@ -366,6 +374,9 @@ function Main(props: {
     networks: nets,
     place,
     waiting,
+    waitsAt: held
+      .map((w) => w.run.createdAt)
+      .sort((a, b) => Number((b?.seconds ?? 0n) - (a?.seconds ?? 0n)))[0],
     selected: place === "chats" && chat ? chatKey(chat) : undefined,
     lock: unlocked ? ("open" as const) : settings.hasPassphrase ? ("closed" as const) : undefined,
     minutes: settings.settings?.autoLockMinutes ?? 5,

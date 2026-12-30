@@ -525,6 +525,8 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "What is the plan?" });
     const waits = page.getByRole("region", { name: "Fake workflow waits" });
     await expect(waits).toContainText("Fake workflow wants to write to Bob Chen");
+    // The chat list says when the message came.
+    await expect(button(page, "Assistant").getByText(/^\d+:\d\d/)).toBeVisible();
     expect(await hub.sent()).toEqual([]);
     await waits.getByRole("button", { name: "Do not send" }).click();
     await expect(waits).toHaveCount(0);
