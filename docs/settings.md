@@ -17,6 +17,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Last seen, online status | With each connector, from milestone 2 |
 | Disappearing messages, blocked people | With each connector, from milestone 2 |
 | Profile photo and name | Done. Email and iMessage give no photo, so only your address book has it. Teams needs a new connection for it, because it asks for one more permission. |
+| Picture of a group | Done, on WhatsApp, Telegram, Signal, and Instagram. A new picture arrives when the group changes it. Slack and Teams give no picture for a group, and a team that Tutti relays keeps its initials. |
 | Status text | With each connector, from milestone 2 |
 | Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
 | Automatic media download | Not planned yet. Tutti downloads a file when you open it. |

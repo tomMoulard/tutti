@@ -299,7 +299,8 @@ func Deliver(ctx context.Context, sink Sink, e Event) error {
 }
 
 // Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted,
-// ReactionChanged, MessagesRead, Typing, CallReceived, or CallChanged.
+// ReactionChanged, MessagesRead, Typing, CallReceived, CallChanged, or
+// PhotoChanged.
 type Event interface{ event() }
 
 // Connected tells that the login succeeded.
@@ -398,6 +399,15 @@ type CallChanged struct {
 	At     time.Time
 }
 
+// PhotoChanged tells that a person or a group has a different photo, or none.
+// The hub then asks for it with the usual limits. A network that does not tell
+// it gets the new photo some days later.
+type PhotoChanged struct {
+	Address string
+	// ConversationID is a group. Address is empty then.
+	ConversationID string
+}
+
 func (Connected) event()       {}
 func (MessageReceived) event() {}
 func (MessageEdited) event()   {}
@@ -407,3 +417,4 @@ func (MessagesRead) event()    {}
 func (Typing) event()          {}
 func (CallReceived) event()    {}
 func (CallChanged) event()     {}
+func (PhotoChanged) event()    {}

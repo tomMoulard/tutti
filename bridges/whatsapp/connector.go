@@ -95,6 +95,9 @@ type whatsApp struct {
 	members map[types.JID]map[string]types.JID
 	// failed holds the groups that WhatsApp did not describe, and when.
 	failed map[types.JID]time.Time
+	// communities holds the community that gives the picture of a group: the
+	// group itself, or the one above the group for the announcements.
+	communities map[types.JID]types.JID
 
 	// connected is closed when the first connection is ready.
 	connected   chan struct{}
@@ -121,7 +124,7 @@ var (
 func newConnector(p phone, h *history) *whatsApp {
 	return &whatsApp{
 		phone: p, history: h, photos: "https://", groups: map[types.JID]connector.Conversation{}, members: map[types.JID]map[string]types.JID{},
-		failed: map[types.JID]time.Time{}, asked: map[types.JID]chan *waHistorySync.Conversation{}, connected: make(chan struct{}), connectWait: 10 * time.Second,
+		failed: map[types.JID]time.Time{}, communities: map[types.JID]types.JID{}, asked: map[types.JID]chan *waHistorySync.Conversation{}, connected: make(chan struct{}), connectWait: 10 * time.Second,
 	}
 }
 
@@ -205,6 +208,13 @@ func (w *whatsApp) conversation(ctx context.Context, chat types.JID, name string
 	}
 	w.mu.Lock()
 	w.groups[chat], w.members[chat] = known, ids
+	delete(w.communities, chat)
+	switch {
+	case info.IsParent:
+		w.communities[chat] = chat
+	case info.IsDefaultSubGroup && !info.LinkedParentJID.IsEmpty():
+		w.communities[chat] = info.LinkedParentJID.ToNonAD()
+	}
 	w.mu.Unlock()
 	return known, nil
 }
@@ -479,7 +489,7 @@ func (w *whatsApp) Photo(ctx context.Context, r connector.PhotoRequest) (connect
 			return none, err
 		}
 	}
-	info, err := w.phone.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{ExistingID: r.Version})
+	info, err := w.picture(ctx, jid, r.Version)
 	switch {
 	case errors.Is(err, whatsmeow.ErrProfilePictureNotSet), errors.Is(err, whatsmeow.ErrProfilePictureUnauthorized):
 		return none, nil
@@ -504,6 +514,49 @@ func (w *whatsApp) Photo(ctx context.Context, r connector.PhotoRequest) (connect
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxPhoto))
 	return connector.Photo{Data: data, Version: info.ID}, err
+}
+
+// picture asks WhatsApp where the picture of a person or of a group is. A
+// community answers only a question for a community, and its group for the
+// announcements shows the picture of the community.
+func (w *whatsApp) picture(ctx context.Context, jid types.JID, version string) (*types.ProfilePictureInfo, error) {
+	info, err := w.phone.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{ExistingID: version})
+	none := errors.Is(err, whatsmeow.ErrProfilePictureNotSet) || errors.Is(err, whatsmeow.ErrProfilePictureUnauthorized)
+	if jid.Server != types.GroupServer || !none {
+		return info, err
+	}
+	if _, unknown := w.conversation(ctx, jid, ""); unknown != nil {
+		return info, err // The owner left the group, for example.
+	}
+	w.mu.Lock()
+	community, ok := w.communities[jid]
+	w.mu.Unlock()
+	if !ok {
+		return info, err
+	}
+	return w.phone.GetProfilePictureInfo(ctx, community, &whatsmeow.GetProfilePictureParams{ExistingID: version, IsCommunity: true})
+}
+
+// newPicture tells the hub whose picture changed. The hub asks for it later,
+// with its limits.
+func (w *whatsApp) newPicture(ctx context.Context, e *events.Picture) []connector.Event {
+	jid := e.JID.ToNonAD()
+	if jid.Server != types.GroupServer {
+		me, hidden := w.phone.own()
+		if jid = w.person(ctx, jid, types.EmptyJID); jid == me || jid == hidden {
+			return nil
+		}
+		return []connector.Event{connector.PhotoChanged{Address: w.contact(ctx, jid, "").Address}}
+	}
+	out := []connector.Event{connector.PhotoChanged{ConversationID: jid.String()}}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for group, community := range w.communities {
+		if community == jid && group != jid {
+			out = append(out, connector.PhotoChanged{ConversationID: group.String()})
+		}
+	}
+	return out
 }
 
 func (w *whatsApp) Run(ctx context.Context, sink connector.Sink) error {
@@ -568,6 +621,8 @@ func (w *whatsApp) translate(ctx context.Context, raw any) []connector.Event {
 		w.mu.Unlock()
 	case *events.Receipt:
 		return w.receipt(ctx, e)
+	case *events.Picture:
+		return w.newPicture(ctx, e)
 	}
 	return nil
 }

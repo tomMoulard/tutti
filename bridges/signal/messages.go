@@ -190,7 +190,7 @@ func (s *signal) edit(ctx context.Context, other, author string, e *editMessage)
 	}}
 }
 
-func (s *signal) message(ctx context.Context, other, author string, m *dataMessage) []connector.Event {
+func (s *signal) message(ctx context.Context, other, author string, m *dataMessage) (events []connector.Event) {
 	chat, at := place(other, m), time.UnixMilli(m.Timestamp)
 	if chat == "" || author == "" {
 		return nil
@@ -199,6 +199,8 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 		s.mu.Lock()
 		delete(s.groups, chat)
 		s.mu.Unlock()
+		// Signal does not tell what changed. It is the picture, possibly.
+		defer func() { events = append([]connector.Event{connector.PhotoChanged{ConversationID: chat}}, events...) }()
 	}
 	var from *connector.Contact
 	sender := ""

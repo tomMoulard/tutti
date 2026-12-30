@@ -319,7 +319,9 @@ func TestMessages(t *testing.T) {
 	if in.Conversation.Title != "Old friends" || len(in.Conversation.Members) != 0 || in.Sender.Name != "Alice" {
 		t.Errorf("an unknown group with a name = %+v", in)
 	}
-	if got := s.line(t, from(alice, `{"timestamp":1005,"groupInfo":{"groupId":"R3JvdXA=","type":"UPDATE"}}`)); len(got) != 0 || len(s.groups) != 0 {
+	// A change of the group is possibly a new picture.
+	changed := s.line(t, from(alice, `{"timestamp":1005,"groupInfo":{"groupId":"R3JvdXA=","type":"UPDATE"}}`))
+	if got := one[connector.PhotoChanged](t, changed); got != (connector.PhotoChanged{ConversationID: group}) || len(s.groups) != 0 {
 		t.Errorf("a change of the group = %+v, %v", got, s.groups)
 	}
 

@@ -222,6 +222,19 @@ func (n *Network) SetPhoto(address string, data []byte) error {
 	return nil
 }
 
+// TellPhoto tells the hub that a person or a group changed the photo, as some
+// networks do. Without it, the hub sees the change some days later.
+func (n *Network) TellPhoto(address string) {
+	n.mu.Lock()
+	_, group := n.groups[address]
+	n.mu.Unlock()
+	if group {
+		n.Emit(connector.PhotoChanged{ConversationID: address})
+		return
+	}
+	n.Emit(connector.PhotoChanged{Address: address})
+}
+
 // Photo implements connector.Photographer.
 func (n *Network) Photo(_ context.Context, r connector.PhotoRequest) (connector.Photo, error) {
 	n.mu.Lock()

@@ -310,6 +310,8 @@ func text(all []connector.Event) string {
 			out = append(out, fmt.Sprint("read ", e.ExternalID, " ", e.ByOwner))
 		case connector.Typing:
 			out = append(out, e.From.Name+" types in "+e.ConversationID)
+		case connector.PhotoChanged:
+			out = append(out, "new photo of "+e.Address+e.ConversationID)
 		}
 	}
 	return strings.Join(out, " | ")
@@ -370,6 +372,8 @@ func TestEvents(t *testing.T) {
 			m.RepliedToMessage = message("q", me, "")
 		})), "Carol to Trip of 1: x false mentioned"},
 		{in("300", &slidetypes.UpdateThreadNameEvent{ThreadName: "Paris"}), ""},
+		{in("300", &slidetypes.UpdateThreadImageEvent{}), "new photo of 300"},
+		{in("short", &slidetypes.UpdateThreadImageEvent{}), ""}, // A direct chat shows the photo of the person.
 		{in("300", &slidetypes.ParticipantLeaveEvent{LeftParticipantFBID: alice}), ""},
 		{in("300", received(message("h", 99, "x"), nil)), "Instagram user to Paris of 0: x false"},
 		{&slidetypes.TypingNotification{ThreadID: "long", ActivityStatus: 1, SenderID: 5}, ""},
@@ -837,7 +841,9 @@ func TestOlder(t *testing.T) {
 
 func TestPhoto(t *testing.T) {
 	t.Parallel()
-	g, s := ready(nil)
+	g, s := ready(func(s *fakeSite) {
+		s.threads["300"] = &slidetypes.ThreadInfo{ID: "300", ThreadKey: group, IsGroup: true, Users: []*slidetypes.User{user(alice, "Alice"), user(21, "Bob")}}
+	})
 	const address = "https://cdn.example/alice.jpg?time=1"
 	s.files[address] = []byte("jpeg")
 	photo := func(r connector.PhotoRequest) connector.Photo {
@@ -864,11 +870,37 @@ func TestPhoto(t *testing.T) {
 	if again := photo(connector.PhotoRequest{Address: who.Address, Version: p.Version}); again.Data != nil || again.Version != p.Version {
 		t.Errorf("the same photo = %+v", again)
 	}
-	if p := photo(connector.PhotoRequest{ConversationID: "300"}); p.Version != "" {
+	// A group has the picture that a member gave it, and a direct chat has none.
+	const trip = "https://cdn.example/trip.jpg?time=1"
+	s.files[trip] = []byte("group")
+	where := connector.PhotoRequest{ConversationID: strconv.Itoa(group)}
+	if p := photo(where); p.Version != "" {
+		t.Errorf("a group without a picture = %+v", p)
+	}
+	change := &slidetypes.UpdateThreadImageEvent{}
+	change.ThreadImage.URI = trip
+	if got, err := g.translate(t.Context(), &slidetypes.Delta{ThreadIGID: "300", Data: change}); err != nil || text(got) != "new photo of 300" {
+		t.Errorf("a new picture = %q, %v", text(got), err)
+	}
+	p = photo(where)
+	if string(p.Data) != "group" || p.Version != "/trip.jpg" {
 		t.Errorf("photo of a group = %+v", p)
 	}
+	if again := photo(connector.PhotoRequest{ConversationID: where.ConversationID, Version: p.Version}); again.Data != nil || again.Version != p.Version {
+		t.Errorf("the same photo of a group = %+v", again)
+	}
+	if p := photo(connector.PhotoRequest{ConversationID: strconv.Itoa(alice)}); p.Version != "" {
+		t.Errorf("photo of a direct chat = %+v", p)
+	}
+	// The list of the chats has the picture too, also after a restart.
+	g.mu.Lock()
+	g.keep(&slidetypes.ThreadInfo{ID: "300", ThreadKey: group, IsGroup: true, ThreadImageURL: "https://cdn.example/sea.jpg"})
+	g.mu.Unlock()
+	if p := photo(connector.PhotoRequest{ConversationID: where.ConversationID, Version: "/sea.jpg"}); p.Data != nil || p.Version != "/sea.jpg" {
+		t.Errorf("photo from the list = %+v", p)
+	}
 	delete(s.files, address)
-	for _, r := range []connector.PhotoRequest{who, {Address: "999"}, {Address: "x"}} {
+	for _, r := range []connector.PhotoRequest{who, {Address: "999"}, {Address: "x"}, {ConversationID: "999"}} {
 		if _, err := g.Photo(t.Context(), r); err == nil {
 			t.Errorf("%+v gives no error", r)
 		}

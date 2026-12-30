@@ -63,6 +63,12 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 		return h.ingestCall(ctx, x, e)
 	case connector.CallChanged:
 		return h.setCallState(ctx, e.CallID, e.State, e.Error, e.At)
+	case connector.PhotoChanged:
+		// The search has the limits of each round, also for a network that tells
+		// many changes.
+		err := h.q.ForgetPhotoCheck(ctx, db.ForgetPhotoCheckParams{OwnerID: h.ownerID, Network: x.network, Address: cmp.Or(e.ConversationID, e.Address)})
+		h.photosWanted()
+		return err
 	default:
 		return fmt.Errorf("unknown event %T", e)
 	}

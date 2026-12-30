@@ -83,6 +83,35 @@ test("a photo of a network takes the place of the initials", async ({ page, hub 
   await expectColor(row(page, "Flat visit"), "none");
 });
 
+test("the picture of a group follows the group", async ({ page, hub }, info) => {
+  const { groupId } = await hub.call("CreateGroup", {
+    network: "whatsapp",
+    title: "Flat visit",
+    members: [{ address: alice.address, name: "Alice Martin" }],
+  });
+  await hub.call("Receive", { network: "whatsapp", fromAddress: alice.address, groupId, body: "At nine?" });
+  const group = { network: "whatsapp", address: groupId };
+  await expectColor(row(page, "Flat visit"), "none");
+  await profile(page, hub, group, "blue");
+  await expectColor(row(page, "Flat visit"), "blue");
+  // The picture is not the photo of a member.
+  await expectColor(aliceRow(page), "none");
+
+  // Each avatar of the group has it, also outside of the list.
+  await page.keyboard.press("ControlOrMeta+k");
+  const quick = page.getByRole("dialog", { name: "Quick access" });
+  await page.getByLabel("Find a person or an action").fill("flat visit");
+  await expectColor(quick.getByRole("button", { name: "Flat visit" }).first(), "blue");
+  await page.screenshot({ path: info.outputPath("quick-access.png") });
+  await page.keyboard.press("Escape");
+
+  // The group changes its picture, and then removes it.
+  await profile(page, hub, group, "green");
+  await expectColor(row(page, "Flat visit"), "green");
+  await profile(page, hub, group, "");
+  await expectColor(row(page, "Flat visit"), "none");
+});
+
 test("the user selects the photo of a person", async ({ page, hub }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPerson(page);

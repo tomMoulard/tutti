@@ -3,6 +3,8 @@ package hub_test
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -431,4 +433,74 @@ func TestEachPhotoProblem(t *testing.T) {
 		data := next()
 		return run1(e.Hub.ImportContacts, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{{Name: "Alice", Phones: []string{"+33600000002"}, Photo: data}}})
 	})
+}
+
+// A network tells that a group has a new picture, and the hub gets it without
+// the wait of some days. A team that Tutti relays itself has no picture.
+func TestPictureOfAGroupChanges(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	group := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "whatsapp", Title: "Flat", Members: []*v1.FakeContact{{Address: "+33600000002", Name: "Alice"}, {Address: "+33600000003", Name: "Bob"}}}))(t).GroupId
+	setProfile(t, e, "whatsapp", group, picture(t, 60))
+	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000002", GroupId: group, Body: "Saturday?"})
+	team := chatOf(t, e, "Flat").GetTeamId()
+	wantGray(t, e, team, 60)
+	if n := blobs(t, e); n != 1 {
+		t.Errorf("%d pictures for one group", n)
+	}
+
+	setProfile(t, e, "whatsapp", group, picture(t, 120))
+	wantGray(t, e, team, 120)
+	e.Eventually("the old picture is gone", func() bool { return blobs(t, e) == 1 })
+	// Without the word of the network, the hub looks some days later.
+	if err := e.Nets["whatsapp"].SetPhoto(group, picture(t, 200)); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000002", GroupId: group, Body: "Yes"})
+	if err := e.Hub.FindPhotos(ctx); err != nil || gray(ctx, t, e, team) > 122 {
+		t.Errorf("a picture that the network did not tell = %d, %v", gray(ctx, t, e, team), err)
+	}
+	e.Nets["whatsapp"].TellPhoto(group)
+	wantGray(t, e, team, 200)
+	setProfile(t, e, "whatsapp", group, nil)
+	e.Eventually("the initials", func() bool { return gray(ctx, t, e, team) == -1 && blobs(t, e) == 0 })
+
+	relay, alice, _ := relayTeam(t, e)
+	setProfile(t, e, "whatsapp", "+33600000002", picture(t, 90))
+	wantGray(t, e, alice, 90)
+	if got := gray(ctx, t, e, relay.Id); got != -1 {
+		t.Errorf("the photo of a team that Tutti relays = %d", got)
+	}
+}
+
+// A large group does not take all the photos of a round: each chat gets its
+// photo before the members of the groups.
+func TestChatsGetTheirPhotoBeforeTheMembers(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	changeSettings(t, e, func(s *v1.Settings) { s.InitialsOnly = true })
+	var many []*v1.FakeContact
+	for i := range 30 {
+		many = append(many, &v1.FakeContact{Address: fmt.Sprintf("+336100000%02d", i), Name: fmt.Sprint("Member ", i)})
+	}
+	small := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "whatsapp", Title: "Climbing", Members: many[:2]}))(t).GroupId
+	large := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "whatsapp", Title: "Town", Members: many}))(t).GroupId
+	if err := errors.Join(e.Nets["whatsapp"].SetPhoto("+33600000002", picture(t, 50)), e.Nets["whatsapp"].SetPhoto(small, picture(t, 100)), e.Nets["whatsapp"].SetPhoto(large, picture(t, 150))); err != nil {
+		t.Fatal(err)
+	}
+	// The large group has the latest message.
+	receive(t, e, alice("hello"))
+	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: many[0].Address, GroupId: small, Body: "Sunday?"})
+	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: many[5].Address, GroupId: large, Body: "News"})
+	changeSettings(t, e, func(s *v1.Settings) { s.InitialsOnly = false })
+	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: many[5].Address, GroupId: large, Body: "More news"})
+	wantGray(t, e, chatOf(t, e, "Town").GetTeamId(), 150)
+	wantGray(t, e, chatOf(t, e, "Climbing").GetTeamId(), 100)
+	wantGray(t, e, personOf(t, e, "Alice"), 50)
+	var looked int
+	if err := e.Pool.QueryRow(ctx, "SELECT count(*) FROM photo").Scan(&looked); err != nil || looked >= 33 {
+		t.Errorf("the hub looked at %d photos in one round, so this test shows nothing (%v)", looked, err)
+	}
 }

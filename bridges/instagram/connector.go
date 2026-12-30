@@ -50,6 +50,7 @@ type chat struct {
 	accepted    bool // The owner answered. An older answer of Instagram can still say PENDING.
 	group       bool
 	title       string
+	photo       string  // The address of the picture of a group.
 	members     []int64 // Without the owner.
 	marks       []mark  // The last messages, to translate a time to a message.
 }
@@ -382,28 +383,33 @@ func (g *instagram) Download(ctx context.Context, remote string) ([]byte, error)
 }
 
 // Photo implements connector.Photographer. The end of the address changes with
-// the time, so the start of it is the version.
+// the time, so the start of it is the version. A group has a picture only when
+// a member gave it one.
 func (g *instagram) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
-	if r.Address == "" {
-		return connector.Photo{}, nil
-	}
-	id, err := strconv.ParseInt(r.Address, 10, 64)
+	id, err := strconv.ParseInt(cmp.Or(r.Address, r.ConversationID), 10, 64)
 	if err != nil {
 		return connector.Photo{}, err
 	}
 	g.mu.Lock()
 	who, known := g.people[id]
+	address := who.photo
+	if r.Address == "" {
+		var c *chat
+		if c, known = g.chats[id]; known {
+			address = c.photo
+		}
+	}
 	g.mu.Unlock()
 	if !known {
-		return connector.Photo{}, errors.New("Instagram did not show this person since the start") //nolint:staticcheck // Instagram is a name.
+		return connector.Photo{}, errors.New("Instagram did not show this person or this group since the start") //nolint:staticcheck // Instagram is a name.
 	}
-	u, err := url.Parse(who.photo)
+	u, err := url.Parse(address)
 	if err != nil || u.Scheme != "https" {
 		return connector.Photo{}, nil
 	}
 	p := connector.Photo{Version: u.Path}
 	if p.Version != r.Version {
-		p.Data, err = g.Download(ctx, who.photo)
+		p.Data, err = g.Download(ctx, address)
 	}
 	return p, err
 }

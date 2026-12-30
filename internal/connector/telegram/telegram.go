@@ -1058,6 +1058,11 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 				delete(c.members, chat.ChatID)
 				c.mu.Unlock()
 			}
+			switch service.Action.(type) {
+			case *tg.MessageActionChatEditPhoto, *tg.MessageActionChatDeletePhoto:
+				// The update has the group with its new photo already.
+				return connector.Deliver(ctx, sink, connector.PhotoChanged{ConversationID: conversationID(service.PeerID)})
+			}
 			return nil
 		}
 		message, ok := m.(*tg.Message)

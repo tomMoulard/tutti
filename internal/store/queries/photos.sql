@@ -51,20 +51,22 @@ GROUP BY p.blob_id, p.identity_id, p.conversation_id, p.contact_id, p.person_id,
 
 -- name: ListOldPhotos :many
 -- The persons and the groups of these accounts that the hub did not look at
--- since a time. The latest chats come first.
+-- since a time. The persons with a direct chat and the groups come first, and
+-- then the members of the groups: a large group does not delay the photo of
+-- each other chat. In each part, the latest chats come first.
 WITH place AS (
-    SELECT c.account_id, c.id AS chat, i.id AS identity_id, '' AS conversation_id, i.address AS target
+    SELECT c.account_id, c.id AS chat, i.id AS identity_id, '' AS conversation_id, i.address AS target, false AS member
     FROM conversation c JOIN identity i ON i.id = c.identity_id
     WHERE c.owner_id = @owner_id AND c.account_id = ANY (@accounts::text[])
     UNION ALL
-    SELECT c.account_id, c.id, i.id, '', i.address
+    SELECT c.account_id, c.id, i.id, '', i.address, true
     FROM conversation c
     JOIN team_leg l ON l.conversation_id = c.id
     JOIN team_member m ON m.team_id = l.team_id
     JOIN identity i ON i.id = m.identity_id AND i.network = c.network
     WHERE c.owner_id = @owner_id AND c.account_id = ANY (@accounts::text[]) AND c.identity_id IS NULL
     UNION ALL
-    SELECT c.account_id, c.id, '', c.id, c.external_id
+    SELECT c.account_id, c.id, '', c.id, c.external_id, false
     FROM conversation c
     WHERE c.owner_id = @owner_id AND c.account_id = ANY (@accounts::text[]) AND c.identity_id IS NULL
 ), latest AS (
@@ -73,14 +75,14 @@ WITH place AS (
     LEFT JOIN LATERAL (
         SELECT sent_at FROM message WHERE conversation_id = p.chat ORDER BY sent_at DESC, id DESC LIMIT 1
     ) m ON true
-    ORDER BY p.identity_id, p.conversation_id, m.sent_at DESC NULLS LAST
+    ORDER BY p.identity_id, p.conversation_id, p.member, m.sent_at DESC NULLS LAST
 )
 SELECT x.account_id, x.identity_id::text AS identity_id, x.conversation_id::text AS conversation_id, x.target,
        coalesce(ph.version, '')::text AS version, coalesce(ph.blob_id, '')::text AS photo_id
 FROM latest x
 LEFT JOIN photo ph ON ph.identity_id = x.identity_id OR ph.conversation_id = x.conversation_id
 WHERE ph.checked_at IS NULL OR ph.checked_at < @before::timestamptz
-ORDER BY x.sent_at DESC NULLS LAST, x.identity_id, x.conversation_id
+ORDER BY x.member, x.sent_at DESC NULLS LAST, x.identity_id, x.conversation_id
 LIMIT @most;
 
 -- name: SaveIdentityPhoto :exec
@@ -106,7 +108,8 @@ INSERT INTO photo (owner_id, contact_id, blob_id, version)
 SELECT @owner_id, unnest(@contacts::text[]), unnest(@photos::text[]), unnest(@versions::text[]);
 
 -- name: ForgetPhotoCheck :exec
--- Only for the simulated networks: the hub looks at a photo again.
+-- A network told that a person or a group changed the photo: the hub looks at
+-- it again.
 UPDATE photo p SET checked_at = 'epoch'
 WHERE p.owner_id = @owner_id
   AND (p.identity_id IN (SELECT i.id FROM identity i WHERE i.owner_id = @owner_id AND i.network = @network AND i.address = @address)

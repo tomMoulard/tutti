@@ -38,6 +38,8 @@ var (
 	lid   = types.NewJID("901", types.HiddenUserServer) // Alice.
 	carol = types.NewJID("902", types.HiddenUserServer) // Her number is not known.
 	group = types.NewJID("123", types.GroupServer)
+	town  = types.NewJID("500", types.GroupServer) // A community.
+	news  = types.NewJID("501", types.GroupServer) // Its group for the announcements.
 )
 
 // A closed port, so that no test speaks to WhatsApp.
@@ -63,6 +65,8 @@ type fakePhone struct {
 	answer  *waHistorySync.HistorySync
 	photo   string // The address of the photo of Alice.
 	asked   int    // The requests for a group.
+	// pictures has the address of the picture of each group.
+	pictures map[types.JID]string
 }
 
 func (p *fakePhone) askOlder(_ context.Context, before *types.MessageInfo, _ int) error {
@@ -77,8 +81,19 @@ func (p *fakePhone) GetProfilePictureInfo(_ context.Context, jid types.JID, r *w
 	switch {
 	case p.fail != nil:
 		return nil, p.fail
-	case jid == group:
-		return nil, whatsmeow.ErrProfilePictureUnauthorized
+	case jid.Server == types.GroupServer:
+		p.mu.Lock()
+		address := p.pictures[jid]
+		p.mu.Unlock()
+		switch {
+		case address == "":
+			return nil, whatsmeow.ErrProfilePictureNotSet
+		case r.IsCommunity != (jid == town):
+			return nil, whatsmeow.ErrProfilePictureUnauthorized
+		case r.ExistingID == address:
+			return nil, nil //nolint:nilnil // The library tells an equal photo so.
+		}
+		return &types.ProfilePictureInfo{ID: address, URL: address}, nil
 	case jid != alice || p.photo == "":
 		return nil, whatsmeow.ErrProfilePictureNotSet
 	case r.ExistingID == "7":
@@ -208,7 +223,16 @@ func (p *fakePhone) GetGroupInfo(_ context.Context, jid types.JID) (*types.Group
 	p.mu.Lock()
 	p.asked++
 	p.mu.Unlock()
-	if jid != group {
+	switch jid {
+	case town:
+		return &types.GroupInfo{JID: town, GroupName: types.GroupName{Name: "Town"}, GroupParent: types.GroupParent{IsParent: true}}, nil
+	case news:
+		return &types.GroupInfo{
+			JID: news, GroupName: types.GroupName{Name: "Town news"},
+			GroupLinkedParent: types.GroupLinkedParent{LinkedParentJID: town}, GroupIsDefaultSub: types.GroupIsDefaultSub{IsDefaultSubGroup: true},
+		}, nil
+	case group:
+	default:
 		return nil, errors.New("not in this group")
 	}
 	return &types.GroupInfo{JID: group, GroupName: types.GroupName{Name: "Climbing"}, Participants: []types.GroupParticipant{
@@ -261,6 +285,63 @@ func TestContract(t *testing.T) {
 	t.Parallel()
 	w, _ := start(t)
 	contracttest.Run(t, w, "+33600000001")
+}
+
+// A group has a picture as a person has. A community answers only a question
+// for a community, and its group for the announcements shows its picture.
+func TestPictureOfAGroup(t *testing.T) {
+	t.Parallel()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.URL.Path)) }))
+	t.Cleanup(s.Close)
+	w, p := start(t)
+	ctx := t.Context()
+	left := types.NewJID("9", types.GroupServer)
+	w.photos, p.pictures = s.URL+"/", map[types.JID]string{group: s.URL + "/climbing", town: s.URL + "/town"}
+	for chat, want := range map[types.JID]string{group: "/climbing", town: "/town", news: "/town"} {
+		got, err := w.Photo(ctx, connector.PhotoRequest{ConversationID: chat.String()})
+		if err != nil || string(got.Data) != want || got.Version != s.URL+want {
+			t.Errorf("%s: %+v, %v", chat, got, err)
+		}
+		again, err := w.Photo(ctx, connector.PhotoRequest{ConversationID: chat.String(), Version: got.Version})
+		if err != nil || again.Data != nil || again.Version != got.Version {
+			t.Errorf("%s again: %+v, %v", chat, again, err)
+		}
+	}
+	// A group without a picture, and one that the owner left.
+	p.mu.Lock()
+	delete(p.pictures, group)
+	p.mu.Unlock()
+	for _, chat := range []types.JID{group, left} {
+		if got, err := w.Photo(ctx, connector.PhotoRequest{ConversationID: chat.String(), Version: "old"}); err != nil || got.Data != nil || got.Version != "" {
+			t.Errorf("%s without a picture: %+v, %v", chat, got, err)
+		}
+	}
+
+	// WhatsApp tells a new picture. The one of a community is also the one of its
+	// group for the announcements.
+	changed := func(jid types.JID) []connector.Event {
+		return w.translate(ctx, &events.Picture{JID: jid, PictureID: "8"})
+	}
+	if got := one[connector.PhotoChanged](t, changed(group)); got != (connector.PhotoChanged{ConversationID: group.String()}) {
+		t.Errorf("group = %+v", got)
+	}
+	both := changed(town)
+	if len(both) != 2 || both[0] != (connector.PhotoChanged{ConversationID: town.String()}) || both[1] != (connector.PhotoChanged{ConversationID: news.String()}) {
+		t.Errorf("community = %+v", both)
+	}
+	for _, jid := range []types.JID{alice, lid} {
+		if got := one[connector.PhotoChanged](t, changed(jid)); got != (connector.PhotoChanged{Address: "+33600000001"}) {
+			t.Errorf("%s = %+v", jid, got)
+		}
+	}
+	if got := one[connector.PhotoChanged](t, changed(carol)); got != (connector.PhotoChanged{Address: carol.String()}) {
+		t.Errorf("a hidden number = %+v", got)
+	}
+	for _, jid := range []types.JID{me, mine} {
+		if got := changed(jid); len(got) != 0 {
+			t.Errorf("the owner = %+v", got)
+		}
+	}
 }
 
 func TestPhoto(t *testing.T) {

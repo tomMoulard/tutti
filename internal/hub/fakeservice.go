@@ -15,7 +15,6 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
 	"github.com/tomMoulard/tutti/internal/core"
-	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
 // FakeService controls the simulated networks.
@@ -272,9 +271,9 @@ func (s *FakeService) ReceiveCall(_ context.Context, r *tuttiv1.ReceiveCallReque
 	return &tuttiv1.ReceiveCallResponse{CallId: id}, nil
 }
 
-// SetProfilePhoto implements the API. The hub looks at the photo immediately, as
-// it does some days later on a real network.
-func (s *FakeService) SetProfilePhoto(ctx context.Context, r *tuttiv1.SetProfilePhotoRequest) (*tuttiv1.SetProfilePhotoResponse, error) {
+// SetProfilePhoto implements the API. The network tells the change, so the hub
+// looks at the photo immediately.
+func (s *FakeService) SetProfilePhoto(_ context.Context, r *tuttiv1.SetProfilePhotoRequest) (*tuttiv1.SetProfilePhotoResponse, error) {
 	n, err := s.network(r.Network)
 	if err != nil {
 		return nil, err
@@ -282,9 +281,8 @@ func (s *FakeService) SetProfilePhoto(ctx context.Context, r *tuttiv1.SetProfile
 	if err := n.SetPhoto(r.Address, r.Data); err != nil {
 		return nil, invalid("%w", err)
 	}
-	err = s.hub.q.ForgetPhotoCheck(ctx, db.ForgetPhotoCheckParams{OwnerID: s.hub.ownerID, Network: n.Network(), Address: r.Address})
-	s.hub.photosWanted()
-	return &tuttiv1.SetProfilePhotoResponse{}, err
+	n.TellPhoto(r.Address)
+	return &tuttiv1.SetProfilePhotoResponse{}, nil
 }
 
 // fakeModels is the list of models of the fake endpoint. It needs a key, as a

@@ -390,6 +390,8 @@ func TestUpdates(t *testing.T) {
 		{&tg.UpdateNewMessage{Message: text(3, &tg.PeerChat{ChatID: 1})}, 0},
 		{&tg.UpdateNewMessage{Message: &tg.MessageEmpty{ID: 4}}, 0},
 		{&tg.UpdateNewMessage{Message: &tg.MessageService{ID: 5, PeerID: small, Action: &tg.MessageActionChatEditTitle{Title: "x"}}}, 0},
+		{&tg.UpdateNewMessage{Message: &tg.MessageService{ID: 6, PeerID: small, Action: &tg.MessageActionChatEditPhoto{}}}, 1},
+		{&tg.UpdateNewChannelMessage{Message: &tg.MessageService{ID: 7, PeerID: large, Action: &tg.MessageActionChatDeletePhoto{}}}, 1},
 		{&tg.UpdateEditMessage{Message: text(1, small)}, 1},
 		{&tg.UpdateEditMessage{Message: quiet}, 0},
 		{&tg.UpdateEditChannelMessage{Message: text(2, large)}, 1},

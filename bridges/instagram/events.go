@@ -60,6 +60,10 @@ func (g *instagram) keep(t *slidetypes.ThreadInfo) *chat {
 		c.folder = ""
 	}
 	c.group, c.title = t.IsGroup || len(t.Users) > 1, t.ThreadTitle
+	c.photo = ""
+	if c.group {
+		c.photo = t.ThreadImageURL
+	}
 	g.threads[c.short] = key
 	if c.long != "" {
 		g.threads[c.long] = key
@@ -234,6 +238,11 @@ func (g *instagram) change(c *chat, d *slidetypes.Delta) []connector.Event {
 		return c.read(e.ReadReceipt.WatermarkTimestampMS.Time, e.ReadReceipt.ParticipantFBID == g.me)
 	case *slidetypes.UpdateThreadNameEvent:
 		c.title = e.ThreadName
+	case *slidetypes.UpdateThreadImageEvent:
+		if c.group {
+			c.photo = e.ThreadImage.URI
+			return []connector.Event{connector.PhotoChanged{ConversationID: id}}
+		}
 	case *slidetypes.ParticipantJoinEvent:
 		if t := e.Thread.AsIGDirectThread; t != nil {
 			c.title = t.ThreadTitle
