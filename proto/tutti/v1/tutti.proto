@@ -75,7 +75,8 @@ service TuttiService {
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
   // ListThreads gives the threads where you wrote, the newest first.
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
-  // SearchMessages reads the text of all the chats that are not hidden.
+  // SearchMessages reads the text and the names of the files of all the chats
+  // that are not hidden.
   rpc SearchMessages(SearchMessagesRequest) returns (SearchMessagesResponse);
   rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
   rpc MarkActivityRead(MarkActivityReadRequest) returns (MarkActivityReadResponse);
@@ -708,6 +709,8 @@ message Chat {
   // True when a VIP wrote one of the unread messages, also in a team. Never true
   // for a hidden chat.
   bool vip_unread = 1010;
+  // The number of the people in a team, without you.
+  int32 members = 480;
 }
 
 message ListChatsRequest {}
@@ -1718,8 +1721,12 @@ message ListFilesResponse {
 }
 
 message SearchMessagesRequest {
-  // Words, and the filters "network:slack", "from:me", and "has:file".
+  // Words, and the filters "network:slack", "from:me", "has:file", and
+  // "since:monday". A day is also "today", "yesterday", "2026", "2026-03", or
+  // "2026-03-31". The accents of a letter do not count.
   string query = 1;
+  // The most messages and the most files of the answer. 0 means 50.
+  int32 limit = 480;
 }
 message FoundMessage {
   Message message = 1;
@@ -1729,9 +1736,25 @@ message FoundMessage {
   }
   string title = 4;
 }
+message FoundFile {
+  string file_id = 1;
+  // The message that has the file.
+  FoundMessage found = 2;
+}
 message SearchMessagesResponse {
-  // The newest first, 50 at most.
+  // The messages with the words in their text. The newest first.
   repeated FoundMessage messages = 1;
+  // The files with the words in their name. The newest first.
+  repeated FoundFile files = 480;
+  // The numbers without the limit. A closed hidden chat does not count.
+  int32 messages_total = 481;
+  int32 files_total = 482;
+  // The words of the question, without its filters.
+  repeated string words = 483;
+  // Only when nothing is found: the time of the oldest message, and the
+  // networks that still give their old messages.
+  google.protobuf.Timestamp oldest = 484;
+  repeated string importing = 485;
 }
 
 enum ActivityKind {

@@ -50,7 +50,8 @@ test("the list counts the new messages, and a look at the chat clears them", asy
 
 test("a search finds a message in an old chat", async ({ page }) => {
   await page.getByLabel("Find a chat").fill("train");
-  const found = page.getByRole("list", { name: "Found messages" });
+  await button(page, "Search messages and files").click();
+  const found = page.getByRole("list", { name: "Messages" });
   await found.getByRole("button", { name: "Bob Chen: I am in the train, call me later." }).click();
   await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
   await expect(messages(page)).toContainText("in the train");

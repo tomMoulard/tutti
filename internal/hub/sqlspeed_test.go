@@ -157,14 +157,33 @@ func TestSearchLoadsAllResultsTogether(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
+	files := func(q string) string {
+		var out []string
+		for _, f := range Must(e.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: q}))(t).Files {
+			out = append(out, f.Found.Title+" "+f.Found.Message.Attachments[0].Name)
+			if f.FileId != f.Found.Message.Attachments[0].Id {
+				t.Errorf("%s: the file is %q", q, f.FileId)
+			}
+		}
+		return strings.Join(out, ",")
+	}
 	// A word of three characters uses the index of the text, and a shorter one
 	// reads each message. The two ways give the same answer.
 	for q, want := range map[string]string{
-		"train": "Bob,Carol,Alice", "tr": "Bob,Carol,Alice", "TRAIN ni": "Alice", "ni train": "Alice", "ticket": "Bob", "ticket tr": "Bob",
-		"train has:file": "Bob", "train from:car": "Carol", "train network:whatsapp": "Alice", "train plane": "", "has:file": "Bob", "100% tra": "", "tr_in": "",
+		"train": "Carol,Alice", "tr": "Carol,Alice", "TRAIN ni": "Alice", "ni train": "Alice", "ticket": "", "train has:file": "",
+		"train from:car": "Carol", "train network:whatsapp": "Alice", "train plane": "", "has:file": "Bob", "100% tra": "", "tr_in": "",
 	} {
 		if got := search(q); got != want {
 			t.Errorf("%q found %q, want %q", q, got, want)
+		}
+	}
+	const ticket = "Bob train-ticket.pdf"
+	for q, want := range map[string]string{
+		"train": ticket, "tr": ticket, "ticket TR": ticket, "train has:file": ticket, "from:bob": ticket, "network:sms": ticket,
+		"leaves": "", "ticket from:carol": "", "ticket network:slack": "", "ticket from:me": "", "since:today": ticket, "ticket since:2999": "",
+	} {
+		if got := files(q); got != want {
+			t.Errorf("%q found the files %q, want %q", q, got, want)
 		}
 	}
 	find := func(q string) int {

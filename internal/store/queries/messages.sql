@@ -265,42 +265,64 @@ SELECT x.thread_id::text AS thread_id, x.id FROM (
 ORDER BY x.thread_id, x.sent_at DESC, x.id DESC;
 
 -- name: SearchMessages :many
-SELECT m.id FROM message m
+-- Each row also has the number of all the results.
+SELECT m.id, (count(*) OVER ())::integer AS total FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND (m.body ILIKE ALL (@patterns::text[])
-       OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.name ILIKE ALL (@patterns::text[])))
+  AND fold_text(m.body) ILIKE ALL (@patterns::text[])
   AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
   AND (NOT @from_me::boolean OR m.sender_identity_id IS NULL)
-  AND (@from_name::text = '' OR i.display_name ILIKE @from_name::text)
+  AND (@from_name::text = '' OR fold_text(i.display_name) ILIKE @from_name::text)
   AND (NOT @has_file::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
+  AND m.sent_at >= @since::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
-ORDER BY m.sent_at DESC, m.id DESC LIMIT 50;
+ORDER BY m.sent_at DESC, m.id DESC LIMIT @max_rows;
 
 -- name: SearchMessagesByWord :many
 -- The same search, for a word of three characters or more. It starts from the
 -- messages that the index of the text finds for this word, and not from each
 -- message of the owner.
-SELECT m.id FROM (
-    SELECT b.id FROM message b WHERE b.owner_id = @owner_id AND b.body ILIKE @word::text
-    UNION
-    SELECT a.message_id FROM attachment a WHERE a.owner_id = @owner_id AND a.name ILIKE @word::text
-) hit
-JOIN message m ON m.id = hit.id
+SELECT m.id, (count(*) OVER ())::integer AS total FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 LEFT JOIN identity i ON i.id = m.sender_identity_id
 WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
-  AND (m.body ILIKE ALL (@patterns::text[])
-       OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND a.name ILIKE ALL (@patterns::text[])))
+  AND fold_text(m.body) ILIKE @word::text AND fold_text(m.body) ILIKE ALL (@patterns::text[])
   AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
   AND (NOT @from_me::boolean OR m.sender_identity_id IS NULL)
-  AND (@from_name::text = '' OR i.display_name ILIKE @from_name::text)
+  AND (@from_name::text = '' OR fold_text(i.display_name) ILIKE @from_name::text)
   AND (NOT @has_file::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
+  AND m.sent_at >= @since::timestamptz
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
-ORDER BY m.sent_at DESC, m.id DESC LIMIT 50;
+ORDER BY m.sent_at DESC, m.id DESC LIMIT @max_rows;
+
+-- name: SearchFiles :many
+-- The files with the words in their name. A recording has no name of its own,
+-- and a file that opens one time opens only in its chat.
+SELECT a.id, a.message_id::text AS message_id, (count(*) OVER ())::integer AS total FROM attachment a
+JOIN message m ON m.id = a.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN identity i ON i.id = m.sender_identity_id
+WHERE a.owner_id = @owner_id AND NOT a.voice AND NOT a.once AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND fold_text(a.name) ILIKE ALL (@patterns::text[])
+  AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
+  AND (NOT @from_me::boolean OR m.sender_identity_id IS NULL)
+  AND (@from_name::text = '' OR fold_text(i.display_name) ILIKE @from_name::text)
+  AND m.sent_at >= @since::timestamptz
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
+ORDER BY m.sent_at DESC, m.id DESC, a.id LIMIT @max_rows;
+
+-- name: OldestMessage :many
+-- The time of the first message that a search can find.
+SELECT m.sent_at FROM message m
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
+ORDER BY m.sent_at, m.id LIMIT 1;
 
 -- name: ListLatestMessages :many
 -- For the assistant. The hub removes the chats that it must not read. The row

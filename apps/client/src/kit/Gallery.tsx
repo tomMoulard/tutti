@@ -343,6 +343,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Search" wide>
             <Field label="Find a chat" hideLabel icon={Search} placeholder="Find a chat" />
           </Shown>
+          <Shown name="Large" wide>
+            <Field large label="Search everything" hideLabel icon={Search} placeholder="Search everything" />
+          </Shown>
         </>
       ),
       Input: () => (

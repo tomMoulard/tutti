@@ -3,7 +3,10 @@ package core
 import (
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Search is a question to the message search.
@@ -14,11 +17,14 @@ type Search struct {
 	// From is the start of the name of the sender.
 	From    string
 	HasFile bool
+	// Since is the start of the first day. Zero means all the days.
+	Since time.Time
 }
 
-// ParseSearch reads words and the filters "network:", "from:", and "has:file".
-// A filter with an unknown value is a normal word.
-func ParseSearch(query string) Search {
+// ParseSearch reads words and the filters "network:", "from:", "has:file", and
+// "since:". A filter with an unknown value is a normal word. The days are those
+// of the time zone of now.
+func ParseSearch(query string, now time.Time) Search {
 	var s Search
 	for _, word := range strings.Fields(query) {
 		name, value, _ := strings.Cut(strings.ToLower(word), ":")
@@ -41,15 +47,44 @@ func ParseSearch(query string) Search {
 		case name == "has" && value == "file":
 			s.HasFile = true
 			continue
+		case name == "since":
+			if day, ok := sinceDay(value, now); ok {
+				s.Since = day
+				continue
+			}
 		}
 		s.Words = append(s.Words, word)
 	}
 	return s
 }
 
+// sinceDay reads "today", "yesterday", a day of the week, which is the last one
+// and can be today, or a date.
+func sinceDay(value string, now time.Time) (time.Time, bool) {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	switch value {
+	case "today":
+		return today, true
+	case "yesterday":
+		return today.AddDate(0, 0, -1), true
+	}
+	for back := range 7 {
+		day := today.AddDate(0, 0, -back)
+		if name := strings.ToLower(day.Weekday().String()); value == name || value == name[:3] {
+			return day, true
+		}
+	}
+	for _, layout := range []string{"2006-01-02", "2006-01", "2006"} {
+		if day, err := time.ParseInLocation(layout, value, now.Location()); err == nil {
+			return day, true
+		}
+	}
+	return time.Time{}, false
+}
+
 // Empty is true when the question has no word and no filter.
 func (s Search) Empty() bool {
-	return len(s.Words) == 0 && len(s.Networks) == 0 && !s.FromMe && s.From == "" && !s.HasFile
+	return len(s.Words) == 0 && len(s.Networks) == 0 && !s.FromMe && s.From == "" && !s.HasFile && s.Since.IsZero()
 }
 
 // Patterns returns the words for the LIKE operator of the database.
@@ -85,7 +120,14 @@ func (s Search) FromPattern() string {
 	return escapeLike(s.From) + "%"
 }
 
+// escapeLike removes the accents too, as the function fold_text of the database.
 func escapeLike(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r >= 0x300 && r <= 0x36f {
+			return -1
+		}
+		return r
+	}, norm.NFD.String(s))
 	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }
 

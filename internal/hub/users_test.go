@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -254,7 +255,7 @@ func TestUsersAreSeparate(t *testing.T) {
 	}
 	receive(t, e, withFile(alice("for Tom"), "secret.png", "image/png", 9))
 	for name, got := range map[string]string{
-		"search":   Must(ana.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).String(),
+		"search":   fmt.Sprint(Must(ana.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).Messages),
 		"starred":  Must(ana.ListStarredMessages(ctx, &v1.ListStarredMessagesRequest{}))(t).String(),
 		"activity": Must(ana.ListActivity(ctx, &v1.ListActivityRequest{}))(t).String(),
 		"topics":   Must(ana.ListTopics(ctx, &v1.ListTopicsRequest{}))(t).String(),

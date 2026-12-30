@@ -41,6 +41,8 @@ export function Field(
     right?: ReactNode;
     /** As high as the button beside it. */
     low?: boolean;
+    /** The main field of a page. */
+    large?: boolean;
     /** What is wrong with the text. */
     error?: string;
   },
@@ -48,7 +50,7 @@ export function Field(
   const t = useTheme();
   const [active, setActive] = useState(false);
   const focus = useContext(ShownState) === "focus" || active;
-  const { hideLabel, style, icon: Mark, adds, right, low, error, ...rest } = props;
+  const { hideLabel, style, icon: Mark, adds, right, low, large, error, ...rest } = props;
   const disabled = props.editable === false;
   return (
     <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
@@ -63,17 +65,17 @@ export function Field(
           alignItems: "center",
           gap: right ? 8 : 10,
           // A search field is lower than a field with a label.
-          minHeight: Mark || low ? sizes.touch : 46,
+          minHeight: large ? 48 : Mark || low ? sizes.touch : 46,
           paddingLeft: 14,
-          paddingRight: right ? 8 : 14,
-          borderRadius: corners.control,
+          paddingRight: right ? (large ? 3 : 8) : 14,
+          borderRadius: large ? corners.bar : corners.control,
           borderWidth: 1,
-          borderColor: error ? t.danger : focus ? t.ink : Mark && !adds ? t.line : t.edge,
+          borderColor: error ? t.danger : focus ? t.ink : Mark && !adds && !large ? t.line : t.edge,
           boxShadow: focus ? `0 0 0 1px ${error ? t.danger : t.ink}` : undefined,
           backgroundColor: disabled ? t.soft : t.surface,
         }}
       >
-        {Mark && <Mark color={adds ? t.ink : t.muted} />}
+        {Mark && <Mark color={adds || large ? t.ink : t.muted} />}
         <Input
           onFocus={() => setActive(true)}
           onBlur={() => setActive(false)}
@@ -85,6 +87,7 @@ export function Field(
               color: disabled ? t.muted : t.ink,
               paddingVertical: Mark || low ? 10 : 11,
             },
+            large && { fontSize: 16 * t.scale },
             // A long placeholder ends with "...", not in the middle of a letter.
             { textOverflow: "ellipsis" } as TextStyle,
             style,

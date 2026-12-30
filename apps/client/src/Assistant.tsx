@@ -25,6 +25,8 @@ export function AssistantPage(props: {
   networks: Network[];
   onBack?: () => void;
   onSettings: () => void;
+  /** The first text of the field. The user sends it. */
+  start?: string;
   /** Opens the editor of a workflow. */
   onEdit: (workflowId: string) => void;
 }) {
@@ -36,7 +38,7 @@ export function AssistantPage(props: {
   );
   const { inUse: ready } = useModels();
   const { data: workflows } = useWorkflows();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(props.start ?? "");
   const [focus, setFocus] = useState(false);
   const { run, error: askError, busy } = useAction();
   const { run: clear } = useAction();

@@ -257,9 +257,9 @@ test.describe("with a finger", () => {
     const at = { x: 195, y: 330 }; // In the list, at its top.
     const down = [0, 40, 90, 140].map((by) => [{ x: at.x, y: at.y + by }]);
     await touch(cdp, down);
-    await expect(page.getByLabel("Find a chat")).toBeFocused();
+    await expect(page.getByLabel("Search everything")).toBeFocused();
+    await button(page, "Back").click();
     await change(hub, { pullDown: "PULL_ACTION_QUICK_ACCESS" });
-    await page.getByLabel("Find a chat").blur();
     await expect(async () => {
       await touch(cdp, down);
       await expect(dialog(page)).toBeVisible({ timeout: 500 });

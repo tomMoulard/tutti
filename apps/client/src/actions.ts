@@ -15,6 +15,7 @@ export function actionList(networks: Network[]): ActionInfo[] {
   return [
     { id: "palette", label: "Quick access", keys: "mod+k" },
     { id: "search", label: "Find a chat or a message", keys: "/" },
+    { id: "search-all", label: "Search messages and files", keys: "alt+shift+f" },
     { id: "next-chat", label: "Next chat", keys: "alt+arrowdown" },
     { id: "previous-chat", label: "Previous chat", keys: "alt+arrowup" },
     { id: "write", label: "Write a message", keys: "alt+m" },
