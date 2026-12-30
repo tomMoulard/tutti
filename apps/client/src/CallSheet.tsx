@@ -46,13 +46,14 @@ export function CallSheet(props: {
       left={<Net network={o.label === "Phone" ? "phone" : o.network} />}
       title={o.label}
       subtitle={subtitle}
+      whole
       right={right}
     />
   );
   const inside = options.filter((o) => o.inApp);
   const others = options.filter((o) => !o.inApp);
   return (
-    <Sheet title={`Call ${props.name}`} onClose={props.onClose}>
+    <Sheet title={`Call ${props.name}`} width={540} onClose={props.onClose}>
       <ErrorText text={props.error || error} />
       {props.options?.length === 0 && <T muted>There is no way to call {props.name} on your networks.</T>}
       {inside.length > 0 && (
@@ -62,7 +63,7 @@ export function CallSheet(props: {
               row(
                 o,
                 o.lastUsed ? `${o.address}. Used last.` : o.address,
-                <Row gap={8} wrap={false}>
+                <Row gap={12} wrap={false}>
                   {o.canVideo && (
                     <Button
                       label="Video"
@@ -130,7 +131,7 @@ export function TeamCallSheet(props: {
     (m, i, all) => m.personId && all.findIndex((x) => x.personId === m.personId) === i,
   );
   return (
-    <Sheet title={`Call ${props.name}`} onClose={props.onClose}>
+    <Sheet title={`Call ${props.name}`} width={540} onClose={props.onClose}>
       <Section note="A call is with one person. Select who you want to call.">
         <Card>
           {members.map((m) => (

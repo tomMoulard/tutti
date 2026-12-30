@@ -695,7 +695,7 @@ export function SettingsPage(props: {
       </Page>
       {sheet && (
         <ChatOptionsSheet
-          title={sheet.title}
+          name={sheet.title}
           // The list has the newest options. The sheet keeps the chat of the click.
           chat={props.chats.find((c) => chatKey(c) === chatKey(sheet)) ?? sheet}
           networks={props.networks}

@@ -5,7 +5,7 @@ import { paneWidth, usePaneOpen } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, changesPerson, useAction, useLive, useWriter } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
-import { ChatOptionsSheet } from "./ChatOptions";
+import { aiRows, ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
 import { ForwardSheet } from "./Forward";
 import {
@@ -18,7 +18,7 @@ import {
   TeamMode,
   type Topic,
 } from "./gen/tutti/v1/tutti_pb";
-import { Analysis, Group, Merge, More, Person, Phone, Split, Tag, Workflow } from "./icons";
+import { More, Phone, Tag } from "./icons";
 import { ChatLook } from "./look";
 import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
@@ -472,7 +472,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       )}
       {sheet === "more" && (
         <ChatOptionsSheet
-          title={name}
           chat={props.chat}
           networks={props.networks}
           onClose={() => setSheet(undefined)}
@@ -480,15 +479,16 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             <ListRow
               key="person"
               opens
-              icon={Person}
               title="Person and topics"
-              subtitle={`${counted(known.networks.length, "network")}, ${counted(topics.length, "topic")}`}
+              subtitle={[
+                counted(known.networks.length, "network"),
+                ...(topics.length > 0 ? [counted(topics.length, "topic")] : []),
+              ].join(", ")}
               onPress={() => openPage("person")}
             />,
             <ListRow
               key="merge"
               opens
-              icon={Merge}
               title="Merge with another chat"
               subtitle="Same person, one chat"
               onPress={() => setSheet("merge")}
@@ -497,26 +497,15 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
               <ListRow
                 key="split"
                 opens
-                icon={Split}
                 title="Split this chat"
                 subtitle="Give one network its own chat again"
                 onPress={() => openPage("person")}
               />
             ),
-            <ListRow
-              key="analyze"
-              opens
-              icon={Analysis}
-              title="Analyze with AI"
-              onPress={() => setSheet("analyze")}
-            />,
-            <ListRow
-              key="workflows"
-              opens
-              icon={Workflow}
-              title="Workflows"
-              onPress={() => openPage("workflows")}
-            />,
+            ...aiRows(
+              () => setSheet("analyze"),
+              () => openPage("workflows"),
+            ),
           ]}
         />
       )}
@@ -797,7 +786,6 @@ function TeamView(props: Common & { teamId: string }) {
       )}
       {sheet === "more" && (
         <ChatOptionsSheet
-          title={name}
           chat={props.chat}
           networks={props.networks}
           onClose={() => setSheet(undefined)}
@@ -806,19 +794,11 @@ function TeamView(props: Common & { teamId: string }) {
               <ListRow
                 key="members"
                 opens
-                icon={Group}
                 title={mail ? "People in this email" : "Team and members"}
                 onPress={() => openMembers()}
               />
             ),
-            <ListRow
-              key="analyze"
-              opens
-              icon={Analysis}
-              title="Analyze with AI"
-              onPress={() => setSheet("analyze")}
-            />,
-            <ListRow key="workflows" opens icon={Workflow} title="Workflows" onPress={openWorkflows} />,
+            ...aiRows(() => setSheet("analyze"), openWorkflows),
           ]}
         >
           {relays.map((x) => (

@@ -3,7 +3,7 @@ import { type LayoutRectangle, Pressable, useWindowDimensions, View, type ViewSt
 import { api, inOrder, useAction, useLive } from "./api";
 import { useGrab } from "./drag";
 import { ChangeKind, type Chat, type Section as ChatSection, type Network } from "./gen/tutti/v1/tutti_pb";
-import { ArrowDown, Bell, Grip, More, Move, Mute, Pencil, Pin, Plus, Search, Send, Trash } from "./icons";
+import { ArrowDown, Bell, Grip, More, Mute, Pencil, Pin, Plus, Search, Send, Trash } from "./icons";
 import { chatKey, PrefsContext, toggleFlag, useKept, usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import {
@@ -657,14 +657,7 @@ export function SectionRow(props: { chat: Chat; run: (f: () => Promise<unknown>)
   };
   return (
     <View ref={menu.ref}>
-      <ListRow
-        opens
-        icon={Move}
-        title="Section"
-        subtitle={name}
-        hint={`Section: ${name}`}
-        onPress={menu.open}
-      />
+      <ListRow opens title="Section" subtitle={name} hint={`Section: ${name}`} onPress={menu.open} />
       {menu.anchor && (
         <Popover anchor={menu.anchor} label="Section" width={280} onClose={menu.close}>
           <MenuRow

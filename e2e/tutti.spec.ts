@@ -364,6 +364,10 @@ test("a hidden chat needs the passphrase", async ({ page }) => {
   await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
   await button(page, "Unlock").click();
   await expect(button(page, "Lock now")).toBeVisible();
+  await expect(page.getByText("Hidden chats are visible for 5 minutes")).toBeVisible();
+  // The row tells that it goes away with the lock.
+  await expect(bob).toHaveAccessibleName(/, hidden/);
+  await expect(page.getByRole("button", { name: /^Carol Diaz/ })).not.toHaveAccessibleName(/hidden/);
   await bob.click();
   await expect(messages(page)).toContainText("in the train");
   await page.reload();

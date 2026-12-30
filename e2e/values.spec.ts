@@ -34,7 +34,7 @@ test("a person has values that win over the network", async ({ page, hub }, info
   await page.screenshot({ path: info.outputPath("rules.png") });
 
   await select(page, "Add a person or a team", "Bob Chen");
-  const sheet = page.getByRole("dialog", { name: "Bob Chen" });
+  const sheet = page.getByRole("dialog", { name: "Chat options" });
   await sheet.getByRole("switch", { name: "Always tell me" }).click();
   await select(page, "Size of the text", "22 px");
   await expect(button(page, "Size of the text: 22 px")).toBeVisible();

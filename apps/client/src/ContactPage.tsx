@@ -93,13 +93,15 @@ export function ContactPage(props: {
         .filter((i) => i.phone === address || i.email === address)
         .map((i) => i.network),
     );
+  // All the addresses start at the same place, after the longest line of icons.
+  const icons = Math.max(...addresses.map((a) => networksOf(a).length), 0);
   return (
     <View style={{ flex: 1 }}>
       <Header title={contact || person ? "Edit contact" : "New contact"} closes onBack={props.onBack}>
         <Button kind="solid" label="Save" disabled={busy || !(first + last).trim()} onPress={save} />
       </Header>
       <Page max={560}>
-        <Column>
+        <Column gap={20}>
           {person ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
               <PhotoButton name={shown} personId={person.id} onPress={() => setPhoto(true)} />
@@ -116,30 +118,37 @@ export function ContactPage(props: {
           <Section title="Numbers and addresses">
             {addresses.length > 0 && (
               <Card>
-                {addresses.map((a) => (
-                  <View
-                    key={a}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 10,
-                      minHeight: 60,
-                      paddingHorizontal: 16,
-                    }}
-                  >
-                    {networksOf(a).map((n) => (
-                      <Net key={n} network={n} />
-                    ))}
-                    <T weight="medium" lines={1} style={{ flex: 1 }}>
-                      {a}
-                    </T>
-                    <IconButton
-                      label={`Remove ${a}`}
-                      icon={Close}
-                      onPress={() => setAddresses(addresses.filter((x) => x !== a))}
-                    />
-                  </View>
-                ))}
+                <View>
+                  {addresses.map((a) => (
+                    <View
+                      key={a}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 10,
+                        minHeight: 60,
+                        paddingLeft: 16,
+                        paddingRight: 6,
+                      }}
+                    >
+                      {icons > 0 && (
+                        <View style={{ width: Math.max(icons, 2) * 27 - 6, flexDirection: "row", gap: 6 }}>
+                          {networksOf(a).map((n) => (
+                            <Net key={n} network={n} />
+                          ))}
+                        </View>
+                      )}
+                      <T weight="medium" lines={1} style={{ flex: 1 }}>
+                        {a}
+                      </T>
+                      <IconButton
+                        label={`Remove ${a}`}
+                        icon={Close}
+                        onPress={() => setAddresses(addresses.filter((x) => x !== a))}
+                      />
+                    </View>
+                  ))}
+                </View>
               </Card>
             )}
             {added.map((a, i) => (
@@ -165,7 +174,8 @@ export function ContactPage(props: {
           </T>
           <ErrorText text={error} />
           {contact?.madeHere && (
-            <Row>
+            // The text is in line with the form, and not the edge of the button.
+            <View style={{ flexDirection: "row", marginLeft: -17 }}>
               <Button
                 kind="quiet"
                 danger
@@ -178,7 +188,7 @@ export function ContactPage(props: {
                   })
                 }
               />
-            </Row>
+            </View>
           )}
         </Column>
       </Page>

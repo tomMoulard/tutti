@@ -298,7 +298,9 @@ test("the notifications and the table of the networks keep each choice", async (
   await select(page, "Assistant for Email", "Same");
   await button(page, "Add a person or a team: Add a person or a team").click();
   await button(page, "Bob Chen").last().click();
-  const sheet = page.getByRole("dialog", { name: "Bob Chen" });
+  const sheet = page.getByRole("dialog", { name: "Chat options" });
+  // The page behind is a list of chats, so the sheet tells which one.
+  await expect(sheet.getByText("Bob Chen", { exact: true })).toBeVisible();
   await sheet.getByRole("switch", { name: "Always tell me" }).click();
   await sheet.getByRole("button", { name: "Mute", exact: true }).click();
   await expect(sheet.getByRole("button", { name: "Unmute", exact: true })).toBeVisible();
@@ -539,7 +541,7 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
   await keys("Alt+c");
   await close("Call Sam Rivera");
   await keys("Alt+o");
-  await close("Sam Rivera");
+  await close("Chat options");
   await keys("Alt+y");
   await close("Analyze with AI");
   await keys("Alt+l");
@@ -1622,4 +1624,43 @@ test.describe("on a Mac", () => {
     expect(await press("@", "KeyL", page.locator("body"))).toBe(false);
     await expect(page.getByRole("dialog", { name: "Send later" })).toBeVisible();
   });
+});
+
+test("the options of a chat are side by side, and a large text has a menu", async ({ page, hub }) => {
+  await openMerged(page, "Sam Rivera");
+  await button(page, "More").click();
+  const sheet = page.getByRole("dialog", { name: "Chat options" });
+  await expect(sheet.getByRole("button", { name: "Person and topics" })).toContainText("2 networks");
+  const reply = sheet.getByRole("group", { name: "Reply by" });
+  await expect(reply.getByRole("button", { name: "Last used" })).toHaveAttribute("aria-pressed", "true");
+  for (const label of ["SMS", "WhatsApp"]) {
+    await reply.getByRole("button", { name: label, exact: true }).click();
+    await expect(sheet).toContainText(`A new message goes by ${label}.`);
+    const sam = async () => {
+      const list = (await hub.call("ListChats")).chats as Json[];
+      return list.find((c) => c.title === "Sam Rivera")?.options?.replyBy;
+    };
+    await expect.poll(sam).toBe(label.toLowerCase());
+  }
+
+  // On a phone, five choices fit on one line, but not with a large text.
+  await button(page, "Close").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "More").click();
+  const assistant = sheet.getByRole("group", { name: "Assistant in this chat" });
+  await expect(assistant.getByRole("button")).toHaveCount(5);
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, textPx: 22 } });
+  await expect(assistant).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Assistant in this chat: As in the settings" }).click();
+  await page
+    .getByRole("menu", { name: "Assistant in this chat" })
+    .getByRole("button", { name: "Draft", exact: true })
+    .click();
+  await expect(sheet).toContainText("It writes a draft when you ask. You send it.");
+  await hub.call("UpdateSettings", { settings });
+  await expect(assistant.getByRole("button", { name: "Draft", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });

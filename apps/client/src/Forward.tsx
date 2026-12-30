@@ -15,7 +15,6 @@ import {
   Field,
   IconButton,
   Net,
-  type Press,
   Select,
   Sheet,
   SwitchRow,
@@ -65,6 +64,8 @@ export function ForwardSheet(props: {
   const [sayAuthor, setSayAuthor] = useState(others.length > 0 && !forwardSilent);
   const [comment, setComment] = useState("");
   const [clientId] = useState(() => `forward-${all[0]?.id}-${Date.now().toString(36)}`);
+  // The row below the mouse. The gray covers its network button too.
+  const [over, setOver] = useState("");
   const { run, error, busy } = useAction();
   const files = all.some((m) => m.attachments.length > 0);
   const label = (id: string) => networks.find((n) => n.id === id)?.label ?? id;
@@ -113,6 +114,7 @@ export function ForwardSheet(props: {
   return (
     <Sheet
       title="Forward"
+      width={500}
       onClose={props.onClose}
       footer={
         <View style={{ gap: 8 }}>
@@ -148,15 +150,26 @@ export function ForwardSheet(props: {
       }
     >
       {all.slice(0, 3).map((m) => (
-        <View key={m.id} style={{ backgroundColor: t.panel, borderRadius: t.radius, padding: 14, gap: 4 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View key={m.id} style={{ backgroundColor: t.panel, borderRadius: t.radius, padding: 12, gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
             {m.network !== "" && <Net network={m.network} />}
             <T size={13} muted>
               {aboutMessage(m).from}
             </T>
           </View>
           {m.attachments.slice(0, 3).map((a) => (
-            <FileLine key={a.id} file={a} />
+            <View
+              key={a.id}
+              style={{
+                padding: 8,
+                borderRadius: t.radius,
+                borderWidth: 1,
+                borderColor: t.line,
+                backgroundColor: t.surface,
+              }}
+            >
+              <FileLine file={a} />
+            </View>
           ))}
           {m.attachments.length > 3 && (
             <T size={14} muted>
@@ -180,29 +193,39 @@ export function ForwardSheet(props: {
           const can = usable(c);
           const off = person && can.length === 0;
           return (
-            <View key={key} style={{ flexDirection: "row", alignItems: "center", paddingRight: 10 }}>
+            <View
+              key={key}
+              onPointerEnter={(e) => e.nativeEvent.pointerType === "mouse" && setOver(key)}
+              onPointerLeave={() => setOver("")}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                backgroundColor: off || !(on || over === key) ? "transparent" : t.soft,
+              }}
+            >
               <Pressable
                 role="checkbox"
                 aria-label={`${c.title}, ${c.networks.map(label).join(" and ")}`}
                 aria-checked={on}
                 disabled={off}
                 onPress={() => toggle(c)}
-                style={({ hovered }: Press) => ({
+                style={{
                   flex: 1,
                   minWidth: 0,
-                  minHeight: 56,
+                  minHeight: 60,
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 12,
-                  paddingHorizontal: 14,
+                  paddingLeft: 14,
+                  paddingRight: 8,
+                  paddingVertical: 4,
                   opacity: off ? 0.6 : 1,
-                  backgroundColor: hovered && !off ? t.soft : "transparent",
-                })}
+                }}
               >
                 <CheckBox on={on} />
-                <Avatar name={c.title} of={c.target} group={!person} size={36} />
+                <Avatar name={c.title} of={c.target} group={!person} size={40} />
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <T size={14} weight="medium" lines={1}>
+                  <T weight="medium" lines={1}>
                     {c.title}
                   </T>
                   <T size={13} muted lines={1}>
@@ -213,13 +236,19 @@ export function ForwardSheet(props: {
                 </View>
               </Pressable>
               {on && person && (
-                <Select
-                  place
-                  label={`Network for ${c.title}`}
-                  value={to[key]}
-                  onChange={(network) => setTo({ ...to, [key]: network ?? "" })}
-                  options={can.map((n) => ({ label: label(n), value: n as string | undefined, network: n }))}
-                />
+                <View style={{ marginRight: 12 }}>
+                  <Select
+                    place
+                    label={`Network for ${c.title}`}
+                    value={to[key]}
+                    onChange={(network) => setTo({ ...to, [key]: network ?? "" })}
+                    options={can.map((n) => ({
+                      label: label(n),
+                      value: n as string | undefined,
+                      network: n,
+                    }))}
+                  />
+                </View>
               )}
             </View>
           );

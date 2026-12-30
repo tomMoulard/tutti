@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
-import { type ReactNode, useContext, useState } from "react";
-import { Pressable, View } from "react-native";
+import { type ComponentRef, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import { api, inOrder, useAction } from "./api";
 import {
   AssistantLevel,
@@ -21,11 +21,12 @@ import { SectionRow } from "./Sections";
 import { fileChoices, hasRollChoice } from "./saving";
 import { useTheme } from "./theme";
 import {
-  Button,
   Card,
   ErrorText,
+  ListRow,
   MenuRow,
   OptionRow,
+  Picker,
   Popover,
   type Press,
   Section,
@@ -52,7 +53,8 @@ export const everywhere = levels.map((l) =>
 
 /** The options of one chat, and the ways to its other pages. */
 export function ChatOptionsSheet(props: {
-  title: string;
+  /** The name of the chat, when the page behind does not show it. */
+  name?: string;
   chat?: Chat;
   networks: Network[];
   onClose: () => void;
@@ -63,7 +65,12 @@ export function ChatOptionsSheet(props: {
   const { chat } = props;
   const { run, error } = useAction();
   return (
-    <Sheet title={props.title} onClose={props.onClose}>
+    <Sheet title="Chat options" onClose={props.onClose}>
+      {props.name && (
+        <T weight="medium" lines={1}>
+          {props.name}
+        </T>
+      )}
       {chat && <FlagTiles chat={chat} run={run} />}
       <ErrorText text={error} />
       {chat && <Options chat={chat} networks={props.networks} run={run} />}
@@ -107,54 +114,43 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
       : chat.flags?.hidden && !assistantReadsHidden
         ? "A hidden chat has no automatic translation"
         : `Tutti does not translate ${read.map(ownName).join(", ")}`;
-  const level = levels.find((l) => l.value === now.assistant);
+  const by = mine.find((n) => n.id === now.replyBy);
   const wider = levels.find((l) => l.value === app.assistant?.level)?.label ?? "Off";
   const known = [...new Set([...languages.map((l) => l.name), ...now.replyLanguages])];
   return (
     <>
-      <Card>
-        {person && mine.length > 1 && (
-          <OptionRow
-            title="Reply by"
-            subtitle={
-              app.replyByLastUsed
+      {person && mine.length > 1 && (
+        <Choice
+          title="Reply by"
+          note={
+            by
+              ? `A new message goes by ${by.label}.`
+              : app.replyByLastUsed
                 ? "“Last used” means the network that you used last."
                 : "“Last used” means the network of the newest message."
-            }
-          >
-            <Segments
-              value={now.replyBy}
-              onChange={(replyBy) => set({ replyBy })}
-              options={[
-                { label: "Last used", value: "" },
-                ...mine.map((n) => ({
-                  label: n.label,
-                  hint: `Reply by ${n.label}`,
-                  value: n.id,
-                  network: n.id,
-                })),
-              ]}
-            />
-          </OptionRow>
-        )}
-        <OptionRow
-          title="Assistant in this chat"
-          subtitle={level?.text ?? `As in the settings. Everywhere: ${wider}.`}
-        >
-          <Segments
-            value={now.assistant}
-            onChange={(assistant) => set({ assistant })}
-            // The assistant writes to a team only when you ask for a draft.
-            options={levels.filter((l) => person || l.value <= AssistantLevel.DRAFT)}
-          />
-          {level && (
-            <Button
-              kind="quiet"
-              label="As in the settings"
-              onPress={() => set({ assistant: AssistantLevel.UNSPECIFIED })}
-            />
-          )}
-        </OptionRow>
+          }
+          value={now.replyBy}
+          onChange={(replyBy) => set({ replyBy })}
+          options={[
+            { label: "Last used", value: "" },
+            ...mine.map((n) => ({ label: n.label, value: n.id, network: n.id })),
+          ]}
+        />
+      )}
+      <Choice
+        title="Assistant in this chat"
+        note={
+          levels.find((l) => l.value === now.assistant)?.text ?? `As in the settings. Everywhere: ${wider}.`
+        }
+        value={now.assistant}
+        onChange={(assistant) => set({ assistant })}
+        options={[
+          { label: "Default", hint: "As in the settings", value: AssistantLevel.UNSPECIFIED },
+          // The assistant writes to a team only when you ask for a draft.
+          ...levels.filter((l) => person || l.value <= AssistantLevel.DRAFT),
+        ]}
+      />
+      <Card>
         <OptionRow title="Translate messages into" subtitle={untranslated}>
           <View style={{ maxWidth: 190 }}>
             <LanguageSelect
@@ -282,14 +278,13 @@ function Languages(props: { known: string[]; value: string[]; onChange: (v: stri
   const { value } = props;
   return (
     <>
-      <View ref={menu.ref}>
-        <Button
-          kind="light"
-          label={value.join(" or ") || "Same"}
-          hint={`Reply language in this chat: ${value.join(" or ") || "Same"}`}
-          onPress={menu.open}
-        />
-      </View>
+      <Picker
+        ref={menu.ref}
+        label="Reply language in this chat"
+        text={value.join(" or ") || "Same"}
+        opens="menu"
+        onPress={menu.open}
+      />
       {menu.anchor && (
         <Popover anchor={menu.anchor} label="Reply language in this chat" width={240} onClose={menu.close}>
           <MenuRow label="Same" selected={value.length === 0} onPress={() => props.onChange([])} />
@@ -311,6 +306,63 @@ function Languages(props: { known: string[]; value: string[]; onChange: (v: stri
   );
 }
 
+/** One option across the complete width. A menu takes its place when the choices do not fit on one line. */
+function Choice<V>(props: {
+  title: string;
+  note: string;
+  options: { label: string; hint?: string; value: V; network?: string }[];
+  value: V;
+  onChange: (v: V) => void;
+}) {
+  const { title, options, ...choice } = props;
+  const t = useTheme();
+  const { width } = useWindowDimensions();
+  const line = useRef<ComponentRef<typeof View>>(null);
+  // What the size of the texts depends on. A different one measures again.
+  const look = [width, t.scale, t.font, options.length].join();
+  const [long, setLong] = useState("");
+  useLayoutEffect(() => {
+    const box = line.current as unknown as HTMLElement | null;
+    if (box && box.scrollWidth > box.clientWidth) setLong(look);
+  }, [look]);
+  return (
+    <View role="group" aria-label={title}>
+      <Section title={title} note={props.note}>
+        {options.length > 5 || long === look ? (
+          <Select
+            {...choice}
+            wide
+            label={title}
+            options={options.map((o) => ({ ...o, label: o.hint ?? o.label }))}
+          />
+        ) : (
+          <View ref={line}>
+            <Segments {...choice} fill options={options} />
+          </View>
+        )}
+      </Section>
+    </View>
+  );
+}
+
+/** The last rows of the options, the same for a person and for a team. */
+export const aiRows = (onAnalyze: () => void, onWorkflows: () => void) => [
+  <ListRow
+    key="analyze"
+    opens
+    title="Analyze with AI"
+    subtitle="Ask a question about this chat"
+    onPress={onAnalyze}
+  />,
+  <ListRow
+    key="workflows"
+    opens
+    title="Workflows"
+    subtitle="Messages that your LLM writes"
+    onPress={onWorkflows}
+  />,
+];
+
 /** Pin, mute, archive, and hide, as four large buttons. */
 function FlagTiles(props: { chat: Chat; run: Run }) {
   const t = useTheme();
@@ -323,10 +375,10 @@ function FlagTiles(props: { chat: Chat; run: Run }) {
       onPress={() => void props.run(() => toggleFlag(chat, flag))}
       style={({ pressed, hovered }: Press) => ({
         flex: 1,
-        minHeight: 72,
+        minHeight: 68,
         alignItems: "center",
         justifyContent: "center",
-        gap: 6,
+        gap: 4,
         borderRadius: 14,
         backgroundColor: pressed ? t.pressed : hovered ? t.selected : t.soft,
       })}

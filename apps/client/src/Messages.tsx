@@ -1185,11 +1185,19 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         </View>
         {sheet && (
           <Sheet title="Message" onClose={() => setSheet(false)}>
-            <View style={{ backgroundColor: t.panel, borderRadius: t.radius, padding: 14, gap: 4 }}>
-              <Row>
+            <View
+              style={{
+                backgroundColor: t.panel,
+                borderRadius: t.radius,
+                paddingVertical: 12,
+                paddingHorizontal: 14,
+                gap: 4,
+              }}
+            >
+              <Row gap={7}>
                 <Mark message={m} networks={props.networks} />
                 <T size={13} muted>
-                  {[mine ? "You" : m.senderName, time(m.sentAt)].join(", ")}
+                  {aboutMessage(m).from}
                 </T>
               </Row>
               <T lines={4}>{summary(m)}</T>
@@ -1197,11 +1205,15 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             {canPick && (
               <View style={{ flexDirection: "row", gap: 8 }}>
                 {quickReactions.map((e) => (
-                  <EmojiButton key={e} large emoji={e} onPress={() => react(e)} />
+                  <View key={e} style={{ flex: 1 }}>
+                    <EmojiButton large emoji={e} onPress={() => react(e)} />
+                  </View>
                 ))}
-                <EmojiMenu onPick={react}>
-                  {(pick) => <EmojiButton large label="Other reaction" onPress={pick} />}
-                </EmojiMenu>
+                <View style={{ flex: 1 }}>
+                  <EmojiMenu onPick={react}>
+                    {(pick) => <EmojiButton large label="Other reaction" onPress={pick} />}
+                  </EmojiMenu>
+                </View>
               </View>
             )}
             <Card>
@@ -1315,7 +1327,7 @@ function EmojiButton(props: { emoji?: string; label?: string; large?: boolean; o
       aria-label={props.label ?? `React with ${props.emoji}`}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
-        width: props.large ? 52 : 38,
+        width: props.large ? "100%" : 38,
         height: props.large ? 48 : 38,
         borderRadius: props.large ? 14 : 10,
         alignItems: "center",
@@ -1331,7 +1343,7 @@ function EmojiButton(props: { emoji?: string; label?: string; large?: boolean; o
               : "transparent",
       })}
     >
-      {props.emoji ? <T size={(props.large ? 22 : 18) / t.scale}>{props.emoji}</T> : <Emoji color={t.ink} />}
+      {props.emoji ? <T size={(props.large ? 24 : 18) / t.scale}>{props.emoji}</T> : <Emoji color={t.ink} />}
     </Pressable>
   );
 }

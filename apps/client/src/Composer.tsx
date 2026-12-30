@@ -807,7 +807,7 @@ export function Composer(props: {
         {voice && !records && voiceText && (
           <View style={{ gap: 12, paddingHorizontal: 12 }}>
             <View role="group" aria-label="Send as">
-              <Segments options={waysToSend} value={how} onChange={setAs} />
+              <Segments fill options={waysToSend} value={how} onChange={setAs} />
             </View>
             {how !== "voice" && (
               <View style={{ paddingHorizontal: 4 }} aria-busy={wantsWords && !voice.error}>

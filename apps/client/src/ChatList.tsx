@@ -17,7 +17,7 @@ import {
   PullAction,
 } from "./gen/tutti/v1/tutti_pb";
 import { chatActions, rowPrefix } from "./gestures";
-import { lockNow } from "./Hidden";
+import { lockNow, minutesText } from "./Hidden";
 import {
   Analysis,
   ArrowDown,
@@ -60,7 +60,7 @@ import {
   SectionsSheet,
 } from "./Sections";
 import { justSwiped, Swipe, type SwipeSide } from "./Swipe";
-import { type Theme, useTheme } from "./theme";
+import { mix, type Theme, useTheme } from "./theme";
 import { whenShort } from "./time";
 import {
   Avatar,
@@ -766,25 +766,31 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 12,
+            gap: 8,
             margin: 8,
+            padding: 6,
             paddingLeft: 16,
-            paddingRight: 8,
-            minHeight: 52,
+            minHeight: 56,
             borderRadius: t.radius,
             backgroundColor: t.ink,
           }}
         >
           <T size={14} color={t.onInk} style={{ flex: 1 }}>
-            Hidden chats are visible for {props.minutes} min
+            Hidden chats are visible for {minutesText(props.minutes)}
           </T>
           <Pressable
             role="button"
             aria-label="Lock now"
             onPress={lockNow}
-            style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 10 }}
+            style={({ pressed, hovered }: Press) => ({
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: 12,
+              borderRadius: 12,
+              backgroundColor: mix(t.inkHover, t.onInk, pressed ? 0.22 : hovered ? 0.12 : 0),
+            })}
           >
-            <T size={14} bold color={t.onInk} style={{ textDecorationLine: "underline" }}>
+            <T size={14} weight="medium" color={t.onInk}>
               Lock now
             </T>
           </Pressable>
@@ -1196,6 +1202,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
               {c.flags?.muted && <Mute size={15} color={t.muted} />}
               {c.flags?.hidden && <Lock size={15} color={t.muted} />}
               <Badge value={c.unread} />
+
               <T size={13} muted>
                 {whenShort(c.lastAt)}
               </T>
@@ -1212,6 +1219,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                     {c.flags?.muted && <Mute size={15} color={t.muted} />}
                     {c.flags?.hidden && <Lock size={15} color={t.muted} />}
                     {hasDraft && <Draft size={15} color={t.muted} />}
+
                     <T size={13} muted>
                       {whenShort(c.lastAt)}
                     </T>
