@@ -89,6 +89,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     return false
   }
 
+  /// "Open Tutti" on the landing page. The address only opens the app, and a
+  /// new start shows the window itself.
+  func application(_: NSApplication, open _: [URL]) {
+    if page != nil { show() }
+  }
+
   func applicationDidBecomeActive(_: Notification) {
     if failed { load() }
   }

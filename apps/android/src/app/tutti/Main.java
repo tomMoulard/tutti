@@ -353,6 +353,7 @@ public final class Main extends Activity {
   }
 
   private void readTarget(Intent i) {
+    if (Intent.ACTION_VIEW.equals(i.getAction())) return; // A web page wrote this one.
     String t = i.getStringExtra("target");
     if (t != null) target = t;
   }
