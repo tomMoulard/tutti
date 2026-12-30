@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -26,6 +27,28 @@ func TestRepeated(t *testing.T) {
 	} {
 		if got := slices.Sorted(maps.Keys(Repeated(tt.cards))); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: %v, want %v", name, got, tt.want)
+		}
+	}
+}
+
+func TestOnePerson(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		links []ContactPerson
+		apart [][2]string
+		want  string
+	}{
+		"nobody":                       {nil, nil, "[]"},
+		"one person":                   {[]ContactPerson{{"c", "a"}}, nil, "[]"},
+		"two contacts":                 {[]ContactPerson{{"c", "a"}, {"d", "b"}}, nil, "[]"},
+		"one contact":                  {[]ContactPerson{{"c", "a"}, {"c", "b"}, {"c", "d"}}, nil, "[[a b d]]"},
+		"the same in two books":        {[]ContactPerson{{"c", "a"}, {"c", "b"}, {"d", "b"}, {"d", "e"}}, nil, "[[a b e]]"},
+		"two groups become one":        {[]ContactPerson{{"c", "a"}, {"c", "b"}, {"d", "e"}, {"d", "f"}, {"g", "b"}, {"g", "f"}}, nil, "[[a b e f]]"},
+		"kept apart":                   {[]ContactPerson{{"c", "a"}, {"c", "b"}}, [][2]string{{"b", "a"}}, "[]"},
+		"only one of them stays apart": {[]ContactPerson{{"c", "a"}, {"c", "b"}, {"c", "d"}}, [][2]string{{"b", "d"}}, "[[a b]]"},
+	} {
+		if got := fmt.Sprint(OnePerson(tt.links, tt.apart)); got != tt.want {
+			t.Errorf("%s: %s, want %s", name, got, tt.want)
 		}
 	}
 }

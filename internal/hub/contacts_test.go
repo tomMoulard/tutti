@@ -22,7 +22,7 @@ func reasons(t *testing.T, e *Env) []string {
 	return out
 }
 
-func TestContactsImproveSuggestions(t *testing.T) {
+func TestAContactIsOneChat(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	bob := e.Receive("sms", "+33600000003", "Bob", "by sms")
@@ -38,19 +38,51 @@ func TestContactsImproveSuggestions(t *testing.T) {
 	if c := Must(e.GetContacts(ctx, &v1.GetContactsRequest{}))(t); !c.Available || c.Count != 2 || c.ImportedAt == nil {
 		t.Errorf("contacts = %v", c)
 	}
-	if got := reasons(t, e); len(got) != 1 || got[0] != "one person in your contacts: Robert Chen" {
-		t.Fatalf("suggestions = %v", got)
+	if n := len(chat(t, e, bob).Messages); n != 2 {
+		t.Errorf("the chat has %d messages", n)
 	}
-	// Contacts never merge persons alone.
-	if n := len(chat(t, e, bob).Messages); n != 1 {
-		t.Errorf("the chat has %d messages before the merge", n)
+	// An address that writes later goes to the same chat.
+	e.Receive("whatsapp", "+33600000003", "Bobby", "by WhatsApp")
+	if n := len(chat(t, e, bob).Messages); n != 3 {
+		t.Errorf("the chat has %d messages after a new address", n)
 	}
 
-	// A hidden chat stays hidden here too.
+	// The user splits them, so they stay apart. The suggestion does not come back.
+	merges := Must(e.ListMerges(ctx, &v1.ListMergesRequest{}))(t).Merges
+	if len(merges) != 1 {
+		t.Fatalf("merges = %v", merges)
+	}
+	Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: merges[0].Id}))(t)
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{}))(t)
+	if n := len(chat(t, e, mail).Messages); n != 1 || len(reasons(t, e)) != 0 {
+		t.Errorf("after the split, the chat has %d messages: %v", n, reasons(t, e))
+	}
+}
+
+func TestContactsDoNotMergeEverybody(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	mum := e.Receive("sms", "+33600000051", "Mum", "hi")
+	dad := e.Receive("email", "dad@example.com", "Dad", "hi")
+	bob := e.Receive("sms", "+33600000003", "Bob", "hi")
+	secret := e.Receive("email", "bob@chen.example", "R. C.", "hi")
 	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "correct horse"}))(t)
-	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: mail}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
-	if got := reasons(t, e); len(got) != 0 {
-		t.Errorf("a hidden person is visible: %v", got)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: secret}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	card := func(name, phone, email string) *v1.ImportedContact {
+		return &v1.ImportedContact{Name: name, Phones: []string{phone}, Emails: []string{email}}
+	}
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{
+		card("Mum", "+33600000051", "mum@example.com"), card("Dad", "+33600000051", "dad@example.com"), // The number of the family.
+		card("Robert Chen", "+33600000003", "bob@chen.example"), // One of the chats is hidden.
+	}}))(t)
+	e.Receive("whatsapp", "+33600000051", "Home", "who am I")
+	for _, person := range []string{mum, dad, bob} {
+		if n := len(chat(t, e, person).Messages); n != 1 {
+			t.Errorf("%s has %d messages", title(t, e, person), n)
+		}
+	}
+	if got := Must(e.ListMerges(ctx, &v1.ListMergesRequest{}))(t).Merges; len(got) != 0 {
+		t.Errorf("merges = %v", got)
 	}
 }
 

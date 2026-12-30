@@ -327,6 +327,99 @@ func (h *Hub) merge(ctx context.Context, q *db.Queries, keep string, persons []s
 	return out, h.joinTeams(ctx, q, rules)
 }
 
+// mergeContacts makes one chat of the persons that are one contact in the address
+// book. A hidden chat stays as it is, because a merge would show that it exists.
+func (h *Hub) mergeContacts(ctx context.Context, q *db.Queries) error {
+	links, err := h.contactPersons(ctx, q, nil)
+	if err != nil {
+		return err
+	}
+	apart, err := h.keptApart(ctx, q)
+	if err != nil {
+		return err
+	}
+	for _, group := range core.OnePerson(links, apart) {
+		persons, err := h.persons(ctx, group)
+		if err != nil {
+			return err
+		}
+		// The chat keeps the better name.
+		keep := max(0, slices.IndexFunc(group, func(id string) bool { return !nameless(persons[id]) }))
+		if _, err := h.merge(ctx, q, group[keep], slices.Delete(slices.Clone(group), keep, keep+1)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// contactPersons returns the persons of the contacts, but not the hidden ones.
+// With points, only the contacts that have one of these addresses count.
+func (h *Hub) contactPersons(ctx context.Context, q *db.Queries, points []string) ([]core.ContactPerson, error) {
+	rows, err := q.ListContactLinks(ctx, db.ListContactLinksParams{OwnerID: h.ownerID, Points: points})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	hidden, err := h.allHidden(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []core.ContactPerson
+	for _, r := range rows {
+		if !hidden[r.PersonID] {
+			out = append(out, core.ContactPerson(r))
+		}
+	}
+	return out, nil
+}
+
+// keptApart returns the pairs that the user does not want as one person. A pair
+// follows its persons into their later merges.
+func (h *Hub) keptApart(ctx context.Context, q *db.Queries) ([][2]string, error) {
+	pairs, err := q.ListDismissals(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	merged, err := q.ListMergedPersons(ctx, h.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	now := intoLast(merged)
+	out := make([][2]string, len(pairs))
+	for i, p := range pairs {
+		out[i] = [2]string{now(p.PersonA), now(p.PersonB)}
+	}
+	return out, nil
+}
+
+// keepApart remembers that two persons are not one, when they are one contact.
+// Without this, the next import of the contacts merges them again.
+func (h *Hub) keepApart(ctx context.Context, q *db.Queries, a, b string) error {
+	links, err := h.contactPersons(ctx, q, nil)
+	if err != nil {
+		return err
+	}
+	pair := slices.DeleteFunc(links, func(l core.ContactPerson) bool { return l.PersonID != a && l.PersonID != b })
+	if len(core.OnePerson(pair, nil)) == 0 {
+		return nil
+	}
+	return q.DismissMerge(ctx, db.DismissMergeParams{OwnerID: h.ownerID, A: a, B: b})
+}
+
+// intoLast returns a function that gives the person of a chat for a person who
+// is maybe merged.
+func intoLast(merged []db.ListMergedPersonsRow) func(string) string {
+	into := make(map[string]string, len(merged))
+	for _, m := range merged {
+		into[m.ID] = m.MergedInto
+	}
+	return func(id string) string {
+		for into[id] != "" {
+			id = into[id]
+		}
+		return id
+	}
+}
+
 // errPreview ends the transaction of a preview.
 var errPreview = errors.New("this is a preview")
 
@@ -631,6 +724,9 @@ func (h *Hub) undo(ctx context.Context, q *db.Queries, id string) error {
 		return err
 	}
 	if err := q.SetMergedInto(ctx, db.SetMergedIntoParams{OwnerID: h.ownerID, ID: m.MergedPersonID}); err != nil {
+		return err
+	}
+	if err := h.keepApart(ctx, q, m.KeptPersonID, m.MergedPersonID); err != nil {
 		return err
 	}
 	return q.MarkMergeUndone(ctx, db.MarkMergeUndoneParams{OwnerID: h.ownerID, ID: m.ID})

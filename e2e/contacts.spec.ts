@@ -245,6 +245,36 @@ test("the Mac app gives the contacts of the Mac", async ({ page, hub }) => {
   expect(await names(hub)).toEqual(["Papa +33600000908 papa@example.com"]);
 });
 
+test("one contact of the address book is one chat, and a split stays", async ({ page, hub }) => {
+  await hub.call("Receive", {
+    network: "whatsapp",
+    fromAddress: "+33600000941",
+    fromName: "Lou",
+    body: "by WhatsApp",
+  });
+  await hub.call("Receive", {
+    network: "email",
+    fromAddress: "lou@example.com",
+    fromName: "Lou Martin",
+    body: "by email",
+  });
+  const card = "BEGIN:VCARD\nVERSION:3.0\nFN:Lou Martin\nTEL:+33600000941\nEMAIL:lou@example.com\nEND:VCARD";
+  const rows = page.getByRole("button", { name: /^Lou/ });
+  await expect(rows).toHaveCount(2);
+  await openSettings(page, "People");
+  await giveFile(page, Buffer.from(card));
+  const split = page.getByRole("button", { name: /^Undo the merge of Lou/ });
+  await expect(split).toBeVisible();
+  await button(page, "Chats").click();
+  await expect(rows).toHaveCount(1);
+  await openSettings(page, "People");
+  await split.click();
+  await expect(split).toHaveCount(0);
+  await giveFile(page, Buffer.from(card));
+  await button(page, "Chats").click();
+  await expect(rows).toHaveCount(2);
+});
+
 test.describe("a hub without a Mac", () => {
   test.use({ simulated: false });
   test("Chrome on a phone lets the user select some contacts", async ({ page, hub }) => {

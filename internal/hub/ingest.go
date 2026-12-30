@@ -350,7 +350,11 @@ func (h *Hub) forward(ctx context.Context, tx pgx.Tx, q *db.Queries, team db.Tea
 			continue
 		}
 		d := draftDelivery{leg.ConversationID, leg.Network, e.wire(leg.Network, h.capabilities(leg.Network), leg.IsGroup, body)}
-		if err := h.queueDelivery(ctx, tx, q, messageID, d, true); err != nil {
+		id, err := h.storeDelivery(ctx, q, messageID, d)
+		if err != nil {
+			return err
+		}
+		if err := h.enqueueSend(ctx, tx, id, d.network); err != nil {
 			return err
 		}
 	}
@@ -531,7 +535,7 @@ func (h *Hub) findConversation(ctx context.Context, q *db.Queries, x *link, c co
 }
 
 // findIdentity returns the identity of a contact. A new contact is a new
-// person: only the user can merge persons.
+// person, unless one contact in the address book has the two addresses.
 func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c connector.Contact) (*db.Identity, error) {
 	phone, email := contactDetails(network, c)
 	identity, err := q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: network, Address: c.Address})
@@ -564,15 +568,35 @@ func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c
 		}
 		personName = cmp.Or(known, name)
 	}
-	personID := newID()
-	if err := q.CreatePerson(ctx, db.CreatePersonParams{ID: personID, OwnerID: h.ownerID, Name: personName}); err != nil {
+	personID, err := h.contactPerson(ctx, q, phone, email)
+	if err != nil {
 		return nil, err
+	}
+	if personID == "" {
+		personID = newID()
+		if err := q.CreatePerson(ctx, db.CreatePersonParams{ID: personID, OwnerID: h.ownerID, Name: personName}); err != nil {
+			return nil, err
+		}
 	}
 	identity, err = q.CreateIdentity(ctx, db.CreateIdentityParams{
 		ID: newID(), OwnerID: h.ownerID, PersonID: personID, Network: network,
 		Address: c.Address, DisplayName: name, Phone: phone, Email: email,
 	})
 	return &identity, err
+}
+
+// contactPerson returns the only person who is one contact with these addresses.
+// It returns an empty string for a new person, and when the choice is not clear.
+func (h *Hub) contactPerson(ctx context.Context, q *db.Queries, phone, email string) (string, error) {
+	points := slices.DeleteFunc([]string{phone, email}, func(p string) bool { return p == "" })
+	if len(points) == 0 {
+		return "", nil
+	}
+	links, err := h.contactPersons(ctx, q, points)
+	if err != nil || len(links) == 0 || slices.ContainsFunc(links, func(l core.ContactPerson) bool { return l.PersonID != links[0].PersonID }) {
+		return "", err
+	}
+	return links[0].PersonID, nil
 }
 
 // titleOf returns the name of a person in the notification of a direct message.
