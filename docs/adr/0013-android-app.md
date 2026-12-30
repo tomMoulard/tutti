@@ -24,7 +24,7 @@ Android stops the page some time after the user leaves the app. Firebase Cloud M
 - The page gives the address to the hub, as in a browser. If the address changes while the app is closed, nothing arrives until the user opens Tutti.
 - The hub also sends whether the watch and the locked screen show the notification. The app is closed, so it does not know a change that the user made on another device. A browser does not get these two values.
 - The page can also run while the app is in the background. Then it shows the notification, and the app shows one with the same number one time only.
-- A button of such a notification opens the app, because the page does the work of the button.
+- A button of such a notification opens the app, because the page does the work of the button. The button has the time of the notification, so "Mark as read" does not read the later messages.
 
 Google describes the build with Gradle only, but the libraries are normal files, and Google also describes how to write the values without its plugin. `apps/android/libraries.txt` has the address and the checksum of each library. `scripts/build-android.sh` tests the checksums, and stops when `AndroidManifest.xml` misses an entry of a library, because Gradle does this work in other apps. R8, a part of the SDK, removes the code that the app does not use. Gradle has more steps and downloads hundreds of files for the build itself.
 

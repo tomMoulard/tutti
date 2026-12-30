@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -265,6 +266,22 @@ func TestPushToTheAndroidApp(t *testing.T) {
 		if p := next(); p.Body != "Alice: look" || p.Local == x.mention || p.Public != x.locked {
 			t.Errorf("%+v: a mention = %+v", x, p)
 		}
+	}
+
+	// The user can press a button hours later. It has the time of the
+	// notification, so that "Mark as read" does not read the later messages.
+	changeSettings(t, e, func(s *v1.Settings) {
+		s.Notifications = &v1.NotificationSettings{Buttons: []v1.BannerButton{v1.BannerButton_BANNER_BUTTON_DRAFT, v1.BannerButton_BANNER_BUTTON_READ}}
+	})
+	before := time.Now().UnixMilli()
+	e.Receive("sms", "+33600000001", "Sam", "read me later")
+	actions := next().Actions
+	if len(actions) != 2 || actions[0].Action != "draft" {
+		t.Fatalf("actions = %+v", actions)
+	}
+	name, at, _ := strings.Cut(actions[1].Action, "@")
+	if ms := Must(strconv.ParseInt(at, 10, 64))(t); name != "read" || ms < before || ms > time.Now().UnixMilli() {
+		t.Errorf("the button is %q", actions[1].Action)
 	}
 	changeSettings(t, e, func(s *v1.Settings) { s.Notifications = nil })
 
