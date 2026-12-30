@@ -84,6 +84,7 @@ const marks: Record<string, I.Icon> = {
   imessage: I.IMessage,
   linkedin: I.LinkedIn,
   instagram: I.Instagram,
+  messenger: I.Messenger,
   zulip: I.Zulip,
   irc: I.Irc,
   phone: I.Phone,

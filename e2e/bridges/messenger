@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// A simulated bridge for Messenger, see `whatsapp` in this folder. It refuses
+// the cookie "old", and it says what a new device cannot read.
+let last = 0;
+const write = (line) => process.stdout.write(`${JSON.stringify(line)}\n`);
+const answers = new Map();
+// The next event waits for the answer to this one, as in the real program.
+const call = (method, data) =>
+  new Promise((done) => {
+    answers.set(++last, done);
+    write({ id: last, method, data });
+  });
+
+const alice = { Address: "20", Name: "Alice Martin" };
+const received = (ExternalID, Body, more) =>
+  call("event", {
+    type: "MessageReceived",
+    data: { Conversation: { ID: "20", Peer: alice }, Sender: alice, ExternalID, Body, At: new Date(), ...more },
+  });
+
+const methods = {
+  async login(fields) {
+    if (fields.xs === "old") throw new Error("Messenger closed the session: copy the cookies again");
+    return { Kind: "done", Login: { Me: 1 }, Address: "Ada" };
+  },
+  async run() {
+    await call("event", { type: "Connected", data: {} });
+    await received("notice:1", "[The older messages of this chat have end-to-end encryption]", {
+      Sender: null,
+      Notice: true,
+      Seen: true,
+    });
+    await received("1", "Hello from Messenger");
+    await new Promise(() => {}); // Until the hub stops the program.
+  },
+  async direct() {
+    return "20";
+  },
+  async send(m) {
+    setTimeout(() => received(`answer ${m.Ref}`, `You wrote: ${m.Body}`), 100);
+    return m.Ref;
+  },
+};
+
+let rest = "";
+process.stdin.on("data", (chunk) => {
+  const lines = (rest + chunk).split("\n");
+  rest = lines.pop();
+  for (const line of lines) {
+    const { id, method, data } = JSON.parse(line);
+    if (!method) {
+      answers.get(id)?.(); // An answer of the hub.
+      continue;
+    }
+    const run = methods[method] ?? (async () => {});
+    run(data).then(
+      (result) => write({ id, data: result ?? null }),
+      (e) => write({ id, error: e.message, kind: "login" }),
+    );
+  }
+});
+process.stdin.on("end", () => process.exit(0));

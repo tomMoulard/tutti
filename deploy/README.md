@@ -14,7 +14,7 @@ This folder is its own Compose project, so `docker compose` in this folder never
 |---|---|
 | `.env` | The secrets. `setup.sh` creates it. |
 | `data/hub/secret.key` | **The key that decrypts the logins of the networks. A backup without it has no login.** |
-| `data/hub/bridges/` | The sessions of WhatsApp, Signal, SMS, LinkedIn, and Instagram |
+| `data/hub/bridges/` | The sessions of WhatsApp, Signal, SMS, LinkedIn, Instagram, and Messenger |
 | `data/postgres/` | The database |
 | `backups/` | The last backup of each of the last 14 days, and all the backups of the newest day |
 

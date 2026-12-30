@@ -1,6 +1,6 @@
 # 11. Bridges and the new networks
 
-WhatsApp, Signal, Google Messages, LinkedIn, and Instagram have no official API for a personal account. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
+WhatsApp, Signal, Google Messages, LinkedIn, Instagram, and Messenger have no official API for a personal account. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
 
 A bridge uses the contract of a connector, so the same contract tests apply. The hub gives the login to the bridge at each start. The bridge gets no variable of the hub, because the variables can hold the password of the database. The hub shows a network only when its program is in `bin/bridges/`.
 
@@ -23,6 +23,17 @@ The rules of the networks are different:
   - Tutti reads no chat with end-to-end encryption. The library cannot do it, and Instagram stopped these chats on 8 May 2026. Thus Meta can read each message.
   - The library repeats a request without an answer. Tutti turns this off for a message, because the first request can have sent it. Such a message fails, and the user looks at Instagram.
   - The library imitates the encrypted connection of Chrome, so that Instagram sees no difference. Tutti replaces this part with the normal connection of Go, because Tutti does not hide. The requests still have the headers of a browser, as for LinkedIn. Instagram can refuse such a connection. In that case, the login fails.
+- Messenger: the official API is only for the page of a business, so Tutti uses the cookies of facebook.com or messenger.com. Most chats have end-to-end encryption, so Tutti also becomes a device of the account.
+  - The website gives the list of the chats, and the chats without encryption. The encrypted chats use the protocol of WhatsApp, with the library whatsmeow. `bridges/internal/meta/` holds the parts that Instagram and Messenger share.
+  - The keys are in the folder `bridges/messenger`, in one file for each account, without encryption. Only your user account can read the file. It also holds who wrote each message, but no text. A new login of the same account keeps the keys. A disconnection removes them.
+  - A new device gets no older encrypted messages. Such a chat shows one line with the reason. Messenger can keep these messages on its servers behind a PIN. Tutti does not read this copy.
+  - A chat that moves to encryption stays one chat in Tutti. The program stores the IDs of the two forms. It selects the form one time for each message, and never tries the other one. A reaction, an edit, or a deletion goes to the form that has the message. An encrypted answer cannot show a question from before the encryption.
+  - A message has one file or one text. The website of Messenger does not show the text below an encrypted picture. A file has 25 MB at most, or 100 MB in an encrypted chat.
+  - Tutti shows no typing signal of the other person in an encrypted chat. Messenger gives this signal only to a device that is "online", and the phone then stops its own notifications.
+  - When the keys do not open a message, the library asks for a second copy. After one minute without it, Tutti shows a line with the reason.
+  - When Messenger removes the device, Tutti registers a new one. If this occurs two times in one hour, the account shows "Signed out", so that Tutti does not register again and again.
+  - Tutti sends each message one time, and never repeats it. Without an answer, the message fails, and the user looks at Messenger.
+  - Tutti has no calls, no polls, and no channels of a community. The connection of Tutti is the normal one of Go, as for Instagram.
 - Slack and Teams: Tutti uses the official API with an app that the user creates. Teams gives no events to a program on a personal computer, so Tutti asks each five seconds.
 
 ## Signal

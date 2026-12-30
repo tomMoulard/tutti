@@ -110,4 +110,26 @@ var all = []Driver{
 			History: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
 		},
 	},
+	{
+		Name: "messenger",
+		Login: connector.Form{
+			Help: "Tutti uses the session of your browser. Open Facebook or Messenger in the browser, then the developer tools (F12), then \"Application\", then \"Cookies\". " +
+				"Copy the values of the cookies. " +
+				"Tutti becomes a new device of your account for the chats with end-to-end encryption. A new device cannot read the older messages of these chats.",
+			Warning: "Meta does not permit this. It can restrict or close your account, on Facebook too. Tutti reads slowly to reduce the danger, but it cannot remove it. " +
+				"The keys of the encrypted chats are in a folder on the computer of Tutti, without encryption.",
+			Links: []connector.Link{{Label: "Open Messenger", URL: "https://www.facebook.com/messages/"}},
+			Fields: []connector.Field{
+				{Key: "c_user", Label: "Cookie c_user", Placeholder: "0123456789"},
+				{Key: "xs", Label: "Cookie xs", Secret: true},
+				{Key: "datr", Label: "Cookie datr", Secret: true},
+			},
+			Action: "Connect Messenger",
+		},
+		Capabilities: connector.Capabilities{
+			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true,
+			History: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
+		},
+		Forgets: true,
+	},
 }

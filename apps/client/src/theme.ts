@@ -119,6 +119,7 @@ const networkColors: Record<string, [light: string, dark: string]> = {
   slack: ["#4A154B", "#CE8AD1"],
   teams: ["#5B5FC7", "#7B83EB"],
   instagram: ["#D62976", "#E4588F"],
+  messenger: ["#A033FF", "#B56CFF"],
   linkedin: ["#0A66C2", "#4C93DB"],
   imessage: ["#34C759", "#34C759"],
   zulip: ["#6492FE", "#6492FE"],

@@ -150,6 +150,7 @@ const colored = [
   "teams",
   "linkedin",
   "instagram",
+  "messenger",
   "signal",
   "zulip",
 ];

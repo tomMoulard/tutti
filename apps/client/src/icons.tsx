@@ -91,6 +91,13 @@ export const Instagram = icon(
     <Path d="M13.9 6.1h.01" />
   </>,
 );
+// A round balloon with a flash.
+export const Messenger = mark(() => (
+  <Path
+    fillRule="evenodd"
+    d="M10 2.2c-4.5 0-8 3.3-8 7.6 0 2.3.95 4.3 2.5 5.7.15.13.22.3.23.5l.05 1.4c.02.45.48.75.9.56l1.55-.7a.65.65 0 0 1 .43-.03c.73.2 1.52.32 2.34.32 4.5 0 8-3.3 8-7.75S14.5 2.2 10 2.2zM5.2 12l2.35-3.73a1.2 1.2 0 0 1 1.74-.32l1.87 1.4a.48.48 0 0 0 .58 0l2.52-1.92c.34-.25.78.15.55.5l-2.36 3.73a1.2 1.2 0 0 1-1.74.32l-1.87-1.4a.48.48 0 0 0-.58 0l-2.52 1.92c-.33.25-.77-.15-.54-.5z"
+  />
+));
 // Four bars and four drops, which turn around the center.
 export const Slack = mark(() => (
   <>

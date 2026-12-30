@@ -106,7 +106,7 @@ func run(ctx context.Context) error {
 	helper := flag.String("contacts-app", "bin/TuttiContacts.app", "app that reads the contacts on a Mac")
 	fakes := flag.Bool("fake", false, "use simulated networks, and no real account")
 	seed := flag.Bool("seed", false, "add example people and messages to an empty database, needs -fake")
-	bridges := flag.String("bridges", "bin/bridges", "folder of the programs for WhatsApp, Signal, SMS, LinkedIn, and Instagram")
+	bridges := flag.String("bridges", "bin/bridges", "folder of the programs for WhatsApp, Signal, SMS, LinkedIn, Instagram, and Messenger")
 	forget := flag.Bool("forget-first-password", false, "let the next visitor create the first account again, with its data, then stop")
 	answer := flag.Duration("answer-after", 2*time.Second, "time before a simulated person answers a call")
 	flag.Parse()

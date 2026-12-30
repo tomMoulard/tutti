@@ -100,7 +100,7 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     title: "Networks",
     text: "Connect, order and tune each network",
     words:
-      "login account order signature import history older composer receipts typing file save photo quality camera roll name email whatsapp signal sms imessage slack telegram teams linkedin instagram zulip irc disconnect",
+      "login account order signature import history older composer receipts typing file save photo quality camera roll name email whatsapp signal sms imessage slack telegram teams linkedin instagram messenger facebook zulip irc disconnect",
     icon: Chats,
   },
   {

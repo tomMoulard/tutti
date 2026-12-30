@@ -14,6 +14,7 @@ const kind = (a: Attachment) => (isFilm(a) ? "Video" : "Photo");
 // Where the user opens a file that Tutti cannot get.
 const places: Record<string, { name: string; url: string }> = {
   instagram: { name: "Instagram", url: "https://www.instagram.com/direct/inbox/" },
+  messenger: { name: "Messenger", url: "https://www.facebook.com/messages/" },
 };
 
 /**

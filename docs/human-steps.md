@@ -26,6 +26,7 @@ An agent cannot do these steps. The simulated networks need no step.
 | 5 | Get the approval of the company for Slack and Teams, if its administrator asks for it. |
 | 5 | LinkedIn: copy one request of your browser, as the form tells. Use a private window and close it after the copy. LinkedIn does not permit this and can close the account. |
 | 5 | Instagram: copy the cookies `sessionid`, `csrftoken`, and `ds_user_id` of your browser (`mid` and `ig_did` are optional). Instagram does not permit this and can close the account. Then stay logged in: if you log out in the browser, Tutti loses its session too. |
+| 5 | Messenger: copy the cookies `c_user`, `xs`, and `datr` of facebook.com or messenger.com in your browser. Meta does not permit this and can close the account, on Facebook too. Then stay logged in, as for Instagram. Messenger shows Tutti as a new device in its list of devices. If you disconnect Messenger in Tutti, also remove this device there. |
 
 To start, open Tutti and create the first account. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
 

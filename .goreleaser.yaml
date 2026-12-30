@@ -48,6 +48,10 @@ builds:
     main: ./instagram
     binary: instagram
   - <<: *bridge
+    id: messenger
+    main: ./messenger
+    binary: messenger
+  - <<: *bridge
     id: signal
     main: ./signal
     binary: signal
