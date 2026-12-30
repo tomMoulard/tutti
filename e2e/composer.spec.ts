@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, type Json, openMerged, sendWith, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, type Json, messages, openMerged, sendWith, test } from "./hub.ts";
 
 const text = (page: Page) => page.getByLabel("Message", { exact: true });
 const place = (page: Page) => page.getByRole("button", { name: /^Next message: / });
@@ -131,6 +131,91 @@ test.describe("on a phone", () => {
       const at = await box(page, name);
       expect(at.x).toBeGreaterThan(12);
       expect(at.x + at.width).toBeLessThan(308);
+    }
+  });
+
+  test("two accounts that start with the same letters show their complete address", async ({ page, hub }) => {
+    const accounts = ["thomas.moulard@home.example", "thomas.moulard@work.example"];
+    for (const address of accounts) {
+      await hub.call("AddAccount", { network: "email", address });
+      await hub.call("Receive", {
+        network: `email:${address}`,
+        fromAddress: "eve@example.com",
+        fromName: "Eve Stone",
+        body: `To ${address}`,
+      });
+    }
+    await page.getByRole("button", { name: /^Eve Stone/ }).click();
+    // Nothing of the words is cut, to the side or below.
+    const complete = () =>
+      place(page)
+        .getByText("thomas.moulard@work.example", { exact: true })
+        .evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight);
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      expect(await complete()).toBe(true);
+      await button(page, "Attach").click();
+      await expect(dialog(page)).toBeVisible();
+      expect(await complete()).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(dialog(page)).toHaveCount(0);
+    }
+  });
+
+  test("the people of an email are beside the button that sends the files", async ({ page, hub }) => {
+    await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
+    await hub.call("Receive", {
+      network: "email:me@northlight.example",
+      fromAddress: "ines@northlight.example",
+      fromName: "Inès Carrel",
+      subject: "Lease",
+      body: "Here is the lease.",
+      copy: [{ address: "camille@agence.example", name: "Camille Roy" }],
+    });
+    await page.getByRole("button", { name: /^Inès Carrel, Camille Roy/ }).click();
+    await button(page, "Attach").click();
+    const middle = async (name: string | RegExp) => {
+      const at = await dialog(page).getByRole("button", { name }).boundingBox();
+      return at ? at.y + at.height / 2 : Number.NaN;
+    };
+    // The sheet moves while it opens, so each number waits for its end.
+    const below = (name: string | RegExp) =>
+      expect.poll(async () =>
+        Math.round((await middle("Send by email to Inès and Camille")) - (await middle(name))),
+      );
+    await below(/Change people$/).toBe(0);
+    await below("Reply to only Inès").toBe(0);
+    // Without room for both, the people have their own row above the button.
+    await page.setViewportSize({ width: 320, height: 640 });
+    await below(/Change people$/).toBeGreaterThan(48);
+  });
+
+  test("a voice message stays on a very small screen", async ({ page, hub, context }) => {
+    await context.grantPermissions(["microphone"]);
+    await page.getByRole("button", { name: /^Dan Okafor/ }).click();
+    await button(page, "Record a voice message").click();
+    await expect(page.getByRole("group", { name: "Recording" })).toContainText("0:01");
+    await button(page, "Stop the recording").click();
+    await button(page, "Send by Telegram").click();
+    await hub.call("Receive", {
+      network: "telegram",
+      fromAddress: "@dan",
+      fromName: "Dan Okafor",
+      files: [{ name: "answer.ogg", mediaType: "audio/ogg", data: btoa("sound") }],
+    });
+    const sounds = messages(page).getByRole("group", { name: /^(Voice message|answer\.ogg)$/ });
+    await expect(sounds).toHaveCount(2);
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      for (const sound of await sounds.all()) {
+        for (const part of [
+          sound.getByRole("button", { name: "Play" }),
+          sound.getByText(/^\d+:\d\d$/),
+          sound.getByRole("button", { name: /^Speed/ }),
+        ]) {
+          await expect(part).toBeInViewport({ ratio: 1 });
+        }
+      }
     }
   });
 });

@@ -701,10 +701,15 @@ function PlayLine(props: {
         style={{
           flex: 1,
           minWidth: 0,
+          // The last lines go to a second row, out of sight, when there is no room.
+          height: Math.max(...bars),
           overflow: "hidden",
           flexDirection: "row",
+          flexWrap: "wrap",
           alignItems: "center",
-          gap: 4.5,
+          alignContent: "flex-start",
+          columnGap: 4.5,
+          rowGap: Math.max(...bars),
         }}
       >
         {bars.map((height, i) => (
@@ -735,56 +740,68 @@ function Sound(props: { file: Attachment; said: string }) {
   const player = usePlayer(() => keptUrl(a.id), a.durationMs, speed);
   const words = useTranscript(a, props.said);
   return (
-    <View
-      ref={words.view}
-      style={{ gap: 4, maxWidth: 420, padding: 6, borderRadius: t.radius, backgroundColor: t.soft }}
-    >
+    // The first box keeps the second one, and its 420, inside a narrow bubble.
+    <View style={{ maxWidth: "100%" }}>
       <View
-        role="group"
-        aria-label={a.voice ? "Voice message" : a.name}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 8, minWidth: 284 }}
+        ref={words.view}
+        style={{ gap: 4, maxWidth: 420, padding: 6, borderRadius: t.radius, backgroundColor: t.soft }}
       >
-        <PlayLine player={player} play="Play" pause="Pause" />
-        <Pressable
-          role="button"
-          aria-label={`Speed: ${speed}x`}
-          onPress={() => setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1)}
-          hitSlop={8}
+        <View
+          role="group"
+          aria-label={a.voice ? "Voice message" : a.name}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+            paddingRight: 8,
+            // As wide as the text below it, or 284, but never wider than the screen permits.
+            width: 284,
+            minWidth: "100%",
+            maxWidth: "100%",
+          }}
         >
-          <T size={13} weight="medium">
-            {speed}x
-          </T>
-        </Pressable>
-      </View>
-      {words.busy && (
-        <View aria-busy style={{ paddingHorizontal: 8, paddingBottom: 4 }}>
-          <T size={14} muted>
-            Writing it as text
-          </T>
-        </View>
-      )}
-      {words.text === "" && (
-        <View style={{ paddingHorizontal: 8, paddingBottom: 4 }}>
-          <T size={14} muted>
-            No words in this recording
-          </T>
-        </View>
-      )}
-      {words.text && (
-        <View style={{ paddingHorizontal: 8, alignItems: "flex-start" }}>
-          {!words.hidden && <T style={{ userSelect: "text" }}>{words.text}</T>}
+          <PlayLine player={player} play="Play" pause="Pause" />
           <Pressable
             role="button"
-            onPress={() => showWords(a.id, words.hidden)}
-            style={{ minHeight: 36, justifyContent: "center" }}
+            aria-label={`Speed: ${speed}x`}
+            onPress={() => setSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.length] ?? 1)}
+            hitSlop={8}
           >
-            <T size={14} weight="medium">
-              {words.hidden ? "Show text" : "Hide text"}
+            <T size={13} weight="medium">
+              {speed}x
             </T>
           </Pressable>
         </View>
-      )}
-      <ErrorText text={player.error || (words.error ?? "")} />
+        {words.busy && (
+          <View aria-busy style={{ paddingHorizontal: 8, paddingBottom: 4 }}>
+            <T size={14} muted>
+              Writing it as text
+            </T>
+          </View>
+        )}
+        {words.text === "" && (
+          <View style={{ paddingHorizontal: 8, paddingBottom: 4 }}>
+            <T size={14} muted>
+              No words in this recording
+            </T>
+          </View>
+        )}
+        {words.text && (
+          <View style={{ paddingHorizontal: 8, alignItems: "flex-start" }}>
+            {!words.hidden && <T style={{ userSelect: "text" }}>{words.text}</T>}
+            <Pressable
+              role="button"
+              onPress={() => showWords(a.id, words.hidden)}
+              style={{ minHeight: 36, justifyContent: "center" }}
+            >
+              <T size={14} weight="medium">
+                {words.hidden ? "Show text" : "Hide text"}
+              </T>
+            </Pressable>
+          </View>
+        )}
+        <ErrorText text={player.error || (words.error ?? "")} />
+      </View>
     </View>
   );
 }

@@ -198,11 +198,15 @@ export function useMailReply(
   };
 }
 
-/** The line above the text: who gets the answer. */
+/** The line above the text, or beside the button that sends: who gets the answer. */
 export function ReplyLine(props: {
   reply: NonNullable<Reply>;
   open: () => void;
-  anchor: Ref<ComponentRef<typeof View>>;
+  anchor?: Ref<ComponentRef<typeof View>>;
+  /** The line is in the bar, above the text. */
+  above?: boolean;
+  /** The same line is in a panel in front of this one. */
+  behind?: boolean;
 }) {
   const t = useTheme();
   const { reply: r } = props;
@@ -217,14 +221,17 @@ export function ReplyLine(props: {
   const toAll = <Button label="Everyone" hint="Reply to everyone" onPress={() => r.choose(r.everyone)} />;
   return (
     <View
+      aria-hidden={props.behind}
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: 4,
-        padding: 4,
-        paddingRight: 6,
-        borderBottomWidth: 1,
-        borderColor: t.line,
+        ...(props.above && {
+          padding: 4,
+          paddingRight: 6,
+          borderBottomWidth: 1,
+          borderColor: t.line,
+        }),
       }}
     >
       <Pressable
@@ -245,7 +252,7 @@ export function ReplyLine(props: {
           backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
         })}
       >
-        <Net network="email" next={r.ready} />
+        <Net network="email" next={r.ready && !props.behind} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <T bold lines={1}>
             {r.who}

@@ -555,7 +555,6 @@ export function Composer(props: {
   // A person who wrote to you there is no surprise, also before your first answer.
   const first = Boolean(target?.first) && !props.messages?.some((m) => m.network === target?.network);
   const place = target ? placeWords({ ...target, first }, props.targets, props.to, noFiles) : "";
-  const mustRead = noFiles || first || Boolean(target?.people && !target.name && target.detail);
   // A pointer on the icon tells the address, which the menu also shows.
   const tip = target ? [target.label, route(target)].filter(Boolean).join(". ") : "";
   useEffect(() => {
@@ -600,13 +599,14 @@ export function Composer(props: {
                 </T>
                 <Down size={16} color={t.ink} />
               </View>
-              <T size={13} muted={!noFiles} danger={noFiles} lines={1}>
+              <T size={13} muted={!noFiles} danger={noFiles} lines={target.from ? 2 : 1}>
                 {noFiles ? place : route(target) + (hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
               </T>
             </View>
           ) : (
             place !== "" && (
-              <T size={14} weight="medium" danger={noFiles} lines={1} style={{ flexShrink: 1 }}>
+              // Two of your accounts can start with the same letters, so a long address has two lines.
+              <T size={14} weight="medium" danger={noFiles} lines={2} style={{ flexShrink: 1 }}>
                 {place}
               </T>
             )
@@ -615,7 +615,11 @@ export function Composer(props: {
       </Swipe>
     );
   /** The people who get an email. */
-  const replyLine = mail && target && <ReplyLine reply={mail} anchor={people.ref} open={people.open} />;
+  const replyLine = (place: { above?: boolean; behind?: boolean }) =>
+    mail &&
+    target && (
+      <ReplyLine reply={mail} anchor={place.behind ? undefined : people.ref} open={people.open} {...place} />
+    );
   const sendText = mail?.ready
     ? `Send by email to ${mail.who}`
     : target && !mail
@@ -738,7 +742,7 @@ export function Composer(props: {
           boxShadow: focus ? `inset 0 0 0 1px ${t.ink}` : undefined,
         }}
       >
-        {!attach && replyLine}
+        {replyLine({ above: true, behind: attach })}
         {focus && <MentionList {...naming} />}
         {reply && (
           <View
@@ -896,8 +900,8 @@ export function Composer(props: {
               style={{
                 flexGrow: 1,
                 flexShrink: 1,
-                // The words that the user must read go to their own row on a small screen.
-                flexBasis: mustRead ? 230 : place ? 110 : mail && !many ? 0 : 44,
+                // Words that do not fit beside the buttons go to their own row, complete.
+                flexBasis: place ? "auto" : mail && !many ? 0 : 44,
                 minWidth: 0,
                 alignItems: "flex-start",
               }}
@@ -993,20 +997,32 @@ export function Composer(props: {
           onText={setText}
           onClose={() => setAttach(false)}
           footer={
-            <>
-              {replyLine}
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "flex-end",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              {mail && (
+                // The people and their buttons need this width. Without it, they have their own row.
+                <View
+                  style={{ flexGrow: 1, flexShrink: 1, flexBasis: many ? "100%" : mail.list ? 260 : 340 }}
+                >
+                  {replyLine({})}
+                </View>
+              )}
+              {(many || !mail) && (
                 <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}>{targetButton(!phone)}</View>
-                {sendButton(
-                  target && !mail && hasFiles
-                    ? sendLabel(
-                        target,
-                        `${props.thread ? "Reply with" : "Send"} ${countFiles(leaves.length)}`,
-                      )
-                    : sendText,
-                )}
-              </View>
-            </>
+              )}
+              {sendButton(
+                target && !mail && hasFiles
+                  ? sendLabel(target, `${props.thread ? "Reply with" : "Send"} ${countFiles(leaves.length)}`)
+                  : sendText,
+              )}
+            </View>
           }
         />
       )}
