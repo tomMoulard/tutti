@@ -42,6 +42,7 @@ import {
 } from "./icons";
 import { PeopleAvatar } from "./mail";
 import { isNumber } from "./NewChat";
+import { atOnce, Near, NearList } from "./near";
 import { Keys } from "./Palette";
 import { chatKey, flagOf, PrefsContext, useKept, usePrefs, vibrate } from "./prefs";
 import {
@@ -334,6 +335,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
   const [organize, setOrganize] = useState<string>();
   const ghost = useRef<ComponentRef<typeof View>>(null);
   const whole = useRef<ComponentRef<typeof View>>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const top = useRef(0);
   const doors = { props, onChat, dropFiles, pullDown };
   const latest = useRef(doors);
@@ -473,19 +475,21 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
     onAction: (action, chat) => now.current.onAction(action, chat),
   }).current;
   const today = new Date().toDateString();
+  const height = rowHeight(usePrefs());
   const rows = (chats: Chat[], from?: string) =>
-    chats.map((c) => (
-      <ChatRow
-        key={chatKey(c)}
-        chat={c}
-        selected={props.selected === chatKey(c)}
-        networks={props.networks}
-        from={from && from !== "archived" && from !== "hidden" ? from : undefined}
-        lifted={drag !== undefined && chatKey(drag.chat) === chatKey(c)}
-        below={(drag?.merge && chatKey(drag.merge) === chatKey(c)) || filesOver === chatKey(c)}
-        today={today}
-        {...fixed}
-      />
+    chats.map((c, i) => (
+      <Near key={chatKey(c)} now={i < atOnce} height={height}>
+        <ChatRow
+          chat={c}
+          selected={props.selected === chatKey(c)}
+          networks={props.networks}
+          from={from && from !== "archived" && from !== "hidden" ? from : undefined}
+          lifted={drag !== undefined && chatKey(drag.chat) === chatKey(c)}
+          below={(drag?.merge && chatKey(drag.merge) === chatKey(c)) || filesOver === chatKey(c)}
+          today={today}
+          {...fixed}
+        />
+      </Near>
     ));
   const group = (g: Group, title: boolean) => {
     const at = order.indexOf(g.id);
@@ -583,6 +587,7 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
         <ErrorText text={props.error ?? error} />
       </View>
       <ScrollView
+        ref={scroll}
         scrollEventThrottle={100}
         // The page must not load again when the user pulls the list.
         style={{ overscrollBehavior: "contain" } as ViewStyle}
@@ -635,16 +640,18 @@ export function ChatList(props: ListProps & { wide: boolean; error?: string }) {
             />
           </>
         )}
-        <View role="list" aria-label="Chats" style={{ gap: 2 }}>
-          {text ? (
-            rows(found)
-          ) : (
-            <>
-              {/* One section alone does not need a title. */}
-              {groups.map((g) => group(g, g.id !== others || groups[0] !== g))}
-            </>
-          )}
-        </View>
+        <NearList scroll={scroll}>
+          <View role="list" aria-label="Chats" style={{ gap: 2 }}>
+            {text ? (
+              rows(found)
+            ) : (
+              <>
+                {/* One section alone does not need a title. */}
+                {groups.map((g) => group(g, g.id !== others || groups[0] !== g))}
+              </>
+            )}
+          </View>
+        </NearList>
         {byNumber && (
           <PlaceRow
             label={`Write to ${text}`}
@@ -964,6 +971,10 @@ function ChatAvatar(props: { chat: Chat; size: number; selected: boolean }) {
   );
 }
 
+// A finger needs more place than a mouse.
+const rowHeight = (p: { compact: boolean; roomy: boolean }) =>
+  p.compact ? (onlyTouch() ? 44 : 36) : p.roomy ? 82 : 66;
+
 type RowProps = {
   chat: Chat;
   selected: boolean;
@@ -1048,8 +1059,7 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
           }}
           style={({ pressed, hovered }: Press) => ({
             ...rowStyle,
-            // A finger needs more place than a mouse.
-            minHeight: compact ? (onlyTouch() ? 44 : 36) : roomy ? 82 : 66,
+            minHeight: rowHeight({ compact, roomy }),
             paddingVertical: compact ? 2 : 8,
             gap: compact ? 10 : 12,
             borderRadius: compact ? 9 : 14,

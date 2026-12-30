@@ -56,6 +56,7 @@ import { Backdrop } from "./look";
 import { AddedLine, names } from "./mail";
 import { Markdown } from "./markdown";
 import { ShowNames, takeNames } from "./mentions";
+import { atOnce, margin, Near, NearList, waits } from "./near";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
@@ -224,6 +225,12 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
   );
 }
 
+/** About the height of a message that is not drawn yet. */
+function heightOf(m: Message): number {
+  const lines = m.body.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 60)), 0);
+  return 24 + 22 * Math.min(lines, 40) + 240 * m.attachments.length;
+}
+
 const state = (m: Message) => m.deliveries.find((d) => d.status !== DeliveryStatus.SENT)?.status;
 
 /** The hub gives no more messages of one chat than this. */
@@ -277,8 +284,11 @@ export function MessageList(
     if (!view) return;
     let seen: string | undefined;
     for (const m of unread) {
-      const place = document.getElementById(`message-${m.id}`)?.getBoundingClientRect();
+      const part = document.getElementById(`message-${m.id}`);
+      const place = part?.getBoundingClientRect();
       if (!place || place.bottom > view.bottom + 4) break;
+      // The place of the message is in the view, but its text is not there yet.
+      if (waits(part) && place.bottom > view.top) break;
       if (!seen && jumped.current && place.bottom < view.top && !atEnd.current) return;
       seen = m.id;
     }
@@ -332,6 +342,12 @@ export function MessageList(
       onMore(true);
     }
   }, [jump, jumpTo, messages, hasMore, onMore]);
+  // The first frame is already at the end, or the list draws its oldest messages for nothing.
+  // Not before a jump: the messages at the end would count as seen.
+  useLayoutEffect(() => {
+    const view = scroll.current?.getScrollableNode() as HTMLElement | undefined;
+    if (view && !jumpTo && typeof document !== "undefined") view.scrollTop = view.scrollHeight;
+  }, []);
   // Older messages arrive above the first one. The view must stay where it is.
   const top = useRef<{ id: string; at: number }>(undefined);
   const place = (id: string | undefined) =>
@@ -353,6 +369,10 @@ export function MessageList(
     keepTop.current();
   }, [first, jumpTo]);
   const held = props.scheduled.filter((m) => m.held);
+  // The view opens at the last message, at the first new one, or at the one of a jump.
+  const starts = [newLine, jumpTo].map((id) => (id ? messages.findIndex((m) => m.id === id) : -1));
+  const atStart = (i: number) =>
+    i >= messages.length - atOnce || starts.some((at) => at >= 0 && Math.abs(i - at) < atOnce);
   const scheduled = props.scheduled.filter((m) => !m.held);
   return (
     <Backdrop>
@@ -392,40 +412,42 @@ export function MessageList(
         )}
         <Album messages={[...messages, ...held]}>
           <View role="log" aria-label="Messages">
-            {messages.map((m, i) => {
-              const before = messages[i - 1];
-              const next = messages[i + 1];
-              const bubble = (
-                <Bubble
-                  message={m}
-                  first={!sameGroup(before, m, groupMinutes)}
-                  noMark={networkOnChange && before?.network === m.network && !before.notice}
-                  // A message with its own state shows it, also inside a group.
-                  last={
-                    !sameGroup(m, next, groupMinutes) ||
-                    !m.readAt !== !next?.readAt ||
-                    m.edited ||
-                    state(m) !== (next && state(next))
-                  }
-                  found={m.id === found?.id}
-                  today={today}
-                  {...common}
-                />
-              );
-              return (
-                <View key={m.id} id={`message-${m.id}`}>
-                  {day(before?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
-                  {m.id === newLine && i > 0 && <Separator text="New" />}
-                  {props.selection && !m.deleted && !m.notice ? (
-                    <Selectable message={m} selection={props.selection}>
-                      {bubble}
-                    </Selectable>
-                  ) : (
-                    bubble
-                  )}
-                </View>
-              );
-            })}
+            <NearList scroll={scroll} onDraw={() => look.current()}>
+              {messages.map((m, i) => {
+                const before = messages[i - 1];
+                const next = messages[i + 1];
+                const bubble = (
+                  <Bubble
+                    message={m}
+                    first={!sameGroup(before, m, groupMinutes)}
+                    noMark={networkOnChange && before?.network === m.network && !before.notice}
+                    // A message with its own state shows it, also inside a group.
+                    last={
+                      !sameGroup(m, next, groupMinutes) ||
+                      !m.readAt !== !next?.readAt ||
+                      m.edited ||
+                      state(m) !== (next && state(next))
+                    }
+                    found={m.id === found?.id}
+                    today={today}
+                    {...common}
+                  />
+                );
+                return (
+                  <Near key={m.id} id={`message-${m.id}`} now={atStart(i)} height={heightOf(m)}>
+                    {day(before?.sentAt) !== day(m.sentAt) && <Separator text={day(m.sentAt)} />}
+                    {m.id === newLine && i > 0 && <Separator text="New" />}
+                    {props.selection && !m.deleted && !m.notice ? (
+                      <Selectable message={m} selection={props.selection}>
+                        {bubble}
+                      </Selectable>
+                    ) : (
+                      bubble
+                    )}
+                  </Near>
+                );
+              })}
+            </NearList>
             {held.map((m) => (
               <Bubble key={m.id} message={m} first last today={today} {...common} />
             ))}
@@ -449,7 +471,12 @@ export function MessageList(
           <Button
             label={unread.length > 0 ? `Last message, ${unread.length} new` : "Last message"}
             hint="Go to the last message"
-            onPress={() => scroll.current?.scrollToEnd({ animated: true })}
+            onPress={() => {
+              // A long way passes messages that are not drawn yet, and they would stop the move.
+              const view = scroll.current?.getScrollableNode() as HTMLElement | undefined;
+              const way = view ? view.scrollHeight - view.scrollTop - view.clientHeight : 0;
+              scroll.current?.scrollToEnd({ animated: way < margin });
+            }}
           />
         </View>
       )}

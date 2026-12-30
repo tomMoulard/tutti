@@ -13,6 +13,8 @@ const row = (page: Page, name: string) =>
   page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
 const bubble = (page: Page, text: string) => messages(page).getByRole("article").filter({ hasText: text });
 const line = (page: Page, text: string) => messages(page).getByText(text, { exact: true });
+/** The places of all the messages of the chat, also of those that are not drawn yet. */
+const parts = (page: Page) => messages(page).locator('[id^="message-"]');
 const personOf = async (hub: Hub, name: string) =>
   (await hub.call("ListChats")).chats.find((c: Json) => c.title === name).personId as string;
 const photo =
@@ -321,7 +323,7 @@ test("older messages arrive above, and the view stays where it is", async ({ pag
   await keepNothing(page);
   await row(page, "Bob Chen").click();
   await expect(messages(page)).toContainText("in the train");
-  await expect(messages(page).getByRole("article")).toHaveCount(200);
+  await expect(parts(page)).toHaveCount(200);
   const more = button(page, "Show older messages");
   await more.scrollIntoViewIfNeeded();
   await expect(line(page, "Old 199.")).toBeInViewport();
@@ -330,17 +332,83 @@ test("older messages arrive above, and the view stays where it is", async ({ pag
   // The messages stay on the screen while the hub answers.
   await page.waitForTimeout(300);
   await expect(line(page, "Old 199.")).toBeInViewport();
-  await expect(messages(page).getByRole("article")).toHaveCount(501);
+  await expect(parts(page)).toHaveCount(501);
   await expect(line(page, "Old 199.")).toBeInViewport();
   await expect(line(page, "Old 201.")).toBeAttached();
   await expect(line(page, "in the train, call me later.")).not.toBeInViewport();
-  // All the messages are here now.
-  await expect(more).toHaveCount(0);
+  // The hub has no more messages. The next press asks the network for them.
+  const asked = page.waitForRequest((r) => r.url().endsWith("/LoadOlderMessages"));
+  await more.scrollIntoViewIfNeeded();
+  await more.click();
+  await asked;
+});
+
+test("a long chat draws the messages near the view, and the others when the user comes", async ({
+  page,
+  hub,
+}) => {
+  await oldMessages(hub, 190);
+  await keepNothing(page);
+  await row(page, "Bob Chen").click();
+  await expect(line(page, "Old 1.")).toBeInViewport();
+  await expect(parts(page)).toHaveCount(191);
+  // The view has place for about 20 messages.
+  const drawn = messages(page).getByRole("article");
+  await page.waitForTimeout(500);
+  expect(await drawn.count()).toBeGreaterThan(30);
+  expect(await drawn.count()).toBeLessThan(110);
+  await expect(line(page, "Old 190.")).toHaveCount(0);
+
+  // The way up, in steps: a message in the middle does not move when others arrive above it.
+  await messages(page).hover();
+  for (let i = 0; i < 25; i++) {
+    await page.mouse.wheel(0, -900);
+    await page.waitForTimeout(100);
+  }
+  await expect(line(page, "Old 190.")).toBeInViewport();
+  await expect(drawn).toHaveCount(191);
+  // The way back is long, and ends at the last message.
+  await button(page, "Go to the last message").click();
+  await expect(line(page, "Old 1.")).toBeInViewport();
+  await expect(button(page, "Go to the last message")).toHaveCount(0);
+});
+
+test("a long list of chats draws the rows near the view", async ({ page, hub }) => {
+  await keepNothing(page);
+  await hub.sql(`
+    WITH one AS (SELECT * FROM conversation WHERE identity_id IS NOT NULL AND network = 'sms' LIMIT 1),
+      n AS (SELECT 'many-' || n AS id, n FROM generate_series(1, 300) n),
+      p AS (INSERT INTO person (id, owner_id, name) SELECT n.id, owner_id, 'Many ' || n FROM one, n),
+      i AS (INSERT INTO identity (id, owner_id, person_id, network, address, display_name)
+        SELECT n.id, owner_id, n.id, network, n.id, 'Many ' || n FROM one, n),
+      c AS (INSERT INTO conversation (id, owner_id, account_id, network, external_id, identity_id)
+        SELECT n.id, owner_id, account_id, network, n.id, n.id FROM one, n)
+    INSERT INTO message (id, owner_id, conversation_id, sender_identity_id, body, sent_at)
+      SELECT n.id, owner_id, n.id, n.id, 'Hello ' || n, now() - make_interval(days => 30, mins => n) FROM one, n`);
+  await page.reload();
+  const list = page.getByRole("list", { name: "Chats" });
+  await expect(list.locator("[data-part]")).toHaveCount(310);
+  await page.waitForTimeout(500);
+  const rows = list.getByRole("listitem");
+  expect(await rows.count()).toBeGreaterThanOrEqual(40);
+  expect(await rows.count()).toBeLessThan(100);
+  // The last chat has its place, and it is there when the user comes.
+  await list.locator("[data-part]").last().scrollIntoViewIfNeeded();
+  await expect(row(page, "Many 300,")).toBeInViewport();
+  expect(await rows.count()).toBeLessThan(150);
+  // A search finds a chat that was not drawn.
+  await page.getByLabel("Find a chat").fill("Many 150");
+  await row(page, "Many 150,").click();
+  await expect(messages(page)).toContainText("Hello 150");
 });
 
 test("a message far away shows after few loads", async ({ page, hub }) => {
   test.slow(); // The chat draws 1,600 messages.
   await oldMessages(hub, 1700);
+  // The messages around it are higher than their places, and get their height on the screen.
+  await hub.sql(
+    "UPDATE message SET body = body || repeat(' MMMM WWWW', 40) WHERE id LIKE 'old-%' AND body <> 'Old 1500.'",
+  );
   await keepNothing(page);
   const loads = calls(page, "GetPersonChat");
   await page.getByLabel("Find a chat").fill("Old 1500.");
@@ -348,7 +416,32 @@ test("a message far away shows after few loads", async ({ page, hub }) => {
   await expect(bubble(page, "Old 1500.")).toBeInViewport({ timeout: 30_000 });
   // 200, 400, 800, and 1,600 messages. Steps of 400 need one more load.
   expect(loads()).toBe(4);
-  await expect(messages(page).getByRole("article")).toHaveCount(1600);
+  await expect(parts(page)).toHaveCount(1600);
+  await page.waitForTimeout(500);
+  await expect(bubble(page, "Old 1500.")).toBeInViewport();
+  // The way up draws higher messages above the view, and the view does not move for them.
+  await messages(page).hover();
+  for (let i = 0; i < 8; i++) {
+    const top = await page.evaluate(() => {
+      const all = [...document.querySelectorAll<HTMLElement>('[role="log"] [data-part]')];
+      const middle = all.find((x) => x.getBoundingClientRect().bottom > innerHeight / 2);
+      Object.assign(window, { middle });
+      return middle?.getBoundingClientRect().top ?? 0;
+    });
+    await page.mouse.wheel(0, -600);
+    await page.waitForTimeout(250);
+    const after = await page.evaluate(() => {
+      const { middle } = window as { middle?: HTMLElement };
+      const empty = [...document.querySelectorAll('[data-part="waits"]')].filter((x) => {
+        const { top, bottom } = x.getBoundingClientRect();
+        return bottom > 0 && top < innerHeight;
+      });
+      return { top: middle?.getBoundingClientRect().top ?? 0, empty: empty.length };
+    });
+    expect(Math.abs(after.top - top - 600)).toBeLessThan(5);
+    // No empty place came on the screen.
+    expect(after.empty).toBe(0);
+  }
 });
 
 test("a chat with more new messages than the hub gives opens at the oldest of them", async ({
@@ -359,7 +452,7 @@ test("a chat with more new messages than the hub gives opens at the oldest of th
   await oldMessages(hub, 5200, true);
   await keepNothing(page);
   await row(page, "Bob Chen").click();
-  await expect(messages(page).getByRole("article")).toHaveCount(5000, { timeout: 60_000 });
+  await expect(parts(page)).toHaveCount(5000, { timeout: 60_000 });
   await expect(page.getByText("Tutti shows the newest 5,000 messages of a chat.")).toBeVisible();
   await expect(button(page, "Show older messages")).toHaveCount(0);
   await expect(line(page, "Old 4999.")).toBeInViewport();
