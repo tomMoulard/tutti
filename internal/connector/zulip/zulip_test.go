@@ -246,6 +246,127 @@ func TestHistoryAndTopics(t *testing.T) {
 	}
 }
 
+// Each topic keeps its own thread after a part of its messages moved.
+func TestMoveOfAPart(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := connect(t, s)
+	next, _ := listen(t, c)
+	say := func(topic string) (int64, string) {
+		t.Helper()
+		n := s.SayIn(zuliptest.Bob, topic, "x")
+		return n, received(t, next()).ReplyTo
+	}
+	move := func(from, to string, ids ...int64) {
+		for _, n := range ids {
+			s.Change(n, object{"subject": to})
+		}
+		s.Emit(object{"type": "update_message", "message_id": ids[0], "message_ids": ids, "stream_id": 5, "orig_subject": from, "subject": to})
+	}
+	one, _ := say("release")
+	two, _ := say("release")
+	three, _ := say("release")
+	four, _ := say("release")
+	move("release", "billing", three, four)
+	five, before := say("billing")
+	if before != "" {
+		t.Errorf("the new topic answers %q", before)
+	}
+	six, before := say("release")
+	if before != id(two) {
+		t.Errorf("the old topic answers %q, want %d", before, two)
+	}
+	if _, before = say("billing"); before != id(five) {
+		t.Errorf("the new topic answers %q, want %d", before, five)
+	}
+	// The thread goes with its first message.
+	move("release", "start", one)
+	if _, before = say("start"); before != id(one) {
+		t.Errorf("the topic of the first message answers %q, want %d", before, one)
+	}
+	if _, before = say("release"); before != "" {
+		t.Errorf("the rest answers %q, and %d is in the other thread", before, six)
+	}
+	// A move to a topic that the server has, and Tutti does not know.
+	c.mu.Lock()
+	clear(c.last)
+	clear(c.places)
+	c.mu.Unlock()
+	seven, _ := say("billing")
+	eight, _ := say("billing")
+	c.mu.Lock()
+	delete(c.last, place{"stream:5", "start"})
+	c.mu.Unlock()
+	move("billing", "start", eight)
+	if _, before = say("start"); before == "" || before == id(eight) {
+		t.Errorf("the known topic answers %q", before)
+	}
+	if _, before = say("billing"); before != id(seven) {
+		t.Errorf("the old topic answers %q, want %d", before, seven)
+	}
+	s.Emit(object{"type": "update_message", "message_ids": []int64{1}, "subject": "x"}) // Not a known place.
+	say("end")
+}
+
+func TestMarkReadInATopic(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := connect(t, s)
+	next, _ := listen(t, c)
+	s.SayIn(zuliptest.Bob, "incident", "x")
+	next()
+	last := s.SayIn(zuliptest.Bob, "release", "x")
+	next()
+	direct := s.Say(zuliptest.Alice, "x")
+	next()
+	for conversation, x := range map[string]struct {
+		id   int64
+		want string
+	}{
+		"stream:5": {last, `[{"operator":"stream","operand":5},{"operator":"topic","operand":"release"}]`},
+		"dm:11":    {direct, `[{"operator":"pm-with","operand":[11]}]`},
+	} {
+		if err := c.MarkRead(t.Context(), conversation, id(x.id)); err != nil || s.Read() != x.want {
+			t.Errorf("%s = %s, %v", conversation, s.Read(), err)
+		}
+	}
+	before := s.Read()
+	if err := c.MarkRead(t.Context(), "stream:5", id(direct)); err != nil || s.Read() != before {
+		t.Errorf("a message of a different place = %s, %v", s.Read(), err)
+	}
+	if err := c.MarkRead(t.Context(), "stream:5", "x"); err == nil {
+		t.Error("a bad message works")
+	}
+}
+
+// In a topic, the text in Tutti has the quote already.
+func TestEditOfAQuoteInATopic(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := connect(t, s)
+	next, _ := listen(t, c)
+	quote := "@_**Alice Martin|11** [said](" + s.URL + "/#narrow/channel/5/topic/t/near/5):\n```quote\n@**Bob Stone|12** hm :+1:\n```\n"
+	mine := s.SayIn(zuliptest.Me, "t", quote+"my answr")
+	m := received(t, next())
+	edit := func(body string) string {
+		t.Helper()
+		if err := c.Edit(t.Context(), connector.Edit{ConversationID: "stream:5", ExternalID: id(mine), Body: body, Mentions: m.Mentions}); err != nil {
+			t.Fatal(err)
+		}
+		next()
+		return s.Text(id(mine))
+	}
+	for range 2 { // A second edit adds nothing.
+		if got := edit(strings.Replace(m.Body, "answr", "answer", 1)); got != quote+"my answer" {
+			t.Errorf("text = %q", got)
+		}
+	}
+	m.Mentions = nil
+	if got := edit("only my answer"); got != "only my answer" {
+		t.Errorf("text without the quote = %q", got)
+	}
+}
+
 func TestEvents(t *testing.T) {
 	t.Parallel()
 	s := start(t)
@@ -476,7 +597,7 @@ func TestChanges(t *testing.T) {
 			t.Errorf("%s works with a wrong ID", name)
 		}
 	}
-	if err := errors.Join(c.MarkRead(ctx, "stream:5", id(m)), c.Typing(ctx, "stream:5")); err != nil {
+	if err := errors.Join(c.MarkRead(ctx, "dm:10", id(m)), c.Typing(ctx, "stream:5")); err != nil {
 		t.Error(err)
 	}
 	if !slices.Contains(s.Calls(), "POST messages/flags/narrow") {

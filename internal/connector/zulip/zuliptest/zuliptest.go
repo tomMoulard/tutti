@@ -45,6 +45,7 @@ type Server struct {
 	queue    int
 	events   []Object
 	calls    []string
+	read     string
 	fail     map[string]Object
 	// Realm holds more fields of the answer to a registration.
 	Realm Object
@@ -81,6 +82,13 @@ func (s *Server) Calls() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.calls)
+}
+
+// Read returns the filter of the last messages that the client read.
+func (s *Server) Read() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.read
 }
 
 // Fail makes the next request to a path fail with this answer. The field
@@ -324,7 +332,10 @@ func (s *Server) do(r *http.Request, path string) (Object, error) {
 		return out, nil
 	case parts[0] == "streams":
 		return Object{"subscribers": []int{Me, Alice, Bob}}, nil
-	case path == "typing" || path == "messages/flags/narrow":
+	case path == "typing":
+		return nil, nil
+	case path == "messages/flags/narrow":
+		s.read = r.FormValue("narrow")
 		return nil, nil
 	case path == "user_uploads":
 		file, header, err := r.FormFile("file")

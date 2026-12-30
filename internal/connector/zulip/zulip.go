@@ -75,6 +75,7 @@ type event struct {
 	Edited    int64   `json:"edit_timestamp"`
 	Topic     *string `json:"topic"`
 	Subject   *string `json:"subject"`
+	OldTopic  string  `json:"orig_subject"`
 	Stream    int64   `json:"stream_id"`
 	NewStream int64   `json:"new_stream_id"`
 	Kind      string  `json:"message_type"`
@@ -363,6 +364,15 @@ func (c *Connector) Edit(ctx context.Context, e connector.Edit) error {
 	}
 	text := split(old.Content)
 	text.body = c.writeText(e.Body, e.Mentions)
+	if text.quote != "" && old.StreamID != 0 && !outside(old.Topic) {
+		// The user sees this quote in the text, see textOf, so it is in the new
+		// text too, or the user removed it.
+		shown := c.writeText(c.readText(strings.TrimSpace(text.quote)))
+		rest, ok := strings.CutPrefix(text.body, shown)
+		if text.body = strings.TrimSpace(rest); !ok {
+			text.quote = ""
+		}
+	}
 	return c.change(ctx, "PATCH", "messages/"+url.PathEscape(e.ExternalID), url.Values{"content": {text.String()}}, nil)
 }
 
@@ -379,11 +389,23 @@ func (c *Connector) Delete(ctx context.Context, _, externalID string) error {
 	return err
 }
 
-// MarkRead implements connector.Connector.
+// MarkRead implements connector.Connector. In a stream, the user read the topic
+// of the message, and not the other topics.
 func (c *Connector) MarkRead(ctx context.Context, conversationID, externalID string) error {
 	where, err := narrow(conversationID)
 	if err != nil {
 		return err
+	}
+	if strings.HasPrefix(conversationID, "stream:") {
+		id, err := strconv.ParseInt(externalID, 10, 64)
+		if err != nil {
+			return errors.New("this is not a message of Zulip")
+		}
+		at, ok, err := c.placeOf(ctx, id)
+		if err != nil || !ok || at.conversation != conversationID {
+			return err // The message is not there now.
+		}
+		where = append(where, filter{"topic", at.topic})
 	}
 	return c.change(ctx, "POST", "messages/flags/narrow", url.Values{
 		"anchor": {externalID}, "num_before": {"1000"}, "num_after": {"0"}, "narrow": {jsonOf(where)}, "op": {"add"}, "flag": {"read"},

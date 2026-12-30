@@ -145,7 +145,9 @@ func (c *Connector) receive(ctx context.Context, sink connector.Sink, e event, r
 		m.Flags = e.Flags
 		return c.deliver(ctx, sink, m, e.Local, c.last, true)
 	case "update_message":
-		c.move(e)
+		if err := c.move(ctx, e); err != nil {
+			return err
+		}
 		if e.Content == nil || e.Rendering {
 			return nil
 		}
@@ -224,23 +226,94 @@ func (c *Connector) ownerRead(ctx context.Context, sink connector.Sink, e event,
 
 // move follows messages that go to a different topic. A message that goes to a
 // different stream stays where Tutti has it.
-func (c *Connector) move(e event) {
+//
+// The thread of Tutti belongs to its first message. So the thread goes to the
+// new topic only when no message before the moved ones stays in the old topic.
+// Without this, an answer goes to the wrong topic, see Send.
+func (c *Connector) move(ctx context.Context, e event) error {
 	topic := e.Topic
 	if topic == nil {
 		topic = e.Subject
 	}
-	if topic == nil || e.NewStream != 0 {
-		return
+	if topic == nil || e.NewStream != 0 || len(e.IDs) == 0 {
+		return nil
+	}
+	old := place{fmt.Sprintf("stream:%d", e.Stream), e.OldTopic}
+	c.mu.Lock()
+	for _, id := range e.IDs {
+		if where, ok := c.places[id]; ok {
+			old = where
+			where.topic = *topic
+			c.places[id] = where
+		}
+	}
+	c.mu.Unlock()
+	now := place{old.conversation, *topic}
+	if old == now || old.conversation == "stream:0" {
+		return nil
+	}
+	first, last := slices.Min(e.IDs), slices.Max(e.IDs)
+	if !outside(old.topic) {
+		stays, err := c.lastIn(ctx, old, first, []int64{first})
+		if err != nil {
+			return err
+		}
+		if stays != 0 {
+			return c.divide(ctx, old, now, e.IDs)
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, id := range e.IDs {
-		if where, ok := c.places[id]; ok {
-			where.topic = *topic
-			c.places[id] = where
-			c.last[where] = max(c.last[where], id)
+	c.last[now] = max(c.last[now], last)
+	c.last[old] = 0 // The next message there starts a thread.
+	return nil
+}
+
+// divide corrects the last message of two topics, after some messages went from
+// the old one to the new one.
+func (c *Connector) divide(ctx context.Context, old, now place, moved []int64) error {
+	// A message that Tutti does not know yet comes with its own event.
+	newest := slices.Max(moved)
+	c.mu.Lock()
+	for id := range c.places {
+		newest = max(newest, id)
+	}
+	c.mu.Unlock()
+	for _, where := range []place{old, now} {
+		c.mu.Lock()
+		id := c.last[where]
+		c.mu.Unlock()
+		if id != 0 && !slices.Contains(moved, id) {
+			continue
+		}
+		id, err := c.lastIn(ctx, where, newest, moved)
+		if err != nil {
+			return err
+		}
+		c.mu.Lock()
+		c.last[where] = id
+		c.mu.Unlock()
+	}
+	return nil
+}
+
+// lastIn returns the last message of a topic up to an ID, without some of them,
+// or 0.
+func (c *Connector) lastIn(ctx context.Context, where place, upTo int64, without []int64) (int64, error) {
+	stream, _, err := target(where.conversation)
+	if err != nil {
+		return 0, err
+	}
+	page, err := c.messages(ctx, []filter{{"stream", stream}, {"topic", where.topic}}, strconv.FormatInt(upTo, 10), min(len(without)+1, 1000))
+	if err != nil {
+		return 0, err
+	}
+	for _, m := range slices.Backward(page.Messages) {
+		if m.ID <= upTo && !slices.Contains(without, m.ID) {
+			return m.ID, nil
 		}
 	}
+	return 0, nil
 }
 
 // at is the time of a message. Zulip gives only the second, so the ID puts the
@@ -425,7 +498,7 @@ func (c *Connector) deliver(ctx context.Context, sink connector.Sink, m message,
 // moments later, and the next message can come before that.
 func (c *Connector) before(ctx context.Context, where place, m message, last map[place]int64, ask, sent bool) (int64, error) {
 	c.mu.Lock()
-	id := last[where]
+	id, known := last[where]
 	if !sent {
 		last[where] = max(id, m.ID)
 	}
@@ -433,19 +506,10 @@ func (c *Connector) before(ctx context.Context, where place, m message, last map
 	if id >= m.ID {
 		return 0, nil // The message comes again.
 	}
-	if id != 0 || !ask {
+	if known || !ask {
 		return id, nil
 	}
-	page, err := c.messages(ctx, []filter{{"stream", m.StreamID}, {"topic", m.Topic}}, strconv.FormatInt(m.ID, 10), 1)
-	if err != nil {
-		return 0, err
-	}
-	for _, x := range page.Messages {
-		if x.ID < m.ID {
-			id = x.ID
-		}
-	}
-	return id, nil
+	return c.lastIn(ctx, where, m.ID, []int64{m.ID})
 }
 
 type page struct {
