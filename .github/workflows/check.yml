@@ -245,10 +245,11 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
-      # The apps of the two jobs before. GoReleaser adds each file of out/ to
-      # the release.
+      # The apps of the two jobs before, and not the reports of the tests.
+      # GoReleaser adds each file of out/ to the release.
       - uses: actions/download-artifact@v8
         with:
+          pattern: '{android,mac}'
           path: out
           merge-multiple: true
       - name: Name the version and log in to ghcr.io
