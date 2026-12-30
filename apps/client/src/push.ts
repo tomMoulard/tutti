@@ -1,21 +1,41 @@
+import type { MessageInitShape } from "@bufbuild/protobuf";
 import { api } from "./api";
 import { onlyTouch } from "./device";
+import type { SavePushRequestSchema } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
-import { shell } from "./shell";
+import { pushOnPhone, type Shell, shell } from "./shell";
 
-// The notifications of this browser while Tutti is closed. The hub sends them
-// to the push service of the browser, which cannot read them.
+// The notifications of this device while Tutti is closed. The hub sends them to
+// the push service of the browser, or to Firebase for the Android app. They
+// cannot read them.
 
 const choice = () => keptName("push");
 let on = false;
+let asked = false;
 
-/** True when this browser gets the notifications from its push service. */
+/** True when this device gets the notifications from its push service. */
 export const hasPush = () => on;
 
-/** A browser has it only at a safe address, and the window of an app does not. */
-export const canPush = () => !shell() && typeof PushManager !== "undefined" && !!navigator.serviceWorker;
+/** A browser has it only at a safe address. An Android app from before Firebase does not have it. */
+export const canPush = () => {
+  const app = shell();
+  return app ? !!app.pushStart : typeof PushManager !== "undefined" && !!navigator.serviceWorker;
+};
 
-/** The user can turn it off for one browser. */
+/** Only a server with an account at Firebase sends to the Android app. */
+export const serverCanPush = async () => !shell() || (await api.getPushKey({})).firebase;
+
+// The hub does not send these two in a notification, so the app keeps them.
+let look = { local: false, public: false };
+
+/** Tells the app if the watch and the locked screen show the notifications of the closed app. */
+export function setPushLook(local: boolean, isPublic: boolean) {
+  const changed = look.local !== local || look.public !== isPublic;
+  look = { local, public: isPublic };
+  if (changed && asked) shell()?.pushStart?.(JSON.stringify(look));
+}
+
+/** The user can turn it off for one device. */
 export const wantsPush = () => localStorage.getItem(choice()) !== "off";
 
 const same = (a: ArrayBuffer | null | undefined, b: Uint8Array) =>
@@ -38,7 +58,25 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /** Returns false when the user turned the push off before the end. */
+const save = (device: MessageInitShape<typeof SavePushRequestSchema>, mine: number) =>
+  inTurn(async () => {
+    if (mine !== turn) return false;
+    await api.savePush(device, limit);
+    on = true;
+    return true;
+  });
+
+async function subscribeApp(app: Shell): Promise<boolean> {
+  const mine = turn;
+  if (!(await serverCanPush())) throw new Error("This server has no Firebase.");
+  asked = true;
+  return save({ ...(await pushOnPhone(app, look)), phone: true }, mine);
+}
+
+/** Returns false when the user turned the push off before the end. */
 async function subscribe(): Promise<boolean> {
+  const app = shell();
+  if (app) return subscribeApp(app);
   const mine = turn;
   await navigator.serviceWorker.register("/notify.js");
   const { pushManager } = await navigator.serviceWorker.ready;
@@ -54,12 +92,7 @@ async function subscribe(): Promise<boolean> {
     (await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: new Uint8Array(key) }));
   const bytes = (name: PushEncryptionKeyName) => new Uint8Array(s.getKey(name) ?? []);
   const device = { endpoint: s.endpoint, key: bytes("p256dh"), auth: bytes("auth"), phone: onlyTouch() };
-  return inTurn(async () => {
-    if (mine !== turn) return false;
-    await api.savePush(device, limit);
-    on = true;
-    return true;
-  });
+  return save(device, mine);
 }
 
 let starting: Promise<void> | undefined;
@@ -69,7 +102,8 @@ let starting: Promise<void> | undefined;
  * start and after each new connection, and one start is sufficient.
  */
 export function startPush(): Promise<void> {
-  if (on || !canPush() || !wantsPush() || Notification.permission !== "granted") return Promise.resolve();
+  if (on || !canPush() || !wantsPush()) return Promise.resolve();
+  if ((shell()?.notifyState() ?? Notification.permission) !== "granted") return Promise.resolve();
   // Without a connection, the hub still has the values of the last time.
   starting ??= subscribe()
     .then(
@@ -82,7 +116,7 @@ export function startPush(): Promise<void> {
   return starting;
 }
 
-/** Changes the choice of the user for this browser. */
+/** Changes the choice of the user for this device. */
 export async function setPush(wanted: boolean) {
   if (wanted) {
     if (await subscribe()) localStorage.removeItem(choice());
@@ -91,7 +125,8 @@ export async function setPush(wanted: boolean) {
   turn++;
   await inTurn(async () => {
     await api.removePush({}, limit);
-    on = false;
+    shell()?.pushStop?.();
+    on = asked = false;
     localStorage.setItem(choice(), "off");
   });
 }

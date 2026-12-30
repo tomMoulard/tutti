@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { goCoverage, record } from "./coverage.ts";
+import { startFirebase } from "./push.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -122,6 +123,8 @@ export const test = base.extend<
     split: boolean;
     google: boolean;
     mail: Awaited<ReturnType<typeof startMailServer>> | undefined;
+    withFirebase: boolean;
+    firebase: Awaited<ReturnType<typeof startFirebase>> | undefined;
   },
   { sql: ReturnType<typeof openDatabase>["sql"] }
 >({
@@ -151,10 +154,17 @@ export const test = base.extend<
     await use(mail);
     mail?.stop();
   },
+  // The hub has an account at a simulated Firebase.
+  withFirebase: [false, { option: true }],
+  firebase: async ({ withFirebase }, use) => {
+    const firebase = withFirebase ? await startFirebase() : undefined;
+    await use(firebase);
+    firebase?.stop();
+  },
   // Automatic, so that a test with only a page also has a hub.
   hub: [
     async (
-      { page, sql, simulated, signedIn, bridges, web, freeTranslation, voiceText, split, mail },
+      { page, sql, simulated, signedIn, bridges, web, freeTranslation, voiceText, split, mail, firebase },
       use,
       info,
     ) => {
@@ -194,6 +204,7 @@ export const test = base.extend<
             SMTP: mail.smtp,
           }),
         }),
+        ...firebase?.env,
         ...(split && { TUTTI_APP_URL: place("app"), TUTTI_API_URL: place("api") }),
         TUTTI_TRANSLATE_URL: freeTranslation ? `http://${addr}/fake` : "",
       };

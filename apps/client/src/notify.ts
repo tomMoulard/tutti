@@ -11,7 +11,7 @@ import {
   type SubscribeResponse,
 } from "./gen/tutti/v1/tutti_pb";
 import { chatKey } from "./prefs";
-import { hasPush, startPush } from "./push";
+import { hasPush, setPushLook, startPush } from "./push";
 import { askShellToNotify, shell } from "./shell";
 
 /** What this browser permits. "none" means that it has no notifications. */
@@ -139,6 +139,10 @@ async function showWithWorker(title: string, options: NotificationOptions, shown
   }
 }
 
+/** The app follows these options also while it is closed. */
+export const tellApp = (n: NotificationSettings | undefined) =>
+  setPushLook(!uses(n, "person", "watch"), n?.showWhenLocked ?? false);
+
 /**
  * Shows the notifications of the hub. While the user looks at Tutti, the
  * numbers in the list are sufficient, so there is a sound only.
@@ -153,6 +157,7 @@ export function startNotifications(
     if (target) open(button ? `${target}#${button}` : target);
   };
   worker?.addEventListener("message", onMessage);
+  tellApp(settings());
   void startPush();
   onNotification((e) => {
     const n = e.notification;
@@ -177,6 +182,7 @@ export function startNotifications(
     if (app?.notifyWith) {
       const at = n.at ? `@${timestampMs(n.at)}` : "";
       const options = {
+        id: n.id, // Firebase can bring the same notification.
         silent,
         local: !n.watch,
         public: s?.showWhenLocked ?? false,

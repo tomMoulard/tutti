@@ -11,8 +11,15 @@ export type Shell = {
   notifyState: () => string;
   askToNotify: () => void;
   notify: (title: string, body: string, target: string) => void;
-  /** Not in an app from before the options. They are a JSON object. */
+  /** Not in an app from before the options. They are a JSON object. The app shows one "id" one time. */
   notifyWith?: (title: string, body: string, target: string, options: string) => void;
+  /**
+   * Asks Firebase for the address of this phone, for the notifications while Tutti is closed. The
+   * options are a JSON object with "local" and "public". The answer arrives in tuttiPush.
+   */
+  pushStart?: (options: string) => void;
+  /** Ends this address. */
+  pushStop?: () => void;
   /** True while Do Not Disturb is on. */
   isQuiet?: () => boolean;
   /**
@@ -55,6 +62,9 @@ export type DeviceContact = { name: string; phones: string[]; emails: string[]; 
 export type DeviceBook = { region: string; contacts: DeviceContact[] };
 type BookAnswer = Partial<DeviceBook> & { error?: string };
 
+/** The address of this phone at Firebase. The key and the secret are base64. */
+type PushAnswer = { id?: string; key?: string; auth?: string; error?: string };
+
 type Signed = { publicKey?: string; signature?: string; error?: string };
 
 /** The functions that the Android app calls. */
@@ -64,6 +74,7 @@ type Hooks = {
   tuttiPermission?: () => void;
   tuttiConfirmed?: (ok: boolean) => void;
   tuttiSigned?: (answer: Signed) => void;
+  tuttiPush?: (answer: PushAnswer) => void;
   tuttiContacts?: (answer: BookAnswer) => void;
   tuttiShared?: () => void;
   tuttiSharedPart?: (part: SharedPart) => void;
@@ -147,7 +158,7 @@ export function readShared(shared: Shared, file: number): Promise<File> {
       // An answer for an older question of this page is not the next part.
       if (part.id !== shared.id || part.file !== file || part.at !== size) return;
       if (part.error) return fail(new Error(part.error));
-      const bytes = Uint8Array.from(atob(part.data ?? ""), (c) => c.charCodeAt(0));
+      const bytes = fromBase64(part.data ?? "");
       parts.push(bytes.buffer);
       size += bytes.length;
       if (part.last) done(new File(parts, about?.name ?? "File", { type: about?.type }));
@@ -162,6 +173,21 @@ export function askShellToNotify(app: Shell): Promise<string> {
     hooks.tuttiPermission = () => done(app.notifyState());
     app.askToNotify();
   });
+}
+
+const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+/** What the hub needs to send to this phone while Tutti is closed. */
+export function pushOnPhone(app: Shell, options: { local: boolean; public: boolean }) {
+  return new Promise<{ firebaseId: string; key: Uint8Array<ArrayBuffer>; auth: Uint8Array<ArrayBuffer> }>(
+    (done, fail) => {
+      hooks.tuttiPush = ({ id = "", key = "", auth = "", error }) =>
+        error
+          ? fail(new Error(error))
+          : done({ firebaseId: id, key: fromBase64(key), auth: fromBase64(auth) });
+      app.pushStart?.(JSON.stringify(options));
+    },
+  );
 }
 
 export function confirmOnPhone(app: Shell): Promise<void> {

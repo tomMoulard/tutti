@@ -1,44 +1,64 @@
 import type { Page } from "@playwright/test";
 import { button, expect, messages, openSettings, test, user } from "./hub.ts";
+import { pushKeys } from "./push.ts";
 
 type Calls = { name: string; args: unknown[] }[];
+type WithPush = { answer: object; tuttiPush: (a: object) => void; TuttiShell: object };
 
-/** Does what the Android app does, and keeps each call. Some targets can wait at the start. */
-async function useShell(page: Page, ...targets: string[]) {
-  await page.addInitScript((waits) => {
-    const calls: Calls = [];
-    let next = waits.shift() ?? "";
-    let state = "default";
-    const keep =
-      (name: string) =>
-      (...args: unknown[]) => {
-        calls.push({ name, args });
-        return 7;
-      };
-    Object.assign(globalThis, {
-      calls,
-      touch: (to: string) => {
-        next = to;
-        (globalThis as unknown as { tuttiOpen: () => void }).tuttiOpen();
-      },
-      TuttiShell: {
-        looks: () => false,
-        notifyState: () => state,
-        askToNotify: () => {
-          state = "granted";
-          (globalThis as unknown as { tuttiPermission: () => void }).tuttiPermission();
+/**
+ * Does what the Android app does, and keeps each call. An app with Firebase
+ * has push, which is its answer to the page. Some targets can wait at the start.
+ */
+async function useShell(page: Page, waits: string[] = [], push?: object) {
+  await page.addInitScript(
+    ({ waits, push }) => {
+      const calls: Calls = [];
+      let next = waits.shift() ?? "";
+      let state = "default";
+      const keep =
+        (name: string) =>
+        (...args: unknown[]) => {
+          calls.push({ name, args });
+          return 7;
+        };
+      Object.assign(globalThis, {
+        calls,
+        touch: (to: string) => {
+          next = to;
+          (globalThis as unknown as { tuttiOpen: () => void }).tuttiOpen();
         },
-        takeTarget: () => {
-          const t = next;
-          next = waits.shift() ?? "";
-          return t;
+        TuttiShell: {
+          looks: () => false,
+          notifyState: () => state,
+          askToNotify: () => {
+            state = "granted";
+            (globalThis as unknown as { tuttiPermission: () => void }).tuttiPermission();
+          },
+          takeTarget: () => {
+            const t = next;
+            next = waits.shift() ?? "";
+            return t;
+          },
+          ...Object.fromEntries(
+            ["notify", "saveStart", "savePart", "saveEnd", "colors"].map((n) => [n, keep(n)]),
+          ),
         },
-        ...Object.fromEntries(
-          ["notify", "saveStart", "savePart", "saveEnd", "colors"].map((n) => [n, keep(n)]),
-        ),
-      },
-    });
-  }, targets);
+      });
+      if (!push) return;
+      const g = globalThis as unknown as WithPush;
+      g.answer = push;
+      state = "granted";
+      Object.assign(g.TuttiShell, {
+        notifyWith: () => undefined,
+        pushStart: (options: string) => {
+          calls.push({ name: "pushStart", args: [JSON.parse(options)] });
+          setTimeout(() => g.tuttiPush(g.answer));
+        },
+        pushStop: () => calls.push({ name: "pushStop", args: [] }),
+      });
+    },
+    { waits, push },
+  );
   await page.reload();
 }
 
@@ -129,7 +149,7 @@ test("the buttons of notifications that started the phone app wait for the chats
   const dan = (await person("Dan Okafor")).personId;
   // Android stopped the app, and the user pressed two buttons. The page asks
   // for them at its start, before it has the chats.
-  await useShell(page, `personId/${bob}#archive`, `personId/${dan}#archive`);
+  await useShell(page, [`personId/${bob}#archive`, `personId/${dan}#archive`]);
   await expect.poll(async () => (await person("Bob Chen")).flags?.archived).toBe(true);
   await expect.poll(async () => (await person("Dan Okafor")).flags?.archived).toBe(true);
 });
@@ -170,7 +190,7 @@ test("a late press on the phone reads what its notification told, and nothing ne
   for (const body of ["one", "two", "three"]) await write(body);
   await expect.poll(async () => (await bob()).unread).toBeGreaterThan(3);
   await page.goto(hub.url);
-  await useShell(page, press);
+  await useShell(page, [press]);
   await expect.poll(async () => (await bob()).unread).toBe(3);
 });
 
@@ -186,7 +206,7 @@ test("a press on the phone waits for the hub, and changes no other option of the
   // The hub is away. The page opens with the chats of the device.
   const away = "**/tutti.v1.TuttiService/*";
   await page.route(away, (r) => r.abort());
-  await useShell(page, `personId/${bob}#archive`, `personId/${dan}#archive`);
+  await useShell(page, [`personId/${bob}#archive`, `personId/${dan}#archive`]);
   await expect(page.getByRole("button", { name: /^Bob Chen/ })).toBeVisible();
   // The user changes the chats on the computer, and the phone does not know it.
   await hub.call("SetChatFlags", { personId: bob, flags: { muted: true } });
@@ -211,7 +231,7 @@ test("the buttons of notifications wait behind the lock", async ({ page, hub }) 
   await page.evaluate(() => {
     for (const k of Object.keys(localStorage)) if (k.endsWith("last-touch")) localStorage.setItem(k, "1");
   });
-  await useShell(page, `personId/${bob}#archive`, `personId/${dan}#archive`);
+  await useShell(page, [`personId/${bob}#archive`, `personId/${dan}#archive`]);
   await expect(page.getByRole("region", { name: "Lock", exact: true })).toBeVisible();
   expect((await chat("Bob Chen")).flags?.archived ?? false).toBe(false);
   await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
@@ -223,7 +243,7 @@ test("the buttons of notifications wait behind the lock", async ({ page, hub }) 
 test("the phone app shows the notifications and saves the files", async ({ page, hub }) => {
   const { chats } = await hub.call("ListChats");
   const bob = chats.find((c: { title: string }) => c.title === "Bob Chen").personId;
-  await useShell(page, `personId/${bob}`);
+  await useShell(page, [`personId/${bob}`]);
   await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
   expect((await calls(page, "colors"))[0]).toEqual([expect.stringMatching(/^#[0-9a-f]{6}$/i), false]);
 
@@ -259,6 +279,7 @@ test("the phone app shows the notifications and saves the files", async ({ page,
     const last = (await calls(page, "notifyWith")).at(-1);
     expect(last?.[2]).toBe(target);
     expect(JSON.parse(String(last?.[3]))).toEqual({
+      id: expect.stringMatching(/./),
       silent: false,
       local: true,
       public: true,
@@ -616,4 +637,68 @@ test("the home screen of a phone gets a name and an icon", async ({ page, hub })
   expect(display).toBe("standalone");
   for (const src of ["/apple-touch-icon.png", ...icons.map((i: { src: string }) => i.src)])
     expect((await page.request.get(hub.url + src)).headers()["content-type"]).toBe("image/png");
+});
+
+test.describe("with Firebase", () => {
+  test.use({ withFirebase: true });
+
+  test("the phone app gets the notifications while it is closed", async ({ page, hub, firebase }) => {
+    const keys = pushKeys();
+    const address = {
+      id: "installation-ID_1",
+      key: keys.key.toString("base64"),
+      auth: keys.auth.toString("base64"),
+    };
+    await useShell(page, [], address);
+    const write = (body: string) =>
+      hub.call("Receive", { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen", body });
+    const texts = () =>
+      (firebase?.messages ?? []).map((m) => keys.read(Buffer.from(m.data.text, "base64url")));
+
+    // The start of the page is sufficient, because the user wants it from the start.
+    await openSettings(page, "Notifications");
+    const choice = page.getByRole("switch", { name: "Also when Tutti is closed" });
+    await expect(choice).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText("The notifications go through Firebase")).toBeVisible();
+    await expect(page.getByText("Android stops Tutti")).toHaveCount(0);
+    expect((await calls(page, "pushStart")).at(-1)).toEqual([{ local: false, public: false }]);
+    await write("are you there?");
+    await expect.poll(async () => texts().length).toBe(1);
+    expect(firebase?.messages[0]?.fid).toBe(address.id);
+    expect(JSON.parse(texts()[0] ?? "")).toMatchObject({ body: "are you there?", silent: false });
+
+    // The app keeps the options that the hub does not send.
+    const { settings } = await hub.call("GetSettings");
+    const notifications = {
+      ways: { person: { banner: true, sound: true, phone: true, watch: false } },
+      showWhenLocked: true,
+    };
+    await hub.call("UpdateSettings", { settings: { ...settings, notifications } });
+    await expect
+      .poll(async () => (await calls(page, "pushStart")).at(-1))
+      .toEqual([{ local: true, public: true }]);
+
+    // The user turns it off, and a problem of the phone shows when it comes back.
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-checked", "false");
+    expect(await calls(page, "pushStop")).toHaveLength(1);
+    await write("nobody hears this");
+    await page.evaluate(() => {
+      (globalThis as unknown as { answer: object }).answer = {
+        error: "The phone has no Google Play services.",
+      };
+    });
+    await choice.click();
+    await expect(page.getByText("The phone has no Google Play services.")).toBeVisible();
+    await expect(choice).toHaveAttribute("aria-checked", "false");
+    expect(texts()).toHaveLength(1);
+  });
+});
+
+test("the phone app tells that the server has no Firebase", async ({ page }) => {
+  await useShell(page, [], { error: "unused" });
+  await openSettings(page, "Notifications");
+  await expect(page.getByText("This server has no Firebase")).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Also when Tutti is closed" })).toHaveCount(0);
+  expect(await calls(page, "pushStart")).toEqual([]);
 });

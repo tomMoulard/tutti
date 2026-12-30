@@ -20,7 +20,7 @@ import {
 import { Mute, Plus } from "./icons";
 import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
 import { chatKey } from "./prefs";
-import { canPush, hasPush, setPush, startPush, wantsPush } from "./push";
+import { canPush, hasPush, serverCanPush, setPush, startPush, wantsPush } from "./push";
 import { type Common, notifications, QuietSelect } from "./Rules";
 import { shell } from "./shell";
 import { useTheme } from "./theme";
@@ -303,17 +303,34 @@ const buttonSets = [
   { label: "Read", value: [READ] },
 ];
 
-/** The choice of this browser for the time when no page of Tutti is open. */
+/** The choice of this device for the time when no page of Tutti is open. */
 function WhenClosed() {
   const [on, setOn] = useState(wantsPush() && hasPush());
+  const [server, setServer] = useState(true);
   const { run, error, busy } = useAction();
   useEffect(() => {
     void startPush().then(() => setOn(hasPush()));
+    void serverCanPush().then(setServer, () => undefined);
   }, []);
+  if (!server)
+    return (
+      <Section title="This device">
+        <Card padded>
+          <T>
+            This server has no Firebase, so nothing arrives after Android stops Tutti. The person who operates
+            the server can add it. Until then, open Tutti in Chrome and permit its notifications.
+          </T>
+        </Card>
+      </Section>
+    );
   return (
     <Section
       title="This device"
-      note="The notifications go through the service of your browser, for example Google or Apple. It cannot read them."
+      note={
+        shell()
+          ? "The notifications go through Firebase, a service of Google. It cannot read them."
+          : "The notifications go through the service of your browser, for example Google or Apple. It cannot read them."
+      }
     >
       <ErrorText text={error} />
       <Card>
@@ -389,7 +406,7 @@ export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[];
         <Section
           title="What tells you, and how"
           note={
-            shell()
+            shell() && !canPush()
               ? "A phone uses the column Phone in place of Banner. Android stops Tutti after some time in the background, and then nothing arrives. To get them at all times, open Tutti in Chrome and permit its notifications."
               : "A banner shows only while you use a different window. A phone uses the column Phone in place of Banner."
           }

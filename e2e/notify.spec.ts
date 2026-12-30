@@ -1,10 +1,10 @@
-import { createDecipheriv, createECDH, hkdfSync } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
 import { button, dialog, expect, type Hub, openSettings, test } from "./hub.ts";
+import { pushKeys, readBody } from "./push.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: The answers of the hub have no types here.
 type Json = any;
@@ -190,32 +190,10 @@ test("the buttons of a banner act on the chat", async ({ page, hub }) => {
 
 /** The push service of a browser. It decrypts each notification of the hub. */
 async function pushService() {
-  const own = createECDH("prime256v1");
-  own.generateKeys();
-  const auth = Buffer.alloc(16, 7);
+  const keys = pushKeys();
   const texts: string[] = [];
   const server = createServer(async (req, res) => {
-    const parts: Buffer[] = [];
-    for await (const part of req) parts.push(part);
-    const body = Buffer.concat(parts);
-    const sender = body.subarray(21, 86);
-    const derive = (key: Buffer, salt: Buffer, use: string | Buffer, length: number) =>
-      Buffer.from(hkdfSync("sha256", key, salt, use, length));
-    const info = Buffer.concat([Buffer.from("WebPush: info\0"), own.getPublicKey(), sender]);
-    const secret = derive(own.computeSecret(sender), auth, info, 32);
-    const salt = body.subarray(0, 16);
-    const nonce = derive(secret, salt, "Content-Encoding: nonce\0", 12);
-    const open = createDecipheriv(
-      "aes-128-gcm",
-      derive(secret, salt, "Content-Encoding: aes128gcm\0", 16),
-      nonce,
-    );
-    open.setAuthTag(body.subarray(-16));
-    texts.push(
-      Buffer.concat([open.update(body.subarray(86, -16)), open.final()])
-        .subarray(0, -1)
-        .toString(),
-    );
+    texts.push(keys.read(await readBody(req)));
     res.writeHead(201).end();
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -225,8 +203,8 @@ async function pushService() {
     stop: () => server.close(),
     subscription: {
       endpoint: `http://127.0.0.1:${port}/one`,
-      p256dh: [...own.getPublicKey()],
-      auth: [...auth],
+      p256dh: [...keys.key],
+      auth: [...keys.auth],
     },
   };
 }
