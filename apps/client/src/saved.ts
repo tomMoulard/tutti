@@ -52,7 +52,14 @@ function database(kind: "saved" | typeof sizes): Promise<IDBDatabase> {
     r.onupgradeneeded = () => {
       for (const s of kind === sizes ? [sizes] : stores) r.result.createObjectStore(s);
     };
-    r.onsuccess = () => resolve(r.result);
+    r.onsuccess = () => {
+      // A different page wants to change or remove the database, and waits for this one.
+      r.result.onversionchange = () => {
+        r.result.close();
+        if (opened.get(kind)?.name === name) opened.delete(kind);
+      };
+      resolve(r.result);
+    };
     r.onerror = () => reject(r.error);
   });
   opened.set(kind, { name, db });
@@ -82,6 +89,7 @@ export const keepsData = () =>
 export async function forgetSaved() {
   turn++;
   had.clear();
+  written.clear();
   for (const s of [...stores, sizes] as const)
     await inStore(s, "readwrite", (x) => x.clear()).catch(() => undefined);
 }
@@ -136,6 +144,22 @@ function keyOf(schema: DescMessage, method: string, input: Proto, writes: boolea
 
 type Method = { name: string; input: DescMessage; output: DescMessage };
 
+// What the device wrote for each name in this visit: a sum of the bytes, and
+// the time. The hub gives the same answer many times, and one write is enough.
+const written = new Map<string, { sum: string; at: number }>();
+const hour = 3600_000;
+
+/** A short sum of bytes. Two different answers have the same sum one time in billions. */
+function sumOf(data: Uint8Array): string {
+  let a = 0x811c9dc5;
+  let b = 0;
+  for (const x of data) {
+    a = Math.imul(a ^ x, 0x01000193);
+    b = (Math.imul(b, 31) + x) | 0;
+  }
+  return `${data.length}.${a}.${b}`;
+}
+
 /** Prepares to keep an answer. The result keeps it, if nothing was removed since. */
 export function keeper(method: Method, input: Proto): ((answer: Proto) => void) | undefined {
   if (!keepsData()) return undefined;
@@ -147,7 +171,12 @@ export function keeper(method: Method, input: Proto): ((answer: Proto) => void) 
     const empty = method.name === "ListNetworks" && (answer as ListNetworksResponse).networks.length === 0;
     if (now !== turn || empty) return;
     const saved: Saved = { data: toBinary(method.output, answer), at: Date.now() };
-    void inStore("answers", "readwrite", (s) => s.put(saved, key)).catch(() => undefined);
+    const sum = sumOf(saved.data);
+    const last = written.get(key);
+    // The date of a chat tells that its copy is young, so it does not get old here.
+    if (last?.sum === sum && saved.at - last.at < hour) return;
+    written.set(key, { sum, at: saved.at });
+    void inStore("answers", "readwrite", (s) => s.put(saved, key)).catch(() => void written.delete(key));
   };
 }
 
@@ -232,6 +261,7 @@ async function forgetOthers(chats: Chat[]) {
     before.some((id) => !ids.has(id)) || keys.some((k) => isChat(k) && !ids.has(k.split("/")[1] ?? ""));
   if (left) {
     turn++;
+    written.clear();
     for (const k of keys) {
       const stays = isChat(k) ? ids.has(k.split("/")[1] ?? "") : !/^(GetThread|List)/.test(k);
       if (!stays) await inStore("answers", "readwrite", (s) => s.delete(k));
@@ -328,10 +358,11 @@ const noteSize = (id: string, size: number, used = Date.now()) =>
 /** The file from this device. */
 export async function savedFile(id: string): Promise<Blob | undefined> {
   if (!keepsData()) return undefined;
+  const now = turn;
   const f = await inStore<SavedFile | undefined>("files", "readonly", (s) => s.get(id)).catch(
     () => undefined,
   );
-  if (!f) return undefined;
+  if (!f || now !== turn) return undefined;
   void noteSize(id, f.data.byteLength);
   return new Blob([f.data], { type: f.type });
 }
