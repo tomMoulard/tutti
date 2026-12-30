@@ -40,6 +40,22 @@ func DigestStart(now time.Time, days int) (period, read time.Time) {
 	return from(days), from(max(days, digestDays))
 }
 
+// Shares divides the messages that an LLM can read between chats with these
+// numbers of messages. A quiet chat gives all of them, and the busy ones share
+// the rest. The first chats win when there is not one message for each.
+func Shares(counts []int, ofOne, total int) []int {
+	shares := make([]int, len(counts))
+	for range ofOne {
+		for i, n := range counts {
+			if shares[i] < n && total > 0 {
+				shares[i]++
+				total--
+			}
+		}
+	}
+	return shares
+}
+
 // ReadDigest reads the answer of an LLM. mine tells for each message of the
 // prompt if the owner wrote it. A question from the owner, a promise from a
 // different person, and a line about an unknown message are mistakes, so they

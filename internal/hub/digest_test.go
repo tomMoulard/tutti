@@ -68,7 +68,7 @@ func TestDigest(t *testing.T) {
 	person, other := personOf(t, e, "Alice"), personOf(t, e, "Carol")
 	// Nothing is new today, and the open question of three days ago stays.
 	d := digest(t, e, 0)
-	if d.NoChats || d.Changed != "" || d.MessageCount != 0 || d.ChatCount != 0 || len(d.Networks) != 0 || len(d.Waiting) != 1 || len(d.Promised) != 0 {
+	if d.NoChats || d.Partial || d.Changed != "" || d.MessageCount != 0 || d.ChatCount != 0 || len(d.Networks) != 0 || len(d.Waiting) != 1 || len(d.Promised) != 0 {
 		t.Fatalf("digest = %v", d)
 	}
 	w := d.Waiting[0]
@@ -180,8 +180,32 @@ func TestDigestIsShort(t *testing.T) {
 	}
 	receive(t, e, carol(strings.Repeat("x", 5000)))
 	d := digest(t, e, 0)
-	if p := prompt(); d.MessageCount != 41 || strings.Contains(p, "n04") || !strings.Contains(p, "n05") || strings.Count(p, "x") > 1600 {
+	if p := prompt(); d.MessageCount != 41 || !d.Partial || strings.Contains(p, "n04") || !strings.Contains(p, "n05") || strings.Count(p, "x") > 1600 {
 		t.Errorf("%v from a prompt with %d characters", d, len(p))
+	}
+}
+
+// One busy chat, or a network that the assistant cannot read, hides no other chat.
+func TestDigestReadsEachChatOfThePeriod(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	question, _ := receive(t, e, alice("Did you see it?"))
+	ago(t, e, question, 3)
+	busy, _ := receive(t, e, carol("busy"))
+	if _, err := e.Pool.Exec(t.Context(), `INSERT INTO message (id, owner_id, conversation_id, sender_identity_id, body, sent_at)
+		SELECT 'busy' || n, owner_id, conversation_id, sender_identity_id, body, sent_at FROM message, generate_series(1, 700) n WHERE id = $1`, busy); err != nil {
+		t.Fatal(err)
+	}
+	for _, slack := range []v1.AssistantLevel{v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT, v1.AssistantLevel_ASSISTANT_LEVEL_OFF} {
+		changeSettings(t, e, func(s *v1.Settings) {
+			s.Assistant = &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT}
+			s.NetworkRules = map[string]*v1.NetworkRules{"slack": {Assistant: slack}}
+		})
+		setLLM(t, e, e.URL+"/fake/llm/v1", "")
+		d := digest(t, e, v1.DigestPeriod_DIGEST_PERIOD_MONTH)
+		if len(d.Waiting) != 1 || d.Waiting[0].Message.Id != question {
+			t.Errorf("slack at %s: waiting = %v", slack, d.Waiting)
+		}
 	}
 }
 

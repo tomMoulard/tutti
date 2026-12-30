@@ -15,6 +15,7 @@ import (
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/llm"
+	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
 const (
@@ -80,26 +81,25 @@ func (h *Hub) GetDigest(ctx context.Context, r *tuttiv1.GetDigestRequest) (*tutt
 	if err != nil {
 		return nil, err
 	}
-	chats, err := h.readableChats(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	res := &tuttiv1.GetDigestResponse{NoChats: len(chats) == 0}
 	loc := location(s)
 	now := time.Now().In(loc)
 	start, from := core.DigestStart(now, days)
+	chats, partial, err := h.digestChats(ctx, s, from)
+	if err != nil {
+		return nil, err
+	}
+	res := &tuttiv1.GetDigestResponse{NoChats: len(chats) == 0, Partial: partial}
 	// The messages of the prompt, and the chat of each one.
 	var messages []*tuttiv1.Message
 	var chatOf []readable
 	var mine []bool
 	var text strings.Builder
 	for _, c := range chats {
-		shown := c.messages[:min(len(c.messages), digestOfOne, digestMessages-len(messages))]
 		inPeriod := 0
 		title := "\nChat: " + c.Title + "\n"
-		for _, m := range reversed(shown) {
+		for _, m := range c.messages {
 			line := h.transcript([]*tuttiv1.Message{m}, loc)
-			if line == "" || m.SentAt.AsTime().Before(from) {
+			if line == "" {
 				continue
 			}
 			messages, chatOf, mine = append(messages, m), append(chatOf, c), append(mine, m.FromMe)
@@ -153,6 +153,29 @@ func (h *Hub) GetDigest(ctx context.Context, r *tuttiv1.GetDigestRequest) (*tutt
 	}
 	res.Promised, err = items(digest.Promised)
 	return res, err
+}
+
+// digestChats returns the chats that the assistant can read, with their last
+// messages since a moment. partial is true when a chat had more of them.
+func (h *Hub) digestChats(ctx context.Context, s *tuttiv1.Settings, since time.Time) (chats []readable, partial bool, err error) {
+	// One more than the digest reads tells that there are more.
+	rows, err := h.q.ListMessagesSince(ctx, db.ListMessagesSinceParams{OwnerID: h.ownerID, Since: since, OfOne: digestOfOne + 1})
+	if err != nil {
+		return nil, false, err
+	}
+	latest := make([]db.ListLatestMessagesRow, len(rows))
+	for i, r := range rows {
+		latest[i] = db.ListLatestMessagesRow(r)
+	}
+	if chats, err = h.readableChats(ctx, s, latest); err != nil {
+		return nil, false, err
+	}
+	counts := make([]int, len(chats))
+	for i, c := range chats {
+		counts[i] = len(c.ids)
+	}
+	shares := core.Shares(counts, digestOfOne, digestMessages)
+	return chats, !slices.Equal(shares, counts), h.loadLast(ctx, chats, shares)
 }
 
 // digestItem adds what Tutti knows to a line of the LLM.

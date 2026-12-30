@@ -65,6 +65,93 @@ func TestDraftReply(t *testing.T) {
 	}
 }
 
+// A group has the rule of its network, and the options of its chat.
+func TestDraftReplyInATeamFollowsTheRules(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	groupOf(t, e, "First", "U0CAROL")
+	id := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "Second", Members: []*v1.FakeContact{{Address: "U0CAROL"}}}))(t).GroupId
+	receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U0CAROL", GroupId: id, Body: "in Second"})
+	first := chatOf(t, e, "First").GetTeamId()
+	setLLM(t, e, e.URL+"/fake/llm/v1", "")
+	const off, draft = v1.AssistantLevel_ASSISTANT_LEVEL_OFF, v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT
+	for _, tt := range []struct {
+		settings, network, chat v1.AssistantLevel
+		want                    bool
+	}{
+		{settings: draft, want: true},
+		{settings: draft, network: off},
+		{network: draft, want: true},
+		{settings: off, network: draft},
+		{settings: draft, chat: off},
+		{settings: draft, network: off, chat: draft, want: true},
+	} {
+		changeSettings(t, e, func(s *v1.Settings) {
+			s.Assistant = &v1.AssistantSettings{Level: tt.settings}
+			s.NetworkRules = map[string]*v1.NetworkRules{"slack": {Assistant: tt.network}}
+		})
+		Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: first}, Options: &v1.ChatOptions{Assistant: tt.chat}}))(t)
+		chat := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: first}))(t)
+		if len(chat.Teams) != 2 {
+			t.Fatalf("teams = %v", chat.Teams)
+		}
+		for _, team := range chat.Teams {
+			if slices.Contains(chat.AssistantTeamIds, team.Id) != tt.want {
+				t.Errorf("%+v: the assistant writes in %v", tt, chat.AssistantTeamIds)
+			}
+			_, err := e.DraftReply(ctx, &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_TeamId{TeamId: team.Id}})
+			if (err == nil) != tt.want {
+				t.Errorf("%+v, %s: %v", tt, team.Name, err)
+			}
+		}
+	}
+}
+
+func TestDraftReplyAnswersOneMessage(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	question, _ := receive(t, e, alice("Where is the key?"))
+	receive(t, e, alice("Did you eat?"))
+	permitDrafts(t, e)
+	prompt, _ := digestServer(t, e, "On the table.")
+	r := &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: personOf(t, e, "Alice")}, Network: "whatsapp", MessageId: question}
+	Must(e.DraftReply(ctx, r))(t)
+	_, answer, _ := strings.Cut(prompt(), "Answer this message: ")
+	answer, _, _ = strings.Cut(answer, "Messages until now")
+	if !strings.Contains(answer, "Where is the key?") || strings.Contains(answer, "eat") {
+		t.Errorf("the draft answers %q", answer)
+	}
+	r.MessageId, _ = receive(t, e, carol("On a different network"))
+	_, err := e.DraftReply(ctx, r)
+	wantCode(t, err, connect.CodeNotFound)
+	r.Target, r.MessageId = &v1.DraftReplyRequest_TeamId{TeamId: "nothing"}, ""
+	_, err = e.DraftReply(ctx, r)
+	wantCode(t, err, connect.CodeNotFound)
+}
+
+// A team on many networks gives the assistant no message of a network where it is off.
+func TestDraftReplyInARelaySkipsANetwork(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	team, _, _ := relayTeam(t, e)
+	fruit := map[string]*v1.ReceiveRequest{"whatsapp": alice("a lemon"), "slack": carol("an orange")}
+	for _, m := range Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages {
+		if r := fruit[m.Network]; r != nil && m.Group {
+			r.GroupId = m.ConversationId
+			receive(t, e, r)
+		}
+	}
+	changeSettings(t, e, func(s *v1.Settings) {
+		s.Assistant = &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT}
+		s.NetworkRules = map[string]*v1.NetworkRules{"slack": {Assistant: v1.AssistantLevel_ASSISTANT_LEVEL_OFF}}
+	})
+	prompt, _ := digestServer(t, e, "Yes.")
+	Must(e.DraftReply(ctx, &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_TeamId{TeamId: team.Id}}))(t)
+	if p := prompt(); !strings.Contains(p, "lemon") || strings.Contains(p, "orange") {
+		t.Errorf("prompt = %s", p)
+	}
+}
+
 func TestAssistantAnswers(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

@@ -170,6 +170,11 @@ function Digest(props: Opens & { period: DigestPeriod; networks: Network[]; topi
               </T>
             </Row>
           )}
+          {data.partial && (
+            <T size={13} muted>
+              The assistant read only the last messages of the busy chats.
+            </T>
+          )}
         </Card>
       </Section>
       <Section title="Waiting for your answer">
@@ -183,8 +188,10 @@ function Digest(props: Opens & { period: DigestPeriod; networks: Network[]; topi
                 props.onAnswer(x.call ? ChatAction.CALL : ChatAction.DRAFT, x.target as Chat["target"], {
                   // The first message of a thread is in the chat, and its replies are not.
                   messageId: x.message?.threadId || x.message?.id,
-                  // The draft leaves on the network of the question.
+                  // The draft leaves on the network of the question, and in its thread.
                   target: x.message && (x.message.teamId || targetOf(props.networks, x.message)),
+                  reply: x.message?.threadId ? x.message : undefined,
+                  question: x.message?.id,
                 });
               const hint = `${label}: ${x.text}`;
               const where = place(x);

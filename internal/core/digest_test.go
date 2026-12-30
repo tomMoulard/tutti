@@ -88,3 +88,22 @@ func TestReadDue(t *testing.T) {
 		}
 	}
 }
+
+func TestShares(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		counts       []int
+		ofOne, total int
+		want         []int
+	}{
+		{"no chat", nil, 40, 400, []int{}},
+		{"all of them", []int{3, 0, 7}, 40, 400, []int{3, 0, 7}},
+		{"at most for one chat", []int{90, 2}, 40, 400, []int{40, 2}},
+		{"the busy ones share the rest", []int{90, 2, 90}, 40, 12, []int{5, 2, 5}},
+		{"more chats than messages", []int{9, 9, 9}, 40, 2, []int{1, 1, 0}},
+	} {
+		if got := Shares(tt.counts, tt.ofOne, tt.total); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %v", tt.name, got)
+		}
+	}
+}

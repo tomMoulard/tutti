@@ -5,7 +5,11 @@ import type { Network } from "./gen/tutti/v1/tutti_pb";
  * An action is something that the user can do from the keyboard and from
  * quick access. Each screen gives the actions that work at this moment.
  */
-export type Action = { id: string; run: () => void };
+export type Action = {
+  id: string;
+  /** The draft can answer one message, and its ID is then the argument. */
+  run: (messageId?: string) => void;
+};
 
 /** The name and the default keys of an action. */
 export type ActionInfo = { id: string; label: string; keys: string; network?: string };
@@ -88,11 +92,11 @@ export function findAction(id: string): Action | undefined {
 }
 
 /** Runs an action of a screen that is not open yet. */
-export function runSoon(id: string, other = id) {
+export function runSoon(id: string, other = id, messageId?: string) {
   let tries = 0;
   const look = () => {
     const action = findAction(id) ?? (tries > 40 ? findAction(other) : undefined);
-    if (action) action.run();
+    if (action) action.run(messageId);
     else if (tries++ <= 40) setTimeout(look, 50);
   };
   setTimeout(look, 50);

@@ -85,6 +85,8 @@ export function useChatGestures(props: {
       return;
     }
     if (!chat) return;
+    // A text of the user keeps its network, also when a call or a draft starts here.
+    const place = { messageId: at?.messageId };
     const flag = flagOf[action];
     if (flag) {
       const { pinned = false, archived = false, hidden = false, muted = false } = chat.flags ?? {};
@@ -105,15 +107,15 @@ export function useChatGestures(props: {
     }
     if (action === ChatAction.PREVIEW) setPeek(chat);
     if (action === ChatAction.CALL) {
-      props.onOpen(chat.target, at);
+      props.onOpen(chat.target, place);
       runSoon("call");
     }
     if (action === ChatAction.DRAFT) {
-      // The assistant never replaces a text of the user, and the text keeps its network.
+      // The assistant never replaces a text of the user.
       const own = hasDraft(chat.target.value ?? "");
-      props.onOpen(chat.target, own ? { ...at, target: undefined } : at);
+      props.onOpen(chat.target, own ? place : at);
       // A chat can permit the assistant while it is off for the others.
-      runSoon((assistantOn || at?.target) && !own ? "draft" : "write", "write");
+      runSoon((assistantOn || at?.target) && !own ? "draft" : "write", "write", at?.question);
     }
     if (action === ChatAction.NEW_WINDOW) {
       const address = `${location.pathname}?${windowName}=${encodeURIComponent(chatKey(chat))}`;

@@ -1508,6 +1508,8 @@ message GetPersonChatResponse {
   bool has_older = 210;
   // The address that the next message goes to, on the default network.
   string default_identity_id = 270;
+  // The networks where the assistant can write a draft.
+  repeated string assistant_networks = 390;
 }
 
 message SendMessageRequest {
@@ -2186,6 +2188,8 @@ message GetTeamChatResponse {
   repeated Message pinned = 7;
   // True when a network can have messages from before the oldest one.
   bool has_older = 210;
+  // The teams of this chat where the assistant can write a draft.
+  repeated string assistant_team_ids = 390;
 }
 message LoadOlderMessagesRequest {
   // One of the two.
@@ -2509,6 +2513,9 @@ message GetDigestResponse {
   repeated DigestItem promised = 6;
   // True when the assistant is off in all the chats. The rest is then empty.
   bool no_chats = 7;
+  // True when a chat had more messages than the LLM can read. It then read the
+  // last ones.
+  bool partial = 8;
 }
 
 // FileToRead is a file that a model gets.
@@ -2548,12 +2555,15 @@ message DraftReplyRequest {
     string person_id = 1;
     string team_id = 2;
   }
-  // Required for a person. The LLM reads this network only.
+  // Required for a person. The LLM reads this network only. In a team, it reads
+  // the networks where the assistant is not off.
   string network = 3;
   // The text in the message field. The LLM changes it.
   string draft = 4;
   // What must change, for example "shorter".
   string change = 5;
+  // Optional. The message that the draft answers. Empty means the last ones.
+  string message_id = 390;
 }
 message DraftReplyResponse {
   string body = 1;
