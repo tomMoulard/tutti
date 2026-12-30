@@ -81,6 +81,10 @@ type File struct {
 	// Data is nil when Remote tells how to download the file.
 	Data   []byte
 	Remote string
+	// Once is true for a file that the person sent to open one time. The hub
+	// keeps no copy of it. Without Remote, it opens only in the app of the
+	// network.
+	Once bool
 }
 
 // Finder is a connector that finds a person by the phone number.

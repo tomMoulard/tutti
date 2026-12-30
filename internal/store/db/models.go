@@ -55,6 +55,8 @@ type Attachment struct {
 	Remote     string
 	CreatedAt  time.Time
 	Transcript *string
+	Once       bool
+	OpenedAt   *time.Time
 }
 
 type Blob struct {

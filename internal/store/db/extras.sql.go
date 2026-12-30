@@ -70,6 +70,22 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const closeOnce = `-- name: CloseOnce :exec
+UPDATE attachment SET opened_at = NULL, remote = $1 WHERE owner_id = $2 AND id = $3 AND once
+`
+
+type CloseOnceParams struct {
+	Remote  string
+	OwnerID string
+	ID      string
+}
+
+// After a download that failed: the user can try again.
+func (q *Queries) CloseOnce(ctx context.Context, arg CloseOnceParams) error {
+	_, err := q.db.Exec(ctx, closeOnce, arg.Remote, arg.OwnerID, arg.ID)
+	return err
+}
+
 const countUnreadActivity = `-- name: CountUnreadActivity :one
 SELECT count(*)::integer AS unread, (count(*) FILTER (WHERE NOT a.seen))::integer AS unseen FROM activity a
 LEFT JOIN message m ON m.id = a.message_id
@@ -133,8 +149,8 @@ func (q *Queries) CreateActivity(ctx context.Context, arg CreateActivityParams) 
 }
 
 const createAttachment = `-- name: CreateAttachment :exec
-INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type CreateAttachmentParams struct {
@@ -148,6 +164,7 @@ type CreateAttachmentParams struct {
 	DurationMs int32
 	BlobID     *string
 	Remote     string
+	Once       bool
 }
 
 func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentParams) error {
@@ -162,6 +179,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		arg.DurationMs,
 		arg.BlobID,
 		arg.Remote,
+		arg.Once,
 	)
 	return err
 }
@@ -337,7 +355,7 @@ func (q *Queries) EndReminder(ctx context.Context, arg EndReminderParams) (int64
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
+SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
        coalesce(c.account_id, '')::text AS account_id
 FROM attachment a
 LEFT JOIN message m ON m.id = a.message_id
@@ -364,6 +382,8 @@ type GetAttachmentRow struct {
 	Remote     string
 	CreatedAt  time.Time
 	Transcript *string
+	Once       bool
+	OpenedAt   *time.Time
 	ChatID     string
 	Network    string
 	AccountID  string
@@ -385,6 +405,8 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (G
 		&i.Remote,
 		&i.CreatedAt,
 		&i.Transcript,
+		&i.Once,
+		&i.OpenedAt,
 		&i.ChatID,
 		&i.Network,
 		&i.AccountID,
@@ -520,7 +542,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 }
 
 const listAttachments = `-- name: ListAttachments :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript FROM attachment WHERE owner_id = $1 AND message_id = ANY ($2::text[]) ORDER BY id
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at FROM attachment WHERE owner_id = $1 AND message_id = ANY ($2::text[]) ORDER BY id
 `
 
 type ListAttachmentsParams struct {
@@ -550,6 +572,8 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.Remote,
 			&i.CreatedAt,
 			&i.Transcript,
+			&i.Once,
+			&i.OpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -732,7 +756,7 @@ func (q *Queries) ListTranslations(ctx context.Context, arg ListTranslationsPara
 }
 
 const listUploads = `-- name: ListUploads :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
 `
 
 type ListUploadsParams struct {
@@ -763,6 +787,8 @@ func (q *Queries) ListUploads(ctx context.Context, arg ListUploadsParams) ([]Att
 			&i.Remote,
 			&i.CreatedAt,
 			&i.Transcript,
+			&i.Once,
+			&i.OpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -841,6 +867,30 @@ type MarkMessageActivityReadParams struct {
 func (q *Queries) MarkMessageActivityRead(ctx context.Context, arg MarkMessageActivityReadParams) error {
 	_, err := q.db.Exec(ctx, markMessageActivityRead, arg.OwnerID, arg.MessageIds)
 	return err
+}
+
+const openOnce = `-- name: OpenOnce :one
+WITH old AS (
+    SELECT o.id, o.remote FROM attachment o
+    WHERE o.owner_id = $1 AND o.id = $2 AND o.once AND o.opened_at IS NULL AND o.remote <> ''
+    FOR UPDATE
+)
+UPDATE attachment a SET opened_at = now(), remote = '' FROM old WHERE a.id = old.id
+RETURNING old.remote
+`
+
+type OpenOnceParams struct {
+	OwnerID string
+	ID      string
+}
+
+// Takes the place of a file that opens one time, and forgets it. It returns no
+// row for a file that is open already, or that Tutti cannot get.
+func (q *Queries) OpenOnce(ctx context.Context, arg OpenOnceParams) (string, error) {
+	row := q.db.QueryRow(ctx, openOnce, arg.OwnerID, arg.ID)
+	var remote string
+	err := row.Scan(&remote)
+	return remote, err
 }
 
 const removeOtherReactions = `-- name: RemoveOtherReactions :exec

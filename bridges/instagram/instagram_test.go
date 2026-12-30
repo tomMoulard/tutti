@@ -427,8 +427,12 @@ func TestContent(t *testing.T) {
 		{&slidetypes.MessageContentVideo{Videos: []*slidetypes.Attachment{{AttachmentCDNURL: "https://x/v"}}}, "video.mp4 video/mp4 https://x/v;"},
 		{&slidetypes.MessageContentMultiMedia{Attachments: []*slidetypes.Attachment{picture, {AttachmentCDNURL: "https://x/b.mp4"}}}, "a.png image/png https://x/v/a.png?oe=1;b.mp4 video/mp4 https://x/b.mp4;"},
 		{&slidetypes.MessageContentRavenImage{Attachment: picture, ViewMode: slidetypes.RavenViewModeKeepInChat}, "a.png image/png https://x/v/a.png?oe=1;"},
-		{&slidetypes.MessageContentRavenImage{Attachment: picture}, viewOnce},
-		{&slidetypes.MessageContentRavenVideo{}, viewOnce},
+		{&slidetypes.MessageContentRavenImage{Attachment: picture}, "picture.jpg image/jpeg https://x/v/a.png?oe=1 once;"},
+		{&slidetypes.MessageContentRavenImage{Attachment: &slidetypes.Attachment{PreviewCDNFallbackURL: "https://x/small"}, ViewMode: slidetypes.RavenViewModeViewTwice}, "picture.jpg image/jpeg https://x/small once;"},
+		{&slidetypes.MessageContentRavenVideo{Attachment: &slidetypes.Attachment{AttachmentCDNFallbackURL: "https://x/v", PreviewCDNURL: "https://x/small"}}, "video.mp4 video/mp4 https://x/v once;"},
+		{&slidetypes.MessageContentRavenVideo{Attachment: &slidetypes.Attachment{PreviewCDNURL: "https://x/small"}}, "video.mp4 video/mp4  once;"},
+		{&slidetypes.MessageContentRavenVideo{}, "video.mp4 video/mp4  once;"},
+		{&slidetypes.MessageContentRavenImage{ViewMode: slidetypes.RavenViewModeKeepInChat}, "[A file that is only on Instagram]"},
 		{&slidetypes.MessageContentAudio{AudioAttachments: []*slidetypes.AudioAttachment{{AttachmentCDNURL: "https://x/s.mp4", PlayableDurationMS: 2000}}}, "s.mp4 audio/mp4 https://x/s.mp4 2s;"},
 		{&slidetypes.MessageContentAudio{AudioAttachments: []*slidetypes.AudioAttachment{{}}}, "[A file that is only on Instagram]"},
 		{&slidetypes.MessageContentAnimatedMedia{AnimatedMedia: []*slidetypes.AnimatedAttachment{{AttachmentWebpURL: "https://x/g"}, {AttachmentMP4URL: "https://x/g"}}}, "animation.webp image/webp https://x/g;animation.mp4 video/mp4 https://x/g;"},
@@ -440,11 +444,14 @@ func TestContent(t *testing.T) {
 		{&slidetypes.MessageContentAISearchResponse{MessageTextBody: "found"}, "found"},
 		{nil, onlyThere},
 	} {
-		got, files := content(&slidetypes.Message{Content: slidetypes.MessageContentWrapper{Content: tt.content}})
+		got, files := content(&slidetypes.Message{Content: slidetypes.MessageContentWrapper{Content: tt.content}}, false)
 		for _, f := range files {
 			got += fmt.Sprint(f.Name, " ", f.MediaType, " ", f.Remote)
 			if f.Voice {
 				got += fmt.Sprint(" ", f.Duration)
+			}
+			if f.Once {
+				got += " once"
 			}
 			got += ";"
 		}
@@ -453,8 +460,14 @@ func TestContent(t *testing.T) {
 		}
 	}
 	call := &slidetypes.Message{ContentType: "IG_VIDEO_CALL_XMAT", IGDSnippet: "Missed call", Content: slidetypes.MessageContentWrapper{Content: &slidetypes.MessageContentAdminText{}}}
-	if got, _ := content(call); got != "Missed call" {
+	if got, _ := content(call, false); got != "Missed call" {
 		t.Errorf("call = %q", got)
+	}
+	// The sender cannot open it, so it is a text.
+	for _, own := range []slidetypes.MessageContent{&slidetypes.MessageContentRavenImage{Attachment: picture}, &slidetypes.MessageContentRavenVideo{}} {
+		if got, files := content(&slidetypes.Message{Content: slidetypes.MessageContentWrapper{Content: own}}, true); got != ownOnce || len(files) != 0 {
+			t.Errorf("own picture for one time = %q, %v", got, files)
+		}
 	}
 	if f := describe("%", "a", "b"); f.Name != "a" {
 		t.Errorf("file = %+v", f)

@@ -171,6 +171,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 	mux := http.NewServeMux()
 	mux.Handle(tuttiv1connect.NewTuttiServiceHandler(h, connect.WithReadMaxBytes(maxRequest)))
 	mux.HandleFunc("GET /files/{id}", h.serveFile)
+	mux.HandleFunc("POST /files/{id}/open", h.serveOnce)
 	mux.HandleFunc("POST /files", h.uploadFile)
 	mux.HandleFunc("GET /export", h.serveExport)
 	if h.simulated {

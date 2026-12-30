@@ -75,7 +75,7 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 	}
 	m := connector.MessageReceived{Body: r.Body, ReplyTo: r.ReplyTo, At: time.Now(), Mentioned: r.Mentioned, Mentions: fakeMentions(r.Mentions)}
 	for _, f := range r.Files {
-		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data})
+		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data, Once: f.Once})
 	}
 	from := connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}
 	if !core.IsMail(r.Network) {

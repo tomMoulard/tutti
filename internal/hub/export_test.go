@@ -61,6 +61,12 @@ func (h *Hub) Export(ctx context.Context, out io.Writer, hidden []string) error 
 // FileData returns the content of a file.
 func (h *Hub) FileData(ctx context.Context, id string) ([]byte, error) { return h.fileData(ctx, id) }
 
+// OpenOnce returns the content of a file that opens one time.
+func (h *Hub) OpenOnce(ctx context.Context, id string) ([]byte, error) {
+	_, data, err := h.openOnce(ctx, id)
+	return data, err
+}
+
 // WorkAnswer does the job of the assistant.
 func (h *Hub) WorkAnswer(ctx context.Context, message string) error {
 	return (&answerWorker{hub: h}).Work(ctx, job(1, answerArgs{message}))

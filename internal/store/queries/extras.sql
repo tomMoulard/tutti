@@ -7,8 +7,8 @@ INSERT INTO blob (id, data) VALUES ($1, $2);
 SELECT data FROM blob WHERE id = $1;
 
 -- name: CreateAttachment :exec
-INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
+INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
 -- name: GetAttachment :one
 SELECT a.*, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
@@ -38,6 +38,21 @@ UPDATE attachment SET message_id = NULL, created_at = now() WHERE owner_id = $1 
 -- name: SetAttachmentBlob :execrows
 -- Changes no row when a different request kept the file first.
 UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1 AND blob_id IS NULL;
+
+-- name: OpenOnce :one
+-- Takes the place of a file that opens one time, and forgets it. It returns no
+-- row for a file that is open already, or that Tutti cannot get.
+WITH old AS (
+    SELECT o.id, o.remote FROM attachment o
+    WHERE o.owner_id = @owner_id AND o.id = @id AND o.once AND o.opened_at IS NULL AND o.remote <> ''
+    FOR UPDATE
+)
+UPDATE attachment a SET opened_at = now(), remote = '' FROM old WHERE a.id = old.id
+RETURNING old.remote;
+
+-- name: CloseOnce :exec
+-- After a download that failed: the user can try again.
+UPDATE attachment SET opened_at = NULL, remote = @remote WHERE owner_id = @owner_id AND id = @id AND once;
 
 -- name: SetTranscript :exec
 UPDATE attachment SET transcript = @transcript::text WHERE owner_id = @owner_id AND id = @id;

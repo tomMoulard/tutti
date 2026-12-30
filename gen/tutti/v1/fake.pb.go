@@ -351,10 +351,13 @@ func (x *FakeMention) GetLength() int32 {
 }
 
 type FakeFile struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	MediaType     string                 `protobuf:"bytes,2,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
-	Data          []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Name      string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	MediaType string                 `protobuf:"bytes,2,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
+	Data      []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	// The person sent it to open one time. Without data, the network does not
+	// give its content.
+	Once          bool `protobuf:"varint,920,opt,name=once,proto3" json:"once,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -408,6 +411,13 @@ func (x *FakeFile) GetData() []byte {
 		return x.Data
 	}
 	return nil
+}
+
+func (x *FakeFile) GetOnce() bool {
+	if x != nil {
+		return x.Once
+	}
+	return false
 }
 
 type ReactReceivedRequest struct {
@@ -1898,12 +1908,13 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\x05owner\x18\x02 \x01(\bR\x05owner\x12\x1a\n" +
 	"\beveryone\x18\x03 \x01(\bR\beveryone\x12\x14\n" +
 	"\x05start\x18\x04 \x01(\x05R\x05start\x12\x16\n" +
-	"\x06length\x18\x05 \x01(\x05R\x06length\"Q\n" +
+	"\x06length\x18\x05 \x01(\x05R\x06length\"f\n" +
 	"\bFakeFile\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
 	"media_type\x18\x02 \x01(\tR\tmediaType\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\"\xea\x01\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\x12\x13\n" +
+	"\x04once\x18\x98\a \x01(\bR\x04once\"\xea\x01\n" +
 	"\x14ReactReceivedRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x1f\n" +

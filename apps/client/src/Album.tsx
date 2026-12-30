@@ -49,7 +49,9 @@ export function Album(props: { messages: Message[]; children: ReactNode }) {
   const album = useMemo(() => ({ actions, open: setOpen }), [actions]);
   const pictures = open
     ? props.messages.flatMap((m) =>
-        m.deleted ? [] : m.attachments.filter((a) => !isSound(a)).map((file) => ({ file, messageId: m.id })),
+        m.deleted
+          ? []
+          : m.attachments.filter((a) => !isSound(a) && !a.once).map((file) => ({ file, messageId: m.id })),
       )
     : [];
   const at = pictures.findIndex((p) => p.file.id === open);

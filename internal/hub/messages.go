@@ -139,6 +139,7 @@ func (h *Hub) addAttachments(ctx context.Context, ids []string, byID map[string]
 		m.CanEdit = false // Only a text can change.
 		m.Attachments = append(m.Attachments, &tuttiv1.Attachment{
 			Id: r.ID, Name: r.Name, MediaType: r.MediaType, Size: r.Size, Voice: r.Voice, DurationMs: r.DurationMs, Transcript: r.Transcript,
+			Once: r.Once, Opened: r.OpenedAt != nil, OnlyThere: r.Once && r.OpenedAt == nil && r.Remote == "",
 		})
 	}
 	return err

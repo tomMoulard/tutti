@@ -444,6 +444,13 @@ message Attachment {
   // The words of a recording. Absent before TranscribeFile, and empty when the
   // recording has no words.
   optional string transcript = 7;
+  // The person sent it to open one time. "GET /files/{id}" refuses it, and
+  // "POST /files/{id}/open" returns its content one time. Tutti keeps no copy.
+  bool once = 920;
+  // You opened it, on any device. Its content is gone.
+  bool opened = 921;
+  // Tutti cannot get its content. It opens only in the app of the network.
+  bool only_there = 922;
 }
 message Reaction {
   string emoji = 1;

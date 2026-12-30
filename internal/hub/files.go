@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"path/filepath"
@@ -39,6 +40,9 @@ func (h *Hub) saveFile(ctx context.Context, q *db.Queries, messageID *string, f 
 	p := db.CreateAttachmentParams{
 		ID: newID(), OwnerID: h.ownerID, MessageID: messageID, Name: cleanName(f.Name), MediaType: cleanType(f.MediaType, f.Name),
 		Size: f.Size, Voice: f.Voice, DurationMs: int32(min(f.Duration/time.Millisecond, 1<<30)), Remote: f.Remote, //nolint:gosec // The limit fits.
+	}
+	if p.Once = f.Once; f.Once {
+		f.Data, p.Size = nil, 0 // Tutti keeps no copy of it.
 	}
 	if f.Data != nil {
 		id := newID()
@@ -87,6 +91,9 @@ func (h *Hub) fileData(ctx context.Context, id string) ([]byte, error) {
 	}
 	if a.BlobID != nil {
 		return h.q.GetBlob(ctx, *a.BlobID)
+	}
+	if a.Once {
+		return nil, errOnce
 	}
 	// Two devices often open the same chat at the same moment. One download
 	// serves the two, and the hub keeps one copy. The download continues when
@@ -137,6 +144,69 @@ func (h *Hub) download(ctx context.Context, id string) ([]byte, error) {
 		return data, nil
 	}
 	return data, err
+}
+
+// errOnce protects a file that the person sent to open one time. Only openOnce
+// reads it. Thus no forward, no export, no model and no device gets a copy.
+var errOnce = precondition("this file opens one time, so Tutti keeps no copy of it")
+
+// errOpened tells that a file for one time has no content to give.
+var errOpened = errors.New("this file is not here to open: it opens one time")
+
+// openOnce gives the content of a file that opens one time. The file is open
+// from the start of the download: a second request gets nothing, also from a
+// different device. After a download that failed, the user can try again.
+func (h *Hub) openOnce(ctx context.Context, id string) (db.GetAttachmentRow, []byte, error) {
+	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: h.ownerID, ID: id})
+	if err != nil {
+		return a, nil, found(err, "file")
+	}
+	if err := h.guard(ctx, a.ChatID); err != nil {
+		return a, nil, err
+	}
+	if !a.Once {
+		return a, nil, precondition("this file does not open one time: read it with GET")
+	}
+	x, err := h.linkOf(a.AccountID, a.Network)
+	if err != nil {
+		return a, nil, err
+	}
+	remote, err := h.q.OpenOnce(ctx, db.OpenOnceParams{OwnerID: h.ownerID, ID: a.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, nil, errOpened
+	}
+	if err != nil {
+		return a, nil, err
+	}
+	// A page that closes during the download did not show the file.
+	limited, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	data, err := x.connector.Download(limited, remote)
+	if err == nil {
+		err = limited.Err()
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err != nil {
+		if back := h.q.CloseOnce(ctx, db.CloseOnceParams{OwnerID: h.ownerID, ID: a.ID, Remote: remote}); back != nil {
+			slog.Error("give a file for one time back", "error", back)
+		}
+		return a, nil, connect.NewError(connect.CodeUnavailable, err)
+	}
+	h.messageChanged(ctx, value(a.MessageID))
+	return a, data, nil
+}
+
+func (h *Hub) serveOnce(w http.ResponseWriter, r *http.Request) {
+	a, data, err := h.openOnce(context.WithValue(r.Context(), tokenKey{}, r.Header.Get(UnlockHeader)), r.PathValue("id"))
+	if errors.Is(err, errOpened) {
+		http.Error(w, err.Error(), http.StatusGone)
+		return
+	}
+	if err != nil {
+		httpError(w, err)
+		return
+	}
+	serve(w, a.MediaType, a.Name, data)
 }
 
 // errFileKept ends the transaction of a download without a second copy of the
@@ -196,20 +266,25 @@ func (h *Hub) serveFile(w http.ResponseWriter, r *http.Request) {
 		httpError(w, err)
 		return
 	}
+	serve(w, a.MediaType, a.Name, data)
+}
+
+// serve writes a file that no browser keeps.
+func serve(w http.ResponseWriter, fileType, name string, data []byte) {
 	disposition, mediaType := "attachment", "application/octet-stream"
 	for _, t := range inlineTypes {
-		if t == a.MediaType {
+		if t == fileType {
 			disposition, mediaType = "inline", t
 		}
 	}
 	header := w.Header()
 	header.Set("Content-Type", mediaType)
-	header.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": a.Name}))
+	header.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": name}))
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	header.Set("Cache-Control", "no-store")
 	header.Set("Content-Length", strconv.Itoa(len(data)))
-	_, _ = w.Write(data)
+	_, _ = w.Write(data) //nolint:gosec // The headers above make it a download, or a type that runs no script.
 }
 
 func (h *Hub) uploadFile(w http.ResponseWriter, r *http.Request) {

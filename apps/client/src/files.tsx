@@ -15,6 +15,7 @@ import { api, errorText, files, isUnlocked, onLock, upload } from "./api";
 import { type Attachment, AttachmentSchema, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Close, Download, File as FileIcon, Mic, Pause, Play, Redo, Stop } from "./icons";
 import { keptName } from "./kept";
+import { OnceCard } from "./Once";
 import { closePdf, drawPage, openPdf } from "./pdf";
 import { shrink } from "./pictures";
 import { useKept, usePrefs } from "./prefs";
@@ -225,9 +226,14 @@ export function Attachments(props: {
   useEffect(() => {
     album?.actions.set(messageId, viewer);
   });
-  const photos = props.list.filter(isPhoto);
+  const once = props.list.filter((a) => a.once);
+  const list = props.list.filter((a) => !a.once);
+  const photos = list.filter(isPhoto);
   return (
     <>
+      {once.map((a) => (
+        <OnceCard key={a.id} file={a} network={viewer.network} from={viewer.from} />
+      ))}
       {photos.length > 0 && (
         <View
           style={{ flexDirection: "row", flexWrap: "wrap", gap: 3, borderRadius: 14, overflow: "hidden" }}
@@ -237,7 +243,7 @@ export function Attachments(props: {
           ))}
         </View>
       )}
-      {props.list.map((a) =>
+      {list.map((a) =>
         isPhoto(a) ? null : isSound(a) ? (
           <Sound key={a.id} file={a} said={props.said} />
         ) : isVideo(a) && Platform.OS === "web" ? (
@@ -449,6 +455,7 @@ export function FileLine(props: { file: Attachment; note?: string; danger?: bool
 /** Fills its box with a photo, a video, the first page of a PDF, or an icon. */
 export function Cover(props: { file: Attachment }) {
   const { file: a } = props;
+  if (a.once) return <NoCover file={a} />; // The hub gives its content one time only.
   if (a.id && isPhoto(a)) return <PhotoCover file={a} />;
   if (a.id && isVideo(a) && Platform.OS === "web") return <VideoCover file={a} />;
   if (a.id && isPdf(a) && a.size <= maxCover && Platform.OS === "web") return <PdfCover file={a} />;

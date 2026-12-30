@@ -36,7 +36,7 @@ export function FilesAndLinks(props: {
           >
             {messages.flatMap((m) => [
               ...m.attachments
-                .filter((a) => !isSound(a))
+                .filter((a) => !isSound(a) && !a.once)
                 .map((a) => (
                   <FileTile
                     key={a.id}

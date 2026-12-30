@@ -79,6 +79,9 @@ message FakeFile {
   string name = 1;
   string media_type = 2;
   bytes data = 3;
+  // The person sent it to open one time. Without data, the network does not
+  // give its content.
+  bool once = 920;
 }
 message ReactReceivedRequest {
   string network = 1;

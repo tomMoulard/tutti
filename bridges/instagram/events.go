@@ -256,7 +256,7 @@ func (g *instagram) change(c *chat, d *slidetypes.Delta) []connector.Event {
 
 func (g *instagram) message(c *chat, m *slidetypes.Message, seen bool) []connector.Event {
 	id := cmp.Or(m.ID, m.MessageID)
-	body, files := content(m)
+	body, files := content(m, m.SenderFBID == g.me)
 	if id == "" || body == "" && len(files) == 0 {
 		return nil
 	}
@@ -290,11 +290,15 @@ func (g *instagram) message(c *chat, m *slidetypes.Message, seen bool) []connect
 
 const (
 	onlyThere = "[This message is only on Instagram]"
-	viewOnce  = "[A picture or a video that you can open one time, on Instagram]"
+	// Instagram does not show the sender a picture that opens one time.
+	ownOnce = "[A picture or a video that the other person can open one time]"
 )
 
-// content returns nothing for a message that is only news about the chat.
-func content(m *slidetypes.Message) (string, []connector.File) {
+// content returns nothing for a message that is only news about the chat. A
+// picture that opens one time is a file with Once. The hub downloads it only
+// when the user opens it, and keeps no copy. Its address is empty when
+// Instagram does not give it to the website: it then opens only on Instagram.
+func content(m *slidetypes.Message, mine bool) (string, []connector.File) {
 	var lines []string
 	line := func(parts ...string) {
 		for _, s := range parts {
@@ -323,11 +327,25 @@ func content(m *slidetypes.Message) (string, []connector.File) {
 		}
 	}
 	once := func(a *slidetypes.Attachment, mode slidetypes.RavenViewMode, video bool) {
-		if a == nil || mode != slidetypes.RavenViewModeKeepInChat {
-			line(viewOnce)
+		if mode == slidetypes.RavenViewModeKeepInChat {
+			media([]*slidetypes.Attachment{cmp.Or(a, &slidetypes.Attachment{})}, video)
 			return
 		}
-		media([]*slidetypes.Attachment{a}, video)
+		if mine {
+			line(ownOnce)
+			return
+		}
+		f := connector.File{Name: "picture.jpg", MediaType: "image/jpeg", Once: true}
+		if video {
+			f.Name, f.MediaType = "video.mp4", "video/mp4"
+		}
+		if a != nil {
+			f.Remote = cmp.Or(a.AttachmentCDNURL, a.AttachmentCDNFallbackURL)
+			if !video {
+				f.Remote = cmp.Or(f.Remote, a.PreviewCDNURL, a.PreviewCDNFallbackURL)
+			}
+		}
+		files = append(files, f)
 	}
 	switch c := m.Content.Content.(type) {
 	case *slidetypes.MessageContentText:

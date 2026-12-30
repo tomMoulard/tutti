@@ -3123,7 +3123,14 @@ type Attachment struct {
 	DurationMs int32 `protobuf:"varint,6,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
 	// The words of a recording. Absent before TranscribeFile, and empty when the
 	// recording has no words.
-	Transcript    *string `protobuf:"bytes,7,opt,name=transcript,proto3,oneof" json:"transcript,omitempty"`
+	Transcript *string `protobuf:"bytes,7,opt,name=transcript,proto3,oneof" json:"transcript,omitempty"`
+	// The person sent it to open one time. "GET /files/{id}" refuses it, and
+	// "POST /files/{id}/open" returns its content one time. Tutti keeps no copy.
+	Once bool `protobuf:"varint,920,opt,name=once,proto3" json:"once,omitempty"`
+	// You opened it, on any device. Its content is gone.
+	Opened bool `protobuf:"varint,921,opt,name=opened,proto3" json:"opened,omitempty"`
+	// Tutti cannot get its content. It opens only in the app of the network.
+	OnlyThere     bool `protobuf:"varint,922,opt,name=only_there,json=onlyThere,proto3" json:"only_there,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3205,6 +3212,27 @@ func (x *Attachment) GetTranscript() string {
 		return *x.Transcript
 	}
 	return ""
+}
+
+func (x *Attachment) GetOnce() bool {
+	if x != nil {
+		return x.Once
+	}
+	return false
+}
+
+func (x *Attachment) GetOpened() bool {
+	if x != nil {
+		return x.Opened
+	}
+	return false
+}
+
+func (x *Attachment) GetOnlyThere() bool {
+	if x != nil {
+		return x.OnlyThere
+	}
+	return false
 }
 
 type Reaction struct {
@@ -20739,7 +20767,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x02me\x18\x05 \x01(\bR\x02me\"=\n" +
 	"\vTranslation\x12\x12\n" +
 	"\x04body\x18\x01 \x01(\tR\x04body\x12\x1a\n" +
-	"\blanguage\x18\x02 \x01(\tR\blanguage\"\xce\x01\n" +
+	"\blanguage\x18\x02 \x01(\tR\blanguage\"\x9c\x02\n" +
 	"\n" +
 	"Attachment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -20752,7 +20780,11 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"durationMs\x12#\n" +
 	"\n" +
 	"transcript\x18\a \x01(\tH\x00R\n" +
-	"transcript\x88\x01\x01B\r\n" +
+	"transcript\x88\x01\x01\x12\x13\n" +
+	"\x04once\x18\x98\a \x01(\bR\x04once\x12\x17\n" +
+	"\x06opened\x18\x99\a \x01(\bR\x06opened\x12\x1e\n" +
+	"\n" +
+	"only_there\x18\x9a\a \x01(\bR\tonlyThereB\r\n" +
 	"\v_transcript\"J\n" +
 	"\bReaction\x12\x14\n" +
 	"\x05emoji\x18\x01 \x01(\tR\x05emoji\x12\x14\n" +
