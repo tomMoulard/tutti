@@ -582,7 +582,7 @@ func (w *whatsApp) announcements(ctx context.Context, community types.JID) []typ
 		return nil
 	}
 	w.mu.Lock()
-	_, parent := w.communities[community]
+	parent := w.communities[community] == community
 	w.mu.Unlock()
 	if !parent {
 		return nil

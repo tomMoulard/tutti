@@ -407,8 +407,12 @@ func TestPictureOfACommunityAfterAStart(t *testing.T) {
 	if got := one[connector.PhotoChanged](t, changed(left)); got != (connector.PhotoChanged{ConversationID: left.String()}) {
 		t.Errorf("left = %+v", got)
 	}
+	// The group for the announcements has no group below it.
+	if got := one[connector.PhotoChanged](t, changed(news)); got != (connector.PhotoChanged{ConversationID: news.String()}) {
+		t.Errorf("announcements = %+v", got)
+	}
 	p.mu.Lock()
-	if p.below != 1 || p.asked != 3 {
+	if p.below != 1 || p.asked != 4 {
 		t.Errorf("%d requests for the groups of a community, %d for a group", p.below, p.asked)
 	}
 	p.mu.Unlock()
