@@ -17,7 +17,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/fake"
 )
 
-var caps = connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, Numbers: true}
+var caps = connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Calls: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Timed: true, Timers: []time.Duration{day}, Block: true, Unblock: true, Profile: true}
 
 // example is the network of the test program.
 type example struct{ old bool }
@@ -182,7 +182,12 @@ func TestNoEditor(t *testing.T) {
 	t.Parallel()
 	c := piped{open(t, driver(t), `"secret"`, nil).(*remote), plain{example{}}, t}
 	go func() { _ = c.Run(t.Context(), func(context.Context, connector.Event) error { return nil }) }()
-	for _, err := range []error{c.Edit(t.Context(), connector.Edit{}), c.Delete(t.Context(), "x", "y")} {
+	_, blocked := c.Blocked(t.Context())
+	_, profile := c.Profile(t.Context())
+	for _, err := range []error{
+		c.Edit(t.Context(), connector.Edit{}), c.Delete(t.Context(), "x", "y"), c.SetTimer(t.Context(), "x", day), c.SetBlocked(t.Context(), "x", true),
+		blocked, profile, c.SetProfile(t.Context(), connector.ProfileChange{}),
+	} {
 		if err == nil || err.Error() != connector.ErrUnsupported.Error() {
 			t.Errorf("error = %v", err)
 		}
@@ -220,7 +225,12 @@ func TestContractWithoutCapabilities(t *testing.T) {
 	contracttest.Run(t, c, "+33600000001")
 	_, find := c.(connector.Finder).FindNumber(t.Context(), "+33600000001")
 	_, photo := c.(connector.Photographer).Photo(t.Context(), connector.PhotoRequest{Address: "+33600000001"})
-	for _, err := range []error{photo, c.AnswerCall(t.Context(), "x"), c.EndCall(t.Context(), "x"), find} {
+	_, blocked := c.(connector.Blocker).Blocked(t.Context())
+	_, profile := c.(connector.Profiler).Profile(t.Context())
+	for _, err := range []error{
+		photo, c.AnswerCall(t.Context(), "x"), c.EndCall(t.Context(), "x"), find, blocked, profile, c.(connector.Profiler).SetProfile(t.Context(), connector.ProfileChange{}),
+		c.(connector.Blocker).SetBlocked(t.Context(), "x", true), c.(connector.TimerSetter).SetTimer(t.Context(), "x", day),
+	} {
 		if !errors.Is(err, connector.ErrUnsupported) {
 			t.Errorf("error = %v", err)
 		}

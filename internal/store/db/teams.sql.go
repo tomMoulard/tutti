@@ -116,7 +116,7 @@ func (q *Queries) GetTeam(ctx context.Context, arg GetTeamParams) (Team, error) 
 }
 
 const listMemberIdentities = `-- name: ListMemberIdentities :many
-SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email FROM team_member tm JOIN identity i ON i.id = tm.identity_id
+SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email, i.blocked FROM team_member tm JOIN identity i ON i.id = tm.identity_id
 WHERE tm.owner_id = $1 AND tm.team_id = $2
 `
 
@@ -144,6 +144,7 @@ func (q *Queries) ListMemberIdentities(ctx context.Context, arg ListMemberIdenti
 			&i.DisplayName,
 			&i.Phone,
 			&i.Email,
+			&i.Blocked,
 		); err != nil {
 			return nil, err
 		}
@@ -226,7 +227,7 @@ func (q *Queries) ListTeamIdentities(ctx context.Context, arg ListTeamIdentities
 
 const listTeamLegs = `-- name: ListTeamLegs :many
 SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group,
-       coalesce(c.identity_id, '')::text AS identity_id
+       coalesce(c.identity_id, '')::text AS identity_id, c.timer_seconds
 FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
 WHERE l.owner_id = $1 AND l.team_id = $2
 ORDER BY l.conversation_id
@@ -244,6 +245,7 @@ type ListTeamLegsRow struct {
 	ExternalID     string
 	IsGroup        bool
 	IdentityID     string
+	TimerSeconds   int32
 }
 
 func (q *Queries) ListTeamLegs(ctx context.Context, arg ListTeamLegsParams) ([]ListTeamLegsRow, error) {
@@ -262,6 +264,7 @@ func (q *Queries) ListTeamLegs(ctx context.Context, arg ListTeamLegsParams) ([]L
 			&i.ExternalID,
 			&i.IsGroup,
 			&i.IdentityID,
+			&i.TimerSeconds,
 		); err != nil {
 			return nil, err
 		}

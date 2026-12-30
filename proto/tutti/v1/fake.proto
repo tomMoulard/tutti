@@ -36,6 +36,12 @@ service FakeService {
   rpc ReceiveCall(ReceiveCallRequest) returns (ReceiveCallResponse);
   // SetProfilePhoto changes the photo of a person or of a group on a network.
   rpc SetProfilePhoto(SetProfilePhotoRequest) returns (SetProfilePhotoResponse);
+  // SetPeerTimer simulates a person who changes the timer of a conversation.
+  rpc SetPeerTimer(SetPeerTimerRequest) returns (SetPeerTimerResponse);
+  // BlockElsewhere simulates a block that you made in the app of the network.
+  rpc BlockElsewhere(BlockElsewhereRequest) returns (BlockElsewhereResponse);
+  // SetPresence simulates a person who comes online or leaves.
+  rpc SetPresence(SetPresenceRequest) returns (SetPresenceResponse);
 }
 
 message AddAccountRequest {
@@ -65,6 +71,9 @@ message ReceiveRequest {
   // More than 0 puts the message this many days ago. Only a request for older
   // messages finds it.
   int32 days_ago = 210;
+  // The message deletes itself after this time. 0 means the timer of the
+  // conversation.
+  int32 timer_seconds = 420;
 }
 // FakeMention is a person that a text names. The text can have a number there.
 message FakeMention {
@@ -198,3 +207,26 @@ message SetProfilePhotoRequest {
   bytes data = 3;
 }
 message SetProfilePhotoResponse {}
+
+message SetPeerTimerRequest {
+  string network = 1;
+  string conversation_id = 2;
+  int32 seconds = 3;
+}
+message SetPeerTimerResponse {}
+
+message BlockElsewhereRequest {
+  string network = 1;
+  FakeContact person = 2;
+  bool blocked = 3;
+}
+message BlockElsewhereResponse {}
+
+message SetPresenceRequest {
+  string network = 1;
+  string address = 2;
+  bool online = 3;
+  // How long ago the person was online.
+  int32 seconds_ago = 4;
+}
+message SetPresenceResponse {}

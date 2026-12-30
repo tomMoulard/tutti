@@ -73,6 +73,52 @@ type fakePhone struct {
 	below     int // The requests for the groups of a community.
 	// pictures has the address of the picture of each group.
 	pictures map[types.JID]string
+	// What the owner changed.
+	timer   time.Duration
+	blocked []types.BlocklistItem
+	name    string
+	about   string
+	picture []byte
+}
+
+func (p *fakePhone) SetDisappearingTimer(_ context.Context, _ types.JID, timer time.Duration, _ time.Time) error {
+	p.timer = timer
+	return p.fail
+}
+
+func (p *fakePhone) GetBlocklist(context.Context, string) (*types.Blocklist, error) {
+	return &types.Blocklist{Items: p.blocked}, p.fail
+}
+
+func (p *fakePhone) UpdateBlocklist(_ context.Context, jid types.JID, action events.BlocklistChangeAction, _ string) (*types.Blocklist, error) {
+	p.blocked = nil
+	if action == events.BlocklistChangeActionBlock {
+		p.blocked = []types.BlocklistItem{{PN: jid}}
+	}
+	return nil, p.fail
+}
+
+func (p *fakePhone) GetUserInfo(context.Context, []types.JID) (map[types.JID]types.UserInfo, error) {
+	return map[types.JID]types.UserInfo{me: {Status: p.about}}, p.fail
+}
+
+func (p *fakePhone) SetStatusMessage(_ context.Context, s types.SetStatusInput) error {
+	p.about = *s.Text
+	return p.fail
+}
+
+func (p *fakePhone) SetGroupPhoto(_ context.Context, jid types.JID, photo []byte) (string, error) {
+	if !jid.IsEmpty() {
+		return "", errors.New("the photo of a group")
+	}
+	p.picture = photo
+	return "", p.fail
+}
+
+func (p *fakePhone) pushName() string { return p.name }
+func (p *fakePhone) setPushName(_ context.Context, name string) error {
+	p.name = name
+	return p.fail
 }
 
 func (p *fakePhone) askOlder(_ context.Context, before *types.MessageInfo, _ int) error {

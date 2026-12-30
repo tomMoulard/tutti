@@ -146,6 +146,8 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListActivity":          run1(h.ListActivity, &v1.ListActivityRequest{}),
 		"ListStarredMessages":   run1(h.ListStarredMessages, &v1.ListStarredMessagesRequest{}),
 		"ListPersonTopics":      run1(h.ListPersonTopics, &v1.ListPersonTopicsRequest{PersonId: w.sam}),
+		"ListBlocked":           run1(h.ListBlocked, &v1.ListBlockedRequest{}),
+		"GetPresence":           run1(h.GetPresence, &v1.GetPresenceRequest{PersonId: w.sam}),
 		"ListTopics":            run1(h.ListTopics, &v1.ListTopicsRequest{}),
 		"ListMergeSuggestions":  run1(h.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
 		"PreviewMerge":          run1(h.PreviewMerge, &v1.PreviewMergeRequest{KeepPersonId: w.sam, PersonIds: []string{w.alice}}),
@@ -216,6 +218,8 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		}()}),
 		"TakeDraft":            run1(h.TakeDraft, &v1.TakeDraftRequest{Target: &v1.TakeDraftRequest_PersonId{PersonId: w.sam}}),
 		"StopWorkflows":        run1(h.StopWorkflows, &v1.StopWorkflowsRequest{}),
+		"SetTimer":             run1(h.SetTimer, &v1.SetTimerRequest{PersonId: w.sam, AccountId: accountOf(t, w.Env, "whatsapp", ""), Network: "whatsapp", Seconds: 86400}),
+		"SetBlocked":           run1(h.SetBlocked, &v1.SetBlockedRequest{Network: "signal", Address: "+33600000099", Blocked: true}),
 		"SetTyping":            run1(h.SetTyping, &v1.SetTypingRequest{PersonId: w.sam, Network: "whatsapp"}),
 		"SetTyping in a group": run1(h.SetTyping, &v1.SetTypingRequest{TeamId: w.group}),
 	}

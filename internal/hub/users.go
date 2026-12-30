@@ -555,6 +555,28 @@ func (a accounts) ChangePassword(ctx context.Context, r *tuttiv1.ChangePasswordR
 	return &tuttiv1.ChangePasswordResponse{}, a.setPassword(ctx, u.Id, r.New, r.DisconnectGoogle, hashToken(visitorOf(ctx).token))
 }
 
+// ChangeName implements the API. The sessions stay, because they do not have the
+// name.
+func (a accounts) ChangeName(ctx context.Context, r *tuttiv1.ChangeNameRequest) (*tuttiv1.ChangeNameResponse, error) {
+	u, err := a.user(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if u.Name, err = userName(r.Name); err != nil {
+		return nil, err
+	}
+	h, err := a.s.Hub(ctx, u.Id)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.s.q.NameOwner(ctx, db.NameOwnerParams{ID: u.Id, Name: u.Name}); err != nil {
+		return nil, inUse(err)
+	}
+	h.ownerName.Store(&u.Name)
+	h.bus.directory()
+	return &tuttiv1.ChangeNameResponse{User: u}, nil
+}
+
 // checkPassword makes sure that the person at the screen is the user. A user
 // without a password confirms with Google in place of it.
 func (a accounts) checkPassword(ctx context.Context, ownerID, password string) error {

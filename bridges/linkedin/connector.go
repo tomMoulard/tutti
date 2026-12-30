@@ -49,6 +49,8 @@ type site interface {
 	StartTyping(ctx context.Context, chat linkedingo.URN) error
 	UploadMedia(ctx context.Context, kind linkedingo.MediaUploadType, name, mediaType string, size int, r io.Reader) (linkedingo.URN, error)
 	Download(ctx context.Context, w io.Writer, url string) error
+	BlockUser(ctx context.Context, person linkedingo.URN, name string) error
+	GetBlockedUsers(ctx context.Context) ([]linkedingo.URN, error)
 }
 
 type linkedIn struct {

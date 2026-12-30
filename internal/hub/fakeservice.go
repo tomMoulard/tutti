@@ -75,7 +75,7 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 	if r.FromAddress == "" {
 		return nil, invalid("from_address is missing")
 	}
-	m := connector.MessageReceived{Body: r.Body, ReplyTo: r.ReplyTo, At: time.Now(), Mentioned: r.Mentioned, Mentions: fakeMentions(r.Mentions)}
+	m := connector.MessageReceived{Body: r.Body, ReplyTo: r.ReplyTo, At: time.Now(), Mentioned: r.Mentioned, Timer: time.Duration(r.TimerSeconds) * time.Second, Mentions: fakeMentions(r.Mentions)}
 	for _, f := range r.Files {
 		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data, Once: f.Once})
 	}
@@ -288,6 +288,36 @@ func (s *FakeService) SetProfilePhoto(_ context.Context, r *tuttiv1.SetProfilePh
 	}
 	n.TellPhoto(r.Address)
 	return &tuttiv1.SetProfilePhotoResponse{}, nil
+}
+
+// SetPeerTimer implements the API.
+func (s *FakeService) SetPeerTimer(_ context.Context, r *tuttiv1.SetPeerTimerRequest) (*tuttiv1.SetPeerTimerResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.PeerTimer(r.ConversationId, time.Duration(r.Seconds)*time.Second)
+	return &tuttiv1.SetPeerTimerResponse{}, nil
+}
+
+// BlockElsewhere implements the API.
+func (s *FakeService) BlockElsewhere(_ context.Context, r *tuttiv1.BlockElsewhereRequest) (*tuttiv1.BlockElsewhereResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.BlockElsewhere(connector.Contact{Address: r.Person.GetAddress(), Name: r.Person.GetName()}, r.Blocked)
+	return &tuttiv1.BlockElsewhereResponse{}, nil
+}
+
+// SetPresence implements the API.
+func (s *FakeService) SetPresence(_ context.Context, r *tuttiv1.SetPresenceRequest) (*tuttiv1.SetPresenceResponse, error) {
+	n, err := s.network(r.Network)
+	if err != nil {
+		return nil, err
+	}
+	n.SetPresence(r.Address, connector.Presence{Known: true, Online: r.Online, LastSeen: time.Now().Add(-time.Duration(r.SecondsAgo) * time.Second)})
+	return &tuttiv1.SetPresenceResponse{}, nil
 }
 
 // fakeModels is the list of models of the fake endpoint. It needs a key, as a

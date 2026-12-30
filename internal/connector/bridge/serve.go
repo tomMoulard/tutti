@@ -20,6 +20,14 @@ type (
 		Addresses []string
 	}
 	callParams  struct{ CallID, Address string }
+	timerParams struct {
+		ConversationID string
+		Timer          time.Duration
+	}
+	blockParams struct {
+		Address string
+		Blocked bool
+	}
 	olderParams struct {
 		ConversationID string
 		Before         connector.Place
@@ -120,6 +128,30 @@ func (s *server) handle(ctx context.Context, method string, data json.RawMessage
 			return nil, connector.ErrUnsupported
 		}
 		return with(data, func(r connector.PhotoRequest) (connector.Photo, error) { return f.Photo(ctx, r) })
+	case "timer":
+		x, ok := c.(connector.TimerSetter)
+		if !ok {
+			return nil, connector.ErrUnsupported
+		}
+		return with(data, only(func(p timerParams) error { return x.SetTimer(ctx, p.ConversationID, p.Timer) }))
+	case "block", "blocked":
+		x, ok := c.(connector.Blocker)
+		switch {
+		case !ok:
+			return nil, connector.ErrUnsupported
+		case method == "block":
+			return with(data, only(func(p blockParams) error { return x.SetBlocked(ctx, p.Address, p.Blocked) }))
+		}
+		return x.Blocked(ctx)
+	case "profile", "setProfile":
+		x, ok := c.(connector.Profiler)
+		switch {
+		case !ok:
+			return nil, connector.ErrUnsupported
+		case method == "profile":
+			return x.Profile(ctx)
+		}
+		return with(data, only(func(p connector.ProfileChange) error { return x.SetProfile(ctx, p) }))
 	case "send":
 		return with(data, func(m connector.Outgoing) (string, error) { return c.Send(ctx, m) })
 	case "react":

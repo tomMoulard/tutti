@@ -49,6 +49,8 @@ type Server struct {
 	fail     map[string]Object
 	// Realm holds more fields of the answer to a registration.
 	Realm Object
+	// Status is what Alice does now: "active" or "idle".
+	Status string
 	// Reply makes Alice answer each direct message.
 	Reply bool
 }
@@ -326,6 +328,11 @@ func (s *Server) do(r *http.Request, path string) (Object, error) {
 		return maps.Clone(s.user(Me)), nil
 	case path == "users":
 		return Object{"members": s.users}, nil
+	case parts[0] == "users" && parts[len(parts)-1] == "presence":
+		if parts[1] != fmt.Sprint(Alice) {
+			return nil, errors.New("No presence data for this user.") //nolint:staticcheck // Zulip writes it so.
+		}
+		return Object{"presence": Object{"aggregated": Object{"client": "website", "status": s.Status, "timestamp": 1000}}}, nil
 	case path == "register":
 		out := Object{"queue_id": fmt.Sprint(s.queue), "last_event_id": s.n, "max_message_length": 10000}
 		maps.Copy(out, s.Realm)

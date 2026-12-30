@@ -764,3 +764,22 @@ func TestProblems(t *testing.T) {
 		t.Error("a server that stopped answers")
 	}
 }
+
+func TestPresence(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	c := connect(t, s)
+	for status, online := range map[string]bool{"active": true, "idle": false} {
+		s.Status = status
+		p, err := c.Presence(t.Context(), c.address(zuliptest.Alice))
+		if err != nil || !p.Known || p.Online != online || p.LastSeen.Unix() != 1000 {
+			t.Errorf("%s = %+v, %v", status, p, err)
+		}
+	}
+	if p, err := c.Presence(t.Context(), c.address(zuliptest.Bob)); err != nil || p.Known {
+		t.Errorf("a person who was never online = %+v, %v", p, err)
+	}
+	if _, err := c.Presence(t.Context(), "x"); err == nil {
+		t.Error("a wrong address works")
+	}
+}

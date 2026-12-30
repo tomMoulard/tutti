@@ -955,3 +955,29 @@ func TestChangeGroup(t *testing.T) {
 		}
 	}
 }
+
+func (s *fakeSite) SetUserBlocked(_ context.Context, user string, blocked bool) error {
+	return s.called("block %s: %v", user, blocked)
+}
+
+func TestBlock(t *testing.T) {
+	t.Parallel()
+	g, s := ready(nil)
+	address := strconv.Itoa(alice)
+	if err := g.SetBlocked(t.Context(), address, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetBlocked(t.Context(), address, false); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"block web" + address + ": true", "block web" + address + ": false"}; !slices.Equal(s.calls, want) {
+		t.Errorf("calls = %q, want %q", s.calls, want)
+	}
+	if err := g.SetBlocked(t.Context(), "x", true); err == nil {
+		t.Error("a wrong address works")
+	}
+	s.err = errors.New("no answer")
+	if err := g.SetBlocked(t.Context(), "99", true); err == nil {
+		t.Error("a problem of Instagram is lost")
+	}
+}

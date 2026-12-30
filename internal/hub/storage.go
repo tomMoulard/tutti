@@ -340,23 +340,31 @@ func (h *Hub) deleteOld(ctx context.Context) error {
 			if ids, err = old.list(ctx, q, h.ownerID, &most); err != nil || len(ids) == 0 {
 				return err
 			}
-			blobs, err := q.ListBlobsOfMessages(ctx, db.ListBlobsOfMessagesParams{OwnerID: h.ownerID, Messages: ids})
-			if err != nil {
-				return err
-			}
-			if err := q.DeleteDeliveriesOfMessages(ctx, db.DeleteDeliveriesOfMessagesParams{OwnerID: h.ownerID, Messages: ids}); err != nil {
-				return err
-			}
-			if err := q.DeleteMessages(ctx, db.DeleteMessagesParams{OwnerID: h.ownerID, Messages: ids}); err != nil {
-				return err
-			}
-			return q.DeleteBlobs(ctx, blobs)
+			return h.deleteMessages(ctx, q, ids)
 		})
 		if err != nil || len(ids) == 0 {
 			return err
 		}
 		h.bus.directory()
 	}
+}
+
+// deleteMessages deletes messages with their files, and all that belongs to them.
+func (h *Hub) deleteMessages(ctx context.Context, q *db.Queries, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	blobs, err := q.ListBlobsOfMessages(ctx, db.ListBlobsOfMessagesParams{OwnerID: h.ownerID, Messages: ids})
+	if err != nil {
+		return err
+	}
+	if err := q.DeleteDeliveriesOfMessages(ctx, db.DeleteDeliveriesOfMessagesParams{OwnerID: h.ownerID, Messages: ids}); err != nil {
+		return err
+	}
+	if err := q.DeleteMessages(ctx, db.DeleteMessagesParams{OwnerID: h.ownerID, Messages: ids}); err != nil {
+		return err
+	}
+	return q.DeleteBlobs(ctx, blobs)
 }
 
 // watchOld runs deleteOld until ctx ends.

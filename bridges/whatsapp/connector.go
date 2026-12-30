@@ -55,6 +55,14 @@ type phone interface {
 	GetSubGroups(ctx context.Context, community types.JID) ([]*types.GroupLinkTarget, error)
 	ParseWebMessage(chat types.JID, m *waWeb.WebMessageInfo) (*events.Message, error)
 
+	SetDisappearingTimer(ctx context.Context, chat types.JID, timer time.Duration, at time.Time) error
+	GetBlocklist(ctx context.Context, version string) (*types.Blocklist, error)
+	UpdateBlocklist(ctx context.Context, jid types.JID, action events.BlocklistChangeAction, version string) (*types.Blocklist, error)
+	GetUserInfo(ctx context.Context, people []types.JID) (map[types.JID]types.UserInfo, error)
+	SetStatusMessage(ctx context.Context, status types.SetStatusInput) error
+	SetGroupPhoto(ctx context.Context, jid types.JID, photo []byte) (string, error)
+	pushName() string
+	setPushName(ctx context.Context, name string) error
 	// askOlder asks the phone for the messages from before one. The answer is an
 	// event of the type ON_DEMAND.
 	askOlder(ctx context.Context, before *types.MessageInfo, count int) error
@@ -365,6 +373,7 @@ func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, erro
 	if m.Body, quote, err = w.writeMentions(ctx, chat, m, quote); err != nil {
 		return "", err
 	}
+	quote = expire(quote, m.Timer)
 	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: &m.Body, ContextInfo: quote}}
 	if len(m.Files) > 0 {
 		if msg, err = w.media(ctx, m.Files[0], m.Body, quote); err != nil {
@@ -540,12 +549,9 @@ const maxPhoto = 2 << 20
 // Photo implements connector.Photographer. WhatsApp does not tell the person.
 func (w *whatsApp) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
 	var none connector.Photo
-	jid := types.NewJID(strings.TrimPrefix(r.Address, "+"), types.DefaultUserServer)
-	if id := cmp.Or(r.ConversationID, r.Address); strings.Contains(id, "@") {
-		var err error
-		if jid, err = types.ParseJID(id); err != nil {
-			return none, err
-		}
+	jid, err := parseAddress(cmp.Or(r.ConversationID, r.Address))
+	if err != nil {
+		return none, err
 	}
 	info, err := w.picture(ctx, jid, r.Version)
 	switch {
@@ -718,6 +724,9 @@ func (w *whatsApp) translate(ctx context.Context, raw any) []connector.Event {
 		delete(w.groups, e.JID)
 		delete(w.failed, e.JID)
 		w.mu.Unlock()
+		return groupTimer(e)
+	case *events.Blocklist:
+		return []connector.Event{connector.BlocksChanged{}}
 	case *events.Receipt:
 		return w.receipt(ctx, e)
 	case *events.Picture:
@@ -876,6 +885,8 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, ti
 			body, info, _ := content(p.GetEditedMessage())
 			body, mentions := w.readMentions(ctx, body, info)
 			return []connector.Event{connector.MessageEdited{ConversationID: chat.String(), ExternalID: id, Body: body, Mentions: mentions, At: i.Timestamp}}
+		case waE2E.ProtocolMessage_EPHEMERAL_SETTING:
+			return []connector.Event{connector.TimerChanged{ConversationID: chat.String(), Timer: timerOf(p.GetEphemeralExpiration()), At: i.Timestamp}}
 		}
 		return nil // Keys and settings of the devices.
 	}
@@ -895,7 +906,7 @@ func (w *whatsApp) message(ctx context.Context, e *events.Message, seen bool, ti
 	// Without this entry, an answer to the message fails. The message itself is more important.
 	_ = w.history.add(ctx, entry{id: i.ID, chat: chat, sender: author, text: body, at: i.Timestamp}, seen)
 	out := connector.MessageReceived{
-		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, Mentions: mentions, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Seen: seen,
+		Conversation: conv, Sender: from, ExternalID: i.ID, Body: body, Mentions: mentions, At: i.Timestamp, ReplyTo: info.GetStanzaID(), Seen: seen, Timer: timerOf(info.GetExpiration()),
 		Mentioned: i.IsGroup && from != nil && info.GetNonJIDMentions() > 0,
 	}
 	if file != nil {

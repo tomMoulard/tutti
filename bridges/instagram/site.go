@@ -41,6 +41,7 @@ type site interface {
 	LeaveGroup(ctx context.Context, r *slidetypes.LeaveThreadRequest) (*slidetypes.LeaveThreadResponse, error)
 	Upload(ctx context.Context, thread int64, f connector.File) (int64, error)
 	Download(ctx context.Context, address string) ([]byte, error)
+	SetUserBlocked(ctx context.Context, user string, blocked bool) error
 }
 
 type handler = func(context.Context, slidetypes.ClientEvent) error

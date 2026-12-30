@@ -1,0 +1,320 @@
+package hub
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
+	"github.com/tomMoulard/tutti/internal/photo"
+	"github.com/tomMoulard/tutti/internal/store/db"
+)
+
+const (
+	askWait        = 15 * time.Second // For the answer of a network to a page.
+	maxProfileName = 64
+	maxStatus      = 500
+)
+
+// blockedOn asks all the accounts of a network for the blocked people. The error
+// is ErrUnsupported when the network does not tell them.
+func (h *Hub) blockedOn(ctx context.Context, network string) ([]connector.Contact, error) {
+	ctx, cancel := context.WithTimeout(ctx, askWait)
+	defer cancel()
+	var out []connector.Contact
+	for _, x := range h.links.of(network) {
+		b, ok := x.connector.(connector.Blocker)
+		if !ok {
+			return nil, connector.ErrUnsupported
+		}
+		people, err := b.Blocked(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, people...)
+	}
+	return out, nil
+}
+
+// syncBlocked stores who is blocked on the network of an account.
+func (h *Hub) syncBlocked(ctx context.Context, x *link) {
+	if !x.connector.Capabilities().Block {
+		return
+	}
+	people, err := h.blockedOn(ctx, x.network)
+	if errors.Is(err, connector.ErrUnsupported) {
+		return // Tutti knows only the blocks that it made.
+	}
+	if err == nil {
+		err = h.storeBlocked(ctx, x.network, people)
+	}
+	if err != nil && ctx.Err() == nil {
+		slogWarn("read the blocked people", x, err)
+	}
+}
+
+func (h *Hub) storeBlocked(ctx context.Context, network string, people []connector.Contact) error {
+	n, err := h.q.SyncBlocked(ctx, db.SyncBlockedParams{Addresses: addressesOf(people), OwnerID: h.ownerID, Network: network})
+	if n > 0 {
+		h.bus.directory()
+	}
+	return err
+}
+
+func addressesOf(people []connector.Contact) []string {
+	out := make([]string, len(people))
+	for i, c := range people {
+		out[i] = c.Address
+	}
+	return out
+}
+
+// checkBlocked refuses to write to a person that the user blocked. Most networks
+// accept such a message and never give it to the person.
+func checkBlocked(i db.Identity) error {
+	if i.Blocked {
+		return precondition("you blocked this person on %s: unblock this person first", core.Label(i.Network))
+	}
+	return nil
+}
+
+// SetBlocked implements the API.
+func (h *Hub) SetBlocked(ctx context.Context, r *tuttiv1.SetBlockedRequest) (*tuttiv1.SetBlockedResponse, error) {
+	if r.Address == "" {
+		return nil, invalid("the address is missing")
+	}
+	known, err := h.q.ListIdentitiesAt(ctx, db.ListIdentitiesAtParams{OwnerID: h.ownerID, Network: r.Network, Addresses: []string{r.Address}})
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range known {
+		if err := h.guard(ctx, i.PersonID); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := h.connector(r.Network); err != nil {
+		return nil, err
+	}
+	for _, x := range h.links.of(r.Network) {
+		b, ok := x.connector.(connector.Blocker)
+		if !ok {
+			return nil, refusedBy(x.network, connector.ErrUnsupported)
+		}
+		if err := b.SetBlocked(ctx, r.Address, r.Blocked); err != nil {
+			return nil, refusedBy(x.network, err)
+		}
+	}
+	err = h.q.SetBlocked(ctx, db.SetBlockedParams{Blocked: r.Blocked, OwnerID: h.ownerID, Network: r.Network, Address: r.Address})
+	h.bus.directory()
+	return &tuttiv1.SetBlockedResponse{}, err
+}
+
+// ListBlocked implements the API.
+func (h *Hub) ListBlocked(ctx context.Context, _ *tuttiv1.ListBlockedRequest) (*tuttiv1.ListBlockedResponse, error) {
+	hidden, err := h.hiddenNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var networks []string
+	for _, n := range h.links.networks() {
+		if h.capabilities(n).Block {
+			networks = append(networks, n)
+		}
+	}
+	people, problems := make([][]connector.Contact, len(networks)), make([]error, len(networks))
+	var asks sync.WaitGroup
+	for i, n := range networks {
+		asks.Go(func() { people[i], problems[i] = h.blockedOn(ctx, n) })
+	}
+	asks.Wait()
+	res := &tuttiv1.ListBlockedResponse{}
+	for i, n := range networks {
+		list := people[i]
+		if problems[i] != nil {
+			// Tutti shows what it knows itself.
+			rows, err := h.q.ListBlockedIdentities(ctx, h.ownerID)
+			if err != nil {
+				return nil, err
+			}
+			for _, x := range rows {
+				if x.Network == n {
+					list = append(list, connector.Contact{Address: x.Address, Name: x.DisplayName})
+				}
+			}
+			if !errors.Is(problems[i], connector.ErrUnsupported) {
+				res.FailedNetworks = append(res.FailedNetworks, n)
+			}
+		}
+		known, err := h.q.ListIdentitiesAt(ctx, db.ListIdentitiesAtParams{OwnerID: h.ownerID, Network: n, Addresses: addressesOf(list)})
+		if err != nil {
+			return nil, err
+		}
+		shown := map[string]bool{}
+		for _, c := range list {
+			p := &tuttiv1.BlockedPerson{Name: cmp.Or(c.Name, c.Address), Network: n, Address: c.Address}
+			if k := slices.IndexFunc(known, func(i db.ListIdentitiesAtRow) bool { return i.Address == c.Address }); k >= 0 {
+				p.PersonId, p.Name = known[k].PersonID, known[k].PersonName
+			}
+			if !hidden[p.PersonId] && !shown[c.Address] {
+				shown[c.Address] = true
+				res.People = append(res.People, p)
+			}
+		}
+	}
+	slices.SortStableFunc(res.People, func(a, b *tuttiv1.BlockedPerson) int {
+		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return res, nil
+}
+
+func protoPresence(network string, p connector.Presence) *tuttiv1.Presence {
+	out := &tuttiv1.Presence{Network: network, Online: p.Online}
+	if !p.LastSeen.IsZero() {
+		out.LastSeen = timestamppb.New(p.LastSeen)
+	}
+	return out
+}
+
+// ingestPresence shows a person who comes online or leaves. The news is not
+// important, so an error never makes the network repeat it.
+func (h *Hub) ingestPresence(ctx context.Context, x *link, e connector.PresenceChanged) error {
+	i, err := h.q.FindIdentity(ctx, db.FindIdentityParams{OwnerID: h.ownerID, Network: x.network, Address: e.Address})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err == nil {
+		// All the clients get this event, also a client that is locked.
+		var hidden map[string]bool
+		if hidden, err = h.allHidden(ctx); err == nil && !hidden[i.PersonID] {
+			h.bus.publish(&tuttiv1.SubscribeResponse{
+				Kind: tuttiv1.ChangeKind_CHANGE_KIND_PRESENCE, PersonId: i.PersonID, Presence: protoPresence(x.network, e.Presence),
+			})
+		}
+	}
+	if err != nil {
+		slogWarn("presence", x, err)
+	}
+	return nil
+}
+
+// GetPresence implements the API. A network that does not answer is not in the
+// result.
+func (h *Hub) GetPresence(ctx context.Context, r *tuttiv1.GetPresenceRequest) (*tuttiv1.GetPresenceResponse, error) {
+	if err := h.guard(ctx, r.PersonId); err != nil {
+		return nil, err
+	}
+	persons, err := h.persons(ctx, []string{r.PersonId})
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, askWait)
+	defer cancel()
+	identities := persons[r.PersonId].Identities
+	found := make([]*tuttiv1.Presence, len(identities))
+	var asks sync.WaitGroup
+	for n, i := range identities {
+		x := h.links.first(i.Network)
+		if x == nil || !x.connector.Capabilities().Presence {
+			continue
+		}
+		w, ok := x.connector.(connector.Watcher)
+		if !ok {
+			continue
+		}
+		asks.Go(func() {
+			p, err := w.Presence(ctx, i.Address)
+			if err != nil {
+				slogWarn("presence", x, err)
+			} else if p.Known {
+				found[n] = protoPresence(i.Network, p)
+			}
+		})
+	}
+	asks.Wait()
+	return &tuttiv1.GetPresenceResponse{Presences: slices.DeleteFunc(found, func(p *tuttiv1.Presence) bool { return p == nil })}, nil
+}
+
+func (h *Hub) profiler(accountID string) (*link, connector.Profiler, error) {
+	x, err := h.account(accountID)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, ok := x.connector.(connector.Profiler)
+	if !ok || !x.connector.Capabilities().Profile {
+		return nil, nil, refusedBy(x.network, connector.ErrUnsupported)
+	}
+	return x, p, nil
+}
+
+// GetProfile implements the API.
+func (h *Hub) GetProfile(ctx context.Context, r *tuttiv1.GetProfileRequest) (*tuttiv1.GetProfileResponse, error) {
+	x, c, err := h.profiler(r.AccountId)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, askWait)
+	defer cancel()
+	p, err := c.Profile(ctx)
+	if err != nil {
+		return nil, refusedBy(x.network, err)
+	}
+	res := &tuttiv1.GetProfileResponse{
+		Profile:    &tuttiv1.OwnProfile{Name: p.Name, Status: p.Status},
+		CanSetName: p.CanName, CanSetStatus: p.CanStatus, CanSetPhoto: p.CanPhoto, MaxStatus: int32(p.MaxStatus), //nolint:gosec // Some hundred at most.
+	}
+	if len(p.Photo) > 0 {
+		// A picture that Tutti cannot read is the same as no photo.
+		res.Profile.Photo, _ = photo.Small(p.Photo)
+	}
+	return res, nil
+}
+
+// SetProfile implements the API.
+func (h *Hub) SetProfile(ctx context.Context, r *tuttiv1.SetProfileRequest) (*tuttiv1.SetProfileResponse, error) {
+	x, c, err := h.profiler(r.AccountId)
+	if err != nil {
+		return nil, err
+	}
+	var change connector.ProfileChange
+	if r.Name != nil {
+		name := strings.TrimSpace(*r.Name)
+		if name == "" || utf8.RuneCountInString(name) > maxProfileName {
+			return nil, invalid("the name needs 1 to %d characters", maxProfileName)
+		}
+		change.Name = &name
+	}
+	if r.Status != nil {
+		status := strings.TrimSpace(*r.Status)
+		if utf8.RuneCountInString(status) > maxStatus {
+			return nil, invalid("the text has %d characters at most", maxStatus)
+		}
+		change.Status = &status
+	}
+	if r.Photo != nil {
+		data := []byte{}
+		if len(r.Photo) > 0 {
+			if data, err = photo.Small(r.Photo); err != nil {
+				return nil, invalid("%w", err)
+			}
+			if !bytes.HasPrefix(data, []byte{0xff, 0xd8}) {
+				return nil, invalid("use a JPEG or a PNG picture")
+			}
+		}
+		change.Photo = &data
+	}
+	if err := c.SetProfile(ctx, change); err != nil {
+		return nil, refusedBy(x.network, err)
+	}
+	return &tuttiv1.SetProfileResponse{}, nil
+}

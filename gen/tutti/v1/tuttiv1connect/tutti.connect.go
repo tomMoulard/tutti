@@ -108,6 +108,20 @@ const (
 	TuttiServiceMarkUnreadProcedure = "/tutti.v1.TuttiService/MarkUnread"
 	// TuttiServiceSetTypingProcedure is the fully-qualified name of the TuttiService's SetTyping RPC.
 	TuttiServiceSetTypingProcedure = "/tutti.v1.TuttiService/SetTyping"
+	// TuttiServiceSetTimerProcedure is the fully-qualified name of the TuttiService's SetTimer RPC.
+	TuttiServiceSetTimerProcedure = "/tutti.v1.TuttiService/SetTimer"
+	// TuttiServiceSetBlockedProcedure is the fully-qualified name of the TuttiService's SetBlocked RPC.
+	TuttiServiceSetBlockedProcedure = "/tutti.v1.TuttiService/SetBlocked"
+	// TuttiServiceListBlockedProcedure is the fully-qualified name of the TuttiService's ListBlocked
+	// RPC.
+	TuttiServiceListBlockedProcedure = "/tutti.v1.TuttiService/ListBlocked"
+	// TuttiServiceGetPresenceProcedure is the fully-qualified name of the TuttiService's GetPresence
+	// RPC.
+	TuttiServiceGetPresenceProcedure = "/tutti.v1.TuttiService/GetPresence"
+	// TuttiServiceGetProfileProcedure is the fully-qualified name of the TuttiService's GetProfile RPC.
+	TuttiServiceGetProfileProcedure = "/tutti.v1.TuttiService/GetProfile"
+	// TuttiServiceSetProfileProcedure is the fully-qualified name of the TuttiService's SetProfile RPC.
+	TuttiServiceSetProfileProcedure = "/tutti.v1.TuttiService/SetProfile"
 	// TuttiServiceGetLinkPreviewProcedure is the fully-qualified name of the TuttiService's
 	// GetLinkPreview RPC.
 	TuttiServiceGetLinkPreviewProcedure = "/tutti.v1.TuttiService/GetLinkPreview"
@@ -448,6 +462,20 @@ type TuttiServiceClient interface {
 	// Tells the other person that you write now, when your options permit it. A
 	// client calls it again every four seconds.
 	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
+	// SetTimer changes the time after which the new messages of a chat delete
+	// themselves, on one network. The other person sees the change.
+	SetTimer(context.Context, *v1.SetTimerRequest) (*v1.SetTimerResponse, error)
+	// SetBlocked blocks a person on one network, or ends this. It applies to all
+	// your accounts on the network. The person gets no message about it.
+	SetBlocked(context.Context, *v1.SetBlockedRequest) (*v1.SetBlockedResponse, error)
+	// ListBlocked asks your networks for the people that you blocked there.
+	ListBlocked(context.Context, *v1.ListBlockedRequest) (*v1.ListBlockedResponse, error)
+	// GetPresence asks the networks if a person is online now.
+	GetPresence(context.Context, *v1.GetPresenceRequest) (*v1.GetPresenceResponse, error)
+	// GetProfile reads your own name, text, and photo on the network of an account.
+	GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error)
+	// SetProfile changes them. The people on the network see the change.
+	SetProfile(context.Context, *v1.SetProfileRequest) (*v1.SetProfileResponse, error)
 	// Loads the page of the first link in a message.
 	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
 	// The messages with a file or a link that you and a person exchanged.
@@ -806,6 +834,42 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceSetTypingProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("SetTyping")),
+			connect.WithClientOptions(opts...),
+		),
+		setTimer: connect.NewClient[v1.SetTimerRequest, v1.SetTimerResponse](
+			httpClient,
+			baseURL+TuttiServiceSetTimerProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetTimer")),
+			connect.WithClientOptions(opts...),
+		),
+		setBlocked: connect.NewClient[v1.SetBlockedRequest, v1.SetBlockedResponse](
+			httpClient,
+			baseURL+TuttiServiceSetBlockedProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetBlocked")),
+			connect.WithClientOptions(opts...),
+		),
+		listBlocked: connect.NewClient[v1.ListBlockedRequest, v1.ListBlockedResponse](
+			httpClient,
+			baseURL+TuttiServiceListBlockedProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListBlocked")),
+			connect.WithClientOptions(opts...),
+		),
+		getPresence: connect.NewClient[v1.GetPresenceRequest, v1.GetPresenceResponse](
+			httpClient,
+			baseURL+TuttiServiceGetPresenceProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetPresence")),
+			connect.WithClientOptions(opts...),
+		),
+		getProfile: connect.NewClient[v1.GetProfileRequest, v1.GetProfileResponse](
+			httpClient,
+			baseURL+TuttiServiceGetProfileProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetProfile")),
+			connect.WithClientOptions(opts...),
+		),
+		setProfile: connect.NewClient[v1.SetProfileRequest, v1.SetProfileResponse](
+			httpClient,
+			baseURL+TuttiServiceSetProfileProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SetProfile")),
 			connect.WithClientOptions(opts...),
 		),
 		getLinkPreview: connect.NewClient[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse](
@@ -1470,6 +1534,12 @@ type tuttiServiceClient struct {
 	markChatsRead          *connect.Client[v1.MarkChatsReadRequest, v1.MarkChatsReadResponse]
 	markUnread             *connect.Client[v1.MarkUnreadRequest, v1.MarkUnreadResponse]
 	setTyping              *connect.Client[v1.SetTypingRequest, v1.SetTypingResponse]
+	setTimer               *connect.Client[v1.SetTimerRequest, v1.SetTimerResponse]
+	setBlocked             *connect.Client[v1.SetBlockedRequest, v1.SetBlockedResponse]
+	listBlocked            *connect.Client[v1.ListBlockedRequest, v1.ListBlockedResponse]
+	getPresence            *connect.Client[v1.GetPresenceRequest, v1.GetPresenceResponse]
+	getProfile             *connect.Client[v1.GetProfileRequest, v1.GetProfileResponse]
+	setProfile             *connect.Client[v1.SetProfileRequest, v1.SetProfileResponse]
 	getLinkPreview         *connect.Client[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse]
 	listFiles              *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
 	getThread              *connect.Client[v1.GetThreadRequest, v1.GetThreadResponse]
@@ -1814,6 +1884,60 @@ func (c *tuttiServiceClient) MarkUnread(ctx context.Context, req *v1.MarkUnreadR
 // SetTyping calls tutti.v1.TuttiService.SetTyping.
 func (c *tuttiServiceClient) SetTyping(ctx context.Context, req *v1.SetTypingRequest) (*v1.SetTypingResponse, error) {
 	response, err := c.setTyping.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetTimer calls tutti.v1.TuttiService.SetTimer.
+func (c *tuttiServiceClient) SetTimer(ctx context.Context, req *v1.SetTimerRequest) (*v1.SetTimerResponse, error) {
+	response, err := c.setTimer.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetBlocked calls tutti.v1.TuttiService.SetBlocked.
+func (c *tuttiServiceClient) SetBlocked(ctx context.Context, req *v1.SetBlockedRequest) (*v1.SetBlockedResponse, error) {
+	response, err := c.setBlocked.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListBlocked calls tutti.v1.TuttiService.ListBlocked.
+func (c *tuttiServiceClient) ListBlocked(ctx context.Context, req *v1.ListBlockedRequest) (*v1.ListBlockedResponse, error) {
+	response, err := c.listBlocked.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetPresence calls tutti.v1.TuttiService.GetPresence.
+func (c *tuttiServiceClient) GetPresence(ctx context.Context, req *v1.GetPresenceRequest) (*v1.GetPresenceResponse, error) {
+	response, err := c.getPresence.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetProfile calls tutti.v1.TuttiService.GetProfile.
+func (c *tuttiServiceClient) GetProfile(ctx context.Context, req *v1.GetProfileRequest) (*v1.GetProfileResponse, error) {
+	response, err := c.getProfile.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetProfile calls tutti.v1.TuttiService.SetProfile.
+func (c *tuttiServiceClient) SetProfile(ctx context.Context, req *v1.SetProfileRequest) (*v1.SetProfileResponse, error) {
+	response, err := c.setProfile.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2821,6 +2945,20 @@ type TuttiServiceHandler interface {
 	// Tells the other person that you write now, when your options permit it. A
 	// client calls it again every four seconds.
 	SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error)
+	// SetTimer changes the time after which the new messages of a chat delete
+	// themselves, on one network. The other person sees the change.
+	SetTimer(context.Context, *v1.SetTimerRequest) (*v1.SetTimerResponse, error)
+	// SetBlocked blocks a person on one network, or ends this. It applies to all
+	// your accounts on the network. The person gets no message about it.
+	SetBlocked(context.Context, *v1.SetBlockedRequest) (*v1.SetBlockedResponse, error)
+	// ListBlocked asks your networks for the people that you blocked there.
+	ListBlocked(context.Context, *v1.ListBlockedRequest) (*v1.ListBlockedResponse, error)
+	// GetPresence asks the networks if a person is online now.
+	GetPresence(context.Context, *v1.GetPresenceRequest) (*v1.GetPresenceResponse, error)
+	// GetProfile reads your own name, text, and photo on the network of an account.
+	GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error)
+	// SetProfile changes them. The people on the network see the change.
+	SetProfile(context.Context, *v1.SetProfileRequest) (*v1.SetProfileResponse, error)
 	// Loads the page of the first link in a message.
 	GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error)
 	// The messages with a file or a link that you and a person exchanged.
@@ -3175,6 +3313,42 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceSetTypingProcedure,
 		svc.SetTyping,
 		connect.WithSchema(tuttiServiceMethods.ByName("SetTyping")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSetTimerHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetTimerProcedure,
+		svc.SetTimer,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetTimer")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSetBlockedHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetBlockedProcedure,
+		svc.SetBlocked,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetBlocked")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListBlockedHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListBlockedProcedure,
+		svc.ListBlocked,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListBlocked")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceGetPresenceHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetPresenceProcedure,
+		svc.GetPresence,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetPresence")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceGetProfileHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetProfileProcedure,
+		svc.GetProfile,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetProfile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSetProfileHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSetProfileProcedure,
+		svc.SetProfile,
+		connect.WithSchema(tuttiServiceMethods.ByName("SetProfile")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceGetLinkPreviewHandler := connect.NewUnaryHandlerSimple(
@@ -3863,6 +4037,18 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceMarkUnreadHandler.ServeHTTP(w, r)
 		case TuttiServiceSetTypingProcedure:
 			tuttiServiceSetTypingHandler.ServeHTTP(w, r)
+		case TuttiServiceSetTimerProcedure:
+			tuttiServiceSetTimerHandler.ServeHTTP(w, r)
+		case TuttiServiceSetBlockedProcedure:
+			tuttiServiceSetBlockedHandler.ServeHTTP(w, r)
+		case TuttiServiceListBlockedProcedure:
+			tuttiServiceListBlockedHandler.ServeHTTP(w, r)
+		case TuttiServiceGetPresenceProcedure:
+			tuttiServiceGetPresenceHandler.ServeHTTP(w, r)
+		case TuttiServiceGetProfileProcedure:
+			tuttiServiceGetProfileHandler.ServeHTTP(w, r)
+		case TuttiServiceSetProfileProcedure:
+			tuttiServiceSetProfileHandler.ServeHTTP(w, r)
 		case TuttiServiceGetLinkPreviewProcedure:
 			tuttiServiceGetLinkPreviewHandler.ServeHTTP(w, r)
 		case TuttiServiceListFilesProcedure:
@@ -4188,6 +4374,30 @@ func (UnimplementedTuttiServiceHandler) MarkUnread(context.Context, *v1.MarkUnre
 
 func (UnimplementedTuttiServiceHandler) SetTyping(context.Context, *v1.SetTypingRequest) (*v1.SetTypingResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetTyping is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SetTimer(context.Context, *v1.SetTimerRequest) (*v1.SetTimerResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetTimer is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SetBlocked(context.Context, *v1.SetBlockedRequest) (*v1.SetBlockedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetBlocked is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListBlocked(context.Context, *v1.ListBlockedRequest) (*v1.ListBlockedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListBlocked is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetPresence(context.Context, *v1.GetPresenceRequest) (*v1.GetPresenceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetPresence is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetProfile(context.Context, *v1.GetProfileRequest) (*v1.GetProfileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetProfile is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SetProfile(context.Context, *v1.SetProfileRequest) (*v1.SetProfileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetProfile is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) GetLinkPreview(context.Context, *v1.GetLinkPreviewRequest) (*v1.GetLinkPreviewResponse, error) {

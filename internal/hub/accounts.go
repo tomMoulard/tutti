@@ -235,6 +235,12 @@ func (h *Hub) operate(ctx context.Context, x *link) {
 				wait = time.Second
 				h.setState(x, tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED, nil)
 				h.photosWanted()
+				history.Go(func() { h.syncBlocked(ctx, x) })
+				return nil
+			}
+			if _, ok := e.(connector.BlocksChanged); ok {
+				// The answer can need the thread that delivers this event.
+				history.Go(func() { h.syncBlocked(ctx, x) })
 				return nil
 			}
 			err := h.ingest(ctx, x, e)

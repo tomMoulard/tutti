@@ -50,6 +50,7 @@ type Connector struct {
 var (
 	_ connector.Connector = (*Connector)(nil)
 	_ connector.Historian = (*Connector)(nil)
+	_ connector.Watcher   = (*Connector)(nil)
 )
 
 func newConnector(api *slack.Client, address string) *Connector {
@@ -66,7 +67,7 @@ func (*Connector) Network() string { return "slack" }
 // Capabilities implements connector.Connector. An app cannot tell Slack that
 // the person types, and Slack does not tell who read a message.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always}
+	return connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Files: true, OneFile: true, Reactions: true, Replies: true, Threads: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always, Presence: true}
 }
 
 // PlaceCall implements connector.Connector.
@@ -83,6 +84,16 @@ func (*Connector) MarkRead(context.Context, string, string) error { return conne
 
 // Typing implements connector.Connector.
 func (*Connector) Typing(context.Context, string) error { return connector.ErrUnsupported }
+
+// Presence implements connector.Watcher. Slack tells only if a person is active
+// now.
+func (c *Connector) Presence(ctx context.Context, address string) (connector.Presence, error) {
+	p, err := c.api.GetUserPresenceContext(ctx, address)
+	if err != nil {
+		return connector.Presence{}, explain(err)
+	}
+	return connector.Presence{Known: true, Online: p.Presence == "active"}, nil
+}
 
 // patient repeats a request that only reads, when Slack asks to wait.
 func patient[T any](ctx context.Context, request func() (T, error)) (T, error) {

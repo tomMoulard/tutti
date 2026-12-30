@@ -48,7 +48,7 @@ WHERE tm.owner_id = $1 AND tm.team_id = $2;
 
 -- name: ListTeamLegs :many
 SELECT l.conversation_id, c.network, c.account_id, c.external_id, (c.identity_id IS NULL)::boolean AS is_group,
-       coalesce(c.identity_id, '')::text AS identity_id
+       coalesce(c.identity_id, '')::text AS identity_id, c.timer_seconds
 FROM team_leg l JOIN conversation c ON c.id = l.conversation_id
 WHERE l.owner_id = $1 AND l.team_id = $2
 ORDER BY l.conversation_id;

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -120,6 +121,7 @@ var (
 	_ connector.Historian    = (*Connector)(nil)
 	_ connector.Editor       = (*Connector)(nil)
 	_ connector.Photographer = (*Connector)(nil)
+	_ connector.Watcher      = (*Connector)(nil)
 )
 
 func (d Driver) open(l Login) *Connector {
@@ -141,7 +143,7 @@ func (c *Connector) Capabilities() connector.Capabilities {
 	defer c.mu.Unlock()
 	return connector.Capabilities{
 		Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true,
-		Typing: true, Mentions: true, Everyone: true, EditFor: c.edit, DeleteFor: c.remove,
+		Typing: true, Mentions: true, Everyone: true, EditFor: c.edit, DeleteFor: c.remove, Presence: true,
 	}
 }
 
@@ -165,6 +167,34 @@ func (c *Connector) idAt(address string) (int64, error) {
 		return 0, fmt.Errorf("%q is not a person of this Zulip server", address)
 	}
 	return id, nil
+}
+
+// Presence implements connector.Watcher.
+func (c *Connector) Presence(ctx context.Context, address string) (connector.Presence, error) {
+	var none connector.Presence
+	id, err := c.idAt(address)
+	if err != nil {
+		return none, err
+	}
+	var out struct {
+		Presence struct {
+			Aggregated struct {
+				Status    string  `json:"status"`
+				Timestamp float64 `json:"timestamp"`
+			} `json:"aggregated"`
+		} `json:"presence"`
+	}
+	err = c.read(ctx, fmt.Sprintf("users/%d/presence", id), nil, &out)
+	var no *refused
+	if errors.As(err, &no) && no.status == http.StatusBadRequest {
+		return none, nil // A program, or a person who was never online.
+	}
+	last := out.Presence.Aggregated
+	if err != nil || last.Timestamp == 0 {
+		return none, err
+	}
+	// "idle" is a person who has Zulip open, but does not use it now.
+	return connector.Presence{Known: true, Online: last.Status == "active", LastSeen: time.Unix(int64(last.Timestamp), 0)}, nil
 }
 
 func (c *Connector) me() int64 {

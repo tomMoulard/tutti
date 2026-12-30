@@ -103,6 +103,11 @@ type fakeCLI struct {
 	calls []call
 	links int
 	fail  map[string]error
+	// What the owner changed.
+	timer   float64
+	blocked bool
+	profile map[string]any
+	avatar  string // The content of the file with the new photo.
 }
 
 func (f *fakeCLI) wait() <-chan struct{} { return f.ended }
@@ -158,10 +163,16 @@ func (f *fakeCLI) handle(method string, params map[string]any) (any, error) {
 		return []any{map[string]any{"uuid": nil, "isRegistered": false}}, nil
 	case "listContacts":
 		var out []any
-		for _, id := range params["recipient"].([]any) {
+		ids, _ := params["recipient"].([]any)
+		if params["blocked"] == true && f.blocked {
+			ids = []any{alice}
+		}
+		for _, id := range ids {
 			switch id {
+			case me:
+				out = append(out, map[string]any{"uuid": me, "profile": f.profile})
 			case alice:
-				out = append(out, map[string]any{"uuid": alice, "number": "+33600000001", "name": "Alice"})
+				out = append(out, map[string]any{"uuid": alice, "number": "+33600000001", "name": "Alice", "messageExpirationTime": f.timer})
 			case carol:
 				out = append(out, map[string]any{"uuid": carol, "number": nil, "profile": map[string]any{"givenName": "Carol", "familyName": nil}})
 			}
@@ -171,10 +182,26 @@ func (f *fakeCLI) handle(method string, params map[string]any) (any, error) {
 		if fmt.Sprint(params["groupId"]) != "[R3JvdXA=]" {
 			return []any{}, nil
 		}
-		return []any{map[string]any{"id": "R3JvdXA=", "name": "Climbing", "members": []any{
+		return []any{map[string]any{"id": "R3JvdXA=", "name": "Climbing", "messageExpirationTime": f.timer, "members": []any{
 			map[string]any{"uuid": me, "number": "+33700000000"}, map[string]any{"uuid": alice, "number": "+33600000001"}, map[string]any{"uuid": carol},
 		}}}, nil
+	case "updateContact":
+		f.timer = params["expiration"].(float64)
+	case "block", "unblock":
+		f.blocked = method == "block"
+	case "updateProfile":
+		f.profile = params
+		if file, ok := params["avatar"].(string); ok {
+			data, err := os.ReadFile(file) //nolint:gosec // A file of the test.
+			if err != nil {
+				return nil, err
+			}
+			f.avatar = string(data)
+		}
 	case "updateGroup":
+		if timer, ok := params["expiration"].(float64); ok {
+			f.timer = timer
+		}
 		if params["name"] == "unknown" {
 			return map[string]any{}, nil
 		}
@@ -320,9 +347,12 @@ func TestMessages(t *testing.T) {
 		t.Errorf("an unknown group with a name = %+v", in)
 	}
 	// A change of the group is possibly a new picture.
+	f.timer = 3600
 	changed := s.line(t, from(alice, `{"timestamp":1005,"groupInfo":{"groupId":"R3JvdXA=","type":"UPDATE"}}`))
-	if got := one[connector.PhotoChanged](t, changed); got != (connector.PhotoChanged{ConversationID: group}) || len(s.groups) != 0 {
-		t.Errorf("a change of the group = %+v, %v", got, s.groups)
+	if want := []connector.Event{
+		connector.PhotoChanged{ConversationID: group}, connector.TimerChanged{ConversationID: group, Timer: time.Hour, At: time.UnixMilli(1005)},
+	}; !slices.Equal(changed, want) || len(s.groups) != 0 {
+		t.Errorf("a change of the group = %+v, %v", changed, s.groups)
 	}
 
 	for body, message := range map[string]string{
@@ -336,7 +366,6 @@ func TestMessages(t *testing.T) {
 		}
 	}
 	for name, text := range map[string]string{
-		"a timer":            from(alice, `{"timestamp":1,"isExpirationUpdate":true}`),
 		"no author":          `{"dataMessage":{"message":"x"}}`,
 		"a delivery":         `{"sourceUuid":"` + alice + `","receiptMessage":{"isDelivery":true,"timestamps":[1]}}`,
 		"an unknown receipt": `{"sourceUuid":"` + alice + `","receiptMessage":{"isRead":true,"timestamps":[1]}}`,

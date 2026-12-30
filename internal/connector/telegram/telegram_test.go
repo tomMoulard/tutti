@@ -34,6 +34,11 @@ type server struct {
 	requests []any
 	files    map[int64][]byte
 	flood    bool
+	name     string // The new name of the owner.
+	about    string
+	picture  int // The size of the new photo of the owner.
+	status   tg.UserStatusClass
+	blocked  int // The people that the owner blocked.
 	// before answers a request in place of the server. Nil gives the request to
 	// the server.
 	before func(bin.Encoder) (bin.Encoder, error)
@@ -109,7 +114,50 @@ func (s *server) answer(in bin.Encoder) (bin.Encoder, error) {
 	}
 	switch r := in.(type) {
 	case *tg.UsersGetUsersRequest:
+		if _, self := r.ID[0].(*tg.InputUserSelf); !self {
+			u := user(alice, "Alice")
+			if s.status != nil {
+				u.SetStatus(s.status)
+			}
+			return &tg.UserClassVector{Elems: []tg.UserClass{u}}, nil
+		}
 		return &tg.UserClassVector{Elems: users()[:1]}, nil
+	case *tg.MessagesSetHistoryTTLRequest:
+		u := &tg.UpdatePeerHistoryTTL{Peer: peerOf(r.Peer)}
+		u.SetTTLPeriod(r.Period)
+		s.push(u)
+		return &tg.Updates{}, nil
+	case *tg.ContactsBlockRequest:
+		s.blocked = 1
+		s.push(&tg.UpdatePeerBlocked{Blocked: true, PeerID: peerOf(r.ID)})
+		return &tg.BoolBox{Bool: &tg.BoolTrue{}}, nil
+	case *tg.ContactsUnblockRequest:
+		s.blocked = 0
+		return &tg.BoolBox{Bool: &tg.BoolTrue{}}, nil
+	case *tg.ContactsGetBlockedRequest:
+		out := &tg.ContactsBlocked{Users: users()}
+		for range min(r.Limit, s.blocked-r.Offset) {
+			out.Blocked = append(out.Blocked, tg.PeerBlocked{PeerID: &tg.PeerUser{UserID: alice}})
+		}
+		return out, nil
+	case *tg.UsersGetFullUserRequest:
+		full := tg.UserFull{ID: me, Settings: tg.PeerSettings{}, NotifySettings: tg.PeerNotifySettings{}}
+		full.SetAbout(s.about)
+		return &tg.UsersUserFull{FullUser: full, Users: []tg.UserClass{user(me, s.name)}}, nil
+	case *tg.AccountUpdateProfileRequest:
+		if name, ok := r.GetFirstName(); ok {
+			s.name = name + " " + r.LastName
+		}
+		if about, ok := r.GetAbout(); ok {
+			s.about = about
+		}
+		return user(me, s.name), nil
+	case *tg.PhotosUploadProfilePhotoRequest:
+		s.picture = len(s.parts[r.File.(*tg.InputFile).ID])
+		return &tg.PhotosPhoto{Photo: &tg.PhotoEmpty{}}, nil
+	case *tg.PhotosUpdateProfilePhotoRequest:
+		s.picture = 0
+		return &tg.PhotosPhoto{Photo: &tg.PhotoEmpty{}}, nil
 	case *tg.ContactsResolvePhoneRequest:
 		return &tg.ContactsResolvedPeer{Peer: &tg.PeerUser{UserID: alice}, Users: users()}, nil
 	case *tg.ContactsGetContactsRequest:
@@ -260,12 +308,17 @@ func listen(t *testing.T, c *Connector) func() connector.Event {
 	t.Cleanup(func() { stop(); <-done })
 	return func() connector.Event {
 		t.Helper()
-		select {
-		case e := <-events:
-			return e
-		case <-time.After(10 * time.Second):
-			t.Fatal("no event")
-			return nil
+		for {
+			select {
+			case e := <-events:
+				if x, ok := e.(connector.TimerChanged); ok && x.Timer == 0 {
+					continue // Each chat gives its timer at the start.
+				}
+				return e
+			case <-time.After(10 * time.Second):
+				t.Fatal("no event")
+				return nil
+			}
 		}
 	}
 }

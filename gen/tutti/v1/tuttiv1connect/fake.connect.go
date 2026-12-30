@@ -67,6 +67,14 @@ const (
 	// FakeServiceSetProfilePhotoProcedure is the fully-qualified name of the FakeService's
 	// SetProfilePhoto RPC.
 	FakeServiceSetProfilePhotoProcedure = "/tutti.v1.FakeService/SetProfilePhoto"
+	// FakeServiceSetPeerTimerProcedure is the fully-qualified name of the FakeService's SetPeerTimer
+	// RPC.
+	FakeServiceSetPeerTimerProcedure = "/tutti.v1.FakeService/SetPeerTimer"
+	// FakeServiceBlockElsewhereProcedure is the fully-qualified name of the FakeService's
+	// BlockElsewhere RPC.
+	FakeServiceBlockElsewhereProcedure = "/tutti.v1.FakeService/BlockElsewhere"
+	// FakeServiceSetPresenceProcedure is the fully-qualified name of the FakeService's SetPresence RPC.
+	FakeServiceSetPresenceProcedure = "/tutti.v1.FakeService/SetPresence"
 )
 
 // FakeServiceClient is a client for the tutti.v1.FakeService service.
@@ -95,6 +103,12 @@ type FakeServiceClient interface {
 	ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error)
 	// SetProfilePhoto changes the photo of a person or of a group on a network.
 	SetProfilePhoto(context.Context, *v1.SetProfilePhotoRequest) (*v1.SetProfilePhotoResponse, error)
+	// SetPeerTimer simulates a person who changes the timer of a conversation.
+	SetPeerTimer(context.Context, *v1.SetPeerTimerRequest) (*v1.SetPeerTimerResponse, error)
+	// BlockElsewhere simulates a block that you made in the app of the network.
+	BlockElsewhere(context.Context, *v1.BlockElsewhereRequest) (*v1.BlockElsewhereResponse, error)
+	// SetPresence simulates a person who comes online or leaves.
+	SetPresence(context.Context, *v1.SetPresenceRequest) (*v1.SetPresenceResponse, error)
 }
 
 // NewFakeServiceClient constructs a client for the tutti.v1.FakeService service. By default, it
@@ -192,6 +206,24 @@ func NewFakeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(fakeServiceMethods.ByName("SetProfilePhoto")),
 			connect.WithClientOptions(opts...),
 		),
+		setPeerTimer: connect.NewClient[v1.SetPeerTimerRequest, v1.SetPeerTimerResponse](
+			httpClient,
+			baseURL+FakeServiceSetPeerTimerProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("SetPeerTimer")),
+			connect.WithClientOptions(opts...),
+		),
+		blockElsewhere: connect.NewClient[v1.BlockElsewhereRequest, v1.BlockElsewhereResponse](
+			httpClient,
+			baseURL+FakeServiceBlockElsewhereProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("BlockElsewhere")),
+			connect.WithClientOptions(opts...),
+		),
+		setPresence: connect.NewClient[v1.SetPresenceRequest, v1.SetPresenceResponse](
+			httpClient,
+			baseURL+FakeServiceSetPresenceProcedure,
+			connect.WithSchema(fakeServiceMethods.ByName("SetPresence")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -211,6 +243,9 @@ type fakeServiceClient struct {
 	missCall        *connect.Client[v1.MissCallRequest, v1.MissCallResponse]
 	receiveCall     *connect.Client[v1.ReceiveCallRequest, v1.ReceiveCallResponse]
 	setProfilePhoto *connect.Client[v1.SetProfilePhotoRequest, v1.SetProfilePhotoResponse]
+	setPeerTimer    *connect.Client[v1.SetPeerTimerRequest, v1.SetPeerTimerResponse]
+	blockElsewhere  *connect.Client[v1.BlockElsewhereRequest, v1.BlockElsewhereResponse]
+	setPresence     *connect.Client[v1.SetPresenceRequest, v1.SetPresenceResponse]
 }
 
 // AddAccount calls tutti.v1.FakeService.AddAccount.
@@ -339,6 +374,33 @@ func (c *fakeServiceClient) SetProfilePhoto(ctx context.Context, req *v1.SetProf
 	return nil, err
 }
 
+// SetPeerTimer calls tutti.v1.FakeService.SetPeerTimer.
+func (c *fakeServiceClient) SetPeerTimer(ctx context.Context, req *v1.SetPeerTimerRequest) (*v1.SetPeerTimerResponse, error) {
+	response, err := c.setPeerTimer.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// BlockElsewhere calls tutti.v1.FakeService.BlockElsewhere.
+func (c *fakeServiceClient) BlockElsewhere(ctx context.Context, req *v1.BlockElsewhereRequest) (*v1.BlockElsewhereResponse, error) {
+	response, err := c.blockElsewhere.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetPresence calls tutti.v1.FakeService.SetPresence.
+func (c *fakeServiceClient) SetPresence(ctx context.Context, req *v1.SetPresenceRequest) (*v1.SetPresenceResponse, error) {
+	response, err := c.setPresence.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // FakeServiceHandler is an implementation of the tutti.v1.FakeService service.
 type FakeServiceHandler interface {
 	// AddAccount connects a second account of the user.
@@ -365,6 +427,12 @@ type FakeServiceHandler interface {
 	ReceiveCall(context.Context, *v1.ReceiveCallRequest) (*v1.ReceiveCallResponse, error)
 	// SetProfilePhoto changes the photo of a person or of a group on a network.
 	SetProfilePhoto(context.Context, *v1.SetProfilePhotoRequest) (*v1.SetProfilePhotoResponse, error)
+	// SetPeerTimer simulates a person who changes the timer of a conversation.
+	SetPeerTimer(context.Context, *v1.SetPeerTimerRequest) (*v1.SetPeerTimerResponse, error)
+	// BlockElsewhere simulates a block that you made in the app of the network.
+	BlockElsewhere(context.Context, *v1.BlockElsewhereRequest) (*v1.BlockElsewhereResponse, error)
+	// SetPresence simulates a person who comes online or leaves.
+	SetPresence(context.Context, *v1.SetPresenceRequest) (*v1.SetPresenceResponse, error)
 }
 
 // NewFakeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -458,6 +526,24 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(fakeServiceMethods.ByName("SetProfilePhoto")),
 		connect.WithHandlerOptions(opts...),
 	)
+	fakeServiceSetPeerTimerHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceSetPeerTimerProcedure,
+		svc.SetPeerTimer,
+		connect.WithSchema(fakeServiceMethods.ByName("SetPeerTimer")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fakeServiceBlockElsewhereHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceBlockElsewhereProcedure,
+		svc.BlockElsewhere,
+		connect.WithSchema(fakeServiceMethods.ByName("BlockElsewhere")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fakeServiceSetPresenceHandler := connect.NewUnaryHandlerSimple(
+		FakeServiceSetPresenceProcedure,
+		svc.SetPresence,
+		connect.WithSchema(fakeServiceMethods.ByName("SetPresence")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/tutti.v1.FakeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FakeServiceAddAccountProcedure:
@@ -488,6 +574,12 @@ func NewFakeServiceHandler(svc FakeServiceHandler, opts ...connect.HandlerOption
 			fakeServiceReceiveCallHandler.ServeHTTP(w, r)
 		case FakeServiceSetProfilePhotoProcedure:
 			fakeServiceSetProfilePhotoHandler.ServeHTTP(w, r)
+		case FakeServiceSetPeerTimerProcedure:
+			fakeServiceSetPeerTimerHandler.ServeHTTP(w, r)
+		case FakeServiceBlockElsewhereProcedure:
+			fakeServiceBlockElsewhereHandler.ServeHTTP(w, r)
+		case FakeServiceSetPresenceProcedure:
+			fakeServiceSetPresenceHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -551,4 +643,16 @@ func (UnimplementedFakeServiceHandler) ReceiveCall(context.Context, *v1.ReceiveC
 
 func (UnimplementedFakeServiceHandler) SetProfilePhoto(context.Context, *v1.SetProfilePhotoRequest) (*v1.SetProfilePhotoResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.SetProfilePhoto is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) SetPeerTimer(context.Context, *v1.SetPeerTimerRequest) (*v1.SetPeerTimerResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.SetPeerTimer is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) BlockElsewhere(context.Context, *v1.BlockElsewhereRequest) (*v1.BlockElsewhereResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.BlockElsewhere is not implemented"))
+}
+
+func (UnimplementedFakeServiceHandler) SetPresence(context.Context, *v1.SetPresenceRequest) (*v1.SetPresenceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.FakeService.SetPresence is not implemented"))
 }

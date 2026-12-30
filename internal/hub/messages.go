@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -33,7 +34,7 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		return nil, err
 	}
 	byID := make(map[string]*tuttiv1.Message, len(rows))
-	native := map[string]string{}
+	native, timed := map[string]string{}, map[string]string{}
 	for _, r := range rows {
 		m := &tuttiv1.Message{
 			Id: r.ID, Network: r.Network, AccountId: r.AccountID, FromMe: r.SenderIdentityID == nil, SenderName: r.SenderName, Body: r.Body,
@@ -41,7 +42,10 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 			TeamId: value(r.TeamID), Edited: r.EditedAt != nil, Deleted: r.DeletedAt != nil, ScheduledAt: timestamp(r.ScheduledAt),
 			Automated: r.Automated, Unread: r.Unread, ThreadId: value(r.ThreadID), ForwardedFrom: r.ForwardedFrom, Held: r.Held, ReadAt: timestamp(r.ReadAt), RemindAt: timestamp(r.RemindAt),
 			Pinned: r.PinnedAt != nil, EditedAt: timestamp(r.EditedAt), Mentions: showMentions(r.Mentions), Subject: r.Subject, OnlyPersonId: r.OnlyPersonID, SenderAddress: r.SenderAddress,
-			Starred: r.StarredAt != nil, WorkflowName: r.WorkflowName,
+			Starred: r.StarredAt != nil, WorkflowName: r.WorkflowName, TimerSeconds: r.TimerSeconds, ExpiresAt: timestamp(r.ExpiresAt), KeepsCopy: r.Kept,
+		}
+		if r.TimerSeconds > 0 {
+			timed[r.ID] = cmp.Or(value(r.TeamID), r.PersonID)
 		}
 		if !m.FromMe && !m.Notice {
 			m.LoginCode = loginCode(r.Body, r.SentAt)
@@ -61,6 +65,9 @@ func (h *Hub) loadMessages(ctx context.Context, ids []string) ([]*tuttiv1.Messag
 		out = append(out, byID[id])
 	}
 	if err := h.addDeliveries(ctx, ids, byID, native); err != nil {
+		return nil, err
+	}
+	if err := h.addTimers(ctx, timed, byID); err != nil {
 		return nil, err
 	}
 	for _, fill := range []func(context.Context, []string, map[string]*tuttiv1.Message) error{

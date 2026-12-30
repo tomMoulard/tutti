@@ -69,6 +69,20 @@ service TuttiService {
   // Tells the other person that you write now, when your options permit it. A
   // client calls it again every four seconds.
   rpc SetTyping(SetTypingRequest) returns (SetTypingResponse);
+  // SetTimer changes the time after which the new messages of a chat delete
+  // themselves, on one network. The other person sees the change.
+  rpc SetTimer(SetTimerRequest) returns (SetTimerResponse);
+  // SetBlocked blocks a person on one network, or ends this. It applies to all
+  // your accounts on the network. The person gets no message about it.
+  rpc SetBlocked(SetBlockedRequest) returns (SetBlockedResponse);
+  // ListBlocked asks your networks for the people that you blocked there.
+  rpc ListBlocked(ListBlockedRequest) returns (ListBlockedResponse);
+  // GetPresence asks the networks if a person is online now.
+  rpc GetPresence(GetPresenceRequest) returns (GetPresenceResponse);
+  // GetProfile reads your own name, text, and photo on the network of an account.
+  rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
+  // SetProfile changes them. The people on the network see the change.
+  rpc SetProfile(SetProfileRequest) returns (SetProfileResponse);
   // Loads the page of the first link in a message.
   rpc GetLinkPreview(GetLinkPreviewRequest) returns (GetLinkPreviewResponse);
   // The messages with a file or a link that you and a person exchanged.
@@ -309,6 +323,16 @@ message Network {
   bool hide_in_composer = 210;
   // The text that Tutti adds below each message of the user.
   string signature = 211;
+  // True when a message of the network can delete itself after a time.
+  bool has_timers = 420;
+  // True when SetBlocked works.
+  bool can_block = 421;
+  // False when only the app of the network can end a block.
+  bool can_unblock = 422;
+  // True when GetPresence works.
+  bool has_presence = 423;
+  // True when GetProfile works.
+  bool has_profile = 424;
 }
 
 message StartChatRequest {
@@ -337,6 +361,8 @@ message Identity {
   string email = 15;
   // True when nobody can answer this address, for example an SMS from a bank.
   bool no_reply = 230;
+  // You blocked this person on the network.
+  bool blocked = 420;
 }
 
 message Person {
@@ -446,6 +472,12 @@ message Message {
   // The client then asks for an automatic translation when the user looks at
   // the message.
   string translate_into = 280;
+  // The time after which the message deletes itself. 0 means never.
+  int32 timer_seconds = 420;
+  // The end of this time. Not set while the time did not start.
+  google.protobuf.Timestamp expires_at = 421;
+  // Tutti keeps its copy when the time is over.
+  bool keeps_copy = 422;
 }
 message LoginCode {
   // As in the message, for example "482 913".
@@ -787,6 +819,9 @@ message ChatOptions {
   // The person is a VIP: a message always tells you, also in a team. Not for a
   // team.
   bool vip = 1010;
+  // Tutti keeps its copy of a message that deletes itself. Unset means the
+  // value of the network, then the one of the settings.
+  optional bool keep_timed = 420;
 }
 enum Font {
   FONT_UNSPECIFIED = 0;
@@ -1172,6 +1207,9 @@ message Settings {
   int32 keep_days = 96;
   // The pinned chats are silent at night and on weekends.
   bool quiet_pinned = 290;
+  // Tutti keeps its copy of a message that deletes itself. If not, Tutti deletes
+  // it when the time is over.
+  bool keep_timed = 420;
   // Voice messages have no text below them.
   bool no_voice_text = 97;
   // Each device writes the text of a voice message, and not the hub. The text
@@ -1378,6 +1416,8 @@ message NetworkRules {
   // The composer makes a photo smaller at the start. The user can change it for
   // each message.
   bool small_photos = 312;
+  // The same as in Settings. Unset means the value for all the networks.
+  optional bool keep_timed = 420;
 }
 message GetStorageRequest {
   // Counts what Tutti deletes with this rule. It changes nothing.
@@ -1533,7 +1573,101 @@ message GetPersonChatResponse {
   repeated string assistant_networks = 390;
   // The topics that this chat uses. ListTopics has the topics for all the chats.
   repeated Topic topics = 2050;
+  // One for each conversation on a network with messages that delete themselves.
+  repeated ChatTimer timers = 420;
 }
+
+// ChatTimer is the time after which the new messages of a conversation delete
+// themselves.
+message ChatTimer {
+  string network = 1;
+  string account_id = 2;
+  // 0 means never.
+  int32 seconds = 3;
+  // The values that SetTimer accepts, without 0. Empty when only the app of the
+  // network can change the time.
+  repeated int32 choices = 4;
+  // Tutti keeps its copy, without the option of this chat.
+  bool keeps_by_settings = 5;
+  // Set for a group.
+  string team_id = 6;
+}
+message SetTimerRequest {
+  // One of the two.
+  string person_id = 1;
+  string team_id = 2;
+  string network = 3;
+  // Your account that has the conversation.
+  string account_id = 4;
+  int32 seconds = 5;
+}
+message SetTimerResponse {}
+
+message SetBlockedRequest {
+  string network = 1;
+  // The address of the person on the network.
+  string address = 2;
+  bool blocked = 3;
+}
+message SetBlockedResponse {}
+message BlockedPerson {
+  // Empty when Tutti does not know the person.
+  string person_id = 1;
+  string name = 2;
+  string network = 3;
+  string address = 4;
+}
+message ListBlockedRequest {}
+message ListBlockedResponse {
+  repeated BlockedPerson people = 1;
+  // The networks that did not answer.
+  repeated string failed_networks = 2;
+}
+
+// Presence tells if a person is online on a network.
+message Presence {
+  string network = 1;
+  bool online = 2;
+  // Not set when the network does not tell it.
+  google.protobuf.Timestamp last_seen = 3;
+}
+message GetPresenceRequest {
+  string person_id = 1;
+}
+message GetPresenceResponse {
+  // Only the networks that tell it.
+  repeated Presence presences = 1;
+}
+
+message GetProfileRequest {
+  string account_id = 1;
+}
+// OwnProfile is what the people on a network see of you.
+message OwnProfile {
+  string name = 1;
+  // The text below your name, for example "At work".
+  string status = 2;
+  // A small JPEG, or empty.
+  bytes photo = 3;
+}
+message GetProfileResponse {
+  OwnProfile profile = 1;
+  // What SetProfile can change.
+  bool can_set_name = 2;
+  bool can_set_status = 3;
+  bool can_set_photo = 4;
+  // The largest number of characters of the text.
+  int32 max_status = 5;
+}
+message SetProfileRequest {
+  string account_id = 1;
+  // An absent value stays as it is.
+  optional string name = 2;
+  optional string status = 3;
+  // A picture. Empty removes the photo.
+  optional bytes photo = 4;
+}
+message SetProfileResponse {}
 
 message SendMessageRequest {
   string person_id = 1;
@@ -2257,6 +2391,8 @@ message GetTeamChatResponse {
   bool has_older = 210;
   // The teams of this chat where the assistant can write a draft.
   repeated string assistant_team_ids = 390;
+  // One for each conversation on a network with messages that delete themselves.
+  repeated ChatTimer timers = 420;
 }
 message LoadOlderMessagesRequest {
   // One of the two.
@@ -2974,6 +3110,8 @@ enum ChangeKind {
   CHANGE_KIND_PHOTO = 220;
   // The download of a local model started, continued, or ended.
   CHANGE_KIND_LOCAL_MODEL = 570;
+  // See presence.
+  CHANGE_KIND_PRESENCE = 420;
 }
 message SubscribeRequest {}
 message SubscribeResponse {
@@ -2986,6 +3124,8 @@ message SubscribeResponse {
   // A different device wants this picture. A device that has it calls
   // GivePicture.
   string picture_wanted = 7;
+  // person_id has the person.
+  Presence presence = 420;
 }
 // Typing is a person who writes to you now.
 message Typing {

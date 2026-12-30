@@ -122,15 +122,17 @@ type ContactPoint struct {
 }
 
 type Conversation struct {
-	ID         string
-	OwnerID    string
-	AccountID  string
-	Network    string
-	ExternalID string
-	IdentityID *string
-	OlderAt    *time.Time
-	OlderID    *string
-	OlderDone  bool
+	ID           string
+	OwnerID      string
+	AccountID    string
+	Network      string
+	ExternalID   string
+	IdentityID   *string
+	OlderAt      *time.Time
+	OlderID      *string
+	OlderDone    bool
+	TimerSeconds int32
+	TimerAt      *time.Time
 }
 
 type Delivery struct {
@@ -154,6 +156,7 @@ type Identity struct {
 	DisplayName string
 	Phone       string
 	Email       string
+	Blocked     bool
 }
 
 type LinkPreview struct {
@@ -222,6 +225,9 @@ type Message struct {
 	WorkflowName     string
 	Copied           bool
 	TopicSorted      bool
+	TimerSeconds     int32
+	ExpiresAt        *time.Time
+	Kept             bool
 }
 
 type MessageReceiver struct {

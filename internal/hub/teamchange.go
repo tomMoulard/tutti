@@ -124,6 +124,9 @@ func refusedBy(network string, err error) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, connector.ErrUnsupported) {
+		return precondition("%s does not support this: use its own app", core.Label(network))
+	}
 	return connect.NewError(connect.CodeUnavailable, fmt.Errorf("%s: %w", core.Label(network), err))
 }
 

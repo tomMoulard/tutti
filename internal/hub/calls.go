@@ -94,6 +94,9 @@ func (h *Hub) StartCall(ctx context.Context, r *tuttiv1.StartCallRequest) (*tutt
 	if err != nil {
 		return nil, found(err, core.Label(r.Network)+" address")
 	}
+	if err := checkBlocked(identity); err != nil {
+		return nil, err
+	}
 	id := newID()
 	// The row comes first, because events can arrive before PlaceCall returns.
 	err = h.q.CreateCall(ctx, db.CreateCallParams{ID: id, OwnerID: h.ownerID, IdentityID: identity.ID, Network: r.Network, StartedAt: time.Now(), AccountID: &x.accountID})

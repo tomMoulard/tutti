@@ -59,6 +59,8 @@ const (
 	// UserServiceChangePasswordProcedure is the fully-qualified name of the UserService's
 	// ChangePassword RPC.
 	UserServiceChangePasswordProcedure = "/tutti.v1.UserService/ChangePassword"
+	// UserServiceChangeNameProcedure is the fully-qualified name of the UserService's ChangeName RPC.
+	UserServiceChangeNameProcedure = "/tutti.v1.UserService/ChangeName"
 	// UserServiceDeleteMyDataProcedure is the fully-qualified name of the UserService's DeleteMyData
 	// RPC.
 	UserServiceDeleteMyDataProcedure = "/tutti.v1.UserService/DeleteMyData"
@@ -106,6 +108,8 @@ type UserServiceClient interface {
 	LogOutDevice(context.Context, *v1.LogOutDeviceRequest) (*v1.LogOutDeviceResponse, error)
 	// ChangePassword logs out the other devices of the user.
 	ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.ChangePasswordResponse, error)
+	// ChangeName changes the name of the user, which is also the name for the login.
+	ChangeName(context.Context, *v1.ChangeNameRequest) (*v1.ChangeNameResponse, error)
 	// DeleteMyData removes the networks, the messages, and the settings of the user
 	// from the hub. The account stays. It logs out the other devices.
 	DeleteMyData(context.Context, *v1.DeleteMyDataRequest) (*v1.DeleteMyDataResponse, error)
@@ -198,6 +202,12 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(userServiceMethods.ByName("ChangePassword")),
 			connect.WithClientOptions(opts...),
 		),
+		changeName: connect.NewClient[v1.ChangeNameRequest, v1.ChangeNameResponse](
+			httpClient,
+			baseURL+UserServiceChangeNameProcedure,
+			connect.WithSchema(userServiceMethods.ByName("ChangeName")),
+			connect.WithClientOptions(opts...),
+		),
 		deleteMyData: connect.NewClient[v1.DeleteMyDataRequest, v1.DeleteMyDataResponse](
 			httpClient,
 			baseURL+UserServiceDeleteMyDataProcedure,
@@ -250,6 +260,7 @@ type userServiceClient struct {
 	listDevices      *connect.Client[v1.ListDevicesRequest, v1.ListDevicesResponse]
 	logOutDevice     *connect.Client[v1.LogOutDeviceRequest, v1.LogOutDeviceResponse]
 	changePassword   *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
+	changeName       *connect.Client[v1.ChangeNameRequest, v1.ChangeNameResponse]
 	deleteMyData     *connect.Client[v1.DeleteMyDataRequest, v1.DeleteMyDataResponse]
 	listUsers        *connect.Client[v1.ListUsersRequest, v1.ListUsersResponse]
 	addUser          *connect.Client[v1.AddUserRequest, v1.AddUserResponse]
@@ -357,6 +368,15 @@ func (c *userServiceClient) ChangePassword(ctx context.Context, req *v1.ChangePa
 	return nil, err
 }
 
+// ChangeName calls tutti.v1.UserService.ChangeName.
+func (c *userServiceClient) ChangeName(ctx context.Context, req *v1.ChangeNameRequest) (*v1.ChangeNameResponse, error) {
+	response, err := c.changeName.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // DeleteMyData calls tutti.v1.UserService.DeleteMyData.
 func (c *userServiceClient) DeleteMyData(ctx context.Context, req *v1.DeleteMyDataRequest) (*v1.DeleteMyDataResponse, error) {
 	response, err := c.deleteMyData.CallUnary(ctx, connect.NewRequest(req))
@@ -442,6 +462,8 @@ type UserServiceHandler interface {
 	LogOutDevice(context.Context, *v1.LogOutDeviceRequest) (*v1.LogOutDeviceResponse, error)
 	// ChangePassword logs out the other devices of the user.
 	ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.ChangePasswordResponse, error)
+	// ChangeName changes the name of the user, which is also the name for the login.
+	ChangeName(context.Context, *v1.ChangeNameRequest) (*v1.ChangeNameResponse, error)
 	// DeleteMyData removes the networks, the messages, and the settings of the user
 	// from the hub. The account stays. It logs out the other devices.
 	DeleteMyData(context.Context, *v1.DeleteMyDataRequest) (*v1.DeleteMyDataResponse, error)
@@ -530,6 +552,12 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(userServiceMethods.ByName("ChangePassword")),
 		connect.WithHandlerOptions(opts...),
 	)
+	userServiceChangeNameHandler := connect.NewUnaryHandlerSimple(
+		UserServiceChangeNameProcedure,
+		svc.ChangeName,
+		connect.WithSchema(userServiceMethods.ByName("ChangeName")),
+		connect.WithHandlerOptions(opts...),
+	)
 	userServiceDeleteMyDataHandler := connect.NewUnaryHandlerSimple(
 		UserServiceDeleteMyDataProcedure,
 		svc.DeleteMyData,
@@ -590,6 +618,8 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 			userServiceLogOutDeviceHandler.ServeHTTP(w, r)
 		case UserServiceChangePasswordProcedure:
 			userServiceChangePasswordHandler.ServeHTTP(w, r)
+		case UserServiceChangeNameProcedure:
+			userServiceChangeNameHandler.ServeHTTP(w, r)
 		case UserServiceDeleteMyDataProcedure:
 			userServiceDeleteMyDataHandler.ServeHTTP(w, r)
 		case UserServiceListUsersProcedure:
@@ -653,6 +683,10 @@ func (UnimplementedUserServiceHandler) LogOutDevice(context.Context, *v1.LogOutD
 
 func (UnimplementedUserServiceHandler) ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.ChangePasswordResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.ChangePassword is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) ChangeName(context.Context, *v1.ChangeNameRequest) (*v1.ChangeNameResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.ChangeName is not implemented"))
 }
 
 func (UnimplementedUserServiceHandler) DeleteMyData(context.Context, *v1.DeleteMyDataRequest) (*v1.DeleteMyDataResponse, error) {

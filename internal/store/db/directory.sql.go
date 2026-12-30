@@ -30,7 +30,7 @@ func (q *Queries) CopyTopicRules(ctx context.Context, arg CopyTopicRulesParams) 
 const createIdentity = `-- name: CreateIdentity :one
 INSERT INTO identity (id, owner_id, person_id, network, address, display_name, phone, email)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, owner_id, person_id, network, address, display_name, phone, email
+RETURNING id, owner_id, person_id, network, address, display_name, phone, email, blocked
 `
 
 type CreateIdentityParams struct {
@@ -65,6 +65,7 @@ func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) 
 		&i.DisplayName,
 		&i.Phone,
 		&i.Email,
+		&i.Blocked,
 	)
 	return i, err
 }
@@ -227,7 +228,7 @@ func (q *Queries) FillIdentityContact(ctx context.Context, arg FillIdentityConta
 }
 
 const findIdentity = `-- name: FindIdentity :one
-SELECT id, owner_id, person_id, network, address, display_name, phone, email FROM identity WHERE owner_id = $1 AND network = $2 AND address = $3
+SELECT id, owner_id, person_id, network, address, display_name, phone, email, blocked FROM identity WHERE owner_id = $1 AND network = $2 AND address = $3
 `
 
 type FindIdentityParams struct {
@@ -248,6 +249,7 @@ func (q *Queries) FindIdentity(ctx context.Context, arg FindIdentityParams) (Ide
 		&i.DisplayName,
 		&i.Phone,
 		&i.Email,
+		&i.Blocked,
 	)
 	return i, err
 }
@@ -677,7 +679,7 @@ func (q *Queries) ListPersonIDs(ctx context.Context, ownerID string) ([]string, 
 }
 
 const listPersonIdentities = `-- name: ListPersonIdentities :many
-SELECT id, owner_id, person_id, network, address, display_name, phone, email FROM identity WHERE owner_id = $1 AND person_id = ANY ($2::text[])
+SELECT id, owner_id, person_id, network, address, display_name, phone, email, blocked FROM identity WHERE owner_id = $1 AND person_id = ANY ($2::text[])
 ORDER BY id
 `
 
@@ -704,6 +706,7 @@ func (q *Queries) ListPersonIdentities(ctx context.Context, arg ListPersonIdenti
 			&i.DisplayName,
 			&i.Phone,
 			&i.Email,
+			&i.Blocked,
 		); err != nil {
 			return nil, err
 		}
@@ -1114,7 +1117,7 @@ func (q *Queries) NameIdentity(ctx context.Context, arg NameIdentityParams) erro
 }
 
 const pickIdentity = `-- name: PickIdentity :one
-SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email FROM identity i
+SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email, i.blocked FROM identity i
 WHERE i.owner_id = $1 AND i.person_id = $2 AND i.network = $3
   AND ($4::text = '' OR i.address = $4)
 ORDER BY (SELECT max(m.sent_at) FROM conversation c JOIN message m ON m.conversation_id = c.id
@@ -1148,6 +1151,7 @@ func (q *Queries) PickIdentity(ctx context.Context, arg PickIdentityParams) (Ide
 		&i.DisplayName,
 		&i.Phone,
 		&i.Email,
+		&i.Blocked,
 	)
 	return i, err
 }

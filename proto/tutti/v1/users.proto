@@ -39,6 +39,8 @@ service UserService {
   rpc LogOutDevice(LogOutDeviceRequest) returns (LogOutDeviceResponse);
   // ChangePassword logs out the other devices of the user.
   rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
+  // ChangeName changes the name of the user, which is also the name for the login.
+  rpc ChangeName(ChangeNameRequest) returns (ChangeNameResponse);
   // DeleteMyData removes the networks, the messages, and the settings of the user
   // from the hub. The account stays. It logs out the other devices.
   rpc DeleteMyData(DeleteMyDataRequest) returns (DeleteMyDataResponse);
@@ -185,6 +187,13 @@ message ChangePasswordRequest {
   bool disconnect_google = 200;
 }
 message ChangePasswordResponse {}
+
+message ChangeNameRequest {
+  string name = 1;
+}
+message ChangeNameResponse {
+  User user = 1;
+}
 
 message DeleteMyDataRequest {
   // A user without a password confirms as for ChangePassword.

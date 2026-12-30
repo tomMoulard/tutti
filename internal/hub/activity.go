@@ -389,6 +389,7 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 		h.bus.chat(personID, teamID)
 		h.bus.activity()
 		h.lines.read(ids)
+		h.timersChanged()
 		h.sendReceipts(ctx, ids)
 	}
 	return &tuttiv1.MarkReadResponse{}, err

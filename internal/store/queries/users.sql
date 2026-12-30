@@ -39,6 +39,9 @@ UPDATE owner SET google_sub = NULL, google_address = '' WHERE id = $1;
 -- After this, nobody can log in as this user.
 UPDATE owner SET password_salt = NULL, password_hash = NULL, google_sub = NULL, google_address = '' WHERE id = $1;
 
+-- name: NameOwner :exec
+UPDATE owner SET name = $2 WHERE id = $1;
+
 -- name: CreateSession :exec
 WITH seen AS (UPDATE owner SET seen_at = now() WHERE owner.id = $2)
 INSERT INTO session (token_hash, owner_id, device) VALUES ($1, $2, $3);

@@ -39,7 +39,7 @@ func (h *Hub) persons(ctx context.Context, ids []string) (map[string]*tuttiv1.Pe
 	for _, i := range identities {
 		p := out[i.PersonID]
 		p.Identities = append(p.Identities, &tuttiv1.Identity{
-			Id: i.ID, Network: i.Network, Address: i.Address, DisplayName: i.DisplayName, Phone: i.Phone, Email: i.Email, NoReply: !core.CanReply(i.Network, i.Address),
+			Id: i.ID, Network: i.Network, Address: i.Address, DisplayName: i.DisplayName, Phone: i.Phone, Email: i.Email, NoReply: !core.CanReply(i.Network, i.Address), Blocked: i.Blocked,
 		})
 	}
 	return out, nil
@@ -331,6 +331,9 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 			return nil, err
 		}
 	}
+	if res.Timers, err = h.personTimers(ctx, settings, r.PersonId); err != nil {
+		return nil, err
+	}
 	if res.CallOptions, err = h.callOptions(ctx, res.Person); err != nil {
 		return nil, err
 	}
@@ -384,6 +387,9 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 		}
 	}
 	maxRows := page(r.Limit)
+	if res.Timers, err = h.teamTimers(ctx, settings, chat); err != nil {
+		return nil, err
+	}
 	messages, err := h.teamMessages(ctx, db.ListTeamMessagesParams{TeamIds: shown, Private: true, MaxRows: maxRows, Replies: settings.RepliesInChat})
 	if err != nil {
 		return nil, err

@@ -74,6 +74,21 @@ type Capabilities struct {
 	// connector can do as a GroupEditor. The network can still refuse a change,
 	// for example when the owner is not an administrator of the group.
 	RenameGroups, AddMembers, RemoveMembers, LeaveGroups bool
+	// Timed tells that a message can delete itself after a time.
+	Timed bool
+	// Timers are the times that SetTimer accepts, the shortest first. The
+	// connector is then a TimerSetter.
+	Timers []time.Duration
+	// TimerAfterRead tells that the time of a received message starts when the
+	// owner reads it, and not when its author sent it.
+	TimerAfterRead bool
+	// Block tells that the connector is a Blocker, and Unblock that it can also
+	// end a block.
+	Block, Unblock bool
+	// Presence tells that the connector is a Watcher.
+	Presence bool
+	// Profile tells that the connector is a Profiler.
+	Profile bool
 }
 
 // VoiceWithText tells if one message carries a recording together with a text.
@@ -266,6 +281,10 @@ type Outgoing struct {
 	// Mentions are in the order of the text. Capabilities tells which ones can
 	// be here. The hub gives them only for a group.
 	Mentions []Mention
+	// Timer is the time after which the messages of the conversation delete
+	// themselves, as far as the hub knows. The echo tells the time that the
+	// message really has.
+	Timer time.Duration
 }
 
 // Receiver is a person who gets an email.
@@ -341,8 +360,8 @@ func Deliver(ctx context.Context, sink Sink, e Event) error {
 }
 
 // Event is one of Connected, MessageReceived, MessageEdited, MessageDeleted,
-// ReactionChanged, MessagesRead, Typing, CallReceived, CallChanged, or
-// PhotoChanged.
+// ReactionChanged, MessagesRead, Typing, CallReceived, CallChanged,
+// PhotoChanged, TimerChanged, BlocksChanged, or PresenceChanged.
 type Event interface{ event() }
 
 // Connected tells that the login succeeded.
@@ -390,6 +409,9 @@ type MessageReceived struct {
 	// Notice is true when the connector wrote the text, and Sender is nil. It
 	// does not tell that the owner read the other messages.
 	Notice bool
+	// Timer is the time after which the message deletes itself. Zero means
+	// never, or that the network did not tell it.
+	Timer time.Duration
 }
 
 // ReactionChanged is a new reaction, or a reaction that a person removed.

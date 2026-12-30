@@ -240,6 +240,9 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if !core.CanReply(network, identity.Address) {
 		return none, precondition("you cannot reply to this sender")
 	}
+	if err := checkBlocked(identity); err != nil {
+		return none, err
+	}
 	conv, err := h.openDirect(ctx, h.q, from, identity)
 	if err != nil {
 		return none, err
@@ -815,8 +818,12 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 		err = h.links.refusal(x)
 	}
 	if err == nil {
+		// The user can block the person while a message waits.
+		err = checkBlocked(db.Identity{Network: d.Network, Blocked: d.Blocked})
+	}
+	if err == nil {
 		var externalID string
-		out := connector.Outgoing{Ref: id, ConversationID: d.ConversationExternalID, Body: d.Body}
+		out := connector.Outgoing{Ref: id, ConversationID: d.ConversationExternalID, Body: d.Body, Timer: time.Duration(d.TimerSeconds) * time.Second}
 		if err = h.addToOutgoing(ctx, &out, d, x.connector.Capabilities()); err == nil {
 			externalID, err = x.connector.Send(ctx, out)
 			result.ExternalID = optional(externalID)

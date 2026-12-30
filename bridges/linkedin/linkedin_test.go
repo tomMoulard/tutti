@@ -49,6 +49,8 @@ type fakeSite struct {
 	once     sync.Once
 	link     error // The problem of the connection.
 	err      error
+	blocked  []linkedingo.URN
+	name     string // The name of the last blocked person.
 }
 
 func direct() linkedingo.Conversation {
@@ -661,5 +663,36 @@ func TestChangeGroup(t *testing.T) {
 	}
 	if err := l.ChangeGroup(t.Context(), connector.GroupChange{Leave: true}); !errors.Is(err, connector.ErrUnsupported) {
 		t.Errorf("leave = %v", err)
+	}
+}
+
+func (s *fakeSite) BlockUser(_ context.Context, person linkedingo.URN, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.blocked, s.name = append(s.blocked, person), name
+	return s.err
+}
+
+func (s *fakeSite) GetBlockedUsers(context.Context) ([]linkedingo.URN, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.blocked, s.err
+}
+
+func TestBlock(t *testing.T) {
+	t.Parallel()
+	l, s := start(nil)
+	l.chats["1"] = direct()
+	if err := l.SetBlocked(t.Context(), "ALICE", true); err != nil || s.name != "Alice" || s.blocked[0] != linkedingo.NewURN("ALICE").AsFsdProfile() {
+		t.Errorf("block = %v %q, %v", s.blocked, s.name, err)
+	}
+	s.blocked = append(s.blocked, linkedingo.NewURN("BOB").AsFsdProfile())
+	people, err := l.Blocked(t.Context())
+	if err != nil || len(people) != 2 || people[0].Address != "ALICE" || people[0].Name != "Alice" || people[1].Address != "BOB" || people[1].Name != "LinkedIn member" {
+		t.Errorf("blocked = %+v, %v", people, err)
+	}
+	s.err = errors.New("boom")
+	if _, err := l.Blocked(t.Context()); !errors.Is(err, s.err) {
+		t.Errorf("error = %v", err)
 	}
 }

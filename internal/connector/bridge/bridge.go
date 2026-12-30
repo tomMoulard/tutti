@@ -257,6 +257,48 @@ func (r *remote) Photo(ctx context.Context, x connector.PhotoRequest) (p connect
 	return p, err
 }
 
+// SetTimer implements connector.TimerSetter.
+func (r *remote) SetTimer(ctx context.Context, conversationID string, timer time.Duration) error {
+	if len(r.driver.Capabilities.Timers) == 0 {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "timer", timerParams{conversationID, timer}, nil)
+}
+
+// SetBlocked implements connector.Blocker.
+func (r *remote) SetBlocked(ctx context.Context, address string, blocked bool) error {
+	if !r.driver.Capabilities.Block {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "block", blockParams{address, blocked}, nil)
+}
+
+// Blocked implements connector.Blocker.
+func (r *remote) Blocked(ctx context.Context) (list []connector.Contact, err error) {
+	if !r.driver.Capabilities.Block {
+		return nil, connector.ErrUnsupported
+	}
+	err = r.call(ctx, "blocked", nil, &list)
+	return list, err
+}
+
+// Profile implements connector.Profiler.
+func (r *remote) Profile(ctx context.Context) (p connector.Profile, err error) {
+	if !r.driver.Capabilities.Profile {
+		return p, connector.ErrUnsupported
+	}
+	err = r.call(ctx, "profile", nil, &p)
+	return p, err
+}
+
+// SetProfile implements connector.Profiler.
+func (r *remote) SetProfile(ctx context.Context, c connector.ProfileChange) error {
+	if !r.driver.Capabilities.Profile {
+		return connector.ErrUnsupported
+	}
+	return r.call(ctx, "setProfile", c, nil)
+}
+
 func (r *remote) Send(ctx context.Context, m connector.Outgoing) (id string, err error) {
 	err = r.call(ctx, "send", m, &id)
 	return id, err

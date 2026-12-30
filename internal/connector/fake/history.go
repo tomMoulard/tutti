@@ -35,6 +35,9 @@ func (n *Network) complete(from connector.Contact, groupID string, e connector.M
 		return e, err
 	}
 	e.Conversation, e.Sender, e.ExternalID = conv, &from, uuid.NewString()
+	if e.Timer == 0 {
+		e.Timer = n.timer(conv.ID)
+	}
 	for i := range e.Files {
 		if e.Files[i].Once && len(e.Files[i].Data) == 0 {
 			continue // The network does not give the content of this file.

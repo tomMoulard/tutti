@@ -185,8 +185,8 @@ func (q *Queries) CreateDelivery(ctx context.Context, arg CreateDeliveryParams) 
 const createMessage = `-- name: CreateMessage :one
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 ON CONFLICT DO NOTHING
 RETURNING id
 `
@@ -217,6 +217,8 @@ type CreateMessageParams struct {
 	Mentions         []byte
 	WorkflowName     string
 	Copied           bool
+	TimerSeconds     int32
+	ExpiresAt        *time.Time
 }
 
 // Returns no row when the message exists already.
@@ -247,6 +249,8 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (s
 		arg.Mentions,
 		arg.WorkflowName,
 		arg.Copied,
+		arg.TimerSeconds,
+		arg.ExpiresAt,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -454,7 +458,7 @@ func (q *Queries) FailUnfinishedDelivery(ctx context.Context, arg FailUnfinished
 }
 
 const findConversation = `-- name: FindConversation :one
-SELECT id, owner_id, account_id, network, external_id, identity_id, older_at, older_id, older_done FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_id = $3
+SELECT id, owner_id, account_id, network, external_id, identity_id, older_at, older_id, older_done, timer_seconds, timer_at FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_id = $3
 `
 
 type FindConversationParams struct {
@@ -476,6 +480,8 @@ func (q *Queries) FindConversation(ctx context.Context, arg FindConversationPara
 		&i.OlderAt,
 		&i.OlderID,
 		&i.OlderDone,
+		&i.TimerSeconds,
+		&i.TimerAt,
 	)
 	return i, err
 }
@@ -620,7 +626,7 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 const getDelivery = `-- name: GetDelivery :one
 SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
        m.body AS message_body, m.mentions, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
-       coalesce(i.person_id, '')::text AS person_id
+       coalesce(i.person_id, '')::text AS person_id, c.timer_seconds, coalesce(i.blocked, false)::boolean AS blocked
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
 JOIN message m ON m.id = d.message_id
@@ -649,6 +655,8 @@ type GetDeliveryRow struct {
 	FromMe                 bool
 	IsGroup                bool
 	PersonID               string
+	TimerSeconds           int32
+	Blocked                bool
 }
 
 func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, error) {
@@ -675,6 +683,8 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, e
 		&i.FromMe,
 		&i.IsGroup,
 		&i.PersonID,
+		&i.TimerSeconds,
+		&i.Blocked,
 	)
 	return i, err
 }
@@ -744,7 +754,7 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 }
 
 const getMessages = `-- name: GetMessages :many
-SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, m.topic_sorted, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
+SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, m.topic_sorted, m.timer_seconds, m.expires_at, m.kept, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
@@ -801,6 +811,9 @@ type GetMessagesRow struct {
 	WorkflowName     string
 	Copied           bool
 	TopicSorted      bool
+	TimerSeconds     int32
+	ExpiresAt        *time.Time
+	Kept             bool
 	Network          string
 	AccountID        string
 	SenderName       string
@@ -859,6 +872,9 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 			&i.WorkflowName,
 			&i.Copied,
 			&i.TopicSorted,
+			&i.TimerSeconds,
+			&i.ExpiresAt,
+			&i.Kept,
 			&i.Network,
 			&i.AccountID,
 			&i.SenderName,
@@ -882,7 +898,7 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 }
 
 const getQuestionIdentity = `-- name: GetQuestionIdentity :one
-SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email FROM message m
+SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email, i.blocked FROM message m
 JOIN conversation c ON c.id = m.conversation_id
 JOIN identity i ON i.id = c.identity_id
 WHERE m.owner_id = $1 AND m.id = $2 AND m.team_id IS NULL
@@ -906,12 +922,13 @@ func (q *Queries) GetQuestionIdentity(ctx context.Context, arg GetQuestionIdenti
 		&i.DisplayName,
 		&i.Phone,
 		&i.Email,
+		&i.Blocked,
 	)
 	return i, err
 }
 
 const getText = `-- name: GetText :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted FROM message WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept FROM message WHERE owner_id = $1 AND id = $2
 `
 
 type GetTextParams struct {
@@ -956,6 +973,9 @@ func (q *Queries) GetText(ctx context.Context, arg GetTextParams) (Message, erro
 		&i.WorkflowName,
 		&i.Copied,
 		&i.TopicSorted,
+		&i.TimerSeconds,
+		&i.ExpiresAt,
+		&i.Kept,
 	)
 	return i, err
 }
@@ -1390,7 +1410,7 @@ const listMessagesSince = `-- name: ListMessagesSince :many
 SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
        coalesce(c.network, '')::text AS network
 FROM (
-    SELECT x.id, x.owner_id, x.conversation_id, x.team_id, x.sender_identity_id, x.external_id, x.client_id, x.body, x.notice, x.topic_is_manual, x.topic_id, x.sent_at, x.edited_at, x.deleted_at, x.automated, x.scheduled_at, x.unread, x.reply_to_id, x.thread_id, x.also_in_chat, x.forwarded_from, x.held, x.read_at, x.remind_at, x.pinned_at, x.subject, x.only_identity_id, x.mentions, x.starred_at, x.removed, x.workflow_name, x.copied, x.topic_sorted, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS place
+    SELECT x.id, x.owner_id, x.conversation_id, x.team_id, x.sender_identity_id, x.external_id, x.client_id, x.body, x.notice, x.topic_is_manual, x.topic_id, x.sent_at, x.edited_at, x.deleted_at, x.automated, x.scheduled_at, x.unread, x.reply_to_id, x.thread_id, x.also_in_chat, x.forwarded_from, x.held, x.read_at, x.remind_at, x.pinned_at, x.subject, x.only_identity_id, x.mentions, x.starred_at, x.removed, x.workflow_name, x.copied, x.topic_sorted, x.timer_seconds, x.expires_at, x.kept, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS place
     FROM message x
     WHERE x.owner_id = $1 AND x.sent_at >= $2 AND x.scheduled_at IS NULL AND x.deleted_at IS NULL AND NOT x.notice
 ) m
@@ -2363,7 +2383,7 @@ func (q *Queries) ListUsedNetworks(ctx context.Context, arg ListUsedNetworksPara
 }
 
 const lockScheduled = `-- name: LockScheduled :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted, timer_seconds, expires_at, kept FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
 `
 
 func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error) {
@@ -2403,12 +2423,15 @@ func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error)
 		&i.WorkflowName,
 		&i.Copied,
 		&i.TopicSorted,
+		&i.TimerSeconds,
+		&i.ExpiresAt,
+		&i.Kept,
 	)
 	return i, err
 }
 
 const markChatRead = `-- name: MarkChatRead :many
-UPDATE message m SET unread = false
+UPDATE message m SET unread = false, expires_at = coalesce(m.expires_at, CASE WHEN m.timer_seconds > 0 THEN now() + make_interval(secs => m.timer_seconds) END)
 WHERE m.owner_id = $1 AND m.unread
   AND (m.team_id = ANY ($2::text[])
        OR (m.team_id IS NULL AND m.conversation_id IN (
@@ -2426,6 +2449,7 @@ type MarkChatReadParams struct {
 	Until     time.Time
 }
 
+// The time of some messages starts when the owner reads them.
 func (q *Queries) MarkChatRead(ctx context.Context, arg MarkChatReadParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, markChatRead,
 		arg.OwnerID,
@@ -2453,7 +2477,7 @@ func (q *Queries) MarkChatRead(ctx context.Context, arg MarkChatReadParams) ([]s
 }
 
 const markConversationRead = `-- name: MarkConversationRead :many
-UPDATE message SET unread = false
+UPDATE message SET unread = false, expires_at = coalesce(expires_at, CASE WHEN timer_seconds > 0 THEN now() + make_interval(secs => timer_seconds) END)
 WHERE owner_id = $1 AND conversation_id = $2 AND unread AND sent_at <= $3
 RETURNING id
 `
@@ -2522,7 +2546,7 @@ func (q *Queries) MarkNativeRead(ctx context.Context, arg MarkNativeReadParams) 
 }
 
 const markThreadRead = `-- name: MarkThreadRead :many
-UPDATE message m SET unread = false
+UPDATE message m SET unread = false, expires_at = coalesce(m.expires_at, CASE WHEN m.timer_seconds > 0 THEN now() + make_interval(secs => m.timer_seconds) END)
 WHERE m.owner_id = $1 AND m.unread AND (m.id = $2::text OR m.thread_id = $2::text)
   AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = $3)
 RETURNING m.id
@@ -3021,7 +3045,7 @@ const upsertConversation = `-- name: UpsertConversation :one
 INSERT INTO conversation (id, owner_id, account_id, network, external_id, identity_id)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (account_id, external_id) DO UPDATE SET external_id = excluded.external_id
-RETURNING id, owner_id, account_id, network, external_id, identity_id, older_at, older_id, older_done
+RETURNING id, owner_id, account_id, network, external_id, identity_id, older_at, older_id, older_done, timer_seconds, timer_at
 `
 
 type UpsertConversationParams struct {
@@ -3053,6 +3077,8 @@ func (q *Queries) UpsertConversation(ctx context.Context, arg UpsertConversation
 		&i.OlderAt,
 		&i.OlderID,
 		&i.OlderDone,
+		&i.TimerSeconds,
+		&i.TimerAt,
 	)
 	return i, err
 }

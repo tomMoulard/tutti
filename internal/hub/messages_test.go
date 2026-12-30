@@ -1003,6 +1003,18 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.TranslateMessage(ctx, &v1.TranslateMessageRequest{MessageId: id})
 			return err
 		},
+		"SetTimer": func() error {
+			_, err := e.SetTimer(ctx, &v1.SetTimerRequest{PersonId: person, Network: "whatsapp", Seconds: 86400})
+			return err
+		},
+		"SetBlocked": func() error {
+			_, err := e.SetBlocked(ctx, &v1.SetBlockedRequest{Network: "whatsapp", Address: "+33600000002", Blocked: true})
+			return err
+		},
+		"GetPresence": func() error {
+			_, err := e.GetPresence(ctx, &v1.GetPresenceRequest{PersonId: person})
+			return err
+		},
 		"SetTyping": func() error {
 			_, err := e.SetTyping(ctx, &v1.SetTypingRequest{PersonId: person, Network: "whatsapp"})
 			return err

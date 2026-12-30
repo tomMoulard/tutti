@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file tutti/v1/users.proto.
  */
 export const file_tutti_v1_users: GenFile = /*@__PURE__*/
-  fileDesc("ChR0dXR0aS92MS91c2Vycy5wcm90bxIIdHV0dGkudjEiXwoEVXNlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWFkbWluGAMgASgIEi4KCWxhc3Rfc2VlbhjIASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhMKEUdldFNlc3Npb25SZXF1ZXN0InIKEkdldFNlc3Npb25SZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlchIUCgxuZWVkc19zZXRfdXAYAiABKAgSFwoOc2lnbl91cF9jbG9zZWQYyAEgASgIEg8KBmdvb2dsZRjJASABKAgiLgoMU2V0VXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLQoNU2V0VXBSZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlciIvCg1TaWduVXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoOU2lnblVwUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXIiQgoMTG9nSW5SZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkSEgoKd2FudF90b2tlbhgDIAEoCCI8Cg1Mb2dJblJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyEg0KBXRva2VuGAIgASgJIiYKElN0YXJ0R29vZ2xlUmVxdWVzdBIQCghwYXNzd29yZBgBIAEoCSIiChNTdGFydEdvb2dsZVJlc3BvbnNlEgsKA3VybBgBIAEoCSIxChNGaW5pc2hHb29nbGVSZXF1ZXN0EgwKBGNvZGUYASABKAkSDAoEbmFtZRgCIAEoCSJmChRGaW5pc2hHb29nbGVSZXNwb25zZRIiCgRuZXh0GAEgASgOMhQudHV0dGkudjEuR29vZ2xlU3RlcBIcCgR1c2VyGAIgASgLMg4udHV0dGkudjEuVXNlchIMCgRuYW1lGAMgASgJIisKF0Rpc2Nvbm5lY3RHb29nbGVSZXF1ZXN0EhAKCHBhc3N3b3JkGAEgASgJIhoKGERpc2Nvbm5lY3RHb29nbGVSZXNwb25zZSIPCg1Mb2dPdXRSZXF1ZXN0IhAKDkxvZ091dFJlc3BvbnNlIpQBCgZEZXZpY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdjdXJyZW50GAMgASgIEjAKDGxvZ2dlZF9pbl9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbGFzdF9zZWVuGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIUChJMaXN0RGV2aWNlc1JlcXVlc3QisQEKE0xpc3REZXZpY2VzUmVzcG9uc2USIQoHZGV2aWNlcxgBIAMoCzIQLnR1dHRpLnYxLkRldmljZRI3ChNwYXNzd29yZF9jaGFuZ2VkX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgtub19wYXNzd29yZBjIASABKAgSDwoGZ29vZ2xlGMkBIAEoCBIXCg5nb29nbGVfYWRkcmVzcxjKASABKAkiKAoTTG9nT3V0RGV2aWNlUmVxdWVzdBIRCglkZXZpY2VfaWQYASABKAkiFgoUTG9nT3V0RGV2aWNlUmVzcG9uc2UiUQoVQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0Eg8KB2N1cnJlbnQYASABKAkSCwoDbmV3GAIgASgJEhoKEWRpc2Nvbm5lY3RfZ29vZ2xlGMgBIAEoCCIYChZDaGFuZ2VQYXNzd29yZFJlc3BvbnNlIicKE0RlbGV0ZU15RGF0YVJlcXVlc3QSEAoIcGFzc3dvcmQYASABKAkiFgoURGVsZXRlTXlEYXRhUmVzcG9uc2UiEgoQTGlzdFVzZXJzUmVxdWVzdCJLChFMaXN0VXNlcnNSZXNwb25zZRIdCgV1c2VycxgBIAMoCzIOLnR1dHRpLnYxLlVzZXISFwoOc2lnbl91cF9jbG9zZWQYyAEgASgIIjAKDkFkZFVzZXJSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLwoPQWRkVXNlclJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIjkKFFJlc2V0UGFzc3dvcmRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiFwoVUmVzZXRQYXNzd29yZFJlc3BvbnNlIiQKEVJlbW92ZVVzZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiFAoSUmVtb3ZlVXNlclJlc3BvbnNlIiIKEFNldFNpZ25VcFJlcXVlc3QSDgoGY2xvc2VkGAEgASgIIhMKEVNldFNpZ25VcFJlc3BvbnNlKm4KCkdvb2dsZVN0ZXASGwoXR09PR0xFX1NURVBfVU5TUEVDSUZJRUQQABIXChNHT09HTEVfU1RFUF9CUk9XU0VSEAESFAoQR09PR0xFX1NURVBfQ09ERRACEhQKEEdPT0dMRV9TVEVQX05BTUUQAzLgCQoLVXNlclNlcnZpY2USRwoKR2V0U2Vzc2lvbhIbLnR1dHRpLnYxLkdldFNlc3Npb25SZXF1ZXN0GhwudHV0dGkudjEuR2V0U2Vzc2lvblJlc3BvbnNlEjgKBVNldFVwEhYudHV0dGkudjEuU2V0VXBSZXF1ZXN0GhcudHV0dGkudjEuU2V0VXBSZXNwb25zZRI7CgZTaWduVXASFy50dXR0aS52MS5TaWduVXBSZXF1ZXN0GhgudHV0dGkudjEuU2lnblVwUmVzcG9uc2USOAoFTG9nSW4SFi50dXR0aS52MS5Mb2dJblJlcXVlc3QaFy50dXR0aS52MS5Mb2dJblJlc3BvbnNlEkoKC1N0YXJ0R29vZ2xlEhwudHV0dGkudjEuU3RhcnRHb29nbGVSZXF1ZXN0Gh0udHV0dGkudjEuU3RhcnRHb29nbGVSZXNwb25zZRJNCgxGaW5pc2hHb29nbGUSHS50dXR0aS52MS5GaW5pc2hHb29nbGVSZXF1ZXN0Gh4udHV0dGkudjEuRmluaXNoR29vZ2xlUmVzcG9uc2USWQoQRGlzY29ubmVjdEdvb2dsZRIhLnR1dHRpLnYxLkRpc2Nvbm5lY3RHb29nbGVSZXF1ZXN0GiIudHV0dGkudjEuRGlzY29ubmVjdEdvb2dsZVJlc3BvbnNlEjsKBkxvZ091dBIXLnR1dHRpLnYxLkxvZ091dFJlcXVlc3QaGC50dXR0aS52MS5Mb2dPdXRSZXNwb25zZRJKCgtMaXN0RGV2aWNlcxIcLnR1dHRpLnYxLkxpc3REZXZpY2VzUmVxdWVzdBodLnR1dHRpLnYxLkxpc3REZXZpY2VzUmVzcG9uc2USTQoMTG9nT3V0RGV2aWNlEh0udHV0dGkudjEuTG9nT3V0RGV2aWNlUmVxdWVzdBoeLnR1dHRpLnYxLkxvZ091dERldmljZVJlc3BvbnNlElMKDkNoYW5nZVBhc3N3b3JkEh8udHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0GiAudHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXNwb25zZRJNCgxEZWxldGVNeURhdGESHS50dXR0aS52MS5EZWxldGVNeURhdGFSZXF1ZXN0Gh4udHV0dGkudjEuRGVsZXRlTXlEYXRhUmVzcG9uc2USRAoJTGlzdFVzZXJzEhoudHV0dGkudjEuTGlzdFVzZXJzUmVxdWVzdBobLnR1dHRpLnYxLkxpc3RVc2Vyc1Jlc3BvbnNlEj4KB0FkZFVzZXISGC50dXR0aS52MS5BZGRVc2VyUmVxdWVzdBoZLnR1dHRpLnYxLkFkZFVzZXJSZXNwb25zZRJQCg1SZXNldFBhc3N3b3JkEh4udHV0dGkudjEuUmVzZXRQYXNzd29yZFJlcXVlc3QaHy50dXR0aS52MS5SZXNldFBhc3N3b3JkUmVzcG9uc2USRwoKUmVtb3ZlVXNlchIbLnR1dHRpLnYxLlJlbW92ZVVzZXJSZXF1ZXN0GhwudHV0dGkudjEuUmVtb3ZlVXNlclJlc3BvbnNlEkQKCVNldFNpZ25VcBIaLnR1dHRpLnYxLlNldFNpZ25VcFJlcXVlc3QaGy50dXR0aS52MS5TZXRTaWduVXBSZXNwb25zZUIyWjBnaXRodWIuY29tL3RvbU1vdWxhcmQvdHV0dGkvZ2VuL3R1dHRpL3YxO3R1dHRpdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChR0dXR0aS92MS91c2Vycy5wcm90bxIIdHV0dGkudjEiXwoEVXNlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWFkbWluGAMgASgIEi4KCWxhc3Rfc2VlbhjIASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhMKEUdldFNlc3Npb25SZXF1ZXN0InIKEkdldFNlc3Npb25SZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlchIUCgxuZWVkc19zZXRfdXAYAiABKAgSFwoOc2lnbl91cF9jbG9zZWQYyAEgASgIEg8KBmdvb2dsZRjJASABKAgiLgoMU2V0VXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLQoNU2V0VXBSZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlciIvCg1TaWduVXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoOU2lnblVwUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXIiQgoMTG9nSW5SZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkSEgoKd2FudF90b2tlbhgDIAEoCCI8Cg1Mb2dJblJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyEg0KBXRva2VuGAIgASgJIiYKElN0YXJ0R29vZ2xlUmVxdWVzdBIQCghwYXNzd29yZBgBIAEoCSIiChNTdGFydEdvb2dsZVJlc3BvbnNlEgsKA3VybBgBIAEoCSIxChNGaW5pc2hHb29nbGVSZXF1ZXN0EgwKBGNvZGUYASABKAkSDAoEbmFtZRgCIAEoCSJmChRGaW5pc2hHb29nbGVSZXNwb25zZRIiCgRuZXh0GAEgASgOMhQudHV0dGkudjEuR29vZ2xlU3RlcBIcCgR1c2VyGAIgASgLMg4udHV0dGkudjEuVXNlchIMCgRuYW1lGAMgASgJIisKF0Rpc2Nvbm5lY3RHb29nbGVSZXF1ZXN0EhAKCHBhc3N3b3JkGAEgASgJIhoKGERpc2Nvbm5lY3RHb29nbGVSZXNwb25zZSIPCg1Mb2dPdXRSZXF1ZXN0IhAKDkxvZ091dFJlc3BvbnNlIpQBCgZEZXZpY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdjdXJyZW50GAMgASgIEjAKDGxvZ2dlZF9pbl9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbGFzdF9zZWVuGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIUChJMaXN0RGV2aWNlc1JlcXVlc3QisQEKE0xpc3REZXZpY2VzUmVzcG9uc2USIQoHZGV2aWNlcxgBIAMoCzIQLnR1dHRpLnYxLkRldmljZRI3ChNwYXNzd29yZF9jaGFuZ2VkX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgtub19wYXNzd29yZBjIASABKAgSDwoGZ29vZ2xlGMkBIAEoCBIXCg5nb29nbGVfYWRkcmVzcxjKASABKAkiKAoTTG9nT3V0RGV2aWNlUmVxdWVzdBIRCglkZXZpY2VfaWQYASABKAkiFgoUTG9nT3V0RGV2aWNlUmVzcG9uc2UiUQoVQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0Eg8KB2N1cnJlbnQYASABKAkSCwoDbmV3GAIgASgJEhoKEWRpc2Nvbm5lY3RfZ29vZ2xlGMgBIAEoCCIYChZDaGFuZ2VQYXNzd29yZFJlc3BvbnNlIiEKEUNoYW5nZU5hbWVSZXF1ZXN0EgwKBG5hbWUYASABKAkiMgoSQ2hhbmdlTmFtZVJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIicKE0RlbGV0ZU15RGF0YVJlcXVlc3QSEAoIcGFzc3dvcmQYASABKAkiFgoURGVsZXRlTXlEYXRhUmVzcG9uc2UiEgoQTGlzdFVzZXJzUmVxdWVzdCJLChFMaXN0VXNlcnNSZXNwb25zZRIdCgV1c2VycxgBIAMoCzIOLnR1dHRpLnYxLlVzZXISFwoOc2lnbl91cF9jbG9zZWQYyAEgASgIIjAKDkFkZFVzZXJSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLwoPQWRkVXNlclJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIjkKFFJlc2V0UGFzc3dvcmRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiFwoVUmVzZXRQYXNzd29yZFJlc3BvbnNlIiQKEVJlbW92ZVVzZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiFAoSUmVtb3ZlVXNlclJlc3BvbnNlIiIKEFNldFNpZ25VcFJlcXVlc3QSDgoGY2xvc2VkGAEgASgIIhMKEVNldFNpZ25VcFJlc3BvbnNlKm4KCkdvb2dsZVN0ZXASGwoXR09PR0xFX1NURVBfVU5TUEVDSUZJRUQQABIXChNHT09HTEVfU1RFUF9CUk9XU0VSEAESFAoQR09PR0xFX1NURVBfQ09ERRACEhQKEEdPT0dMRV9TVEVQX05BTUUQAzKpCgoLVXNlclNlcnZpY2USRwoKR2V0U2Vzc2lvbhIbLnR1dHRpLnYxLkdldFNlc3Npb25SZXF1ZXN0GhwudHV0dGkudjEuR2V0U2Vzc2lvblJlc3BvbnNlEjgKBVNldFVwEhYudHV0dGkudjEuU2V0VXBSZXF1ZXN0GhcudHV0dGkudjEuU2V0VXBSZXNwb25zZRI7CgZTaWduVXASFy50dXR0aS52MS5TaWduVXBSZXF1ZXN0GhgudHV0dGkudjEuU2lnblVwUmVzcG9uc2USOAoFTG9nSW4SFi50dXR0aS52MS5Mb2dJblJlcXVlc3QaFy50dXR0aS52MS5Mb2dJblJlc3BvbnNlEkoKC1N0YXJ0R29vZ2xlEhwudHV0dGkudjEuU3RhcnRHb29nbGVSZXF1ZXN0Gh0udHV0dGkudjEuU3RhcnRHb29nbGVSZXNwb25zZRJNCgxGaW5pc2hHb29nbGUSHS50dXR0aS52MS5GaW5pc2hHb29nbGVSZXF1ZXN0Gh4udHV0dGkudjEuRmluaXNoR29vZ2xlUmVzcG9uc2USWQoQRGlzY29ubmVjdEdvb2dsZRIhLnR1dHRpLnYxLkRpc2Nvbm5lY3RHb29nbGVSZXF1ZXN0GiIudHV0dGkudjEuRGlzY29ubmVjdEdvb2dsZVJlc3BvbnNlEjsKBkxvZ091dBIXLnR1dHRpLnYxLkxvZ091dFJlcXVlc3QaGC50dXR0aS52MS5Mb2dPdXRSZXNwb25zZRJKCgtMaXN0RGV2aWNlcxIcLnR1dHRpLnYxLkxpc3REZXZpY2VzUmVxdWVzdBodLnR1dHRpLnYxLkxpc3REZXZpY2VzUmVzcG9uc2USTQoMTG9nT3V0RGV2aWNlEh0udHV0dGkudjEuTG9nT3V0RGV2aWNlUmVxdWVzdBoeLnR1dHRpLnYxLkxvZ091dERldmljZVJlc3BvbnNlElMKDkNoYW5nZVBhc3N3b3JkEh8udHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0GiAudHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXNwb25zZRJHCgpDaGFuZ2VOYW1lEhsudHV0dGkudjEuQ2hhbmdlTmFtZVJlcXVlc3QaHC50dXR0aS52MS5DaGFuZ2VOYW1lUmVzcG9uc2USTQoMRGVsZXRlTXlEYXRhEh0udHV0dGkudjEuRGVsZXRlTXlEYXRhUmVxdWVzdBoeLnR1dHRpLnYxLkRlbGV0ZU15RGF0YVJlc3BvbnNlEkQKCUxpc3RVc2VycxIaLnR1dHRpLnYxLkxpc3RVc2Vyc1JlcXVlc3QaGy50dXR0aS52MS5MaXN0VXNlcnNSZXNwb25zZRI+CgdBZGRVc2VyEhgudHV0dGkudjEuQWRkVXNlclJlcXVlc3QaGS50dXR0aS52MS5BZGRVc2VyUmVzcG9uc2USUAoNUmVzZXRQYXNzd29yZBIeLnR1dHRpLnYxLlJlc2V0UGFzc3dvcmRSZXF1ZXN0Gh8udHV0dGkudjEuUmVzZXRQYXNzd29yZFJlc3BvbnNlEkcKClJlbW92ZVVzZXISGy50dXR0aS52MS5SZW1vdmVVc2VyUmVxdWVzdBocLnR1dHRpLnYxLlJlbW92ZVVzZXJSZXNwb25zZRJECglTZXRTaWduVXASGi50dXR0aS52MS5TZXRTaWduVXBSZXF1ZXN0GhsudHV0dGkudjEuU2V0U2lnblVwUmVzcG9uc2VCMlowZ2l0aHViLmNvbS90b21Nb3VsYXJkL3R1dHRpL2dlbi90dXR0aS92MTt0dXR0aXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message tutti.v1.User
@@ -566,6 +566,40 @@ export const ChangePasswordResponseSchema: GenMessage<ChangePasswordResponse> = 
   messageDesc(file_tutti_v1_users, 23);
 
 /**
+ * @generated from message tutti.v1.ChangeNameRequest
+ */
+export type ChangeNameRequest = Message<"tutti.v1.ChangeNameRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message tutti.v1.ChangeNameRequest.
+ * Use `create(ChangeNameRequestSchema)` to create a new message.
+ */
+export const ChangeNameRequestSchema: GenMessage<ChangeNameRequest> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 24);
+
+/**
+ * @generated from message tutti.v1.ChangeNameResponse
+ */
+export type ChangeNameResponse = Message<"tutti.v1.ChangeNameResponse"> & {
+  /**
+   * @generated from field: tutti.v1.User user = 1;
+   */
+  user?: User | undefined;
+};
+
+/**
+ * Describes the message tutti.v1.ChangeNameResponse.
+ * Use `create(ChangeNameResponseSchema)` to create a new message.
+ */
+export const ChangeNameResponseSchema: GenMessage<ChangeNameResponse> = /*@__PURE__*/
+  messageDesc(file_tutti_v1_users, 25);
+
+/**
  * @generated from message tutti.v1.DeleteMyDataRequest
  */
 export type DeleteMyDataRequest = Message<"tutti.v1.DeleteMyDataRequest"> & {
@@ -582,7 +616,7 @@ export type DeleteMyDataRequest = Message<"tutti.v1.DeleteMyDataRequest"> & {
  * Use `create(DeleteMyDataRequestSchema)` to create a new message.
  */
 export const DeleteMyDataRequestSchema: GenMessage<DeleteMyDataRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 24);
+  messageDesc(file_tutti_v1_users, 26);
 
 /**
  * @generated from message tutti.v1.DeleteMyDataResponse
@@ -595,7 +629,7 @@ export type DeleteMyDataResponse = Message<"tutti.v1.DeleteMyDataResponse"> & {
  * Use `create(DeleteMyDataResponseSchema)` to create a new message.
  */
 export const DeleteMyDataResponseSchema: GenMessage<DeleteMyDataResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 25);
+  messageDesc(file_tutti_v1_users, 27);
 
 /**
  * @generated from message tutti.v1.ListUsersRequest
@@ -608,7 +642,7 @@ export type ListUsersRequest = Message<"tutti.v1.ListUsersRequest"> & {
  * Use `create(ListUsersRequestSchema)` to create a new message.
  */
 export const ListUsersRequestSchema: GenMessage<ListUsersRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 26);
+  messageDesc(file_tutti_v1_users, 28);
 
 /**
  * @generated from message tutti.v1.ListUsersResponse
@@ -632,7 +666,7 @@ export type ListUsersResponse = Message<"tutti.v1.ListUsersResponse"> & {
  * Use `create(ListUsersResponseSchema)` to create a new message.
  */
 export const ListUsersResponseSchema: GenMessage<ListUsersResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 27);
+  messageDesc(file_tutti_v1_users, 29);
 
 /**
  * @generated from message tutti.v1.AddUserRequest
@@ -654,7 +688,7 @@ export type AddUserRequest = Message<"tutti.v1.AddUserRequest"> & {
  * Use `create(AddUserRequestSchema)` to create a new message.
  */
 export const AddUserRequestSchema: GenMessage<AddUserRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 28);
+  messageDesc(file_tutti_v1_users, 30);
 
 /**
  * @generated from message tutti.v1.AddUserResponse
@@ -671,7 +705,7 @@ export type AddUserResponse = Message<"tutti.v1.AddUserResponse"> & {
  * Use `create(AddUserResponseSchema)` to create a new message.
  */
 export const AddUserResponseSchema: GenMessage<AddUserResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 29);
+  messageDesc(file_tutti_v1_users, 31);
 
 /**
  * @generated from message tutti.v1.ResetPasswordRequest
@@ -693,7 +727,7 @@ export type ResetPasswordRequest = Message<"tutti.v1.ResetPasswordRequest"> & {
  * Use `create(ResetPasswordRequestSchema)` to create a new message.
  */
 export const ResetPasswordRequestSchema: GenMessage<ResetPasswordRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 30);
+  messageDesc(file_tutti_v1_users, 32);
 
 /**
  * @generated from message tutti.v1.ResetPasswordResponse
@@ -706,7 +740,7 @@ export type ResetPasswordResponse = Message<"tutti.v1.ResetPasswordResponse"> & 
  * Use `create(ResetPasswordResponseSchema)` to create a new message.
  */
 export const ResetPasswordResponseSchema: GenMessage<ResetPasswordResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 31);
+  messageDesc(file_tutti_v1_users, 33);
 
 /**
  * @generated from message tutti.v1.RemoveUserRequest
@@ -723,7 +757,7 @@ export type RemoveUserRequest = Message<"tutti.v1.RemoveUserRequest"> & {
  * Use `create(RemoveUserRequestSchema)` to create a new message.
  */
 export const RemoveUserRequestSchema: GenMessage<RemoveUserRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 32);
+  messageDesc(file_tutti_v1_users, 34);
 
 /**
  * @generated from message tutti.v1.RemoveUserResponse
@@ -736,7 +770,7 @@ export type RemoveUserResponse = Message<"tutti.v1.RemoveUserResponse"> & {
  * Use `create(RemoveUserResponseSchema)` to create a new message.
  */
 export const RemoveUserResponseSchema: GenMessage<RemoveUserResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 33);
+  messageDesc(file_tutti_v1_users, 35);
 
 /**
  * @generated from message tutti.v1.SetSignUpRequest
@@ -753,7 +787,7 @@ export type SetSignUpRequest = Message<"tutti.v1.SetSignUpRequest"> & {
  * Use `create(SetSignUpRequestSchema)` to create a new message.
  */
 export const SetSignUpRequestSchema: GenMessage<SetSignUpRequest> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 34);
+  messageDesc(file_tutti_v1_users, 36);
 
 /**
  * @generated from message tutti.v1.SetSignUpResponse
@@ -766,7 +800,7 @@ export type SetSignUpResponse = Message<"tutti.v1.SetSignUpResponse"> & {
  * Use `create(SetSignUpResponseSchema)` to create a new message.
  */
 export const SetSignUpResponseSchema: GenMessage<SetSignUpResponse> = /*@__PURE__*/
-  messageDesc(file_tutti_v1_users, 35);
+  messageDesc(file_tutti_v1_users, 37);
 
 /**
  * @generated from enum tutti.v1.GoogleStep
@@ -930,6 +964,16 @@ export const UserService: GenService<{
     methodKind: "unary";
     input: typeof ChangePasswordRequestSchema;
     output: typeof ChangePasswordResponseSchema;
+  },
+  /**
+   * ChangeName changes the name of the user, which is also the name for the login.
+   *
+   * @generated from rpc tutti.v1.UserService.ChangeName
+   */
+  changeName: {
+    methodKind: "unary";
+    input: typeof ChangeNameRequestSchema;
+    output: typeof ChangeNameResponseSchema;
   },
   /**
    * DeleteMyData removes the networks, the messages, and the settings of the user

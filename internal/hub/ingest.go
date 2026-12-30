@@ -60,6 +60,10 @@ func (h *Hub) ingest(ctx context.Context, x *link, e connector.Event) error {
 		return h.ingestRead(ctx, x, e)
 	case connector.Typing:
 		return h.ingestTyping(ctx, x, e)
+	case connector.TimerChanged:
+		return h.ingestTimer(ctx, x, e)
+	case connector.PresenceChanged:
+		return h.ingestPresence(ctx, x, e)
 	case connector.CallReceived:
 		return h.ingestCall(ctx, x, e)
 	case connector.CallChanged:
@@ -105,6 +109,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 	var personID, teamID, writerID string
 	var isNew, noted bool
 	var read []string
+	var timed *db.Conversation // The timer of the chat, or of a message of Tutti, changed.
 	var news *news
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		// A network gives a message again, for example each email of the last
@@ -119,12 +124,27 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		if err != nil {
 			return err
 		}
+		if e.Timer > 0 && !history {
+			changed, err := h.storeTimer(ctx, q, conv.ID, e.Timer, orNow(e.At))
+			if err != nil {
+				return err
+			}
+			if changed {
+				timed = &conv
+			}
+		}
 		if e.Sender == nil {
 			own, err := q.IsOwnDelivery(ctx, db.IsOwnDeliveryParams{
 				OwnerID: h.ownerID, Ref: e.Ref, ConversationID: conv.ID, ExternalID: e.ExternalID,
 			})
-			if err != nil || own {
+			if err != nil {
 				return err
+			}
+			if own {
+				if e.Timer > 0 {
+					timed = &conv
+				}
+				return h.startOwnTimer(ctx, q, conv.ID, e)
 			}
 			// Without a Ref, this can be the echo of a send that is not
 			// recorded yet. Wait until the send finishes.
@@ -179,6 +199,11 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		question, err := h.linkAnswer(ctx, q, &msg, x, e)
 		if err != nil {
 			return err
+		}
+		if e.Timer > 0 {
+			if stays, err := h.setTimer(onTx(ctx, tx), x, &msg, e, personID+teamID); err != nil || !stays {
+				return err
+			}
 		}
 		_, err = q.CreateMessage(ctx, msg)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -238,6 +263,12 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			sender: senderName, forwardedFrom: e.ForwardedFrom, question: question, files: names,
 		})
 	})
+	if err == nil && (timed != nil || (isNew && e.Timer > 0)) {
+		h.timersChanged()
+	}
+	if err == nil && timed != nil {
+		err = h.tellConversation(ctx, *timed)
+	}
 	if err == nil && isNew && !history {
 		h.bus.chat(personID, teamID)
 		if e.Sender != nil {

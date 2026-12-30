@@ -101,6 +101,7 @@ func (h *Hub) ingestRead(ctx context.Context, x *link, e connector.MessagesRead)
 	}
 	h.bus.chat(personID, teamID)
 	if e.ByOwner {
+		h.timersChanged()
 		h.bus.activity()
 		h.lines.read(read)
 	}

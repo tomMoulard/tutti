@@ -11,8 +11,8 @@ SELECT * FROM conversation WHERE owner_id = $1 AND account_id = $2 AND external_
 -- Returns no row when the message exists already.
 INSERT INTO message (id, owner_id, conversation_id, team_id, sender_identity_id, external_id,
                      client_id, body, notice, topic_is_manual, topic_id, sent_at, scheduled_at, automated,
-                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, subject, only_identity_id, mentions, workflow_name, copied, timer_seconds, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -450,7 +450,8 @@ SELECT EXISTS (
 );
 
 -- name: MarkChatRead :many
-UPDATE message m SET unread = false
+-- The time of some messages starts when the owner reads them.
+UPDATE message m SET unread = false, expires_at = coalesce(m.expires_at, CASE WHEN m.timer_seconds > 0 THEN now() + make_interval(secs => m.timer_seconds) END)
 WHERE m.owner_id = @owner_id AND m.unread
   AND (m.team_id = ANY (@team_ids::text[])
        OR (m.team_id IS NULL AND m.conversation_id IN (
@@ -460,7 +461,7 @@ WHERE m.owner_id = @owner_id AND m.unread
 RETURNING m.id;
 
 -- name: MarkThreadRead :many
-UPDATE message m SET unread = false
+UPDATE message m SET unread = false, expires_at = coalesce(m.expires_at, CASE WHEN m.timer_seconds > 0 THEN now() + make_interval(secs => m.timer_seconds) END)
 WHERE m.owner_id = @owner_id AND m.unread AND (m.id = @thread_id::text OR m.thread_id = @thread_id::text)
   AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = @last_message_id)
 RETURNING m.id;
@@ -473,7 +474,7 @@ ORDER BY sent_at DESC, id DESC LIMIT 1;
 
 -- name: MarkConversationRead :many
 -- The owner answered with the native app, so the owner read the conversation.
-UPDATE message SET unread = false
+UPDATE message SET unread = false, expires_at = coalesce(expires_at, CASE WHEN timer_seconds > 0 THEN now() + make_interval(secs => timer_seconds) END)
 WHERE owner_id = $1 AND conversation_id = $2 AND unread AND sent_at <= $3
 RETURNING id;
 
@@ -617,7 +618,7 @@ ORDER BY d.id;
 -- name: GetDelivery :one
 SELECT d.*, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
        m.body AS message_body, m.mentions, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
-       coalesce(i.person_id, '')::text AS person_id
+       coalesce(i.person_id, '')::text AS person_id, c.timer_seconds, coalesce(i.blocked, false)::boolean AS blocked
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
 JOIN message m ON m.id = d.message_id

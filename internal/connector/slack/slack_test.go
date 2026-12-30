@@ -207,6 +207,8 @@ func (s *server) answer(name string, r *http.Request, out object) string {
 			return "method_not_supported_for_channel_type"
 		}
 		out["channel"] = object{"id": form("channel")}
+	case "users.getPresence":
+		out["presence"] = map[bool]string{true: "active", false: "away"}[form("user") == "ALICE"]
 	case "users.info":
 		if form("user") == "GHOST" {
 			return "user_not_found"
@@ -791,5 +793,19 @@ func TestChangeGroup(t *testing.T) {
 	s.mu.Unlock()
 	if err := c.ChangeGroup(t.Context(), connector.GroupChange{ConversationID: "C1", Rename: "x"}); !errors.Is(err, connector.ErrLogin) {
 		t.Errorf("a missing right = %v", err)
+	}
+}
+
+func TestPresence(t *testing.T) {
+	s := start(t)
+	c := s.connect(t).(connector.Watcher)
+	for person, online := range map[string]bool{"ALICE": true, "BOB": false} {
+		if p, err := c.Presence(t.Context(), person); err != nil || p != (connector.Presence{Known: true, Online: online}) {
+			t.Errorf("%s = %+v, %v", person, p, err)
+		}
+	}
+	s.refuse = "internal_error"
+	if _, err := c.Presence(t.Context(), "ALICE"); err == nil {
+		t.Error("a problem of Slack gives no error")
 	}
 }

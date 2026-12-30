@@ -357,8 +357,9 @@ func (s *signal) Send(ctx context.Context, m connector.Outgoing) (string, error)
 	if err := s.call(ctx, "send", params, nil); err != nil {
 		return "", err
 	}
+	timer, _ := s.timer(ctx, m.ConversationID) // Without it, Tutti never deletes the message.
 	s.echo(connector.MessageReceived{
-		Conversation: s.conversation(ctx, m.ConversationID, ""), ExternalID: id, Ref: m.Ref, Body: m.Body, Mentions: m.Mentions, At: at, ReplyTo: m.ReplyTo, Files: m.Files, Seen: true,
+		Conversation: s.conversation(ctx, m.ConversationID, ""), ExternalID: id, Ref: m.Ref, Body: m.Body, Mentions: m.Mentions, At: at, ReplyTo: m.ReplyTo, Files: m.Files, Seen: true, Timer: timer,
 	})
 	return id, nil
 }
@@ -439,7 +440,11 @@ func (s *signal) Photo(ctx context.Context, r connector.PhotoRequest) (connector
 // person is a contact in an answer of signal-cli.
 type person struct {
 	UUID, Number, Username, Name, NickName string
-	Profile                                struct{ GivenName, FamilyName string }
+	Profile                                struct{ GivenName, FamilyName, About string }
+}
+
+func (p person) name() string {
+	return cmp.Or(p.NickName, p.Name, strings.TrimSpace(p.Profile.GivenName+" "+p.Profile.FamilyName), p.Username)
 }
 
 // learn asks for the names of the people that the bridge does not know.
@@ -454,8 +459,7 @@ func (s *signal) learn(ctx context.Context, ids []string) {
 	// Without an answer, the people have no name. The message is more important.
 	_ = s.call(ctx, "listContacts", map[string]any{"recipient": ids, "allRecipients": true}, &found)
 	for _, p := range found {
-		s.remember(cmp.Or(p.UUID, p.Number), p.Number,
-			cmp.Or(p.NickName, p.Name, strings.TrimSpace(p.Profile.GivenName+" "+p.Profile.FamilyName), p.Username))
+		s.remember(cmp.Or(p.UUID, p.Number), p.Number, p.name())
 	}
 }
 

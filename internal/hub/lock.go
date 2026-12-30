@@ -369,6 +369,7 @@ func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsReque
 	err = h.q.UpdateSettings(ctx, db.UpdateSettingsParams{OwnerID: h.ownerID, Options: options})
 	h.bus.directory()
 	h.photosWanted()
+	h.timersChanged()
 	if err == nil && !sameKeepDays(before, s) {
 		err = h.deleteOld(ctx)
 	}

@@ -29,8 +29,11 @@ type dataMessage struct {
 	Timestamp int64
 	Message   string
 	ViewOnce  bool
-	Reaction  *reaction
-	Quote     *struct {
+	// ExpiresInSeconds is the timer of the conversation.
+	ExpiresInSeconds   int64
+	IsExpirationUpdate bool
+	Reaction           *reaction
+	Quote              *struct {
 		ID                       int64
 		AuthorUUID, AuthorNumber string
 	}
@@ -89,7 +92,9 @@ type syncMessage struct {
 		SenderUUID, SenderNumber string
 		Timestamp                int64
 	}
-	Type string
+	// BlockedNumbers is not nil when the owner blocked or unblocked somebody.
+	BlockedNumbers []string
+	Type           string
 }
 
 type receiptMessage struct {
@@ -131,6 +136,9 @@ func (s *signal) translate(ctx context.Context, e envelope) []connector.Event {
 func (s *signal) sync(ctx context.Context, m *syncMessage, at int64) []connector.Event {
 	if m.Type != "" { // The phone sent the names of the contacts or the groups.
 		s.forget()
+	}
+	if m.BlockedNumbers != nil {
+		return []connector.Event{connector.BlocksChanged{}}
 	}
 	if sent := m.SentMessage; sent != nil {
 		chat := cmp.Or(sent.DestinationUUID, sent.DestinationNumber)
@@ -199,8 +207,12 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 		s.mu.Lock()
 		delete(s.groups, chat)
 		s.mu.Unlock()
-		// Signal does not tell what changed. It is the picture, possibly.
-		defer func() { events = append([]connector.Event{connector.PhotoChanged{ConversationID: chat}}, events...) }()
+		// Signal does not tell what changed. It is the picture or the timer, possibly.
+		news := []connector.Event{connector.PhotoChanged{ConversationID: chat}}
+		if timer, ok := s.timer(ctx, chat); ok {
+			news = append(news, connector.TimerChanged{ConversationID: chat, Timer: timer, At: at})
+		}
+		defer func() { events = append(news, events...) }()
 	}
 	var from *connector.Contact
 	sender := ""
@@ -223,10 +235,14 @@ func (s *signal) message(ctx context.Context, other, author string, m *dataMessa
 	case m.AdminDelete != nil:
 		return deleted(cmp.Or(m.AdminDelete.TargetAuthorUUID, m.AdminDelete.TargetAuthorNumber), m.AdminDelete.TargetTimestamp)
 	}
+	timer := time.Duration(m.ExpiresInSeconds) * time.Second
 	body, mentions := s.text(ctx, m)
-	out := connector.MessageReceived{ExternalID: idOf(author, m.Timestamp), Sender: from, Body: body, Mentions: mentions, Files: filesOf(m), At: at}
+	out := connector.MessageReceived{ExternalID: idOf(author, m.Timestamp), Sender: from, Body: body, Mentions: mentions, Files: filesOf(m), At: at, Timer: timer}
 	if out.Body == "" && out.Files == nil {
-		return nil // A change of a group, a call, or a timer.
+		if m.IsExpirationUpdate {
+			return []connector.Event{connector.TimerChanged{ConversationID: chat, Timer: timer, At: at}}
+		}
+		return nil // A change of a group, or a call.
 	}
 	title := ""
 	if m.GroupInfo != nil {

@@ -110,7 +110,10 @@ func (*Connector) Network() string { return "telegram" }
 // Capabilities implements connector.Connector. The calls of Telegram need a
 // separate audio library, so Tutti does not have them.
 func (*Connector) Capabilities() connector.Capabilities {
-	return connector.Capabilities{Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always}
+	return connector.Capabilities{
+		Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always,
+		Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true,
+	}
 }
 
 // PlaceCall implements connector.Connector.
@@ -623,6 +626,9 @@ func (c *Connector) received(ctx context.Context, m *tg.Message) (e connector.Me
 		Conversation: conv, ExternalID: strconv.Itoa(m.ID), Body: m.Message, At: time.Unix(int64(m.Date), 0),
 		Mentioned: m.Mentioned && !m.Out, Mentions: c.readMentions(m),
 	}
+	if n, ok := m.GetTTLPeriod(); ok {
+		e.Timer = ttl(n)
+	}
 	if !m.Out {
 		if e.Sender = conv.Peer; e.Sender == nil {
 			from := m.FromID
@@ -912,6 +918,7 @@ func (c *Connector) Run(ctx context.Context, sink connector.Sink) error {
 	dispatcher := tg.NewUpdateDispatcher()
 	manager := updates.New(updates.Config{Handler: dispatcher})
 	c.listen(dispatcher, sink)
+	watch(dispatcher, sink)
 	err := c.dial(ctx, manager, func(ctx context.Context, api *tg.Client, files downloader.Client) error {
 		me, err := api.UsersGetUsers(ctx, []tg.InputUserClass{&tg.InputUserSelf{}})
 		if err != nil {
@@ -1020,6 +1027,10 @@ func (c *Connector) readHistory(ctx context.Context, api *tg.Client, sink connec
 			}
 		}
 		if err := c.read(ctx, sink, conversationID(d.Peer), d.ReadOutboxMaxID, false); err != nil {
+			return err
+		}
+		// The user can change the timer in Telegram while Tutti is off.
+		if err := connector.Deliver(ctx, sink, connector.TimerChanged{ConversationID: conversationID(d.Peer), Timer: ttl(d.TTLPeriod), At: time.Now()}); err != nil {
 			return err
 		}
 	}
@@ -1132,7 +1143,11 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 				delete(c.members, chat.ChatID)
 				c.mu.Unlock()
 			}
-			switch service.Action.(type) {
+			switch action := service.Action.(type) {
+			case *tg.MessageActionSetMessagesTTL:
+				return connector.Deliver(ctx, sink, connector.TimerChanged{
+					ConversationID: conversationID(service.PeerID), Timer: ttl(action.Period), At: time.Unix(int64(service.Date), 0),
+				})
 			case *tg.MessageActionChatEditPhoto, *tg.MessageActionChatDeletePhoto:
 				// The update has the group with its new photo already.
 				return connector.Deliver(ctx, sink, connector.PhotoChanged{ConversationID: conversationID(service.PeerID)})

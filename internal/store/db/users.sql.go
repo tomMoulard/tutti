@@ -383,6 +383,20 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]S
 	return items, nil
 }
 
+const nameOwner = `-- name: NameOwner :exec
+UPDATE owner SET name = $2 WHERE id = $1
+`
+
+type NameOwnerParams struct {
+	ID   string
+	Name string
+}
+
+func (q *Queries) NameOwner(ctx context.Context, arg NameOwnerParams) error {
+	_, err := q.db.Exec(ctx, nameOwner, arg.ID, arg.Name)
+	return err
+}
+
 const orderPinned = `-- name: OrderPinned :exec
 UPDATE owner SET pinned_position = $2 WHERE id = $1
 `

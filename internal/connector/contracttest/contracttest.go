@@ -30,6 +30,10 @@ func Run(t *testing.T, c connector.Connector, address string) {
 			if !connected {
 				t.Error("the first event is not Connected")
 			}
+			switch e.(type) {
+			case connector.TimerChanged, connector.BlocksChanged, connector.PresenceChanged:
+				return nil // checkSafety asks for them.
+			}
 			if !failed { // Refuse the first event one time.
 				failed = true
 				return errors.New("try again")
@@ -146,6 +150,7 @@ func Run(t *testing.T, c connector.Connector, address string) {
 	}
 
 	checkEditor(ctx, t, c, conv, echo.ExternalID, next)
+	checkSafety(ctx, t, c, conv, address)
 
 	if err := c.MarkRead(ctx, conv, echo.ExternalID); errors.Is(err, connector.ErrUnsupported) == c.Capabilities().Receipts {
 		t.Errorf("MarkRead = %v, but Receipts is %v", err, c.Capabilities().Receipts)
@@ -277,6 +282,62 @@ func checkEditor(ctx context.Context, t *testing.T, c connector.Connector, conv,
 	default:
 		if e, ok := change().(connector.MessageDeleted); !ok || e.ConversationID != conv || e.ExternalID != id {
 			t.Errorf("deletion = %+v", e)
+		}
+	}
+}
+
+// checkSafety changes the timer of a conversation, blocks a person, and reads
+// who is online and the profile of the owner.
+func checkSafety(ctx context.Context, t *testing.T, c connector.Connector, conv, address string) {
+	t.Helper()
+	caps := c.Capabilities()
+	if len(caps.Timers) > 0 {
+		x, ok := c.(connector.TimerSetter)
+		if !ok || !caps.Timed {
+			t.Fatal("the connector has timers, but no SetTimer or no Timed")
+		}
+		for _, timer := range []time.Duration{caps.Timers[0], 0} {
+			if err := x.SetTimer(ctx, conv, timer); err != nil {
+				t.Errorf("SetTimer(%s) = %v", timer, err)
+			}
+		}
+	}
+	if caps.Block {
+		x, ok := c.(connector.Blocker)
+		if !ok {
+			t.Fatal("the connector has no SetBlocked")
+		}
+		if err := x.SetBlocked(ctx, address, true); err != nil {
+			t.Errorf("SetBlocked = %v", err)
+		}
+		people, err := x.Blocked(ctx)
+		if !errors.Is(err, connector.ErrUnsupported) && (err != nil || len(people) != 1 || people[0].Address == "" || people[0].Name == "") {
+			t.Errorf("Blocked = %+v, %v", people, err)
+		}
+		if err := x.SetBlocked(ctx, address, false); (caps.Unblock && err != nil) || (!caps.Unblock && !errors.Is(err, connector.ErrUnsupported)) {
+			t.Errorf("SetBlocked to false = %v, but Unblock is %v", err, caps.Unblock)
+		}
+	}
+	if caps.Presence {
+		x, ok := c.(connector.Watcher)
+		if !ok {
+			t.Fatal("the connector has no Presence")
+		}
+		if _, err := x.Presence(ctx, address); err != nil {
+			t.Errorf("Presence = %v", err)
+		}
+	}
+	if caps.Profile {
+		x, ok := c.(connector.Profiler)
+		if !ok {
+			t.Fatal("the connector has no Profile")
+		}
+		name := "New name"
+		if err := x.SetProfile(ctx, connector.ProfileChange{Name: &name}); err != nil {
+			t.Errorf("SetProfile = %v", err)
+		}
+		if p, err := x.Profile(ctx); err != nil || p.CanName && p.Name != name {
+			t.Errorf("Profile = %+v, %v", p, err)
 		}
 	}
 }

@@ -115,6 +115,7 @@ func TestNothingWithoutASession(t *testing.T) {
 	}
 	wantCode(t, stream.Err(), connect.CodeUnauthenticated)
 	for name, call := range map[string]func() error{
+		"ChangeName":       func() error { _, err := api.ChangeName(ctx, &v1.ChangeNameRequest{Name: "x"}); return err },
 		"ChangePassword":   func() error { _, err := api.ChangePassword(ctx, &v1.ChangePasswordRequest{}); return err },
 		"DeleteMyData":     func() error { _, err := api.DeleteMyData(ctx, &v1.DeleteMyDataRequest{}); return err },
 		"DisconnectGoogle": func() error { _, err := api.DisconnectGoogle(ctx, &v1.DisconnectGoogleRequest{}); return err },
@@ -439,6 +440,9 @@ func TestUsersWithADatabaseProblem(t *testing.T) {
 		},
 		"LogOut":    func() func(context.Context) error { return run1(api.LogOut, &v1.LogOutRequest{}) },
 		"ListUsers": func() func(context.Context) error { return run1(api.ListUsers, &v1.ListUsersRequest{}) },
+		"ChangeName": func() func(context.Context) error {
+			return run1(api.ChangeName, &v1.ChangeNameRequest{Name: "Tom"})
+		},
 		"ChangePassword": func() func(context.Context) error {
 			return run1(api.ChangePassword, &v1.ChangePasswordRequest{Current: password, New: password})
 		},
