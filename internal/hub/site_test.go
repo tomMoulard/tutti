@@ -173,58 +173,60 @@ func TestPagesAreSmallForABrowserThatAcceptsIt(t *testing.T) {
 		}
 	}
 	h := hub.Handler(StartReal(t).Server, web, "", hub.Site{})
-	get := func(path string, headers ...string) *http.Response {
+	// page is an answer with its content read, and the bytes as the hub sent them.
+	type page struct {
+		status int
+		header http.Header
+		body   string
+		sent   int
+	}
+	get := func(path string, headers ...string) page {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:7800"+path, nil)
 		for i := 0; i < len(headers); i += 2 {
 			r.Header.Set(headers[i], headers[i+1])
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		return w.Result()
-	}
-	sent := 0 // The bytes of the last answer, as the hub sent them.
-	read := func(res *http.Response) string {
-		defer res.Body.Close() //nolint:errcheck // It is in memory.
-		raw := Must(io.ReadAll(res.Body))(t)
-		sent = len(raw)
-		if res.Header.Get("Content-Encoding") != "gzip" {
-			return string(raw)
+		raw := w.Body.Bytes()
+		out := page{w.Code, w.Header(), string(raw), len(raw)}
+		if w.Header().Get("Content-Encoding") == "gzip" {
+			out.body = string(Must(io.ReadAll(Must(gzip.NewReader(bytes.NewReader(raw)))(t)))(t))
 		}
-		return string(Must(io.ReadAll(Must(gzip.NewReader(bytes.NewReader(raw)))(t)))(t))
+		return out
 	}
 
 	plain := get("/app.js")
 	small := get("/app.js", "Accept-Encoding", "gzip, deflate, br")
-	if plain.Header.Get("Content-Encoding") != "" || small.Header.Get("Content-Encoding") != "gzip" {
-		t.Fatalf("encodings: %q and %q", plain.Header.Get("Content-Encoding"), small.Header.Get("Content-Encoding"))
+	if plain.header.Get("Content-Encoding") != "" || small.header.Get("Content-Encoding") != "gzip" {
+		t.Fatalf("encodings: %q and %q", plain.header.Get("Content-Encoding"), small.header.Get("Content-Encoding"))
 	}
-	if got := small.Header.Get("Content-Type"); !strings.Contains(got, "javascript") {
+	if got := small.header.Get("Content-Type"); !strings.Contains(got, "javascript") {
 		t.Errorf("type = %q", got)
 	}
-	for name, res := range map[string]*http.Response{"plain": plain, "small": small} {
-		if res.Header.Get("Vary") != "Accept-Encoding" || res.Header.Get("Cache-Control") != "no-cache" {
-			t.Errorf("%s: headers = %v", name, res.Header)
+	for name, res := range map[string]page{"plain": plain, "small": small} {
+		if res.header.Get("Vary") != "Accept-Encoding" || res.header.Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: headers = %v", name, res.header)
 		}
 	}
-	changed := small.Header.Get("Last-Modified")
-	if read(plain) != script || read(small) != script {
+	if plain.body != script || small.body != script {
 		t.Error("the two forms do not have the same content")
 	}
-	if sent == 0 || sent*10 > len(script) {
-		t.Errorf("the small form has %d of %d bytes", sent, len(script))
+	if small.sent == 0 || small.sent*10 > len(script) {
+		t.Errorf("the small form has %d of %d bytes", small.sent, len(script))
 	}
 	// The browser asks each time, and the file did not change.
-	if res := get("/app.js", "Accept-Encoding", "gzip", "If-Modified-Since", changed); res.StatusCode != http.StatusNotModified {
-		t.Errorf("status = %d", res.StatusCode)
+	changed := small.header.Get("Last-Modified")
+	if res := get("/app.js", "Accept-Encoding", "gzip", "If-Modified-Since", changed); res.status != http.StatusNotModified {
+		t.Errorf("status = %d", res.status)
 	}
 	// A second request uses the form that the hub has, and a new build replaces it.
-	if res := get("/app.js", "Accept-Encoding", "gzip"); read(res) != script {
+	if res := get("/app.js", "Accept-Encoding", "gzip"); res.body != script {
 		t.Error("the second answer is different")
 	}
 	if err := os.WriteFile(filepath.Join(web, "app.js"), []byte("run(); // A new build."), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if res := get("/app.js", "Accept-Encoding", "gzip"); read(res) != "run(); // A new build." {
+	if res := get("/app.js", "Accept-Encoding", "gzip"); res.body != "run(); // A new build." {
 		t.Error("the hub gave the old build")
 	}
 
@@ -244,9 +246,9 @@ func TestPagesAreSmallForABrowserThatAcceptsIt(t *testing.T) {
 		"a folder":         {"/folder.js/", []string{"Accept-Encoding", "gzip"}, 404, false, ""},
 	} {
 		res := get(c.path, c.headers...)
-		isSmall := res.Header.Get("Content-Encoding") == "gzip"
-		if body := read(res); res.StatusCode != c.status || isSmall != c.small || (c.body != "" && body != c.body) {
-			t.Errorf("%s: %d, small %v, %q", name, res.StatusCode, isSmall, body)
+		isSmall := res.header.Get("Content-Encoding") == "gzip"
+		if res.status != c.status || isSmall != c.small || (c.body != "" && res.body != c.body) {
+			t.Errorf("%s: %d, small %v, %q", name, res.status, isSmall, res.body)
 		}
 	}
 }
