@@ -34,6 +34,8 @@ COPY --from=java /out/signal-cli bridges/signal-cli
 COPY --from=java /opt/java/openjdk /opt/java
 COPY apps/client/dist web
 COPY scripts/get-whisper.sh ./
+# A new volume takes the owner of this folder.
+RUN mkdir /data && chown 1000:1000 /data
 USER 1000:1000
 ENV PATH=/opt/java/bin:$PATH
 ENV TUTTI_ADDR=0.0.0.0:7800 TUTTI_KEY_FILE=/data/secret.key TUTTI_WHISPER_MODEL=/data/whisper.bin
