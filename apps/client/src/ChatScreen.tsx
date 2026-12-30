@@ -1,8 +1,8 @@
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
 import { useActions } from "./actions";
-import { api, useAction, useLive, useWriter, type Writer } from "./api";
+import { api, changesPerson, useAction, useLive, useWriter, type Writer } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
@@ -19,7 +19,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Analysis, More, Person, Phone, Tag, Workflow } from "./icons";
 import { ChatLook } from "./look";
-import { MessageList } from "./Messages";
+import { MessageList, maxMessages } from "./Messages";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
 import { PersonPage } from "./PersonPage";
@@ -130,7 +130,23 @@ function WriterLine(props: { writer?: Writer; name?: string }) {
 const tellTyping = (r: Parameters<typeof api.setTyping>[0]) => void api.setTyping(r).catch(() => undefined);
 
 /** Enough messages to start at the first new one. */
-const firstLimit = (chat?: Chat) => Math.max(200, (chat?.unread ?? 0) + 50);
+const firstLimit = (chat?: Chat) => Math.min(maxMessages, Math.max(200, (chat?.unread ?? 0) + 50));
+
+/** A jump to a message far away doubles the number, so it needs few steps. */
+const moreLimit = (limit: number, far?: boolean) => Math.min(maxMessages, far ? limit * 2 : limit + 400);
+
+/**
+ * Loads the chat again when it asks for more messages. The messages on the
+ * screen stay until the answer is there.
+ */
+function useLimit(limit: number, reload: () => Promise<void>) {
+  const asked = useRef(limit);
+  useEffect(() => {
+    if (asked.current === limit) return;
+    asked.current = limit;
+    void reload();
+  }, [limit, reload]);
+}
 
 /** Asks the networks for the messages from before the first one. */
 function useOlder(
@@ -168,14 +184,16 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
   const [page, setPage] = useState<"person" | "workflows">();
   const filterKey = `${networks.join()}/${topicId}`;
-  const { data, error, old } = useLive(
-    `${personId}/${filterKey}/${limit}`,
+  const { data, error, old, reload } = useLive(
+    `${personId}/${filterKey}`,
     // The sheet of the calls shows the network of the last call.
     [ChangeKind.CHAT, ChangeKind.DIRECTORY, ChangeKind.CALL],
     (hub) => hub.getPersonChat({ personId, networks, topicId, limit }),
+    changesPerson(personId),
   );
+  useLimit(limit, reload);
   const { run, error: callError } = useAction();
-  const more = () => setLimit(limit + 400);
+  const more = (far?: boolean) => setLimit(moreLimit(limit, far));
   const older = useOlder(data?.hasOlder, { personId, networks }, more);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const mine = props.networks.filter((n) => data?.person?.identities.some((i) => i.network === n.id));
@@ -480,11 +498,12 @@ function TeamView(props: Common & { teamId: string }) {
   const [sheet, setSheet] = useState<"call" | "more" | "analyze">();
   const [workflows, setWorkflows] = useState(false);
   const filterKey = only.join();
-  const { data, error, old } = useLive(
-    `${teamId}/${filterKey}/${limit}`,
+  const { data, error, old, reload } = useLive(
+    `${teamId}/${filterKey}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],
     (hub) => hub.getTeamChat({ teamId, onlyTeamIds: only, limit }),
   );
+  useLimit(limit, reload);
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
   const [put, setPut] = useState<Put | undefined>(() => {
@@ -500,7 +519,7 @@ function TeamView(props: Common & { teamId: string }) {
   const [threadPut, setThreadPut] = useState<Put>();
   const { assistantOn } = usePrefs();
   const { run, error: flagError } = useAction();
-  const more = () => setLimit(limit + 400);
+  const more = (far?: boolean) => setLimit(moreLimit(limit, far));
   const older = useOlder(data?.hasOlder, { teamId }, more);
   const reading = useReadUpTo({ case: "teamId", value: teamId });
   const { selection, chosen, ...select } = useSelection(data?.messages);

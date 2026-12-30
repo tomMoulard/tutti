@@ -1,6 +1,7 @@
+import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import * as Clipboard from "expo-clipboard";
-import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentRef, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   type GestureResponderEvent,
   Pressable,
@@ -132,12 +133,16 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
 
 const state = (m: Message) => m.deliveries.find((d) => d.status !== DeliveryStatus.SENT)?.status;
 
+/** The hub gives no more messages of one chat than this. */
+export const maxMessages = 5000;
+
 export function MessageList(
   props: Common & {
     messages: Message[];
     scheduled: Message[];
     hasMore: boolean;
-    onMore: () => void;
+    /** Asks for older messages. With `far`, for many, because a message far away must show. */
+    onMore: (far?: boolean) => void;
     /** The messages that only the networks have. */
     older: { has: boolean; busy: boolean; load: () => void };
     /** Shows this message in place of the last one. A new object shows it again. */
@@ -168,6 +173,7 @@ export function MessageList(
   const unread = messages.filter((m) => m.unread);
   // After a jump, the messages between the first new one and the view are not seen.
   const jumped = useRef(false);
+  const askedWith = useRef<Message[]>(undefined);
   const look = useRef(() => {});
   look.current = () => {
     if (!props.onSeen || !started.current || typeof document === "undefined" || !document.hasFocus()) return;
@@ -224,8 +230,32 @@ export function MessageList(
       jumped.current = true;
       document.getElementById(`message-${jumpTo}`)?.scrollIntoView({ block: "center" });
       setFound(jump);
-    } else if (hasMore && messages.length < 5000) onMore();
+    } else if (hasMore && messages.length < maxMessages && askedWith.current !== messages) {
+      // One step for each answer of the hub. The messages stay on the screen in between.
+      askedWith.current = messages;
+      onMore(true);
+    }
   }, [jump, jumpTo, messages, hasMore, onMore]);
+  // Older messages arrive above the first one. The view must stay where it is.
+  const top = useRef<{ id: string; at: number }>(undefined);
+  const place = (id: string | undefined) =>
+    typeof document === "undefined" || !id
+      ? undefined
+      : document.getElementById(`message-${id}`)?.getBoundingClientRect().top;
+  const first = messages[0]?.id;
+  const keepTop = useRef(() => {});
+  keepTop.current = () => {
+    const at = place(first);
+    top.current = first !== undefined && at !== undefined ? { id: first, at } : undefined;
+  };
+  useLayoutEffect(() => {
+    const view = scroll.current?.getScrollableNode() as HTMLElement | undefined;
+    const old = top.current;
+    const now = place(old?.id);
+    if (view && old && now !== undefined && old.id !== first && started.current && !jumpTo)
+      view.scrollTop += now - old.at;
+    keepTop.current();
+  }, [first, jumpTo]);
   const held = props.scheduled.filter((m) => m.held);
   const scheduled = props.scheduled.filter((m) => !m.held);
   return (
@@ -237,9 +267,11 @@ export function MessageList(
         onScroll={({ nativeEvent: e }) => {
           atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
           setAway(!atEnd.current);
+          keepTop.current();
           look.current();
         }}
         onContentSizeChange={() => {
+          keepTop.current();
           // A link preview makes the list longer. The last message must stay visible.
           if (atEnd.current && !jump && (started.current || !firstNew))
             scroll.current?.scrollToEnd({ animated: false });
@@ -249,11 +281,17 @@ export function MessageList(
       >
         {(props.hasMore || props.older.has) && (
           <View style={{ alignItems: "center", paddingBottom: 12 }}>
-            <Button
-              label={props.older.busy ? "Loading" : "Show older messages"}
-              disabled={props.older.busy}
-              onPress={props.hasMore ? props.onMore : props.older.load}
-            />
+            {messages.length < maxMessages ? (
+              <Button
+                label={props.older.busy ? "Loading" : "Show older messages"}
+                disabled={props.older.busy}
+                onPress={props.hasMore ? () => props.onMore() : props.older.load}
+              />
+            ) : (
+              <T size={13} muted>
+                Tutti shows the newest {maxMessages.toLocaleString("en")} messages of a chat.
+              </T>
+            )}
           </View>
         )}
         <Album messages={[...messages, ...held]}>
