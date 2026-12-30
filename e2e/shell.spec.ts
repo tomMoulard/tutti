@@ -630,6 +630,7 @@ test("a log out forgets what another app shared, so the next user does not get i
   await expect(lock).toBeVisible();
   // The share waits in the app, and the user leaves without a look at it.
   await button(page, "Log out").click();
+  await button(page, "Log out now").click();
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("test-share-ended"))).toBe("yes");
 

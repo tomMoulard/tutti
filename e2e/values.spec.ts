@@ -186,6 +186,7 @@ async function setAll(page: Page, hub: Hub) {
 
 const names: Record<string, string> = {
   account: "Your account",
+  networks: "Networks",
   look: "Appearance",
   chats: "Chats and messages",
   notifications: "Notifications",

@@ -38,9 +38,9 @@ const quietFor = () =>
 
 /**
  * Locks the screen after a time without a touch or a key, or when the user wants
- * it. The chats leave the
- * page, so nobody can read them there. The session stays, so this protects a
- * device that is open on a table, and not a stolen session.
+ * it. The chats leave the page, so nobody can read them there. The session
+ * stays, so this protects a device that is open on a table, and not a stolen
+ * session.
  */
 export function AppLock(props: { settings: GetSettingsResponse; children: (target: string) => ReactNode }) {
   const { settings: options, hasPassphrase } = props.settings;
