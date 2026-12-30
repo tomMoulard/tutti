@@ -206,9 +206,11 @@ func (q *Queries) DeleteFailedActivity(ctx context.Context, arg DeleteFailedActi
 }
 
 const deleteOldUploads = `-- name: DeleteOldUploads :exec
-DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '1 day'
+DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '7 days'
 `
 
+// A draft keeps its files on the hub while the user writes it, so an upload
+// has one week to get a message.
 func (q *Queries) DeleteOldUploads(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteOldUploads)
 	return err
@@ -285,7 +287,7 @@ func (q *Queries) DeleteUnusedBlobs(ctx context.Context) error {
 }
 
 const detachFiles = `-- name: DetachFiles :many
-UPDATE attachment SET message_id = NULL WHERE owner_id = $1 AND message_id = $2::text RETURNING id
+UPDATE attachment SET message_id = NULL, created_at = now() WHERE owner_id = $1 AND message_id = $2::text RETURNING id
 `
 
 type DetachFilesParams struct {
@@ -293,6 +295,8 @@ type DetachFilesParams struct {
 	MessageID string
 }
 
+// The files are uploads again. Their time starts again, because the clean-up
+// removes an upload that waits too long for a message.
 func (q *Queries) DetachFiles(ctx context.Context, arg DetachFilesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, detachFiles, arg.OwnerID, arg.MessageID)
 	if err != nil {

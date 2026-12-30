@@ -533,6 +533,50 @@ func TestUnusedFilesGoAwayWhileTheServerRuns(t *testing.T) {
 	<-done
 }
 
+// The clean-up runs each hour, so it must not take the file of a message that
+// the user cancelled to change it, or the file of a draft.
+func TestCleanUpKeepsTheFilesThatAMessageCanStillUse(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	receive(t, e, alice("Hi"))
+	person := personOf(t, e, "Alice")
+	age := func(id, time string) {
+		t.Helper()
+		if _, err := e.Pool.Exec(ctx, "UPDATE attachment SET created_at = now() - $2::interval WHERE id = $1", id, time); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The user planned a message with a file some days ago, and cancels it now.
+	plan, _ := upload(t, e, "plan.pdf", "content")
+	later := Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "the plan", AttachmentIds: []string{plan}, SendAt: timestamppb.New(time.Now().Add(time.Hour))}))(t).MessageId
+	age(plan, "3 days")
+	Must(e.CancelScheduled(ctx, &v1.CancelScheduledRequest{MessageId: later}))(t)
+	// A draft holds a file for some days. A file that waits for weeks has no draft.
+	draft, _ := upload(t, e, "draft.pdf", "draft")
+	age(draft, "3 days")
+	lost, _ := upload(t, e, "lost.pdf", "lost")
+	age(lost, "8 days")
+
+	run, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Server.KeepClean(run, 10*time.Millisecond)
+	}()
+	e.Eventually("the old file is removed", func() bool { return count(t, e, "SELECT count(*) FROM attachment WHERE id = $1", lost) == 0 })
+	cancel()
+	<-done
+	if n := count(t, e, "SELECT count(*) FROM attachment a JOIN blob b ON b.id = a.blob_id WHERE a.id = ANY ($1)", []string{plan, draft}); n != 2 {
+		t.Fatalf("%d of 2 files stay", n)
+	}
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "the new plan", AttachmentIds: []string{plan, draft}}))(t)
+	e.Eventually("the files left", func() bool {
+		s := Must(e.Fake.ListSent(ctx, &v1.ListSentRequest{}))(t).Messages
+		return len(s) == 1 && slices.Equal(slices.Sorted(slices.Values(s[0].FileNames)), []string{"draft.pdf", "plan.pdf"})
+	})
+}
+
 // The deletion of the data of one user can need many seconds. The other users
 // must not wait for it.
 func TestOtherUsersDoNotWaitForADeletion(t *testing.T) {

@@ -31,7 +31,9 @@ UPDATE attachment SET message_id = @message_id::text
 WHERE owner_id = @owner_id AND id = ANY (@ids::text[]) AND message_id IS NULL;
 
 -- name: DetachFiles :many
-UPDATE attachment SET message_id = NULL WHERE owner_id = $1 AND message_id = @message_id::text RETURNING id;
+-- The files are uploads again. Their time starts again, because the clean-up
+-- removes an upload that waits too long for a message.
+UPDATE attachment SET message_id = NULL, created_at = now() WHERE owner_id = $1 AND message_id = @message_id::text RETURNING id;
 
 -- name: SetAttachmentBlob :execrows
 -- Changes no row when a different request kept the file first.
@@ -44,7 +46,9 @@ UPDATE attachment SET transcript = @transcript::text WHERE owner_id = @owner_id 
 DELETE FROM attachment WHERE message_id = @message_id::text;
 
 -- name: DeleteOldUploads :exec
-DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '1 day';
+-- A draft keeps its files on the hub while the user writes it, so an upload
+-- has one week to get a message.
+DELETE FROM attachment WHERE message_id IS NULL AND created_at < now() - interval '7 days';
 
 -- name: DeleteUnusedBlobs :exec
 DELETE FROM blob b WHERE NOT EXISTS (SELECT 1 FROM attachment a WHERE a.blob_id = b.id)

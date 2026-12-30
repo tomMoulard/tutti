@@ -220,8 +220,10 @@ func (s *Server) Run(ctx context.Context) error {
 	return g.Wait()
 }
 
-// cleanUp removes what no user needs. It runs before the first request, because
-// a file has no message for a moment during its upload.
+// cleanUp removes what no user needs. It also runs while requests run, so it
+// must not remove what a request will use: an upload stays for one week, in
+// which a draft or a cancelled message can still send it, and a blob arrives in
+// the same transaction as the line that uses it.
 func (s *Server) cleanUp(ctx context.Context) error {
 	if err := s.q.DeleteOldSessions(ctx, time.Now().Add(-sessionTime)); err != nil {
 		return err
@@ -236,7 +238,7 @@ func (s *Server) cleanUp(ctx context.Context) error {
 const cleanEvery = time.Hour
 
 // keepClean removes what no user needs again and again, because a server runs
-// for weeks. An upload that never got a message is 25 MB at most.
+// for weeks.
 func (s *Server) keepClean(ctx context.Context, every time.Duration) {
 	for {
 		select {
