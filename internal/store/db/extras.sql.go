@@ -71,18 +71,17 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) (int64
 }
 
 const closeOnce = `-- name: CloseOnce :exec
-UPDATE attachment SET opened_at = NULL, remote = $1 WHERE owner_id = $2 AND id = $3 AND once
+UPDATE attachment SET opened_at = NULL WHERE owner_id = $1 AND id = $2 AND once AND remote <> ''
 `
 
 type CloseOnceParams struct {
-	Remote  string
 	OwnerID string
 	ID      string
 }
 
 // After a download that failed: the user can try again.
 func (q *Queries) CloseOnce(ctx context.Context, arg CloseOnceParams) error {
-	_, err := q.db.Exec(ctx, closeOnce, arg.Remote, arg.OwnerID, arg.ID)
+	_, err := q.db.Exec(ctx, closeOnce, arg.OwnerID, arg.ID)
 	return err
 }
 
@@ -352,6 +351,21 @@ func (q *Queries) EndReminder(ctx context.Context, arg EndReminderParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const finishOnce = `-- name: FinishOnce :exec
+UPDATE attachment SET opened_at = now(), remote = '' WHERE owner_id = $1 AND id = $2 AND once
+`
+
+type FinishOnceParams struct {
+	OwnerID string
+	ID      string
+}
+
+// The download ended, and the user sees the file: forgets its place.
+func (q *Queries) FinishOnce(ctx context.Context, arg FinishOnceParams) error {
+	_, err := q.db.Exec(ctx, finishOnce, arg.OwnerID, arg.ID)
+	return err
 }
 
 const getAttachment = `-- name: GetAttachment :one
@@ -870,13 +884,10 @@ func (q *Queries) MarkMessageActivityRead(ctx context.Context, arg MarkMessageAc
 }
 
 const openOnce = `-- name: OpenOnce :one
-WITH old AS (
-    SELECT o.id, o.remote FROM attachment o
-    WHERE o.owner_id = $1 AND o.id = $2 AND o.once AND o.opened_at IS NULL AND o.remote <> ''
-    FOR UPDATE
-)
-UPDATE attachment a SET opened_at = now(), remote = '' FROM old WHERE a.id = old.id
-RETURNING old.remote
+UPDATE attachment SET opened_at = now()
+WHERE owner_id = $1 AND id = $2 AND once AND remote <> ''
+    AND (opened_at IS NULL OR opened_at < now() - interval '2 minutes')
+RETURNING remote
 `
 
 type OpenOnceParams struct {
@@ -884,8 +895,11 @@ type OpenOnceParams struct {
 	ID      string
 }
 
-// Takes the place of a file that opens one time, and forgets it. It returns no
-// row for a file that is open already, or that Tutti cannot get.
+// Takes a file that opens one time, for a download. It returns no row for a
+// file that is open already, that a different request downloads now, or that
+// Tutti cannot get. The place stays until FinishOnce. Thus a hub that stops
+// during the download loses nothing: after two minutes, which is longer than a
+// download can be, the file is free again.
 func (q *Queries) OpenOnce(ctx context.Context, arg OpenOnceParams) (string, error) {
 	row := q.db.QueryRow(ctx, openOnce, arg.OwnerID, arg.ID)
 	var remote string

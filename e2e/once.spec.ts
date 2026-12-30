@@ -24,7 +24,7 @@ test("a picture for one time opens one time, and no device keeps it", async ({
   await expect(card).toHaveText("Photo. You can open it one time.");
   await page.screenshot({ path: info.outputPath("card.png") });
   // The chat shows no picture, and asks the hub for no file.
-  await expect(messages(page).getByRole("img", { name: "picture.jpg" })).toHaveCount(0);
+  await expect(button(page, "Open picture.jpg")).toHaveCount(0);
   expect(requests).toEqual([]);
 
   // A second device sees the same card.
@@ -63,31 +63,15 @@ test("a picture for one time opens one time, and no device keeps it", async ({
   await expect(card).toHaveCount(0);
   await expect(button(page, "Open Instagram")).toHaveCount(0);
   expect(requests.filter((r) => !r.endsWith("/open"))).toEqual([]);
-  // The copy of the device has no file.
-  const kept = await page.evaluate(async () => {
-    const names = (await indexedDB.databases()).map((d) => d.name ?? "");
-    let files = 0;
-    for (const name of names) {
-      const db = await new Promise<IDBDatabase>((done, fail) => {
-        const r = indexedDB.open(name);
-        r.onsuccess = () => done(r.result);
-        r.onerror = () => fail(r.error);
-      });
-      for (const store of db.objectStoreNames) {
-        const all = await new Promise<unknown[]>((done, fail) => {
-          const r = db.transaction(store).objectStore(store).getAll();
-          r.onsuccess = () => done(r.result);
-          r.onerror = () => fail(r.error);
-        });
-        files += all.filter(
-          (v) => v instanceof Blob || (v as { data?: unknown })?.data instanceof Blob,
-        ).length;
-      }
-      db.close();
-    }
-    return files;
-  });
-  expect(kept).toBe(0);
+  // The copy of the device has a normal photo, so the check sees a kept file.
+  // It does not have the photo for one time.
+  const once = await fileId(hub, "Ines");
+  await receive(hub, "Paul", { name: "normal.png", mediaType: "image/png", data: photo });
+  await open(page, "Paul");
+  await expect(button(page, "Open normal.png")).toBeVisible();
+  const normal = await fileId(hub, "Paul");
+  await expect.poll(() => keptFiles(page)).toContain(normal);
+  expect(await keptFiles(page)).not.toContain(once);
   // After a new load, it is still open, and the hub gives nothing.
   await page.reload();
   await open(page, "Ines");
@@ -95,6 +79,29 @@ test("a picture for one time opens one time, and no device keeps it", async ({
   const again = await page.request.post(`${hub.url}/files/${await fileId(hub, "Ines")}/open`);
   expect(again.status()).toBe(410);
 });
+
+/** The names of the files that the device keeps, in each database of the page. */
+const keptFiles = (page: Page) =>
+  page.evaluate(async () => {
+    const keys: string[] = [];
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise<IDBDatabase>((done, fail) => {
+        const r = indexedDB.open(name ?? "");
+        r.onsuccess = () => done(r.result);
+        r.onerror = () => fail(r.error);
+      });
+      if (db.objectStoreNames.contains("files")) {
+        const all = await new Promise<IDBValidKey[]>((done, fail) => {
+          const r = db.transaction("files").objectStore("files").getAllKeys();
+          r.onsuccess = () => done(r.result);
+          r.onerror = () => fail(r.error);
+        });
+        keys.push(...all.map(String));
+      }
+      db.close();
+    }
+    return keys;
+  });
 
 async function fileId(hub: Hub, name: string): Promise<string> {
   const chat = await hub.call("GetPersonChat", { personId: await personOf(hub, name) });
@@ -106,9 +113,16 @@ test("a video for one time that Instagram does not give opens on Instagram", asy
   await open(page, "Noor");
   await expect(messages(page)).toContainText("Video. You can open it one time, only on Instagram.");
   await expect(button(page, "Open the video one time")).toHaveCount(0);
+  // The test sends nothing to the real Instagram: this page takes its place.
+  const asked: string[] = [];
+  await page.context().route(/^https:\/\/([^/]+\.)?instagram\.com\//, (r) => {
+    asked.push(r.request().url());
+    return r.fulfill({ contentType: "text/html", body: "<title>The simulated Instagram</title>" });
+  });
   const tab = page.waitForEvent("popup");
   await button(page, "Open Instagram").click();
-  expect((await tab).url()).toContain("instagram.com");
+  await expect(await tab).toHaveTitle("The simulated Instagram");
+  expect(asked).toEqual(["https://www.instagram.com/direct/inbox/"]);
 });
 
 test("a video for one time plays on the complete screen", async ({ page, hub }) => {

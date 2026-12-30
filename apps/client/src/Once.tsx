@@ -34,7 +34,8 @@ export function OnceCard(props: { file: Attachment; network: string; from: strin
     shown.current = undefined;
   };
   useEffect(() => forget, []);
-  const opened = a.opened || gone;
+  // During its own download, the hub tells this device also that the file is taken.
+  const opened = (a.opened && !busy) || gone;
   const place = places[props.network];
   const open = async () => {
     if (busy) return; // A second press must not ask for it again.

@@ -6,7 +6,9 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -82,6 +84,37 @@ func TestFileForOneTime(t *testing.T) {
 		t.Fatalf("sent %v, copies %d", e.Sent(), copies())
 	}
 
+	// Each event of the chat notes what a device reads at this moment.
+	stream := Must(e.Subscribe(ctx, &v1.SubscribeRequest{}))(t)
+	stream.Receive()
+	var mu sync.Mutex
+	var seen []bool
+	go func() {
+		for stream.Receive() {
+			if stream.Msg().PersonId != person {
+				continue
+			}
+			chat, err := e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person})
+			if err != nil {
+				return // The test ended.
+			}
+			mu.Lock()
+			seen = append(seen, chat.Messages[len(chat.Messages)-1].Attachments[0].Opened)
+			mu.Unlock()
+		}
+	}()
+	t.Cleanup(func() { _ = stream.Close() })
+	// told finds an event that showed the file open, and then one that showed
+	// it not open when back is true.
+	told := func(back bool) func() bool {
+		return func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			at := slices.Index(seen, true)
+			return at >= 0 && (!back || slices.Contains(seen[at:], false))
+		}
+	}
+
 	// A download that fails does not use the one time.
 	started, release := e.Nets["instagram"].HoldDownloads()
 	stopped, cancel := context.WithCancel(ctx)
@@ -95,11 +128,18 @@ func TestFileForOneTime(t *testing.T) {
 	if _, status, _ := openFile(t, e, file.Id, ""); status != http.StatusGone {
 		t.Errorf("a second request during the download = %d", status)
 	}
+	// The other devices know that the file is taken, without a new load.
+	e.Eventually("an event tells that the file is taken", told(false))
+	if file := last(t, e, person).Attachments[0]; !file.Opened || file.OnlyThere {
+		t.Errorf("during the download = %v", file)
+	}
 	cancel()
 	release()
 	if err := <-done; err == nil {
 		t.Fatal("a download that stopped gave the file")
 	}
+	// They also know that the file is back.
+	e.Eventually("an event tells that the file is back", told(true))
 	if file := last(t, e, person).Attachments[0]; file.Opened || file.OnlyThere {
 		t.Errorf("after a download that failed = %v", file)
 	}
@@ -200,5 +240,62 @@ func TestFileForOneTimeWithFaults(t *testing.T) {
 		if _, err := e.Hub.OpenOnce(WithFault(t.Context(), at), file.Id); err == nil {
 			t.Errorf("fault %d: a file that is not on the network opened", at)
 		}
+	}
+}
+
+// A hub that stops during the download leaves the file taken, with its place.
+func TestFileForOneTimeAfterAStop(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	receive(t, e, oncePicture("the kept picture"))
+	person := personOf(t, e, "Ines")
+	file := last(t, e, person).Attachments[0]
+	started, release := e.Nets["instagram"].HoldDownloads()
+	stopped, cancel := context.WithCancel(ctx)
+	done := make(chan error)
+	go func() {
+		_, err := e.Hub.OpenOnce(stopped, file.Id)
+		done <- err
+	}()
+	e.Eventually("the download started", func() bool { return started() == 1 })
+	// The place is in the database during the download: a stop loses nothing.
+	var remote string
+	if err := e.Pool.QueryRow(ctx, "SELECT remote FROM attachment WHERE id = $1 AND opened_at IS NOT NULL", file.Id).Scan(&remote); err != nil || remote == "" {
+		t.Fatalf("during the download: place %q, %v", remote, err)
+	}
+	cancel()
+	release()
+	if err := <-done; err == nil {
+		t.Fatal("a download that stopped gave the file")
+	}
+	// The state that a stop leaves: taken a moment ago, and nothing gives it back.
+	taken := func(ago string) {
+		t.Helper()
+		if _, err := e.Pool.Exec(ctx, "UPDATE attachment SET opened_at = now() - $2::interval WHERE id = $1", file.Id, ago); err != nil {
+			t.Fatal(err)
+		}
+	}
+	taken("1 minute")
+	if got := last(t, e, person).Attachments[0]; !got.Opened {
+		t.Errorf("a download can run still, and the file = %v", got)
+	}
+	if _, status, _ := openFile(t, e, file.Id, ""); status != http.StatusGone {
+		t.Errorf("the open during a download that can run still = %d", status)
+	}
+	// No download is that long: the file is free again, with its button.
+	taken("3 minutes")
+	if got := last(t, e, person).Attachments[0]; got.Opened || got.OnlyThere {
+		t.Errorf("after the stop = %v", got)
+	}
+	if data, status, _ := openFile(t, e, file.Id, ""); status != http.StatusOK || data != "the kept picture" {
+		t.Errorf("the open after the stop = %d %q", status, data)
+	}
+	// The open that ended is for ever, also a long time after.
+	taken("3 minutes")
+	if got := last(t, e, person).Attachments[0]; !got.Opened {
+		t.Errorf("a long time after the open = %v", got)
+	}
+	if _, status, _ := openFile(t, e, file.Id, ""); status != http.StatusGone {
+		t.Errorf("the second open = %d", status)
 	}
 }

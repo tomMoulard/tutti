@@ -40,19 +40,23 @@ UPDATE attachment SET message_id = NULL, created_at = now() WHERE owner_id = $1 
 UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1 AND blob_id IS NULL;
 
 -- name: OpenOnce :one
--- Takes the place of a file that opens one time, and forgets it. It returns no
--- row for a file that is open already, or that Tutti cannot get.
-WITH old AS (
-    SELECT o.id, o.remote FROM attachment o
-    WHERE o.owner_id = @owner_id AND o.id = @id AND o.once AND o.opened_at IS NULL AND o.remote <> ''
-    FOR UPDATE
-)
-UPDATE attachment a SET opened_at = now(), remote = '' FROM old WHERE a.id = old.id
-RETURNING old.remote;
+-- Takes a file that opens one time, for a download. It returns no row for a
+-- file that is open already, that a different request downloads now, or that
+-- Tutti cannot get. The place stays until FinishOnce. Thus a hub that stops
+-- during the download loses nothing: after two minutes, which is longer than a
+-- download can be, the file is free again.
+UPDATE attachment SET opened_at = now()
+WHERE owner_id = @owner_id AND id = @id AND once AND remote <> ''
+    AND (opened_at IS NULL OR opened_at < now() - interval '2 minutes')
+RETURNING remote;
+
+-- name: FinishOnce :exec
+-- The download ended, and the user sees the file: forgets its place.
+UPDATE attachment SET opened_at = now(), remote = '' WHERE owner_id = @owner_id AND id = @id AND once;
 
 -- name: CloseOnce :exec
 -- After a download that failed: the user can try again.
-UPDATE attachment SET opened_at = NULL, remote = @remote WHERE owner_id = @owner_id AND id = @id AND once;
+UPDATE attachment SET opened_at = NULL WHERE owner_id = @owner_id AND id = @id AND once AND remote <> '';
 
 -- name: SetTranscript :exec
 UPDATE attachment SET transcript = @transcript::text WHERE owner_id = @owner_id AND id = @id;

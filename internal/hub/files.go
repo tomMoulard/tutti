@@ -153,9 +153,21 @@ var errOnce = precondition("this file opens one time, so Tutti keeps no copy of 
 // errOpened tells that a file for one time has no content to give.
 var errOpened = errors.New("this file is not here to open: it opens one time")
 
+// onceLease is how long a download of a file for one time holds the file. The
+// query OpenOnce has the same time. It is longer than a download can be.
+const onceLease = 2 * time.Minute
+
+// onceOpened tells if a file for one time is open: the user saw it, or a
+// device downloads it now. A download that never ended, because the hub
+// stopped, holds the file only for onceLease.
+func onceOpened(at *time.Time, remote string) bool {
+	return at != nil && (remote == "" || time.Since(*at) < onceLease)
+}
+
 // openOnce gives the content of a file that opens one time. The file is open
 // from the start of the download: a second request gets nothing, also from a
-// different device. After a download that failed, the user can try again.
+// different device. After a download that failed, the user can try again. Each
+// change tells the other devices.
 func (h *Hub) openOnce(ctx context.Context, id string) (db.GetAttachmentRow, []byte, error) {
 	a, err := h.q.GetAttachment(ctx, db.GetAttachmentParams{OwnerID: h.ownerID, ID: id})
 	if err != nil {
@@ -181,18 +193,25 @@ func (h *Hub) openOnce(ctx context.Context, id string) (db.GetAttachmentRow, []b
 	// A page that closes during the download did not show the file.
 	limited, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	ctx = context.WithoutCancel(ctx)
+	h.messageChanged(ctx, value(a.MessageID))
 	data, err := x.connector.Download(limited, remote)
 	if err == nil {
 		err = limited.Err()
 	}
-	ctx = context.WithoutCancel(ctx)
 	if err != nil {
-		if back := h.q.CloseOnce(ctx, db.CloseOnceParams{OwnerID: h.ownerID, ID: a.ID, Remote: remote}); back != nil {
+		err = connect.NewError(connect.CodeUnavailable, err)
+	} else {
+		// Without this, the file opens a second time: give nothing.
+		err = h.q.FinishOnce(ctx, db.FinishOnceParams{OwnerID: h.ownerID, ID: a.ID})
+	}
+	if err != nil {
+		if back := h.q.CloseOnce(ctx, db.CloseOnceParams{OwnerID: h.ownerID, ID: a.ID}); back != nil {
 			slog.Error("give a file for one time back", "error", back)
 		}
-		return a, nil, connect.NewError(connect.CodeUnavailable, err)
+		h.messageChanged(ctx, value(a.MessageID))
+		return a, nil, err
 	}
-	h.messageChanged(ctx, value(a.MessageID))
 	return a, data, nil
 }
 
