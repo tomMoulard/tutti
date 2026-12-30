@@ -68,6 +68,8 @@ onLock(() => {
 
 /** The memory of the page gets a file back after this time without a view. */
 const freeAfter = 5000;
+/** A view that the user scrolled away stops to show its file after this time. */
+const awayFor = 30_000;
 
 /** A view shows the file. The result tells that it stopped. */
 function hold(id: string): () => void {
@@ -125,21 +127,16 @@ const coverUrl = (id: string) =>
 /**
  * Calls seen when the user looks at the view for a moment. A long chat shows
  * its start for an instant before it moves to its end, and a fast scroll
- * passes many files.
+ * passes many files. It calls gone when the user is away from the view for a
+ * long time.
  */
-function whenStays(view: ComponentRef<typeof View> | null, seen: () => void): () => void {
+function whenStays(view: ComponentRef<typeof View> | null, seen: () => void, gone: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const stop = whenVisible(
-    view,
-    () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        stop();
-        seen();
-      }, 150);
-    },
-    () => clearTimeout(timer),
-  );
+  const after = (ms: number, then: () => void) => () => {
+    clearTimeout(timer);
+    timer = setTimeout(then, ms);
+  };
+  const stop = whenVisible(view, after(150, seen), after(awayFor, gone));
   return () => {
     clearTimeout(timer);
     stop();
@@ -149,27 +146,36 @@ function whenStays(view: ComponentRef<typeof View> | null, seen: () => void): ()
 /**
  * The address of a file for a view. With `place`, the file loads only when the
  * user sees this place, and not for each message of a long chat. The address
- * goes away after the last view of the file.
+ * goes away after the last view of the file, or when the user is away from the
+ * place. It comes back with the user.
  */
 export function useFileUrl(id: string, place?: RefObject<ComponentRef<typeof View> | null>) {
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
-    let current = true;
-    let done = () => {};
+    let done: (() => void) | undefined;
     const load = () => {
-      done = hold(id);
+      if (done) return; // The user came back soon.
+      const mine = hold(id);
+      done = mine;
       fileUrl(id).then(
-        (url) => current && setState({ url }),
-        (e) => current && setState({ error: errorText(e) }),
+        (url) => done === mine && setState({ url }),
+        (e) => done === mine && setState({ error: errorText(e) }),
       );
     };
-    let stop = () => {};
-    if (place) stop = whenStays(place.current, load);
-    else load();
+    const free = () => {
+      done?.();
+      done = undefined;
+    };
+    const stop = place
+      ? whenStays(place.current, load, () => {
+          if (!done) return;
+          free();
+          setState({});
+        })
+      : load();
     return () => {
-      current = false;
-      stop();
-      done();
+      stop?.();
+      free();
     };
   }, [id, place]);
   return state;

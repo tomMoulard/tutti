@@ -296,6 +296,52 @@ test("a photo loads when the user sees it, and leaves the memory after the chat"
   expect(asked).toHaveLength(2);
 });
 
+test("a photo that the user left far behind leaves the memory, and comes back with the user", async ({
+  page,
+  hub,
+}) => {
+  await page.clock.install();
+  await page.reload();
+  for (let i = 1; i <= 40; i++) await hub.call("Receive", { ...bob, body: `Line ${i}.` });
+  await hub.call("Receive", {
+    ...bob,
+    body: "The hut",
+    files: [{ name: "hut.png", mediaType: "image/png", data: photo }],
+  });
+  await row(page, "Bob Chen").click();
+  const hut = button(page, "Open hut.png");
+  await hut.scrollIntoViewIfNeeded();
+  await expect(hut.locator("img")).toBeAttached();
+  const address = (await hut.locator("img").getAttribute("src")) ?? "";
+  const reads = () => page.evaluate((u) => fetch(u).then(Boolean, () => false), address);
+  const { height } = (await hut.boundingBox()) ?? {};
+
+  // A short look at older messages keeps the photo.
+  await line(page, "Line 5.").scrollIntoViewIfNeeded();
+  await expect(hut).not.toBeInViewport();
+  await page.waitForTimeout(300); // The page sees that the photo is away.
+  await page.clock.runFor(20_000);
+  await hut.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await page.clock.runFor(40_000);
+  expect(await reads()).toBe(true);
+  await expect(hut.locator("img")).toHaveAttribute("src", address);
+
+  // The chat stays open, and the user reads other messages for a long time.
+  await line(page, "Line 5.").scrollIntoViewIfNeeded();
+  await expect(hut).not.toBeInViewport();
+  await page.waitForTimeout(300);
+  await page.clock.runFor(31_000);
+  await expect(hut.locator("img")).toHaveCount(0);
+  await page.clock.runFor(6000);
+  await expect.poll(reads).toBe(false);
+  // Its place keeps its size, so the messages do not move.
+  expect((await hut.boundingBox())?.height).toBe(height);
+  await hut.scrollIntoViewIfNeeded();
+  await expect(hut.locator("img")).toBeAttached();
+  expect(await hut.locator("img").getAttribute("src")).not.toBe(address);
+});
+
 test("a page of an earlier Tutti stays open, and the new page still has its files and its log out", async ({
   page,
   hub,
