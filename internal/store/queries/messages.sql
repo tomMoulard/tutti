@@ -171,14 +171,23 @@ UPDATE message SET topic_sorted = true, topic_id = coalesce(topic_id, sqlc.narg(
 WHERE owner_id = @owner_id AND id = ANY (@ids::text[]) AND NOT topic_is_manual;
 
 -- name: MoveMessagesToTopic :exec
--- Without a new topic, the messages stay without one: it is a choice of the user.
-UPDATE message SET topic_id = sqlc.narg('to_topic_id'), topic_is_manual = topic_is_manual OR sqlc.narg('to_topic_id')::text IS NULL
-WHERE message.owner_id = @owner_id AND topic_id = @from_topic_id::text AND conversation_id IN (
-    SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = @person_id);
+-- Without a new topic, the messages that the chat shows in the old one stay
+-- without a topic: it is a choice of the user. The rule of a network gives the
+-- old topic too, so this comes before the change of the rules. A message that a
+-- different rule covers only forgets the choice of the assistant.
+UPDATE message m SET topic_id = sqlc.narg('to_topic_id'),
+    topic_is_manual = m.topic_is_manual OR (sqlc.narg('to_topic_id')::text IS NULL AND coalesce(r.topic_id, m.topic_id) = @from_topic_id::text)
+FROM conversation c
+JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
+WHERE m.conversation_id = c.id AND m.owner_id = @owner_id AND m.team_id IS NULL AND peer.person_id = @person_id
+  AND (m.topic_id = @from_topic_id::text
+       OR (sqlc.narg('to_topic_id')::text IS NULL AND NOT m.topic_is_manual AND r.topic_id = @from_topic_id::text));
 
 -- name: CountPersonTopics :many
 -- The direct messages and the files of each topic of a person. An empty topic
--- has all the others.
+-- has all the others. The replies count only where the chat shows them, see
+-- ListPersonMessages.
 SELECT coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic_id,
        count(*)::integer AS messages, coalesce(sum(f.files), 0)::integer AS files
 FROM identity peer
@@ -189,6 +198,7 @@ LEFT JOIN (SELECT a.message_id, count(*) AS files FROM attachment a WHERE a.owne
        ON f.message_id = m.id
 WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND m.owner_id = @owner_id AND m.team_id IS NULL
   AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed AND NOT m.notice
+  AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
 GROUP BY 1;
 
 -- name: ListPersonFiles :many

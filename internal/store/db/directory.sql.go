@@ -351,33 +351,6 @@ func (q *Queries) GetTopic(ctx context.Context, arg GetTopicParams) (Topic, erro
 	return i, err
 }
 
-const isTopicName = `-- name: IsTopicName :one
-SELECT EXISTS (
-    SELECT 1 FROM topic WHERE owner_id = $1 AND id <> $2 AND lower(name) = lower($3)
-      AND (person_id IS NULL OR person_id = $4)
-)
-`
-
-type IsTopicNameParams struct {
-	OwnerID  string
-	ID       string
-	Name     string
-	PersonID *string
-}
-
-// True when a different topic of the same chat, or of all the chats, has the name.
-func (q *Queries) IsTopicName(ctx context.Context, arg IsTopicNameParams) (bool, error) {
-	row := q.db.QueryRow(ctx, isTopicName,
-		arg.OwnerID,
-		arg.ID,
-		arg.Name,
-		arg.PersonID,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const listAccountLogins = `-- name: ListAccountLogins :many
 SELECT id, owner_id, network, login, address, name, new_chats, last_sync, imported_days FROM account WHERE owner_id = $1 AND login IS NOT NULL ORDER BY id
 `
@@ -884,6 +857,49 @@ func (q *Queries) ListTopics(ctx context.Context, ownerID string) ([]Topic, erro
 	return items, nil
 }
 
+const listTopicsWithName = `-- name: ListTopicsWithName :many
+SELECT id, owner_id, name, person_id FROM topic WHERE owner_id = $1 AND id <> $2 AND lower(name) = lower($3)
+  AND (person_id IS NULL OR person_id = $4)
+`
+
+type ListTopicsWithNameParams struct {
+	OwnerID  string
+	ID       string
+	Name     string
+	PersonID *string
+}
+
+// The different topics of the same chat, or of all the chats, that have the name.
+func (q *Queries) ListTopicsWithName(ctx context.Context, arg ListTopicsWithNameParams) ([]Topic, error) {
+	rows, err := q.db.Query(ctx, listTopicsWithName,
+		arg.OwnerID,
+		arg.ID,
+		arg.Name,
+		arg.PersonID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Topic{}
+	for rows.Next() {
+		var i Topic
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.PersonID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockMerge = `-- name: LockMerge :one
 SELECT id, owner_id, kept_person_id, merged_person_id, identity_ids, undone_at FROM person_merge WHERE owner_id = $1 AND id = $2 AND undone_at IS NULL FOR UPDATE
 `
@@ -1171,6 +1187,27 @@ func (q *Queries) ReplaceAccountLogin(ctx context.Context, arg ReplaceAccountLog
 		arg.Network,
 		arg.Address,
 	)
+	return err
+}
+
+const replaceTopic = `-- name: ReplaceTopic :exec
+WITH moved AS (
+    UPDATE message SET topic_id = $1::text WHERE message.owner_id = $2 AND topic_id = $3::text
+), ruled AS (
+    UPDATE topic_rule SET topic_id = $1::text WHERE topic_rule.owner_id = $2 AND topic_id = $3::text
+)
+DELETE FROM topic WHERE topic.owner_id = $2 AND id = $3::text
+`
+
+type ReplaceTopicParams struct {
+	ToTopicID   string
+	OwnerID     string
+	FromTopicID string
+}
+
+// All that has the old topic gets the new one, and the old one goes away.
+func (q *Queries) ReplaceTopic(ctx context.Context, arg ReplaceTopicParams) error {
+	_, err := q.db.Exec(ctx, replaceTopic, arg.ToTopicID, arg.OwnerID, arg.FromTopicID)
 	return err
 }
 

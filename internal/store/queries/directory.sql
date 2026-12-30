@@ -206,12 +206,19 @@ INSERT INTO topic (id, owner_id, name, person_id) VALUES ($1, $2, $3, $4)
 ON CONFLICT (owner_id, (coalesce(person_id, '')), name) DO UPDATE SET name = excluded.name
 RETURNING *;
 
--- name: IsTopicName :one
--- True when a different topic of the same chat, or of all the chats, has the name.
-SELECT EXISTS (
-    SELECT 1 FROM topic WHERE owner_id = @owner_id AND id <> @id AND lower(name) = lower(@name)
-      AND (person_id IS NULL OR person_id = sqlc.narg('person_id'))
-);
+-- name: ListTopicsWithName :many
+-- The different topics of the same chat, or of all the chats, that have the name.
+SELECT * FROM topic WHERE owner_id = @owner_id AND id <> @id AND lower(name) = lower(@name)
+  AND (person_id IS NULL OR person_id = sqlc.narg('person_id'));
+
+-- name: ReplaceTopic :exec
+-- All that has the old topic gets the new one, and the old one goes away.
+WITH moved AS (
+    UPDATE message SET topic_id = @to_topic_id::text WHERE message.owner_id = @owner_id AND topic_id = @from_topic_id::text
+), ruled AS (
+    UPDATE topic_rule SET topic_id = @to_topic_id::text WHERE topic_rule.owner_id = @owner_id AND topic_id = @from_topic_id::text
+)
+DELETE FROM topic WHERE topic.owner_id = @owner_id AND id = @from_topic_id::text;
 
 -- name: RenameTopic :exec
 UPDATE topic SET name = @name WHERE owner_id = @owner_id AND id = @id;

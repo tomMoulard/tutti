@@ -16,7 +16,11 @@ import (
 )
 
 // topicModel is an LLM that keeps the last question and gives the answer of the test.
-type topicModel struct{ prompt, answer atomic.Value }
+// during runs one time before the answer.
+type topicModel struct {
+	prompt, answer atomic.Value
+	during         atomic.Pointer[func()]
+}
 
 func newTopicModel(t *testing.T, e *Env) *topicModel {
 	t.Helper()
@@ -27,6 +31,9 @@ func newTopicModel(t *testing.T, e *Env) *topicModel {
 		var in struct{ Messages []struct{ Content string } }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		m.prompt.Store(in.Messages[1].Content)
+		if during := m.during.Swap(nil); during != nil {
+			(*during)()
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": m.answer.Load()}}}})
 	}))
 	t.Cleanup(s.Close)
@@ -347,4 +354,130 @@ func TestRenameAndMergeTopics(t *testing.T) {
 	if err := rename(theirs, "D"); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("rename in a hidden chat: %v", err)
 	}
+}
+
+// sortedSam is a person with messages in topics on two networks.
+func sortedSam(t *testing.T, e *Env, m *topicModel) string {
+	t.Helper()
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
+	sam := mergedFriend(t, e)
+	for _, network := range []string{"whatsapp", "sms", "whatsapp", "whatsapp"} {
+		receive(t, e, &v1.ReceiveRequest{Network: network, FromAddress: "+33600000001", Body: "the flat"})
+	}
+	m.answer.Store(`{"Flat visit": [3, 4, 5]}`)
+	sortNow(t, e, sam)
+	if got := topicLine(t, e, sam); got != "Flat visit 3 0, other 3 0" {
+		t.Fatalf("topics = %s", got)
+	}
+	return sam
+}
+
+func TestMergeOfATopicFromARule(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	m := newTopicModel(t, e)
+	sam := sortedSam(t, e, m)
+	flat := topicID(t, e, sam, "Flat visit")
+	work := Must(e.CreateTopic(ctx, &v1.CreateTopicRequest{Name: "Work"}))(t).Topic.Id
+	rule := func(topic string) {
+		t.Helper()
+		Must(e.SetTopicRule(ctx, &v1.SetTopicRuleRequest{PersonId: sam, Network: "whatsapp", TopicId: topic}))(t)
+	}
+	intoNothing := func(topic string) {
+		t.Helper()
+		Must(e.MergeTopics(ctx, &v1.MergeTopicsRequest{PersonId: sam, TopicId: topic}))(t)
+	}
+	rule(work)
+	if got := topicLine(t, e, sam); got != "Work 4 0, Flat visit 1 0, other 1 0" {
+		t.Fatalf("with the rule = %s", got)
+	}
+
+	// The messages that the rule covers are not in the merged topic.
+	intoNothing(flat)
+	if got := topicLine(t, e, sam); got != "Work 4 0, other 2 0" {
+		t.Errorf("without the topic of the assistant = %s", got)
+	}
+	// The topic of the rule: the messages do not go back to the assistant.
+	intoNothing(work)
+	if got := topicLine(t, e, sam); got != "other 6 0" {
+		t.Errorf("without the topic of the rule = %s", got)
+	}
+	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", Body: "new"})
+	m.answer.Store(`{"Work": [1, 2, 3, 4, 5, 6, 7]}`)
+	sortNow(t, e, sam)
+	if p := m.asked(); strings.Count(p, "(-) [") != 5 {
+		t.Errorf("question = %s", p)
+	}
+	if got := topicLine(t, e, sam); got != "Work 2 0, other 5 0" {
+		t.Errorf("after the next sort = %s", got)
+	}
+}
+
+func TestMergeDuringASort(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	m := newTopicModel(t, e)
+	sam := sortedSam(t, e, m)
+	flat := topicID(t, e, sam, "Flat visit")
+	for _, body := range []string{"the flat", "cake", "more cake"} {
+		receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", Body: body})
+	}
+	merge := func() {
+		if _, err := e.MergeTopics(ctx, &v1.MergeTopicsRequest{PersonId: sam, TopicId: flat}); err != nil {
+			t.Error(err)
+		}
+	}
+	m.during.Store(&merge)
+	m.answer.Store(`{"Flat visit": [7], "Cake": [8, 9]}`)
+	sortNow(t, e, sam)
+	if got := topicLine(t, e, sam); got != "Cake 2 0, other 7 0" {
+		t.Errorf("topics = %s", got)
+	}
+	// The message of the merged topic waits for the next sort.
+	m.asked()
+	sortNow(t, e, sam)
+	if m.asked() == "" {
+		t.Error("the message does not wait")
+	}
+}
+
+func TestNameOfATopicThatTheChatDoesNotShow(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	m := newTopicModel(t, e)
+	sam := sortedSam(t, e, m)
+	flat := topicID(t, e, sam, "Flat visit")
+	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", Body: "home"})
+	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", Body: "home again"})
+	m.answer.Store(`{"Home": [7, 8]}`)
+	sortNow(t, e, sam)
+	home := topicID(t, e, sam, "Home")
+	for _, x := range Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: sam, TopicId: flat}))(t).Messages {
+		Must(e.SetMessageTopic(ctx, &v1.SetMessageTopicRequest{MessageId: x.Id, TopicId: home}))(t)
+	}
+	Must(e.RenameTopic(ctx, &v1.RenameTopicRequest{TopicId: home, Name: "Flat visit"}))(t)
+	if got := topicLine(t, e, sam); got != "Flat visit 5 0, other 3 0" {
+		t.Errorf("topics = %s", got)
+	}
+}
+
+func TestTopicCountsTheMessagesThatItOpens(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	newTopicModel(t, e)
+	_, root := receive(t, e, carol("Which date?"))
+	answer := carol("Monday")
+	answer.ReplyTo = root.ExternalId
+	receive(t, e, answer)
+	person := personOf(t, e, "Carol")
+	same := func(want int32) {
+		t.Helper()
+		opened := len(Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person, WithoutTopic: true}))(t).Messages)
+		if n := topicsNow(t, e, person).OtherMessages; n != want || opened != int(want) {
+			t.Errorf("the page counts %d messages, and %d open", n, opened)
+		}
+	}
+	same(1)
+	changeSettings(t, e, func(s *v1.Settings) { s.RepliesInChat = true })
+	same(2)
 }

@@ -91,12 +91,14 @@ LEFT JOIN (SELECT a.message_id, count(*) AS files FROM attachment a WHERE a.owne
        ON f.message_id = m.id
 WHERE peer.owner_id = $1 AND peer.person_id = $2 AND m.owner_id = $1 AND m.team_id IS NULL
   AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed AND NOT m.notice
+  AND ($3::boolean OR m.thread_id IS NULL OR m.also_in_chat)
 GROUP BY 1
 `
 
 type CountPersonTopicsParams struct {
 	OwnerID  string
 	PersonID string
+	Replies  bool
 }
 
 type CountPersonTopicsRow struct {
@@ -106,9 +108,10 @@ type CountPersonTopicsRow struct {
 }
 
 // The direct messages and the files of each topic of a person. An empty topic
-// has all the others.
+// has all the others. The replies count only where the chat shows them, see
+// ListPersonMessages.
 func (q *Queries) CountPersonTopics(ctx context.Context, arg CountPersonTopicsParams) ([]CountPersonTopicsRow, error) {
-	rows, err := q.db.Query(ctx, countPersonTopics, arg.OwnerID, arg.PersonID)
+	rows, err := q.db.Query(ctx, countPersonTopics, arg.OwnerID, arg.PersonID, arg.Replies)
 	if err != nil {
 		return nil, err
 	}
@@ -2589,24 +2592,32 @@ func (q *Queries) MarkUnread(ctx context.Context, arg MarkUnreadParams) (int64, 
 }
 
 const moveMessagesToTopic = `-- name: MoveMessagesToTopic :exec
-UPDATE message SET topic_id = $1, topic_is_manual = topic_is_manual OR $1::text IS NULL
-WHERE message.owner_id = $2 AND topic_id = $3::text AND conversation_id IN (
-    SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = $4)
+UPDATE message m SET topic_id = $1,
+    topic_is_manual = m.topic_is_manual OR ($1::text IS NULL AND coalesce(r.topic_id, m.topic_id) = $2::text)
+FROM conversation c
+JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
+WHERE m.conversation_id = c.id AND m.owner_id = $3 AND m.team_id IS NULL AND peer.person_id = $4
+  AND (m.topic_id = $2::text
+       OR ($1::text IS NULL AND NOT m.topic_is_manual AND r.topic_id = $2::text))
 `
 
 type MoveMessagesToTopicParams struct {
 	ToTopicID   *string
-	OwnerID     string
 	FromTopicID string
+	OwnerID     string
 	PersonID    string
 }
 
-// Without a new topic, the messages stay without one: it is a choice of the user.
+// Without a new topic, the messages that the chat shows in the old one stay
+// without a topic: it is a choice of the user. The rule of a network gives the
+// old topic too, so this comes before the change of the rules. A message that a
+// different rule covers only forgets the choice of the assistant.
 func (q *Queries) MoveMessagesToTopic(ctx context.Context, arg MoveMessagesToTopicParams) error {
 	_, err := q.db.Exec(ctx, moveMessagesToTopic,
 		arg.ToTopicID,
-		arg.OwnerID,
 		arg.FromTopicID,
+		arg.OwnerID,
 		arg.PersonID,
 	)
 	return err

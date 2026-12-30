@@ -115,3 +115,28 @@ test("the assistant does not sort when the user turned that off", async ({ page,
   await expect(other(page)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Open the topic/ })).toHaveCount(0);
 });
+
+test("a chat forgets the filter of a topic that a merge deleted", async ({ page, hub }) => {
+  await useAssistant(hub);
+  await hub.call("CreateTopic", { name: "Work" });
+  await openMerged(page, "Sam Rivera");
+  await say(hub, "whatsapp", "The flat is free on Monday");
+  await say(hub, "sms", "The flat has two rooms");
+  await expect(messages(page)).toContainText("two rooms");
+  await openTopics(page);
+  await button(page, "Open the topic Flat visit, 2 messages").click();
+  await expect(messages(page)).not.toContainText("beer on Friday");
+
+  // The topic can also go into one that this chat did not use.
+  await openTopics(page);
+  await button(page, "Rename or merge Flat visit").click();
+  await button(page, "Merge into Work").click();
+  await expect(button(page, "Open the topic Work, 2 messages")).toBeVisible();
+  await button(page, "Back").click();
+  await expect(messages(page)).toContainText("beer on Friday");
+  await expect(messages(page)).toContainText("two rooms");
+  await page.getByLabel("Message", { exact: true }).fill("I take it");
+  await button(page, /^Send by/).click();
+  await expect(messages(page)).toContainText("I take it");
+  await expect(page.getByText("topic not found")).toHaveCount(0);
+});

@@ -227,6 +227,9 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     setKnown({ networks: mine, person: data.person, topics: data.topics });
   const topics = topicsOf(props.topics, known.topics);
   const [put, setPut] = useState(() => putOf(props.focus));
+  // A merge can delete the topic of the filter. The page of the person needs the chat until it closes.
+  const lost = data && !old && !topicsOf(props.topics, data.topics).some((x) => x.id === topicId);
+  if (lost && !page && topicId && topicId !== noTopic) setTopicId("");
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>
     props.focus?.messageId ? { id: props.focus.messageId } : undefined,

@@ -11,6 +11,7 @@ import { Code, ConnectError, type Transport } from "@connectrpc/connect";
 import type {
   Chat,
   GetPersonChatRequest,
+  GetPersonChatResponse,
   GetTeamChatRequest,
   ListNetworksResponse,
   Message,
@@ -187,6 +188,13 @@ export function keeper(method: Method, input: Proto): ((answer: Proto) => void) 
 function isNew(answer: Proto, input: { limit: number }): boolean {
   const a = answer as Proto & { messages: Message[]; hasMore: boolean };
   const request = input as GetPersonChatRequest | GetTeamChatRequest;
+  // The copy is from before the assistant made this topic.
+  if (
+    "topicId" in request &&
+    request.topicId &&
+    !(answer as GetPersonChatResponse).topics.some((t) => t.id === request.topicId)
+  )
+    return false;
   const row = rows?.get("personId" in request ? request.personId : request.teamId);
   if (!row?.lastAt || (a.hasMore && a.messages.length < request.limit)) return false;
   const at = timestampMs(row.lastAt);

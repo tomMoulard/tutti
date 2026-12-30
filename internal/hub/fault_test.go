@@ -327,6 +327,9 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"RenameTopic of a person": func() func(context.Context) error {
 			return run1(h.RenameTopic, &v1.RenameTopicRequest{TopicId: w.ownTopic(), Name: time.Now().String()})
 		},
+		"RenameTopic to the name of a topic without messages": func() func(context.Context) error {
+			return run1(h.RenameTopic, &v1.RenameTopicRequest{TopicId: w.ownTopic(), Name: w.ownTopic()})
+		},
 		"MergeTopics": func() func(context.Context) error {
 			return run1(h.MergeTopics, &v1.MergeTopicsRequest{PersonId: w.sam, TopicId: w.ownTopic(), IntoTopicId: w.topic})
 		},

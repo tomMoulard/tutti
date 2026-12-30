@@ -12,10 +12,10 @@ export const noTopicName = "Everything else";
 /** The filter of a chat by topic, for a request. */
 export const topicFilter = (topicId: string) => (topicId === noTopic ? { withoutTopic: true } : { topicId });
 
-/** The topics for all the chats, and then the topics of this chat only. */
-export const topicsOf = (all: Topic[], own: Topic[]) => [
-  ...all,
-  ...own.filter((x) => !all.some((a) => a.id === x.id)),
+/** The topics of two lists, each one time. */
+export const topicsOf = (first: Topic[], more: Topic[]) => [
+  ...first,
+  ...more.filter((x) => !first.some((a) => a.id === x.id)),
 ];
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -23,7 +23,12 @@ const count = (messages: number, files: number) =>
   plural(messages, "message") + (files > 0 ? `, ${plural(files, "file")}` : "");
 
 /** The topics of a person. A topic opens its messages. */
-export function TopicsOfPerson(props: { personId: string; onOpen: (topicId: string) => void }) {
+export function TopicsOfPerson(props: {
+  personId: string;
+  /** Also the topics that only other chats use. */
+  all: Topic[];
+  onOpen: (topicId: string) => void;
+}) {
   const { personId, onOpen } = props;
   const { data, error } = useLive(
     `topics/${personId}`,
@@ -39,6 +44,7 @@ export function TopicsOfPerson(props: { personId: string; onOpen: (topicId: stri
     if (sorts) void run(() => api.sortTopics({ personId }));
   }, [sorts, personId, run]);
   const topics = data?.topics ?? [];
+  const own = topics.flatMap((x) => x.topic ?? []);
   return (
     <Section
       title="Topics"
@@ -84,7 +90,7 @@ export function TopicsOfPerson(props: { personId: string; onOpen: (topicId: stri
         <TopicSheet
           personId={personId}
           topic={change.topic}
-          others={topics.flatMap((x) => (x.topic && x.topic.id !== change.topic?.id ? [x.topic] : []))}
+          others={topicsOf(own, props.all).filter((x) => x.id !== change.topic?.id)}
           onClose={() => setChange(undefined)}
         />
       )}

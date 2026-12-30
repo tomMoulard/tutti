@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -57,7 +58,11 @@ func (h *Hub) listPersonTopics(ctx context.Context, personID string) (*tuttiv1.L
 	if err != nil {
 		return nil, err
 	}
-	counts, err := h.q.CountPersonTopics(ctx, db.CountPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID})
+	s, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := h.q.CountPersonTopics(ctx, db.CountPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID, Replies: s.RepliesInChat})
 	if err != nil {
 		return nil, err
 	}
@@ -71,10 +76,6 @@ func (h *Hub) listPersonTopics(ctx context.Context, personID string) (*tuttiv1.L
 		res.Topics = append(res.Topics, &tuttiv1.PersonTopic{Topic: protoTopic(t), Messages: byID[t.ID].Messages, Files: byID[t.ID].Files})
 	}
 	slices.SortStableFunc(res.Topics, func(a, b *tuttiv1.PersonTopic) int { return cmp.Compare(b.Messages, a.Messages) })
-	s, err := h.options(ctx)
-	if err != nil {
-		return nil, err
-	}
 	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {
 		return nil, err
@@ -121,9 +122,10 @@ func (h *Hub) RenameTopic(ctx context.Context, r *tuttiv1.RenameTopicRequest) (*
 	if err != nil {
 		return nil, found(err, "topic")
 	}
+	var personID string
 	if topic.PersonID != nil {
 		// The person can be a part of a different one after a merge.
-		personID, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *topic.PersonID})
+		personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *topic.PersonID})
 		if err != nil {
 			return nil, err
 		}
@@ -131,18 +133,40 @@ func (h *Hub) RenameTopic(ctx context.Context, r *tuttiv1.RenameTopicRequest) (*
 			return nil, err
 		}
 	}
-	used, err := h.q.IsTopicName(ctx, db.IsTopicNameParams{OwnerID: h.ownerID, ID: topic.ID, Name: name, PersonID: topic.PersonID})
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if err := h.freeTopicName(ctx, q, topic, personID, name); err != nil {
+			return err
+		}
+		return q.RenameTopic(ctx, db.RenameTopicParams{OwnerID: h.ownerID, ID: topic.ID, Name: name})
+	})
 	if err != nil {
-		return nil, err
-	}
-	if used {
-		return nil, precondition("a topic has this name already: merge the two topics")
-	}
-	if err := h.q.RenameTopic(ctx, db.RenameTopicParams{OwnerID: h.ownerID, ID: topic.ID, Name: name}); err != nil {
 		return nil, err
 	}
 	h.bus.directory()
 	return &tuttiv1.RenameTopicResponse{}, nil
+}
+
+// freeTopicName refuses a name that a different topic has. A topic that the
+// chat of the person does not show is no reason to refuse: the user cannot
+// merge it, so it becomes a part of this topic.
+func (h *Hub) freeTopicName(ctx context.Context, q *db.Queries, topic db.Topic, personID, name string) error {
+	same, err := q.ListTopicsWithName(ctx, db.ListTopicsWithNameParams{OwnerID: h.ownerID, ID: topic.ID, Name: name, PersonID: topic.PersonID})
+	if err != nil || len(same) == 0 {
+		return err
+	}
+	shown, err := q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: personID})
+	if err != nil {
+		return err
+	}
+	for _, t := range same {
+		if t.PersonID == nil || slices.ContainsFunc(shown, func(s db.Topic) bool { return s.ID == t.ID }) {
+			return precondition("a topic has this name already: merge the two topics")
+		}
+		if err := q.ReplaceTopic(ctx, db.ReplaceTopicParams{OwnerID: h.ownerID, FromTopicID: t.ID, ToTopicID: topic.ID}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MergeTopics implements the API. It changes only the chat of the person, also
@@ -167,6 +191,10 @@ func (h *Hub) MergeTopics(ctx context.Context, r *tuttiv1.MergeTopicsRequest) (*
 		}
 	}
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		// A sort of the same chat waits, so it never uses a topic that goes away here.
+		if _, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: []string{r.PersonId}}); err != nil {
+			return err
+		}
 		err := q.MoveMessagesToTopic(ctx, db.MoveMessagesToTopicParams{
 			OwnerID: h.ownerID, PersonID: r.PersonId, FromTopicID: r.TopicId, ToTopicID: optional(r.IntoTopicId),
 		})
@@ -338,18 +366,31 @@ func (h *Hub) sortTopics(ctx context.Context, s *tuttiv1.Settings, personID stri
 		return connect.NewError(connect.CodeUnavailable, err)
 	}
 	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		if _, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: []string{personID}}); err != nil {
+			return err
+		}
 		for _, t := range sorted {
+			var in []string
+			for _, n := range t.Lines {
+				in = append(in, messages[n-1].Id)
+			}
 			id := idOf[t.Name]
-			if id == "" {
+			if id != "" {
+				_, err := q.GetTopic(ctx, db.GetTopicParams{OwnerID: h.ownerID, ID: id})
+				if errors.Is(err, pgx.ErrNoRows) {
+					// The user merged the topic during the question. Its messages wait for the next sort.
+					ids = slices.DeleteFunc(ids, func(m string) bool { return slices.Contains(in, m) })
+					continue
+				}
+				if err != nil {
+					return err
+				}
+			} else {
 				topic, err := q.CreateTopic(ctx, db.CreateTopicParams{ID: newID(), OwnerID: h.ownerID, Name: t.Name, PersonID: &personID})
 				if err != nil {
 					return err
 				}
 				id = topic.ID
-			}
-			var in []string
-			for _, n := range t.Lines {
-				in = append(in, messages[n-1].Id)
 			}
 			if err := q.SortMessages(ctx, db.SortMessagesParams{OwnerID: h.ownerID, TopicID: &id, Ids: in}); err != nil {
 				return err

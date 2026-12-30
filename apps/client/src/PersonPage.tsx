@@ -15,8 +15,8 @@ import { Plus, Tag } from "./icons";
 import { MergeSheet, split } from "./Merge";
 import { changeChat, PrefsContext } from "./prefs";
 import { hasRollChoice, savesPhotos } from "./saving";
-import { placeName, whoThere } from "./targets";
 import { TopicsOfPerson } from "./Topics";
+import { placeName, whoThere } from "./targets";
 import { useTheme } from "./theme";
 import { dayAt } from "./time";
 import {
@@ -134,7 +134,7 @@ export function PersonPage(props: {
               </Card>
             </Section>
           )}
-          <TopicsOfPerson personId={person.id} onOpen={props.onTopic} />
+          <TopicsOfPerson personId={person.id} all={props.topics} onOpen={props.onTopic} />
           <Section
             title="One topic for a network"
             note="All the messages of a network get its topic. You can change the topic of one message in the chat."
