@@ -1,17 +1,21 @@
 package hub
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 func TestNameAndTypeOfAFile(t *testing.T) {
@@ -152,4 +156,29 @@ func TestSplitLanguage(t *testing.T) {
 			t.Errorf("splitLanguage(%q, %q) = %q, %q", x.answer, x.text, body, from)
 		}
 	}
+}
+
+// Two devices can start a download at the same moment. Each download that loses
+// its place must stop, or the hub waits for it at its end.
+func TestDownloadsThatStartTogether(t *testing.T) {
+	t.Parallel()
+	var l localModelDownload
+	var calls sync.WaitGroup
+	for range 1000 {
+		calls.Go(func() {
+			l.start(core.LocalModels[0], func(ctx context.Context, _ *download) { <-ctx.Done() })
+		})
+	}
+	calls.Wait()
+	ended := make(chan struct{})
+	go func() {
+		l.end()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a download that nobody can stop still runs")
+	}
+	l.start(core.LocalModels[0], func(context.Context, *download) { t.Error("a download after the end") })
 }

@@ -113,7 +113,7 @@ func ollamaServer(simulated bool) (*ollama.Server, error) {
 		return nil, fmt.Errorf("TUTTI_OLLAMA_URL: %w", err)
 	}
 	if simulated {
-		s.Free = func() (int64, error) { return 50e9, nil }
+		s.Folders, s.Free = nil, func() (int64, error) { return 50e9, nil }
 	}
 	return s, nil
 }

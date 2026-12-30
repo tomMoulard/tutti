@@ -34,7 +34,7 @@ If you forget the password of the first account, run `TUTTI_DATABASE_URL=postgre
 
 To use the AI functions with a real model, create an API key at the provider. Then add the model in Settings, Assistant.
 
-To use a model that runs on the computer of Tutti, install Ollama from `https://ollama.com/download` and open it. Then select "Set up" beside "Local model" in Settings, Assistant. Only the first user can do this, and not on a server on the internet. If Ollama has a different address on this computer, set `TUTTI_OLLAMA_URL`. If it keeps its models in a different folder, give the same `OLLAMA_MODELS` to Tutti, so that Tutti looks at the correct disk.
+To use a model that runs on the computer of Tutti, install Ollama from `https://ollama.com/download` and open it. Then select "Set up" beside "Local model" in Settings, Assistant. Only the first user can do this, and not on a server on the internet. If Ollama has a different address on this computer, set `TUTTI_OLLAMA_URL`. Tutti finds the usual folder of the models, also when Ollama is a service of Linux with the models in `/usr/share/ollama`. If Ollama keeps them in a different folder, give the same `OLLAMA_MODELS` to Tutti, so that Tutti looks at the correct disk.
 
 To use your calendar, copy its private address in the iCal format from the calendar service. Then add it in Settings, Assistant. Each person with this address can read your calendar, so do not share it.
 

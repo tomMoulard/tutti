@@ -73,11 +73,12 @@ test("the sheet tells why a local model cannot download", async ({ page, ollama 
   await ollama.say({ error: "no connection" });
   await expect(page.getByText("Llama 3.2 3B: no connection")).toBeVisible();
 
-  // The disk has no space for the largest model.
+  // The disk has no space for the other files of the largest model.
   await page.route("**/ListLocalModels", async (r) => {
     const answer = await r.fetch();
     const body = await answer.json();
-    body.freeBytes = "9000000000";
+    body.freeBytes = "5000000000";
+    body.models[6].missingBytes = "4000000000";
     body.models[6].fits = false;
     await r.fulfill({ response: answer, json: body });
   });
@@ -87,7 +88,7 @@ test("the sheet tells why a local model cannot download", async ({ page, ollama 
   await expect(sheet(page).getByRole("alert")).toHaveText("no connection");
   await choice(page, "gpt-oss 20B").click();
   await expect(sheet(page)).toContainText(
-    "The disk has 9.0 GB free. gpt-oss 20B needs 14 GB, and 2.0 GB must stay free.",
+    "The disk has 5.0 GB free. gpt-oss 20B needs 4.0 GB, and 2.0 GB must stay free.",
   );
   await expect(choice(page, "Download gpt-oss 20B")).toBeDisabled();
   await choice(page, "Cancel").click();

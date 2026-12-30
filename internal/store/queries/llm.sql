@@ -121,3 +121,9 @@ DELETE FROM assistant_message WHERE owner_id = $1;
 SELECT w.* FROM workflow w
 WHERE w.owner_id = @owner_id AND w.enabled AND w.next_run_at IS NULL
   AND (w.team_id = sqlc.narg('team_id')::text OR w.network = @network);
+
+-- name: AddLocalModelPart :exec
+INSERT INTO local_model_part (owner_id, local_model_id, digest) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING;
+
+-- name: ListLocalModelParts :many
+SELECT local_model_id, digest FROM local_model_part WHERE owner_id = $1;

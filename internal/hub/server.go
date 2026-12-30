@@ -321,7 +321,7 @@ var ownedTables = []string{
 	"photo", "message_translation", "message_receiver", "silent_message", "activity", "reaction", "attachment", "delivery", "workflow_run",
 	"assistant_message", "workflow", "message", "call", "team_leg", "team_member", "conversation", "team",
 	"person_merge", "merge_dismissal", "topic_rule", "topic", "contact", "identity", "person", "chat_flags", "section",
-	"llm_model", "calendar", "passkey", "push_device", "settings", "account",
+	"llm_model", "local_model_part", "calendar", "passkey", "push_device", "settings", "account",
 }
 
 // erase deletes all the data of a user, but not the account and the sessions.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,12 +34,75 @@ func TestNew(t *testing.T) {
 		t.Error("a folder that cannot exist has free space")
 	}
 	t.Setenv("OLLAMA_MODELS", "")
-	if _, err := New("http://localhost:1"); err != nil {
-		t.Error(err)
+	t.Setenv("HOME", folder)
+	if s, err := New("http://localhost:1"); err != nil || !slices.Equal(s.Folders, []string{folder + "/.ollama/models", "/usr/share/ollama/.ollama/models"}) {
+		t.Errorf("the usual folders = %v, %v", s, err)
 	}
 	t.Setenv("HOME", "")
 	if _, err := New("http://localhost:1"); err == nil {
 		t.Error("no error without a home folder")
+	}
+}
+
+// The service of Linux has its own folder, so the home folder tells nothing
+// when it has no models.
+func TestFoldersOfTheModels(t *testing.T) {
+	t.Parallel()
+	top := t.TempDir()
+	home, service := filepath.Join(top, "home", "models"), filepath.Join(top, "service", "models")
+	s := &Server{Folders: []string{home, service}}
+	inUse := func(want ...string) {
+		t.Helper()
+		if got := s.inUse(); !slices.Equal(got, want) {
+			t.Errorf("in use = %v, want %v", got, want)
+		}
+	}
+	add := func(file string, size int) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inUse(home, service)
+	add(service+"/blobs/sha256-a", 1<<20)
+	add(service+"/blobs/sha256-b-partial", 1<<20)
+	add(service+"/blobs/sha256-other", 1<<20)
+	inUse(service)
+	// A part that starts has its complete size, but uses no space.
+	add(service+"/blobs/sha256-c-partial", 0)
+	if err := os.Truncate(service+"/blobs/sha256-c-partial", 1<<30); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.OnDisk([]string{"sha256:a", "sha256:b", "sha256:c", "sha256:d"}); n < 2<<20 || n >= 3<<20 {
+		t.Errorf("on the disk = %d", n)
+	}
+	if free, err := s.free(); err != nil || free <= 0 {
+		t.Errorf("free = %d, %v", free, err)
+	}
+
+	// Tutti cannot know which of two folders Ollama uses.
+	add(home+"/blobs/sha256-other", 1)
+	inUse(home, service)
+	if n := s.OnDisk([]string{"sha256:a"}); n != 0 {
+		t.Errorf("on the disk that has no part = %d", n)
+	}
+
+	// The folder of the service is closed for the user of the hub.
+	closed := filepath.Join(top, "service")
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) }) //nolint:gosec // The test deletes the folder.
+	inUse(home, service)
+	if free, err := s.free(); err != nil || free <= 0 {
+		t.Errorf("free above a closed folder = %d, %v", free, err)
+	}
+	s.Folders = []string{top + "/a\x00b"}
+	if _, err := s.free(); err == nil {
+		t.Error("a folder that cannot exist has free space")
 	}
 }
 
@@ -77,7 +141,7 @@ func TestPull(t *testing.T) {
 		{"status": "pulling b", "digest": "b", "total": 5, "completed": 5}
 	`
 	var seen []int64
-	keep := func(done int64) error { seen = append(seen, done); return nil }
+	keep := func(_ string, done int64) error { seen = append(seen, done); return nil }
 	if err := server(t, 200, start+`{"status": "success"}`).Pull(t.Context(), "m", keep); err != nil || !slices.Equal(seen, []int64{0, 0, 60, 100, 105}) {
 		t.Errorf("progress = %v, %v", seen, err)
 	}
@@ -89,7 +153,7 @@ func TestPull(t *testing.T) {
 		}
 	}
 	full := errors.New("full")
-	if err := server(t, 200, start).Pull(t.Context(), "m", func(int64) error { return full }); !errors.Is(err, full) {
+	if err := server(t, 200, start).Pull(t.Context(), "m", func(string, int64) error { return full }); !errors.Is(err, full) {
 		t.Errorf("a full disk = %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

@@ -126,7 +126,7 @@ function LocalModelSheet(props: {
         </T>
       ) : (
         <ErrorText
-          text={`The disk has ${sizeText(freeBytes)} free. ${model?.name} needs ${sizeText(model?.bytes ?? 0)}, and 2.0 GB must stay free.`}
+          text={`The disk has ${sizeText(freeBytes)} free. ${model?.name} needs ${sizeText(model?.missingBytes ?? 0)}, and 2.0 GB must stay free.`}
         />
       )}
       <ErrorText text={error || download?.error} />

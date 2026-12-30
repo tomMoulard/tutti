@@ -175,6 +175,12 @@ type LlmModel struct {
 	InUse     bool
 }
 
+type LocalModelPart struct {
+	OwnerID      string
+	LocalModelID string
+	Digest       string
+}
+
 type MergeDismissal struct {
 	OwnerID string
 	PersonA string

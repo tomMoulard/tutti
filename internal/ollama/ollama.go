@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -23,9 +25,15 @@ import (
 type Server struct {
 	// URL is its address, for example "http://localhost:11434".
 	URL string
+	// Folders are the places where it possibly keeps the models.
+	Folders []string
 	// Free returns the free space of the disk that holds the models.
 	Free func() (int64, error)
 }
+
+// serviceFolder has the models when Ollama is a service of Linux with its own
+// user, as its standard installation makes it.
+const serviceFolder = "/usr/share/ollama/.ollama/models"
 
 // New returns the Ollama program at an address of this computer. The address
 // of a different computer is an error, because its disk is not known here.
@@ -34,23 +42,80 @@ func New(address string) (*Server, error) {
 	if err != nil || u.Scheme != "http" || (u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback()) {
 		return nil, errors.New("the address of Ollama must be on this computer, such as http://localhost:11434")
 	}
-	folder := os.Getenv("OLLAMA_MODELS")
-	if folder == "" {
+	s := &Server{URL: strings.TrimRight(address, "/")}
+	s.Free = s.free
+	if folder := os.Getenv("OLLAMA_MODELS"); folder != "" {
+		s.Folders = []string{folder}
+	} else {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		folder = filepath.Join(home, ".ollama", "models")
+		s.Folders = []string{filepath.Join(home, ".ollama", "models"), serviceFolder}
 	}
-	return &Server{URL: strings.TrimRight(address, "/"), Free: func() (int64, error) { return freeSpace(folder) }}, nil
+	return s, nil
 }
 
-// freeSpace returns the free space of the disk of a folder. Ollama makes the
-// folder at its first download, so the folder above it can answer.
+// inUse returns the folders that are here, or each possible one before the
+// first start of Ollama. A folder that Tutti cannot read is possibly in use.
+func (s *Server) inUse() []string {
+	here := slices.DeleteFunc(slices.Clone(s.Folders), func(folder string) bool {
+		_, err := os.Stat(folder)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+	if len(here) == 0 {
+		return s.Folders
+	}
+	return here
+}
+
+// free returns the space of the disk with the least of it, because Ollama does
+// not tell which folder it uses.
+func (s *Server) free() (int64, error) {
+	least := int64(math.MaxInt64)
+	for _, folder := range s.inUse() {
+		n, err := freeSpace(folder)
+		if err != nil {
+			return 0, err
+		}
+		least = min(least, n)
+	}
+	return least, nil
+}
+
+// OnDisk returns the space that some parts of a model use already, also the
+// parts that did not arrive completely. For two folders, it is the smaller one.
+func (s *Server) OnDisk(digests []string) int64 {
+	var least int64
+	for i, folder := range s.inUse() {
+		var n int64
+		for _, digest := range digests {
+			file := filepath.Join(folder, "blobs", strings.ReplaceAll(digest, ":", "-"))
+			n += usedSpace(file) + usedSpace(file+"-partial")
+		}
+		if i == 0 || n < least {
+			least = n
+		}
+	}
+	return least
+}
+
+// usedSpace returns the space of a file on the disk, or 0 without the file. A
+// part has its complete size from the start, so its size tells nothing.
+func usedSpace(file string) int64 {
+	var info syscall.Stat_t
+	if syscall.Stat(file, &info) != nil {
+		return 0
+	}
+	return info.Blocks * 512
+}
+
+// freeSpace returns the free space of the disk of a folder. When the folder is
+// not here yet, or is closed for Tutti, the folder above it answers.
 func freeSpace(folder string) (int64, error) {
 	var disk syscall.Statfs_t
 	err := syscall.Statfs(folder, &disk)
-	if above := filepath.Dir(folder); errors.Is(err, fs.ErrNotExist) && above != folder {
+	if above := filepath.Dir(folder); (errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission)) && above != folder {
 		return freeSpace(above)
 	}
 	if err != nil {
@@ -84,9 +149,10 @@ func (s *Server) Installed(ctx context.Context) ([]string, error) {
 }
 
 // Pull downloads a model until its end, or until ctx ends. It calls progress
-// again and again with the bytes that arrived, and stops when progress returns
-// an error. A second call continues a download that stopped.
-func (s *Server) Pull(ctx context.Context, model string, progress func(done int64) error) error {
+// again and again with the part that arrives now, or an empty text, and the
+// bytes that arrived. It stops when progress returns an error. A second call
+// continues a download that stopped.
+func (s *Server) Pull(ctx context.Context, model string, progress func(digest string, done int64) error) error {
 	in, err := json.Marshal(map[string]string{"model": model})
 	if err != nil {
 		return err
@@ -115,7 +181,7 @@ func (s *Server) Pull(ctx context.Context, model string, progress func(done int6
 		}
 		done += line.Completed - parts[line.Digest]
 		parts[line.Digest] = line.Completed
-		if err := progress(done); err != nil {
+		if err := progress(line.Digest, done); err != nil {
 			return err
 		}
 	}

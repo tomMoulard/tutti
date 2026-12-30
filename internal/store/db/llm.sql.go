@@ -33,6 +33,21 @@ func (q *Queries) AddCalendar(ctx context.Context, arg AddCalendarParams) error 
 	return err
 }
 
+const addLocalModelPart = `-- name: AddLocalModelPart :exec
+INSERT INTO local_model_part (owner_id, local_model_id, digest) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+`
+
+type AddLocalModelPartParams struct {
+	OwnerID      string
+	LocalModelID string
+	Digest       string
+}
+
+func (q *Queries) AddLocalModelPart(ctx context.Context, arg AddLocalModelPartParams) error {
+	_, err := q.db.Exec(ctx, addLocalModelPart, arg.OwnerID, arg.LocalModelID, arg.Digest)
+	return err
+}
+
 const clearAssistantMessages = `-- name: ClearAssistantMessages :exec
 DELETE FROM assistant_message WHERE owner_id = $1
 `
@@ -365,6 +380,35 @@ func (q *Queries) ListCalendars(ctx context.Context, ownerID string) ([]Calendar
 			&i.Host,
 			&i.SealedUrl,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLocalModelParts = `-- name: ListLocalModelParts :many
+SELECT local_model_id, digest FROM local_model_part WHERE owner_id = $1
+`
+
+type ListLocalModelPartsRow struct {
+	LocalModelID string
+	Digest       string
+}
+
+func (q *Queries) ListLocalModelParts(ctx context.Context, ownerID string) ([]ListLocalModelPartsRow, error) {
+	rows, err := q.db.Query(ctx, listLocalModelParts, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLocalModelPartsRow{}
+	for rows.Next() {
+		var i ListLocalModelPartsRow
+		if err := rows.Scan(&i.LocalModelID, &i.Digest); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

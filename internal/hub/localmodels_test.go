@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -64,7 +66,7 @@ func withOllama(t *testing.T, e *Env) *fakeOllama {
 	})
 	s := httptest.NewServer(mux)
 	t.Cleanup(s.Close)
-	f.Server = &ollama.Server{URL: s.URL, Free: func() (int64, error) {
+	f.Server = &ollama.Server{URL: s.URL, Folders: []string{t.TempDir()}, Free: func() (int64, error) {
 		n := f.free.Load()
 		if n < 0 {
 			return 0, errors.New("the disk does not answer")
@@ -177,6 +179,12 @@ func TestDownloadThatFails(t *testing.T) {
 	f.next <- `{"status": "pulling a", "digest": "a", "total": 9, "completed": 1}`
 	failed("almost full")
 
+	// A model that is here already takes away the problem of the last download.
+	startDownload(t, e, phi)
+	if d := localModels(t, e).Download; d != nil {
+		t.Errorf("after a different model = %v", d)
+	}
+
 	// Tutti starts no download without the space for it, or when it cannot know.
 	download := func(id string) error {
 		_, err := e.DownloadLocalModel(ctx, &v1.DownloadLocalModelRequest{LocalModelId: id})
@@ -201,6 +209,50 @@ func TestDownloadThatFails(t *testing.T) {
 		t.Errorf("without Ollama = %v", list)
 	}
 	wantCode(t, download(llama), connect.CodeUnavailable)
+}
+
+// Ollama keeps the files of a download that stopped, so the next one needs less
+// space, also after a new start of the hub.
+func TestDownloadThatStoppedNeedsLessSpace(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	f := withOllama(t, e)
+	startDownload(t, e, llama)
+	f.next <- `{"status": "pulling manifest"}`
+	f.next <- `{"status": "pulling a", "digest": "sha256:a", "total": 2000000000, "completed": 10000000}`
+	f.next <- `{"status": "pulling a", "digest": "sha256:a", "total": 2000000000, "completed": 10000000}`
+	blobs := filepath.Join(f.Folders[0], "blobs")
+	if err := os.Mkdir(blobs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(blobs, "sha256-a-partial"), make([]byte, 10e6), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.Eventually("the name of the part", func() bool { return localModels(t, e).Models[0].MissingBytes < 2e9 })
+	Must(e.StopLocalModelDownload(ctx, &v1.StopLocalModelDownloadRequest{}))(t)
+	<-f.ended
+	e.Restart()
+
+	f.free.Store(4e9 - 9e6)
+	if m := localModels(t, e).Models; !m[0].Fits || m[0].MissingBytes > 2e9-9e6 || m[2].MissingBytes != m[2].Bytes {
+		t.Errorf("models = %v", m)
+	}
+	startDownload(t, e, llama)
+	f.free.Store(4e9 - 20e6)
+	if m := localModels(t, e).Models[0]; m.Fits {
+		t.Errorf("without the space for the other bytes = %v", m)
+	}
+
+	// Without the name of a part, its files are lost for the next download.
+	if _, err := e.Pool.Exec(ctx, "ALTER TABLE local_model_part RENAME COLUMN digest TO other"); err != nil {
+		t.Fatal(err)
+	}
+	f.next <- `{"status": "pulling b", "digest": "sha256:b", "total": 9, "completed": 1}`
+	<-f.ended
+	if _, err := e.Pool.Exec(ctx, "ALTER TABLE local_model_part RENAME COLUMN other TO digest"); err != nil {
+		t.Fatal(err)
+	}
+	e.Eventually("the problem of the database", func() bool { return localModels(t, e).Download.GetError() != "" })
 }
 
 // The disk belongs to the first user, and a server on the internet has no
@@ -242,4 +294,10 @@ func TestDownloadTellsADatabaseProblem(t *testing.T) {
 		}
 		return run1(e.Hub.DownloadLocalModel, &v1.DownloadLocalModelRequest{LocalModelId: phi})
 	})
+	for _, call := range []func(context.Context) error{
+		run1(e.Hub.ListLocalModels, &v1.ListLocalModelsRequest{}),
+		run1(e.Hub.DownloadLocalModel, &v1.DownloadLocalModelRequest{LocalModelId: llama}),
+	} {
+		EachFault(t, func() func(context.Context) error { return call })
+	}
 }

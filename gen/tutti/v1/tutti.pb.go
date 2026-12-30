@@ -17973,8 +17973,10 @@ type LocalModel struct {
 	Bytes int64  `protobuf:"varint,4,opt,name=bytes,proto3" json:"bytes,omitempty"`
 	// The model is on the computer of the hub.
 	Installed bool `protobuf:"varint,5,opt,name=installed,proto3" json:"installed,omitempty"`
-	// The disk has space for it.
-	Fits          bool `protobuf:"varint,6,opt,name=fits,proto3" json:"fits,omitempty"`
+	// The disk has space for the bytes that are missing.
+	Fits bool `protobuf:"varint,6,opt,name=fits,proto3" json:"fits,omitempty"`
+	// Less than bytes after a download that stopped, because its files stay.
+	MissingBytes  int64 `protobuf:"varint,7,opt,name=missing_bytes,json=missingBytes,proto3" json:"missing_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -18049,6 +18051,13 @@ func (x *LocalModel) GetFits() bool {
 		return x.Fits
 	}
 	return false
+}
+
+func (x *LocalModel) GetMissingBytes() int64 {
+	if x != nil {
+		return x.MissingBytes
+	}
+	return 0
 }
 
 type ListLocalModelsRequest struct {
@@ -23302,7 +23311,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x10TestModelRequest\x12\x19\n" +
 	"\bmodel_id\x18\x01 \x01(\tR\amodelId\"+\n" +
 	"\x11TestModelResponse\x12\x16\n" +
-	"\x06answer\x18\x01 \x01(\tR\x06answer\"\x8e\x01\n" +
+	"\x06answer\x18\x01 \x01(\tR\x06answer\"\xb3\x01\n" +
 	"\n" +
 	"LocalModel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -23310,7 +23319,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x05maker\x18\x03 \x01(\tR\x05maker\x12\x14\n" +
 	"\x05bytes\x18\x04 \x01(\x03R\x05bytes\x12\x1c\n" +
 	"\tinstalled\x18\x05 \x01(\bR\tinstalled\x12\x12\n" +
-	"\x04fits\x18\x06 \x01(\bR\x04fits\"\x18\n" +
+	"\x04fits\x18\x06 \x01(\bR\x04fits\x12#\n" +
+	"\rmissing_bytes\x18\a \x01(\x03R\fmissingBytes\"\x18\n" +
 	"\x16ListLocalModelsRequest\"\xd0\x01\n" +
 	"\x17ListLocalModelsResponse\x12\x18\n" +
 	"\aoffered\x18\x01 \x01(\bR\aoffered\x12\x14\n" +

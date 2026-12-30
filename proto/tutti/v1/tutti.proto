@@ -2292,8 +2292,10 @@ message LocalModel {
   int64 bytes = 4;
   // The model is on the computer of the hub.
   bool installed = 5;
-  // The disk has space for it.
+  // The disk has space for the bytes that are missing.
   bool fits = 6;
+  // Less than bytes after a download that stopped, because its files stay.
+  int64 missing_bytes = 7;
 }
 message ListLocalModelsRequest {}
 message ListLocalModelsResponse {
