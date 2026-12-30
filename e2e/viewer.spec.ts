@@ -345,6 +345,8 @@ test.describe("on a phone", () => {
       .getByRole("button", { name: /^Dan Okafor/ })
       .first()
       .tap();
+    // The file is where the chat was in the list, and two quick taps on one place are a double tap.
+    await page.waitForTimeout(350);
     await button(page, "Open Plan B.pdf").tap();
     await expect(page1(page, "Plan B.pdf")).toBeVisible();
     await expect(button(page, "Forward")).toBeVisible();

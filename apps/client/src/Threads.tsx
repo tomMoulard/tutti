@@ -220,7 +220,9 @@ export function ThreadPanel(props: {
       <ScrollView
         ref={scroll}
         style={{ flex: 1 }}
-        scrollEventThrottle={50}
+        // Each move counts. A larger number loses a move that comes just after another one,
+        // and the next reply then takes the user away from the place that they read.
+        scrollEventThrottle={1}
         onScroll={({ nativeEvent: e }) => {
           atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
         }}

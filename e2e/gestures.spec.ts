@@ -131,12 +131,14 @@ test("two fingers on the trackpad archive a chat", async ({ page }) => {
 });
 
 test("a chat that waits above another one merges with it", async ({ page, hub }) => {
-  await page.setViewportSize({ width: 1280, height: 1000 });
-  const from = await middle(page, "Bob Chen");
+  // The complete list has a place, so it does not scroll during a move.
+  await page.setViewportSize({ width: 1280, height: 1400 });
   const drag = async (wait: number) => {
+    const from = await middle(page, "Bob Chen");
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
-    await page.mouse.move(from.x, from.y - 20, { steps: 3 });
+    // The pointer rests outside the chats while a slow computer finds the next place.
+    await page.mouse.move(from.x, 30, { steps: 3 });
     const to = await middle(page, "Dan Okafor");
     // The two leave together, because a slow computer waits between them.
     const over = page.mouse.move(to.x, to.y, { steps: wait ? 6 : 1 });
