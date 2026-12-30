@@ -13,6 +13,7 @@ import (
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
+	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
 // groupOf makes a Slack group that Tutti did not create, and returns its team.
@@ -304,7 +305,22 @@ func TestAnOldMessageMakesNoNewTeam(t *testing.T) {
 	if n := count(t, e, "SELECT count(*) FROM team"); n != 1 {
 		t.Errorf("%d teams after the old message", n)
 	}
-	event.ExternalID = "new"
+	event.ExternalID, event.At = "older", time.Now().Add(-24*time.Hour)
+	if err := e.Hub.Ingest(ctx, "slack", event); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e, "SELECT count(*) FROM team"); n != 1 {
+		t.Errorf("%d teams after an older message that Tutti did not have", n)
+	}
+	var account string
+	if err := e.Pool.QueryRow(ctx, "SELECT account_id FROM conversation WHERE external_id = $1", group).Scan(&account); err != nil {
+		t.Fatal(err)
+	}
+	places, err := db.New(e.Pool).ListOlderPlaces(ctx, db.ListOlderPlacesParams{OwnerID: "me", Accounts: []string{account}, Networks: []string{}, TeamIds: []string{}})
+	if err != nil || len(places) > 0 {
+		t.Errorf("the import asks for %+v, %v", places, err)
+	}
+	event.ExternalID, event.At = "new", time.Now()
 	if err := e.Hub.Ingest(ctx, "slack", event); err != nil {
 		t.Fatal(err)
 	}

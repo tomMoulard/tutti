@@ -16,7 +16,8 @@ UPDATE account SET imported_days = @days WHERE owner_id = @owner_id AND id = @id
 
 -- name: ListOlderPlaces :many
 -- The conversations that can have older messages on their network, and the
--- place where these start. The last active conversation comes first.
+-- place where these start. The last active conversation comes first. A group
+-- that the user left has messages of a team, but no team now.
 SELECT c.id, c.account_id, c.external_id, coalesce(c.older_id, first.external_id, '')::text AS older_id,
        coalesce(c.older_at, first.sent_at, now())::timestamptz AS older_at
 FROM conversation c
@@ -31,6 +32,8 @@ LEFT JOIN LATERAL (
     ) x ORDER BY x.sent_at, x.external_id LIMIT 1
 ) first ON true
 WHERE c.owner_id = @owner_id AND NOT c.older_done AND c.account_id = ANY (@accounts::text[])
+  AND (c.identity_id IS NOT NULL OR EXISTS (SELECT 1 FROM team_leg l WHERE l.conversation_id = c.id)
+      OR NOT EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id AND m.team_id IS NOT NULL))
   AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
   AND (@person_id::text = '' OR peer.person_id = @person_id::text)
   AND (cardinality(@team_ids::text[]) = 0 OR (c.identity_id IS NULL AND EXISTS (

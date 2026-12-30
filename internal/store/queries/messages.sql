@@ -24,6 +24,13 @@ SELECT EXISTS (
       AND m.external_id = @external_id::text
 );
 
+-- name: HasLaterTeamMessage :one
+-- True when a conversation has a message of a team from this time or later.
+SELECT EXISTS (
+    SELECT 1 FROM message
+    WHERE owner_id = @owner_id AND conversation_id = @conversation_id AND team_id IS NOT NULL AND sent_at >= @at
+);
+
 -- name: FindMessageByClientID :one
 SELECT id FROM message WHERE owner_id = $1 AND client_id = $2;
 

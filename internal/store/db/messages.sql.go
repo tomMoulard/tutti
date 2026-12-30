@@ -788,6 +788,27 @@ func (q *Queries) GetQuestionIdentity(ctx context.Context, arg GetQuestionIdenti
 	return i, err
 }
 
+const hasLaterTeamMessage = `-- name: HasLaterTeamMessage :one
+SELECT EXISTS (
+    SELECT 1 FROM message
+    WHERE owner_id = $1 AND conversation_id = $2 AND team_id IS NOT NULL AND sent_at >= $3
+)
+`
+
+type HasLaterTeamMessageParams struct {
+	OwnerID        string
+	ConversationID *string
+	At             time.Time
+}
+
+// True when a conversation has a message of a team from this time or later.
+func (q *Queries) HasLaterTeamMessage(ctx context.Context, arg HasLaterTeamMessageParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasLaterTeamMessage, arg.OwnerID, arg.ConversationID, arg.At)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasNewerMessage = `-- name: HasNewerMessage :one
 SELECT (EXISTS (
     SELECT 1 FROM message m JOIN message n ON n.conversation_id = m.conversation_id AND n.id > m.id

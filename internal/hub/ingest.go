@@ -157,7 +157,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		}
 		body := e.Body
 		if team == nil {
-			if team, body, err = h.findTeam(ctx, q, conv, e); errors.Is(err, errRepetition) {
+			if team, body, err = h.findTeam(ctx, q, conv, e); errors.Is(err, errOldGroup) {
 				return nil
 			} else if err != nil {
 				return err
@@ -344,7 +344,7 @@ func (h *Hub) forward(ctx context.Context, tx pgx.Tx, q *db.Queries, team db.Tea
 	return nil
 }
 
-var errRepetition = errors.New("the event is a repetition")
+var errOldGroup = errors.New("the message is from before the user left the group")
 
 // findTeam returns the team of a message, or nil for a private message. In a
 // direct conversation, only a message that starts with the team tag goes to
@@ -372,14 +372,14 @@ func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation,
 		}
 		return &teams[0], e.Body, err
 	}
-	// The network gives an old message of a team that the user left again. It must
-	// not make a new team without a message.
-	_, err = q.FindMessageByExternalID(ctx, db.FindMessageByExternalIDParams{OwnerID: h.ownerID, ConversationID: &conv.ID, ExternalID: e.ExternalID})
-	if err == nil {
-		return nil, "", errRepetition
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	// An import can give an older message of a group that the user left. It must
+	// not make a new team.
+	old, err := q.HasLaterTeamMessage(ctx, db.HasLaterTeamMessageParams{OwnerID: h.ownerID, ConversationID: &conv.ID, At: e.At})
+	if err != nil {
 		return nil, "", err
+	}
+	if old {
+		return nil, "", errOldGroup
 	}
 	// A group that exists on the network and that Tutti sees for the first time.
 	tags, err := q.ListTeamTags(ctx, h.ownerID)

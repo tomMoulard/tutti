@@ -39,6 +39,8 @@ LEFT JOIN LATERAL (
     ) x ORDER BY x.sent_at, x.external_id LIMIT 1
 ) first ON true
 WHERE c.owner_id = $1 AND NOT c.older_done AND c.account_id = ANY ($2::text[])
+  AND (c.identity_id IS NOT NULL OR EXISTS (SELECT 1 FROM team_leg l WHERE l.conversation_id = c.id)
+      OR NOT EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id AND m.team_id IS NOT NULL))
   AND (cardinality($3::text[]) = 0 OR c.network = ANY ($3::text[]))
   AND ($4::text = '' OR peer.person_id = $4::text)
   AND (cardinality($5::text[]) = 0 OR (c.identity_id IS NULL AND EXISTS (
@@ -63,7 +65,8 @@ type ListOlderPlacesRow struct {
 }
 
 // The conversations that can have older messages on their network, and the
-// place where these start. The last active conversation comes first.
+// place where these start. The last active conversation comes first. A group
+// that the user left has messages of a team, but no team now.
 func (q *Queries) ListOlderPlaces(ctx context.Context, arg ListOlderPlacesParams) ([]ListOlderPlacesRow, error) {
 	rows, err := q.db.Query(ctx, listOlderPlaces,
 		arg.OwnerID,
