@@ -126,6 +126,9 @@ func TestIRC(t *testing.T) {
 	if got := strings.Join(texts, "|"); got != "[You joined this channel]|one\ntwo|sam: hello|last" {
 		t.Errorf("messages = %q", got)
 	}
+	if !all[0].Notice || all[2].Notice {
+		t.Errorf("the text of Tutti is a notice: %v, a message is one: %v", all[0].Notice, all[2].Notice)
+	}
 }
 
 // The channels change with a new login. Tutti itself has the nickname, so it

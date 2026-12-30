@@ -12,10 +12,19 @@ const call = (method, data) =>
   });
 
 const alice = { Address: "20", Name: "Alice Martin" };
+const bruno = { Address: "21", Name: "Bruno Costa" };
 const received = (ExternalID, Body, more) =>
   call("event", {
     type: "MessageReceived",
     data: { Conversation: { ID: "20", Peer: alice }, Sender: alice, ExternalID, Body, At: new Date(), ...more },
+  });
+// The text of Tutti in a chat that has only older encrypted messages.
+const notice = (peer) =>
+  received("notice:1", "[The older messages of this chat have end-to-end encryption]", {
+    Conversation: { ID: peer.Address, Peer: peer },
+    Sender: null,
+    Notice: true,
+    Seen: true,
   });
 
 const methods = {
@@ -25,16 +34,13 @@ const methods = {
   },
   async run() {
     await call("event", { type: "Connected", data: {} });
-    await received("notice:1", "[The older messages of this chat have end-to-end encryption]", {
-      Sender: null,
-      Notice: true,
-      Seen: true,
-    });
+    await notice(bruno);
+    await notice(alice);
     await received("1", "Hello from Messenger");
     await new Promise(() => {}); // Until the hub stops the program.
   },
-  async direct() {
-    return "20";
+  async direct(address) {
+    return address;
   },
   async send(m) {
     setTimeout(() => received(`answer ${m.Ref}`, `You wrote: ${m.Body}`), 100);

@@ -563,7 +563,7 @@ FROM identity i
 JOIN conversation c ON c.identity_id = i.id
 JOIN LATERAL (
     SELECT m.sent_at, m.id FROM message m
-    WHERE m.conversation_id = c.id AND m.owner_id = $1 AND m.scheduled_at IS NULL AND NOT m.notice
+    WHERE m.conversation_id = c.id AND m.owner_id = $1 AND m.scheduled_at IS NULL
     ORDER BY m.sent_at DESC, m.id DESC LIMIT 1
 ) l ON true
 WHERE i.owner_id = $1 AND i.person_id = $2 AND c.account_id = ANY ($3::text[])
@@ -582,7 +582,8 @@ type ListPersonAccountsRow struct {
 }
 
 // The account that the latest message with a person used, on each network. Each
-// conversation gives its latest message with the index.
+// conversation gives its latest message with the index. A text of the connector
+// counts too, because it can be the only one in a chat that exists.
 func (q *Queries) ListPersonAccounts(ctx context.Context, arg ListPersonAccountsParams) ([]ListPersonAccountsRow, error) {
 	rows, err := q.db.Query(ctx, listPersonAccounts, arg.OwnerID, arg.PersonID, arg.Accounts)
 	if err != nil {

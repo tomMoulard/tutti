@@ -39,7 +39,20 @@ test.describe("with the program of Messenger", () => {
     await page.getByLabel("Message", { exact: true }).fill("Hello Alice");
     await button(page, "Send by Messenger").click();
     await expect(messages(page)).toContainText("You wrote: Hello Alice");
+    // Tutti wrote this line, and not the user.
+    await expect(
+      messages(page).getByRole("article").filter({ hasText: "end-to-end encryption" }),
+    ).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("chat.png") });
+    // A chat that has only this line takes an answer.
+    await page.getByRole("button", { name: /^Bruno Costa/ }).click();
+    await expect(messages(page)).toContainText("The older messages of this chat have end-to-end encryption");
+    await expectTarget(page, "Messenger");
+    await page.getByLabel("Message", { exact: true }).fill("Hello Bruno");
+    await button(page, "Send by Messenger").click();
+    await expect(messages(page).getByRole("article").filter({ hasText: "Hello Bruno" })).toContainText(
+      /sent/i,
+    );
     await openNetwork(page, "Messenger");
     await disconnect(page, "Ada");
     await expect(button(page, "Messenger. Not connected")).toBeVisible();

@@ -139,7 +139,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		}
 		msg := db.CreateMessageParams{
 			ID: newID(), OwnerID: h.ownerID, ConversationID: &conv.ID, ExternalID: &e.ExternalID,
-			Body: e.Body, SentAt: e.At,
+			Body: e.Body, SentAt: e.At, Notice: e.Notice,
 		}
 		senderName := ""
 		if e.Sender != nil {

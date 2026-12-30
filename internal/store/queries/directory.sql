@@ -72,13 +72,14 @@ LIMIT 1;
 
 -- name: ListPersonAccounts :many
 -- The account that the latest message with a person used, on each network. Each
--- conversation gives its latest message with the index.
+-- conversation gives its latest message with the index. A text of the connector
+-- counts too, because it can be the only one in a chat that exists.
 SELECT DISTINCT ON (c.network) c.network, c.account_id
 FROM identity i
 JOIN conversation c ON c.identity_id = i.id
 JOIN LATERAL (
     SELECT m.sent_at, m.id FROM message m
-    WHERE m.conversation_id = c.id AND m.owner_id = @owner_id AND m.scheduled_at IS NULL AND NOT m.notice
+    WHERE m.conversation_id = c.id AND m.owner_id = @owner_id AND m.scheduled_at IS NULL
     ORDER BY m.sent_at DESC, m.id DESC LIMIT 1
 ) l ON true
 WHERE i.owner_id = @owner_id AND i.person_id = @person_id AND c.account_id = ANY (@accounts::text[])
