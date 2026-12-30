@@ -43,8 +43,8 @@ ORDER BY id FOR UPDATE;
 UPDATE person SET merged_into = $3 WHERE owner_id = $1 AND id = $2;
 
 -- name: CreateIdentity :one
-INSERT INTO identity (id, owner_id, person_id, network, address, display_name, phone, email)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO identity (id, owner_id, person_id, network, address, display_name, phone, email, blocked)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING *;
 
 -- name: FindIdentity :one

@@ -4,6 +4,7 @@ package photo
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -13,6 +14,10 @@ import (
 )
 
 const (
+	// ProfileSide is the largest side of the photo that the networks show.
+	ProfileSide = 640
+	// minProfile is the smallest side that Telegram accepts.
+	minProfile = 160
 	// Side is the largest width and height of a photo.
 	Side = 256
 	// MaxInput is the largest picture that Small reads.
@@ -27,21 +32,43 @@ const (
 // ErrPicture is the error for a file that is not a good picture.
 var ErrPicture = errors.New("this file is not a PNG, a JPEG, or a small WebP picture")
 
+// ErrProfile is the error for a picture that cannot be a profile photo.
+var ErrProfile = fmt.Errorf("use a JPEG or a PNG picture of %d by %d pixels or more", minProfile, minProfile)
+
+// Profile returns the middle of a picture as a square JPEG for the networks,
+// without the place and the date in the file.
+func Profile(data []byte) ([]byte, error) {
+	in, err := decode(data)
+	if err != nil {
+		return nil, ErrProfile
+	}
+	b := in.Bounds()
+	side := min(b.Dx(), b.Dy())
+	if side < minProfile {
+		return nil, ErrProfile
+	}
+	from := b.Min.Add(image.Pt((b.Dx()-side)/2, (b.Dy()-side)/2))
+	return encode(shrink(in, image.Rectangle{Min: from, Max: from.Add(image.Pt(side, side))}, ProfileSide))
+}
+
 // Small returns a JPEG of a picture that is not larger than Side, without the
 // place and the date in the file. A WebP picture must be small already, and it
 // stays as it is.
 func Small(data []byte) ([]byte, error) {
-	if len(data) > MaxInput {
-		return nil, ErrPicture
+	if len(data) <= maxAsIs && http.DetectContentType(data) == "image/webp" {
+		return data, nil
 	}
-	switch http.DetectContentType(data) {
-	case "image/webp":
-		if len(data) <= maxAsIs {
-			return data, nil
-		}
-		return nil, ErrPicture
-	case "image/png", "image/jpeg":
-	default:
+	in, err := decode(data)
+	if err != nil {
+		return nil, err
+	}
+	return encode(shrink(in, in.Bounds(), Side))
+}
+
+// decode opens a PNG or a JPEG that is not too large.
+func decode(data []byte) (image.Image, error) {
+	kind := http.DetectContentType(data)
+	if len(data) > MaxInput || (kind != "image/png" && kind != "image/jpeg") {
 		return nil, ErrPicture
 	}
 	size, _, err := image.DecodeConfig(bytes.NewReader(data))
@@ -52,25 +79,27 @@ func Small(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, ErrPicture
 	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, shrink(in), &jpeg.Options{Quality: quality}); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return in, nil
 }
 
-// shrink gives each new pixel the mean color of the old ones in its place. The
+func encode(m image.Image) ([]byte, error) {
+	var out bytes.Buffer
+	err := jpeg.Encode(&out, m, &jpeg.Options{Quality: quality})
+	return out.Bytes(), err
+}
+
+// shrink makes a copy of the part b of a picture. No side of the copy is larger
+// than side. Each new pixel has the mean color of the old ones in its place. The
 // transparent parts are white.
-func shrink(in image.Image) *image.RGBA {
-	b := in.Bounds()
+func shrink(in image.Image, b image.Rectangle, side int) *image.RGBA {
 	full := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	draw.Draw(full, full.Bounds(), image.White, image.Point{}, draw.Src)
 	draw.Draw(full, full.Bounds(), in, b.Min, draw.Over)
 	longest := max(b.Dx(), b.Dy())
-	if longest <= Side {
+	if longest <= side {
 		return full
 	}
-	w, h := max(1, b.Dx()*Side/longest), max(1, b.Dy()*Side/longest)
+	w, h := max(1, b.Dx()*side/longest), max(1, b.Dy()*side/longest)
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
 		top, bottom := y*b.Dy()/h, (y+1)*b.Dy()/h

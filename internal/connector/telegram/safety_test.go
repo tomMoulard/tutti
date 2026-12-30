@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,15 +128,24 @@ func TestSafetyProblems(t *testing.T) {
 			t.Errorf("%s without a connection = %v", what, err)
 		}
 	}
+	var broken atomic.Bool // The connector asks at the same time.
+	s.before = func(bin.Encoder) (bin.Encoder, error) {
+		if broken.Load() {
+			return nil, errors.New("boom")
+		}
+		return nil, nil //nolint:nilnil // The server answers.
+	}
 	next := listen(t, c)
 	next() // Connected.
 	time.Sleep(100 * time.Millisecond)
-	boom := errors.New("boom")
-	s.before = func(bin.Encoder) (bin.Encoder, error) { return nil, boom }
+	broken.Store(true)
 	for what, call := range calls {
 		if err := call(t.Context()); err == nil {
 			t.Errorf("%s works without an answer", what)
 		}
+	}
+	if err := c.SetBlocked(t.Context(), "99", true); !errors.Is(err, connector.ErrStranger) {
+		t.Errorf("the block of a person that the account never met = %v", err)
 	}
 	if err := c.SetTimer(t.Context(), "user:99", day); err == nil {
 		t.Error("the timer of an unknown chat works")

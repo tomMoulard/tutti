@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -11,6 +12,10 @@ type TimerSetter interface {
 	// delete themselves. Zero means never. The other people see the change.
 	SetTimer(ctx context.Context, conversationID string, timer time.Duration) error
 }
+
+// ErrStranger is the error of SetBlocked for a person that the account never
+// met. The network cannot block this person there.
+var ErrStranger = errors.New("this account does not know this person")
 
 // Blocker is a connector that blocks persons.
 type Blocker interface {

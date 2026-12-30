@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -52,9 +53,13 @@ func (c *Connector) SetTimer(ctx context.Context, conversationID string, timer t
 
 // SetBlocked implements connector.Blocker.
 func (c *Connector) SetBlocked(ctx context.Context, address string, blocked bool) error {
-	api, peer, err := c.request(ctx, userPrefix+address)
+	api, err := c.client(ctx)
 	if err != nil {
 		return err
+	}
+	peer, err := c.peer(userPrefix + address)
+	if err != nil {
+		return fmt.Errorf("%w: %w", connector.ErrStranger, err)
 	}
 	if blocked {
 		_, err = api.ContactsBlock(ctx, &tg.ContactsBlockRequest{ID: peer})

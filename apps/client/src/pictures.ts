@@ -42,19 +42,22 @@ async function find(id: string): Promise<Stored | undefined> {
 }
 
 /** Makes a JPEG copy with a limit for its longest side. It has no place and no date of the photo. */
-export async function shrink(file: Blob, side: number, quality = 0.85): Promise<Blob> {
+export async function shrink(file: Blob, side: number, quality = 0.85, square = false): Promise<Blob> {
   const image = await createImageBitmap(file).catch(() => {
     throw new Error("Tutti cannot read this picture. Select a PNG, JPEG, GIF, WebP, or AVIF picture.");
   });
-  const part = Math.min(1, side / Math.max(image.width, image.height));
+  const short = Math.min(image.width, image.height);
+  const [width, height] = square ? [short, short] : [image.width, image.height];
+  const part = Math.min(1, side / Math.max(width, height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(image.width * part));
-  canvas.height = Math.max(1, Math.round(image.height * part));
+  canvas.width = Math.max(1, Math.round(width * part));
+  canvas.height = Math.max(1, Math.round(height * part));
   const pen = canvas.getContext("2d");
   if (pen) {
     pen.fillStyle = "#FFFFFF"; // A JPEG has no transparent parts.
     pen.fillRect(0, 0, canvas.width, canvas.height);
-    pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const [x, y] = [(image.width - width) / 2, (image.height - height) / 2];
+    pen.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height);
   }
   image.close();
   const copy = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));

@@ -28,8 +28,8 @@ func (q *Queries) CopyTopicRules(ctx context.Context, arg CopyTopicRulesParams) 
 }
 
 const createIdentity = `-- name: CreateIdentity :one
-INSERT INTO identity (id, owner_id, person_id, network, address, display_name, phone, email)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO identity (id, owner_id, person_id, network, address, display_name, phone, email, blocked)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, owner_id, person_id, network, address, display_name, phone, email, blocked
 `
 
@@ -42,6 +42,7 @@ type CreateIdentityParams struct {
 	DisplayName string
 	Phone       string
 	Email       string
+	Blocked     bool
 }
 
 func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) (Identity, error) {
@@ -54,6 +55,7 @@ func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) 
 		arg.DisplayName,
 		arg.Phone,
 		arg.Email,
+		arg.Blocked,
 	)
 	var i Identity
 	err := row.Scan(

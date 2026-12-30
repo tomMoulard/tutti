@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -136,6 +137,75 @@ func TestPeopleBlockedElsewhere(t *testing.T) {
 	wantCode(t, err, connect.CodePermissionDenied)
 }
 
+// A person writes to one of two accounts. The other one cannot block this
+// person, or does not answer.
+func TestBlockWithTwoAccounts(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	Must(e.Fake.AddAccount(ctx, &v1.AddAccountRequest{Network: "telegram", Address: "b"}))(t)
+	receive(t, e, &v1.ReceiveRequest{Network: "telegram", FromAddress: "7", FromName: "Theo", Body: "hello"})
+	person := personOf(t, e, "Theo")
+	set := func(on bool) error {
+		_, err := e.SetBlocked(ctx, &v1.SetBlockedRequest{Network: "telegram", Address: "7", Blocked: on})
+		return err
+	}
+	breaks(t, e, "telegram:b", connector.ErrStranger.Error())
+	for _, on := range []bool{true, false} {
+		if err := set(on); err != nil || blocks(t, e, person) != on {
+			t.Errorf("blocked %t with an account that never met the person: %v", on, err)
+		}
+	}
+	// The user learns about an account without an answer. Tutti stores what the
+	// other one accepted.
+	for _, broken := range []string{"telegram:b", "telegram"} {
+		breaks(t, e, "telegram:b", "")
+		breaks(t, e, broken, "no network")
+		for _, on := range []bool{true, false} {
+			err := set(on)
+			wantCode(t, err, connect.CodeUnavailable)
+			if !strings.Contains(err.Error(), "one of your accounts") || blocks(t, e, person) != on {
+				t.Errorf("blocked %t without %s: %v", on, broken, err)
+			}
+		}
+	}
+	say(t, e, &v1.SendMessageRequest{PersonId: person, Network: "telegram", Body: "x", AccountId: accountOf(t, e, "telegram", "b")})
+	breaks(t, e, "telegram:b", "no network")
+	wantCode(t, set(true), connect.CodeUnavailable)
+	if blocks(t, e, person) {
+		t.Error("a block that each account refused looks done")
+	}
+}
+
+// The user blocked a person before Tutti knew this person.
+func TestAPersonWhoWasBlockedBefore(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	elsewhere := func(address string) {
+		t.Helper()
+		Must(e.Fake.BlockElsewhere(ctx, &v1.BlockElsewhereRequest{Network: "signal", Person: &v1.FakeContact{Address: address, Name: "Zoe"}, Blocked: true}))(t)
+	}
+	receive(t, e, &v1.ReceiveRequest{Network: "signal", FromAddress: "+33600000008", FromName: "Yan", Body: "hello"})
+	yan := personOf(t, e, "Yan")
+	elsewhere("+33600000009")
+	elsewhere("+33600000007")
+	elsewhere("+33600000008")
+	e.Eventually("the list of the blocks", func() bool { return blocks(t, e, yan) })
+	zoe := Must(e.StartChat(ctx, &v1.StartChatRequest{Phone: "+33600000009", Network: "signal"}))(t).PersonId
+	if !blocks(t, e, zoe) {
+		t.Error("the person of a new chat is not blocked")
+	}
+	_, err := e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: zoe, Network: "signal", Body: "x"})
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	// The end of a block counts too, before Tutti knows the person.
+	Must(e.SetBlocked(ctx, &v1.SetBlockedRequest{Network: "signal", Address: "+33600000007"}))(t)
+	receive(t, e, &v1.ReceiveRequest{Network: "signal", FromAddress: "+33600000007", FromName: "Xan", Body: "hello"})
+	if blocks(t, e, personOf(t, e, "Xan")) {
+		t.Error("a person without a block is blocked")
+	}
+}
+
 func TestPresence(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -201,11 +271,15 @@ func TestOwnProfile(t *testing.T) {
 		return err
 	}
 	name, status, long, empty := " Tom M ", "At sea", strings.Repeat("x", 501), " "
-	if err := set(func(r *v1.SetProfileRequest) { r.Name, r.Status, r.Photo = &name, &status, picture(t, 9) }); err != nil {
+	if err := set(func(r *v1.SetProfileRequest) { r.Name, r.Status, r.Photo = &name, &status, sized(t, 640, 360) }); err != nil {
 		t.Fatal(err)
 	}
 	if got := get().Profile; got.Name != "Tom M" || got.Status != status || len(got.Photo) == 0 {
 		t.Errorf("profile = %v", got)
+	}
+	// The networks want a square, and each person sees it large.
+	if got := signals(t, e); !slices.Contains(got, "telegram photo 360x360") {
+		t.Errorf("signals = %q", got)
 	}
 	if err := set(func(r *v1.SetProfileRequest) { r.Photo = []byte{} }); err != nil || len(get().Profile.Photo) != 0 || get().Profile.Name != "Tom M" {
 		t.Errorf("without a photo: %v", err)
@@ -214,6 +288,7 @@ func TestOwnProfile(t *testing.T) {
 		"no name":        func(r *v1.SetProfileRequest) { r.Name = &empty },
 		"a long text":    func(r *v1.SetProfileRequest) { r.Status = &long },
 		"a photo of txt": func(r *v1.SetProfileRequest) { r.Photo = []byte("text") },
+		"a small photo":  func(r *v1.SetProfileRequest) { r.Photo = sized(t, 640, 100) },
 		"a WebP photo":   func(r *v1.SetProfileRequest) { r.Photo = []byte("RIFF\x00\x00\x00\x00WEBPVP8 ") },
 	} {
 		if err := set(change); connect.CodeOf(err) != connect.CodeInvalidArgument {

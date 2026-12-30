@@ -66,6 +66,60 @@ func TestSmall(t *testing.T) {
 	}
 }
 
+func TestProfile(t *testing.T) {
+	t.Parallel()
+	for name, x := range map[string]struct{ w, h, side int }{
+		"large": {1000, 1000, 640},
+		"wide":  {640, 360, 360},
+		"tall":  {900, 1600, 640},
+		"least": {160, 200, 160},
+	} {
+		out, err := photo.Profile(encode(t, x.w, x.h, color.White))
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if m, err := jpeg.DecodeConfig(bytes.NewReader(out)); err != nil || m.Width != x.side || m.Height != x.side {
+			t.Errorf("%s: %d x %d, %v", name, m.Width, m.Height, err)
+		}
+	}
+	// The middle of the picture stays.
+	wide := image.NewNRGBA(image.Rect(0, 0, 600, 200))
+	for i := range wide.Pix {
+		wide.Pix[i] = 255
+	}
+	for y := range 200 {
+		for x := 200; x < 400; x++ {
+			wide.Set(x, y, color.Black)
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, wide); err != nil {
+		t.Fatal(err)
+	}
+	out, err := photo.Profile(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := jpeg.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []int{2, 100, 197} {
+		if r, _, _, _ := m.At(x, 100).RGBA(); r>>8 > 20 {
+			t.Errorf("the color at %d = %d", x, r>>8)
+		}
+	}
+	for name, data := range map[string][]byte{
+		"text":  []byte("hello"),
+		"WebP":  []byte("RIFF\x00\x00\x00\x00WEBPVP8 "),
+		"small": encode(t, 640, 159, color.White),
+	} {
+		if _, err := photo.Profile(data); err == nil {
+			t.Errorf("%s works", name)
+		}
+	}
+}
+
 func TestSmallRefuses(t *testing.T) {
 	t.Parallel()
 	good := encode(t, 20, 20, color.White)

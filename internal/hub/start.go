@@ -151,7 +151,7 @@ func (h *Hub) personOf(ctx context.Context, network string, c connector.Contact)
 		}
 		_, err := q.CreateIdentity(ctx, db.CreateIdentityParams{
 			ID: newID(), OwnerID: h.ownerID, PersonID: personID, Network: network,
-			Address: c.Address, DisplayName: cmp.Or(c.Name, c.Phone, c.Address), Phone: c.Phone, Email: email,
+			Address: c.Address, DisplayName: cmp.Or(c.Name, c.Phone, c.Address), Phone: c.Phone, Email: email, Blocked: h.blocks.has(network, c.Address),
 		})
 		return err
 	})

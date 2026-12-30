@@ -195,7 +195,10 @@ export function ProfileSheet(props: { accountId: string; label: string; onClose:
                     (files) =>
                       void run(async () => {
                         const file = files?.[0];
-                        if (file) setPhoto(new Uint8Array(await (await shrink(file, largest)).arrayBuffer()));
+                        if (!file) return;
+                        // The networks show a square, as this page does.
+                        const square = await shrink(file, largest, 0.85, true);
+                        setPhoto(new Uint8Array(await square.arrayBuffer()));
                       }),
                     { only: "image/*" },
                   )

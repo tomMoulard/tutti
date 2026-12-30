@@ -614,7 +614,7 @@ func (h *Hub) findIdentity(ctx context.Context, q *db.Queries, network string, c
 	}
 	identity, err = q.CreateIdentity(ctx, db.CreateIdentityParams{
 		ID: newID(), OwnerID: h.ownerID, PersonID: personID, Network: network,
-		Address: c.Address, DisplayName: name, Phone: phone, Email: email,
+		Address: c.Address, DisplayName: name, Phone: phone, Email: email, Blocked: h.blocks.has(network, c.Address),
 	})
 	return &identity, err
 }

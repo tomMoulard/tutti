@@ -1,16 +1,18 @@
 package hub
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -26,6 +28,34 @@ const (
 	maxProfileName = 64
 	maxStatus      = 500
 )
+
+// blocks has the blocked addresses. A person that Tutti does not know yet has no
+// identity to mark.
+type blocks struct {
+	mu  sync.Mutex
+	all map[[2]string]bool // By network and address.
+}
+
+func (b *blocks) replace(network string, addresses []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	maps.DeleteFunc(b.all, func(k [2]string, _ bool) bool { return k[0] == network })
+	for _, a := range addresses {
+		b.all[[2]string{network, a}] = true
+	}
+}
+
+func (b *blocks) set(network, address string, blocked bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.all[[2]string{network, address}] = blocked
+}
+
+func (b *blocks) has(network, address string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.all[[2]string{network, address}]
+}
 
 // blockedOn asks all the accounts of a network for the blocked people. The error
 // is ErrUnsupported when the network does not tell them.
@@ -65,6 +95,7 @@ func (h *Hub) syncBlocked(ctx context.Context, x *link) {
 }
 
 func (h *Hub) storeBlocked(ctx context.Context, network string, people []connector.Contact) error {
+	h.blocks.replace(network, addressesOf(people))
 	n, err := h.q.SyncBlocked(ctx, db.SyncBlockedParams{Addresses: addressesOf(people), OwnerID: h.ownerID, Network: network})
 	if n > 0 {
 		h.bus.directory()
@@ -106,17 +137,32 @@ func (h *Hub) SetBlocked(ctx context.Context, r *tuttiv1.SetBlockedRequest) (*tu
 	if _, err := h.connector(r.Network); err != nil {
 		return nil, err
 	}
+	done, stranger, failed := false, error(nil), error(nil)
 	for _, x := range h.links.of(r.Network) {
-		b, ok := x.connector.(connector.Blocker)
-		if !ok {
-			return nil, refusedBy(x.network, connector.ErrUnsupported)
+		err := connector.ErrUnsupported
+		if b, ok := x.connector.(connector.Blocker); ok {
+			err = b.SetBlocked(ctx, r.Address, r.Blocked)
 		}
-		if err := b.SetBlocked(ctx, r.Address, r.Blocked); err != nil {
-			return nil, refusedBy(x.network, err)
+		switch {
+		case err == nil:
+			done = true
+		case errors.Is(err, connector.ErrStranger):
+			stranger = err
+		default:
+			failed = err
 		}
 	}
+	if !done {
+		return nil, refusedBy(r.Network, cmp.Or(failed, stranger))
+	}
+	// One account did it, so this is the state that the user sees and can change
+	// back, also when a different account did not answer.
+	h.blocks.set(r.Network, r.Address, r.Blocked)
 	err = h.q.SetBlocked(ctx, db.SetBlockedParams{Blocked: r.Blocked, OwnerID: h.ownerID, Network: r.Network, Address: r.Address})
 	h.bus.directory()
+	if err == nil && failed != nil {
+		err = connect.NewError(connect.CodeUnavailable, fmt.Errorf("one of your accounts on %s did not do this: %w", core.Label(r.Network), failed))
+	}
 	return &tuttiv1.SetBlockedResponse{}, err
 }
 
@@ -304,11 +350,8 @@ func (h *Hub) SetProfile(ctx context.Context, r *tuttiv1.SetProfileRequest) (*tu
 	if r.Photo != nil {
 		data := []byte{}
 		if len(r.Photo) > 0 {
-			if data, err = photo.Small(r.Photo); err != nil {
+			if data, err = photo.Profile(r.Photo); err != nil {
 				return nil, invalid("%w", err)
-			}
-			if !bytes.HasPrefix(data, []byte{0xff, 0xd8}) {
-				return nil, invalid("use a JPEG or a PNG picture")
 			}
 		}
 		change.Photo = &data

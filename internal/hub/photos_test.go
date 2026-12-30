@@ -24,6 +24,16 @@ func picture(t *testing.T, gray uint8) []byte {
 	for i := range m.Pix {
 		m.Pix[i] = gray
 	}
+	return encoded(t, m)
+}
+
+func sized(t *testing.T, width, height int) []byte {
+	t.Helper()
+	return encoded(t, image.NewGray(image.Rect(0, 0, width, height)))
+}
+
+func encoded(t *testing.T, m image.Image) []byte {
+	t.Helper()
 	var b bytes.Buffer
 	if err := png.Encode(&b, m); err != nil {
 		t.Fatal(err)

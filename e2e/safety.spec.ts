@@ -4,6 +4,7 @@ import {
   dialog,
   expect,
   type Hub,
+  type Json,
   messages,
   openMerged,
   openNetwork,
@@ -15,6 +16,8 @@ const row = (page: Page, name: string) =>
   page.getByRole("list", { name: "Chats" }).getByRole("button", { name: new RegExp(`^${name}`) });
 const signals = async (hub: Hub): Promise<string[]> => (await hub.call("ListSignals")).signals ?? [];
 const settings = async (hub: Hub) => (await hub.call("GetSettings")).settings;
+const dot =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const day = 24 * 60 * 60;
 const strip = (page: Page) => page.getByRole("button", { name: /^Goes by / });
 const bar = (page: Page) => page.getByRole("button", { name: /delete themselves\. .*\. Options$/ });
@@ -151,6 +154,56 @@ test("without a connection, a message also goes away at the end of its time", as
   await expect.poll(() => copy(page)).not.toContain("the code is 12");
 });
 
+/** The files that the device keeps. A new one gets a place first. */
+const keptFiles = (page: Page, add?: string) =>
+  page.evaluate(
+    (id) =>
+      new Promise<string[]>((done) => {
+        const r = indexedDB.open("tutti-saved", 1);
+        r.onsuccess = () => {
+          const files = r.result.transaction("files", "readwrite").objectStore("files");
+          if (id) files.put({ type: "image/png", data: new ArrayBuffer(12), used: Date.now() }, id);
+          const keys = files.getAllKeys();
+          keys.onsuccess = () => {
+            r.result.close();
+            done(keys.result.map(String));
+          };
+        };
+      }),
+    add,
+  );
+
+test("the device keeps no file of a message that deletes itself", async ({ page, hub }) => {
+  const send = (name: string, timerSeconds: number) =>
+    hub.call("Receive", {
+      network: "whatsapp",
+      fromAddress: "+33600000003",
+      fromName: "Bob Chen",
+      timerSeconds,
+      files: [{ name, mediaType: "image/png", data: dot }],
+    });
+  await send("stays.png", 0);
+  await send("goes.png", day);
+  await row(page, "Bob Chen, .*WhatsApp").click();
+  for (const name of ["stays.png", "goes.png"])
+    await expect(button(page, `Open ${name}`).locator("img")).toBeAttached();
+  const { chats } = await hub.call("ListChats");
+  const bob = chats.find((c: Json) => c.title === "Bob Chen" && c.networks?.includes("whatsapp"));
+  const { messages: all } = await hub.call("GetPersonChat", { personId: bob.personId });
+  const idOf = (name: string): string =>
+    all.flatMap((m: Json) => m.attachments ?? []).find((a: Json) => a.name === name).id;
+  await expect.poll(() => keptFiles(page)).toContain(idOf("stays.png"));
+  await page.waitForTimeout(500); // The time to write the other one too.
+  expect(await keptFiles(page)).not.toContain(idOf("goes.png"));
+
+  // A copy from before the timer goes away.
+  expect(await keptFiles(page, idOf("goes.png"))).toContain(idOf("goes.png"));
+  await page.reload();
+  await row(page, "Bob Chen, .*WhatsApp").click();
+  await expect.poll(() => keptFiles(page)).not.toContain(idOf("goes.png"));
+  expect(await keptFiles(page)).toContain(idOf("stays.png"));
+});
+
 test("each network has its own rule for the timed messages", async ({ page, hub }) => {
   await openSettings(page, "Rules by network");
   const table = page.getByRole("table", { name: "Values by network" });
@@ -278,21 +331,26 @@ test("the user changes the own profile on a network", async ({ page, hub }, info
   await expect(button(page, "Save")).toBeDisabled();
   await sheet.getByLabel("Name", { exact: true }).fill("Tom M");
   await sheet.getByLabel("About you").fill("At sea");
+  const wide = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1920;
+    canvas.height = 400;
+    canvas.getContext("2d")?.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png").split(",")[1] ?? "";
+  });
   const chooser = page.waitForEvent("filechooser");
   await button(page, "Choose from your photos").click();
   await (await chooser).setFiles({
     name: "a.png",
     mimeType: "image/png",
-    buffer: Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-      "base64",
-    ),
+    buffer: Buffer.from(wide, "base64"),
   });
   await expect(sheet.getByRole("img", { name: "Your photo" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("profile.png") });
   await button(page, "Save").click();
   await expect(sheet).toHaveCount(0);
   expect(await signals(hub)).toContain("telegram name Tom M");
+  expect(await signals(hub)).toContain("telegram photo 400x400");
 
   await button(page, "Options for First account").click();
   await button(page, "Your profile").click();

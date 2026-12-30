@@ -1,8 +1,11 @@
 package fake
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	_ "image/jpeg" // Reads the photo.
 	"slices"
 	"time"
 
@@ -57,6 +60,9 @@ func (n *Network) SetBlocked(_ context.Context, address string, blocked bool) er
 		return connector.ErrUnsupported
 	}
 	if err := n.problem(); err != nil {
+		if err.Error() == connector.ErrStranger.Error() {
+			return connector.ErrStranger
+		}
 		return err
 	}
 	n.log.signal(n.name, map[bool]string{true: "block", false: "unblock"}[blocked], address)
@@ -132,7 +138,8 @@ func (n *Network) SetProfile(_ context.Context, c connector.ProfileChange) error
 	}
 	if c.Photo != nil {
 		n.profile.Photo = *c.Photo
-		n.log.signal(n.name, "photo", fmt.Sprint(len(*c.Photo) > 0))
+		size, _, _ := image.DecodeConfig(bytes.NewReader(*c.Photo)) // No photo has no size.
+		n.log.signal(n.name, "photo", fmt.Sprintf("%dx%d", size.Width, size.Height))
 	}
 	return nil
 }
