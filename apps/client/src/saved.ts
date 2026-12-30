@@ -228,6 +228,26 @@ function dropExpired(answer: Proto): boolean {
   return dropped;
 }
 
+// The files of the messages that delete themselves. The device keeps no copy of
+// them: nobody tells it later that such a file must go away.
+const timedFiles = new Set<string>();
+
+/** Finds these files in an answer, before a screen shows it. A copy from before the timer goes away. */
+export function forgetTimedFiles(answer: Proto) {
+  const { messages, pinned } = answer as Proto & Partial<Record<"messages" | "pinned", Proto[]>>;
+  for (const item of [...(messages ?? []), ...(pinned ?? [])]) {
+    // A search gives each message with its chat.
+    const m = ("message" in item ? item.message : item) as Partial<Message> | undefined;
+    if (!m?.timerSeconds) continue;
+    for (const { id } of m.attachments ?? []) {
+      if (timedFiles.has(id)) continue;
+      timedFiles.add(id);
+      for (const store of ["files", sizes] as const)
+        void inStore(store, "readwrite", (s) => s.delete(id)).catch(() => undefined);
+    }
+  }
+}
+
 /** Applies the filter of a chat, as the hub does. */
 function filtered(answer: Proto, input: Proto): Proto {
   if (answer.$typeName === GetPersonChatResponseSchema.typeName) {
@@ -261,6 +281,7 @@ export const savedTransport = (old: boolean): Transport => ({
     const key = keepsData() ? keyOf(method.input, method.name, request, false) : undefined;
     const saved = key && (await inStore<Saved | undefined>("answers", "readonly", (s) => s.get(key)));
     const answer = saved ? fromBinary(method.output, saved.data) : undefined;
+    if (answer) forgetTimedFiles(answer); // Also the ones of a message that goes away now.
     if (key && saved && answer && dropExpired(answer))
       void inStore("answers", "readwrite", (s) =>
         s.put({ ...saved, data: toBinary(method.output, answer) } satisfies Saved, key),
@@ -417,7 +438,7 @@ export async function saveOpened(id: string, file: Blob) {
   if (!keepsData() || file.size > maxFile) return;
   const now = turn;
   const data = await file.arrayBuffer();
-  if (now !== turn) return;
+  if (now !== turn || timedFiles.has(id)) return;
   await inStore("files", "readwrite", (s) => s.put({ type: file.type, data, used: Date.now() }, id));
   await noteSize(id, data.byteLength);
   await makePlace();

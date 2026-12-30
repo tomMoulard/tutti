@@ -11,7 +11,15 @@ import {
   TuttiService,
 } from "./gen/tutti/v1/tutti_pb";
 import { UserService } from "./gen/tutti/v1/users_pb";
-import { chatChanged, chatsAre, completeChat, forgetUser, keeper, savedTransport } from "./saved";
+import {
+  chatChanged,
+  chatsAre,
+  completeChat,
+  forgetTimedFiles,
+  forgetUser,
+  keeper,
+  savedTransport,
+} from "./saved";
 import { endConnection, forgetShared } from "./shell";
 
 // The token stays in memory only, so a reload locks the hidden chats.
@@ -29,6 +37,7 @@ const addUnlock: Interceptor = (next) => async (req) => {
     const res = await next(req);
     if (!res.stream) {
       if (req.method.name === "ListChats") listed((res.message as ListChatsResponse).chats, token !== "");
+      forgetTimedFiles(res.message);
       keep?.(res.message);
     }
     return res;
