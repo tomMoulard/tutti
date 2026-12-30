@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
-	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -17,11 +16,9 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/instameow"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
-	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
-	"go.mau.fi/mautrix-meta/pkg/messagix/methods"
-	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 	"go.mau.fi/util/variationselector"
 
+	"github.com/tomMoulard/tutti/bridges/internal/meta"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
 )
@@ -31,7 +28,6 @@ const (
 	longChats = 200 // The same, when the user wants older messages.
 	pageSize  = 20
 	maxText   = 1000
-	maxFile   = 100 << 20
 	maxUpload = 25_000_000
 	maxMarks  = 200
 )
@@ -117,24 +113,7 @@ func (*instagram) AnswerCall(context.Context, string) error { return connector.E
 
 func (*instagram) EndCall(context.Context, string) error { return connector.ErrUnsupported }
 
-// explain translates the problems that only the user can solve. It leaves out
-// the first error, because its address can contain a key.
-func explain(err error) error {
-	is := func(targets ...error) bool {
-		return slices.ContainsFunc(targets, func(t error) bool { return errors.Is(err, t) })
-	}
-	switch {
-	case is(httpclient.ErrTokenInvalidated):
-		return fmt.Errorf("%w: Instagram closed the session, so give the cookies again", connector.ErrLogin)
-	case is(httpclient.ErrChallengeRequired, httpclient.ErrCheckpointRequired, httpclient.ErrConsentRequired):
-		return fmt.Errorf("%w: Instagram has a question for you. Open Instagram in the browser and answer it, then connect again", connector.ErrLogin)
-	case is(httpclient.ErrAccountSuspended):
-		return fmt.Errorf("%w: Instagram suspended this account. Open Instagram in the browser to see the reason", connector.ErrLogin)
-	case is(httpclient.ErrRateLimited):
-		return errors.New("too many requests for Instagram: wait before you try again")
-	}
-	return err
-}
+func explain(err error) error { return meta.Explain("Instagram", err) }
 
 // find returns a copy of a chat. It asks Instagram for a chat that is not in
 // the first list.
@@ -233,14 +212,14 @@ func (g *instagram) Send(ctx context.Context, m connector.Outgoing) (string, err
 		return "", err
 	}
 	if c.folder == "PENDING" { // An answer accepts the request.
-		if _, err := g.site.AcceptMessageRequest(ctx, &slidetypes.AcceptMessageRequestRequest{ThreadID: c.short, OfflineThreadingID: newID()}); err != nil {
+		if _, err := g.site.AcceptMessageRequest(ctx, &slidetypes.AcceptMessageRequestRequest{ThreadID: c.short, OfflineThreadingID: meta.NewID()}); err != nil {
 			return "", explain(err)
 		}
 		g.mu.Lock()
 		g.chats[c.key].folder, g.chats[c.key].accepted = "", true
 		g.mu.Unlock()
 	}
-	clientID := newID()
+	clientID := meta.NewID()
 	g.mu.Lock()
 	g.sent[clientID] = m.Ref // The echo can arrive when the answer is lost.
 	g.mu.Unlock()
@@ -261,7 +240,7 @@ func (g *instagram) Send(ctx context.Context, m connector.Outgoing) (string, err
 			AttachmentFBID: strconv.FormatInt(id, 10), ThreadID: c.short, OfflineThreadingID: clientID, ReplyToMessageID: question,
 		})
 		if err != nil {
-			return "", unknown(err)
+			return "", meta.Unknown("Instagram", err)
 		}
 		sent = res.GetMessage()
 	} else {
@@ -278,29 +257,16 @@ func (g *instagram) Send(ctx context.Context, m connector.Outgoing) (string, err
 		addMentions(r, c.key, m.Mentions)
 		res, err := g.site.SendMessage(ctx, r)
 		if err != nil {
-			return "", unknown(err)
+			return "", meta.Unknown("Instagram", err)
 		}
 		sent = res.GetMessage()
 	}
 	id := cmp.Or(sent.ID, sent.MessageID)
 	if id == "" {
-		return "", errLost
+		return "", meta.Lost("Instagram")
 	}
 	return id, nil
 }
-
-var errLost = errors.New("no answer tells if the message left: look at Instagram before you send it again")
-
-// unknown separates a message that Instagram refused from a lost answer.
-func unknown(err error) error {
-	var refused *types.ErrorResponse
-	if known := explain(err); errors.As(err, &refused) || !errors.Is(known, err) {
-		return known
-	}
-	return fmt.Errorf("%w (%w)", errLost, err)
-}
-
-func newID() string { return strconv.FormatInt(methods.GenerateEpochID(), 10) }
 
 // existing returns a chat that is on Instagram.
 func (g *instagram) existing(ctx context.Context, conversationID string) (chat, error) {
@@ -337,7 +303,7 @@ func (g *instagram) Edit(ctx context.Context, e connector.Edit) error {
 		return err
 	}
 	_, err = g.site.EditMessage(ctx, &slidetypes.EditMessageRequest{
-		ThreadID: c.short, TargetMessageID: e.ExternalID, Body: slidetypes.SensitiveString{Value: e.Body}, OfflineThreadingID: newID(),
+		ThreadID: c.short, TargetMessageID: e.ExternalID, Body: slidetypes.SensitiveString{Value: e.Body}, OfflineThreadingID: meta.NewID(),
 	})
 	return explain(err)
 }
@@ -372,19 +338,11 @@ func (g *instagram) Typing(ctx context.Context, conversationID string) error {
 }
 
 func (g *instagram) Download(ctx context.Context, remote string) ([]byte, error) {
-	if u, err := url.Parse(remote); err != nil || u.Scheme != "https" {
-		return nil, errors.New("this file has no safe address")
-	}
-	data, err := g.site.Download(ctx, remote)
-	if err != nil {
-		return nil, fmt.Errorf("the file does not arrive, maybe because its link is too old: %w", err)
-	}
-	return data, nil
+	return meta.Download(ctx, remote, g.site.Download)
 }
 
-// Photo implements connector.Photographer. The end of the address changes with
-// the time, so the start of it is the version. A group has a picture only when
-// a member gave it one.
+// Photo implements connector.Photographer. A group has a picture only when a
+// member gave it one.
 func (g *instagram) Photo(ctx context.Context, r connector.PhotoRequest) (connector.Photo, error) {
 	id, err := strconv.ParseInt(cmp.Or(r.Address, r.ConversationID), 10, 64)
 	if err != nil {
@@ -403,15 +361,7 @@ func (g *instagram) Photo(ctx context.Context, r connector.PhotoRequest) (connec
 	if !known {
 		return connector.Photo{}, errors.New("Instagram did not show this person or this group since the start") //nolint:staticcheck // Instagram is a name.
 	}
-	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" {
-		return connector.Photo{}, nil
-	}
-	p := connector.Photo{Version: u.Path}
-	if p.Version != r.Version {
-		p.Data, err = g.Download(ctx, address)
-	}
-	return p, err
+	return meta.Photo(ctx, address, r.Version, g.site.Download)
 }
 
 // ChangeGroup implements connector.GroupEditor.
@@ -444,7 +394,7 @@ func (g *instagram) ChangeGroup(ctx context.Context, x connector.GroupChange) er
 }
 
 func (g *instagram) CreateGroup(ctx context.Context, title string, addresses []string) (string, error) {
-	res, err := g.site.CreateGroup(ctx, &slidetypes.CreateGroupRequest{RecipientFBIDs: addresses, OfflineThreadingID: newID()})
+	res, err := g.site.CreateGroup(ctx, &slidetypes.CreateGroupRequest{RecipientFBIDs: addresses, OfflineThreadingID: meta.NewID()})
 	if err != nil {
 		return "", explain(err)
 	}

@@ -4,35 +4,18 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
-	"unicode"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/tomMoulard/tutti/bridges/internal/meta"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/core"
 )
 
 // forAll is the text of a mention for all the members of a group.
 const forAll = "@all"
-
-// places returns each place of a word that is complete in a text.
-func places(text, word string) []core.Part {
-	var out []core.Part
-	for from := 0; ; {
-		i := strings.Index(text[from:], word)
-		if i < 0 {
-			return out
-		}
-		start, end := from+i, from+i+len(word)
-		if !strings.ContainsFunc(text[end:min(end+1, len(text))], func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
-			out = append(out, core.Part{Start: core.TextLength(text[:start]), Length: core.TextLength(word)})
-		}
-		from = end
-	}
-}
 
 // readMentions writes the names of persons in a text, because WhatsApp has only
 // the number or the hidden ID of a person there: "@33612345678".
@@ -49,12 +32,12 @@ func (w *whatsApp) readMentions(ctx context.Context, text string, info *waE2E.Co
 		who := w.contact(ctx, w.person(ctx, jid, types.EmptyJID), "")
 		m := connector.Mention{Address: who.Address, Owner: jid == me || jid == hidden}
 		names[m.Address] = who.Name
-		for _, m.Part = range places(text, "@"+jid.User) {
+		for _, m.Part = range meta.Places(text, "@"+jid.User) {
 			mentions = append(mentions, m)
 		}
 	}
 	if info.GetNonJIDMentions() > 0 {
-		for _, p := range places(text, forAll) {
+		for _, p := range meta.Places(text, forAll) {
 			mentions = append(mentions, connector.Mention{Part: p, Everyone: true})
 		}
 	}

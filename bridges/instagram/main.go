@@ -8,11 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 
+	"github.com/tomMoulard/tutti/bridges/internal/meta"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
 )
@@ -40,28 +40,16 @@ func (driver) Start(_ context.Context, fields map[string]string) (*connector.Pen
 		return nil, err
 	}
 	return connector.Begin(func(ctx context.Context, _ func(connector.Step)) (connector.Step, error) {
-		return connect(ctx, jar, newClient(jar, nil, plainTransport()))
+		return connect(ctx, jar, newClient(jar, nil, meta.Transport()))
 	}), nil
 }
 
-// readCookies accepts the values with the quotes that a browser shows.
 func readCookies(fields map[string]string) (*cookies.Cookies, error) {
-	values := map[cookies.MetaCookieName]string{}
-	for _, name := range append(cookies.IGRequiredCookies, cookies.IGCookieMachineID, cookies.IGCookieDeviceID) {
-		value := strings.Trim(strings.TrimSpace(fields[string(name)]), `"`)
-		if strings.ContainsAny(value, "; \t\r\n\"") {
-			return nil, errors.New("copy only the value of each cookie")
-		}
-		if value != "" {
-			values[name] = value
-		}
+	jar, err := meta.ReadCookies(types.Instagram, fields, append(cookies.IGRequiredCookies, cookies.IGCookieMachineID, cookies.IGCookieDeviceID)...)
+	if err == nil && len(jar.GetMissingCookieNames()) > 0 {
+		err = errors.New("give the cookies sessionid, csrftoken, and ds_user_id")
 	}
-	jar := &cookies.Cookies{Platform: types.Instagram}
-	jar.UpdateValues(values)
-	if len(jar.GetMissingCookieNames()) > 0 {
-		return nil, errors.New("give the cookies sessionid, csrftoken, and ds_user_id")
-	}
-	return jar, nil
+	return jar, err
 }
 
 func connect(ctx context.Context, jar *cookies.Cookies, s site) (connector.Step, error) {
@@ -85,18 +73,7 @@ func (driver) Open(data json.RawMessage, save func(json.RawMessage) error) (conn
 	if l.Me == 0 || !l.Cookies.IsLoggedIn() {
 		return nil, fmt.Errorf("%w: give the cookies again", connector.ErrLogin)
 	}
-	last := string(data)
-	c := newConnector(l.Me, func(h handler) site { return newClient(l.Cookies, h, plainTransport()) })
-	c.save = func() error { // Instagram changes some cookies.
-		text, err := json.Marshal(l)
-		if err != nil || string(text) == last {
-			return err
-		}
-		if err := save(text); err != nil {
-			return err
-		}
-		last = string(text)
-		return nil
-	}
+	c := newConnector(l.Me, func(h handler) site { return newClient(l.Cookies, h, meta.Transport()) })
+	c.save = meta.Saver(l, string(data), save)
 	return c, nil
 }

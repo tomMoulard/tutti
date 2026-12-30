@@ -4,9 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"mime"
-	"net/url"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +12,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 	"go.mau.fi/util/variationselector"
 
+	"github.com/tomMoulard/tutti/bridges/internal/meta"
 	"github.com/tomMoulard/tutti/internal/connector"
 )
 
@@ -313,13 +311,13 @@ func content(m *slidetypes.Message, mine bool) (string, []connector.File) {
 			line("[A file that is only on Instagram]")
 			return &connector.File{}
 		}
-		files = append(files, describe(address, name, mediaType))
+		files = append(files, meta.Describe(address, name, mediaType))
 		return &files[len(files)-1]
 	}
 	media := func(all []*slidetypes.Attachment, video bool) {
 		for _, a := range all {
 			address := cmp.Or(a.AttachmentCDNURL, a.AttachmentCDNFallbackURL)
-			if video || a.DashManifest != "" || strings.HasPrefix(describe(address, "", "").MediaType, "video/") {
+			if video || a.DashManifest != "" || strings.HasPrefix(meta.Describe(address, "", "").MediaType, "video/") {
 				file(address, "video.mp4", "video/mp4")
 			} else {
 				file(cmp.Or(address, a.PreviewCDNURL), "picture.jpg", "image/jpeg")
@@ -381,12 +379,12 @@ func content(m *slidetypes.Message, mine bool) (string, []connector.File) {
 	case *slidetypes.MessageContentSticker:
 		file(c.PreviewURL, "sticker.webp", "image/webp")
 	case *slidetypes.MessageContentMusicSticker:
-		line(strings.Trim(c.AudioTrack.DisplayArtist+": "+c.AudioTrack.Title, ": "), link(c.AttributionLink))
+		line(strings.Trim(c.AudioTrack.DisplayArtist+": "+c.AudioTrack.Title, ": "), meta.Link(c.AttributionLink))
 	case *slidetypes.MessageContentXMA: // A post, a story, or a link.
 		line(c.XMATextBody)
 		if x := c.XMA; x != nil {
 			line(cmp.Or(x.HeaderTitleText, x.EyebrowText), x.TitleText, x.CaptionBodyText)
-			if address := link(x.TargetURL); !strings.Contains(c.XMATextBody, address) {
+			if address := meta.Link(x.TargetURL); !strings.Contains(c.XMATextBody, address) {
 				line(address)
 			}
 		}
@@ -399,40 +397,4 @@ func content(m *slidetypes.Message, mine bool) (string, []connector.File) {
 		line(onlyThere)
 	}
 	return strings.Join(lines, "\n"), files
-}
-
-// link returns an address of the web, without the redirection of Meta.
-func link(address string) string {
-	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" && u.Scheme != "http" {
-		return ""
-	}
-	if u.Host == "l.facebook.com" || u.Host == "l.instagram.com" {
-		return link(u.Query().Get("u"))
-	}
-	return address
-}
-
-// describe takes the name and the type of a file from its address, because
-// Instagram does not give them.
-func describe(address, name, mediaType string) connector.File {
-	f := connector.File{Name: name, MediaType: mediaType, Remote: address}
-	u, err := url.Parse(address)
-	if err != nil {
-		return f
-	}
-	base := path.Base(u.Path)
-	ext := strings.ToLower(path.Ext(base))
-	kind := map[string]string{".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}[ext]
-	if kind == "" {
-		kind = mime.TypeByExtension(ext)
-	}
-	if ext == "" || kind == "" {
-		return f
-	}
-	f.Name = base
-	if major, _, _ := strings.Cut(mediaType, "/"); strings.HasPrefix(kind, major) {
-		f.MediaType = kind // A sound can have the extension of a video.
-	}
-	return f
 }

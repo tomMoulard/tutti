@@ -24,6 +24,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 	"go.mau.fi/util/jsontime"
 
+	"github.com/tomMoulard/tutti/bridges/internal/meta"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/contracttest"
 )
@@ -481,7 +482,7 @@ func TestContent(t *testing.T) {
 			t.Errorf("own picture for one time = %q, %v", got, files)
 		}
 	}
-	if f := describe("%", "a", "b"); f.Name != "a" {
+	if f := meta.Describe("%", "a", "b"); f.Name != "a" {
 		t.Errorf("file = %+v", f)
 	}
 }
@@ -609,7 +610,7 @@ func TestSend(t *testing.T) {
 	}
 
 	s.lost = true
-	if _, err := g.Send(t.Context(), connector.Outgoing{ConversationID: "20"}); !errors.Is(err, errLost) {
+	if _, err := g.Send(t.Context(), connector.Outgoing{ConversationID: "20"}); !errors.Is(err, meta.ErrLost) {
 		t.Errorf("no ID = %v", err)
 	}
 	if _, err := g.CreateGroup(t.Context(), "", []string{"20"}); err == nil {
@@ -650,7 +651,7 @@ func TestSendProblems(t *testing.T) {
 		g, s := ready(nil)
 		s.err = tt.err
 		for _, files := range [][]connector.File{nil, {{MediaType: "image/png"}}} {
-			if _, err := g.Send(t.Context(), connector.Outgoing{ConversationID: "20", Files: files}); err == nil || errors.Is(err, errLost) != tt.lost {
+			if _, err := g.Send(t.Context(), connector.Outgoing{ConversationID: "20", Files: files}); err == nil || errors.Is(err, meta.ErrLost) != tt.lost {
 				t.Errorf("%d = %v", i, err)
 			}
 		}
@@ -784,7 +785,7 @@ func TestClient(t *testing.T) {
 	g := newConnector(me, func(handler) site { return c })
 	g.keep(direct())
 	close(g.ready)
-	if _, err := g.Send(t.Context(), connector.Outgoing{ConversationID: "20", Body: "hi"}); !errors.Is(err, errLost) || len(asked) != 1 {
+	if _, err := g.Send(t.Context(), connector.Outgoing{ConversationID: "20", Body: "hi"}); !errors.Is(err, meta.ErrLost) || len(asked) != 1 {
 		t.Errorf("send = %v after %d requests", err, len(asked))
 	}
 	if _, err := c.SendMedia(t.Context(), &slidetypes.SendMediaRequest{}); err == nil || len(asked) != 2 {
