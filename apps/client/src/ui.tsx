@@ -668,13 +668,17 @@ export function Slider(props: {
   const value = moved ?? props.value;
   const last = useRef(onChange);
   last.current = onChange;
+  const sent = useRef<number>(undefined);
   useEffect(() => {
     if (moved === undefined) return;
-    const timer = setTimeout(() => last.current(moved), 200);
+    const timer = setTimeout(() => {
+      sent.current = moved;
+      last.current(moved);
+    }, 200);
     return () => clearTimeout(timer);
   }, [moved]);
-  // The saved value arrives, and it wins from now on.
-  useEffect(() => setMoved(undefined), [props.value]);
+  // The saved value arrives, and it wins from now on. A move after the save stays, and its save follows.
+  useEffect(() => setMoved((m) => (m === sent.current ? undefined : m)), [props.value]);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       {Platform.OS === "web" &&

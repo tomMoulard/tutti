@@ -693,6 +693,85 @@ test("a voice message can stop, and needs the microphone", async ({ page }) => {
   await expect(recording).toContainText("Tutti cannot use the microphone");
 });
 
+test("a draft of the assistant does not replace what the user wrote in that time", async ({ page, hub }) => {
+  await addModel(hub);
+  await permitDrafts(hub);
+  await open(page, "Bob Chen");
+  const text = page.getByLabel(field, { exact: true });
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/DraftReply", (r) => answer.promise.then(() => r.continue()));
+  const asked = page.waitForRequest("**/DraftReply");
+  await button(page, "Draft a reply").click();
+  await asked;
+  await text.fill("I write this myself");
+  const done = page.waitForResponse("**/DraftReply");
+  answer.resolve();
+  await done;
+  await expect(button(page, "Draft a reply")).toBeEnabled();
+  await expect(text).toHaveValue("I write this myself");
+  // It is not a text of the assistant, so nothing offers to remove it.
+  await expect(button(page, "Remove the draft")).toHaveCount(0);
+  expect(await hub.sent()).toEqual([]);
+});
+
+test("a text that the user writes while a message leaves stays in the field", async ({ page, hub }) => {
+  await open(page, "Bob Chen");
+  const text = page.getByLabel(field, { exact: true });
+  await text.fill("ok");
+  await expect(button(page, /^Send by /)).toBeEnabled();
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/SendMessage", (r) => answer.promise.then(() => r.continue()));
+  const asked = page.waitForRequest("**/SendMessage");
+  await text.press("Enter");
+  await asked;
+  await text.pressSequentially(" see you");
+  await expect(text).toHaveValue("ok see you");
+  answer.resolve();
+  await expect.poll(hub.sent).toEqual(["sms:ok"]);
+  await expect(text).toHaveValue("see you");
+  await page.unroute("**/SendMessage");
+  await text.press("Enter");
+  await expect.poll(hub.sent).toEqual(["sms:ok", "sms:see you"]);
+  await expect(text).toHaveValue("");
+});
+
+test("a slider keeps a move that the user makes while the hub saves the one before", async ({
+  page,
+  hub,
+}) => {
+  await openSettings(page, "Chats and messages");
+  const slider = page.getByRole("slider", { name: "Undo send" });
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/UpdateSettings", (r) => answer.promise.then(() => r.continue()));
+  const asked = page.waitForRequest("**/UpdateSettings");
+  await slider.fill("20");
+  await asked;
+  // The answer for 20 arrives just after the move to 40, before the hub gets 40.
+  await slider.fill("40");
+  answer.resolve();
+  await expect.poll(async () => (await hub.call("GetSettings")).settings.undoSendSeconds).toBe(40);
+  await expect(slider).toHaveValue("40");
+});
+
+test("a color keeps a change that the user makes while the hub saves the one before", async ({
+  page,
+  hub,
+}) => {
+  await openSettings(page, "Appearance");
+  const mine = page.getByLabel("Color code: My messages");
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/UpdateSettings", (r) => answer.promise.then(() => r.continue()));
+  const asked = page.waitForRequest("**/UpdateSettings");
+  await mine.fill("#112233");
+  await asked;
+  await mine.fill("#445566");
+  answer.resolve();
+  await expect
+    .poll(async () => (await hub.call("GetSettings")).settings.colors)
+    .toMatchObject({ myMessages: "#445566" });
+  await expect(mine).toHaveValue(/^#445566$/i);
+});
+
 test("the user changes a draft with their own words", async ({ page, hub }) => {
   await addModel(hub);
   await permitDrafts(hub);

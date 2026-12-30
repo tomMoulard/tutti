@@ -378,11 +378,20 @@ function ColorRow(props: {
   const [text, setText] = useState(value);
   const save = useRef(onChange);
   save.current = onChange;
-  useEffect(() => setText(value), [value]);
+  // The saved color, or the one on its way to the hub. A newer choice of the user stays.
+  const sent = useRef(value);
+  useEffect(
+    () => setText((now) => (now.toUpperCase() === sent.current.toUpperCase() ? value : now)),
+    [value],
+  );
   // The color window of the browser gives many colors in one second.
   useEffect(() => {
+    if (text === value) sent.current = value;
     if (text === value || (text !== "" && !isHex(text))) return;
-    const timer = setTimeout(() => save.current(text.toUpperCase()), 250);
+    const timer = setTimeout(() => {
+      sent.current = text;
+      save.current(text.toUpperCase());
+    }, 250);
     return () => clearTimeout(timer);
   }, [text, value]);
   const color = (isHex(text) ? text : props.shown).toLowerCase();

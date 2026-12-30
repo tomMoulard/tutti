@@ -342,15 +342,19 @@ export function Composer(props: {
     const ok = await run(async () => {
       id = (await sendWith(leaves.map((p) => p.file.id))).messageId;
     });
-    if (ok) left(target.id, id, rest);
+    if (ok) left(target.id, id, rest, text);
   };
 
   /** Makes the field ready for the next message. */
-  const left = (to: string, id: string, rest: string) => {
+  const left = (to: string, id: string, rest: string, typed?: string) => {
     gone.current = undefined;
     clientId.current = newClientId();
     keepDraft(props.draftKey);
-    setText(rest);
+    // The field stays open while the message leaves. What the user wrote after it stays.
+    setText((now) => {
+      if (typed === undefined || now === typed) return rest;
+      return !rest && now.startsWith(typed) ? now.slice(typed.length).trimStart() : now;
+    });
     setSpoken(false);
     setWords(undefined);
     setAs("both");
@@ -464,10 +468,15 @@ export function Composer(props: {
   }, []);
 
   const { onDraft } = props;
+  const latestText = useRef(text);
+  latestText.current = text;
   const draft = (what: string) => {
     if (!onDraft || !target) return;
     void drafting.run(async () => {
-      setText(await onDraft(target.id, what ? text : "", what));
+      const body = await onDraft(target.id, what ? text : "", what);
+      // The assistant never replaces a text that the user wrote in that time.
+      if (latestText.current !== text) return;
+      setText(body);
       setWritten(true);
       setChange(undefined);
     });
