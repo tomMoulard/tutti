@@ -612,10 +612,9 @@ export function SettingsPage(props: {
         subtitle={text}
         foot={paused && `Paused until ${time(paused)}`}
         onBack={props.onBack}
+        reset={changed && <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />}
       >
-        {!phone && pause}
-        {changed && <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />}
-        {phone && pause}
+        {pause}
       </Header>
       {loss && <KeepQuestion loss={loss} onClose={() => setLoss(undefined)} onAgree={clear} />}
       {tab === "look" && !beside && <SampleStrip settings={s} networks={props.networks} />}

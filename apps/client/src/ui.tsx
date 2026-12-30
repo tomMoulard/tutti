@@ -1125,6 +1125,8 @@ export function Header(props: {
   left?: ReactNode;
   /** A line below all of it. */
   foot?: string;
+  /** A quiet button beside the title. On a phone it goes below a title that needs the space. */
+  reset?: ReactNode;
   onBack?: () => void;
   /** Shows a cross in place of the arrow, because the way back saves nothing. */
   closes?: boolean;
@@ -1190,7 +1192,22 @@ export function Header(props: {
           />
         )}
         {tight && props.left ? <View style={{ marginHorizontal: 3 }}>{props.left}</View> : props.left}
-        {props.onTitle ? (
+        {phone && props.reset ? (
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              columnGap: 20,
+            }}
+          >
+            <View style={{ flexGrow: 1, minWidth: 0, maxWidth: "100%", gap: 2 }}>{title}</View>
+            {/* On the line below, the text of the button starts where the title starts. */}
+            <View style={{ marginLeft: -17 }}>{props.reset}</View>
+          </View>
+        ) : props.onTitle ? (
           <Pressable
             role="link"
             aria-label={props.title}
@@ -1209,6 +1226,7 @@ export function Header(props: {
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>{title}</View>
         )}
         {props.children}
+        {!phone && props.reset}
       </View>
       {props.foot ? (
         <T

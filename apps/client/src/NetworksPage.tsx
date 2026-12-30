@@ -143,11 +143,16 @@ export function NetworksPage(
   }
   return (
     <View style={{ flex: 1 }}>
-      <Header title={props.title} subtitle={props.text} onBack={props.onBack}>
-        {(s.networkOrder.length > 0 || hasNetworkPage(s)) && (
-          <Button kind="quiet" label="Reset this page" onPress={() => set(clearNetworkPage)} />
-        )}
-      </Header>
+      <Header
+        title={props.title}
+        subtitle={props.text}
+        onBack={props.onBack}
+        reset={
+          (s.networkOrder.length > 0 || hasNetworkPage(s)) && (
+            <Button kind="quiet" label="Reset this page" onPress={() => set(clearNetworkPage)} />
+          )
+        }
+      />
       <Page max={both ? 960 : 720} gap={28}>
         <Column>
           <Section

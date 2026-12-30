@@ -391,6 +391,62 @@ test("the rules show all the networks at once, and one at a time on a phone", as
   await expect(button(page, "Undo send everywhere: Off")).toBeVisible();
 });
 
+test("two quick changes of the rules both stay", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The page has the old values during this time, so the next change starts from them.
+  await page.route("**/UpdateSettings", async (r) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await r.continue();
+  });
+  const choose = async (label: string, option: string) => {
+    await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
+    await page.getByRole("menu", { name: label }).getByRole("button", { name: option, exact: true }).click();
+  };
+  await openSettings(page, "Notifications");
+  await page.getByRole("switch", { name: "Weekend, work networks" }).click();
+  await button(page, "Rules by network").click();
+  await choose("Quiet hours everywhere", "20:00 to 08:00");
+  await choose("Quiet hours for SMS", "22:00 to 07:00");
+  await choose("Reply language for SMS", "Portuguese");
+  // Nothing is on the page yet, so each change above started from the old values.
+  await expect(button(page, "Reply language for SMS: Same")).toBeVisible();
+  await expect(button(page, "Reply language for SMS: Portuguese")).toBeVisible({ timeout: 15_000 });
+  await expect(button(page, "Quiet hours for SMS: 22:00 to 07:00")).toBeVisible();
+  const { settings } = await hub.call("GetSettings");
+  expect(settings.networkRules).toEqual({
+    sms: { quiet: { startMinute: 1320, endMinute: 420 }, replyLanguage: "Portuguese" },
+  });
+  expect(settings.notifications).toMatchObject({
+    quietWorkWeekend: true,
+    quiet: { startMinute: 1200, endMinute: 480 },
+  });
+});
+
+test("on a phone, a large title keeps its complete width beside the reset of its page", async ({
+  page,
+  hub,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSettings(page, "Appearance");
+  const title = page.getByRole("heading", { name: "Appearance", exact: true });
+  const reset = button(page, "Reset this page");
+  /** The top of the button, from the bottom of the title. */
+  const below = async () => {
+    const [a, b] = [await title.boundingBox(), await reset.boundingBox()];
+    return (b?.y ?? 0) - ((a?.y ?? 0) + (a?.height ?? 0));
+  };
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, networkNames: true } });
+  await expect(reset).toBeVisible();
+  expect(await below()).toBeLessThan(0);
+  await hub.call("UpdateSettings", { settings: { ...settings, textPx: 22 } });
+  await expect.poll(below).toBeGreaterThanOrEqual(0);
+  expect(await title.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await tooWide(page)).toBe(0);
+  await reset.click();
+  await expect(reset).toHaveCount(0);
+});
+
 test("the preview of the look stays in the window while the options scroll", async ({ page, hub }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSettings(page, "Appearance");
