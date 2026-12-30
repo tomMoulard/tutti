@@ -9,11 +9,11 @@ test.describe("with real accounts", () => {
       await button(page, "Connect Zulip").click();
       await page.getByLabel("Address of your Zulip").fill(server.zulip);
       await page.getByLabel("Your email address in Zulip").fill(server.address);
-      await page.getByLabel("API key").fill("wrong");
+      await page.getByLabel("API key", { exact: true }).fill("wrong");
       await page.screenshot({ path: info.outputPath("zulip-form.png") });
       await button(page, "Connect Zulip").last().click();
       await expect(page.getByRole("alert")).toContainText("the API key is wrong");
-      await page.getByLabel("API key").fill(server.password);
+      await page.getByLabel("API key", { exact: true }).fill(server.password);
       await button(page, "Connect Zulip").last().click();
       await expect(page.getByRole("region", { name: "Zulip", exact: true })).toContainText("Connected");
       await button(page, "Open your chats").click();
