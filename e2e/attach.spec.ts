@@ -441,6 +441,31 @@ test.describe("with the programs for text", () => {
     expect(await sent(hub)).toHaveLength(3);
   });
 
+  test("WhatsApp gets the voice first, then its text", async ({ page, hub }, info) => {
+    await hub.call("Receive", {
+      network: "whatsapp",
+      fromAddress: "+33600000931",
+      fromName: "Lou",
+      body: "Where are you?",
+    });
+    await open(page, "Lou");
+    await button(page, "Record a voice message").click();
+    await record(page);
+    await expect(text(page)).toHaveValue(heard);
+    await button(page, "Send voice and text by WhatsApp").click();
+    await expect
+      .poll(() => sent(hub))
+      .toEqual([
+        ["whatsapp", "", [expect.stringMatching(/^voice\./)]],
+        ["whatsapp", heard, []],
+      ]);
+    // The words show one time only, also when they are a second message.
+    await expect(messages(page).getByText(heard)).toHaveCount(1);
+    await expect(messages(page).getByRole("group", { name: "Voice message" })).toHaveCount(1);
+    await expect(messages(page).getByRole("button", { name: "Hide text" })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("voice-whatsapp.png") });
+  });
+
   test("a voice leaves alone from a closed chat, and the other text stays", async ({ page, hub }) => {
     await open(page, "Dan Okafor");
     const answer = Promise.withResolvers<void>();

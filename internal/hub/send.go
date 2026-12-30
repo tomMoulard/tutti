@@ -94,6 +94,7 @@ type envelope struct {
 	forwardedFrom string
 	question      string
 	files         []string
+	voice         bool // The only file is a recording.
 	// rules has the signatures. It is nil for a text that the user did not write.
 	rules map[string]*tuttiv1.NetworkRules
 }
@@ -110,14 +111,20 @@ func (e envelope) wire(network string, caps connector.Capabilities, isGroup bool
 	if written {
 		body = core.Sign(body, e.rules[network].GetSignature())
 	}
-	alone := len(e.files) > 0 && caps.NoCaption && body == ""
+	alone := body == "" && (len(e.files) > 0 && caps.NoCaption || e.voice && !caps.VoiceWithText())
 	if e.question != "" && !caps.Replies && !alone {
 		body = core.QuoteBody(e.question, body)
 	}
-	if e.tag == "" {
+	if e.tag == "" || alone && e.sender == "" {
 		return body
 	}
 	return core.RelayBody(e.tag, isGroup, e.sender, body)
+}
+
+// leavesApart tells if a recording and its text can leave as two messages. The
+// name of the first author must stay together with the recording.
+func (e envelope) leavesApart(body string) bool {
+	return e.voice && body != "" && e.forwardedFrom == ""
 }
 
 // prepare fills the parts of a draft that a person and a team have in common.
@@ -134,12 +141,15 @@ func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, i
 		}
 		for _, u := range uploads {
 			e.files = append(e.files, u.Name)
+			e.voice = u.Voice
 		}
 		d.files = o.files
 	}
 	for _, f := range o.moved {
 		e.files = append(e.files, f.Name)
+		e.voice = f.Voice
 	}
+	e.voice = e.voice && len(e.files) == 1
 	if !o.copied && o.forwardedFrom == "" {
 		s, err := h.options(ctx)
 		if err != nil {
@@ -195,9 +205,6 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 	if o.count() > 0 && !caps.Files {
 		return none, precondition("%s cannot send files", core.Label(network))
 	}
-	if err := checkFiles(network, caps, o.count(), core.ForwardBody(o.forwardedFrom, o.body)); err != nil {
-		return none, err
-	}
 	person, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: personID})
 	if err != nil {
 		return none, found(err, "person")
@@ -238,6 +245,9 @@ func (h *Hub) draftToPerson(ctx context.Context, personID, network string, o out
 		return nil
 	})
 	if err != nil {
+		return none, err
+	}
+	if err := checkFiles(network, caps, e, o.body, core.ForwardBody(o.forwardedFrom, o.body)); err != nil {
 		return none, err
 	}
 	d.deliveries = []draftDelivery{{conv.ID, network, e.wire(network, caps, false, o.body)}}
@@ -309,7 +319,7 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 			return draft{}, err
 		}
 		text := e.wire(leg.Network, x.connector.Capabilities(), leg.IsGroup, o.body)
-		if err := checkFiles(leg.Network, x.connector.Capabilities(), len(o.files), text); err != nil {
+		if err := checkFiles(leg.Network, x.connector.Capabilities(), e, o.body, text); err != nil {
 			return draft{}, err
 		}
 		d.deliveries = append(d.deliveries, draftDelivery{leg.ConversationID, leg.Network, text})
@@ -317,13 +327,13 @@ func (h *Hub) draftToTeam(ctx context.Context, teamID string, o outgoing) (draft
 	return d, nil
 }
 
-// checkFiles tells if one message of the network can have these files and this
-// text.
-func checkFiles(network string, caps connector.Capabilities, files int, text string) error {
+// checkFiles tells if the network can carry the files of a message together
+// with its text. text is what the network gets for the body.
+func checkFiles(network string, caps connector.Capabilities, e envelope, body, text string) error {
 	switch {
-	case files > 1 && caps.OneFile:
+	case len(e.files) > 1 && caps.OneFile:
 		return precondition("%s sends one file with each message", core.Label(network))
-	case files > 0 && caps.NoCaption && text != "":
+	case len(e.files) > 0 && caps.NoCaption && text != "" && !e.leavesApart(body):
 		return precondition("%s cannot send a file and a text in one message: send the file first, then the text", core.Label(network))
 	}
 	return nil
@@ -375,12 +385,12 @@ func (h *Hub) queue(ctx context.Context, tx pgx.Tx, q *db.Queries, d draft, clie
 	}
 	now := d.msg.ScheduledAt == nil
 	for _, delivery := range d.deliveries {
-		if err := h.queueDelivery(ctx, tx, q, id, delivery, now); err != nil {
+		if _, err := h.storeDelivery(ctx, q, id, delivery); err != nil {
 			return "", err
 		}
 	}
 	if now {
-		return id, nil
+		return id, h.leave(ctx, tx, q, id)
 	}
 	if d.msg.Held {
 		// The queue looks for its jobs only every few seconds. The job stays
@@ -405,15 +415,74 @@ func checkSendAt(ts *timestamppb.Timestamp) (time.Time, error) {
 	return at, nil
 }
 
-func (h *Hub) queueDelivery(ctx context.Context, tx pgx.Tx, q *db.Queries, messageID string, d draftDelivery, now bool) error {
-	id := newID()
-	err := q.CreateDelivery(ctx, db.CreateDeliveryParams{
+func (h *Hub) storeDelivery(ctx context.Context, q *db.Queries, messageID string, d draftDelivery) (id string, err error) {
+	id = newID()
+	return id, q.CreateDelivery(ctx, db.CreateDeliveryParams{
 		ID: id, OwnerID: h.ownerID, MessageID: messageID, ConversationID: d.conversationID, Body: d.body,
 	})
-	if err != nil || !now {
+}
+
+// leave gives the deliveries of a message to the queues of their networks.
+func (h *Hub) leave(ctx context.Context, tx pgx.Tx, q *db.Queries, id string) error {
+	parts, err := h.parts(onTx(ctx, tx), q, id)
+	if err != nil {
 		return err
 	}
-	return h.enqueueSend(ctx, tx, id, d.network)
+	for _, part := range parts {
+		deliveries, err := q.ListQueuedDeliveries(ctx, part)
+		if err != nil {
+			return err
+		}
+		for _, d := range deliveries {
+			if err := h.enqueueSend(ctx, tx, d.ID, d.Network); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// parts returns the messages that leave for one that the user wrote. When a
+// network cannot carry a recording with a text, the text becomes a second
+// message. Before that moment it is one message, so an undo gives all of it back.
+func (h *Hub) parts(ctx context.Context, q *db.Queries, id string) ([]string, error) {
+	whole := []string{id}
+	m, err := q.GetText(ctx, db.GetTextParams{OwnerID: h.ownerID, ID: id})
+	if err != nil || m.Body == "" {
+		return whole, err
+	}
+	e, err := h.envelopeOf(ctx, q, m)
+	if err != nil || !e.leavesApart(m.Body) {
+		return whole, err
+	}
+	deliveries, err := q.ListQueuedDeliveries(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(deliveries, func(d db.ListQueuedDeliveriesRow) bool { return !h.capabilities(d.Network).VoiceWithText() }) {
+		return whole, nil
+	}
+	text := newID()
+	if err := q.CopyText(ctx, db.CopyTextParams{CopyID: text, OwnerID: h.ownerID, ID: id}); err != nil {
+		return nil, err
+	}
+	if err := q.ClearText(ctx, db.ClearTextParams{OwnerID: h.ownerID, ID: id}); err != nil {
+		return nil, err
+	}
+	for _, d := range deliveries {
+		if _, err := h.storeDelivery(ctx, q, text, draftDelivery{conversationID: d.ConversationID}); err != nil {
+			return nil, err
+		}
+	}
+	for _, part := range []string{id, text} {
+		if m, err = q.GetText(ctx, db.GetTextParams{OwnerID: h.ownerID, ID: part}); err != nil {
+			return nil, err
+		}
+		if err := h.rewriteDeliveries(ctx, q, m); err != nil {
+			return nil, err
+		}
+	}
+	return []string{id, text}, nil
 }
 
 func (h *Hub) enqueueSend(ctx context.Context, tx pgx.Tx, deliveryID, network string) error {
@@ -917,16 +986,7 @@ func (h *Hub) release(ctx context.Context, tx pgx.Tx, q *db.Queries, m db.Messag
 			MessageID: m.ID, Error: "Not sent: Tutti was off at the scheduled time.",
 		})
 	}
-	deliveries, err := q.ListQueuedDeliveries(ctx, m.ID)
-	if err != nil {
-		return err
-	}
-	for _, d := range deliveries {
-		if err := h.enqueueSend(ctx, tx, d.ID, d.Network); err != nil {
-			return err
-		}
-	}
-	return nil
+	return h.leave(ctx, tx, q, m.ID)
 }
 
 // changeScheduled runs fn on a message that still waits.
@@ -987,33 +1047,14 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 	if err != nil {
 		return err
 	}
-	var e envelope
-	if m.TeamID != nil {
-		team, err := q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: *m.TeamID})
-		if err != nil {
-			return err
-		}
-		e.tag = team.Tag
-	}
-	if e.forwardedFrom = m.ForwardedFrom; e.forwardedFrom == "" && !m.Copied {
-		s, err := h.options(ctx)
-		if err != nil {
-			return err
-		}
-		e.rules = s.NetworkRules
-	}
-	loaded, err := h.loadMessages(ctx, []string{m.ID})
+	e, err := h.envelopeOf(ctx, q, m)
 	if err != nil {
 		return err
-	}
-	e.question = loaded[0].ReplyTo.GetBody()
-	for _, f := range loaded[0].Attachments {
-		e.files = append(e.files, f.Name)
 	}
 	for _, d := range deliveries {
 		caps := h.capabilities(d.Network)
 		body := e.wire(d.Network, caps, d.IsGroup, m.Body)
-		if err := checkFiles(d.Network, caps, len(e.files), body); err != nil {
+		if err := checkFiles(d.Network, caps, e, m.Body, body); err != nil {
 			return err
 		}
 		if err := q.SetDeliveryBody(ctx, db.SetDeliveryBodyParams{ID: d.ID, Body: body}); err != nil {
@@ -1021,6 +1062,35 @@ func (h *Hub) rewriteDeliveries(ctx context.Context, q *db.Queries, m db.Message
 		}
 	}
 	return nil
+}
+
+// envelopeOf returns the envelope of a message that is stored already.
+func (h *Hub) envelopeOf(ctx context.Context, q *db.Queries, m db.Message) (envelope, error) {
+	var e envelope
+	if m.TeamID != nil {
+		team, err := q.GetTeam(ctx, db.GetTeamParams{OwnerID: h.ownerID, ID: *m.TeamID})
+		if err != nil {
+			return e, err
+		}
+		e.tag = team.Tag
+	}
+	if e.forwardedFrom = m.ForwardedFrom; e.forwardedFrom == "" && !m.Copied {
+		s, err := h.options(ctx)
+		if err != nil {
+			return e, err
+		}
+		e.rules = s.NetworkRules
+	}
+	loaded, err := h.loadMessages(ctx, []string{m.ID})
+	if err != nil {
+		return e, err
+	}
+	e.question = loaded[0].ReplyTo.GetBody()
+	for _, f := range loaded[0].Attachments {
+		e.files = append(e.files, f.Name)
+	}
+	e.voice = len(e.files) == 1 && loaded[0].Attachments[0].Voice
+	return e, nil
 }
 
 // CancelScheduled implements the API.

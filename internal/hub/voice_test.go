@@ -134,10 +134,67 @@ func TestFileWithoutACaption(t *testing.T) {
 	file, _ = upload(t, e, "voice.m4a&voice=true", "sound")
 	r = &v1.SendMessageRequest{PersonId: person, Network: "imessage", AttachmentIds: []string{file}, SendAt: timestamppb.New(time.Now().Add(time.Hour))}
 	id := Must(e.SendMessage(ctx, r))(t).MessageId
-	_, err = e.UpdateScheduled(ctx, &v1.UpdateScheduledRequest{MessageId: id, Body: "a text", SendNow: true})
-	wantCode(t, err, connect.CodeFailedPrecondition)
 	Must(e.UpdateScheduled(ctx, &v1.UpdateScheduledRequest{MessageId: id, SendNow: true}))(t)
 	e.Eventually("the scheduled file", func() bool { return len(sentFiles(t, e)) == 2 })
+}
+
+// WhatsApp shows a recording as a voice message only when it has no text.
+func TestVoiceAndTextLeaveApart(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	person := e.Receive("whatsapp", "+33600000007", "Martin", "hi")
+	voice := func(text string, at *timestamppb.Timestamp) string {
+		file, _ := upload(t, e, "voice.webm&voice=true", "sound")
+		return Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", AttachmentIds: []string{file}, Body: text, SendAt: at}))(t).MessageId
+	}
+	wantSent := func(want ...string) {
+		t.Helper()
+		e.Eventually("the messages", func() bool { return slices.Equal(sentFiles(t, e), want) })
+	}
+	first := voice("at the door", nil)
+	want := []string{"whatsapp:voice.webm", "whatsapp:at the door"}
+	wantSent(want...)
+	chat := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person}))(t).Messages
+	if n := len(chat); n != 3 || chat[1].Id != first || chat[1].Body != "" || len(chat[1].Attachments) != 1 || chat[2].Body != "at the door" || len(chat[2].Attachments) != 0 {
+		t.Fatalf("chat = %v", chat)
+	}
+
+	// A message that waits is one message, so a cancel gives back all of it.
+	later := voice("later", timestamppb.New(time.Now().Add(time.Hour)))
+	planned := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person}))(t).Scheduled
+	if len(planned) != 1 || planned[0].Body != "later" || len(planned[0].Attachments) != 1 {
+		t.Fatalf("planned = %v", planned)
+	}
+	Must(e.UpdateScheduled(ctx, &v1.UpdateScheduledRequest{MessageId: later, Body: "now", SendNow: true}))(t)
+	want = append(want, "whatsapp:voice.webm", "whatsapp:now")
+	wantSent(want...)
+
+	// The name of the first author stays with the recording.
+	e.Receive("telegram", "@martin", "Bob", "hi")
+	bob := personOf(t, e, "Bob")
+	file, _ := upload(t, e, "voice.webm&voice=true", "sound")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: bob, Network: "telegram", AttachmentIds: []string{file}, Body: "both"}))(t)
+	want = append(want, "telegram:voice.webmboth") // This network joins them.
+	wantSent(want...)
+	Must(e.ForwardMessage(ctx, &v1.ForwardMessageRequest{MessageId: last(t, e, bob).Id, Targets: []*v1.ForwardTarget{{PersonId: person, Network: "whatsapp"}}}))(t)
+	wantSent(append(want, "whatsapp:voice.webm", "whatsapp:both")...)
+}
+
+func TestVoiceAndTextLeaveTogetherOrNotAtAll(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	person := e.Receive("whatsapp", "+33600000007", "Martin", "hi")
+	file, _ := upload(t, e, "voice.webm&voice=true", "sound")
+	r := &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", AttachmentIds: []string{file}, Body: "text"}
+	for at := range 200 {
+		if _, err := e.Hub.SendMessage(WithFault(t.Context(), at), r); err == nil {
+			break
+		}
+		if m := last(t, e, person); m.Body != "hi" {
+			t.Fatalf("after the fault %d: %v", at, m)
+		}
+	}
+	e.Eventually("the two parts", func() bool { return len(sentFiles(t, e)) == 2 })
 }
 
 // voiceDriver is a network that wants the same format as WhatsApp.

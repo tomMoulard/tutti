@@ -436,6 +436,7 @@ export function MessageList(
                       state(m) !== (next && state(next))
                     }
                     found={m.id === found?.id}
+                    after={next?.fromMe ? next.body : undefined}
                     today={today}
                     {...common}
                   />
@@ -631,6 +632,8 @@ type BubbleProps = Common & {
   noMark?: boolean;
   /** The result of a search. */
   found?: boolean;
+  /** The next text of the user. Some networks get the words of a recording as a second message. */
+  after?: string;
   /** The day of the device. A different day shows other times. */
   today?: string;
 };
@@ -698,7 +701,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   // The style with lines has all the messages on the left, below their names.
   const right = mine && !lines;
   const named = first && (lines || (props.showSender && !mine));
-  const said = m.fromMe ? m.body : "";
+  const said = m.fromMe ? m.body || (props.after ?? "") : "";
   const showsWords = useShowsWords(m.attachments, said) && !m.deleted;
   const added = m.notice && /^(.+?) added (.+)$/.exec(m.body);
   if (added) return <AddedLine by={added[1] ?? ""} who={added[2] ?? ""} />;

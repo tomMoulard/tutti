@@ -32,6 +32,8 @@ type Capabilities struct {
 	OneFile bool
 	// NoCaption tells that a message carries a file or a text, not both.
 	NoCaption bool
+	// NoVoiceCaption tells the same of a voice message only.
+	NoVoiceCaption bool
 	// MediaOnly tells that a file is a picture, a video, or a sound. Send
 	// refuses the other files before it sends something.
 	MediaOnly bool
@@ -70,6 +72,9 @@ type Capabilities struct {
 	// for example when the owner is not an administrator of the group.
 	RenameGroups, AddMembers, RemoveMembers, LeaveGroups bool
 }
+
+// VoiceWithText tells if one message carries a recording together with a text.
+func (c Capabilities) VoiceWithText() bool { return !c.NoCaption && !c.NoVoiceCaption }
 
 // Always is the time of a network that has no limit.
 const Always time.Duration = math.MaxInt64

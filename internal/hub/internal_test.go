@@ -46,10 +46,12 @@ func TestLimitsOfANetwork(t *testing.T) {
 	caps := connector.Capabilities{OneFile: true, NoCaption: true}
 	for _, x := range []struct {
 		files int
+		voice bool
 		text  string
 		good  bool
-	}{{0, "text", true}, {1, "", true}, {2, "", false}, {1, "text", false}} {
-		if err := checkFiles("imessage", caps, x.files, x.text); (err == nil) != x.good {
+	}{{0, false, "text", true}, {1, false, "", true}, {2, false, "", false}, {1, false, "text", false}, {1, true, "text", true}} {
+		e := envelope{files: make([]string, x.files), voice: x.voice}
+		if err := checkFiles("imessage", caps, e, x.text, x.text); (err == nil) != x.good {
 			t.Errorf("%+v = %v", x, err)
 		}
 	}
