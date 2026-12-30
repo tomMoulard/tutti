@@ -282,14 +282,16 @@ func TestLiveLocationInATeam(t *testing.T) {
 	left(t, e, Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Place: office}))(t).MessageId)
 	links, notes := 0, 0
 	for _, s := range e.Sent()[before:] {
-		if strings.Contains(s, "[#trip] My live location, for 1 hour:\n"+m.Live.Link) {
+		if strings.Contains(s, "My live location, for 1 hour:\n"+m.Live.Link) {
 			links++
 		}
-		if strings.Contains(s, "[#trip] "+officeNote) {
+		if strings.HasSuffix(s, officeNote) {
 			notes++
 		}
 	}
-	if links != 3 || notes != 3 {
+	// The group on WhatsApp shows the place itself. A direct conversation needs
+	// the tag of the team, so it gets a text.
+	if links != 3 || notes != 2 || !slices.Contains(e.Sent(), "whatsapp:") || !slices.Contains(e.Sent(), "sms:[#trip] "+officeNote) {
 		t.Errorf("sent = %q", e.Sent()[before:])
 	}
 	if all := shares(t, e); len(all) != 1 || all[0].TeamId != team.Id || all[0].PersonId != "" || all[0].Title != "Trip" {
@@ -423,17 +425,17 @@ func TestPlacesInARelay(t *testing.T) {
 	e := Start(t)
 	ctx := t.Context()
 	team, _, _ := relayTeam(t, e)
-	from := connector.Contact{Address: "+33600000002", Name: "Alice"}
-	conv := connector.Conversation{ID: "direct:+33600000002", Peer: &from}
+	from := connector.Contact{Address: "+33600000003", Name: "Bob"}
+	conv := connector.Conversation{ID: "direct:+33600000003", Peer: &from}
 	for id, until := range map[string]time.Time{"place": {}, "live": time.Now().Add(time.Hour)} {
 		before := len(e.Sent())
-		if err := e.Hub.Ingest(ctx, "whatsapp", connector.MessageReceived{Conversation: conv, Sender: &from, ExternalID: id, Body: "#trip here", At: time.Now(), Place: &core.Place{Name: "Agence Roy", Address: "3 rue Oberkampf", Latitude: 48.8647, Longitude: 2.366}, LiveUntil: until}); err != nil {
+		if err := e.Hub.Ingest(ctx, "sms", connector.MessageReceived{Conversation: conv, Sender: &from, ExternalID: id, Body: "#trip here", At: time.Now(), Place: &core.Place{Name: "Agence Roy", Address: "3 rue Oberkampf", Latitude: 48.8647, Longitude: 2.366}, LiveUntil: until}); err != nil {
 			t.Fatal(err)
 		}
 		e.Eventually("the relay of "+id, func() bool { return len(e.Sent()) == before+2 })
-		want := "Alice: here\n" + officeNote
-		if id == "live" { // The other members did not get the consent of Alice.
-			want = "Alice: here\n[Live location, only on WhatsApp]"
+		want := "Bob: here\n" + officeNote
+		if id == "live" { // The other members did not get the consent of Bob.
+			want = "Bob: here\n[Live location, only on SMS]"
 		}
 		for _, s := range e.Sent()[before:] {
 			if !strings.HasSuffix(s, want) {
@@ -487,6 +489,7 @@ func TestModelGetsNoPosition(t *testing.T) {
 	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000002", Place: office})
 	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000002", Place: office, LiveMinutes: 60})
 	setLLM(t, e, model.URL, "")
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
 	Must(e.DraftReply(ctx, &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_PersonId{PersonId: alice}, Network: "whatsapp"}))(t)
 	mu.Lock()
 	defer mu.Unlock()
