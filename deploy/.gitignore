@@ -6,3 +6,6 @@ android/
 src/
 src.new/
 try/
+update.log
+.update.lock
+update.*/

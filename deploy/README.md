@@ -38,6 +38,14 @@ GitHub builds a version from each commit of `main` that passes the tests. The im
 
 The script looks for the newest version. If it is newer than the one that runs, it makes a backup, gets the image and the apps, and starts the new version. An older version never replaces a newer one. `TUTTI_REPO` in `.env` names a different repository. The page "Version" of the settings shows the version that runs.
 
+To get each new version without a command, run this one time in this folder:
+
+```sh
+(crontab -l 2> /dev/null; echo "*/5 * * * * cd $PWD && ./update.sh >> update.log 2>&1") | crontab -
+```
+
+The server then looks for a new version each five minutes. A commit whose tests fail gives no version, so the server keeps the one that runs. `update.log` shows each update and each problem. `crontab -e` removes the line.
+
 GitHub signs the Android app with its own key (`docs/human-steps.md`), and Android refuses an update with a different key. Thus do not mix the apps of the two ways.
 
 ### Without GitHub
