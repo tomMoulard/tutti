@@ -443,7 +443,7 @@ func TestReminder(t *testing.T) {
 	if r := reminders()[0]; r.Body != "call me back" || r.GetPersonId() != person || last(t, e, person).RemindAt != nil {
 		t.Errorf("reminder = %v", r)
 	}
-	if n := next(); len(n) != 1 || n[0].Notification.Title != "Reminder: Alice" {
+	if n := next(1); len(n) != 1 || n[0].Notification.Title != "Reminder: Alice" {
 		t.Errorf("notifications = %v", n)
 	}
 	if len(e.Sent()) != 0 {

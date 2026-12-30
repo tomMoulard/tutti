@@ -78,7 +78,7 @@ func TestSummary(t *testing.T) {
 	e.Eventually("three silent messages", func() bool { return silent(t, e) == 3 })
 	summaryNow(t, e)
 	e.Eventually("the summary", func() bool { return silent(t, e) == 0 })
-	n := next()
+	n := next(1)
 	if len(n) != 1 || n[0].Notification.Title != "3 quiet messages" || n[0].Notification.Body != "Alice (2), Carol" || !n[0].Notification.Summary {
 		t.Fatalf("notifications = %v", n)
 	}
@@ -142,7 +142,7 @@ func TestSummaryByTheAssistant(t *testing.T) {
 		e.Eventually("two silent messages", func() bool { return silent(t, e) == 2 })
 		summaryNow(t, e)
 		e.Eventually("the summary", func() bool { return silent(t, e) == 0 })
-		n := next()
+		n := next(1)
 		if len(n) != 1 {
 			t.Fatalf("notifications = %v", n)
 		}
@@ -175,7 +175,7 @@ func TestWaysOnAPhone(t *testing.T) {
 	next := notifications(t, e)
 	changeNews(t, e, &v1.NotificationSettings{Ways: map[string]*v1.NotifyWay{"person": {Phone: &no, Watch: &no, Banner: true}}})
 	receive(t, e, alice("hello"))
-	n := next()
+	n := next(1)
 	if len(n) != 1 || n[0].Notification.Phone || n[0].Notification.Watch || !n[0].Notification.Banner || n[0].Notification.Network == "" {
 		t.Errorf("notifications = %v", n)
 	}
@@ -243,7 +243,7 @@ func TestFailedWorkflowTells(t *testing.T) {
 	setLLM(t, e, server.URL, "")
 	w := Must(e.SaveWorkflow(t.Context(), &v1.SaveWorkflowRequest{Workflow: workflow(bob, false, "say hi")}))(t).Workflow
 	Must(e.RunWorkflow(t.Context(), &v1.RunWorkflowRequest{WorkflowId: w.Id}))(t)
-	n := next()
+	n := next(1)
 	if len(n) != 1 || n[0].Notification.Title != "Check in failed" || !n[0].Notification.Banner || n[0].Notification.Phone || n[0].PersonId != bob {
 		t.Errorf("notifications = %v", n)
 	}

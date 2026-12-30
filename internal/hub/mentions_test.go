@@ -182,7 +182,7 @@ func TestReceivedMentions(t *testing.T) {
 	}
 	say("@1 look", &v1.FakeMention{Owner: true, Length: 2})
 	say("@all look", &v1.FakeMention{Everyone: true, Length: 4})
-	if n := next(); len(n) != 2 || n[0].Notification.Body != "Alice: @Tom look" || !n[0].Notification.Banner || !n[0].Notification.Phone || n[1].TeamId != team {
+	if n := next(2); len(n) != 2 || n[0].Notification.Body != "Alice: @Tom look" || !n[0].Notification.Banner || !n[0].Notification.Phone || n[1].TeamId != team {
 		t.Errorf("notifications = %v", n)
 	}
 	if a := activity(t, e, v1.ActivityKind_ACTIVITY_KIND_MENTION); len(a.Items) != 3 {

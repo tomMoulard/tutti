@@ -381,8 +381,49 @@ func TestFindInTheActivity(t *testing.T) {
 	}
 }
 
-// notifications collects what a client shows outside of its window.
-func notifications(t *testing.T, e *Env) func() []*v1.SubscribeResponse {
+// collect waits until this number of events came, for some seconds at most,
+// because an event comes some queries after its message. Then it waits for a
+// short silence, so an event too many is also in the result.
+func collect[T any](events <-chan T, want int) []T {
+	var out []T
+	late := time.After(5 * time.Second)
+	for {
+		silence := time.After(300 * time.Millisecond)
+		if len(out) < want {
+			silence = late
+		}
+		select {
+		case n := <-events:
+			out = append(out, n)
+		case <-silence:
+			return out
+		}
+	}
+}
+
+func TestCollectWaitsForALateEvent(t *testing.T) {
+	t.Parallel()
+	events := make(chan int, 2)
+	go func() {
+		time.Sleep(600 * time.Millisecond)
+		events <- 1
+	}()
+	if got := collect(events, 1); len(got) != 1 {
+		t.Errorf("a late event is lost: %v", got)
+	}
+	if got := collect(events, 0); len(got) != 0 {
+		t.Errorf("an event from nothing: %v", got)
+	}
+	events <- 2
+	events <- 3
+	if got := collect(events, 1); len(got) != 2 {
+		t.Errorf("an event too many is not in the result: %v", got)
+	}
+}
+
+// notifications collects what a client shows outside of its window. The
+// number is how many the test expects: the answer waits for them.
+func notifications(t *testing.T, e *Env) func(want ...int) []*v1.SubscribeResponse {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	stream := Must(e.Subscribe(ctx, &v1.SubscribeRequest{}))(t)
@@ -399,16 +440,8 @@ func notifications(t *testing.T, e *Env) func() []*v1.SubscribeResponse {
 		}
 	}()
 	t.Cleanup(func() { cancel(); <-done })
-	return func() []*v1.SubscribeResponse {
-		var out []*v1.SubscribeResponse
-		for {
-			select {
-			case n := <-events:
-				out = append(out, n)
-			case <-time.After(300 * time.Millisecond):
-				return out
-			}
-		}
+	return func(want ...int) []*v1.SubscribeResponse {
+		return collect(events, append(want, 0)[0])
 	}
 }
 
@@ -422,7 +455,7 @@ func TestNotifications(t *testing.T) {
 	}
 	person := personOf(t, e, "Alice")
 	receive(t, e, alice("hello"))
-	n := next()
+	n := next(1)
 	if len(n) != 1 || n[0].Notification.Title != "Alice" || n[0].Notification.Body != "hello" || !n[0].Notification.Banner || n[0].PersonId != person {
 		t.Fatalf("notifications = %v", n)
 	}
@@ -442,7 +475,7 @@ func TestNotifications(t *testing.T) {
 	}
 	settings(&v1.NotificationSettings{HideText: true})
 	receive(t, e, alice("secret plan"))
-	if n := next(); len(n) != 1 || strings.Contains(n[0].String(), "secret") {
+	if n := next(1); len(n) != 1 || strings.Contains(n[0].String(), "secret") {
 		t.Errorf("notifications = %v", n)
 	}
 	settings(&v1.NotificationSettings{PausedUntil: timestamppb.New(time.Now().Add(time.Hour)), Words: []string{"urgent"}})
@@ -766,7 +799,7 @@ func TestQuietSection(t *testing.T) {
 		t.Errorf("a quiet section sent %v", n)
 	}
 	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000009", FromName: "Zoe", Body: "at night"})
-	if n := next(); len(n) != 1 {
+	if n := next(1); len(n) != 1 {
 		t.Errorf("a chat of no section sent %v", n)
 	}
 	changeSettings(t, e, func(s *v1.Settings) {
@@ -781,7 +814,7 @@ func TestQuietSection(t *testing.T) {
 		t.Errorf("a team of a quiet section sent %v", n)
 	}
 	receive(t, e, group("slack", "U0ZOE"))
-	if n := next(); len(n) != 1 {
+	if n := next(1); len(n) != 1 {
 		t.Errorf("a team of no section sent %v", n)
 	}
 }
