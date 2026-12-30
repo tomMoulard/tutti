@@ -173,6 +173,9 @@ jobs:
       # The key of the first Android app, as base64. Android refuses an update
       # with a different key. docs/human-steps.md tells how to add it.
       ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      # The file google-services.json of the Firebase project, for the
+      # notifications while the app is closed. The build works without it.
+      ANDROID_FIREBASE: ${{ secrets.ANDROID_FIREBASE }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -186,6 +189,11 @@ jobs:
           fi
           mkdir -p "$HOME/.android" bin
           printf %s "$ANDROID_KEYSTORE" | base64 -d > "$HOME/.android/debug.keystore"
+          if [ -n "$ANDROID_FIREBASE" ]; then
+            printf %s "$ANDROID_FIREBASE" > apps/android/google-services.json
+          else
+            echo "::notice::The secret ANDROID_FIREBASE is missing, so this Android app gets no notification while it is closed."
+          fi
           make android
       - uses: actions/upload-artifact@v7
         with:

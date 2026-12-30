@@ -47,7 +47,8 @@ public final class Main extends Activity {
       WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
           | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
 
-  volatile boolean visible;
+  /** True while Tutti is on the screen. */
+  static volatile boolean visible;
 
   /** The window that lives, for a button of a notification. */
   static volatile Main live;
@@ -291,6 +292,11 @@ public final class Main extends Activity {
 
   void sharedPart(JSONObject part) {
     run("tuttiSharedPart?.(" + part + ")");
+  }
+
+  /** The address of this phone at Firebase, or an error. */
+  void push(JSONObject answer) {
+    run("tuttiPush?.(" + answer + ")");
   }
 
   void confirmed(boolean ok) {

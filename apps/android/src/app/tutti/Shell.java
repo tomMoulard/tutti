@@ -2,10 +2,7 @@ package app.tutti;
 
 import android.Manifest;
 import android.app.ComponentCaller;
-import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -65,9 +62,6 @@ import org.json.JSONObject;
  * list. The page is always newer than this app, so keep each method.
  */
 final class Shell {
-  private static final String CHANNEL = "messages";
-  private static final String SILENT = "silent";
-
   /** The page gets all the contacts in one text, so it has a limit. */
   private static final int MAX_PHOTOS = 2000;
 
@@ -133,13 +127,7 @@ final class Shell {
     this.main = main;
     kept = main.getPreferences(0);
     notifications = main.getSystemService(NotificationManager.class);
-    NotificationChannel c = new NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH);
-    notifications.createNotificationChannel(c);
-    // For a message without a sound, or with a sound of the page.
-    NotificationChannel s = new NotificationChannel(SILENT, "Without a sound", NotificationManager.IMPORTANCE_HIGH);
-    s.setSound(null, null);
-    s.enableVibration(false);
-    notifications.createNotificationChannel(s);
+    Notices.channels(main);
   }
 
   void close() {
@@ -155,7 +143,7 @@ final class Shell {
 
   @JavascriptInterface
   public boolean looks() {
-    return main.visible;
+    return Main.visible;
   }
 
   @JavascriptInterface
@@ -178,55 +166,28 @@ final class Shell {
 
   @JavascriptInterface
   public void notify(String title, String body, String target) {
-    show(title, body, target, new JSONObject());
+    Notices.show(main, title, body, target, new JSONObject());
   }
 
-  /** The options are "silent", "local", "public", and "buttons" with an "id" and a "label" each. */
+  /** Notices.show has the list of the options. */
   @JavascriptInterface
   public void notifyWith(String title, String body, String target, String options) throws JSONException {
-    show(title, body, target, new JSONObject(options));
-  }
-
-  private PendingIntent opens(String target) {
-    Intent open = new Intent(main, Main.class).putExtra("target", target);
-    return PendingIntent.getActivity(
-        main, target.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    Notices.show(main, title, body, target, new JSONObject(options));
   }
 
   /**
-   * Works without the app on the screen, and after Android stopped the app: see Buttons. An
-   * older Android opens the app.
+   * Gives the address of this phone at Firebase to the page, and starts it when there is none. The
+   * options are "local" and "public" of the notifications that arrive while Tutti is closed.
    */
-  private PendingIntent acts(int id, String target) {
-    if (Build.VERSION.SDK_INT < 33) return opens(target);
-    Intent press =
-        new Intent(Buttons.ACTION).setClass(main, Buttons.class).putExtra("target", target).putExtra("id", id);
-    return PendingIntent.getBroadcast(
-        main, target.hashCode(), press, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+  @JavascriptInterface
+  public void pushStart(String options) throws JSONException {
+    Push.start(main, new JSONObject(options), main::push);
   }
 
-  private void show(String title, String body, String target, JSONObject options) {
-    int id = target.hashCode(); // One notification for each chat.
-    Notification.Builder b =
-        new Notification.Builder(main, options.optBoolean("silent") ? SILENT : CHANNEL)
-            .setSmallIcon(R.drawable.notify)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(new Notification.BigTextStyle().bigText(body))
-            .setCategory(Notification.CATEGORY_MESSAGE)
-            .setVisibility(
-                options.optBoolean("public") ? Notification.VISIBILITY_PUBLIC : Notification.VISIBILITY_PRIVATE)
-            .setLocalOnly(options.optBoolean("local")) // Not on the watch.
-            .setContentIntent(opens(target))
-            .setAutoCancel(true);
-    JSONArray list = options.optJSONArray("buttons");
-    for (int i = 0; list != null && i < list.length(); i++) {
-      JSONObject x = list.optJSONObject(i);
-      String to = target + "#" + x.optString("id");
-      PendingIntent press = x.optBoolean("opens") ? opens(to) : acts(id, to);
-      b.addAction(new Notification.Action.Builder(null, x.optString("label"), press).build());
-    }
-    notifications.notify(id, b.build());
+  /** Nothing arrives again while Tutti is closed. */
+  @JavascriptInterface
+  public void pushStop() {
+    Push.stop(main);
   }
 
   void clearNotifications() {

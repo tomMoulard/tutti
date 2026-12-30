@@ -16,3 +16,6 @@ e2e/playwright-report/
 /coverage/
 /out/
 /dist/
+
+# The values of the Firebase project, for a build of the Android app.
+/apps/android/google-services.json
