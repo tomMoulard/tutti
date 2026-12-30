@@ -1,127 +1,1543 @@
 <!doctype html>
+<!-- The page has no request to another site: the font and the pictures come from this server.
+     The networks are the ones of internal/core/network.go, with the icons of apps/client/src/icons.tsx. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tutti</title>
-    <meta name="description" content="One chat per person, across every network." />
+    <meta name="description" content="One chat for each person, across all your networks." />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='26 26 56 56'%3E%3Crect x='26' y='26' width='56' height='56' rx='14' fill='%2317171A'/%3E%3Cpath fill='%23FFD60A' d='M40,34h28a10,10 0 0 1 10,10v16a10,10 0 0 1 -10,10h-14l-12,10v-10h-2a10,10 0 0 1 -10,-10v-16a10,10 0 0 1 10,-10z'/%3E%3C/svg%3E"
     />
+    <link rel="preload" href="/fonts/geist-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/geist-600.woff2" as="font" type="font/woff2" crossorigin />
     <style>
+      @font-face {
+        font-family: Geist;
+        font-weight: 400;
+        font-display: swap;
+        src: url(/fonts/geist-400.woff2) format("woff2");
+      }
+      @font-face {
+        font-family: Geist;
+        font-weight: 500;
+        font-display: swap;
+        src: url(/fonts/geist-500.woff2) format("woff2");
+      }
+      @font-face {
+        font-family: Geist;
+        font-weight: 600;
+        font-display: swap;
+        src: url(/fonts/geist-600.woff2) format("woff2");
+      }
+
+      /* The colors of the app, from apps/client/src/theme.ts. */
       :root {
         color-scheme: light dark;
-        --text: light-dark(#17171a, #f4f4f5);
-        --line: light-dark(#dcdce0, #3a3a40);
-        --page: light-dark(#ffffff, #17171a);
+        --ink: light-dark(#18191b, #f2f2f0);
+        --ink-hover: light-dark(#36383c, #d9d9d5);
+        --on-ink: light-dark(#ffffff, #18191b);
+        --muted: light-dark(#5f6165, #a6a8ac);
+        --page: light-dark(#ffffff, #1c1d1f);
+        --band: light-dark(#f7f7f6, #151617);
+        --soft: light-dark(#efefed, #2b2c2f);
+        --hover: light-dark(#e2e2de, #37393c);
+        --tile: light-dark(#e4e4e0, #37393c);
+        --line: light-dark(#e4e4e2, #2e3033);
+        --edge: light-dark(#c4c5c2, #4b4d51);
+        --strong: light-dark(#85878b, #7c7e83);
+        --danger: light-dark(#a8231b, #ff9087);
+        /* Only for the place where the next message goes. */
+        --next: #ffdd33;
+        --side: 40px;
+        --band-space: 112px;
       }
+
       * {
         box-sizing: border-box;
         margin: 0;
       }
+      html {
+        scroll-behavior: smooth;
+      }
       body {
-        min-height: 100dvh;
-        display: grid;
-        place-items: center;
-        padding: 24px;
         background: var(--page);
-        color: var(--text);
-        font: 18px/1.5 system-ui, sans-serif;
-      }
-      main {
-        max-width: 600px;
-        display: grid;
-        gap: 20px;
-        justify-items: start;
-      }
-      svg {
-        width: 72px;
-        height: 72px;
-      }
-      h1 {
-        font-size: 40px;
-        line-height: 1.1;
+        color: var(--ink);
+        font: 15px/1.45 Geist, Inter, system-ui, sans-serif;
+        overflow-x: clip;
       }
       a {
-        padding: 10px 18px;
-        border: 1.5px solid var(--line);
-        border-radius: 12px;
         color: inherit;
+      }
+      button,
+      input {
+        color: inherit;
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      h1,
+      h2,
+      h3 {
         font-weight: 600;
-        text-decoration: none;
+        text-wrap: balance;
       }
-      a.main {
-        padding: 12px 22px;
-        border-color: #ffd60a;
-        background: #ffd60a;
-        color: #17171a;
+      h1 {
+        font-size: 76px;
+        letter-spacing: -0.045em;
+        line-height: 0.98;
       }
-      section {
+      h2 {
+        font-size: 40px;
+        letter-spacing: -0.025em;
+        line-height: 1.12;
+      }
+      h3 {
+        font-size: 19px;
+        letter-spacing: -0.01em;
+      }
+      b {
+        font-weight: 600;
+      }
+      .text {
+        max-width: 54ch;
+        color: var(--muted);
+        font-size: 18px;
+        line-height: 1.5;
+        text-wrap: pretty;
+      }
+      .small {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .small a {
+        color: var(--ink);
+      }
+
+      /* The parts of the page. */
+      .wide {
         width: 100%;
-        margin-top: 28px;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: var(--band-space) var(--side);
+      }
+      .band {
+        border-top: 1px solid var(--line);
+        background: var(--band);
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .section {
+        display: grid;
+        gap: 44px;
+      }
+      .halves {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 72px;
+        align-items: center;
+      }
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0 14px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--soft);
+        font-size: 15px;
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .button:hover {
+        background: var(--hover);
+      }
+      .button.main {
+        background: var(--ink);
+        color: var(--on-ink);
+      }
+      .button.main:hover {
+        background: var(--ink-hover);
+      }
+      .button.large {
+        min-height: 50px;
+        padding: 0 22px;
+        font-size: 16px;
+      }
+      .buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .icon {
+        flex: none;
+        width: 20px;
+        height: 20px;
+      }
+
+      /* A network has its own mark and color, as in the app. */
+      .net {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 21px;
+        height: 21px;
+        border-radius: 29%;
+        background: var(--tile);
+      }
+      .net svg {
+        width: 76%;
+        height: 76%;
+      }
+      .whatsapp {
+        color: #25d366;
+      }
+      .telegram {
+        color: light-dark(#229ed9, #2aabee);
+      }
+      .slack {
+        color: light-dark(#4a154b, #ce8ad1);
+      }
+      .teams {
+        color: light-dark(#5b5fc7, #7b83eb);
+      }
+      .linkedin {
+        color: light-dark(#0a66c2, #4c93db);
+      }
+      .imessage {
+        color: #34c759;
+      }
+      .signal {
+        color: light-dark(#3a76f0, #5b8df5);
+      }
+      .instagram {
+        color: light-dark(#d62976, #e4588f);
+      }
+      .zulip {
+        color: #6492fe;
+      }
+      .net.next {
+        background: var(--next);
+        color: #18191b;
+      }
+
+      /* The bar */
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-height: 76px;
+        padding-block: 0;
+      }
+      .name {
+        flex: 1;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: -0.03em;
+      }
+      .bar nav {
+        display: flex;
+        gap: 4px;
+        margin-right: 4px;
+      }
+      .bar nav .button:not(:hover) {
+        background: none;
+      }
+
+      /* The first screen */
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+        gap: 64px;
+        align-items: start;
+        padding-top: 20px;
+      }
+      .hero > .stack {
+        gap: 26px;
+        padding-top: 52px;
+      }
+      .start {
         display: grid;
         gap: 14px;
       }
-      h2 {
-        font-size: 22px;
+      .notice {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 12px;
+        min-height: 60px;
+        padding: 8px 12px 8px 16px;
+        border-radius: 16px;
+        background: var(--band);
       }
-      h3 {
-        font-size: 18px;
+      .notice > span {
+        flex: 1 1 200px;
       }
+      .notice .small {
+        display: block;
+      }
+      .wheel {
+        flex: none;
+        width: 20px;
+        height: 20px;
+        border: 2px solid var(--tile);
+        border-top-color: var(--ink);
+        border-radius: 50%;
+        animation: turn 1s linear infinite;
+      }
+      @keyframes turn {
+        to {
+          rotate: 1turn;
+        }
+      }
+
+      /* A chat */
+      .frame {
+        min-width: 0;
+        padding: 28px;
+        border-radius: 28px;
+        background: var(--soft);
+      }
+      .frame > .small {
+        margin: 14px 6px 0;
+      }
+      .chat {
+        overflow: hidden;
+        border-radius: 20px;
+        background: var(--page);
+        box-shadow: 0 12px 32px rgb(0 0 0 / 10%);
+      }
+      .who {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--line);
+        font-size: 17px;
+        font-weight: 600;
+      }
+      .face {
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+      }
+      .who .face {
+        width: 40px;
+        height: 40px;
+      }
+      /* The newest message stays at the bottom, above the field. */
+      .messages {
+        display: flex;
+        flex-direction: column-reverse;
+        height: 276px;
+        overflow-y: auto;
+        padding: 18px;
+      }
+      .messages > div {
+        display: grid;
+        gap: 14px;
+      }
+      .message {
+        display: grid;
+        grid-template-columns: auto minmax(0, max-content);
+        gap: 5px 8px;
+        justify-self: start;
+        max-width: 92%;
+      }
+      .message .from {
+        position: relative;
+        width: 36px;
+        height: 36px;
+      }
+      .message .from .net {
+        position: absolute;
+        right: -4px;
+        bottom: -4px;
+        width: 18px;
+        height: 18px;
+        box-shadow: 0 0 0 2px var(--page);
+      }
+      .message p {
+        padding: 10px 14px;
+        border: 1.5px solid transparent;
+        border-radius: 16px;
+        background: var(--soft);
+        overflow-wrap: anywhere;
+      }
+      .message small {
+        grid-column: 2;
+        padding: 0 4px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .message.mine {
+        grid-template-columns: minmax(0, max-content) auto;
+        justify-self: end;
+      }
+      .message.mine .net {
+        margin-top: 12px;
+      }
+      .message.mine p {
+        background: var(--ink);
+        color: var(--on-ink);
+      }
+      .message.mine small {
+        grid-column: 1;
+        justify-self: end;
+      }
+      .message.sending p {
+        border-color: var(--strong);
+        background: var(--page);
+        color: var(--ink);
+      }
+      .message.failed p {
+        border-color: var(--danger);
+        background: var(--page);
+        color: var(--ink);
+      }
+      .message.failed small {
+        color: var(--danger);
+      }
+      .message.failed .button {
+        grid-column: 1;
+        justify-self: end;
+      }
+      .field {
+        border: 1px solid var(--edge);
+        border-radius: 20px;
+      }
+      form.field {
+        margin: 0 12px 12px;
+      }
+      .field input {
+        display: block;
+        width: 100%;
+        height: 46px;
+        padding: 4px 16px 0;
+        border: 0;
+        outline: 0;
+        background: none;
+      }
+      .field:has(input:focus-visible) {
+        border-color: var(--ink);
+      }
+      .field .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 6px 6px;
+      }
+      .goes {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        min-height: 44px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 12px;
+        background: none;
+        text-align: left;
+      }
+      .goes:hover {
+        background: var(--soft);
+      }
+      .goes > span:last-child {
+        overflow: hidden;
+        font-size: 14px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .goes b {
+        font-weight: 500;
+      }
+      .goes i {
+        color: var(--muted);
+        font-style: normal;
+      }
+      .send {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: var(--ink);
+        color: var(--on-ink);
+      }
+      button.send:hover {
+        background: var(--ink-hover);
+      }
+
+      /* The networks */
+      #networks {
+        border-bottom: 1px solid var(--line);
+      }
+      #networks .wide {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+        gap: 64px;
+        align-items: center;
+        padding-block: 72px;
+      }
+      .networks {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 26px 20px;
+        padding: 0;
+        font-size: 16px;
+        font-weight: 500;
+        list-style: none;
+      }
+      .networks li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .networks .net {
+        width: 32px;
+        height: 32px;
+        background: var(--page);
+      }
+
+      /* What Tutti never does */
+      .never {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 28px;
+      }
+      .never article {
+        display: grid;
+        grid-template-rows: auto auto 1fr;
+        gap: 6px;
+      }
+      .never article > p {
+        color: var(--muted);
+        font-size: 16px;
+      }
+      .picture {
+        display: grid;
+        align-content: center;
+        gap: 14px;
+        height: 236px;
+        margin-bottom: 12px;
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+      }
+      .same {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .picture .field .row {
+        gap: 10px;
+        padding: 8px 8px 8px 14px;
+        border-bottom: 1px solid var(--line);
+        line-height: 1.35;
+      }
+      .picture .field .row > span:nth-child(2) {
+        flex: 1;
+      }
+      .picture .field small {
+        display: block;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .picture .field > p {
+        padding: 14px 16px 22px;
+      }
+
+      /* The assistant */
+      #assistant .wide {
+        padding-top: 0;
+      }
+      #assistant .frame {
+        padding: 36px;
+      }
+      #assistant .chat {
+        display: grid;
+        gap: 18px;
+        padding: 18px 12px 12px;
+        box-shadow: none;
+      }
+      #assistant .field > p {
+        padding: 14px 16px 6px;
+      }
+      #assistant .field .row {
+        gap: 10px;
+        padding-left: 14px;
+      }
+      #assistant .field .small {
+        flex: 1;
+      }
+
+      /* The server, and who can read what */
+      .drawing {
+        display: grid;
+        justify-items: center;
+      }
+      .drawing > div {
+        width: 100%;
+      }
+      .drawing .all {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+      }
+      .drawing .all .net {
+        width: 30px;
+        height: 30px;
+      }
+      .link {
+        width: 1px;
+        height: 34px;
+        background: var(--strong);
+      }
+      .box {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 16px;
+        border: 1px solid var(--edge);
+        border-radius: 16px;
+        background: var(--page);
+      }
+      .box .small {
+        display: block;
+      }
+      .devices {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .devices .box {
+        flex-direction: column;
+        gap: 6px;
+        padding-inline: 4px;
+        border-color: var(--line);
+        font-size: 14px;
+        font-weight: 500;
+      }
+      #who .wide {
+        padding-top: 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 16px;
+        text-align: left;
+      }
+      th {
+        font-weight: 600;
+      }
+      thead th {
+        padding: 0 20px 14px;
+      }
+      thead td {
+        width: 26%;
+      }
+      tbody tr {
+        border-top: 1px solid var(--edge);
+      }
+      tbody th {
+        padding: 18px 20px 18px 0;
+        font-weight: 500;
+      }
+      tbody td {
+        padding: 18px 20px;
+      }
+      tbody td:last-child {
+        color: var(--muted);
+      }
+
+      /* The own server and the hosting */
+      .ways {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+        gap: 28px;
+      }
+      .way {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        padding: 36px;
+        border: 1px solid var(--edge);
+        border-radius: 28px;
+      }
+      .way h3 {
+        font-size: 24px;
+        letter-spacing: -0.02em;
+      }
+      .way > .button {
+        align-self: start;
+      }
+      .choice {
+        display: flex;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 13px;
+        background: var(--soft);
+      }
+      .choice button {
+        flex: 1;
+        min-height: 38px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 10px;
+        background: none;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .choice [aria-pressed="true"] {
+        background: var(--page);
+      }
+      .code {
+        position: relative;
+        border-radius: 16px;
+        background: #18191b;
+        color: #ffffff;
+      }
+      pre {
+        overflow-x: auto;
+        padding: 18px 18px 62px;
+        font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace;
+      }
+      .code .button {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        border-radius: 10px;
+        background: #ffffff;
+        color: #18191b;
+        font-size: 14px;
+      }
+      .then {
+        color: var(--muted);
+        font-size: 16px;
+      }
+      .then a,
+      .then b {
+        color: var(--ink);
+        font-weight: 500;
+      }
+
+      /* The apps */
       .apps {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-        gap: 16px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 20px;
       }
-      article {
-        display: grid;
-        grid-template-rows: auto 1fr auto;
-        gap: 10px;
-        justify-items: start;
-        padding: 20px;
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        font-size: 16px;
+      .app {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        padding: 24px;
+        border: 1.5px solid var(--line);
+        border-radius: 22px;
+        background: var(--page);
+      }
+      .app > .icon {
+        width: 28px;
+        height: 28px;
+      }
+      .app > div {
+        flex: 1;
+        min-width: 0;
+      }
+      .app h3 {
+        font-size: 18px;
+      }
+      .app .this {
+        display: none;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .app.mine {
+        border-color: var(--ink);
+      }
+      .app.mine .this {
+        display: block;
+      }
+      .app.mine .button {
+        background: var(--ink);
+        color: var(--on-ink);
+      }
+
+      /* The end */
+      .last {
+        background: #18191b;
+        color: #ffffff;
+      }
+      .last .wide {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 28px;
+        padding-block: 84px;
+      }
+      .last .button {
+        background: #ffffff;
+        color: #18191b;
+      }
+      footer .wide {
+        display: flex;
+        gap: 12px 24px;
+        padding-block: 28px 32px;
+      }
+      footer span {
+        flex: 1;
+      }
+
+      @media (max-width: 1080px) {
+        h1 {
+          font-size: 60px;
+        }
+        .hero,
+        .halves,
+        #networks .wide {
+          gap: 40px;
+        }
+        .networks {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .never {
+          gap: 16px;
+        }
+        .picture {
+          padding: 14px;
+        }
+        .apps {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 900px) {
+        :root {
+          --side: 20px;
+          --band-space: 64px;
+        }
+        h1 {
+          font-size: 46px;
+        }
+        h2 {
+          font-size: 28px;
+        }
+        .text {
+          font-size: 16px;
+        }
+        .bar nav {
+          display: none;
+        }
+        .hero,
+        .halves,
+        .never,
+        .ways,
+        #networks .wide {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 28px;
+        }
+        #networks .wide {
+          padding-block: 48px;
+        }
+        .hero > .stack {
+          gap: 20px;
+          padding-top: 12px;
+        }
+        .start .buttons {
+          flex-direction: column;
+        }
+        .frame,
+        #assistant .frame {
+          padding: 14px;
+        }
+        .messages {
+          height: 330px;
+        }
+        .section {
+          gap: 28px;
+        }
+        .networks {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 18px 12px;
+        }
+        .picture {
+          height: auto;
+          padding: 22px;
+        }
+        /* The text comes before its picture. */
+        #assistant .frame {
+          order: 1;
+        }
+        .drawing .all {
+          gap: 6px;
+        }
+        .way {
+          padding: 22px;
+        }
+        .ways {
+          gap: 16px;
+        }
+        pre {
+          font-size: 13px;
+        }
+
+        /* Each row of the table is a card. */
+        table,
+        tbody,
+        tbody tr,
+        tbody th,
+        tbody td {
+          display: block;
+        }
+        thead {
+          display: none;
+        }
+        tbody {
+          display: grid;
+          gap: 12px;
+        }
+        tbody tr {
+          display: grid;
+          gap: 10px;
+          padding: 18px;
+          border: 1px solid var(--line);
+          border-radius: 18px;
+          background: var(--page);
+        }
+        tbody th,
+        tbody td {
+          padding: 0;
+        }
+        tbody th {
+          font-size: 17px;
+          font-weight: 600;
+        }
+        tbody td:last-child {
+          color: inherit;
+        }
+        tbody td::before {
+          content: attr(data-on);
+          display: block;
+          color: var(--muted);
+          font-size: 14px;
+        }
+
+        .apps {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 10px;
+        }
+        .app {
+          flex-direction: row;
+          align-items: center;
+          gap: 12px;
+          padding: 16px;
+        }
+        .last .wide,
+        footer .wide {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+        .last .wide {
+          padding-block: 56px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        .wheel {
+          animation: none;
+        }
       }
     </style>
   </head>
   <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="whatsapp" viewBox="40 36 219 219" fill="currentColor"><path fill-rule="evenodd" d="M223.777,70.979c-19.623-19.646-45.719-30.47-73.522-30.482 c-57.288,0-103.914,46.623-103.937,103.929c-0.007,18.318,4.778,36.198,13.874,51.961l-14.745,53.858l55.098-14.453 c15.181,8.28,32.273,12.645,49.668,12.651h0.043c57.282,0,103.912-46.629,103.936-103.936 C254.202,116.737,243.4,90.624,223.777,70.979z M150.256,230.89h-0.035c-15.501-0.006-30.705-4.171-43.968-12.042l-3.155-1.871 l-32.696,8.576l8.727-31.878l-2.054-3.27c-8.647-13.753-13.215-29.65-13.208-45.974c0.019-47.63,38.772-86.38,86.424-86.38 c23.073,0.008,44.764,9.005,61.074,25.335c16.31,16.329,25.286,38.033,25.277,61.116 C236.623,192.136,197.87,230.89,150.256,230.89z M197.641,166.189c-2.597-1.299-15.364-7.582-17.745-8.449 c-2.38-0.865-4.112-1.299-5.843,1.301c-1.731,2.6-6.709,8.449-8.224,10.183c-1.515,1.732-3.03,1.95-5.626,0.649 c-2.598-1.299-10.965-4.042-20.885-12.89c-7.72-6.886-12.932-15.39-14.447-17.991c-1.515-2.6-0.162-4.005,1.139-5.3 c1.168-1.164,2.597-3.034,3.896-4.55s1.731-2.6,2.597-4.333s0.433-3.25-0.217-4.549c-0.649-1.301-5.843-14.084-8.007-19.284 c-2.108-5.063-4.249-4.378-5.843-4.458c-1.513-0.075-3.246-0.092-4.978-0.092c-1.731,0-4.544,0.65-6.925,3.25 c-2.38,2.6-9.089,8.883-9.089,21.666c0,12.783,9.305,25.131,10.604,26.865c1.298,1.733,18.313,27.964,44.364,39.214 c6.195,2.676,11.033,4.273,14.805,5.471c6.222,1.977,11.883,1.697,16.357,1.029c4.99-0.746,15.365-6.283,17.529-12.349 c2.164-6.067,2.164-11.267,1.515-12.35C201.969,168.14,200.238,167.49,197.641,166.189z" /></symbol>
+        <symbol id="sms" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v9.5H9L5.5 16.8V13.5H3z" /> <path d="M7 8.8h.01M10 8.8h.01M13 8.8h.01" stroke-width="2.2" /></symbol>
+        <symbol id="telegram" viewBox="0 0 20 20" fill="currentColor"><path d="M17.3 3.1 2.6 8.8c-.9.35-.88 1.05-.1 1.3l3.7 1.15 1.45 4.5c.18.5.33.68.68.68.33 0 .5-.15.72-.37l1.8-1.75 3.75 2.77c.7.38 1.2.18 1.37-.65l2.47-11.65c.25-1.02-.39-1.48-1.14-1.68zM7.1 11l7.5-4.7c.35-.22.68-.1.4.15L8.9 12l-.25 2.75z" /></symbol>
+        <symbol id="email" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="4.5" width="14.4" height="11" rx="1.8" /> <path d="M3.3 5.8L10 11l6.7-5.2" /></symbol>
+        <symbol id="slack" viewBox="0 0 20 20" fill="currentColor"><rect x="2" y="7.05" width="7.65" height="2.6" rx="1.3" /> <path d="M8.35 2a1.3 1.3 0 0 0 0 2.6h1.3V3.3A1.3 1.3 0 0 0 8.35 2z" /> <rect x="10.35" y="2" width="2.6" height="7.65" rx="1.3" /> <path d="M18 8.35a1.3 1.3 0 0 0-2.6 0v1.3h1.3A1.3 1.3 0 0 0 18 8.35z" /> <rect x="10.35" y="10.35" width="7.65" height="2.6" rx="1.3" /> <path d="M11.65 18a1.3 1.3 0 0 0 0-2.6h-1.3v1.3a1.3 1.3 0 0 0 1.3 1.3z" /> <rect x="7.05" y="10.35" width="2.6" height="7.65" rx="1.3" /> <path d="M2 11.65a1.3 1.3 0 0 0 2.6 0v-1.3H3.3A1.3 1.3 0 0 0 2 11.65z" /></symbol>
+        <symbol id="teams" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 5.2h8.2a1 1 0 0 1 1 1v8.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6.2a1 1 0 0 1 1-1zM4.5 7.6v1.5h1.85v4.6h1.5V9.1H9.7V7.6z" /> <circle cx="15.2" cy="5" r="2" /> <path d="M13.3 8h3.7a1 1 0 0 1 1 1v3.6a3 3 0 0 1-4.7 2.5z" /> <circle cx="10.2" cy="3.4" r="1.5" /></symbol>
+        <symbol id="linkedin" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.6 2.5h10.8a2.1 2.1 0 0 1 2.1 2.1v10.8a2.1 2.1 0 0 1-2.1 2.1H4.6a2.1 2.1 0 0 1-2.1-2.1V4.6a2.1 2.1 0 0 1 2.1-2.1zM5.2 6.3a1.15 1.15 0 1 0 2.3 0a1.15 1.15 0 1 0-2.3 0zM5.4 8.4h1.9v6.2H5.4zM8.7 8.4h1.8v.85c.4-.65 1.1-1.05 2-1.05 1.6 0 2.3 1 2.3 2.75v3.65h-1.9v-3.3c0-.9-.3-1.45-1.05-1.45-.8 0-1.25.6-1.25 1.5v3.25H8.7z" /></symbol>
+        <symbol id="imessage" viewBox="0 0 20 20" fill="currentColor"><path d="M10 3c4.4 0 8 2.9 8 6.5S14.4 16 10 16c-.8 0-1.6-.1-2.3-.3-.9.8-2.2 1.3-3.6 1.4.7-.7 1.1-1.6 1.2-2.6C3.3 13.3 2 11.5 2 9.5 2 5.9 5.6 3 10 3z" /></symbol>
+        <symbol id="signal" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="10" r="7.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3.4 1.38" stroke-dashoffset="1" /> <path d="M10 4.6a5.4 5.4 0 0 0-4.7 8.1l-.75 2.75 2.75-.75A5.4 5.4 0 1 0 10 4.6z" /></symbol>
+        <symbol id="instagram" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="4.2" /> <circle cx="10" cy="10" r="3.3" /> <path d="M13.9 6.1h.01" /></symbol>
+        <symbol id="zulip" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h10.5L8.2 12M11.8 8L4.5 15.5H15M8 8.2h1.5M10.5 11.8H12" /></symbol>
+        <symbol id="irc" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5.5L6 14.5M12 5.5l-1.5 9M4.5 8.5h9M4 11.5h9M15.5 14.5h2" /></symbol>
+        <symbol id="send" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16V4.5M5 9.5l5-5 5 5" /></symbol>
+        <symbol id="again" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" /></symbol>
+        <symbol id="clear" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 10M15 5L5 15" /></symbol>
+        <symbol id="server" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h14v8.5H3zM7 16.5h6M10 13v3.5" /></symbol>
+        <symbol id="phone" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.5h6a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1M9 15h2" /></symbol>
+        <symbol id="iphone" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.5h6A1.5 1.5 0 0 1 14.5 4v12a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 16V4A1.5 1.5 0 0 1 7 2.5M9 4.8h2" /></symbol>
+        <symbol id="laptop" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5h11v7.5h-11zM2.5 15.5h15" /></symbol>
+        <symbol id="browser" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h14v11H3zM3 8h14" /></symbol>
+        <symbol id="person-ic" viewBox="0 0 80 80"><path fill="#C9D3CF" d="M0 0h80v80H0z"/><path fill="#5C7A74" d="M8 84c0-17 13-24 32-24s32 7 32 24z"/><path fill="#E3B793" d="M33 48h14v13c0 4-3 7-7 7s-7-3-7-7z"/><path fill="#000000" fill-opacity="0.12" d="M33 53c4 4 10 4 14 0v4c-4 3-10 3-14 0z"/><ellipse cx="40" cy="38" rx="14.500" ry="17.500" fill="#E3B793"/><path fill="#3B2A22" d="M22 40c-3-20 8-29 19-29s21 9 18 30c3 8 2 15 0 19H21c-3-5-2-13 1-20z"/><path fill="#E3B793" d="M27 37c0-6 13-6 18-13 2 5 6 7 9 9 1 14-5 22.500-14 22.500S26 48 27 37z"/></symbol>
+        <symbol id="person-to" viewBox="0 0 80 80"><path fill="#BFC8D2" d="M0 0h80v80H0z"/><path fill="#2F3E50" d="M8 84c0-17 13-24 32-24s32 7 32 24z"/><path fill="#7A4E36" d="M33 48h14v13c0 4-3 7-7 7s-7-3-7-7z"/><path fill="#000000" fill-opacity="0.12" d="M33 53c4 4 10 4 14 0v4c-4 3-10 3-14 0z"/><ellipse cx="40" cy="38" rx="14.500" ry="17.500" fill="#7A4E36"/><path fill="#17130F" d="M25 32c-1-12 6-19 15-19s17 7 15 19c-3-6-6-8-15-8s-12 2-15 8z"/></symbol>
+      </defs>
+    </svg>
+
+    <header class="wide bar">
+      <span class="name">Tutti</span>
+      <nav aria-label="This page">
+        <a class="button" href="#networks">Networks</a>
+        <a class="button" href="#assistant">Assistant</a>
+        <a class="button" href="#data">Your data</a>
+        <a class="button" href="#apps">Apps</a>
+        <a class="button" href="#start">Self-host</a>
+        <a class="button" href="/app">Log in</a>
+      </nav>
+      <a class="button main" href="/app" data-open>Open Tutti</a>
+    </header>
+
     <main>
-      <svg viewBox="26 26 56 56" aria-hidden="true">
-        <rect x="26" y="26" width="56" height="56" rx="14" fill="#17171A" />
-        <path
-          fill="#FFD60A"
-          transform="translate(8.1 8.1) scale(.85)"
-          d="M40,34h28a10,10 0 0 1 10,10v16a10,10 0 0 1 -10,10h-14l-12,10v-10h-2a10,10 0 0 1 -10,-10v-16a10,10 0 0 1 10,-10z"
-        />
-      </svg>
-      <h1>One chat per person, across every network.</h1>
-      <p>
-        Tutti puts your WhatsApp, SMS, email, Telegram, Signal, Slack, Teams, LinkedIn, Instagram, and Messenger messages in
-        one app. You see the person first. The network is only a label on each message.
-      </p>
-      <a class="main" href="/app">Open Tutti</a>
-      <section aria-labelledby="apps">
-        <h2 id="apps">Get the app</h2>
-        <div class="apps">
+      <div class="wide hero">
+        <div class="stack">
+          <h1>One chat for each person.</h1>
+          <p class="text">
+            Inès writes by email, by SMS and on WhatsApp. In Tutti she is one chat, and you always see where your
+            answer goes before you send it.
+          </p>
+          <div class="start">
+            <div class="buttons">
+              <a class="button main large" href="/app" data-open>Open Tutti</a>
+              <a class="button large" href="#apps" id="get">See the apps</a>
+            </div>
+            <p class="small" id="idle">
+              <a href="https://github.com/tomMoulard/tutti" target="_blank" rel="noopener">Open source</a>. Run it on
+              your own server, or start on ours, free for now.
+            </p>
+            <div role="status">
+              <div class="notice" id="opening" hidden>
+                <i class="wheel"></i>
+                <span><b>Opening the Tutti app</b><span class="small">Your browser can ask you first</span></span>
+              </div>
+              <div class="notice" id="no-app" hidden>
+                <span><b>No app on this device?</b> Continue in the browser.</span>
+                <a class="button main" href="/app">Open in the browser</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- An example. It runs only in this page and sends nothing. -->
+        <section class="frame" aria-label="An example of a chat">
+          <div class="chat">
+            <div class="who"><svg class="face" aria-hidden="true"><use href="#person-ic" /></svg>Inès Carrel</div>
+            <div class="messages" role="log" aria-label="Messages" tabindex="0">
+              <div id="messages">
+                <div class="message">
+                  <span class="from"><svg class="face" aria-hidden="true"><use href="#person-ic" /></svg><span class="net email" role="img" aria-label="Email"><svg><use href="#email" /></svg></span></span>
+                  <p>Here are the floor plans. The second one has the bigger kitchen.</p>
+                  <small>08:15</small>
+                </div>
+                <div class="message mine">
+                  <p>Got them, thanks.</p>
+                  <span class="net sms" role="img" aria-label="SMS"><svg><use href="#sms" /></svg></span>
+                  <small>08:31</small>
+                </div>
+                <div class="message">
+                  <span class="from"><svg class="face" aria-hidden="true"><use href="#person-ic" /></svg><span class="net whatsapp" role="img" aria-label="WhatsApp"><svg><use href="#whatsapp" /></svg></span></span>
+                  <p>Can you also send me the door code?</p>
+                  <small>09:42</small>
+                </div>
+              </div>
+            </div>
+            <form class="field" id="composer">
+              <input aria-label="Message to Inès" placeholder="Message to Inès" value="I will send it at 17:30." autocomplete="off" />
+              <div class="row">
+                <button type="button" class="goes" aria-label="Goes by WhatsApp. Change the network">
+                  <span class="net whatsapp next" role="img" aria-label="WhatsApp"><svg><use href="#whatsapp" /></svg></span>
+                  <span><b>WhatsApp</b><i>, +33 6 55 50 41 18</i></span>
+                </button>
+                <button class="send" aria-label="Send by WhatsApp"><svg class="icon" aria-hidden="true"><use href="#send" /></svg></button>
+              </div>
+            </form>
+          </div>
+          <p class="small">Yellow shows where the next message goes. Select it to change the network, then send.</p>
+        </section>
+      </div>
+
+      <section class="band" id="networks" aria-labelledby="networks-title">
+        <div class="wide">
+          <div class="stack">
+            <h2 id="networks-title">Twelve networks, one list</h2>
+            <p class="text">Use several accounts on most of them. Apple Messages needs a Tutti that runs on a Mac.</p>
+          </div>
+          <ul class="networks">
+            <li><span class="net whatsapp" aria-hidden="true"><svg><use href="#whatsapp" /></svg></span>WhatsApp</li>
+            <li><span class="net sms" aria-hidden="true"><svg><use href="#sms" /></svg></span>SMS</li>
+            <li><span class="net telegram" aria-hidden="true"><svg><use href="#telegram" /></svg></span>Telegram</li>
+            <li><span class="net email" aria-hidden="true"><svg><use href="#email" /></svg></span>Email</li>
+            <li><span class="net slack" aria-hidden="true"><svg><use href="#slack" /></svg></span>Slack</li>
+            <li><span class="net teams" aria-hidden="true"><svg><use href="#teams" /></svg></span>Teams</li>
+            <li><span class="net linkedin" aria-hidden="true"><svg><use href="#linkedin" /></svg></span>LinkedIn</li>
+            <li><span class="net imessage" aria-hidden="true"><svg><use href="#imessage" /></svg></span>Apple Messages</li>
+            <li><span class="net signal" aria-hidden="true"><svg><use href="#signal" /></svg></span>Signal</li>
+            <li><span class="net instagram" aria-hidden="true"><svg><use href="#instagram" /></svg></span>Instagram</li>
+            <li><span class="net zulip" aria-hidden="true"><svg><use href="#zulip" /></svg></span>Zulip</li>
+            <li><span class="net irc" aria-hidden="true"><svg><use href="#irc" /></svg></span>IRC</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="wide section" aria-labelledby="never-title">
+        <h2 id="never-title">What Tutti never does</h2>
+        <div class="never">
           <article>
-            <h3>Android</h3>
-            <p>Download the app and open the file. The phone asks if it can install an app from your browser.</p>
-            <a href="/tutti.apk">Download for Android</a>
+            <div class="picture" aria-hidden="true">
+              <div class="message mine failed">
+                <p>I am on the train, I may lose the signal.</p>
+                <span class="net sms" role="img" aria-label="SMS"><svg><use href="#sms" /></svg></span>
+                <small>Not sent. Your phone has no signal.</small>
+                <span class="button main">Retry</span>
+              </div>
+            </div>
+            <h3>Change the network by itself</h3>
+            <p>A message that fails stays in the chat, with the reason, until you act.</p>
           </article>
           <article>
-            <h3>iPhone</h3>
-            <p>Open Tutti in Safari. Touch the Share button, then "Add to Home Screen".</p>
-            <a href="/app">Open on your iPhone</a>
+            <div class="picture" aria-hidden="true">
+              <b>Is this the same person?</b>
+              <span class="same"><span class="net telegram" role="img" aria-label="Telegram"><svg><use href="#telegram" /></svg></span> Noor Haddad <span class="net sms" role="img" aria-label="SMS"><svg><use href="#sms" /></svg></span> +33 6 55 50 64 20</span>
+              <span class="buttons">
+                <span class="button main">Merge</span>
+                <span class="button">Not the same person</span>
+              </span>
+            </div>
+            <h3>Merge two people without asking</h3>
+            <p>It suggests. You decide, and you can split them again.</p>
           </article>
           <article>
-            <h3>Mac</h3>
-            <p>Move Tutti to your Applications and open it. macOS blocks it the first time. Then open System Settings, Privacy &amp; Security, and click "Open Anyway".</p>
-            <a href="/mac/Tutti.zip">Download for Mac</a>
+            <div class="picture" aria-hidden="true">
+              <div class="field">
+                <div class="row">
+                  <span class="net email next" role="img" aria-label="Email"><svg><use href="#email" /></svg></span>
+                  <span><b>Only Inès</b><small>Camille does not get it</small></span>
+                  <span class="button">Everyone</span>
+                </div>
+                <p>Is two months normal here?</p>
+              </div>
+            </div>
+            <h3>Hide who gets your email</h3>
+            <p>The names stand above the text while you write.</p>
           </article>
         </div>
       </section>
+
+      <section id="assistant" aria-labelledby="assistant-title">
+        <div class="wide halves">
+          <div class="frame" aria-hidden="true">
+            <div class="chat">
+              <div class="message">
+                <span class="from"><svg class="face" aria-hidden="true"><use href="#person-to" /></svg><span class="net slack" role="img" aria-label="Slack"><svg><use href="#slack" /></svg></span></span>
+                <p>Can you look at slide 4?</p>
+                <small>17:24</small>
+              </div>
+              <div class="field">
+                <p>Yes. Is it the numbers or the text you want me to check?</p>
+                <div class="row">
+                  <span class="net slack next" role="img" aria-label="Slack"><svg><use href="#slack" /></svg></span>
+                  <span class="small">Northlight</span>
+                  <svg class="icon" aria-hidden="true"><use href="#again" /></svg> <svg class="icon" aria-hidden="true"><use href="#clear" /></svg>
+                  <span class="send"><svg class="icon" aria-hidden="true"><use href="#send" /></svg></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="stack">
+            <h2 id="assistant-title">The answer is already in the chat</h2>
+            <p class="text">The assistant writes a draft in the chats you allow. Change it, send it or clear it.</p>
+            <p class="text">For the chats you choose, it can answer on its own and tell you what it sent.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="band" id="data" aria-labelledby="data-title">
+        <div class="wide halves">
+          <div class="stack">
+            <h2 id="data-title">Your server, or ours</h2>
+            <p class="text">
+              Your Tutti server keeps the messages, and all your devices read from it. Run it on your own computer, or
+              use our hosting. Several people can use one server, and each one sees only their own chats.
+            </p>
+            <p class="text">
+              Hide chats behind a passkey, and delete everything in Tutti when you want. The networks keep their copy.
+            </p>
+          </div>
+          <div class="drawing">
+            <div class="all" aria-hidden="true">
+                <span class="net whatsapp" aria-hidden="true"><svg><use href="#whatsapp" /></svg></span>
+                <span class="net sms" aria-hidden="true"><svg><use href="#sms" /></svg></span>
+                <span class="net telegram" aria-hidden="true"><svg><use href="#telegram" /></svg></span>
+                <span class="net email" aria-hidden="true"><svg><use href="#email" /></svg></span>
+                <span class="net slack" aria-hidden="true"><svg><use href="#slack" /></svg></span>
+                <span class="net teams" aria-hidden="true"><svg><use href="#teams" /></svg></span>
+                <span class="net linkedin" aria-hidden="true"><svg><use href="#linkedin" /></svg></span>
+                <span class="net imessage" aria-hidden="true"><svg><use href="#imessage" /></svg></span>
+                <span class="net signal" aria-hidden="true"><svg><use href="#signal" /></svg></span>
+                <span class="net instagram" aria-hidden="true"><svg><use href="#instagram" /></svg></span>
+                <span class="net zulip" aria-hidden="true"><svg><use href="#zulip" /></svg></span>
+                <span class="net irc" aria-hidden="true"><svg><use href="#irc" /></svg></span>
+            </div>
+            <span class="link"></span>
+            <div class="box">
+              <svg class="icon" aria-hidden="true"><use href="#server" /></svg>
+              <span><b>Your Tutti server</b><span class="small">At home or hosted by us. It keeps the messages.</span></span>
+            </div>
+            <span class="link"></span>
+            <div class="devices">
+              <span class="box"><svg class="icon" aria-hidden="true"><use href="#phone" /></svg>Phone</span>
+              <span class="box"><svg class="icon" aria-hidden="true"><use href="#laptop" /></svg>Laptop</span>
+              <span class="box"><svg class="icon" aria-hidden="true"><use href="#browser" /></svg>Browser</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="band" id="who" aria-labelledby="who-title" style="border: 0">
+        <div class="wide section">
+          <div class="stack">
+            <h2 id="who-title">Who can read what</h2>
+            <p class="text">A server that shows you all your chats can also read them. So choose whose server it is.</p>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <td></td>
+                <th scope="col">On your server</th>
+                <th scope="col">On our hosting</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Your messages</th>
+                <td data-on="On your server">You, and whoever runs that server</td>
+                <td data-on="On our hosting">The people who run Tutti could read them</td>
+              </tr>
+              <tr>
+                <th scope="row">Your network logins</th>
+                <td data-on="On your server">They stay on your server</td>
+                <td data-on="On our hosting">We keep them, and could use them</td>
+              </tr>
+              <tr>
+                <th scope="row">WhatsApp and Signal encryption</th>
+                <td data-on="On your server">Ends at your server</td>
+                <td data-on="On our hosting">Ends at our server</td>
+              </tr>
+              <tr>
+                <th scope="row">The assistant</th>
+                <td data-on="On your server">Reads the chats you allow. The model can run at home</td>
+                <td data-on="On our hosting">Reads the chats you allow, and sends them to the model you choose</td>
+              </tr>
+              <tr>
+                <th scope="row">If it stops</th>
+                <td data-on="On your server">You start it again</td>
+                <td data-on="On our hosting">We do. You can export everything at any time</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="band" id="start" aria-labelledby="start-title" style="background: none">
+        <div class="wide section">
+          <h2 id="start-title">Run it at home, or start on ours</h2>
+          <div class="ways">
+            <div class="way">
+              <h3>Run it yourself</h3>
+              <p class="text">
+                Docker runs the whole server: Tutti and its database. Only you hold your messages and your logins.
+              </p>
+              <div class="choice" role="group" aria-label="How to run it">
+                <button type="button" aria-pressed="true" data-way="home">On your computer</button>
+                <button type="button" aria-pressed="false" data-way="domain">With a domain, updates itself</button>
+              </div>
+              <div class="code">
+                <pre data-for="home" tabindex="0">
+cat &gt; compose.yaml &lt;&lt; 'END'
+name: tutti-home
+services:
+  tutti:
+    image: ghcr.io/tommoulard/tutti:latest
+    platform: linux/amd64
+    ports: ["127.0.0.1:8080:7800"]
+    volumes: ["tutti:/data"]
+    environment:
+      TUTTI_DATABASE_URL: postgres://postgres:tutti@database/postgres
+    depends_on:
+      database: { condition: service_healthy }
+    restart: unless-stopped
+  database:
+    image: postgres:17
+    volumes: ["database:/var/lib/postgresql/data"]
+    environment: { POSTGRES_PASSWORD: tutti }
+    healthcheck: { test: pg_isready -h 127.0.0.1, interval: 2s }
+    restart: unless-stopped
+volumes:
+  tutti:
+  database:
+END
+docker compose up -d</pre>
+                <pre data-for="domain" tabindex="0" hidden>
+curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-deploy.tar.gz | tar -xz
+./setup.sh example.com
+./update.sh
+(crontab -l 2&gt; /dev/null; echo "*/5 * * * * cd $PWD &amp;&amp; ./update.sh &gt;&gt; update.log 2&gt;&amp;1") | crontab -</pre>
+                <button type="button" class="button" id="copy">Copy</button>
+              </div>
+              <p class="then" data-for="home">
+                Then open <b>localhost:8080</b> and create your account there.
+                <a href="https://github.com/tomMoulard/tutti" target="_blank" rel="noopener">Read the source</a>
+              </p>
+              <p class="then" data-for="domain" hidden>
+                This way needs a server with Docker and Traefik. Then open <b>app.tutti.example.com</b> with your domain.
+                <a href="https://github.com/tomMoulard/tutti/blob/main/deploy/README.md" target="_blank" rel="noopener"
+                  >Read all the steps</a
+                >
+              </p>
+            </div>
+            <div class="way">
+              <h3>Use our hosting</h3>
+              <p class="text">
+                Free for now, and nothing to install. The people who run it could read your messages. You can start your
+                own server later, and connect your accounts there.
+              </p>
+              <a class="button large" href="/app">Use our hosting</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="band" id="apps" aria-labelledby="apps-title">
+        <div class="wide section">
+          <div class="stack">
+            <h2 id="apps-title">Get the app</h2>
+            <p class="text">
+              The files come straight from this Tutti server, so they always fit its version. They open only this server.
+            </p>
+          </div>
+          <div class="apps">
+            <article class="app" data-device="iphone">
+              <svg class="icon" aria-hidden="true"><use href="#iphone" /></svg>
+              <div>
+                <h3>iPhone</h3>
+                <p class="small">Open Tutti in Safari. Touch the Share button, then "Add to Home Screen".</p>
+                <span class="this">This device</span>
+              </div>
+              <a class="button" href="/app" aria-label="Open Tutti on your iPhone">Open</a>
+            </article>
+            <article class="app" data-device="android">
+              <svg class="icon" aria-hidden="true"><use href="#phone" /></svg>
+              <div>
+                <h3>Android</h3>
+                <p class="small">tutti.apk. Your other apps can share with it</p>
+                <span class="this">This device</span>
+              </div>
+              <a
+                class="button"
+                href="/tutti.apk"
+                aria-label="Download for Android"
+                data-says="tutti.apk downloads. Android asks you to allow apps from this source."
+                >Download</a
+              >
+            </article>
+            <article class="app" data-device="mac">
+              <svg class="icon" aria-hidden="true"><use href="#laptop" /></svg>
+              <div>
+                <h3>Mac</h3>
+                <p class="small">Tutti.zip. In its own window</p>
+                <span class="this">This device</span>
+              </div>
+              <a
+                class="button"
+                href="/mac/Tutti.zip"
+                aria-label="Download for Mac"
+                data-says='Tutti.zip downloads. Open it, then move Tutti to Applications. macOS blocks the first start. Then open System Settings, Privacy &amp; Security, and click "Open Anyway".'
+                >Download</a
+              >
+            </article>
+            <article class="app" data-device="web">
+              <svg class="icon" aria-hidden="true"><use href="#browser" /></svg>
+              <div>
+                <h3>Browser</h3>
+                <p class="small">Windows, Linux and all others</p>
+                <span class="this">This device</span>
+              </div>
+              <a class="button" href="/app" aria-label="Open Tutti in the browser">Open</a>
+            </article>
+          </div>
+          <p role="status" id="got"></p>
+        </div>
+      </section>
+
+      <section class="last" aria-labelledby="last-title">
+        <div class="wide">
+          <h2 id="last-title">All your chats, in one list.</h2>
+          <a class="button large" href="#start">Run your own server</a>
+        </div>
+      </section>
     </main>
+
+    <footer>
+      <div class="wide small">
+        <span>The network names belong to their owners. Tutti is not made by them.</span>
+        <a href="https://github.com/tomMoulard/tutti" target="_blank" rel="noopener">Source code</a>
+        <a href="/app">Log in</a>
+      </div>
+    </footer>
+
+    <template id="sent">
+      <div class="message mine sending">
+        <p></p>
+        <span class="net" role="img"><svg><use /></svg></span>
+        <small>Sending</small>
+      </div>
+    </template>
+
+    <script>
+      const one = (selector, root = document) => root.querySelector(selector);
+      const all = (selector) => document.querySelectorAll(selector);
+
+      function showNetwork(place, network) {
+        place.classList.add(network.id);
+        place.setAttribute("aria-label", network.name);
+        one("use", place).setAttribute("href", `#${network.id}`);
+      }
+
+      /** The chat of the first screen. No message leaves this page. */
+      function startExample() {
+        const networks = [
+          { id: "whatsapp", name: "WhatsApp", to: "+33 6 55 50 41 18", sent: "Sent by WhatsApp" },
+          { id: "sms", name: "SMS", to: "+33 6 55 50 41 18", sent: "Sent by SMS" },
+          { id: "email", name: "Email", to: "ines@carrel.example", sent: "Sent by email" },
+        ];
+        const form = one("#composer");
+        const goes = one(".goes", form);
+        const icon = one(".net", goes);
+        let next = networks[0];
+
+        goes.addEventListener("click", () => {
+          icon.classList.remove(next.id);
+          next = networks[(networks.indexOf(next) + 1) % networks.length];
+          showNetwork(icon, next);
+          one("b", goes).textContent = next.name;
+          one("i", goes).textContent = `, ${next.to}`;
+          goes.setAttribute("aria-label", `Goes by ${next.name}. Change the network`);
+          one(".send", form).setAttribute("aria-label", `Send by ${next.name}`);
+        });
+
+        form.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const input = one("input", form);
+          const text = input.value.trim();
+          if (!text) return;
+          input.value = "";
+          const { sent } = next;
+          const message = one("#sent").content.firstElementChild.cloneNode(true);
+          one("p", message).textContent = text;
+          showNetwork(one(".net", message), next);
+          one("#messages").append(message);
+          setTimeout(() => {
+            message.classList.remove("sending");
+            one("small", message).textContent = sent;
+          }, 1200);
+        });
+      }
+
+      function findDevice() {
+        const { userAgent, maxTouchPoints } = navigator;
+        if (/Android/.test(userAgent)) return "android";
+        // An iPad says that it is a Mac, but no Mac has a touch screen.
+        if (/iPhone|iPad/.test(userAgent) || (/Mac/.test(userAgent) && maxTouchPoints > 1)) return "iphone";
+        return /Mac/.test(userAgent) ? "mac" : "web";
+      }
+
+      function offerApp(device) {
+        const offers = {
+          iphone: "Add it to your iPhone",
+          android: "Get the Android app",
+          mac: "Get the Mac app",
+          web: "See the apps",
+        };
+        one("#get").textContent = offers[device];
+        one(`[data-device="${device}"]`).classList.add("mine");
+        for (const link of all("[data-says]")) {
+          link.addEventListener("click", () => {
+            one("#got").textContent = link.dataset.says;
+          });
+        }
+      }
+
+      /** Only Android and the Mac have an app. A page cannot know if it is there. */
+      function openApp(e) {
+        e.preventDefault();
+        one("#idle").hidden = true;
+        one("#no-app").hidden = true;
+        one("#opening").hidden = false;
+        // In a frame, a browser without the app shows no error in place of this page.
+        const frame = document.createElement("iframe");
+        frame.hidden = true;
+        frame.src = "tutti://open";
+        document.body.append(frame);
+        setTimeout(() => {
+          frame.remove();
+          one("#opening").hidden = true;
+          one("#no-app").hidden = false;
+        }, 1800);
+      }
+
+      function startCommands() {
+        const copy = one("#copy");
+        for (const button of all("[data-way]")) {
+          button.addEventListener("click", () => {
+            for (const b of all("[data-way]")) b.setAttribute("aria-pressed", String(b === button));
+            for (const part of all("[data-for]")) part.hidden = part.dataset.for !== button.dataset.way;
+          });
+        }
+        copy.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(one("pre:not([hidden])").textContent);
+          copy.textContent = "Copied";
+          setTimeout(() => {
+            copy.textContent = "Copy";
+          }, 2000);
+        });
+      }
+
+      const device = findDevice();
+      startExample();
+      startCommands();
+      offerApp(device);
+      if (device === "android" || device === "mac") {
+        for (const link of all("[data-open]")) link.addEventListener("click", openApp);
+      }
+    </script>
   </body>
 </html>

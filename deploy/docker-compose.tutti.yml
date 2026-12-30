@@ -104,6 +104,8 @@ services:
       traefik.http.routers.tutti-landing.middlewares: 'tutti-landing-headers'
       traefik.http.routers.tutti-landing.rule: 'Host(`tutti.${SITE:-localhost}`)'
       traefik.http.services.tutti-landing.loadbalancer.server.port: 8080
+      # Docker does not see a change of the page. See tutti-backup.
+      tutti.version: '${TUTTI_VERSION}'
     networks: ['srv']
     read_only: true
     restart: 'always'
@@ -111,6 +113,7 @@ services:
     tmpfs: ['/tmp']
     volumes:
       - './landing/default.conf:/etc/nginx/conf.d/default.conf:ro'
+      - './landing/fonts:/usr/share/nginx/html/fonts:ro'
       - './landing/index.html:/usr/share/nginx/html/index.html:ro'
       - './mac:/usr/share/nginx/html/mac:ro'
 

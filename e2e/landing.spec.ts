@@ -1,0 +1,165 @@
+import { readFile } from "node:fs/promises";
+import { devices, expect, type Page, test } from "@playwright/test";
+
+// The page at tutti.SITE, which needs no hub. The files come from
+// deploy/landing, and each other address fails the test.
+const site = "https://tutti.example.com";
+const root = new URL("..", import.meta.url);
+const types: Record<string, string> = { html: "text/html", woff2: "font/woff2" };
+
+async function openPage(page: Page) {
+  const outside: string[] = [];
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname === "/" ? "/index.html" : url.pathname;
+    const type = types[path.split(".").pop() ?? ""];
+    if (url.origin !== site) outside.push(url.href);
+    if (url.origin === site && type)
+      return route.fulfill({ path: new URL(`deploy/landing${path}`, root).pathname, contentType: type });
+    return route.fulfill({ contentType: "text/html", body: `The address ${url.pathname}` });
+  });
+  await page.goto(site);
+  return outside;
+}
+
+const agents = {
+  mac: devices["Desktop Safari"].userAgent,
+  windows: devices["Desktop Chrome"].userAgent.replace(/\(.*?\)/, "(Windows NT 10.0; Win64; x64)"),
+  android: devices["Pixel 7"].userAgent,
+  iphone: devices["iPhone 15"].userAgent,
+};
+const open = (page: Page) => page.getByRole("main").getByRole("link", { name: "Open Tutti", exact: true });
+const card = (page: Page, name: string) =>
+  page.getByRole("article").filter({ has: page.getByRole("heading", { name, exact: true }) });
+
+test("the page asks no other site, and has its own font", async ({ page }) => {
+  const outside = await openPage(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("One chat for each person.");
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => [...document.fonts].map((f) => f.status))).toEqual([
+    "loaded",
+    "loaded",
+    "loaded",
+  ]);
+  expect(outside).toEqual([]);
+});
+
+test("the page names the networks that Tutti has", async ({ page }) => {
+  await openPage(page);
+  const code = await readFile(new URL("internal/core/network.go", root), "utf8");
+  const names = [...code.matchAll(/\{ID: "\w+", Label: "([^"]+)"/g)].map((m) => m[1] ?? "");
+  const region = page.getByRole("region", { name: "networks, one list" });
+  const shown = await region.getByRole("listitem").allTextContents();
+  expect(shown.toSorted()).toEqual(names.toSorted());
+  const words = ["Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen"];
+  await expect(region.getByRole("heading")).toHaveText(`${words[names.length - 10]} networks, one list`);
+});
+
+test("the example changes its network and shows the message", async ({ page }) => {
+  await openPage(page);
+  const example = page.getByRole("region", { name: "An example of a chat" });
+  const field = example.getByLabel("Message to Inès");
+  const mine = example.getByRole("log").getByText("I will send it at 17:30.");
+  await expect(example.getByText("WhatsApp, +33 6 55 50 41 18")).toBeVisible();
+  await example.getByRole("button", { name: "Goes by WhatsApp. Change the network" }).click();
+  await expect(example.getByText("SMS, +33 6 55 50 41 18")).toBeVisible();
+  await example.getByRole("button", { name: "Send by SMS" }).click();
+  await expect(mine).toBeVisible();
+  await expect(field).toHaveValue("");
+  await expect(example.getByText("Sending")).toBeVisible();
+  await expect(example.getByText("Sent by SMS")).toBeVisible();
+  await expect(example.getByText("Sending")).toBeHidden();
+
+  // An empty field sends nothing. The text of the user stays a text.
+  await field.press("Enter");
+  await example.getByRole("button", { name: "Goes by SMS. Change the network" }).click();
+  await field.fill("<b>Hello</b>");
+  await field.press("Enter");
+  await expect(example.getByRole("log").getByText("<b>Hello</b>")).toBeVisible();
+  await expect(example.getByText("Sent by email")).toBeVisible();
+  await expect(example.getByText(/^Sent by/)).toHaveCount(2);
+  await example.getByRole("button", { name: "Goes by Email. Change the network" }).click();
+  await expect(example.getByRole("button", { name: "Send by WhatsApp" })).toBeVisible();
+});
+
+test("the commands for an own server can be copied", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openPage(page);
+  const start = page.getByRole("region", { name: "Run it at home, or start on ours" });
+  const copied = () => page.evaluate(() => navigator.clipboard.readText());
+  await start.getByRole("button", { name: "Copy" }).click();
+  await expect(start.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await copied()).toContain("docker compose up -d");
+  await expect(start.getByText("localhost:8080", { exact: true })).toBeVisible();
+
+  await start.getByRole("button", { name: "With a domain, updates itself" }).click();
+  await expect(start.getByText("localhost:8080", { exact: true })).toBeHidden();
+  await start.getByRole("button", { name: "Copy" }).click();
+  expect(await copied()).toMatch(/^curl .*\n\.\/setup\.sh example\.com\n\.\/update\.sh\n/);
+});
+
+for (const [device, offer, name] of [
+  ["mac", "Get the Mac app", "Mac"],
+  ["android", "Get the Android app", "Android"],
+  ["iphone", "Add it to your iPhone", "iPhone"],
+  ["windows", "See the apps", "Browser"],
+] as const)
+  test.describe(`on ${device}`, () => {
+    test.use({ userAgent: agents[device] });
+
+    test("the page offers the app of this device", async ({ page }) => {
+      await openPage(page);
+      await expect(page.getByRole("link", { name: offer })).toHaveAttribute("href", "#apps");
+      await expect(page.getByText("This device").filter({ visible: true })).toHaveCount(1);
+      await expect(card(page, name).getByText("This device")).toBeVisible();
+    });
+
+    test("the button opens the app, or the browser", async ({ page }) => {
+      await openPage(page);
+      const frames: string[] = [];
+      await page.exposeFunction("tell", (src: string) => frames.push(src));
+      await page.evaluate(() => {
+        const tell = (window as unknown as { tell: (src: string) => void }).tell;
+        new MutationObserver((changes) => {
+          for (const node of changes.flatMap((c) => [...c.addedNodes]))
+            if (node instanceof HTMLIFrameElement) tell(node.src);
+        }).observe(document.body, { childList: true });
+      });
+      await open(page).click();
+      if (device === "mac" || device === "android") {
+        await expect(page.getByText("Opening the Tutti app")).toBeVisible();
+        await page.getByRole("link", { name: "Open in the browser" }).click();
+        expect(frames).toEqual(["tutti://open"]);
+      }
+      await expect(page.getByText("The address /app")).toBeVisible();
+    });
+  });
+
+test("a download tells the next step", async ({ page }) => {
+  await openPage(page);
+  // The page stays, as with a real file.
+  await page.evaluate(() => addEventListener("click", (e) => e.preventDefault()));
+  await expect(card(page, "Android").getByRole("link")).toHaveAttribute("href", "/tutti.apk");
+  await card(page, "Android").getByRole("link").click();
+  await expect(page.getByText("Android asks you to allow apps from this source.")).toBeVisible();
+  await expect(card(page, "Mac").getByRole("link")).toHaveAttribute("href", "/mac/Tutti.zip");
+  await card(page, "Mac").getByRole("link").click();
+  await expect(page.getByText("then move Tutti to Applications")).toBeVisible();
+  await expect(card(page, "iPhone")).toContainText('Touch the Share button, then "Add to Home Screen".');
+});
+
+for (const width of [320, 390, 768, 1000, 1360])
+  test(`the page fits a screen of ${width} points`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openPage(page);
+    const wide = await page.evaluate(() =>
+      [...document.querySelectorAll("main *, header *, footer *")]
+        .filter(
+          (e) => !e.closest("pre, [aria-hidden] svg") && e.getBoundingClientRect().right > innerWidth + 1,
+        )
+        .map((e) => e.outerHTML.slice(0, 80)),
+    );
+    expect(wide).toEqual([]);
+    // Who can read what is complete on each screen.
+    await expect(page.getByText("The people who run Tutti could read them")).toBeVisible();
+  });

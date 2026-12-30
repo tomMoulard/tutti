@@ -6,7 +6,7 @@ Tutti ran only at home, with one address, and without HTTPS. The user has a serv
 
 ## Decision
 
-- `tutti.DOMAIN` is a page that shows what Tutti is. Its button opens the app. The page never opens it by itself. It also has the Android app, the Mac app ([ADR 18](0018-mac-app.md)), and the steps for the home screen of an iPhone, because Tutti has no iPhone app.
+- `tutti.DOMAIN` is a page that shows what Tutti is. It is one static file with its own font, so it asks no other site. It offers an own server and the hosting on this server, and it says who can read what in each case. It names only the networks of `internal/core/network.go`, and `e2e/landing.spec.ts` makes sure of this. Its button opens the installed Android or Mac app with the address `tutti://open`, and then offers the browser. The page never opens the app by itself, and the address does nothing but open the app. The page also has the Android app, the Mac app ([ADR 18](0018-mac-app.md)), and the steps for the home screen of an iPhone, because Tutti has no iPhone app.
 - `app.tutti.DOMAIN` serves only the files of the client and the Android app. `api.tutti.DOMAIN` serves the rest. One hub answers for both names, and refuses each other name.
 - `TUTTI_APP_URL` and `TUTTI_API_URL` give the two names to the hub. The hub writes the address of the API in the page when it serves the page. Thus one build works at home and on each server. Without the two variables, all stays as before.
 - Only the origin of the app can read the answers of the API (CORS). The check against other sites stays, also for the other sites of the same domain.
@@ -25,6 +25,8 @@ In a new Tutti, the first visitor becomes the administrator. Thus Traefik asks f
 
 ## Consequences
 
+- An app that was installed before `tutti://` existed does not open from the landing page. It needs a new install. The browser is the way until then.
+- The hosting has no move of the data to an own server, so the landing page does not promise one. The user connects the accounts there again.
 - The server has its own database and starts empty. The Tutti at home and the Tutti on the server do not know each other.
 - The Messages app of a Mac does not work on the server. The contacts come from the phone app, the Mac app, or a file.
 - After the gate opens, each person on the internet can create an account, as at home. The first user can close this with "New people can join" on the page "Your account".
