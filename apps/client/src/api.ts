@@ -1,3 +1,4 @@
+import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient, type Interceptor } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -426,6 +427,22 @@ export function useLive<T>(
 
   const current = state.key === key ? state : { key };
   return { data: current.data, error: current.error, old: current.old ?? false, reload };
+}
+
+/**
+ * Gives the answer from before when the new one says the same. The hub sends
+ * many answers again with no change, and a component that gets the same object
+ * does not render again.
+ */
+export function useSame<S extends DescMessage>(
+  schema: S,
+  next: MessageShape<S> | undefined,
+): MessageShape<S> | undefined {
+  const [last, setLast] = useState(next);
+  if (next === last) return last;
+  if (next && last && equals(schema, next, last)) return last;
+  setLast(next);
+  return next;
 }
 
 /** Runs an action and keeps its error text for the screen. */

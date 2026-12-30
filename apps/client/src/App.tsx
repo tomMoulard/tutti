@@ -9,7 +9,7 @@ import { AppLock, useCover } from "./AppLock";
 import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
 import { actionList, useActions, useShortcuts } from "./actions";
-import { afterReconnect, api, isUnlocked, setUnlockToken, startEvents, useLive } from "./api";
+import { afterReconnect, api, isUnlocked, setUnlockToken, startEvents, useLive, useSame } from "./api";
 import { BackSwipe } from "./back";
 import { CallBar } from "./CallBar";
 import { CallsPage } from "./Calls";
@@ -27,6 +27,7 @@ import {
   ChatAction,
   type Contact,
   type FoundMessage,
+  GetSettingsResponseSchema,
   SettingsSchema,
 } from "./gen/tutti/v1/tutti_pb";
 import { targetOfWindow, useChatGestures } from "./gestures";
@@ -63,13 +64,17 @@ export function App() {
 }
 
 function Signed() {
-  const { data: settings, error } = useLive("settings", [ChangeKind.DIRECTORY], (hub) => hub.getSettings({}));
+  const { data: loaded, error } = useLive("settings", [ChangeKind.DIRECTORY], (hub) => hub.getSettings({}));
+  // The hub sends the options again after each change of a chat or a person.
+  // The same options must not draw the complete app again.
+  const settings = useSame(GetSettingsResponseSchema, loaded);
   const device = useColorScheme();
+  const high = useHighContrast();
   const s = settings?.settings ?? noSettings;
   // Without the programs, no recording asks for a text.
   const canWrite = settings?.canTranscribe ?? false;
   const prefs = useMemo(() => (canWrite ? s : { ...s, noVoiceText: true }), [s, canWrite]);
-  const theme = makeTheme(s, { dark: device === "dark", high: useHighContrast() });
+  const theme = useMemo(() => makeTheme(s, { dark: device === "dark", high }), [s, device, high]);
   setClock(s.clock, s.dates);
   // The options of the device can be older than a lock without a connection.
   const unlocked = (settings?.unlocked ?? false) && isUnlocked();
@@ -86,7 +91,7 @@ function Signed() {
     startEvents();
   }, []);
   useEffect(() => void shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
-  useEffect(() => installWebStyles(theme, s.noMotion));
+  useEffect(() => installWebStyles(theme, s.noMotion), [theme, s.noMotion]);
   useCover(s.showInSwitcher, s.blockScreenshots);
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
   return (

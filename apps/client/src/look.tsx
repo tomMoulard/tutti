@@ -1,5 +1,14 @@
 import { create } from "@bufbuild/protobuf";
-import { createContext, createElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  createElement,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Image, Platform, Pressable, View } from "react-native";
 import { useAction } from "./api";
 import { canPickFiles, pickFiles } from "./files";
@@ -32,8 +41,10 @@ export function ChatLook(props: { options?: ChatOptions; children: ReactNode }) 
   const app = useContext(PrefsContext);
   const font = props.options?.font || app.font;
   const ready = useFont(font);
+  // The same theme object, so the messages do not draw again for each event.
+  const theme = useMemo(() => (ready ? { ...t, font } : t), [t, font, ready]);
   return (
-    <ThemeContext value={ready ? { ...t, font } : t}>
+    <ThemeContext value={theme}>
       <BackgroundContext value={props.options?.background ?? app.background}>
         {props.children}
       </BackgroundContext>
