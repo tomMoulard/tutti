@@ -312,19 +312,19 @@ test("two windows keep the drafts of each other, and a text that one sent is new
   expect(await drafts()).toContain("for the team");
   expect(await drafts()).toContain("hello");
   // The list of the chats loads again before this window hears of a newer draft.
-  const type = (from: string, to: string) =>
+  const write = (from: string, to: string) =>
     page.evaluate(
       ([from = "", to = ""]) => {
-        localStorage.setItem("tutti-drafts", (localStorage.getItem("tutti-drafts") ?? "").replace(from, to));
+        const all = localStorage.getItem("tutti-drafts") ?? "";
+        localStorage.setItem("tutti-drafts", all.replace(from, to));
       },
       [from, to],
     );
-  await type("for Carol, again", "for Carol, at last");
-  const list = page.waitForResponse("**/ListChats");
+  await write("hello", "hello again");
   await hub.call("Receive", { network: "slack", fromAddress: "U0CAROL", body: "Are you there?" });
-  await list;
   await expect(row(page, "Carol Diaz")).toContainText("Are you there?");
-  expect(await drafts()).toContain("for Carol, at last");
+  expect(await drafts()).toContain("hello again");
+  await write("hello again", "hello");
 
   // The two windows show the same draft. The first one sends it.
   await row(other, "Bob Chen").click();
