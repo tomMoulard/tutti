@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -160,4 +161,104 @@ func TestCameraRollLeavesOlderPhotos(t *testing.T) {
 	Must(e.UpdateSettings(open, &v1.UpdateSettingsRequest{Settings: s}))(t)
 	receive(t, e, withFile(carol("4"), "chosen", "image/png", 9))
 	want(open, "hidden", "before after+ secret chosen+ ")
+}
+
+// Nothing gets a file that opens one time before the user opens it.
+func TestFileForOneTimeDoesNotArriveByItself(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	changeSettings(t, e, func(s *v1.Settings) { s.SaveFiles, s.CameraRoll = v1.SaveFiles_SAVE_FILES_ALL, true })
+	receive(t, e, oncePicture("the secret picture"))
+	if got := roll(ctx, t, e); got != "" {
+		t.Errorf("the photos for the phone = %q", got)
+	}
+	var jobs int
+	if err := e.Pool.QueryRow(ctx, "SELECT count(*) FROM river_job WHERE kind = 'file'").Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 0 {
+		t.Errorf("%d downloads", jobs)
+	}
+}
+
+// The files of a chat have the same choices after a merge, its undo, and a split.
+func TestMergeAndSplitKeepTheChoicesOfTheFiles(t *testing.T) {
+	t.Parallel()
+	yes, no := true, false
+	const never, photos, all = v1.SaveFiles_SAVE_FILES_NEVER, v1.SaveFiles_SAVE_FILES_PHOTOS, v1.SaveFiles_SAVE_FILES_ALL
+	files := func(save v1.SaveFiles, roll *bool) *v1.ChatOptions {
+		return &v1.ChatOptions{SaveFiles: save, CameraRoll: roll}
+	}
+	for name, x := range map[string]struct{ kept, moved, want *v1.ChatOptions }{
+		"only the moved chat has a choice": {files(0, nil), files(photos, &yes), files(photos, &yes)},
+		"only the kept chat has a choice":  {files(all, &yes), files(0, nil), files(all, &yes)},
+		"a chat keeps its photos in Tutti": {files(all, &yes), files(never, &no), files(all, &no)},
+		"the kept chat refuses":            {files(never, &no), files(photos, &yes), files(photos, &no)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, ctx := Start(t), t.Context()
+			kept := e.Receive("whatsapp", "+33600000001", "Sam", "one")
+			moved := e.Receive("slack", "U0SAM", "Sam at work", "two")
+			set := func(person string, o *v1.ChatOptions) {
+				Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: o}))(t)
+			}
+			same := func(when, person string, want *v1.ChatOptions) {
+				t.Helper()
+				if got := Must(e.Hub.ChatOptions(ctx, person))(t); !proto.Equal(got, want) {
+					t.Errorf("%s: %v, want %v", when, got, want)
+				}
+			}
+			set(kept, x.kept)
+			set(moved, x.moved)
+			merge := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: kept, MergePersonId: moved}))(t).MergeId
+			same("after the merge", kept, x.want)
+			Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: merge}))(t)
+			same("the kept chat after the undo", kept, x.want)
+			same("the moved chat after the undo", moved, x.want)
+
+			Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: kept, MergePersonId: moved}))(t)
+			set(kept, files(never, &no))
+			split := Must(e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: kept, IdentityId: identity(t, e, kept, "slack")}))(t).PersonId
+			same("after the split", split, files(never, &no))
+		})
+	}
+}
+
+// A new group with the same people is the same chat, also for its first photo.
+func TestCameraRollOfANewGroupOfAChat(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := unlocked(t, e)
+	changeSettings(t, e, func(s *v1.Settings) { s.CameraRoll = true })
+	carol, erin := connector.Contact{Address: "U0CAROL", Name: "Carol"}, connector.Contact{Address: "U0ERIN", Name: "Erin"}
+	photo := func(group, name string) string {
+		t.Helper()
+		in := connector.Conversation{ID: "group:" + group, Title: group, Members: []connector.Contact{carol, erin}}
+		file := connector.File{Name: name, MediaType: "image/png", Data: []byte("photo")}
+		if err := e.Hub.Ingest(ctx, "slack", connector.MessageReceived{Conversation: in, Sender: &carol, ExternalID: name, Body: name, At: time.Now(), Files: []connector.File{file}}); err != nil {
+			t.Fatal(err)
+		}
+		var team string
+		if err := e.Pool.QueryRow(ctx, "SELECT team_id FROM message WHERE body = $1", name).Scan(&team); err != nil {
+			t.Fatal(err)
+		}
+		return team
+	}
+	first := photo("One", "a")
+	no := false
+	Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: first}, Options: &v1.ChatOptions{CameraRoll: &no}}))(t)
+	if second := photo("Two", "b"); second == first {
+		t.Fatal("the two groups are one team")
+	}
+	if got := roll(ctx, t, e); got != "a b " {
+		t.Errorf("the photos = %q", got)
+	}
+	var marked int
+	if err := e.Pool.QueryRow(ctx, "SELECT count(*) FROM attachment WHERE name = 'b' AND camera_roll").Scan(&marked); err != nil {
+		t.Fatal(err)
+	}
+	if marked != 0 {
+		t.Error("the first photo of the new group is for the phone")
+	}
 }

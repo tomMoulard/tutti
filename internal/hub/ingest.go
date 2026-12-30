@@ -102,13 +102,6 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		h.groupMu.Lock()
 		defer h.groupMu.Unlock()
 	}
-	var rules *fileRules // Nil when the files stay on the network.
-	if len(e.Files) > 0 && time.Since(e.At) < newAge {
-		var err error
-		if rules, err = h.fileRules(ctx); err != nil {
-			return err
-		}
-	}
 	var personID, teamID string
 	var isNew, noted bool
 	var news *news
@@ -196,6 +189,12 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		isNew = true
 		if err := h.storeMail(ctx, q, network, msg, e); err != nil {
 			return err
+		}
+		var rules *fileRules // Nil when the files stay on the network.
+		if len(e.Files) > 0 && time.Since(e.At) < newAge {
+			if rules, err = h.fileRules(onTx(ctx, tx)); err != nil {
+				return err
+			}
 		}
 		names := make([]string, len(e.Files))
 		for i, f := range e.Files {

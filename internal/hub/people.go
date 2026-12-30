@@ -481,7 +481,7 @@ func (h *Hub) newChat(ctx context.Context, q *db.Queries, from string, one db.Id
 // keepLevel gives a chat the assistant level of the chat that it was a part of,
 // but never a higher one than its own. A chat without a translation stays so,
 // because a translation gives its messages to the model. The messages also stay
-// as long as before.
+// as long as before, and the files have the same choices.
 func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to string, own db.ChatFlag) error {
 	was, err := readChatOptions(from)
 	if err != nil {
@@ -493,7 +493,7 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 	}
 	lower := was.Assistant != 0 && (options.Assistant == 0 || options.Assistant > was.Assistant)
 	silent := was.TranslateInto == core.NoTranslation && options.TranslateInto != core.NoTranslation
-	if !lower && !silent && was.KeepDays == nil {
+	if !lower && !silent && was.KeepDays == nil && was.SaveFiles == 0 && was.CameraRoll == nil {
 		return nil
 	}
 	if lower {
@@ -504,6 +504,12 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 	}
 	if was.KeepDays != nil {
 		options.KeepDays = was.KeepDays
+	}
+	if was.SaveFiles != 0 {
+		options.SaveFiles = was.SaveFiles
+	}
+	if was.CameraRoll != nil {
+		options.CameraRoll = was.CameraRoll
 	}
 	text, err := protojson.Marshal(options)
 	if err != nil {
@@ -610,12 +616,12 @@ func (h *Hub) undo(ctx context.Context, q *db.Queries, id string) error {
 			return err
 		}
 	}
-	// The messages of the two chats had one rule, so each chat gets it.
-	var days *int32
-	if n, ok := rules.chats[m.KeptPersonID]; ok {
-		days = &n
+	// The messages of the two chats had the same values, so each chat gets them.
+	values, err := readChatOptions(rules.flags[m.KeptPersonID])
+	if err != nil {
+		return err
 	}
-	if err := rules.save(ctx, q, h.ownerID, m.MergedPersonID, days); err != nil {
+	if err := rules.save(ctx, q, h.ownerID, m.MergedPersonID, values); err != nil {
 		return err
 	}
 	if err := h.keepTeamsPrivate(ctx, q, m.KeptPersonID); err != nil {

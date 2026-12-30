@@ -68,13 +68,24 @@ func (h *Hub) fileRules(ctx context.Context) (*fileRules, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A new group with the same people is the same chat, so it has its options.
+	dir, err := h.loadTeams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, chat := range dir.chats {
+		for _, id := range chat {
+			flags[id] = flags[chat[0]]
+		}
+	}
 	return &fileRules{options: s, flags: flags, hidden: hidden}, nil
 }
 
 // get tells if the hub gets a file by itself. The chat is a person or a team.
 func (r *fileRules) get(network, chatID string, f connector.File) bool {
-	// The network gives a small file together with its message.
-	if r == nil || f.Data != nil {
+	// The network gives a small file together with its message. Tutti never keeps
+	// a file that opens one time.
+	if r == nil || f.Data != nil || f.Once {
 		return false
 	}
 	chat, err := readChatOptions(r.flags[chatID])
@@ -96,6 +107,16 @@ func (r *fileRules) roll(network, chatID string) bool {
 		roll.Network = rule.CameraRoll
 	}
 	return roll.Saves(network)
+}
+
+// joinFiles adds the choices of a chat to the ones of the chat that it joins.
+// The hub gets the most files of the two, and a chat that keeps its photos in
+// Tutti still does so.
+func joinFiles(to, from *tuttiv1.ChatOptions) {
+	to.SaveFiles = max(to.SaveFiles, from.SaveFiles)
+	if to.CameraRoll == nil || from.CameraRoll != nil && !*from.CameraRoll {
+		to.CameraRoll = from.CameraRoll
+	}
 }
 
 // ListCameraRoll implements the API.

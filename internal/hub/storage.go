@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -207,9 +208,31 @@ func (h *Hub) keepRules(ctx context.Context, check *tuttiv1.KeepRule) (keepRules
 	return r, err
 }
 
-// join gives one rule to chats that become one chat. The longest time wins, so
-// a merge never deletes a message. networks has the networks of each chat.
+// join gives the same values to chats that become one chat. networks has the
+// networks of each chat.
 func (r keepRules) join(ctx context.Context, q *db.Queries, ownerID string, networks map[string][]string) error {
+	values := &tuttiv1.ChatOptions{KeepDays: r.joinDays(networks)}
+	for id := range networks {
+		options, err := readChatOptions(r.flags[id])
+		if err != nil {
+			return err
+		}
+		joinFiles(values, options)
+	}
+	if proto.Size(values) == 0 {
+		return nil
+	}
+	for id := range networks {
+		if err := r.save(ctx, q, ownerID, id, values); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// joinDays returns the longest time, so a merge never deletes a message. Nil
+// means that no chat has its own rule.
+func (r keepRules) joinDays(networks map[string][]string) *int32 {
 	var all []int32
 	own := false
 	for id, used := range networks {
@@ -229,18 +252,13 @@ func (r keepRules) join(ctx context.Context, q *db.Queries, ownerID string, netw
 		return nil
 	}
 	days := core.LongestKeep(all...)
-	for id := range networks {
-		if err := r.save(ctx, q, ownerID, id, &days); err != nil {
-			return err
-		}
-	}
-	return nil
+	return &days
 }
 
-// joinTeams gives one rule to the teams that are one chat now. rules are the
+// joinTeams gives the same values to the teams that are one chat now. rules are the
 // ones from before the change that made them one chat.
 func (h *Hub) joinTeams(ctx context.Context, q *db.Queries, rules keepRules) error {
-	if len(rules.chats) == 0 {
+	if len(rules.flags) == 0 {
 		return nil
 	}
 	now, err := h.loadTeams(ctx)
@@ -262,13 +280,13 @@ func (h *Hub) joinTeams(ctx context.Context, q *db.Queries, rules keepRules) err
 	return nil
 }
 
-// save writes the rule of one chat, and keeps its other options.
-func (r keepRules) save(ctx context.Context, q *db.Queries, ownerID, id string, days *int32) error {
+// save writes the joined values of one chat, and keeps its other options.
+func (r keepRules) save(ctx context.Context, q *db.Queries, ownerID, id string, values *tuttiv1.ChatOptions) error {
 	options, err := readChatOptions(r.flags[id])
 	if err != nil {
 		return err
 	}
-	options.KeepDays = days
+	options.KeepDays, options.SaveFiles, options.CameraRoll = values.KeepDays, values.SaveFiles, values.CameraRoll
 	text, err := protojson.Marshal(options)
 	if err != nil {
 		return err
