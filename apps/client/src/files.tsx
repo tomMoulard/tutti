@@ -907,9 +907,12 @@ function startJob(p: Pending, full: boolean): Job {
 }
 
 /** Uploads the files that the user selects, and keeps them for the message. */
-export function useUploads(start: Pending[], startFull: boolean) {
+export function useUploads(start: Pending[], startFull: boolean | undefined, startUsual: boolean) {
   const [list, setList] = useState(start);
-  const [full, setFull] = useState(startFull);
+  // The user decides for one message. Before that, the network of the message does.
+  const [choice, setChoice] = useState(startFull);
+  const [usual, setUsual] = useState(startUsual);
+  const full = choice ?? usual;
   const change = (key: string, to: Partial<Pending>) =>
     setList((old) => old.map((p) => (p.key === key ? { ...p, ...to } : p)));
   const follow = (key: string, job: Job) => {
@@ -977,14 +980,20 @@ export function useUploads(start: Pending[], startFull: boolean) {
     },
     full,
     setQuality: (on: boolean) => {
-      setFull(on);
+      setChoice(on);
       again(list.filter(isLarge), on);
+    },
+    /** The message goes to a network with this quality. */
+    follow: (on: boolean) => {
+      if (on === usual) return;
+      setUsual(on);
+      if (choice === undefined) again(list.filter(isLarge), on);
     },
     /** Forgets the files after they left. */
     clear: () => {
       for (const p of list) stopJob(p.key);
       setList([]);
-      setFull(true);
+      setChoice(undefined);
     },
   };
 }

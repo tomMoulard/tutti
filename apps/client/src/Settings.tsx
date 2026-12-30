@@ -27,6 +27,7 @@ import {
   type Network,
   NotificationSettingsSchema,
   PullAction,
+  SaveFiles,
   type Settings,
   SettingsSchema,
   TapSpeed,
@@ -99,7 +100,7 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     title: "Networks",
     text: "Connect, order and tune each network",
     words:
-      "login account order signature import history older composer receipts typing name email whatsapp signal sms imessage slack telegram teams linkedin instagram zulip irc disconnect",
+      "login account order signature import history older composer receipts typing file save photo quality camera roll name email whatsapp signal sms imessage slack telegram teams linkedin instagram zulip irc disconnect",
     icon: Chats,
   },
   {
@@ -115,7 +116,7 @@ const pages: { id: Tab; title: string; text: string; words: string; icon: Icon }
     title: "Chats and messages",
     text: "Order, filters, sending",
     words:
-      "enter key send hide preview list undo thread reply group read receipt typing link filter order archive draft spelling markdown video photo place voice speed tab emoji language translate translation",
+      "enter key send hide preview list undo thread reply group read receipt typing link filter order archive draft spelling markdown video photo place voice speed tab emoji file save download camera roll language translate translation",
     icon: Draft,
   },
   {
@@ -396,6 +397,8 @@ const defaults: Partial<Record<Tab, Change>> = {
     quickReactions: [],
     hideLinkPreviews: false,
     noVoiceText: false,
+    saveFiles: SaveFiles.UNSPECIFIED,
+    cameraRoll: false,
     language: "",
     languages: [],
     autoTranslate: false,
@@ -446,6 +449,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     hiddenSilent: false,
     hiddenNotInSearch: false,
     assistantReadsHidden: false,
+    hiddenCameraRoll: false,
     keepDays: 0,
   },
 };

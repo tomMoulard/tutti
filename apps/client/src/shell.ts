@@ -30,7 +30,12 @@ export type Shell = {
   /** Writes a file in the downloads, in parts, because a call has a limit. */
   saveStart: (name: string, type: string) => number;
   savePart: (id: number, base64: string) => void;
-  saveEnd: (id: number) => void;
+  saveEnd: (id: number) => unknown;
+  /**
+   * Starts a file in the photos of the phone. savePart and saveEnd do the rest,
+   * without a word to the user, and then saveEnd tells if it worked.
+   */
+  photoStart?: (name: string, type: string) => number;
   colors: (background: string, dark: boolean) => void;
   /** Stops the pictures of the screen, and hides Tutti in the list of the open apps. */
   cover?: (blockScreenshots: boolean, hideInSwitcher: boolean) => void;
@@ -244,7 +249,16 @@ export async function saveFile(url: string, name: string) {
     return;
   }
   const data = await (await fetch(url)).blob();
-  const id = app.saveStart(name, data.type);
+  await writeFile(app, app.saveStart(name, data.type), data);
+}
+
+/** Puts a photo in the photos of the phone. Without this method, nothing happens. */
+export async function savePhoto(app: Shell, data: Blob, name: string, type: string) {
+  const saved = await writeFile(app, app.photoStart?.(name, type) ?? -1, data);
+  if (saved === false) throw new Error("The phone cannot save this photo.");
+}
+
+async function writeFile(app: Shell, id: number, data: Blob) {
   if (id < 0) throw new Error("The phone cannot save this file.");
   for (let at = 0; at < data.size; at += partSize) {
     const bytes = new Uint8Array(await data.slice(at, at + partSize).arrayBuffer());
@@ -252,5 +266,5 @@ export async function saveFile(url: string, name: string) {
     for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
     app.savePart(id, btoa(text));
   }
-  app.saveEnd(id);
+  return app.saveEnd(id);
 }

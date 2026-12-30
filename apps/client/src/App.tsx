@@ -46,6 +46,7 @@ import { startPush } from "./push";
 import { groupChats, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
+import { useCameraRoll } from "./saving";
 import { shell, useShared, useShell } from "./shell";
 import { ThreadPanel, ThreadsPage } from "./Threads";
 import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
@@ -431,6 +432,7 @@ function Main(props: {
   }, openTarget);
 
   const [shared, forgetShared] = useShared();
+  useCameraRoll();
 
   const both = width >= 1180; // The thread is beside the list, and not in its place.
   const panel = thread && (

@@ -382,7 +382,7 @@ func (s *Server) eraseData(ctx context.Context, ownerID string, all bool) (*user
 		<-old.done
 	}
 	h := &Hub{ownerID: ownerID}
-	queues := []string{h.queueName(river.QueueDefault)}
+	queues := []string{h.queueName(river.QueueDefault), h.queueName(fileQueue)}
 	for _, n := range core.Networks {
 		queues = append(queues, h.queueName(sendQueue(n.ID)))
 	}

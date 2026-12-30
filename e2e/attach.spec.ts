@@ -280,6 +280,39 @@ test("the quality of the photos stays with the draft", async ({ page }) => {
   await expect(quality).toHaveAttribute("aria-checked", "false");
 });
 
+test("a network can start with smaller photos, and the user decides for each message", async ({
+  page,
+  hub,
+}) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, networkRules: { whatsapp: { smallPhotos: true } } },
+  });
+  await openMerged(page, "Sam Rivera");
+  await sendWith(page, "WhatsApp");
+  await button(page, "Attach").click();
+  const kitchen = { name: "kitchen.png", mimeType: "image/png", buffer: await photo(page, "image/png") };
+  await choose(page, "Photo", kitchen);
+  const quality = page.getByRole("switch", { name: "Full quality" });
+  await expect(quality).toHaveAttribute("aria-checked", "false");
+  await expect(dialog(page)).toContainText("kitchen.jpg");
+  // The photo follows the network, until the user decides.
+  await sendWith(page, "SMS");
+  await expect(quality).toHaveAttribute("aria-checked", "true");
+  await expect(dialog(page)).toContainText("kitchen.png");
+  await sendWith(page, "WhatsApp");
+  await expect(dialog(page)).toContainText("kitchen.jpg");
+  await quality.click();
+  await expect(dialog(page)).toContainText("kitchen.png");
+  await button(page, "Send 1 file by WhatsApp").click();
+  await expect.poll(() => sent(hub)).toEqual([["whatsapp", "", ["kitchen.png"]]]);
+  // The next message starts again with the choice of the network.
+  await button(page, "Attach").click();
+  await choose(page, "Photo", kitchen);
+  await expect(quality).toHaveAttribute("aria-checked", "false");
+  await expect(dialog(page)).toContainText("kitchen.jpg");
+});
+
 test("an upload without a connection fails, and works later", async ({ page }) => {
   await open(page, "Dan Okafor");
   await page.route("**/files?*", (r) => r.abort());

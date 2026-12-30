@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -101,10 +102,14 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		h.groupMu.Lock()
 		defer h.groupMu.Unlock()
 	}
+	saves, err := h.savedFiles(ctx, network, e)
+	if err != nil {
+		return err
+	}
 	var personID, teamID string
 	var isNew, noted bool
 	var news *news
-	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		// A network gives a message again, for example each email of the last
 		// month at each start. It stops here, before the work of a new message.
 		known, err := q.IsKnownMessage(ctx, db.IsKnownMessageParams{
@@ -192,8 +197,14 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		names := make([]string, len(e.Files))
 		for i, f := range e.Files {
 			names[i] = f.Name
-			if _, err := h.saveFile(ctx, q, &msg.ID, f); err != nil {
+			id, err := h.saveFile(ctx, q, &msg.ID, f)
+			if err != nil {
 				return err
+			}
+			if saves(personID+teamID, f) {
+				if err := h.insert(ctx, tx, fileArgs{FileID: id}, river.InsertOpts{Queue: fileQueue, MaxAttempts: fileTries}); err != nil {
+					return err
+				}
 			}
 		}
 		if history || e.Notice {

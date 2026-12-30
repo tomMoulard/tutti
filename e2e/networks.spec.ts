@@ -236,16 +236,41 @@ test("the import period and the signals are options of one network", async ({ pa
     await one.click();
     await expect(one).toHaveAttribute("aria-checked", "true");
   }
+  await button(page, "Save files by itself: Never").click();
+  await page.getByRole("menu").getByRole("button", { name: "All", exact: true }).click();
+  await expect(button(page, "Save files by itself: All")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Save photos to the camera roll" })).toContainText(
+    "In the Android app.",
+  );
+  for (const [name, on] of [
+    ["Save photos to the camera roll", "true"],
+    ["Send photos in full quality", "false"],
+  ] as const) {
+    await page.getByRole("switch", { name }).click();
+    await expect(page.getByRole("switch", { name })).toHaveAttribute("aria-checked", on);
+  }
   await expect
     .poll(async () => (await hub.call("GetSettings")).settings.networkRules)
-    .toMatchObject({ sms: { importDays: 365 }, whatsapp: { readReceipts: true, typingSignal: true } });
+    .toEqual({
+      sms: { importDays: 365 },
+      whatsapp: {
+        readReceipts: true,
+        typingSignal: true,
+        saveFiles: "SAVE_FILES_ALL",
+        cameraRoll: true,
+        smallPhotos: true,
+      },
+    });
   // The two pages reset only what they show.
   await button(page, "Rules by network").click();
   await button(page, "Reset this page").click();
   await expect(button(page, "Reset this page")).toHaveCount(0);
   await expect
     .poll(async () => (await hub.call("GetSettings")).settings.networkRules)
-    .toEqual({ sms: { importDays: 365 } });
+    .toEqual({ sms: { importDays: 365 }, whatsapp: { smallPhotos: true } });
+  await button(page, "Networks").click();
+  await button(page, "Reset this page").click();
+  await expect.poll(async () => (await hub.call("GetSettings")).settings.networkRules ?? {}).toEqual({});
 });
 
 test("on a phone, each network has its own page", async ({ page }, info) => {

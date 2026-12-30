@@ -247,12 +247,14 @@ func TestUsersAreSeparate(t *testing.T) {
 	if got := Must(ana.GetPhotos(ctx, &v1.GetPhotosRequest{PhotoIds: []string{photo}}))(t).Photos; len(got) != 0 {
 		t.Error("Ana has a photo of Tom")
 	}
+	receive(t, e, withFile(alice("for Tom"), "secret.png", "image/png", 9))
 	for name, got := range map[string]string{
 		"search":   Must(ana.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).String(),
 		"starred":  Must(ana.ListStarredMessages(ctx, &v1.ListStarredMessagesRequest{}))(t).String(),
 		"activity": Must(ana.ListActivity(ctx, &v1.ListActivityRequest{}))(t).String(),
 		"topics":   Must(ana.ListTopics(ctx, &v1.ListTopicsRequest{}))(t).String(),
 		"contacts": Must(ana.ListContacts(ctx, &v1.ListContactsRequest{}))(t).String(),
+		"roll":     Must(ana.ListCameraRoll(ctx, &v1.ListCameraRollRequest{}))(t).String(),
 		"models":   Must(ana.ListModels(ctx, &v1.ListModelsRequest{}))(t).String(),
 	} {
 		if strings.Contains(got, "secret") || strings.Contains(got, "Work") || strings.Contains(got, model.Id) {

@@ -1,5 +1,13 @@
 import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { type ComponentRef, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Pressable,
   ScrollView,
@@ -48,7 +56,7 @@ import { QuoteBox } from "./Messages";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
 import { type Choice, MentionList, useMentions } from "./mentions";
 import { onWayEnd, sendAfterUploads, stopWay, useOnWay } from "./onway";
-import { usePrefs } from "./prefs";
+import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useTheme } from "./theme";
 import { laterChoices, parseLocal, whenFull, whenLater } from "./time";
@@ -211,7 +219,17 @@ export function Composer(props: {
   const [reply, setReply] = useState(start.reply);
   const [receivers, setReceivers] = useState(start.receivers);
   const [names, setNames] = useState(start.names ?? []);
-  const uploads = useUploads(start.files, !start.small);
+  const { networkRules } = useContext(PrefsContext);
+  const hasFullQuality = (id?: string) => {
+    const network = props.targets.find((x) => x.id === id)?.network;
+    return !network || !networkRules[network]?.smallPhotos;
+  };
+  // A photo of a draft keeps its quality. A draft without files has no choice.
+  const uploads = useUploads(
+    start.files,
+    start.files.length > 0 && start.small !== undefined ? !start.small : undefined,
+    hasFullQuality(start.picked ?? props.defaultTarget),
+  );
   const [also, setAlso] = useState(false);
   const [records, setRecords] = useState(false);
   const [as, setAs] = useState<SendAs>(start.as ?? "both");
@@ -328,6 +346,11 @@ export function Composer(props: {
   }, [hasDraft, defaultTarget]);
 
   const target = props.targets.find((x) => x.id === (picked ?? defaultTarget));
+  const fullQuality = hasFullQuality(target?.id);
+  useEffect(() => {
+    // Nothing changes in a message that waits for its files.
+    if (!onWay) uploads.follow(fullQuality);
+  }, [fullQuality, onWay]);
   const mail = useMailReply(target?.mail, props.sender, receivers, setReceivers);
   const people = useAnchor();
   const [warns, setWarns] = useState<{ date?: Date }>();

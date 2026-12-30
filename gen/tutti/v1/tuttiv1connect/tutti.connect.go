@@ -179,6 +179,9 @@ const (
 	TuttiServiceListPhotosProcedure = "/tutti.v1.TuttiService/ListPhotos"
 	// TuttiServiceGetPhotosProcedure is the fully-qualified name of the TuttiService's GetPhotos RPC.
 	TuttiServiceGetPhotosProcedure = "/tutti.v1.TuttiService/GetPhotos"
+	// TuttiServiceListCameraRollProcedure is the fully-qualified name of the TuttiService's
+	// ListCameraRoll RPC.
+	TuttiServiceListCameraRollProcedure = "/tutti.v1.TuttiService/ListCameraRoll"
 	// TuttiServiceListPhotoChoicesProcedure is the fully-qualified name of the TuttiService's
 	// ListPhotoChoices RPC.
 	TuttiServiceListPhotoChoicesProcedure = "/tutti.v1.TuttiService/ListPhotoChoices"
@@ -458,6 +461,10 @@ type TuttiServiceClient interface {
 	// GetPhotos returns the content of 20 photos at most. A photo never changes,
 	// so a client can keep it.
 	GetPhotos(context.Context, *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error)
+	// ListCameraRoll returns the photos that people sent in the last 7 days, and
+	// tells which ones go to the photos of a phone. Each phone remembers what it
+	// saved. A photo of a hidden chat is here only while the chats are open.
+	ListCameraRoll(context.Context, *v1.ListCameraRollRequest) (*v1.ListCameraRollResponse, error)
 	// ListPhotoChoices tells which photos of a person the user can select.
 	ListPhotoChoices(context.Context, *v1.ListPhotoChoicesRequest) (*v1.ListPhotoChoicesResponse, error)
 	// SetPhoto selects the photo of a person. Only the user sees it.
@@ -892,6 +899,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceGetPhotosProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("GetPhotos")),
+			connect.WithClientOptions(opts...),
+		),
+		listCameraRoll: connect.NewClient[v1.ListCameraRollRequest, v1.ListCameraRollResponse](
+			httpClient,
+			baseURL+TuttiServiceListCameraRollProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListCameraRoll")),
 			connect.WithClientOptions(opts...),
 		),
 		listPhotoChoices: connect.NewClient[v1.ListPhotoChoicesRequest, v1.ListPhotoChoicesResponse](
@@ -1348,6 +1361,7 @@ type tuttiServiceClient struct {
 	deleteContact          *connect.Client[v1.DeleteContactRequest, v1.DeleteContactResponse]
 	listPhotos             *connect.Client[v1.ListPhotosRequest, v1.ListPhotosResponse]
 	getPhotos              *connect.Client[v1.GetPhotosRequest, v1.GetPhotosResponse]
+	listCameraRoll         *connect.Client[v1.ListCameraRollRequest, v1.ListCameraRollResponse]
 	listPhotoChoices       *connect.Client[v1.ListPhotoChoicesRequest, v1.ListPhotoChoicesResponse]
 	setPhoto               *connect.Client[v1.SetPhotoRequest, v1.SetPhotoResponse]
 	previewTeam            *connect.Client[v1.PreviewTeamRequest, v1.PreviewTeamResponse]
@@ -1887,6 +1901,15 @@ func (c *tuttiServiceClient) ListPhotos(ctx context.Context, req *v1.ListPhotosR
 // GetPhotos calls tutti.v1.TuttiService.GetPhotos.
 func (c *tuttiServiceClient) GetPhotos(ctx context.Context, req *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error) {
 	response, err := c.getPhotos.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListCameraRoll calls tutti.v1.TuttiService.ListCameraRoll.
+func (c *tuttiServiceClient) ListCameraRoll(ctx context.Context, req *v1.ListCameraRollRequest) (*v1.ListCameraRollResponse, error) {
+	response, err := c.listCameraRoll.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2588,6 +2611,10 @@ type TuttiServiceHandler interface {
 	// GetPhotos returns the content of 20 photos at most. A photo never changes,
 	// so a client can keep it.
 	GetPhotos(context.Context, *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error)
+	// ListCameraRoll returns the photos that people sent in the last 7 days, and
+	// tells which ones go to the photos of a phone. Each phone remembers what it
+	// saved. A photo of a hidden chat is here only while the chats are open.
+	ListCameraRoll(context.Context, *v1.ListCameraRollRequest) (*v1.ListCameraRollResponse, error)
 	// ListPhotoChoices tells which photos of a person the user can select.
 	ListPhotoChoices(context.Context, *v1.ListPhotoChoicesRequest) (*v1.ListPhotoChoicesResponse, error)
 	// SetPhoto selects the photo of a person. Only the user sees it.
@@ -3018,6 +3045,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceGetPhotosProcedure,
 		svc.GetPhotos,
 		connect.WithSchema(tuttiServiceMethods.ByName("GetPhotos")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListCameraRollHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListCameraRollProcedure,
+		svc.ListCameraRoll,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListCameraRoll")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceListPhotoChoicesHandler := connect.NewUnaryHandlerSimple(
@@ -3524,6 +3557,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceListPhotosHandler.ServeHTTP(w, r)
 		case TuttiServiceGetPhotosProcedure:
 			tuttiServiceGetPhotosHandler.ServeHTTP(w, r)
+		case TuttiServiceListCameraRollProcedure:
+			tuttiServiceListCameraRollHandler.ServeHTTP(w, r)
 		case TuttiServiceListPhotoChoicesProcedure:
 			tuttiServiceListPhotoChoicesHandler.ServeHTTP(w, r)
 		case TuttiServiceSetPhotoProcedure:
@@ -3875,6 +3910,10 @@ func (UnimplementedTuttiServiceHandler) ListPhotos(context.Context, *v1.ListPhot
 
 func (UnimplementedTuttiServiceHandler) GetPhotos(context.Context, *v1.GetPhotosRequest) (*v1.GetPhotosResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetPhotos is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListCameraRoll(context.Context, *v1.ListCameraRollRequest) (*v1.ListCameraRollResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListCameraRoll is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListPhotoChoices(context.Context, *v1.ListPhotoChoicesRequest) (*v1.ListPhotoChoicesResponse, error) {

@@ -101,6 +101,9 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	if o.TranslateInto != "" && o.TranslateInto != core.NoTranslation && !translate.Known(o.TranslateInto) {
 		return nil, invalid("Tutti does not know the language %q", o.TranslateInto)
 	}
+	if tuttiv1.SaveFiles_name[int32(o.SaveFiles)] == "" {
+		return nil, invalid("unknown choice of files")
+	}
 	if err := checkBackground(o.Background); err != nil {
 		return nil, err
 	}
@@ -411,7 +414,7 @@ func checkSettings(s *tuttiv1.Settings) error {
 		if _, ok := core.FindNetwork(id); !ok {
 			return invalid("unknown network %q", id)
 		}
-		if n := rule.GetUndoSendSeconds(); n < 0 || n > maxUndoSeconds || !knownLevel(rule.Assistant) || len(rule.ReplyLanguage) > 50 {
+		if n := rule.GetUndoSendSeconds(); n < 0 || n > maxUndoSeconds || !knownLevel(rule.Assistant) || tuttiv1.SaveFiles_name[int32(rule.SaveFiles)] == "" || len(rule.ReplyLanguage) > 50 {
 			return invalid("a rule of %s is not valid", core.Label(id))
 		}
 		if err := checkKeepDays(rule.KeepDays); err != nil {

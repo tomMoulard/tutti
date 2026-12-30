@@ -120,6 +120,10 @@ service TuttiService {
   // GetPhotos returns the content of 20 photos at most. A photo never changes,
   // so a client can keep it.
   rpc GetPhotos(GetPhotosRequest) returns (GetPhotosResponse);
+  // ListCameraRoll returns the photos that people sent in the last 7 days, and
+  // tells which ones go to the photos of a phone. Each phone remembers what it
+  // saved. A photo of a hidden chat is here only while the chats are open.
+  rpc ListCameraRoll(ListCameraRollRequest) returns (ListCameraRollResponse);
   // ListPhotoChoices tells which photos of a person the user can select.
   rpc ListPhotoChoices(ListPhotoChoicesRequest) returns (ListPhotoChoicesResponse);
   // SetPhoto selects the photo of a person. Only the user sees it.
@@ -736,6 +740,11 @@ message ChatOptions {
   repeated string reply_languages = 292;
   // 0 keeps the messages always.
   optional int32 keep_days = 293;
+  // Saves the photos of the chat in the photos of the phone. Unset means the
+  // value of the network, or of the settings.
+  optional bool camera_roll = 310;
+  // Unspecified means the value of the network, or of the settings.
+  SaveFiles save_files = 311;
 }
 enum Font {
   FONT_UNSPECIFIED = 0;
@@ -1139,6 +1148,22 @@ message Settings {
   // Each network icon has the color of the text, and not the color of its
   // network.
   bool network_icons_one_color = 910;
+  // The files that the hub gets from a network before the user opens them.
+  // Default: none. A file with more than 10 MB waits for the user.
+  SaveFiles save_files = 310;
+  // Saves the photos of other people in the photos of the phone. The Android
+  // app only.
+  bool camera_roll = 311;
+  // Also saves the photos of the hidden chats there, while they are open. Only
+  // this option decides for a hidden chat, and the chat can still refuse.
+  bool hidden_camera_roll = 312;
+}
+enum SaveFiles {
+  // In the settings: never. In a rule: the same as in the settings.
+  SAVE_FILES_UNSPECIFIED = 0;
+  SAVE_FILES_NEVER = 1;
+  SAVE_FILES_PHOTOS = 2;
+  SAVE_FILES_ALL = 3;
 }
 // What a forward from a hidden chat needs.
 enum MailReply {
@@ -1293,6 +1318,12 @@ message NetworkRules {
   int32 import_days = 212;
   // 0 keeps the messages always.
   optional int32 keep_days = 290;
+  SaveFiles save_files = 310;
+  // Never for an email, because its pictures are often logos.
+  optional bool camera_roll = 311;
+  // The composer makes a photo smaller at the start. The user can change it for
+  // each message.
+  bool small_photos = 312;
 }
 message GetStorageRequest {
   // Counts what Tutti deletes with this rule. It changes nothing.
@@ -1882,6 +1913,18 @@ message ChatPhoto {
     string team_id = 2;
   }
   string photo_id = 3;
+}
+message ListCameraRollRequest {}
+message CameraRollPhoto {
+  string attachment_id = 1;
+  string name = 2;
+  google.protobuf.Timestamp received_at = 3;
+  // False when an option keeps the photo in Tutti only.
+  bool save = 4;
+  string media_type = 5;
+}
+message ListCameraRollResponse {
+  repeated CameraRollPhoto photos = 1;
 }
 message ListPhotosRequest {}
 message ListPhotosResponse {

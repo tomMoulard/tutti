@@ -143,6 +143,8 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "Correct spelling", "Off");
   await select(page, "When you forward, say who wrote it", "No");
   await select(page, "Play videos", "By themselves, without sound");
+  await select(page, "Save files by itself", "Photos only");
+  await select(page, "Save photos to the camera roll", "Always");
   await button(page, "Quick reaction 1, 👌").click();
   await page.getByRole("menu", { name: "Emoji" }).getByRole("button", { name: "🔥" }).click();
   await expect(button(page, "Quick reaction 1, 🔥")).toBeVisible();
@@ -208,6 +210,8 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     noSpelling: true,
     forwardSilent: true,
     autoplay: true,
+    saveFiles: "SAVE_FILES_PHOTOS",
+    cameraRoll: true,
     quickReactions: ["🔥", "❤️", "👀", "😂", "👍"],
     density: "DENSITY_COMPACT",
     clock: "CLOCK_24",
@@ -277,6 +281,13 @@ test("the notifications and the table of the networks keep each choice", async (
   await select(page, "Undo send everywhere", "10 s");
   await select(page, "Quiet hours everywhere", "20:00 to 08:00");
   await select(page, "Quiet hours for Slack", "Never");
+  await select(page, "Save files everywhere", "Photos only");
+  await select(page, "Save files for Slack", "All");
+  await select(page, "Camera roll everywhere", "Yes");
+  await select(page, "Camera roll for WhatsApp", "No");
+  // The pictures of an email stay in Tutti, and an SMS has no files.
+  for (const name of ["Camera roll for Email", "Camera roll for SMS", "Save files for SMS"])
+    await expect(page.getByRole("button", { name })).toHaveCount(0);
   await select(page, "Assistant for Email", "Ask me");
   await select(page, "Assistant for Email", "Same");
   await button(page, "Add a person or a team: Add a person or a team").click();
@@ -297,14 +308,22 @@ test("the notifications and the table of the networks keep each choice", async (
   await expect(sheet).toBeVisible();
   await sheet.getByRole("button", { name: "Close" }).click();
   const { settings } = await hub.call("GetSettings");
-  expect(settings).toMatchObject({ readReceipts: true, undoSendSeconds: 10 });
+  expect(settings).toMatchObject({
+    readReceipts: true,
+    undoSendSeconds: 10,
+    saveFiles: "SAVE_FILES_PHOTOS",
+    cameraRoll: true,
+  });
   expect(settings.notifications).toMatchObject({
     quietWorkWeekend: true,
     quietWhenBusy: true,
     hideText: true,
     quiet: { startMinute: 1200, endMinute: 480 },
   });
-  expect(settings.networkRules).toEqual({ slack: { quiet: {} } });
+  expect(settings.networkRules).toEqual({
+    slack: { quiet: {}, saveFiles: "SAVE_FILES_ALL" },
+    whatsapp: { cameraRoll: false },
+  });
   // The text configuration permits a time that is not in the menu.
   await hub.call("UpdateSettings", {
     settings: { ...settings, notifications: { quiet: { startMinute: 1, endMinute: 2 } } },

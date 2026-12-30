@@ -1026,6 +1026,7 @@ func TestLook(t *testing.T) {
 	}
 	for name, o := range map[string]*v1.ChatOptions{
 		"font":    {Font: 99},
+		"files":   {SaveFiles: 99},
 		"fade":    {Background: &v1.Background{PictureId: picture, Fade: 100}},
 		"picture": {Background: &v1.Background{PictureId: "../../etc"}},
 	} {

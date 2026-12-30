@@ -10,10 +10,12 @@ import {
   ChangeKind,
   type Network,
   type NetworkRules,
+  SaveFiles,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { Down, ErrorMark, More, Next, Pencil, Plus, Trash, Up } from "./icons";
 import { type Common, clearNetworkPage, hasNetworkPage, withRule } from "./Rules";
+import { canRoll, fileChoices, rollNote } from "./saving";
 import { useTheme } from "./theme";
 import { day, dayTime, time } from "./time";
 import {
@@ -405,6 +407,32 @@ function OnePage(
                 title="Show when you are typing"
                 on={rule?.typingSignal ?? s.typingSignal}
                 onChange={(typingSignal) => change({ typingSignal })}
+              />
+            )}
+            {known?.canSendFiles && (
+              <OptionRow title="Save files by itself" subtitle="Up to 10 MB">
+                <Select
+                  label="Save files by itself"
+                  value={rule?.saveFiles || s.saveFiles || SaveFiles.NEVER}
+                  options={fileChoices}
+                  onChange={(saveFiles) => change({ saveFiles })}
+                />
+              </OptionRow>
+            )}
+            {known && canRoll(known) && (
+              <SwitchRow
+                title="Save photos to the camera roll"
+                subtitle={rollNote()}
+                on={rule?.cameraRoll ?? s.cameraRoll}
+                onChange={(cameraRoll) => change({ cameraRoll })}
+              />
+            )}
+            {known?.canSendFiles && (
+              <SwitchRow
+                title="Send photos in full quality"
+                subtitle="You can change it for each message"
+                on={!rule?.smallPhotos}
+                onChange={(on) => change({ smallPhotos: !on })}
               />
             )}
             <OptionRow title="If sending fails">

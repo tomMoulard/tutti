@@ -150,6 +150,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"ListMerges":            run1(h.ListMerges, &v1.ListMergesRequest{}),
 		"GetContacts":           run1(h.GetContacts, &v1.GetContactsRequest{}),
 		"ListPhotos":            run1(h.ListPhotos, &v1.ListPhotosRequest{}),
+		"ListCameraRoll":        run1(h.ListCameraRoll, &v1.ListCameraRollRequest{}),
 		"GetPhotos":             run1(h.GetPhotos, &v1.GetPhotosRequest{PhotoIds: []string{w.photo}}),
 		"ListPhotoChoices":      run1(h.ListPhotoChoices, &v1.ListPhotoChoicesRequest{PersonId: w.sam}),
 		"ListContacts":          run1(h.ListContacts, &v1.ListContactsRequest{}),

@@ -14,6 +14,7 @@ import {
   NotificationSettingsSchema,
   type QuietHours,
   QuietHoursSchema,
+  SaveFiles,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { Globe } from "./icons";
@@ -21,6 +22,7 @@ import { KeepSelect, keepText } from "./Keep";
 import { languages, noTranslation, ownName } from "./languages";
 import { chatKey } from "./prefs";
 import type { SetOptions } from "./Settings";
+import { canRoll, fileChoices } from "./saving";
 import { useTheme } from "./theme";
 import { clock, minutesOfDay } from "./time";
 import {
@@ -84,6 +86,8 @@ export function QuietSelect(props: {
   );
 }
 
+const filesText = (v: SaveFiles) => fileChoices.find((f) => f.value === v)?.label ?? "";
+
 const undoTimes = [0, 5, 10, 30, 60];
 const undoText = (n: number) => (n === 0 ? "Off" : `${n} s`);
 export const undoOptions = (now: number) =>
@@ -104,16 +108,19 @@ export function withRule(s: Settings, network: string, change: Partial<NetworkRu
     !rule.quiet &&
     !rule.assistant &&
     rule.replyLanguage === "" &&
+    !isSaved(rule) &&
     !hasPageRule(rule);
   return { networkRules: empty ? others : { ...others, [network]: rule } };
 }
 
-const hasPageRule = (r: NetworkRules) => r.hideInComposer || r.signature !== "" || r.importDays !== 0;
+const hasPageRule = (r: NetworkRules) =>
+  r.hideInComposer || r.signature !== "" || r.importDays !== 0 || r.smallPhotos;
+const isSaved = (r: NetworkRules) => r.saveFiles !== SaveFiles.UNSPECIFIED || r.cameraRoll !== undefined;
 const isSignal = (r: NetworkRules) => r.readReceipts !== undefined || r.typingSignal !== undefined;
 
 /** True when an option on the page of a network is not at its start. */
 export const hasNetworkPage = (s: Settings) =>
-  Object.values(s.networkRules).some((r) => hasPageRule(r) || isSignal(r));
+  Object.values(s.networkRules).some((r) => hasPageRule(r) || isSignal(r) || isSaved(r));
 
 /** Gives each network these values. */
 function change(s: Settings, value: Partial<NetworkRules>) {
@@ -129,6 +136,9 @@ export const clearNetworkPage = (s: Settings) => ({
     hideInComposer: false,
     signature: "",
     importDays: 0,
+    smallPhotos: false,
+    saveFiles: SaveFiles.UNSPECIFIED,
+    cameraRoll: undefined,
     readReceipts: undefined,
     typingSignal: undefined,
   }),
@@ -144,16 +154,24 @@ export const clearRules = (s: Settings) => ({
     quiet: undefined,
     assistant: AssistantLevel.UNSPECIFIED,
     replyLanguage: "",
+    saveFiles: SaveFiles.UNSPECIFIED,
+    cameraRoll: undefined,
   }),
 });
 
 /** True when a network has a rule of the page "Rules by network". */
 export const hasRules = (s: Settings) =>
-  Object.keys(change(s, { hideInComposer: false, signature: "", importDays: 0 })).length > 0;
+  Object.keys(change(s, { hideInComposer: false, signature: "", importDays: 0, smallPhotos: false })).length >
+  0;
 
 const onOff = [
   { label: "Off", value: false },
   { label: "On", value: true },
+];
+
+const yesNo = [
+  { label: "No", value: false },
+  { label: "Yes", value: true },
 ];
 
 /** One value of the table: for all the networks, and for one of them. */
@@ -277,6 +295,52 @@ export function NetworkTable(
           onChange={(keepDays) => change(n, { keepDays })}
         />
       ),
+    },
+    {
+      title: "Save files",
+      now: filesText(s.saveFiles || SaveFiles.NEVER),
+      all: (
+        <Select
+          cell="all"
+          label="Save files everywhere"
+          value={s.saveFiles || SaveFiles.NEVER}
+          onChange={(saveFiles) => set({ saveFiles })}
+          options={fileChoices}
+        />
+      ),
+      one: (n, same) =>
+        n.canSendFiles && (
+          <Select
+            cell={look(rule(n)?.saveFiles)}
+            label={`Save files for ${n.label}`}
+            value={rule(n)?.saveFiles ?? SaveFiles.UNSPECIFIED}
+            onChange={(saveFiles) => change(n, { saveFiles })}
+            options={[{ label: same, value: SaveFiles.UNSPECIFIED }, ...fileChoices]}
+          />
+        ),
+    },
+    {
+      title: "Camera roll",
+      now: s.cameraRoll ? "Yes" : "No",
+      all: (
+        <Select
+          cell="all"
+          label="Camera roll everywhere"
+          value={s.cameraRoll}
+          onChange={(cameraRoll) => set({ cameraRoll })}
+          options={yesNo}
+        />
+      ),
+      one: (n, same) =>
+        canRoll(n) && (
+          <Select
+            cell={look(rule(n)?.cameraRoll !== undefined)}
+            label={`Camera roll for ${n.label}`}
+            value={rule(n)?.cameraRoll}
+            onChange={(cameraRoll) => change(n, { cameraRoll })}
+            options={[{ label: same, value: undefined as boolean | undefined }, ...yesNo]}
+          />
+        ),
     },
     {
       title: "Assistant",
@@ -506,6 +570,8 @@ function personText(c: Chat, networks: Network[]): string {
     o?.translateInto &&
       (o.translateInto === noTranslation ? "No translation" : `Translated into ${ownName(o.translateInto)}`),
     o?.keepDays !== undefined && (o.keepDays ? `Delete after ${keepText(o.keepDays)}` : "Keep all messages"),
+    o?.saveFiles && `Save files: ${filesText(o.saveFiles).toLowerCase()}`,
+    o?.cameraRoll !== undefined && (o.cameraRoll ? "Saves photos" : "Does not save photos"),
     o?.replyBy && `Reply by ${networks.find((n) => n.id === o.replyBy)?.label ?? o.replyBy}`,
   ].filter(Boolean);
   return all.length > 0 ? `${all.join(". ")}.` : "";

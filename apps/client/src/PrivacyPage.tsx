@@ -19,6 +19,7 @@ import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from
 import { forgetPictures } from "./pictures";
 import type { SetOptions } from "./Settings";
 import { forgetSaved, keepsData, setKeepsData } from "./saved";
+import { rollNote } from "./saving";
 import { shell } from "./shell";
 import { onDay } from "./time";
 import {
@@ -242,6 +243,12 @@ function HiddenChats(props: {
             subtitle="Only while unlocked"
             on={!s.hiddenNotInSearch}
             onChange={(on) => set({ hiddenNotInSearch: !on })}
+          />
+          <SwitchRow
+            title="Their photos go to the camera roll"
+            subtitle={`${rollNote()} Only while unlocked. Other apps see them there.`}
+            on={s.hiddenCameraRoll}
+            onChange={(hiddenCameraRoll) => set({ hiddenCameraRoll })}
           />
           <SwitchRow
             title="The assistant can read them"

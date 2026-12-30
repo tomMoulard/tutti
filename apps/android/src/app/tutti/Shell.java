@@ -15,6 +15,7 @@ import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.CancellationSignal;
+import android.os.Environment;
 import android.os.FileUtils;
 import android.os.SystemClock;
 import android.provider.ContactsContract;
@@ -86,7 +87,8 @@ final class Shell {
   /** Tutti reads the contacts with its own permission, so a different app must not select them. */
   private static final List<String> OWN_DATA = List.of(ContactsContract.AUTHORITY, "contacts");
 
-  private record File(Uri uri, OutputStream out) {}
+  /** A silent file says nothing to the user. */
+  private record File(Uri uri, OutputStream out, boolean silent) {}
 
   /** One file that another app shared. The stream is open only while the page reads it. */
   private static final class Item {
@@ -198,14 +200,25 @@ final class Shell {
 
   @JavascriptInterface
   public int saveStart(String name, String type) {
+    return start(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new ContentValues(), name, type, false);
+  }
+
+  /** Starts a file in the photos of the phone, for a photo that Tutti saves by itself. */
+  @JavascriptInterface
+  public int photoStart(String name, String type) {
     ContentValues v = new ContentValues();
+    v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Tutti");
+    return start(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v, name, type, true);
+  }
+
+  private int start(Uri place, ContentValues v, String name, String type, boolean silent) {
     v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
     v.put(MediaStore.MediaColumns.MIME_TYPE, type.isEmpty() ? "application/octet-stream" : type);
     v.put(MediaStore.MediaColumns.IS_PENDING, 1);
     try {
-      Uri uri = main.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+      Uri uri = main.getContentResolver().insert(place, v);
       int id = lastFile.incrementAndGet();
-      files.put(id, new File(uri, main.getContentResolver().openOutputStream(uri)));
+      files.put(id, new File(uri, main.getContentResolver().openOutputStream(uri), silent));
       return id;
     } catch (IOException | RuntimeException e) {
       return -1;
@@ -219,13 +232,14 @@ final class Shell {
     try {
       f.out.write(Base64.decode(base64, Base64.DEFAULT));
     } catch (IOException | RuntimeException e) {
-      files.remove(id); // Then saveEnd tells the user.
+      files.remove(id); // Then saveEnd tells the page.
       main.getContentResolver().delete(f.uri, null, null);
+      if (!f.silent) say("The phone cannot save this file");
     }
   }
 
   @JavascriptInterface
-  public void saveEnd(int id) {
+  public boolean saveEnd(int id) {
     File f = files.remove(id);
     boolean done = f != null;
     if (done) {
@@ -239,7 +253,8 @@ final class Shell {
         done = false;
       }
     }
-    say(done ? "The file is in Downloads" : "The phone cannot save this file");
+    if (f != null && !f.silent) say(done ? "The file is in Downloads" : "The phone cannot save this file");
+    return done;
   }
 
   private void say(String text) {

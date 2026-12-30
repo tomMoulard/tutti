@@ -640,6 +640,62 @@ func (q *Queries) ListExportMessages(ctx context.Context, arg ListExportMessages
 	return items, nil
 }
 
+const listNewPhotos = `-- name: ListNewPhotos :many
+SELECT a.id, a.name, a.media_type, a.created_at, coalesce(m.team_id, i.person_id, '')::text AS chat_id, c.network
+FROM message m
+JOIN attachment a ON a.message_id = m.id
+JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity i ON i.id = c.identity_id
+WHERE m.owner_id = $1 AND m.sender_identity_id IS NOT NULL AND m.sent_at > $2::timestamptz
+  AND m.deleted_at IS NULL
+  AND a.media_type = ANY ($3::text[]) AND a.created_at < m.sent_at + interval '2 days'
+ORDER BY a.id
+`
+
+type ListNewPhotosParams struct {
+	OwnerID    string
+	After      time.Time
+	MediaTypes []string
+}
+
+type ListNewPhotosRow struct {
+	ID        string
+	Name      string
+	MediaType string
+	CreatedAt time.Time
+	ChatID    string
+	Network   string
+}
+
+// The photos that people sent. A photo that arrived long after its message is a
+// part of the history.
+func (q *Queries) ListNewPhotos(ctx context.Context, arg ListNewPhotosParams) ([]ListNewPhotosRow, error) {
+	rows, err := q.db.Query(ctx, listNewPhotos, arg.OwnerID, arg.After, arg.MediaTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNewPhotosRow{}
+	for rows.Next() {
+		var i ListNewPhotosRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.MediaType,
+			&i.CreatedAt,
+			&i.ChatID,
+			&i.Network,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReactions = `-- name: ListReactions :many
 SELECT r.message_id, r.emoji, r.identity_id, coalesce(i.display_name, '')::text AS name
 FROM reaction r LEFT JOIN identity i ON i.id = r.identity_id

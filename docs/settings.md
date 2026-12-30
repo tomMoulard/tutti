@@ -21,10 +21,11 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Group: new name, add or remove a member, leave | Done, where the network permits it. Slack needs the Slack app of the settings again, because it asks for two more permissions. SMS and the group messages of Slack do not permit it. |
 | Status text | With each connector, from milestone 2 |
 | Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
-| Automatic media download | Not planned yet. Tutti downloads a file when you open it. |
+| Automatic media download | Done, for all the chats, for one network, and for one chat: never, photos only, or all. Off at the start. The computer of Tutti gets the files of a new message before you open them, up to 10 MB for each file. Some networks do not tell the size of a file. Then only a photo arrives by itself. |
+| New photos in the photos of the phone | Done, in the Android app only, for all the chats, for one network, and for one chat. Off at the start. The app saves them while it is open, and the photos from before its first start stay in Tutti. Pictures of emails never go there. |
 | Voice messages as text | Done, on the computer of Tutti, with whisper.cpp and ffmpeg. "Hide text" hides the text of one message, on this device only. |
 | A recording before it leaves: hear it, record it again, and send it as voice, text, or both | Done. The text needs whisper.cpp and ffmpeg. |
-| Full quality of photos | Done, for each message, in the sheet "Attach". On at the start. |
+| Full quality of photos | Done, for each message, in the sheet "Attach". On at the start. Each network can start with smaller photos. |
 | Storage use, deletion of old messages, deletion of all the data | Done |
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
 | Starred messages | Done. The list is a button in the activity. |
@@ -109,12 +110,14 @@ Tutti also has these options for people who use it all day:
 | Signature below each message that you write on a network. A forwarded message does not get it | None |
 | Import older messages of a network: 1 month, 3 months, 1 year, or 5 years. "Show older messages" in a chat asks the network for the messages from before | 1 month |
 | Name of an account, and the account that starts new chats | The address, the first account |
-| Different values for one network: read receipts, typing signal, undo send, quiet hours, time that Tutti keeps the messages, assistant, language of the answers | Same as everywhere |
-| Different values for one person or team: network of the reply, assistant, always tell me, size of the text, undo send, one or more languages of the answers, time that Tutti keeps the messages. A person wins over a network, and a network wins over everywhere | Same as everywhere |
+| Different values for one network: read receipts, typing signal, undo send, quiet hours, time that Tutti keeps the messages, assistant, language of the answers, files, camera roll | Same as everywhere |
+| Different values for one person or team: network of the reply, assistant, always tell me, size of the text, undo send, one or more languages of the answers, time that Tutti keeps the messages, files, camera roll. A person wins over a network, and a network wins over everywhere | Same as everywhere |
 | What the assistant can do: off, draft, ask me, on its own | Off |
 | Swipe on the icon of the network to change the network | Off |
 | All the options as text, to edit or to copy to another computer | Advanced page |
 | Voice messages as text | On |
+| Save files by itself: never, photos only, or all | Never |
+| Save photos to the camera roll, in the Android app | Never |
 | Lock Tutti after 1 minute to 1 hour without a touch or a key | Never |
 | Lock Tutti now, with a button or a key | `alt+shift+k` |
 | Open the locked screen: as the device does, or with the passphrase only | As the device does |
@@ -125,6 +128,7 @@ Tutti also has these options for people who use it all day:
 | Forward from a hidden chat: ask first, always, or never | Ask first |
 | Notification of a hidden chat, without a name and a text | On |
 | Search finds the hidden chats while they are open | On |
+| The photos of the hidden chats go to the camera roll while they are open | Off |
 | The assistant reads the hidden chats while they are open | Off |
 | Keep messages for 1 month to 3 years. Pinned messages stay. Tutti counts the old messages and asks before it deletes them. When two persons or two networks have different times, the longest time wins. | Always |
 | A message that a network refuses stays in the chat and asks you. This is not a choice, because Tutti never sends again by itself | Always |

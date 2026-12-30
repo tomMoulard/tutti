@@ -398,7 +398,8 @@ func sameLock(a, b *tuttiv1.Settings) bool {
 	return a.AutoLockMinutes == b.AutoLockMinutes && a.LockMinutes == b.LockMinutes &&
 		a.LockPassphraseOnly == b.LockPassphraseOnly && a.HiddenApart == b.HiddenApart &&
 		a.HiddenForward == b.HiddenForward && a.HiddenSilent == b.HiddenSilent &&
-		a.HiddenNotInSearch == b.HiddenNotInSearch && a.AssistantReadsHidden == b.AssistantReadsHidden
+		a.HiddenNotInSearch == b.HiddenNotInSearch && a.AssistantReadsHidden == b.AssistantReadsHidden &&
+		a.HiddenCameraRoll == b.HiddenCameraRoll
 }
 
 // SetTimeZone implements the API.

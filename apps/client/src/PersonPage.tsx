@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { ContactPage } from "./ContactPage";
@@ -13,6 +13,8 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Plus, Tag } from "./icons";
 import { MergeSheet, split } from "./Merge";
+import { PrefsContext } from "./prefs";
+import { hasRollChoice, savesPhotos } from "./saving";
 import { useTheme } from "./theme";
 import { dayAt } from "./time";
 import {
@@ -29,6 +31,7 @@ import {
   Row,
   Section,
   Select,
+  SwitchRow,
   T,
 } from "./ui";
 
@@ -67,6 +70,7 @@ export function PersonPage(props: {
   const [edits, setEdits] = useState(false);
   const [merges, setMerges] = useState(false);
   const [photo, setPhoto] = useState(false);
+  const settings = useContext(PrefsContext);
   const gap = useWindowDimensions().width < 600 ? 22 : 28;
   const { data: chats } = useLive("chats", [ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   if (!person) return null;
@@ -81,7 +85,9 @@ export function PersonPage(props: {
   }
   const mine = props.networks.filter((n) => person.identities.some((i) => i.network === n.id));
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
-  const lastAt = chats?.chats.find((c) => c.target.value === person.id)?.lastAt;
+  const own = chats?.chats.find((c) => c.target.value === person.id);
+  const lastAt = own?.lastAt;
+  const saves = own !== undefined && savesPhotos(settings, own);
   const merged = (undone?.merges ?? []).filter((m) => m.keptPersonId === person.id);
   return (
     <View style={{ flex: 1 }}>
@@ -218,6 +224,27 @@ export function PersonPage(props: {
         </Column>
         {merges && <MergeSheet person={person} networks={props.networks} onClose={() => setMerges(false)} />}
         <FilesAndLinks personId={person.id} networks={props.networks} onReply={props.onReply} />
+        {own && hasRollChoice(settings, own, mine) && (
+          <View style={{ width: "100%" }}>
+            <Card>
+              <SwitchRow
+                title="Save photos to your camera roll"
+                subtitle={
+                  saves ? "On: the Android app puts new ones on the phone" : "Off: they stay in Tutti"
+                }
+                on={saves}
+                onChange={(cameraRoll) =>
+                  void run(() =>
+                    api.setChatOptions({
+                      target: { case: "personId", value: person.id },
+                      options: own.options ? { ...own.options, cameraRoll } : { cameraRoll },
+                    }),
+                  )
+                }
+              />
+            </Card>
+          </View>
+        )}
       </Page>
     </View>
   );

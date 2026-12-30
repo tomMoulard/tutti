@@ -8,6 +8,7 @@ import {
   FollowThreads,
   MailReply,
   type Network,
+  SaveFiles,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
@@ -16,6 +17,7 @@ import { deviceLanguage, ofDevice, ownName, readLanguages, translateInto } from 
 import { reactionsOf } from "./prefs";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
+import { fileChoices, rollNote } from "./saving";
 import {
   Button,
   Card,
@@ -405,6 +407,28 @@ export function ChatsPage(props: {
                 options={[
                   { label: "When I click", value: false },
                   { label: "By themselves, without sound", value: true },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow title="Save files by itself" subtitle="Up to 10 MB, before you open them">
+              <Select
+                label="Save files by itself"
+                value={s.saveFiles || SaveFiles.NEVER}
+                onChange={(saveFiles) => set({ saveFiles })}
+                options={fileChoices}
+              />
+            </OptionRow>
+            <OptionRow
+              title="Save photos to the camera roll"
+              subtitle={`${rollNote()} Each chat can differ.`}
+            >
+              <Select
+                label="Save photos to the camera roll"
+                value={s.cameraRoll}
+                onChange={(cameraRoll) => set({ cameraRoll })}
+                options={[
+                  { label: "Never", value: false },
+                  { label: "Always", value: true },
                 ]}
               />
             </OptionRow>

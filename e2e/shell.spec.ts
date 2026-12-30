@@ -301,6 +301,104 @@ test("the phone app shows the notifications and saves the files", async ({ page,
   expect(Buffer.from(String(data), "base64").subarray(0, 2).toString()).toBe("PK");
 });
 
+test("new photos go to the photos of the phone, one time", async ({ page, hub }) => {
+  test.slow(); // The page opens many times.
+  const photo = (name: string) =>
+    hub.call("Receive", {
+      network: "telegram",
+      fromAddress: "@dan",
+      body: name,
+      files: [{ name, mediaType: "image/png", data: Buffer.from(name).toString("base64") }],
+    });
+  const settings = async (values: object) => {
+    const now = (await hub.call("GetSettings")).settings;
+    await hub.call("UpdateSettings", { settings: { ...now, ...values } });
+  };
+  const listed = async () => (await hub.call("ListCameraRoll")).photos?.map((p: { name: string }) => p.name);
+  /** The app with the photos. The phone can refuse a photo. */
+  const start = async (refuses = false) => {
+    await page.addInitScript((no) => {
+      const g = globalThis as unknown as { calls: Calls; TuttiShell: Record<string, unknown> };
+      g.TuttiShell.photoStart = (...args: unknown[]) => {
+        g.calls.push({ name: "photoStart", args });
+        return 8;
+      };
+      g.TuttiShell.saveEnd = (...args: unknown[]) => {
+        g.calls.push({ name: "saveEnd", args });
+        return !no;
+      };
+    }, refuses);
+    await page.reload();
+    await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  };
+  const saved = async () => (await calls(page, "photoStart")).map(([name]) => name);
+
+  // An app from before this method saves nothing, and the settings say why.
+  await useShell(page);
+  await openSettings(page, "Chats and messages");
+  const row = page.getByRole("group", { name: "Save photos to the camera roll" });
+  await expect(row).toContainText("Install the new phone app first. Each chat can differ.");
+  await settings({ cameraRoll: true });
+  await photo("before.png");
+  await expect.poll(listed).toContain("before.png");
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // At the first start, all the photos are old.
+  await start();
+  await openSettings(page, "Chats and messages");
+  await expect(row).toContainText("In the Android app. Each chat can differ.");
+  const known = () => page.evaluate(() => Object.keys(JSON.parse(localStorage["tutti-camera-roll"] ?? "{}")));
+  await expect.poll(async () => (await known()).length).toBe((await listed()).length);
+  await photo("kitchen.png");
+  await expect.poll(saved).toEqual(["kitchen.png"]);
+  await expect.poll(async () => (await calls(page, "saveEnd")).length).toBe(1);
+  expect(await calls(page, "photoStart")).toEqual([["kitchen.png", "image/png"]]);
+  const [[id, data]] = await calls(page, "savePart");
+  expect([id, Buffer.from(String(data), "base64").toString()]).toEqual([8, "kitchen.png"]);
+
+  // The page of the person keeps the next photos in Tutti.
+  await button(page, "Chats").click();
+  await open(page, "Dan Okafor");
+  await page.getByRole("link", { name: "Dan Okafor" }).click();
+  const own = page.getByRole("switch", { name: "Save photos to your camera roll" });
+  await expect(own).toHaveAttribute("aria-checked", "true");
+  await own.click();
+  await expect(own).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByText("Off: they stay in Tutti")).toBeVisible();
+  await photo("private.png");
+  await expect.poll(async () => (await listed()).at(-1)).toBe("private.png");
+  await expect.poll(async () => (await known()).length).toBe((await listed()).length);
+  expect(await saved()).toEqual(["kitchen.png"]);
+  await button(page, "Back").click();
+
+  // The options of the chat have the same choice.
+  await page.keyboard.press("Alt+o");
+  const sheet = page.getByRole("dialog", { name: "Dan Okafor" });
+  await expect(sheet.getByRole("button", { name: "Do not save" })).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet).toContainText("The photos stay in Tutti. You can still save one by hand.");
+  await sheet.getByRole("button", { name: "Save files by itself: As in the settings" }).click();
+  await page.getByRole("menu").getByRole("button", { name: "All", exact: true }).click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet).toContainText("The Android app saves each new photo on the phone.");
+  const options = async () =>
+    (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === "Dan Okafor").options;
+  await expect.poll(options).toMatchObject({ cameraRoll: true, saveFiles: "SAVE_FILES_ALL" });
+  await sheet.getByRole("button", { name: "Default" }).click();
+  await expect(sheet.getByRole("group", { name: "Photos in your camera roll" })).toContainText(
+    "As in the settings",
+  );
+
+  // A photo that the phone refuses waits for the next start.
+  await start(true);
+  expect(await saved()).toEqual([]);
+  await photo("full.png");
+  await expect.poll(saved).toEqual(["full.png"]);
+  await photo("later.png");
+  await expect.poll(saved).toEqual(["full.png", "later.png"]);
+  await start();
+  await expect.poll(saved).toEqual(["full.png", "later.png"]);
+});
+
 test("a new version of the web app opens without a click, but not while the user writes", async ({
   page,
 }) => {

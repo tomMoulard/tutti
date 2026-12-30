@@ -165,7 +165,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if err := h.q.CreateSettings(ctx, h.ownerID); err != nil {
 		return nil, err
 	}
-	queues := map[string]river.QueueConfig{h.queueName(river.QueueDefault): {MaxWorkers: 4}}
+	queues := map[string]river.QueueConfig{h.queueName(river.QueueDefault): {MaxWorkers: 4}, h.queueName(fileQueue): {MaxWorkers: 2}}
 	for _, n := range core.Networks {
 		// One worker per network keeps the messages in order. A slow network
 		// does not block the others.
@@ -189,6 +189,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	river.AddWorker(workers, &answerWorker{hub: h})
 	river.AddWorker(workers, &remindWorker{hub: h})
 	river.AddWorker(workers, &summaryWorker{hub: h})
+	river.AddWorker(workers, &fileWorker{hub: h})
 	h.jobs, err = river.NewClient(riverpgxv5.New(cfg.Pool), &river.Config{
 		// Each user has a client, and two clients must not have the same ID.
 		ID:     "tutti_" + newID(),

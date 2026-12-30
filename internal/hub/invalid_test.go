@@ -84,6 +84,8 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		})},
 		"messages a day":  {bad, set(func(s *v1.Settings) { s.Assistant = &v1.AssistantSettings{MaxMessagesADay: -1} })},
 		"network of rule": {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"fax": {}} })},
+		"files of a rule": {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {SaveFiles: 99}} })},
+		"files":           {bad, set(func(s *v1.Settings) { s.SaveFiles = 99 })},
 		"rule":            {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ReplyLanguage: long}} })},
 		"signature": {bad, set(func(s *v1.Settings) {
 			s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Signature: strings.Repeat("é", 251)}}

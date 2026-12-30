@@ -8,6 +8,7 @@ import {
   type Chat,
   ChatOptionsSchema,
   type Network,
+  SaveFiles,
 } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Bell, Globe, Hide, type Icon, Mute, Pin } from "./icons";
 import { KeepSelect } from "./Keep";
@@ -17,6 +18,7 @@ import { BackgroundRow, FontRow } from "./look";
 import { type Flag, PrefsContext, toggleFlag, usePrefs } from "./prefs";
 import { undoOptions } from "./Rules";
 import { SectionRow } from "./Sections";
+import { fileChoices, hasRollChoice } from "./saving";
 import { useTheme } from "./theme";
 import {
   Button,
@@ -227,6 +229,38 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
               onChange={(keepDays) => set({ keepDays })}
             />
           </OptionRow>
+          {mine.some((n) => n.canSendFiles) && (
+            <OptionRow title="Save files by itself" subtitle="Up to 10 MB">
+              <Select
+                label="Save files by itself"
+                value={now.saveFiles}
+                onChange={(saveFiles) => set({ saveFiles })}
+                options={[{ label: "Same", value: SaveFiles.UNSPECIFIED }, ...fileChoices]}
+              />
+            </OptionRow>
+          )}
+          {hasRollChoice(app, chat, mine) && (
+            <OptionRow
+              title="Photos in your camera roll"
+              subtitle={
+                now.cameraRoll === undefined
+                  ? "As in the settings"
+                  : now.cameraRoll
+                    ? "The Android app saves each new photo on the phone."
+                    : "The photos stay in Tutti. You can still save one by hand."
+              }
+            >
+              <Segments
+                value={now.cameraRoll}
+                onChange={(cameraRoll) => set({ cameraRoll })}
+                options={[
+                  { label: "Same", value: undefined as boolean | undefined },
+                  { label: "Save", value: true },
+                  { label: "Do not save", value: false },
+                ]}
+              />
+            </OptionRow>
+          )}
           <FontRow chat value={now.font} onChange={(font) => set({ font })} />
           <BackgroundRow
             chat
