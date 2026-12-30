@@ -88,7 +88,8 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 		mux.HandleFunc("POST /fake/translate", FakeTranslation)
 	}
 	if webDir != "" {
-		pages := http.FileServerFS(os.DirFS(filepath.Clean(webDir)))
+		files := os.DirFS(filepath.Clean(webDir))
+		pages := &smallFiles{files: files, next: http.FileServerFS(files)}
 		if site.public() {
 			client.HandleFunc("GET /{$}", site.page(webDir))
 		}

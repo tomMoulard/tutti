@@ -1,6 +1,9 @@
 package hub_test
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -155,5 +158,95 @@ func TestSessionOnTheInternet(t *testing.T) {
 	}
 	if got := logIn(password, "203.0.113.1, 198.51.100.7"); got != http.StatusOK {
 		t.Errorf("a different device = %d", got)
+	}
+}
+
+// A browser that accepts it gets the files of the page in a smaller form, with
+// the same content. The other browsers and the other files stay as they are.
+func TestPagesAreSmallForABrowserThatAcceptsIt(t *testing.T) {
+	t.Parallel()
+	web := t.TempDir()
+	script := strings.Repeat("show(the, chats);\n", 2000)
+	for name, text := range map[string]string{"index.html": "<head></head>", "app.js": script, "icon.png": script} {
+		if err := os.WriteFile(filepath.Join(web, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := hub.Handler(StartReal(t).Server, web, "", hub.Site{})
+	get := func(path string, headers ...string) *http.Response {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:7800"+path, nil)
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Result()
+	}
+	sent := 0 // The bytes of the last answer, as the hub sent them.
+	read := func(res *http.Response) string {
+		defer res.Body.Close() //nolint:errcheck // It is in memory.
+		raw := Must(io.ReadAll(res.Body))(t)
+		sent = len(raw)
+		if res.Header.Get("Content-Encoding") != "gzip" {
+			return string(raw)
+		}
+		return string(Must(io.ReadAll(Must(gzip.NewReader(bytes.NewReader(raw)))(t)))(t))
+	}
+
+	plain := get("/app.js")
+	small := get("/app.js", "Accept-Encoding", "gzip, deflate, br")
+	if plain.Header.Get("Content-Encoding") != "" || small.Header.Get("Content-Encoding") != "gzip" {
+		t.Fatalf("encodings: %q and %q", plain.Header.Get("Content-Encoding"), small.Header.Get("Content-Encoding"))
+	}
+	if got := small.Header.Get("Content-Type"); !strings.Contains(got, "javascript") {
+		t.Errorf("type = %q", got)
+	}
+	for name, res := range map[string]*http.Response{"plain": plain, "small": small} {
+		if res.Header.Get("Vary") != "Accept-Encoding" || res.Header.Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: headers = %v", name, res.Header)
+		}
+	}
+	changed := small.Header.Get("Last-Modified")
+	if read(plain) != script || read(small) != script {
+		t.Error("the two forms do not have the same content")
+	}
+	if sent == 0 || sent*10 > len(script) {
+		t.Errorf("the small form has %d of %d bytes", sent, len(script))
+	}
+	// The browser asks each time, and the file did not change.
+	if res := get("/app.js", "Accept-Encoding", "gzip", "If-Modified-Since", changed); res.StatusCode != http.StatusNotModified {
+		t.Errorf("status = %d", res.StatusCode)
+	}
+	// A second request uses the form that the hub has, and a new build replaces it.
+	if res := get("/app.js", "Accept-Encoding", "gzip"); read(res) != script {
+		t.Error("the second answer is different")
+	}
+	if err := os.WriteFile(filepath.Join(web, "app.js"), []byte("run(); // A new build."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res := get("/app.js", "Accept-Encoding", "gzip"); read(res) != "run(); // A new build." {
+		t.Error("the hub gave the old build")
+	}
+
+	for name, c := range map[string]struct {
+		path    string
+		headers []string
+		status  int
+		small   bool
+		body    string
+	}{
+		"the first page":   {"/", []string{"Accept-Encoding", "gzip"}, 200, true, "<head></head>"},
+		"its own name":     {"/index.html", []string{"Accept-Encoding", "gzip"}, 301, false, ""},
+		"a picture":        {"/icon.png", []string{"Accept-Encoding", "gzip"}, 200, false, script},
+		"a part of a file": {"/app.js", []string{"Accept-Encoding", "gzip", "Range", "bytes=0-4"}, 206, false, "run()"},
+		"gzip is refused":  {"/app.js", []string{"Accept-Encoding", "br, gzip;q=0"}, 200, false, "run(); // A new build."},
+		"no such file":     {"/none.js", []string{"Accept-Encoding", "gzip"}, 404, false, ""},
+		"a folder":         {"/folder.js/", []string{"Accept-Encoding", "gzip"}, 404, false, ""},
+	} {
+		res := get(c.path, c.headers...)
+		isSmall := res.Header.Get("Content-Encoding") == "gzip"
+		if body := read(res); res.StatusCode != c.status || isSmall != c.small || (c.body != "" && body != c.body) {
+			t.Errorf("%s: %d, small %v, %q", name, res.StatusCode, isSmall, body)
+		}
 	}
 }
