@@ -62,7 +62,7 @@ func (h *Hub) AnalyzeChat(ctx context.Context, r *tuttiv1.AnalyzeChatRequest) (*
 		messages = chat.Messages
 	} else {
 		chat, err := h.GetPersonChat(ctx, &tuttiv1.GetPersonChatRequest{
-			PersonId: r.GetPersonId(), Networks: r.Networks, TopicId: r.TopicId, Limit: llmMessages,
+			PersonId: r.GetPersonId(), Networks: r.Networks, TopicId: r.TopicId, WithoutTopic: r.WithoutTopic, Limit: llmMessages,
 		})
 		if err != nil {
 			return nil, err

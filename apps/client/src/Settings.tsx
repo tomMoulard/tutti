@@ -159,7 +159,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
         id: "assistant",
         title: "Assistant",
         text: "What it can do, its model, your calendar",
-        words: "ai llm claude openai local calendar busy endpoint model api key permission level stop",
+        words: "ai llm claude openai local calendar busy endpoint model api key permission level stop topic sort",
         icon: Bot,
       },
       {

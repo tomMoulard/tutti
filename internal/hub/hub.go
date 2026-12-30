@@ -204,6 +204,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	river.AddWorker(workers, &remindWorker{hub: h})
 	river.AddWorker(workers, &summaryWorker{hub: h})
 	river.AddWorker(workers, &fileWorker{hub: h})
+	river.AddWorker(workers, &sortWorker{hub: h})
 	h.jobs, err = river.NewClient(riverpgxv5.New(cfg.Pool), &river.Config{
 		// Each user has a client, and two clients must not have the same ID.
 		ID:     "tutti_" + newID(),

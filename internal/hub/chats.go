@@ -253,7 +253,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	}
 	params := db.ListPersonMessagesParams{
 		Private: true, HiddenTeams: slices.Collect(maps.Keys(hidden)),
-		PersonID: r.PersonId, Networks: r.Networks, TopicID: r.TopicId, MaxRows: page(r.Limit), Replies: settings.RepliesInChat,
+		PersonID: r.PersonId, Networks: r.Networks, TopicID: r.TopicId, NoTopic: r.WithoutTopic, MaxRows: page(r.Limit), Replies: settings.RepliesInChat,
 	}
 	messages, err := h.personMessages(ctx, params)
 	if err != nil {
@@ -261,7 +261,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	}
 	res.Messages, res.HasMore = oldestFirst(messages, params.MaxRows)
 	waiting, err := h.q.ListPersonScheduled(ctx, db.ListPersonScheduledParams{
-		OwnerID: h.ownerID, PersonID: r.PersonId, Networks: list(r.Networks), TopicID: r.TopicId, HiddenTeams: list(params.HiddenTeams), MaxRows: page(0),
+		OwnerID: h.ownerID, PersonID: r.PersonId, Networks: list(r.Networks), TopicID: r.TopicId, NoTopic: r.WithoutTopic, HiddenTeams: list(params.HiddenTeams), MaxRows: page(0),
 	})
 	if err != nil {
 		return nil, err
@@ -278,6 +278,13 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	rules, err := h.q.ListTopicRules(ctx, db.ListTopicRulesParams{OwnerID: h.ownerID, PersonID: r.PersonId})
 	if err != nil {
 		return nil, err
+	}
+	topics, err := h.q.ListPersonTopics(ctx, db.ListPersonTopicsParams{OwnerID: h.ownerID, PersonID: r.PersonId})
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range topics {
+		res.Topics = append(res.Topics, protoTopic(t))
 	}
 	var topicNetworks []string
 	for _, rule := range rules {
@@ -318,7 +325,7 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if res.DefaultAccounts, err = h.lastAccounts(ctx, r.PersonId); err != nil {
 		return nil, err
 	}
-	if !res.HasMore && r.TopicId == "" {
+	if !res.HasMore && r.TopicId == "" && !r.WithoutTopic {
 		res.HasOlder, err = h.hasOlder(ctx, olderChat{personID: r.PersonId, networks: r.Networks})
 		if err != nil {
 			return nil, err

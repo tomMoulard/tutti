@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -20,23 +19,23 @@ func (h *Hub) ListTopics(ctx context.Context, _ *tuttiv1.ListTopicsRequest) (*tu
 	rows, err := h.q.ListTopics(ctx, h.ownerID)
 	res := &tuttiv1.ListTopicsResponse{}
 	for _, r := range rows {
-		res.Topics = append(res.Topics, &tuttiv1.Topic{Id: r.ID, Name: r.Name})
+		res.Topics = append(res.Topics, protoTopic(r))
 	}
 	return res, err
 }
 
 // CreateTopic implements the API. A name that exists returns the same topic.
 func (h *Hub) CreateTopic(ctx context.Context, r *tuttiv1.CreateTopicRequest) (*tuttiv1.CreateTopicResponse, error) {
-	name := strings.TrimSpace(r.Name)
-	if name == "" || len(name) > 100 {
-		return nil, invalid("the topic name must have 1 to 100 characters")
+	name, err := topicName(r.Name)
+	if err != nil {
+		return nil, err
 	}
 	t, err := h.q.CreateTopic(ctx, db.CreateTopicParams{ID: newID(), OwnerID: h.ownerID, Name: name})
 	if err != nil {
 		return nil, err
 	}
 	h.bus.directory()
-	return &tuttiv1.CreateTopicResponse{Topic: &tuttiv1.Topic{Id: t.ID, Name: t.Name}}, nil
+	return &tuttiv1.CreateTopicResponse{Topic: protoTopic(t)}, nil
 }
 
 // SetTopicRule implements the API.

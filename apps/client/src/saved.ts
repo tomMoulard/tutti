@@ -134,7 +134,7 @@ function keyOf(schema: DescMessage, method: string, input: Proto, writes: boolea
   if (plain.has(method)) return `${method}/${toJsonString(schema, input)}`;
   if (method === "GetPersonChat") {
     const r = input as GetPersonChatRequest;
-    const part = r.networks.length > 0 || r.topicId !== "" || r.limit < completeChat;
+    const part = r.networks.length > 0 || r.topicId !== "" || r.withoutTopic || r.limit < completeChat;
     return writes && (part || !rows?.has(r.personId)) ? undefined : `${method}/${r.personId}`;
   }
   if (method === "GetTeamChat") {
@@ -209,12 +209,12 @@ function isNew(answer: Proto, input: { limit: number }): boolean {
 function filtered(answer: Proto, input: Proto): Proto {
   if (answer.$typeName === GetPersonChatResponseSchema.typeName) {
     const a = answer as ReturnType<typeof create<typeof GetPersonChatResponseSchema>>;
-    const { networks, topicId } = input as GetPersonChatRequest;
+    const { networks, topicId, withoutTopic } = input as GetPersonChatRequest;
     if (networks.length > 0) {
       a.messages = a.messages.filter((m) => networks.includes(m.network));
       if (!networks.includes(a.defaultNetwork)) a.defaultNetwork = networks[0] ?? "";
     }
-    if (topicId) a.messages = a.messages.filter((m) => m.topicId === topicId);
+    if (topicId || withoutTopic) a.messages = a.messages.filter((m) => m.topicId === topicId);
   }
   if (answer.$typeName === GetTeamChatResponseSchema.typeName) {
     const a = answer as ReturnType<typeof create<typeof GetTeamChatResponseSchema>>;

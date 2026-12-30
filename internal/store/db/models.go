@@ -220,6 +220,7 @@ type Message struct {
 	Removed          bool
 	WorkflowName     string
 	Copied           bool
+	TopicSorted      bool
 }
 
 type MessageReceiver struct {
@@ -366,9 +367,10 @@ type TeamMember struct {
 }
 
 type Topic struct {
-	ID      string
-	OwnerID string
-	Name    string
+	ID       string
+	OwnerID  string
+	Name     string
+	PersonID *string
 }
 
 type TopicRule struct {

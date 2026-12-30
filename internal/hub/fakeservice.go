@@ -369,6 +369,8 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 	n := strings.Count(prompt, "\n[2")
 	answer := fmt.Sprintf("Fake analysis of %d messages.", n)
 	switch {
+	case strings.HasPrefix(system, "You sort the messages"):
+		answer = fakeTopics(prompt)
 	case strings.Contains(system, "Answer only yes or no"):
 		answer = "Yes."
 		if strings.Contains(prompt, "impossible") {
@@ -424,6 +426,24 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": answer}}},
 	})
+}
+
+// fakeTopics sorts the messages with a number by their words.
+func fakeTopics(prompt string) string {
+	topics := map[string][]int{}
+	for line := range strings.Lines(prompt) {
+		var n int
+		if _, err := fmt.Sscanf(line, "#%d ", &n); err != nil {
+			continue
+		}
+		for word, topic := range map[string]string{"flat": "Flat visit", "lille": "Weekend in Lille"} {
+			if strings.Contains(strings.ToLower(line), word) {
+				topics[topic] = append(topics[topic], n)
+			}
+		}
+	}
+	data, _ := json.Marshal(topics) // Numbers and texts always have a JSON form.
+	return string(data)
 }
 
 // FakeTranslation does the work of a LibreTranslate server. It knows French and

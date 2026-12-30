@@ -73,13 +73,15 @@ WHERE message.owner_id = @owner_id AND message.id = (
 RETURNING id, team_id;
 
 -- name: SetMessageTopic :one
-UPDATE message SET topic_is_manual = $3, topic_id = $4
+-- Without a manual topic, the assistant can sort the message again.
+UPDATE message SET topic_is_manual = $3, topic_id = $4, topic_sorted = $3
 WHERE message.owner_id = $1 AND message.id = $2 AND team_id IS NULL
 RETURNING conversation_id;
 
 -- name: ListPersonMessages :many
 -- The direct messages of all identities of one person. A manual topic wins over
--- the rule for the network. The replies of a thread are in the thread only,
+-- the rule for the network, and the rule wins over the choice of the assistant.
+-- no_topic selects the messages without a topic. The replies of a thread are in the thread only,
 -- unless the user wants them in the chat. private adds the answers to only this
 -- person of an email with many people, but not from the hidden teams. A removed
 -- message takes no place of the page, see GetMessages.
@@ -95,8 +97,8 @@ SELECT x.id FROM (
         WHERE n.conversation_id = c.id AND n.owner_id = @owner_id AND n.team_id IS NULL
           AND n.scheduled_at IS NULL
           AND (@replies::boolean OR n.thread_id IS NULL OR n.also_in_chat)
-          AND (@topic_id::text = ''
-               OR CASE WHEN n.topic_is_manual THEN n.topic_id ELSE r.topic_id END = @topic_id::text)
+          AND ((@topic_id::text = '' AND NOT @no_topic::boolean)
+               OR coalesce(CASE WHEN n.topic_is_manual THEN n.topic_id ELSE coalesce(r.topic_id, n.topic_id) END, '') = @topic_id::text)
           AND (NOT n.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = n.id AND NOT a.removed))
         ORDER BY n.sent_at DESC, n.id DESC
         LIMIT @max_rows
@@ -108,7 +110,7 @@ SELECT x.id FROM (
     FROM message m
     JOIN identity one ON one.id = m.only_identity_id
     WHERE @private::boolean AND m.owner_id = @owner_id AND one.person_id = @person_id
-      AND m.scheduled_at IS NULL AND @topic_id::text = ''
+      AND m.scheduled_at IS NULL AND @topic_id::text = '' AND NOT @no_topic::boolean
       AND (cardinality(@networks::text[]) = 0 OR one.network = ANY (@networks::text[]))
       AND NOT m.team_id = ANY (@hidden_teams::text[])
       AND (NOT m.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = m.id AND NOT a.removed))
@@ -127,20 +129,67 @@ SELECT x.id FROM (
     LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
     WHERE m.owner_id = @owner_id AND m.scheduled_at IS NOT NULL AND peer.person_id = @person_id AND m.team_id IS NULL
       AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
-      AND (@topic_id::text = ''
-           OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = @topic_id::text)
+      AND ((@topic_id::text = '' AND NOT @no_topic::boolean)
+           OR coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '') = @topic_id::text)
     UNION ALL
     SELECT m.id, m.sent_at, m.removed
     FROM message m
     JOIN identity one ON one.id = m.only_identity_id
     WHERE m.owner_id = @owner_id AND m.scheduled_at IS NOT NULL AND one.person_id = @person_id
-      AND @topic_id::text = ''
+      AND @topic_id::text = '' AND NOT @no_topic::boolean
       AND (cardinality(@networks::text[]) = 0 OR one.network = ANY (@networks::text[]))
       AND NOT m.team_id = ANY (@hidden_teams::text[])
 ) x
 WHERE NOT x.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = x.id AND NOT r.removed)
 ORDER BY x.sent_at DESC, x.id DESC
 LIMIT @max_rows;
+
+-- name: ListMessagesToSort :many
+-- The newest direct messages with a person, for the sort by topic. waits tells
+-- that the assistant did not look at the message yet.
+SELECT x.id, x.waits FROM (
+    SELECT m.id, m.sent_at, m.waits
+    FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN LATERAL (
+        SELECT n.id, n.sent_at, (NOT n.topic_sorted AND NOT n.topic_is_manual)::boolean AS waits FROM message n
+        WHERE n.conversation_id = c.id AND n.owner_id = @owner_id AND n.team_id IS NULL
+          AND n.scheduled_at IS NULL AND n.deleted_at IS NULL AND NOT n.removed AND NOT n.notice
+        ORDER BY n.sent_at DESC, n.id DESC
+        LIMIT @max_rows
+    ) m ON true
+    WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND c.network = ANY (@networks::text[])
+      AND NOT EXISTS (SELECT 1 FROM topic_rule r WHERE r.person_id = peer.person_id AND r.network = c.network)
+) x
+ORDER BY x.sent_at DESC, x.id DESC
+LIMIT @max_rows;
+
+-- name: SortMessages :exec
+-- The choice of the assistant. The user can be faster, and the choice of the
+-- user stays.
+UPDATE message SET topic_sorted = true, topic_id = coalesce(topic_id, sqlc.narg('topic_id'))
+WHERE owner_id = @owner_id AND id = ANY (@ids::text[]) AND NOT topic_is_manual;
+
+-- name: MoveMessagesToTopic :exec
+-- Without a new topic, the messages stay without one: it is a choice of the user.
+UPDATE message SET topic_id = sqlc.narg('to_topic_id'), topic_is_manual = topic_is_manual OR sqlc.narg('to_topic_id')::text IS NULL
+WHERE message.owner_id = @owner_id AND topic_id = @from_topic_id::text AND conversation_id IN (
+    SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = @person_id);
+
+-- name: CountPersonTopics :many
+-- The direct messages and the files of each topic of a person. An empty topic
+-- has all the others.
+SELECT coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic_id,
+       count(*)::integer AS messages, coalesce(sum(f.files), 0)::integer AS files
+FROM identity peer
+JOIN conversation c ON c.identity_id = peer.id
+JOIN message m ON m.conversation_id = c.id
+LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
+LEFT JOIN (SELECT a.message_id, count(*) AS files FROM attachment a WHERE a.owner_id = @owner_id AND NOT a.voice GROUP BY a.message_id) f
+       ON f.message_id = m.id
+WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND m.owner_id = @owner_id AND m.team_id IS NULL
+  AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed AND NOT m.notice
+GROUP BY 1;
 
 -- name: ListPersonFiles :many
 -- The direct messages with a file or a link. A voice message is not a file. An
@@ -181,7 +230,7 @@ ORDER BY (m.id = @thread_id::text) DESC, m.sent_at, m.id;
 SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id,
-       coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
+       coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
        coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
        coalesce(qi.display_name, '')::text AS quote_name, (q.deleted_at IS NOT NULL)::boolean AS quote_deleted
 FROM message m

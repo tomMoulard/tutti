@@ -90,6 +90,14 @@ service TuttiService {
   rpc CreateTopic(CreateTopicRequest) returns (CreateTopicResponse);
   rpc SetTopicRule(SetTopicRuleRequest) returns (SetTopicRuleResponse);
   rpc SetMessageTopic(SetMessageTopicRequest) returns (SetMessageTopicResponse);
+  // The topics of the chat with a person, with the number of their messages.
+  rpc ListPersonTopics(ListPersonTopicsRequest) returns (ListPersonTopicsResponse);
+  // The assistant sorts the new messages of a person by topic now. It also does
+  // this some minutes after a message.
+  rpc SortTopics(SortTopicsRequest) returns (SortTopicsResponse);
+  rpc RenameTopic(RenameTopicRequest) returns (RenameTopicResponse);
+  // Moves the messages of one person from a topic to a different one.
+  rpc MergeTopics(MergeTopicsRequest) returns (MergeTopicsResponse);
 
   rpc ListMergeSuggestions(ListMergeSuggestionsRequest) returns (ListMergeSuggestionsResponse);
   rpc DismissMergeSuggestion(DismissMergeSuggestionRequest) returns (DismissMergeSuggestionResponse);
@@ -369,7 +377,8 @@ message Message {
   string sender_name = 4;
   string body = 5;
   string topic_id = 6;
-  // True when the topic was set on this message and not by a rule.
+  // True when the user set the topic on this message. If not, a rule or the
+  // assistant did.
   bool topic_is_manual = 7;
   google.protobuf.Timestamp sent_at = 8;
   bool edited = 9;
@@ -1335,6 +1344,8 @@ message AssistantSettings {
   int32 max_messages_a_day = 3;
   // The LLM also gets your free and busy times, without the names of events.
   bool read_calendar = 4;
+  // The assistant does not sort the messages of a person by topic.
+  bool no_topic_sort = 2050;
 }
 message NetworkRules {
   optional int32 undo_send_seconds = 1;
@@ -1482,6 +1493,8 @@ message GetPersonChatRequest {
   string topic_id = 3;
   // 0 means 200.
   int32 limit = 4;
+  // Only the messages without a topic.
+  bool without_topic = 2050;
 }
 message GetPersonChatResponse {
   Person person = 1;
@@ -1510,6 +1523,8 @@ message GetPersonChatResponse {
   string default_identity_id = 270;
   // The networks where the assistant can write a draft.
   repeated string assistant_networks = 390;
+  // The topics that this chat uses. ListTopics has the topics for all the chats.
+  repeated Topic topics = 2050;
 }
 
 message SendMessageRequest {
@@ -1856,6 +1871,39 @@ message SetMessageTopicRequest {
   bool use_rule = 3;
 }
 message SetMessageTopicResponse {}
+message ListPersonTopicsRequest {
+  string person_id = 1;
+}
+message ListPersonTopicsResponse {
+  // The largest topic first.
+  repeated PersonTopic topics = 1;
+  // The messages and the files without a topic.
+  int32 other_messages = 2;
+  int32 other_files = 3;
+  // True when the assistant sorts the messages of this chat.
+  bool assistant_sorts = 4;
+}
+message PersonTopic {
+  Topic topic = 1;
+  int32 messages = 2;
+  int32 files = 3;
+}
+message SortTopicsRequest {
+  string person_id = 1;
+}
+message SortTopicsResponse {}
+message RenameTopicRequest {
+  string topic_id = 1;
+  string name = 2;
+}
+message RenameTopicResponse {}
+message MergeTopicsRequest {
+  string person_id = 1;
+  string topic_id = 2;
+  // Empty means that the messages have no topic then.
+  string into_topic_id = 3;
+}
+message MergeTopicsResponse {}
 
 message MergeSuggestion {
   Person keep = 1;
@@ -2461,6 +2509,7 @@ message AnalyzeChatRequest {
   repeated string networks = 4;
   string topic_id = 5;
   repeated string only_team_ids = 6;
+  bool without_topic = 2050;
 }
 message AnalyzeChatResponse {
   string answer = 1;

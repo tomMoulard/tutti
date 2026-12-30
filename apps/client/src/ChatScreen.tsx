@@ -30,6 +30,7 @@ import { useReadUpTo } from "./read";
 import { SelectionBar, useSelection } from "./Selection";
 import { TeamPage } from "./TeamPage";
 import { ThreadPanel } from "./Threads";
+import { noTopic, noTopicName, plural, topicFilter, topicsOf } from "./Topics";
 import { accountName, offered, readTarget, targetId, targetOf, targetsOf, whoThere } from "./targets";
 import { useTheme } from "./theme";
 import { Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./ui";
@@ -199,10 +200,8 @@ export function TeamChat(props: ComponentProps<typeof TeamView>) {
   );
 }
 
-const counted = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
-
 function PersonView(props: Common & { personId: string; topics: Topic[] }) {
-  const { personId, topics } = props;
+  const { personId } = props;
   const [networks, setNetworks] = useState<string[]>([]);
   const [topicId, setTopicId] = useState("");
   const [limit, setLimit] = useState(() => firstLimit(props.chat));
@@ -213,7 +212,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     `${personId}/${filterKey}`,
     // The sheet of the calls shows the network of the last call.
     [ChangeKind.CHAT, ChangeKind.DIRECTORY, ChangeKind.CALL],
-    (hub) => hub.getPersonChat({ personId, networks, topicId, limit }),
+    (hub) => hub.getPersonChat({ personId, networks, ...topicFilter(topicId), limit }),
     changesPerson(personId),
   );
   useLimit(limit, reload);
@@ -223,8 +222,10 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   const mine = props.networks.filter((n) => data?.person?.identities.some((i) => i.network === n.id));
   // The filter buttons stay on the screen while a filter loads.
-  const [known, setKnown] = useState({ networks: mine, person: data?.person });
-  if (data && data.person !== known.person) setKnown({ networks: mine, person: data.person });
+  const [known, setKnown] = useState({ networks: mine, person: data?.person, topics: data?.topics ?? [] });
+  if (data && data.person !== known.person)
+    setKnown({ networks: mine, person: data.person, topics: data.topics });
+  const topics = topicsOf(props.topics, known.topics);
   const [put, setPut] = useState(() => putOf(props.focus));
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>
@@ -292,6 +293,11 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           setPage(undefined);
           reply(m, text);
         }}
+        onTopic={(id) => {
+          setPage(undefined);
+          setNetworks([]);
+          setTopicId(id);
+        }}
         onBack={() => setPage(undefined)}
       />
     );
@@ -335,7 +341,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         )}
         <IconButton label="More" icon={More} onPress={() => setSheet("more")} />
       </Header>
-      {(known.networks.length > 1 || topics.length > 0) && (
+      {(known.networks.length > 1 || topics.length > 0 || topicId === noTopic) && (
         <Filters>
           {known.networks.length > 1 &&
             known.networks.map((n) => (
@@ -358,6 +364,15 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
               onPress={() => setTopicId(topicId === x.id ? "" : x.id)}
             />
           ))}
+          {topicId === noTopic && (
+            <Chip
+              label={noTopicName}
+              hint={`Show only ${noTopicName}`}
+              icon={Tag}
+              selected
+              onPress={() => setTopicId("")}
+            />
+          )}
         </Filters>
       )}
       <Problem text={error || callError || older.error} />
@@ -455,7 +470,12 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
         put={put}
         messages={data?.messages}
         onSend={({ target, receivers: _r, mentions: _m, ...m }) =>
-          api.sendMessage({ personId, ...readTarget(target), topicId, ...m })
+          api.sendMessage({
+            personId,
+            ...readTarget(target),
+            topicId: topicId === noTopic ? "" : topicId,
+            ...m,
+          })
         }
         onDraft={async (target, draft) => {
           const { network } = readTarget(target);
@@ -483,8 +503,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
               opens
               title="Person and topics"
               subtitle={[
-                counted(known.networks.length, "network"),
-                ...(topics.length > 0 ? [counted(topics.length, "topic")] : []),
+                plural(known.networks.length, "network"),
+                ...(known.topics.length > 0 ? [plural(known.topics.length, "topic")] : []),
               ].join(", ")}
               onPress={() => openPage("person")}
             />,
@@ -520,11 +540,18 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
       )}
       {sheet === "analyze" && (
         <AnalyzeSheet
-          scope={[...networks.map(label), ...topics.filter((x) => x.id === topicId).map((x) => x.name)].join(
-            ", ",
-          )}
+          scope={[
+            ...networks.map(label),
+            ...topics.filter((x) => x.id === topicId).map((x) => x.name),
+            ...(topicId === noTopic ? [noTopicName] : []),
+          ].join(", ")}
           ask={(question) =>
-            api.analyzeChat({ target: { case: "personId", value: personId }, networks, topicId, question })
+            api.analyzeChat({
+              target: { case: "personId", value: personId },
+              networks,
+              ...topicFilter(topicId),
+              question,
+            })
           }
           onClose={() => setSheet(undefined)}
         />

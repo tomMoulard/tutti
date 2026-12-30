@@ -1011,6 +1011,18 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.SetMessageTopic(ctx, &v1.SetMessageTopicRequest{MessageId: id})
 			return err
 		},
+		"ListPersonTopics": func() error {
+			_, err := e.ListPersonTopics(ctx, &v1.ListPersonTopicsRequest{PersonId: person})
+			return err
+		},
+		"SortTopics": func() error {
+			_, err := e.SortTopics(ctx, &v1.SortTopicsRequest{PersonId: person})
+			return err
+		},
+		"MergeTopics": func() error {
+			_, err := e.MergeTopics(ctx, &v1.MergeTopicsRequest{PersonId: person, TopicId: "x"})
+			return err
+		},
 	} {
 		if err := call(); connect.CodeOf(err) != connect.CodePermissionDenied {
 			t.Errorf("%s: error = %v", name, err)

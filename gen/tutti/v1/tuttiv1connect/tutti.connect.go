@@ -141,6 +141,17 @@ const (
 	// TuttiServiceSetMessageTopicProcedure is the fully-qualified name of the TuttiService's
 	// SetMessageTopic RPC.
 	TuttiServiceSetMessageTopicProcedure = "/tutti.v1.TuttiService/SetMessageTopic"
+	// TuttiServiceListPersonTopicsProcedure is the fully-qualified name of the TuttiService's
+	// ListPersonTopics RPC.
+	TuttiServiceListPersonTopicsProcedure = "/tutti.v1.TuttiService/ListPersonTopics"
+	// TuttiServiceSortTopicsProcedure is the fully-qualified name of the TuttiService's SortTopics RPC.
+	TuttiServiceSortTopicsProcedure = "/tutti.v1.TuttiService/SortTopics"
+	// TuttiServiceRenameTopicProcedure is the fully-qualified name of the TuttiService's RenameTopic
+	// RPC.
+	TuttiServiceRenameTopicProcedure = "/tutti.v1.TuttiService/RenameTopic"
+	// TuttiServiceMergeTopicsProcedure is the fully-qualified name of the TuttiService's MergeTopics
+	// RPC.
+	TuttiServiceMergeTopicsProcedure = "/tutti.v1.TuttiService/MergeTopics"
 	// TuttiServiceListMergeSuggestionsProcedure is the fully-qualified name of the TuttiService's
 	// ListMergeSuggestions RPC.
 	TuttiServiceListMergeSuggestionsProcedure = "/tutti.v1.TuttiService/ListMergeSuggestions"
@@ -450,6 +461,14 @@ type TuttiServiceClient interface {
 	CreateTopic(context.Context, *v1.CreateTopicRequest) (*v1.CreateTopicResponse, error)
 	SetTopicRule(context.Context, *v1.SetTopicRuleRequest) (*v1.SetTopicRuleResponse, error)
 	SetMessageTopic(context.Context, *v1.SetMessageTopicRequest) (*v1.SetMessageTopicResponse, error)
+	// The topics of the chat with a person, with the number of their messages.
+	ListPersonTopics(context.Context, *v1.ListPersonTopicsRequest) (*v1.ListPersonTopicsResponse, error)
+	// The assistant sorts the new messages of a person by topic now. It also does
+	// this some minutes after a message.
+	SortTopics(context.Context, *v1.SortTopicsRequest) (*v1.SortTopicsResponse, error)
+	RenameTopic(context.Context, *v1.RenameTopicRequest) (*v1.RenameTopicResponse, error)
+	// Moves the messages of one person from a topic to a different one.
+	MergeTopics(context.Context, *v1.MergeTopicsRequest) (*v1.MergeTopicsResponse, error)
 	ListMergeSuggestions(context.Context, *v1.ListMergeSuggestionsRequest) (*v1.ListMergeSuggestionsResponse, error)
 	DismissMergeSuggestion(context.Context, *v1.DismissMergeSuggestionRequest) (*v1.DismissMergeSuggestionResponse, error)
 	// MergePersons makes one chat of many persons. Nobody on a network sees it.
@@ -849,6 +868,30 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceSetMessageTopicProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("SetMessageTopic")),
+			connect.WithClientOptions(opts...),
+		),
+		listPersonTopics: connect.NewClient[v1.ListPersonTopicsRequest, v1.ListPersonTopicsResponse](
+			httpClient,
+			baseURL+TuttiServiceListPersonTopicsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("ListPersonTopics")),
+			connect.WithClientOptions(opts...),
+		),
+		sortTopics: connect.NewClient[v1.SortTopicsRequest, v1.SortTopicsResponse](
+			httpClient,
+			baseURL+TuttiServiceSortTopicsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("SortTopics")),
+			connect.WithClientOptions(opts...),
+		),
+		renameTopic: connect.NewClient[v1.RenameTopicRequest, v1.RenameTopicResponse](
+			httpClient,
+			baseURL+TuttiServiceRenameTopicProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("RenameTopic")),
+			connect.WithClientOptions(opts...),
+		),
+		mergeTopics: connect.NewClient[v1.MergeTopicsRequest, v1.MergeTopicsResponse](
+			httpClient,
+			baseURL+TuttiServiceMergeTopicsProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("MergeTopics")),
 			connect.WithClientOptions(opts...),
 		),
 		listMergeSuggestions: connect.NewClient[v1.ListMergeSuggestionsRequest, v1.ListMergeSuggestionsResponse](
@@ -1417,6 +1460,10 @@ type tuttiServiceClient struct {
 	createTopic            *connect.Client[v1.CreateTopicRequest, v1.CreateTopicResponse]
 	setTopicRule           *connect.Client[v1.SetTopicRuleRequest, v1.SetTopicRuleResponse]
 	setMessageTopic        *connect.Client[v1.SetMessageTopicRequest, v1.SetMessageTopicResponse]
+	listPersonTopics       *connect.Client[v1.ListPersonTopicsRequest, v1.ListPersonTopicsResponse]
+	sortTopics             *connect.Client[v1.SortTopicsRequest, v1.SortTopicsResponse]
+	renameTopic            *connect.Client[v1.RenameTopicRequest, v1.RenameTopicResponse]
+	mergeTopics            *connect.Client[v1.MergeTopicsRequest, v1.MergeTopicsResponse]
 	listMergeSuggestions   *connect.Client[v1.ListMergeSuggestionsRequest, v1.ListMergeSuggestionsResponse]
 	dismissMergeSuggestion *connect.Client[v1.DismissMergeSuggestionRequest, v1.DismissMergeSuggestionResponse]
 	mergePersons           *connect.Client[v1.MergePersonsRequest, v1.MergePersonsResponse]
@@ -1851,6 +1898,42 @@ func (c *tuttiServiceClient) SetTopicRule(ctx context.Context, req *v1.SetTopicR
 // SetMessageTopic calls tutti.v1.TuttiService.SetMessageTopic.
 func (c *tuttiServiceClient) SetMessageTopic(ctx context.Context, req *v1.SetMessageTopicRequest) (*v1.SetMessageTopicResponse, error) {
 	response, err := c.setMessageTopic.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListPersonTopics calls tutti.v1.TuttiService.ListPersonTopics.
+func (c *tuttiServiceClient) ListPersonTopics(ctx context.Context, req *v1.ListPersonTopicsRequest) (*v1.ListPersonTopicsResponse, error) {
+	response, err := c.listPersonTopics.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SortTopics calls tutti.v1.TuttiService.SortTopics.
+func (c *tuttiServiceClient) SortTopics(ctx context.Context, req *v1.SortTopicsRequest) (*v1.SortTopicsResponse, error) {
+	response, err := c.sortTopics.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RenameTopic calls tutti.v1.TuttiService.RenameTopic.
+func (c *tuttiServiceClient) RenameTopic(ctx context.Context, req *v1.RenameTopicRequest) (*v1.RenameTopicResponse, error) {
+	response, err := c.renameTopic.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// MergeTopics calls tutti.v1.TuttiService.MergeTopics.
+func (c *tuttiServiceClient) MergeTopics(ctx context.Context, req *v1.MergeTopicsRequest) (*v1.MergeTopicsResponse, error) {
+	response, err := c.mergeTopics.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -2714,6 +2797,14 @@ type TuttiServiceHandler interface {
 	CreateTopic(context.Context, *v1.CreateTopicRequest) (*v1.CreateTopicResponse, error)
 	SetTopicRule(context.Context, *v1.SetTopicRuleRequest) (*v1.SetTopicRuleResponse, error)
 	SetMessageTopic(context.Context, *v1.SetMessageTopicRequest) (*v1.SetMessageTopicResponse, error)
+	// The topics of the chat with a person, with the number of their messages.
+	ListPersonTopics(context.Context, *v1.ListPersonTopicsRequest) (*v1.ListPersonTopicsResponse, error)
+	// The assistant sorts the new messages of a person by topic now. It also does
+	// this some minutes after a message.
+	SortTopics(context.Context, *v1.SortTopicsRequest) (*v1.SortTopicsResponse, error)
+	RenameTopic(context.Context, *v1.RenameTopicRequest) (*v1.RenameTopicResponse, error)
+	// Moves the messages of one person from a topic to a different one.
+	MergeTopics(context.Context, *v1.MergeTopicsRequest) (*v1.MergeTopicsResponse, error)
 	ListMergeSuggestions(context.Context, *v1.ListMergeSuggestionsRequest) (*v1.ListMergeSuggestionsResponse, error)
 	DismissMergeSuggestion(context.Context, *v1.DismissMergeSuggestionRequest) (*v1.DismissMergeSuggestionResponse, error)
 	// MergePersons makes one chat of many persons. Nobody on a network sees it.
@@ -3109,6 +3200,30 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceSetMessageTopicProcedure,
 		svc.SetMessageTopic,
 		connect.WithSchema(tuttiServiceMethods.ByName("SetMessageTopic")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceListPersonTopicsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceListPersonTopicsProcedure,
+		svc.ListPersonTopics,
+		connect.WithSchema(tuttiServiceMethods.ByName("ListPersonTopics")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceSortTopicsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceSortTopicsProcedure,
+		svc.SortTopics,
+		connect.WithSchema(tuttiServiceMethods.ByName("SortTopics")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceRenameTopicHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceRenameTopicProcedure,
+		svc.RenameTopic,
+		connect.WithSchema(tuttiServiceMethods.ByName("RenameTopic")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceMergeTopicsHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceMergeTopicsProcedure,
+		svc.MergeTopics,
+		connect.WithSchema(tuttiServiceMethods.ByName("MergeTopics")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceListMergeSuggestionsHandler := connect.NewUnaryHandlerSimple(
@@ -3713,6 +3828,14 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceSetTopicRuleHandler.ServeHTTP(w, r)
 		case TuttiServiceSetMessageTopicProcedure:
 			tuttiServiceSetMessageTopicHandler.ServeHTTP(w, r)
+		case TuttiServiceListPersonTopicsProcedure:
+			tuttiServiceListPersonTopicsHandler.ServeHTTP(w, r)
+		case TuttiServiceSortTopicsProcedure:
+			tuttiServiceSortTopicsHandler.ServeHTTP(w, r)
+		case TuttiServiceRenameTopicProcedure:
+			tuttiServiceRenameTopicHandler.ServeHTTP(w, r)
+		case TuttiServiceMergeTopicsProcedure:
+			tuttiServiceMergeTopicsHandler.ServeHTTP(w, r)
 		case TuttiServiceListMergeSuggestionsProcedure:
 			tuttiServiceListMergeSuggestionsHandler.ServeHTTP(w, r)
 		case TuttiServiceDismissMergeSuggestionProcedure:
@@ -4050,6 +4173,22 @@ func (UnimplementedTuttiServiceHandler) SetTopicRule(context.Context, *v1.SetTop
 
 func (UnimplementedTuttiServiceHandler) SetMessageTopic(context.Context, *v1.SetMessageTopicRequest) (*v1.SetMessageTopicResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SetMessageTopic is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) ListPersonTopics(context.Context, *v1.ListPersonTopicsRequest) (*v1.ListPersonTopicsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.ListPersonTopics is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) SortTopics(context.Context, *v1.SortTopicsRequest) (*v1.SortTopicsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.SortTopics is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) RenameTopic(context.Context, *v1.RenameTopicRequest) (*v1.RenameTopicResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.RenameTopic is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) MergeTopics(context.Context, *v1.MergeTopicsRequest) (*v1.MergeTopicsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.MergeTopics is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListMergeSuggestions(context.Context, *v1.ListMergeSuggestionsRequest) (*v1.ListMergeSuggestionsResponse, error) {

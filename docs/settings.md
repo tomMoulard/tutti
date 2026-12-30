@@ -117,6 +117,7 @@ Tutti also has these options for people who use it all day:
 | Different values for one network: read receipts, typing signal, undo send, quiet hours, time that Tutti keeps the messages, assistant, language of the answers, files, camera roll | Same as everywhere |
 | Different values for one person or team: network of the reply, assistant, always tell me, size of the text, undo send, one or more languages of the answers, time that Tutti keeps the messages, files, camera roll. A person wins over a network, and a network wins over everywhere | Same as everywhere |
 | What the assistant can do: off, draft, ask me, on its own | Off |
+| The assistant sorts the messages of a person by topic, where its level is not off | On |
 | Swipe on the icon of the network to change the network | Off |
 | All the options as text, to edit or to copy to another computer | Advanced page |
 | Voice messages as text | On |

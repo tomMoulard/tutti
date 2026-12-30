@@ -80,6 +80,53 @@ func (q *Queries) CopyText(ctx context.Context, arg CopyTextParams) error {
 	return err
 }
 
+const countPersonTopics = `-- name: CountPersonTopics :many
+SELECT coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic_id,
+       count(*)::integer AS messages, coalesce(sum(f.files), 0)::integer AS files
+FROM identity peer
+JOIN conversation c ON c.identity_id = peer.id
+JOIN message m ON m.conversation_id = c.id
+LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
+LEFT JOIN (SELECT a.message_id, count(*) AS files FROM attachment a WHERE a.owner_id = $1 AND NOT a.voice GROUP BY a.message_id) f
+       ON f.message_id = m.id
+WHERE peer.owner_id = $1 AND peer.person_id = $2 AND m.owner_id = $1 AND m.team_id IS NULL
+  AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.removed AND NOT m.notice
+GROUP BY 1
+`
+
+type CountPersonTopicsParams struct {
+	OwnerID  string
+	PersonID string
+}
+
+type CountPersonTopicsRow struct {
+	TopicID  string
+	Messages int32
+	Files    int32
+}
+
+// The direct messages and the files of each topic of a person. An empty topic
+// has all the others.
+func (q *Queries) CountPersonTopics(ctx context.Context, arg CountPersonTopicsParams) ([]CountPersonTopicsRow, error) {
+	rows, err := q.db.Query(ctx, countPersonTopics, arg.OwnerID, arg.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountPersonTopicsRow{}
+	for rows.Next() {
+		var i CountPersonTopicsRow
+		if err := rows.Scan(&i.TopicID, &i.Messages, &i.Files); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countUnreadThreads = `-- name: CountUnreadThreads :one
 SELECT count(*)::integer FROM (
     SELECT DISTINCT m.thread_id FROM message m
@@ -694,10 +741,10 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 }
 
 const getMessages = `-- name: GetMessages :many
-SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
+SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, m.topic_sorted, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
        coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id,
-       coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END, '')::text AS topic,
+       coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
        coalesce(q.body, '')::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
        coalesce(qi.display_name, '')::text AS quote_name, (q.deleted_at IS NOT NULL)::boolean AS quote_deleted
 FROM message m
@@ -750,6 +797,7 @@ type GetMessagesRow struct {
 	Removed          bool
 	WorkflowName     string
 	Copied           bool
+	TopicSorted      bool
 	Network          string
 	AccountID        string
 	SenderName       string
@@ -807,6 +855,7 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 			&i.Removed,
 			&i.WorkflowName,
 			&i.Copied,
+			&i.TopicSorted,
 			&i.Network,
 			&i.AccountID,
 			&i.SenderName,
@@ -859,7 +908,7 @@ func (q *Queries) GetQuestionIdentity(ctx context.Context, arg GetQuestionIdenti
 }
 
 const getText = `-- name: GetText :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied FROM message WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted FROM message WHERE owner_id = $1 AND id = $2
 `
 
 type GetTextParams struct {
@@ -903,6 +952,7 @@ func (q *Queries) GetText(ctx context.Context, arg GetTextParams) (Message, erro
 		&i.Removed,
 		&i.WorkflowName,
 		&i.Copied,
+		&i.TopicSorted,
 	)
 	return i, err
 }
@@ -1337,7 +1387,7 @@ const listMessagesSince = `-- name: ListMessagesSince :many
 SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')::text AS person_id,
        coalesce(c.network, '')::text AS network
 FROM (
-    SELECT x.id, x.owner_id, x.conversation_id, x.team_id, x.sender_identity_id, x.external_id, x.client_id, x.body, x.notice, x.topic_is_manual, x.topic_id, x.sent_at, x.edited_at, x.deleted_at, x.automated, x.scheduled_at, x.unread, x.reply_to_id, x.thread_id, x.also_in_chat, x.forwarded_from, x.held, x.read_at, x.remind_at, x.pinned_at, x.subject, x.only_identity_id, x.mentions, x.starred_at, x.removed, x.workflow_name, x.copied, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS place
+    SELECT x.id, x.owner_id, x.conversation_id, x.team_id, x.sender_identity_id, x.external_id, x.client_id, x.body, x.notice, x.topic_is_manual, x.topic_id, x.sent_at, x.edited_at, x.deleted_at, x.automated, x.scheduled_at, x.unread, x.reply_to_id, x.thread_id, x.also_in_chat, x.forwarded_from, x.held, x.read_at, x.remind_at, x.pinned_at, x.subject, x.only_identity_id, x.mentions, x.starred_at, x.removed, x.workflow_name, x.copied, x.topic_sorted, row_number() OVER (PARTITION BY x.team_id, x.conversation_id ORDER BY x.sent_at DESC, x.id DESC) AS place
     FROM message x
     WHERE x.owner_id = $1 AND x.sent_at >= $2 AND x.scheduled_at IS NULL AND x.deleted_at IS NULL AND NOT x.notice
 ) m
@@ -1377,6 +1427,64 @@ func (q *Queries) ListMessagesSince(ctx context.Context, arg ListMessagesSincePa
 			&i.PersonID,
 			&i.Network,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessagesToSort = `-- name: ListMessagesToSort :many
+SELECT x.id, x.waits FROM (
+    SELECT m.id, m.sent_at, m.waits
+    FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN LATERAL (
+        SELECT n.id, n.sent_at, (NOT n.topic_sorted AND NOT n.topic_is_manual)::boolean AS waits FROM message n
+        WHERE n.conversation_id = c.id AND n.owner_id = $1 AND n.team_id IS NULL
+          AND n.scheduled_at IS NULL AND n.deleted_at IS NULL AND NOT n.removed AND NOT n.notice
+        ORDER BY n.sent_at DESC, n.id DESC
+        LIMIT $2
+    ) m ON true
+    WHERE peer.owner_id = $1 AND peer.person_id = $3 AND c.network = ANY ($4::text[])
+      AND NOT EXISTS (SELECT 1 FROM topic_rule r WHERE r.person_id = peer.person_id AND r.network = c.network)
+) x
+ORDER BY x.sent_at DESC, x.id DESC
+LIMIT $2
+`
+
+type ListMessagesToSortParams struct {
+	OwnerID  string
+	MaxRows  int32
+	PersonID string
+	Networks []string
+}
+
+type ListMessagesToSortRow struct {
+	ID    string
+	Waits bool
+}
+
+// The newest direct messages with a person, for the sort by topic. waits tells
+// that the assistant did not look at the message yet.
+func (q *Queries) ListMessagesToSort(ctx context.Context, arg ListMessagesToSortParams) ([]ListMessagesToSortRow, error) {
+	rows, err := q.db.Query(ctx, listMessagesToSort,
+		arg.OwnerID,
+		arg.MaxRows,
+		arg.PersonID,
+		arg.Networks,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMessagesToSortRow{}
+	for rows.Next() {
+		var i ListMessagesToSortRow
+		if err := rows.Scan(&i.ID, &i.Waits); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1506,32 +1614,33 @@ SELECT x.id FROM (
         WHERE n.conversation_id = c.id AND n.owner_id = $1 AND n.team_id IS NULL
           AND n.scheduled_at IS NULL
           AND ($2::boolean OR n.thread_id IS NULL OR n.also_in_chat)
-          AND ($3::text = ''
-               OR CASE WHEN n.topic_is_manual THEN n.topic_id ELSE r.topic_id END = $3::text)
+          AND (($3::text = '' AND NOT $4::boolean)
+               OR coalesce(CASE WHEN n.topic_is_manual THEN n.topic_id ELSE coalesce(r.topic_id, n.topic_id) END, '') = $3::text)
           AND (NOT n.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = n.id AND NOT a.removed))
         ORDER BY n.sent_at DESC, n.id DESC
-        LIMIT $4
+        LIMIT $5
     ) m ON true
-    WHERE peer.owner_id = $1 AND peer.person_id = $5
-      AND (cardinality($6::text[]) = 0 OR c.network = ANY ($6::text[]))
+    WHERE peer.owner_id = $1 AND peer.person_id = $6
+      AND (cardinality($7::text[]) = 0 OR c.network = ANY ($7::text[]))
     UNION ALL
     SELECT m.id, m.sent_at
     FROM message m
     JOIN identity one ON one.id = m.only_identity_id
-    WHERE $7::boolean AND m.owner_id = $1 AND one.person_id = $5
-      AND m.scheduled_at IS NULL AND $3::text = ''
-      AND (cardinality($6::text[]) = 0 OR one.network = ANY ($6::text[]))
-      AND NOT m.team_id = ANY ($8::text[])
+    WHERE $8::boolean AND m.owner_id = $1 AND one.person_id = $6
+      AND m.scheduled_at IS NULL AND $3::text = '' AND NOT $4::boolean
+      AND (cardinality($7::text[]) = 0 OR one.network = ANY ($7::text[]))
+      AND NOT m.team_id = ANY ($9::text[])
       AND (NOT m.removed OR EXISTS (SELECT 1 FROM message a WHERE a.thread_id = m.id AND NOT a.removed))
 ) x
 ORDER BY x.sent_at DESC, x.id DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListPersonMessagesParams struct {
 	OwnerID     string
 	Replies     bool
 	TopicID     string
+	NoTopic     bool
 	MaxRows     int32
 	PersonID    string
 	Networks    []string
@@ -1540,7 +1649,8 @@ type ListPersonMessagesParams struct {
 }
 
 // The direct messages of all identities of one person. A manual topic wins over
-// the rule for the network. The replies of a thread are in the thread only,
+// the rule for the network, and the rule wins over the choice of the assistant.
+// no_topic selects the messages without a topic. The replies of a thread are in the thread only,
 // unless the user wants them in the chat. private adds the answers to only this
 // person of an email with many people, but not from the hidden teams. A removed
 // message takes no place of the page, see GetMessages.
@@ -1551,6 +1661,7 @@ func (q *Queries) ListPersonMessages(ctx context.Context, arg ListPersonMessages
 		arg.OwnerID,
 		arg.Replies,
 		arg.TopicID,
+		arg.NoTopic,
 		arg.MaxRows,
 		arg.PersonID,
 		arg.Networks,
@@ -1584,20 +1695,20 @@ SELECT x.id FROM (
     LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
     WHERE m.owner_id = $1 AND m.scheduled_at IS NOT NULL AND peer.person_id = $2 AND m.team_id IS NULL
       AND (cardinality($3::text[]) = 0 OR c.network = ANY ($3::text[]))
-      AND ($4::text = ''
-           OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = $4::text)
+      AND (($4::text = '' AND NOT $5::boolean)
+           OR coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '') = $4::text)
     UNION ALL
     SELECT m.id, m.sent_at, m.removed
     FROM message m
     JOIN identity one ON one.id = m.only_identity_id
     WHERE m.owner_id = $1 AND m.scheduled_at IS NOT NULL AND one.person_id = $2
-      AND $4::text = ''
+      AND $4::text = '' AND NOT $5::boolean
       AND (cardinality($3::text[]) = 0 OR one.network = ANY ($3::text[]))
-      AND NOT m.team_id = ANY ($5::text[])
+      AND NOT m.team_id = ANY ($6::text[])
 ) x
 WHERE NOT x.removed OR EXISTS (SELECT 1 FROM message r WHERE r.thread_id = x.id AND NOT r.removed)
 ORDER BY x.sent_at DESC, x.id DESC
-LIMIT $6
+LIMIT $7
 `
 
 type ListPersonScheduledParams struct {
@@ -1605,6 +1716,7 @@ type ListPersonScheduledParams struct {
 	PersonID    string
 	Networks    []string
 	TopicID     string
+	NoTopic     bool
 	HiddenTeams []string
 	MaxRows     int32
 }
@@ -1617,6 +1729,7 @@ func (q *Queries) ListPersonScheduled(ctx context.Context, arg ListPersonSchedul
 		arg.PersonID,
 		arg.Networks,
 		arg.TopicID,
+		arg.NoTopic,
 		arg.HiddenTeams,
 		arg.MaxRows,
 	)
@@ -2247,7 +2360,7 @@ func (q *Queries) ListUsedNetworks(ctx context.Context, arg ListUsedNetworksPara
 }
 
 const lockScheduled = `-- name: LockScheduled :one
-SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied, topic_sorted FROM message WHERE id = $1 AND scheduled_at IS NOT NULL FOR UPDATE
 `
 
 func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error) {
@@ -2286,6 +2399,7 @@ func (q *Queries) LockScheduled(ctx context.Context, id string) (Message, error)
 		&i.Removed,
 		&i.WorkflowName,
 		&i.Copied,
+		&i.TopicSorted,
 	)
 	return i, err
 }
@@ -2472,6 +2586,30 @@ func (q *Queries) MarkUnread(ctx context.Context, arg MarkUnreadParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const moveMessagesToTopic = `-- name: MoveMessagesToTopic :exec
+UPDATE message SET topic_id = $1, topic_is_manual = topic_is_manual OR $1::text IS NULL
+WHERE message.owner_id = $2 AND topic_id = $3::text AND conversation_id IN (
+    SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = $4)
+`
+
+type MoveMessagesToTopicParams struct {
+	ToTopicID   *string
+	OwnerID     string
+	FromTopicID string
+	PersonID    string
+}
+
+// Without a new topic, the messages stay without one: it is a choice of the user.
+func (q *Queries) MoveMessagesToTopic(ctx context.Context, arg MoveMessagesToTopicParams) error {
+	_, err := q.db.Exec(ctx, moveMessagesToTopic,
+		arg.ToTopicID,
+		arg.OwnerID,
+		arg.FromTopicID,
+		arg.PersonID,
+	)
+	return err
 }
 
 const oldestMessage = `-- name: OldestMessage :many
@@ -2781,7 +2919,7 @@ func (q *Queries) SetDeliveryBody(ctx context.Context, arg SetDeliveryBodyParams
 }
 
 const setMessageTopic = `-- name: SetMessageTopic :one
-UPDATE message SET topic_is_manual = $3, topic_id = $4
+UPDATE message SET topic_is_manual = $3, topic_id = $4, topic_sorted = $3
 WHERE message.owner_id = $1 AND message.id = $2 AND team_id IS NULL
 RETURNING conversation_id
 `
@@ -2793,6 +2931,7 @@ type SetMessageTopicParams struct {
 	TopicID       *string
 }
 
+// Without a manual topic, the assistant can sort the message again.
 func (q *Queries) SetMessageTopic(ctx context.Context, arg SetMessageTopicParams) (*string, error) {
 	row := q.db.QueryRow(ctx, setMessageTopic,
 		arg.OwnerID,
@@ -2803,6 +2942,24 @@ func (q *Queries) SetMessageTopic(ctx context.Context, arg SetMessageTopicParams
 	var conversation_id *string
 	err := row.Scan(&conversation_id)
 	return conversation_id, err
+}
+
+const sortMessages = `-- name: SortMessages :exec
+UPDATE message SET topic_sorted = true, topic_id = coalesce(topic_id, $1)
+WHERE owner_id = $2 AND id = ANY ($3::text[]) AND NOT topic_is_manual
+`
+
+type SortMessagesParams struct {
+	TopicID *string
+	OwnerID string
+	Ids     []string
+}
+
+// The choice of the assistant. The user can be faster, and the choice of the
+// user stays.
+func (q *Queries) SortMessages(ctx context.Context, arg SortMessagesParams) error {
+	_, err := q.db.Exec(ctx, sortMessages, arg.TopicID, arg.OwnerID, arg.Ids)
+	return err
 }
 
 const starMessage = `-- name: StarMessage :exec

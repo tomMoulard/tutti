@@ -493,6 +493,7 @@ test("the assistant has a limit for each network, person, and day", async ({ pag
   await expect(button(page, "Assistant for Slack: Same")).toHaveAttribute("aria-pressed", "false");
   await select(page, "Messages in a day", "5");
   await flip(page, "Writes to someone new");
+  await flip(page, "Sort messages by topic");
   await button(page, "Add a person or a team: Add a person or a team").click();
   await button(page, "Bob Chen").last().click();
   await expect(button(page, "Assistant for Bob Chen: Off")).toHaveAttribute("aria-pressed", "true");
@@ -501,7 +502,7 @@ test("the assistant has a limit for each network, person, and day", async ({ pag
   await expect(page.getByRole("button", { name: /^Assistant for Bob Chen/ })).toHaveCount(0);
   const { settings } = await hub.call("GetSettings");
   expect(settings.networkRules).toEqual({ slack: { assistant: "ASSISTANT_LEVEL_ALONE" } });
-  expect(settings.assistant).toEqual({ maxMessagesADay: 5, allowNewPeople: true });
+  expect(settings.assistant).toEqual({ maxMessagesADay: 5, allowNewPeople: true, noTopicSort: true });
   await button(page, "Stop the assistant").click();
   await button(page, "Start it again").click();
   await expect(button(page, "Stop the assistant")).toBeVisible();

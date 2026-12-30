@@ -277,13 +277,18 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 			return err
 		}
 		hidden := map[string]bool{}
-		wanted := assistantLevel(s, network, options) >= core.LevelAsk
-		if wanted {
+		level := assistantLevel(s, network, options)
+		if level > core.LevelOff {
 			if hidden, err = h.allHidden(ctx); err != nil {
 				return err
 			}
 		}
-		if wanted && !hidden[personID] {
+		if level > core.LevelOff && !hidden[personID] && !s.Assistant.GetNoTopicSort() {
+			if err := h.planSort(ctx, tx, personID, now); err != nil {
+				return err
+			}
+		}
+		if level >= core.LevelAsk && !hidden[personID] {
 			at := now.Add(answerDelay)
 			if h.simulated {
 				at = now // A test does not wait.

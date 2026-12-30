@@ -182,15 +182,45 @@ SELECT * FROM person_merge WHERE owner_id = $1 AND id = $2 AND undone_at IS NULL
 UPDATE person_merge SET undone_at = now() WHERE owner_id = $1 AND id = $2;
 
 -- name: ListTopics :many
-SELECT * FROM topic WHERE owner_id = $1 ORDER BY name;
+-- The topics for all the chats. A topic of one person is only in its chat.
+SELECT * FROM topic WHERE owner_id = $1 AND person_id IS NULL ORDER BY name;
+
+-- name: ListPersonTopics :many
+-- The topics that the chat of a person uses, by a message or by a rule.
+SELECT t.* FROM topic t WHERE t.owner_id = @owner_id AND t.id IN (
+    SELECT r.topic_id FROM topic_rule r WHERE r.person_id = @person_id
+    UNION
+    SELECT m.topic_id FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN message m ON m.conversation_id = c.id AND m.topic_id IS NOT NULL
+    WHERE peer.person_id = @person_id AND m.deleted_at IS NULL AND NOT m.removed
+      AND (m.topic_is_manual OR NOT EXISTS (SELECT 1 FROM topic_rule r WHERE r.person_id = peer.person_id AND r.network = c.network))
+)
+ORDER BY t.name, t.id;
 
 -- name: GetTopic :one
 SELECT * FROM topic WHERE owner_id = $1 AND id = $2;
 
 -- name: CreateTopic :one
-INSERT INTO topic (id, owner_id, name) VALUES ($1, $2, $3)
-ON CONFLICT (owner_id, name) DO UPDATE SET name = excluded.name
+INSERT INTO topic (id, owner_id, name, person_id) VALUES ($1, $2, $3, $4)
+ON CONFLICT (owner_id, (coalesce(person_id, '')), name) DO UPDATE SET name = excluded.name
 RETURNING *;
+
+-- name: IsTopicName :one
+-- True when a different topic of the same chat, or of all the chats, has the name.
+SELECT EXISTS (
+    SELECT 1 FROM topic WHERE owner_id = @owner_id AND id <> @id AND lower(name) = lower(@name)
+      AND (person_id IS NULL OR person_id = sqlc.narg('person_id'))
+);
+
+-- name: RenameTopic :exec
+UPDATE topic SET name = @name WHERE owner_id = @owner_id AND id = @id;
+
+-- name: DeleteUnusedTopic :exec
+-- A topic for all the chats stays.
+DELETE FROM topic t WHERE t.owner_id = $1 AND t.id = $2 AND t.person_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM message m WHERE m.topic_id = t.id)
+  AND NOT EXISTS (SELECT 1 FROM topic_rule r WHERE r.topic_id = t.id);
 
 -- name: ListTopicRules :many
 SELECT * FROM topic_rule WHERE owner_id = $1 AND person_id = $2 ORDER BY network;
@@ -201,6 +231,12 @@ ON CONFLICT (person_id, network) DO UPDATE SET topic_id = excluded.topic_id;
 
 -- name: DeleteTopicRule :exec
 DELETE FROM topic_rule WHERE owner_id = $1 AND person_id = $2 AND network = $3;
+
+-- name: MoveTopicRules :exec
+UPDATE topic_rule SET topic_id = @to_topic_id WHERE owner_id = @owner_id AND person_id = @person_id AND topic_id = @from_topic_id;
+
+-- name: DeleteTopicRules :exec
+DELETE FROM topic_rule WHERE owner_id = $1 AND person_id = $2 AND topic_id = $3;
 
 -- name: CopyTopicRules :exec
 INSERT INTO topic_rule (owner_id, person_id, network, topic_id)

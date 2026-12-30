@@ -122,6 +122,16 @@ export function AssistantOptions(props: {
               ))}
             </Card>
           </Section>
+          <Section title="Topics">
+            <Card>
+              <SwitchRow
+                title="Sort messages by topic"
+                subtitle="Only in the chats of a person where it is not off. Your model gets the new messages every few minutes."
+                on={!a.noTopicSort}
+                onChange={(on) => set({ noTopicSort: !on })}
+              />
+            </Card>
+          </Section>
           <Section title="Exceptions for people">
             {own.length > 0 && (
               <Card>

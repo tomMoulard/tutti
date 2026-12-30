@@ -16,6 +16,7 @@ import { MergeSheet, split } from "./Merge";
 import { changeChat, PrefsContext } from "./prefs";
 import { hasRollChoice, savesPhotos } from "./saving";
 import { placeName, whoThere } from "./targets";
+import { TopicsOfPerson } from "./Topics";
 import { useTheme } from "./theme";
 import { dayAt } from "./time";
 import {
@@ -59,6 +60,8 @@ export function PersonPage(props: {
   topics: Topic[];
   /** Answers a message in the chat, with a text for the message field. */
   onReply: (m: Message, text?: string) => void;
+  /** Shows only the messages of a topic. */
+  onTopic: (topicId: string) => void;
   onBack: () => void;
 }) {
   const { chat } = props;
@@ -131,8 +134,9 @@ export function PersonPage(props: {
               </Card>
             </Section>
           )}
+          <TopicsOfPerson personId={person.id} onOpen={props.onTopic} />
           <Section
-            title="Topics"
+            title="One topic for a network"
             note="All the messages of a network get its topic. You can change the topic of one message in the chat."
           >
             <Card>

@@ -109,21 +109,32 @@ func (q *Queries) CreatePerson(ctx context.Context, arg CreatePersonParams) erro
 }
 
 const createTopic = `-- name: CreateTopic :one
-INSERT INTO topic (id, owner_id, name) VALUES ($1, $2, $3)
-ON CONFLICT (owner_id, name) DO UPDATE SET name = excluded.name
-RETURNING id, owner_id, name
+INSERT INTO topic (id, owner_id, name, person_id) VALUES ($1, $2, $3, $4)
+ON CONFLICT (owner_id, (coalesce(person_id, '')), name) DO UPDATE SET name = excluded.name
+RETURNING id, owner_id, name, person_id
 `
 
 type CreateTopicParams struct {
-	ID      string
-	OwnerID string
-	Name    string
+	ID       string
+	OwnerID  string
+	Name     string
+	PersonID *string
 }
 
 func (q *Queries) CreateTopic(ctx context.Context, arg CreateTopicParams) (Topic, error) {
-	row := q.db.QueryRow(ctx, createTopic, arg.ID, arg.OwnerID, arg.Name)
+	row := q.db.QueryRow(ctx, createTopic,
+		arg.ID,
+		arg.OwnerID,
+		arg.Name,
+		arg.PersonID,
+	)
 	var i Topic
-	err := row.Scan(&i.ID, &i.OwnerID, &i.Name)
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.PersonID,
+	)
 	return i, err
 }
 
@@ -139,6 +150,38 @@ type DeleteTopicRuleParams struct {
 
 func (q *Queries) DeleteTopicRule(ctx context.Context, arg DeleteTopicRuleParams) error {
 	_, err := q.db.Exec(ctx, deleteTopicRule, arg.OwnerID, arg.PersonID, arg.Network)
+	return err
+}
+
+const deleteTopicRules = `-- name: DeleteTopicRules :exec
+DELETE FROM topic_rule WHERE owner_id = $1 AND person_id = $2 AND topic_id = $3
+`
+
+type DeleteTopicRulesParams struct {
+	OwnerID  string
+	PersonID string
+	TopicID  string
+}
+
+func (q *Queries) DeleteTopicRules(ctx context.Context, arg DeleteTopicRulesParams) error {
+	_, err := q.db.Exec(ctx, deleteTopicRules, arg.OwnerID, arg.PersonID, arg.TopicID)
+	return err
+}
+
+const deleteUnusedTopic = `-- name: DeleteUnusedTopic :exec
+DELETE FROM topic t WHERE t.owner_id = $1 AND t.id = $2 AND t.person_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM message m WHERE m.topic_id = t.id)
+  AND NOT EXISTS (SELECT 1 FROM topic_rule r WHERE r.topic_id = t.id)
+`
+
+type DeleteUnusedTopicParams struct {
+	OwnerID string
+	ID      string
+}
+
+// A topic for all the chats stays.
+func (q *Queries) DeleteUnusedTopic(ctx context.Context, arg DeleteUnusedTopicParams) error {
+	_, err := q.db.Exec(ctx, deleteUnusedTopic, arg.OwnerID, arg.ID)
 	return err
 }
 
@@ -288,7 +331,7 @@ func (q *Queries) GetPerson(ctx context.Context, arg GetPersonParams) (Person, e
 }
 
 const getTopic = `-- name: GetTopic :one
-SELECT id, owner_id, name FROM topic WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, name, person_id FROM topic WHERE owner_id = $1 AND id = $2
 `
 
 type GetTopicParams struct {
@@ -299,8 +342,40 @@ type GetTopicParams struct {
 func (q *Queries) GetTopic(ctx context.Context, arg GetTopicParams) (Topic, error) {
 	row := q.db.QueryRow(ctx, getTopic, arg.OwnerID, arg.ID)
 	var i Topic
-	err := row.Scan(&i.ID, &i.OwnerID, &i.Name)
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.PersonID,
+	)
 	return i, err
+}
+
+const isTopicName = `-- name: IsTopicName :one
+SELECT EXISTS (
+    SELECT 1 FROM topic WHERE owner_id = $1 AND id <> $2 AND lower(name) = lower($3)
+      AND (person_id IS NULL OR person_id = $4)
+)
+`
+
+type IsTopicNameParams struct {
+	OwnerID  string
+	ID       string
+	Name     string
+	PersonID *string
+}
+
+// True when a different topic of the same chat, or of all the chats, has the name.
+func (q *Queries) IsTopicName(ctx context.Context, arg IsTopicNameParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isTopicName,
+		arg.OwnerID,
+		arg.ID,
+		arg.Name,
+		arg.PersonID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listAccountLogins = `-- name: ListAccountLogins :many
@@ -667,6 +742,50 @@ func (q *Queries) ListPersonIdentities(ctx context.Context, arg ListPersonIdenti
 	return items, nil
 }
 
+const listPersonTopics = `-- name: ListPersonTopics :many
+SELECT t.id, t.owner_id, t.name, t.person_id FROM topic t WHERE t.owner_id = $1 AND t.id IN (
+    SELECT r.topic_id FROM topic_rule r WHERE r.person_id = $2
+    UNION
+    SELECT m.topic_id FROM identity peer
+    JOIN conversation c ON c.identity_id = peer.id
+    JOIN message m ON m.conversation_id = c.id AND m.topic_id IS NOT NULL
+    WHERE peer.person_id = $2 AND m.deleted_at IS NULL AND NOT m.removed
+      AND (m.topic_is_manual OR NOT EXISTS (SELECT 1 FROM topic_rule r WHERE r.person_id = peer.person_id AND r.network = c.network))
+)
+ORDER BY t.name, t.id
+`
+
+type ListPersonTopicsParams struct {
+	OwnerID  string
+	PersonID string
+}
+
+// The topics that the chat of a person uses, by a message or by a rule.
+func (q *Queries) ListPersonTopics(ctx context.Context, arg ListPersonTopicsParams) ([]Topic, error) {
+	rows, err := q.db.Query(ctx, listPersonTopics, arg.OwnerID, arg.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Topic{}
+	for rows.Next() {
+		var i Topic
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.PersonID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersons = `-- name: ListPersons :many
 SELECT id, name FROM person WHERE owner_id = $1 AND id = ANY ($2::text[]) AND merged_into IS NULL
 `
@@ -736,9 +855,10 @@ func (q *Queries) ListTopicRules(ctx context.Context, arg ListTopicRulesParams) 
 }
 
 const listTopics = `-- name: ListTopics :many
-SELECT id, owner_id, name FROM topic WHERE owner_id = $1 ORDER BY name
+SELECT id, owner_id, name, person_id FROM topic WHERE owner_id = $1 AND person_id IS NULL ORDER BY name
 `
 
+// The topics for all the chats. A topic of one person is only in its chat.
 func (q *Queries) ListTopics(ctx context.Context, ownerID string) ([]Topic, error) {
 	rows, err := q.db.Query(ctx, listTopics, ownerID)
 	if err != nil {
@@ -748,7 +868,12 @@ func (q *Queries) ListTopics(ctx context.Context, ownerID string) ([]Topic, erro
 	items := []Topic{}
 	for rows.Next() {
 		var i Topic
-		if err := rows.Scan(&i.ID, &i.OwnerID, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.PersonID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -906,6 +1031,27 @@ func (q *Queries) MoveIdentity(ctx context.Context, arg MoveIdentityParams) (int
 	return result.RowsAffected(), nil
 }
 
+const moveTopicRules = `-- name: MoveTopicRules :exec
+UPDATE topic_rule SET topic_id = $1 WHERE owner_id = $2 AND person_id = $3 AND topic_id = $4
+`
+
+type MoveTopicRulesParams struct {
+	ToTopicID   string
+	OwnerID     string
+	PersonID    string
+	FromTopicID string
+}
+
+func (q *Queries) MoveTopicRules(ctx context.Context, arg MoveTopicRulesParams) error {
+	_, err := q.db.Exec(ctx, moveTopicRules,
+		arg.ToTopicID,
+		arg.OwnerID,
+		arg.PersonID,
+		arg.FromTopicID,
+	)
+	return err
+}
+
 const nameAccount = `-- name: NameAccount :exec
 UPDATE account a SET address = $1
 WHERE a.owner_id = $2 AND a.network = $3 AND a.address = ''
@@ -988,6 +1134,21 @@ func (q *Queries) PickIdentity(ctx context.Context, arg PickIdentityParams) (Ide
 		&i.Email,
 	)
 	return i, err
+}
+
+const renameTopic = `-- name: RenameTopic :exec
+UPDATE topic SET name = $1 WHERE owner_id = $2 AND id = $3
+`
+
+type RenameTopicParams struct {
+	Name    string
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) RenameTopic(ctx context.Context, arg RenameTopicParams) error {
+	_, err := q.db.Exec(ctx, renameTopic, arg.Name, arg.OwnerID, arg.ID)
+	return err
 }
 
 const replaceAccountLogin = `-- name: ReplaceAccountLogin :exec

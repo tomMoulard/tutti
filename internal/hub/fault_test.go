@@ -145,6 +145,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"SearchMessages: none":  run1(h.SearchMessages, &v1.SearchMessagesRequest{Query: "ze"}),
 		"ListActivity":          run1(h.ListActivity, &v1.ListActivityRequest{}),
 		"ListStarredMessages":   run1(h.ListStarredMessages, &v1.ListStarredMessagesRequest{}),
+		"ListPersonTopics":      run1(h.ListPersonTopics, &v1.ListPersonTopicsRequest{PersonId: w.sam}),
 		"ListTopics":            run1(h.ListTopics, &v1.ListTopicsRequest{}),
 		"ListMergeSuggestions":  run1(h.ListMergeSuggestions, &v1.ListMergeSuggestionsRequest{}),
 		"PreviewMerge":          run1(h.PreviewMerge, &v1.PreviewMergeRequest{KeepPersonId: w.sam, PersonIds: []string{w.alice}}),
@@ -183,6 +184,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"SetTopicRule":           run1(h.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: w.sam, Network: "whatsapp", TopicId: w.topic}),
 		"SetTopicRule removes":   run1(h.SetTopicRule, &v1.SetTopicRuleRequest{PersonId: w.sam, Network: "whatsapp"}),
 		"SetMessageTopic":        run1(h.SetMessageTopic, &v1.SetMessageTopicRequest{MessageId: w.question, TopicId: w.topic}),
+		"RenameTopic":            run1(h.RenameTopic, &v1.RenameTopicRequest{TopicId: w.topic, Name: "Trip"}),
 		"SetTimeZone":            run1(h.SetTimeZone, &v1.SetTimeZoneRequest{TimeZone: "Europe/Paris"}),
 		"SavePush":               run1(h.SavePush, &v1.SavePushRequest{Endpoint: "https://push.example/1", Auth: make([]byte, 16), Key: Must(h.GetPushKey(t.Context(), &v1.GetPushKeyRequest{}))(t).Key}),
 		"RemovePush":             run1(h.RemovePush, &v1.RemovePushRequest{}),
@@ -321,6 +323,23 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		},
 		"CreateTopic": func() func(context.Context) error {
 			return run1(h.CreateTopic, &v1.CreateTopicRequest{Name: time.Now().String()})
+		},
+		"RenameTopic of a person": func() func(context.Context) error {
+			return run1(h.RenameTopic, &v1.RenameTopicRequest{TopicId: w.ownTopic(), Name: time.Now().String()})
+		},
+		"MergeTopics": func() func(context.Context) error {
+			return run1(h.MergeTopics, &v1.MergeTopicsRequest{PersonId: w.sam, TopicId: w.ownTopic(), IntoTopicId: w.topic})
+		},
+		"MergeTopics into nothing": func() func(context.Context) error {
+			return run1(h.MergeTopics, &v1.MergeTopicsRequest{PersonId: w.sam, TopicId: w.ownTopic()})
+		},
+		"SortTopics": func() func(context.Context) error {
+			for _, body := range []string{"the flat", "the flat again"} {
+				receive(t, w.Env, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", Body: body})
+			}
+			w.exec("UPDATE message SET topic_id = NULL, topic_sorted = false WHERE NOT topic_is_manual")
+			w.exec("DELETE FROM topic WHERE name = 'Flat visit'")
+			return run1(h.SortTopics, &v1.SortTopicsRequest{PersonId: w.sam})
 		},
 		"CreateTeam": func() func(context.Context) error {
 			return run1(h.CreateTeam, &v1.CreateTeamRequest{Name: "New", Members: []*v1.TeamMemberInput{{PersonId: w.sam}, {PersonId: w.carolP}}, AcceptRelay: true})
@@ -465,6 +484,13 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		EachFault(t, always(run1(h.RunWorkflow, &v1.RunWorkflowRequest{WorkflowId: w.workflow})),
 			"GetModel", "GetSettings", "ResolvePerson", "ListPersonMessages", "GetMessages", "ListDeliveries", "ListAttachments", "ListReactions", "ListThreadSummaries", "ListReceivers", "ListChatFlags")
 	})
+}
+
+// ownTopic is a topic of one person only.
+func (w *world) ownTopic() string {
+	id := time.Now().Format(time.RFC3339Nano)
+	w.exec("INSERT INTO topic (id, owner_id, name, person_id) VALUES ($1, 'me', $1, $2)", id, w.sam)
+	return id
 }
 
 // office is a message that left to a group.
