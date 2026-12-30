@@ -380,7 +380,7 @@ test("new photos go to the photos of the phone, one time", async ({ page, hub })
 
   // The options of the chat have the same choice.
   await page.keyboard.press("Alt+o");
-  const sheet = page.getByRole("dialog", { name: "Dan Okafor" });
+  const sheet = page.getByRole("dialog", { name: "Chat options" });
   await expect(sheet.getByRole("button", { name: "Do not save" })).toHaveAttribute("aria-pressed", "true");
   await expect(sheet).toContainText("The photos stay in Tutti. You can still save one by hand.");
   await sheet.getByRole("button", { name: "Save files by itself: Same" }).click();

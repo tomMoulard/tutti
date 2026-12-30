@@ -71,7 +71,7 @@ test("a person has values that win over the network", async ({ page, hub }, info
 
   // A network with files also has the choices for them.
   await select(page, "Add a person or a team", "Carol Diaz");
-  const carol = page.getByRole("dialog", { name: "Carol Diaz" });
+  const carol = page.getByRole("dialog", { name: "Chat options" });
   await select(page, "Save files by itself", "Photos only");
   await carol.getByRole("button", { name: "Do not save" }).click();
   await carol.getByRole("button", { name: "Close" }).click();
