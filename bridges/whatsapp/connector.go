@@ -750,7 +750,8 @@ func (w *whatsApp) receipt(ctx context.Context, e *events.Receipt) []connector.E
 	return []connector.Event{connector.MessagesRead{ConversationID: chat.String(), ExternalID: last.id, ByOwner: own, At: e.Timestamp}}
 }
 
-// old gives the messages that the phone sends after the login.
+// old gives the messages that the phone sends after the login. It sends them one
+// time only, so Tutti keeps all of them, also from before the usual period.
 func (w *whatsApp) old(ctx context.Context, e *events.HistorySync) []connector.Event {
 	var out []connector.Event
 	for _, c := range e.Data.GetConversations() {
@@ -762,7 +763,7 @@ func (w *whatsApp) old(ctx context.Context, e *events.HistorySync) []connector.E
 			w.answer(w.person(ctx, chat, types.EmptyJID), c)
 			continue
 		}
-		all, _ := w.page(ctx, chat, c, w.Before)
+		all, _ := w.page(ctx, chat, c)
 		out = append(out, all...)
 	}
 	return out
@@ -779,11 +780,11 @@ func (w *whatsApp) answer(chat types.JID, c *waHistorySync.Conversation) {
 }
 
 // page reads the messages of a chat, and returns the place of the oldest one.
-func (w *whatsApp) page(ctx context.Context, chat types.JID, c *waHistorySync.Conversation, skip func(time.Time) bool) (out []connector.Event, first *connector.Place) {
+func (w *whatsApp) page(ctx context.Context, chat types.JID, c *waHistorySync.Conversation) (out []connector.Event, first *connector.Place) {
 	unread := int(c.GetUnreadCount())
 	for _, m := range c.GetMessages() { // The newest message is first.
 		msg, err := w.phone.ParseWebMessage(chat, m.GetMessage())
-		if err != nil || skip(msg.Info.Timestamp) {
+		if err != nil {
 			continue
 		}
 		seen := unread <= 0
@@ -829,7 +830,7 @@ func (w *whatsApp) Older(ctx context.Context, conversationID string, before conn
 	case <-time.After(phoneWait):
 		return out, errors.New("the phone did not answer: open WhatsApp on it and try again")
 	case c := <-answer:
-		out.Events, out.Next = w.page(ctx, chat, c, func(time.Time) bool { return false })
+		out.Events, out.Next = w.page(ctx, chat, c)
 		switch c.GetEndOfHistoryTransferType() {
 		case waHistorySync.Conversation_COMPLETE_AND_NO_MORE_MESSAGE_REMAIN_ON_PRIMARY,
 			waHistorySync.Conversation_COMPLETE_ON_DEMAND_SYNC_WITH_MORE_MSG_ON_PRIMARY_BUT_NO_ACCESS:
