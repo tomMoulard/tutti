@@ -40,6 +40,7 @@ var (
 	group = types.NewJID("123", types.GroupServer)
 	town  = types.NewJID("500", types.GroupServer) // A community.
 	news  = types.NewJID("501", types.GroupServer) // Its group for the announcements.
+	room  = types.NewJID("502", types.GroupServer) // A different group of the community.
 )
 
 // A closed port, so that no test speaks to WhatsApp.
@@ -239,6 +240,8 @@ func (p *fakePhone) GetGroupInfo(_ context.Context, jid types.JID) (*types.Group
 			JID: news, GroupName: types.GroupName{Name: "Town news"},
 			GroupLinkedParent: types.GroupLinkedParent{LinkedParentJID: town}, GroupIsDefaultSub: types.GroupIsDefaultSub{IsDefaultSubGroup: true},
 		}, nil
+	case room:
+		return &types.GroupInfo{JID: room, GroupName: types.GroupName{Name: "Town room"}, GroupLinkedParent: types.GroupLinkedParent{LinkedParentJID: town}}, nil
 	case group:
 	default:
 		return nil, fmt.Errorf("%w: 403", whatsmeow.ErrNotInGroup)
@@ -328,11 +331,12 @@ func TestPictureOfAGroup(t *testing.T) {
 			t.Errorf("%s again: %+v, %v", chat, again, err)
 		}
 	}
-	// A group without a picture, and one that the owner left.
+	// A group without a picture, one of a community that is not for the
+	// announcements, and one that the owner left.
 	p.mu.Lock()
 	delete(p.pictures, group)
 	p.mu.Unlock()
-	for _, chat := range []types.JID{group, left} {
+	for _, chat := range []types.JID{group, room, left} {
 		if got, err := w.Photo(ctx, connector.PhotoRequest{ConversationID: chat.String(), Version: "old"}); err != nil || got.Data != nil || got.Version != "" {
 			t.Errorf("%s without a picture: %+v, %v", chat, got, err)
 		}

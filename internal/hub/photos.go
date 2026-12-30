@@ -142,7 +142,7 @@ func (h *Hub) getPhoto(ctx context.Context, r db.ListOldPhotosRow) (bool, error)
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
-		slog.Warn("no answer about a photo", "network", x.network, "error", err)
+		slog.Warn("no answer about a photo", "network", x.network, "group", r.IdentityID == "", "error", err)
 		checked = checked.Add(photoRetry - photoAge)
 		p = connector.Photo{Version: r.Version}
 	}
