@@ -53,6 +53,48 @@ test("the look of the list and of the messages changes", async ({ page, hub }, i
   await page.screenshot({ path: info.outputPath("lines.png") });
 });
 
+test("the name of a chat is stronger while it has new messages", async ({ page, hub }) => {
+  const chat = list(page).getByRole("button", { name: row("Bob Chen") });
+  // Each weight of a font is its own family.
+  const name = chat.getByText("Bob Chen", { exact: true });
+  await expect(chat).toHaveAccessibleName(/unread$/);
+  await expect(name).toHaveCSS("font-family", /_semibold/);
+  await change(hub, { density: "DENSITY_COMPACT" });
+  await expect.poll(async () => (await chat.boundingBox())?.height).toBe(36);
+  await expect(name).toHaveCSS("font-family", /_semibold/);
+  await chat.click();
+  await expect(chat).not.toHaveAccessibleName(/unread/);
+  await expect(name).toHaveCSS("font-family", /_medium/);
+  await change(hub, { density: "DENSITY_UNSPECIFIED" });
+  await expect.poll(async () => (await chat.boundingBox())?.height).toBe(66);
+  await expect(name).toHaveCSS("font-family", /_medium/);
+});
+
+test("a pressed button shows it, also with black text", async ({ page, hub }) => {
+  await openSettings(page, "People");
+  const merge = button(page, "Merge").first();
+  const color = () => merge.evaluate((e) => getComputedStyle(e).backgroundColor);
+  const black = "rgb(0, 0, 0)";
+  const looks: Json[] = [
+    { theme: "THEME_LIGHT", contrast: "CONTRAST_HIGH" },
+    { theme: "THEME_LIGHT", contrast: "CONTRAST_NORMAL", colors: { background: "#FFFFFF", text: "#000000" } },
+  ];
+  for (const look of looks) {
+    await page.mouse.move(2, 2);
+    await change(hub, look);
+    await expect.poll(color).toBe(black);
+    await merge.hover();
+    await expect.poll(color).not.toBe(black);
+    await page.mouse.down();
+    // The transition from the hover must end first.
+    await page.waitForTimeout(250);
+    expect(await color()).not.toBe(black);
+    // The button does nothing when the mouse leaves it first.
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+  }
+});
+
 test("the list folds in a narrow window, and opens again", async ({ page, hub }) => {
   await change(hub, { autoFold: true, hideFoldedChats: true });
   await page.setViewportSize({ width: 1000, height: 800 });

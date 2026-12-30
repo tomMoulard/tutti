@@ -1025,7 +1025,12 @@ function ChatRow(props: {
           {compact ? (
             <>
               <Net network={network || c.networks[0] || ""} />
-              <T size={14} weight="medium" bold={c.unread > 0} lines={1} style={{ maxWidth: "60%" }}>
+              <T
+                size={14}
+                weight={c.unread > 0 ? "semibold" : "medium"}
+                lines={1}
+                style={{ maxWidth: "60%" }}
+              >
                 {c.title}
               </T>
               <T size={14} muted={!c.failed} danger={c.failed} lines={1} style={{ flex: 1 }}>
@@ -1043,7 +1048,7 @@ function ChatRow(props: {
               <ChatAvatar chat={c} size={46} selected={props.selected} />
               <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <T weight="medium" bold={c.unread > 0} lines={1} style={{ flex: 1 }}>
+                  <T weight={c.unread > 0 ? "semibold" : "medium"} lines={1} style={{ flex: 1 }}>
                     {c.title}
                   </T>
                   {c.flags?.muted && <Mute size={15} color={t.muted} />}

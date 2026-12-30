@@ -100,6 +100,8 @@ const contrast = (t: typeof light): Partial<typeof light> =>
         edge: "#6B6D70",
         strong: "#4C4E52",
         ink: "#000000",
+        // The text is black here, so the press goes to gray, after the hover.
+        inkPressed: "#5A5C61",
         danger: "#8A1610",
       };
 
@@ -131,6 +133,13 @@ export function contrastOf(a: string, b: string): number {
 const readable = (on: string) =>
   contrastOf(on, light.ink) >= contrastOf(on, "#FFFFFF") ? light.ink : "#FFFFFF";
 
+/** A solid button while pressed. On a light page it goes to black, as the hover goes to gray. */
+function pressedInk(surface: string, ink: string): string {
+  const blacker = mix(ink, "#000000", 0.6);
+  // On a dark page, or when the text is almost black, the press goes after the hover.
+  return luminance(surface) < 0.2 || contrastOf(blacker, ink) < 1.1 ? mix(surface, ink, 0.72) : blacker;
+}
+
 /** All the grays of the app, from its background and its text. */
 function shades(surface: string, ink: string, high: boolean) {
   const at = (part: number) => mix(surface, ink, part);
@@ -151,8 +160,7 @@ function shades(surface: string, ink: string, high: boolean) {
     strong: at(high ? 0.8 : 0.55),
     muted: at(high ? 0.88 : 0.7),
     inkHover: at(0.85),
-    // On a light page the press goes to black, as the hover goes to gray.
-    inkPressed: luminance(surface) < 0.2 ? at(0.72) : mix(ink, "#000000", 0.6),
+    inkPressed: pressedInk(surface, ink),
     onInk: readable(ink),
   };
 }

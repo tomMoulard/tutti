@@ -452,7 +452,7 @@ export function Field(
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 10,
+          gap: right ? 8 : 10,
           // A search field is lower than a field with a label.
           minHeight: Icon ? 44 : 46,
           paddingLeft: 14,
@@ -479,6 +479,8 @@ export function Field(
               fontSize: 15 * t.scale,
               ...fontStyle(t.font),
             },
+            // A long placeholder ends with "...", not in the middle of a letter.
+            { textOverflow: "ellipsis" } as TextStyle,
             style,
           ]}
           {...rest}
