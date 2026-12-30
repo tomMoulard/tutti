@@ -175,6 +175,8 @@ test("a call button in a group opens its members, and the user calls one", async
   await expect(bar(page)).toContainText("Alice Martin");
   expect((await active(hub)).map((c) => c.personName)).toEqual(["Alice Martin"]);
   await bar(page).getByRole("button", { name: "End call" }).click();
+  // The page moves up when the bar goes away, and a click at that time falls beside its button.
+  await expect(bar(page)).toHaveCount(0);
 
   // Slack has its calls in its own app.
   await page.getByRole("button", { name: /^Carol Diaz/ }).click();
