@@ -83,7 +83,13 @@ test("the order of the chats follows the user, and waits while the user looks", 
     .toBe(true);
   await change(hub, { chatOrder: "CHAT_ORDER_UNSPECIFIED", keepOrder: true });
   await page.mouse.move(700, 400);
-  await expect.poll(async () => (await names()).length).toBeGreaterThan(2);
+  // The page can still show the order by name for a moment.
+  await expect
+    .poll(async () => {
+      const now = await names();
+      return now.length > 2 && now.join() !== now.toSorted().join();
+    })
+    .toBe(true);
   const before = await names();
   const last = list(page).getByRole("button", { name: row(before.at(-1) ?? "") });
   await last.hover();
