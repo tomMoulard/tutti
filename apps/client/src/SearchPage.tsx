@@ -7,7 +7,7 @@ import { useActions } from "./actions";
 import { isUnlocked, useLive } from "./api";
 import { useBack } from "./back";
 import { ChatAvatar, named } from "./ChatList";
-import { AlbumContext, aboutMessage, isSound, sizeText } from "./files";
+import { AlbumContext, isSound, sizeText } from "./files";
 import {
   ChangeKind,
   type Chat,
@@ -37,6 +37,8 @@ const help = [
 ] as const;
 
 const step = 50;
+/** The hub gives no more messages and files than this. */
+const most = 1000;
 /** How many rows of each kind the tab "All" shows. */
 const few = { people: 5, messages: 10, files: 10 };
 
@@ -112,8 +114,16 @@ export function SearchPage(props: {
                 hint={`Show all ${totals[kind]} ${kind}`}
                 onPress={() => setTab(kind)}
               />
+            ) : limit < most ? (
+              <Button
+                kind="quiet"
+                label="Show more"
+                onPress={() => setLimit(Math.min(limit + 4 * step, most))}
+              />
             ) : (
-              <Button kind="quiet" label="Show more" onPress={() => setLimit(limit + 4 * step)} />
+              <T size={14} muted style={{ paddingVertical: 8, paddingHorizontal: 14 }}>
+                {`These are the ${most} newest results. Add a word or a filter to find an older one.`}
+              </T>
             )}
           </View>
         )}
@@ -289,12 +299,18 @@ function useFound(query: string, limit: number) {
   const { data, error } = useLive(
     `search/${limit}/${asked}`,
     [ChangeKind.CHAT, ChangeKind.DIRECTORY],
-    async (hub) =>
-      asked ? hub.searchMessages({ query: asked, limit }) : create(SearchMessagesResponseSchema),
+    async (hub) => {
+      const open = isUnlocked();
+      const found = asked
+        ? await hub.searchMessages({ query: asked, limit })
+        : create(SearchMessagesResponseSchema);
+      return { found, open };
+    },
   );
   const last = useRef<{ found: SearchMessagesResponse; asked: string; open: boolean }>(undefined);
-  if (data) last.current = { found: data, asked, open: isUnlocked() };
-  // An answer can have a hidden chat, so it goes away with the lock.
+  if (data) last.current = { ...data, asked };
+  // An answer from before the lock can have a hidden chat. `data` can still be
+  // this answer, when the hub is slow or away.
   if (last.current?.open && !isUnlocked()) last.current = undefined;
   const kept = query ? last.current : undefined;
   return { found: kept?.found, asked: kept?.asked ?? "", error };
@@ -430,9 +446,6 @@ function FileRow(props: { file: FoundFile; words: string[]; onMessage: (m: Found
   const { found, fileId } = props.file;
   const m = found?.message;
   const file = m?.attachments.find((a) => a.id === fileId);
-  useEffect(() => {
-    if (m) album?.actions.set(m.id, aboutMessage(m));
-  });
   if (!found || !m || !file) return null;
   const about = [placeOf(found.title, m), file.size > 0n && sizeText(file.size)].filter(Boolean).join(", ");
   return (
