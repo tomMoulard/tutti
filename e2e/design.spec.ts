@@ -481,7 +481,12 @@ test("a banner shows only while the user looks at a different window", async ({ 
       }
       close() {}
     }
-    Object.assign(window, { Notification: Fake, shown, looks: true });
+    // Tutti asks a browser without a click for its sound, so each request is one sound.
+    class Audio {
+      state = "suspended";
+      resume = async () => void (window as Json).sounds++;
+    }
+    Object.assign(window, { Notification: Fake, AudioContext: Audio, shown, sounds: 0, looks: true });
     document.hasFocus = () => (window as Json).looks;
   });
   await page.reload();
@@ -489,6 +494,8 @@ test("a banner shows only while the user looks at a different window", async ({ 
   const send = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
   await send("one");
   await expect(page.getByRole("list", { name: chats })).toContainText("one");
+  // The notification can arrive after the list. While the user looks, it is a sound only.
+  await expect.poll(() => page.evaluate(() => (window as Json).sounds)).toBe(1);
   await page.evaluate(() => Object.assign(window, { looks: false }));
   await send("two");
   await expect.poll(() => page.evaluate(() => (window as Json).shown)).toEqual(["Bob Chen: two"]);
