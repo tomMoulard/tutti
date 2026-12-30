@@ -14,6 +14,21 @@ import {
   test,
 } from "./hub.ts";
 
+test("a hub that stopped during the test still ends the test", async ({ page, hub }) => {
+  // The end of the test must not wait for a hub that is not there. Before,
+  // it waited until the time limit, and the log of the hub was lost.
+  process.kill(hub.pid, "SIGTERM");
+  await expect
+    .poll(() =>
+      hub.call("GetSession").then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(false);
+  await expect(page.getByText("Tutti cannot reach the hub")).toBeVisible();
+});
+
 test("one friend, two networks: the filter moves the send selector", async ({ page, hub }) => {
   await openMerged(page, "Sam Rivera");
   const log = messages(page);

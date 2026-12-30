@@ -18,6 +18,8 @@ type Call = (method: string, body?: object) => Promise<Json>;
 export type { Json };
 export type Hub = {
   url: string;
+  /** The process of the hub, for a test that stops it. */
+  pid: number;
   call: Call;
   sent: () => Promise<string[]>;
   /** Logs in all the pages of a context as the first user. */
@@ -146,6 +148,9 @@ export const test = base.extend<{
       hub.stderr.on("data", (d) => {
         log += d;
       });
+      // From the start: a hub that stops during the test tells its end one
+      // time only. A hub that did not start has no code.
+      const exit: Promise<(number | null)[]> = once(hub, "exit").catch(() => [null]);
       const url = `http://${addr}`;
       const save = record(page);
       let cookie = "";
@@ -196,22 +201,29 @@ export const test = base.extend<{
                 () => true,
                 () => false,
               ),
-            { timeout: 15_000 },
+            // The hub answers after some hundred milliseconds, so ask often.
+            { timeout: 15_000, intervals: [50] },
           )
           .toBe(true);
         if (signedIn) {
           await call("SetUp", user);
           await logIn(page.context());
+          // Each simulated network gives its example events alone. The last
+          // one of Slack is a reply in a thread, after the chat exists.
+          const last = async () =>
+            !simulated || JSON.stringify(await call("ListThreads")).includes("Here is the first page");
           await expect
-            .poll(async () => (await call("ListChats")).chats?.length ?? 0, { timeout: 15_000 })
+            .poll(async () => ((await last()) ? ((await call("ListChats")).chats?.length ?? 0) : -1), {
+              timeout: 15_000,
+              intervals: [50],
+            })
             .toBe(simulated ? 12 : 0);
         }
         await page.goto(split ? place("app") : url);
-        await use({ url, call, sent, logIn, sql: (statement) => sql(statement, db) });
+        await use({ url, pid: hub.pid ?? 0, call, sent, logIn, sql: (statement) => sql(statement, db) });
       } finally {
         await save();
-        const exit = once(hub, "exit");
-        hub.kill("SIGTERM");
+        if (hub.exitCode === null && hub.signalCode === null) hub.kill("SIGTERM");
         const [code] = await exit;
         await sql(`DROP DATABASE ${db} WITH (FORCE)`);
         if (info.status !== info.expectedStatus) await info.attach("hub.log", { body: log });
