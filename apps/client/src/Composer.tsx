@@ -170,6 +170,8 @@ const mark = (x: Target, next: boolean) =>
 export function Composer(props: {
   /** Keeps the text while something else is in its place. */
   hidden?: boolean;
+  /** Fills the card around it, which gives the space at the sides and below. */
+  inCard?: boolean;
   draftKey: string;
   /** The name of the person, or "the team". */
   to: string;
@@ -656,9 +658,9 @@ export function Composer(props: {
     <View
       style={{
         display: props.hidden ? "none" : "flex",
-        paddingHorizontal: phone ? 12 : props.thread ? 20 : 28,
-        paddingBottom: phone ? 28 : 20,
-        paddingTop: 4,
+        paddingHorizontal: props.inCard ? 0 : phone ? 12 : props.thread ? 20 : 28,
+        paddingBottom: props.inCard ? 0 : phone ? 28 : 20,
+        paddingTop: props.inCard ? 0 : 4,
         gap: 6,
       }}
     >

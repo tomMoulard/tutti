@@ -584,4 +584,68 @@ test("a message that one person did not get stays solid, and one that nobody got
   await expect(late).toHaveAccessibleName(/^You, \d\d:\d\d/);
   const above = await box(back("I am late."));
   expect(Math.round((await box(reason)).y - above.y - above.height)).toBe(5);
+  // The lines of a long reason end where the message ends.
+  await expect(reason).toHaveCSS("text-align", "right");
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, messageLines: true } });
+  await expect(reason).toHaveCSS("text-align", "left");
+});
+
+for (const [name, width, height] of [
+  ["computer", 1440, 900],
+  ["phone", 390, 844],
+] as const) {
+  test(`a long thread opens at its last reply, and follows the end, on a ${name}`, async ({ page, hub }) => {
+    await page.setViewportSize({ width, height });
+    const from = { network: "slack", fromAddress: "U0NOOR", fromName: "Noor Haddad" };
+    const { groupId } = await hub.call("CreateGroup", {
+      network: "slack",
+      title: "Studio move",
+      members: [{ address: "U0NOOR", name: "Noor Haddad" }],
+    });
+    const say = (body: string, replyTo = "") => hub.call("Receive", { ...from, groupId, body, replyTo });
+    const { externalId } = await say("The van is booked.");
+    for (let i = 1; i <= 12; i++) await say(`Reply number ${i}.`, externalId);
+    await open(page, "Studio move");
+    await messages(page)
+      .getByRole("button", { name: /^12 replies/ })
+      .click();
+    const thread = page.getByRole("region", { name: "Thread", exact: true });
+    // The end of the message holds its time.
+    const end = (text: string) =>
+      thread
+        .getByRole("article")
+        .filter({ hasText: text })
+        .getByText(/\d\d:\d\d/);
+    await expect(end("Reply number 12.")).toBeInViewport({ ratio: 1 });
+    await expect(end("Reply number 1.")).not.toBeInViewport();
+    await say("Reply number 13.", externalId);
+    await expect(end("Reply number 13.")).toBeInViewport({ ratio: 1 });
+
+    // A new reply does not move the view of a user who reads the start.
+    await thread.getByText("Reply number 1.", { exact: true }).scrollIntoViewIfNeeded();
+    await expect(end("Reply number 1.")).toBeInViewport();
+    await say("Reply number 14.", externalId);
+    await expect(end("Reply number 14.")).toBeAttached();
+    await expect(end("Reply number 1.")).toBeInViewport();
+    await expect(end("Reply number 14.")).not.toBeInViewport();
+
+    // The own reply always shows.
+    await thread.getByLabel("Reply in this thread").fill("I am here.");
+    await thread.getByLabel("Reply in this thread").press("Enter");
+    await expect(end("I am here.")).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test("the field of a thread fills its card on the page of the threads", async ({ page }) => {
+  await button(page, "Threads").click();
+  const card = page.getByRole("region", { name: /^Thread in / }).first();
+  const field = card
+    .getByLabel("Reply in this thread")
+    .locator("xpath=ancestor::*[contains(@style, 'border')][1]");
+  const [list, own] = [await box(card.getByRole("log")), await box(field)];
+  expect([own.x, own.width]).toEqual([list.x, list.width]);
+  const whole = await box(card);
+  // 18 and the border of the card.
+  expect(Math.round(whole.y + whole.height - own.y - own.height)).toBe(19);
 });

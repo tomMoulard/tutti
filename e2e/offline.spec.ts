@@ -120,27 +120,40 @@ test("without a connection, the user opens Tutti, reads, and writes", async ({
   await expect(page.getByLabel(field, { exact: true })).toHaveValue("");
 });
 
-test("a message that is on its way tells when it waits for a connection", async ({ page, hub, context }) => {
+test("a message that the hub has is on its way, also when this device has no connection", async ({
+  page,
+  hub,
+  context,
+}) => {
   await ready(page, hub);
   const personId = await personOf(hub, "Bob Chen");
-  await hub.call("SendMessage", { personId, network: "sms", body: "On my way" });
+  const { messageId } = await hub.call("SendMessage", { personId, network: "sms", body: "On my way" });
   await expect.poll(hub.sent).toEqual(["sms:On my way"]);
   // The answer of the hub is from before the end of the send.
-  const json = await hub.call("GetPersonChat", { personId });
-  for (const m of json.messages) for (const d of m.deliveries ?? []) d.status = "DELIVERY_STATUS_QUEUED";
+  const queued = async () => {
+    const json = await hub.call("GetPersonChat", { personId });
+    for (const m of json.messages) for (const d of m.deliveries ?? []) d.status = "DELIVERY_STATUS_QUEUED";
+    return json;
+  };
+  let json = await queued();
   await page.route("**/GetPersonChat", (r) => r.fulfill({ json }));
   await page.reload();
   await row(page, "Bob Chen").click();
   const mine = messages(page).getByRole("article").filter({ hasText: "On my way" });
   await expect(mine.getByText("Sending", { exact: true })).toBeVisible();
-  const height = async () => (await mine.boundingBox())?.height;
-  const before = await height();
   await context.setOffline(true);
   await expect(bar(page)).toBeVisible();
-  await expect(mine.getByText("Waits for a connection")).toBeVisible();
-  expect(await height()).toBe(before);
-  await context.setOffline(false);
+  // The hub sends it without this device, so nothing waits here.
   await expect(mine.getByText("Sending", { exact: true })).toBeVisible();
+  await context.setOffline(false);
+  await expect(bar(page)).toHaveCount(0);
+
+  // The line keeps all that it tells more than the time.
+  await hub.call("PinMessage", { messageId, pinned: true });
+  json = await queued();
+  await page.reload();
+  await row(page, "Bob Chen").click();
+  await expect(mine.getByText(/^\d\d:\d\d.*, pinned, waiting$/)).toBeVisible();
 });
 
 test("a chat from the device moves to its first new message when the hub answers", async ({

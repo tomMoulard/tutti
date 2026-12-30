@@ -997,6 +997,8 @@ export function Header(props: {
   large?: boolean;
   /** The top of a narrow panel, where the title starts nearer to the side. */
   narrow?: boolean;
+  /** Where the title starts, to stand above a content with its own space at the side. */
+  start?: number;
   children?: ReactNode;
 }) {
   const t = useTheme();
@@ -1023,7 +1025,7 @@ export function Header(props: {
   );
   // On a phone, the arrow and the buttons are near the edges.
   const tight = phone && props.onBack !== undefined;
-  const start = tight ? 4 : props.onBack ? 8 : props.large || props.narrow ? 20 : 28;
+  const start = props.start ?? (tight ? 4 : props.onBack ? 8 : props.large || props.narrow ? 20 : 28);
   return (
     <View
       style={{

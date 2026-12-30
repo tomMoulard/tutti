@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Album } from "./Album";
 import { api, useAction, useLive } from "./api";
@@ -107,7 +107,12 @@ function ThreadMessages(props: {
   );
 }
 
-function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[]; put?: Put }) {
+function ThreadComposer(props: {
+  thread: GetThreadResponse;
+  networks: Network[];
+  put?: Put;
+  inCard?: boolean;
+}) {
   const { thread } = props;
   const { repliesInChat } = usePrefs();
   const root = thread.messages[0];
@@ -157,6 +162,7 @@ function ThreadComposer(props: { thread: GetThreadResponse; networks: Network[];
   const alsoIn = repliesInChat || id === "email" ? undefined : thread.title;
   return (
     <Composer
+      inCard={props.inCard}
       draftKey={`thread/${root.id}`}
       to={thread.title}
       targets={[target]}
@@ -191,16 +197,36 @@ export function ThreadPanel(props: {
   const count = (data?.messages.length ?? 1) - 1;
   useBack(props.onClose);
   const side = useWindowDimensions().width < 600 ? 16 : 28;
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  // The newest reply stays in view, until the user scrolls up.
+  const atEnd = useRef(true);
+  const toEnd = () => {
+    if (atEnd.current) scroll.current?.scrollToEnd({ animated: false });
+  };
+  const last = data?.messages.at(-1);
+  useEffect(() => {
+    // The user always sees the own reply.
+    if (last?.id && last.fromMe) scroll.current?.scrollToEnd({ animated: false });
+  }, [last?.id, last?.fromMe]);
   return (
     <View role="region" aria-label="Thread" style={{ flex: 1, minWidth: 0 }}>
       <Header
+        start={side}
         title={root ? (root.fromMe ? "Replies to you" : `Replies to ${root.senderName}`) : "Thread"}
         subtitle={root && (firstLine(root) || `${replies(count)}. ${people(data?.messages ?? [])}.`)}
       >
         <IconButton label="Close the thread" icon={Close} onPress={props.onClose} />
       </Header>
       <ScrollView
+        ref={scroll}
         style={{ flex: 1 }}
+        scrollEventThrottle={50}
+        onScroll={({ nativeEvent: e }) => {
+          atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
+        }}
+        onContentSizeChange={toEnd}
+        // The message field below comes later, and grows with its text.
+        onLayout={toEnd}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: side }}
       >
         <ErrorText text={error ?? unreadError} />
@@ -339,10 +365,7 @@ function ThreadCard(props: {
       >
         <ThreadMessages thread={thread} networks={props.networks} onMore={props.onOpen} />
         {writes ? (
-          // The message field of a chat has a space around it. Here the card has it.
-          <View style={{ marginTop: -4, marginHorizontal: -12, marginBottom: -14 }}>
-            <ThreadComposer thread={thread} networks={props.networks} />
-          </View>
+          <ThreadComposer inCard thread={thread} networks={props.networks} />
         ) : (
           <Pressable
             role="button"

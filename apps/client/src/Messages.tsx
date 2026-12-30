@@ -11,7 +11,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { Album } from "./Album";
-import { api, useAction, useOffline } from "./api";
+import { api, useAction } from "./api";
 import { goBack } from "./back";
 import { CodeButton, DeleteSheet, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
@@ -569,17 +569,13 @@ const moves = (m: Message) =>
   m.held ||
   m.deliveries.some((d) => d.status === DeliveryStatus.QUEUED || d.status === DeliveryStatus.SENDING);
 
-/** `waits` is for a message that needs a connection to leave. */
-function bubble(t: Theme, m: Message, waits: boolean): ViewStyle {
+function bubble(t: Theme, m: Message): ViewStyle {
   const base: ViewStyle = { borderWidth: 1.5, borderColor: "transparent", backgroundColor: t.theirs };
   if (m.deleted)
     return { ...base, borderColor: t.line, backgroundColor: t.picture ? t.surface : "transparent" };
   if (!m.fromMe) return base;
   if (nobody(m)) return { ...base, borderColor: t.danger, backgroundColor: t.surface };
-  if (moves(m)) {
-    const borderStyle = waits ? "dashed" : "solid";
-    return { ...base, borderColor: t.strong, borderStyle, backgroundColor: t.surface };
-  }
+  if (moves(m)) return { ...base, borderColor: t.strong, backgroundColor: t.surface };
   if (m.onlyPersonId)
     return { ...base, borderColor: t.ink, borderStyle: "dashed", backgroundColor: t.surface };
   return { ...base, backgroundColor: t.mine };
@@ -661,7 +657,6 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const { compact, onMessage, times, languages, lines, lineWidth, networkNames, plainText, quickReactions } =
     usePrefs();
   const { run, error } = useAction();
-  const offline = useOffline();
   const onTwoFingers = useRef(() => {});
   const onDoubleClick = useRef((_: number) => {});
   useEffect(() => {
@@ -727,12 +722,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     m.remindAt ? `reminder ${whenLater(timestampDate(m.remindAt))}` : "",
     m.held ? "sending" : mine ? progress(m) : "",
   ].filter(Boolean);
-  const waits = offline && moves(m);
-  const details = m.deleted
-    ? [at]
-    : moves(m) && failed.length === 0
-      ? [waits ? "Waits for a connection" : "Sending"]
-      : all.filter((x) => x !== "sent"); // The solid color tells it already.
+  // A message on its way tells only this, unless there is more to tell than its time.
+  const plain = moves(m) && all.length === 2 && all[0] === at && /^(sending|waiting)$/.test(all[1] ?? "");
+  const details = m.deleted ? [at] : plain ? ["Sending"] : all.filter((x) => x !== "sent"); // The solid color tells it already.
   // The reason of the failure takes the place of the time.
   const onlyTime = failed.length > 0 && nobody(m) && details.length === 1 && !copied && m.onlyPersonId === "";
   const gap = lines ? 1 : compact ? 3 : 5;
@@ -810,7 +802,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const reply = props.threads?.(m)
     ? { label: "Reply in a thread", icon: Thread }
     : { label: "Reply", icon: Reply };
-  const shape = bubble(t, m, waits);
+  const shape = bubble(t, m);
   // An outline still tells that a message did not leave.
   const bare = lines && shape.borderColor === "transparent";
   const look = bare ? { ...shape, backgroundColor: "transparent" } : shape;
@@ -1064,7 +1056,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           )}
           {!onlyTime &&
             (last || open || m.remindAt || m.pinned || m.reactions.length > 0 || failed.length > 0) && (
-              <T size={13} muted style={{ paddingHorizontal: 4 }}>
+              <T size={13} muted style={{ paddingHorizontal: 4, textAlign: right ? "right" : "left" }}>
                 {copied ? "copied" : details.join(", ")}
                 {m.onlyPersonId !== "" && !m.deleted && (
                   <>
@@ -1119,7 +1111,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
             return (
               <View key={d.id} style={{ alignItems: right ? "flex-end" : "flex-start", gap: 5 }}>
                 <View role="alert">
-                  <T size={13} danger style={{ paddingHorizontal: 4 }}>
+                  <T size={13} danger style={{ paddingHorizontal: 4, textAlign: right ? "right" : "left" }}>
                     Not sent by {by}
                     {m.teamId && d.recipient ? ` to ${d.recipient}` : ""}: {d.error}
                   </T>

@@ -699,13 +699,22 @@ function PlayLine(props: {
         role="button"
         aria-label={plays ? props.pause : props.play}
         onPress={() => void toggle()}
-        style={({ hovered }: Press) => ({
+        style={({ pressed, hovered }: Press) => ({
           width: 44,
           height: 44,
           borderRadius: 22,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: hovered ? t.hover : props.soft ? t.soft : t.surface,
+          // In a message, t.hover looks the same as the back of the message.
+          backgroundColor: pressed
+            ? t.softPressed
+            : hovered
+              ? props.soft
+                ? t.hover
+                : t.tile
+              : props.soft
+                ? t.soft
+                : t.surface,
         })}
       >
         <Icon color={t.ink} />
