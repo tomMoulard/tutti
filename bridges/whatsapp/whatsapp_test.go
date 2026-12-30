@@ -201,7 +201,7 @@ func (*fakePhone) nameOf(_ context.Context, jid types.JID) string {
 	return map[types.JID]string{alice: "Alice"}[jid]
 }
 
-func (p *fakePhone) SendMessage(_ context.Context, to types.JID, m *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+func (p *fakePhone) SendMessage(_ context.Context, _ types.JID, m *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
 	if p.fail != nil {
 		return whatsmeow.SendResponse{}, p.fail
 	}
@@ -212,8 +212,8 @@ func (p *fakePhone) SendMessage(_ context.Context, to types.JID, m *waE2E.Messag
 	p.mu.Lock()
 	p.sent = append(p.sent, m)
 	p.mu.Unlock()
-	go p.emit(message(to, me, id, m))
-	return whatsmeow.SendResponse{ID: id}, nil
+	// The library gives no event for a message of this device.
+	return whatsmeow.SendResponse{ID: id, Timestamp: time.Now()}, nil
 }
 
 func (p *fakePhone) BuildReaction(chat, sender types.JID, id, text string) *waE2E.Message {

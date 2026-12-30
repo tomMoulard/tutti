@@ -45,6 +45,34 @@ func TestTimers(t *testing.T) {
 	}
 }
 
+// WhatsApp gives nothing back for a message of this device. The bridge tells the
+// hub its timer, so that Tutti deletes its copy too.
+func TestTimerOfASentMessage(t *testing.T) {
+	t.Parallel()
+	w, _ := start(t)
+	events := make(chan connector.Event, 8)
+	go func() {
+		_ = w.Run(t.Context(), func(_ context.Context, e connector.Event) error { events <- e; return nil })
+	}()
+	if e, ok := (<-events).(connector.Connected); !ok {
+		t.Fatalf("the first event = %+v", e)
+	}
+	for _, chat := range []types.JID{alice, group} {
+		id, err := w.Send(t.Context(), connector.Outgoing{Ref: "r", ConversationID: chat.String(), Body: "The code is 4021", Timer: day})
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case e := <-events:
+			if m, ok := e.(connector.MessageReceived); !ok || m.Ref != "r" || m.ExternalID != id || m.Timer != day || m.Sender != nil || m.Conversation.ID != chat.String() || m.At.IsZero() {
+				t.Errorf("%s: %+v", chat, e)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the hub does not know the timer", chat)
+		}
+	}
+}
+
 func TestBlock(t *testing.T) {
 	t.Parallel()
 	w, p := start(t)

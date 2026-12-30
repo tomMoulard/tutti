@@ -118,6 +118,10 @@ type whatsApp struct {
 
 	// asked holds the requests for older messages of each chat.
 	asked map[types.JID]chan *waHistorySync.Conversation
+
+	// echoes holds what this device sent, until the hub has it.
+	echoes []connector.Event
+	wake   chan struct{}
 }
 
 // groupRetry is the time before the bridge asks again for a group that
@@ -136,7 +140,7 @@ var (
 func newConnector(p phone, h *history) *whatsApp {
 	return &whatsApp{
 		phone: p, history: h, photos: "https://", groups: map[types.JID]connector.Conversation{}, members: map[types.JID]map[string]types.JID{},
-		failed: map[types.JID]time.Time{}, communities: map[types.JID]types.JID{}, asked: map[types.JID]chan *waHistorySync.Conversation{}, connected: make(chan struct{}), connectWait: 10 * time.Second,
+		failed: map[types.JID]time.Time{}, communities: map[types.JID]types.JID{}, asked: map[types.JID]chan *waHistorySync.Conversation{}, connected: make(chan struct{}), wake: make(chan struct{}, 1), connectWait: 10 * time.Second,
 	}
 }
 
@@ -385,8 +389,57 @@ func (w *whatsApp) Send(ctx context.Context, m connector.Outgoing) (string, erro
 	if err := w.history.add(ctx, entry{id: id, chat: chat, text: m.Body, at: time.Now()}, true); err != nil {
 		return "", err
 	}
-	_, err = w.phone.SendMessage(ctx, chat, msg, whatsmeow.SendRequestExtra{ID: id})
-	return id, err
+	return id, w.send(ctx, chat, msg, m.Ref, whatsmeow.SendRequestExtra{ID: id})
+}
+
+// send sends a message, a reaction, or a change. The library gives no event for
+// it, because WhatsApp sends it only to the other devices. The hub learns here
+// what left, with its time and its timer.
+func (w *whatsApp) send(ctx context.Context, chat types.JID, msg *waE2E.Message, ref string, extra ...whatsmeow.SendRequestExtra) error {
+	sent, err := w.phone.SendMessage(ctx, chat, msg, extra...)
+	if err != nil {
+		return err
+	}
+	me, _ := w.phone.own()
+	events := w.message(ctx, &events.Message{Message: msg, Info: types.MessageInfo{ID: sent.ID, Timestamp: sent.Timestamp, MessageSource: types.MessageSource{
+		Chat: chat, Sender: me, IsFromMe: true, IsGroup: chat.Server == types.GroupServer,
+	}}}, true, "")
+	for i, e := range events {
+		if m, ok := e.(connector.MessageReceived); ok {
+			m.Ref = ref
+			events[i] = m
+		}
+	}
+	w.mu.Lock()
+	w.echoes = append(w.echoes, events...)
+	w.mu.Unlock()
+	select {
+	case w.wake <- struct{}{}:
+	default: // Run looks already.
+	}
+	return nil
+}
+
+// giveEchoes gives the hub what this device sent, until ctx ends.
+func (w *whatsApp) giveEchoes(ctx context.Context, sink connector.Sink) {
+	for {
+		w.mu.Lock()
+		events := w.echoes
+		w.mu.Unlock()
+		for _, e := range events {
+			if connector.Deliver(ctx, sink, e) != nil {
+				return // The next connection gives it.
+			}
+			w.mu.Lock()
+			w.echoes = w.echoes[1:]
+			w.mu.Unlock()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-w.wake:
+		}
+	}
 }
 
 func (w *whatsApp) quote(ctx context.Context, chat types.JID, id string) (*waE2E.ContextInfo, error) {
@@ -481,8 +534,7 @@ func (w *whatsApp) React(ctx context.Context, r connector.Reaction) error {
 	if r.Remove {
 		r.Emoji = ""
 	}
-	_, err = w.phone.SendMessage(ctx, chat, w.phone.BuildReaction(chat, m.sender, r.ExternalID, r.Emoji))
-	return err
+	return w.send(ctx, chat, w.phone.BuildReaction(chat, m.sender, r.ExternalID, r.Emoji), "")
 }
 
 // Edit implements connector.Editor.
@@ -496,8 +548,7 @@ func (w *whatsApp) Edit(ctx context.Context, e connector.Edit) error {
 		return err
 	}
 	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: &body, ContextInfo: info}}
-	_, err = w.phone.SendMessage(ctx, chat, w.phone.BuildEdit(chat, e.ExternalID, msg))
-	return err
+	return w.send(ctx, chat, w.phone.BuildEdit(chat, e.ExternalID, msg), "")
 }
 
 // Delete implements connector.Editor.
@@ -506,8 +557,7 @@ func (w *whatsApp) Delete(ctx context.Context, conversationID, externalID string
 	if err != nil {
 		return err
 	}
-	_, err = w.phone.SendMessage(ctx, chat, w.phone.BuildRevoke(chat, types.EmptyJID, externalID))
-	return err
+	return w.send(ctx, chat, w.phone.BuildRevoke(chat, types.EmptyJID, externalID), "")
 }
 
 func (w *whatsApp) MarkRead(ctx context.Context, conversationID, externalID string) error {
@@ -694,6 +744,11 @@ func (w *whatsApp) Run(ctx context.Context, sink connector.Sink) error {
 		return err
 	}
 	defer w.phone.Disconnect()
+	select {
+	case <-connected:
+		w.giveEchoes(ctx, sink)
+	case <-ctx.Done():
+	}
 	<-ctx.Done()
 	return context.Cause(ctx)
 }
