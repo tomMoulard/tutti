@@ -129,12 +129,14 @@ test("the phone opens the locked screen, and a notification opens its chat after
     let next = target;
     let ok = false;
     const covers: unknown[] = [];
+    const bars: string[] = [];
     Object.assign(g, {
       covers,
+      bars,
       TuttiShell: {
         looks: () => true,
         notifyState: () => "granted",
-        colors: () => undefined,
+        colors: (color: string) => bars.push(color),
         takeTarget: () => {
           const t = next;
           next = "";
@@ -152,10 +154,24 @@ test("the phone opens the locked screen, and a notification opens its chat after
   await expect(lock(page)).toBeVisible();
   const covers = () => page.evaluate(() => (globalThis as unknown as { covers: unknown[] }).covers);
   expect((await covers()).at(-1)).toEqual([false, true]);
+  // The bars of the phone and the area behind the page have the color of the page.
+  const colors = () =>
+    page.evaluate(() => [
+      (globalThis as unknown as { bars: string[] }).bars.at(-1),
+      getComputedStyle(document.documentElement).backgroundColor,
+    ]);
+  expect(await colors()).toEqual(["#F7F7F6", "rgb(247, 247, 246)"]);
+  // The check of the phone comes first, and the passphrase has its own field.
+  await expect(lock(page).getByRole("button")).toHaveText([
+    "Use your fingerprint",
+    "Use your passphrase",
+    "Log out",
+  ]);
   await button(page, "Use your fingerprint").click();
   await expect(page.getByRole("alert")).toContainText("The phone did not confirm");
   await button(page, "Use your fingerprint").click();
   await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
+  expect(await colors()).toEqual(["#FFFFFF", "rgb(255, 255, 255)"]);
 });
 
 test("the page is not clear while a different tab is in front", async ({ page, hub }) => {

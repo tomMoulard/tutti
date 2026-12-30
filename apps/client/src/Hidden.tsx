@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { View } from "react-native";
 import { api, setUnlockToken, useAction } from "./api";
+import { Fingerprint } from "./icons";
 import { deviceCheck, unlockWithPasskey, useWays } from "./passkeys";
 import { confirmOnPhone, shell } from "./shell";
 import { Button, ErrorText, Field, Sheet, T } from "./ui";
@@ -46,6 +48,7 @@ export function UnlockForm(props: {
           <Button
             wide
             kind="solid"
+            icon={Fingerprint}
             label={`Use ${deviceCheck()}`}
             disabled={busy}
             onPress={() =>
@@ -63,9 +66,9 @@ export function UnlockForm(props: {
           />
         )}
         <Button wide kind="quiet" label="Use your passphrase" onPress={() => setTypes(true)} />
-        <ErrorText text={error} />
+        <ErrorText marked text={error} />
         {props.note && (
-          <T size={14} muted>
+          <T size={13} muted>
             {props.note}
           </T>
         )}
@@ -84,7 +87,7 @@ export function UnlockForm(props: {
         }}
         onSubmitEditing={() => passphrase && unlock()}
       />
-      <ErrorText text={error} />
+      <ErrorText marked text={error} />
       <Button wide kind="solid" label="Unlock" disabled={busy || !passphrase} onPress={unlock} />
       {more && (
         <Button
@@ -99,14 +102,18 @@ export function UnlockForm(props: {
   );
 }
 
+/** A number of minutes in words. */
+export const minutesText = (n: number) => (n === 60 ? "1 hour" : n === 1 ? "1 minute" : `${n} minutes`);
+
 export function UnlockSheet(props: { minutes: number; onClose: () => void }) {
   return (
-    <Sheet title="Show hidden chats" onClose={props.onClose}>
-      <T>They appear in your chat list, with the other chats.</T>
-      <T>
-        They lock again after {props.minutes} {props.minutes === 1 ? "minute" : "minutes"}, or when you close
-        Tutti.
-      </T>
+    <Sheet title="Show hidden chats" width={420} onClose={props.onClose}>
+      <View style={{ gap: 6 }}>
+        <T>They appear in your chat list, with the other chats.</T>
+        <T size={14} muted>
+          They lock again after {minutesText(props.minutes)}, or when you close Tutti.
+        </T>
+      </View>
       <UnlockForm
         focus
         note="Works with Touch ID, Face ID, Windows Hello and Android. Tutti never sees your face or your fingerprint."

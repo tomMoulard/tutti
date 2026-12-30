@@ -12,7 +12,7 @@ import {
   HiddenForward,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
-import { lockNow, UnlockForm } from "./Hidden";
+import { lockNow, minutesText, UnlockForm } from "./Hidden";
 import { exportData, KeepSelect } from "./Keep";
 import { forgetKept } from "./kept";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
@@ -39,8 +39,7 @@ import {
 } from "./ui";
 
 const times = [1, 5, 15, 60];
-const afterMinutes = (n: number) =>
-  n === 60 ? "After 1 hour" : n === 1 ? "After 1 minute" : `After ${n} minutes`;
+const afterMinutes = (n: number) => `After ${minutesText(n)}`;
 const minuteOptions = times.map((value) => ({ label: afterMinutes(value), value }));
 const names = (all: string[]) =>
   all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;

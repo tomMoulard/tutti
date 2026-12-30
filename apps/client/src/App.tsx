@@ -33,6 +33,7 @@ import {
 import { targetOfWindow, useChatGestures } from "./gestures";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { Gate, Welcome } from "./Login";
+import { Page } from "./look";
 import { NewChatPage } from "./NewChat";
 import { NewTeamPage } from "./NewTeam";
 import { countBadge, readTarget, showCount, startNotifications } from "./notify";
@@ -47,7 +48,7 @@ import { groupChats, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
 import { useCameraRoll } from "./saving";
-import { shell, useShared, useShell } from "./shell";
+import { useShared, useShell } from "./shell";
 import { ThreadPanel, ThreadsPage } from "./Threads";
 import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { setClock } from "./time";
@@ -92,7 +93,6 @@ function Signed() {
     });
     startEvents();
   }, []);
-  useEffect(() => void shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
   useEffect(() => installWebStyles(theme, s.noMotion), [theme, s.noMotion]);
   useCover(s.showInSwitcher, s.blockScreenshots);
   useAutoLock(unlocked, settings?.settings?.autoLockMinutes ?? 5);
@@ -100,22 +100,21 @@ function Signed() {
     <ThemeContext value={theme}>
       <PrefsContext value={prefs}>
         <StatusBar style={theme.dark ? "light" : "dark"} />
-        <View style={{ flex: 1, backgroundColor: theme.surface }}>
-          {error && !settings ? (
+        {error && !settings ? (
+          <Page plain>
             <Welcome title="Tutti cannot reach the hub" text="It tries again every second." />
-          ) : (
-            settings &&
-            started && (
-              <AppLock settings={settings}>
-                {(target) => (
-                  <Photos>
-                    <Main settings={settings} target={target} />
-                  </Photos>
-                )}
-              </AppLock>
-            )
-          )}
-        </View>
+          </Page>
+        ) : settings && started ? (
+          <AppLock settings={settings}>
+            {(target) => (
+              <Photos>
+                <Main settings={settings} target={target} />
+              </Photos>
+            )}
+          </AppLock>
+        ) : (
+          <Page />
+        )}
       </PrefsContext>
     </ThemeContext>
   );

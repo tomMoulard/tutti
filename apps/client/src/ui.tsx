@@ -236,7 +236,7 @@ export function Button(props: {
   disabled?: boolean;
   /** Uses the complete width. */
   wide?: boolean;
-  /** Smaller letters, for a button beside a text that must stay complete. */
+  /** Smaller letters (14), for a button on the line of a text. */
   small?: boolean;
 }) {
   const t = useTheme();
@@ -287,13 +287,7 @@ export function Button(props: {
     >
       {Icon && <Icon color={color} />}
       {props.network !== undefined && <Net network={props.network} next={props.next && !disabled} />}
-      <T
-        size={props.small ? 14 : undefined}
-        weight="medium"
-        color={color}
-        lines={1}
-        style={{ flexShrink: 1 }}
-      >
+      <T size={props.small ? 14 : 15} weight="medium" color={color} lines={1} style={{ flexShrink: 1 }}>
         {props.label}
       </T>
     </Pressable>
@@ -1047,7 +1041,28 @@ export function Select<V>(props: {
   );
 }
 
-export function ErrorText(props: { text?: string }) {
+/** Starts a text with a capital letter, and ends it with a period. */
+const sentence = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
+
+export function ErrorText(props: {
+  text?: string;
+  /** For a page with one form: an icon, a larger text, and a complete sentence. */
+  marked?: boolean;
+}) {
+  const t = useTheme();
+  if (props.text && props.marked)
+    return (
+      <View role="alert" style={{ flexDirection: "row", gap: 8 }}>
+        {/* The icon stays beside the first line of a long error. */}
+        <View style={{ height: Math.round(14 * t.scale * 1.45), justifyContent: "center" }}>
+          <I.ErrorMark size={18} color={t.danger} />
+        </View>
+        <T danger size={14} style={{ flex: 1 }}>
+          {sentence(props.text)}
+        </T>
+      </View>
+    );
   return props.text ? (
     <View role="alert">
       <T danger size={13}>

@@ -198,6 +198,7 @@ export const Fold = icon(
     <Path d="M8 4v12" />
   </>,
 );
+export const Fingerprint = path("M5 13.5V10a5 5 0 0 1 10 0v2M8 16v-6a2 2 0 0 1 4 0v3.5M10 10v5M15 14.5v1");
 export const Gesture = path("M11.5 5l4.5 4.5-4.5 4.5M16 9.5H9a5 5 0 0 0-5 5");
 export const Grip = icon(
   [5, 10, 15].flatMap((y) => [7.5, 12.5].map((x) => <Circle key={`${x}/${y}`} cx={x} cy={y} r={0.8} />)),

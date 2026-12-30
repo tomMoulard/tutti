@@ -58,7 +58,7 @@ test("the first user gets the chats, and logs in again after a log out", async (
   await field(page, "Name").fill("tom");
   await field(page, "Password").fill("a wrong password");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("the name or the password is not right")).toBeVisible();
+  await expect(page.getByText("The name or the password is not right.", { exact: true })).toBeVisible();
   await field(page, "Password").fill(user.password);
   await page.keyboard.press("Enter");
   await expect(chat(page, "Bob Chen")).toBeVisible();
@@ -75,7 +75,7 @@ test("a different device creates the first account in the meantime", async ({ pa
   await field(phone, "Password").fill(user.password);
   await field(phone, "Password again").fill(user.password);
   await button(phone, "Create account").click();
-  await expect(phone.getByText("the first account exists already: log in")).toBeVisible();
+  await expect(phone.getByText("The first account exists already: log in.", { exact: true })).toBeVisible();
   await button(phone, "Log in").click();
   await button(phone, "Log in").click(); // The name and the password stay.
   await expect(chat(phone, "Bob Chen")).toBeVisible();

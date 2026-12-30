@@ -5,6 +5,7 @@ import type { GetSettingsResponse } from "./gen/tutti/v1/tutti_pb";
 import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { keptName, lastUser } from "./kept";
+import { Page } from "./look";
 import { startNotifications } from "./notify";
 import { keepPress } from "./presses";
 import { shell, useShell } from "./shell";
@@ -95,16 +96,18 @@ export function AppLock(props: { settings: GetSettingsResponse; children: (targe
   // Without a passphrase, nobody can open the lock.
   if (locked && hasPassphrase && (minutes > 0 || isWanted()))
     return (
-      <LockScreen
-        settings={props.settings}
-        onTarget={setTarget}
-        onDone={() => {
-          opened();
-          setLocked(false);
-        }}
-      />
+      <Page plain>
+        <LockScreen
+          settings={props.settings}
+          onTarget={setTarget}
+          onDone={() => {
+            opened();
+            setLocked(false);
+          }}
+        />
+      </Page>
     );
-  return props.children(target);
+  return <Page>{props.children(target)}</Page>;
 }
 
 function LockScreen(props: {
@@ -138,29 +141,34 @@ function LockScreen(props: {
       <View
         role="region"
         aria-label="Lock"
-        style={{ width: "100%", maxWidth: 360, alignSelf: "center", gap: 18 }}
+        style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 22 }}
       >
-        <View style={{ alignItems: "center", gap: 10 }}>
+        <View style={{ alignItems: "center", gap: 16 }}>
           <View
+            aria-hidden
             style={{
-              width: 56,
-              height: 56,
-              borderRadius: 16,
+              width: 64,
+              height: 64,
+              borderRadius: 20,
               alignItems: "center",
               justifyContent: "center",
               backgroundColor: t.ink,
             }}
           >
-            <Lock size={26} color={t.onInk} />
+            <Lock size={28} color={t.onInk} />
           </View>
-          <T bold size={24} heading>
-            Tutti is locked
-          </T>
-          <T muted style={{ textAlign: "center" }}>
-            Messages still arrive. Failed messages wait for you.
-          </T>
+          <View style={{ alignItems: "center", gap: 6 }}>
+            <T bold size={24} heading>
+              Tutti is locked
+            </T>
+            <T muted style={{ textAlign: "center" }}>
+              Messages still arrive. Failed messages wait for you.
+            </T>
+          </View>
         </View>
-        <UnlockForm focus screen passphraseOnly={options?.lockPassphraseOnly} onDone={props.onDone} />
+        <View style={{ gap: 14 }}>
+          <UnlockForm focus screen passphraseOnly={options?.lockPassphraseOnly} onDone={props.onDone} />
+        </View>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}>
           <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
             {user ? `Logged in as ${user.name}` : ""}

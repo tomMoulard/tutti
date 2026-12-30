@@ -10,9 +10,9 @@ import { useFont } from "./fonts";
 import { Font, SettingsSchema } from "./gen/tutti/v1/tutti_pb";
 import type { GetSessionResponse } from "./gen/tutti/v1/users_pb";
 import { keepFor, type LastUser, lastUser, setLastUser } from "./kept";
+import { Page } from "./look";
 import { isStrong, PasswordRule } from "./password";
-import { shell } from "./shell";
-import { installWebStyles, makeTheme, ThemeContext } from "./theme";
+import { installWebStyles, makeTheme, ThemeContext, useTheme } from "./theme";
 import { Button, ErrorText, Field, T } from "./ui";
 import { startUpdates } from "./update";
 
@@ -92,11 +92,10 @@ function Plain(props: { children: ReactNode }) {
   const theme = makeTheme(noSettings, { dark, high: useHighContrast() });
   const ready = useFont(Font.UNSPECIFIED);
   useEffect(() => installWebStyles(theme));
-  useEffect(() => void shell()?.colors(theme.surface, theme.dark), [theme.surface, theme.dark]);
   return (
     <ThemeContext value={theme}>
       <StatusBar style={dark ? "light" : "dark"} />
-      <View style={{ flex: 1, backgroundColor: theme.surface }}>{ready && props.children}</View>
+      <Page plain>{ready && props.children}</Page>
     </ThemeContext>
   );
 }
@@ -115,6 +114,7 @@ export function Welcome(props: { title: string; text: string }) {
 }
 
 function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
+  const t = useTheme();
   const [{ needsSetUp: first, signUpClosed }, setSession] = useState(props.session);
   // Without an account, nobody can log in yet.
   const [isNew, setNew] = useState(first);
@@ -147,64 +147,68 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}
     >
-      <View style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 18 }}>
-        <View style={{ gap: 8, alignItems: "center" }}>
-          <T bold size={28}>
+      <View style={{ width: "100%", maxWidth: 400, alignSelf: "center", gap: 22 }}>
+        <View style={{ gap: 18, alignItems: "center" }}>
+          <T bold size={28} style={{ letterSpacing: 28 * t.scale * -0.03 }}>
             Tutti
           </T>
-          <T bold size={22} heading>
-            {isNew ? "Create your account" : "Log in"}
-          </T>
-          <T muted style={{ textAlign: "center" }}>
-            {isNew && first
-              ? "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other people."
-              : isNew
-                ? "One Tutti server can have several people. Each one sees only their own chats."
-                : `On ${location.host}`}
-          </T>
+          <View style={{ gap: 8, alignItems: "center" }}>
+            <T bold size={22} heading>
+              {isNew ? "Create your account" : "Log in"}
+            </T>
+            <T muted style={{ textAlign: "center" }}>
+              {isNew && first
+                ? "This is the first account. It gets all the chats and networks that are in this Tutti now, and it can add other people."
+                : isNew
+                  ? "One Tutti server can have several people. Each one sees only their own chats."
+                  : `On ${location.host}`}
+            </T>
+          </View>
         </View>
-        <Field
-          label="Name"
-          autoFocus
-          autoCapitalize={isNew ? "words" : "none"}
-          autoCorrect={false}
-          autoComplete="username"
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={enter}
-        />
-        <Field
-          label="Password"
-          secureTextEntry
-          autoComplete={isNew ? "new-password" : "current-password"}
-          value={password}
-          onChangeText={setPassword}
-          onSubmitEditing={enter}
-        />
-        {isNew && (
+        <View style={{ gap: 14 }}>
           <Field
-            label="Password again"
-            secureTextEntry
-            autoComplete="new-password"
-            value={again}
-            onChangeText={setAgain}
+            label="Name"
+            autoFocus
+            autoCapitalize={isNew ? "words" : "none"}
+            autoCorrect={false}
+            autoComplete="username"
+            value={name}
+            onChangeText={setName}
             onSubmitEditing={enter}
           />
-        )}
-        <ErrorText text={different ? "The two passwords are not the same." : error} />
-        {isNew && (
-          <PasswordRule
-            password={password}
-            then="Your Tutti server stores your messages, so write the password down."
+          <Field
+            label="Password"
+            secureTextEntry
+            autoComplete={isNew ? "new-password" : "current-password"}
+            value={password}
+            onChangeText={setPassword}
+            onSubmitEditing={enter}
           />
-        )}
-        <Button
-          wide
-          kind="solid"
-          label={isNew ? "Create account" : "Log in"}
-          disabled={!ready}
-          onPress={enter}
-        />
+          {isNew && (
+            <Field
+              label="Password again"
+              secureTextEntry
+              autoComplete="new-password"
+              value={again}
+              onChangeText={setAgain}
+              onSubmitEditing={enter}
+            />
+          )}
+          <ErrorText marked text={different ? "The two passwords are not the same." : error} />
+          {isNew && (
+            <PasswordRule
+              password={password}
+              then="Your Tutti server stores your messages, so write the password down."
+            />
+          )}
+          <Button
+            wide
+            kind="solid"
+            label={isNew ? "Create account" : "Log in"}
+            disabled={!ready}
+            onPress={enter}
+          />
+        </View>
         {!first && (
           <View
             style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center" }}
@@ -217,7 +221,7 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
                   : "New on this server?"}
             </T>
             {(isNew || !signUpClosed) && (
-              <Button kind="quiet" label={isNew ? "Log in" : "Create an account"} onPress={change} />
+              <Button kind="quiet" small label={isNew ? "Log in" : "Create an account"} onPress={change} />
             )}
           </View>
         )}

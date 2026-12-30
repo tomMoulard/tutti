@@ -16,6 +16,7 @@ import { fontOptions, useFont } from "./fonts";
 import { type Background, type ChatOptions, type Colors, ColorsSchema, Font } from "./gen/tutti/v1/tutti_pb";
 import { savePicture, usePicture } from "./pictures";
 import { PrefsContext } from "./prefs";
+import { shell } from "./shell";
 import { contrastOf, ThemeContext, useTheme } from "./theme";
 import {
   Button,
@@ -64,6 +65,20 @@ export function Backdrop(props: { children: ReactNode }) {
   ) : (
     <View style={{ flex: 1 }}>{props.children}</View>
   );
+}
+
+/**
+ * The complete window, with its color also behind the page and in the bars of
+ * the phone. A plain page has one form or one text, and no chats.
+ */
+export function Page(props: { plain?: boolean; children?: ReactNode }) {
+  const t = useTheme();
+  const color = props.plain ? t.panel : t.surface;
+  useEffect(() => {
+    shell()?.colors(color, t.dark);
+    if (typeof document !== "undefined") document.documentElement.style.backgroundColor = color;
+  }, [color, t.dark]);
+  return <View style={{ flex: 1, backgroundColor: color }}>{props.children}</View>;
 }
 
 const cover = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
