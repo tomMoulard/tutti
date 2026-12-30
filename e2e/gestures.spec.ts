@@ -9,6 +9,12 @@ const change = async (hub: Hub, values: Json) => {
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, ...values } });
 };
+/** Waits until the page drew what it has. */
+const settle = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))),
+  );
 const flags = async (hub: Hub, title: string) =>
   (await hub.call("ListChats")).chats.find((c: Json) => c.title === title).flags ?? {};
 
@@ -90,7 +96,14 @@ test("the mouse runs the actions of a chat, and the user can undo them", async (
   await chat(page, "Bob Chen").click({ button: "middle" });
   await expect.poll(async () => (await flags(hub, "Bob Chen")).muted).toBe(true);
   await expect(undo(page)).toHaveCount(0);
+  // The page must have the new action before the click.
+  const applied = page.waitForResponse(
+    async (r) =>
+      r.url().endsWith("/GetSettings") && (await r.json()).settings.middleClick === "CHAT_ACTION_READ",
+  );
   await change(hub, { middleClick: "CHAT_ACTION_READ" });
+  await applied;
+  await settle(page);
   await chat(page, "Emma Rossi").click({ button: "middle" });
   await expect(chat(page, "Emma Rossi")).not.toHaveAccessibleName(/unread/);
   expect(await hub.sent()).toEqual([]);
@@ -290,6 +303,9 @@ test.describe("with a finger", () => {
     await receive("no picture");
     await receive("two more", picture("two.png"), picture("three.png"));
     await chat(page, "Vic").tap();
+    // The picture can be at the place of the chat in the list. A fast second tap there is a
+    // double tap on the chat.
+    await page.waitForTimeout(500);
     await button(page, "Open one.png").tap();
     const cdp = await context.newCDPSession(page);
     const shows = async (name: string) => {
@@ -322,10 +338,7 @@ test.describe("with a finger", () => {
     // A finger touches only what the screen shows. A tap in the same frame as the scroll gets lost.
     const small = page.getByRole("dialog").getByRole("button", { name: "Open three.png" });
     await small.scrollIntoViewIfNeeded();
-    await small.evaluate(
-      () =>
-        new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))),
-    );
+    await settle(page);
     await small.tap();
     await shows("three.png");
     await page.keyboard.press("ArrowLeft");
