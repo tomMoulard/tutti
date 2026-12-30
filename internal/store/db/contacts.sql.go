@@ -222,6 +222,54 @@ func (q *Queries) ListContactCandidates(ctx context.Context, ownerID string) ([]
 	return items, nil
 }
 
+const listContactLinks = `-- name: ListContactLinks :many
+WITH own AS (
+    SELECT c.id, p.value FROM contact c JOIN contact_point p ON p.contact_id = c.id
+    WHERE c.owner_id = $1 AND NOT EXISTS (
+        SELECT 1 FROM contact_point q JOIN contact o ON o.id = q.contact_id
+        WHERE q.value = p.value AND o.owner_id = c.owner_id AND o.source = c.source AND lower(o.name) <> lower(c.name))
+)
+SELECT own.id AS contact_id, i.person_id FROM own JOIN identity i ON i.owner_id = $1 AND i.phone = own.value
+WHERE $2::text[] IS NULL OR own.id IN (SELECT o.id FROM own o WHERE o.value = ANY ($2::text[]))
+UNION
+SELECT own.id AS contact_id, i.person_id FROM own JOIN identity i ON i.owner_id = $1 AND i.email = own.value
+WHERE $2::text[] IS NULL OR own.id IN (SELECT o.id FROM own o WHERE o.value = ANY ($2::text[]))
+ORDER BY contact_id, person_id
+`
+
+type ListContactLinksParams struct {
+	OwnerID string
+	Points  []string
+}
+
+type ListContactLinksRow struct {
+	ContactID string
+	PersonID  string
+}
+
+// The persons of each contact. With points, only of the contacts that have one
+// of them. An address that one address book has under two names, as the number
+// of a family, links nobody.
+func (q *Queries) ListContactLinks(ctx context.Context, arg ListContactLinksParams) ([]ListContactLinksRow, error) {
+	rows, err := q.db.Query(ctx, listContactLinks, arg.OwnerID, arg.Points)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListContactLinksRow{}
+	for rows.Next() {
+		var i ListContactLinksRow
+		if err := rows.Scan(&i.ContactID, &i.PersonID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listContacts = `-- name: ListContacts :many
 SELECT c.id, c.source, c.name, c.first_name, c.last_name, c.note, coalesce(c.person_id, '')::text AS person_id, coalesce(f.blob_id, '')::text AS photo_id,
        ARRAY(SELECT p.value FROM contact_point p WHERE p.contact_id = c.id ORDER BY p.value)::text[] AS points

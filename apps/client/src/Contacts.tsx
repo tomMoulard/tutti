@@ -76,8 +76,8 @@ export function Contacts(props: { onlyQuestion?: boolean }) {
       <Card padded>
         <T>
           {has
-            ? `Tutti uses ${data.count === 1 ? "1 contact" : `${data.count} contacts`} to name your chats, to start new ones, and to find the chats of one person.`
-            : "With your contacts, Tutti shows a name in place of a number, starts a chat by name, and finds more chats to merge."}
+            ? `Tutti uses ${data.count === 1 ? "1 contact" : `${data.count} contacts`} to name your chats, to start new ones, and to make one chat of each person.`
+            : "With your contacts, Tutti shows a name in place of a number, starts a chat by name, and makes one chat of each person."}
         </T>
         {data.importedAt && (
           <T size={13} muted>

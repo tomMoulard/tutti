@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -65,6 +66,7 @@ func (h *Hub) ImportContacts(ctx context.Context, r *tuttiv1.ImportContactsReque
 	if err != nil {
 		return nil, err
 	}
+	slog.Info("Tutti has new contacts", "source", source, "count", count)
 	h.bus.directory()
 	return &tuttiv1.ImportContactsResponse{Count: int32(count)}, nil //nolint:gosec // At most maxContacts.
 }
@@ -121,7 +123,7 @@ func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Boo
 	}
 	h.bookMu.Lock()
 	defer h.bookMu.Unlock()
-	return len(ids), h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+	return len(ids), h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		before, err := q.ListContactPhotos(ctx, db.ListContactPhotosParams{OwnerID: h.ownerID, Source: source})
 		if err != nil {
 			return err
@@ -138,8 +140,17 @@ func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Boo
 		if err := photos.keep(ctx, q, h.ownerID, before); err != nil {
 			return err
 		}
-		return q.NameFromContacts(ctx, db.NameFromContactsParams{OwnerID: h.ownerID, NoNames: noNames})
+		return h.useContacts(onTx(ctx, tx), q)
 	})
+}
+
+// useContacts gives the names of the contacts to the persons without a name, and
+// makes one chat of each contact.
+func (h *Hub) useContacts(ctx context.Context, q *db.Queries) error {
+	if err := q.NameFromContacts(ctx, db.NameFromContactsParams{OwnerID: h.ownerID, NoNames: noNames}); err != nil {
+		return err
+	}
+	return h.mergeContacts(ctx, q)
 }
 
 func clean(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\x00", "")) }
@@ -199,10 +210,7 @@ func (h *Hub) readContacts(ctx context.Context) (*addressBook, error) {
 	for _, p := range points {
 		b.persons[p.Value] = append(b.persons[p.Value], p.PersonID)
 	}
-	into := make(map[string]string, len(merged))
-	for _, m := range merged {
-		into[m.ID] = m.MergedInto
-	}
+	now := intoLast(merged)
 	cards := make([]core.Card, len(rows))
 	for i, r := range rows {
 		cards[i] = core.Card{ID: r.ID, Name: r.Name, Points: r.Points, Made: r.Source == madeHere}
@@ -210,10 +218,7 @@ func (h *Hub) readContacts(ctx context.Context) (*addressBook, error) {
 		if !c.MadeHere {
 			c.FirstName, c.LastName = core.SplitName(r.Name)
 		}
-		person := r.PersonID
-		for into[person] != "" {
-			person = into[person]
-		}
+		person := now(r.PersonID)
 		if person != "" {
 			b.linked[r.ID] = person
 			c.PersonIds = append(c.PersonIds, person)
@@ -357,7 +362,7 @@ func (h *Hub) SaveContact(ctx context.Context, r *tuttiv1.SaveContactRequest) (*
 		return nil, invalid("a contact needs a phone number or an email address")
 	}
 	p.PersonID = optional(person)
-	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		if person != "" {
 			if _, err := q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: person}); err != nil {
 				return found(err, "person")
@@ -375,7 +380,7 @@ func (h *Hub) SaveContact(ctx context.Context, r *tuttiv1.SaveContactRequest) (*
 		if err := q.CreateContactPoints(ctx, db.CreateContactPointsParams{ContactIds: slices.Repeat([]string{p.ID}, len(points)), PointValues: points}); err != nil {
 			return err
 		}
-		return q.NameFromContacts(ctx, db.NameFromContactsParams{OwnerID: h.ownerID, NoNames: noNames})
+		return h.useContacts(onTx(ctx, tx), q)
 	})
 	if err != nil {
 		return nil, err

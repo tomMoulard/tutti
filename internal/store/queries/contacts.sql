@@ -96,6 +96,23 @@ WHERE NOT EXISTS (SELECT 1 FROM merge_dismissal d
                   WHERE d.person_a = a.person_id AND d.person_b = b.person_id)
 ORDER BY a.name, a.id, a.person_id, b.person_id;
 
+-- name: ListContactLinks :many
+-- The persons of each contact. With points, only of the contacts that have one
+-- of them. An address that one address book has under two names, as the number
+-- of a family, links nobody.
+WITH own AS (
+    SELECT c.id, p.value FROM contact c JOIN contact_point p ON p.contact_id = c.id
+    WHERE c.owner_id = @owner_id AND NOT EXISTS (
+        SELECT 1 FROM contact_point q JOIN contact o ON o.id = q.contact_id
+        WHERE q.value = p.value AND o.owner_id = c.owner_id AND o.source = c.source AND lower(o.name) <> lower(c.name))
+)
+SELECT own.id AS contact_id, i.person_id FROM own JOIN identity i ON i.owner_id = @owner_id AND i.phone = own.value
+WHERE sqlc.narg('points')::text[] IS NULL OR own.id IN (SELECT o.id FROM own o WHERE o.value = ANY (sqlc.narg('points')::text[]))
+UNION
+SELECT own.id AS contact_id, i.person_id FROM own JOIN identity i ON i.owner_id = @owner_id AND i.email = own.value
+WHERE sqlc.narg('points')::text[] IS NULL OR own.id IN (SELECT o.id FROM own o WHERE o.value = ANY (sqlc.narg('points')::text[]))
+ORDER BY contact_id, person_id;
+
 -- name: FindContactName :one
 -- The names that the owner wrote come first.
 SELECT c.name FROM contact c JOIN contact_point p ON p.contact_id = c.id
