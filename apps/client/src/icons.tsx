@@ -308,6 +308,7 @@ export const PlayFull: Icon = ({ size = 20, color }) => (
   </Svg>
 );
 export const Plus = path("M10 4v12M4 10h12");
+export const Minus = path("M4 10h12");
 export const Quote = path("M4 4.5h12v6.5H9l-3.5 3v-3H4zM9.5 14h4l2.5 2.2V11");
 export const Search = icon(
   <>

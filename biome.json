@@ -82,6 +82,7 @@
         "apps/client/src/ContactPhoto.tsx",
         "apps/client/src/Emoji.tsx",
         "apps/client/src/FilesAndLinks.tsx",
+        "apps/client/src/Flow.tsx",
         "apps/client/src/Forward.tsx",
         "apps/client/src/LookPage.tsx",
         "apps/client/src/Messages.tsx",

@@ -18,7 +18,7 @@ import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { ContactPage } from "./ContactPage";
 import { StarredSheet } from "./change";
 import { useHighContrast } from "./device";
-import { isHiddenChat } from "./drafts";
+import { isHiddenChat, workflowDraftsAre } from "./drafts";
 import { useFont } from "./fonts";
 import {
   BannerButton,
@@ -242,6 +242,7 @@ function Main(props: {
   const chats = loaded?.chats ?? [];
   const held = waitingRuns(workflows);
   const waiting = held.length;
+  useEffect(() => workflowDraftsAre((workflows?.drafts ?? []).map((r) => r.target.value ?? "")), [workflows]);
   const news = activity?.dot ?? 0;
   const chat = chats.find((c) => c.target.case === selected?.case && c.target.value === selected?.value);
   // A locked chat leaves the list. Its screen must leave too. A team can have

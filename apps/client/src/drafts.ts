@@ -1,6 +1,6 @@
 import { create, fromJson, type JsonValue, toJson } from "@bufbuild/protobuf";
-import { useSyncExternalStore } from "react";
-import { isUnlocked } from "./api";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { api, isUnlocked } from "./api";
 import type { Pending, SendAs } from "./files";
 import {
   AttachmentSchema,
@@ -204,12 +204,49 @@ export function draftChatsAre(ids: string[], hidden?: string[]) {
 /** True for a chat that was hidden when the hidden chats were open last. */
 export const isHiddenChat = (id: string) => hiddenChats.has(id);
 
+const watch = (tell: () => void) => {
+  watchers.add(tell);
+  return () => watchers.delete(tell);
+};
+
+// The chats with a draft of a workflow that no message field took.
+let written = new Set<string>();
+
+export function workflowDraftsAre(ids: string[]) {
+  written = new Set(ids);
+  for (const tell of watchers) tell();
+}
+
 /** Tells if a message waits in the field of a chat. */
 export const useHasDraft = (key: string) =>
-  useSyncExternalStore(
-    (tell) => {
-      watchers.add(tell);
-      return () => watchers.delete(tell);
-    },
-    () => drafts.has(key),
-  );
+  useSyncExternalStore(watch, () => drafts.has(key) || written.has(key));
+
+/**
+ * Puts the draft of a workflow in the empty message field of a chat. The hub
+ * gives it to one device only, so the user cannot send it two times.
+ */
+export function useWorkflowDraft(
+  to: { case: "personId" | "teamId"; value: string } | undefined,
+  put: (text: string, network: string) => void,
+) {
+  const kind = to?.case;
+  const key = to?.value ?? "";
+  const ready = useSyncExternalStore(watch, () => written.has(key) && !drafts.has(key));
+  const latest = useRef(put);
+  latest.current = put;
+  useEffect(() => {
+    if (!ready || !kind) return;
+    let open = true;
+    api.takeDraft({ target: { case: kind, value: key } }).then(
+      ({ body, network }) => {
+        if (!body) return;
+        if (open) latest.current(body, network);
+        else if (!drafts.has(key)) keepDraft(key, { text: body, files: [] }); // The user left the chat.
+      },
+      () => undefined, // The draft stays in the hub.
+    );
+    return () => {
+      open = false;
+    };
+  }, [ready, kind, key]);
+}

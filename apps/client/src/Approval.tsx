@@ -31,7 +31,14 @@ export function waitingRuns(data: ListWorkflowsResponse | undefined): Waits[] {
     ...(data?.workflows ?? []).flatMap((w) =>
       w.recentRuns
         .filter((r) => r.status === RunStatus.WAITING)
-        .map((run) => ({ run, name: w.name, network: w.network, team: w.target.case === "teamId" })),
+        // Each person can start a workflow, so the run has the name of the person.
+        .map((run) => ({
+          run,
+          name: w.name,
+          to: run.targetName,
+          network: run.network,
+          team: run.target.case === "teamId",
+        })),
     ),
   ];
 }

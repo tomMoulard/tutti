@@ -118,8 +118,8 @@ test("the line down from a question says yes, and the selected question has an o
   await addWorkflow(hub);
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
-  await button(page, "Yes or no").click();
-  const question = button(page, "Question: Yes or no");
+  await button(page, "If, else").click();
+  const question = button(page, "Question: If, else");
   const yes = page.getByText("yes", { exact: true });
   await expect(yes).toHaveCount(1);
   await expect(question.locator("> *")).toHaveCount(3);

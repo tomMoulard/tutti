@@ -709,7 +709,7 @@ test("a workflow changes in the editor and in its list", async ({ page, hub }) =
   await page.getByLabel("Only when the message is about").fill("lunch");
 
   // Two steps change places, and one goes away.
-  await button(page, "Yes or no").click();
+  await button(page, "If, else").click();
   await expect(page.getByText("Complete this step.")).toBeVisible();
   await page.getByLabel("Question", { exact: true }).fill("Is it far?");
   await button(page, "Look at the calendar").click();

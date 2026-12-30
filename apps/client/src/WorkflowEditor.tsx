@@ -2,42 +2,40 @@ import { durationFromMs, durationMs } from "@bufbuild/protobuf/wkt";
 import { type ReactNode, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { api, useAction } from "./api";
+import { Arrow, Flow, large, Node, type Size, small, spread } from "./Flow";
 import {
   type Chat,
   type Network,
   StepKind,
   TriggerKind,
   type Workflow,
-  type WorkflowStep,
+  WorkflowResult,
 } from "./gen/tutti/v1/tutti_pb";
-import { Close, Down, type Icon, Play, Up } from "./icons";
+import { Play } from "./icons";
 import { useModels } from "./Models";
 import { chatKey } from "./prefs";
+import { kindOf, kindsOf, Labeled, StepForm, titleOf } from "./StepForm";
+import * as tree from "./steps";
 import { mix, useTheme } from "./theme";
 import { clock, minutesOfDay } from "./time";
-import {
-  Button,
-  Chip,
-  ErrorText,
-  Field,
-  Header,
-  IconButton,
-  Net,
-  type Press,
-  Row,
-  Segments,
-  Select,
-  T,
-} from "./ui";
+import { Button, Chip, ErrorText, Field, Header, Net, type Press, Row, Segments, Select, T } from "./ui";
+import { type At, atText, NetworkChips, SetTimeForm, validDay } from "./WhenForm";
 
-type Step = Pick<WorkflowStep, "kind" | "text" | "otherwise">;
+/** In place of the key of a chat: each person can start the workflow, or it reads many chats. */
+const anyone = "anyone";
 
 export type Form = {
   id: string;
   name: string;
-  /** The key of the chat, such as "personId/123". */
+  /** The key of the chat, such as "personId/123", or "anyone". */
   chat: string;
   network: string;
+  /** The networks where a message starts it. Empty means the one above. */
+  networks: string[];
+  /** The kind of person, for "anyone". */
+  sender: string;
+  result: WorkflowResult;
+  at: At;
   instructions: string;
   min: string;
   max: string;
@@ -49,20 +47,24 @@ export type Form = {
   about: string;
   /** Hours without an answer. */
   silence: string;
-  steps: Step[];
+  steps: tree.Step[];
   /** Empty means the model in use. */
   model: string;
   onlyNew: boolean;
 };
 
 const hour = 3600_000;
-export const hours = (d: Workflow["minInterval"], other: number) => (d ? durationMs(d) / hour : other);
+const hours = (d: Workflow["minInterval"], other: number) => (d ? durationMs(d) / hour : other);
 
 export const newForm = (chat?: Chat): Form => ({
   id: "",
   name: "",
   chat: chat ? chatKey(chat) : "",
   network: chat?.target.case === "personId" ? (chat.networks[0] ?? "") : "",
+  networks: [],
+  sender: "",
+  result: WorkflowResult.UNSPECIFIED,
+  at: { time: "08:00", days: [1, 2, 3, 4, 5], yearly: false, day: "1", month: 1 },
   instructions: "",
   min: "6",
   max: "8",
@@ -79,11 +81,24 @@ export const newForm = (chat?: Chat): Form => ({
 });
 
 export function toForm(w: Workflow): Form {
+  const at = w.plan?.at;
   return {
     id: w.id,
     name: w.name,
-    chat: `${w.target.case}/${w.target.value}`,
+    chat: w.target.case ? `${w.target.case}/${w.target.value}` : anyone,
     network: w.network,
+    networks: w.plan?.networks ?? [],
+    sender: w.plan?.sender ?? "",
+    result: w.plan?.result ?? WorkflowResult.UNSPECIFIED,
+    at: at
+      ? {
+          time: clock(at.minute),
+          days: at.weekdays,
+          yearly: at.month > 0,
+          day: String(at.day || 1),
+          month: at.month || 1,
+        }
+      : newForm().at,
     instructions: w.instructions,
     min: String(hours(w.minInterval, 6)),
     max: String(hours(w.maxInterval, 8)),
@@ -94,88 +109,114 @@ export function toForm(w: Workflow): Form {
     trigger: w.plan?.trigger ?? TriggerKind.UNSPECIFIED,
     about: w.plan?.about ?? "",
     silence: String(hours(w.plan?.noAnswerAfter, 3)),
-    steps: (w.plan?.steps ?? []).map(({ kind, text, otherwise }) => ({ kind, text, otherwise })),
+    steps: (w.plan?.steps ?? []).map(tree.toStep),
     model: w.plan?.modelId ?? "",
     onlyNew: w.plan?.onlyNewMessage ?? false,
   };
 }
 
-const kinds: { kind: StepKind; add: string; group: string; label: string; example: string }[] = [
-  {
-    kind: StepKind.FIND,
-    add: "Read and find",
-    group: "AI",
-    label: "What to find",
-    example: "The date and the address",
-  },
-  {
-    kind: StepKind.CONDITION,
-    add: "Yes or no",
-    group: "AI",
-    label: "Question",
-    example: "Is there a date?",
-  },
-  {
-    kind: StepKind.WEB,
-    add: "Web request",
-    group: "Tool",
-    label: "Web address",
-    example: "https://example.com/weather",
-  },
-  {
-    kind: StepKind.CALENDAR,
-    add: "Look at the calendar",
-    group: "Tool",
-    label: "",
-    example: "",
-  },
-];
-
 const triggers = [
   { label: "Message arrives", value: TriggerKind.MESSAGE },
   { label: "No answer", value: TriggerKind.NO_ANSWER },
+  { label: "At a set time", value: TriggerKind.SET_TIME },
   { label: "At random times", value: TriggerKind.UNSPECIFIED },
 ];
 
-function whenText(f: Form, who: string): string {
-  if (f.trigger === TriggerKind.MESSAGE) return `${who} writes${f.about ? ` about ${f.about}` : ""}`;
+const results = [
+  { label: "Send a message", value: WorkflowResult.UNSPECIFIED },
+  { label: "Save a draft", value: WorkflowResult.DRAFT },
+  { label: "Write only to me", value: WorkflowResult.ME },
+];
+
+export const startsByMessage = (f: Form) =>
+  f.trigger === TriggerKind.MESSAGE || f.trigger === TriggerKind.NO_ANSWER;
+
+/** Who writes: the chat, or the kind of person. */
+function writer(f: Form, chat: string): string {
+  if (f.chat !== anyone) return chat;
+  return f.sender.trim() || "anybody";
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** For example "SMS, WhatsApp". */
+const labels = (ids: string[], networks: Network[]) =>
+  ids.map((id) => networks.find((n) => n.id === id)?.label ?? id).join(", ");
+
+/** When it starts. It can be after the word "when". */
+export function whenText(f: Form, chat: string, networks: Network[]): string {
+  const who = writer(f, chat);
+  const place = startsByMessage(f) && f.networks.length > 0 ? `, by ${labels(f.networks, networks)}` : "";
+  if (f.trigger === TriggerKind.SET_TIME) return atText(f.at);
+  if (f.trigger === TriggerKind.MESSAGE) return `${who} writes${f.about ? ` about ${f.about}` : ""}${place}`;
   if (f.trigger === TriggerKind.NO_ANSWER) {
-    return `I do not answer ${who} for ${f.silence} h${f.about ? ` about ${f.about}` : ""}`;
+    return `I do not answer ${who} for ${f.silence} h${f.about ? ` about ${f.about}` : ""}${place}`;
   }
   const every = f.min === f.max ? f.min : `${f.min} to ${f.max}`;
   return `Every ${every} hours, from ${f.from} to ${f.to}`;
 }
 
+/** What happens to the text, for the list of the workflows. */
+export function resultText(f: Form): string {
+  if (f.result === WorkflowResult.ME) return "Writes only to you.";
+  if (f.result === WorkflowResult.DRAFT) return "Drafts only.";
+  return f.auto ? "Sends on its own." : "Asks you first.";
+}
+
+/** What a workflow does, for the list: "When Bob writes, answer by SMS". */
+export function sentence(f: Form, chat: string, networks: Network[]): string {
+  const start = whenText(f, chat, networks);
+  if (f.result === WorkflowResult.ME) return capital(start);
+  const place = f.network && f.networks.length === 0 ? ` by ${labels([f.network], networks)}` : "";
+  if (!startsByMessage(f)) return `${start}, write to ${chat}${place}`;
+  return `When ${start}, ${f.trigger === TriggerKind.MESSAGE ? "answer" : "write"}${place}`;
+}
+
 /** The steps of a workflow as short lines. */
 export function summary(w: Workflow, chat: string, networks: Network[]): { title: string; text: string }[] {
   const f = toForm(w);
-  const by = networks.find((n) => n.id === w.network)?.label;
+  const by = f.networks.length > 0 ? "" : networks.find((n) => n.id === w.network)?.label;
+  const used =
+    f.networks.length > 0 && startsByMessage(f) ? "On the network they used, never on another one" : "";
+  const lines = (steps: tree.Step[], start: string): { title: string; text: string }[] =>
+    steps.flatMap((s) => [
+      {
+        title: start + (kindOf(s.kind)?.add ?? "Step"),
+        text:
+          (s.kind === StepKind.CALENDAR ? "Free and busy times" : titleOf(s)) +
+          (s.otherwise ? ` If no: ${s.otherwise}` : ""),
+      },
+      ...lines(s.yes, "Then: "),
+      ...lines(s.no, "Else: "),
+      ...lines(s.again, `At most ${s.times} times: `),
+    ]);
+  const end = {
+    [WorkflowResult.ME]: { title: "Write to you", text: "Nobody else sees it" },
+    [WorkflowResult.DRAFT]: { title: "Save a draft", text: "You send it" },
+    [WorkflowResult.UNSPECIFIED]: f.auto
+      ? {
+          title: "Send it",
+          text: used || (by ? `By ${by}, without a question to you` : "Without a question to you"),
+        }
+      : { title: "Ask you, then send it", text: used || (by ? `By ${by}` : "") },
+  };
   return [
-    { title: "When", text: whenText(f, chat) },
-    ...f.steps.map((s) => ({
-      title: kinds.find((k) => k.kind === s.kind)?.add ?? "Step",
-      text: (s.text || "Free and busy times") + (s.otherwise ? ` If no: ${s.otherwise}` : ""),
-    })),
+    { title: "When", text: capital(whenText(f, chat, networks)) },
+    ...lines(f.steps, ""),
     { title: "Write a message", text: w.instructions },
-    f.auto
-      ? { title: "Send it", text: by ? `By ${by}, without a question to you` : "Without a question to you" }
-      : { title: "Ask you, then send it", text: by ? `By ${by}` : "" },
+    end[f.result],
   ];
 }
 
-/** The calendar step needs no text. */
-const isEmpty = (s: Step) => s.kind !== StepKind.CALENDAR && !s.text.trim();
+/** A fixed part of the workflow, a step such as "step:2/no/0", or a place for a new step such as "add:2/no". */
+type Selected = string;
 
-type Selected = "when" | "write" | "ask" | "send" | number;
-
-const titles = { when: "When", write: "Write a message", ask: "You", send: "Send" };
-
-/** The boxes of the plan: their size, and the space to the box of a "no". */
-type Size = { width: number; height: number; gap: number; side: number };
-const large: Size = { width: 260, height: 66, gap: 20, side: 240 };
-const small: Size = { width: 230, height: 56, gap: 24, side: 126 };
-// With a "no" at its side, on a phone.
-const narrow: Size = { width: 190, height: 56, gap: 24, side: 128 };
+const titles: Record<Selected, string> = {
+  when: "When",
+  write: "Write a message",
+  ask: "You",
+  send: "Send",
+};
 
 /** Draws the steps of a workflow. A click on a step opens its options. */
 export function WorkflowEditor(props: {
@@ -201,7 +242,8 @@ export function WorkflowEditor(props: {
   // Two quick changes must not lose one of them.
   const set = (change: Partial<Form>) => setForm((old) => ({ ...old, ...change }));
   const chat = props.chats.find((c) => chatKey(c) === form.chat);
-  const who = chat?.title ?? "the person";
+  const open = form.chat === anyone;
+  const who = open ? "the person who writes" : (chat?.title ?? "the person");
   const networks = props.networks.filter(
     (n) => chat?.target.case === "personId" && chat.networks.includes(n.id),
   );
@@ -211,6 +253,14 @@ export function WorkflowEditor(props: {
   const min = Number(form.min);
   const max = Number(form.max);
   const silence = Number(form.silence);
+  const onMessage = startsByMessage(form);
+  // A workflow that reads many chats has no chat to write to.
+  const onlyMe = open && !onMessage;
+  const result = onlyMe ? WorkflowResult.ME : form.result;
+  const sends = result === WorkflowResult.UNSPECIFIED;
+  // An answer goes where the person wrote.
+  const used = onMessage && form.networks.length > 0;
+  const wrong = tree.problem(form.steps);
   // The first thing that is missing, and the step that has it.
   const missing: [Selected, string] | undefined = !form.name.trim()
     ? ["when", "Give the workflow a name."]
@@ -221,11 +271,18 @@ export function WorkflowEditor(props: {
         ? ["when", "Enter the times."]
         : form.trigger === TriggerKind.NO_ANSWER && !(silence > 0)
           ? ["when", "Enter the time without an answer."]
-          : form.steps.some(isEmpty)
-            ? [form.steps.findIndex(isEmpty), "Complete this step."]
-            : !form.instructions.trim()
-              ? ["write", "Tell the LLM what to write."]
-              : undefined;
+          : form.trigger === TriggerKind.SET_TIME &&
+              ((minutesOfDay(form.at.time) ?? 1440) >= 1440 || !validDay(form.at))
+            ? ["when", "Enter the time and the day."]
+            : open && onMessage && form.networks.length === 0
+              ? ["when", "Select a network."]
+              : open && onMessage && !form.sender.trim() && !form.about.trim()
+                ? ["when", "Tell who writes, or what the message is about."]
+                : wrong
+                  ? [`step:${wrong[0]}`, wrong[1]]
+                  : !form.instructions.trim()
+                    ? ["write", "Tell the LLM what to write."]
+                    : undefined;
   const changed = JSON.stringify(form) !== JSON.stringify(saved);
   const [kind, id] = form.chat.split("/");
   const save = () => {
@@ -236,23 +293,36 @@ export function WorkflowEditor(props: {
         workflow: {
           id: form.id,
           name: form.name,
-          target: { case: kind as "personId", value: id ?? "" },
+          target: open ? { case: undefined } : { case: kind as "personId", value: id ?? "" },
           network: form.network,
           instructions: form.instructions,
           minInterval: durationFromMs((min || 6) * hour),
           maxInterval: durationFromMs((max || 8) * hour),
-          windowStartMinute: from ?? 0,
-          windowEndMinute: to ?? 1440,
+          // The set time is the only limit of a workflow at a set time.
+          windowStartMinute: form.trigger === TriggerKind.SET_TIME ? 0 : (from ?? 0),
+          windowEndMinute: form.trigger === TriggerKind.SET_TIME ? 1440 : (to ?? 1440),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           autoSend: form.auto,
           enabled: form.enabled,
           plan: {
             trigger: form.trigger,
-            about: form.trigger === TriggerKind.UNSPECIFIED ? "" : form.about.trim(),
+            about: onMessage ? form.about.trim() : "",
+            sender: open && onMessage ? form.sender.trim() : "",
+            networks: open || onMessage ? form.networks : [],
+            result,
+            at:
+              form.trigger === TriggerKind.SET_TIME
+                ? {
+                    minute: minutesOfDay(form.at.time) ?? 0,
+                    weekdays: form.at.yearly ? [] : form.at.days,
+                    month: form.at.yearly ? form.at.month : 0,
+                    day: form.at.yearly ? Number(form.at.day) : 0,
+                  }
+                : undefined,
             noAnswerAfter: durationFromMs((silence || 3) * hour),
-            steps: form.steps,
+            steps: form.steps.map(tree.fromStep),
             modelId: form.model,
-            onlyNewMessage: form.trigger !== TriggerKind.UNSPECIFIED && form.onlyNew,
+            onlyNewMessage: onMessage && form.onlyNew,
           },
         },
       });
@@ -260,16 +330,25 @@ export function WorkflowEditor(props: {
       setSaved(form);
     });
   };
+  // A new step goes after the selected one, and always before the last message.
+  const [list, at]: [tree.Place, number] = selected.startsWith("add:")
+    ? [selected.slice(4), tree.listAt(form.steps, selected.slice(4)).length]
+    : selected.startsWith("step:")
+      ? tree.after(selected.slice(5))
+      : ["", selected === "when" ? 0 : form.steps.length];
   const add = (k: StepKind) => {
-    // A new step goes after the selected one, and always before the message.
-    const at = typeof selected === "number" ? selected + 1 : selected === "when" ? 0 : form.steps.length;
-    set({ steps: form.steps.toSpliced(at, 0, { kind: k, text: "", otherwise: "" }) });
-    setSelected(at);
+    set({ steps: tree.withList(form.steps, list, (old) => old.toSpliced(at, 0, tree.newStep(k))) });
+    setSelected(`step:${tree.place(list, at)}`);
   };
-  const branches = form.steps.some((s) => s.kind === StepKind.CONDITION);
+  const full = tree.count(form.steps) >= 20;
+  const off = (k: StepKind) =>
+    full ||
+    (k === StepKind.MESSAGE && !sends) ||
+    (k === StepKind.WAIT && onlyMe) ||
+    ((k === StepKind.CONDITION || k === StepKind.REPEAT) && tree.depth(list) >= 2);
   const space = wide ? width - aside - options - 2 : width;
-  const spread = (x: Size) => x.width + (branches ? x.gap + x.side : 0);
-  const size = [large, small].find((x) => spread(x) <= space - 12) ?? narrow;
+  const branches = form.steps.some((s) => s.kind === StepKind.CONDITION);
+  const size: Size = spread(large, branches) <= space - 12 ? large : small;
   const node = (
     key: Selected,
     group: string,
@@ -287,68 +366,89 @@ export function WorkflowEditor(props: {
       onPress={() => setSelected(key)}
     />
   );
+  const end = (what: Partial<Form>, to: Selected) => {
+    set(what);
+    setSelected(to);
+  };
   const palette = (
     <Palette
-      form={form}
-      full={form.steps.length >= 10}
-      onTrigger={(trigger) => {
-        set({ trigger });
-        setSelected("when");
-      }}
-      onAdd={add}
       wide={wide}
       roomy={roomy}
+      groups={[
+        {
+          title: "When",
+          items: triggers.map((x) => ({
+            label: x.label,
+            on: form.trigger === x.value,
+            run: () => end({ trigger: x.value }, "when"),
+          })),
+        },
+        ...["AI", "Logic", "Tool"].map((title) => ({
+          title,
+          items: kindsOf(title).map((k) => ({ label: k.add, off: off(k.kind), run: () => add(k.kind) })),
+        })),
+        {
+          title: "You",
+          items: [
+            { label: "Ask me", off: !sends, on: sends && !form.auto, run: () => end({ auto: false }, "ask") },
+          ],
+        },
+        {
+          title: "Send",
+          items: results.map((x) => ({
+            label: x.label,
+            on: result === x.value,
+            off: onlyMe && x.value !== WorkflowResult.ME,
+            run: () => end({ result: x.value }, "send"),
+          })),
+        },
+      ]}
     />
   );
-  const arrowAfter = (step: number) => (
-    <Arrow label={form.steps[step]?.kind === StepKind.CONDITION ? "yes" : undefined} />
-  );
+  const sendTitle =
+    result === WorkflowResult.ME
+      ? "Write only to me"
+      : result === WorkflowResult.DRAFT
+        ? `Save a draft for ${who}`
+        : used
+          ? "On the network they used"
+          : by
+            ? `By ${by} to ${who}`
+            : `To ${who}`;
   const graph = (
-    // The boxes and the boxes of "no" at their side are in the middle together.
-    <View style={{ width: spread(size), alignSelf: "center", paddingTop: 24, paddingBottom: 40 }}>
-      <View style={{ width: size.width, alignItems: "center" }}>
-        {node("when", "When", whenText(form, who))}
-        {form.steps.map((s, i) => {
-          const k = kinds.find((x) => x.kind === s.kind);
-          const title = s.text || (k?.add ?? "");
-          return (
-            // The place is the only name of a step.
-            <View key={i} style={{ alignItems: "center" }}>
-              {arrowAfter(i - 1)}
-              {s.kind === StepKind.CONDITION ? (
-                <Condition
-                  size={size}
-                  title={title}
-                  empty={isEmpty(s)}
-                  otherwise={s.otherwise}
-                  selected={selected === i}
-                  onPress={() => setSelected(i)}
-                />
-              ) : (
-                node(i, k?.group ?? "", title, { empty: isEmpty(s) })
-              )}
-            </View>
-          );
-        })}
-        {arrowAfter(form.steps.length - 1)}
-        {node("write", "AI", form.instructions || "Write a message", { empty: !form.instructions })}
-        <Arrow />
-        {node("ask", "You", form.auto ? "It does not ask me" : "Ask me before it goes")}
-        <Arrow />
-        {node("send", "Send", by ? `By ${by} to ${who}` : `To ${who}`, {
-          left: form.network ? <Net network={form.network} next /> : undefined,
-        })}
-      </View>
+    <View style={{ paddingTop: 24, paddingBottom: 40, paddingHorizontal: 6, alignItems: "flex-start" }}>
+      {node("when", "When", capital(whenText(form, who, props.networks)))}
+      <Flow
+        size={size}
+        steps={form.steps}
+        selected={selected}
+        onSelect={setSelected}
+        onChange={(where, what) => set({ steps: tree.change(form.steps, where, what) })}
+      />
+      <Arrow size={size} />
+      {node("write", "AI", form.instructions || "Write a message", { empty: !form.instructions })}
+      <Arrow size={size} />
+      {sends && (
+        <>
+          {node("ask", "You", form.auto ? "It does not ask me" : "Ask me before it goes")}
+          <Arrow size={size} />
+        </>
+      )}
+      {node("send", "Send", sendTitle, {
+        left: sends && !used && form.network ? <Net network={form.network} next /> : undefined,
+      })}
     </View>
   );
-  const step = typeof selected === "number" ? form.steps[selected] : undefined;
+  const where = selected.startsWith("step:") ? selected.slice(5) : "";
+  const step = where ? tree.stepAt(form.steps, where) : undefined;
+  const moves = tree.canMove(form.steps, where);
   const panel = (
     <View
       role="region"
       aria-label="Step"
       style={roomy ? { paddingVertical: 22, paddingHorizontal: 20, gap: 18 } : { padding: 20, gap: 16 }}
     >
-      {typeof selected !== "number" && (
+      {titles[selected] && (
         <T bold size={17} heading>
           {titles[selected]}
         </T>
@@ -363,10 +463,15 @@ export function WorkflowEditor(props: {
                 value={form.chat}
                 onChange={(value) => {
                   const c = props.chats.find((x) => chatKey(x) === value);
-                  set({ chat: value, network: c?.target.case === "personId" ? (c.networks[0] ?? "") : "" });
+                  set({
+                    chat: value,
+                    network: c?.target.case === "personId" ? (c.networks[0] ?? "") : "",
+                    networks: [],
+                  });
                 }}
                 options={[
                   ...(form.chat ? [] : [{ label: "Select a chat", value: "" }]),
+                  { label: onMessage ? "Anyone" : "Many chats", value: anyone },
                   ...props.chats.map((c) => ({ label: c.title, value: chatKey(c) })),
                 ]}
               />
@@ -380,6 +485,42 @@ export function WorkflowEditor(props: {
               options={triggers}
             />
           </Labeled>
+          {open && onMessage && (
+            <Field
+              label="What kind of person"
+              placeholder="An estate agent"
+              value={form.sender}
+              onChangeText={(sender) => set({ sender })}
+            />
+          )}
+          {open && (
+            <NetworkChips
+              title={onMessage ? "They write by" : "Only these networks"}
+              networks={props.networks}
+              selected={form.networks}
+              onChange={(networks) => set({ networks })}
+            />
+          )}
+          {!open && onMessage && networks.length > 1 && (
+            <NetworkChips
+              title="They write by"
+              networks={networks}
+              selected={form.networks.length > 0 ? form.networks : [form.network]}
+              onChange={(ids) =>
+                ids.length > 1
+                  ? set({ networks: ids })
+                  : set({ networks: [], network: ids[0] ?? form.network })
+              }
+            />
+          )}
+          {open && (
+            <T size={13} muted>
+              It reads only the chats that the assistant can read, and never a hidden chat.
+            </T>
+          )}
+          {form.trigger === TriggerKind.SET_TIME && (
+            <SetTimeForm at={form.at} onChange={(at) => set({ at })} />
+          )}
           {form.trigger === TriggerKind.NO_ANSWER && (
             <Field
               label="Hours without an answer from you"
@@ -387,7 +528,7 @@ export function WorkflowEditor(props: {
               onChangeText={(v) => set({ silence: v })}
             />
           )}
-          {form.trigger !== TriggerKind.UNSPECIFIED && (
+          {onMessage && (
             <Field
               label="Only when the message is about"
               placeholder="Empty: each message"
@@ -409,23 +550,25 @@ export function WorkflowEditor(props: {
           )}
         </>
       )}
-      {step && typeof selected === "number" && (
+      {step && (
         <StepForm
-          key={selected}
+          key={where}
           step={step}
-          at={selected}
-          count={form.steps.length}
-          onChange={(change) => set({ steps: form.steps.with(selected, { ...step, ...change }) })}
+          up={moves.up}
+          down={moves.down}
+          onChange={(what) => set({ steps: tree.change(form.steps, where, what) })}
           onMove={(by) => {
-            set({ steps: form.steps.toSpliced(selected, 1).toSpliced(selected + by, 0, step) });
-            setSelected(selected + by);
+            const [steps, to] = tree.move(form.steps, where, by);
+            set({ steps });
+            setSelected(`step:${to}`);
           }}
           onRemove={() => {
-            set({ steps: form.steps.toSpliced(selected, 1) });
+            set({ steps: tree.remove(form.steps, where) });
             setSelected("write");
           }}
         />
       )}
+      {selected.startsWith("add:") && <T muted>Select a step in the list of steps. It goes here.</T>}
       {selected === "write" && (
         <>
           <Field
@@ -449,7 +592,7 @@ export function WorkflowEditor(props: {
               ]}
             />
           </Labeled>
-          {form.trigger !== TriggerKind.UNSPECIFIED && (
+          {onMessage && (
             <Labeled title="It reads">
               <Segments
                 value={form.onlyNew}
@@ -462,9 +605,11 @@ export function WorkflowEditor(props: {
             </Labeled>
           )}
           <T size={13} muted>
-            {form.onlyNew && form.trigger !== TriggerKind.UNSPECIFIED
-              ? "The LLM reads only the message that starts the workflow."
-              : `The LLM reads the last 200 messages of this chat${by ? `, and only those of ${by}` : ""}.`}{" "}
+            {onlyMe
+              ? "The LLM reads the messages since the last run, of one day at least and seven days at most."
+              : form.onlyNew && onMessage
+                ? "The LLM reads only the message that starts the workflow, and the answers to it."
+                : `The LLM reads the last 200 messages of this chat${used ? ", and only those of the network they used" : by ? `, and only those of ${by}` : ""}.`}{" "}
             It can also decide that there is nothing to say.
           </T>
         </>
@@ -481,12 +626,35 @@ export function WorkflowEditor(props: {
           />
           <T size={14} muted={!form.auto}>
             {form.auto
-              ? "The LLM writes in your name, and you do not see the message before it leaves."
+              ? open
+                ? "The LLM writes in your name, and you do not see the message before it leaves. It still asks you about a code, a password, or money, and before the first message to a new person."
+                : "The LLM writes in your name, and you do not see the message before it leaves."
               : "The message waits for you in Workflows and in the chat of the assistant."}
           </T>
         </>
       )}
+      {selected === "send" && (
+        <Labeled title="Where the text goes">
+          <Select
+            label="Result"
+            value={result}
+            onChange={(to) => set({ result: to })}
+            options={onlyMe ? results.filter((x) => x.value === WorkflowResult.ME) : results}
+          />
+        </Labeled>
+      )}
+      {selected === "send" && result === WorkflowResult.ME && (
+        <T muted>The text comes in the chat of the assistant, with a notification. Nobody else sees it.</T>
+      )}
+      {selected === "send" && result === WorkflowResult.DRAFT && (
+        <T muted>The text goes in the message field of the chat. It leaves only when you send it.</T>
+      )}
+      {selected === "send" && used && result !== WorkflowResult.ME && (
+        <T muted>The answer goes on the network they used, and never on another one.</T>
+      )}
       {selected === "send" &&
+        !used &&
+        result !== WorkflowResult.ME &&
         (networks.length > 0 ? (
           <Labeled title="Network">
             <Row>
@@ -509,11 +677,18 @@ export function WorkflowEditor(props: {
         ))}
     </View>
   );
-  const state = `${form.enabled ? "On" : "Off"}. ${form.auto ? "Sends on its own." : "Asks you first."}`;
+  const state = `${form.enabled ? "On" : "Off"}. ${resultText({ ...form, result })}`;
+  // Two branches can need more space than the screen has.
+  const sheet = (
+    <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
+      {graph}
+    </ScrollView>
+  );
+  const behind = mix(t.surface, t.panel, 0.5);
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <Header title={form.name || "New workflow"} subtitle={state} onBack={props.onClose}>
-        {form.id !== "" && !changed && (
+        {form.id !== "" && !changed && !(open && onMessage) && (
           <Button
             icon={Play}
             label="Run now"
@@ -550,9 +725,7 @@ export function WorkflowEditor(props: {
             >
               {palette}
             </ScrollView>
-            <ScrollView style={{ flex: 1, backgroundColor: mix(t.surface, t.panel, 0.5) }}>
-              {graph}
-            </ScrollView>
+            <ScrollView style={{ flex: 1, backgroundColor: behind }}>{sheet}</ScrollView>
             <ScrollView style={{ flexGrow: 0, width: options, borderLeftWidth: 1, borderColor: t.line }}>
               {panel}
             </ScrollView>
@@ -560,14 +733,8 @@ export function WorkflowEditor(props: {
         ) : (
           <ScrollView style={{ flex: 1 }}>
             {palette}
-            <View
-              style={{
-                borderBottomWidth: 1,
-                borderColor: t.line,
-                backgroundColor: mix(t.surface, t.panel, 0.5),
-              }}
-            >
-              {graph}
+            <View style={{ borderBottomWidth: 1, borderColor: t.line, backgroundColor: behind }}>
+              {sheet}
             </View>
             {panel}
           </ScrollView>
@@ -576,102 +743,14 @@ export function WorkflowEditor(props: {
   );
 }
 
-function Labeled(props: { title: string; children: ReactNode }) {
-  return (
-    <View style={{ gap: 6, alignItems: "flex-start" }}>
-      <T size={14} weight="medium">
-        {props.title}
-      </T>
-      {props.children}
-    </View>
-  );
-}
-
-function StepForm(props: {
-  step: Step;
-  at: number;
-  count: number;
-  onChange: (s: Partial<Step>) => void;
-  onMove: (by: number) => void;
-  onRemove: () => void;
-}) {
-  const { step: s, at } = props;
-  const k = kinds.find((x) => x.kind === s.kind);
-  const button = (label: string, icon: Icon, onPress: () => void, disabled = false) => (
-    <IconButton label={label} icon={icon} size={38} disabled={disabled} onPress={onPress} />
-  );
-  return (
-    <>
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <View style={{ flex: 1 }}>
-          <T bold size={17} heading>
-            {k?.add}
-          </T>
-        </View>
-        {button("Move the step up", Up, () => props.onMove(-1), at === 0)}
-        {button("Move the step down", Down, () => props.onMove(1), at === props.count - 1)}
-        {button("Remove the step", Close, props.onRemove)}
-      </View>
-      {s.kind === StepKind.CALENDAR ? (
-        <T size={14} muted>
-          The LLM gets your free and busy times of the next 14 days, and never the name of an event. If Tutti
-          cannot read your calendar, the workflow stops.
-        </T>
-      ) : (
-        <Field
-          autoFocus
-          label={k?.label ?? "Text"}
-          placeholder={k?.example}
-          autoCapitalize={s.kind === StepKind.WEB ? "none" : "sentences"}
-          value={s.text}
-          onChangeText={(text) => props.onChange({ text })}
-        />
-      )}
-      {s.kind === StepKind.CONDITION && (
-        <>
-          <Field
-            label="If no, what to write"
-            placeholder="Empty: stop here"
-            value={s.otherwise}
-            onChangeText={(otherwise) => props.onChange({ otherwise })}
-          />
-          <T size={13} muted>
-            After "no", the workflow does not do the next steps.
-          </T>
-        </>
-      )}
-      {s.kind === StepKind.WEB && (
-        <T size={13} muted>
-          Tutti loads this address, and the LLM can use its text. The address does not get your messages.
-        </T>
-      )}
-    </>
-  );
-}
+type Item = { label: string; on?: boolean; off?: boolean; run: () => void };
 
 function Palette(props: {
-  form: Form;
-  full: boolean;
   wide: boolean;
   /** The column is wide enough for each text on one line. */
   roomy: boolean;
-  onTrigger: (t: TriggerKind) => void;
-  onAdd: (k: StepKind) => void;
+  groups: { title: string; items: Item[] }[];
 }) {
-  const group = (title: string, items: { label: string; on?: boolean; off?: boolean; run: () => void }[]) => (
-    <View style={{ gap: 6 }}>
-      <T size={13} muted>
-        {title}
-      </T>
-      {items.map((i) => (
-        <PaletteItem key={i.label} {...i} high={props.roomy} />
-      ))}
-    </View>
-  );
-  const add = (name: string) =>
-    kinds
-      .filter((k) => k.group === name)
-      .map((k) => ({ label: k.add, off: props.full, run: () => props.onAdd(k.kind) }));
   return (
     <View
       role="group"
@@ -684,21 +763,21 @@ function Palette(props: {
         flexWrap: "wrap",
       }}
     >
-      {group(
-        "When",
-        triggers.map((x) => ({
-          label: x.label,
-          on: props.form.trigger === x.value,
-          run: () => props.onTrigger(x.value),
-        })),
-      )}
-      {group("AI", add("AI"))}
-      {group("Tool", add("Tool"))}
+      {props.groups.map((g) => (
+        <View key={g.title} style={{ gap: 6 }}>
+          <T size={13} muted>
+            {g.title}
+          </T>
+          {g.items.map((i) => (
+            <PaletteItem key={i.label} {...i} high={props.roomy} />
+          ))}
+        </View>
+      ))}
     </View>
   );
 }
 
-function PaletteItem(props: { label: string; on?: boolean; off?: boolean; high: boolean; run: () => void }) {
+function PaletteItem(props: Item & { high: boolean }) {
   const t = useTheme();
   return (
     <Pressable
@@ -722,188 +801,5 @@ function PaletteItem(props: { label: string; on?: boolean; off?: boolean; high: 
         {props.label}
       </T>
     </Pressable>
-  );
-}
-
-/** The line from one box to the next one. Its head touches the box. */
-function Arrow(props: { label?: string }) {
-  const t = useTheme();
-  return (
-    <View style={{ alignItems: "center" }}>
-      <View style={{ width: 2, height: 39, backgroundColor: t.muted }} />
-      <Head />
-      {props.label && (
-        <T size={13} muted style={{ position: "absolute", left: 16, top: 12 }}>
-          {props.label}
-        </T>
-      )}
-    </View>
-  );
-}
-
-function Head(props: { right?: boolean }) {
-  const t = useTheme();
-  return (
-    <View
-      style={{
-        width: 0,
-        height: 0,
-        borderLeftWidth: 4.5,
-        borderRightWidth: 4.5,
-        borderTopWidth: 7,
-        borderLeftColor: "transparent",
-        borderRightColor: "transparent",
-        borderTopColor: t.muted,
-        // The turn is around the middle, so the shape moves by half of the difference.
-        ...(props.right && { marginHorizontal: -1, transform: [{ rotate: "-90deg" }] }),
-      }}
-    />
-  );
-}
-
-/** The two lines of text of a box: what kind of step it is, and what it does. */
-function BoxText(props: { group: string; title: string }) {
-  return (
-    <View style={{ flex: 1, minWidth: 0 }}>
-      <T size={13} muted lines={1}>
-        {props.group}
-      </T>
-      <T weight="medium" lines={2}>
-        {props.title}
-      </T>
-    </View>
-  );
-}
-
-function Node(props: {
-  size: Size;
-  group: string;
-  title: string;
-  left?: ReactNode;
-  empty?: boolean;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const t = useTheme();
-  const { size } = props;
-  return (
-    <Pressable
-      role="button"
-      aria-label={`${props.group}: ${props.title}`}
-      aria-pressed={props.selected}
-      onPress={props.onPress}
-      style={({ hovered }: Press) => ({
-        width: size.width,
-        minHeight: size.height,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        // The text does not move when the border changes.
-        paddingHorizontal: props.selected ? 13 : 14,
-        paddingVertical: 8,
-        borderRadius: 14,
-        borderWidth: props.selected ? 2 : 1,
-        borderStyle: props.empty ? "dashed" : "solid",
-        borderColor: props.selected ? t.ink : t.edge,
-        backgroundColor: hovered ? t.soft : t.surface,
-      })}
-    >
-      {props.left}
-      <BoxText group={props.group} title={props.title} />
-    </Pressable>
-  );
-}
-
-/** inset: the space to the edge of the complete shape, the same at each side. */
-function Diamond(props: { width: number; height: number; color: string; inset?: number }) {
-  const { width, height, color, inset = 0 } = props;
-  const middleToSide = (width * height) / (2 * Math.hypot(width, height));
-  // A square on its corner has this side.
-  const square = height / Math.SQRT2;
-  return (
-    <View
-      style={{
-        position: "absolute",
-        width: square,
-        height: square,
-        transform: [{ scale: 1 - inset / middleToSide }, { scaleX: width / height }, { rotate: "45deg" }],
-        backgroundColor: color,
-      }}
-    />
-  );
-}
-
-/** A question. "No" goes to the side, and "yes" goes down. */
-function Condition(props: {
-  size: Size;
-  title: string;
-  empty: boolean;
-  otherwise: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const t = useTheme();
-  const { size } = props;
-  const height = 94;
-  // The diamond is less wide than the boxes when they have enough space.
-  const width = Math.min(size.width, 220);
-  const beside = (size.width - width) / 2 + size.gap;
-  return (
-    <View style={{ width: size.width, alignItems: "center" }}>
-      <Pressable
-        role="button"
-        aria-label={`Question: ${props.title}`}
-        aria-pressed={props.selected}
-        onPress={props.onPress}
-        style={{ width, height, alignItems: "center", justifyContent: "center" }}
-      >
-        {props.selected && <Diamond width={width} height={height} color={t.ink} />}
-        <Diamond width={width} height={height} color={t.tile} inset={props.selected ? 2 : 0} />
-        <T weight="medium" lines={2} style={{ maxWidth: width * 0.62, textAlign: "center" }}>
-          {props.title}
-        </T>
-      </Pressable>
-      {/* The side branch does not move the center line. */}
-      <View
-        style={{
-          position: "absolute",
-          left: size.width - (size.width - width) / 2,
-          top: (height - size.height) / 2,
-          width: beside + size.side,
-          minHeight: size.height,
-          flexDirection: "row",
-          alignItems: "center",
-        }}
-      >
-        <View style={{ width: beside, flexDirection: "row", alignItems: "center" }}>
-          <T
-            size={13}
-            muted
-            style={{ position: "absolute", left: 0, right: 0, bottom: 7, textAlign: "center" }}
-          >
-            no
-          </T>
-          <View style={{ flex: 1, height: 2, backgroundColor: t.muted }} />
-          <Head right />
-        </View>
-        <View
-          style={{
-            width: size.side,
-            minHeight: size.height,
-            justifyContent: "center",
-            paddingHorizontal: 14,
-            paddingVertical: 8,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: t.edge,
-            backgroundColor: t.surface,
-          }}
-        >
-          <View style={{ flexDirection: "row" }}>
-            <BoxText group={props.otherwise ? "AI" : "End"} title={props.otherwise || "Stop"} />
-          </View>
-        </View>
-      </View>
-    </View>
   );
 }

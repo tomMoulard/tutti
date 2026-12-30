@@ -7,6 +7,7 @@ import { api, changesPerson, useAction, useLive, useWriter } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
 import { aiRows, ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
+import { useWorkflowDraft } from "./drafts";
 import { ForwardSheet } from "./Forward";
 import {
   ChangeKind,
@@ -230,6 +231,9 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   // A merge can delete the topic of the filter. The page of the person needs the chat until it closes.
   const lost = data && !old && !topicsOf(props.topics, data.topics).some((x) => x.id === topicId);
   if (lost && !page && topicId && topicId !== noTopic) setTopicId("");
+  useWorkflowDraft(data && { case: "personId", value: personId }, (text, id) =>
+    setPut({ text, target: targetId(network(id), data?.defaultAccounts[id]) }),
+  );
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>
     props.focus?.messageId ? { id: props.focus.messageId } : undefined,
@@ -588,6 +592,7 @@ function TeamView(props: Common & { teamId: string }) {
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
   const [put, setPut] = useState(() => putOf(props.focus));
+  useWorkflowDraft(data && { case: "teamId", value: teamId }, (text) => setPut({ text, target: teamId }));
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>
     props.focus?.messageId ? { id: props.focus.messageId } : undefined,

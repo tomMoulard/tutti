@@ -573,7 +573,7 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await page.getByLabel("Only when the message is about").fill("a meeting");
     await button(page, "Read and find").click();
     await page.getByLabel("What to find").fill("the date");
-    await button(page, "Yes or no").click();
+    await button(page, "If, else").click();
     await page.getByLabel("Question", { exact: true }).fill("Is it impossible?");
     await page.getByLabel("If no, what to write").fill("Ask for a date");
     await button(page, "AI: Write a message").click();

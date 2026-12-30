@@ -9,13 +9,32 @@ import { useTheme } from "./theme";
 import { when, whenShort } from "./time";
 import { Button, Card, ErrorText, Header, IconButton, Net, type Press, T } from "./ui";
 
-export const runText: Record<number, string> = {
+const runText: Record<number, string> = {
   [RunStatus.WAITING]: "Waits for you",
   [RunStatus.SENT]: "Sent",
   [RunStatus.DISMISSED]: "Not sent, because you refused it",
   [RunStatus.SKIPPED]: "Nothing to say",
   [RunStatus.FAILED]: "Failed",
+  [RunStatus.TOLD]: "Done, wrote to you",
+  [RunStatus.DRAFTED]: "Done, wrote 1 draft",
+  [RunStatus.PAUSED]: "Waits for an answer",
+  [RunStatus.RUNNING]: "Runs now",
+  [RunStatus.STOPPED]: "Stopped",
 };
+
+/** For example "Done, sent 1 by SMS". */
+export function runLine(r: WorkflowRun, networks: Network[]): string {
+  // A run of an older version did not count its messages.
+  if (r.status !== RunStatus.SENT || r.sent === 0) return runText[r.status] ?? "";
+  const by = networks.find((n) => n.id === r.network)?.label;
+  return `Done, sent ${r.sent} ${by ? `by ${by}` : "to the team"}`;
+}
+
+/** The status in the list, with its reason. */
+function shortLine(r: WorkflowRun, networks: Network[]): string {
+  const why = r.status === RunStatus.FAILED || r.status === RunStatus.STOPPED;
+  return why && r.error ? `${runText[r.status]}: ${r.error}` : runLine(r, networks);
+}
 
 /** Each run of each workflow, with its steps. */
 export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
@@ -51,7 +70,7 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
           <View key={r.id} role="listitem">
             <Pressable
               role="button"
-              aria-label={`${r.workflowName}, ${runText[r.status]}`}
+              aria-label={`${r.workflowName}, ${runLine(r, props.networks)}`}
               aria-current={now?.id === r.id ? "true" : undefined}
               onPress={() => setSelected(r.id)}
               style={({ pressed, hovered }: Press) => ({
@@ -81,7 +100,7 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
                   danger={r.status === RunStatus.FAILED}
                   lines={1}
                 >
-                  {r.status === RunStatus.FAILED && r.error ? `Failed: ${r.error}` : runText[r.status]}
+                  {shortLine(r, props.networks)}
                 </T>
               </View>
               <T size={13} muted>
@@ -108,7 +127,7 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
         title={alone ? now.workflowName : "Run log"}
         subtitle={
           alone
-            ? runText[now.status]
+            ? runLine(now, props.networks)
             : phone
               ? "Each step, and each message"
               : "Each step, and each message that the LLM wrote"
@@ -162,15 +181,20 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
       {/* The card of a run that waits has the same facts. */}
       {!waits && (
         <View>
-          {!props.titled && <T bold>{runText[r.status]}</T>}
+          {!props.titled && <T bold>{runLine(r, networks)}</T>}
           <T size={13} muted>
-            {[`To ${r.targetName || "a chat"}`, by && `by ${by}`, when(r.createdAt)]
+            {[
+              r.status === RunStatus.TOLD ? "" : `To ${r.targetName || "a chat"}`,
+              by && `by ${by}`,
+              when(r.createdAt),
+            ]
               .filter(Boolean)
               .join(", ")}
           </T>
         </View>
       )}
       <ErrorText text={r.status === RunStatus.FAILED && !stepTells ? r.error : ""} />
+      {r.status === RunStatus.STOPPED && r.error !== "" && !stepTells && <T>{r.error}</T>}
       {r.steps.length > 0 && (
         <Card padded style={{ paddingVertical: 18, gap: 16 }}>
           {r.steps.map((s, i) => {

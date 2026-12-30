@@ -1,23 +1,24 @@
 import { useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { Approval, useWorkflows, waitingRuns } from "./Approval";
-import { named } from "./Assistant";
 import { api, useAction, useLive } from "./api";
-import {
-  ChangeKind,
-  type Chat,
-  type Network,
-  RunStatus,
-  TriggerKind,
-  type Workflow,
-} from "./gen/tutti/v1/tutti_pb";
+import { ChangeKind, type Chat, type Network, RunStatus, type Workflow } from "./gen/tutti/v1/tutti_pb";
 import { Clock, Plus } from "./icons";
 import { chatKey } from "./prefs";
-import { RunsPage, runText } from "./Runs";
+import { RunsPage, runLine } from "./Runs";
 import { useTheme } from "./theme";
 import { when } from "./time";
 import { Button, Card, Column, ErrorText, Header, IconButton, Page, Row, Section, Switch, T } from "./ui";
-import { type Form, newForm, summary, toForm, WorkflowEditor } from "./WorkflowEditor";
+import {
+  type Form,
+  newForm,
+  resultText,
+  sentence,
+  startsByMessage,
+  toForm,
+  WorkflowEditor,
+  whenText,
+} from "./WorkflowEditor";
 
 /** All the workflows, or only the workflows of one chat. */
 export function WorkflowsPage(props: {
@@ -47,9 +48,7 @@ export function WorkflowsPage(props: {
     (w) => !props.only || `${w.target.case}/${w.target.value}` === props.only,
   );
   const chatOf = (w: Workflow) => chats.find((c) => chatKey(c) === `${w.target.case}/${w.target.value}`);
-  const waiting = waitingRuns(data)
-    .filter((w) => !props.only || mine.some((x) => x.id === w.run.workflowId))
-    .map((w) => named(w, data?.workflows, chats));
+  const waiting = waitingRuns(data).filter((w) => !props.only || mine.some((x) => x.id === w.run.workflowId));
   const on = mine.filter((w) => w.enabled).length;
   const only = chats.find((c) => chatKey(c) === props.only);
   const count = `${on} on, ${mine.length - on} off`;
@@ -123,8 +122,6 @@ export function WorkflowsPage(props: {
 
 type Shown = { workflow: Workflow; chat?: Chat; networks: Network[] };
 
-const by = (p: Shown) => p.networks.find((n) => n.id === p.workflow.network)?.label ?? p.workflow.network;
-
 function Item(props: Shown & { onEdit: () => void }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
@@ -133,14 +130,9 @@ function Item(props: Shown & { onEdit: () => void }) {
   const { run, error, busy } = useAction();
   const last = w.recentRuns[0];
   const runs = w.recentRuns.filter((r) => r.status !== RunStatus.WAITING);
-  const place = w.target.case === "personId" ? ` by ${by(props)}` : "";
-  const name = props.chat?.title ?? "the chat";
-  const start = summary(w, name, props.networks)[0]?.text ?? "";
-  // The times of a workflow do not have the name of the chat.
-  const does =
-    (w.plan?.trigger ?? TriggerKind.UNSPECIFIED) === TriggerKind.UNSPECIFIED
-      ? `${start}, write to ${name}${place}`
-      : `When ${start}, ${w.plan?.trigger === TriggerKind.MESSAGE ? "answer" : "write"}${place}`;
+  const form = toForm(w);
+  const chat = props.chat?.title ?? "the chat";
+  const startsByAnyone = !w.target.case && startsByMessage(form);
   return (
     <View role="region" aria-label={w.name}>
       <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 16, gap: 12 }}>
@@ -160,7 +152,7 @@ function Item(props: Shown & { onEdit: () => void }) {
         >
           <T weight="medium">{w.name}</T>
           <T size={14} muted>
-            {does}. {w.autoSend ? "Sends on its own." : "Asks you first."}
+            {sentence(form, chat, props.networks)}. {resultText(form)}
           </T>
         </Pressable>
         {!phone && (
@@ -178,12 +170,15 @@ function Item(props: Shown & { onEdit: () => void }) {
         <View style={{ padding: 16, paddingTop: 6, gap: 14 }}>
           <T>{w.instructions}</T>
           <Row>
-            <Button
-              kind="solid"
-              label={busy ? "Please wait" : "Run now"}
-              disabled={busy}
-              onPress={() => void run(() => api.runWorkflow({ workflowId: w.id }))}
-            />
+            {/* Without a message, it has no person to write to. */}
+            {!startsByAnyone && (
+              <Button
+                kind="solid"
+                label={busy ? "Please wait" : "Run now"}
+                disabled={busy}
+                onPress={() => void run(() => api.runWorkflow({ workflowId: w.id }))}
+              />
+            )}
             <Button label="Edit" onPress={props.onEdit} />
             <Button
               label="Delete"
@@ -193,12 +188,16 @@ function Item(props: Shown & { onEdit: () => void }) {
             />
           </Row>
           <T size={13} muted>
-            {!w.enabled ? "Off" : w.nextRunAt ? `Next run: ${when(w.nextRunAt)}` : `It starts when: ${start}`}
+            {!w.enabled
+              ? "Off"
+              : w.nextRunAt
+                ? `Next run: ${when(w.nextRunAt)}`
+                : `It starts when: ${whenText(form, chat, props.networks)}`}
           </T>
           {runs.map((r) => (
             <View key={r.id} style={{ gap: 2, borderTopWidth: 1, borderColor: t.line, paddingTop: 10 }}>
               <T size={13} muted>
-                {when(r.createdAt)}, {runText[r.status]}
+                {when(r.createdAt)}, {runLine(r, props.networks)}
                 {r.error ? `: ${r.error}` : ""}
               </T>
               {r.body !== "" && <T size={14}>{r.body}</T>}

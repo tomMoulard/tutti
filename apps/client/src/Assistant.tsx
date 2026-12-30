@@ -103,7 +103,7 @@ export function AssistantPage(props: {
           {messages.map((m, i) => (
             <View key={m.id} style={{ gap: 14 }}>
               {day(messages[i - 1]?.at) !== day(m.at) && <Separator text={day(m.at)} />}
-              <Said body={m.body} fromMe={m.fromMe} at={time(m.at)} />
+              <Said body={m.body} fromMe={m.fromMe} at={time(m.at)} by={m.workflowName} />
               {m.workflowId !== "" && (
                 <Proposal
                   workflow={workflows?.workflows.find((w) => w.id === m.workflowId)}
@@ -119,7 +119,7 @@ export function AssistantPage(props: {
         </View>
         {waiting.map((w) => (
           <Card key={w.run.id} style={{ width: "100%", maxWidth: 520 }}>
-            <Approval waits={named(w, workflows?.workflows, props.chats)} networks={props.networks} />
+            <Approval waits={w} networks={props.networks} />
           </Card>
         ))}
       </ScrollView>
@@ -207,17 +207,6 @@ export function AssistantPage(props: {
   );
 }
 
-/** Adds the name of the chat to a run of a workflow. */
-export function named(
-  w: ReturnType<typeof waitingRuns>[number],
-  workflows: Workflow[] | undefined,
-  chats: Chat[],
-) {
-  if (w.to) return w;
-  const target = workflows?.find((x) => x.id === w.run.workflowId)?.target;
-  return { ...w, to: chats.find((c) => chatKey(c) === `${target?.case}/${target?.value}`)?.title };
-}
-
 /** The icon of the assistant, as large as the icon of a network. "next" means that the text goes to it. */
 function Robot(props: { next?: boolean }) {
   const t = useTheme();
@@ -264,14 +253,18 @@ function Example(props: { text: string; onPress: () => void }) {
   );
 }
 
-function Said(props: { body: string; fromMe: boolean; at: string }) {
+function Said(props: { body: string; fromMe: boolean; at: string; by?: string }) {
   const t = useTheme();
   const { fromMe } = props;
   const bubble = useBubble(fromMe ? "mine" : "theirs");
   if (!props.body) return null;
   return (
     <View role="article" aria-label={`${fromMe ? "You" : "Assistant"}: ${props.body}`}>
-      <Beside right={fromMe} icon={<Robot />} below={props.at}>
+      <Beside
+        right={fromMe}
+        icon={<Robot />}
+        below={props.by ? `${props.at}, by the workflow ${props.by}` : props.at}
+      >
         <View style={{ ...bubble, maxWidth: "100%" }}>
           <T color={fromMe ? t.onMine : t.onTheirs}>{props.body}</T>
         </View>
@@ -322,8 +315,9 @@ function Proposal(props: {
           {w.enabled ? "It is on" : "Off until you turn it on"}
         </T>
       </View>
-      {lines.map((l) => (
-        <View key={l.title} style={{ flexDirection: "row", gap: 12 }}>
+      {lines.map((l, i) => (
+        // Two steps can have the same title.
+        <View key={i} style={{ flexDirection: "row", gap: 12 }}>
           <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: t.tile }} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <T weight="medium">{l.title}</T>
