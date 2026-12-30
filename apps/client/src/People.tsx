@@ -2,6 +2,7 @@ import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
 import { ChangeKind, type MergeSuggestion, type Person } from "./gen/tutti/v1/tutti_pb";
+import { placeName } from "./targets";
 import { Button, Card, ErrorText, ListRow, Net, Row, Section, T } from "./ui";
 
 /** The merges: what Tutti suggests, and what the user did. */
@@ -75,7 +76,7 @@ function Suggestion(props: { suggestion: MergeSuggestion }) {
                 <Net key={n} network={n} />
               ))}
               <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
-                {p.name}, {p.identities.map((i) => i.address).join(", ")}
+                {p.name}, {p.identities.map(placeName).filter(Boolean).join(", ")}
               </T>
             </View>
           ))}

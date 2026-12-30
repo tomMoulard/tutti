@@ -31,7 +31,7 @@ import { useReadUpTo } from "./read";
 import { SelectionBar, useSelection } from "./Selection";
 import { TeamPage } from "./TeamPage";
 import { ThreadPanel } from "./Threads";
-import { accountName, offered, readTarget, targetId, targetOf, targetsOf } from "./targets";
+import { accountName, offered, readTarget, targetId, targetOf, targetsOf, whoThere } from "./targets";
 import { useTheme } from "./theme";
 import { Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
@@ -273,7 +273,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   const name = props.chat?.title ?? known.person?.name ?? "";
   const address = (network: string) => {
     const all = known.person?.identities.filter((i) => i.network === network) ?? [];
-    return all.length > 1 ? "The address with the latest message" : (all[0]?.address ?? "");
+    return all.length > 1 ? "The address with the latest message" : whoThere(all[0]);
   };
 
   if (page === "person" && data) {

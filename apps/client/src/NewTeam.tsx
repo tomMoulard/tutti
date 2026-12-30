@@ -11,8 +11,9 @@ import {
   type TeamNotice,
 } from "./gen/tutti/v1/tutti_pb";
 import { Plus, Search } from "./icons";
-import { firstName, placeName } from "./Merge";
+import { firstName } from "./Merge";
 import { Bubble } from "./Messages";
+import { placeName } from "./targets";
 import { useTheme } from "./theme";
 import {
   Avatar,

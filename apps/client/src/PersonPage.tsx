@@ -15,6 +15,7 @@ import { Plus, Tag } from "./icons";
 import { MergeSheet, split } from "./Merge";
 import { PrefsContext } from "./prefs";
 import { hasRollChoice, savesPhotos } from "./saving";
+import { placeName, whoThere } from "./targets";
 import { useTheme } from "./theme";
 import { dayAt } from "./time";
 import {
@@ -174,11 +175,7 @@ export function PersonPage(props: {
                   key={i.id}
                   left={<Net network={i.network} />}
                   title={label(i.network)}
-                  subtitle={
-                    i.displayName && i.displayName !== i.address
-                      ? `${i.address}, ${i.displayName}`
-                      : i.address
-                  }
+                  subtitle={whoThere(i)}
                   right={
                     i.id === chat.defaultIdentityId ? (
                       <NextMark />
@@ -186,7 +183,7 @@ export function PersonPage(props: {
                       person.identities.length > 1 && (
                         <Button
                           label="Split"
-                          hint={`Split ${label(i.network)}, ${i.address}`}
+                          hint={`Split ${label(i.network)}, ${placeName(i)}`}
                           disabled={busy}
                           onPress={() => void run(() => split(person.id, i, label(i.network)))}
                         />

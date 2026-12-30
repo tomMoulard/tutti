@@ -239,3 +239,30 @@ test.describe("on a phone", () => {
     }
   });
 });
+
+test("the send menu names the person, and shows no code of a network", async ({ page, hub }, info) => {
+  await hub.call("Receive", {
+    network: "whatsapp",
+    fromAddress: "+33600000951",
+    fromName: "Lou",
+    body: "hi",
+  });
+  await hub.call("Receive", {
+    network: "linkedin",
+    fromAddress: "ACoAAAA2ogkB3H",
+    fromName: "Lou Martin",
+    body: "hello",
+  });
+  const chats = (await hub.call("ListChats")).chats.map((c: Json) => c.personId && c).filter(Boolean);
+  const [keep, merge] = ["Lou", "Lou Martin"].map(
+    (title) => chats.find((c: Json) => c.title === title).personId,
+  );
+  await hub.call("MergePersons", { keepPersonId: keep, mergePersonId: merge });
+  await page.getByRole("button", { name: /^Lou/ }).first().click();
+  await page.getByRole("button", { name: /^Next message: / }).click();
+  await expect(dialog(page)).toContainText("Lou, +33600000951");
+  await expect(dialog(page)).toContainText("Lou Martin");
+  await expect(page.getByText("ACoAAAA2ogkB3H")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("menu.png") });
+  await page.keyboard.press("Escape");
+});
