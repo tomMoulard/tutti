@@ -62,6 +62,10 @@ The script sends the last commit, builds it on the server, makes a backup, and s
 
 `TUTTI_GOOGLE_ID` and `TUTTI_GOOGLE_SECRET` in `.env` are the registration of this server at Google. `docs/human-steps.md` in the repository explains how to get them. Without them, Tutti does not show the button, and Gmail needs an app password.
 
+## Notifications of the Android app
+
+`TUTTI_FIREBASE_ACCOUNT` in `.env` is the key of the service account of a Firebase project, as base64. `docs/human-steps.md` in the repository explains how to get it. The app needs the file `google-services.json` of the same project when it is built. Without them, the Android app gets notifications only until Android stops it.
+
 ## Backup
 
 The service `tutti-backup` writes two files each day: `tutti-DATE.dump` is the database, and `tutti-DATE.files.tar.gz` has the key and the sessions of the bridges. Keep the two files together, and keep a copy on a different disk. Each person with both files can read your messages and use your accounts.
