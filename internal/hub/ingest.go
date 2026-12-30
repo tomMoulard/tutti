@@ -157,7 +157,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		}
 		body := e.Body
 		if team == nil {
-			if team, body, err = h.findTeam(ctx, q, conv, e); errors.Is(err, errOldGroup) {
+			if team, body, err = h.findTeam(onTx(ctx, tx), q, conv, e); errors.Is(err, errOldGroup) {
 				return nil
 			} else if err != nil {
 				return err
@@ -408,7 +408,8 @@ func (h *Hub) findTeam(ctx context.Context, q *db.Queries, conv db.Conversation,
 	return &team, e.Body, h.syncMembers(ctx, q, team, members)
 }
 
-// syncMembers makes the members of a native team equal to the group.
+// syncMembers makes the members of a native team equal to the group. The
+// context must be on the transaction of q.
 func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, members []connector.Contact) error {
 	if len(members) == 0 {
 		return nil // The network did not give the list.
@@ -431,6 +432,7 @@ func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, memb
 		}
 	}
 	keep := make([]string, 0, len(members))
+	var joined []string
 	for _, m := range members {
 		identity, isMember := stored[m.Address]
 		if phone, email := contactDetails(network, m); !isMember || newName(identity, m) != "" || missesDetails(identity, phone, email) {
@@ -441,18 +443,26 @@ func (h *Hub) syncMembers(ctx context.Context, q *db.Queries, team db.Team, memb
 			identity = *found
 		}
 		keep = append(keep, identity.ID)
-		if isMember {
-			continue
-		}
-		err = q.AddTeamMember(ctx, db.AddTeamMemberParams{OwnerID: h.ownerID, TeamID: team.ID, IdentityID: identity.ID})
-		if err != nil {
-			return err
+		if !isMember {
+			joined = append(joined, identity.ID)
 		}
 	}
-	if !slices.ContainsFunc(current, func(i db.Identity) bool { return !slices.Contains(keep, i.ID) }) {
-		return nil // Nobody left.
+	left := slices.ContainsFunc(current, func(i db.Identity) bool { return !slices.Contains(keep, i.ID) })
+	if len(joined) == 0 && !left {
+		return nil
 	}
-	return q.RemoveOtherTeamMembers(ctx, db.RemoveOtherTeamMembersParams{OwnerID: h.ownerID, TeamID: team.ID, KeepIdentityIds: keep})
+	change := func() error {
+		for _, id := range joined {
+			if err := q.AddTeamMember(ctx, db.AddTeamMemberParams{OwnerID: h.ownerID, TeamID: team.ID, IdentityID: id}); err != nil {
+				return err
+			}
+		}
+		return q.RemoveOtherTeamMembers(ctx, db.RemoveOtherTeamMembersParams{OwnerID: h.ownerID, TeamID: team.ID, KeepIdentityIds: keep})
+	}
+	if len(current) == 0 {
+		return change() // A new group takes the rules of the chat with the same people.
+	}
+	return h.changePeople(ctx, q, team.ID, change)
 }
 
 // contactDetails returns the phone and the email of a contact. On some

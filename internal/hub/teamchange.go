@@ -71,17 +71,7 @@ func (h *Hub) ChangeTeam(ctx context.Context, r *tuttiv1.ChangeTeamRequest) (*tu
 	ctx = context.WithoutCancel(ctx)
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		ctx := onTx(ctx, tx)
-		if err := h.keepPrivate(ctx, q, dir.chatOf(team.Id)); err != nil {
-			return err
-		}
-		rules, err := h.keepRules(ctx, nil)
-		if err != nil {
-			return err
-		}
-		if err := change.store(ctx, tx, q); err != nil {
-			return err
-		}
-		return h.joinTeams(ctx, q, rules)
+		return h.changePeople(ctx, q, team.Id, func() error { return change.store(ctx, tx, q) })
 	})
 	if err != nil {
 		return nil, err
@@ -92,6 +82,27 @@ func (h *Hub) ChangeTeam(ctx context.Context, r *tuttiv1.ChangeTeamRequest) (*tu
 		return nil, err
 	}
 	return &tuttiv1.ChangeTeamResponse{Team: dir.teams[team.Id], Notices: change.notices}, nil
+}
+
+// changePeople runs a change of the people of a team. The team can then leave
+// its chat or join another one, and no hidden message shows and no old message
+// goes away because of that. The context must be on the transaction of q.
+func (h *Hub) changePeople(ctx context.Context, q *db.Queries, teamID string, change func() error) error {
+	dir, err := h.loadTeams(ctx)
+	if err != nil {
+		return err
+	}
+	if err := h.keepPrivate(ctx, q, dir.chatOf(teamID)); err != nil {
+		return err
+	}
+	rules, err := h.keepRules(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := change(); err != nil {
+		return err
+	}
+	return h.joinTeams(ctx, q, rules)
 }
 
 // onNetwork asks the network of a leg for a change of its group.

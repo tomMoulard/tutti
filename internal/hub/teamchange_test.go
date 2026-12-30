@@ -328,3 +328,54 @@ func TestAnOldMessageMakesNoNewTeam(t *testing.T) {
 		t.Errorf("%d teams after a new message", n)
 	}
 }
+
+// A network can also change the people of a group. The group then leaves or
+// joins a chat, and this shows no hidden message and deletes no old one.
+func TestAChangeFromTheNetworkKeepsTheChat(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := unlocked(t, e)
+	carol, erin, bob := connector.Contact{Address: "U0CAROL", Name: "Carol"}, connector.Contact{Address: "U0ERIN", Name: "Erin"}, connector.Contact{Address: "U0BOB", Name: "Bob"}
+	n := 0
+	write := func(group string, members ...connector.Contact) string {
+		t.Helper()
+		n++
+		text := fmt.Sprintf("message %d", n)
+		in := connector.Conversation{ID: "group:" + group, Title: group, Members: members}
+		if err := e.Hub.Ingest(ctx, "slack", connector.MessageReceived{Conversation: in, Sender: &carol, ExternalID: text, Body: text, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		var team string
+		if err := e.Pool.QueryRow(ctx, "SELECT team_id FROM message WHERE body = $1", text).Scan(&team); err != nil {
+			t.Fatal(err)
+		}
+		return team
+	}
+	keep := func(team string, days int32) {
+		Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_TeamId{TeamId: team}, Options: &v1.ChatOptions{KeepDays: &days}}))(t)
+	}
+	days := func(when, team string, want int32) {
+		t.Helper()
+		if got := Must(e.Hub.ChatOptions(ctx, team))(t).KeepDays; got == nil || *got != want {
+			t.Errorf("%s: the days = %v, want %d", when, got, want)
+		}
+	}
+
+	pair, all := write("Pair", carol, erin), write("All", carol, erin, bob)
+	keep(pair, 90)
+	keep(all, 0)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_TeamId{TeamId: pair}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	write("All", carol, erin)
+	days("the chat that got a group", pair, 0)
+	days("the group that joined", all, 0)
+
+	write("All", carol, bob)
+	days("the group that left", all, 0)
+	if flagsOf(t.Context(), t, e, all) != "hidden" {
+		t.Error("a group that leaves a hidden chat shows in the list")
+	}
+
+	keep(pair, 90)
+	write("New", carol, erin)
+	days("a new group with the same people", pair, 90)
+}
