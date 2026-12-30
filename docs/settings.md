@@ -14,12 +14,14 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Read receipts, typing signal | Done, on each network that has them. Off at the start. |
 | Link previews, export of the chats | Done. The export is on the page "Privacy and data". |
 | Lock of the app, blocked screenshots | Done. The app lock needs a passphrase. Blocked screenshots work in the Android app only. |
-| Last seen, online status | With each connector, from milestone 2 |
-| Disappearing messages, blocked people | With each connector, from milestone 2 |
+| Last seen, online status | Done, on Telegram, Slack, and Zulip. WhatsApp tells it only to a person who is online, and then the phone gives no notifications, so Tutti does not ask. Tutti never shows you as online. |
+| Disappearing messages | Done, on WhatsApp, Signal, and Telegram. Tutti deletes its copy at the end of the time, unless you keep it. The library of Instagram does not tell the timer. |
+| Blocked people | Done, on WhatsApp, Signal, Telegram, LinkedIn, and Instagram. Only the app of LinkedIn can end a block there. The library of Instagram gives no list, so Tutti knows only the blocks that you made in Tutti. |
 | Profile photo and name | Done. Email and iMessage give no photo, so only your address book has it. Teams needs a new connection for it, because it asks for one more permission. |
 | Picture of a group | Done, on WhatsApp, Telegram, Signal, Instagram, and Messenger. A new picture arrives when the group changes it. Slack, Teams, Bluesky, Google Voice, and X give no picture for a group, and a team that Tutti relays keeps its initials. |
 | Group: new name, add or remove a member, leave | Done, where the network permits it. Slack needs the Slack app of the settings again, because it asks for two more permissions. SMS, Google Voice, and the group messages of Slack do not permit it. Tutti cannot change a group on X. |
-| Status text | With each connector, from milestone 2 |
+| Your own name, photo, and status text on a network | Done, on WhatsApp, Signal, and Telegram: "Your profile" in the menu of an account. Slack and Teams need more permissions for it. |
+| Your name in Tutti | Done, on the page "Your account". It is also the name for the login. |
 | Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
 | Automatic media download | Done, for all the chats, for one network, and for one chat: never, photos only, or all. Off at the start. The computer of Tutti gets the files of a new message before you open them, up to 10 MB for each file. Some networks do not tell the size of a file. Then only a photo arrives by itself. |
 | New photos in the photos of the phone | Done, in the Android app only, for all the chats, for one network, and for one chat. Off at the start. The app saves them while it is open, and the photos from before its first start, or from before the option was on, stay in Tutti. Pictures of emails never go there. |
@@ -114,7 +116,7 @@ Tutti also has these options for people who use it all day:
 | Signature below each message that you write on a network. A forwarded message does not get it | None |
 | Import older messages of a network: 1 month, 3 months, 1 year, or 5 years. "Show older messages" in a chat asks the network for the messages from before | 1 month |
 | Name of an account, and the account that starts new chats | The address, the first account |
-| Different values for one network: read receipts, typing signal, undo send, quiet hours, time that Tutti keeps the messages, assistant, language of the answers, files, camera roll | Same as everywhere |
+| Different values for one network: read receipts, typing signal, messages that delete themselves, undo send, quiet hours, time that Tutti keeps the messages, assistant, language of the answers, files, camera roll | Same as everywhere |
 | Different values for one person or team: network of the reply, assistant, always tell me, size of the text, undo send, one or more languages of the answers, time that Tutti keeps the messages, files, camera roll. A person wins over a network, and a network wins over everywhere | Same as everywhere |
 | What the assistant can do: off, draft, ask me, on its own | Off |
 | The assistant sorts the messages of a person by topic, where its level is not off | On |
@@ -137,6 +139,7 @@ Tutti also has these options for people who use it all day:
 | The photos of the hidden chats go to the camera roll while they are open | Off |
 | The assistant reads the hidden chats while they are open | Off |
 | Keep messages for 1 month to 3 years. Pinned messages stay. Tutti counts the old messages and asks before it deletes them. When two persons or two networks have different times, the longest time wins. | Always |
+| Keep messages that delete themselves, for all the networks, for one network, or for one chat | Off |
 | A message that a network refuses stays in the chat and asks you. This is not a choice, because Tutti never sends again by itself | Always |
 | New people can join: each person who opens the address can create an account. Only the first user has this option, and `SetSignUp` changes it | On |
 

@@ -44,5 +44,5 @@ The code has 5 tries, and a login lasts 10 minutes. The hub asks Google to show 
 
 - The address uses HTTP, so a person who records the Wi-Fi traffic can read the password and the messages. A server on the internet needs HTTPS.
 - The person who controls the computer can read the database, and can replace each password.
-- There is no function to change a name. Nobody can remove the first user.
+- A user changes the own name with `ChangeName`, without the password, because the name gives no access. It is also the name for the login. Nobody can remove the first user.
 - The simulated hub gives each user separate simulated networks and example data.

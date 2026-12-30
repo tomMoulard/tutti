@@ -82,7 +82,7 @@ Tutti uses signal-cli 0.14.11. Signal refuses old clients after some months, so 
 - signal-cli gives each event one time. The bridge writes the event in its database first, and removes it after the hub accepted it.
 - A person with a new phone has a new key. Tutti accepts the new key without a question, also for a person that you verified. Without this, signal-cli does not show the messages of this person, and Tutti has no question for it. Signal on the phone still shows the change of the safety number.
 - If one person of a group gets a message, it counts as sent. A second try would give it to this person two times.
-- A message with a timer goes away on the phone, but it stays in Tutti. Tutti does not show a message that a person can see one time only.
+- A message with a timer also goes away in Tutti at the end of its time, unless the user keeps such messages. The time of a received message starts when the user reads it. Tutti does not show a message that a person can see one time only.
 - Calls, stories, and the length of a voice message do not come to Tutti.
 
 An unofficial network can block the account of the user. The form shows this before the login, and no network connects without the user.
