@@ -65,6 +65,9 @@ type fakePhone struct {
 	answer  *waHistorySync.HistorySync
 	photo   string // The address of the photo of Alice.
 	asked   int    // The requests for a group.
+	// groupFail is the answer to the next request for a group, one time.
+	groupFail error
+	below     int // The requests for the groups of a community.
 	// pictures has the address of the picture of each group.
 	pictures map[types.JID]string
 }
@@ -222,7 +225,12 @@ func (*fakePhone) CreateGroup(_ context.Context, r whatsmeow.ReqCreateGroup) (*t
 func (p *fakePhone) GetGroupInfo(_ context.Context, jid types.JID) (*types.GroupInfo, error) {
 	p.mu.Lock()
 	p.asked++
+	fail := p.groupFail
+	p.groupFail = nil
 	p.mu.Unlock()
+	if fail != nil {
+		return nil, fail
+	}
 	switch jid {
 	case town:
 		return &types.GroupInfo{JID: town, GroupName: types.GroupName{Name: "Town"}, GroupParent: types.GroupParent{IsParent: true}}, nil
@@ -233,11 +241,24 @@ func (p *fakePhone) GetGroupInfo(_ context.Context, jid types.JID) (*types.Group
 		}, nil
 	case group:
 	default:
-		return nil, errors.New("not in this group")
+		return nil, fmt.Errorf("%w: 403", whatsmeow.ErrNotInGroup)
 	}
 	return &types.GroupInfo{JID: group, GroupName: types.GroupName{Name: "Climbing"}, Participants: []types.GroupParticipant{
 		{JID: mine, PhoneNumber: me}, {JID: lid, PhoneNumber: alice}, {JID: carol, DisplayName: "+1∙∙∙80"},
 	}}, nil
+}
+
+func (p *fakePhone) GetSubGroups(_ context.Context, community types.JID) ([]*types.GroupLinkTarget, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.below++
+	if p.fail != nil {
+		return nil, p.fail
+	}
+	return []*types.GroupLinkTarget{
+		{JID: types.NewJID("502", types.GroupServer)},
+		{JID: news, GroupIsDefaultSub: types.GroupIsDefaultSub{IsDefaultSubGroup: true}},
+	}, nil
 }
 
 func (*fakePhone) ParseWebMessage(chat types.JID, m *waWeb.WebMessageInfo) (*events.Message, error) {
@@ -341,6 +362,61 @@ func TestPictureOfAGroup(t *testing.T) {
 		if got := changed(jid); len(got) != 0 {
 			t.Errorf("the owner = %+v", got)
 		}
+	}
+}
+
+// WhatsApp does not describe the group one time. The hub then keeps the picture
+// that it has: an answer without a picture deletes it for a week.
+func TestPictureOfAGroupThatIsNotDescribed(t *testing.T) {
+	t.Parallel()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.URL.Path)) }))
+	t.Cleanup(s.Close)
+	w, p := start(t)
+	w.photos, p.pictures = s.URL+"/", map[types.JID]string{town: s.URL + "/town"}
+	p.groupFail = whatsmeow.ErrIQRateOverLimit
+	ask := connector.PhotoRequest{ConversationID: news.String(), Version: "old"}
+	if got, err := w.Photo(t.Context(), ask); !errors.Is(err, whatsmeow.ErrIQRateOverLimit) {
+		t.Errorf("a group that is not described: %+v, %v", got, err)
+	}
+	if got, err := w.Photo(t.Context(), ask); err != nil || string(got.Data) != "/town" {
+		t.Errorf("the next time: %+v, %v", got, err)
+	}
+}
+
+// After a start, the bridge does not know the group for the announcements of a
+// community. It asks WhatsApp, one time.
+func TestPictureOfACommunityAfterAStart(t *testing.T) {
+	t.Parallel()
+	w, p := start(t)
+	changed := func(jid types.JID) []connector.Event {
+		return w.translate(t.Context(), &events.Picture{JID: jid, PictureID: "8"})
+	}
+	for range 2 {
+		both := changed(town)
+		if len(both) != 2 || both[0] != (connector.PhotoChanged{ConversationID: town.String()}) || both[1] != (connector.PhotoChanged{ConversationID: news.String()}) {
+			t.Errorf("community = %+v", both)
+		}
+	}
+	for range 2 {
+		if got := one[connector.PhotoChanged](t, changed(group)); got != (connector.PhotoChanged{ConversationID: group.String()}) {
+			t.Errorf("group = %+v", got)
+		}
+	}
+	// A group that WhatsApp does not describe, and a community without an answer.
+	left := types.NewJID("9", types.GroupServer)
+	if got := one[connector.PhotoChanged](t, changed(left)); got != (connector.PhotoChanged{ConversationID: left.String()}) {
+		t.Errorf("left = %+v", got)
+	}
+	p.mu.Lock()
+	if p.below != 1 || p.asked != 3 {
+		t.Errorf("%d requests for the groups of a community, %d for a group", p.below, p.asked)
+	}
+	p.mu.Unlock()
+
+	w, p = start(t)
+	p.fail = errors.New("no answer")
+	if got := one[connector.PhotoChanged](t, changed(town)); got != (connector.PhotoChanged{ConversationID: town.String()}) {
+		t.Errorf("without an answer = %+v", got)
 	}
 }
 

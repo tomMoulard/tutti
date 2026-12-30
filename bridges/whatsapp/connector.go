@@ -49,6 +49,7 @@ type phone interface {
 	IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
 	CreateGroup(ctx context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error)
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
+	GetSubGroups(ctx context.Context, community types.JID) ([]*types.GroupLinkTarget, error)
 	ParseWebMessage(chat types.JID, m *waWeb.WebMessageInfo) (*events.Message, error)
 
 	// askOlder asks the phone for the messages from before one. The answer is an
@@ -525,8 +526,13 @@ func (w *whatsApp) picture(ctx context.Context, jid types.JID, version string) (
 	if jid.Server != types.GroupServer || !none {
 		return info, err
 	}
-	if _, unknown := w.conversation(ctx, jid, ""); unknown != nil {
-		return info, err // The owner left the group, for example.
+	switch _, unknown := w.conversation(ctx, jid, ""); {
+	case errors.Is(unknown, whatsmeow.ErrNotInGroup), errors.Is(unknown, whatsmeow.ErrGroupNotFound):
+		return info, err // The owner left the group, or the group is gone.
+	case unknown != nil:
+		// WhatsApp did not say if a community gives the picture. The hub keeps
+		// the picture that it has, and asks again later.
+		return nil, fmt.Errorf("the group of this picture is not known: %w", unknown)
 	}
 	w.mu.Lock()
 	community, ok := w.communities[jid]
@@ -549,14 +555,50 @@ func (w *whatsApp) newPicture(ctx context.Context, e *events.Picture) []connecto
 		return []connector.Event{connector.PhotoChanged{Address: w.contact(ctx, jid, "").Address}}
 	}
 	out := []connector.Event{connector.PhotoChanged{ConversationID: jid.String()}}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	for group, community := range w.communities {
-		if community == jid && group != jid {
-			out = append(out, connector.PhotoChanged{ConversationID: group.String()})
-		}
+	for _, group := range w.announcements(ctx, jid) {
+		out = append(out, connector.PhotoChanged{ConversationID: group.String()})
 	}
 	return out
+}
+
+// announcements gives the groups that show the picture of a community. After a
+// start, the bridge does not know them, so it asks WhatsApp one time. For a
+// group that is not a community, the answer is empty.
+func (w *whatsApp) announcements(ctx context.Context, community types.JID) []types.JID {
+	known := func() (out []types.JID) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		for group, above := range w.communities {
+			if above == community && group != community {
+				out = append(out, group)
+			}
+		}
+		return out
+	}
+	if out := known(); len(out) != 0 {
+		return out
+	}
+	if _, err := w.describe(ctx, community, ""); err != nil {
+		return nil
+	}
+	w.mu.Lock()
+	_, parent := w.communities[community]
+	w.mu.Unlock()
+	if !parent {
+		return nil
+	}
+	below, err := w.phone.GetSubGroups(ctx, community)
+	if err != nil {
+		return nil // The check of each week gets the picture.
+	}
+	w.mu.Lock()
+	for _, group := range below {
+		if group.IsDefaultSubGroup {
+			w.communities[group.JID.ToNonAD()] = community
+		}
+	}
+	w.mu.Unlock()
+	return known()
 }
 
 func (w *whatsApp) Run(ctx context.Context, sink connector.Sink) error {
