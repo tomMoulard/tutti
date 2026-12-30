@@ -22,6 +22,7 @@ import {
   Avatar,
   Button,
   Card,
+  Column,
   ErrorText,
   ListRow,
   Net,
@@ -189,19 +190,16 @@ export function AssistantOptions(props: {
 }
 
 /** Two columns, or one below the other when the page is narrow. */
-function Columns(props: { left: ReactNode; right: ReactNode }) {
-  return (
-    <>
-      {/* The space that stays goes to the two in the same parts, so 1.4 to 1 is always true. */}
-      <View style={{ flexGrow: 1.4, flexShrink: 1, flexBasis: 448, minWidth: 0, maxWidth: "100%", gap: 28 }}>
-        {props.left}
-      </View>
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 320, minWidth: 0, maxWidth: "100%", gap: 28 }}>
-        {props.right}
-      </View>
-    </>
-  );
-}
+const Columns = (props: { left: ReactNode; right: ReactNode }) => (
+  <>
+    <Column width={448} grow={1.4} gap={28}>
+      {props.left}
+    </Column>
+    <Column width={320} gap={28}>
+      {props.right}
+    </Column>
+  </>
+);
 
 /** What the assistant can do in one place, with all its levels on the screen. */
 function LevelRow(props: {

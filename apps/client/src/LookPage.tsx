@@ -14,7 +14,7 @@ import {
   TextSize,
   Theme,
 } from "./gen/tutti/v1/tutti_pb";
-import { Down, Send } from "./icons";
+import { Send } from "./icons";
 import { BackgroundRow, ColorsSection, FontRow } from "./look";
 import { Bubble } from "./Messages";
 import type { SetOptions } from "./Settings";
@@ -88,7 +88,7 @@ export function LookPage(props: { settings: Settings; set: SetOptions }) {
             />
           </OptionRow>
           <OptionRow title="Destination color" subtitle="Marks where the next message goes">
-            <View style={{ flexDirection: "row", gap: 10 }}>
+            <View style={{ flexDirection: "row", gap: 2 }}>
               {marks.map((m) => (
                 <Swatch
                   key={m.name}
@@ -315,16 +315,19 @@ function Swatch(props: { name: string; hex: string; on: boolean; onPress: () => 
       aria-label={`Destination color ${props.name}`}
       aria-pressed={props.on}
       onPress={props.onPress}
-      hitSlop={6}
-      style={{
-        width: 30,
-        height: 30,
-        borderRadius: 9,
-        borderWidth: 2,
-        borderColor: props.on ? t.ink : t.edge,
-        backgroundColor: props.hex || "#FFDD33",
-      }}
-    />
+      style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+    >
+      <View
+        style={{
+          width: 28,
+          height: 28,
+          borderRadius: 9,
+          borderWidth: 2,
+          borderColor: props.on ? t.ink : t.edge,
+          backgroundColor: props.hex || "#FFDD33",
+        }}
+      />
+    </Pressable>
   );
 }
 
@@ -352,11 +355,56 @@ const samples = [
     sentAt: at(9, 42),
   }),
 ];
+const twoSamples = [
+  create(MessageSchema, {
+    id: "4",
+    network: "whatsapp",
+    body: "Can you send me the door code?",
+    senderName: "Inès Carrel",
+    sentAt: at(9, 42),
+  }),
+  create(MessageSchema, {
+    id: "5",
+    network: "whatsapp",
+    fromMe: true,
+    body: "Sure, at 17:30.",
+    sentAt: at(9, 43),
+  }),
+];
 const people = [
   { name: "Inès Carrel", network: "whatsapp", text: "Door code?", at: at(9, 42) },
   { name: "Noor Haddad", network: "telegram", text: "Legs off.", at: at(9, 12) },
   { name: "Jonas Weber", network: "teams", text: "Thursday.", at: at(8, 50) },
 ];
+
+/** Two messages at the top of a small screen. They stay while the options below them scroll. */
+export function SampleStrip(props: { settings: Settings; networks: Network[] }) {
+  const t = useTheme();
+  return (
+    <View
+      aria-hidden
+      style={{
+        pointerEvents: "none",
+        paddingHorizontal: 16,
+        paddingBottom: 14,
+        borderBottomWidth: 1,
+        borderColor: t.line,
+        backgroundColor: t.panel,
+      }}
+    >
+      {twoSamples.map((m) => (
+        <Bubble
+          key={m.id}
+          message={m}
+          first
+          last
+          networks={props.networks}
+          showSender={props.settings.messageLines}
+        />
+      ))}
+    </View>
+  );
+}
 
 /** A small chat list and a small chat that show each option immediately. */
 export function Sample(props: { settings: Settings; networks: Network[] }) {
@@ -369,73 +417,66 @@ export function Sample(props: { settings: Settings; networks: Network[] }) {
       style={{
         pointerEvents: "none",
         padding: 14,
-        gap: 4,
-        borderRadius: t.radius,
+        gap: 12,
+        borderRadius: t.radius + 4,
         borderWidth: 1,
         borderColor: t.line,
       }}
     >
-      {people.map((p, i) => (
-        <View
-          key={p.name}
-          style={{
-            minHeight: compact ? 36 : density === Density.ROOMY ? 76 : 62,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            paddingHorizontal: 10,
-            borderRadius: 14,
-            backgroundColor: i === 0 ? t.selected : "transparent",
-          }}
-        >
-          {compact ? <Net network={p.network} /> : <Avatar name={p.name} size={36} selected={i === 0} />}
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T weight="medium" lines={1}>
-              {p.name}
+      <View style={{ gap: 2 }}>
+        {people.map((p, i) => (
+          <View
+            key={p.name}
+            style={{
+              minHeight: compact ? 36 : density === Density.ROOMY ? 76 : 62,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              paddingHorizontal: 10,
+              borderRadius: Math.min(12, t.radius),
+              backgroundColor: i === 0 ? t.selected : "transparent",
+            }}
+          >
+            {compact ? <Net network={p.network} /> : <Avatar name={p.name} size={36} selected={i === 0} />}
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T weight="medium" lines={1}>
+                {p.name}
+              </T>
+              {!compact && (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Net network={p.network} />
+                  <T size={14} muted lines={1}>
+                    {p.text}
+                  </T>
+                </View>
+              )}
+            </View>
+            <T size={13} muted>
+              {time(p.at)}
             </T>
-            {!compact && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Net network={p.network} />
-                <T size={14} muted lines={1}>
-                  {p.text}
-                </T>
-              </View>
-            )}
           </View>
-          <T size={13} muted>
-            {time(p.at)}
-          </T>
-        </View>
-      ))}
-      <View style={{ height: 1, marginTop: 6, backgroundColor: t.line }} />
-      {samples.map((m) => (
-        <Bubble key={m.id} message={m} first last networks={props.networks} showSender={messageLines} />
-      ))}
+        ))}
+      </View>
+      <View style={{ height: 1, backgroundColor: t.line }} />
+      {/* A message has its own space above it. */}
+      <View style={{ marginTop: -14 }}>
+        {samples.map((m) => (
+          <Bubble key={m.id} message={m} first last networks={props.networks} showSender={messageLines} />
+        ))}
+      </View>
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 10,
-          marginTop: 12,
+          justifyContent: "space-between",
           padding: 8,
           paddingLeft: 12,
           borderRadius: t.radius,
           borderWidth: 1,
-          borderColor: t.edge,
+          borderColor: t.line,
         }}
       >
         <Net network="whatsapp" next />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <T size={14} weight="medium">
-              Send by WhatsApp
-            </T>
-            <Down size={16} color={t.ink} />
-          </View>
-          <T size={13} muted>
-            +33 6 55 50 41 18
-          </T>
-        </View>
         <View
           style={{
             width: 44,

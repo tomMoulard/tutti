@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { type ReactNode, useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { everywhere, levels } from "./ChatOptions";
 import {
   AssistantLevel,
@@ -29,10 +29,10 @@ import {
   Avatar,
   Button,
   Card,
-  type Cell,
   ListRow,
   Net,
   OptionRow,
+  type PickerLook,
   type Press,
   Row,
   Section,
@@ -60,7 +60,8 @@ export function QuietSelect(props: {
   none: string;
   /** For a network: no quiet hours, also when the settings have some. */
   never?: boolean;
-  cell?: Cell;
+  /** How the button looks. */
+  look?: PickerLook;
   onChange: (q?: QuietHours) => void;
 }) {
   const known = nights.map(([from, to]) =>
@@ -74,8 +75,8 @@ export function QuietSelect(props: {
     all.push(props.value);
   return (
     <Select
+      {...props.look}
       label={props.label}
-      cell={props.cell}
       value={props.value ? quietText(props.value) : ""}
       onChange={(v) => props.onChange(all.find((q) => quietText(q) === v))}
       options={[
@@ -174,73 +175,75 @@ const yesNo = [
   { label: "Yes", value: true },
 ];
 
-/** One value of the table: for all the networks, and for one of them. */
-type RuleRow = {
+/** The look of a value in the table, and in the card of one network. "same" is not a value of its own. */
+type LookOf = (same: boolean) => PickerLook;
+const inTable: LookOf = (same) => ({ cell: true, look: same ? "same" : "changed" });
+const inCard: LookOf = (same) => ({ look: same ? "same" : "changed" });
+
+type Rule = {
   title: string;
-  /** The value for all, for the text of "Same". */
+  /** The value of all the networks, as text. */
   now: string;
-  all: ReactNode;
-  /** Undefined when the network does not have it. */
-  one: (n: Network, same: string) => ReactNode | undefined;
+  /** Without this, the value changes on a different page. */
+  all?: (look?: PickerLook) => ReactNode;
+  has?: (n: Network) => boolean;
+  /** `same` is the text of the choice that follows the value of all the networks. */
+  one: (n: Network, same: string, look: LookOf) => ReactNode;
 };
 
-/** The values of each network. A phone shows one network at a time. */
-export function NetworkTable(
-  props: Common & { networks: Network[]; chats: Chat[]; onChat: (c: Chat) => void },
-) {
-  const { settings: s, set, networks } = props;
-  const phone = useWindowDimensions().width < 600;
+/** The options that a network can have for itself. */
+function rulesOf({ settings: s, set }: Common): Rule[] {
   const rule = (n: Network) => s.networkRules[n.id];
-  // The rules of the other networks can be newer than the screen.
+  // The newest settings, because the last change can still wait for the hub.
   const change = (n: Network, c: Partial<NetworkRules>) => set((now) => withRule(now, n.id, c));
-  const look = (changed: unknown) => (changed ? ("changed" as const) : ("same" as const));
-  const quiet = s.notifications?.quiet;
-  const level = everywhere.find((l) => l.value === (s.assistant?.level ?? AssistantLevel.UNSPECIFIED));
   const signal = (
     title: string,
     key: "readReceipts" | "typingSignal",
     has: "hasReceipts" | "hasTyping",
-  ): RuleRow => ({
+  ): Rule => ({
     title,
     now: s[key] ? "On" : "Off",
-    all: (
+    has: (n) => n[has],
+    all: (look) => (
       <Select
-        cell="all"
+        {...look}
         label={`${title} everywhere`}
         value={s[key]}
         onChange={(on) => set({ [key]: on })}
         options={onOff}
       />
     ),
-    one: (n, same) =>
-      n[has] && (
-        <Select
-          cell={look(rule(n)?.[key] !== undefined)}
-          label={`${title} for ${n.label}`}
-          value={rule(n)?.[key]}
-          onChange={(on) => change(n, { [key]: on })}
-          options={[{ label: same, value: undefined as boolean | undefined }, ...onOff]}
-        />
-      ),
+    one: (n, same, look) => (
+      <Select
+        {...look(rule(n)?.[key] === undefined)}
+        label={`${title} for ${n.label}`}
+        value={rule(n)?.[key]}
+        onChange={(on) => change(n, { [key]: on })}
+        options={[{ label: same, value: undefined as boolean | undefined }, ...onOff]}
+      />
+    ),
   });
-  const rows: RuleRow[] = [
+  const quiet = s.notifications?.quiet;
+  // Only the page of the assistant starts it again after a stop.
+  const level = everywhere.find((l) => l.value === (s.assistant?.level ?? AssistantLevel.UNSPECIFIED));
+  return [
     signal("Read receipts", "readReceipts", "hasReceipts"),
     signal("Typing signal", "typingSignal", "hasTyping"),
     {
       title: "Undo send",
       now: undoText(s.undoSendSeconds),
-      all: (
+      all: (look) => (
         <Select
-          cell="all"
+          {...look}
           label="Undo send everywhere"
           value={s.undoSendSeconds}
           onChange={(undoSendSeconds) => set({ undoSendSeconds })}
           options={undoOptions(s.undoSendSeconds)}
         />
       ),
-      one: (n, same) => (
+      one: (n, same, look) => (
         <Select
-          cell={look(rule(n)?.undoSendSeconds !== undefined)}
+          {...look(rule(n)?.undoSendSeconds === undefined)}
           label={`Undo send for ${n.label}`}
           value={rule(n)?.undoSendSeconds}
           onChange={(undoSendSeconds) => change(n, { undoSendSeconds })}
@@ -254,18 +257,20 @@ export function NetworkTable(
     {
       title: "Quiet hours",
       now: quiet ? quietText(quiet) : "Never",
-      all: (
+      all: (look) => (
         <QuietSelect
-          cell="all"
+          look={look}
           label="Quiet hours everywhere"
           none="Never"
           value={quiet}
-          onChange={(quiet) => set({ notifications: { ...notifications(s), quiet } as NotificationSettings })}
+          onChange={(quiet) =>
+            set((now) => ({ notifications: { ...notifications(now), quiet } as NotificationSettings }))
+          }
         />
       ),
-      one: (n, same) => (
+      one: (n, same, look) => (
         <QuietSelect
-          cell={look(rule(n)?.quiet)}
+          look={look(!rule(n)?.quiet)}
           label={`Quiet hours for ${n.label}`}
           none={same}
           never
@@ -277,17 +282,17 @@ export function NetworkTable(
     {
       title: "Keep messages",
       now: keepText(s.keepDays),
-      all: (
+      all: (look) => (
         <KeepSelect
-          cell="all"
+          look={look}
           label="Keep messages everywhere"
           value={s.keepDays}
           onChange={(keepDays = 0) => set({ keepDays })}
         />
       ),
-      one: (n, same) => (
+      one: (n, same, look) => (
         <KeepSelect
-          cell={look(rule(n)?.keepDays !== undefined)}
+          look={look(rule(n)?.keepDays === undefined)}
           label={`Keep messages for ${n.label}`}
           scope={{ network: n.id }}
           same={same}
@@ -299,74 +304,73 @@ export function NetworkTable(
     {
       title: "Save files",
       now: filesText(s.saveFiles || SaveFiles.NEVER),
-      all: (
+      has: (n) => n.canSendFiles,
+      all: (look) => (
         <Select
-          cell="all"
+          {...look}
           label="Save files everywhere"
           value={s.saveFiles || SaveFiles.NEVER}
           onChange={(saveFiles) => set({ saveFiles })}
           options={fileChoices}
         />
       ),
-      one: (n, same) =>
-        n.canSendFiles && (
-          <Select
-            cell={look(rule(n)?.saveFiles)}
-            label={`Save files for ${n.label}`}
-            value={rule(n)?.saveFiles ?? SaveFiles.UNSPECIFIED}
-            onChange={(saveFiles) => change(n, { saveFiles })}
-            options={[{ label: same, value: SaveFiles.UNSPECIFIED }, ...fileChoices]}
-          />
-        ),
+      one: (n, same, look) => (
+        <Select
+          {...look(!rule(n)?.saveFiles)}
+          label={`Save files for ${n.label}`}
+          value={rule(n)?.saveFiles ?? SaveFiles.UNSPECIFIED}
+          onChange={(saveFiles) => change(n, { saveFiles })}
+          options={[{ label: same, value: SaveFiles.UNSPECIFIED }, ...fileChoices]}
+        />
+      ),
     },
     {
       title: "Camera roll",
       now: s.cameraRoll ? "Yes" : "No",
-      all: (
+      has: canRoll,
+      all: (look) => (
         <Select
-          cell="all"
+          {...look}
           label="Camera roll everywhere"
           value={s.cameraRoll}
           onChange={(cameraRoll) => set({ cameraRoll })}
           options={yesNo}
         />
       ),
-      one: (n, same) =>
-        canRoll(n) && (
-          <Select
-            cell={look(rule(n)?.cameraRoll !== undefined)}
-            label={`Camera roll for ${n.label}`}
-            value={rule(n)?.cameraRoll}
-            onChange={(cameraRoll) => change(n, { cameraRoll })}
-            options={[{ label: same, value: undefined as boolean | undefined }, ...yesNo]}
-          />
-        ),
+      one: (n, same, look) => (
+        <Select
+          {...look(rule(n)?.cameraRoll === undefined)}
+          label={`Camera roll for ${n.label}`}
+          value={rule(n)?.cameraRoll}
+          onChange={(cameraRoll) => change(n, { cameraRoll })}
+          options={[{ label: same, value: undefined as boolean | undefined }, ...yesNo]}
+        />
+      ),
     },
     {
       title: "Assistant",
       now: level?.label ?? "Stopped",
-      // Only the page of the assistant starts it again after a stop.
-      all: level ? (
+      all:
+        level &&
+        ((look) => (
+          <Select
+            {...look}
+            label="Assistant everywhere"
+            value={level.value}
+            onChange={(level) =>
+              set((now) => ({
+                assistant: {
+                  ...(now.assistant ?? create(AssistantSettingsSchema)),
+                  level,
+                } as AssistantSettings,
+              }))
+            }
+            options={everywhere}
+          />
+        )),
+      one: (n, same, look) => (
         <Select
-          cell="all"
-          label="Assistant everywhere"
-          value={level.value}
-          onChange={(level) =>
-            set((now) => ({
-              assistant: {
-                ...(now.assistant ?? create(AssistantSettingsSchema)),
-                level,
-              } as AssistantSettings,
-            }))
-          }
-          options={everywhere}
-        />
-      ) : (
-        <Plain text="Stopped" />
-      ),
-      one: (n, same) => (
-        <Select
-          cell={look(rule(n)?.assistant)}
+          {...look(!rule(n)?.assistant)}
           label={`Assistant for ${n.label}`}
           value={rule(n)?.assistant ?? AssistantLevel.UNSPECIFIED}
           onChange={(assistant) => change(n, { assistant })}
@@ -377,12 +381,11 @@ export function NetworkTable(
     {
       title: "Reply language",
       now: "Theirs",
-      all: <Plain text="Theirs" />,
-      one: (n, same) => {
+      one: (n, same, look) => {
         const now = rule(n)?.replyLanguage ?? "";
         return (
           <Select
-            cell={look(now)}
+            {...look(now === "")}
             label={`Reply language for ${n.label}`}
             value={now}
             onChange={(replyLanguage) => change(n, { replyLanguage })}
@@ -398,6 +401,204 @@ export function NetworkTable(
       },
     },
   ];
+}
+
+/** The width that shows all the networks without a scroll. */
+const tableWidth = (networks: number, scale: number) =>
+  Math.round((130 + 74.5 * (networks + 1)) * Math.max(1, scale));
+/** The largest width of the page. The table takes more than the other pages when it needs it. */
+export const rulesWidth = (networks: number, scale: number) => Math.max(960, tableWidth(networks, scale) + 2);
+
+/** A table with one column for each network. */
+function Table(props: { rules: Rule[]; networks: Network[] }) {
+  const t = useTheme();
+  const { rules, networks } = props;
+  // The parts of the width: 14 for the names, and 7.8 for each column of values.
+  const parts = 14 + 7.8 * (networks.length + 1);
+  const width = (part: number) => `${(part / parts) * 100}%` as const;
+  const cell = { width: width(7.8), paddingHorizontal: 3 } as const;
+  // The names of the options stay when the table scrolls.
+  const first = {
+    position: "sticky",
+    left: 0,
+    zIndex: 1,
+    width: width(14),
+    paddingRight: 12,
+  } as unknown as ViewStyle;
+  const middle = { alignItems: "center", justifyContent: "center" } as const;
+  return (
+    <Card>
+      <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
+        <View
+          role="table"
+          aria-label="Values by network"
+          style={{ flexGrow: 1, minWidth: tableWidth(networks.length, t.scale) }}
+        >
+          <View role="row" style={{ flexDirection: "row", backgroundColor: t.panel }}>
+            <View
+              role="columnheader"
+              style={[first, { paddingLeft: 12, paddingVertical: 10, backgroundColor: t.panel }]}
+            >
+              <T size={13} weight="medium" muted>
+                Setting
+              </T>
+            </View>
+            <View role="columnheader" style={[cell, { paddingHorizontal: 0, paddingVertical: 10 }]}>
+              <T size={13} weight="medium" muted style={{ textAlign: "center" }}>
+                Everywhere
+              </T>
+            </View>
+            {networks.map((n) => (
+              <View
+                key={n.id}
+                role="columnheader"
+                style={[cell, { alignItems: "center", gap: 4, paddingHorizontal: 2, paddingVertical: 10 }]}
+              >
+                <Net network={n.id} />
+                <T size={13} weight="medium" muted style={{ textAlign: "center" }}>
+                  {n.label}
+                </T>
+              </View>
+            ))}
+          </View>
+          {rules.map((r) => (
+            <View
+              key={r.title}
+              role="row"
+              aria-label={r.title}
+              style={{ flexDirection: "row", minHeight: 49, borderTopWidth: 1, borderColor: t.line }}
+            >
+              <View
+                role="rowheader"
+                style={[first, { paddingLeft: 16, justifyContent: "center", backgroundColor: t.surface }]}
+              >
+                <T size={14} weight="medium">
+                  {r.title}
+                </T>
+              </View>
+              <View role="cell" style={[cell, { justifyContent: "center", paddingVertical: 4 }]}>
+                {r.all?.({ cell: true }) ?? (
+                  <View style={{ minHeight: 40, borderRadius: 10, backgroundColor: t.soft, ...middle }}>
+                    <T size={14} weight="medium" style={{ textAlign: "center" }}>
+                      {r.now}
+                    </T>
+                  </View>
+                )}
+              </View>
+              {networks.map((n) => (
+                <View key={n.id} role="cell" style={[cell, { justifyContent: "center", paddingVertical: 4 }]}>
+                  {r.has?.(n) === false ? (
+                    <T size={13} muted style={{ textAlign: "center" }}>
+                      None
+                    </T>
+                  ) : (
+                    r.one(n, "Same", inTable)
+                  )}
+                </View>
+              ))}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+    </Card>
+  );
+}
+
+/** The same values on a phone: one network at a time. */
+function OneByOne(props: { rules: Rule[]; networks: Network[] }) {
+  const t = useTheme();
+  const [open, setOpen] = useState("");
+  const n = props.networks.find((x) => x.id === open);
+  const places = [undefined, ...props.networks];
+  const lines = Array.from({ length: Math.ceil(places.length / 4) }, (_, i) =>
+    places.slice(i * 4, i * 4 + 4),
+  );
+  return (
+    <>
+      <View
+        role="group"
+        aria-label="Network"
+        style={{ gap: 2, padding: 3, borderRadius: 13, backgroundColor: t.soft }}
+      >
+        {lines.map((line) => (
+          <View key={line[0]?.id ?? ""} style={{ flexDirection: "row", gap: 2 }}>
+            {[0, 1, 2, 3].map((i) => {
+              if (i >= line.length) return <View key={i} style={{ flex: 1 }} />;
+              const x = line[i];
+              const on = x === n;
+              return (
+                <Pressable
+                  key={x?.id ?? ""}
+                  role="button"
+                  aria-label={x?.label ?? "Everywhere"}
+                  aria-pressed={on}
+                  onPress={() => setOpen(x?.id ?? "")}
+                  style={({ pressed, hovered }: Press) => ({
+                    flex: 1,
+                    minWidth: 0,
+                    minHeight: 58,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 4,
+                    borderRadius: 10,
+                    backgroundColor: on ? t.thumb : pressed || hovered ? t.pressed : "transparent",
+                  })}
+                >
+                  {x ? (
+                    <Net network={x.id} />
+                  ) : (
+                    <View style={{ height: 21, justifyContent: "center" }}>
+                      <Globe color={t.ink} />
+                    </View>
+                  )}
+                  <T
+                    size={12}
+                    weight="medium"
+                    lines={2}
+                    style={{ textAlign: "center", lineHeight: Math.round(14 * t.scale) }}
+                  >
+                    {x?.label ?? "All"}
+                  </T>
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+      <Card>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: t.panel }}>
+          <T size={14} bold>
+            {n?.label ?? "Everywhere"}
+          </T>
+        </View>
+        {props.rules.map((r) => {
+          const text = n && r.has?.(n) === false ? `${n.label} has none` : !n && !r.all ? r.now : undefined;
+          return (
+            <OptionRow key={r.title} title={r.title}>
+              {text !== undefined ? (
+                <T size={14} muted>
+                  {text}
+                </T>
+              ) : n ? (
+                r.one(n, `Same, ${r.now}`, inCard)
+              ) : (
+                r.all?.()
+              )}
+            </OptionRow>
+          );
+        })}
+      </Card>
+    </>
+  );
+}
+
+/** The page "Rules by network". */
+export function NetworkTable(
+  props: Common & { networks: Network[]; chats: Chat[]; onChat: (c: Chat) => void },
+) {
+  const { networks } = props;
+  const phone = useWindowDimensions().width < 600;
+  const rules = rulesOf(props);
   const people = props.chats.filter((c) => personText(c, networks) !== "");
   return (
     <>
@@ -409,7 +610,7 @@ export function NetworkTable(
             : "“Same” follows the Everywhere column. An outline marks a value you changed. “None” means the network does not have it."
         }
       >
-        {phone ? <OneNetwork rows={rows} networks={networks} /> : <Table rows={rows} networks={networks} />}
+        {phone ? <OneByOne rules={rules} networks={networks} /> : <Table rules={rules} networks={networks} />}
       </Section>
       <Section title="Values by person" note="A person wins over a network. A network wins over Everywhere.">
         {people.length > 0 && (
@@ -427,130 +628,6 @@ export function NetworkTable(
         )}
         <AddChat chats={props.chats.filter((c) => !people.includes(c))} onChat={props.onChat} />
       </Section>
-    </>
-  );
-}
-
-const Plain = (props: { text: string }) => (
-  <T size={14} muted style={{ paddingHorizontal: 14 }}>
-    {props.text}
-  </T>
-);
-
-/** One column for each network. */
-function Table(props: { rows: RuleRow[]; networks: Network[] }) {
-  const t = useTheme();
-  const { rows, networks } = props;
-  const cell = { width: 150, paddingHorizontal: 6, justifyContent: "center" } as const;
-  return (
-    <Card>
-      <ScrollView horizontal>
-        <View role="table" aria-label="Values by network">
-          <View role="row" style={{ flexDirection: "row", backgroundColor: t.panel, minHeight: 60 }}>
-            <View role="columnheader" style={{ ...cell, paddingLeft: 16 }}>
-              <T size={13} muted>
-                Setting
-              </T>
-            </View>
-            <View role="columnheader" style={cell}>
-              <T size={13} muted style={{ paddingHorizontal: 14 }}>
-                Everywhere
-              </T>
-            </View>
-            {networks.map((n) => (
-              <View
-                key={n.id}
-                role="columnheader"
-                style={{
-                  ...cell,
-                  justifyContent: "flex-start",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 7,
-                }}
-              >
-                <Net network={n.id} />
-                <T size={13} muted>
-                  {n.label}
-                </T>
-              </View>
-            ))}
-          </View>
-          {rows.map((r) => (
-            <View
-              key={r.title}
-              role="row"
-              aria-label={r.title}
-              style={{ flexDirection: "row", minHeight: 58, borderTopWidth: 1, borderColor: t.line }}
-            >
-              <View role="rowheader" style={{ ...cell, paddingLeft: 16 }}>
-                <T size={14} weight="medium">
-                  {r.title}
-                </T>
-              </View>
-              <View role="cell" style={cell}>
-                {r.all}
-              </View>
-              {networks.map((n) => (
-                <View key={n.id} role="cell" style={cell}>
-                  {r.one(n, "Same") || <Plain text="None" />}
-                </View>
-              ))}
-            </View>
-          ))}
-        </View>
-      </ScrollView>
-    </Card>
-  );
-}
-
-/** The values of one network below each other, for a narrow screen. */
-function OneNetwork(props: { rows: RuleRow[]; networks: Network[] }) {
-  const t = useTheme();
-  const [id, setId] = useState("");
-  const now = props.networks.find((n) => n.id === id);
-  const tile = (value: string, label: string, hint: string) => {
-    const on = value === (now?.id ?? "");
-    return (
-      <Pressable
-        key={value}
-        role="button"
-        aria-label={hint}
-        aria-pressed={on}
-        onPress={() => setId(value)}
-        style={({ pressed }: Press) => ({
-          flexGrow: 1,
-          flexBasis: 78,
-          minHeight: 64,
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 5,
-          borderRadius: 14,
-          borderWidth: 1,
-          borderColor: on ? t.ink : t.line,
-          backgroundColor: pressed ? t.pressed : on ? t.soft : t.surface,
-        })}
-      >
-        {value ? <Net network={value} /> : <Globe size={21} color={t.ink} />}
-        <T size={12} weight="medium" lines={1}>
-          {label}
-        </T>
-      </Pressable>
-    );
-  };
-  return (
-    <>
-      <View role="group" aria-label="Network" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {tile("", "All", "Everywhere")}
-        {props.networks.map((n) => tile(n.id, n.label, n.label))}
-      </View>
-      <Card>
-        {props.rows.map((r) => (
-          <OptionRow key={r.title} title={r.title}>
-            {now ? r.one(now, `Same, ${r.now}`) || <T muted>{now.label} has none</T> : r.all}
-          </OptionRow>
-        ))}
-      </Card>
     </>
   );
 }
@@ -582,6 +659,7 @@ export function AddChat(props: { chats: Chat[]; onChat: (c: Chat) => void }) {
   return (
     <Row>
       <Select
+        look="add"
         label="Add a person or a team"
         value=""
         onChange={(key) => {

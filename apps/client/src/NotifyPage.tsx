@@ -13,11 +13,12 @@ import {
   type NotificationSettings,
   type NotifySound,
   NotifyWaySchema,
+  type Settings,
   NotifySound as Sounds,
   type WordRule,
   WordRuleSchema,
 } from "./gen/tutti/v1/tutti_pb";
-import { Mute, Plus } from "./icons";
+import { Bell, Mute, Plus } from "./icons";
 import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
 import { chatKey } from "./prefs";
 import { canPush, hasPush, serverCanPush, setPush, startPush, wantsPush } from "./push";
@@ -45,21 +46,40 @@ import {
   T,
 } from "./ui";
 
+/** The end of the pause, or nothing when the notifications are not paused. */
+export function pausedUntil(s: Settings) {
+  const until = s.notifications?.pausedUntil;
+  return until && timestampDate(until).getTime() > Date.now() ? until : undefined;
+}
+
 /** Stops all the notifications for one hour, or starts them again. */
-export function PauseButton(props: Common) {
+export function PauseButton(
+  props: Common & {
+    /** Shows only the icon. The time of the end is then below the title. */
+    small?: boolean;
+  },
+) {
   const n = notifications(props.settings);
-  const until = n.pausedUntil;
-  const paused = until && timestampDate(until).getTime() > Date.now();
+  const until = pausedUntil(props.settings);
+  const paused = until !== undefined;
   const set = (pausedUntil: NotificationSettings["pausedUntil"]) =>
     props.set({ notifications: { ...n, pausedUntil } });
+  const pause = () => set(timestampFromMs(Date.now() + 3600_000));
+  if (props.small)
+    return paused ? (
+      <IconButton
+        active
+        icon={Bell}
+        label={`Paused until ${time(until)}. Start again`}
+        onPress={() => set(undefined)}
+      />
+    ) : (
+      <IconButton icon={Mute} label="Pause for 1 hour" onPress={pause} />
+    );
   return paused ? (
     <Button label={`Paused until ${time(until)}. Start again`} onPress={() => set(undefined)} />
   ) : (
-    <Button
-      icon={Mute}
-      label="Pause for 1 hour"
-      onPress={() => set(timestampFromMs(Date.now() + 3600_000))}
-    />
+    <Button icon={Mute} label="Pause for 1 hour" onPress={pause} />
   );
 }
 

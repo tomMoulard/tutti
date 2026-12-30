@@ -1,5 +1,6 @@
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { ChatAction, MessageAction, PullAction, type Settings, TapSpeed } from "./gen/tutti/v1/tutti_pb";
 import { chatActions as looks } from "./gestures";
 import {
@@ -24,6 +25,7 @@ import { gesturesOf } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { Swipe, type SwipeSide } from "./Swipe";
 import { useTheme } from "./theme";
+import { time } from "./time";
 import { Avatar, Card, Column, ErrorText, Net, OptionRow, Section, Select, Slider, SwitchRow, T } from "./ui";
 
 type Option<V> = { label: string; value: V; icon?: Icon };
@@ -133,14 +135,17 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
       ],
     },
   ];
+  const phone = useWindowDimensions().width < 600;
+  // The name of a gesture takes 30 of 100 parts. On a phone, it is above the two choices.
+  const part = (flexGrow: number) => ({ flexGrow, flexShrink: 1, flexBasis: 0, minWidth: 0 });
   const head = (text: string) => (
-    <T size={13} weight="medium" muted style={{ flex: 1, textAlign: "center" }}>
+    <T size={13} weight="medium" muted style={{ ...part(35), textAlign: "center" }}>
       {text}
     </T>
   );
   return (
     <>
-      <Column width={440}>
+      <Column width={432} grow={1.35}>
         <ErrorText text={props.error} />
         <Try settings={s} />
         <Section title="Touch" note="Pick what each gesture does. “Nothing” is also a choice.">
@@ -149,15 +154,17 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 8,
-                paddingHorizontal: 12,
+                gap: phone ? 8 : 12,
+                paddingHorizontal: phone ? 16 : 6,
                 paddingVertical: 10,
                 backgroundColor: t.panel,
               }}
             >
-              <T size={13} weight="medium" muted style={{ width: 118 }}>
-                Gesture
-              </T>
+              {!phone && (
+                <T size={13} weight="medium" muted style={{ ...part(30), paddingLeft: 10 }}>
+                  Gesture
+                </T>
+              )}
               {head("On a chat")}
               {head("On a message")}
             </View>
@@ -168,27 +175,34 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                 aria-label={g.title}
                 style={{
                   flexDirection: "row",
+                  flexWrap: phone ? "wrap" : "nowrap",
                   alignItems: "center",
-                  gap: 8,
-                  minHeight: 53,
-                  paddingHorizontal: 8,
+                  columnGap: phone ? 8 : 12,
+                  rowGap: 6,
+                  minHeight: 52,
+                  paddingHorizontal: phone ? 16 : 6,
+                  paddingVertical: phone ? 10 : 4,
                 }}
               >
-                <T weight="medium" style={{ width: 118, paddingLeft: 8 }}>
+                <T weight="medium" style={phone ? { width: "100%" } : { ...part(30), paddingLeft: 10 }}>
                   {g.title}
                 </T>
-                <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={part(35)}>
                   <Select
                     wide
+                    tight
+                    hideIcon={phone}
                     label={g.title}
                     options={g.options ?? onChat}
                     value={g.chat}
                     onChange={g.setChat}
                   />
                 </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={part(35)}>
                   <Select
                     wide
+                    tight
+                    hideIcon={phone}
                     label={`Message ${g.title.toLowerCase()}`}
                     options={onMessage}
                     value={g.message}
@@ -207,7 +221,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
           </Card>
         </Section>
       </Column>
-      <Column width={330}>
+      <Column width={320}>
         <Section title="Feel">
           <Card>
             <OptionRow title="Swipe distance" subtitle="How far before it acts">
@@ -283,6 +297,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
             />
             <OptionRow title="Middle click">
               <Select
+                hideIcon
                 label="Middle click"
                 options={onChat}
                 value={chat.middle}
@@ -367,58 +382,89 @@ function OnOff(props: {
   );
 }
 
-/** An example chat that takes the swipes, and only tells their action. */
+const example = timestampFromDate(new Date(2027, 0, 5, 9, 12));
+
+/** Two example chats that take the swipes, and only tell their action. One is open on each side. */
 function Try(props: { settings: Settings }) {
   const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
   const { chat: g } = gesturesOf(props.settings);
-  const [last, setLast] = useState("");
+  // The row that took the last swipe, and its action.
+  const [last, setLast] = useState<{ row: number; label: string }>();
   const [right, longRight, left, longLeft] = props.settings.swapSides
     ? [g.left, g.longLeft, g.right, g.longRight]
     : [g.right, g.longRight, g.left, g.longLeft];
-  const side = (action: ChatAction): SwipeSide | undefined => {
+  const side = (action: ChatAction, row: number): SwipeSide | undefined => {
     const look = looks[action];
-    return look && { ...look, run: () => setLast(look.label) };
+    return look && { ...look, run: () => setLast({ row, label: look.label }) };
   };
   const name = (action: ChatAction) => looks[action]?.label.toLowerCase() ?? "nothing";
+  const rows = [
+    { way: "Right", short: right, long: longRight, open: 104 },
+    { way: "Left", short: left, long: longLeft, open: -104 },
+  ];
   return (
-    <Section title="Try it" note="A gesture never sends a message to a person. It opens the composer.">
-      <View style={{ borderRadius: t.radius, borderWidth: 1, borderColor: t.line, overflow: "hidden" }}>
-        <Swipe
-          trackpad
-          right={side(right)}
-          longRight={side(longRight)}
-          left={side(left)}
-          longLeft={side(longLeft)}
-        >
-          <View
-            role="img"
-            aria-label="An example chat"
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12,
-              padding: 12,
-              backgroundColor: t.surface,
-              cursor: "pointer",
-            }}
-          >
-            <Avatar name="Noor Haddad" size={46} />
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <T weight="medium">Noor Haddad</T>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                <Net network="telegram" />
-                <T size={14} muted lines={1}>
-                  Yes, if we take the legs off.
-                </T>
-              </View>
+    <Section
+      title="Try it"
+      note={phone ? "A gesture never sends a message to a person. It opens the composer." : undefined}
+    >
+      <View style={{ gap: 14 }}>
+        {rows.map((r, i) => (
+          <View key={r.way} style={{ gap: 8 }}>
+            <View style={{ borderRadius: t.radius, borderWidth: 1, borderColor: t.line, overflow: "hidden" }}>
+              <Swipe
+                trackpad
+                rest={looks[r.short] || looks[r.long] ? r.open : 0}
+                right={side(right, i)}
+                longRight={side(longRight, i)}
+                left={side(left, i)}
+                longLeft={side(longLeft, i)}
+              >
+                <View
+                  // A screen reader needs the example one time only.
+                  {...(i === 0
+                    ? { role: "img" as const, "aria-label": "An example chat" }
+                    : { "aria-hidden": true })}
+                  style={{
+                    minHeight: 72,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    backgroundColor: t.surface,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Avatar name="Noor Haddad" size={46} />
+                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                      <T weight="medium" lines={1} style={{ flexShrink: 1 }}>
+                        Noor Haddad
+                      </T>
+                      <T size={13} muted>
+                        {time(example)}
+                      </T>
+                    </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                      <Net network="telegram" />
+                      <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
+                        Yes, if we take the legs off.
+                      </T>
+                    </View>
+                  </View>
+                </View>
+              </Swipe>
+            </View>
+            <View aria-live="polite">
+              <T size={13} muted>
+                {last?.row === i ? `That was: ${last.label}. ` : ""}
+                {r.way}: {name(r.short)}, then {name(r.long)}
+              </T>
             </View>
           </View>
-        </Swipe>
+        ))}
       </View>
-      <T size={13} muted aria-live="polite">
-        {last ? `That was: ${last}. ` : ""}Right: {name(right)}, then {name(longRight)}. Left: {name(left)},
-        then {name(longLeft)}.
-      </T>
     </Section>
   );
 }

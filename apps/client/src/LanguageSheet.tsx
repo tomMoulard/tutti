@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { Search } from "./icons";
 import { languages, ownName } from "./languages";
-import { Button, Field, MenuRow, SelectButton, Sheet, T } from "./ui";
+import { Button, Field, MenuRow, Picker, Sheet, T } from "./ui";
 
 type Choice = { label: string; detail?: string; value: string };
 
@@ -35,7 +35,7 @@ export function LanguageSelect(props: {
   );
   return (
     <>
-      <SelectButton
+      <Picker
         label={`${props.label}: ${props.text}`}
         opens="dialog"
         text={props.text}

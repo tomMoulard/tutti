@@ -60,7 +60,7 @@ function Styled(props: Look & { children: ReactNode }) {
   );
 }
 
-const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+export const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 const item = /^\s*(?:([-*•])|(\d{1,3})[.)])\s+(.+)$/;
 
 type Block = { code: string } | { items: { mark: string; text: string }[] } | { text: string };

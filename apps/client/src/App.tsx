@@ -544,7 +544,7 @@ function Main(props: {
   );
   const side =
     place === "settings" ? (
-      <SettingsMenu wide={wide} tab={shownTab} commands={actions.length} onTab={setTab} />
+      <SettingsMenu settings={options} wide={wide} tab={shownTab} commands={actions.length} onTab={setTab} />
     ) : wide && folded ? null : (
       <ChatList {...list} wide={wide} error={error} />
     );

@@ -321,6 +321,9 @@ export const Video = icon(
     <Path d="M12.5 9L17 6.5v7L12.5 11" />
   </>,
 );
+/** One line that divides into two. */
+export const Fork = path("M4 4l6 6v6M16 4l-6 6");
+export const Refresh = path("M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3");
 export const Workflow = icon(
   <>
     <Circle cx={5} cy={5} r={2} />

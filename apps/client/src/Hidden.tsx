@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { api, setUnlockToken, useAction } from "./api";
 import { Fingerprint } from "./icons";
 import { deviceCheck, unlockWithPasskey, useWays } from "./passkeys";
 import { confirmOnPhone, shell } from "./shell";
-import { Button, ErrorText, Field, Sheet, T } from "./ui";
+import { Button, ErrorText, Field, Row, Sheet, T } from "./ui";
 
 /** Hides the chats again. The token must go even if the hub does not answer. */
 export function lockNow() {
@@ -24,6 +24,8 @@ export function UnlockForm(props: {
   passphraseOnly?: boolean;
   /** Shown below the other ways. */
   note?: string;
+  /** The buttons have the width of their text, and stand on one line. */
+  narrow?: boolean;
 }) {
   const [passphrase, setPassphrase] = useState("");
   const [types, setTypes] = useState(false);
@@ -41,31 +43,34 @@ export function UnlockForm(props: {
       setPassphrase("");
       if (ok) props.onDone?.();
     });
+  const wide = !props.narrow;
   if (more && !types)
     return (
       <>
-        {(phone || ways.device) && (
-          <Button
-            wide
-            kind="solid"
-            icon={Fingerprint}
-            label={`Use ${deviceCheck()}`}
-            disabled={busy}
-            onPress={() =>
-              open(async () => (phone ? confirmOnPhone(phone) : use(await unlockWithPasskey("device"))))
-            }
-          />
-        )}
-        {ways.key && (
-          <Button
-            wide
-            kind={ways.device ? "light" : "solid"}
-            label="Use a passkey"
-            disabled={busy}
-            onPress={() => open(async () => use(await unlockWithPasskey("key")))}
-          />
-        )}
-        <Button wide kind="quiet" label="Use your passphrase" onPress={() => setTypes(true)} />
+        <Buttons narrow={props.narrow}>
+          {(phone || ways.device) && (
+            <Button
+              wide={wide}
+              kind="solid"
+              icon={Fingerprint}
+              label={`Use ${deviceCheck()}`}
+              disabled={busy}
+              onPress={() =>
+                open(async () => (phone ? confirmOnPhone(phone) : use(await unlockWithPasskey("device"))))
+              }
+            />
+          )}
+          {ways.key && (
+            <Button
+              wide={wide}
+              kind={ways.device ? "light" : "solid"}
+              label="Use a passkey"
+              disabled={busy}
+              onPress={() => open(async () => use(await unlockWithPasskey("key")))}
+            />
+          )}
+          <Button wide={wide} kind="quiet" label="Use your passphrase" onPress={() => setTypes(true)} />
+        </Buttons>
         <ErrorText marked text={error} />
         {props.note && (
           <T size={13} muted>
@@ -88,19 +93,24 @@ export function UnlockForm(props: {
         onSubmitEditing={() => passphrase && unlock()}
       />
       <ErrorText marked text={error} />
-      <Button wide kind="solid" label="Unlock" disabled={busy || !passphrase} onPress={unlock} />
-      {more && (
-        <Button
-          wide
-          kind="quiet"
-          label="Back"
-          hint="Back to the other ways"
-          onPress={() => setTypes(false)}
-        />
-      )}
+      <Buttons narrow={props.narrow}>
+        <Button wide={wide} kind="solid" label="Unlock" disabled={busy || !passphrase} onPress={unlock} />
+        {more && (
+          <Button
+            wide={wide}
+            kind="quiet"
+            label="Back"
+            hint="Back to the other ways"
+            onPress={() => setTypes(false)}
+          />
+        )}
+      </Buttons>
     </>
   );
 }
+
+const Buttons = (props: { narrow?: boolean; children: ReactNode }) =>
+  props.narrow ? <Row>{props.children}</Row> : props.children;
 
 /** A number of minutes in words. */
 export const minutesText = (n: number) => (n === 60 ? "1 hour" : n === 1 ? "1 minute" : `${n} minutes`);

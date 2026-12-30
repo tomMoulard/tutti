@@ -5,7 +5,7 @@ import type { GetStorageResponse } from "./gen/tutti/v1/tutti_pb";
 import { forgetSaved } from "./saved";
 import { saveFile } from "./shell";
 import { onDate } from "./time";
-import { Button, type Cell, ErrorText, Row, Select, Sheet, T } from "./ui";
+import { Button, ErrorText, type PickerLook, Row, Select, Sheet, T } from "./ui";
 
 const times = [0, 30, 90, 180, 365, 1095];
 const names: Record<number, string> = {
@@ -38,7 +38,8 @@ export function KeepSelect(props: {
   scope?: Scope;
   /** The name of the wider rule, for example "Same". Without it, each choice is a time. */
   same?: string;
-  cell?: Cell;
+  /** How the button looks. */
+  look?: PickerLook;
   onChange: (days?: number) => void;
 }) {
   const [wanted, setWanted] = useState<{ days?: number; loss: GetStorageResponse }>();
@@ -53,9 +54,9 @@ export function KeepSelect(props: {
   return (
     <>
       <Select
+        {...props.look}
         label={props.label}
         value={props.value}
-        cell={props.cell}
         onChange={pick}
         options={[
           ...(props.same ? [{ label: props.same, value: undefined }] : []),

@@ -106,10 +106,11 @@ export function AddAccount(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 14,
-            padding: 16,
-            borderRadius: 16,
-            backgroundColor: t.soft,
+            gap: 12,
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            borderRadius: t.radius,
+            backgroundColor: t.panel,
           }}
         >
           <ActivityIndicator size="small" color={t.ink} />
@@ -461,16 +462,30 @@ function NetworkForm(props: Login & { network: string; label: string; form: Logi
 }
 
 function StepView(props: { step: ConnectAccountResponse; label: string }) {
+  const t = useTheme();
   const { step, label } = props;
   if (step.next === LoginStep.SCAN) {
     return (
       <View style={{ gap: 12, alignItems: "flex-start" }}>
         <T>Scan this code with {label} on your phone. The code changes after some seconds.</T>
-        <Image
-          aria-label="QR code"
-          source={{ uri: `data:image/png;base64,${base64Encode(step.qrCode)}` }}
-          style={{ width: 280, height: 280, borderRadius: 12 }}
-        />
+        <View
+          style={{
+            alignSelf: "center",
+            maxWidth: "100%",
+            padding: 14,
+            borderRadius: t.radius,
+            borderWidth: 1,
+            borderColor: t.line,
+            // A camera reads the code only on white, so this is not a color of the theme.
+            backgroundColor: "#FFFFFF",
+          }}
+        >
+          <Image
+            aria-label="QR code"
+            source={{ uri: `data:image/png;base64,${base64Encode(step.qrCode)}` }}
+            style={{ width: 280, maxWidth: "100%", aspectRatio: 1 }}
+          />
+        </View>
       </View>
     );
   }

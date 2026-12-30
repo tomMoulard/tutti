@@ -403,8 +403,15 @@ export function Chip(props: {
   );
 }
 
-/** True in an option row of a phone, where a control goes below its title. */
+/** True in an option row of a phone, where a wide control goes below its title. */
 const Below = createContext(false);
+const equalParts = {
+  display: "grid",
+  gridAutoFlow: "column",
+  gridAutoColumns: "1fr",
+  flexGrow: 1,
+  maxWidth: "100%",
+} as unknown as ViewStyle;
 
 /** Two to five choices of equal importance. Exactly one is active. */
 export function Segments<V>(props: {
@@ -427,14 +434,17 @@ export function Segments<V>(props: {
   low?: boolean;
 }) {
   const t = useTheme();
-  // Below its title, the control takes the width of the row, in equal parts.
+  // On a phone, the parts are equal. The control stays beside its title when it is small enough.
+  // Below the title, it takes the width of the row.
   const below = useContext(Below);
+  // A large text needs the space at its sides.
+  const side = props.side ?? (below ? (t.scale > 1.2 ? 3 : 8) : props.low ? 10 : 13);
   return (
     <View
       role={props.tabs ? "tablist" : undefined}
       style={[
         { flexDirection: "row", backgroundColor: t.soft, borderRadius: 13, padding: 3, gap: 2 },
-        below && { width: "100%" },
+        below && equalParts,
         props.side !== undefined && { flexWrap: "wrap" },
       ]}
     >
@@ -450,9 +460,10 @@ export function Segments<V>(props: {
             style={({ pressed, hovered }: Press) => ({
               flexGrow: o.share ?? 1,
               flexShrink: 1,
-              flexBasis: below || o.share ? 0 : "auto",
+              flexBasis: o.share ? 0 : "auto",
               minHeight: o.share ? 44 : props.low ? 38 : 40,
-              paddingHorizontal: props.side ?? (below || o.share ? 8 : props.low ? 10 : 13),
+              minWidth: below ? 34 : 0,
+              paddingHorizontal: o.share ? 8 : side,
               borderRadius: 10,
               alignItems: "center",
               justifyContent: "center",
@@ -687,7 +698,8 @@ export function OptionRow(props: {
         paddingVertical: 8,
       }}
     >
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 130 }}>
+      {/* The title takes the free space. A control takes it only on its own line. */}
+      <View style={{ flexGrow: phone ? 1000 : 1, flexShrink: 1, flexBasis: 130 }}>
         <T weight="medium">{props.title}</T>
         {props.subtitle && (
           <T size={14} muted>
@@ -912,34 +924,50 @@ export function MenuRow(props: {
   );
 }
 
-/** In a table: a value for all, a value that the user changed, or neither. */
-export type Cell = "all" | "changed" | "same";
+/** How the button of a menu looks. Without this, it is a box with the usual border. */
+export type PickerLook = {
+  /**
+   * "same" is a value that follows a different one, "changed" is a value of the user, "add" is a
+   * soft button with a plus, and "quiet" has no border, for the header of a screen.
+   */
+  look?: "same" | "changed" | "add" | "quiet";
+  /** Fills the cell of a table, without an arrow. */
+  cell?: boolean;
+  /** Has less space at its sides, for a small place. */
+  tight?: boolean;
+  /** Shown in place of the value. The name for a screen reader stays. */
+  shown?: string;
+  /** The icon of the value is only in the menu. */
+  hideIcon?: boolean;
+};
 
-/** The button of a choice. It shows the present one. */
-export function SelectButton(props: {
-  /** Read by a screen reader. */
-  label: string;
-  text: string;
-  opens: "menu" | "dialog";
-  icon?: I.Icon;
-  /** Shows only this network, because the next message goes there. */
-  next?: string;
-  wide?: boolean;
-  /** Has no border, for the header of a screen. */
-  quiet?: boolean;
-  cell?: Cell;
-  onPress: () => void;
-  ref?: Ref<ComponentRef<typeof View>>;
-}) {
+/** A long value of a cell is smaller, so that it stays in its cell. */
+const cellSize = (text: string) => (text.length > 15 || text.split(" ").some((w) => w.length > 9) ? 11 : 14);
+
+/** The button that opens a menu or a sheet, and shows the present value. */
+export function Picker(
+  props: PickerLook & {
+    ref?: Ref<ComponentRef<typeof View>>;
+    label: string;
+    text: string;
+    opens: "menu" | "dialog";
+    onPress: () => void;
+    wide?: boolean;
+    icon?: I.Icon;
+    /** Takes the place of the text. */
+    children?: ReactNode;
+  },
+) {
   const t = useTheme();
-  const none = { edge: "transparent", rest: "transparent" };
-  const look = {
-    usual: { edge: t.edge, rest: t.surface },
-    quiet: none,
-    all: { edge: t.soft, rest: t.soft },
-    changed: { edge: t.ink, rest: t.surface },
-    same: none,
-  }[props.cell ?? (props.quiet ? "quiet" : "usual")];
+  const { cell, look, tight } = props;
+  const add = look === "add";
+  const quiet = look === "quiet";
+  const size = cell ? cellSize(props.shown ?? props.text) : add ? 15 : 14;
+  const wide = props.wide || cell;
+  const long = cell || tight;
+  const soft = add || (cell && !look);
+  const [left, right] = cell ? [1, 1] : quiet ? [8, 8] : add ? [16, 16] : tight ? [12, 8] : [14, 10];
+  const color = look === "same" ? t.muted : t.ink;
   return (
     <Pressable
       ref={props.ref}
@@ -948,72 +976,88 @@ export function SelectButton(props: {
       aria-haspopup={props.opens}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
-        minHeight: 44,
-        maxWidth: "100%",
+        minHeight: cell ? 40 : 44,
         flexDirection: "row",
         alignItems: "center",
-        gap: props.quiet ? 8 : 6,
-        paddingLeft: props.quiet ? 8 : 14,
-        paddingRight: props.quiet ? 8 : 10,
-        width: props.wide ? "100%" : "auto",
-        borderRadius: 12,
+        justifyContent: cell ? "center" : "flex-start",
+        gap: quiet || add ? 8 : 6,
+        paddingLeft: left,
+        paddingRight: right,
+        width: wide ? "100%" : "auto",
+        maxWidth: "100%",
+        borderRadius: cell ? 10 : 12,
         borderWidth: 1,
-        borderColor: look.edge,
-        backgroundColor: pressed ? t.pressed : hovered ? t.soft : look.rest,
+        borderColor: look === "changed" ? t.ink : soft || cell || quiet ? "transparent" : t.edge,
+        backgroundColor: soft
+          ? pressed
+            ? t.softPressed
+            : hovered
+              ? t.selected
+              : t.soft
+          : pressed
+            ? t.pressed
+            : hovered
+              ? t.soft
+              : quiet || (cell && look === "same")
+                ? "transparent"
+                : t.surface,
       })}
     >
-      {props.icon && <props.icon size={17} color={t.ink} />}
-      {props.next ? (
-        <Net network={props.next} next />
-      ) : (
+      {add && <I.Plus size={20} color={t.ink} />}
+      {props.icon && !props.hideIcon && <props.icon size={17} color={t.ink} />}
+      {props.children ?? (
         <T
-          size={14}
-          weight="medium"
-          muted={props.cell === "same"}
-          lines={1}
-          style={props.wide ? { flex: 1 } : { flexShrink: 1 }}
+          size={size}
+          weight={cell && look === "same" ? "regular" : "medium"}
+          color={color}
+          lines={long ? 2 : 1}
+          style={{
+            ...(wide ? { flex: 1 } : { flexShrink: 1 }),
+            ...(long && { lineHeight: Math.round(size * 1.25 * t.scale) }),
+            ...(cell && { textAlign: "center" }),
+          }}
         >
-          {props.text}
+          {props.shown ?? props.text}
         </T>
       )}
-      <I.Down size={props.quiet ? 14 : 16} color={t.ink} />
+      {!cell && !add && <I.Down size={quiet ? 14 : 16} color={color} />}
     </Pressable>
   );
 }
 
 /** One choice of a longer list. The button shows the present choice. */
-export function Select<V>(props: {
-  label: string;
-  options: { label: string; hint?: string; value: V; network?: string; icon?: I.Icon }[];
-  value: V;
-  onChange: (v: V) => void;
-  /** Uses the complete width of its place. */
-  wide?: boolean;
-  /** Shown in place of the present value. */
-  text?: string;
-  /** Shows only the network, because the next message goes there. */
-  place?: boolean;
-  /** Has no border, for the header of a screen. */
-  quiet?: boolean;
-  cell?: Cell;
-}) {
+export function Select<V>(
+  props: PickerLook & {
+    label: string;
+    options: { label: string; hint?: string; value: V; network?: string; icon?: I.Icon }[];
+    value: V;
+    onChange: (v: V) => void;
+    /** Uses the complete width of its place. */
+    wide?: boolean;
+    /** Shown in place of the present value. */
+    text?: string;
+    /** Shows only the network, because the next message goes there. */
+    place?: boolean;
+  },
+) {
   const t = useTheme();
   const { ref, anchor, open, close } = useAnchor();
+  const { look, cell, tight, shown, hideIcon } = props;
   const now = props.options.find((o) => o.value === props.value);
   return (
     <>
-      <SelectButton
+      <Picker
+        {...{ look, cell, tight, shown, hideIcon }}
         ref={ref}
-        label={props.text ? props.label : `${props.label}: ${now?.label ?? ""}`}
         opens="menu"
+        label={props.text ? props.label : `${props.label}: ${now?.label ?? ""}`}
         text={props.text ?? now?.label ?? ""}
         icon={now?.icon}
-        next={props.place ? now?.network : undefined}
         wide={props.wide}
         onPress={open}
-        quiet={props.quiet}
-        cell={props.cell}
-      />
+      >
+        {props.place && now?.network ? <Net network={now.network} next /> : undefined}
+      </Picker>
       {anchor && (
         <Popover anchor={anchor} label={props.label} width={Math.max(anchor.width, 220)} onClose={close}>
           {props.options.map((o) => (
@@ -1181,7 +1225,12 @@ export function Header(props: {
 }
 
 /** The body of a screen. The columns go below each other on a phone. */
-export function Page(props: { children: ReactNode; max?: number; gap?: number }) {
+export function Page(props: {
+  children: ReactNode;
+  max?: number;
+  /** The space between two columns. */
+  gap?: number;
+}) {
   const phone = useWindowDimensions().width < 600;
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: phone ? 16 : 28, paddingBottom: 48 }}>
@@ -1202,11 +1251,21 @@ export function Page(props: { children: ReactNode; max?: number; gap?: number })
   );
 }
 
-export function Column(props: { children: ReactNode; width?: number; gap?: number }) {
+export function Column(props: {
+  children: ReactNode;
+  width?: number;
+  /** The part of the free space that it takes. */
+  grow?: number;
+  /** The space between two sections. */
+  gap?: number;
+  /** Stays below the header while the other column scrolls. */
+  stays?: boolean;
+}) {
   return (
     <View
       style={{
-        flexGrow: 1,
+        ...(props.stays && ({ position: "sticky", top: 28 } as unknown as ViewStyle)),
+        flexGrow: props.grow ?? 1,
         flexShrink: 1,
         flexBasis: props.width ?? 320,
         minWidth: 0,

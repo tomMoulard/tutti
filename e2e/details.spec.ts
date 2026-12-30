@@ -337,6 +337,91 @@ test("the notifications and the table of the networks keep each choice", async (
   await expect(button(page, "Quiet hours everywhere: 00:01 to 00:02")).toBeVisible();
 });
 
+/** The width that the page needs more than the window has. */
+const tooWide = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test("the list of the settings shows its groups, and the search keeps only the pages that match", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSettings(page, "Version");
+  // The list needs no scroll, so also its last page is in the window.
+  await expect(button(page, "Networks")).toBeInViewport({ ratio: 1 });
+  await expect(button(page, "Version")).toBeInViewport({ ratio: 1 });
+  expect((await button(page, "Gestures").boundingBox())?.height).toBe(48);
+  await expect(page.getByText("More settings")).toBeVisible();
+  await page.getByLabel("Search the settings").fill("trackpad");
+  await expect(button(page, "Gestures")).toBeVisible();
+  await expect(page.getByText("For experts")).toBeVisible();
+  await expect(page.getByText("More settings")).toHaveCount(0);
+  await expect(button(page, "Networks")).toHaveCount(0);
+});
+
+test("the rules show all the networks at once, and one at a time on a phone", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSettings(page, "Rules by network");
+  const table = page.getByRole("table", { name: "Values by network" });
+  await expect(table.getByRole("columnheader").last()).toBeInViewport({ ratio: 1 });
+  const border = (name: string) => button(page, name).evaluate((e) => getComputedStyle(e).borderTopColor);
+  await select(page, "Undo send for SMS", "10 s");
+  await expect(button(page, "Undo send for SMS: 10 s")).toBeVisible();
+  expect(await border("Undo send for SMS: 10 s")).not.toBe(await border("Undo send for Slack: Same"));
+  // A long value stays in its cell.
+  await select(page, "Quiet hours for SMS", "22:00 to 07:00");
+  await select(page, "Reply language for SMS", "Portuguese");
+  for (const name of ["Quiet hours for SMS: 22:00 to 07:00", "Reply language for SMS: Portuguese"]) {
+    const [inner, outer] = await button(page, name).evaluate((e) => [e.scrollWidth, e.clientWidth]);
+    expect(inner).toBeLessThanOrEqual(outer ?? 0);
+    expect((await button(page, name).boundingBox())?.height).toBe(40);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(table).toHaveCount(0);
+  await button(page, "Slack").click();
+  await expect(button(page, "Slack")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Slack has none")).toBeVisible();
+  await expect(button(page, "Undo send for Slack: Same, Off")).toHaveText("Same, Off");
+  await select(page, "Undo send for Slack", "30 s");
+  await expect(button(page, "Undo send for Slack: 30 s")).toHaveText("30 s");
+  expect(await tooWide(page)).toBe(0);
+  const { settings } = await hub.call("GetSettings");
+  expect(settings.networkRules.slack).toEqual({ undoSendSeconds: 30 });
+  await button(page, "Everywhere").click();
+  await expect(button(page, "Undo send everywhere: Off")).toBeVisible();
+});
+
+test("the preview of the look stays in the window while the options scroll", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSettings(page, "Appearance");
+  const sample = page.getByText("Can you send me the door code?");
+  await button(page, "Dates: Same as device").scrollIntoViewIfNeeded();
+  await expect(sample).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("Preview", { exact: true })).toBeInViewport({ ratio: 1 });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The page of a phone takes the place of the wide one first.
+  await expect(page.getByText("Preview", { exact: true })).toHaveCount(0);
+  await expect(button(page, "Back")).toBeVisible();
+  await button(page, "Dates: Same as device").scrollIntoViewIfNeeded();
+  await expect(sample).toBeInViewport({ ratio: 1 });
+  await press(page, "Show");
+  await expect(page.getByText(/^WhatsApp, /).first()).toBeInViewport();
+  expect(await tooWide(page)).toBe(0);
+  expect((await hub.call("GetSettings")).settings.networkNames).toBe(true);
+});
+
+test("a phone pauses the notifications with an icon, and shows the end below the title", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSettings(page, "Notifications");
+  const box = await button(page, "Pause for 1 hour").boundingBox();
+  expect([box?.width, (box?.x ?? 0) + (box?.width ?? 0)]).toEqual([44, 382]);
+  await button(page, "Pause for 1 hour").click();
+  await expect(page.getByText(/^Paused until \S+/)).toBeVisible();
+  await page.getByRole("button", { name: /^Paused until/ }).click();
+  await expect(page.getByText(/^Paused until/)).toHaveCount(0);
+});
+
 test("the assistant has a limit for each network, person, and day", async ({ page, hub }) => {
   await addModel(hub);
   await openSettings(page, "Assistant");
@@ -1325,8 +1410,16 @@ test("the shortcuts and the text of the options can go back", async ({ page }) =
     await page.keyboard.press(key);
     await expect(call).toHaveAttribute("aria-pressed", "false");
   };
+  // Each command is on the page one time.
+  await expect(page.getByRole("button", { name: /^Change the keys of / })).toHaveCount(52);
+  await call.click();
+  await expect(call).toContainText("Press the new keys");
+  await expect(call).toContainText("Cancel");
+  // A second press keeps the keys too.
+  await call.click();
+  await expect(call).toHaveAttribute("aria-pressed", "false");
   await change("Escape");
-  await expect(call).toContainText("C");
+  await expect(call).toContainText("AltC");
   await change("Backspace");
   await expect(call).toContainText("None");
   await change("Alt+c");
@@ -1335,7 +1428,11 @@ test("the shortcuts and the text of the options can go back", async ({ page }) =
   await button(page, "Advanced").click();
   const text = page.getByLabel("Configuration", { exact: true });
   const before = await text.inputValue();
-  await text.fill("{}");
+  await expect(page.getByText("No errors. 0 options differ from the default.")).toBeVisible();
+  await text.fill('{ "hidePreviews": true, "enterIsSend": true, "autoLockMinutes": 5 }');
+  await expect(page.getByText("No errors. 1 option differs from the default.")).toBeVisible();
+  await text.fill("{ no");
+  await expect(page.getByRole("alert")).toBeVisible();
   await button(page, "Cancel").click();
   await expect(text).toHaveValue(before);
 });

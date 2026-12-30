@@ -13,6 +13,7 @@ import {
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { lockNow, minutesText, UnlockForm } from "./Hidden";
+import { Lock } from "./icons";
 import { exportData, KeepSelect } from "./Keep";
 import { forgetKept } from "./kept";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
@@ -21,6 +22,7 @@ import type { SetOptions } from "./Settings";
 import { forgetSaved, keepsData, setKeepsData } from "./saved";
 import { rollNote } from "./saving";
 import { shell } from "./shell";
+import { useTheme } from "./theme";
 import { onDay } from "./time";
 import {
   Button,
@@ -78,7 +80,9 @@ export function PrivacyPage(props: {
               }
             >
               {!hasPassphrase || locked ? (
-                <T muted>{s.lockMinutes ? afterMinutes(s.lockMinutes) : "Never"}</T>
+                <T size={14} muted style={{ textAlign: "right" }}>
+                  {s.lockMinutes ? afterMinutes(s.lockMinutes) : "Never"}
+                </T>
               ) : (
                 <Select
                   label="Lock Tutti"
@@ -131,7 +135,9 @@ export function PrivacyPage(props: {
               <Button label={readable(s, chats)} hint="Chats of the assistant" onPress={props.onAssistant} />
             </OptionRow>
             <OptionRow title="Files" subtitle="It gets the names only">
-              <T muted>Never</T>
+              <T size={14} muted>
+                Never
+              </T>
             </OptionRow>
           </Card>
         </Section>
@@ -171,6 +177,7 @@ function HiddenChats(props: {
 }) {
   const { settings: s, set } = props;
   const { hasPassphrase, unlocked } = props.current;
+  const t = useTheme();
   const hidden = props.chats.filter((c) => c.flags?.hidden).map((c) => c.title);
   const note = !hasPassphrase
     ? "A hidden chat disappears until you enter the passphrase. If you forget the passphrase, the app cannot show the chat again."
@@ -180,14 +187,17 @@ function HiddenChats(props: {
   return (
     <Section title="Hidden chats" note={note}>
       {hasPassphrase && !unlocked && (
-        <Card padded>
-          <View style={{ gap: 2 }}>
-            <T weight="medium">These options are locked</T>
-            <T size={14} muted>
-              They tell which chats you hide.
-            </T>
+        <Card padded style={{ paddingVertical: 18 }}>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <Lock color={t.ink} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T weight="medium">These options are locked</T>
+              <T size={14} muted>
+                They tell which chats you hide.
+              </T>
+            </View>
           </View>
-          <UnlockForm />
+          <UnlockForm narrow />
         </Card>
       )}
       {hasPassphrase && unlocked && (
@@ -414,7 +424,9 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
     <Section title="Where messages live">
       <Card>
         <OptionRow title="Stored on" subtitle="Your devices read them from there">
-          <T muted>The computer of Tutti</T>
+          <T size={14} muted style={{ textAlign: "right" }}>
+            The computer of Tutti
+          </T>
         </OptionRow>
         <SwitchRow
           title="Keep a copy on this device"

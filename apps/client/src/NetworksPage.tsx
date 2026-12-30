@@ -31,6 +31,7 @@ import {
   Net,
   OptionRow,
   Page,
+  Picker,
   Popover,
   Row,
   Section,
@@ -147,7 +148,7 @@ export function NetworksPage(
           <Button kind="quiet" label="Reset this page" onPress={() => set(clearNetworkPage)} />
         )}
       </Header>
-      <Page max={both ? 1120 : 720}>
+      <Page max={both ? 960 : 720} gap={28}>
         <Column>
           <Section
             title="Your networks"
@@ -441,10 +442,10 @@ function OnePage(
               </T>
             </OptionRow>
             <OptionRow title="Signature">
-              <Button
-                kind="light"
-                label={signature.split("\n")[0]?.slice(0, 24) || "None"}
-                hint={`Signature: ${signature || "None"}`}
+              <Picker
+                opens="dialog"
+                text={signature.split("\n")[0]?.slice(0, 24) || "None"}
+                label={`Signature: ${signature || "None"}`}
                 onPress={() => setSigns(true)}
               />
             </OptionRow>

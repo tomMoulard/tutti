@@ -283,7 +283,7 @@ export function ThreadsPage(props: {
         onBack={props.onBack}
       >
         <Select
-          quiet
+          look="quiet"
           label="Threads to show"
           value={show}
           onChange={setShow}

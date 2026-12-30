@@ -18,6 +18,8 @@ type Props = {
   touchOnly?: boolean;
   /** Two fingers on a trackpad do the short action too. */
   trackpad?: boolean;
+  /** An example stays open at this distance, so that it shows its actions. */
+  rest?: number;
   style?: ViewStyle;
 };
 
@@ -70,7 +72,9 @@ export function takeMoves(
 export function Swipe(props: Props) {
   const t = useTheme();
   const { swipeDistance, longSwipe } = usePrefs();
-  const x = useRef(new Animated.Value(0)).current;
+  const { rest = 0 } = props;
+  const x = useRef(new Animated.Value(rest)).current;
+  useEffect(() => x.setValue(rest), [x, rest]);
   const element = useRef<ComponentRef<typeof View>>(null);
   const [width, setWidth] = useState(0);
   // The action at the present distance: 1 is short, 2 is long, below 0 is left.
@@ -97,7 +101,7 @@ export function Swipe(props: Props) {
     setStage(next);
   };
   const back = () => {
-    Animated.timing(x, { toValue: 0, duration: 140, useNativeDriver: false }).start();
+    Animated.timing(x, { toValue: rest, duration: 140, useNativeDriver: false }).start();
     setStage(0);
   };
   const end = (dx: number) => {
@@ -186,7 +190,12 @@ export function Swipe(props: Props) {
   );
   const mark = (side: SwipeSide | undefined, on: boolean) =>
     side && (
-      <View style={{ opacity: on ? 1 : 0.55, transform: [{ scale: on ? 1.15 : 1 }] }}>
+      <View
+        style={{
+          opacity: on || (rest !== 0 && stage === 0) ? 1 : 0.55,
+          transform: [{ scale: on ? 1.15 : 1 }],
+        }}
+      >
         <side.icon color={t.onInk} />
       </View>
     );
@@ -205,7 +214,7 @@ export function Swipe(props: Props) {
           [right ? "left" : "right"]: 0,
           width: right ? widths.right : widths.left,
           overflow: "hidden",
-          borderRadius: Math.min(14, t.radius),
+          borderRadius: rest ? 0 : Math.min(14, t.radius),
           backgroundColor: t.ink,
         }}
       >
@@ -214,8 +223,8 @@ export function Swipe(props: Props) {
             flex: 1,
             flexDirection: right ? "row" : "row-reverse",
             alignItems: "center",
-            gap: 16,
-            paddingHorizontal: 18,
+            gap: rest ? 18 : 16,
+            paddingHorizontal: rest ? 20 : 18,
           }}
         >
           {mark(near, mine === 1)}
