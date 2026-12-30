@@ -41,6 +41,7 @@ import { useOrder } from "./order";
 import { Palette } from "./Palette";
 import { PhotosContext, usePhotoIds } from "./photos";
 import { chatKey, PrefsContext, useKept } from "./prefs";
+import { keepPress } from "./presses";
 import { startPush } from "./push";
 import { groupChats, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
@@ -266,7 +267,7 @@ function Main(props: {
     if (key0) setLastChat(key0);
   }, [key0]);
   const started = useRef(false);
-  // The buttons of notifications that the user pressed before the chats came.
+  // The drafts of notifications that the user asked for before the chats came.
   const waits = useRef<string[]>([]);
   const lastTarget = chats.find((c) => chatKey(c) === lastChat)?.target;
   useEffect(() => {
@@ -277,6 +278,9 @@ function Main(props: {
     if (asked) openTarget(asked);
     else if (settings.settings?.openLastChat && lastTarget && !selected) setSelected(lastTarget);
   }, [loaded]);
+  // Each new list also comes after the hub was away, so a press that waits gets
+  // its next try here.
+  useEffect(() => gestures.presses(), [loaded]);
   const actions = useMemo(() => actionList(networks?.networks ?? []), [networks]);
   useShortcuts(actions, settings.settings?.shortcuts ?? {});
   const visible = groupChats(chats, sections)
@@ -328,14 +332,14 @@ function Main(props: {
   const openTarget = (text: string) => {
     const { kind, value, button } = readTarget(text);
     if (kind === "activity") return go("activity");
-    // A button needs its chat. At the start of the app, the chats are not here yet.
+    // The hub does it, also when this page has no list or an old one.
+    if (keepPress(text)) return gestures.presses();
+    // A draft needs its chat. At the start of the app, the chats are not here yet.
     if (button !== undefined && !loaded) return void waits.current.push(text);
     const target = { case: kind as "personId" | "teamId", value };
     const chat = chats.find((c) => c.target.case === target.case && c.target.value === value);
     if (button === BannerButton.DRAFT) gestures.act(ChatAction.DRAFT, chat);
-    else if (button === BannerButton.READ) gestures.act(ChatAction.READ, chat);
-    else if (button !== BannerButton.ARCHIVE) openChat(target);
-    else if (!chat?.flags?.archived) gestures.act(ChatAction.ARCHIVE, chat);
+    else openChat(target);
   };
   const latest = useRef({ openTarget, options });
   latest.current = { openTarget, options };

@@ -284,8 +284,16 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
     if (typeof PushManager === "undefined") return;
     Object.defineProperty(Notification, "permission", { get: () => "granted" });
     let now: Json = null;
+    // The test can make the start of the next page wait.
+    let hold = sessionStorage.getItem("hold-push") !== null;
+    sessionStorage.removeItem("hold-push");
     PushManager.prototype.getSubscription = async () => {
-      await w.holdPush; // A test can make a start of the push slow.
+      if (hold) {
+        hold = false;
+        await new Promise((free) => {
+          w.freePush = free;
+        });
+      }
       return now;
     };
     PushManager.prototype.subscribe = async (options?: Json) => {
@@ -308,26 +316,22 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
   await expect(choice).toHaveAttribute("aria-checked", "true");
   const write = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
 
-  // The page of the notifications starts the push again. The user turns the
-  // push off while this start still waits for the browser: it goes off at once,
-  // and the start does not turn it on again.
-  await openSettings(page, "People");
-  await page.evaluate(() => {
-    const w = window as Json;
-    w.holdPush = new Promise((free) => {
-      w.freePush = free;
-    });
-  });
-  const asked = page.waitForRequest(/GetPushKey/);
+  // The start of the page waits for the browser. The user turns the push on, and
+  // then off, while this start still waits: it goes off at once, and the start
+  // does not turn it on again.
+  await page.evaluate(() => sessionStorage.setItem("hold-push", "1"));
+  await page.reload();
+  await page.waitForFunction(() => !!(window as Json).freePush);
+  await openSettings(page, "Notifications");
+  await expect(choice).toHaveAttribute("aria-checked", "false");
+  await choice.click();
+  await expect(choice).toHaveAttribute("aria-checked", "true");
   let saves = 0;
   const count = (r: { url: () => string }) => {
     if (r.url().endsWith("/SavePush")) saves++;
   };
   page.on("request", count);
   const removed = page.waitForResponse(/RemovePush/);
-  await openSettings(page, "Notifications");
-  await expect(choice).toHaveAttribute("aria-checked", "true");
-  await asked;
   await choice.click();
   await removed;
   await expect(choice).toHaveAttribute("aria-checked", "false");

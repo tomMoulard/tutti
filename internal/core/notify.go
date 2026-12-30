@@ -101,6 +101,15 @@ type News struct {
 	Words        []WordRule
 }
 
+// NotifiedAt is the time that a notification covers. The clock of a network can
+// be ahead of the hub, and the message of the notification is always a part of it.
+func NotifiedAt(now, sentAt time.Time) time.Time {
+	if sentAt.After(now) {
+		return sentAt
+	}
+	return now
+}
+
 // Notify tells how a notification appears at a time. The location of now is
 // the time zone of the user.
 func Notify(n News, now time.Time) Way {

@@ -2443,6 +2443,9 @@ message Notification {
   // A browser can get the same notification two times: from the open page, and
   // from its push service.
   string id = 9;
+  // The clock of the hub at the notification. A button "Mark as read" that
+  // waits for hours reads the messages up to this time only.
+  google.protobuf.Timestamp at = 680;
 }
 
 enum ChangeKind {

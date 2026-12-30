@@ -274,7 +274,17 @@ export const test = base.extend<
             .toBe(simulated ? 12 : 0);
         }
         await page.goto(split ? place("app") : url);
-        await use({ url, pid: hub.pid ?? 0, call, sent, logIn, sql: (s) => (own ??= openDatabase(db)).sql(s) });
+        await use({
+          url,
+          pid: hub.pid ?? 0,
+          call,
+          sent,
+          logIn,
+          sql: (statement) => {
+            own ??= openDatabase(db);
+            return own.sql(statement);
+          },
+        });
       } finally {
         await save();
         if (hub.exitCode === null && hub.signalCode === null) hub.kill("SIGTERM");

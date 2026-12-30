@@ -1,3 +1,4 @@
+import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { onNotification } from "./api";
 import { onlyTouch } from "./device";
 import {
@@ -96,11 +97,21 @@ export const buttons = [
   { value: BannerButton.READ, id: "read", label: "Mark as read", opens: false },
 ];
 
-/** What a click on a notification wants: "personId/1", or "personId/1#archive". */
+/**
+ * What a click on a notification wants: "personId/1", or "personId/1#archive".
+ * A press can wait on the phone, so the phone also gives the time of the
+ * notification: "personId/1#read@1767225600000".
+ */
 export function readTarget(text: string) {
-  const [target = "", button] = text.split("#");
+  const [target = "", press = ""] = text.split("#");
   const [kind = "", value = ""] = target.split("/");
-  return { kind, value, button: buttons.find((b) => b.id === button)?.value };
+  const [button, at] = press.split("@");
+  return {
+    kind,
+    value,
+    button: buttons.find((b) => b.id === button)?.value,
+    at: at ? Number(at) : undefined,
+  };
 }
 
 const targetOf = (e: SubscribeResponse) =>
@@ -164,11 +175,12 @@ export function startNotifications(
     // A hidden chat has no target, and so it has no buttons.
     const shown = buttons.filter((b) => target.includes("/") && s?.buttons.includes(b.value));
     if (app?.notifyWith) {
+      const at = n.at ? `@${timestampMs(n.at)}` : "";
       const options = {
         silent,
         local: !n.watch,
         public: s?.showWhenLocked ?? false,
-        buttons: shown.map(({ id, label, opens }) => ({ id, label, opens })),
+        buttons: shown.map(({ id, label, opens }) => ({ id: opens ? id : id + at, label, opens })),
       };
       return app.notifyWith(n.title, n.body, target, JSON.stringify(options));
     }

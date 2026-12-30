@@ -6,6 +6,7 @@ import { UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { keptName } from "./kept";
 import { startNotifications } from "./notify";
+import { keepPress } from "./presses";
 import { shell, useShell } from "./shell";
 import { useTheme } from "./theme";
 import { Button, ErrorText, T } from "./ui";
@@ -79,10 +80,14 @@ function LockScreen(props: {
   const t = useTheme();
   const { run, error, busy } = useAction();
   const options = props.settings.settings;
-  useShell(() => false, props.onTarget);
+  // A button of a notification waits until the screen is open.
+  const onTarget = (target: string) => {
+    if (!keepPress(target)) props.onTarget(target);
+  };
+  useShell(() => false, onTarget);
   // The messages still arrive, and they tell the user.
   useEffect(() => {
-    const stop = startNotifications(() => options?.notifications, props.onTarget);
+    const stop = startNotifications(() => options?.notifications, onTarget);
     return () => {
       stop();
       onNotification(() => undefined);

@@ -7,6 +7,7 @@ import { hasDraft } from "./drafts";
 import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
 import { chatKey, flagOf, usePrefs } from "./prefs";
+import { doPresses, hasPresses } from "./presses";
 import { useTheme } from "./theme";
 import { time } from "./time";
 import { Button, ErrorText, Net, Row, Sheet, T } from "./ui";
@@ -63,7 +64,12 @@ export function useChatGestures(props: {
   chats: Chat[];
   selected?: string;
   onOpen: (target: Target, at?: Focus) => void;
-}): { act: (action: ChatAction, chat?: Chat) => void; opened: (chat: Chat) => void; view: ReactNode } {
+}): {
+  act: (action: ChatAction, chat?: Chat) => void;
+  presses: () => void;
+  opened: (chat: Chat) => void;
+  view: ReactNode;
+} {
   const t = useTheme();
   const { onChat, times, gestureUndo, assistantOn } = usePrefs();
   const { run, error } = useAction();
@@ -117,6 +123,20 @@ export function useChatGestures(props: {
       // The Android app has one window only.
       if (!window.open(address, "_blank")) props.onOpen(chat.target);
     }
+  };
+
+  /** Does the buttons of the notifications that wait, with the undo of a gesture. */
+  const presses = () => {
+    if (!hasPresses()) return; // An error of a gesture stays on the screen.
+    void run(async () => {
+      const last = await doPresses();
+      if (!last || gestureUndo <= 0) return;
+      const { target, before } = last;
+      setUndo({
+        text: done[ChatAction.ARCHIVE]?.off ?? "",
+        run: () => api.setChatFlags({ target, flags: before }),
+      });
+    });
   };
 
   // The first tap opens the chat, and the second one can be on a new screen. So
@@ -232,6 +252,7 @@ export function useChatGestures(props: {
   );
   return {
     act,
+    presses,
     opened: (chat) => {
       first.current = chat;
     },

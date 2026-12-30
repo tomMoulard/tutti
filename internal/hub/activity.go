@@ -24,6 +24,8 @@ type news struct {
 	title, body               string
 	// messageID is set for a message that a summary can hold.
 	messageID string
+	// sentAt is the time of this message. It is zero for the other news.
+	sentAt time.Time
 	// named is true for a message that names or answers the user.
 	named bool
 }
@@ -109,7 +111,7 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	}
 	e := &tuttiv1.SubscribeResponse{
 		Kind: tuttiv1.ChangeKind_CHANGE_KIND_NOTIFICATION, PersonId: n.personID, TeamId: n.teamID,
-		Notification: &tuttiv1.Notification{Title: n.title, Body: n.body, Banner: way.Banner, Sound: way.Sound, Phone: way.Phone, Watch: way.Watch, Network: n.network},
+		Notification: &tuttiv1.Notification{Title: n.title, Body: n.body, Banner: way.Banner, Sound: way.Sound, Phone: way.Phone, Watch: way.Watch, Network: n.network, At: timestamppb.New(core.NotifiedAt(now, n.sentAt))},
 	}
 	if s.Notifications.GetHideText() {
 		e.Notification.Body = "New message"
@@ -192,7 +194,7 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 	if err := h.startTriggers(ctx, tx, q, msg, network, personID); err != nil {
 		return nil, false, err
 	}
-	n.messageID = msg.ID
+	n.messageID, n.sentAt = msg.ID, msg.SentAt
 	return n, noted, nil
 }
 

@@ -11,7 +11,8 @@ import org.json.JSONException;
 /**
  * The buttons of a notification that do not open the app. The manifest names this class, so
  * Android starts it also after it stopped the app. Then the press waits on the phone, and the
- * page does it at its next start.
+ * page does it at its next start. The target has the time of the notification, because the page
+ * must not read the messages that came later.
  */
 public final class Buttons extends BroadcastReceiver {
   static final String ACTION = "app.tutti.BUTTON";

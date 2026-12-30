@@ -454,10 +454,17 @@ func TestNotifications(t *testing.T) {
 	for len(next()) == 0 { // It can arrive late, and is not a part of this test.
 	}
 	person := personOf(t, e, "Alice")
+	before := time.Now()
 	receive(t, e, alice("hello"))
 	n := next(1)
 	if len(n) != 1 || n[0].Notification.Title != "Alice" || n[0].Notification.Body != "hello" || !n[0].Notification.Banner || n[0].PersonId != person {
 		t.Fatalf("notifications = %v", n)
+	}
+	// The message is not later than its notification: "Mark as read" uses the time.
+	chat := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person}))(t).Messages
+	at := n[0].Notification.At.AsTime()
+	if last := chat[len(chat)-1].SentAt.AsTime(); at.Before(last) || at.Before(before) || at.After(time.Now()) {
+		t.Errorf("the notification of %v has the time %v", last, at)
 	}
 	flags := func(f *v1.ChatFlags) {
 		Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: person}, Flags: f}))(t)

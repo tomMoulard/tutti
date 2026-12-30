@@ -134,6 +134,86 @@ test("the buttons of notifications that started the phone app wait for the chats
   await expect.poll(async () => (await person("Dan Okafor")).flags?.archived).toBe(true);
 });
 
+test("a late press on the phone reads what its notification told, and nothing newer", async ({
+  page,
+  hub,
+}) => {
+  const bob = async () =>
+    (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === "Bob Chen");
+  const write = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, notifications: { buttons: ["BANNER_BUTTON_READ"] } },
+  });
+  await useShell(page);
+  await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  await page.evaluate(() => {
+    const g = globalThis as unknown as { calls: Calls; TuttiShell: Record<string, unknown> };
+    g.TuttiShell.notifyState = () => "granted";
+    g.TuttiShell.notifyWith = (...args: unknown[]) => g.calls.push({ name: "notifyWith", args });
+  });
+  // The options can arrive after the first message.
+  let press = "";
+  await expect(async () => {
+    await write("the user sees this");
+    const [, , target, options] = (await calls(page, "notifyWith")).at(-1) ?? [];
+    press = `${target}#${JSON.parse(String(options)).buttons[0].id}`;
+  }).toPass();
+  // Android stops the app, and Bob continues.
+  await page.goto("about:blank");
+  for (const body of ["one", "two", "three"]) await write(body);
+  await expect.poll(async () => (await bob()).unread).toBeGreaterThan(3);
+  await page.goto(hub.url);
+  await useShell(page, press);
+  await expect.poll(async () => (await bob()).unread).toBe(3);
+});
+
+test("a press on the phone waits for the hub, and changes no other option of the chat", async ({
+  page,
+  hub,
+}) => {
+  const chat = async (name: string) =>
+    (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === name);
+  const bob = (await chat("Bob Chen")).personId;
+  const dan = (await chat("Dan Okafor")).personId;
+  await expect(page.getByRole("button", { name: /^Bob Chen/ })).toBeVisible();
+  // The hub is away. The page opens with the chats of the device.
+  const away = "**/tutti.v1.TuttiService/*";
+  await page.route(away, (r) => r.abort());
+  await useShell(page, `personId/${bob}#archive`, `personId/${dan}#archive`);
+  await expect(page.getByRole("button", { name: /^Bob Chen/ })).toBeVisible();
+  // The user changes the chats on the computer, and the phone does not know it.
+  await hub.call("SetChatFlags", { personId: bob, flags: { muted: true } });
+  await hub.call("SetChatFlags", { personId: dan, flags: { archived: true, pinned: true } });
+  // The page loads again before the hub is back: the press is still there.
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^Bob Chen/ })).toBeVisible();
+  await page.unroute(away);
+  await expect.poll(async () => (await chat("Bob Chen")).flags).toEqual({ archived: true, muted: true });
+  await expect(page.getByRole("button", { name: "Undo the gesture" })).toBeVisible();
+  expect((await chat("Dan Okafor")).flags).toEqual({ archived: true, pinned: true });
+});
+
+test("the buttons of notifications wait behind the lock", async ({ page, hub }) => {
+  const chat = async (name: string) =>
+    (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === name);
+  const bob = (await chat("Bob Chen")).personId;
+  const dan = (await chat("Dan Okafor")).personId;
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, lockMinutes: 5 } });
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.endsWith("last-touch")) localStorage.setItem(k, "1");
+  });
+  await useShell(page, `personId/${bob}#archive`, `personId/${dan}#archive`);
+  await expect(page.getByRole("region", { name: "Lock", exact: true })).toBeVisible();
+  expect((await chat("Bob Chen")).flags?.archived ?? false).toBe(false);
+  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
+  await button(page, "Unlock").click();
+  await expect.poll(async () => (await chat("Bob Chen")).flags?.archived).toBe(true);
+  await expect.poll(async () => (await chat("Dan Okafor")).flags?.archived).toBe(true);
+});
+
 test("the phone app shows the notifications and saves the files", async ({ page, hub }) => {
   const { chats } = await hub.call("ListChats");
   const bob = chats.find((c: { title: string }) => c.title === "Bob Chen").personId;
@@ -178,7 +258,7 @@ test("the phone app shows the notifications and saves the files", async ({ page,
       public: true,
       buttons: [
         { id: "draft", label: "Draft a reply", opens: true },
-        { id: "read", label: "Mark as read", opens: false },
+        { id: expect.stringMatching(/^read@\d{13}$/), label: "Mark as read", opens: false },
       ],
     });
   }).toPass();

@@ -43,6 +43,19 @@ func TestSectionOf(t *testing.T) {
 	}
 }
 
+func TestNotifiedAt(t *testing.T) {
+	now := time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ sentAt, want time.Time }{
+		"no message":              {time.Time{}, now},
+		"a message from before":   {now.Add(-time.Minute), now},
+		"a network that is ahead": {now.Add(time.Second), now.Add(time.Second)},
+	} {
+		if got := NotifiedAt(now, c.sentAt); !got.Equal(c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
 func TestNotify(t *testing.T) {
 	monday := time.Date(2027, 1, 4, 23, 0, 0, 0, time.UTC)
 	saturday := time.Date(2027, 1, 9, 12, 0, 0, 0, time.UTC)

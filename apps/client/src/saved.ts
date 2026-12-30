@@ -97,7 +97,10 @@ export async function forgetSaved() {
 /** Removes all that another person must not find here after the log out. */
 export async function forgetUser() {
   await forgetSaved();
-  if (typeof localStorage !== "undefined") localStorage.removeItem(keptName("drafts"));
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem(keptName("drafts"));
+    localStorage.removeItem(keptName("presses"));
+  }
   setLastUser();
 }
 
