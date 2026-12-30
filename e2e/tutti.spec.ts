@@ -449,7 +449,8 @@ test("a double tap copies a message, and a swipe answers it", async ({ page, con
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   const text = messages(page).getByText("in the train");
-  await text.dblclick();
+  // The time of a person: the browser selects the word before the end of the second click.
+  await text.dblclick({ delay: 80 });
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe("I am in the train, call me later.");

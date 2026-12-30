@@ -467,11 +467,17 @@ export function Bubble(
     usePrefs();
   const { run, error } = useAction();
   const onTwoFingers = useRef(() => {});
+  const onDoubleClick = useRef(() => {});
   useEffect(() => {
     const node = article.current as unknown as HTMLElement | null;
     const go = () => onTwoFingers.current();
+    const double = () => onDoubleClick.current();
     node?.addEventListener?.(twoFingers, go);
-    return () => node?.removeEventListener?.(twoFingers, go);
+    node?.addEventListener?.("dblclick", double);
+    return () => {
+      node?.removeEventListener?.(twoFingers, go);
+      node?.removeEventListener?.("dblclick", double);
+    };
   }, []);
   const mine = m.fromMe;
   // The style with lines has all the messages on the left, below their names.
@@ -563,9 +569,16 @@ export function Bubble(
     // Two clicks of a mouse select a word, and the other person sees a thumb.
     const mouse = (e.nativeEvent as unknown as { pointerType?: string }).pointerType === "mouse";
     if (now - lastTap.current < times.tap && !(mouse && onMessage.double === MessageAction.LIKE)) {
+      lastTap.current = 0;
       act(onMessage.double);
-    }
-    lastTap.current = now;
+    } else lastTap.current = now;
+  };
+  // The second click of a mouse selects a word, and the library then ends the press without a
+  // tap. The first tap still waits for this one.
+  onDoubleClick.current = () => {
+    if (Date.now() - lastTap.current >= times.tap || onMessage.double === MessageAction.LIKE) return;
+    lastTap.current = 0;
+    act(onMessage.double);
   };
   const forward =
     props.onForward && !m.held && !m.deleted
