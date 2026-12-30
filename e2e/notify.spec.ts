@@ -309,7 +309,8 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
   const write = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
 
   // The page of the notifications starts the push again. The user turns the
-  // push off while this start is still in progress: it stays off.
+  // push off while this start still waits for the browser: it goes off at once,
+  // and the start does not turn it on again.
   await openSettings(page, "People");
   await page.evaluate(() => {
     const w = window as Json;
@@ -318,16 +319,23 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
     });
   });
   const asked = page.waitForRequest(/GetPushKey/);
-  const saved = page.waitForResponse(/SavePush/);
+  let saves = 0;
+  const count = (r: { url: () => string }) => {
+    if (r.url().endsWith("/SavePush")) saves++;
+  };
+  page.on("request", count);
   const removed = page.waitForResponse(/RemovePush/);
   await openSettings(page, "Notifications");
   await expect(choice).toHaveAttribute("aria-checked", "true");
   await asked;
   await choice.click();
-  await page.evaluate(() => (window as Json).freePush());
-  await Promise.all([saved, removed]);
+  await removed;
   await expect(choice).toHaveAttribute("aria-checked", "false");
+  await page.evaluate(() => (window as Json).freePush());
   await write("nobody hears this");
+  await page.waitForTimeout(300); // Longer than a start that is free again.
+  expect(saves).toBe(0);
+  page.off("request", count);
   await page.reload();
   await openSettings(page, "Notifications");
   await expect(choice).toHaveAttribute("aria-checked", "false");
