@@ -207,13 +207,17 @@ test("a search shows a message and leaves the older ones unread", async ({ page,
   await expect.poll(unread).toBe(0);
 });
 
-/** How far the list of the messages is from its end. */
-const fromEnd = (page: Page) =>
-  messages(page).evaluate((log) => {
+/** The part of the page that scrolls the messages. */
+const viewOf = (page: Page) =>
+  messages(page).evaluateHandle((log) => {
     let view = log.parentElement;
     while (view && !/auto|scroll/.test(getComputedStyle(view).overflowY)) view = view.parentElement;
-    return view ? view.scrollHeight - view.scrollTop - view.clientHeight : -1;
+    if (!view) throw new Error("nothing scrolls the messages");
+    return view;
   });
+/** How far the list of the messages is from its end. */
+const fromEnd = async (page: Page) =>
+  (await viewOf(page)).evaluate((view) => view.scrollHeight - view.scrollTop - view.clientHeight);
 
 test("the list stays at its end after a jump, when a message becomes longer", async ({ page, hub }) => {
   for (let i = 1; i <= 60; i++) {
@@ -232,6 +236,13 @@ test("the list stays at its end after a jump, when a message becomes longer", as
   const body = Array.from({ length: 12 }, (_, i) => `Part ${i + 1}.`).join("\n");
   await hub.call("EditReceived", { network: "sms", ...last, body });
   await expect(bubble(page, "Part 12.")).toHaveCount(1);
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2);
+  // The browser can tell the end of the jump after a message grew, and before the list knows it.
+  const view = await viewOf(page);
+  await messages(page).evaluate((log, view) => {
+    log.style.paddingBottom = "300px";
+    view.dispatchEvent(new Event("scroll"));
+  }, view);
   await expect.poll(() => fromEnd(page)).toBeLessThan(2);
 });
 
