@@ -461,7 +461,8 @@ func (h *Hub) newChat(ctx context.Context, q *db.Queries, from string, one db.Id
 }
 
 // keepLevel gives a chat the assistant level of the chat that it was a part of,
-// but never a higher one than its own.
+// but never a higher one than its own. A chat without a translation stays so,
+// because a translation gives its messages to the model.
 func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to string, own db.ChatFlag) error {
 	was, err := readChatOptions(from)
 	if err != nil {
@@ -471,10 +472,17 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 	if err != nil {
 		return err
 	}
-	if was.Assistant == 0 || options.Assistant != 0 && options.Assistant <= was.Assistant {
+	lower := was.Assistant != 0 && (options.Assistant == 0 || options.Assistant > was.Assistant)
+	silent := was.TranslateInto == core.NoTranslation && options.TranslateInto != core.NoTranslation
+	if !lower && !silent {
 		return nil
 	}
-	options.Assistant = was.Assistant
+	if lower {
+		options.Assistant = was.Assistant
+	}
+	if silent {
+		options.TranslateInto = core.NoTranslation
+	}
 	text, err := protojson.Marshal(options)
 	if err != nil {
 		return err

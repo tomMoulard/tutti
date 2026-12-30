@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/core"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -237,6 +238,27 @@ func TestASplitKeepsTheSilenceAndTheAssistantLevel(t *testing.T) {
 	}
 	if got := flagsOf(ctx, t, e, mail); got != want {
 		t.Errorf("the chat that stays = %s", got)
+	}
+}
+
+// A translation gives a message to the model, so a split must not start one.
+func TestASplitStartsNoTranslation(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	noor := e.Receive("telegram", "@noorh", "Noor Haddad", "one")
+	sms := e.Receive("sms", "+33600000009", "Noor H", "two")
+	choose := func(person string, o *v1.ChatOptions) {
+		Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: o}))(t)
+	}
+	draft := v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT
+	choose(sms, &v1.ChatOptions{TranslateInto: "German", Assistant: draft})
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: noor, MergePersonId: sms}))(t)
+	choose(noor, &v1.ChatOptions{TranslateInto: core.NoTranslation})
+	own := Must(e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: noor, IdentityId: identity(t, e, noor, "sms")}))(t).PersonId
+	o := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: own}))(t).Options
+	if o.TranslateInto != core.NoTranslation || o.Assistant != draft {
+		t.Errorf("the options of the new chat = %v", o)
 	}
 }
 
