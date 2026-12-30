@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/apple"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
@@ -59,6 +60,8 @@ type ServerConfig struct {
 	// Ollama runs the models of this computer, or is nil. Only the first user of
 	// a hub at home can use it.
 	Ollama *ollama.Server
+	// Apple sends them to the iPhone app, or nil.
+	Apple *apple.Sender
 	// Contact is an address of this server, for the push services of the browsers.
 	Contact string
 	// Site has the addresses of a hub on the internet, or is zero at home.
@@ -166,7 +169,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Contact: s.cfg.Contact, Public: s.cfg.Site.public(), Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, Public: s.cfg.Site.public(), Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	if ownerID == FirstUser && !cfg.Public {
 		cfg.Ollama = s.cfg.Ollama
 	}

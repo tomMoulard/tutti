@@ -71,6 +71,20 @@
     for (const done of readers.splice(0)) done(JSON.parse(book));
   };
 
+  // Only an iPhone stops an open app, so only there Apple brings the notifications.
+  if (window.tuttiIsPhone) {
+    let answer = () => undefined;
+    window.tuttiApplePush = {
+      start: () =>
+        new Promise((done) => {
+          answer = done;
+          send("push");
+        }),
+      stop: () => send("pushStop"),
+    };
+    window.tuttiPushed = (values) => answer(JSON.parse(values));
+  }
+
   window.tuttiAllowed = (permission) => {
     tuttiPermission = permission;
     for (const done of waiting.splice(0)) done(permission);

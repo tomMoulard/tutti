@@ -78,6 +78,15 @@ gh secret set APPLE_API_KEY < AuthKey_XXXX.p8
 
 5. In TestFlight, create a group of internal testers with automatic distribution, and add your Apple account. Then install the app TestFlight on the iPhone.
 
+6. For the notifications while the app is closed, create a key at `https://developer.apple.com/account/resources/authkeys/list`, with "Apple Push Notifications service (APNs)". Select the environment "Sandbox & Production". It is not the key of App Store Connect. Download its file `.p8`, and write it on one line: `base64 < AuthKey_XXXX.p8 | tr -d '\n'`.
+7. On the server, add the lines below to `.env`, then run `docker compose up -d tutti`. For `make run`, put them in `.tutti/apple.env`. For an app with a different ID, also set `TUTTI_APPLE_APP`.
+
+```sh
+TUTTI_APPLE_TEAM=...
+TUTTI_APPLE_KEY_ID=...
+TUTTI_APPLE_KEY=...
+```
+
 The job `ios` of GitHub sends each commit of `main` that passes the tests. Without the secrets, it only builds the app.
 
 ## Firebase for the Android app

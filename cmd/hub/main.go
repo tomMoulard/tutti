@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tomMoulard/tutti/internal/apple"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/applemessages"
 	"github.com/tomMoulard/tutti/internal/connector/bridge"
@@ -118,6 +119,21 @@ func ollamaServer(simulated bool) (*ollama.Server, error) {
 	return s, nil
 }
 
+// appleSender returns what sends to the iPhone app, or nil.
+func appleSender() (*apple.Sender, error) {
+	s, err := apple.New(apple.Account{
+		Team: os.Getenv("TUTTI_APPLE_TEAM"), KeyID: os.Getenv("TUTTI_APPLE_KEY_ID"), Key: os.Getenv("TUTTI_APPLE_KEY"),
+		App: env("TUTTI_APPLE_APP", "app.tommoulard.tutti"), // The same name as in apps/ios/Tutti.xcodeproj.
+	})
+	if err != nil {
+		return nil, fmt.Errorf("TUTTI_APPLE_KEY: %w", err)
+	}
+	if address := os.Getenv("TUTTI_APPLE_SIMULATED"); s != nil && address != "" { // For the browser tests.
+		s.API = address
+	}
+	return s, nil
+}
+
 func run(ctx context.Context) error {
 	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
@@ -173,9 +189,13 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	iphones, err := appleSender()
+	if err != nil {
+		return err
+	}
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
-		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Ollama: local, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site,
+		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site,
 	})
 	if err != nil {
 		return err

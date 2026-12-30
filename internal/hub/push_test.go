@@ -22,6 +22,7 @@ import (
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/apple/appletest"
 	"github.com/tomMoulard/tutti/internal/firebase/firebasetest"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
@@ -315,6 +316,51 @@ func TestPushToTheAndroidApp(t *testing.T) {
 	}
 }
 
+func TestPushToTheIPhoneApp(t *testing.T) {
+	t.Parallel()
+	server := appletest.Start(t)
+	e, ctx := Start(t), t.Context()
+	app := newPushBrowser(t) // Its keys only.
+	save := &v1.SavePushRequest{AppleToken: strings.Repeat("0a", 32), Key: app.key.PublicKey().Bytes(), Auth: make([]byte, 16)}
+	if _, err := e.SavePush(ctx, save); connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "no key of Apple") {
+		t.Errorf("without a key of Apple: %v", err)
+	}
+	e.Apple = server.Sender
+	e.Restart()
+	if !Must(e.GetPushKey(ctx, &v1.GetPushKeyRequest{}))(t).Apple {
+		t.Error("the server has a key of Apple and does not tell it")
+	}
+	Must(e.SavePush(ctx, save))(t)
+	next := func() (appletest.Message, pushed) {
+		t.Helper()
+		select {
+		case m := <-server.Got:
+			return m, app.read(Must(base64.StdEncoding.DecodeString(m.Text))(t))
+		case <-time.After(10 * time.Second):
+			t.Fatal("no notification arrived")
+			return appletest.Message{}, pushed{}
+		}
+	}
+	sam := e.Receive("sms", "+33600000001", "Sam", strings.Repeat("<", 600))
+	one, p := next()
+	if one.Device != save.AppleToken || p.Title != "Sam" || p.Target != "personId/"+sam || !strings.HasSuffix(p.Body, "<…") {
+		t.Errorf("notification = %+v, %+v", one, p)
+	}
+	// The second notification of a chat takes the place of the first.
+	e.Receive("sms", "+33600000001", "Sam", "again")
+	if two, _ := next(); two.Tag != one.Tag {
+		t.Errorf("the tags are %q and %q", one.Tag, two.Tag)
+	}
+	server.Refuse.Store("Unregistered")
+	e.Receive("sms", "+33600000001", "Sam", "gone")
+	next()
+	e.Eventually("the phone goes away", func() bool { return devices(t, e) == 0 })
+	save.AppleToken = "not hex"
+	if _, err := e.SavePush(ctx, save); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("a wrong address: %v", err)
+	}
+}
+
 // Without an account at Firebase, the hub tells it, and a phone from before
 // gets nothing.
 func TestPushWithoutFirebase(t *testing.T) {
@@ -329,7 +375,7 @@ func TestPushWithoutFirebase(t *testing.T) {
 		t.Errorf("save = %v", err)
 	}
 	browser.save(e, true)
-	if _, err := e.Pool.Exec(ctx, "UPDATE push_device SET firebase = true"); err != nil {
+	if _, err := e.Pool.Exec(ctx, "UPDATE push_device SET service = 'firebase'"); err != nil {
 		t.Fatal(err)
 	}
 	e.Receive("sms", "+33600000001", "Sam", "hello")

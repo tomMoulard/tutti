@@ -12,11 +12,13 @@ The app continues when the user closes its window, so that notifications arrive.
 
 The iPhone app (`apps/ios`) is the same window, with the parts of `apps/apple` that the two apps share. It gives a saved file to the share sheet, because an iPhone has no folder that is always the right one. A script builds it with Xcode on a Mac of GitHub, then sends it to TestFlight. The archive has no signature: Apple keeps the certificate and signs at the export, so no certificate is in a secret of GitHub.
 
+An iPhone stops the app some time after the user leaves it. The hub then sends the notifications to the push service of Apple, with no library and without Firebase. The app creates a key, and the hub encrypts the text for it as for a browser (RFC 8291). The small program `Notice` in the app decrypts it before the phone shows it. Apple sees the address of the phone, the time, the size, and a code that is the same for each notification of one chat. It sees no name and no text.
+
 ## Consequences
 
 - The app has no Apple certificate, because this needs a paid Apple developer account. Thus macOS blocks the first start until the user permits it in the system settings.
 - Touch ID does not open the hidden chats in the app, because a passkey also needs the certificate. The passphrase works.
-- On an iPhone, notifications arrive only while the app is open. The others need a key of the push service of Apple.
+- Without a key of Apple on the server, an iPhone shows notifications only while the app is open.
 - Apple can refuse an app that is only a window for a page. The internal testers of TestFlight get it without this examination.
 - A build of TestFlight stops after 90 days. Each commit of `main` makes a new one.
 - A change in `apps/mac/`, `apps/ios/`, or `apps/apple/` needs a new install.

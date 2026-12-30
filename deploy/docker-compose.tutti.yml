@@ -29,6 +29,10 @@ services:
       TUTTI_GOOGLE_ID: '${TUTTI_GOOGLE_ID:-}'
       TUTTI_GOOGLE_SECRET: '${TUTTI_GOOGLE_SECRET:-}'
       TUTTI_FIREBASE_ACCOUNT: '${TUTTI_FIREBASE_ACCOUNT:-}'
+      # The key for the notifications of the iPhone app.
+      TUTTI_APPLE_TEAM: '${TUTTI_APPLE_TEAM:-}'
+      TUTTI_APPLE_KEY_ID: '${TUTTI_APPLE_KEY_ID:-}'
+      TUTTI_APPLE_KEY: '${TUTTI_APPLE_KEY:-}'
       TUTTI_TRANSLATE_URL: 'http://tutti-translate:5000'
       TZ: '${TZ:-Europe/Paris}'
     healthcheck:

@@ -17,18 +17,26 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 build=$(git rev-list --count HEAD)
 
-# The export signs the app, so the archive needs no certificate.
+# The export signs the app with the certificate of Apple, so the archive needs none.
 xcodebuild archive -quiet -project apps/ios/Tutti.xcodeproj -scheme Tutti \
   -destination 'generic/platform=iOS' -archivePath "$out/Tutti.xcarchive" -derivedDataPath "$out/data" \
   CURRENT_PROJECT_VERSION="$build" TUTTI_SERVER="${server#https://}" CODE_SIGNING_ALLOWED=NO
 app=$out/Tutti.xcarchive/Products/Applications/Tutti.app
-for file in Tutti page.js Assets.car; do
+for file in Tutti page.js Assets.car PlugIns/Notice.appex/Notice; do
   if [ ! -f "$app/$file" ]; then echo "The app has no $file" >&2; exit 1; fi
 done
 echo "The iPhone app, build $build"
 if [ "${1:-}" != upload ]; then exit; fi
 
 printf '%s\n' "${APPLE_API_KEY:?}" > "$out/key.p8"
+# The export reads in the signature what the app may do. So the archive gets one
+# without a certificate, from the inside to the outside.
+sign() {
+  sed "s|\$(AppIdentifierPrefix)|${APPLE_TEAM_ID:?}.|" "apps/ios/$2.entitlements" > "$out/$2.entitlements"
+  codesign --force --sign - --entitlements "$out/$2.entitlements" --generate-entitlement-der "$1"
+}
+sign "$app/PlugIns/Notice.appex" Notice
+sign "$app" App
 cat > "$out/export.plist" <<END
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

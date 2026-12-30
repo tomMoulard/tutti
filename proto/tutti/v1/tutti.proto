@@ -1389,8 +1389,10 @@ message GetPushKeyResponse {
   bytes key = 1;
   // True when this server can send to the Android app, with Firebase.
   bool firebase = 950;
+  // True when this server can send to the iPhone app, with a key of Apple.
+  bool apple = 951;
 }
-// The values come from the subscription of the browser, or from the Android app.
+// The values come from the subscription of the browser, or from the app of a phone.
 message SavePushRequest {
   string endpoint = 1;
   bytes key = 2;
@@ -1400,6 +1402,9 @@ message SavePushRequest {
   // The address of the Android app at Firebase, its "installation ID". Then the
   // endpoint is empty, and the key and the secret are those of the app.
   string firebase_id = 950;
+  // The address of the iPhone app at Apple, its "device token" in small hex
+  // letters. As with firebase_id, the endpoint is empty.
+  string apple_token = 951;
 }
 message SavePushResponse {}
 message RemovePushRequest {}

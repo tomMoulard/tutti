@@ -21,6 +21,7 @@ import (
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/apple"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
@@ -63,6 +64,8 @@ type Env struct {
 	Firebase *firebase.Sender
 	// Ollama runs the models of this computer after the next start, or is nil.
 	Ollama *ollama.Server
+	// Apple sends them to the iPhone app, or nil.
+	Apple *apple.Sender
 	// Site has the addresses of a hub on the internet, for the next start.
 	Site    hub.Site
 	drivers []connector.Driver
@@ -246,7 +249,7 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google, Firebase: e.Firebase, Ollama: e.Ollama, Site: e.Site})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, Site: e.Site})
 	if err != nil {
 		e.t.Fatal(err)
 	}

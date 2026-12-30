@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { goCoverage, record } from "./coverage.ts";
 import { startOllama } from "./ollama.ts";
-import { startFirebase } from "./push.ts";
+import { startApple, startFirebase } from "./push.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -128,6 +128,8 @@ export const test = base.extend<
     firebase: Awaited<ReturnType<typeof startFirebase>> | undefined;
     withOllama: boolean;
     ollama: Awaited<ReturnType<typeof startOllama>> | undefined;
+    withApple: boolean;
+    apple: Awaited<ReturnType<typeof startApple>> | undefined;
   },
   { sql: ReturnType<typeof openDatabase>["sql"] }
 >({
@@ -171,6 +173,13 @@ export const test = base.extend<
     await use(ollama);
     ollama?.stop();
   },
+  // The hub has a key of a simulated Apple.
+  withApple: [false, { option: true }],
+  apple: async ({ withApple }, use) => {
+    const apple = withApple ? await startApple() : undefined;
+    await use(apple);
+    apple?.stop();
+  },
   // Automatic, so that a test with only a page also has a hub.
   hub: [
     async (
@@ -187,6 +196,7 @@ export const test = base.extend<
         mail,
         firebase,
         ollama,
+        apple,
       },
       use,
       info,
@@ -228,6 +238,7 @@ export const test = base.extend<
           }),
         }),
         ...firebase?.env,
+        ...apple?.env,
         ...(split && { TUTTI_APP_URL: place("app"), TUTTI_API_URL: place("api") }),
         // A hub with real accounts must not find the Ollama of this computer.
         TUTTI_OLLAMA_URL: ollama?.url ?? (simulated ? "" : "http://127.0.0.1:9"),

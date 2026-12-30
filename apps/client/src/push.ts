@@ -3,11 +3,11 @@ import { api } from "./api";
 import { onlyTouch } from "./device";
 import type { SavePushRequestSchema } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
-import { pushOnPhone, type Shell, shell } from "./shell";
+import { type PhonePush, phonePush, shell } from "./shell";
 
 // The notifications of this device while Tutti is closed. The hub sends them to
-// the push service of the browser, or to Firebase for the Android app. They
-// cannot read them.
+// the push service of the browser, to Firebase for the Android app, or to Apple
+// for the iPhone app. They cannot read them.
 
 const choice = () => keptName("push");
 let on = false;
@@ -16,13 +16,16 @@ let on = false;
 export const hasPush = () => on;
 
 /** A browser has it only at a safe address. An Android app from before Firebase does not have it. */
-export const canPush = () => {
-  const app = shell();
-  return app ? !!app.pushStart : typeof PushManager !== "undefined" && !!navigator.serviceWorker;
-};
+export const canPush = () =>
+  !!phonePush() || (!shell() && typeof PushManager !== "undefined" && !!navigator.serviceWorker);
 
-/** Only a server with an account at Firebase sends to the Android app. */
-export const serverCanPush = async () => !shell() || (await api.getPushKey({})).firebase;
+/** Only a server with an account at Firebase or a key of Apple sends to the app of a phone. */
+export async function serverCanPush() {
+  const phone = phonePush();
+  if (!phone) return true;
+  const { firebase, apple } = await api.getPushKey({});
+  return phone.by === "Apple" ? apple : firebase;
+}
 
 /** The user can turn it off for one device. */
 export const wantsPush = () => localStorage.getItem(choice()) !== "off";
@@ -55,16 +58,17 @@ const save = (device: MessageInitShape<typeof SavePushRequestSchema>, mine: numb
     return true;
   });
 
-async function subscribeApp(app: Shell): Promise<boolean> {
+async function subscribePhone(phone: PhonePush): Promise<boolean> {
   const mine = turn;
-  if (!(await serverCanPush())) throw new Error("This server has no Firebase.");
-  return save({ ...(await pushOnPhone(app)), phone: true }, mine);
+  if (!(await serverCanPush())) throw new Error(`This server cannot send through ${phone.by}.`);
+  const { id, ...keys } = await phone.start();
+  return save({ ...keys, phone: true, [phone.by === "Apple" ? "appleToken" : "firebaseId"]: id }, mine);
 }
 
 /** Returns false when the user turned the push off before the end. */
 async function subscribe(): Promise<boolean> {
-  const app = shell();
-  if (app) return subscribeApp(app);
+  const phone = phonePush();
+  if (phone) return subscribePhone(phone);
   const mine = turn;
   await navigator.serviceWorker.register("/notify.js");
   const { pushManager } = await navigator.serviceWorker.ready;
@@ -113,7 +117,7 @@ export async function setPush(wanted: boolean) {
   turn++;
   await inTurn(async () => {
     await api.removePush({}, limit);
-    shell()?.pushStop?.();
+    phonePush()?.stop();
     on = false;
     localStorage.setItem(choice(), "off");
   });

@@ -71,3 +71,34 @@ export async function startFirebase() {
     stop: () => server.close(),
   };
 }
+
+/** The push service of Apple with one key. It keeps each message that the hub sends. */
+export async function startApple() {
+  const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const messages: { device: string; text: string }[] = [];
+  const server = createServer(async (req, res) => {
+    const { text } = JSON.parse((await readBody(req)).toString());
+    const [head, claims, signature = ""] = (req.headers.authorization ?? "")
+      .replace("bearer ", "")
+      .split(".");
+    const good = createVerify("SHA256")
+      .update(`${head}.${claims}`)
+      .verify({ key: keys.publicKey, dsaEncoding: "ieee-p1363" }, signature, "base64url");
+    if (!good) return res.writeHead(403).end("{}");
+    messages.push({ device: (req.url ?? "").replace("/3/device/", ""), text });
+    res.end();
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const key = keys.privateKey.export({ type: "pkcs8", format: "pem" });
+  return {
+    messages,
+    // The server of the user has the key as base64.
+    env: {
+      TUTTI_APPLE_TEAM: "TEAM",
+      TUTTI_APPLE_KEY_ID: "KEY",
+      TUTTI_APPLE_KEY: Buffer.from(key).toString("base64"),
+      TUTTI_APPLE_SIMULATED: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    },
+    stop: () => server.close(),
+  };
+}
