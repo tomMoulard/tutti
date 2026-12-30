@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { button, expect, test } from "./hub.ts";
+import { button, expect, type Json, test } from "./hub.ts";
 
 const list = (page: Page) => page.getByRole("list", { name: "Activity" });
 const lines = (page: Page) => list(page).getByRole("listitem");
@@ -115,6 +115,44 @@ test("a phone shows a line of the activity in two rows", async ({ page, hub }) =
   expect((await boxOf(text)).y + (await boxOf(text)).height).toBeLessThanOrEqual(time.y);
   expect(time.x + time.width).toBeLessThanOrEqual(390);
 });
+
+for (const [width, textPx] of [
+  [320, 15],
+  [320, 22],
+  [390, 22],
+] as const)
+  test(`a line shows its place and its time at ${width} px with a text of ${textPx} px`, async ({
+    page,
+    hub,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const { settings } = await hub.call("GetSettings");
+    await hub.call("UpdateSettings", { settings: { ...settings, textPx, clock: "CLOCK_12" } });
+    const { chats } = await hub.call("ListChats");
+    const personId = chats.find((c: Json) => c.title === "Carol Diaz").personId;
+    await hub.call("SetBehavior", { network: "slack", sendError: "offline" });
+    await hub.call("SendMessage", { personId, network: "slack", body: "Hello" });
+    const bob = lines(page).filter({ hasText: "in the train" });
+    const failed = lines(page).filter({ hasText: "Not sent: Hello" });
+    for (const [line, person, where] of [
+      [bob, "Bob Chen", "Direct chat"],
+      [failed, "Carol Diaz", "Open to retry"],
+    ] as const) {
+      const name = line.getByText(person, { exact: true });
+      const place = line.getByText(where, { exact: true });
+      const time = line.getByText(/^\d+:\d\d [AP]M$/);
+      await expect(async () => {
+        for (const part of [name, place, time])
+          expect(await part.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+        const text = await boxOf(line.getByText(person === "Bob Chen" ? /in the train/ : /^Not sent/));
+        const [n, p, h] = [await boxOf(name), await boxOf(place), await boxOf(time)];
+        expect(n.y + n.height).toBeLessThanOrEqual(text.y);
+        expect(text.y + text.height).toBeLessThanOrEqual(p.y);
+        expect(h.x + h.width).toBeLessThanOrEqual(text.x + text.width + 0.5);
+        expect(text.width).toBeGreaterThan(180);
+      }).toPass();
+    }
+  });
 
 test("a long place does not hide the time of a line", async ({ page, hub }) => {
   await page.setViewportSize({ width: 390, height: 844 });

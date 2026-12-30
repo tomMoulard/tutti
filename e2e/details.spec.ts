@@ -1037,6 +1037,16 @@ test("sections move, close, and go away", async ({ page }) => {
   await expect(button(page, "Change Office")).toHaveCount(0);
 });
 
+test("on a phone, a group that is alone has no empty menu", async ({ page, hub }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSettings(page, "Chats and messages");
+  await button(page, "Organize the sections").click();
+  await expect(button(page, "Change Pinned")).toBeVisible();
+  await expect(button(page, "Move Pinned")).toHaveCount(0);
+  await hub.call("SaveSection", { section: { name: "Job" } });
+  await expect(button(page, "Move Pinned")).toBeVisible();
+});
+
 test("a phone moves a section from its menu", async ({ page, hub }) => {
   await hub.call("SaveSection", { section: { name: "Job" } });
   await page.setViewportSize({ width: 390, height: 844 });

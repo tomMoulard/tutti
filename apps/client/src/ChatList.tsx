@@ -1224,8 +1224,9 @@ const ChatRow = memo(function ChatRow(props: RowProps) {
                     muted={c.unread === 0}
                     danger={c.failed}
                     lines={longPreviews ? 2 : 1}
-                    // The text ends before the buttons of the mouse.
-                    style={{ flex: 1, marginRight: acts ? 66 : 0 }}
+                    // The text ends before the buttons of the mouse. Two lines keep their
+                    // width, because a narrow text can need one more line, and the row then moves the list.
+                    style={{ flex: 1, marginRight: acts && !longPreviews ? 66 : 0 }}
                   >
                     {c.failed ? "Not sent. Open to retry." : preview || labels.join(", ")}
                   </T>

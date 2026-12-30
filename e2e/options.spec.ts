@@ -53,6 +53,23 @@ test("the look of the list and of the messages changes", async ({ page, hub }, i
   await page.screenshot({ path: info.outputPath("lines.png") });
 });
 
+test("the buttons of the mouse do not change the height of a chat", async ({ page, hub }) => {
+  // This text has one line beside the time, and two lines when it is as short as the buttons need.
+  await hub.call("Receive", { ...bob, body: "I am in the train, ok?" });
+  const chat = list(page).getByRole("button", { name: row("Bob Chen") });
+  await expect(chat).toContainText("ok?");
+  const height = async () => (await chat.boundingBox())?.height;
+  for (const longPreviews of [false, true]) {
+    await change(hub, { longPreviews });
+    await page.mouse.move(1000, 5);
+    await expect(button(page, "Pin: Bob Chen")).toHaveCount(0);
+    const before = await height();
+    await chat.hover();
+    await expect(button(page, "Pin: Bob Chen")).toBeVisible();
+    expect(await height()).toBe(before);
+  }
+});
+
 test("the name of a chat is stronger while it has new messages", async ({ page, hub }) => {
   const chat = list(page).getByRole("button", { name: row("Bob Chen") });
   // Each weight of a font is its own family.

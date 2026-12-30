@@ -108,7 +108,11 @@ export function ActivityPage(props: {
   onStarred: () => void;
 }) {
   const t = useTheme();
-  const wide = useWindowDimensions().width >= 820;
+  const screen = useWindowDimensions().width;
+  const wide = screen >= 820;
+  const [room, setRoom] = useState(screen);
+  // The name has its own row when the place and the time do not fit beside it.
+  const stacked = room < (wide ? 280 : 230) + 160 * t.scale;
   const [at, setAt] = useState(0);
   const [edit, setEdit] = useState<number>();
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -167,7 +171,7 @@ export function ActivityPage(props: {
       }),
     );
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
       <Header large={props.large} title="Activity">
         <IconButton
           label="Mark all as read"
@@ -278,13 +282,14 @@ export function ActivityPage(props: {
         )}
         <View role="list" aria-label="Activity">
           {waits.map((w) => (
-            <WaitItem key={w.run.id} waits={w} wide={wide} onPress={props.onAssistant} />
+            <WaitItem key={w.run.id} waits={w} wide={wide} stacked={stacked} onPress={props.onAssistant} />
           ))}
           {items.map((a) => (
             <Item
               key={a.id}
               item={a}
               wide={wide}
+              stacked={stacked}
               open={a.threadId !== "" && a.threadId === props.thread}
               picked={ids.includes(a.id)}
               picks={ids.length > 0}
@@ -510,13 +515,15 @@ function Line(props: {
   time: string;
   unread: boolean;
   wide: boolean;
+  /** The name is above the text, and not beside it. */
+  stacked: boolean;
   danger?: boolean;
   open?: boolean;
   onPress: () => void;
   onHold?: () => void;
 }) {
   const t = useTheme();
-  const { wide, unread } = props;
+  const { wide, stacked, unread } = props;
   const [over, setOver] = useState(false);
   const side = wide ? 18 : 12;
   // The name and the text have the same center as the avatar, for each size of the text.
@@ -524,6 +531,15 @@ function Line(props: {
   const line = Math.round(size * (size > 18 ? 1.25 : 1.45)); // As in T.
   const top = Math.max(0, 15 - line / 2);
   const middle = top + line / 2 - 10;
+  const name = (
+    <T
+      weight={unread ? "semibold" : "medium"}
+      lines={1}
+      style={stacked ? undefined : { width: wide ? 128 : 78, marginTop: top }}
+    >
+      {props.name}
+    </T>
+  );
   return (
     <View
       role="listitem"
@@ -553,25 +569,30 @@ function Line(props: {
           backgroundColor: pressed ? t.pressed : "transparent",
         })}
       >
-        <T
-          weight={unread ? "semibold" : "medium"}
-          lines={1}
-          style={{ width: wide ? 128 : 78, marginTop: top }}
-        >
-          {props.name}
-        </T>
+        {!stacked && name}
         <View style={{ width: 24, alignItems: "center", paddingTop: middle }}>{props.mark}</View>
         <View style={{ flex: 1, minWidth: 0, gap: 3, paddingTop: top }}>
+          {stacked && name}
           <T bold={unread} danger={props.danger} lines={1}>
             {props.text}
           </T>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            {props.network !== "" && <Net network={props.network} />}
-            {props.place !== undefined && (
-              <T size={13} muted lines={1} style={{ flexShrink: 1 }}>
-                {props.place}
-              </T>
-            )}
+          <View
+            style={{
+              flexDirection: "row",
+              // The time goes below a place that needs the complete row.
+              flexWrap: stacked ? "wrap" : "nowrap",
+              alignItems: "center",
+              columnGap: 6,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 1 }}>
+              {props.network !== "" && <Net network={props.network} />}
+              {props.place !== undefined && (
+                <T size={13} muted lines={1} style={{ flexShrink: 1 }}>
+                  {props.place}
+                </T>
+              )}
+            </View>
             <T size={13} muted style={{ flexShrink: 0 }}>
               {props.time}
             </T>
@@ -588,7 +609,7 @@ function Line(props: {
 }
 
 /** A message of the assistant or of a workflow that needs an answer. */
-function WaitItem(props: { waits: Waits; wide: boolean; onPress: () => void }) {
+function WaitItem(props: { waits: Waits; wide: boolean; stacked: boolean; onPress: () => void }) {
   const t = useTheme();
   const { run, name, to, network } = props.waits;
   const text = to ? `An answer to ${to} waits for you` : "A message waits for you";
@@ -603,6 +624,7 @@ function WaitItem(props: { waits: Waits; wide: boolean; onPress: () => void }) {
       time={whenShort(run.createdAt)}
       unread
       wide={props.wide}
+      stacked={props.stacked}
       onPress={props.onPress}
     />
   );
@@ -611,6 +633,7 @@ function WaitItem(props: { waits: Waits; wide: boolean; onPress: () => void }) {
 function Item(props: {
   item: Activity;
   wide: boolean;
+  stacked: boolean;
   open: boolean;
   picked: boolean;
   /** The user selects lines, so each line shows its box. */
@@ -629,8 +652,8 @@ function Item(props: {
   const name = own ? a.title : a.name || "You";
   const place = failed ? "Open to retry" : own || a.title === a.name ? "Direct chat" : a.title;
   const words = text(a);
-  // A phone has a place for the first name of a person.
-  const person = !props.wide && !(own && a.chat.case === "teamId") && /^\p{L}/u.test(name);
+  // Beside the text, a phone has a place for the first name of a person.
+  const person = !props.wide && !props.stacked && !(own && a.chat.case === "teamId") && /^\p{L}/u.test(name);
   return (
     <Line
       label={`${name}, ${words}${a.unread ? ", new" : ""}`}
@@ -676,6 +699,7 @@ function Item(props: {
       unread={a.unread}
       danger={failed}
       wide={props.wide}
+      stacked={props.stacked}
       open={props.open}
       onPress={props.picks ? props.onPick : props.onPress}
       onHold={props.onPick}

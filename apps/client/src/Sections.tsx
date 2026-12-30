@@ -347,6 +347,8 @@ function GroupRow(props: {
   const strong = props.picked || props.lifted;
   // A phone has no place for the arrows, so they are in the menu.
   const phone = useWindowDimensions().width < 600;
+  // A group that is alone, and that nobody made, has nothing in its menu.
+  const hasMenu = s !== undefined || (phone && !(props.first && props.last));
   const menuLabel = s ? `Rename, mute or delete ${g.title}` : `Move ${g.title}`;
   return (
     <View
@@ -422,7 +424,7 @@ function GroupRow(props: {
         )}
         {/* Nobody can rename or delete the pinned chats. */}
         <View ref={menu.ref} style={{ width: 44 }}>
-          {(s || phone) && (
+          {hasMenu && (
             <IconButton label={menuLabel} icon={More} disabled={!s && props.busy} onPress={menu.open} />
           )}
         </View>
