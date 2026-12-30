@@ -145,6 +145,8 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 		"teams":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: connector.Always, DeleteFor: connector.Always},
 		"imessage": {History: true, Files: true, OneFile: true, NoCaption: true, Numbers: true},
 		"linkedin": {Photos: true, History: true, Files: true, Reactions: true, Replies: true, Receipts: true, Typing: true, EditFor: time.Hour, DeleteFor: time.Hour},
+		"zulip":    {Photos: true, History: true, Groups: true, Files: true, Reactions: true, Replies: true, Threads: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 10 * time.Minute, DeleteFor: 10 * time.Minute},
+		"irc":      {History: true},
 		"instagram": {
 			Photos: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
 		},

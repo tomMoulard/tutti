@@ -40,6 +40,8 @@ var Networks = []NetworkInfo{
 	{ID: "linkedin", Label: "LinkedIn"},
 	{ID: "instagram", Label: "Instagram"},
 	{ID: "signal", Label: "Signal", CallLabel: "Signal"},
+	{ID: "zulip", Label: "Zulip", Work: true},
+	{ID: "irc", Label: "IRC"},
 }
 
 // FindNetwork returns the network with this ID.

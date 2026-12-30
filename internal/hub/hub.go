@@ -148,6 +148,9 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	}
 	h.drivers = map[string]connector.Driver{}
 	for _, d := range cfg.Drivers {
+		if l, ok := d.(connector.Limiter); ok && h.dial != nil {
+			d = l.Limit(connector.Dial(h.dial))
+		}
 		h.drivers[d.Network()] = d
 	}
 	owner, err := h.q.GetOwner(ctx, h.ownerID)

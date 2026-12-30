@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"sync"
 	"time"
 )
@@ -141,3 +142,14 @@ func (p *Pending) Next(ctx context.Context, last Step) (Step, error) {
 
 // Close stops the login.
 func (p *Pending) Close() { p.cancel() }
+
+// Dial opens a connection. It limits the servers that a connector can reach.
+type Dial func(ctx context.Context, network, address string) (net.Conn, error)
+
+// Limiter is a Driver that connects to a server that the user enters. A hub on
+// the internet gives it a Dial that refuses the private addresses.
+type Limiter interface {
+	Driver
+	// Limit returns a driver that opens each connection with dial.
+	Limit(dial Dial) Driver
+}

@@ -78,6 +78,9 @@ func (s *FakeService) Receive(_ context.Context, r *tuttiv1.ReceiveRequest) (*tu
 		m.Files = append(m.Files, connector.File{Name: f.Name, MediaType: f.MediaType, Data: f.Data})
 	}
 	from := connector.Contact{Address: r.FromAddress, Name: r.FromName, Phone: r.FromPhone, Email: r.FromEmail}
+	if !core.IsMail(r.Network) {
+		m.Subject = r.Subject // The topic of a stream.
+	}
 	var e connector.MessageReceived
 	switch {
 	case len(r.To)+len(r.Copy) > 0:
