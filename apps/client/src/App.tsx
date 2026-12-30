@@ -35,7 +35,7 @@ import { lockNow, UnlockSheet } from "./Hidden";
 import { Gate, Welcome } from "./Login";
 import { NewChatPage } from "./NewChat";
 import { NewTeamPage } from "./NewTeam";
-import { countBadge, readTarget, showCount, startNotifications, tellApp } from "./notify";
+import { countBadge, readTarget, showCount, startNotifications } from "./notify";
 import { OfflineBar } from "./OfflineBar";
 import { useOrder } from "./order";
 import { Palette } from "./Palette";
@@ -351,7 +351,6 @@ function Main(props: {
       ),
     [],
   );
-  useEffect(() => tellApp(options.notifications), [options.notifications]);
   const list = {
     chats,
     sections,

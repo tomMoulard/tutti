@@ -50,8 +50,8 @@ async function useShell(page: Page, waits: string[] = [], push?: object) {
       state = "granted";
       Object.assign(g.TuttiShell, {
         notifyWith: () => undefined,
-        pushStart: (options: string) => {
-          calls.push({ name: "pushStart", args: [JSON.parse(options)] });
+        pushStart: () => {
+          calls.push({ name: "pushStart", args: [] });
           setTimeout(() => g.tuttiPush(g.answer));
         },
         pushStop: () => calls.push({ name: "pushStop", args: [] }),
@@ -661,22 +661,23 @@ test.describe("with Firebase", () => {
     await expect(choice).toHaveAttribute("aria-checked", "true");
     await expect(page.getByText("The notifications go through Firebase")).toBeVisible();
     await expect(page.getByText("Android stops Tutti")).toHaveCount(0);
-    expect((await calls(page, "pushStart")).at(-1)).toEqual([{ local: false, public: false }]);
     await write("are you there?");
     await expect.poll(async () => texts().length).toBe(1);
     expect(firebase?.messages[0]?.fid).toBe(address.id);
     expect(JSON.parse(texts()[0] ?? "")).toMatchObject({ body: "are you there?", silent: false });
 
-    // The app keeps the options that the hub does not send.
+    // The options arrive with the notification, also when another device changed them.
     const { settings } = await hub.call("GetSettings");
     const notifications = {
       ways: { person: { banner: true, sound: true, phone: true, watch: false } },
       showWhenLocked: true,
     };
     await hub.call("UpdateSettings", { settings: { ...settings, notifications } });
-    await expect
-      .poll(async () => (await calls(page, "pushStart")).at(-1))
-      .toEqual([{ local: true, public: true }]);
+    const asked = (await calls(page, "pushStart")).length;
+    await write("do not show this on the watch");
+    await expect.poll(async () => texts().length).toBe(2);
+    expect(JSON.parse(texts()[1] ?? "")).toMatchObject({ local: true, public: true });
+    expect(await calls(page, "pushStart")).toHaveLength(asked);
 
     // The user turns it off, and a problem of the phone shows when it comes back.
     await choice.click();
@@ -691,7 +692,7 @@ test.describe("with Firebase", () => {
     await choice.click();
     await expect(page.getByText("The phone has no Google Play services.")).toBeVisible();
     await expect(choice).toHaveAttribute("aria-checked", "false");
-    expect(texts()).toHaveLength(1);
+    expect(texts()).toHaveLength(2);
   });
 });
 

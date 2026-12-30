@@ -15,9 +15,9 @@ export type Shell = {
   notifyWith?: (title: string, body: string, target: string, options: string) => void;
   /**
    * Asks Firebase for the address of this phone, for the notifications while Tutti is closed. The
-   * options are a JSON object with "local" and "public". The answer arrives in tuttiPush.
+   * answer arrives in tuttiPush.
    */
-  pushStart?: (options: string) => void;
+  pushStart?: () => void;
   /** Ends this address. */
   pushStop?: () => void;
   /** True while Do Not Disturb is on. */
@@ -178,14 +178,14 @@ export function askShellToNotify(app: Shell): Promise<string> {
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /** What the hub needs to send to this phone while Tutti is closed. */
-export function pushOnPhone(app: Shell, options: { local: boolean; public: boolean }) {
+export function pushOnPhone(app: Shell) {
   return new Promise<{ firebaseId: string; key: Uint8Array<ArrayBuffer>; auth: Uint8Array<ArrayBuffer> }>(
     (done, fail) => {
       hooks.tuttiPush = ({ id = "", key = "", auth = "", error }) =>
         error
           ? fail(new Error(error))
           : done({ firebaseId: id, key: fromBase64(key), auth: fromBase64(auth) });
-      app.pushStart?.(JSON.stringify(options));
+      app.pushStart?.();
     },
   );
 }

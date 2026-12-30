@@ -22,7 +22,7 @@ Android stops the page some time after the user leaves the app. Firebase Cloud M
 - The hub sends the same text as to a browser, but at most 2900 bytes, because Firebase takes 4096 bytes after the encryption. A longer message is shorter in the notification.
 - The address of the phone is its Firebase installation ID. Google replaced the older tokens with it. The app asks for it only after the user permits the notifications.
 - The page gives the address to the hub, as in a browser. If the address changes while the app is closed, nothing arrives until the user opens Tutti.
-- The hub does not send two options: whether the watch and the locked screen show the notification. The app keeps them. For the watch, it follows the line "A person writes" for all the events.
+- The hub also sends whether the watch and the locked screen show the notification. The app is closed, so it does not know a change that the user made on another device. A browser does not get these two values.
 - The page can also run while the app is in the background. Then it shows the notification, and the app shows one with the same number one time only.
 - A button of such a notification opens the app, because the page does the work of the button.
 

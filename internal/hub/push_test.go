@@ -28,7 +28,7 @@ import (
 // pushed is what a browser shows.
 type pushed struct {
 	ID, Title, Body, Target string
-	Silent                  bool
+	Silent, Local, Public   bool
 	Actions                 []struct{ Action, Title string }
 }
 
@@ -129,6 +129,9 @@ func TestPushWithoutAPage(t *testing.T) {
 	p := computer.next()
 	if p.Title != "Sam" || p.Target != "personId/"+sam || p.Silent || p.ID == "" || len([]rune(p.Body)) != 500 || !strings.HasSuffix(p.Body, "é…") {
 		t.Errorf("notification = %+v", p)
+	}
+	if p.Local || p.Public {
+		t.Error("a browser gets the options of the app")
 	}
 	if len(p.Actions) != 1 || p.Actions[0].Action != "read" {
 		t.Errorf("actions = %+v", p.Actions)
@@ -244,6 +247,25 @@ func TestPushToTheAndroidApp(t *testing.T) {
 		s.Notifications = &v1.NotificationSettings{Ways: map[string]*v1.NotifyWay{"person": {Banner: true, Phone: &no}}}
 	})
 	e.Receive("sms", "+33600000001", "Sam", "not on the phone")
+
+	// The watch and the locked screen follow the options of now, for each event.
+	// The phone does nothing for them, because its app is closed.
+	group := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "whatsapp", Title: "Climbing", Members: []*v1.FakeContact{{Address: "+33600000002", Name: "Alice"}}}))(t).GroupId
+	for _, x := range []struct{ person, mention, locked bool }{{true, false, true}, {false, true, false}} {
+		changeSettings(t, e, func(s *v1.Settings) {
+			s.Notifications = &v1.NotificationSettings{ShowWhenLocked: x.locked, Ways: map[string]*v1.NotifyWay{
+				"person": {Banner: true, Watch: &x.person}, "mention": {Banner: true, Watch: &x.mention},
+			}}
+		})
+		e.Receive("sms", "+33600000001", "Sam", "hello")
+		if p := next(); p.Body != "hello" || p.Local == x.person || p.Public != x.locked {
+			t.Errorf("%+v: a person = %+v", x, p)
+		}
+		receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000002", GroupId: group, Body: "look", Mentioned: true})
+		if p := next(); p.Body != "Alice: look" || p.Local == x.mention || p.Public != x.locked {
+			t.Errorf("%+v: a mention = %+v", x, p)
+		}
+	}
 	changeSettings(t, e, func(s *v1.Settings) { s.Notifications = nil })
 
 	// The name and the text of a hidden chat do not leave.

@@ -22,17 +22,13 @@ import org.json.JSONObject;
  */
 public final class Push extends FirebaseMessagingService {
   /** Asks Firebase for the address of this phone. The answer has an "id", a "key", and an "auth", or an "error". */
-  static void start(Context c, JSONObject options, Consumer<JSONObject> then) {
+  static void start(Context c, Consumer<JSONObject> then) {
     // scripts/build-android.sh had no values of a Firebase project.
     if (FirebaseApp.getApps(c).isEmpty()) {
       then.accept(new JSONObject(Map.of("error", "This version of the app has no Firebase.")));
       return;
     }
     SharedPreferences kept = kept(c);
-    kept.edit()
-        .putBoolean("local", options.optBoolean("local"))
-        .putBoolean("public", options.optBoolean("public"))
-        .apply();
     FirebaseMessaging.getInstance()
         .register()
         .onSuccessTask(done -> FirebaseInstallations.getInstance().getId())
@@ -92,8 +88,7 @@ public final class Push extends FirebaseMessagingService {
   @Override
   public void onMessageReceived(RemoteMessage m) {
     String text = m.getData().get("text");
-    SharedPreferences kept = kept(this);
-    Secret s = secret(kept);
+    Secret s = secret(kept(this));
     // While the user looks at Tutti, the numbers in the list are sufficient.
     if (text == null || s == null || Main.visible) return;
     try {
@@ -110,8 +105,8 @@ public final class Push extends FirebaseMessagingService {
           new JSONObject()
               .put("id", n.optString("id"))
               .put("silent", n.optBoolean("silent"))
-              .put("local", kept.getBoolean("local", false))
-              .put("public", kept.getBoolean("public", false))
+              .put("local", n.optBoolean("local"))
+              .put("public", n.optBoolean("public"))
               .put("buttons", buttons);
       Notices.channels(this);
       Notices.show(this, n.getString("title"), n.getString("body"), n.optString("target"), options);

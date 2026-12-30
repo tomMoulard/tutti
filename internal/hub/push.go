@@ -27,6 +27,11 @@ type pushText struct {
 	// OwnSound means that an open page plays a sound of Tutti.
 	OwnSound bool         `json:"ownSound"`
 	Actions  []pushAction `json:"actions,omitempty"`
+	// Local means not on the watch, and Public means that a locked phone shows
+	// the text. Only the Android app gets them, because a browser has no such
+	// options.
+	Local  bool `json:"local,omitempty"`
+	Public bool `json:"public,omitempty"`
 }
 
 type pushAction struct {
@@ -73,12 +78,14 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 	if err != nil {
 		return err
 	}
-	short := data // Firebase takes less text than a browser.
-	for len(short) > firebase.MaxText {
+	text.Local, text.Public = !n.Watch, x.GetShowWhenLocked()
+	short, err := json.Marshal(text)
+	for err == nil && len(short) > firebase.MaxText { // Firebase takes less text than a browser.
 		text.Body = cut(text.Body, len([]rune(text.Body))*3/4)
-		if short, err = json.Marshal(text); err != nil {
-			return err
-		}
+		short, err = json.Marshal(text)
+	}
+	if err != nil {
+		return err
 	}
 	for _, d := range devices {
 		if d.Phone && n.Phone || !d.Phone && n.Banner {
@@ -86,7 +93,7 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 			if d.Firebase {
 				news = short
 			}
-			go h.pushTo(context.WithoutCancel(ctx), d, news) // The sender has a time limit.
+			go h.pushTo(context.WithoutCancel(ctx), d, news) // Each sender has a time limit.
 		}
 	}
 	return nil

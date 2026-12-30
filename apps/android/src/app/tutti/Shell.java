@@ -175,13 +175,10 @@ final class Shell {
     Notices.show(main, title, body, target, new JSONObject(options));
   }
 
-  /**
-   * Gives the address of this phone at Firebase to the page, and starts it when there is none. The
-   * options are "local" and "public" of the notifications that arrive while Tutti is closed.
-   */
+  /** Gives the address of this phone at Firebase to the page, and starts it when there is none. */
   @JavascriptInterface
-  public void pushStart(String options) throws JSONException {
-    Push.start(main, new JSONObject(options), main::push);
+  public void pushStart() {
+    Push.start(main, main::push);
   }
 
   /** Nothing arrives again while Tutti is closed. */

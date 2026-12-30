@@ -11,7 +11,6 @@ import { pushOnPhone, type Shell, shell } from "./shell";
 
 const choice = () => keptName("push");
 let on = false;
-let asked = false;
 
 /** True when this device gets the notifications from its push service. */
 export const hasPush = () => on;
@@ -24,16 +23,6 @@ export const canPush = () => {
 
 /** Only a server with an account at Firebase sends to the Android app. */
 export const serverCanPush = async () => !shell() || (await api.getPushKey({})).firebase;
-
-// The hub does not send these two in a notification, so the app keeps them.
-let look = { local: false, public: false };
-
-/** Tells the app if the watch and the locked screen show the notifications of the closed app. */
-export function setPushLook(local: boolean, isPublic: boolean) {
-  const changed = look.local !== local || look.public !== isPublic;
-  look = { local, public: isPublic };
-  if (changed && asked) shell()?.pushStart?.(JSON.stringify(look));
-}
 
 /** The user can turn it off for one device. */
 export const wantsPush = () => localStorage.getItem(choice()) !== "off";
@@ -69,8 +58,7 @@ const save = (device: MessageInitShape<typeof SavePushRequestSchema>, mine: numb
 async function subscribeApp(app: Shell): Promise<boolean> {
   const mine = turn;
   if (!(await serverCanPush())) throw new Error("This server has no Firebase.");
-  asked = true;
-  return save({ ...(await pushOnPhone(app, look)), phone: true }, mine);
+  return save({ ...(await pushOnPhone(app)), phone: true }, mine);
 }
 
 /** Returns false when the user turned the push off before the end. */
@@ -126,7 +114,7 @@ export async function setPush(wanted: boolean) {
   await inTurn(async () => {
     await api.removePush({}, limit);
     shell()?.pushStop?.();
-    on = asked = false;
+    on = false;
     localStorage.setItem(choice(), "off");
   });
 }
