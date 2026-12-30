@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -323,6 +325,32 @@ func (p *fakePrompt) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
+var (
+	fakeLine = regexp.MustCompile(`(?m)^(\d+)\. \[[^]]*\] ([^:]*): (.*)$`)
+	fakeDue  = regexp.MustCompile(`\d{4}-\d\d-\d\d( \d\d:\d\d)?`)
+)
+
+// fakeDigest finds a question at its question mark, and a promise at "I will".
+func fakeDigest(prompt string) string {
+	d := core.Digest{}
+	lines := fakeLine.FindAllStringSubmatch(prompt, -1)
+	for _, x := range lines {
+		n, _ := strconv.Atoi(x[1])
+		if strings.Contains(x[3], "?") {
+			d.Waiting = append(d.Waiting, core.DigestLine{
+				Message: n, Text: x[2] + " asks: " + x[3], Call: strings.Contains(strings.ToLower(x[3]), "call"),
+			})
+		}
+		if _, what, ok := strings.Cut(x[3], "I will "); ok {
+			due := fakeDue.FindString(what)
+			d.Promised = append(d.Promised, core.DigestLine{Message: n, Text: strings.TrimSpace(strings.TrimSuffix(what, due)), Due: due})
+		}
+	}
+	d.Changed = fmt.Sprintf("Fake digest of %d messages.", len(lines))
+	raw, _ := json.Marshal(d)
+	return string(raw)
+}
+
 // FakeLLM is a chat completions endpoint that needs no model. Its answer says
 // how many messages it received, so that a test can detect a leak.
 func FakeLLM(w http.ResponseWriter, r *http.Request) {
@@ -352,6 +380,8 @@ func FakeLLM(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(prompt[strings.LastIndex(prompt, "Question: "):], "sofa") && strings.Contains(system, core.DraftMark) {
 			answer += "\n" + core.DraftMark + " How long is the wall?"
 		}
+	case strings.HasPrefix(system, "You write a digest"):
+		answer = fakeDigest(prompt)
 	case strings.HasPrefix(system, "Translate the text"):
 		// The only foreign language that this model knows is a word of French.
 		french := strings.Contains(strings.ToLower(prompt), "bonjour")

@@ -66,7 +66,8 @@ export function useChatGestures(props: {
   selected?: string;
   onOpen: (target: Target, at?: Focus) => void;
 }): {
-  act: (action: ChatAction, chat?: Chat) => void;
+  /** `at` is the place in the chat where a draft or a call starts. */
+  act: (action: ChatAction, chat?: Chat, at?: Focus) => void;
   presses: () => void;
   opened: (chat: Chat) => void;
   view: ReactNode;
@@ -75,7 +76,7 @@ export function useChatGestures(props: {
   const { run, error } = useAction();
   const [peek, setPeek] = useState<Chat>();
 
-  const act = (action: ChatAction, chat?: Chat) => {
+  const act = (action: ChatAction, chat?: Chat, at?: Focus) => {
     if (action === ChatAction.NEXT_UNREAD) {
       const at = props.chats.findIndex((c) => chatKey(c) === props.selected);
       const rest = [...props.chats.slice(at + 1), ...props.chats.slice(0, Math.max(0, at))];
@@ -104,14 +105,15 @@ export function useChatGestures(props: {
     }
     if (action === ChatAction.PREVIEW) setPeek(chat);
     if (action === ChatAction.CALL) {
-      props.onOpen(chat.target);
+      props.onOpen(chat.target, at);
       runSoon("call");
     }
     if (action === ChatAction.DRAFT) {
-      props.onOpen(chat.target);
-      // The assistant never replaces a text of the user.
+      // The assistant never replaces a text of the user, and the text keeps its network.
       const own = hasDraft(chat.target.value ?? "");
-      runSoon(assistantOn && !own ? "draft" : "write", "write");
+      props.onOpen(chat.target, own ? { ...at, target: undefined } : at);
+      // A chat can permit the assistant while it is off for the others.
+      runSoon((assistantOn || at?.target) && !own ? "draft" : "write", "write");
     }
     if (action === ChatAction.NEW_WINDOW) {
       const address = `${location.pathname}?${windowName}=${encodeURIComponent(chatKey(chat))}`;

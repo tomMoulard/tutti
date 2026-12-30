@@ -103,6 +103,7 @@ type Hub struct {
 	passkeys passkeySessions
 
 	calendars calendars
+	digests   digests
 	pages     *webpage.Reader
 	// transport and dial connect to an address that the user entered. Nil
 	// permits all of them.

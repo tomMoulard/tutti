@@ -248,6 +248,11 @@ func TestUsersAreSeparate(t *testing.T) {
 		t.Error("Ana has a photo of Tom")
 	}
 	receive(t, e, withFile(alice("for Tom"), "secret.png", "image/png", 9))
+	setLLM(t, ana, e.URL+"/fake/llm/v1", "")
+	permitDrafts(t, ana)
+	if d := digest(t, ana, 0); d.MessageCount != 2 || d.ChatCount != 1 { // Her own two messages.
+		t.Errorf("digest of Ana = %v", d)
+	}
 	for name, got := range map[string]string{
 		"search":   Must(ana.SearchMessages(ctx, &v1.SearchMessagesRequest{Query: "secret"}))(t).String(),
 		"starred":  Must(ana.ListStarredMessages(ctx, &v1.ListStarredMessagesRequest{}))(t).String(),

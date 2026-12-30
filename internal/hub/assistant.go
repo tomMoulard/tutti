@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -396,71 +397,97 @@ func connectMessage(err error) string {
 	return err.Error()
 }
 
-// assistantView writes the chats that the assistant can read. It has no
-// hidden chat without the option of the user, because the conversation with the
-// assistant is always visible.
-func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[string]*tuttiv1.Chat, string, error) {
+// readable is a chat that the assistant can read.
+type readable struct {
+	*tuttiv1.Chat
+	// networks are the ones that it can read.
+	networks []string
+	// messages are the last ones on these networks, the newest first.
+	messages []*tuttiv1.Message
+}
+
+// readableChats returns the chats that the assistant can read. It has no
+// hidden chat without the option of the user.
+func (h *Hub) readableChats(ctx context.Context, s *tuttiv1.Settings) ([]readable, error) {
 	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	list, err := h.ListChats(ctx, &tuttiv1.ListChatsRequest{})
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	latest, err := h.q.ListLatestMessages(ctx, h.ownerID)
 	if err != nil {
-		return nil, "", err
+		return nil, err
+	}
+	dir, err := h.loadTeams(ctx)
+	if err != nil {
+		return nil, err
 	}
 	// The query gives the chat of each message. One more load for each of
 	// the 600 messages needs about 5,000 queries.
 	ids, chatOf := make([]string, len(latest)), make(map[string]string, len(latest))
 	for i, m := range latest {
 		ids[i], chatOf[m.ID] = m.ID, m.PersonID+m.TeamID
+		// Teams with the same people are one chat, with the name of the first one.
+		if chat := dir.chatOf(m.TeamID); chat != nil {
+			chatOf[m.ID] = chat[0]
+		}
 	}
 	targets := map[string][]*tuttiv1.Message{}
 	messages, err := h.loadMessages(ctx, ids)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	for _, m := range messages {
 		targets[chatOf[m.Id]] = append(targets[chatOf[m.Id]], m)
 	}
-	known := map[string]*tuttiv1.Chat{}
-	var b strings.Builder
-	b.WriteString("The chats that you can read:\n")
-	budget := llmMessages
+	var out []readable
 	for _, c := range list.Chats {
 		id := c.GetPersonId() + c.GetTeamId()
 		if hidden[id] {
 			continue
 		}
-		var networks []string
+		r := readable{Chat: c}
 		for _, n := range c.Networks {
 			if assistantLevel(s, n, c.Options) >= core.LevelDraft {
-				networks = append(networks, n)
+				r.networks = append(r.networks, n)
 			}
 		}
-		if len(networks) == 0 {
+		if len(r.networks) == 0 {
 			continue
 		}
-		known[strings.ToLower(c.Title)] = &tuttiv1.Chat{Target: c.Target, Title: c.Title, Networks: networks}
-		fmt.Fprintf(&b, "\nChat: %s (networks: %s)\n", c.Title, strings.Join(networks, ", "))
-		var shown []*tuttiv1.Message
 		for _, m := range targets[id] {
-			allowed := m.Network == ""
-			for _, n := range networks {
-				allowed = allowed || n == m.Network
-			}
-			if allowed && len(shown) < 30 && budget > 0 {
-				shown = append(shown, m)
-				budget--
+			if m.Network == "" || slices.Contains(r.networks, m.Network) {
+				r.messages = append(r.messages, m)
 			}
 		}
-		b.WriteString(h.transcript(reversed(shown), location(s)))
+		out = append(out, r)
 	}
-	if len(known) == 0 {
+	return out, nil
+}
+
+// assistantView writes the chats that the assistant can read. The conversation
+// with the assistant is always visible, and these chats are its content.
+func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[string]*tuttiv1.Chat, string, error) {
+	chats, err := h.readableChats(ctx, s)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(chats) == 0 {
 		return nil, "", precondition("the assistant can read no chat: turn it on in the settings")
+	}
+	known := map[string]*tuttiv1.Chat{}
+	var b strings.Builder
+	b.WriteString("The chats that you can read:\n")
+	budget := llmMessages
+	for _, c := range chats {
+		known[strings.ToLower(c.Title)] = &tuttiv1.Chat{Target: c.Target, Title: c.Title, Networks: c.networks}
+		fmt.Fprintf(&b, "\nChat: %s (networks: %s)\n", c.Title, strings.Join(c.networks, ", "))
+		shown := c.messages[:min(len(c.messages), 30, budget)]
+		budget -= len(shown)
+		b.WriteString(h.transcript(reversed(shown), location(s)))
 	}
 	return known, b.String(), nil
 }

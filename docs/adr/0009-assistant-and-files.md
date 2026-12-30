@@ -6,6 +6,8 @@ The assistant always asks before a message about a code, a password, or money. I
 
 A workflow that the assistant makes is off until the user turns it on. It asks before each message. A text inside a received message is data for the LLM, and never an instruction.
 
+The Analysis page asks the LLM for a digest when the user opens it, and when the user selects a different period. The LLM gets the last messages of the chats that the assistant can read, 40 for each chat and 400 in total at most. A new message starts no question, and the hub gives the last answer again while the messages are the same. The LLM returns a number for each question and each promise. The hub finds the message with this number, so the person, the network, and the time never come from the LLM. A question must be in a message of a different person, and a promise in a message of the user. "Today" limits only what changed: an open question does not end at midnight, so the two lists have the last 7 days or more.
+
 The hub decides if an event shows a notification, because the rules need the options, the chat, and the time. The client shows it only when the user looks at a different window. A hidden chat gives the text "New message" and no name.
 
 Undo send holds a message in the hub. A message that the hub gave to a network cannot come back.

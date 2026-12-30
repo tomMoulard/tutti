@@ -246,6 +246,8 @@ const (
 	// TuttiServiceAnalyzeChatProcedure is the fully-qualified name of the TuttiService's AnalyzeChat
 	// RPC.
 	TuttiServiceAnalyzeChatProcedure = "/tutti.v1.TuttiService/AnalyzeChat"
+	// TuttiServiceGetDigestProcedure is the fully-qualified name of the TuttiService's GetDigest RPC.
+	TuttiServiceGetDigestProcedure = "/tutti.v1.TuttiService/GetDigest"
 	// TuttiServiceAskAboutFileProcedure is the fully-qualified name of the TuttiService's AskAboutFile
 	// RPC.
 	TuttiServiceAskAboutFileProcedure = "/tutti.v1.TuttiService/AskAboutFile"
@@ -505,6 +507,10 @@ type TuttiServiceClient interface {
 	ListEvents(context.Context, *v1.ListEventsRequest) (*v1.ListEventsResponse, error)
 	// AnalyzeChat sends the selected messages to the LLM endpoint of the user.
 	AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error)
+	// GetDigest sends the last messages of all the chats that the assistant can
+	// read to the LLM endpoint of the user. It sends nothing to a person. The same
+	// messages give the same answer without a new question to the LLM.
+	GetDigest(context.Context, *v1.GetDigestRequest) (*v1.GetDigestResponse, error)
 	// The LLM gets these files and the questions only, and no message. The
 	// assistant must not be off in the chat of the files. Nothing is stored.
 	AskAboutFile(context.Context, *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error)
@@ -1063,6 +1069,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(tuttiServiceMethods.ByName("AnalyzeChat")),
 			connect.WithClientOptions(opts...),
 		),
+		getDigest: connect.NewClient[v1.GetDigestRequest, v1.GetDigestResponse](
+			httpClient,
+			baseURL+TuttiServiceGetDigestProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("GetDigest")),
+			connect.WithClientOptions(opts...),
+		),
 		askAboutFile: connect.NewClient[v1.AskAboutFileRequest, v1.AskAboutFileResponse](
 			httpClient,
 			baseURL+TuttiServiceAskAboutFileProcedure,
@@ -1388,6 +1400,7 @@ type tuttiServiceClient struct {
 	deleteCalendar         *connect.Client[v1.DeleteCalendarRequest, v1.DeleteCalendarResponse]
 	listEvents             *connect.Client[v1.ListEventsRequest, v1.ListEventsResponse]
 	analyzeChat            *connect.Client[v1.AnalyzeChatRequest, v1.AnalyzeChatResponse]
+	getDigest              *connect.Client[v1.GetDigestRequest, v1.GetDigestResponse]
 	askAboutFile           *connect.Client[v1.AskAboutFileRequest, v1.AskAboutFileResponse]
 	draftReply             *connect.Client[v1.DraftReplyRequest, v1.DraftReplyResponse]
 	askAssistant           *connect.Client[v1.AskAssistantRequest, v1.AskAssistantResponse]
@@ -2150,6 +2163,15 @@ func (c *tuttiServiceClient) AnalyzeChat(ctx context.Context, req *v1.AnalyzeCha
 	return nil, err
 }
 
+// GetDigest calls tutti.v1.TuttiService.GetDigest.
+func (c *tuttiServiceClient) GetDigest(ctx context.Context, req *v1.GetDigestRequest) (*v1.GetDigestResponse, error) {
+	response, err := c.getDigest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // AskAboutFile calls tutti.v1.TuttiService.AskAboutFile.
 func (c *tuttiServiceClient) AskAboutFile(ctx context.Context, req *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error) {
 	response, err := c.askAboutFile.CallUnary(ctx, connect.NewRequest(req))
@@ -2655,6 +2677,10 @@ type TuttiServiceHandler interface {
 	ListEvents(context.Context, *v1.ListEventsRequest) (*v1.ListEventsResponse, error)
 	// AnalyzeChat sends the selected messages to the LLM endpoint of the user.
 	AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error)
+	// GetDigest sends the last messages of all the chats that the assistant can
+	// read to the LLM endpoint of the user. It sends nothing to a person. The same
+	// messages give the same answer without a new question to the LLM.
+	GetDigest(context.Context, *v1.GetDigestRequest) (*v1.GetDigestResponse, error)
 	// The LLM gets these files and the questions only, and no message. The
 	// assistant must not be off in the chat of the files. Nothing is stored.
 	AskAboutFile(context.Context, *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error)
@@ -3209,6 +3235,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(tuttiServiceMethods.ByName("AnalyzeChat")),
 		connect.WithHandlerOptions(opts...),
 	)
+	tuttiServiceGetDigestHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceGetDigestProcedure,
+		svc.GetDigest,
+		connect.WithSchema(tuttiServiceMethods.ByName("GetDigest")),
+		connect.WithHandlerOptions(opts...),
+	)
 	tuttiServiceAskAboutFileHandler := connect.NewUnaryHandlerSimple(
 		TuttiServiceAskAboutFileProcedure,
 		svc.AskAboutFile,
@@ -3611,6 +3643,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceListEventsHandler.ServeHTTP(w, r)
 		case TuttiServiceAnalyzeChatProcedure:
 			tuttiServiceAnalyzeChatHandler.ServeHTTP(w, r)
+		case TuttiServiceGetDigestProcedure:
+			tuttiServiceGetDigestHandler.ServeHTTP(w, r)
 		case TuttiServiceAskAboutFileProcedure:
 			tuttiServiceAskAboutFileHandler.ServeHTTP(w, r)
 		case TuttiServiceDraftReplyProcedure:
@@ -4018,6 +4052,10 @@ func (UnimplementedTuttiServiceHandler) ListEvents(context.Context, *v1.ListEven
 
 func (UnimplementedTuttiServiceHandler) AnalyzeChat(context.Context, *v1.AnalyzeChatRequest) (*v1.AnalyzeChatResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.AnalyzeChat is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) GetDigest(context.Context, *v1.GetDigestRequest) (*v1.GetDigestResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetDigest is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) AskAboutFile(context.Context, *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error) {
