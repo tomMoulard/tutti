@@ -351,10 +351,11 @@ export function Composer(props: {
     clientId.current = newClientId();
     keepDraft(props.draftKey);
     // The field stays open while the message leaves. What the user wrote after it stays.
-    setText((now) => {
+    const after = (now: string) => {
       if (typed === undefined || now === typed) return rest;
       return !rest && now.startsWith(typed) ? now.slice(typed.length).trimStart() : now;
-    });
+    };
+    setText(after);
     setSpoken(false);
     setWords(undefined);
     setAs("both");
@@ -362,7 +363,8 @@ export function Composer(props: {
     setReply(undefined);
     setWritten(false);
     setChange(undefined);
-    setPicked(undefined);
+    // A text that stays is a draft, so it keeps the network of the message before it.
+    setPicked(after(latestText.current) === "" ? undefined : to);
     mail?.reset();
     if (to !== hubTarget) setSent({ to, before: hubTarget, id });
     setLater(false);

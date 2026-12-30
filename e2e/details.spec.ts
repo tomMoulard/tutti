@@ -735,6 +735,36 @@ test("a text that the user writes while a message leaves stays in the field", as
   await expect(text).toHaveValue("");
 });
 
+test("a text that stays in the field after a send keeps the network of that send", async ({ page, hub }) => {
+  const sam = { fromAddress: "+33600000001", fromName: "Sam Rivera" };
+  await openMerged(page, "Sam Rivera");
+  await hub.call("Receive", { network: "sms", ...sam, body: "by text" });
+  await expect(messages(page)).toContainText("by text");
+  await expectTarget(page, "SMS");
+  const text = page.getByLabel(field, { exact: true });
+  await text.fill("ok");
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/SendMessage", (r) => answer.promise.then(() => r.continue()));
+  const asked = page.waitForRequest("**/SendMessage");
+  await text.press("Enter");
+  await asked;
+  await text.pressSequentially(" see you");
+  answer.resolve();
+  await expect.poll(hub.sent).toEqual(["sms:ok"]);
+  await expect(text).toHaveValue("see you");
+  await page.unroute("**/SendMessage");
+  // The person answers on a different network while the text waits.
+  await hub.call("Receive", { network: "whatsapp", ...sam, body: "by the other one" });
+  await expect(messages(page)).toContainText("by the other one");
+  await expectTarget(page, "SMS");
+  await text.press("Enter");
+  await expect.poll(hub.sent).toEqual(["sms:ok", "sms:see you"]);
+  // The field is empty, so the next message follows the next one that arrives.
+  await expectTarget(page, "SMS");
+  await hub.call("Receive", { network: "whatsapp", ...sam, body: "and again" });
+  await expectTarget(page, "WhatsApp");
+});
+
 test("a slider keeps a move that the user makes while the hub saves the one before", async ({
   page,
   hub,
