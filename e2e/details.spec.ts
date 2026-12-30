@@ -1332,13 +1332,15 @@ test("the assistant answers an example, and forgets", async ({ page, hub }) => {
 });
 
 test("the analysis reads only the selected networks", async ({ page, hub }) => {
-  await button(page, "Analysis").click();
   await openMerged(page, "Sam Rivera");
+  await button(page, "More").click();
+  await button(page, "Analyze with AI").click();
+  await expect(page.getByText("To use this, add a model in Settings, Assistant.")).toBeVisible();
+  await button(page, "Close").click();
+  await addModel(hub);
   await button(page, "Analysis").click();
   await button(page, "Chat: Select a chat").click();
   await page.getByRole("menu").getByRole("button", { name: "Sam Rivera", exact: true }).click();
-  await expect(page.getByText("To use this, add a model in Settings, Assistant.")).toBeVisible();
-  await addModel(hub);
   await press(page, "Read only SMS");
   await expect(page.getByText(/^Tutti sends the messages of SMS/)).toBeVisible();
   await button(page, "Read only SMS").click();

@@ -556,8 +556,8 @@ function TeamView(props: Common & { teamId: string }) {
   const [teams, setTeams] = useState(data?.teams ?? []);
   if (data && teams !== data.teams) setTeams(data.teams);
   const [put, setPut] = useState<Put | undefined>(() => {
-    const { files, text } = props.focus ?? {};
-    return files || text ? { files, text } : undefined;
+    const { files, target, text } = props.focus ?? {};
+    return files || target || text ? { files, target, text } : undefined;
   });
   const [forward, setForward] = useState<Message[]>();
   const [jump, setJump] = useState(() =>

@@ -226,6 +226,7 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"unknown file":              {unknown, run1(h.AskAboutFile, &v1.AskAboutFileRequest{Files: []*v1.FileToRead{{FileId: missing}}, Question: "x"})},
 		"no question":               {bad, run1(h.AskAboutFile, &v1.AskAboutFileRequest{})},
 		"files of nobody":           {unknown, run1(h.ListFiles, &v1.ListFilesRequest{PersonId: missing})},
+		"digest of no period":       {bad, run1(h.GetDigest, &v1.GetDigestRequest{Period: 9})},
 		"long search":               {bad, run1(h.SearchMessages, &v1.SearchMessagesRequest{Query: strings.Repeat("x", 5000)})},
 		"short passphrase":          {bad, run1(h.SetPassphrase, &v1.SetPassphraseRequest{New: "x"})},
 		"no passphrase":             {notNow, run1(h.Unlock, &v1.UnlockRequest{Passphrase: "open sesame"})},

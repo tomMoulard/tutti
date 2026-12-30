@@ -179,6 +179,10 @@ service TuttiService {
   rpc ListEvents(ListEventsRequest) returns (ListEventsResponse);
   // AnalyzeChat sends the selected messages to the LLM endpoint of the user.
   rpc AnalyzeChat(AnalyzeChatRequest) returns (AnalyzeChatResponse);
+  // GetDigest sends the last messages of all the chats that the assistant can
+  // read to the LLM endpoint of the user. It sends nothing to a person. The same
+  // messages give the same answer without a new question to the LLM.
+  rpc GetDigest(GetDigestRequest) returns (GetDigestResponse);
   // The LLM gets these files and the questions only, and no message. The
   // assistant must not be off in the chat of the files. Nothing is stored.
   rpc AskAboutFile(AskAboutFileRequest) returns (AskAboutFileResponse);
@@ -2457,6 +2461,54 @@ message AnalyzeChatRequest {
 message AnalyzeChatResponse {
   string answer = 1;
   int32 message_count = 2;
+}
+
+enum DigestPeriod {
+  // Today, from midnight.
+  DIGEST_PERIOD_UNSPECIFIED = 0;
+  // 7 days, and today is the last one.
+  DIGEST_PERIOD_WEEK = 1;
+  // 30 days, and today is the last one.
+  DIGEST_PERIOD_MONTH = 2;
+}
+message GetDigestRequest {
+  DigestPeriod period = 1;
+}
+// DigestItem is a question that waits for you, or a promise that you made.
+message DigestItem {
+  // One short line that the LLM wrote.
+  string text = 1;
+  // The message that says it. All of it comes from Tutti, and not from the LLM.
+  Message message = 2;
+  // The chat of the message.
+  oneof target {
+    string person_id = 3;
+    string team_id = 4;
+  }
+  string title = 5;
+  // The person who wrote the message, for the photo. Empty for you, and for a
+  // person that Tutti does not know.
+  string sender_person_id = 6;
+  // The person asks for a call, and there is a way to call this person.
+  bool call = 7;
+  // When you promised to do it. Not set when you gave no date.
+  google.protobuf.Timestamp due = 8;
+  // The promise has a day and no time. due is then the middle of this day.
+  bool due_all_day = 9;
+}
+message GetDigestResponse {
+  // What is new in the period. Empty when nothing is new.
+  string changed = 1;
+  // What the LLM read of the period.
+  repeated string networks = 2;
+  int32 message_count = 3;
+  int32 chat_count = 4;
+  // An open question does not end at midnight, so these two have the last 7 days
+  // or more.
+  repeated DigestItem waiting = 5;
+  repeated DigestItem promised = 6;
+  // True when the assistant is off in all the chats. The rest is then empty.
+  bool no_chats = 7;
 }
 
 // FileToRead is a file that a model gets.

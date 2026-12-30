@@ -1,10 +1,23 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
-import { type AnalyzeChatResponse, ChangeKind, type Network } from "./gen/tutti/v1/tutti_pb";
+import type { Focus } from "./ChatScreen";
+import {
+  type AnalyzeChatResponse,
+  ChangeKind,
+  type Chat,
+  ChatAction,
+  type DigestItem,
+  DigestPeriod,
+  type Network,
+  type Topic,
+} from "./gen/tutti/v1/tutti_pb";
 import { useModels } from "./Models";
 import { chatKey } from "./prefs";
+import { targetOf } from "./targets";
+import { day, dayAt, dayTime } from "./time";
 import {
+  Avatar,
   Button,
   Card,
   Chip,
@@ -12,9 +25,12 @@ import {
   ErrorText,
   Field,
   Header,
+  ListRow,
+  Net,
   Page,
   Row,
   Section,
+  Segments,
   Select,
   Sheet,
   T,
@@ -33,14 +49,14 @@ type Ask = {
   ask: (question: string) => Promise<AnalyzeChatResponse>;
 };
 
+const NoModel = () => <T muted>To use this, add a model in Settings, Assistant.</T>;
+
 function Question(props: Ask) {
   const { known, inUse } = useModels();
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<AnalyzeChatResponse>();
   const { run, error, busy } = useAction();
-  if (known && !inUse) {
-    return <T muted>To use this, add a model in Settings, Assistant.</T>;
-  }
+  if (known && !inUse) return <NoModel />;
   return (
     <>
       <Row gap={6}>
@@ -92,8 +108,176 @@ export function AnalyzeSheet(props: Ask & { onClose: () => void }) {
   );
 }
 
-/** The same question for any chat. */
-export function AnalysisPage(props: { networks: Network[]; large: boolean }) {
+const periods = [
+  { label: "Today", value: DigestPeriod.UNSPECIFIED, nothing: "Nothing is new today." },
+  { label: "7 days", value: DigestPeriod.WEEK, nothing: "Nothing is new in these 7 days." },
+  { label: "30 days", value: DigestPeriod.MONTH, nothing: "Nothing is new in these 30 days." },
+];
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** For example "today at 18:00", "Friday 2 January", or "no date". */
+function dueText(x: DigestItem): string {
+  if (!x.due) return "no date";
+  if (!x.dueAllDay) return dayAt(x.due);
+  const name = day(x.due);
+  return name === "Today" || name === "Yesterday" ? name.toLowerCase() : name;
+}
+
+type Opens = {
+  /** Opens the chat of a line, at its message. */
+  onOpen: (target: Chat["target"], at: Focus) => void;
+  /** Opens the chat with a draft, or with the choice of the way to call. */
+  onAnswer: (action: ChatAction.DRAFT | ChatAction.CALL, target: Chat["target"], at: Focus) => void;
+};
+
+/** What the assistant wrote about all the chats that it can read. */
+function Digest(props: Opens & { period: DigestPeriod; networks: Network[]; topics: Topic[] }) {
+  // On a phone, the row is the button.
+  const phone = useWindowDimensions().width < 600;
+  // Each new message must not start a new question to the model. The page asks
+  // when it opens, when the period changes, and when the hidden chats lock.
+  const { data, error, reload } = useLive(`digest/${props.period}`, [], (hub) =>
+    hub.getDigest({ period: props.period }),
+  );
+  if (!data)
+    return error ? (
+      <View style={{ gap: 12, alignItems: "flex-start" }}>
+        <ErrorText text={error} />
+        <Button label="Try again" onPress={() => void reload()} />
+      </View>
+    ) : (
+      <T muted>The assistant reads your chats.</T>
+    );
+  if (data.noChats)
+    return <T muted>The assistant can read no chat. To change this, open Settings, Assistant.</T>;
+  const place = (x: DigestItem) =>
+    x.target.case === "teamId" ? x.title : props.topics.find((p) => p.id === x.message?.topicId)?.name;
+  return (
+    <>
+      <Section title="What changed">
+        <Card padded style={{ gap: 8 }}>
+          <T style={{ userSelect: "text" }}>
+            {data.changed || periods.find((p) => p.value === props.period)?.nothing}
+          </T>
+          {data.messageCount > 0 && (
+            <Row gap={4}>
+              {data.networks.map((n) => (
+                <Net key={n} network={n} />
+              ))}
+              <T size={13} muted style={{ marginLeft: 4 }}>
+                From {count(data.messageCount, "message")} in {count(data.chatCount, "chat")}
+              </T>
+            </Row>
+          )}
+        </Card>
+      </Section>
+      <Section title="Waiting for your answer">
+        {data.waiting.length === 0 ? (
+          <T muted>Nobody waits for your answer.</T>
+        ) : (
+          <Card>
+            {data.waiting.map((x) => {
+              const label = x.call ? "Call" : "Draft a reply";
+              const act = () =>
+                props.onAnswer(x.call ? ChatAction.CALL : ChatAction.DRAFT, x.target as Chat["target"], {
+                  // The first message of a thread is in the chat, and its replies are not.
+                  messageId: x.message?.threadId || x.message?.id,
+                  // The draft leaves on the network of the question.
+                  target: x.message && (x.message.teamId || targetOf(props.networks, x.message)),
+                });
+              const hint = `${label}: ${x.text}`;
+              const where = place(x);
+              return (
+                <ListRow
+                  key={`${x.message?.id}/${x.text}`}
+                  left={
+                    <Avatar
+                      name={x.message?.senderName ?? ""}
+                      of={{ case: "personId", value: x.senderPersonId }}
+                      size={40}
+                    />
+                  }
+                  title={x.text}
+                  subtitle={`${dayTime(x.message?.sentAt)}${where ? ` in ${where}` : ""}`}
+                  hint={hint}
+                  onPress={phone ? act : undefined}
+                  right={
+                    <Row gap={12} wrap={false}>
+                      <Net network={x.message?.network ?? ""} />
+                      {!phone && <Button label={label} hint={hint} onPress={act} />}
+                    </Row>
+                  }
+                />
+              );
+            })}
+          </Card>
+        )}
+      </Section>
+      <Section title="You promised">
+        {data.promised.length === 0 ? (
+          <T muted>No promise of yours is open.</T>
+        ) : (
+          <Card>
+            {data.promised.map((x) => (
+              <ListRow
+                key={`${x.message?.id}/${x.text}`}
+                title={x.text}
+                subtitle={`To ${x.title}, ${dueText(x)}`}
+                hint={`Open the message: ${x.text}`}
+                // A message to a team on many networks has no network.
+                right={x.message?.network ? <Net network={x.message.network} /> : undefined}
+                onPress={() =>
+                  props.onOpen(x.target as Chat["target"], {
+                    messageId: x.message?.id,
+                    // The chat does not show each reply, but its thread does.
+                    threadId: x.message?.threadId || undefined,
+                  })
+                }
+              />
+            ))}
+          </Card>
+        )}
+      </Section>
+    </>
+  );
+}
+
+/** A digest of all the chats, and below it a question about one of them. */
+export function AnalysisPage(props: Opens & { networks: Network[]; topics: Topic[]; large: boolean }) {
+  const { known, inUse } = useModels();
+  const [period, setPeriod] = useState<DigestPeriod>(DigestPeriod.UNSPECIFIED);
+  const select = (
+    <View role="group" aria-label="Period">
+      <Segments options={periods} value={period} onChange={setPeriod} />
+    </View>
+  );
+  return (
+    <View style={{ flex: 1 }}>
+      <Header
+        large={props.large}
+        title="Analysis"
+        subtitle={
+          props.large
+            ? "Read by the assistant. Nothing is sent."
+            : "The assistant reads your chats and writes this. It sends nothing."
+        }
+      >
+        {!props.large && select}
+      </Header>
+      <Page max={820}>
+        <Column>
+          {props.large && select}
+          {inUse ? <Digest {...props} period={period} /> : known && <NoModel />}
+          {inUse && <OneChat networks={props.networks} />}
+        </Column>
+      </Page>
+    </View>
+  );
+}
+
+/** The question of the sheet, for any chat. */
+function OneChat(props: { networks: Network[] }) {
   const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
   const [key, setKey] = useState<string>();
   const [only, setOnly] = useState<string[]>([]);
@@ -101,59 +285,50 @@ export function AnalysisPage(props: { networks: Network[]; large: boolean }) {
   const chat = chats.find((c) => chatKey(c) === key);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
   return (
-    <View style={{ flex: 1 }}>
-      <Header
-        large={props.large}
-        title="Analysis"
-        subtitle="Your LLM reads one chat and answers. It sends no message."
-      />
-      <Page max={640}>
-        <Column>
-          <Section title="Chat">
-            <Row>
-              <Select
-                label="Chat"
-                value={key}
-                onChange={(k) => {
-                  setKey(k);
-                  setOnly([]);
-                }}
-                options={[
-                  ...(chat ? [] : [{ label: "Select a chat", value: undefined }]),
-                  ...chats.map((c) => ({ label: c.title, value: chatKey(c) as string | undefined })),
-                ]}
+    <>
+      <Section title="Ask about one chat">
+        <Row>
+          <Select
+            label="Chat"
+            value={key}
+            onChange={(k) => {
+              setKey(k);
+              setOnly([]);
+            }}
+            options={[
+              ...(chat ? [] : [{ label: "Select a chat", value: undefined }]),
+              ...chats.map((c) => ({ label: c.title, value: chatKey(c) as string | undefined })),
+            ]}
+          />
+          {chat?.target.case === "personId" &&
+            chat.networks.length > 1 &&
+            chat.networks.map((n) => (
+              <Chip
+                key={n}
+                label={label(n)}
+                hint={`Read only ${label(n)}`}
+                network={n}
+                selected={only.includes(n)}
+                onPress={() => setOnly(only.includes(n) ? only.filter((x) => x !== n) : [...only, n])}
               />
-              {chat?.target.case === "personId" &&
-                chat.networks.length > 1 &&
-                chat.networks.map((n) => (
-                  <Chip
-                    key={n}
-                    label={label(n)}
-                    hint={`Read only ${label(n)}`}
-                    network={n}
-                    selected={only.includes(n)}
-                    onPress={() => setOnly(only.includes(n) ? only.filter((x) => x !== n) : [...only, n])}
-                  />
-                ))}
-            </Row>
-          </Section>
-          {chat && (
-            // A new chat or a new filter must not show the old answer.
-            <View key={`${key}/${only.join()}`} style={{ gap: 14 }}>
-              <Question
-                scope={only.map(label).join(", ")}
-                ask={(question) =>
-                  api.analyzeChat({
-                    target: chat.target as { case: "personId"; value: string },
-                    networks: only,
-                    question,
-                  })
-                }
-              />
-            </View>
-          )}
-        </Column>
-      </Page>
-    </View>
+            ))}
+        </Row>
+      </Section>
+      {chat && (
+        // A new chat or a new filter must not show the old answer.
+        <View key={`${key}/${only.join()}`} style={{ gap: 14 }}>
+          <Question
+            scope={only.map(label).join(", ")}
+            ask={(question) =>
+              api.analyzeChat({
+                target: chat.target as { case: "personId"; value: string },
+                networks: only,
+                question,
+              })
+            }
+          />
+        </View>
+      )}
+    </>
   );
 }

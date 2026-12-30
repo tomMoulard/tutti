@@ -575,7 +575,21 @@ function Main(props: {
           />,
         )}
       {place === "workflows" && <WorkflowsPage key={edit} edit={edit} large={!wide} />}
-      {place === "analysis" && <AnalysisPage large={!wide} networks={nets} />}
+      {place === "analysis" && (
+        <AnalysisPage
+          large={!wide}
+          networks={nets}
+          topics={topics?.topics ?? []}
+          onOpen={openChat}
+          onAnswer={(action, target, at) =>
+            gestures.act(
+              action,
+              chats.find((c) => c.target.case === target.case && c.target.value === target.value),
+              at,
+            )
+          }
+        />
+      )}
       {place === "settings" && shownTab && (
         <SettingsPage
           tab={shownTab}
