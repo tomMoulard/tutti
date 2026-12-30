@@ -615,6 +615,8 @@ type BubbleProps = Common & {
   today?: string;
 };
 
+const noTap = Number.NEGATIVE_INFINITY;
+
 export const Bubble = memo(function Bubble(props: BubbleProps) {
   const t = useTheme();
   const { message: m, topics, first, last } = props;
@@ -629,20 +631,29 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const article = useRef<ComponentRef<typeof View>>(null);
   const automatic = useTranslation(m, article);
   const translation = chosen ?? automatic.translation;
-  const lastTap = useRef(0);
+  // The browser gives the time of each tap. The clock at the call of this code is later
+  // when the page is busy, and a double tap then looks too slow.
+  const lastTap = useRef(noTap);
   const { compact, onMessage, times, languages, lines, lineWidth, networkNames, plainText, quickReactions } =
     usePrefs();
   const { run, error } = useAction();
   const onTwoFingers = useRef(() => {});
-  const onDoubleClick = useRef(() => {});
+  const onDoubleClick = useRef((_: number) => {});
   useEffect(() => {
     const node = article.current as unknown as HTMLElement | null;
     const go = () => onTwoFingers.current();
-    const double = () => onDoubleClick.current();
+    // A double click has the time of its call, so the time comes from its second click.
+    let clicked = 0;
+    const click = (e: Event) => {
+      clicked = e.timeStamp;
+    };
+    const double = () => onDoubleClick.current(clicked);
     node?.addEventListener?.(twoFingers, go);
+    node?.addEventListener?.("click", click);
     node?.addEventListener?.("dblclick", double);
     return () => {
       node?.removeEventListener?.(twoFingers, go);
+      node?.removeEventListener?.("click", click);
       node?.removeEventListener?.("dblclick", double);
     };
   }, []);
@@ -732,19 +743,19 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   };
   onTwoFingers.current = () => act(onMessage.twoFingers);
   const onTap = (e: GestureResponderEvent) => {
-    const now = Date.now();
+    const now = (e.nativeEvent as unknown as Event).timeStamp;
     // Two clicks of a mouse select a word, and the other person sees a thumb.
     const mouse = (e.nativeEvent as unknown as { pointerType?: string }).pointerType === "mouse";
     if (now - lastTap.current < times.tap && !(mouse && onMessage.double === MessageAction.LIKE)) {
-      lastTap.current = 0;
+      lastTap.current = noTap;
       act(onMessage.double);
     } else lastTap.current = now;
   };
   // The second click of a mouse selects a word, and the library then ends the press without a
   // tap. The first tap still waits for this one.
-  onDoubleClick.current = () => {
-    if (Date.now() - lastTap.current >= times.tap || onMessage.double === MessageAction.LIKE) return;
-    lastTap.current = 0;
+  onDoubleClick.current = (at) => {
+    if (at - lastTap.current >= times.tap || onMessage.double === MessageAction.LIKE) return;
+    lastTap.current = noTap;
     act(onMessage.double);
   };
   const forward =

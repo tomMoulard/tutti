@@ -475,15 +475,44 @@ test("a double tap copies a message, and a swipe answers it", async ({ page, con
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: /^Bob Chen/ }).click();
   const text = messages(page).getByText("in the train");
-  // The time of a person: the browser selects the word before the end of the second click.
-  await text.dblclick({ delay: 80 });
+  await expect(text).toBeVisible();
+  const place = await text.boundingBox();
+  if (!place) throw new Error("no message");
+  const cdp = await context.newCDPSession(page);
+  // The page is busy between the two clicks, for longer than the limit of a double tap.
+  await page.evaluate(() => {
+    const busy = (e: MouseEvent) => {
+      if (e.detail < 2) return;
+      const end = performance.now() + 500;
+      while (performance.now() < end);
+    };
+    document.addEventListener("mousedown", busy, true);
+  });
+  // The clicks have the times of a person, also on a slow computer.
+  const start = Date.now() / 1000;
+  const mouse = (type: "mousePressed" | "mouseReleased", clickCount: number, after: number) =>
+    cdp.send("Input.dispatchMouseEvent", {
+      type,
+      x: place.x + place.width / 2,
+      y: place.y + place.height / 2,
+      button: "left",
+      clickCount,
+      timestamp: start + after,
+    });
+  await Promise.all([
+    mouse("mousePressed", 1, 0),
+    mouse("mouseReleased", 1, 0.08),
+    mouse("mousePressed", 2, 0.16),
+  ]);
+  // The browser selects the word before the end of the second click.
+  await expect.poll(() => page.evaluate(() => `${getSelection()}`)).not.toBe("");
+  await mouse("mouseReleased", 2, 0.24);
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe("I am in the train, call me later.");
 
   const box = await text.boundingBox();
   if (!box) throw new Error("no message");
-  const cdp = await context.newCDPSession(page);
   const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number) =>
     cdp.send("Input.dispatchTouchEvent", {
       type,

@@ -149,7 +149,8 @@ export function useChatGestures(props: {
     if (typeof document === "undefined") return;
     const onClick = (e: MouseEvent) => {
       const { x, y, at } = click.current;
-      const now = { x: e.clientX, y: e.clientY, at: Date.now() };
+      // The time of the click, and not of this call: the new chat can keep the page busy.
+      const now = { x: e.clientX, y: e.clientY, at: e.timeStamp };
       click.current = now;
       const chat = first.current;
       first.current = undefined;
