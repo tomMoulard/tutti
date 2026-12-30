@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
+import { paneWidth, usePaneOpen } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, changesPerson, useAction, useLive, useWriter } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
@@ -87,7 +88,15 @@ export type Focus = {
 function WithThread(props: { panel?: ReactNode; children: ReactNode }) {
   const t = useTheme();
   const both = useWindowDimensions().width >= 1180;
-  if (!props.panel) return props.children;
+  const pane = usePaneOpen();
+  // The panel of the files covers the thread, or it takes a part of the chat.
+  if (!props.panel) {
+    return (
+      <View key="alone" style={{ flex: 1, minWidth: 0, marginRight: pane ? paneWidth : 0 }}>
+        {props.children}
+      </View>
+    );
+  }
   if (!both) return props.panel;
   return (
     <View style={{ flex: 1, flexDirection: "row" }}>
@@ -595,6 +604,7 @@ function TeamView(props: Common & { teamId: string }) {
     return {
       id: x.id,
       network,
+      name: x.name,
       label: placeName(x),
       detail: relay ? "Everyone, each on their own network" : `The group ${x.name}`,
       people: relay ? x.members.length : undefined,

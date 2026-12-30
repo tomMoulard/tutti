@@ -575,7 +575,8 @@ test("the user selects which of two accounts sends the message", async ({ page, 
   // The selector starts on the account of the latest message.
   await expect(messages(page)).toContainText("to your first account");
   await expect(messages(page)).toContainText("to me@work.example");
-  await expect(page.getByText("From me@work.example")).toBeVisible();
+  const account = page.getByRole("button", { name: "Next message: Email" });
+  await expect(account).toHaveText("me@work.example");
   const send = async (body: string) => {
     await page.getByLabel("Message", { exact: true }).fill(body);
     await button(page, "Send by Email").click();
@@ -585,6 +586,7 @@ test("the user selects which of two accounts sends the message", async ({ page, 
   await page.getByRole("button", { name: /^Next message: / }).click();
   await page.screenshot({ path: info.outputPath("accounts.png") });
   await page.getByRole("button", { name: "Send with Email from your first account" }).click();
+  await expect(account).toHaveText("Your first account");
   await send("from home");
   await expect.poll(hub.sent).toEqual(["email:me@work.example:from work", "email:from home"]);
 });

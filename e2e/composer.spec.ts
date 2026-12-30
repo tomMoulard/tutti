@@ -1,0 +1,136 @@
+import type { Page } from "@playwright/test";
+import { button, dialog, expect, type Hub, type Json, openMerged, sendWith, test } from "./hub.ts";
+
+const text = (page: Page) => page.getByLabel("Message", { exact: true });
+const place = (page: Page) => page.getByRole("button", { name: /^Next message: / });
+const box = async (page: Page, name: string) => {
+  const at = await button(page, name).boundingBox();
+  if (!at) throw new Error(`${name} is not on the screen`);
+  return at;
+};
+/** The bar around the field, with its border. */
+const bar = (page: Page) =>
+  // The sheet of the files has a field with the same name.
+  text(page)
+    .first()
+    .evaluate((el) => {
+      const { x, y, width, height } = (el.parentElement as HTMLElement).getBoundingClientRect();
+      return { x, width, height, below: innerHeight - y - height };
+    });
+
+async function useAssistant(hub: Hub) {
+  await hub.call("SaveModel", {
+    model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
+    apiKey: "sk-test",
+  });
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_DRAFT" } },
+  });
+}
+
+test("the icon says where the message goes, and words come only when it is not enough", async ({
+  page,
+  hub,
+}) => {
+  await openMerged(page, "Sam Rivera");
+  await sendWith(page, "WhatsApp");
+  await expect(place(page)).toHaveText("");
+  await expect(place(page)).toHaveAttribute("title", "WhatsApp. +33600000001");
+  expect(await box(page, "Next message: WhatsApp")).toMatchObject({ width: 44, height: 44 });
+  await expect(text(page)).toHaveAttribute("placeholder", "Message to Sam");
+
+  // The first message to a person is a surprise for them, so the bar says it.
+  await button(page, "New").click();
+  await button(page, "New contact").click();
+  await page.getByLabel("First name", { exact: true }).fill("Inès");
+  await page.getByLabel("Phone number or email address 1", { exact: true }).fill("ines@carrel.example");
+  await button(page, "Save").click();
+  await button(page, "Write with Email").click();
+  await expect(button(page, "Next message: Email")).toHaveText("First email to Inès");
+
+  // The people of a team, when each has their own network.
+  const { chats } = await hub.call("ListChats");
+  const id = (name: string) => chats.find((c: Json) => c.title === name).personId;
+  await hub.call("CreateTeam", {
+    name: "Climbers",
+    acceptRelay: true,
+    members: [
+      { personId: id("Bob Chen"), network: "sms" },
+      { personId: id("Carol Diaz"), network: "slack" },
+    ],
+  });
+  await page.getByRole("button", { name: /^Climbers/ }).click();
+  await expect(place(page)).toHaveText(/^\dpeople$/);
+  await expect(text(page)).toHaveAttribute("placeholder", "Message to the team");
+});
+
+test("the focus is strong and moves nothing, and the buttons have an order", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openMerged(page, "Sam Rivera");
+  await sendWith(page, "WhatsApp");
+  await text(page).blur();
+  const rest = await bar(page);
+  expect(rest).toEqual({ x: 372, width: 1040, height: 114, below: 20 });
+  const names = ["Attach", "Emoji", "Record a voice message", "Send by WhatsApp"];
+  const places = async () => Promise.all(names.map((n) => box(page, n)));
+  const before = await places();
+  expect(before.map((b) => b.width)).toEqual([38, 38, 38, 44]);
+  expect(before.map((b) => b.x)).toEqual(before.map((b) => b.x).toSorted((a, b) => a - b));
+  await text(page).focus();
+  expect(await places()).toEqual(before);
+  expect(await bar(page)).toEqual(rest);
+  // Tab follows the order of the screen.
+  await text(page).fill("Hello");
+  await place(page).focus();
+  for (const name of names) {
+    await page.keyboard.press("Tab");
+    await expect(button(page, name)).toBeFocused();
+  }
+});
+
+test("the files are beside the chat, and the chat leaves its place to them", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openMerged(page, "Sam Rivera");
+  await sendWith(page, "WhatsApp");
+  await text(page).fill("I marked the wall.");
+  await button(page, "Attach").click();
+  expect(await dialog(page).boundingBox()).toEqual({ x: 1000, y: 0, width: 440, height: 900 });
+  await expect(place(page)).toHaveCount(1);
+  await expect(button(page, "Send by WhatsApp")).toHaveCount(1);
+  await expect.poll(async () => (await bar(page)).width).toBe(600);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect.poll(async () => (await bar(page)).width).toBe(1040);
+  await expect(text(page)).toHaveValue("I marked the wall.");
+  await expect(button(page, "Send by WhatsApp")).toBeEnabled();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("all the buttons share one row, and a draft changes in a small panel", async ({ page, hub }) => {
+    await useAssistant(hub);
+    await page.reload();
+    await page.getByRole("button", { name: /^Dan Okafor/ }).click();
+    await expect(button(page, "Draft a reply")).toBeVisible();
+    expect(await bar(page)).toEqual({ x: 12, width: 366, height: 114, below: 28 });
+    await button(page, "Draft a reply").click();
+    await expect(button(page, "Remove the draft")).toBeVisible();
+    expect((await bar(page)).height).toBe(114);
+    await button(page, "Change the draft").click();
+    const panel = page.getByRole("region", { name: "Change the draft" });
+    expect((await panel.boundingBox())?.height).toBe(174);
+    // The other choices come with a move to the side.
+    await panel.getByRole("button", { name: "Add an emoji" }).click();
+    await expect(panel).toHaveCount(0);
+
+    // On a very small screen the row wraps, and each button stays in the bar.
+    await page.setViewportSize({ width: 320, height: 568 });
+    for (const name of ["Write a different draft", "Attach", "Send by Telegram"]) {
+      const at = await box(page, name);
+      expect(at.x).toBeGreaterThan(12);
+      expect(at.x + at.width).toBeLessThan(308);
+    }
+  });
+});

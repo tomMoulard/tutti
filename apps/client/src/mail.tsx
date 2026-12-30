@@ -220,8 +220,9 @@ export function ReplyLine(props: {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
-        padding: 6,
+        gap: 4,
+        padding: 4,
+        paddingRight: 6,
         borderBottomWidth: 1,
         borderColor: t.line,
       }}
@@ -235,18 +236,18 @@ export function ReplyLine(props: {
         style={({ pressed, hovered }: Press) => ({
           flex: 1,
           minWidth: 0,
-          minHeight: 44,
+          minHeight: 46,
           flexDirection: "row",
           alignItems: "center",
           gap: 10,
-          paddingHorizontal: 6,
-          borderRadius: 12,
+          paddingHorizontal: 8,
+          borderRadius: 14,
           backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
         })}
       >
         <Net network="email" next={r.ready} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T size={14} weight="medium" lines={1}>
+          <T bold lines={1}>
             {r.who}
           </T>
           {r.why !== "" && (

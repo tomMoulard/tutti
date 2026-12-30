@@ -292,7 +292,11 @@ export function IconButton(props: {
   onPress: () => void;
   disabled?: boolean;
   size?: number;
+  /** Less than its height, where many buttons share a row. */
+  width?: number;
   solid?: boolean;
+  /** A solid button that is always easy to see, also while it is disabled. */
+  strong?: boolean;
   /** Stays visible on a surface with the color of a solid button. */
   raised?: boolean;
   round?: boolean;
@@ -303,7 +307,7 @@ export function IconButton(props: {
   const t = useTheme();
   const size = props.size ?? 44;
   const Icon = props.icon;
-  const { raised, disabled } = props;
+  const { raised, disabled, strong } = props;
   const solid = props.solid || raised;
   return (
     <Pressable
@@ -313,17 +317,21 @@ export function IconButton(props: {
       onPress={props.onPress}
       onLongPress={props.onHold}
       style={({ pressed, hovered }: Press) => ({
-        width: size,
+        width: props.width ?? size,
         height: size,
         borderRadius: props.round ? size / 2 : 12,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: solid
           ? disabled
-            ? t.soft
-            : (hovered || pressed) !== Boolean(raised)
-              ? t.inkHover
-              : t.ink
+            ? strong
+              ? t.strong
+              : t.soft
+            : strong && pressed
+              ? t.inkPressed
+              : (hovered || pressed) !== Boolean(raised)
+                ? t.inkHover
+                : t.ink
           : pressed
             ? t.pressed
             : (hovered && !disabled) || props.active
@@ -331,7 +339,7 @@ export function IconButton(props: {
               : "transparent",
       })}
     >
-      <Icon color={disabled ? t.strong : solid ? t.onInk : t.ink} />
+      <Icon color={disabled && !strong ? t.strong : solid ? t.onInk : t.ink} />
     </Pressable>
   );
 }
@@ -387,8 +395,11 @@ const Below = createContext(false);
 
 /** Two to five choices of equal importance. Exactly one is active. */
 export function Segments<V>(props: {
-  /** The hint is for a screen reader, when the label is a sign. */
-  options: { label: string; hint?: string; value: V }[];
+  /**
+   * The hint is for a screen reader, when the label is a sign. With a share,
+   * the choices use the complete width, each its part of it.
+   */
+  options: { label: string; hint?: string; value: V; share?: number }[];
   value: V;
   onChange: (v: V) => void;
   /** The choice shows a different form, and is not a value. */
@@ -415,11 +426,11 @@ export function Segments<V>(props: {
             {...(props.tabs ? { "aria-selected": on } : { "aria-pressed": on })}
             onPress={() => props.onChange(o.value)}
             style={({ pressed, hovered }: Press) => ({
-              flexGrow: 1,
+              flexGrow: o.share ?? 1,
               flexShrink: 1,
-              flexBasis: below ? 0 : "auto",
-              minHeight: 40,
-              paddingHorizontal: below ? 8 : 13,
+              flexBasis: below || o.share ? 0 : "auto",
+              minHeight: o.share ? 44 : 40,
+              paddingHorizontal: below || o.share ? 8 : 13,
               borderRadius: 10,
               alignItems: "center",
               justifyContent: "center",
@@ -442,12 +453,14 @@ export function Field(
     hideLabel?: boolean;
     icon?: I.Icon;
     right?: ReactNode;
+    /** As high as the button beside it. */
+    low?: boolean;
     ref?: Ref<ComponentRef<typeof TextInput>>;
   },
 ) {
   const t = useTheme();
   const [focus, setFocus] = useState(false);
-  const { label, hideLabel, style, icon: Icon, right, ...rest } = props;
+  const { label, hideLabel, style, icon: Icon, right, low, ...rest } = props;
   return (
     <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
       {!hideLabel && (
@@ -461,7 +474,7 @@ export function Field(
           alignItems: "center",
           gap: right ? 8 : 10,
           // A search field is lower than a field with a label.
-          minHeight: Icon ? 44 : 46,
+          minHeight: Icon || low ? 44 : 46,
           paddingLeft: 14,
           paddingRight: right ? 8 : 14,
           borderRadius: 12,
@@ -482,7 +495,7 @@ export function Field(
               flex: 1,
               minWidth: 0,
               color: t.ink,
-              paddingVertical: Icon ? 10 : 11,
+              paddingVertical: Icon || low ? 10 : 11,
               fontSize: 15 * t.scale,
               ...fontStyle(t.font),
             },
@@ -787,6 +800,9 @@ export function Popover(props: {
   width: number;
   /** It holds a form, and not a list of choices. */
   dialog?: boolean;
+  /** The largest height. The rest comes with a scroll. */
+  height?: number;
+  radius?: number;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -808,9 +824,12 @@ export function Popover(props: {
           left,
           width,
           ...place,
-          maxHeight: (above ? a.y : screen.height - a.y - a.height) - 16,
+          maxHeight: Math.min(
+            (above ? a.y : screen.height - a.y - a.height) - 16,
+            props.height ?? screen.height,
+          ),
           padding: 6,
-          borderRadius: 18,
+          borderRadius: props.radius ?? 18,
           borderWidth: 1,
           borderColor: t.edge,
           backgroundColor: t.surface,
@@ -1100,6 +1119,8 @@ export function Sheet(props: {
   children: ReactNode;
   /** Stays below the part that scrolls. */
   footer?: ReactNode;
+  /** Without a line above the footer, which ends above the bar of the system. */
+  openFooter?: boolean;
   /** The largest width on a large screen. */
   width?: number;
 }) {
@@ -1178,7 +1199,15 @@ export function Sheet(props: {
             {props.children}
           </ScrollView>
           {props.footer && (
-            <View style={{ padding: 16, borderTopWidth: 1, borderColor: t.line }}>{props.footer}</View>
+            <View
+              style={
+                props.openFooter
+                  ? { paddingTop: 4, paddingHorizontal: 16, paddingBottom: 34 }
+                  : { padding: 16, borderTopWidth: 1, borderColor: t.line }
+              }
+            >
+              {props.footer}
+            </View>
           )}
         </View>
       </View>

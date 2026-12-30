@@ -252,6 +252,12 @@ export const Phone = path(
 );
 export const Pin = path("M7 3h6l-.6 6 2.6 3H5l2.6-3zM10 12v5");
 export const Play = path("M7 4.5l8 5.5-8 5.5z");
+/** The same sign as a full shape, on a round button. */
+export const PlayFull: Icon = ({ size = 20, color }) => (
+  <Svg aria-hidden width={size} height={size} viewBox="0 0 20 20" fill={color}>
+    <Path d="M7 4.5v11l9-5.5z" />
+  </Svg>
+);
 export const Plus = path("M10 4v12M4 10h12");
 export const Quote = path("M4 4.5h12v6.5H9l-3.5 3v-3H4zM9.5 14h4l2.5 2.2V11");
 export const Search = icon(

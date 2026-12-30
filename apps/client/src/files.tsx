@@ -13,7 +13,7 @@ import {
 import { Image, Platform, Pressable, View } from "react-native";
 import { api, errorText, files, isUnlocked, onLock, upload } from "./api";
 import { type Attachment, AttachmentSchema, type Message } from "./gen/tutti/v1/tutti_pb";
-import { Close, Download, File as FileIcon, Mic, Pause, Play, Redo, Stop } from "./icons";
+import { Close, Download, File as FileIcon, Mic, Pause, Play, PlayFull, Redo, Stop } from "./icons";
 import { keptName } from "./kept";
 import { OnceCard } from "./Once";
 import { closePdf, drawPage, openPdf } from "./pdf";
@@ -535,7 +535,7 @@ function PdfCover(props: { file: Attachment }) {
   );
 }
 
-const bars = [5, 9, 13, 8, 16, 11, 18, 12, 7, 14, 10, 16, 8, 12, 6, 10, 14, 7, 11, 5];
+const bars = [6, 16, 10, 20, 12, 6, 14, 22, 10, 4, 16, 10, 20, 8, 4, 14, 18, 10, 6, 12, 4];
 
 export const speeds = [1, 1.5, 2];
 /** The speed of the voice messages on this device. */
@@ -678,7 +678,8 @@ function PlayLine(props: {
 }) {
   const t = useTheme();
   const { at, total, plays, toggle } = props.player;
-  const Icon = plays ? Pause : Play;
+  const Icon = plays ? Pause : PlayFull;
+  const part = total > 0 ? at / total : 0;
   return (
     <>
       <Pressable
@@ -703,17 +704,18 @@ function PlayLine(props: {
           overflow: "hidden",
           flexDirection: "row",
           alignItems: "center",
-          gap: 2.5,
+          gap: 4.5,
         }}
       >
         {bars.map((height, i) => (
           <View
             key={i}
             style={{
-              width: 3,
+              width: 2.5,
               height,
               borderRadius: 2,
-              backgroundColor: total > 0 && at / total > i / bars.length ? t.ink : t.strong,
+              // Before the first play, the complete recording has one color.
+              backgroundColor: part === 0 || part > i / bars.length ? t.ink : t.strong,
             }}
           />
         ))}
@@ -740,7 +742,7 @@ function Sound(props: { file: Attachment; said: string }) {
       <View
         role="group"
         aria-label={a.voice ? "Voice message" : a.name}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 8, minWidth: 240 }}
+        style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 8, minWidth: 284 }}
       >
         <PlayLine player={player} play="Play" pause="Pause" />
         <Pressable
@@ -1134,7 +1136,7 @@ export function OwnRecording(props: {
       <View
         role="group"
         aria-label="Your recording"
-        style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 6 }}
+        style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 6 }}
       >
         <PlayLine soft player={player} play="Play your recording" pause="Pause your recording" />
         <IconButton label="Record again" icon={Mic} onPress={props.onAgain} />

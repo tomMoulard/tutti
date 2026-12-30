@@ -124,6 +124,13 @@ export function whenLater(d: Date): string {
   return `${date} ${time}`;
 }
 
+/** For a list of times: "18:00" for today, and "Tue 29 Dec, 08:00" for each other day. */
+export function whenFull(d: Date): string {
+  const time = hours(d);
+  if (d.toDateString() === new Date().toDateString()) return time;
+  return `${dateText(d, { ...dateOf(d), weekday: "short" })}, ${time}`;
+}
+
 /** Reads "2027-01-31 09:30" in the time zone of the device. */
 export function parseLocal(text: string): Date | undefined {
   const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d{1,2}):(\d\d)$/.exec(text.trim());

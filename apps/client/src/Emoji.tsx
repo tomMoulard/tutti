@@ -46,6 +46,7 @@ export function EmojiMenu(props: {
   onPick: (emoji: string) => void;
   label?: string;
   size?: number;
+  width?: number;
   /** A different button. */
   children?: (open: () => void) => ReactNode;
 }) {
@@ -54,11 +55,17 @@ export function EmojiMenu(props: {
     <>
       <View ref={ref}>
         {props.children?.(open) ?? (
-          <IconButton label={props.label ?? "Emoji"} size={props.size} icon={Emoji} onPress={open} />
+          <IconButton
+            label={props.label ?? "Emoji"}
+            size={props.size}
+            width={props.width}
+            icon={Emoji}
+            onPress={open}
+          />
         )}
       </View>
       {anchor && (
-        <Popover anchor={anchor} label="Emoji" width={440} onClose={close}>
+        <Popover anchor={anchor} label="Emoji" width={440} height={420} radius={20} onClose={close}>
           <Picker
             onPick={(emoji) => {
               close();
@@ -87,7 +94,7 @@ function Picker(props: { onPick: (emoji: string) => void }) {
   const found = names && findEmoji(names, text);
   const grid = (title: string, list: string[]) => (
     <View role="group" aria-label={title}>
-      <T size={13} weight="medium" muted style={{ paddingHorizontal: 8, paddingTop: 12, paddingBottom: 6 }}>
+      <T size={13} muted style={{ paddingVertical: 10 }}>
         {title}
       </T>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
@@ -109,7 +116,7 @@ function Picker(props: { onPick: (emoji: string) => void }) {
               backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
             })}
           >
-            <T size={22 / t.scale}>{e}</T>
+            <T size={24 / t.scale}>{e}</T>
           </Pressable>
         ))}
       </View>

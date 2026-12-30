@@ -1,6 +1,13 @@
 import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Pressable, TextInput, type TextInputKeyPressEvent, View } from "react-native";
+import { type ComponentRef, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  TextInput,
+  type TextInputKeyPressEvent,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { AttachSheet } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, errorText, useAction } from "./api";
@@ -23,7 +30,20 @@ import {
 } from "./files";
 import { fontStyle } from "./fonts";
 import type { Message, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
-import { Attach, Check, Clock, Close, Down, Draft, Mic, Move, Pencil, Redo, Send as SendIcon } from "./icons";
+import {
+  Attach,
+  Check,
+  Clock,
+  Close,
+  Down,
+  Draft,
+  Mic,
+  Move,
+  Next,
+  Pencil,
+  Redo,
+  Send as SendIcon,
+} from "./icons";
 import { QuoteBox } from "./Messages";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
 import { type Choice, MentionList, useMentions } from "./mentions";
@@ -31,7 +51,7 @@ import { onWayEnd, sendAfterUploads, stopWay, useOnWay } from "./onway";
 import { usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useTheme } from "./theme";
-import { laterChoices, parseLocal, whenLater } from "./time";
+import { laterChoices, parseLocal, whenFull, whenLater } from "./time";
 import {
   Button,
   Card,
@@ -58,6 +78,8 @@ export type Target = {
   label: string;
   /** Empty for a team on many networks. */
   network: string;
+  /** The name of the group. */
+  name?: string;
   /** The address, or the name of the group. */
   detail: string;
   /** Your own address, when you have many accounts on the network. */
@@ -109,11 +131,36 @@ const sendLabel = (x: Target, verb = "Send") =>
   x.people ? `${verb} to ${x.people} people` : `${verb} by ${x.label}`;
 /** Where a message goes. Your own address comes first, because only you select it. */
 const route = (x: Target) => (x.from ? `From ${x.from}` : x.detail);
+/** The first name of a person. A number, or a name without letters, stays complete. */
+const shortName = (name: string) => (/^\p{L}/u.test(name) ? (name.split(/\s+/)[0] ?? name) : name);
+/** What the icon of a network does not say. Empty when the icon is enough. */
+function placeWords(x: Target, all: Target[], to: string, noFiles: boolean): string {
+  if (noFiles) return `${x.label} cannot carry files`;
+  const twins = all.filter((y) => y.network === x.network).length > 1;
+  // A thread tells who gets a quote.
+  if (x.people) return x.name ? (twins ? `people in ${x.name}` : "people") : x.detail || "people";
+  if (x.first) {
+    const first = x.network === "email" ? "First email" : `First message by ${x.label}`;
+    return x.from
+      ? `${first} from ${x.from}`
+      : x.network === "email"
+        ? `${first} to ${shortName(to)}`
+        : first;
+  }
+  return x.from?.replace(/^your /, "Your ") ?? (twins ? (x.name ?? "") : "");
+}
+/** For example "Goes to +33600000001." */
+function goesTo(x: Target): string {
+  const to = x.people
+    ? `${x.people} people, each on their own network`
+    : x.detail.replace(/^To /, "").replace(/^(The group|Only|All \d|Nobody)/, (s) => s.toLowerCase());
+  return `Goes ${to ? `to ${to}` : `by ${x.label}`}${x.from ? `, from ${x.from}` : ""}.`;
+}
 const changes = ["Shorter", "Warmer", "More formal", "In French", "Add an emoji"];
-const waysToSend: { label: string; value: SendAs }[] = [
-  { label: "Voice", value: "voice" },
-  { label: "Voice and text", value: "both" },
-  { label: "Text", value: "text" },
+const waysToSend: { label: string; value: SendAs; share: number }[] = [
+  { label: "Voice", value: "voice", share: 1 },
+  { label: "Voice and text", value: "both", share: 1.4 },
+  { label: "Text", value: "text", share: 1 },
 ];
 const sendVoice = { voice: "Send voice", both: "Send voice and text", text: "Send" };
 const countFiles = (n: number) => (n === 1 ? "1 file" : `${n} files`);
@@ -504,44 +551,69 @@ export function Composer(props: {
   const swipe = (by: number) =>
     composerSwipe && many ? { label: "Network", icon: Move, run: () => nextTarget(by) } : undefined;
 
-  /** The place where the message goes. It opens the list of the networks. */
-  const targetButton = target && (many || !mail) && (
-    <Swipe touchOnly right={swipe(-1)} left={swipe(1)} style={{ maxWidth: "100%" }}>
-      <Pressable
-        ref={menu.ref}
-        role="button"
-        aria-haspopup="menu"
-        aria-label={`Next message: ${target.label}`}
-        onPress={menu.open}
-        style={({ pressed, hovered }: Press) => ({
-          maxWidth: "100%",
-          minHeight: 44,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          paddingHorizontal: 8,
-          paddingVertical: 2,
-          borderRadius: 12,
-          backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-        })}
-      >
-        {mark(target, true)}
-        <View style={{ flexShrink: 1, minWidth: 0 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
-              {sendLabel(target, props.thread && "Reply")}
-            </T>
-            <Down size={16} color={t.ink} />
-          </View>
-          <T size={13} muted={!noFiles} danger={noFiles} lines={1}>
-            {noFiles
-              ? `${target.label} cannot carry files`
-              : route(target) + (attach && hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
-          </T>
-        </View>
-      </Pressable>
-    </Swipe>
-  );
+  const phone = useWindowDimensions().width < 600;
+  // A person who wrote to you there is no surprise, also before your first answer.
+  const first = Boolean(target?.first) && !props.messages?.some((m) => m.network === target?.network);
+  const place = target ? placeWords({ ...target, first }, props.targets, props.to, noFiles) : "";
+  const mustRead = noFiles || first || Boolean(target?.people && !target.name && target.detail);
+  // A pointer on the icon tells the address, which the menu also shows.
+  const tip = target ? [target.label, route(target)].filter(Boolean).join(". ") : "";
+  useEffect(() => {
+    const el = menu.ref.current as unknown as HTMLElement | null;
+    if (el) el.title = tip;
+  });
+  /**
+   * The place where the message goes. It opens the list of the networks. The
+   * icon is enough, until the user has a choice that it does not show.
+   */
+  const targetButton = (complete: boolean) =>
+    target &&
+    (many || !mail) && (
+      <Swipe touchOnly right={swipe(-1)} left={swipe(1)} style={{ maxWidth: "100%" }}>
+        <Pressable
+          ref={menu.ref}
+          role="button"
+          aria-haspopup="menu"
+          aria-label={`Next message: ${target.label}`}
+          onPress={menu.open}
+          style={({ pressed, hovered }: Press) => ({
+            maxWidth: "100%",
+            minWidth: 44,
+            minHeight: 44,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: complete ? "flex-start" : "center",
+            gap: complete ? 10 : 6,
+            paddingHorizontal: complete || place ? 8 : 0,
+            paddingVertical: 2,
+            borderRadius: 12,
+            backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
+          })}
+        >
+          {/* The people of an email are above the text, with the icon of the next message. */}
+          {mark(target, !mail)}
+          {complete ? (
+            <View style={{ flexShrink: 1, minWidth: 0 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
+                  {sendLabel(target, props.thread && "Reply")}
+                </T>
+                <Down size={16} color={t.ink} />
+              </View>
+              <T size={13} muted={!noFiles} danger={noFiles} lines={1}>
+                {noFiles ? place : route(target) + (hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
+              </T>
+            </View>
+          ) : (
+            place !== "" && (
+              <T size={14} weight="medium" danger={noFiles} lines={1} style={{ flexShrink: 1 }}>
+                {place}
+              </T>
+            )
+          )}
+        </Pressable>
+      </Swipe>
+    );
   /** The people who get an email. */
   const replyLine = mail && target && <ReplyLine reply={mail} anchor={people.ref} open={people.open} />;
   const sendText = mail?.ready
@@ -552,6 +624,7 @@ export function Composer(props: {
   const sendButton = (label: string) => (
     <IconButton
       solid
+      strong
       round
       label={label}
       icon={SendIcon}
@@ -568,12 +641,19 @@ export function Composer(props: {
     />
   );
 
+  const pad = phone ? 10 : 14;
+  const chips = changes.map((c) => <Chip key={c} label={c} selected={false} onPress={() => draft(c)} />);
+  // The buttons of the row are higher than wide, so that all of them fit on a phone.
+  const width = phone ? 40 : 38;
+  const line = Math.round(15 * t.scale * 1.45);
+  const speaks = Boolean(voice && !records && voiceText);
+
   return (
     <View
       style={{
         display: props.hidden ? "none" : "flex",
-        paddingHorizontal: 12,
-        paddingBottom: 14,
+        paddingHorizontal: phone ? 12 : props.thread ? 20 : 28,
+        paddingBottom: phone ? 28 : 20,
         paddingTop: 4,
         gap: 6,
       }}
@@ -583,23 +663,27 @@ export function Composer(props: {
         <View
           role="region"
           aria-label="Change the draft"
-          style={{ gap: 10, padding: 14, borderRadius: 18, backgroundColor: t.soft }}
+          style={{
+            gap: 10,
+            padding: pad,
+            marginBottom: 4,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: t.line,
+            backgroundColor: t.panel,
+          }}
         >
           <View style={{ flexDirection: "row", alignItems: "center" }}>
             <View style={{ flex: 1 }}>
-              <T weight="medium">What should change?</T>
+              <T bold>What should change?</T>
             </View>
-            <IconButton
-              label="Close the changes"
-              icon={Close}
-              size={36}
-              onPress={() => setChange(undefined)}
-            />
+            <IconButton label="Close the changes" icon={Close} onPress={() => setChange(undefined)} />
           </View>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Field
               autoFocus
               hideLabel
+              low
               label="What should change?"
               placeholder="For example: say that I can also call"
               value={change}
@@ -612,11 +696,20 @@ export function Composer(props: {
               onPress={() => draft(change.trim())}
             />
           </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            {changes.map((c) => (
-              <Chip key={c} label={c} selected={false} onPress={() => draft(c)} />
-            ))}
-          </View>
+          {phone ? (
+            // One row that moves to the side, up to the edges of the panel.
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              style={{ marginHorizontal: -pad }}
+              contentContainerStyle={{ gap: 8, paddingHorizontal: pad }}
+            >
+              {chips}
+            </ScrollView>
+          ) : (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{chips}</View>
+          )}
         </View>
       )}
       {onWay && (
@@ -638,9 +731,11 @@ export function Composer(props: {
         style={{
           display: onWay ? "none" : "flex",
           backgroundColor: t.surface,
-          borderRadius: 18,
+          borderRadius: 20,
           borderWidth: 1,
           borderColor: focus ? t.ink : t.edge,
+          // The second pixel is a shadow, so that nothing moves.
+          boxShadow: focus ? `inset 0 0 0 1px ${t.ink}` : undefined,
         }}
       >
         {!attach && replyLine}
@@ -681,7 +776,7 @@ export function Composer(props: {
           />
         )}
         {voice && !records && voiceText && (
-          <View style={{ gap: 10, paddingHorizontal: 12 }}>
+          <View style={{ gap: 12, paddingHorizontal: 12 }}>
             <View role="group" aria-label="Send as">
               <Segments options={waysToSend} value={how} onChange={setAs} />
             </View>
@@ -735,25 +830,26 @@ export function Composer(props: {
                 ? "Reply"
                 : props.thread
                   ? "Reply in this thread"
-                  : `Message to ${props.to}`
+                  : `Message to ${target.name || target.people ? props.to : shortName(props.to)}`
           }
           placeholderTextColor={t.muted}
           style={{
             color: t.ink,
             ...fontStyle(t.font),
             fontSize: 15 * t.scale,
-            lineHeight: 22 * t.scale,
-            paddingHorizontal: 14,
-            paddingTop: 12,
-            paddingBottom: 6,
-            minHeight: 44 * t.scale,
+            lineHeight: line,
+            paddingHorizontal: 16,
+            paddingTop: speaks ? 4 : 12,
+            paddingBottom: 2,
+            // Two lines, also before the first letter.
+            minHeight: 2 * line + (speaks ? 6 : 14),
             maxHeight: 180,
             display: voice && (records || how === "voice") ? "none" : "flex",
           }}
         />
         {target?.signature && text !== "" && (
           <View role="note" aria-label="Your signature">
-            <T size={14} muted lines={3} style={{ paddingHorizontal: 12 }}>
+            <T size={14} muted lines={3} style={{ paddingHorizontal: 16 }}>
               {target.signature}
             </T>
           </View>
@@ -793,21 +889,40 @@ export function Composer(props: {
               flexWrap: "wrap",
               alignItems: "center",
               padding: 6,
-              paddingTop: 0,
+              paddingTop: 4,
             }}
           >
             <View
-              style={{ flexGrow: 1, flexShrink: 1, flexBasis: 150, minWidth: 0, alignItems: "flex-start" }}
+              style={{
+                flexGrow: 1,
+                flexShrink: 1,
+                // The words that the user must read go to their own row on a small screen.
+                flexBasis: mustRead ? 230 : place ? 110 : mail && !many ? 0 : 44,
+                minWidth: 0,
+                alignItems: "flex-start",
+              }}
             >
-              {!attach && targetButton}
+              {attach ? target && !mail && <Behind>{mark(target, false)}</Behind> : targetButton(false)}
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", marginLeft: "auto" }}>
-              {mail && <IconButton label="Send later" icon={Clock} onPress={() => setLater(true)} />}
+            <View
+              style={{
+                flexShrink: 1,
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "flex-end",
+                alignItems: "center",
+                marginLeft: "auto",
+              }}
+            >
+              {mail && (
+                <IconButton label="Send later" icon={Clock} width={width} onPress={() => setLater(true)} />
+              )}
               {onDraft && target && !voice && (
                 <>
                   <IconButton
                     label={written ? "Write a different draft" : "Draft a reply"}
                     icon={written ? Redo : Draft}
+                    width={width}
                     disabled={drafting.busy}
                     onPress={() => draft("")}
                   />
@@ -815,6 +930,7 @@ export function Composer(props: {
                     <IconButton
                       label="Change the draft"
                       icon={Pencil}
+                      width={width}
                       active={change !== undefined}
                       disabled={drafting.busy}
                       onPress={() => setChange(change === undefined ? "" : undefined)}
@@ -824,6 +940,7 @@ export function Composer(props: {
                     <IconButton
                       label="Remove the draft"
                       icon={Close}
+                      width={width}
                       onPress={() => {
                         setText("");
                         setWritten(false);
@@ -834,13 +951,11 @@ export function Composer(props: {
                 </>
               )}
               {canPickFiles && !voice && (
-                <IconButton label="Attach" icon={Attach} onPress={() => setAttach(true)} />
-              )}
-              {canRecord() && !voice && target && (target.files || voiceText) && (
-                <IconButton label="Record a voice message" icon={Mic} onPress={() => setRecords(true)} />
+                <IconButton label="Attach" icon={Attach} width={width} onPress={() => setAttach(true)} />
               )}
               {!voice && (
                 <EmojiMenu
+                  width={width}
                   onPick={(emoji) => {
                     // A browser keeps the cursor in the field. A phone reports it.
                     const field = input.current as { selectionEnd?: number } | null;
@@ -849,8 +964,23 @@ export function Composer(props: {
                   }}
                 />
               )}
-              <View style={{ width: 4 }} />
-              {sendButton(sendText)}
+              {canRecord() && !voice && target && (target.files || voiceText) && (
+                <IconButton
+                  label="Record a voice message"
+                  icon={Mic}
+                  width={width}
+                  onPress={() => setRecords(true)}
+                />
+              )}
+              <View style={{ paddingLeft: 4 }}>
+                {attach ? (
+                  <Behind round>
+                    <SendIcon color={t.ink} />
+                  </Behind>
+                ) : (
+                  sendButton(sendText)
+                )}
+              </View>
             </View>
           </View>
         )}
@@ -866,7 +996,7 @@ export function Composer(props: {
             <>
               {replyLine}
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}>{targetButton}</View>
+                <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}>{targetButton(!phone)}</View>
                 {sendButton(
                   target && !mail && hasFiles
                     ? sendLabel(
@@ -881,7 +1011,7 @@ export function Composer(props: {
         />
       )}
       {menu.anchor && target && (
-        <Popover anchor={menu.anchor} label="Send with" width={320} onClose={menu.close}>
+        <Popover anchor={menu.anchor} label="Send with" width={300} onClose={menu.close}>
           {props.targets.map((x) => (
             <MenuRow
               key={x.id}
@@ -940,13 +1070,33 @@ export function Composer(props: {
             (how === "voice" ? "" : text.trim()) ||
             leaves.map((p) => (p.file.voice ? "Voice message" : p.file.name)).join(", ")
           }
-          target={mail ? { ...target, detail: `To ${mail.who}` } : target}
+          target={mail ? { ...target, detail: mail.list ? `To ${mail.who}` : "" } : target}
           disabled={!ready}
           error={error}
           onClose={() => setLater(false)}
           onSend={(date) => void send(date)}
         />
       )}
+    </View>
+  );
+}
+
+/** A button of the bar while the message leaves from the files. It does nothing. */
+function Behind(props: { children: ReactNode; round?: boolean }) {
+  const t = useTheme();
+  return (
+    <View
+      aria-hidden
+      style={{
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: props.round ? t.soft : "transparent",
+      }}
+    >
+      {props.children}
     </View>
   );
 }
@@ -1011,14 +1161,12 @@ function LaterSheet(props: {
   const parsed = own ? parseLocal(custom) : choices[at]?.date;
   // The hub refuses a past time. Say it before the user presses the button.
   const date = parsed && parsed.getTime() > Date.now() ? parsed : undefined;
-  const tick = (i: number) => (i === at ? <Check color={t.ink} /> : null);
+  const tick = (i: number) => (i === at ? <Check color={t.ink} /> : <Next color={t.ink} />);
   return (
     <Sheet title="Send later" onClose={props.onClose}>
       {props.text ? (
         <View
           style={{
-            alignSelf: "flex-end",
-            maxWidth: "90%",
             paddingHorizontal: 14,
             paddingVertical: 10,
             borderRadius: t.radius,
@@ -1037,15 +1185,9 @@ function LaterSheet(props: {
           <ListRow
             key={c.label}
             title={c.label}
+            subtitle={whenFull(c.date)}
             selected={i === at}
-            right={
-              <>
-                <T size={14} muted>
-                  {whenLater(c.date)}
-                </T>
-                {tick(i)}
-              </>
-            }
+            right={tick(i)}
             onPress={() => setAt(i)}
           />
         ))}
@@ -1075,8 +1217,8 @@ function LaterSheet(props: {
           disabled={props.disabled || !date}
           onPress={() => date && props.onSend(date)}
         />
-        <T size={13} muted style={{ textAlign: "center" }}>
-          {route(props.target)}
+        <T size={13} muted>
+          {goesTo(props.target)}
         </T>
       </View>
       <ErrorText text={props.error} />
