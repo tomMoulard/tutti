@@ -38,7 +38,9 @@ test.describe("with real accounts", () => {
         .getByRole("button", { name: /^Reply by Zulip|^Reply/ })
         .last()
         .click();
-      await expect(thread.getByRole("article").filter({ hasText: "Thank you" })).toContainText(/sent/i);
+      await expect(thread.getByRole("article").filter({ hasText: "Thank you" })).toHaveAccessibleName(
+        /sent$/,
+      );
     } finally {
       server.stop();
     }
@@ -64,7 +66,7 @@ test.describe("with real accounts", () => {
       await field.press("Enter");
       const mine = messages(page).getByRole("article").filter({ hasText: "Hello all" });
       await expect(mine).toHaveCount(1);
-      await expect(mine).toContainText(/sent/i);
+      await expect(mine).toHaveAccessibleName(/sent$/);
     } finally {
       server.stop();
     }

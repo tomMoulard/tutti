@@ -363,7 +363,10 @@ function ThreadCard(props: {
           backgroundColor: t.surface,
         }}
       >
-        <ThreadMessages thread={thread} networks={props.networks} onMore={props.onOpen} />
+        {/* The name of the first sender has a little more space above it. */}
+        <View style={{ marginTop: 8 }}>
+          <ThreadMessages thread={thread} networks={props.networks} onMore={props.onOpen} />
+        </View>
         {writes ? (
           <ThreadComposer inCard thread={thread} networks={props.networks} />
         ) : (

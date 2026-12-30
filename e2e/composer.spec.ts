@@ -106,6 +106,24 @@ test("the files are beside the chat, and the chat leaves its place to them", asy
   await expect(button(page, "Send by WhatsApp")).toBeEnabled();
 });
 
+test("the files are beside a thread that is in the place of the chat", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.getByRole("button", { name: /^Carol Diaz/ }).click();
+  await messages(page)
+    .getByRole("button", { name: /^2 replies/ })
+    .click();
+  await expect(messages(page)).toHaveCount(0);
+  const thread = page.getByRole("region", { name: "Thread", exact: true });
+  await thread.getByRole("button", { name: "Attach" }).click();
+  const files = await dialog(page).boundingBox();
+  await expect
+    .poll(async () => {
+      const at = await thread.boundingBox();
+      return at && at.x + at.width;
+    })
+    .toBe(files?.x);
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
