@@ -18,6 +18,10 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
+// Migrations are the files that Open applies. The tests keep an empty database
+// for each version of them.
+func Migrations() fs.FS { return migrations }
+
 // The job queue of each user keeps one connection. The others are for the
 // requests of all the users. Postgres accepts 100 connections at the start.
 const maxConnections = 80

@@ -1,15 +1,14 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { goCoverage, record } from "./coverage.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const run = promisify(execFile);
 
 // biome-ignore lint/suspicious/noExplicitAny: the tests read free JSON.
 type Json = any;
@@ -31,9 +30,50 @@ export type Hub = {
 /** The first user of each hub. */
 export const user = { name: "Tom", password: "Long-password-1" };
 
-function sql(statement: string, database = "tutti") {
-  const to = ["-U", "tutti", "-d", database, "-v", "ON_ERROR_STOP=1", "-qc", statement];
-  return run("docker", ["compose", "exec", "-T", "postgres", "psql", ...to], { cwd: root });
+/**
+ * One connection to Postgres for all the tests of a worker. A new
+ * "docker compose exec" for each statement takes some hundred milliseconds.
+ * After an error the connection is closed, and Playwright starts a new worker
+ * after each failed test.
+ */
+export function openDatabase(name = "tutti") {
+  const args = ["compose", "exec", "-T", "postgres", "psql", "-U", "tutti", "-d", name];
+  const psql = spawn("docker", [...args, "-qAt", "-v", "ON_ERROR_STOP=1"], { cwd: root, stdio: "pipe" });
+  let problems = "";
+  psql.stderr.on("data", (d) => {
+    problems += d;
+  });
+  // A write after the end is an error too. The end tells the cause.
+  psql.stdin.on("error", () => undefined);
+  const end = once(psql, "close").then(
+    () => undefined,
+    (e) => {
+      problems += e;
+    },
+  );
+  let lines: string[] = [];
+  let answered = (_: string[]) => {};
+  createInterface({ input: psql.stdout }).on("line", (line) => {
+    if (line !== "tutti: done") return void lines.push(line);
+    answered(lines);
+    lines = [];
+  });
+  return {
+    /** Runs one statement and gives its lines. One call at a time. */
+    async sql(statement: string) {
+      const answer = new Promise<string[]>((done) => {
+        answered = done;
+      });
+      psql.stdin.write(`${statement};\n\\echo tutti: done\n`);
+      const out = await Promise.race([answer, end]);
+      if (!out) throw new Error(`the test database: ${problems}`);
+      return out;
+    },
+    async close() {
+      psql.stdin.end();
+      await end;
+    },
+  };
 }
 
 async function freePort(): Promise<number> {
@@ -64,18 +104,30 @@ export async function startMailServer(address = "me@example.com") {
  * With simulated: false, the hub is empty and accepts real accounts. With
  * signedIn: false, the hub has no user.
  */
-export const test = base.extend<{
-  hub: Hub;
-  simulated: boolean;
-  signedIn: boolean;
-  bridges: string;
-  web: string;
-  freeTranslation: boolean;
-  voiceText: boolean;
-  split: boolean;
-  google: boolean;
-  mail: Awaited<ReturnType<typeof startMailServer>> | undefined;
-}>({
+export const test = base.extend<
+  {
+    hub: Hub;
+    simulated: boolean;
+    signedIn: boolean;
+    bridges: string;
+    web: string;
+    freeTranslation: boolean;
+    voiceText: boolean;
+    split: boolean;
+    google: boolean;
+    mail: Awaited<ReturnType<typeof startMailServer>> | undefined;
+  },
+  { sql: ReturnType<typeof openDatabase>["sql"] }
+>({
+  sql: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the names of the parameters.
+    async ({}, use) => {
+      const database = openDatabase();
+      await use(database.sql);
+      await database.close();
+    },
+    { scope: "worker" },
+  ],
   simulated: [true, { option: true }],
   signedIn: [true, { option: true }],
   // The folder of the programs for the networks that are not in the hub.
@@ -96,7 +148,7 @@ export const test = base.extend<{
   // Automatic, so that a test with only a page also has a hub.
   hub: [
     async (
-      { page, simulated, signedIn, bridges, web, freeTranslation, voiceText, split, mail },
+      { page, sql, simulated, signedIn, bridges, web, freeTranslation, voiceText, split, mail },
       use,
       info,
     ) => {
@@ -152,6 +204,8 @@ export const test = base.extend<{
       // time only. A hub that did not start has no code.
       const exit: Promise<(number | null)[]> = once(hub, "exit").catch(() => [null]);
       const url = `http://${addr}`;
+      // Few tests change the database of their hub, so the first one opens it.
+      let own: ReturnType<typeof openDatabase> | undefined;
       const save = record(page);
       let cookie = "";
       const call: Call = async (method, body = {}) => {
@@ -220,11 +274,12 @@ export const test = base.extend<{
             .toBe(simulated ? 12 : 0);
         }
         await page.goto(split ? place("app") : url);
-        await use({ url, pid: hub.pid ?? 0, call, sent, logIn, sql: (statement) => sql(statement, db) });
+        await use({ url, pid: hub.pid ?? 0, call, sent, logIn, sql: (s) => (own ??= openDatabase(db)).sql(s) });
       } finally {
         await save();
         if (hub.exitCode === null && hub.signalCode === null) hub.kill("SIGTERM");
         const [code] = await exit;
+        await own?.close();
         await sql(`DROP DATABASE ${db} WITH (FORCE)`);
         if (info.status !== info.expectedStatus) await info.attach("hub.log", { body: log });
         expect(code, log).toBe(0);

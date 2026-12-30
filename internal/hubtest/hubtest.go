@@ -4,6 +4,9 @@ package hubtest
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -91,17 +94,78 @@ func (e *Env) Restart() {
 	e.run()
 }
 
+func adminURL() string {
+	if url := os.Getenv("TUTTI_TEST_DATABASE_URL"); url != "" {
+		return url
+	}
+	return "postgres://tutti:tutti@127.0.0.1:55433/tutti"
+}
+
+func databaseURL(name string) string {
+	admin := adminURL()
+	return admin[:strings.LastIndex(admin, "/")+1] + name + "?pool_max_conns=8"
+}
+
+// template returns the name of an empty database with all the migrations. A
+// test copies it, which is faster than the migrations. All the test programs
+// share it, and it stays for the next run. Its name has a hash of the
+// migrations, so a change of a file makes a new one.
+var template = sync.OnceValues(func() (string, error) {
+	ctx := context.Background()
+	hash := sha256.New()
+	if err := fs.WalkDir(store.Migrations(), ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		body, err := fs.ReadFile(store.Migrations(), path)
+		_, _ = fmt.Fprintf(hash, "%s %d\n%s", path, len(body), body)
+		return err
+	}); err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("template_test_%x", hash.Sum(nil)[:8])
+	conn, err := pgx.Connect(ctx, adminURL())
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	// One program makes it, and the others wait. The end of the connection
+	// opens the lock.
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(hashtext($1))", name); err != nil {
+		return "", err
+	}
+	// A complete template accepts no connections, because Postgres copies
+	// only a database that nobody uses. A template that accepts them is from
+	// a program that stopped in the middle.
+	var ready bool
+	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1 AND NOT datallowconn)", name).Scan(&ready); err != nil || ready {
+		return name, err
+	}
+	for _, sql := range []string{"DROP DATABASE IF EXISTS " + name + " WITH (FORCE)", "CREATE DATABASE " + name} {
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			return "", err
+		}
+	}
+	pool, err := store.Open(ctx, databaseURL(name))
+	if err != nil {
+		return "", err
+	}
+	pool.Close()
+	_, err = conn.Exec(ctx, "ALTER DATABASE "+name+" ALLOW_CONNECTIONS false")
+	return name, err
+})
+
 func database(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	admin := os.Getenv("TUTTI_TEST_DATABASE_URL")
-	if admin == "" {
-		admin = "postgres://tutti:tutti@127.0.0.1:55433/tutti"
+	from, err := template()
+	if err != nil {
+		t.Fatalf("the test database does not answer, run: make db (%v)", err)
 	}
 	ctx := context.Background()
 	exec := func(sql string) {
-		conn, err := pgx.Connect(ctx, admin)
+		conn, err := pgx.Connect(ctx, adminURL())
 		if err != nil {
-			t.Fatalf("the test database does not answer, run: make db (%v)", err)
+			t.Fatal(err)
 		}
 		defer func() { _ = conn.Close(ctx) }()
 		if _, err := conn.Exec(ctx, sql); err != nil {
@@ -109,9 +173,11 @@ func database(t *testing.T) *pgxpool.Pool {
 		}
 	}
 	name := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	exec("CREATE DATABASE " + name)
+	exec("CREATE DATABASE " + name + " TEMPLATE " + from)
 	t.Cleanup(func() { exec("DROP DATABASE " + name + " WITH (FORCE)") })
-	pool, err := store.Open(ctx, admin[:strings.LastIndex(admin, "/")+1]+name+"?pool_max_conns=8")
+	// Open finds nothing to do, except after an update of the job queue, whose
+	// tables are not in the hash.
+	pool, err := store.Open(ctx, databaseURL(name))
 	if err != nil {
 		t.Fatal(err)
 	}

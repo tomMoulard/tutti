@@ -6,6 +6,7 @@ import {
   expectTarget,
   type Json,
   messages,
+  openDatabase,
   openMerged,
   openNetwork,
   openSettings,
@@ -27,6 +28,16 @@ test("a hub that stopped during the test still ends the test", async ({ page, hu
     )
     .toBe(false);
   await expect(page.getByText("Tutti cannot reach the hub")).toBeVisible();
+});
+
+test("one connection to the database does many statements, and tells its problem", async () => {
+  const { sql, close } = openDatabase();
+  expect(await sql("SELECT 1")).toEqual(["1"]);
+  expect(await sql("SELECT generate_series(1, 2)")).toEqual(["1", "2"]);
+  await expect(sql("SELECT nothing_here")).rejects.toThrow('column "nothing_here" does not exist');
+  // A later statement fails too. It does not wait for an answer.
+  await expect(sql("SELECT 1")).rejects.toThrow("the test database");
+  await close();
 });
 
 test("one friend, two networks: the filter moves the send selector", async ({ page, hub }) => {
