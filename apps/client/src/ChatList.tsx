@@ -982,7 +982,7 @@ function ChatRow(props: {
       onPointerLeave={() => setOver(false)}
       style={{
         opacity: props.lifted ? 0.4 : 1,
-        borderRadius: 14,
+        borderRadius: compact ? 9 : 14,
         boxShadow: props.below ? `inset 0 0 0 2px ${t.ink}` : undefined,
       }}
     >
@@ -1011,6 +1011,8 @@ function ChatRow(props: {
             // A finger needs more place than a mouse.
             minHeight: compact ? (onlyTouch() ? 44 : 36) : roomy ? 82 : 66,
             paddingVertical: compact ? 2 : 8,
+            gap: compact ? 10 : 12,
+            borderRadius: compact ? 9 : 14,
             backgroundColor: pressed
               ? t.pressed
               : props.selected
@@ -1023,7 +1025,7 @@ function ChatRow(props: {
           {compact ? (
             <>
               <Net network={network || c.networks[0] || ""} />
-              <T weight="medium" bold={c.unread > 0} lines={1} style={{ maxWidth: "60%" }}>
+              <T size={14} weight="medium" bold={c.unread > 0} lines={1} style={{ maxWidth: "60%" }}>
                 {c.title}
               </T>
               <T size={14} muted={!c.failed} danger={c.failed} lines={1} style={{ flex: 1 }}>
@@ -1058,7 +1060,6 @@ function ChatRow(props: {
                     size={14}
                     muted={c.unread === 0}
                     danger={c.failed}
-                    weight={c.unread > 0 ? "medium" : "regular"}
                     lines={longPreviews ? 2 : 1}
                     style={{ flex: 1 }}
                   >

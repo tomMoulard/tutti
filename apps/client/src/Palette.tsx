@@ -12,15 +12,15 @@ import { Avatar, Net, type Press, T } from "./ui";
 export function Keys(props: { keys: string }) {
   const t = useTheme();
   return (
-    <View style={{ flexDirection: "row", gap: 3 }}>
+    <View style={{ flexDirection: "row", gap: 4 }}>
       {keyLabels(props.keys).map((k) => (
         <View
           key={k}
           style={{
-            minWidth: 22,
-            height: 22,
-            paddingHorizontal: 5,
-            borderRadius: 6,
+            minWidth: 26,
+            height: 26,
+            paddingHorizontal: 7,
+            borderRadius: 7,
             borderWidth: 1,
             borderColor: t.edge,
             backgroundColor: t.surface,
@@ -28,7 +28,7 @@ export function Keys(props: { keys: string }) {
             justifyContent: "center",
           }}
         >
-          <T size={12 / t.scale} weight="medium" muted>
+          <T size={13 / t.scale} weight="medium">
             {k}
           </T>
         </View>
@@ -121,7 +121,7 @@ export function Palette(props: {
   };
   return (
     <Modal transparent animationType="none" onRequestClose={props.onClose}>
-      <View style={{ flex: 1, alignItems: "center", paddingHorizontal: 12, paddingTop: "10%" }}>
+      <View style={{ flex: 1, alignItems: "center", paddingHorizontal: 16, paddingTop: 110 }}>
         <Pressable
           aria-hidden
           tabIndex={-1}
@@ -133,7 +133,7 @@ export function Palette(props: {
           aria-label="Quick access"
           style={{
             width: "100%",
-            maxWidth: 600,
+            maxWidth: 640,
             maxHeight: "72%",
             borderRadius: 20,
             overflow: "hidden",
@@ -146,7 +146,8 @@ export function Palette(props: {
               flexDirection: "row",
               alignItems: "center",
               gap: 12,
-              paddingHorizontal: 18,
+              minHeight: 60,
+              paddingHorizontal: 20,
               borderBottomWidth: 1,
               borderColor: t.line,
             }}
@@ -166,7 +167,7 @@ export function Palette(props: {
               style={{
                 flex: 1,
                 minWidth: 0,
-                paddingVertical: 17,
+                paddingVertical: 16,
                 color: t.ink,
                 fontSize: 17 * t.scale,
                 ...fontStyle(t.font),
@@ -179,7 +180,7 @@ export function Palette(props: {
               <Fragment key={item.id}>
                 {/* The best match is first, so a search has no groups. */}
                 {!query.trim() && Boolean(item.chat) !== Boolean(items[i - 1]?.chat) && (
-                  <T size={13} weight="medium" muted style={{ paddingHorizontal: 10, paddingVertical: 8 }}>
+                  <T size={13} muted style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 }}>
                     {item.chat ? "Chats" : "Actions"}
                   </T>
                 )}
@@ -193,8 +194,9 @@ export function Palette(props: {
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 12,
-                    minHeight: 44,
-                    paddingHorizontal: 10,
+                    minHeight: 52,
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
                     borderRadius: 12,
                     backgroundColor: pressed
                       ? t.pressed
@@ -219,16 +221,18 @@ export function Palette(props: {
                       <Next size={16} color={t.muted} />
                     )}
                   </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <T weight="medium" lines={1}>
+                  <View
+                    style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 10 }}
+                  >
+                    <T weight="medium" lines={1} style={{ flexShrink: 1 }}>
                       {item.label}
                     </T>
+                    {item.detail !== "" && (
+                      <T size={14} muted lines={1} style={{ flexShrink: 1000 }}>
+                        {item.detail}
+                      </T>
+                    )}
                   </View>
-                  {item.detail !== "" && (
-                    <T size={13} muted lines={1}>
-                      {item.detail}
-                    </T>
-                  )}
                   {item.action && <Keys keys={keysOf(item.action, shortcuts)} />}
                 </Pressable>
               </Fragment>

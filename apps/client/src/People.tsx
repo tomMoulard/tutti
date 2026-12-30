@@ -67,16 +67,19 @@ function Suggestion(props: { suggestion: MergeSuggestion }) {
     <View role="region" aria-label={`Same person: ${title}`} style={{ padding: 16, gap: 12 }}>
       <View style={{ gap: 6 }}>
         <T weight="medium">{title}</T>
-        {[keep, merge].map((p) => (
-          <View key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-            {networks(p).map((n) => (
-              <Net key={n} network={n} />
-            ))}
-            <T size={14} muted lines={1} style={{ flex: 1 }}>
-              {p.name}, {p.identities.map((i) => i.address).join(", ")}
-            </T>
-          </View>
-        ))}
+        {/* The two entries are on one line when they fit. */}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 6 }}>
+          {[keep, merge].map((p) => (
+            <View key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "100%" }}>
+              {networks(p).map((n) => (
+                <Net key={n} network={n} />
+              ))}
+              <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
+                {p.name}, {p.identities.map((i) => i.address).join(", ")}
+              </T>
+            </View>
+          ))}
+        </View>
         <T size={14} muted>
           {reason}
         </T>
@@ -89,6 +92,7 @@ function Suggestion(props: { suggestion: MergeSuggestion }) {
           onPress={() => void run(() => api.mergePersons({ keepPersonId: keep.id, mergePersonId: merge.id }))}
         />
         <Button
+          kind="quiet"
           label="Not the same"
           disabled={busy}
           onPress={() =>

@@ -1,10 +1,12 @@
 import {
   Children,
   type ComponentRef,
+  createContext,
   createElement,
   isValidElement,
   type ReactNode,
   type Ref,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -58,7 +60,7 @@ export function T(props: {
         {
           color,
           fontSize: size,
-          lineHeight: Math.round(size * (size > 18 ? 1.25 : 1.4)),
+          lineHeight: Math.round(size * (size > 18 ? 1.25 : 1.45)),
           letterSpacing: size > 18 ? size * -0.02 : 0,
           ...fontStyle(t.font, props.weight ?? (props.bold ? "semibold" : "regular")),
         },
@@ -146,7 +148,7 @@ export function Badge(props: { value: number }) {
         backgroundColor: t.ink,
       }}
     >
-      <T size={11 / t.scale} bold color={t.onInk} style={{ lineHeight: 15 }}>
+      <T size={12 / t.scale} bold color={t.onInk} style={{ lineHeight: 20 }}>
         {props.value > 99 ? "99+" : props.value}
       </T>
     </View>
@@ -226,8 +228,8 @@ export function Button(props: {
   const t = useTheme();
   const { kind = "soft", disabled } = props;
   const look = {
-    solid: { rest: t.ink, over: t.inkHover, down: t.inkHover, edge: t.ink, color: t.onInk },
-    soft: { rest: t.soft, over: t.selected, down: t.pressed, edge: "transparent", color: t.ink },
+    solid: { rest: t.ink, over: t.inkHover, down: t.inkPressed, edge: t.ink, color: t.onInk },
+    soft: { rest: t.soft, over: t.selected, down: t.softPressed, edge: "transparent", color: t.ink },
     quiet: { rest: "transparent", over: t.soft, down: t.pressed, edge: "transparent", color: t.ink },
     light: { rest: t.surface, over: t.soft, down: t.pressed, edge: t.edge, color: t.ink },
     danger: {
@@ -256,7 +258,7 @@ export function Button(props: {
         paddingHorizontal: 16,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: disabled ? "transparent" : look.edge,
+        borderColor: !disabled ? look.edge : kind === "light" ? t.line : "transparent",
         backgroundColor: disabled
           ? kind === "quiet"
             ? "transparent"
@@ -266,7 +268,6 @@ export function Button(props: {
             : hovered
               ? look.over
               : look.rest,
-        opacity: disabled ? 0.75 : 1,
       })}
     >
       {Icon && <Icon color={color} />}
@@ -338,7 +339,7 @@ export function Chip(props: {
   icon?: I.Icon;
 }) {
   const t = useTheme();
-  const height = 36;
+  const height = 44;
   const Icon = props.icon;
   return (
     <Pressable
@@ -352,7 +353,7 @@ export function Chip(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 7,
-        paddingHorizontal: 12,
+        paddingHorizontal: 14,
         borderRadius: height / 2,
         borderWidth: 1,
         borderColor: props.selected ? t.ink : t.edge,
@@ -374,6 +375,9 @@ export function Chip(props: {
   );
 }
 
+/** True in an option row of a phone, where a control goes below its title. */
+const Below = createContext(false);
+
 /** Two to five choices of equal importance. Exactly one is active. */
 export function Segments<V>(props: {
   /** The hint is for a screen reader, when the label is a sign. */
@@ -384,10 +388,15 @@ export function Segments<V>(props: {
   tabs?: boolean;
 }) {
   const t = useTheme();
+  // Below its title, the control takes the width of the row, in equal parts.
+  const below = useContext(Below);
   return (
     <View
       role={props.tabs ? "tablist" : undefined}
-      style={{ flexDirection: "row", backgroundColor: t.soft, borderRadius: 13, padding: 3, gap: 2 }}
+      style={[
+        { flexDirection: "row", backgroundColor: t.soft, borderRadius: 13, padding: 3, gap: 2 },
+        below && { width: "100%" },
+      ]}
     >
       {props.options.map((o) => {
         const on = o.value === props.value;
@@ -401,8 +410,9 @@ export function Segments<V>(props: {
             style={({ pressed, hovered }: Press) => ({
               flexGrow: 1,
               flexShrink: 1,
+              flexBasis: below ? 0 : "auto",
               minHeight: 40,
-              paddingHorizontal: 13,
+              paddingHorizontal: below ? 8 : 13,
               borderRadius: 10,
               alignItems: "center",
               justifyContent: "center",
@@ -443,7 +453,8 @@ export function Field(
           flexDirection: "row",
           alignItems: "center",
           gap: 10,
-          minHeight: 46,
+          // A search field is lower than a field with a label.
+          minHeight: Icon ? 44 : 46,
           paddingLeft: 14,
           paddingRight: right ? 8 : 14,
           borderRadius: 12,
@@ -464,7 +475,7 @@ export function Field(
               flex: 1,
               minWidth: 0,
               color: t.ink,
-              paddingVertical: 11,
+              paddingVertical: Icon ? 10 : 11,
               fontSize: 15 * t.scale,
               ...fontStyle(t.font),
             },
@@ -609,6 +620,7 @@ export function OptionRow(props: {
   name?: string;
   children: ReactNode;
 }) {
+  const phone = useWindowDimensions().width < 600;
   return (
     <View
       role="group"
@@ -633,7 +645,7 @@ export function OptionRow(props: {
           </T>
         )}
       </View>
-      {props.children}
+      <Below value={phone}>{props.children}</Below>
     </View>
   );
 }
@@ -918,7 +930,7 @@ export function Select<V>(props: {
 export function ErrorText(props: { text?: string }) {
   return props.text ? (
     <View role="alert">
-      <T danger size={14}>
+      <T danger size={13}>
         {props.text}
       </T>
     </View>
@@ -944,10 +956,17 @@ export function Header(props: {
   children?: ReactNode;
 }) {
   const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
   useBack(props.onBack);
   const title = (
     <>
-      <T bold size={props.large ? 26 : 17} lines={1} heading>
+      <T
+        bold
+        size={props.large ? 26 : 17}
+        lines={1}
+        heading
+        style={props.large ? undefined : { letterSpacing: 17 * t.scale * -0.01 }}
+      >
         {props.title}
       </T>
       {props.below ??
@@ -958,7 +977,9 @@ export function Header(props: {
         ) : null)}
     </>
   );
-  const start = props.onBack ? 8 : props.large ? 20 : 28;
+  // On a phone, the arrow and the buttons are near the edges.
+  const tight = phone && props.onBack !== undefined;
+  const start = tight ? 4 : props.onBack ? 8 : props.large ? 20 : 28;
   return (
     <View
       style={{
@@ -972,9 +993,9 @@ export function Header(props: {
           minHeight: 68,
           flexDirection: "row",
           alignItems: "center",
-          gap: 10,
+          gap: tight ? 4 : 10,
           paddingLeft: start,
-          paddingRight: props.large ? 12 : 20,
+          paddingRight: tight ? 8 : props.large ? 12 : 20,
           paddingVertical: 10,
         }}
       >
@@ -985,7 +1006,7 @@ export function Header(props: {
             onPress={props.onBack}
           />
         )}
-        {props.left}
+        {tight && props.left ? <View style={{ marginHorizontal: 3 }}>{props.left}</View> : props.left}
         {props.onTitle ? (
           <Pressable
             role="link"
@@ -1033,7 +1054,7 @@ export function Page(props: { children: ReactNode; max?: number }) {
           flexDirection: "row",
           flexWrap: "wrap",
           alignItems: "flex-start",
-          gap: 28,
+          gap: 26,
         }}
       >
         {props.children}
@@ -1051,7 +1072,7 @@ export function Column(props: { children: ReactNode; width?: number }) {
         flexBasis: props.width ?? 320,
         minWidth: 0,
         maxWidth: "100%",
-        gap: 28,
+        gap: 26,
       }}
     >
       {props.children}
@@ -1095,13 +1116,13 @@ export function Sheet(props: {
           aria-label={props.title}
           style={{
             backgroundColor: t.surface,
-            borderTopLeftRadius: 20,
-            borderTopRightRadius: 20,
-            borderBottomLeftRadius: phone ? 0 : 20,
-            borderBottomRightRadius: phone ? 0 : 20,
+            borderTopLeftRadius: 22,
+            borderTopRightRadius: 22,
+            borderBottomLeftRadius: phone ? 0 : 22,
+            borderBottomRightRadius: phone ? 0 : 22,
             width: "100%",
             maxWidth: props.width ?? 480,
-            maxHeight: "90%",
+            maxHeight: "92%",
           }}
         >
           {phone && (
@@ -1122,8 +1143,9 @@ export function Sheet(props: {
               alignItems: "center",
               justifyContent: "space-between",
               paddingLeft: 20,
-              paddingRight: 12,
+              paddingRight: phone ? 8 : 12,
               paddingTop: phone ? 4 : 12,
+              paddingBottom: 6,
             }}
           >
             <T bold size={17} heading lines={1}>
@@ -1131,7 +1153,15 @@ export function Sheet(props: {
             </T>
             <IconButton label="Close" icon={I.Close} onPress={props.onClose} />
           </View>
-          <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 10, gap: 18 }}>
+          <ScrollView
+            contentContainerStyle={{
+              paddingTop: 4,
+              paddingHorizontal: phone ? 16 : 20,
+              // Without a footer, the sheet of a phone ends above the bar of the system.
+              paddingBottom: !phone ? 20 : props.footer ? 12 : 34,
+              gap: 16,
+            }}
+          >
             {props.children}
           </ScrollView>
           {props.footer && (

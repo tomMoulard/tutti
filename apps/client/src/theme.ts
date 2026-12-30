@@ -27,6 +27,8 @@ const light = {
   selected: "#E6E6E2",
   hover: "#EDEDEA",
   pressed: "#E2E2DE",
+  /** A soft button while pressed: one step after `selected`, its hover. */
+  softPressed: "#D8D8D3",
   line: "#E4E4E2",
   /** The border of a field, a menu, and a chip. */
   edge: "#C4C5C2",
@@ -34,6 +36,8 @@ const light = {
   strong: "#85878B",
   ink: "#18191B",
   inkHover: "#36383C",
+  /** A solid button while pressed. */
+  inkPressed: "#000000",
   onInk: "#FFFFFF",
   muted: "#5F6165",
   signal: "#FFDD33",
@@ -53,11 +57,13 @@ const dark: typeof light = {
   selected: "#2F3134",
   hover: "#26272A",
   pressed: "#37393C",
+  softPressed: "#404246",
   line: "#2E3033",
   edge: "#4B4D51",
   strong: "#7C7E83",
   ink: "#F2F2F0",
   inkHover: "#D9D9D5",
+  inkPressed: "#BDBDB8",
   onInk: "#18191B",
   muted: "#A6A8AC",
   signal: "#FFDD33",
@@ -139,11 +145,14 @@ function shades(surface: string, ink: string, high: boolean) {
     hover: at(0.06),
     selected: at(0.12),
     pressed: at(0.15),
+    softPressed: at(0.17),
     line: at(high ? 0.4 : 0.12),
     edge: at(high ? 0.65 : 0.27),
     strong: at(high ? 0.8 : 0.55),
     muted: at(high ? 0.88 : 0.7),
     inkHover: at(0.85),
+    // On a light page the press goes to black, as the hover goes to gray.
+    inkPressed: luminance(surface) < 0.2 ? at(0.72) : mix(ink, "#000000", 0.6),
     onInk: readable(ink),
   };
 }
