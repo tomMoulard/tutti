@@ -149,6 +149,7 @@ test("shares the live location until the user stops it", async ({ page, hub, con
   await button(page, "15 min").click();
   await button(page, "Share your live location by Telegram").click();
   await expect(card(page, "Your live location")).toContainText("15 min left");
+  await expect(page.getByRole("list", { name: "Chats" })).toContainText("You: Live location");
   await expect(bar(page)).toContainText("Dan Okafor sees where you are");
   // The bar is on each screen, and it opens the chat.
   await openSettings(page, "Networks");
@@ -216,6 +217,8 @@ async function shareWithTwo(hub: Hub) {
 
 test("a received place opens on a large map", async ({ page, hub, context }) => {
   await hub.call("Receive", { ...dan, place: agency });
+  const row = page.getByRole("list", { name: "Chats" }).getByRole("button", { name: /^Dan Okafor, / });
+  await expect(row).toContainText("Location");
   await open(page, "Dan Okafor");
   const place = card(page, "Agence Roy");
   await expect(place).toContainText("3 rue Oberkampf");

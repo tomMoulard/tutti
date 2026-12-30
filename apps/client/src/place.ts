@@ -77,9 +77,9 @@ export function placeWords(m: Message): string | undefined {
   return m.place && (m.place.name || m.place.address || "Location");
 }
 
-/** For example "1 hour" or "45 min". The end of a minute counts as a minute. */
+/** For example "1 hour" or "45 min". */
 export function timeLeft(ms: number): string {
-  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  const minutes = Math.max(1, Math.round(ms / 60_000));
   if (minutes % 60) return howLong(minutes * 60);
   return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
 }

@@ -400,6 +400,8 @@ export function MessageList(
         ref={scroll}
         style={{ flex: 1 }}
         scrollEventThrottle={50}
+        // The view gets smaller when a bar opens above it. The last message must stay visible.
+        onLayout={() => started.current && atEnd.current && scroll.current?.scrollToEnd({ animated: false })}
         onScroll={({ nativeEvent: e }) => {
           // The list can grow before this event, and onContentSizeChange moves the view only after it.
           const bottom = e.contentOffset.y + e.layoutMeasurement.height;

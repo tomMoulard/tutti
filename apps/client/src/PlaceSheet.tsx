@@ -174,15 +174,16 @@ function PlaceChoice(props: ReturnType<typeof usePlaces>) {
     void run(async () => setFound((await api.findPlaces({ query: text, near: chosen ?? me })).places));
   const from = me ?? point;
   const row = (p: Place, title: string, subtitle: string, icon: Icon = MapPin) => (
-    <ListRow
-      key={`${title} ${p.latitude} ${p.longitude}`}
-      icon={icon}
-      title={title}
-      subtitle={subtitle || undefined}
-      selected={p === chosen}
-      right={p === chosen && <Check color={t.ink} />}
-      onPress={() => choose(p)}
-    />
+    <View key={`${title} ${p.latitude} ${p.longitude}`} style={{ borderRadius: 12, overflow: "hidden" }}>
+      <ListRow
+        icon={icon}
+        title={title}
+        subtitle={subtitle || undefined}
+        selected={p === chosen}
+        right={p === chosen && <Check color={t.ink} />}
+        onPress={() => choose(p)}
+      />
+    </View>
   );
   const known = (p: Place) =>
     row(

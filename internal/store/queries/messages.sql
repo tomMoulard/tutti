@@ -553,12 +553,14 @@ LEFT JOIN LATERAL (
     -- The index gives the last message of one conversation without a sort, so
     -- the query takes it for each conversation, and then the newest of these.
     SELECT coalesce(CASE WHEN msg.deleted_at IS NOT NULL THEN 'Deleted message' ELSE nullif(msg.body, '') END,
-                    (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
+                    (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1),
+                    (SELECT 'Live location' FROM live_location l WHERE l.message_id = msg.id),
+                    CASE WHEN msg.place IS NOT NULL THEN 'Location' END, '') AS body,
            c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me, msg.notice
     FROM identity i
     JOIN conversation c ON c.identity_id = i.id
     JOIN LATERAL (
-        SELECT one.id, one.body, one.sent_at, one.sender_identity_id, one.deleted_at, one.notice FROM message one
+        SELECT one.id, one.body, one.place, one.sent_at, one.sender_identity_id, one.deleted_at, one.notice FROM message one
         WHERE one.conversation_id = c.id AND one.team_id IS NULL AND one.scheduled_at IS NULL AND NOT one.removed
         ORDER BY one.sent_at DESC, one.id DESC LIMIT 1
     ) msg ON true
@@ -575,7 +577,9 @@ SELECT t.id, t.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')
 FROM team t
 LEFT JOIN LATERAL (
     SELECT coalesce(CASE WHEN msg.deleted_at IS NOT NULL THEN 'Deleted message' ELSE nullif(msg.body, '') END,
-                    (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
+                    (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1),
+                    (SELECT 'Live location' FROM live_location l WHERE l.message_id = msg.id),
+                    CASE WHEN msg.place IS NOT NULL THEN 'Location' END, '') AS body,
            c.network, msg.sent_at, p.name AS sender, msg.notice
     FROM message msg LEFT JOIN conversation c ON c.id = msg.conversation_id
     LEFT JOIN identity i ON i.id = msg.sender_identity_id LEFT JOIN person p ON p.id = i.person_id

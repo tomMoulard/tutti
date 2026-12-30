@@ -214,8 +214,8 @@ func visit(t *testing.T, e *Env, path string) answer {
 	t.Helper()
 	r := Must(http.NewRequestWithContext(t.Context(), http.MethodGet, e.URL+path, nil))(t)
 	r.Host = strings.TrimPrefix(appURL, "https://")
-	res := Must(http.DefaultClient.Do(r))(t)
-	defer res.Body.Close() //nolint:errcheck // Nothing depends on it.
+	res := Must(http.DefaultClient.Do(r))(t) //nolint:bodyclose // The next line closes it.
+	defer res.Body.Close()                   //nolint:errcheck // Nothing depends on it.
 	return answer{status: res.StatusCode, body: string(Must(io.ReadAll(res.Body))(t)), header: res.Header}
 }
 
