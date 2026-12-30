@@ -34,6 +34,8 @@ const done: Partial<Record<ChatAction, { off: string; on: string }>> = {
 
 type Target = Chat["target"];
 const windowName = "chat";
+/** The start of the ID of a row in the chat list. */
+export const rowPrefix = "chat-row-";
 /** A message gets this event when two fingers go up on it. */
 export const twoFingers = "twofingers";
 
@@ -134,6 +136,9 @@ export function useChatGestures(props: {
       const { act: go, onChat: on, times: speed } = latest.current;
       if (!chat || e.detail === 0 || now.at - at > speed.tap || on.double === ChatAction.NONE) return;
       if (Math.hypot(now.x - x, now.y - y) > 24) return;
+      // The rows are near each other, and the list can move between the clicks.
+      const row = (e.target as Element | null)?.closest?.(`[id^="${rowPrefix}"]`);
+      if (row && row.id !== `${rowPrefix}${chatKey(chat)}`) return;
       e.preventDefault();
       e.stopPropagation();
       go(on.double, chat);

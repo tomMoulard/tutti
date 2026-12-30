@@ -6,7 +6,7 @@ import { ignoreLift, onlyTouch } from "./device";
 import { useHasDraft } from "./drafts";
 import { type Grab, idBelow, useGrab } from "./drag";
 import { type Chat, ChatAction, type FoundMessage, type Network, PullAction } from "./gen/tutti/v1/tutti_pb";
-import { chatActions, MergeSheet } from "./gestures";
+import { chatActions, MergeSheet, rowPrefix } from "./gestures";
 import { lockNow } from "./Hidden";
 import {
   Analysis,
@@ -927,8 +927,6 @@ const rowStyle = {
   paddingVertical: 8,
   borderRadius: 14,
 } as const;
-
-const rowPrefix = "chat-row-";
 
 /** All the names of a chat, for the search. */
 const named = (c: Chat) => [c.title, ...c.people, c.subject].join(" ").toLowerCase();

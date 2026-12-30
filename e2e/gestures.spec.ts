@@ -185,8 +185,25 @@ test("a long press on the send button opens Send later", async ({ page, hub }) =
   expect(await hub.sent()).toEqual([]);
 });
 
+test("two quick clicks on two chats open the second one", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 1160 });
+  await expect(chat(page, "Bob Chen")).toBeVisible();
+  await settle(page);
+  const rows = list(page).getByRole("listitem");
+  const [above, below] = [await rows.nth(0).boundingBox(), await rows.nth(1).boundingBox()];
+  if (!above || !below) throw new Error("no chats");
+  const x = above.x + above.width / 2;
+  await page.mouse.click(x, above.y + above.height - 5);
+  await page.mouse.click(x, below.y + 5);
+  await expect(rows.nth(1).getByRole("button").first()).toHaveAttribute("aria-current", "true");
+  await expect(messages(page)).toBeVisible();
+  // The call sheet of a double tap opens a moment after the chat.
+  await page.waitForTimeout(300);
+  await expect(dialog(page)).toHaveCount(0);
+});
+
 test.describe("with a finger", () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 900 } });
 
   test("a hold shows the last messages, and two fingers open the next new chat", async ({
     page,
