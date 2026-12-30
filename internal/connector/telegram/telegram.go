@@ -475,6 +475,10 @@ func (c *Connector) ChangeGroup(ctx context.Context, g connector.GroupChange) er
 			// Telegram removes a member of a large group only with a ban.
 			who := &tg.InputPeerUser{UserID: user.UserID, AccessHash: user.AccessHash}
 			_, err = api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{Channel: channel, Participant: who, BannedRights: tg.ChatBannedRights{ViewMessages: true}})
+			if err == nil {
+				// The person can come back later. The member is out, also when this fails.
+				_, _ = api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{Channel: channel, Participant: who})
+			}
 		default:
 			_, err = api.ChannelsLeaveChannel(ctx, channel)
 		}

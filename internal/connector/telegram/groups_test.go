@@ -672,7 +672,7 @@ func TestChangeGroup(t *testing.T) {
 			}
 		}
 	}
-	want := "name 77 Trip|add 77 2|remove 77 false|remove 77 true|large name Trip|large add|large remove true|large leave"
+	want := "name 77 Trip|add 77 2|remove 77 false|remove 77 true|large name Trip|large add|large remove true|large remove false|large leave"
 	if got := strings.Join(asked, "|"); got != want {
 		t.Errorf("requests = %q", got)
 	}
