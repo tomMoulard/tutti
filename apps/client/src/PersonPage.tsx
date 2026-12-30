@@ -115,6 +115,13 @@ export function PersonPage(props: {
           </View>
         )}
         <Column gap={gap}>
+          {contact?.note && (
+            <Section title="Note" note="Only you see it.">
+              <Card padded>
+                <T>{contact.note}</T>
+              </Card>
+            </Section>
+          )}
           <Section
             title="Topics"
             note="All the messages of a network get its topic. You can change the topic of one message in the chat."

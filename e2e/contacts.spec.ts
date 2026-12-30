@@ -54,12 +54,15 @@ test("the user makes a contact, writes to it, and changes it", async ({ page, hu
   await expectTarget(page, "WhatsApp");
 
   await page.getByRole("link", { name: "Inès Carrel" }).click();
+  await expect(page.getByText("The flat")).toBeVisible();
   await button(page, "Edit contact").click();
   await expect(field(page, "Note, only for you")).toHaveValue("The flat");
+  await field(page, "Note, only for you").fill("");
   await field(page, "Last name").fill("Martin");
   await button(page, "Remove ines@carrel.example").click();
   await button(page, "Save").click();
   await expect(page.getByRole("heading", { name: "Inès Martin" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Note" })).toHaveCount(0);
   expect(await names(hub)).toEqual(["Inès Martin +33655504118"]);
 
   await button(page, "Edit contact").click();
