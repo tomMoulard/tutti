@@ -187,12 +187,17 @@ export function keepDraft(key: string, value?: Saved) {
  * Tells which chats the list of the hub has, and which of them are hidden when
  * the hidden chats are open. The draft of a hidden chat leaves the disk, and so
  * does the draft of a chat that left the list, because the user can hide a chat
- * while the hidden chats are locked.
+ * while the hidden chats are locked. A different window can have a newer value
+ * for a draft on the disk, so that one stays as it is.
  */
 export function draftChatsAre(ids: string[], hidden?: string[]) {
   listed = new Set(ids);
   if (hidden) hiddenChats = new Set(hidden);
-  write(drafts.keys(), true);
+  const disk = onDisk();
+  write(
+    [...drafts.keys()].filter((key) => !(key in disk)),
+    true,
+  );
 }
 
 /** True for a chat that was hidden when the hidden chats were open last. */

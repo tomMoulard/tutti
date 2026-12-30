@@ -270,6 +270,7 @@ export function MessageList(
   const jumpTo = found === jump ? undefined : jump?.id;
   // A change of the layout must not move the view, unless it is at the end.
   const atEnd = useRef(true);
+  const height = useRef(0);
   const [away, setAway] = useState(false);
   const started = useRef(false);
   const mine = messages.at(-1)?.fromMe;
@@ -385,12 +386,14 @@ export function MessageList(
         style={{ flex: 1 }}
         scrollEventThrottle={50}
         onScroll={({ nativeEvent: e }) => {
-          atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
+          // The event can come after the list grew, and before onContentSizeChange.
+          atEnd.current = height.current - e.contentOffset.y - e.layoutMeasurement.height < 40;
           setAway(!atEnd.current);
           keepTop.current();
           look.current();
         }}
-        onContentSizeChange={() => {
+        onContentSizeChange={(_, now) => {
+          height.current = now;
           keepTop.current();
           // A link preview makes the list longer. The last message must stay visible.
           if (atEnd.current && !jumpTo && (started.current || !firstNew))
