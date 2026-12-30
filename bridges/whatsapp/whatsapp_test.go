@@ -20,6 +20,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
@@ -697,7 +698,7 @@ func TestHistory(t *testing.T) {
 	w, _ := start(t)
 	data := &waHistorySync.HistorySync{Conversations: []*waHistorySync.Conversation{
 		{ID: proto.String(alice.String()), UnreadCount: proto.Uint32(1), Messages: []*waHistorySync.HistorySyncMsg{
-			old("new", time.Minute, false), old("mine", time.Hour, true), old("seen", 2*time.Hour, false), old("too old", 40*24*time.Hour, false),
+			old("new", time.Minute, false), old("mine", time.Hour, true), old("seen", 2*time.Hour, false), old("first", 900*24*time.Hour, false),
 		}},
 		{ID: proto.String("a:b:c@x")},
 	}}
@@ -706,8 +707,17 @@ func TestHistory(t *testing.T) {
 		m := e.(connector.MessageReceived)
 		got = append(got, fmt.Sprint(m.Body, " ", m.Seen))
 	}
-	if strings.Join(got, "|") != "seen true|mine true|new false" {
+	if strings.Join(got, "|") != "first true|seen true|mine true|new false" {
 		t.Errorf("history = %q", got)
+	}
+}
+
+func TestTheLoginAsksForAllMessages(t *testing.T) {
+	t.Parallel()
+	d := proto.CloneOf(store.DeviceProps)
+	describe(d)
+	if c := d.HistorySyncConfig; d.GetOs() != "Tutti" || !d.GetRequireFullSync() || c.GetFullSyncDaysLimit() < 3*365 || !c.GetSupportGroupHistory() {
+		t.Errorf("device = %v", d)
 	}
 }
 

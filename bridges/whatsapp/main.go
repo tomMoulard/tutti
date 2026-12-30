@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
@@ -52,6 +53,17 @@ func devices(ctx context.Context) (*sqlstore.Container, *history, error) {
 	return c, h, err
 }
 
+// describe tells the phone what this device is. The phone reads it only at the
+// login, and then sends its old messages: three months, or all that it accepts
+// to send when the device asks for more.
+func describe(d *waCompanionReg.DeviceProps) {
+	d.Os = proto.String("Tutti") // The name in the list of the devices.
+	d.RequireFullSync = proto.Bool(true)
+	d.HistorySyncConfig.FullSyncDaysLimit = proto.Uint32(10 * 365)
+	d.HistorySyncConfig.FullSyncSizeMbLimit = proto.Uint32(100 << 10)
+	d.HistorySyncConfig.StorageQuotaMb = proto.Uint32(100 << 10)
+}
+
 func (driver) Start(ctx context.Context, _ map[string]string) (*connector.Pending, error) {
 	container, _, err := devices(ctx)
 	if err != nil {
@@ -59,8 +71,7 @@ func (driver) Start(ctx context.Context, _ map[string]string) (*connector.Pendin
 	}
 	return connector.Begin(func(ctx context.Context, show func(connector.Step)) (connector.Step, error) {
 		defer container.Close() //nolint:errcheck // The program ends after the login.
-		// The phone shows this name in the list of its devices.
-		store.DeviceProps.Os = proto.String("Tutti")
+		describe(store.DeviceProps)
 		cli := whatsmeow.NewClient(container.NewDevice(), waLog.Noop)
 		// The phone sends the old messages on the next connection. The
 		// connector must get them, and not this login.
