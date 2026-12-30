@@ -303,9 +303,6 @@ test.describe("with a finger", () => {
     await receive("no picture");
     await receive("two more", picture("two.png"), picture("three.png"));
     await chat(page, "Vic").tap();
-    // The picture can be at the place of the chat in the list. A fast second tap there is a
-    // double tap on the chat.
-    await page.waitForTimeout(500);
     await button(page, "Open one.png").tap();
     const cdp = await context.newCDPSession(page);
     const shows = async (name: string) => {
