@@ -12,16 +12,13 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Person as PersonIcon, Search } from "./icons";
 import { Bubble } from "./Messages";
+import { placeName } from "./targets";
 import { useTheme } from "./theme";
 import { Avatar, Button, Card, CheckBox, ErrorText, Field, ListRow, Net, Row, Section, Sheet, T } from "./ui";
 import { offerUndo, useUndo } from "./undo";
 
 /** The first name. A number or an address has none. */
 export const firstName = (name: string) => (/^\+?\d|@/.test(name) ? "" : (name.split(" ")[0] ?? ""));
-
-/** The address as a person reads it. A code of the network has its name in place. */
-export const placeName = (i: Identity | undefined) =>
-  i ? (/[+@]/.test(i.address) ? i.address : i.displayName || i.address) : "";
 
 const networksOf = (list: Identity[]) => [...new Set(list.map((i) => i.network))];
 

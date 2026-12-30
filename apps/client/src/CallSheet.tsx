@@ -3,6 +3,7 @@ import { Linking } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { type CallOption, CallState, type Network, type TeamMember } from "./gen/tutti/v1/tutti_pb";
 import { OtherApp } from "./icons";
+import { readable } from "./targets";
 import { Avatar, Button, Card, ErrorText, ListRow, Net, Row, Section, Sheet, T } from "./ui";
 
 type Run = ReturnType<typeof useAction>["run"];
@@ -62,7 +63,7 @@ export function CallSheet(props: {
             {inside.map((o) =>
               row(
                 o,
-                o.lastUsed ? `${o.address}. Used last.` : o.address,
+                [readable(o.address), o.lastUsed && "Used last."].filter(Boolean).join(". "),
                 <Row gap={12} wrap={false}>
                   {o.canVideo && (
                     <Button
@@ -98,7 +99,7 @@ export function CallSheet(props: {
                 o,
                 o.network === opened
                   ? `The ${o.label === "Phone" ? "phone" : o.label} app is open. Come back when you finish.`
-                  : o.address,
+                  : readable(o.address),
                 <Button
                   label="Open"
                   icon={OtherApp}
