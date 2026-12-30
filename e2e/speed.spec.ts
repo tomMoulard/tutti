@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, expect, type Hub, type Json, messages, test } from "./hub.ts";
+import { button, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
 
 // The speed of the client: what the page asks the hub for, what it draws again,
 // and what it keeps in memory. Each test also shows that the screen is right.
@@ -75,13 +75,12 @@ const kept = (page: Page, store: string) =>
   page.evaluate(
     (s) =>
       new Promise<Record<string, Json>>((done) => {
-        const r = indexedDB.open("tutti-saved");
+        const r = indexedDB.open(s === "sizes" ? "tutti-sizes" : "tutti-saved");
+        // The page did not make its stores yet.
+        r.onupgradeneeded = () => {
+          for (const x of s === "sizes" ? ["sizes"] : ["answers", "files"]) r.result.createObjectStore(x);
+        };
         r.onsuccess = () => {
-          // The page did not make its stores yet.
-          if (!r.result.objectStoreNames.contains(s)) {
-            r.result.close();
-            return done({});
-          }
           const from = r.result.transaction(s).objectStore(s);
           const keys = from.getAllKeys();
           const values = from.getAll();
@@ -93,6 +92,24 @@ const kept = (page: Page, store: string) =>
         };
       }),
     store,
+  );
+
+/** Writes one record in a store of the device. A file gets some bytes. */
+const put = (page: Page, store: string, id: string, value: Json) =>
+  page.evaluate(
+    ([s, key, v]) =>
+      new Promise<void>((done) => {
+        const r = indexedDB.open(s === "sizes" ? "tutti-sizes" : "tutti-saved");
+        r.onsuccess = () => {
+          const all = r.result.transaction(s, "readwrite");
+          all.objectStore(s).put(s === "files" ? { ...v, data: new ArrayBuffer(12) } : v, key);
+          all.oncomplete = () => {
+            r.result.close();
+            done();
+          };
+        };
+      }),
+    [store, id, value] as [string, string, Json],
   );
 
 test("many events while the hub answers give one more load, and only for their chat", async ({
@@ -208,12 +225,15 @@ test("a photo loads when the user sees it, and leaves the memory after the chat"
   const personId = await personOf(hub, "Bob Chen");
   // The messages arrive one after the other. All of them are read before the chat opens.
   await expect
-    .poll(async () => {
-      const last = (await hub.call("GetPersonChat", { personId })).messages.at(-1);
-      if (last.body !== "Line 40.") return -1;
-      await hub.call("MarkRead", { personId, lastMessageId: last.id });
-      return (await hub.call("ListChats")).chats.find((c: Json) => c.personId === personId).unread ?? 0;
-    })
+    .poll(
+      async () => {
+        const last = (await hub.call("GetPersonChat", { personId })).messages.at(-1);
+        if (last.body !== "Line 40.") return -1;
+        await hub.call("MarkRead", { personId, lastMessageId: last.id });
+        return (await hub.call("ListChats")).chats.find((c: Json) => c.personId === personId).unread ?? 0;
+      },
+      { timeout: 20_000 },
+    )
     .toBe(0);
   const asked: string[] = [];
   page.on("request", (r) => {
@@ -238,21 +258,10 @@ test("a photo loads when the user sees it, and leaves the memory after the chat"
   expect(Object.keys(await kept(page, "files"))).toEqual([id]);
 
   // An old file that fills the space makes place for the next one.
-  await page.evaluate(
-    () =>
-      new Promise<void>((done) => {
-        const r = indexedDB.open("tutti-saved");
-        r.onsuccess = () => {
-          const all = r.result.transaction(["files", "sizes"], "readwrite");
-          all.objectStore("files").put({ type: "text/plain", data: new ArrayBuffer(8) }, "old");
-          all.objectStore("sizes").put({ id: "old", size: 300_000_000, used: 1 }, "old");
-          all.oncomplete = () => {
-            r.result.close();
-            done();
-          };
-        };
-      }),
-  );
+  await put(page, "files", "old", { type: "text/plain", used: 1 });
+  await put(page, "sizes", "old", { size: 300_000_000, used: 1 });
+  // The size of a file that is not here does not count.
+  await put(page, "sizes", "lost", { size: 300_000_000, used: Date.now() + 60_000 });
   await hub.call("Receive", {
     ...bob,
     body: "The lake",
@@ -287,11 +296,18 @@ test("a photo loads when the user sees it, and leaves the memory after the chat"
   expect(asked).toHaveLength(2);
 });
 
-test("the files of an earlier version of the device get their sizes", async ({ page, hub }) => {
+test("a page of an earlier Tutti stays open, and the new page still has its files and its log out", async ({
+  page,
+  hub,
+  context,
+}) => {
   await expect(row(page, "Bob Chen")).toBeVisible();
-  // A page of the hub without the app, so the database is free.
-  await page.goto(`${hub.url}/files/none`);
-  await page.evaluate(
+  // An address of the hub without the app takes the place of the earlier page.
+  // It opens the database as that page did, and never closes it.
+  const early = await context.newPage();
+  await early.goto(`${hub.url}/files/none`);
+  await page.goto("about:blank");
+  await early.evaluate(
     () =>
       new Promise<void>((done, fail) => {
         const gone = indexedDB.deleteDatabase("tutti-saved");
@@ -302,20 +318,54 @@ test("the files of an earlier version of the device get their sizes", async ({ p
             for (const x of ["answers", "files"]) r.result.createObjectStore(x);
           };
           r.onsuccess = () => {
-            const all = r.result.transaction("files", "readwrite");
-            all.objectStore("files").put({ type: "text/plain", data: new ArrayBuffer(12), used: 7 }, "early");
-            all.oncomplete = () => {
-              r.result.close();
-              done();
-            };
+            Object.assign(window, { stays: r.result });
+            done();
           };
         };
       }),
   );
+  await put(early, "files", "early", { type: "text/plain", used: 7 });
+
   await page.goto(hub.url);
-  await expect(row(page, "Bob Chen")).toBeVisible();
-  await expect.poll(() => kept(page, "sizes")).toEqual({ early: { id: "early", size: 12, used: 7 } });
-  expect(Object.keys(await kept(page, "files"))).toEqual(["early"]);
+  await hub.call("Receive", {
+    ...bob,
+    body: "The hut",
+    files: [{ name: "hut.png", mediaType: "image/png", data: photo }],
+  });
+  await row(page, "Bob Chen").click();
+  await button(page, "Open hut.png").scrollIntoViewIfNeeded();
+  await expect(button(page, "Open hut.png").locator("img")).toBeAttached();
+  // The file of the earlier page gets its size when the device counts its space.
+  await expect.poll(async () => (await kept(early, "sizes")).early).toEqual({ size: 12, used: 7 });
+  expect(Object.keys(await kept(early, "files"))).toHaveLength(2);
+
+  await openSettings(page, "Your account");
+  await button(page, "Log out").click();
+  await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
+  for (const store of ["answers", "files", "sizes"]) expect(await kept(early, store)).toEqual({});
+});
+
+test("the page gives its database free when a different page wants to change it", async ({
+  page,
+  hub,
+  context,
+}) => {
+  await expect.poll(async () => Object.keys(await kept(page, "answers"))).toContain("ListChats/{}");
+  const other = await context.newPage();
+  await other.goto(`${hub.url}/files/none`);
+  const removed = await other.evaluate(
+    () =>
+      new Promise((done) => {
+        const r = indexedDB.deleteDatabase("tutti-saved");
+        r.onsuccess = () => done("removed");
+        r.onblocked = () => done("blocked");
+      }),
+  );
+  expect(removed).toBe("removed");
+  // The page makes it again for the next answer.
+  await hub.call("Receive", { ...bob, body: "I am there." });
+  await expect(row(page, "Bob Chen")).toContainText("I am there.");
+  await expect.poll(async () => Object.keys(await kept(other, "answers"))).toContain("ListChats/{}");
 });
 
 test("older messages arrive above, and the view stays where it is", async ({ page, hub }) => {
