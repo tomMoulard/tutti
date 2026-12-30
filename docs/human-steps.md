@@ -60,6 +60,26 @@ Google did not examine the app, so it shows a warning before the sign-in. Select
 
 With `make run`, sign in on the computer of the hub, because Google opens `localhost` after the sign-in.
 
+## The iPhone app on TestFlight
+
+The person who operates the hub does these steps one time. They need a paid account of the Apple Developer Program.
+
+1. At `https://developer.apple.com/account/resources/identifiers`, register the app ID. The name is in `apps/ios/Tutti.xcodeproj/project.pbxproj`, on the line `PRODUCT_BUNDLE_IDENTIFIER`.
+2. At `https://appstoreconnect.apple.com`, create an iOS app with this ID. The SKU is a free text, for example `tutti-ios`.
+3. In "Users and Access", "Integrations", create a team key with the role "Admin". With a smaller role, Apple does not sign the app. Download the file `.p8`, which Apple gives one time only.
+4. Run these commands in the repository. The team ID is in "Membership details" of `https://developer.apple.com/account`.
+
+```sh
+gh secret set APPLE_TEAM_ID
+gh secret set APPLE_API_KEY_ID
+gh secret set APPLE_API_ISSUER
+gh secret set APPLE_API_KEY < AuthKey_XXXX.p8
+```
+
+5. In TestFlight, create a group of internal testers with automatic distribution, and add your Apple account. Then install the app TestFlight on the iPhone.
+
+The job `ios` of GitHub sends each commit of `main` that passes the tests. Without the secrets, it only builds the app.
+
 ## Firebase for the Android app
 
 The person who operates the hub does these steps one time. Firebase is a service of Google, and this part of it is free. It carries the notifications to the phone, and it cannot read them. It sees the address of the phone, the time, and the size of each notification.

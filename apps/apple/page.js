@@ -1,14 +1,14 @@
 // Runs before the page. WebKit in an app has no notifications and no badge, so
-// this gives them to the page in the form of a browser. main.swift adds the
+// this gives them to the page in the form of a browser. Page.swift adds the
 // first line, which sets tuttiPermission.
 (() => {
   const send = (kind, data = {}) => webkit.messageHandlers.tutti.postMessage({ kind, ...data });
   // Only the notifications without a button, for their onclick.
   const shown = new Map();
   let number = 0;
-  // macOS keeps a notification longer than the page lives. So its name is its
-  // tag (one notification for each chat, as in a browser), and macOS keeps
-  // the target and gives it back with the click. A reload of the page then
+  // The system keeps a notification longer than the page lives. So its name is its
+  // tag (one notification for each chat, as in a browser), and the system
+  // keeps the target and gives it back with the click. A reload of the page then
   // loses nothing, and a new notification replaces only the one of its chat.
   const nameOf = (options) => options.tag || `n${Date.now()}-${++number}`;
   const targetOf = (options) => (typeof options.data === "string" ? options.data : (options.data?.target ?? ""));

@@ -160,7 +160,7 @@ jobs:
           if-no-files-found: ignore
 
   # A commit of "main" that passes the two jobs above becomes a version. The
-  # jobs "android" and "mac" build the apps. Then GoReleaser (.goreleaser.yaml)
+  # jobs "android" and "mac" build the apps, and "ios" sends its app to TestFlight. Then GoReleaser (.goreleaser.yaml)
   # builds the programs, sends the image of the server to ghcr.io, and makes the
   # release with the apps and the files of deploy/. A server gets the version
   # with deploy/update.sh.
@@ -217,6 +217,24 @@ jobs:
           name: mac
           path: bin/Tutti-mac.zip
           retention-days: 1
+
+  # An iPhone gets an app only from Apple, so this one is not in the release.
+  # The release does not wait for it: a problem at Apple stops nothing else.
+  ios:
+    if: github.ref == 'refs/heads/main'
+    needs: [static, tests]
+    runs-on: macos-26 # Apple refuses an app of an older Xcode than 26.
+    timeout-minutes: 30
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: ./scripts/build-ios.sh ${APPLE_API_KEY:+upload}
 
   release:
     if: github.ref == 'refs/heads/main'
