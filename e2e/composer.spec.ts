@@ -175,6 +175,8 @@ test.describe("on a phone", () => {
       await button(page, "Attach").click();
       await expect(dialog(page)).toBeVisible();
       expect(await complete()).toBe(true);
+      // The sheet listens to the keyboard when it has the focus, some milliseconds after it shows.
+      await expect(page.locator("[aria-modal] :focus")).toHaveCount(1);
       await page.keyboard.press("Escape");
       await expect(dialog(page)).toHaveCount(0);
     }
