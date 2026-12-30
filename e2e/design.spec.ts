@@ -798,6 +798,11 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
   // All of them are new, so the view starts at the first message.
   await expect(messages(page).getByText("New", { exact: true })).toHaveCount(0);
   await expect(messages(page).getByText("I am in the train")).toBeInViewport();
+  let delay = 1000;
+  await page.route("**/GetPersonChat", async (r) => {
+    await new Promise((done) => setTimeout(done, delay));
+    await r.continue().catch(() => undefined); // The test can be at its end.
+  });
   // Only the messages on the screen are read.
   await expect(bob).toHaveAccessibleName(/, \d+ unread$/);
   const count = async () =>
@@ -805,12 +810,14 @@ test("a chat with new messages opens at the first new one", async ({ page, hub }
   await expect.poll(count).toBeLessThan(31);
   const left = await count();
   expect(left).toBeGreaterThan(5);
-  // The chat opens again at the first one that is left.
+  // The chat opens again at the first one that is left, also after a quick look at a different
+  // chat, when the hub did not send the chat again yet.
   await list.getByRole("button", { name: row("Carol Diaz") }).click();
   await bob.click();
   await expect(messages(page).getByText("New", { exact: true })).toBeInViewport();
   await expect(messages(page).getByText(`Line ${31 - left}.`, { exact: true })).toBeInViewport();
   await expect(messages(page).getByText("I am in the train")).not.toBeInViewport();
+  delay = 0;
   // A scroll reads the messages that it shows.
   await messages(page).hover();
   await page.mouse.wheel(0, 200);
