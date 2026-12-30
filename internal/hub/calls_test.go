@@ -164,6 +164,14 @@ func TestCallOptions(t *testing.T) {
 	if o := chat(t, e, bob).CallOptions; len(o) != 1 || o[0].InApp || o[0].Address != "U0BOB" || o[0].CanVideo {
 		t.Errorf("Slack options = %v", o)
 	}
+
+	// A sender with a name in place of a number takes no call.
+	carl := e.Receive("sms", "+33600000004", "Carl", "d")
+	shop := e.Receive("sms", "CarlShop", "Carl", "newer")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: carl, MergePersonId: shop}))(t)
+	if o := chat(t, e, carl).CallOptions; len(o) != 1 || o[0].Address != "+33600000004" {
+		t.Errorf("options with a sender without a number = %v", o)
+	}
 }
 
 // The network tells the end of a call at any time, also before or after the

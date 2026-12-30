@@ -23,8 +23,8 @@ func (h *Hub) callOptions(ctx context.Context, p *tuttiv1.Person) ([]*tuttiv1.Ca
 		return nil, err
 	}
 	var out []*tuttiv1.CallOption
-	p = answerable(p)
-	for _, network := range h.personNetworks(p) {
+	known := answerable(p)
+	for _, network := range h.personNetworks(known) {
 		c, err := h.connector(network)
 		if err != nil {
 			continue // It disconnected just now.
@@ -36,6 +36,11 @@ func (h *Hub) callOptions(ctx context.Context, p *tuttiv1.Person) ([]*tuttiv1.Ca
 		identity, err := h.q.PickIdentity(ctx, pick)
 		if err != nil {
 			return nil, err
+		}
+		if !core.CanReply(network, identity.Address) {
+			// The latest message came from a sender without a number.
+			i := slices.IndexFunc(known.Identities, func(i *tuttiv1.Identity) bool { return i.Network == network })
+			identity.Address = known.Identities[i].Address
 		}
 		o := callOption(c, network, identity.Address)
 		// SMS and Apple Messages open the same phone app with the same number.
