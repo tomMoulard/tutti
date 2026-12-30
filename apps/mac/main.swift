@@ -269,6 +269,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
       content.title = d["title"] as? String ?? ""
       content.body = d["body"] as? String ?? ""
       if d["silent"] as? Bool != true { content.sound = .default }
+      // macOS keeps the notification longer than the page lives, so it keeps the target too.
+      content.userInfo = ["target": d["target"] as? String ?? ""]
       // The same buttons always have the same name.
       content.categoryIdentifier = actions.map(\.identifier).joined(separator: ",")
       center.getNotificationCategories { old in
@@ -337,9 +339,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     _: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void
   ) {
     let button = r.actionIdentifier == UNNotificationDefaultActionIdentifier ? "" : r.actionIdentifier
+    let request = r.notification.request
+    let target = request.content.userInfo["target"] as? String ?? ""
     DispatchQueue.main.async {
       if button != "archive" && button != "read" { self.show() }
-      if self.page != nil { self.call("tuttiClicked", r.notification.request.identifier, button) }
+      if self.page != nil { self.call("tuttiClicked", request.identifier, button, target) }
       done()
     }
   }

@@ -1,5 +1,6 @@
 import { createDecipheriv, createECDH, hkdfSync } from "node:crypto";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
@@ -229,6 +230,51 @@ async function pushService() {
     },
   };
 }
+
+test("a notification of the Mac app still acts after the page loaded again", async ({ page, hub }) => {
+  const script = readFileSync(new URL("../apps/mac/page.js", import.meta.url), "utf8");
+  // It keeps the messages of page.js for main.swift.
+  await page.addInitScript(`
+    var tuttiPermission = "granted";
+    document.hasFocus = () => false;
+    window.sent = [];
+    window.webkit = { messageHandlers: { tutti: { postMessage: (m) => window.sent.push(m) } } };
+    ${script}`);
+  await change(hub, { buttons: ["BANNER_BUTTON_ARCHIVE", "BANNER_BUTTON_READ"] });
+  const shown = (): Promise<Json[]> =>
+    page.evaluate(() => (window as Json).sent.filter((m: Json) => m.kind === "notify"));
+  const start = async () => {
+    await page.reload();
+    await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
+  };
+  const bob = `personId/${(await chat(hub, "Bob Chen")).personId}`;
+  const emma = `personId/${(await chat(hub, "Emma Rossi")).personId}`;
+  await start();
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "are you there?" });
+  await expect.poll(async () => (await shown()).length).toBe(1);
+  await hub.call("Receive", { network: "email", fromAddress: "emma@example.com", body: "and the invoice?" });
+  await expect.poll(async () => (await shown()).length).toBe(2);
+  const first = await shown();
+  expect(first.map((m) => m.target)).toEqual([bob, emma]);
+  expect(first[0].actions).toEqual([
+    { id: "archive", title: "Archive" },
+    { id: "read", title: "Mark as read" },
+  ]);
+  expect(first[0].id).not.toBe(first[1].id);
+
+  // A new version of the page, or Command+R. macOS still shows the two.
+  await start();
+  await hub.call("Receive", { network: "email", fromAddress: "emma@example.com", body: "one more" });
+  await expect.poll(async () => (await shown()).length).toBe(1);
+  // The new one takes the place of the one of its chat only.
+  expect((await shown())[0].id).toBe(first[1].id);
+  // main.swift gives the name, the button, and the target that macOS kept.
+  expect((await chat(hub, "Bob Chen")).unread).toBeGreaterThan(0);
+  await page.evaluate(([id, to]) => (window as Json).tuttiClicked(id, "read", to), [first[0].id, bob]);
+  await expect.poll(async () => (await chat(hub, "Bob Chen")).unread ?? 0).toBe(0);
+  await page.evaluate(([id, to]) => (window as Json).tuttiClicked(id, "", to), [first[1].id, emma]);
+  await expect(page.getByRole("heading", { name: "Emma Rossi" })).toBeVisible();
+});
 
 test("a notification arrives while Tutti is closed, and opens its chat", async ({ page, context, hub }) => {
   const service = await pushService();

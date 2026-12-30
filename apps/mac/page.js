@@ -3,8 +3,24 @@
 // first line, which sets tuttiPermission.
 (() => {
   const send = (kind, data = {}) => webkit.messageHandlers.tutti.postMessage({ kind, ...data });
+  // Only the notifications without a button, for their onclick.
   const shown = new Map();
   let number = 0;
+  // macOS keeps a notification longer than the page lives. So its name is its
+  // tag (one notification for each chat, as in a browser), and macOS keeps
+  // the target and gives it back with the click. A reload of the page then
+  // loses nothing, and a new notification replaces only the one of its chat.
+  const nameOf = (options) => options.tag || `n${Date.now()}-${++number}`;
+  const targetOf = (options) => (typeof options.data === "string" ? options.data : (options.data?.target ?? ""));
+  const show = (id, title, options, actions) =>
+    send("notify", {
+      id,
+      title,
+      body: options.body ?? "",
+      silent: Boolean(options.silent),
+      target: targetOf(options),
+      actions,
+    });
   const waiting = [];
   const readers = [];
 
@@ -19,11 +35,13 @@
       });
     }
     constructor(title, options = {}) {
-      this.id = `n${++number}`;
+      this.id = nameOf(options);
       shown.set(this.id, this);
-      send("notify", { id: this.id, title, body: options.body ?? "", silent: Boolean(options.silent), actions: [] });
+      show(this.id, title, options, []);
     }
     close() {
+      // A newer notification of the same chat has the same name, and it stays.
+      if (shown.get(this.id) !== this) return;
       shown.delete(this.id);
       send("close", { id: this.id });
     }
@@ -33,10 +51,10 @@
   // The page asks the service worker for a notification with buttons.
   if (window.ServiceWorkerRegistration)
     ServiceWorkerRegistration.prototype.showNotification = async (title, options = {}) => {
-      const id = `n${++number}`;
-      shown.set(id, options.data);
+      const id = nameOf(options);
+      shown.delete(id);
       const actions = (options.actions ?? []).map((a) => ({ id: a.action, title: a.title }));
-      send("notify", { id, title, body: options.body ?? "", silent: Boolean(options.silent), actions });
+      show(id, title, options, actions);
     };
 
   navigator.setAppBadge = async (count = 0) => send("badge", { count });
@@ -57,10 +75,11 @@
     tuttiPermission = permission;
     for (const done of waiting.splice(0)) done(permission);
   };
-  window.tuttiClicked = (id, button) => {
+  window.tuttiClicked = (id, button, target = "") => {
     const what = shown.get(id);
-    if (what instanceof AppNotification) what.onclick?.();
-    else if (what) navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { target: what, button } }));
     shown.delete(id);
+    if (what && !button) what.onclick?.();
+    else if (target)
+      navigator.serviceWorker?.dispatchEvent(new MessageEvent("message", { data: { target, button } }));
   };
 })();
