@@ -1683,8 +1683,8 @@ export type Chat = Message$1<"tutti.v1.Chat"> & {
   options?: ChatOptions | undefined;
 
   /**
-   * Who wrote last_body: "You", or the name of a member of a team. Empty when
-   * the person of the chat wrote it.
+   * Who wrote last_body: "You", "Tutti" for a notice, or the name of a member of
+   * a team. Empty when the person of the chat wrote it.
    *
    * @generated from field: string last_sender = 13;
    */

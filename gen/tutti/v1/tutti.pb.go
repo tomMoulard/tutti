@@ -4710,8 +4710,8 @@ type Chat struct {
 	// Empty when the chat is in no section.
 	SectionId string       `protobuf:"bytes,11,opt,name=section_id,json=sectionId,proto3" json:"section_id,omitempty"`
 	Options   *ChatOptions `protobuf:"bytes,12,opt,name=options,proto3" json:"options,omitempty"`
-	// Who wrote last_body: "You", or the name of a member of a team. Empty when
-	// the person of the chat wrote it.
+	// Who wrote last_body: "You", "Tutti" for a notice, or the name of a member of
+	// a team. Empty when the person of the chat wrote it.
 	LastSender string `protobuf:"bytes,13,opt,name=last_sender,json=lastSender,proto3" json:"last_sender,omitempty"`
 	// True when you selected the section, and not a rule of the section.
 	SectionByHand bool `protobuf:"varint,14,opt,name=section_by_hand,json=sectionByHand,proto3" json:"section_by_hand,omitempty"`

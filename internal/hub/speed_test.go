@@ -29,12 +29,13 @@ ORDER BY x.last_at DESC LIMIT 50`
 
 	oldListPersonChats = `SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, p.created_at)::timestamptz AS last_at,
-       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me
+       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me,
+       coalesce(m.notice, false)::boolean AS notice
 FROM person p
 LEFT JOIN LATERAL (
     SELECT coalesce(nullif(msg.body, ''),
                     (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
-           c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me
+           c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me, msg.notice
     FROM identity i
     JOIN conversation c ON c.identity_id = i.id
     JOIN message msg ON msg.conversation_id = c.id AND msg.team_id IS NULL AND msg.scheduled_at IS NULL

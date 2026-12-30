@@ -102,7 +102,17 @@ func TestIRC(t *testing.T) {
 	Must(e.ConnectAccount(ctx, login))(t)
 	// The user can write in a channel where nobody writes.
 	team, _ := messagesIn(t, e, "#tutti", 1)
+	sender := func() string {
+		chats := Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats
+		return chats[slices.IndexFunc(chats, func(c *v1.Chat) bool { return c.GetTeamId() == team })].LastSender
+	}
+	if who := sender(); who != "Tutti" {
+		t.Errorf("the text of Tutti is from %q", who)
+	}
 	Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{ClientId: "a", TeamId: team, Body: "one\ntwo"}))(t)
+	if who := sender(); who != "You" {
+		t.Errorf("the message of the user is from %q", who)
+	}
 	e.Eventually("the message leaves", func() bool {
 		return slices.Contains(s.Received(), "PRIVMSG #tutti :two")
 	})

@@ -43,6 +43,9 @@ test.describe("with the program of Messenger", () => {
     await expect(
       messages(page).getByRole("article").filter({ hasText: "end-to-end encryption" }),
     ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Bruno Costa/ })).toContainText(
+      "Tutti: [The older messages",
+    );
     await page.screenshot({ path: info.outputPath("chat.png") });
     // A chat that has only this line takes an answer.
     await page.getByRole("button", { name: /^Bruno Costa/ }).click();
@@ -50,9 +53,10 @@ test.describe("with the program of Messenger", () => {
     await expectTarget(page, "Messenger");
     await page.getByLabel("Message", { exact: true }).fill("Hello Bruno");
     await button(page, "Send by Messenger").click();
-    await expect(messages(page).getByRole("article").filter({ hasText: "Hello Bruno" })).toContainText(
-      /sent/i,
+    await expect(messages(page).getByRole("article").filter({ hasText: "Hello Bruno" })).toHaveAccessibleName(
+      /^You, .*, sent$/,
     );
+    await expect(page.getByRole("button", { name: /^Bruno Costa/ })).toContainText("You: Hello Bruno");
     await openNetwork(page, "Messenger");
     await disconnect(page, "Ada");
     await expect(button(page, "Messenger. Not connected")).toBeVisible();

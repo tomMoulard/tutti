@@ -5,7 +5,7 @@ type Test = (c: Chat, sections: Section[]) => boolean;
 const flags: Record<string, Test> = {
   unread: (c) => c.unread > 0,
   /** The other person wrote the last message. */
-  waiting: (c) => c.lastSender !== "You",
+  waiting: (c) => c.lastSender !== "You" && c.lastSender !== "Tutti",
   pinned: (c) => Boolean(c.flags?.pinned),
   muted: (c) => Boolean(c.flags?.muted),
   failed: (c) => c.failed,

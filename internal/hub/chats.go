@@ -125,7 +125,7 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 		if r.HasMessages {
 			c.LastAt = timestamppb.New(r.LastAt)
 			if r.FromMe {
-				c.LastSender = "You"
+				c.LastSender = ownSender(r.Notice)
 			}
 		}
 		if err := extras.fill(c, r.ID); err != nil {
@@ -158,7 +158,7 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 				lastAt, c.LastBody, c.LastNetwork, c.LastAt = r.LastAt, r.Body, r.Network, timestamppb.New(r.LastAt)
 				c.LastSender = r.Sender
 				if r.Sender == "" && r.HasMessages {
-					c.LastSender = "You"
+					c.LastSender = ownSender(r.Notice)
 				}
 			}
 		}
@@ -178,6 +178,14 @@ func (h *Hub) listChats(ctx context.Context) (*tuttiv1.ListChatsResponse, error)
 		return b.LastAt.AsTime().Compare(a.LastAt.AsTime())
 	})
 	return res, nil
+}
+
+// ownSender tells who wrote a message without a sender.
+func ownSender(notice bool) string {
+	if notice {
+		return "Tutti"
+	}
+	return "You"
 }
 
 // page returns the limit of a request, plus one row to know if there is more.

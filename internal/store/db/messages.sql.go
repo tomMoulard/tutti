@@ -1210,18 +1210,19 @@ func (q *Queries) ListMessageTargets(ctx context.Context, arg ListMessageTargets
 const listPersonChats = `-- name: ListPersonChats :many
 SELECT p.id, p.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, p.created_at)::timestamptz AS last_at,
-       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me
+       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.from_me, false)::boolean AS from_me,
+       coalesce(m.notice, false)::boolean AS notice
 FROM person p
 LEFT JOIN LATERAL (
     -- The index gives the last message of one conversation without a sort, so
     -- the query takes it for each conversation, and then the newest of these.
     SELECT coalesce(CASE WHEN msg.deleted_at IS NOT NULL THEN 'Deleted message' ELSE nullif(msg.body, '') END,
                     (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
-           c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me
+           c.network, msg.sent_at, msg.sender_identity_id IS NULL AS from_me, msg.notice
     FROM identity i
     JOIN conversation c ON c.identity_id = i.id
     JOIN LATERAL (
-        SELECT one.id, one.body, one.sent_at, one.sender_identity_id, one.deleted_at FROM message one
+        SELECT one.id, one.body, one.sent_at, one.sender_identity_id, one.deleted_at, one.notice FROM message one
         WHERE one.conversation_id = c.id AND one.team_id IS NULL AND one.scheduled_at IS NULL AND NOT one.removed
         ORDER BY one.sent_at DESC, one.id DESC LIMIT 1
     ) msg ON true
@@ -1239,6 +1240,7 @@ type ListPersonChatsRow struct {
 	LastAt      time.Time
 	HasMessages bool
 	FromMe      bool
+	Notice      bool
 }
 
 // The last message of each person. Each conversation gives its last message
@@ -1260,6 +1262,7 @@ func (q *Queries) ListPersonChats(ctx context.Context, ownerID string) ([]ListPe
 			&i.LastAt,
 			&i.HasMessages,
 			&i.FromMe,
+			&i.Notice,
 		); err != nil {
 			return nil, err
 		}
@@ -1669,12 +1672,13 @@ func (q *Queries) ListStarredMessages(ctx context.Context, arg ListStarredMessag
 const listTeamChats = `-- name: ListTeamChats :many
 SELECT t.id, t.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
        coalesce(m.sent_at, t.created_at)::timestamptz AS last_at,
-       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.sender, '')::text AS sender
+       (m.sent_at IS NOT NULL)::boolean AS has_messages, coalesce(m.sender, '')::text AS sender,
+       coalesce(m.notice, false)::boolean AS notice
 FROM team t
 LEFT JOIN LATERAL (
     SELECT coalesce(CASE WHEN msg.deleted_at IS NOT NULL THEN 'Deleted message' ELSE nullif(msg.body, '') END,
                     (SELECT a.name FROM attachment a WHERE a.message_id = msg.id ORDER BY a.id LIMIT 1), '') AS body,
-           c.network, msg.sent_at, p.name AS sender
+           c.network, msg.sent_at, p.name AS sender, msg.notice
     FROM message msg LEFT JOIN conversation c ON c.id = msg.conversation_id
     LEFT JOIN identity i ON i.id = msg.sender_identity_id LEFT JOIN person p ON p.id = i.person_id
     WHERE msg.team_id = t.id AND msg.scheduled_at IS NULL AND NOT msg.removed
@@ -1691,6 +1695,7 @@ type ListTeamChatsRow struct {
 	LastAt      time.Time
 	HasMessages bool
 	Sender      string
+	Notice      bool
 }
 
 func (q *Queries) ListTeamChats(ctx context.Context, ownerID string) ([]ListTeamChatsRow, error) {
@@ -1710,6 +1715,7 @@ func (q *Queries) ListTeamChats(ctx context.Context, ownerID string) ([]ListTeam
 			&i.LastAt,
 			&i.HasMessages,
 			&i.Sender,
+			&i.Notice,
 		); err != nil {
 			return nil, err
 		}
