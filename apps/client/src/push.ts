@@ -21,6 +21,19 @@ export const wantsPush = () => localStorage.getItem(choice()) !== "off";
 const same = (a: ArrayBuffer | null | undefined, b: Uint8Array) =>
   !!a && a.byteLength === b.length && new Uint8Array(a).every((x, i) => x === b[i]);
 
+let last: Promise<unknown> = Promise.resolve();
+
+/**
+ * One change after the other. The start of the page and the page of the
+ * notifications each start the push. Without this, a start that is still in
+ * progress saves the address again after the user turned the push off.
+ */
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const next = last.then(work, work);
+  last = next.catch(() => undefined);
+  return next;
+}
+
 async function subscribe() {
   await navigator.serviceWorker.register("/notify.js");
   const { pushManager } = await navigator.serviceWorker.ready;
@@ -48,7 +61,10 @@ let starting: Promise<void> | undefined;
 export function startPush(): Promise<void> {
   if (on || !canPush() || !wantsPush() || Notification.permission !== "granted") return Promise.resolve();
   // Without a connection, the hub still has the values of the last time.
-  starting ??= subscribe()
+  // The user can turn it off while this start waits for its turn.
+  starting ??= inTurn(async () => {
+    if (wantsPush()) await subscribe();
+  })
     .catch(() => undefined)
     .finally(() => {
       starting = undefined;
@@ -57,12 +73,14 @@ export function startPush(): Promise<void> {
 }
 
 /** Changes the choice of the user for this browser. */
-export async function setPush(wanted: boolean) {
-  if (wanted) await subscribe();
-  else {
-    await api.removePush({});
-    on = false;
-  }
-  if (wanted) localStorage.removeItem(choice());
-  else localStorage.setItem(choice(), "off");
+export function setPush(wanted: boolean) {
+  return inTurn(async () => {
+    if (wanted) await subscribe();
+    else {
+      await api.removePush({});
+      on = false;
+    }
+    if (wanted) localStorage.removeItem(choice());
+    else localStorage.setItem(choice(), "off");
+  });
 }

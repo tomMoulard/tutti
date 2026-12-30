@@ -238,7 +238,10 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
     if (typeof PushManager === "undefined") return;
     Object.defineProperty(Notification, "permission", { get: () => "granted" });
     let now: Json = null;
-    PushManager.prototype.getSubscription = async () => now;
+    PushManager.prototype.getSubscription = async () => {
+      await w.holdPush; // A test can make a start of the push slow.
+      return now;
+    };
     PushManager.prototype.subscribe = async (options?: Json) => {
       if (w.noPush) throw new Error("no push service");
       now = {
@@ -259,7 +262,24 @@ test("a notification arrives while Tutti is closed, and opens its chat", async (
   await expect(choice).toHaveAttribute("aria-checked", "true");
   const write = (body: string) => hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
 
+  // The page of the notifications starts the push again. The user turns the
+  // push off while this start is still in progress: it stays off.
+  await openSettings(page, "People");
+  await page.evaluate(() => {
+    const w = window as Json;
+    w.holdPush = new Promise((free) => {
+      w.freePush = free;
+    });
+  });
+  const asked = page.waitForRequest(/GetPushKey/);
+  const saved = page.waitForResponse(/SavePush/);
+  const removed = page.waitForResponse(/RemovePush/);
+  await openSettings(page, "Notifications");
+  await expect(choice).toHaveAttribute("aria-checked", "true");
+  await asked;
   await choice.click();
+  await page.evaluate(() => (window as Json).freePush());
+  await Promise.all([saved, removed]);
   await expect(choice).toHaveAttribute("aria-checked", "false");
   await write("nobody hears this");
   await page.reload();
