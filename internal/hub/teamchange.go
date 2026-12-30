@@ -69,7 +69,14 @@ func (h *Hub) ChangeTeam(ctx context.Context, r *tuttiv1.ChangeTeamRequest) (*tu
 	}
 	// The network has the change now, so the end of the request must not lose it.
 	ctx = context.WithoutCancel(ctx)
-	if err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error { return change.store(onTx(ctx, tx), tx, q) }); err != nil {
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		ctx := onTx(ctx, tx)
+		if err := h.keepPrivate(ctx, q, dir.chatOf(team.Id)); err != nil {
+			return err
+		}
+		return change.store(ctx, tx, q)
+	})
+	if err != nil {
 		return nil, err
 	}
 	h.bus.directory()

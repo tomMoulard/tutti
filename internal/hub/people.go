@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -354,6 +355,10 @@ func (h *Hub) SplitPerson(ctx context.Context, r *tuttiv1.SplitPersonRequest) (*
 }
 
 func (h *Hub) split(ctx context.Context, q *db.Queries, personID, identityID string) (string, error) {
+	flags, err := h.chatFlags(ctx)
+	if err != nil {
+		return "", err
+	}
 	locked, err := q.LockPersons(ctx, db.LockPersonsParams{OwnerID: h.ownerID, Ids: []string{personID}})
 	if err != nil {
 		return "", err
@@ -414,6 +419,17 @@ func (h *Hub) split(ctx context.Context, q *db.Queries, personID, identityID str
 			}
 		}
 	}
+	// The user silenced the two chats as one, and chose what the assistant reads.
+	a, b := flags[personID], flags[other]
+	if err := q.SetChatFlags(ctx, db.SetChatFlagsParams{
+		OwnerID: h.ownerID, ChatID: other, Pinned: b.Pinned, Archived: a.Archived || b.Archived,
+		Hidden: a.Hidden || b.Hidden, Muted: a.Muted || b.Muted,
+	}); err != nil {
+		return "", err
+	}
+	if err := h.keepLevel(ctx, q, a, other, b); err != nil {
+		return "", err
+	}
 	// The same number must not bring the two together again as a suggestion.
 	return other, q.DismissMerge(ctx, db.DismissMergeParams{OwnerID: h.ownerID, A: personID, B: other})
 }
@@ -441,12 +457,71 @@ func (h *Hub) newChat(ctx context.Context, q *db.Queries, from string, one db.Id
 	if err := q.CopyTopicRules(ctx, db.CopyTopicRulesParams{ToPersonID: id, OwnerID: h.ownerID, FromPersonID: from}); err != nil {
 		return "", err
 	}
-	// The two chats were hidden as one, so both stay hidden.
-	flags, err := h.chatFlags(ctx)
-	if err == nil && flags[from].Hidden {
-		err = q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: id})
+	return id, h.keepTeamsPrivate(ctx, q, from)
+}
+
+// keepLevel gives a chat the assistant level of the chat that it was a part of,
+// but never a higher one than its own.
+func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to string, own db.ChatFlag) error {
+	was, err := readChatOptions(from)
+	if err != nil {
+		return err
 	}
-	return id, err
+	options, err := readChatOptions(own)
+	if err != nil {
+		return err
+	}
+	if was.Assistant == 0 || options.Assistant != 0 && options.Assistant <= was.Assistant {
+		return nil
+	}
+	options.Assistant = was.Assistant
+	text, err := protojson.Marshal(options)
+	if err != nil {
+		return err
+	}
+	return q.SetChatOptions(ctx, db.SetChatOptionsParams{OwnerID: h.ownerID, ChatID: to, Options: text})
+}
+
+// keepTeamsPrivate does keepPrivate for each chat of a person, before some of
+// the addresses go to a different person.
+func (h *Hub) keepTeamsPrivate(ctx context.Context, q *db.Queries, personID string) error {
+	dir, err := h.loadTeams(ctx)
+	if err != nil {
+		return err
+	}
+	for _, chat := range dir.chats {
+		if slices.ContainsFunc(dir.teams[chat[0]].Members, func(m *tuttiv1.TeamMember) bool { return m.PersonId == personID }) {
+			if err := h.keepPrivate(ctx, q, chat); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// keepPrivate prepares the end of a chat that has many teams. Such a chat is
+// hidden when one of its teams has the flag, and has the options of its first
+// team. Without this, a team that goes away shows its old messages.
+func (h *Hub) keepPrivate(ctx context.Context, q *db.Queries, chat []string) error {
+	if len(chat) < 2 {
+		return nil
+	}
+	flags, err := h.chatFlags(ctx)
+	if err != nil {
+		return err
+	}
+	hidden := slices.ContainsFunc(chat, func(id string) bool { return flags[id].Hidden })
+	for _, id := range chat {
+		if hidden && !flags[id].Hidden {
+			if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: id}); err != nil {
+				return err
+			}
+		}
+		if err := h.keepLevel(ctx, q, flags[chat[0]], id, flags[id]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ListMerges implements the API.
@@ -504,6 +579,9 @@ func (h *Hub) undo(ctx context.Context, q *db.Queries, id string) error {
 		if err := q.HideChat(ctx, db.HideChatParams{OwnerID: h.ownerID, ChatID: m.MergedPersonID}); err != nil {
 			return err
 		}
+	}
+	if err := h.keepTeamsPrivate(ctx, q, m.KeptPersonID); err != nil {
+		return err
 	}
 	if err := q.MoveIdentitiesByID(ctx, db.MoveIdentitiesByIDParams{ToPersonID: m.MergedPersonID, OwnerID: h.ownerID, Ids: m.IdentityIds}); err != nil {
 		return err

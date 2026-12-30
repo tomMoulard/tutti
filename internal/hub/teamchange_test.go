@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -252,5 +253,62 @@ func TestARelayGivesNoNumber(t *testing.T) {
 	e.Eventually("the message", func() bool { return len(e.Sent()) == 3 })
 	if all := strings.Join(e.Sent(), "\n"); strings.Contains(all, "+336") || !strings.Contains(all, "whatsapp:a person: hello") {
 		t.Errorf("sent %s", all)
+	}
+}
+
+// A group with the same people is hidden with the first one, without a flag.
+func TestAHiddenTeamStaysHiddenAfterAChange(t *testing.T) {
+	t.Parallel()
+	for _, first := range []bool{true, false} { // The change is in the team with the flag, or in the other one.
+		e := Start(t)
+		ctx := t.Context()
+		one := groupOf(t, e, "Office", "U0CAROL", "U0ERIN")
+		open := unlocked(t, e)
+		Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_TeamId{TeamId: one}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+		members := []*v1.TeamMemberInput{{PersonId: personOf(t, e, "U0CAROL")}, {PersonId: personOf(t, e, "U0ERIN")}}
+		two := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Second", Members: members}))(t).Team
+		id := two.Id
+		if first {
+			id = one
+		}
+		Must(e.ChangeTeam(open, &v1.ChangeTeamRequest{TeamId: id, Change: &v1.ChangeTeamRequest_RemoveIdentityId{RemoveIdentityId: two.Members[0].IdentityId}}))(t)
+		for _, team := range []string{one, two.Id} {
+			_, err := e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team})
+			wantCode(t, err, connect.CodePermissionDenied)
+			if flagsOf(ctx, t, e, team) != "hidden" {
+				t.Errorf("a hidden team shows in the list")
+			}
+		}
+	}
+}
+
+// A network gives its old messages again at each start.
+func TestAnOldMessageMakesNoNewTeam(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	team := groupOf(t, e, "Office", "U0CAROL", "U0ERIN")
+	var group, old string
+	if err := e.Pool.QueryRow(ctx, "SELECT c.external_id, m.external_id FROM message m JOIN conversation c ON c.id = m.conversation_id WHERE m.team_id = $1", team).Scan(&group, &old); err != nil {
+		t.Fatal(err)
+	}
+	change(t, e, &v1.ChangeTeamRequest{TeamId: team, Change: &v1.ChangeTeamRequest_Leave{Leave: true}})
+	from := connector.Contact{Address: "U0CAROL", Name: "U0CAROL"}
+	event := connector.MessageReceived{
+		Conversation: connector.Conversation{ID: group, Title: "Office", Members: []connector.Contact{from}},
+		Sender:       &from, ExternalID: old, Body: "in Office", At: time.Now(),
+	}
+	if err := e.Hub.Ingest(ctx, "slack", event); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e, "SELECT count(*) FROM team"); n != 1 {
+		t.Errorf("%d teams after the old message", n)
+	}
+	event.ExternalID = "new"
+	if err := e.Hub.Ingest(ctx, "slack", event); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e, "SELECT count(*) FROM team"); n != 2 {
+		t.Errorf("%d teams after a new message", n)
 	}
 }

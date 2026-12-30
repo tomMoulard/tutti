@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -193,4 +194,95 @@ func TestSplitOfAHiddenChatStaysHidden(t *testing.T) {
 	}
 	_, err := e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: own})
 	wantCode(t, err, connect.CodePermissionDenied)
+}
+
+// flagsOf is what silences and protects the chat of a person or of a team.
+func flagsOf(ctx context.Context, t *testing.T, e *Env, id string) string {
+	t.Helper()
+	for _, c := range Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats {
+		if c.GetPersonId() == id || c.GetTeamId() == id {
+			return fmt.Sprintf("muted %t, archived %t, assistant %d", c.Flags.Muted, c.Flags.Archived, c.Options.Assistant)
+		}
+	}
+	return "hidden"
+}
+
+func setLevel(ctx context.Context, t *testing.T, e *Env, person string, level v1.AssistantLevel) {
+	t.Helper()
+	Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: &v1.ChatOptions{Assistant: level}}))(t)
+}
+
+func TestASplitKeepsTheSilenceAndTheAssistantLevel(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	noor := e.Receive("telegram", "@noorh", "Noor Haddad", "one")
+	sms := e.Receive("sms", "+33600000009", "Noor H", "two")
+	mail := e.Receive("email", "noor@studio.example", "Noor", "three")
+	// The old person has a high level, which the user gave before the merge.
+	setLevel(ctx, t, e, sms, v1.AssistantLevel_ASSISTANT_LEVEL_ALONE)
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: mail, MergePersonId: noor}))(t)
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: mail, MergePersonId: sms}))(t)
+	setLevel(ctx, t, e, mail, v1.AssistantLevel_ASSISTANT_LEVEL_OFF)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: mail}, Flags: &v1.ChatFlags{Muted: true, Archived: true, Pinned: true}}))(t)
+	split := func(network string) string {
+		return Must(e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: mail, IdentityId: identity(t, e, mail, network)}))(t).PersonId
+	}
+	want := "muted true, archived true, assistant 1"
+	// The address with no merge of its own gets a new person, and the phone number its old one.
+	for _, network := range []string{"email", "sms"} {
+		if got := flagsOf(ctx, t, e, split(network)); got != want {
+			t.Errorf("the chat of %s = %s", network, got)
+		}
+	}
+	if got := flagsOf(ctx, t, e, mail); got != want {
+		t.Errorf("the chat that stays = %s", got)
+	}
+}
+
+// A group with the same people is hidden with the first one, without a flag.
+func TestAHiddenTeamStaysHiddenAfterASplit(t *testing.T) {
+	t.Parallel()
+	for _, undo := range []bool{false, true} {
+		e := Start(t)
+		ctx := t.Context()
+		one := groupOf(t, e, "Office", "U0CAROL", "U0ERIN")
+		carol, erin := personOf(t, e, "U0CAROL"), personOf(t, e, "U0ERIN")
+		more := e.Receive("telegram", "@carol", "Carol", "hi")
+		merge := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: carol, MergePersonId: more}))(t).MergeId
+		two := Must(e.CreateTeam(ctx, &v1.CreateTeamRequest{Name: "Second", AcceptRelay: true, Members: []*v1.TeamMemberInput{
+			{PersonId: carol, Network: "telegram"}, {PersonId: erin},
+		}}))(t).Team.Id
+		open := unlocked(t, e)
+		Must(e.Pool.Exec(ctx, "DELETE FROM chat_flags"))(t)
+		Must(e.Pool.Exec(ctx, "INSERT INTO chat_flags (owner_id, chat_id, hidden, options) VALUES ('me', $1, true, '{\"assistant\": \"ASSISTANT_LEVEL_OFF\"}')", min(one, two)))(t)
+		if undo {
+			Must(e.UndoMerge(open, &v1.UndoMergeRequest{MergeId: merge}))(t)
+		} else {
+			Must(e.SplitPerson(open, &v1.SplitPersonRequest{PersonId: carol, IdentityId: identity(t, e, carol, "slack")}))(t)
+		}
+		for _, id := range []string{one, two} {
+			if got := flagsOf(ctx, t, e, id); got != "hidden" {
+				t.Errorf("undo %t: a hidden team shows: %s", undo, got)
+			}
+			if got := flagsOf(open, t, e, id); got != "muted false, archived false, assistant 1" {
+				t.Errorf("undo %t: after the unlock = %s", undo, got)
+			}
+		}
+	}
+}
+
+// Many persons without a name have many messages, and a new one writes a name.
+func TestANewNumberIsReadAfterManyMessages(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	e.Receive("telegram", "@noorh", "Noor Haddad", "hey")
+	shop := e.Receive("sms", "+33600000008", "", "Your code is 1")
+	Must(e.Pool.Exec(t.Context(), `INSERT INTO message (id, owner_id, conversation_id, sender_identity_id, external_id, body, sent_at)
+		SELECT 'old' || n, m.owner_id, m.conversation_id, m.sender_identity_id, 'old' || n, 'Your code is ' || n, m.sent_at - interval '1 day'
+		FROM message m JOIN identity i ON i.id = m.sender_identity_id, generate_series(1, 1000) n WHERE i.person_id = $1`, shop))(t)
+	e.Receive("sms", "+33600000009", "", "It is Noor. This is my new number.")
+	if got := pairs(t, e, ""); got != "Noor Haddad < +33600000009: wrote: \"It is Noor.\"" {
+		t.Errorf("suggestions = %q", got)
+	}
 }

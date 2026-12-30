@@ -130,12 +130,18 @@ ORDER BY (x.phone <> '' OR x.email <> '') DESC, x.a_id, x.b_id, x.phone = '';
 SELECT id FROM person WHERE owner_id = $1 AND merged_into IS NULL ORDER BY id;
 
 -- name: ListFirstMessages :many
--- What persons wrote in their direct chats, the oldest first.
-SELECT i.person_id, m.body
-FROM message m
-JOIN identity i ON i.id = m.sender_identity_id
-WHERE m.owner_id = @owner_id AND i.person_id = ANY (@person_ids::text[]) AND m.team_id IS NULL AND length(m.body) BETWEEN 1 AND 500
-ORDER BY m.sent_at, m.id LIMIT 1000;
+-- What persons wrote in their direct chats, the oldest first. The limit is for
+-- each address, so a person with many messages does not hide a new one.
+SELECT i.person_id, f.body
+FROM identity i
+CROSS JOIN LATERAL (
+    SELECT m.id, m.body, m.sent_at
+    FROM conversation c JOIN message m ON m.conversation_id = c.id
+    WHERE c.identity_id = i.id AND m.sender_identity_id = i.id AND m.team_id IS NULL AND length(m.body) BETWEEN 1 AND 500
+    ORDER BY m.sent_at, m.id LIMIT 20
+) f
+WHERE i.owner_id = @owner_id AND i.person_id = ANY (@person_ids::text[])
+ORDER BY f.sent_at, f.id;
 
 -- name: ListDismissals :many
 SELECT person_a, person_b FROM merge_dismissal WHERE owner_id = $1;
