@@ -331,7 +331,9 @@ test("new photos go to the photos of the phone, one time", async ({ page, hub })
     await page.reload();
     await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
   };
-  const saved = async () => (await calls(page, "photoStart")).map(([name]) => name);
+  /** The names without the part that makes each one different. */
+  const saved = async () =>
+    (await calls(page, "photoStart")).map(([name]) => String(name).replace(/ [0-9a-f]{12}\./, "."));
 
   // An app from before this method saves nothing, and the settings say why.
   await useShell(page);
@@ -347,12 +349,17 @@ test("new photos go to the photos of the phone, one time", async ({ page, hub })
   await start();
   await openSettings(page, "Chats and messages");
   await expect(row).toContainText("In the Android app. Each chat can differ.");
-  const known = () => page.evaluate(() => Object.keys(JSON.parse(localStorage["tutti-camera-roll"] ?? "{}")));
+  const known = () =>
+    page.evaluate(() =>
+      Object.keys(JSON.parse(localStorage["tutti-camera-roll"] ?? "{}")).filter((id) => id !== "start"),
+    );
   await expect.poll(async () => (await known()).length).toBe((await listed()).length);
   await photo("kitchen.png");
   await expect.poll(saved).toEqual(["kitchen.png"]);
   await expect.poll(async () => (await calls(page, "saveEnd")).length).toBe(1);
-  expect(await calls(page, "photoStart")).toEqual([["kitchen.png", "image/png"]]);
+  expect(await calls(page, "photoStart")).toEqual([
+    [expect.stringMatching(/^kitchen [0-9a-f]{12}\.png$/), "image/png"],
+  ]);
   const [[id, data]] = await calls(page, "savePart");
   expect([id, Buffer.from(String(data), "base64").toString()]).toEqual([8, "kitchen.png"]);
 
@@ -388,15 +395,58 @@ test("new photos go to the photos of the phone, one time", async ({ page, hub })
     "As in the settings",
   );
 
-  // A photo that the phone refuses waits for the next start.
+  // Many networks give one name to all the photos, and a phone takes it a few times only.
+  await start();
+  await photo("picture.png");
+  await photo("picture.png");
+  await expect.poll(saved).toEqual(["picture.png", "picture.png"]);
+  expect(new Set((await calls(page, "photoStart")).map(([name]) => name)).size).toBe(2);
+
+  // Without a connection, all the photos wait, and the next list brings them.
+  const asked: string[] = [];
+  await page.route("**/files/*", (route) => {
+    asked.push(route.request().url());
+    return route.abort();
+  });
+  await photo("tunnel.png");
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  await photo("bridge.png");
+  await expect.poll(async () => (await listed()).at(-1)).toBe("bridge.png");
+  expect(await saved()).toHaveLength(2);
+  await page.unroute("**/files/*");
+  await photo("station.png");
+  await expect
+    .poll(async () => (await saved()).slice(2))
+    .toEqual(["tunnel.png", "bridge.png", "station.png"]);
+
+  // A photo that the phone refuses waits, and the other ones continue.
   await start(true);
   expect(await saved()).toEqual([]);
   await photo("full.png");
   await expect.poll(saved).toEqual(["full.png"]);
   await photo("later.png");
   await expect.poll(saved).toEqual(["full.png", "later.png"]);
+  await page.evaluate(() => {
+    const g = globalThis as unknown as { TuttiShell: { saveEnd: () => boolean } };
+    g.TuttiShell.saveEnd = () => true;
+    const now = Date.now;
+    Date.now = () => now() + 11 * 60_000;
+  });
+  await photo("after.png");
+  await expect.poll(async () => (await saved()).slice(2)).toEqual(["full.png", "later.png", "after.png"]);
   await start();
-  await expect.poll(saved).toEqual(["full.png", "later.png"]);
+  await photo("last.png");
+  await expect.poll(saved).toEqual(["last.png"]);
+
+  // A photo from before the first start is old, also when the phone sees it later.
+  await photo("secret.png");
+  await expect.poll(saved).toEqual(["last.png", "secret.png"]);
+  await page.evaluate(() => {
+    localStorage["tutti-camera-roll"] = JSON.stringify({ start: Date.now() });
+  });
+  await start();
+  await expect.poll(async () => (await known()).length).toBe((await listed()).length);
+  expect(await saved()).toEqual([]);
 });
 
 test("a new version of the web app opens without a click, but not while the user writes", async ({

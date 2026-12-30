@@ -47,12 +47,15 @@ func (w *fileWorker) Work(ctx context.Context, job *river.Job[fileArgs]) error {
 	return err
 }
 
-// savedFiles tells which files of a message the hub gets by itself. The result
-// takes the ID of the person or of the team.
-func (h *Hub) savedFiles(ctx context.Context, network string, e connector.MessageReceived) (func(chatID string, f connector.File) bool, error) {
-	if len(e.Files) == 0 || time.Since(e.At) > newAge {
-		return func(string, connector.File) bool { return false }, nil
-	}
+// fileRules has the options that decide about the files of a message. A nil
+// value says no to each file.
+type fileRules struct {
+	options *tuttiv1.Settings
+	flags   map[string]db.ChatFlag
+	hidden  map[string]bool
+}
+
+func (h *Hub) fileRules(ctx context.Context) (*fileRules, error) {
 	s, err := h.options(ctx)
 	if err != nil {
 		return nil, err
@@ -61,33 +64,48 @@ func (h *Hub) savedFiles(ctx context.Context, network string, e connector.Messag
 	if err != nil {
 		return nil, err
 	}
-	return func(chatID string, f connector.File) bool {
-		// The network gives a small file together with its message.
-		if f.Data != nil {
-			return false
-		}
-		chat, err := readChatOptions(flags[chatID])
-		return err == nil && core.SavesFile(cleanType(f.MediaType, f.Name), f.Size,
-			core.SaveFiles(s.SaveFiles), core.SaveFiles(s.NetworkRules[network].GetSaveFiles()), core.SaveFiles(chat.SaveFiles))
-	}, nil
+	hidden, err := h.allHidden(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &fileRules{options: s, flags: flags, hidden: hidden}, nil
+}
+
+// get tells if the hub gets a file by itself. The chat is a person or a team.
+func (r *fileRules) get(network, chatID string, f connector.File) bool {
+	// The network gives a small file together with its message.
+	if r == nil || f.Data != nil {
+		return false
+	}
+	chat, err := readChatOptions(r.flags[chatID])
+	return err == nil && core.SavesFile(cleanType(f.MediaType, f.Name), f.Size, core.SaveFiles(r.options.SaveFiles),
+		core.SaveFiles(r.options.NetworkRules[network].GetSaveFiles()), core.SaveFiles(chat.SaveFiles))
+}
+
+// roll tells if a photo of a chat goes to the photos of a phone.
+func (r *fileRules) roll(network, chatID string) bool {
+	if r == nil {
+		return false
+	}
+	chat, err := readChatOptions(r.flags[chatID])
+	if err != nil {
+		return false
+	}
+	roll := core.Roll{Settings: r.options.CameraRoll, Chat: chat.CameraRoll, Hidden: r.hidden[chatID], Open: r.options.HiddenCameraRoll}
+	if rule := r.options.NetworkRules[network]; rule != nil {
+		roll.Network = rule.CameraRoll
+	}
+	return roll.Saves(network)
 }
 
 // ListCameraRoll implements the API.
 func (h *Hub) ListCameraRoll(ctx context.Context, _ *tuttiv1.ListCameraRollRequest) (*tuttiv1.ListCameraRollResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListCameraRollResponse, error) {
-		s, err := h.options(ctx)
+		rules, err := h.fileRules(ctx)
 		if err != nil {
 			return nil, err
 		}
 		closed, err := h.hiddenNow(ctx)
-		if err != nil {
-			return nil, err
-		}
-		hidden, err := h.allHidden(ctx)
-		if err != nil {
-			return nil, err
-		}
-		flags, err := h.chatFlags(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -100,16 +118,9 @@ func (h *Hub) ListCameraRoll(ctx context.Context, _ *tuttiv1.ListCameraRollReque
 			if closed[r.ChatID] {
 				continue
 			}
-			chat, err := readChatOptions(flags[r.ChatID])
-			if err != nil {
-				return nil, err
-			}
-			roll := core.Roll{Settings: s.CameraRoll, Chat: chat.CameraRoll, Hidden: hidden[r.ChatID], Open: s.HiddenCameraRoll}
-			if rule := s.NetworkRules[r.Network]; rule != nil {
-				roll.Network = rule.CameraRoll
-			}
 			res.Photos = append(res.Photos, &tuttiv1.CameraRollPhoto{
-				AttachmentId: r.ID, Name: r.Name, MediaType: r.MediaType, ReceivedAt: timestamppb.New(r.CreatedAt), Save: roll.Saves(r.Network),
+				AttachmentId: r.ID, Name: r.Name, MediaType: r.MediaType, ReceivedAt: timestamppb.New(r.CreatedAt),
+				Save: r.CameraRoll && rules.roll(r.Network, r.ChatID),
 			})
 		}
 		return res, nil

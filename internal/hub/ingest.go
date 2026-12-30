@@ -102,14 +102,17 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		h.groupMu.Lock()
 		defer h.groupMu.Unlock()
 	}
-	saves, err := h.savedFiles(ctx, network, e)
-	if err != nil {
-		return err
+	var rules *fileRules // Nil when the files stay on the network.
+	if len(e.Files) > 0 && time.Since(e.At) < newAge {
+		var err error
+		if rules, err = h.fileRules(ctx); err != nil {
+			return err
+		}
 	}
 	var personID, teamID string
 	var isNew, noted bool
 	var news *news
-	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		// A network gives a message again, for example each email of the last
 		// month at each start. It stops here, before the work of a new message.
 		known, err := q.IsKnownMessage(ctx, db.IsKnownMessageParams{
@@ -197,11 +200,11 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		names := make([]string, len(e.Files))
 		for i, f := range e.Files {
 			names[i] = f.Name
-			id, err := h.saveFile(ctx, q, &msg.ID, f)
+			id, err := h.saveFile(ctx, q, &msg.ID, f, rules.roll(network, personID+teamID))
 			if err != nil {
 				return err
 			}
-			if saves(personID+teamID, f) {
+			if rules.get(network, personID+teamID, f) {
 				if err := h.insert(ctx, tx, fileArgs{FileID: id}, river.InsertOpts{Queue: fileQueue, MaxAttempts: fileTries}); err != nil {
 					return err
 				}

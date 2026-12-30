@@ -57,6 +57,7 @@ type Attachment struct {
 	Transcript *string
 	Once       bool
 	OpenedAt   *time.Time
+	CameraRoll bool
 }
 
 type Blob struct {

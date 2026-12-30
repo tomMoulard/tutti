@@ -148,8 +148,8 @@ func (q *Queries) CreateActivity(ctx context.Context, arg CreateActivityParams) 
 }
 
 const createAttachment = `-- name: CreateAttachment :exec
-INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 `
 
 type CreateAttachmentParams struct {
@@ -164,6 +164,7 @@ type CreateAttachmentParams struct {
 	BlobID     *string
 	Remote     string
 	Once       bool
+	CameraRoll bool
 }
 
 func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentParams) error {
@@ -179,6 +180,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		arg.BlobID,
 		arg.Remote,
 		arg.Once,
+		arg.CameraRoll,
 	)
 	return err
 }
@@ -369,7 +371,7 @@ func (q *Queries) FinishOnce(ctx context.Context, arg FinishOnceParams) error {
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
+SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
        coalesce(c.account_id, '')::text AS account_id
 FROM attachment a
 LEFT JOIN message m ON m.id = a.message_id
@@ -398,6 +400,7 @@ type GetAttachmentRow struct {
 	Transcript *string
 	Once       bool
 	OpenedAt   *time.Time
+	CameraRoll bool
 	ChatID     string
 	Network    string
 	AccountID  string
@@ -421,6 +424,7 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (G
 		&i.Transcript,
 		&i.Once,
 		&i.OpenedAt,
+		&i.CameraRoll,
 		&i.ChatID,
 		&i.Network,
 		&i.AccountID,
@@ -556,7 +560,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 }
 
 const listAttachments = `-- name: ListAttachments :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at FROM attachment WHERE owner_id = $1 AND message_id = ANY ($2::text[]) ORDER BY id
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll FROM attachment WHERE owner_id = $1 AND message_id = ANY ($2::text[]) ORDER BY id
 `
 
 type ListAttachmentsParams struct {
@@ -588,6 +592,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.Transcript,
 			&i.Once,
 			&i.OpenedAt,
+			&i.CameraRoll,
 		); err != nil {
 			return nil, err
 		}
@@ -641,13 +646,13 @@ func (q *Queries) ListExportMessages(ctx context.Context, arg ListExportMessages
 }
 
 const listNewPhotos = `-- name: ListNewPhotos :many
-SELECT a.id, a.name, a.media_type, a.created_at, coalesce(m.team_id, i.person_id, '')::text AS chat_id, c.network
+SELECT a.id, a.name, a.media_type, a.created_at, a.camera_roll, coalesce(m.team_id, i.person_id, '')::text AS chat_id, c.network
 FROM message m
 JOIN attachment a ON a.message_id = m.id
 JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
 WHERE m.owner_id = $1 AND m.sender_identity_id IS NOT NULL AND m.sent_at > $2::timestamptz
-  AND m.deleted_at IS NULL
+  AND m.deleted_at IS NULL AND NOT a.once
   AND a.media_type = ANY ($3::text[]) AND a.created_at < m.sent_at + interval '2 days'
 ORDER BY a.id
 `
@@ -659,16 +664,17 @@ type ListNewPhotosParams struct {
 }
 
 type ListNewPhotosRow struct {
-	ID        string
-	Name      string
-	MediaType string
-	CreatedAt time.Time
-	ChatID    string
-	Network   string
+	ID         string
+	Name       string
+	MediaType  string
+	CreatedAt  time.Time
+	CameraRoll bool
+	ChatID     string
+	Network    string
 }
 
 // The photos that people sent. A photo that arrived long after its message is a
-// part of the history.
+// part of the history. A file that opens one time never leaves Tutti.
 func (q *Queries) ListNewPhotos(ctx context.Context, arg ListNewPhotosParams) ([]ListNewPhotosRow, error) {
 	rows, err := q.db.Query(ctx, listNewPhotos, arg.OwnerID, arg.After, arg.MediaTypes)
 	if err != nil {
@@ -683,6 +689,7 @@ func (q *Queries) ListNewPhotos(ctx context.Context, arg ListNewPhotosParams) ([
 			&i.Name,
 			&i.MediaType,
 			&i.CreatedAt,
+			&i.CameraRoll,
 			&i.ChatID,
 			&i.Network,
 		); err != nil {
@@ -840,7 +847,7 @@ func (q *Queries) ListTranslations(ctx context.Context, arg ListTranslationsPara
 }
 
 const listUploads = `-- name: ListUploads :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
 `
 
 type ListUploadsParams struct {
@@ -873,6 +880,7 @@ func (q *Queries) ListUploads(ctx context.Context, arg ListUploadsParams) ([]Att
 			&i.Transcript,
 			&i.Once,
 			&i.OpenedAt,
+			&i.CameraRoll,
 		); err != nil {
 			return nil, err
 		}

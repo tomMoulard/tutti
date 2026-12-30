@@ -14448,7 +14448,8 @@ type CameraRollPhoto struct {
 	AttachmentId string                 `protobuf:"bytes,1,opt,name=attachment_id,json=attachmentId,proto3" json:"attachment_id,omitempty"`
 	Name         string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	ReceivedAt   *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
-	// False when an option keeps the photo in Tutti only.
+	// False when an option keeps the photo in Tutti only, now or when the photo
+	// arrived.
 	Save          bool   `protobuf:"varint,4,opt,name=save,proto3" json:"save,omitempty"`
 	MediaType     string `protobuf:"bytes,5,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
 	unknownFields protoimpl.UnknownFields

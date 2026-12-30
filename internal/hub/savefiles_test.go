@@ -88,6 +88,8 @@ func TestCameraRoll(t *testing.T) {
 			t.Errorf("%s: %q, want %q", what, got, want)
 		}
 	}
+	on := func(on bool) { t.Helper(); changeSettings(t, e, func(s *v1.Settings) { s.CameraRoll = on }) }
+	on(true)
 	receive(t, e, withFile(alice("1"), "a", "image/jpeg", 9))
 	receive(t, e, withFile(alice("2"), "sticker", "image/webp", 9))
 	receive(t, e, withFile(alice("3"), "file", "application/pdf", 9))
@@ -101,8 +103,9 @@ func TestCameraRoll(t *testing.T) {
 	}
 	receive(t, e, withFile(carol("6"), "c", "image/png", 9))
 	receive(t, e, withFile(&v1.ReceiveRequest{Network: "email", FromAddress: "bob@example.com", FromName: "Bob", Body: "7"}, "logo", "image/png", 9))
-	want(ctx, "at the start", "a c logo ")
-	changeSettings(t, e, func(s *v1.Settings) { s.CameraRoll = true })
+	on(false)
+	want(ctx, "off", "a c logo ")
+	on(true)
 	want(ctx, "everywhere", "a+ c+ logo ")
 	changeSettings(t, e, func(s *v1.Settings) {
 		s.NetworkRules = map[string]*v1.NetworkRules{"slack": {CameraRoll: &no}}
@@ -131,4 +134,30 @@ func TestCameraRoll(t *testing.T) {
 	Must(e.UpdateSettings(open, &v1.UpdateSettingsRequest{Settings: s}))(t)
 	want(ctx, "locked, with the option", "a logo ")
 	want(open, "unlocked, with the option", "a c+ logo ")
+}
+
+// An option is for the photos that arrive after it, also when the phone did not
+// see the older ones.
+func TestCameraRollLeavesOlderPhotos(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	want := func(ctx context.Context, what, want string) {
+		t.Helper()
+		if got := roll(ctx, t, e); got != want {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	receive(t, e, withFile(carol("1"), "before", "image/png", 9))
+	changeSettings(t, e, func(s *v1.Settings) { s.CameraRoll = true })
+	receive(t, e, withFile(carol("2"), "after", "image/png", 9))
+	want(ctx, "on", "before after+ ")
+
+	open := unlocked(t, e)
+	hideChat(t, e, open, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: personOf(t, e, "Carol")}})
+	receive(t, e, withFile(carol("3"), "secret", "image/png", 9))
+	s := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
+	s.HiddenCameraRoll = true
+	Must(e.UpdateSettings(open, &v1.UpdateSettingsRequest{Settings: s}))(t)
+	receive(t, e, withFile(carol("4"), "chosen", "image/png", 9))
+	want(open, "hidden", "before after+ secret chosen+ ")
 }

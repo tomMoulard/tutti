@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { CameraRollPhoto } from "./gen/tutti/v1/tutti_pb";
 
 /**
  * What the Android app (apps/android) gives to this page. The app is only a
@@ -252,9 +253,14 @@ export async function saveFile(url: string, name: string) {
   await writeFile(app, app.saveStart(name, data.type), data);
 }
 
-/** Puts a photo in the photos of the phone. Without this method, nothing happens. */
-export async function savePhoto(app: Shell, data: Blob, name: string, type: string) {
-  const saved = await writeFile(app, app.photoStart?.(name, type) ?? -1, data);
+/**
+ * Puts a photo in the photos of the phone. Many networks give one name to all
+ * the photos, and Android takes the same name about 30 times only. The end of the
+ * ID makes each name different. Without this method, nothing happens.
+ */
+export async function savePhoto(app: Shell, data: Blob, photo: CameraRollPhoto) {
+  const name = photo.name.replace(/(\.[^.]*)?$/, ` ${photo.attachmentId.slice(-12)}$1`);
+  const saved = await writeFile(app, app.photoStart?.(name, photo.mediaType) ?? -1, data);
   if (saved === false) throw new Error("The phone cannot save this photo.");
 }
 

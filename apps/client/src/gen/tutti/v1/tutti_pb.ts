@@ -6415,7 +6415,8 @@ export type CameraRollPhoto = Message$1<"tutti.v1.CameraRollPhoto"> & {
   receivedAt?: Timestamp | undefined;
 
   /**
-   * False when an option keeps the photo in Tutti only.
+   * False when an option keeps the photo in Tutti only, now or when the photo
+   * arrived.
    *
    * @generated from field: bool save = 4;
    */

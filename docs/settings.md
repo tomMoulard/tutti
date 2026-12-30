@@ -22,7 +22,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Status text | With each connector, from milestone 2 |
 | Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
 | Automatic media download | Done, for all the chats, for one network, and for one chat: never, photos only, or all. Off at the start. The computer of Tutti gets the files of a new message before you open them, up to 10 MB for each file. Some networks do not tell the size of a file. Then only a photo arrives by itself. |
-| New photos in the photos of the phone | Done, in the Android app only, for all the chats, for one network, and for one chat. Off at the start. The app saves them while it is open, and the photos from before its first start stay in Tutti. Pictures of emails never go there. |
+| New photos in the photos of the phone | Done, in the Android app only, for all the chats, for one network, and for one chat. Off at the start. The app saves them while it is open, and the photos from before its first start, or from before the option was on, stay in Tutti. Pictures of emails never go there. |
 | Voice messages as text | Done, on the computer of Tutti, with whisper.cpp and ffmpeg. "Hide text" hides the text of one message, on this device only. |
 | A recording before it leaves: hear it, record it again, and send it as voice, text, or both | Done. The text needs whisper.cpp and ffmpeg. |
 | Full quality of photos | Done, for each message, in the sheet "Attach". On at the start. Each network can start with smaller photos. |

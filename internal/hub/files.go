@@ -36,10 +36,10 @@ var inlineTypes = []string{
 }
 
 // saveFile stores the content of a file, or its place on the network.
-func (h *Hub) saveFile(ctx context.Context, q *db.Queries, messageID *string, f connector.File) (string, error) {
+func (h *Hub) saveFile(ctx context.Context, q *db.Queries, messageID *string, f connector.File, roll bool) (string, error) {
 	p := db.CreateAttachmentParams{
 		ID: newID(), OwnerID: h.ownerID, MessageID: messageID, Name: cleanName(f.Name), MediaType: cleanType(f.MediaType, f.Name),
-		Size: f.Size, Voice: f.Voice, DurationMs: int32(min(f.Duration/time.Millisecond, 1<<30)), Remote: f.Remote, //nolint:gosec // The limit fits.
+		Size: f.Size, Voice: f.Voice, DurationMs: int32(min(f.Duration/time.Millisecond, 1<<30)), Remote: f.Remote, CameraRoll: roll, //nolint:gosec // The limit fits.
 	}
 	if p.Once = f.Once; f.Once {
 		f.Data, p.Size = nil, 0 // Tutti keeps no copy of it.
@@ -324,7 +324,7 @@ func (h *Hub) uploadFile(w http.ResponseWriter, r *http.Request) {
 		id, err = h.saveFile(r.Context(), q, nil, connector.File{
 			Name: query.Get("name"), MediaType: r.Header.Get("Content-Type"), Voice: query.Get("voice") == "true",
 			Duration: time.Duration(max(0, duration)) * time.Millisecond, Data: data,
-		})
+		}, false)
 		return err
 	})
 	if err != nil {

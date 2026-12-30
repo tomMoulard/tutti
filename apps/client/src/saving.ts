@@ -1,6 +1,6 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useEffect } from "react";
-import { useLive } from "./api";
+import { isUnreachable, useLive } from "./api";
 import { getFile } from "./files";
 import {
   type CameraRollPhoto,
@@ -39,12 +39,17 @@ export const savesPhotos = (s: Settings, chat: Chat) =>
 
 /** The hub lists the photos of 7 days, so a longer memory has no use. */
 const memory = 8 * 24 * 3600_000;
-/** The photos that failed. A new start of the app tries them again. */
-const failed = new Set<string>();
+/** The time of the last try of each photo that failed. */
+const failed = new Map<string, number>();
+/** A photo that failed waits this time, because the network can be the cause. */
+const pause = 10 * 60_000;
 /** One list after the other, so no photo arrives two times. */
 let last = Promise.resolve();
 
-/** The time of each photo that this phone knows, by the ID of its file. */
+/**
+ * The time of each photo that this phone knows, by the ID of its file. "start"
+ * is the first start. After 8 days it goes away, and no older photo is in the list.
+ */
 function known(): Record<string, number> | undefined {
   const text = localStorage.getItem(keptName("camera-roll"));
   return text ? JSON.parse(text) : undefined;
@@ -59,18 +64,21 @@ function keep(all: Record<string, number>) {
 async function saveNew(photos: CameraRollPhoto[]) {
   const app = shell();
   if (!app) return;
-  // At the first start, all the photos are old.
-  const first = known() === undefined;
-  if (first) keep({});
+  // At the first start, all the photos are old. The list has no photo of a
+  // locked chat, so the time tells it later.
+  if (!known()) keep({ start: Date.now() });
   for (const p of photos) {
     const id = p.attachmentId;
     const before = known() ?? {};
-    if (before[id] || failed.has(id)) continue;
+    if (before[id] || Date.now() - (failed.get(id) ?? 0) < pause) continue;
+    const at = p.receivedAt ? timestampMs(p.receivedAt) : Date.now();
     try {
-      if (p.save && !first) await savePhoto(app, await getFile(id), p.name, p.mediaType);
-      keep({ ...before, [id]: p.receivedAt ? timestampMs(p.receivedAt) : Date.now() });
-    } catch {
-      failed.add(id);
+      if (p.save && at > (before.start ?? 0)) await savePhoto(app, await getFile(id), p);
+      keep({ ...before, [id]: at });
+    } catch (e) {
+      // Without a connection, all the photos wait. The next list brings them.
+      if (isUnreachable(e)) return;
+      failed.set(id, Date.now());
     }
   }
 }

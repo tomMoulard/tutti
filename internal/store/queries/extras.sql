@@ -7,8 +7,8 @@ INSERT INTO blob (id, data) VALUES ($1, $2);
 SELECT data FROM blob WHERE id = $1;
 
 -- name: CreateAttachment :exec
-INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
+INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
 
 -- name: GetAttachment :one
 SELECT a.*, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
@@ -24,14 +24,14 @@ SELECT * FROM attachment WHERE owner_id = $1 AND message_id = ANY (@message_ids:
 
 -- name: ListNewPhotos :many
 -- The photos that people sent. A photo that arrived long after its message is a
--- part of the history.
-SELECT a.id, a.name, a.media_type, a.created_at, coalesce(m.team_id, i.person_id, '')::text AS chat_id, c.network
+-- part of the history. A file that opens one time never leaves Tutti.
+SELECT a.id, a.name, a.media_type, a.created_at, a.camera_roll, coalesce(m.team_id, i.person_id, '')::text AS chat_id, c.network
 FROM message m
 JOIN attachment a ON a.message_id = m.id
 JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
 WHERE m.owner_id = @owner_id AND m.sender_identity_id IS NOT NULL AND m.sent_at > @after::timestamptz
-  AND m.deleted_at IS NULL
+  AND m.deleted_at IS NULL AND NOT a.once
   AND a.media_type = ANY (@media_types::text[]) AND a.created_at < m.sent_at + interval '2 days'
 ORDER BY a.id;
 
