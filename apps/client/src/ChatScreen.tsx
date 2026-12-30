@@ -35,7 +35,16 @@ import { TeamPage } from "./TeamPage";
 import { ThreadPanel } from "./Threads";
 import { TimerBar, TimerSheet, timerOf } from "./Timers";
 import { noTopic, noTopicName, plural, topicFilter, topicsOf } from "./Topics";
-import { accountName, offered, readTarget, targetId, targetOf, targetsOf, whoThere } from "./targets";
+import {
+  accountName,
+  offered,
+  readTarget,
+  targetId,
+  targetOf,
+  targetsOf,
+  wayOfPlaces,
+  whoThere,
+} from "./targets";
 import { useTheme } from "./theme";
 import { Chip, ErrorText, Header, IconButton, ListRow, Net, Row, T } from "./ui";
 import { WorkflowsPage } from "./Workflows";
@@ -454,6 +463,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
               return name && `${m.fromMe ? "from" : "to"} ${name}`;
             }}
             onUndo={(message) => setPut({ undo: { message, target: targetOf(props.networks, message) } })}
+            onShareLive={(m) => setPut({ live: targetOf(props.networks, m) })}
             others={(m) =>
               mine.filter((n) => n.id !== m.network && (n.canSendFiles || !m.attachments.length))
             }
@@ -686,6 +696,10 @@ function TeamView(props: Common & { teamId: string }) {
       detail: relay ? "Everyone, each on their own network" : `The group ${x.name}`,
       people: relay ? x.members.length : undefined,
       files: some(x.id, (n) => n.canSendFiles),
+      ...wayOfPlaces(
+        props.networks.filter((n) => x.members.some((m) => m.network === n.id)),
+        relay,
+      ),
       signature: props.networks.find((n) => n.id === network)?.signature,
       drafts: data?.assistantTeamIds.includes(x.id),
       mail: x.mail && x,
@@ -815,6 +829,7 @@ function TeamView(props: Common & { teamId: string }) {
             onForward={(m) => setForward([m])}
             onThread={setThread}
             onUndo={(message) => setPut({ undo: { message, target: message.teamId } })}
+            onShareLive={(m) => setPut({ live: m.teamId })}
           />
         )}
       </View>

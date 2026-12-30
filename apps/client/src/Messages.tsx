@@ -58,6 +58,7 @@ import { AddedLine, names } from "./mail";
 import { Markdown } from "./markdown";
 import { ShowNames, takeNames } from "./mentions";
 import { atOnce, margin, Near, NearList, waits } from "./near";
+import { PlaceCard, runs } from "./PlaceCard";
 import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
@@ -115,6 +116,8 @@ export type Common = {
   inThread?: boolean;
   /** The email with many people that this chat shows. */
   mail?: Team;
+  /** Shares the live location of the user, on the network of this message. */
+  onShareLive?: (m: Message) => void;
   /** Opens a different chat. */
   onChat?: (target: Chat["target"]) => void;
 };
@@ -129,6 +132,7 @@ const handlers = [
   "onThread",
   "onUndo",
   "onChat",
+  "onShareLive",
 ] as const;
 type Handler = (typeof handlers)[number];
 
@@ -185,6 +189,7 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
     !a.noMark === !b.noMark &&
     !a.found === !b.found &&
     a.today === b.today &&
+    samePosition(a.ownLive, b.ownLive) &&
     a.showSender === b.showSender &&
     a.inThread === b.inThread &&
     handlers.every((name) => a[name] === b[name]) &&
@@ -209,6 +214,10 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
   );
 }
 
+/** True when the two show the user at the same point of the map. */
+const samePosition = (a?: Message, b?: Message) =>
+  a?.id === b?.id && a?.place?.latitude === b?.place?.latitude && a?.place?.longitude === b?.place?.longitude;
+
 /** Messages in one group have the same sender and place, and are close in time. */
 function sameGroup(a: Message | undefined, b: Message | undefined, minutes: number): boolean {
   if (!a || !b || a.notice || b.notice || day(a.sentAt) !== day(b.sentAt)) return false;
@@ -231,7 +240,7 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
 /** About the height of a message that is not drawn yet. */
 function heightOf(m: Message): number {
   const lines = m.body.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 60)), 0);
-  return 24 + 22 * Math.min(lines, 40) + 240 * m.attachments.length;
+  return 24 + 22 * Math.min(lines, 40) + 240 * (m.attachments.length + (m.place ? 1 : 0));
 }
 
 const state = (m: Message) => m.deliveries.find((d) => d.status !== DeliveryStatus.SENT)?.status;
@@ -379,6 +388,7 @@ export function MessageList(
     keepTop.current();
   }, [first, jumpTo]);
   const held = props.scheduled.filter((m) => m.held);
+  const ownLive = messages.findLast((m) => m.fromMe && runs(m));
   // The view opens at the last message, at the first new one, or at the one of a jump.
   const starts = [newLine, jumpTo].map((id) => (id ? messages.findIndex((m) => m.id === id) : -1));
   const atStart = (i: number) =>
@@ -447,6 +457,7 @@ export function MessageList(
                     found={m.id === found?.id}
                     after={next?.fromMe ? next.body : undefined}
                     today={today}
+                    ownLive={m.live && !m.fromMe ? ownLive : undefined}
                     {...common}
                   />
                 );
@@ -509,7 +520,7 @@ function Selectable(props: { message: Message; first: boolean; selection: Select
   return (
     <Pressable
       role="checkbox"
-      aria-label={`Select ${m.body || m.attachments.map((a) => a.name).join(", ")}`}
+      aria-label={`Select ${summary(m)}`}
       aria-checked={on}
       onPress={() => selection.toggle(m)}
       style={({ hovered }: Press) => ({
@@ -619,6 +630,8 @@ type BubbleProps = Common & {
   found?: boolean;
   /** The next text of the user. Some networks get the words of a recording as a second message. */
   after?: string;
+  /** Your live location in the same chat, when this is the one of the other person. */
+  ownLive?: Message;
   /** The day of the device. A different day shows other times. */
   today?: string;
 };
@@ -799,7 +812,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     act(onMessage.double);
   };
   const forward =
-    props.onForward && !m.held && !m.deleted
+    props.onForward && !m.held && !m.deleted && !m.live
       ? () => {
           setSheet(false);
           props.onForward?.(m);
@@ -828,6 +841,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         : look.backgroundColor === t.mine
           ? t.onMine
           : t.ink;
+  const map = !m.deleted && Boolean(m.place || m.live);
   return (
     <Swipe
       touchOnly
@@ -925,13 +939,17 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   paddingVertical: bare ? 0 : compact ? 5 : 10,
                   borderRadius: t.radius,
                   cursor: "auto",
-                  ...look,
+                  ...(map ? { padding: 0 } : look),
                 }}
               >
                 {m.replyTo && !m.deleted && !props.inThread && (
                   <QuoteBox
                     name={m.replyTo.fromMe ? "You" : m.replyTo.senderName}
-                    body={m.replyTo.deleted ? "This message was deleted" : m.replyTo.body}
+                    body={
+                      m.replyTo.deleted
+                        ? "This message was deleted"
+                        : m.replyTo.body || (m.replyTo.place ? "Location" : "")
+                    }
                     color={color}
                     on={bare ? t.surface : String(look.backgroundColor)}
                     onPress={props.onThread && (() => props.onThread?.(m.id))}
@@ -946,6 +964,13 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                   <T color={color} bold style={{ userSelect: textSelect() }}>
                     {subject}
                   </T>
+                )}
+                {map && (
+                  <PlaceCard
+                    message={m}
+                    own={props.ownLive}
+                    onShare={props.onShareLive && (() => props.onShareLive?.(m))}
+                  />
                 )}
                 <View aria-busy={translates || automatic.busy || undefined}>
                   {m.deleted || plainText ? (
@@ -1382,7 +1407,7 @@ function Scheduled(props: Common & { message: Message }) {
               backgroundColor: t.surface,
             }}
           >
-            <T>{m.body || m.attachments.map((a) => a.name).join(", ")}</T>
+            <T>{summary(m)}</T>
             {m.body !== "" && m.attachments.length > 0 && (
               <T size={13} muted>
                 With {m.attachments.map((a) => a.name).join(", ")}

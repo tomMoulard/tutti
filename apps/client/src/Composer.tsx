@@ -19,6 +19,7 @@ import {
 import { AttachSheet } from "./AttachSheet";
 import { useActions } from "./actions";
 import { errorText, useAction } from "./api";
+import { summary } from "./change";
 import { ignoreLift, onlyTouch } from "./device";
 import { draftOf, keepDraft, newClientId, onOtherWindow, type Saved } from "./drafts";
 import { EmojiMenu } from "./Emoji";
@@ -40,7 +41,7 @@ import {
   useUploads,
 } from "./files";
 import { fontStyle } from "./fonts";
-import type { Message, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
+import type { LiveWay, Message, Place, Receiver, Team } from "./gen/tutti/v1/tutti_pb";
 import {
   Attach,
   Check,
@@ -56,9 +57,11 @@ import {
   Send as SendIcon,
 } from "./icons";
 import { QuoteBox } from "./kit";
+import { giveMyPosition } from "./live";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
 import { type Choice, MentionList, useMentions } from "./mentions";
 import { onWayEnd, sendAfterUploads, stopWay, useOnWay } from "./onway";
+import { PlaceSheet, type Spot } from "./PlaceSheet";
 import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { MissingLanguage, useVoiceText, wordsOf } from "./speech";
@@ -105,6 +108,10 @@ export type Target = {
   files?: boolean;
   /** True when the assistant can write a draft there. */
   drafts?: boolean;
+  /** True when a place goes as a link to a map. */
+  placeLink?: boolean;
+  /** How the other person sees a live location. */
+  live?: LiveWay;
   /** True when the user never wrote to this person there. */
   first?: boolean;
   /** Set for an email with many people. */
@@ -126,6 +133,8 @@ export type Put = {
   undo?: { message: Message; target: string };
   /** A text that the user reads, changes, and sends. */
   text?: string;
+  /** Opens the live location on this target. */
+  live?: string;
 };
 /** What a composer has already. A new composer of the same chat must not take it again. */
 const taken = new WeakSet<Put>();
@@ -140,7 +149,13 @@ export type Outgoing = {
   /** The people of an email. Empty for each other message. */
   receivers: Receiver[];
   mentions: ReturnType<ReturnType<typeof useMentions>["mentions"]>;
+  /** A place leaves alone, without a text. */
+  place?: Place;
+  liveMinutes?: number;
 };
+
+/** What leaves after an answer of the user: the text of the field, or a place. */
+type Waiting = { date?: Date; spot?: Spot };
 
 const noDraft: Saved = { text: "", files: [] };
 
@@ -221,7 +236,7 @@ export function Composer(props: {
   const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend } = usePrefs();
   const { ready: voiceText, onDevice } = useVoiceText();
   // The first message on a network waits for an answer of the user.
-  const [asks, setAsks] = useState<{ date?: Date }>();
+  const [asks, setAsks] = useState<Waiting>();
   const [start] = useState(() => draftOf(props.draftKey) ?? noDraft);
   const [text, setText] = useState(start.text);
   const [picked, setPicked] = useState(start.picked);
@@ -249,6 +264,7 @@ export function Composer(props: {
   const [spoken, setSpoken] = useState(start.spoken ?? false);
   const [words, setWords] = useState<{ key: string; text?: string; error?: string; missing?: string }>();
   const [attach, setAttach] = useState(false);
+  const [locates, setLocates] = useState<"place" | "live">();
   // The user pressed the button before the end of an upload.
   const onWay = useOnWay(props.draftKey);
   const [failed, setFailed] = useState(start.error ?? "");
@@ -379,41 +395,41 @@ export function Composer(props: {
   }, [fullQuality, onWay]);
   const mail = useMailReply(target?.mail, props.sender, receivers, setReceivers);
   const people = useAnchor();
-  const [warns, setWarns] = useState<{ date?: Date }>();
+  const [warns, setWarns] = useState<Waiting>();
   const noFiles = leaves.length > 0 && target !== undefined && !target.files;
+  const canLeave =
+    defaultTarget !== undefined && target !== undefined && (!mail || mail.ready) && !onWay && !busy;
   const ready =
-    defaultTarget !== undefined &&
-    target !== undefined &&
+    canLeave &&
     ((how !== "voice" && text.trim() !== "") || leaves.length > 0) &&
     !(wantsWords && !voice.error) &&
     leaves.every((p) => !p.error) &&
     leaves.length <= maxFiles &&
-    !noFiles &&
-    (!mail || mail.ready) &&
-    !onWay &&
-    !busy;
+    !noFiles;
   // An answer stays on the network of its question.
   const pick = (id: string) => {
     setPicked(id);
     if (id !== target?.id) setReply(undefined);
   };
 
-  const send = async (date?: Date, sure = false) => {
-    if (!ready || !target) return;
+  const send = async (date?: Date, sure = false, spot?: Spot) => {
+    if (!(spot ? canLeave : ready) || !target) return;
     setAttach(false);
+    setLocates(undefined);
     if (askFirst && target.first && !sure) {
       setLater(false);
-      setAsks({ date });
+      setAsks({ date, spot });
       return;
     }
     setAsks(undefined);
     if (mail?.warning && !sure) {
       setLater(false);
-      setWarns({ date });
+      setWarns({ date, spot });
       return;
     }
     setWarns(undefined);
     setFailed("");
+    if (spot) return sendSpot(target.id, spot);
     const said = how === "voice" ? "" : text.trim();
     const body = textEmoji ? withEmoji(said) : said;
     // The places and the people are the ones that the user sees now.
@@ -441,6 +457,27 @@ export function Composer(props: {
       id = (await sendWith(leaves.map((p) => p.file.id))).messageId;
     });
     if (ok) left(target.id, id, rest, text);
+  };
+
+  const spotId = useRef({ of: "", id: "" });
+  /** Sends a place. The text and the files of the field stay there. */
+  const sendSpot = async (to: string, { place, minutes }: Spot) => {
+    // After an error, the same place keeps its ID, so the hub does not send it a second time.
+    const of = [to, minutes || `${place.latitude},${place.longitude}`].join();
+    if (spotId.current.of !== of) spotId.current = { of, id: newClientId() };
+    let id = "";
+    const ok = await run(async () => {
+      const message = { target: to, body: "", mentions: [], attachmentIds: [], alsoInChat: also };
+      const answers = { replyTo: reply?.id ?? "", receivers: mail?.list ?? [] };
+      const sent = { ...message, ...answers, clientId: spotId.current.id, place, liveMinutes: minutes };
+      id = (await props.onSend(sent)).messageId;
+    });
+    if (!ok) return;
+    spotId.current = { of: "", id: "" };
+    if (minutes) giveMyPosition(id);
+    setReply(undefined);
+    if (!hasDraft) setPicked(undefined);
+    if (to !== hubTarget) setSent({ to, before: hubTarget, id });
   };
 
   /** Makes the field ready for the next message. */
@@ -537,6 +574,11 @@ export function Composer(props: {
       setList((old) => [...m.attachments.map((file) => ({ key: file.id, file })), ...old]);
       if (m.attachments.some((a) => a.voice)) setAs(m.body ? "both" : "voice");
       setPicked(from);
+      if (m.place) setLocates("place");
+    }
+    if (put.live) {
+      setPicked(put.live);
+      setLocates("live");
     }
     if (put.text) setText((old) => [old, put.text].filter(Boolean).join("\n"));
     if (put.target) setPicked(put.target);
@@ -593,6 +635,7 @@ export function Composer(props: {
     ...(many && !onWay ? [{ id: "next-target", run: () => nextTarget(1) }] : []),
     ...(target && !onWay ? [{ id: "send-later", run: () => setLater(true) }] : []),
     ...(target && canPickFiles && !voice && !onWay ? [{ id: "attach", run: () => setAttach(true) }] : []),
+    ...(target && !onWay ? [{ id: "location", run: () => setLocates("place") }] : []),
     ...(target && onDraft && !voice && !onWay
       ? [{ id: "draft", run: (messageId?: string) => draft("", messageId) }]
       : []),
@@ -816,7 +859,7 @@ export function Composer(props: {
             }}
           >
             <View role="group" aria-label="Answers" style={{ flex: 1, minWidth: 0 }}>
-              <QuoteBox name={reply.fromMe ? "You" : reply.senderName} body={reply.body} color={t.ink} />
+              <QuoteBox name={reply.fromMe ? "You" : reply.senderName} body={summary(reply)} color={t.ink} />
             </View>
             <IconButton
               label="Do not answer this message"
@@ -970,7 +1013,9 @@ export function Composer(props: {
                 alignItems: "flex-start",
               }}
             >
-              {attach ? target && !mail && <Behind>{mark(target, false)}</Behind> : targetButton(false)}
+              {attach
+                ? target && !mail && <Behind>{mark(target, false)}</Behind>
+                : !locates && targetButton(false)}
             </View>
             <View
               style={{
@@ -1059,6 +1104,10 @@ export function Composer(props: {
           uploads={uploads}
           text={text}
           onText={setText}
+          onLocation={() => {
+            setAttach(false);
+            setLocates("place");
+          }}
           onClose={() => setAttach(false)}
           footer={
             <View
@@ -1088,6 +1137,27 @@ export function Composer(props: {
               )}
             </View>
           }
+        />
+      )}
+      {locates && target && (
+        <PlaceSheet
+          to={props.to}
+          target={target}
+          live={locates === "live"}
+          network={
+            <Pressable
+              ref={menu.ref}
+              role="button"
+              aria-haspopup="menu"
+              aria-label={`Goes by ${target.label}. Change`}
+              onPress={menu.open}
+              style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
+            >
+              {mark(target, true)}
+            </Pressable>
+          }
+          onSend={(spot) => void send(undefined, false, spot)}
+          onClose={() => setLocates(undefined)}
         />
       )}
       {menu.anchor && target && (
@@ -1121,7 +1191,7 @@ export function Composer(props: {
       {warns && mail && (
         <MailWarning
           reply={mail}
-          onSend={() => void send(warns.date, true)}
+          onSend={() => void send(warns.date, true, warns.spot)}
           onClose={() => setWarns(undefined)}
         />
       )}
@@ -1139,7 +1209,7 @@ export function Composer(props: {
               network={target.network}
               label={`Send by ${target.label}`}
               hint="Send the first message"
-              onPress={() => void send(asks.date, true)}
+              onPress={() => void send(asks.date, true, asks.spot)}
             />
           </Row>
         </Sheet>

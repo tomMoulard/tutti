@@ -1,0 +1,344 @@
+import type { BrowserContext, Page } from "@playwright/test";
+import {
+  button,
+  dialog,
+  expect,
+  expectTarget,
+  type Hub,
+  type Json,
+  messages,
+  openMerged,
+  openSettings,
+  sendWith,
+  test,
+  user,
+} from "./hub.ts";
+
+const home = { latitude: 48.8645, longitude: 2.3672, accuracy: 10 };
+const agency = { name: "Agence Roy", address: "3 rue Oberkampf", latitude: 48.8647, longitude: 2.366 };
+const dan = { network: "telegram", fromAddress: "@dan", fromName: "Dan Okafor" };
+
+async function permit(context: BrowserContext, at = home) {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation(at);
+}
+const open = (page: Page, name: string) =>
+  page
+    .getByRole("list", { name: "Chats" })
+    .getByRole("button", { name: new RegExp(`^${name}, `) })
+    .click();
+/** Opens the sheet of the location in a chat, when its networks are there. */
+async function locate(page: Page, name: string) {
+  await open(page, name);
+  await expect(page.getByRole("button", { name: /^Next message: / })).toBeVisible();
+  await page.keyboard.press("Alt+Shift+g");
+}
+const card = (page: Page, title: string) => messages(page).getByRole("group", { name: title, exact: true });
+const bar = (page: Page) => page.getByRole("region", { name: "Your live location" });
+const places = async (hub: Hub) =>
+  ((await hub.call("ListSent")).messages ?? []).filter((m: Json) => m.place || m.body?.includes("location"));
+/** The positions and the ends that Telegram got after the first message. */
+const signals = async (hub: Hub) => JSON.stringify((await hub.call("ListSignals")).signals ?? []);
+
+test("sends the place where the user is", async ({ page, hub, context }) => {
+  await permit(context);
+  await open(page, "Bob Chen");
+  await page.getByLabel("Message", { exact: true }).fill("The text stays");
+  await button(page, "Attach").click();
+  await button(page, "Location").click();
+  const sheet = dialog(page);
+  await expect(sheet).toHaveAccessibleName("Send a location to Bob Chen");
+  const here = sheet.getByRole("button", { name: "Where I am now" });
+  await expect(here).toContainText("14 rue Oberkampf, Paris, within 10 m");
+  await expect(here).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet.getByRole("group", { name: "Map. Select a point to move the pin" })).toContainText(
+    "© OpenStreetMap contributors",
+  );
+  await expect(sheet.getByRole("group", { name: /^Map/ }).locator("img").first()).toBeVisible();
+  await expect(sheet).toContainText("To Bob Chen by SMS, as a map link");
+  await button(page, "Send the place by SMS").click();
+  await expect(sheet).toHaveCount(0);
+  const place = card(page, "14 rue Oberkampf, Paris");
+  await expect(place).toContainText(/Within 10 m, at \d/);
+  await expect(place.getByRole("button", { name: "Directions" })).toHaveCount(0);
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("The text stays");
+  expect(await hub.sent()).toEqual([
+    "sms:14 rue Oberkampf, Paris\nhttps://www.openstreetmap.org/?mlat=48.864500&mlon=2.367200",
+  ]);
+  await place.hover();
+  await button(page, "More actions").last().click();
+  await expect(dialog(page).getByRole("button", { name: "Edit" })).toHaveCount(0);
+});
+
+test("selects a place by its name, near the user, and on the map", async ({ page, hub, context }) => {
+  await permit(context);
+  await locate(page, "Dan Okafor");
+  const sheet = dialog(page);
+  await expect(sheet.getByRole("button", { name: "Square Gardette" })).toContainText(/Park, \d+ m/);
+  const search = sheet.getByLabel("Search a place or an address");
+  await search.fill("nothing like this");
+  await search.press("Enter");
+  await expect(sheet).toContainText("No place has this name. Select a point on the map.");
+  const map = sheet.getByRole("group", { name: /^Map/ });
+  await map.click({ position: { x: 100, y: 60 } });
+  await search.fill("");
+  await expect(sheet.getByRole("button", { name: "Point on the map" })).toContainText(
+    "Near 14 rue Oberkampf",
+  );
+  await search.fill("agence");
+  await search.press("Enter");
+  await sheet.getByRole("button", { name: "Agence Roy" }).click();
+  await expect(sheet).toContainText("To Dan Okafor by Telegram");
+  await expect(sheet).not.toContainText("as a map link");
+  await button(page, "Send the place by Telegram").click();
+  await expect(card(page, "Agence Roy")).toContainText("3 rue Oberkampf");
+  const [sent] = await places(hub);
+  expect(sent.place).toMatchObject({ ...agency, address: "3 rue Oberkampf, Paris" });
+});
+
+test("the user moves the map and changes its scale", async ({ page, context, hub }) => {
+  await permit(context);
+  await locate(page, "Dan Okafor");
+  const map = dialog(page).getByRole("group", { name: /^Map/ });
+  await expect(map.locator("img").first()).toBeVisible();
+  const box = (await map.boundingBox()) ?? { x: 0, y: 0 };
+  await button(page, "Show a larger part").click();
+  await button(page, "Show more detail").click();
+  await page.mouse.move(box.x + 100, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 180, box.y + 130, { steps: 4 });
+  await page.mouse.up();
+  // A move of the map selects nothing.
+  await expect(dialog(page).getByRole("button", { name: "Point on the map" })).toHaveCount(0);
+  await map.click({ position: { x: 60, y: 60 } });
+  await button(page, "Send the place by Telegram").click();
+  await expect.poll(async () => (await places(hub)).length).toBe(1);
+  const [{ place }] = await places(hub);
+  // The pixel (60, 60) after the move, at the scale of the streets.
+  expect(Math.abs(place.latitude - home.latitude)).toBeLessThan(0.003);
+  expect(place.longitude).toBeLessThan(home.longitude - 0.002);
+});
+
+test("without the permission, the user selects a point", async ({ page }) => {
+  await locate(page, "Dan Okafor");
+  const sheet = dialog(page);
+  await expect(sheet.getByRole("status")).toContainText("Tutti cannot see where you are");
+  await expect(sheet.getByRole("status")).toContainText(
+    "Allow it in the browser settings, or choose a place on the map.",
+  );
+  await expect(button(page, "Send the place by Telegram")).toBeDisabled();
+  await sheet.getByRole("tab", { name: "Live" }).click();
+  await expect(button(page, "Share your live location by Telegram")).toBeDisabled();
+  await sheet.getByRole("tab", { name: "A place" }).click();
+  await sheet.getByRole("group", { name: /^Map/ }).click({ position: { x: 150, y: 90 } });
+  await expect(button(page, "Send the place by Telegram")).toBeEnabled();
+});
+
+test("shares the live location until the user stops it", async ({ page, hub, context }) => {
+  await page.clock.install();
+  await permit(context);
+  await expect(bar(page)).toHaveCount(0);
+  await locate(page, "Dan Okafor");
+  const sheet = dialog(page);
+  await sheet.getByRole("tab", { name: "Live" }).click();
+  await expect(sheet).toContainText(
+    /Dan Okafor sees you move on a map in Telegram, until .+\. You can stop before\./,
+  );
+  await expect(sheet).toContainText("It stops when you close Tutti, so keep it open.");
+  await expect(sheet).toContainText("Live for 1 hour");
+  await button(page, "15 min").click();
+  await button(page, "Share your live location by Telegram").click();
+  await expect(card(page, "Your live location")).toContainText("15 min left");
+  await expect(bar(page)).toContainText("Dan Okafor sees where you are");
+  // The bar is on each screen, and it opens the chat.
+  await openSettings(page, "Networks");
+  await bar(page).getByRole("button", { name: "Dan Okafor sees where you are" }).click();
+  await expectTarget(page, "Telegram");
+
+  await context.setGeolocation({ ...home, latitude: 48.87 });
+  await page.clock.runFor(16_000);
+  await expect.poll(() => signals(hub)).toContain("move 48.8700,2.3672");
+  // The device continues after a new load of the page.
+  await page.reload();
+  await expect(bar(page)).toBeVisible();
+  await open(page, "Dan Okafor");
+  await context.setGeolocation({ ...home, latitude: 48.88 });
+  await expect(async () => {
+    await page.clock.runFor(16_000);
+    expect(await signals(hub)).toContain("move 48.8800,2.3672");
+  }).toPass();
+
+  await bar(page).getByRole("button", { name: "Stop sharing" }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect.poll(() => signals(hub)).toContain("stop");
+  const ended = card(page, "Live location ended");
+  await expect(ended).toBeVisible();
+  await expect(ended.locator("img")).toHaveCount(0);
+  await button(page, "Share again").click();
+  await expect(dialog(page).getByRole("tab", { name: "Live" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("tells when the device loses its position", async ({ page, context }) => {
+  await permit(context);
+  await locate(page, "Dan Okafor");
+  await dialog(page).getByRole("tab", { name: "Live" }).click();
+  await button(page, "Share your live location by Telegram").click();
+  await expect(bar(page)).toContainText("Until");
+  await context.clearPermissions();
+  await page.reload();
+  await expect(bar(page)).toContainText("Tutti cannot see where you are");
+  await expect(bar(page).getByRole("button", { name: "Stop sharing" })).toBeEnabled();
+});
+
+test("many chats see the user, and each one stops alone", async ({ page, hub, context }) => {
+  await permit(context);
+  await shareWithTwo(hub);
+  await expect(bar(page)).toContainText("2 chats see where you are");
+  await bar(page).getByRole("button", { name: "2 chats see where you are" }).click();
+  const sheet = dialog(page);
+  await sheet.getByRole("button", { name: "Stop sharing with Climbing gear" }).click();
+  await sheet.getByRole("button", { name: "Dan Okafor", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expectTarget(page, "Telegram");
+  await expect(bar(page)).toContainText("Dan Okafor sees where you are");
+  await messages(page).getByRole("button", { name: "Stop sharing" }).click();
+  await expect(bar(page)).toHaveCount(0);
+});
+
+/** Starts a live location for Dan and for a team from a different device. */
+async function shareWithTwo(hub: Hub) {
+  const { chats } = await hub.call("ListChats");
+  const chat = (title: string) => chats.find((c: Json) => c.title === title);
+  const live = { place: { latitude: 48.8, longitude: 2.3 }, liveMinutes: 60 };
+  await hub.call("SendMessage", { personId: chat("Dan Okafor").personId, network: "telegram", ...live });
+  await hub.call("SendTeamMessage", { teamId: chat("Climbing gear").teamId, ...live });
+}
+
+test("a received place opens on a large map", async ({ page, hub, context }) => {
+  await hub.call("Receive", { ...dan, place: agency });
+  await open(page, "Dan Okafor");
+  const place = card(page, "Agence Roy");
+  await expect(place).toContainText("3 rue Oberkampf");
+  await context.route("https://**", (r) => r.fulfill({ body: "the map app" }));
+  const popup = page.waitForEvent("popup");
+  await place.getByRole("button", { name: "Directions" }).click();
+  expect((await popup).url()).toContain("48.8647,2.366");
+  await place.getByRole("button", { name: "Open the map" }).click();
+  await expect(dialog(page)).toHaveAccessibleName("Agence Roy");
+  await expect(dialog(page).locator("img").first()).toBeVisible();
+});
+
+test("the live location of the other person moves, gets old, and ends", async ({ page, hub, context }) => {
+  await permit(context);
+  const { externalId, conversationId } = await hub.call("Receive", { ...dan, place: home, liveMinutes: 60 });
+  await open(page, "Dan Okafor");
+  const live = card(page, "Dan, live");
+  await expect(live).toContainText(/Until .+\. Seen \d+ seconds? ago/);
+  await expect(live.getByRole("button", { name: "Directions" })).toBeVisible();
+  await live.getByRole("button", { name: "Share mine too" }).click();
+  await button(page, "Share your live location by Telegram").click();
+  await expect(card(page, "You and Dan, live")).toContainText("0 m apart");
+  const move = { network: "telegram", conversationId, externalId };
+  await hub.call("MoveReceived", { ...move, place: { latitude: 48.8699, longitude: 2.3672 } });
+  const both = card(page, "You and Dan, live");
+  await expect(both).toContainText("600 m apart");
+  await hub.call("MoveReceived", { ...move, place: { latitude: 48.9, longitude: 2.3672 } });
+  await expect(both).toContainText("3.9 km apart");
+  await both.getByRole("button", { name: "Stop mine" }).click();
+  await expect(live).toBeVisible();
+  await hub.sql("UPDATE live_location SET seen_at = now() - interval '14 minutes'");
+  await page.reload();
+  await open(page, "Dan Okafor");
+  await expect(live).toContainText("Seen 14 min ago");
+  await live.getByRole("button", { name: "Open the map" }).click();
+  await page.keyboard.press("Escape");
+  await hub.call("MoveReceived", { ...move, ended: true });
+  await expect(live).toHaveCount(0);
+  await expect(card(page, "Live location ended")).toHaveCount(2);
+});
+
+test("a network without live locations needs a public hub", async ({ page, context }) => {
+  await permit(context);
+  await locate(page, "Bob Chen");
+  await dialog(page).getByRole("tab", { name: "Live" }).click();
+  await expect(dialog(page)).toContainText(
+    "SMS has no live location, and your Tutti server has no public address for a link.",
+  );
+  await expect(button(page, "Share your live location by SMS")).toBeDisabled();
+});
+
+test("the user selects a different network in the sheet", async ({ page, hub, context }) => {
+  await permit(context);
+  await openMerged(page, "Sam Rivera");
+  await sendWith(page, "SMS");
+  await page.keyboard.press("Alt+Shift+g");
+  await button(page, "Goes by SMS. Change").click();
+  await button(page, "Send with WhatsApp").click();
+  await expect(dialog(page)).toContainText("To Sam Rivera by WhatsApp");
+  await button(page, "Send the place by WhatsApp").click();
+  await expect.poll(async () => (await places(hub)).map((m: Json) => m.network)).toEqual(["whatsapp"]);
+  // The next message goes where the place went.
+  await expectTarget(page, "WhatsApp");
+});
+
+test("asks before the first place on a network", async ({ page, hub, context }) => {
+  await permit(context);
+  await hub.call("UpdateSettings", {
+    settings: { ...(await hub.call("GetSettings")).settings, askFirst: true },
+  });
+  await page.reload();
+  await locate(page, "Dan Okafor");
+  await button(page, "Send the place by Telegram").click();
+  await expect(dialog(page)).toHaveAccessibleName("Your first message by Telegram");
+  expect(await places(hub)).toEqual([]);
+  await button(page, "Send the first message").click();
+  await expect.poll(async () => (await places(hub)).length).toBe(1);
+});
+
+test("everyone in a team sees the live location", async ({ page, context }) => {
+  await permit(context);
+  await locate(page, "Climbing");
+  await dialog(page).getByRole("tab", { name: "Live" }).click();
+  await expect(dialog(page)).toContainText("Send a location to the team");
+});
+
+test.describe("on the internet", () => {
+  test.use({ split: true, signedIn: false });
+  test("a link shows the position to a person without an account", async ({
+    page,
+    hub,
+    context,
+    browser,
+  }) => {
+    await permit(context);
+    await context.grantPermissions(["geolocation", "clipboard-read", "clipboard-write"]);
+    await page.getByLabel("Name", { exact: true }).fill(user.name);
+    await page.getByLabel("Password", { exact: true }).fill(user.password);
+    await page.getByLabel("Password again").fill(user.password);
+    await button(page, "Create account").click();
+    await expect(page.getByRole("button", { name: /^Climbing gear, / }).first()).toBeVisible();
+    await hub.call("LogIn", user);
+    await locate(page, "Bob Chen");
+    await dialog(page).getByRole("tab", { name: "Live" }).click();
+    await expect(dialog(page)).toContainText(
+      /SMS has no live location\. Bob Chen gets a link to a map on your Tutti server\. It stops working at /,
+    );
+    await expect(dialog(page)).toContainText("To Bob Chen by SMS, as a link");
+    await button(page, "Share your live location by SMS").click();
+    const own = card(page, "Your live location, as a link");
+    await own.getByRole("button", { name: "Copy the link" }).click();
+    await expect(own.getByRole("button", { name: "Copied" })).toBeVisible();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    await expect.poll(async () => (await hub.sent())[0]).toContain(link);
+
+    const visitor = await (await browser.newContext()).newPage();
+    await visitor.goto(link);
+    await expect(visitor.getByRole("status")).toContainText(/Until .+\. Seen just now\./);
+    await expect(visitor.locator("img").first()).toBeVisible();
+    await expect(visitor.locator("body")).not.toContainText("Tom");
+    await own.getByRole("button", { name: "Stop sharing" }).click();
+    await expect(card(page, "Live location ended")).toBeVisible();
+    expect((await visitor.reload())?.status()).toBe(404);
+    await visitor.context().close();
+  });
+});

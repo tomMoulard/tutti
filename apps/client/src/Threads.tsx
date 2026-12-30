@@ -17,9 +17,10 @@ import { Separator } from "./kit";
 import { Bubble } from "./Messages";
 import { names } from "./mail";
 import { choicesOf } from "./mentions";
+import { placeWords } from "./place";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";
-import { accountName } from "./targets";
+import { accountName, wayOfPlaces } from "./targets";
 import { useTheme } from "./theme";
 import { Avatar, Badge, ErrorText, Header, IconButton, Net, Page, type Press, Select, T } from "./ui";
 
@@ -31,7 +32,7 @@ const empty = {
   unread: "You read all the replies to you.",
 };
 
-const firstLine = (m: Message) => m.body.trim().split("\n")[0] ?? "";
+const firstLine = (m: Message) => (placeWords(m) ?? m.body).trim().split("\n")[0] ?? "";
 const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
 
 /** For example "Noor, Theo and you". */
@@ -142,6 +143,10 @@ function ThreadComposer(props: {
           quoted.length > 0 ? `${names(quoted)} ${quoted.length === 1 ? "gets" : "get"} it with a quote` : "",
         people: team.members.length,
         files: true,
+        ...wayOfPlaces(
+          props.networks.filter((n) => team.members.some((m) => m.network === n.id)),
+          true,
+        ),
         names: choicesOf(team, props.networks),
       }
     : {
@@ -151,6 +156,7 @@ function ThreadComposer(props: {
         detail: `To ${thread.title}`,
         from: accountName(network, root.accountId),
         files: network?.canSendFiles,
+        ...wayOfPlaces(network ? [network] : []),
         signature: network?.signature,
         mail: team?.mail && team,
         names: choicesOf(team, props.networks),

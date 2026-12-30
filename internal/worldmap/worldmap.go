@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"golang.org/x/sync/singleflight"
 
@@ -173,13 +174,22 @@ func (m *Map) Near(ctx context.Context, lat, lon float64) ([]core.Place, error) 
 		t := e.Tags
 		kind := cmp.Or(t["amenity"], t["shop"], t["leisure"], t["tourism"], t["railway"])
 		places = append(places, core.Place{
-			Name: short(t["name"]), Address: short(strings.ReplaceAll(kind, "_", " ")),
+			Name: short(t["name"]), Address: short(kindName(kind)),
 			Latitude: cmp.Or(e.Lat, e.Center.Lat), Longitude: cmp.Or(e.Lon, e.Center.Lon),
 		})
 	}
 	here := core.Place{Latitude: lat, Longitude: lon}
 	slices.SortStableFunc(places, func(a, b core.Place) int { return cmp.Compare(here.Distance(a), here.Distance(b)) })
 	return places[:min(len(places), maxNear)], nil
+}
+
+// kindName writes a kind of place as words, for example "Fast food".
+func kindName(kind string) string {
+	words := []rune(strings.ReplaceAll(kind, "_", " "))
+	if len(words) > 0 {
+		words[0] = unicode.ToUpper(words[0])
+	}
+	return string(words)
 }
 
 // degrees has the precision of one meter. A service needs no more.

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { onlyTouch } from "./device";
 import { canShrink, PendingFiles, pickFiles, type useUploads } from "./files";
-import { Camera, Close, File as FileIcon, Picture } from "./icons";
+import { Camera, Close, File as FileIcon, MapPin, Picture } from "./icons";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import { Button, Card, Field, IconButton, Sheet, SwitchRow, T } from "./ui";
@@ -101,6 +101,8 @@ export function AttachSheet(props: {
   uploads: ReturnType<typeof useUploads>;
   text: string;
   onText: (text: string) => void;
+  /** Sends a place in place of files. */
+  onLocation: () => void;
   onClose: () => void;
   /** The place where the message goes, and the button that sends it. */
   footer: ReactNode;
@@ -129,6 +131,7 @@ export function AttachSheet(props: {
             onPress={() => pickFiles(addFiles, { only: "image/*", camera: true })}
           />
         )}
+        {list.length === 0 && <Button label="Location" icon={MapPin} onPress={props.onLocation} />}
       </View>
       <Field
         multiline

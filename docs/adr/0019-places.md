@@ -1,0 +1,21 @@
+# 0019: Places and live locations
+
+## Decision
+
+The hub gets each picture of the map and each address from OpenStreetMap, and it keeps them in its memory for 7 days. The map site sees the hub, and not the device of the user. The operator can change the three services, see `deploy/README.md`. The places near a point need a third service, so they are off at the start. Each map shows the credit of OpenStreetMap. The search starts with the Enter key, because the rules of the public service do not permit a search after each letter.
+
+A place leaves alone, without a text. A network without places gets the name, the address, and a link to a map.
+
+A live location starts only after a press of the user, and it always has an end: 15 minutes, 1 hour, or 8 hours. A bar on each screen tells who sees the user, and stops it with one press. The hub keeps only the last position, and deletes it at the end. No device keeps it.
+
+A network without live locations gets a link to `/live/` on the hub. The link has a random secret of 32 bytes. The page shows the position, its age, and the end, but not the name of the user. A hub without a public address has no such link, and the sheet says it. WhatsApp also gets a link, because nobody tested if a linked device can move a live location.
+
+The device that starts a live location sends the positions while Tutti is open. There is no service in the background of the Android app.
+
+A model never gets a position: `core.HidePlaces` removes it from each text. The assistant and the workflows have no tool that sends a place.
+
+## Consequences
+
+- A browser stops the positions when the page is closed or the phone is locked. The other person then sees the age of the last position.
+- The bar stays for a hidden chat, without its name.
+- Tutti shows a live location of WhatsApp only with its first position.

@@ -169,6 +169,14 @@ function sumOf(data: Uint8Array): string {
   return `${data.length}.${a}.${b}`;
 }
 
+/** The position of a live location is gone after its end, so this device keeps none. */
+function withoutLive(answer: Proto): Proto {
+  const { messages, pinned } = answer as Partial<GetPersonChatResponse>;
+  if (!messages?.some((m) => m.live)) return answer;
+  const still = (all: Message[]) => all.map((m) => (m.live ? { ...m, place: undefined } : m));
+  return { ...answer, messages: still(messages), ...(pinned && { pinned: still(pinned) }) } as Proto;
+}
+
 /** Prepares to keep an answer. The result keeps it, if nothing was removed since. */
 export function keeper(method: Method, input: Proto): ((answer: Proto) => void) | undefined {
   if (!keepsData()) return undefined;
@@ -179,7 +187,7 @@ export function keeper(method: Method, input: Proto): ((answer: Proto) => void) 
     // The first screen of a new user must not come back later.
     const empty = method.name === "ListNetworks" && (answer as ListNetworksResponse).networks.length === 0;
     if (now !== turn || empty) return;
-    const saved: Saved = { data: toBinary(method.output, answer), at: Date.now() };
+    const saved: Saved = { data: toBinary(method.output, withoutLive(answer)), at: Date.now() };
     const sum = sumOf(saved.data);
     const last = written.get(key);
     // The date of a chat tells that its copy is young, so it does not get old here.

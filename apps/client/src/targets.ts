@@ -1,5 +1,5 @@
 import type { Target } from "./Composer";
-import type { Identity, Message, Network } from "./gen/tutti/v1/tutti_pb";
+import { type Identity, LiveWay, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 
 /** The address when a person can read it. Many networks have only a code, which tells nothing. */
 export const readable = (address: string) => (/^\+\d|^@|@.+\./.test(address) ? address : "");
@@ -43,6 +43,14 @@ export function offered(networks: Network[], keep: string[] = []): Network[] {
   return visible.length > 0 ? visible : networks;
 }
 
+/** How a place and a live location go to a network. A relay team gets links only. */
+export function wayOfPlaces(networks: Network[], relay = false): Pick<Target, "placeLink" | "live"> {
+  const [first] = networks;
+  if (!relay) return { placeLink: !first?.hasPlaces, live: first?.live };
+  const reaches = networks.every((n) => n.live !== LiveWay.UNSPECIFIED);
+  return { placeLink: true, live: reaches ? LiveWay.LINK : LiveWay.UNSPECIFIED };
+}
+
 /** One target for each of your accounts on these networks. */
 export function targetsOf(networks: Network[], more: (n: Network) => Partial<Target>): Target[] {
   return networks.flatMap((n) => {
@@ -53,6 +61,7 @@ export function targetsOf(networks: Network[], more: (n: Network) => Partial<Tar
       detail: "",
       files: n.canSendFiles,
       signature: n.signature,
+      ...wayOfPlaces([n]),
       ...more(n),
     };
     if (n.accounts.length < 2) return [one];

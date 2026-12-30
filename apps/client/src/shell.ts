@@ -57,6 +57,8 @@ export type Shell = {
   changeServer?: () => void;
   /** Asks for the face, the finger, or the PIN of the phone. The answer arrives in tuttiConfirmed. */
   confirm?: () => void;
+  /** Opens the settings of the app on the phone, with its permissions. */
+  openSettings?: () => void;
   /** Signs a text after a face, a finger, or the PIN, with the first of the keys that the phone has. The answer arrives in tuttiSigned. */
   sign?: (keys: string, text: string, create: boolean) => void;
   /** Asks for the permission, then reads the contacts. The answer arrives in tuttiContacts. */

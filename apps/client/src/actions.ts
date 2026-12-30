@@ -25,6 +25,7 @@ export function actionList(networks: Network[]): ActionInfo[] {
     { id: "write", label: "Write a message", keys: "alt+m" },
     { id: "next-target", label: "Send with the next network", keys: "alt+n" },
     { id: "attach", label: "Attach a file", keys: "alt+f" },
+    { id: "location", label: "Send a location", keys: "alt+shift+g" },
     { id: "draft", label: "Draft a reply", keys: "alt+r" },
     { id: "send-later", label: "Send later", keys: "alt+l" },
     { id: "call", label: "Call", keys: "alt+c" },

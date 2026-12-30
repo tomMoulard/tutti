@@ -23,6 +23,7 @@ import { Button, Chip, ErrorText, Field, IconButton, Net, T, Tap } from "./kit";
 import { mono } from "./markdown";
 import { hasWords, Marked, nearMatch, wordsOf } from "./match";
 import { isNumber } from "./NewChat";
+import { placeWords } from "./place";
 import { chatKey, usePrefs } from "./prefs";
 import { everything, useSpaces } from "./Spaces";
 import { sizes, useTheme } from "./theme";
@@ -438,7 +439,8 @@ function MessageRow(props: { found: FoundMessage; words: string[]; onPress: () =
   const { message: m, title } = props.found;
   if (!m) return null;
   // A message with only files has no text.
-  const text = m.body || m.attachments.map((a) => (a.voice ? "Voice message" : a.name)).join(", ");
+  const text =
+    m.body || placeWords(m) || m.attachments.map((a) => (a.voice ? "Voice message" : a.name)).join(", ");
   return (
     <View role="listitem">
       <Result

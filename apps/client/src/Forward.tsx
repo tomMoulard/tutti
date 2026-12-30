@@ -4,6 +4,7 @@ import { api, useAction, useLive } from "./api";
 import { aboutMessage, FileLine } from "./files";
 import { ChangeKind, type Chat, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Search, Send } from "./icons";
+import { placeWords } from "./place";
 import { chatKey, usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import {
@@ -176,6 +177,7 @@ export function ForwardSheet(props: {
               And {m.attachments.length - 3} more files
             </T>
           )}
+          {placeWords(m) && <T>{placeWords(m)}</T>}
           {m.body !== "" && <T lines={all.length > 1 ? 2 : 4}>{m.body}</T>}
         </View>
       ))}

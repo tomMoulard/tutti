@@ -33,7 +33,7 @@ func TestSimulated(t *testing.T) {
 		t.Errorf("address = %+v, %v", here, err)
 	}
 	near, err := m.Near(ctx, 48.865, 2.378)
-	if err != nil || len(near) != 2 || near[0].Name != "Café Oberkampf" || near[1].Address != "park" {
+	if err != nil || len(near) != 2 || near[0].Name != "Café Oberkampf" || near[1].Address != "Park" {
 		t.Errorf("near = %+v, %v", near, err)
 	}
 }

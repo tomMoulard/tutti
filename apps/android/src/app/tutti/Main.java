@@ -19,6 +19,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -44,6 +45,10 @@ public final class Main extends Activity {
   private static final int FILES = 3;
   static final int CONTACTS = 4;
   static final int BATTERY = 5;
+  private static final int LOCATION = 6;
+  private static final String[] WHERE = {
+    Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
+  };
   private static final int LIGHT_BARS =
       WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
           | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -66,6 +71,7 @@ public final class Main extends Activity {
   /** The place for the photo of the camera. Android keeps it with the photos of the user. */
   private Uri photo;
   private PermissionRequest wantsMicrophone;
+  private Runnable wantsLocation;
   /** A video on the complete screen, and what tells the page about its end. */
   private View video;
   private WebChromeClient.CustomViewCallback videoEnds;
@@ -211,6 +217,18 @@ public final class Main extends Activity {
       }
     }
 
+    /** The page gets the position only while it is open. Nothing runs after it. */
+    @Override
+    public void onGeolocationPermissionsShowPrompt(String from, GeolocationPermissions.Callback answer) {
+      boolean ours = from.equals(origin) || from.equals(origin + "/");
+      if (!ours || mayLocate()) {
+        answer.invoke(from, ours, false);
+      } else {
+        wantsLocation = () -> answer.invoke(from, mayLocate(), false);
+        requestPermissions(WHERE, LOCATION);
+      }
+    }
+
     @Override
     public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> answer, FileChooserParams p) {
       if (wantsFiles != null) wantsFiles.onReceiveValue(null);
@@ -269,10 +287,19 @@ public final class Main extends Activity {
   public void onRequestPermissionsResult(int request, String[] names, int[] answers) {
     if (request == NOTIFY) permissionAnswered();
     if (request == CONTACTS) shell.contactsAnswered();
+    if (request == LOCATION && wantsLocation != null) {
+      wantsLocation.run();
+      wantsLocation = null;
+    }
     if (request != MICROPHONE || wantsMicrophone == null) return;
     if (shell.may(Manifest.permission.RECORD_AUDIO)) wantsMicrophone.grant(wantsMicrophone.getResources());
     else wantsMicrophone.deny();
     wantsMicrophone = null;
+  }
+
+  /** The user can also permit only the part of the city. */
+  private boolean mayLocate() {
+    return Arrays.stream(WHERE).anyMatch(shell::may);
   }
 
   void permissionAnswered() {

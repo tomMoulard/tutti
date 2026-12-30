@@ -99,6 +99,16 @@ GitHub signs the Android app with its own key (`docs/human-steps.md`), and Andro
 
 `TUTTI_FIREBASE_ACCOUNT` in `.env` is the key of the service account of a Firebase project, as base64. `docs/human-steps.md` in the repository explains how to get it. The app needs the file `google-services.json` of the same project when it is built. They are optional: without them, the Android app keeps its own connection to this server, at `https://app.tutti.SITE/phone`. It works only while the gate is open.
 
+## Maps and live locations
+
+The hub gets the map and the addresses from OpenStreetMap, so its servers do not see the devices of the users. The public servers are for light use only. For many users, set your own servers in `.env`:
+
+- `TUTTI_MAP_URL`: the pictures of the map, for example `https://tile.openstreetmap.org/{z}/{x}/{y}.png`.
+- `TUTTI_PLACES_URL`: a Nominatim server, for the search and the address of a point.
+- `TUTTI_NEAR_URL`: an Overpass server, for the places near a point. Without it, Tutti shows none.
+
+A person whose network has no live location gets a link to `https://app.tutti.SITE/live/`, with a long secret. The temporary password also closes this page. So this link works for other people only after `./gate.sh open`.
+
 ## Backup
 
 The service `tutti-backup` writes two files each day: `tutti-DATE.dump` is the database, and `tutti-DATE.files.tar.gz` has the key and the sessions of the bridges. Keep the two files together, and keep a copy on a different disk. Each person with both files can read your messages and use your accounts.

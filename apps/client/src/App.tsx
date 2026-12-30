@@ -33,6 +33,7 @@ import {
 import { targetOfWindow, useChatGestures } from "./gestures";
 import { lockNow, UnlockSheet } from "./Hidden";
 import { Gate, Welcome } from "./Login";
+import { LiveBar } from "./live";
 import { Page } from "./look";
 import { NewChatPage } from "./NewChat";
 import { NewTeamPage } from "./NewTeam";
@@ -629,6 +630,7 @@ function Main(props: {
     <View style={{ flex: 1 }}>
       <OfflineBar />
       <CallBar networks={nets} />
+      <LiveBar onChat={openChat} />
       {wide ? (
         <View style={{ flex: 1, flexDirection: "row" }}>
           {side ? (

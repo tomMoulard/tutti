@@ -279,6 +279,7 @@ export const test = base.extend<
           "AddAccount",
           "SetBehavior",
           "ListSent",
+          "MoveReceived",
           "ReceiveCall",
           "MissCall",
           "ReactReceived",

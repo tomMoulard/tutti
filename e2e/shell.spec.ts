@@ -62,6 +62,21 @@ async function useShell(page: Page, waits: string[] = [], push?: object) {
   await page.reload();
 }
 
+test("the app opens its settings when it cannot see where the user is", async ({ page }) => {
+  await useShell(page);
+  await page.addInitScript(() => {
+    const g = globalThis as unknown as { calls: Calls; TuttiShell: Record<string, unknown> };
+    g.TuttiShell.openSettings = () => g.calls.push({ name: "openSettings", args: [] });
+  });
+  await page.reload();
+  await open(page, "Bob Chen");
+  await expect(page.getByRole("button", { name: /^Next message: / })).toBeVisible();
+  await page.keyboard.press("Alt+Shift+g");
+  await expect(page.getByRole("status")).toContainText("Allow it in the phone settings");
+  await button(page, "Open settings").click();
+  expect(await calls(page, "openSettings")).toEqual([[]]);
+});
+
 const open = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
 
 const calls = (page: Page, name: string) =>

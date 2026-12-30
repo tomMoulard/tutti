@@ -37,6 +37,10 @@ services:
       TUTTI_IMAGE: 'tutti:${TUTTI_VERSION}'
       TUTTI_UPDATE_COMMANDS: './update.sh'
       TUTTI_UPDATE_FOLDER: '/state'
+      # The maps. Empty is the public OpenStreetMap, without the places near a point.
+      TUTTI_MAP_URL: '${TUTTI_MAP_URL:-}'
+      TUTTI_NEAR_URL: '${TUTTI_NEAR_URL:-}'
+      TUTTI_PLACES_URL: '${TUTTI_PLACES_URL:-}'
       TUTTI_TRANSLATE_URL: 'http://tutti-translate:5000'
       TZ: '${TZ:-Europe/Paris}'
     healthcheck:

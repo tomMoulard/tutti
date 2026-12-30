@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { runSoon } from "./actions";
 import { api, useAction, useLive } from "./api";
 import type { Focus } from "./ChatScreen";
+import { summary } from "./change";
 import { hasDraft } from "./drafts";
 import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
@@ -238,9 +239,7 @@ function PeekSheet(props: { chat: Chat; onClose: () => void; onOpen: () => void 
                 {m.fromMe ? "You" : m.senderName}, {time(m.sentAt)}
               </T>
               <T lines={4} color={m.deleted ? t.muted : t.ink}>
-                {m.deleted
-                  ? "This message was deleted"
-                  : m.body || m.attachments.map((a) => a.name).join(", ")}
+                {m.deleted ? "This message was deleted" : summary(m)}
               </T>
             </View>
           </View>

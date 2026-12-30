@@ -595,6 +595,14 @@ final class Shell {
     prompt("Open Tutti", Authenticators.BIOMETRIC_WEAK, null, r -> main.confirmed(r != null));
   }
 
+  /** Opens the page of Tutti in the settings of the phone, for a permission that the user refused. */
+  @JavascriptInterface
+  public void openSettings() {
+    main.startActivity(
+        new Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", main.getPackageName(), null)));
+  }
+
   /** Shows the question of the phone. The answer is null when the person did not confirm. */
   private void prompt(
       String title, int face, BiometricPrompt.CryptoObject key, Consumer<BiometricPrompt.AuthenticationResult> then) {

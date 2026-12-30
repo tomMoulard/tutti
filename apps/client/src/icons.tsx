@@ -308,6 +308,18 @@ export const Phone = path(
   "M4 3.5h3l1.5 4-2 1.3a9 9 0 0 0 4.7 4.7l1.3-2 4 1.5v3a1.2 1.2 0 0 1-1.3 1.2A13 13 0 0 1 2.8 4.8 1.2 1.2 0 0 1 4 3.5z",
 );
 export const Pin = path("M7 3h6l-.6 6 2.6 3H5l2.6-3zM10 12v5");
+export const MapPin = icon(
+  <>
+    <Path d="M10 17.5s-5.7-5-5.7-9.3a5.7 5.7 0 0 1 11.4 0c0 4.3-5.7 9.3-5.7 9.3z" />
+    <Circle cx={10} cy={8.2} r={2} />
+  </>,
+);
+export const Locate = icon(
+  <>
+    <Circle cx={10} cy={10} r={4.5} />
+    <Path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3" />
+  </>,
+);
 export const Play = path("M7 4.5l8 5.5-8 5.5z");
 /** The same sign as a full shape, on a round button. */
 export const PlayFull: Icon = ({ size = 20, color }) => (
