@@ -216,6 +216,8 @@ test("each name keeps the member that the user selected, also in a draft", async
   await expect(page.getByRole("heading", { name: "Bob Chen" })).toBeVisible();
   await open(page, "Desk");
   await expect(field(page)).toHaveValue("So @Sam Fox asks @Sam Fox ");
+  // Nothing leaves while the chat loads.
+  await expect(button(page, "Send by Slack: Desk")).toBeEnabled();
   await field(page).press("Enter");
   await expect.poll(async () => (await last(hub, "slack")).body).toBe("So @Sam Fox asks @Sam Fox");
   expect((await last(hub, "slack")).mentions).toEqual([
