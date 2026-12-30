@@ -219,6 +219,7 @@ test("a new team shows the address that gets the first message", async ({ page, 
     keepPersonId,
     mergePersonId: await from("+33600000199", "from my new one"),
   });
+  await expect(page.getByRole("button", { name: "Zoe Park, SMS, 2 unread" })).toBeVisible();
   await button(page, "New").click();
   await button(page, "New team").click();
   await addTo(page, "Zoe Park, SMS", "Alice Martin, WhatsApp");
