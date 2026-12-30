@@ -373,11 +373,15 @@ export function ChatsPage(props: {
                 title="Languages you read"
                 text={read.length > 2 ? `${read.length} languages` : read.map(ownName).join(", ")}
                 selected={read}
-                onPick={(name) => {
-                  const next = read.includes(name) ? read.filter((x) => x !== name) : [...read, name];
-                  // One of them always stays.
-                  if (next.length > 0) set({ languages: next, language: "" });
-                }}
+                // A quick second choice comes before the screen shows the first one.
+                onPick={(name) =>
+                  set((now) => {
+                    const saved = readLanguages(now);
+                    const next = saved.includes(name) ? saved.filter((x) => x !== name) : [...saved, name];
+                    // One of them always stays.
+                    return next.length > 0 ? { languages: next, language: "" } : {};
+                  })
+                }
               />
             </OptionRow>
           </Card>
