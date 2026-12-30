@@ -313,6 +313,8 @@ test("a photo that the user left far behind leaves the memory, and comes back wi
     files: [{ name: "hut.png", mediaType: "image/png", data: photo }],
   });
   await row(page, "Bob Chen").click();
+  // The chat moves to its first new message when it opens. A scroll before that has no effect.
+  await expect(line(page, "Line 1.")).toBeInViewport();
   const hut = button(page, "Open hut.png");
   await hut.scrollIntoViewIfNeeded();
   await expect(hut.locator("img")).toBeAttached();
