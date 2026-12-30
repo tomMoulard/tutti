@@ -131,12 +131,21 @@ const savedOld: Hub = createClient(TuttiService, savedTransport(true));
 /** The accounts. A visitor without a session can call it. */
 export const users = createClient(UserService, createConnectTransport({ baseUrl, fetch: send }));
 
-type Listener = (kind: ChangeKind) => void;
+/** What changed. An event that names no chat can be about each of them. */
+export type Change = { kind: ChangeKind; personId: string; teamId: string };
+type Listener = (change: Change) => void;
 const listeners = new Set<Listener>();
 
-function notify(kind: ChangeKind) {
-  for (const l of listeners) l(kind);
+function notify(kind: ChangeKind, personId = "", teamId = "") {
+  for (const l of listeners) l({ kind, personId, teamId });
 }
+
+/**
+ * False when a change is only in the chat of a different person. A change
+ * with a team can show in the chat of each of its people, so it counts.
+ */
+export const changesPerson = (personId: string) => (c: Change) =>
+  c.kind !== ChangeKind.CHAT || c.teamId !== "" || c.personId === "" || c.personId === personId;
 
 const lockListeners = new Set<() => void>();
 /** Runs when the hidden chats lock, to forget their content. */
@@ -162,20 +171,25 @@ export function errorText(e: unknown): string {
 
 export type Writer = { name: string; network: string };
 const writers = new Map<string, Writer & { end: number }>();
-const typingListeners = new Set<() => void>();
+const typingListeners = new Set<(id: string) => void>();
 
 function setWriter(id: string, writer?: Writer) {
   if (writer) writers.set(id, { ...writer, end: Date.now() + 6000 });
   else if (!writers.delete(id)) return;
-  for (const l of typingListeners) l();
+  for (const l of typingListeners) l(id);
 }
 
 /** The person who writes in one of these chats now. */
 export function useWriter(ids: string[]): Writer | undefined {
   const [, again] = useState(0);
   const now = ids.map((id) => writers.get(id)).find((w) => w && w.end > Date.now());
+  const mine = useRef(ids);
+  mine.current = ids;
   useEffect(() => {
-    const listener = () => again((n) => n + 1);
+    // A person who writes in a different chat changes nothing on this screen.
+    const listener = (id: string) => {
+      if (mine.current.includes(id)) again((n) => n + 1);
+    };
     typingListeners.add(listener);
     return () => {
       typingListeners.delete(listener);
@@ -269,7 +283,7 @@ export function startEvents() {
             }
           } else {
             if (e.kind === ChangeKind.CHAT) chatChanged(chat);
-            notify(e.kind);
+            notify(e.kind, e.personId, e.teamId);
           }
         }
       } catch (e) {
@@ -291,13 +305,34 @@ type Loaded<T> = { key: string; data?: T; error?: string; old?: boolean };
  *
  * The data of this device shows first. An old chat shows only when the hub does
  * not answer, because a chat opens at its first new message.
+ *
+ * Many events can arrive while the hub answers. They start one more load when
+ * the answer is there, and not one load each. With `wants`, a screen ignores
+ * the changes that it does not show.
  */
-export function useLive<T>(key: string, kinds: ChangeKind[], load: (hub: Hub) => Promise<T>) {
+export function useLive<T>(
+  key: string,
+  kinds: ChangeKind[],
+  load: (hub: Hub) => Promise<T>,
+  wants?: (change: Change) => boolean,
+) {
   const [state, setState] = useState<Loaded<T>>({ key });
-  const latest = useRef({ key, kinds, load, turn: 0, shown: undefined as string | undefined, open: false });
+  const latest = useRef({
+    key,
+    kinds,
+    load,
+    wants,
+    turn: 0,
+    shown: undefined as string | undefined,
+    open: false,
+    // The key of the load that the hub did not answer yet.
+    busy: undefined as string | undefined,
+    late: false,
+  });
   latest.current.key = key;
   latest.current.kinds = kinds;
   latest.current.load = load;
+  latest.current.wants = wants;
 
   const reload = useCallback(async () => {
     const turn = ++latest.current.turn;
@@ -328,6 +363,14 @@ export function useLive<T>(key: string, kinds: ChangeKind[], load: (hub: Hub) =>
     };
     if (latest.current.shown !== forKey) void show(saved);
     const slow = setTimeout(() => void show(savedOld, true).then(drop), 1500);
+    latest.current.busy = forKey;
+    latest.current.late = false;
+    // The events that arrived during this load get one load together.
+    const free = () => {
+      if (turn !== latest.current.turn) return;
+      latest.current.busy = undefined;
+      if (latest.current.late && latest.current.key === forKey) void reload();
+    };
     try {
       next = { key: forKey, data: await get(api) };
       if (turn === latest.current.turn) {
@@ -347,6 +390,7 @@ export function useLive<T>(key: string, kinds: ChangeKind[], load: (hub: Hub) =>
             ? { ...next, ...(old.key === forKey && { data: old.data, old: old.old }) }
             : old,
         );
+        free();
         return;
       }
       latest.current.shown = undefined;
@@ -355,17 +399,28 @@ export function useLive<T>(key: string, kinds: ChangeKind[], load: (hub: Hub) =>
       clearTimeout(slow);
     }
     setState((old) => (turn === latest.current.turn ? next : old));
+    free();
   }, []);
 
   // A new key needs new data.
   useEffect(() => {
     void reload();
-    const listener: Listener = (kind) => {
-      if (kind === ChangeKind.READY || latest.current.kinds.includes(kind)) void reload();
+    const listener: Listener = (change) => {
+      const { kinds: mine, wants: cares, busy } = latest.current;
+      if (change.kind !== ChangeKind.READY) {
+        if (!mine.includes(change.kind) || cares?.(change) === false) return;
+        // The answer on its way can be older than this event.
+        if (busy === latest.current.key) {
+          latest.current.late = true;
+          return;
+        }
+      }
+      void reload();
     };
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
+      latest.current.late = false;
     };
   }, [key, reload]);
 
