@@ -26,6 +26,12 @@ async function select(page: Page, label: string, option: string) {
   await expect(button(page, `${label}: ${option}`)).toBeVisible();
 }
 
+/** Selects a level of the assistant. All the levels are on the screen, and one is active. */
+async function level(page: Page, label: string, option: string) {
+  await button(page, `${label}: ${option}`).click();
+  await expect(button(page, `${label}: ${option}`)).toHaveAttribute("aria-pressed", "true");
+}
+
 /** Moves a slider, and waits for the hub. */
 async function slide(page: Page, label: string, value: number) {
   const saved = page.waitForResponse((r) => r.url().endsWith("/UpdateSettings") && r.ok());
@@ -334,15 +340,18 @@ test("the notifications and the table of the networks keep each choice", async (
 test("the assistant has a limit for each network, person, and day", async ({ page, hub }) => {
   await addModel(hub);
   await openSettings(page, "Assistant");
-  await select(page, "Assistant for Slack", "On its own");
+  const slack = page.getByRole("group", { name: "Assistant for Slack" });
+  await expect(slack.getByRole("button")).toHaveText(["Same", "Off", "Draft", "Ask me", "On its own"]);
+  await expect(button(page, "Assistant for Slack: Same")).toHaveAttribute("aria-pressed", "true");
+  await level(page, "Assistant for Slack", "On its own");
+  await expect(button(page, "Assistant for Slack: Same")).toHaveAttribute("aria-pressed", "false");
   await select(page, "Messages in a day", "5");
   await flip(page, "Writes to someone new");
   await button(page, "Add a person or a team: Add a person or a team").click();
   await button(page, "Bob Chen").last().click();
-  await expect(button(page, "Assistant for Bob Chen: Off")).toBeVisible();
-  await select(page, "Assistant for Bob Chen", "Draft");
-  await button(page, "Assistant for Bob Chen: Draft").click();
-  await button(page, "Remove").click();
+  await expect(button(page, "Assistant for Bob Chen: Off")).toHaveAttribute("aria-pressed", "true");
+  await level(page, "Assistant for Bob Chen", "Draft");
+  await button(page, "Remove the exception for Bob Chen").click();
   await expect(page.getByRole("button", { name: /^Assistant for Bob Chen/ })).toHaveCount(0);
   const { settings } = await hub.call("GetSettings");
   expect(settings.networkRules).toEqual({ slack: { assistant: "ASSISTANT_LEVEL_ALONE" } });

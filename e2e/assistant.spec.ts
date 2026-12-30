@@ -1,0 +1,160 @@
+import type { Locator, Page } from "@playwright/test";
+import { button, expect, type Hub, openSettings, test } from "./hub.ts";
+
+// The look of the assistant, the workflows, and the people of an email. Their
+// behavior is in design.spec.ts, details.spec.ts, and mail.spec.ts.
+
+/** A model, the permission to write, and a workflow that answers Bob. */
+async function addWorkflow(hub: Hub) {
+  const { model } = await hub.call("SaveModel", {
+    model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
+    apiKey: "sk-test",
+  });
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", {
+    settings: { ...settings, assistant: { level: "ASSISTANT_LEVEL_DRAFT" } },
+  });
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  await hub.call("SaveWorkflow", {
+    workflow: {
+      name: "Meetings",
+      personId,
+      network: "sms",
+      instructions: "Say yes",
+      minInterval: "3600s",
+      maxInterval: "3600s",
+      windowStartMinute: 0,
+      windowEndMinute: 1440,
+      timeZone: "UTC",
+      enabled: true,
+      plan: { trigger: "TRIGGER_KIND_MESSAGE", modelId: model.id },
+    },
+  });
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "Can we meet?" });
+}
+
+const box = async (at: Locator) => {
+  const b = await at.boundingBox();
+  if (!b) throw new Error("it is not on the screen");
+  return { ...b, right: b.x + b.width, bottom: b.y + b.height };
+};
+/** True when the page shows all the letters. */
+const whole = (at: Locator) => at.evaluate((e) => e.scrollWidth <= e.clientWidth);
+const phone = { width: 390, height: 844 };
+const desktop = { width: 1440, height: 900 };
+
+test("a message that waits is a bubble at the right, and it grows with its text", async ({ page, hub }) => {
+  await page.setViewportSize(desktop);
+  await addWorkflow(hub);
+  await button(page, "Workflows").click();
+  await expect(page.getByText("When Bob Chen writes, answer by SMS. Asks you first.")).toBeVisible();
+  const card = page.getByRole("region", { name: "Meetings waits" });
+  await expect(card).toContainText("To Bob Chen, waiting for you");
+  const text = card.getByLabel("Proposed message");
+  const bubble = text.locator("..");
+  await expect(bubble).toHaveCSS("border-radius", "16px");
+  await text.fill("Yes");
+  const low = await box(bubble);
+  // The icon of the network is between the bubble and the edge of the card.
+  expect((await box(card)).right - low.right).toBeCloseTo(16 + 21 + 8, 0);
+  await text.fill("Yes, on Tuesday at nine in the small room. ".repeat(6));
+  const high = await box(bubble);
+  expect(high.height).toBeGreaterThan(low.height * 2);
+  expect(high.width).toBeLessThanOrEqual(560);
+  expect(high.right).toBeCloseTo(low.right, 0);
+  // The option of the corners changes this bubble too.
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, corners: 4 } });
+  await expect(bubble).toHaveCSS("border-radius", "4px");
+});
+
+test("a phone shows the complete titles of the workflows and of a run", async ({ page, hub }) => {
+  await page.setViewportSize(phone);
+  await addWorkflow(hub);
+  await button(page, "Workflows").click();
+  expect(await whole(page.getByRole("heading", { name: "Workflows", exact: true }))).toBe(true);
+  for (const name of ["Run log", "New workflow"]) {
+    expect(await box(button(page, name))).toMatchObject({ width: 44, height: 44 });
+  }
+  await expect(page.getByRole("region", { name: "Meetings waits" })).toBeVisible();
+  await button(page, "Run log").click();
+  expect(await whole(page.getByText("Each step, and each message"))).toBe(true);
+  expect(await box(button(page, "Stop all workflows"))).toMatchObject({ width: 44, height: 44 });
+  await button(page, "Meetings, Waits for you").click();
+  await expect(page.getByRole("heading", { name: "Meetings", exact: true })).toBeVisible();
+  await expect(page.getByText("Waits for you", { exact: true })).toHaveCount(1);
+  // The message that started the run comes one time, before the steps.
+  const run = page.getByRole("region", { name: "Run of Meetings" });
+  await expect(run.getByText("Can we meet?")).toHaveCount(1);
+  await expect(run).toContainText("From Bob Chen");
+});
+
+test("the bar of the assistant is where the bar of a chat is", async ({ page, hub }) => {
+  await addWorkflow(hub);
+  for (const size of [phone, desktop]) {
+    await page.setViewportSize(size);
+    const place = async (label: string) => {
+      const text = page.getByLabel(label, { exact: true });
+      await expect(text).toBeVisible();
+      const { x, bottom, width } = await box(text.locator(".."));
+      return { x, bottom, width };
+    };
+    await page.getByRole("button", { name: /^Bob Chen/ }).click();
+    const chat = await place("Message");
+    if (size === phone) await button(page, "Back").click();
+    await button(page, "Assistant").click();
+    expect(await place("Ask the assistant")).toEqual(chat);
+  }
+});
+
+test("all the levels of the assistant are on a phone, and none is cut", async ({ page, hub }) => {
+  await addWorkflow(hub);
+  await page.setViewportSize(phone);
+  await openSettings(page, "Assistant");
+  const email = page.getByRole("group", { name: "Assistant for Email" });
+  await expect(email.getByRole("button")).toHaveCount(5);
+  for (const part of await email.getByRole("button").locator("> *").all()) {
+    expect(await whole(part)).toBe(true);
+  }
+  // They are in one row.
+  const rows = await Promise.all((await email.getByRole("button").all()).map(async (b) => (await box(b)).y));
+  expect(new Set(rows).size).toBe(1);
+  // A large screen has two columns, and the levels come first.
+  await page.setViewportSize(desktop);
+  await expect(async () => {
+    const levels = await box(page.getByRole("heading", { name: "What it can do" }));
+    const asks = await box(page.getByRole("heading", { name: "It always asks you before it" }));
+    expect(levels.y).toBe(asks.y);
+    expect(levels.x).toBeLessThan(asks.x);
+  }).toPass();
+});
+
+test("the question of an email is complete on a phone, and the panel stands above the bar", async ({
+  page,
+  hub,
+}) => {
+  const lines = (at: Page) => at.getByRole("button", { name: /Change people$/ });
+  await hub.call("AddAccount", { network: "email", address: "me@northlight.example" });
+  await hub.call("Receive", {
+    network: "email:me@northlight.example",
+    fromAddress: "priya@northlight.example",
+    fromName: "Priya Raman",
+    subject: "Moving day",
+    body: "The van comes at 8.",
+    copy: [{ address: "camille@agence.example", name: "Camille Roy" }],
+  });
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, mailReply: "MAIL_REPLY_ASK" } });
+  await page.setViewportSize(phone);
+  await page.getByRole("button", { name: /Moving day/ }).click();
+  await expect(button(page, "Reply to only Priya")).toBeVisible();
+  expect(await whole(page.getByText("Who gets this?"))).toBe(true);
+  await page.setViewportSize(desktop);
+  await lines(page).click();
+  const panel = await box(page.getByRole("dialog", { name: "Who gets this reply" }));
+  const bar = await box(page.getByLabel("Message", { exact: true }).locator(".."));
+  expect(panel.width).toBe(500);
+  expect(panel.x).toBeCloseTo(bar.x, 0);
+  expect(bar.y - panel.bottom).toBeCloseTo(8, 0);
+});

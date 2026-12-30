@@ -43,13 +43,14 @@ export function mailLine(m?: Message): string {
 export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: number; selected?: boolean }) {
   const t = useTheme();
   const size = props.size ?? 46;
-  const small = Math.round(size * 0.56);
   const more = props.names.length > 3 ? props.names.length - 2 : 0;
+  // Three circles are smaller than two, so that they do not cover each other.
+  const small = more ? Math.round((size - 2) / 2) : Math.round(size * 0.56);
   const places = more
     ? [
-        { left: 0, top: 0 },
-        { right: 0, top: 0 },
-        { left: (size - small) / 2, bottom: 0 },
+        { left: 0, top: 2 },
+        { right: 0, top: 2 },
+        { left: (size - small) / 2, top: size / 2 },
       ]
     : [
         { left: 0, top: 0 },
@@ -64,7 +65,7 @@ export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: num
             position: "absolute",
             ...place,
             borderRadius: small,
-            borderWidth: 1,
+            borderWidth: more ? 0 : 1,
             borderColor: props.selected ? t.selected : t.surface,
           }}
         >
@@ -73,6 +74,7 @@ export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: num
             of={{ case: "personId", value: props.ids[i] ?? "" }}
             short={i === 2 ? `+${more}` : undefined}
             size={small}
+            letters={more ? (i === 2 ? 9 : 8) : undefined}
             selected={props.selected}
           />
         </View>
@@ -90,7 +92,8 @@ export function AddedLine(props: { by: string; who: string }) {
         alignItems: "center",
         justifyContent: "center",
         gap: 8,
-        paddingVertical: 14,
+        // The message below has this space above it.
+        paddingTop: 14,
         paddingHorizontal: 24,
       }}
     >
@@ -213,12 +216,15 @@ export function ReplyLine(props: {
   const { only } = r;
   const toOnly = only && (
     <Button
+      small
       label={`Only ${firsts(only)[0]}`}
       hint={`Reply to only ${firsts(only)[0]}`}
       onPress={() => r.choose(only)}
     />
   );
-  const toAll = <Button label="Everyone" hint="Reply to everyone" onPress={() => r.choose(r.everyone)} />;
+  const toAll = (
+    <Button small label="Everyone" hint="Reply to everyone" onPress={() => r.choose(r.everyone)} />
+  );
   return (
     <View
       aria-hidden={props.behind}
@@ -246,8 +252,10 @@ export function ReplyLine(props: {
           minHeight: 46,
           flexDirection: "row",
           alignItems: "center",
-          gap: 10,
-          paddingHorizontal: 8,
+          gap: r.list ? 10 : 8,
+          paddingLeft: 8,
+          // The question must be complete beside its two buttons on a phone.
+          paddingRight: r.list ? 8 : 0,
           borderRadius: 14,
           backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
         })}
@@ -280,41 +288,46 @@ export function ReplyLine(props: {
 
 const isAddress = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 
-function PersonLine(props: {
-  name: string;
-  address: string;
-  personId: string;
-  children: ReactNode;
-  last?: boolean;
-}) {
+function PersonLine(props: { name: string; address: string; personId: string; children?: ReactNode }) {
   const t = useTheme();
+  const { compact } = usePrefs();
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: 10,
-        minHeight: 58,
-        borderBottomWidth: props.last ? 0 : 1,
+        minHeight: compact ? 58 : 71,
+        borderBottomWidth: 1,
         borderColor: t.line,
       }}
     >
+      <PersonName {...props} />
+      {props.children}
+    </View>
+  );
+}
+
+/** The photo, the name, and the address of a person of an email. */
+function PersonName(props: { name: string; address: string; personId: string }) {
+  return (
+    <>
       <Avatar name={props.name} of={{ case: "personId", value: props.personId }} size={34} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T weight="medium" size={14} lines={1}>
+        <T weight="medium" lines={1}>
           {props.name}
         </T>
         <T size={13} muted lines={1}>
           {props.address}
         </T>
       </View>
-      {props.children}
-    </View>
+    </>
   );
 }
 
 /** Who gets this reply. Each person gets it, gets a copy, or is out. */
 export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; onClose: () => void }) {
+  const t = useTheme();
   const { reply: r } = props;
   const phone = useWindowDimensions().width < 600;
   const { data } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) => hub.listChats({}));
@@ -364,6 +377,7 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
             <PersonLine key={p.address} name={p.name} address={p.address} personId={p.personId}>
               <View role="group" aria-label={p.name}>
                 <Segments<"to" | "copy" | "out">
+                  low
                   value={now ? (now.copy ? "copy" : "to") : "out"}
                   onChange={(to) => change(p, to)}
                   options={[
@@ -377,24 +391,46 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
           );
         })}
       </View>
-      <Field
-        hideLabel
-        label="Add a name or an address"
-        placeholder="Add a name or an address"
-        icon={Plus}
-        autoCapitalize="none"
-        value={text}
-        onChangeText={setText}
-        onSubmitEditing={() => {
-          const first = [...typed, ...known][0];
-          if (first) add(first);
-        }}
-      />
-      {[...known, ...typed].map((x) => (
-        <PersonLine key={x.address} last name={x.name} address={x.address} personId={x.personId}>
-          <Button kind="quiet" label="Add" hint={`Add ${x.name}`} onPress={() => add(x)} />
-        </PersonLine>
-      ))}
+      <View style={{ gap: 2 }}>
+        <Field
+          hideLabel
+          adds
+          low
+          label="Add a name or an address"
+          placeholder="Add a name or an address"
+          icon={Plus}
+          autoCapitalize="none"
+          value={text}
+          onChangeText={setText}
+          onSubmitEditing={() => {
+            const first = [...typed, ...known][0];
+            if (first) add(first);
+          }}
+        />
+        {[...known, ...typed].map((x) => (
+          <Pressable
+            key={x.address}
+            role="button"
+            aria-label={`Add ${x.name}`}
+            onPress={() => add(x)}
+            style={({ pressed, hovered }: Press) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              minHeight: 52,
+              paddingHorizontal: 6,
+              paddingVertical: 4,
+              borderRadius: 12,
+              backgroundColor: pressed ? t.pressed : hovered ? t.hover : "transparent",
+            })}
+          >
+            <PersonName {...x} />
+            <T size={14} weight="medium">
+              Add
+            </T>
+          </Pressable>
+        ))}
+      </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <T size={13} muted style={{ flex: 1 }}>
           Only for this reply. The next one goes to everyone again.
@@ -411,10 +447,13 @@ export function PeopleSheet(props: { reply: NonNullable<Reply>; anchor: Anchor; 
       </Sheet>
     );
   }
+  // The line is 5 inside the bar. The panel stands on the edge of the bar, and 8 above it.
+  const { x, y, width, height } = props.anchor;
+  const anchor = { x: x - 5, y: y - 7, width, height: height + 9 };
   return (
-    <Popover dialog anchor={props.anchor} label="Who gets this reply" width={560} onClose={props.onClose}>
-      <View style={{ padding: 12, gap: 6 }}>
-        <T weight="medium" heading>
+    <Popover dialog anchor={anchor} label="Who gets this reply" width={500} onClose={props.onClose}>
+      <View style={{ paddingTop: 10, paddingBottom: 8, paddingHorizontal: 10, gap: 2 }}>
+        <T bold heading>
           Who gets this reply
         </T>
         {content}
@@ -438,7 +477,7 @@ export function MailWarning(props: { reply: NonNullable<Reply>; onSend: () => vo
       <Sheet title={`Send to ${list.length} people?`} onClose={props.onClose}>
         <Row gap={6}>
           {list.slice(0, 4).map((p) => (
-            <Avatar key={p.address} name={p.name} of={{ case: "personId", value: p.personId }} size={28} />
+            <Avatar key={p.address} name={p.name} of={{ case: "personId", value: p.personId }} size={26} />
           ))}
           {list.length > 4 && (
             <T size={14} muted>
@@ -468,19 +507,11 @@ export function MailWarning(props: { reply: NonNullable<Reply>; onSend: () => vo
       title={`${many ? all : stranger.name} ${many ? "are" : "is"} outside ${r.company}`}
       onClose={props.onClose}
     >
-      <View>
-        {r.strangers.map((s, i) => (
-          <PersonLine
-            key={s.address}
-            name={s.name}
-            address={s.address}
-            personId={s.personId}
-            last={i === r.strangers.length - 1}
-          >
-            {null}
-          </PersonLine>
-        ))}
-      </View>
+      {r.strangers.map((s) => (
+        <View key={s.address} style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 34 }}>
+          <PersonName name={s.name} address={s.address} personId={s.personId} />
+        </View>
+      ))}
       <T>
         {stranger.addedBy ? firstName(stranger.addedBy) : "You"} added {all} since your last reply. {all}{" "}
         {many ? "get" : "gets"} this one too.

@@ -1,13 +1,12 @@
 import { useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
-import { Approval } from "./Approval";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Approval, Beside, useBubble } from "./Approval";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Network, RunStatus, StepStatus, type WorkflowRun } from "./gen/tutti/v1/tutti_pb";
 import { Check, Clock, Close, Stop } from "./icons";
-import { QuoteBox } from "./Messages";
 import { useTheme } from "./theme";
 import { when, whenShort } from "./time";
-import { Button, Card, ErrorText, Header, type Press, T } from "./ui";
+import { Button, Card, ErrorText, Header, IconButton, Net, type Press, T } from "./ui";
 
 export const runText: Record<number, string> = {
   [RunStatus.WAITING]: "Waits for you",
@@ -27,18 +26,26 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
   const [selected, setSelected] = useState<string>();
   const [width, setWidth] = useState(0);
   const wide = width >= 700;
+  const phone = useWindowDimensions().width < 600;
   const runs = data?.runs ?? [];
   const now = runs.find((r) => r.id === selected) ?? (wide ? runs[0] : undefined);
   const list = (
     <ScrollView
       style={
         wide
-          ? { flexGrow: 0, width: 280, borderRightWidth: 1, borderColor: t.line, backgroundColor: t.panel }
+          ? {
+              flexGrow: 0,
+              // Between a phone and a large screen, the run needs the space more than the list.
+              width: width >= 1000 ? 380 : 280,
+              borderRightWidth: 1,
+              borderColor: t.line,
+              backgroundColor: t.panel,
+            }
           : { flex: 1 }
       }
-      contentContainerStyle={{ padding: 8, gap: 2 }}
+      contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 14 }}
     >
-      <View role="list" aria-label="Runs">
+      <View role="list" aria-label="Runs" style={{ gap: 2 }}>
         {runs.map((r) => (
           <View key={r.id} role="listitem">
             <Pressable
@@ -47,11 +54,13 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
               aria-current={now?.id === r.id ? "true" : undefined}
               onPress={() => setSelected(r.id)}
               style={({ pressed, hovered }: Press) => ({
-                minHeight: 56,
-                justifyContent: "center",
+                minHeight: 60,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
                 paddingHorizontal: 12,
-                paddingVertical: 6,
-                borderRadius: 12,
+                paddingVertical: 8,
+                borderRadius: 14,
                 backgroundColor: pressed
                   ? t.pressed
                   : now?.id === r.id
@@ -61,21 +70,21 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
                       : "transparent",
               })}
             >
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <T size={14} weight="medium" lines={1} style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T weight="medium" lines={1}>
                   {r.workflowName}
                 </T>
-                <T size={13} muted>
-                  {whenShort(r.createdAt)}
+                <T
+                  size={14}
+                  muted={r.status !== RunStatus.FAILED}
+                  danger={r.status === RunStatus.FAILED}
+                  lines={1}
+                >
+                  {r.status === RunStatus.FAILED && r.error ? `Failed: ${r.error}` : runText[r.status]}
                 </T>
               </View>
-              <T
-                size={13}
-                muted={r.status !== RunStatus.FAILED}
-                danger={r.status === RunStatus.FAILED}
-                lines={1}
-              >
-                {r.status === RunStatus.FAILED && r.error ? `Failed: ${r.error}` : runText[r.status]}
+              <T size={13} muted>
+                {whenShort(r.createdAt)}
               </T>
             </Pressable>
           </View>
@@ -88,23 +97,38 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
       )}
     </ScrollView>
   );
+  const stop = () => void run(() => api.stopWorkflows({}));
+  // Without the list beside it, the top of the page tells which run this is.
+  const alone = !wide && now;
   const back = !wide && now ? () => setSelected(undefined) : props.onBack;
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      <Header title="Run log" subtitle="Each step, and each message that the LLM wrote" onBack={back}>
-        <Button
-          icon={Stop}
-          label="Stop all workflows"
-          disabled={busy}
-          onPress={() => void run(() => api.stopWorkflows({}))}
-        />
+      <Header
+        title={alone ? now.workflowName : "Run log"}
+        subtitle={
+          alone
+            ? runText[now.status]
+            : phone
+              ? "Each step, and each message"
+              : "Each step, and each message that the LLM wrote"
+        }
+        onBack={back}
+      >
+        {phone ? (
+          <IconButton label="Stop all workflows" icon={Stop} disabled={busy} onPress={stop} />
+        ) : (
+          <Button kind="light" icon={Stop} label="Stop all workflows" disabled={busy} onPress={stop} />
+        )}
       </Header>
       <ErrorText text={error || stopError} />
       <View style={{ flex: 1, flexDirection: "row" }}>
         {(wide || !now) && list}
         {now && (
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, alignItems: "center" }}>
-            <Run key={now.id} run={now} networks={props.networks} />
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{ padding: phone ? 16 : 28, alignItems: "center" }}
+          >
+            <Run key={now.id} run={now} networks={props.networks} titled={Boolean(alone)} />
           </ScrollView>
         )}
       </View>
@@ -112,8 +136,11 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
   );
 }
 
-function Run(props: { run: WorkflowRun; networks: Network[] }) {
+/** titled: the state of the run is in the header. */
+function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) {
   const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
+  const bubble = useBubble("theirs");
   const { run: r, networks } = props;
   const waits = r.status === RunStatus.WAITING;
   const by = networks.find((n) => n.id === r.network)?.label;
@@ -121,38 +148,51 @@ function Run(props: { run: WorkflowRun; networks: Network[] }) {
     <View
       role="region"
       aria-label={`Run of ${r.workflowName}`}
-      style={{ width: "100%", maxWidth: 620, gap: 16 }}
+      style={{ width: "100%", maxWidth: 620, gap: phone ? 14 : 20 }}
     >
-      <View>
-        <T bold>{runText[r.status]}</T>
-        <T size={13} muted>
-          {[`To ${r.targetName || "a chat"}`, by && `by ${by}`, when(r.createdAt)].filter(Boolean).join(", ")}
-        </T>
-      </View>
+      {r.source !== "" && (
+        <Beside icon={<Net network={r.network} />} below={`From ${r.targetName || "a chat"}`}>
+          <View style={{ ...bubble, maxWidth: "100%" }}>
+            <T color={t.onTheirs}>{r.source}</T>
+          </View>
+        </Beside>
+      )}
+      {/* The card of a run that waits has the same facts. */}
+      {!waits && (
+        <View>
+          {!props.titled && <T bold>{runText[r.status]}</T>}
+          <T size={13} muted>
+            {[`To ${r.targetName || "a chat"}`, by && `by ${by}`, when(r.createdAt)]
+              .filter(Boolean)
+              .join(", ")}
+          </T>
+        </View>
+      )}
       <ErrorText text={r.status === RunStatus.FAILED ? r.error : ""} />
-      {r.source !== "" && !waits && <QuoteBox name={r.targetName} body={r.source} color={t.ink} />}
       {r.steps.length > 0 && (
-        <Card padded>
-          {r.steps.map((s, i) => (
-            <View key={i} style={{ flexDirection: "row", gap: 12 }}>
-              <Mark status={s.status} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <T size={14} weight="medium">
-                  {s.title}
-                </T>
-                {s.detail !== "" && (
-                  <T size={13} muted lines={6}>
-                    {s.detail}
-                  </T>
-                )}
+        <Card padded style={{ paddingVertical: 18, gap: 16 }}>
+          {r.steps.map((s, i) => {
+            const detail = s.detail || (s.status === StepStatus.WAITING ? `Since ${when(r.createdAt)}` : "");
+            return (
+              <View key={i} style={{ flexDirection: "row", gap: 12 }}>
+                <Mark status={s.status} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <T weight="medium">{s.title}</T>
+                  {detail !== "" && (
+                    <T size={14} muted lines={6}>
+                      {detail}
+                    </T>
+                  )}
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </Card>
       )}
       {waits ? (
         <Card>
           <Approval
+            noSource
             networks={networks}
             waits={{
               run: r,
@@ -186,17 +226,17 @@ function Mark(props: { status: StepStatus }) {
   return (
     <View
       style={{
-        width: 22,
-        height: 22,
-        borderRadius: 11,
+        width: 24,
+        height: 24,
+        borderRadius: 12,
         alignItems: "center",
         justifyContent: "center",
-        borderWidth: waits ? 1.5 : 0,
+        borderWidth: waits ? 2 : 0,
         borderColor: t.ink,
-        backgroundColor: done ? t.ink : waits ? t.surface : t.tile,
+        backgroundColor: done ? t.ink : failed ? t.dangerFill : waits ? t.surface : t.tile,
       }}
     >
-      <Icon size={14} color={done ? t.onInk : failed ? t.danger : t.ink} />
+      <Icon size={14} color={done ? t.onInk : failed ? "#FFFFFF" : t.ink} />
     </View>
   );
 }

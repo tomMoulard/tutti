@@ -184,6 +184,8 @@ export function Avatar(props: {
   /** In place of the first letters. */
   short?: string;
   size?: number;
+  /** The size of the letters in pixels, where the circle is too small for its usual ones. */
+  letters?: number;
   group?: boolean;
   /** On a selected row, the usual background is not visible. */
   selected?: boolean;
@@ -208,7 +210,7 @@ export function Avatar(props: {
       {url && !props.short ? (
         <Image source={{ uri: url }} resizeMode="cover" style={{ width: size, height: size }} />
       ) : (
-        <T size={(size * 0.3) / t.scale} bold>
+        <T size={(props.letters ?? size * 0.3) / t.scale} bold>
           {props.short ?? initials(props.name)}
         </T>
       )}
@@ -234,6 +236,8 @@ export function Button(props: {
   disabled?: boolean;
   /** Uses the complete width. */
   wide?: boolean;
+  /** Smaller letters, for a button beside a text that must stay complete. */
+  small?: boolean;
 }) {
   const t = useTheme();
   const { kind = "soft", disabled } = props;
@@ -266,7 +270,7 @@ export function Button(props: {
         gap: 8,
         alignItems: "center",
         justifyContent: "center",
-        paddingHorizontal: 16,
+        paddingHorizontal: props.small ? 14 : 16,
         borderRadius: 12,
         borderWidth: 1,
         borderColor: props.open ? t.ink : !disabled ? look.edge : kind === "light" ? t.line : "transparent",
@@ -283,7 +287,13 @@ export function Button(props: {
     >
       {Icon && <Icon color={color} />}
       {props.network !== undefined && <Net network={props.network} next={props.next && !disabled} />}
-      <T weight="medium" color={color} lines={1} style={{ flexShrink: 1 }}>
+      <T
+        size={props.small ? 14 : undefined}
+        weight="medium"
+        color={color}
+        lines={1}
+        style={{ flexShrink: 1 }}
+      >
         {props.label}
       </T>
     </Pressable>
@@ -414,6 +424,13 @@ export function Segments<V>(props: {
   onChange: (v: V) => void;
   /** The choice shows a different form, and is not a value. */
   tabs?: boolean;
+  /**
+   * The space on each side of a text. No text is cut then: the choices that do
+   * not fit go to a second row.
+   */
+  side?: number;
+  /** For a row of a list that has two lines of text. */
+  low?: boolean;
 }) {
   const t = useTheme();
   // Below its title, the control takes the width of the row, in equal parts.
@@ -424,6 +441,7 @@ export function Segments<V>(props: {
       style={[
         { flexDirection: "row", backgroundColor: t.soft, borderRadius: 13, padding: 3, gap: 2 },
         below && { width: "100%" },
+        props.side !== undefined && { flexWrap: "wrap" },
       ]}
     >
       {props.options.map((o) => {
@@ -439,8 +457,8 @@ export function Segments<V>(props: {
               flexGrow: o.share ?? 1,
               flexShrink: 1,
               flexBasis: below || o.share ? 0 : "auto",
-              minHeight: o.share ? 44 : 40,
-              paddingHorizontal: below || o.share ? 8 : 13,
+              minHeight: o.share ? 44 : props.low ? 38 : 40,
+              paddingHorizontal: props.side ?? (below || o.share ? 8 : props.low ? 10 : 13),
               borderRadius: 10,
               alignItems: "center",
               justifyContent: "center",
@@ -466,6 +484,8 @@ export function Field(
     label: string;
     hideLabel?: boolean;
     icon?: I.Icon;
+    /** The field adds something, so its icon is as strong as its text. */
+    adds?: boolean;
     right?: ReactNode;
     /** As high as the button beside it. */
     low?: boolean;
@@ -474,7 +494,7 @@ export function Field(
 ) {
   const t = useTheme();
   const [focus, setFocus] = useState(false);
-  const { label, hideLabel, style, icon: Icon, right, low, ...rest } = props;
+  const { label, hideLabel, style, icon: Icon, adds, right, low, ...rest } = props;
   return (
     <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
       {!hideLabel && (
@@ -493,12 +513,12 @@ export function Field(
           paddingRight: right ? 8 : 14,
           borderRadius: 12,
           borderWidth: 1,
-          borderColor: focus ? t.ink : Icon ? t.line : t.edge,
+          borderColor: focus ? t.ink : Icon && !adds ? t.line : t.edge,
           boxShadow: focus ? `0 0 0 1px ${t.ink}` : undefined,
           backgroundColor: t.surface,
         }}
       >
-        {Icon && <Icon color={t.muted} />}
+        {Icon && <Icon color={adds ? t.ink : t.muted} />}
         <TextInput
           aria-label={label}
           placeholderTextColor={t.muted}

@@ -13,7 +13,7 @@ import {
 import { Close, Down, type Icon, Play, Up } from "./icons";
 import { useModels } from "./Models";
 import { chatKey } from "./prefs";
-import { useTheme } from "./theme";
+import { mix, useTheme } from "./theme";
 import { clock, minutesOfDay } from "./time";
 import {
   Button,
@@ -168,6 +168,15 @@ const isEmpty = (s: Step) => s.kind !== StepKind.CALENDAR && !s.text.trim();
 
 type Selected = "when" | "write" | "ask" | "send" | number;
 
+const titles = { when: "When", write: "Write a message", ask: "You", send: "Send" };
+
+/** The boxes of the plan: their size, and the space to the box of a "no". */
+type Size = { width: number; height: number; gap: number; side: number };
+const large: Size = { width: 260, height: 66, gap: 20, side: 240 };
+const small: Size = { width: 230, height: 56, gap: 24, side: 126 };
+// With a "no" at its side, on a phone.
+const narrow: Size = { width: 190, height: 56, gap: 24, side: 128 };
+
 /** Draws the steps of a workflow. A click on a step opens its options. */
 export function WorkflowEditor(props: {
   start: Form;
@@ -187,6 +196,8 @@ export function WorkflowEditor(props: {
   const { run, error, busy } = useAction();
   const { models, inUse } = useModels();
   const wide = width >= 860;
+  const roomy = width >= 1000;
+  const [aside, options] = roomy ? [200, 360] : [160, 310];
   // Two quick changes must not lose one of them.
   const set = (change: Partial<Form>) => setForm((old) => ({ ...old, ...change }));
   const chat = props.chats.find((c) => chatKey(c) === form.chat);
@@ -255,6 +266,10 @@ export function WorkflowEditor(props: {
     set({ steps: form.steps.toSpliced(at, 0, { kind: k, text: "", otherwise: "" }) });
     setSelected(at);
   };
+  const branches = form.steps.some((s) => s.kind === StepKind.CONDITION);
+  const space = wide ? width - aside - options - 2 : width;
+  const spread = (x: Size) => x.width + (branches ? x.gap + x.side : 0);
+  const size = [large, small].find((x) => spread(x) <= space - 12) ?? narrow;
   const node = (
     key: Selected,
     group: string,
@@ -263,6 +278,7 @@ export function WorkflowEditor(props: {
   ) => (
     <Node
       key={key}
+      size={size}
       group={group}
       title={title}
       left={extra?.left}
@@ -281,45 +297,59 @@ export function WorkflowEditor(props: {
       }}
       onAdd={add}
       wide={wide}
+      roomy={roomy}
     />
   );
   const graph = (
-    <View style={{ alignItems: "center", padding: 24, paddingBottom: 40 }}>
-      {node("when", "When", whenText(form, who))}
-      {form.steps.map((s, i) => {
-        const k = kinds.find((x) => x.kind === s.kind);
-        const title = s.text || (k?.add ?? "");
-        return (
-          // The place is the only name of a step.
-          <View key={i} style={{ alignItems: "center" }}>
-            <Arrow />
-            {s.kind === StepKind.CONDITION ? (
-              <Condition
-                title={title}
-                empty={isEmpty(s)}
-                otherwise={s.otherwise}
-                selected={selected === i}
-                onPress={() => setSelected(i)}
-              />
-            ) : (
-              node(i, k?.group ?? "", title, { empty: isEmpty(s) })
-            )}
-          </View>
-        );
-      })}
-      <Arrow label={form.steps.at(-1)?.kind === StepKind.CONDITION ? "yes" : undefined} />
-      {node("write", "AI", form.instructions || "Write a message", { empty: !form.instructions })}
-      <Arrow />
-      {node("ask", "You", form.auto ? "It does not ask me" : "Ask me before it goes")}
-      <Arrow />
-      {node("send", "Send", by ? `By ${by} to ${who}` : `To ${who}`, {
-        left: form.network ? <Net network={form.network} next /> : undefined,
-      })}
+    // The boxes and the boxes of "no" at their side are in the middle together.
+    <View style={{ width: spread(size), alignSelf: "center", paddingTop: 24, paddingBottom: 40 }}>
+      <View style={{ width: size.width, alignItems: "center" }}>
+        {node("when", "When", whenText(form, who))}
+        {form.steps.map((s, i) => {
+          const k = kinds.find((x) => x.kind === s.kind);
+          const title = s.text || (k?.add ?? "");
+          return (
+            // The place is the only name of a step.
+            <View key={i} style={{ alignItems: "center" }}>
+              <Arrow />
+              {s.kind === StepKind.CONDITION ? (
+                <Condition
+                  size={size}
+                  title={title}
+                  empty={isEmpty(s)}
+                  otherwise={s.otherwise}
+                  selected={selected === i}
+                  onPress={() => setSelected(i)}
+                />
+              ) : (
+                node(i, k?.group ?? "", title, { empty: isEmpty(s) })
+              )}
+            </View>
+          );
+        })}
+        <Arrow label={form.steps.at(-1)?.kind === StepKind.CONDITION ? "yes" : undefined} />
+        {node("write", "AI", form.instructions || "Write a message", { empty: !form.instructions })}
+        <Arrow />
+        {node("ask", "You", form.auto ? "It does not ask me" : "Ask me before it goes")}
+        <Arrow />
+        {node("send", "Send", by ? `By ${by} to ${who}` : `To ${who}`, {
+          left: form.network ? <Net network={form.network} next /> : undefined,
+        })}
+      </View>
     </View>
   );
   const step = typeof selected === "number" ? form.steps[selected] : undefined;
   const panel = (
-    <View role="region" aria-label="Step" style={{ padding: 20, gap: 16 }}>
+    <View
+      role="region"
+      aria-label="Step"
+      style={roomy ? { paddingVertical: 22, paddingHorizontal: 20, gap: 18 } : { padding: 20, gap: 16 }}
+    >
+      {typeof selected !== "number" && (
+        <T bold size={17} heading>
+          {titles[selected]}
+        </T>
+      )}
       {selected === "when" && (
         <>
           <Field label="Name" value={form.name} onChangeText={(name) => set({ name })} />
@@ -509,7 +539,7 @@ export function WorkflowEditor(props: {
             <ScrollView
               style={{
                 flexGrow: 0,
-                width: 160,
+                width: aside,
                 borderRightWidth: 1,
                 borderColor: t.line,
                 backgroundColor: t.panel,
@@ -517,15 +547,25 @@ export function WorkflowEditor(props: {
             >
               {palette}
             </ScrollView>
-            <ScrollView style={{ flex: 1 }}>{graph}</ScrollView>
-            <ScrollView style={{ flexGrow: 0, width: 310, borderLeftWidth: 1, borderColor: t.line }}>
+            <ScrollView style={{ flex: 1, backgroundColor: mix(t.surface, t.panel, 0.5) }}>
+              {graph}
+            </ScrollView>
+            <ScrollView style={{ flexGrow: 0, width: options, borderLeftWidth: 1, borderColor: t.line }}>
               {panel}
             </ScrollView>
           </View>
         ) : (
           <ScrollView style={{ flex: 1 }}>
             {palette}
-            <View style={{ borderBottomWidth: 1, borderColor: t.line }}>{graph}</View>
+            <View
+              style={{
+                borderBottomWidth: 1,
+                borderColor: t.line,
+                backgroundColor: mix(t.surface, t.panel, 0.5),
+              }}
+            >
+              {graph}
+            </View>
             {panel}
           </ScrollView>
         ))}
@@ -561,7 +601,9 @@ function StepForm(props: {
     <>
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         <View style={{ flex: 1 }}>
-          <T bold>{k?.add}</T>
+          <T bold size={17} heading>
+            {k?.add}
+          </T>
         </View>
         {button("Move the step up", Up, () => props.onMove(-1), at === 0)}
         {button("Move the step down", Down, () => props.onMove(1), at === props.count - 1)}
@@ -608,6 +650,8 @@ function Palette(props: {
   form: Form;
   full: boolean;
   wide: boolean;
+  /** The column is wide enough for each text on one line. */
+  roomy: boolean;
   onTrigger: (t: TriggerKind) => void;
   onAdd: (k: StepKind) => void;
 }) {
@@ -617,7 +661,7 @@ function Palette(props: {
         {title}
       </T>
       {items.map((i) => (
-        <PaletteItem key={i.label} {...i} />
+        <PaletteItem key={i.label} {...i} high={props.roomy} />
       ))}
     </View>
   );
@@ -630,7 +674,8 @@ function Palette(props: {
       role="group"
       aria-label="Steps"
       style={{
-        padding: 12,
+        paddingHorizontal: props.roomy ? 16 : 12,
+        paddingVertical: props.roomy ? 18 : 12,
         gap: 14,
         flexDirection: props.wide ? "column" : "row",
         flexWrap: "wrap",
@@ -650,7 +695,7 @@ function Palette(props: {
   );
 }
 
-function PaletteItem(props: { label: string; on?: boolean; off?: boolean; run: () => void }) {
+function PaletteItem(props: { label: string; on?: boolean; off?: boolean; high: boolean; run: () => void }) {
   const t = useTheme();
   return (
     <Pressable
@@ -660,7 +705,7 @@ function PaletteItem(props: { label: string; on?: boolean; off?: boolean; run: (
       disabled={props.off}
       onPress={props.run}
       style={({ pressed, hovered }: Press) => ({
-        minHeight: 40,
+        minHeight: props.high ? 44 : 40,
         justifyContent: "center",
         paddingHorizontal: 12,
         borderRadius: 12,
@@ -677,25 +722,15 @@ function PaletteItem(props: { label: string; on?: boolean; off?: boolean; run: (
   );
 }
 
+/** The line from one box to the next one. Its head touches the box. */
 function Arrow(props: { label?: string }) {
   const t = useTheme();
   return (
     <View style={{ alignItems: "center" }}>
-      <View style={{ width: 1.5, height: 22, backgroundColor: t.strong }} />
-      <View
-        style={{
-          width: 0,
-          height: 0,
-          borderLeftWidth: 4,
-          borderRightWidth: 4,
-          borderTopWidth: 6,
-          borderLeftColor: "transparent",
-          borderRightColor: "transparent",
-          borderTopColor: t.strong,
-        }}
-      />
+      <View style={{ width: 2, height: 39, backgroundColor: t.muted }} />
+      <Head />
       {props.label && (
-        <T size={13} muted style={{ position: "absolute", left: 12, top: 2 }}>
+        <T size={13} muted style={{ position: "absolute", left: 16, top: 12 }}>
           {props.label}
         </T>
       )}
@@ -703,7 +738,42 @@ function Arrow(props: { label?: string }) {
   );
 }
 
+function Head(props: { right?: boolean }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 0,
+        height: 0,
+        borderLeftWidth: 4.5,
+        borderRightWidth: 4.5,
+        borderTopWidth: 7,
+        borderLeftColor: "transparent",
+        borderRightColor: "transparent",
+        borderTopColor: t.muted,
+        // The turn is around the middle, so the shape moves by half of the difference.
+        ...(props.right && { marginHorizontal: -1, transform: [{ rotate: "-90deg" }] }),
+      }}
+    />
+  );
+}
+
+/** The two lines of text of a box: what kind of step it is, and what it does. */
+function BoxText(props: { group: string; title: string }) {
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <T size={13} muted lines={1}>
+        {props.group}
+      </T>
+      <T weight="medium" lines={2}>
+        {props.title}
+      </T>
+    </View>
+  );
+}
+
 function Node(props: {
+  size: Size;
   group: string;
   title: string;
   left?: ReactNode;
@@ -712,6 +782,7 @@ function Node(props: {
   onPress: () => void;
 }) {
   const t = useTheme();
+  const { size } = props;
   return (
     <Pressable
       role="button"
@@ -719,12 +790,13 @@ function Node(props: {
       aria-pressed={props.selected}
       onPress={props.onPress}
       style={({ hovered }: Press) => ({
-        width: 230,
-        minHeight: 56,
+        width: size.width,
+        minHeight: size.height,
         flexDirection: "row",
         alignItems: "center",
         gap: 10,
-        paddingHorizontal: 14,
+        // The text does not move when the border changes.
+        paddingHorizontal: props.selected ? 13 : 14,
         paddingVertical: 8,
         borderRadius: 14,
         borderWidth: props.selected ? 2 : 1,
@@ -734,20 +806,14 @@ function Node(props: {
       })}
     >
       {props.left}
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T size={13} muted>
-          {props.group}
-        </T>
-        <T size={14} weight="medium" lines={2}>
-          {props.title}
-        </T>
-      </View>
+      <BoxText group={props.group} title={props.title} />
     </Pressable>
   );
 }
 
 /** A question. "No" goes to the side, and "yes" goes down. */
 function Condition(props: {
+  size: Size;
   title: string;
   empty: boolean;
   otherwise: string;
@@ -755,26 +821,32 @@ function Condition(props: {
   onPress: () => void;
 }) {
   const t = useTheme();
+  const { size } = props;
+  const height = 94;
+  // The diamond is less wide than the boxes when they have enough space.
+  const width = Math.min(size.width, 220);
+  const beside = (size.width - width) / 2 + size.gap;
+  // A square on its corner has this side.
+  const square = height / Math.SQRT2;
   return (
-    <View style={{ width: 230, alignItems: "center" }}>
+    <View style={{ width: size.width, alignItems: "center" }}>
       <Pressable
         role="button"
         aria-label={`Question: ${props.title}`}
         aria-pressed={props.selected}
         onPress={props.onPress}
-        style={{ width: 230, height: 92, alignItems: "center", justifyContent: "center" }}
+        style={{ width, height, alignItems: "center", justifyContent: "center" }}
       >
         <View
           style={{
             position: "absolute",
-            width: 65,
-            height: 65,
-            transform: [{ scaleX: 2.4 }, { rotate: "45deg" }],
+            width: square,
+            height: square,
+            transform: [{ scaleX: width / height }, { rotate: "45deg" }],
             backgroundColor: props.selected ? t.pressed : t.tile,
-            borderRadius: 6,
           }}
         />
-        <T size={14} weight="medium" lines={2} style={{ maxWidth: 140, textAlign: "center" }}>
+        <T weight="medium" lines={2} style={{ maxWidth: width * 0.62, textAlign: "center" }}>
           {props.title}
         </T>
       </Pressable>
@@ -782,30 +854,41 @@ function Condition(props: {
       <View
         style={{
           position: "absolute",
-          left: 230,
-          top: 24,
-          width: 150,
+          left: size.width - (size.width - width) / 2,
+          top: (height - size.height) / 2,
+          width: beside + size.side,
+          minHeight: size.height,
           flexDirection: "row",
           alignItems: "center",
         }}
       >
-        <T size={13} muted style={{ position: "absolute", left: 4, top: -8 }}>
-          no
-        </T>
-        <View style={{ width: 24, height: 1.5, backgroundColor: t.strong }} />
+        <View style={{ width: beside, flexDirection: "row", alignItems: "center" }}>
+          <T
+            size={13}
+            muted
+            style={{ position: "absolute", left: 0, right: 0, bottom: 7, textAlign: "center" }}
+          >
+            no
+          </T>
+          <View style={{ flex: 1, height: 2, backgroundColor: t.muted }} />
+          <Head right />
+        </View>
         <View
           style={{
-            flex: 1,
-            padding: 8,
-            borderRadius: 12,
+            width: size.side,
+            minHeight: size.height,
+            justifyContent: "center",
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            borderRadius: 14,
             borderWidth: 1,
             borderColor: t.edge,
             backgroundColor: t.surface,
           }}
         >
-          <T size={13} lines={2}>
-            {props.otherwise || "Stop"}
-          </T>
+          <View style={{ flexDirection: "row" }}>
+            <BoxText group={props.otherwise ? "AI" : "End"} title={props.otherwise || "Stop"} />
+          </View>
         </View>
       </View>
     </View>

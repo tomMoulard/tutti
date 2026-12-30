@@ -3,13 +3,20 @@ import { Pressable, useWindowDimensions, View } from "react-native";
 import { Approval, useWorkflows, waitingRuns } from "./Approval";
 import { named } from "./Assistant";
 import { api, useAction, useLive } from "./api";
-import { ChangeKind, type Chat, type Network, RunStatus, type Workflow } from "./gen/tutti/v1/tutti_pb";
-import { Plus } from "./icons";
+import {
+  ChangeKind,
+  type Chat,
+  type Network,
+  RunStatus,
+  TriggerKind,
+  type Workflow,
+} from "./gen/tutti/v1/tutti_pb";
+import { Clock, Plus } from "./icons";
 import { chatKey } from "./prefs";
 import { RunsPage, runText } from "./Runs";
 import { useTheme } from "./theme";
 import { when } from "./time";
-import { Button, Card, Column, ErrorText, Header, Page, Row, Section, Switch, T } from "./ui";
+import { Button, Card, Column, ErrorText, Header, IconButton, Page, Row, Section, Switch, T } from "./ui";
 import { type Form, newForm, summary, toForm, WorkflowEditor } from "./WorkflowEditor";
 
 /** All the workflows, or only the workflows of one chat. */
@@ -20,6 +27,7 @@ export function WorkflowsPage(props: {
   /** Opens this workflow first. */
   edit?: string;
 }) {
+  const phone = useWindowDimensions().width < 600;
   const { data, error } = useWorkflows();
   const { data: list } = useLive("chats", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
     hub.listChats({}),
@@ -45,6 +53,8 @@ export function WorkflowsPage(props: {
   const on = mine.filter((w) => w.enabled).length;
   const only = chats.find((c) => chatKey(c) === props.only);
   const count = `${on} on, ${mine.length - on} off`;
+  const loading = Boolean(props.only) && !only; // The chat list still loads.
+  const create = () => setForm(newForm(only));
   if (log) return <RunsPage networks={networks} onBack={() => setLog(false)} />;
   if (form) {
     return (
@@ -66,17 +76,20 @@ export function WorkflowsPage(props: {
         subtitle={only ? `${only.title}, ${count}` : count}
         onBack={props.onBack}
       >
-        {!props.only && <Button label="Run log" onPress={() => setLog(true)} />}
-        <Button
-          kind="solid"
-          icon={Plus}
-          label="New workflow"
-          disabled={Boolean(props.only) && !only} // The chat list still loads.
-          onPress={() => setForm(newForm(only))}
-        />
+        {!props.only &&
+          (phone ? (
+            <IconButton label="Run log" icon={Clock} onPress={() => setLog(true)} />
+          ) : (
+            <Button label="Run log" onPress={() => setLog(true)} />
+          ))}
+        {phone ? (
+          <IconButton label="New workflow" icon={Plus} disabled={loading} onPress={create} />
+        ) : (
+          <Button kind="solid" icon={Plus} label="New workflow" disabled={loading} onPress={create} />
+        )}
       </Header>
       <Page max={820}>
-        <Column>
+        <Column gap={phone ? 18 : 24}>
           <ErrorText text={error} />
           {waiting.length > 0 && (
             <Section title="Waiting for you">
@@ -87,10 +100,7 @@ export function WorkflowsPage(props: {
               </Card>
             </Section>
           )}
-          <Section
-            title="Your workflows"
-            note="A workflow asks your LLM to write a message. The LLM reads the last 200 messages of the same chat, and of the same network only."
-          >
+          <Section title="Your workflows">
             {mine.length > 0 && (
               <Card>
                 {mine.map((w) => (
@@ -124,7 +134,13 @@ function Item(props: Shown & { onEdit: () => void }) {
   const last = w.recentRuns[0];
   const runs = w.recentRuns.filter((r) => r.status !== RunStatus.WAITING);
   const place = w.target.case === "personId" ? ` by ${by(props)}` : "";
-  const start = summary(w, props.chat?.title ?? "the chat", props.networks)[0]?.text ?? "";
+  const name = props.chat?.title ?? "the chat";
+  const start = summary(w, name, props.networks)[0]?.text ?? "";
+  // The times of a workflow do not have the name of the chat.
+  const does =
+    (w.plan?.trigger ?? TriggerKind.UNSPECIFIED) === TriggerKind.UNSPECIFIED
+      ? `${start}, write to ${name}${place}`
+      : `When ${start}, ${w.plan?.trigger === TriggerKind.MESSAGE ? "answer" : "write"}${place}`;
   return (
     <View role="region" aria-label={w.name}>
       <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 16, gap: 12 }}>
@@ -139,13 +155,12 @@ function Item(props: Shown & { onEdit: () => void }) {
             minHeight: 60,
             justifyContent: "center",
             paddingLeft: 16,
-            paddingVertical: 10,
+            paddingVertical: 8,
           }}
         >
           <T weight="medium">{w.name}</T>
           <T size={14} muted>
-            {props.chat?.title ?? "A chat"}
-            {place}. {start}. {w.autoSend ? "Sends on its own." : "Asks you first."}
+            {does}. {w.autoSend ? "Sends on its own." : "Asks you first."}
           </T>
         </Pressable>
         {!phone && (

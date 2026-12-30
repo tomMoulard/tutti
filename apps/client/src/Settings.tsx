@@ -5,12 +5,10 @@ import { Account } from "./Account";
 import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
 import { api, inOrder, useAction } from "./api";
-import { Calendars } from "./Calendars";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
 import { GesturesPage } from "./GesturesPage";
 import {
-  AssistantSettingsSchema,
   type Chat,
   ChatAction,
   ChatOrder,
@@ -52,7 +50,6 @@ import {
 } from "./icons";
 import { KeepQuestion } from "./Keep";
 import { LookPage, Sample } from "./LookPage";
-import { Models } from "./Models";
 import { NetworksPage, needsYou, type OneNetwork, useAccounts } from "./NetworksPage";
 import { NotifyPage, PauseButton } from "./NotifyPage";
 import { allOptions, showOption, type Tab } from "./options";
@@ -542,8 +539,11 @@ export function SettingsPage(props: {
           tab === "privacy" ||
           tab === "notifications"
             ? 1120
-            : 720
+            : tab === "assistant"
+              ? 960
+              : 720
         }
+        gap={tab === "assistant" ? 28 : undefined}
       >
         {tab === "chats" ? (
           <ChatsPage
@@ -570,6 +570,14 @@ export function SettingsPage(props: {
           />
         ) : tab === "account" ? (
           <Account />
+        ) : tab === "assistant" ? (
+          <AssistantOptions
+            settings={s}
+            set={set}
+            networks={props.networks}
+            chats={props.chats}
+            error={error}
+          />
         ) : (
           <Column>
             <ErrorText text={error} />
@@ -584,18 +592,6 @@ export function SettingsPage(props: {
                 chats={props.chats}
                 onChat={setSheet}
               />
-            )}
-            {tab === "assistant" && (
-              <>
-                <Models />
-                <Calendars
-                  read={s.assistant?.readCalendar ?? false}
-                  onRead={(readCalendar) =>
-                    set({ assistant: { ...(s.assistant ?? create(AssistantSettingsSchema)), readCalendar } })
-                  }
-                />
-                <AssistantOptions settings={s} set={set} networks={props.networks} chats={props.chats} />
-              </>
             )}
             {tab === "version" && <VersionPage />}
             {tab === "advanced" && <AsText settings={s} />}

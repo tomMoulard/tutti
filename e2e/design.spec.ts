@@ -513,8 +513,12 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await button(page, "Open the settings").click();
     await expect(button(page, "Add a key for Claude")).toBeVisible();
     await useLlm(hub);
+    // useLlm permits the drafts, and the page shows it.
+    await expect(button(page, "Assistant everywhere: Draft")).toHaveAttribute("aria-pressed", "true");
+    await button(page, "Assistant everywhere: Ask me").click();
+    await expect(button(page, "Assistant everywhere: Ask me")).toHaveAttribute("aria-pressed", "true");
     await button(page, "Assistant everywhere: Draft").click();
-    await button(page, "Draft").last().click();
+    await expect(button(page, "Assistant everywhere: Draft")).toHaveAttribute("aria-pressed", "true");
     await button(page, "Chats").click();
     await button(page, "Assistant").click();
     await page.getByLabel("Ask the assistant").fill("make a workflow for Bob Chen");
