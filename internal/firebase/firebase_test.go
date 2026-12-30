@@ -5,8 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/firebase/firebasetest"
@@ -70,19 +74,83 @@ func TestSend(t *testing.T) {
 	}
 }
 
+func loginOf(s *firebasetest.Server) string {
+	_, rest, _ := strings.Cut(s.Account, `"token_uri":"`)
+	out, _, _ := strings.Cut(rest, `"`)
+	return out
+}
+
+// withLogin returns a sender whose login is at a different address.
+func withLogin(t *testing.T, server *firebasetest.Server, to string) *firebase.Sender {
+	t.Helper()
+	s, err := firebase.New(strings.Replace(server.Account, loginOf(server), to, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.API = server.Sender.API
+	return s
+}
+
+// The notifications of all the users share one login. When Google does not
+// answer, they fail together, and not one after the other.
+func TestLoginIsSlow(t *testing.T) {
+	t.Parallel()
+	const many = 15
+	server, d := firebasetest.Start(t), phone(t)
+	var logins atomic.Int32
+	var works atomic.Bool
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm() // Only then the end of the request arrives.
+		logins.Add(1)
+		if !works.Load() {
+			<-r.Context().Done()
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"access_token": "ticket", "expires_in": 3599}`))
+	}))
+	t.Cleanup(slow.Close)
+	send := func(limit time.Duration) (failed int) {
+		s := withLogin(t, server, slow.URL)
+		s.Limit = limit
+		done := make(chan error, many)
+		for range many {
+			go func() { done <- s.Send(t.Context(), d, []byte("x")) }()
+		}
+		for range many {
+			if <-done != nil {
+				failed++
+			}
+		}
+		return failed
+	}
+
+	start := time.Now()
+	if n := send(time.Second); n != many {
+		t.Errorf("%d of %d fail without an answer of Google", n, many)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the last one waited %s", took)
+	}
+
+	works.Store(true)
+	before := logins.Load()
+	if n := send(10 * time.Second); n != 0 {
+		t.Errorf("%d fail with a slow login", n)
+	}
+	if n := logins.Load() - before; n != 1 {
+		t.Errorf("%d logins", n)
+	}
+	if n := len(server.Got); n != many {
+		t.Errorf("%d notifications arrived", n)
+	}
+}
+
 func TestLoginFails(t *testing.T) {
 	t.Parallel()
 	server, other := firebasetest.Start(t), firebasetest.Start(t)
-	url := func(s *firebasetest.Server) string {
-		_, rest, _ := strings.Cut(s.Account, `"token_uri":"`)
-		out, _, _ := strings.Cut(rest, `"`)
-		return out
-	}
-	for name, to := range map[string]string{"the key of a different account": url(other), "no server": "http://127.0.0.1:1", "a wrong address": "://"} {
-		s, err := firebase.New(strings.Replace(server.Account, url(server), to, 1))
-		if err != nil {
-			t.Fatal(err)
-		}
+	for name, to := range map[string]string{"the key of a different account": loginOf(other), "no server": "http://127.0.0.1:1", "a wrong address": "://"} {
+		s := withLogin(t, server, to)
 		if err := s.Send(t.Context(), phone(t), []byte("x")); err == nil {
 			t.Errorf("%s: no error", name)
 		}

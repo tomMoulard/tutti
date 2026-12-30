@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/tomMoulard/tutti/internal/webpush"
 )
 
@@ -53,12 +55,16 @@ func Check(d webpush.Device) error {
 type Sender struct {
 	// API is the address of Firebase. A test replaces it.
 	API string
+	// Limit is the time of one notification, with the login and the wait for it.
+	// A test makes it shorter.
+	Limit time.Duration
 
 	client  *http.Client
 	account account
 	key     *rsa.PrivateKey
 
-	mu    sync.Mutex
+	login singleflight.Group
+	mu    sync.Mutex // Never locked during a request.
 	token string
 	until time.Time
 }
@@ -86,7 +92,7 @@ func New(text string) (*Sender, error) {
 		}
 		text = string(file)
 	}
-	s := &Sender{API: "https://fcm.googleapis.com", client: &http.Client{Timeout: 15 * time.Second}}
+	s := &Sender{API: "https://fcm.googleapis.com", Limit: 15 * time.Second, client: &http.Client{}}
 	if json.Unmarshal([]byte(text), &s.account) != nil {
 		return nil, errors.New("the file of the service account is not JSON")
 	}
@@ -106,13 +112,15 @@ func New(text string) (*Sender, error) {
 	return s, nil
 }
 
-// Send gives a text to Firebase for one phone.
+// Send gives a text to Firebase for one phone. It gives up after the limit.
 func (s *Sender) Send(ctx context.Context, d webpush.Device, text []byte) error {
+	ctx, stop := context.WithTimeout(ctx, s.Limit)
+	defer stop()
 	secret, err := webpush.Encrypt(d, text)
 	if err != nil {
 		return err
 	}
-	token, err := s.access(ctx, time.Now())
+	token, err := s.access(ctx)
 	if err != nil {
 		return err
 	}
@@ -166,12 +174,38 @@ func (s *Sender) forget(token string) {
 	}
 }
 
-// access returns a token of Google, which is good for one hour.
-func (s *Sender) access(ctx context.Context, now time.Time) (string, error) {
+// access returns a token of Google, which is good for one hour. All the users of
+// the server share it. The notifications that need a new one wait for the same
+// login, each one only for its own time, and they fail together.
+func (s *Sender) access(ctx context.Context) (string, error) {
+	answer := s.login.DoChan("", func() (any, error) {
+		// The end of the first notification does not stop the login of the others.
+		ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), s.Limit)
+		defer stop()
+		return s.logIn(ctx, time.Now())
+	})
+	select {
+	case <-ctx.Done():
+		return "", fmt.Errorf("no access to Firebase in time: %w", ctx.Err())
+	case a := <-answer:
+		token, _ := a.Val.(string)
+		return token, a.Err
+	}
+}
+
+func (s *Sender) kept(now time.Time) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.token != "" && now.Before(s.until) {
-		return s.token, nil
+	if now.Before(s.until) {
+		return s.token
+	}
+	return ""
+}
+
+// logIn asks Google for a token when there is no good one.
+func (s *Sender) logIn(ctx context.Context, now time.Time) (string, error) {
+	if token := s.kept(now); token != "" {
+		return token, nil
 	}
 	question, err := s.sign(now)
 	if err != nil {
@@ -197,8 +231,10 @@ func (s *Sender) access(ctx context.Context, now time.Time) (string, error) {
 	if err != nil || answer.Token == "" {
 		return "", fmt.Errorf("Google gives no access to Firebase: %s %.100q", res.Status, answer.Error) //nolint:staticcheck,revive // Google is a name.
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.token, s.until = answer.Token, now.Add(time.Duration(answer.Seconds)*time.Second-time.Minute)
-	return s.token, nil
+	return answer.Token, nil
 }
 
 // sign writes the question for a token (RFC 7523).
