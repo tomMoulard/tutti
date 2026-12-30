@@ -17,6 +17,13 @@ done
 echo dump >> "$ROOT/calls"
 [ ! -e "$ROOT/fail" ]
 END
+# GNU tar exits with 1 when a file changes while it reads. The file "tar" has
+# the exit code that a test wants.
+cat > "$root/bin/tar" << END
+#!/bin/sh
+"$(command -v tar)" "\$@" || exit
+[ ! -e "\$ROOT/tar" ] || exit "\$(cat "\$ROOT/tar")"
+END
 # The daily loop sleeps after each turn. Here the first sleep stops the loop.
 printf '#!/bin/sh\nkill -TERM "$PPID"\n' > "$root/bin/sleep"
 cat > "$root/bin/git" << 'END'
@@ -93,6 +100,18 @@ tar -tzf "$root/backups"/tutti-"$(date +%Y-%m-%d)"-*.files.tar.gz | grep -q secr
 backup > /dev/null
 [ ! -s "$root/calls" ] || fail "a second backup on the same day"
 
+# A bridge writes in its files during the backup: the backup is good. An error
+# of tar is not.
+start
+echo 1 > "$root/tar"
+backup > /dev/null 2>&1 || fail "the daily loop stopped"
+[ "$(files "tutti-$(date +%Y-%m-%d)-*.dump")" = 1 ] || fail "a file that changed stopped the backup"
+start
+echo 2 > "$root/tar"
+! backup now > /dev/null 2>&1 || fail "an error of tar passed"
+[ "$(files 'tutti-*.dump')" = 0 ] || fail "an error of tar made a backup"
+rm "$root/tar"
+
 # Many backups of one day (one for each deployment) do not push out the days
 # before: 3 days stay, the newest day with all its backups.
 start
@@ -135,4 +154,15 @@ grep -q '^TUTTI_SECRET=stays$' "$root/server/.env" || fail ".env lost a line"
 grep -q '^docker compose build tutti (version 0.1.7-abc1234)$' "$root/calls" || fail "the build has a wrong name"
 order=$(grep -e 'compose build' -e 'backup.sh now' -e 'compose up -d' "$root/calls" | cut -c1-19 | tr '\n' ',')
 [ "$order" = "docker compose buil,docker compose exec,docker compose up -," ] || fail "wrong order: $order"
+
+# Each version starts the backup service again, because the old one keeps its
+# old script. The database keeps running.
+hash() {
+  TUTTI_VERSION=$1 TUTTI_POSTGRES_PASSWORD=x TUTTI_GATE_USERS=x TUTTI_GATE_KEY=x \
+    docker compose -f deploy/docker-compose.tutti.yml config --hash "$2"
+}
+[ -n "$(hash 1 tutti-backup)" ] || fail "no hash of the backup service"
+[ "$(hash 1 tutti-backup)" = "$(hash 1 tutti-backup)" ] || fail "the same version starts the backup service again"
+[ "$(hash 1 tutti-backup)" != "$(hash 2 tutti-backup)" ] || fail "a new version keeps the old backup script"
+[ "$(hash 1 tutti-db)" = "$(hash 2 tutti-db)" ] || fail "a new version starts the database again"
 echo "test-deploy: ok"
