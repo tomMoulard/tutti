@@ -49,6 +49,11 @@ func (d Device) Check() error {
 	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || len(d.Endpoint) > 2048 {
 		return errors.New("the push address must be a complete address")
 	}
+	return d.CheckKeys()
+}
+
+// CheckKeys tells what is wrong with the key and the secret of a device.
+func (d Device) CheckKeys() error {
 	if _, err := ecdh.P256().NewPublicKey(d.Key); err != nil {
 		return fmt.Errorf("the push key: %w", err)
 	}
@@ -89,13 +94,7 @@ func (s *Sender) PublicKey() []byte { return s.public }
 
 // Send gives a text to the push service of a browser.
 func (s *Sender) Send(ctx context.Context, d Device, text []byte) error {
-	private, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		return err
-	}
-	salt := make([]byte, 16)
-	_, _ = rand.Read(salt) // Never returns an error.
-	body, err := encrypt(d, text, private, salt)
+	body, err := Encrypt(d, text)
 	if err != nil {
 		return err
 	}
@@ -151,6 +150,17 @@ func (s *Sender) token(endpoint string, now time.Time) (string, error) {
 	a.FillBytes(signature[:32])
 	b.FillBytes(signature[32:])
 	return text + "." + encode(signature), nil
+}
+
+// Encrypt writes a text that only the device can read.
+func Encrypt(d Device, text []byte) ([]byte, error) {
+	private, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt) // Never returns an error.
+	return encrypt(d, text, private, salt)
 }
 
 // encrypt writes a text that only the browser can read. private and salt are

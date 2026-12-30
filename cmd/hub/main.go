@@ -27,6 +27,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/teams"
 	"github.com/tomMoulard/tutti/internal/connector/zulip"
 	"github.com/tomMoulard/tutti/internal/contacts"
+	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store"
@@ -85,6 +86,18 @@ func googleClient(addr string) (*email.Google, error) {
 	return g, nil
 }
 
+// firebaseSender returns what sends to the Android app, or nil.
+func firebaseSender() (*firebase.Sender, error) {
+	s, err := firebase.New(os.Getenv("TUTTI_FIREBASE_ACCOUNT"))
+	if err != nil {
+		return nil, fmt.Errorf("TUTTI_FIREBASE_ACCOUNT: %w", err)
+	}
+	if address := os.Getenv("TUTTI_FIREBASE_SIMULATED"); s != nil && address != "" { // For the browser tests.
+		s.API = address
+	}
+	return s, nil
+}
+
 func run(ctx context.Context) error {
 	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
@@ -132,9 +145,13 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	sender, err := firebaseSender()
+	if err != nil {
+		return err
+	}
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
-		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site,
+		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site,
 	})
 	if err != nil {
 		return err

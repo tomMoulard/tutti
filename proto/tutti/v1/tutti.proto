@@ -1296,14 +1296,19 @@ message GetPushKeyRequest {}
 message GetPushKeyResponse {
   // The browser gives it to its push service, which then accepts this hub only.
   bytes key = 1;
+  // True when this server can send to the Android app, with Firebase.
+  bool firebase = 950;
 }
-// The values come from the subscription of the browser.
+// The values come from the subscription of the browser, or from the Android app.
 message SavePushRequest {
   string endpoint = 1;
   bytes key = 2;
   bytes auth = 3;
   // A phone uses the column Phone of the options, and not Banner.
   bool phone = 4;
+  // The address of the Android app at Firebase, its "installation ID". Then the
+  // endpoint is empty, and the key and the secret are those of the app.
+  string firebase_id = 950;
 }
 message SavePushResponse {}
 message RemovePushRequest {}

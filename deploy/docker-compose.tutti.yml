@@ -34,6 +34,7 @@ services:
       # The registration for "Sign in with Google". Without it, Tutti does not show the button.
       TUTTI_GOOGLE_ID: '${TUTTI_GOOGLE_ID:-}'
       TUTTI_GOOGLE_SECRET: '${TUTTI_GOOGLE_SECRET:-}'
+      TUTTI_FIREBASE_ACCOUNT: '${TUTTI_FIREBASE_ACCOUNT:-}'
       TUTTI_TRANSLATE_URL: 'http://tutti-translate:5000'
       TZ: '${TZ:-Europe/Paris}'
     healthcheck:

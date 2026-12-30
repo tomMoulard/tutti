@@ -104,7 +104,7 @@ bin/TuttiContacts.app/Contents/MacOS/tutti-contacts: apps/contacts-mac/main.swif
 ## /tutti.apk. SERVER is the only address that the app opens.
 .PHONY: android
 android: bin/Tutti.apk
-bin/Tutti.apk: scripts/build-android.sh $(shell find apps/android -type f)
+bin/Tutti.apk: scripts/build-android.sh $(shell find apps/android -type f -not -path "*/test/*")
 	./scripts/build-android.sh
 
 ## mac: the app for a Mac, also a window for the web app of the server.
@@ -131,7 +131,7 @@ run: node_modules web bin bridges contacts-app android
 	-docker compose -f compose.live.yaml up -d --quiet-pull translate
 	-./scripts/get-whisper.sh .tutti/whisper.bin
 	-./scripts/get-signal-cli.sh bin/bridges/signal-cli
-	set -a; [ ! -f .tutti/google.env ] || . ./.tutti/google.env; set +a; \
+	set -a; for f in google firebase; do [ ! -f .tutti/$$f.env ] || . ./.tutti/$$f.env; done; set +a; \
 	TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti \
 		TUTTI_TRANSLATE_URL=http://127.0.0.1:55435 TUTTI_WHISPER_MODEL=.tutti/whisper.bin \
 		./bin/hub -addr 0.0.0.0:7801 -key-file .tutti/live.key

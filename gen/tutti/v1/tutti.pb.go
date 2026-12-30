@@ -8339,7 +8339,9 @@ func (*GetPushKeyRequest) Descriptor() ([]byte, []int) {
 type GetPushKeyResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The browser gives it to its push service, which then accepts this hub only.
-	Key           []byte `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Key []byte `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// True when this server can send to the Android app, with Firebase.
+	Firebase      bool `protobuf:"varint,950,opt,name=firebase,proto3" json:"firebase,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8381,14 +8383,24 @@ func (x *GetPushKeyResponse) GetKey() []byte {
 	return nil
 }
 
-// The values come from the subscription of the browser.
+func (x *GetPushKeyResponse) GetFirebase() bool {
+	if x != nil {
+		return x.Firebase
+	}
+	return false
+}
+
+// The values come from the subscription of the browser, or from the Android app.
 type SavePushRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Endpoint string                 `protobuf:"bytes,1,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
 	Key      []byte                 `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
 	Auth     []byte                 `protobuf:"bytes,3,opt,name=auth,proto3" json:"auth,omitempty"`
 	// A phone uses the column Phone of the options, and not Banner.
-	Phone         bool `protobuf:"varint,4,opt,name=phone,proto3" json:"phone,omitempty"`
+	Phone bool `protobuf:"varint,4,opt,name=phone,proto3" json:"phone,omitempty"`
+	// The address of the Android app at Firebase, its "installation ID". Then the
+	// endpoint is empty, and the key and the secret are those of the app.
+	FirebaseId    string `protobuf:"bytes,950,opt,name=firebase_id,json=firebaseId,proto3" json:"firebase_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8449,6 +8461,13 @@ func (x *SavePushRequest) GetPhone() bool {
 		return x.Phone
 	}
 	return false
+}
+
+func (x *SavePushRequest) GetFirebaseId() string {
+	if x != nil {
+		return x.FirebaseId
+	}
+	return ""
 }
 
 type SavePushResponse struct {
@@ -21230,14 +21249,17 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x12SetTimeZoneRequest\x12\x1b\n" +
 	"\ttime_zone\x18\x01 \x01(\tR\btimeZone\"\x15\n" +
 	"\x13SetTimeZoneResponse\"\x13\n" +
-	"\x11GetPushKeyRequest\"&\n" +
+	"\x11GetPushKeyRequest\"C\n" +
 	"\x12GetPushKeyResponse\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\fR\x03key\"i\n" +
+	"\x03key\x18\x01 \x01(\fR\x03key\x12\x1b\n" +
+	"\bfirebase\x18\xb6\a \x01(\bR\bfirebase\"\x8b\x01\n" +
 	"\x0fSavePushRequest\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\fR\x03key\x12\x12\n" +
 	"\x04auth\x18\x03 \x01(\fR\x04auth\x12\x14\n" +
-	"\x05phone\x18\x04 \x01(\bR\x05phone\"\x12\n" +
+	"\x05phone\x18\x04 \x01(\bR\x05phone\x12 \n" +
+	"\vfirebase_id\x18\xb6\a \x01(\tR\n" +
+	"firebaseId\"\x12\n" +
 	"\x10SavePushResponse\"\x13\n" +
 	"\x11RemovePushRequest\"\x14\n" +
 	"\x12RemovePushResponse\"B\n" +

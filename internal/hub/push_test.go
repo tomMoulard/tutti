@@ -7,6 +7,7 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,8 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/firebase/firebasetest"
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
@@ -199,4 +203,99 @@ func TestPushEndsWithAnOldSession(t *testing.T) {
 		t.Errorf("the other browser got %+v", p)
 	}
 	old.quiet()
+}
+
+func TestPushToTheAndroidApp(t *testing.T) {
+	t.Parallel()
+	server := firebasetest.Start(t)
+	e, ctx := Start(t), t.Context()
+	e.Firebase = server.Sender
+	e.Restart()
+	if !Must(e.GetPushKey(ctx, &v1.GetPushKeyRequest{}))(t).Firebase {
+		t.Error("the server has Firebase and does not tell it")
+	}
+	const id = "installation-ID_1"
+	app := newPushBrowser(t) // Its keys only.
+	save := &v1.SavePushRequest{FirebaseId: id, Key: app.key.PublicKey().Bytes(), Auth: make([]byte, 16)}
+	Must(e.SavePush(ctx, save))(t)
+	next := func() pushed {
+		t.Helper()
+		select {
+		case m := <-server.Got:
+			if m.FID != id || len(m.Data) != 1 {
+				t.Errorf("message = %+v", m)
+			}
+			return app.read(Must(base64.RawURLEncoding.DecodeString(m.Data["text"]))(t))
+		case <-time.After(10 * time.Second):
+			t.Fatal("no notification arrived")
+			return pushed{}
+		}
+	}
+
+	// A long text is shorter here than in a browser. In JSON, a "<" has 6 bytes.
+	sam := e.Receive("sms", "+33600000001", "Sam", strings.Repeat("<", 600))
+	if p := next(); p.Title != "Sam" || p.Target != "personId/"+sam || p.ID == "" || len(p.Body) < 300 || !strings.HasSuffix(p.Body, "<…") {
+		t.Errorf("notification = %+v", p)
+	}
+
+	// The app is a phone, so it follows the column of the phone.
+	no := false
+	changeSettings(t, e, func(s *v1.Settings) {
+		s.Notifications = &v1.NotificationSettings{Ways: map[string]*v1.NotifyWay{"person": {Banner: true, Phone: &no}}}
+	})
+	e.Receive("sms", "+33600000001", "Sam", "not on the phone")
+	changeSettings(t, e, func(s *v1.Settings) { s.Notifications = nil })
+
+	// The name and the text of a hidden chat do not leave.
+	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: sam}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", Body: "a secret"})
+	if p := next(); p.Title != "Tutti" || p.Body != "New message" || p.Target != "" {
+		t.Errorf("hidden = %+v", p)
+	}
+
+	// A phone without the app goes away, but not one with a short problem.
+	server.Refuse.Store("INTERNAL")
+	e.Receive("sms", "+33600000002", "Bob", "one")
+	next()
+	server.Refuse.Store("UNREGISTERED")
+	if n := devices(t, e); n != 1 {
+		t.Fatalf("%d devices", n)
+	}
+	e.Receive("sms", "+33600000002", "Bob", "two")
+	next()
+	e.Eventually("the phone goes away", func() bool { return devices(t, e) == 0 })
+
+	for name, r := range map[string]*v1.SavePushRequest{
+		"a wrong address": {FirebaseId: "https://push.example", Key: save.Key, Auth: save.Auth},
+		"no key":          {FirebaseId: id},
+	} {
+		if _, err := e.SavePush(ctx, r); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Without an account at Firebase, the hub tells it, and a phone from before
+// gets nothing.
+func TestPushWithoutFirebase(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	if Must(e.GetPushKey(ctx, &v1.GetPushKeyRequest{}))(t).Firebase {
+		t.Error("the server has no Firebase")
+	}
+	browser := newPushBrowser(t)
+	r := &v1.SavePushRequest{FirebaseId: "installation-ID_1", Key: browser.key.PublicKey().Bytes(), Auth: make([]byte, 16)}
+	if _, err := e.SavePush(ctx, r); connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "no Firebase") {
+		t.Errorf("save = %v", err)
+	}
+	browser.save(e, true)
+	if _, err := e.Pool.Exec(ctx, "UPDATE push_device SET firebase = true"); err != nil {
+		t.Fatal(err)
+	}
+	e.Receive("sms", "+33600000001", "Sam", "hello")
+	browser.quiet()
+	if n := devices(t, e); n != 1 {
+		t.Errorf("%d devices", n)
+	}
 }

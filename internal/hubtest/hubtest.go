@@ -25,6 +25,7 @@ import (
 	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
 	"github.com/tomMoulard/tutti/internal/contacts"
+	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/hub"
 	"github.com/tomMoulard/tutti/internal/secret"
 	"github.com/tomMoulard/tutti/internal/store"
@@ -57,6 +58,8 @@ type Env struct {
 	Voice *voice.Converter
 	// Google is the registration for the sign-in with Google, or nil.
 	Google *email.Google
+	// Firebase sends the notifications to the Android app, or nil.
+	Firebase *firebase.Sender
 	// Site has the addresses of a hub on the internet, for the next start.
 	Site    hub.Site
 	drivers []connector.Driver
@@ -240,7 +243,7 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google, Site: e.Site})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, Voice: e.Voice, Google: e.Google, Firebase: e.Firebase, Site: e.Site})
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -11,12 +11,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/firebase"
 	"github.com/tomMoulard/tutti/internal/store/db"
 	"github.com/tomMoulard/tutti/internal/webpush"
 )
 
 // pushText is what the service worker of the page reads, see
-// apps/client/public/notify.js.
+// apps/client/public/notify.js. The Android app reads the same in Push.java.
 type pushText struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
@@ -40,7 +41,7 @@ var pushActions = map[tuttiv1.BannerButton]pushAction{
 	tuttiv1.BannerButton_BANNER_BUTTON_READ:    {"read", "Mark as read"},
 }
 
-// tell gives a notification to the open pages, and to the browsers without one.
+// tell gives a notification to the open pages, and to the devices without one.
 func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.SubscribeResponse) error {
 	n := e.Notification
 	n.Id = newID()
@@ -72,9 +73,20 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 	if err != nil {
 		return err
 	}
+	short := data // Firebase takes less text than a browser.
+	for len(short) > firebase.MaxText {
+		text.Body = cut(text.Body, len([]rune(text.Body))*3/4)
+		if short, err = json.Marshal(text); err != nil {
+			return err
+		}
+	}
 	for _, d := range devices {
 		if d.Phone && n.Phone || !d.Phone && n.Banner {
-			go h.pushTo(context.WithoutCancel(ctx), d, data) // The sender has a time limit.
+			news := data
+			if d.Firebase {
+				news = short
+			}
+			go h.pushTo(context.WithoutCancel(ctx), d, news) // The sender has a time limit.
 		}
 	}
 	return nil
@@ -82,8 +94,15 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 
 // pushTo sends one time only, because a late notification is worse than none.
 func (h *Hub) pushTo(ctx context.Context, d db.PushDevice, data []byte) {
-	err := h.push.Send(ctx, webpush.Device{Endpoint: d.Endpoint, Key: d.PublicKey, Auth: d.Auth}, data)
-	if errors.Is(err, webpush.ErrGone) {
+	device := webpush.Device{Endpoint: d.Endpoint, Key: d.PublicKey, Auth: d.Auth}
+	var err error
+	switch {
+	case !d.Firebase:
+		err = h.push.Send(ctx, device, data)
+	case h.firebase != nil: // The server can lose its account at Firebase.
+		err = h.firebase.Send(ctx, device, data)
+	}
+	if errors.Is(err, webpush.ErrGone) || errors.Is(err, firebase.ErrGone) {
 		err = h.q.DeleteGonePushDevice(ctx, db.DeleteGonePushDeviceParams{OwnerID: h.ownerID, Endpoint: d.Endpoint})
 	}
 	if err != nil {
@@ -91,7 +110,7 @@ func (h *Hub) pushTo(ctx context.Context, d db.PushDevice, data []byte) {
 		if errors.As(err, &u) {
 			err = u.Err
 		}
-		slog.Warn("a browser did not get a notification", "error", err)
+		slog.Warn("a device did not get a notification", "error", err)
 	}
 }
 
@@ -105,20 +124,30 @@ func cut(s string, most int) string {
 
 // GetPushKey implements the API.
 func (h *Hub) GetPushKey(context.Context, *tuttiv1.GetPushKeyRequest) (*tuttiv1.GetPushKeyResponse, error) {
-	return &tuttiv1.GetPushKeyResponse{Key: h.push.PublicKey()}, nil
+	return &tuttiv1.GetPushKeyResponse{Key: h.push.PublicKey(), Firebase: h.firebase != nil}, nil
 }
 
 // SavePush implements the API.
 func (h *Hub) SavePush(ctx context.Context, r *tuttiv1.SavePushRequest) (*tuttiv1.SavePushResponse, error) {
-	if err := (webpush.Device{Endpoint: r.Endpoint, Key: r.Key, Auth: r.Auth}).Check(); err != nil {
+	d := webpush.Device{Endpoint: r.Endpoint, Key: r.Key, Auth: r.Auth}
+	check := d.Check
+	app := r.FirebaseId != ""
+	if app {
+		if h.firebase == nil {
+			return nil, invalid("this server has no Firebase, so it cannot send to the Android app")
+		}
+		d.Endpoint = r.FirebaseId
+		check = func() error { return firebase.Check(d) }
+	}
+	if err := check(); err != nil {
 		return nil, invalid("%v", err)
 	}
 	return &tuttiv1.SavePushResponse{}, h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		if err := q.ForgetPushAddress(ctx, r.Endpoint); err != nil {
+		if err := q.ForgetPushAddress(ctx, d.Endpoint); err != nil {
 			return err
 		}
 		return q.SavePushDevice(ctx, db.SavePushDeviceParams{
-			Endpoint: r.Endpoint, PublicKey: r.Key, Auth: r.Auth, Phone: r.Phone, SessionHash: hashToken(visitorOf(ctx).token), OwnerID: h.ownerID,
+			Endpoint: d.Endpoint, PublicKey: d.Key, Auth: d.Auth, Phone: r.Phone || app, Firebase: app, SessionHash: hashToken(visitorOf(ctx).token), OwnerID: h.ownerID,
 		})
 	})
 }

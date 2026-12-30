@@ -1,4 +1,5 @@
--- The browsers that get the notifications while Tutti is closed.
+-- The browsers and the Android apps that get the notifications while Tutti is
+-- closed.
 
 -- name: ForgetPushAddress :exec
 -- The last user who logged in with a browser gets its notifications, so the
@@ -6,11 +7,12 @@
 DELETE FROM push_device WHERE endpoint = $1;
 
 -- name: SavePushDevice :exec
-INSERT INTO push_device (session_hash, owner_id, endpoint, public_key, auth, phone)
-SELECT s.token_hash, s.owner_id, @endpoint, @public_key, @auth, @phone
+INSERT INTO push_device (session_hash, owner_id, endpoint, public_key, auth, phone, firebase)
+SELECT s.token_hash, s.owner_id, @endpoint, @public_key, @auth, @phone, @firebase
 FROM session s WHERE s.token_hash = @session_hash AND s.owner_id = @owner_id
 ON CONFLICT (session_hash) DO UPDATE
-SET endpoint = EXCLUDED.endpoint, public_key = EXCLUDED.public_key, auth = EXCLUDED.auth, phone = EXCLUDED.phone;
+SET endpoint = EXCLUDED.endpoint, public_key = EXCLUDED.public_key, auth = EXCLUDED.auth, phone = EXCLUDED.phone,
+    firebase = EXCLUDED.firebase;
 
 -- name: ListPushDevices :many
 -- A session that is too old gets nothing, also while its row is not deleted.
