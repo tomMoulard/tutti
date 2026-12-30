@@ -22,11 +22,17 @@ GitHub builds each version, and the server only gets it. Nothing is built here.
 
 ## The first start
 
-On a server with Docker and Traefik, in a new folder:
+The server needs:
+
+- Docker, and a Traefik that reads the labels of Docker. Its entry point for HTTPS gets the certificates by itself (`http.tls.certResolver`), because the labels of Tutti name no entry point and no resolver.
+- The addresses `tutti.SITE`, `app.tutti.SITE`, and `api.tutti.SITE` in the DNS.
+- The name of the Docker network that Traefik uses. `docker network ls` shows the names. In the commands below, it is `traefik`.
+
+Run this in a new folder:
 
 ```sh
 curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-deploy.tar.gz | tar -xz
-./setup.sh example.com
+./setup.sh example.com traefik
 ./update.sh
 ```
 
@@ -38,6 +44,10 @@ Then:
 4. Remove the temporary password: `./gate.sh open`
 
 `./gate.sh close` sets the temporary password again.
+
+`TUTTI_TRAEFIK_NETWORK` in `.env` holds the name of the network. If the network does not exist, `setup.sh` and `update.sh` stop before they change the version.
+
+The Android app and the Mac app of a release open only `app.tutti.cyprin.eu`, so the landing page of a different server does not offer them. Use the browser there, or build them with your address: `make android SERVER=https://app.tutti.example.com`, and the same with `make mac`.
 
 ## A new version
 

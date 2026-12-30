@@ -748,7 +748,7 @@
       /* The apps */
       .apps {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
         gap: 20px;
       }
       .app {
@@ -1282,6 +1282,7 @@
               </div>
               <div class="code">
                 <pre data-for="home" tabindex="0">
+mkdir -p ~/tutti-home &amp;&amp; cd ~/tutti-home
 cat &gt; compose.yaml &lt;&lt; 'END'
 name: tutti-home
 services:
@@ -1299,7 +1300,7 @@ services:
     image: postgres:17
     volumes: ["database:/var/lib/postgresql/data"]
     environment: { POSTGRES_PASSWORD: tutti }
-    healthcheck: { test: pg_isready -h 127.0.0.1, interval: 2s }
+    healthcheck: { test: pg_isready -h 127.0.0.1, interval: 2s, start_period: 60s }
     restart: unless-stopped
 volumes:
   tutti:
@@ -1307,8 +1308,9 @@ volumes:
 END
 docker compose up -d</pre>
                 <pre data-for="domain" tabindex="0" hidden>
+mkdir -p ~/tutti-server &amp;&amp; cd ~/tutti-server
 curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-deploy.tar.gz | tar -xz
-./setup.sh example.com
+./setup.sh example.com traefik
 ./update.sh
 (crontab -l 2&gt; /dev/null; echo "*/5 * * * * cd $PWD &amp;&amp; ./update.sh &gt;&gt; update.log 2&gt;&amp;1") | crontab -</pre>
                 <button type="button" class="button" id="copy">Copy</button>
@@ -1318,7 +1320,11 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
                 <a href="https://github.com/tomMoulard/tutti" target="_blank" rel="noopener">Read the source</a>
               </p>
               <p class="then" data-for="domain" hidden>
-                This way needs a server with Docker and Traefik. Then open <b>app.tutti.example.com</b> with your domain.
+                This way needs a server with Docker, and a Traefik that gets the certificates. In place of
+                <b>example.com</b> and <b>traefik</b>, write your domain and the Docker network of your Traefik. Then
+                open <b>app.tutti.example.com</b> with your domain. It asks for the name <b>tutti</b> and a temporary
+                password, which <b>grep GATE_PASSWORD .env</b> shows. Create your account, then remove this password with
+                <b>./gate.sh open</b>.
                 <a href="https://github.com/tomMoulard/tutti/blob/main/deploy/README.md" target="_blank" rel="noopener"
                   >Read all the steps</a
                 >
@@ -1327,10 +1333,10 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
             <div class="way">
               <h3>Use our hosting</h3>
               <p class="text">
-                Free for now, and nothing to install. The people who run it could read your messages. You can start your
+                Our server is <b>app.tutti.cyprin.eu</b>. It is free for now, and there is nothing to install. The people who run it could read your messages. You can start your
                 own server later, and connect your accounts there.
               </p>
-              <a class="button large" href="/app">Use our hosting</a>
+              <a class="button large" href="https://app.tutti.cyprin.eu/" id="hosting">Use our hosting</a>
             </div>
           </div>
         </div>
@@ -1340,8 +1346,13 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
         <div class="wide section">
           <div class="stack">
             <h2 id="apps-title">Get the app</h2>
-            <p class="text">
-              The files come straight from this Tutti server, so they always fit its version. They open only this server.
+            <p class="text" data-hosting hidden>
+              The files come straight from this Tutti server, so they always fit its version. They open only this
+              server. With your own server, use the browser.
+            </p>
+            <p class="text" data-own>
+              The Android app and the Mac app open only our hosting, so this server does not offer them. Use the browser
+              here.
             </p>
           </div>
           <div class="apps">
@@ -1354,7 +1365,7 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
               </div>
               <a class="button" href="/app" aria-label="Open Tutti on your iPhone">Open</a>
             </article>
-            <article class="app" data-device="android">
+            <article class="app" data-device="android" data-hosting hidden>
               <svg class="icon" aria-hidden="true"><use href="#phone" /></svg>
               <div>
                 <h3>Android</h3>
@@ -1369,7 +1380,7 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
                 >Download</a
               >
             </article>
-            <article class="app" data-device="mac">
+            <article class="app" data-device="mac" data-hosting hidden>
               <svg class="icon" aria-hidden="true"><use href="#laptop" /></svg>
               <div>
                 <h3>Mac</h3>
@@ -1472,12 +1483,13 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
         });
       }
 
-      function findDevice() {
+      /** The card for this device. Without an app for it, this is the browser. */
+      function findDevice(hasApps) {
         const { userAgent, maxTouchPoints } = navigator;
-        if (/Android/.test(userAgent)) return "android";
         // An iPad says that it is a Mac, but no Mac has a touch screen.
         if (/iPhone|iPad/.test(userAgent) || (/Mac/.test(userAgent) && maxTouchPoints > 1)) return "iphone";
-        return /Mac/.test(userAgent) ? "mac" : "web";
+        if (hasApps && /Android/.test(userAgent)) return "android";
+        return hasApps && /Mac/.test(userAgent) ? "mac" : "web";
       }
 
       function offerApp(device) {
@@ -1531,7 +1543,12 @@ curl -fsSL https://github.com/tomMoulard/tutti/releases/latest/download/tutti-de
         });
       }
 
-      const device = findDevice();
+      // Each own server also shows this page, but the Android app and the Mac app open only our hosting.
+      const hosting = one("#hosting").host === `app.${location.host}`;
+      for (const part of all("[data-hosting]")) part.hidden = !hosting;
+      for (const part of all("[data-own]")) part.hidden = hosting;
+
+      const device = findDevice(hosting);
       startExample();
       startCommands();
       offerApp(device);

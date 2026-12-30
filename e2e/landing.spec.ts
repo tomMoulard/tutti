@@ -3,11 +3,12 @@ import { devices, expect, type Page, test } from "@playwright/test";
 
 // The page at tutti.SITE, which needs no hub. The files come from
 // deploy/landing, and each other address fails the test.
-const site = "https://tutti.example.com";
+const hosting = "https://tutti.cyprin.eu";
+const ownServer = "https://tutti.example.com";
 const root = new URL("..", import.meta.url);
 const types: Record<string, string> = { html: "text/html", woff2: "font/woff2" };
 
-async function openPage(page: Page) {
+async function openPage(page: Page, site = hosting) {
   const outside: string[] = [];
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -16,7 +17,7 @@ async function openPage(page: Page) {
     if (url.origin !== site) outside.push(url.href);
     if (url.origin === site && type)
       return route.fulfill({ path: new URL(`deploy/landing${path}`, root).pathname, contentType: type });
-    return route.fulfill({ contentType: "text/html", body: `The address ${url.pathname}` });
+    return route.fulfill({ contentType: "text/html", body: `The address ${url.href}` });
   });
   await page.goto(site);
   return outside;
@@ -89,13 +90,19 @@ test("the commands for an own server can be copied", async ({ page, context }) =
   const copied = () => page.evaluate(() => navigator.clipboard.readText());
   await start.getByRole("button", { name: "Copy" }).click();
   await expect(start.getByRole("button", { name: "Copied" })).toBeVisible();
-  expect(await copied()).toContain("docker compose up -d");
+  expect(await copied()).toMatch(
+    /^mkdir -p ~\/tutti-home && cd ~\/tutti-home\ncat > compose.*start_period: 60s.*\ndocker compose up -d$/s,
+  );
   await expect(start.getByText("localhost:8080", { exact: true })).toBeVisible();
 
   await start.getByRole("button", { name: "With a domain, updates itself" }).click();
   await expect(start.getByText("localhost:8080", { exact: true })).toBeHidden();
   await start.getByRole("button", { name: "Copy" }).click();
-  expect(await copied()).toMatch(/^curl .*\n\.\/setup\.sh example\.com\n\.\/update\.sh\n/);
+  expect(await copied()).toMatch(
+    /^mkdir -p ~\/tutti-server && cd ~\/tutti-server\ncurl .*\n\.\/setup\.sh example\.com traefik\n\.\/update\.sh\n/,
+  );
+  await expect(start.getByText("the Docker network of your Traefik")).toBeVisible();
+  await expect(start.getByText("grep GATE_PASSWORD .env")).toBeVisible();
 });
 
 for (const [device, offer, name] of [
@@ -131,9 +138,38 @@ for (const [device, offer, name] of [
         await page.getByRole("link", { name: "Open in the browser" }).click();
         expect(frames).toEqual(["tutti://open"]);
       }
-      await expect(page.getByText("The address /app")).toBeVisible();
+      await expect(page.getByText(`The address ${hosting}/app`)).toBeVisible();
     });
   });
+
+for (const device of ["mac", "android", "iphone"] as const)
+  test.describe(`on ${device}, with an own server`, () => {
+    test.use({ userAgent: agents[device] });
+
+    test("the page offers no app that opens a different server", async ({ page }) => {
+      await openPage(page, ownServer);
+      await expect(page.getByText("so this server does not offer them")).toBeVisible();
+      await expect(page.getByText("They open only this server")).toBeHidden();
+      for (const name of ["Android", "Mac"]) await expect(card(page, name)).toBeHidden();
+      await expect(
+        card(page, device === "iphone" ? "iPhone" : "Browser").getByText("This device"),
+      ).toBeVisible();
+      await open(page).click();
+      await expect(page.getByText(`The address ${ownServer}/app`)).toBeVisible();
+    });
+  });
+
+test("the hosting is the server that the apps open, also on the page of an own server", async ({ page }) => {
+  await openPage(page, ownServer);
+  const link = page.getByRole("link", { name: "Use our hosting" });
+  const address = (await link.getAttribute("href"))?.replace(/\/$/, "");
+  for (const app of ["android", "mac"])
+    expect(await readFile(new URL(`scripts/build-${app}.sh`, root), "utf8")).toContain(
+      `{SERVER:-${address}}`,
+    );
+  await link.click();
+  await expect(page.getByText(`The address ${hosting.replace("tutti", "app.tutti")}/`)).toBeVisible();
+});
 
 test("a download tells the next step", async ({ page }) => {
   await openPage(page);

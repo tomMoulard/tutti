@@ -34,6 +34,7 @@ echo "docker $*" >> "$ROOT/server/calls"
 case "$*" in
   "image ls"*) cat "$ROOT/images" ;;
   "compose ps -q tutti-backup") echo backup ;;
+  "network inspect "*) [ "$3" = traefik ] || exit 1 ;;
 esac
 END
 printf '#!/bin/sh\n' > "$root/bin/flock"
@@ -81,6 +82,26 @@ for version in 0.1.12 0.1.30-def5678; do
   run
   ! grep -q docker "$root/server/calls" || fail "version $version changed"
 done
+
+# The real setup.sh: without the network of Traefik, nothing starts, and the
+# next run tries again.
+publish 0.1.12
+cp deploy/setup.sh "$root/files/deploy/"
+tar -czf "$root/files/tutti-deploy.tar.gz" -C "$root/files/deploy" .
+start none
+! run > /dev/null 2>&1 || fail "a missing network passed"
+grep -q '^TUTTI_VERSION=none$' "$root/server/.env" || fail "a missing network changed the version"
+! grep -q 'compose up' "$root/server/calls" || fail "Tutti started without the network"
+
+# The commands of the landing page: setup.sh writes the network in .env.
+rm "$root/server/.env"
+setup() { (cd "$root/server" && ROOT=$root PATH=$root/bin:$PATH ./setup.sh "$@"); }
+! setup example.com > /dev/null 2>&1 || fail "setup.sh does not see that the network is missing"
+[ ! -e "$root/server/.env" ] || fail "setup.sh wrote .env without the network"
+setup example.com traefik > /dev/null
+run > /dev/null
+grep -q '^TUTTI_TRAEFIK_NETWORK=traefik$' "$root/server/.env" || fail "the network is not in .env"
+grep -q '^TUTTI_VERSION=0.1.12$' "$root/server/.env" || fail "the version did not start"
 
 # A broken file: the old version continues.
 start 0.1.9
