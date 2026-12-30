@@ -20,8 +20,7 @@ The license of Tutti is the GNU Affero General Public License, version 3 (`LICEN
 | `make e2e` | Builds, then runs the browser tests only. |
 | `./scripts/check-coverage.sh -v` | After `make check`: shows the Go lines that no test runs. For the client, open `coverage/client/index.html`. |
 | `./bin/tutti help` | Lists all the API methods, and how to get a session. The command prints JSON. |
-| `goreleaser release --snapshot --clean` | Builds a version as the CI does, without a publication. `.goreleaser.yaml` describes it. The job `release` of the CI publishes one for each commit of `main` that passes the tests, and `deploy/update.sh` installs it on a server. |
-| `scripts/deploy.sh` | Sends the last commit to the server of the user, and starts it there. `deploy/README.md` explains it. Run it only when the user asks for it. |
+| `goreleaser release --snapshot --clean` | Builds a version as the CI does, without a publication. `.goreleaser.yaml` describes it. The job `release` of the CI publishes one for each commit of `main` that passes the tests, and `deploy/update.sh` installs it on a server. A server never builds: GitHub provides, and the server gets. |
 | `./bin/hub -forget-first-password` | For a lost password: the next visitor creates the first account again and gets its data. Needs the same database variable as the hub. |
 
 You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its build tools). The other tools are pinned in `tools/`.
@@ -66,6 +65,17 @@ You need Go, Node, pnpm, Docker, a JDK, and the Android SDK (platform 36 and its
 8. In the client, the highlight color (`t.signal`, yellow at the start) always means "the next message goes here", and red always means an error or a deletion. Take each color and each font from the theme, because the user can change them. A network is an icon with the mark and the color of its network. Show it with `Net` only, which takes the color from `t.networks`, and use this color for nothing else. The color of a network never tells where the next message goes: the icon of that network is on a tile in the highlight color.
 
 The linter enforces the import rules. The tests in `internal/hub/` enforce the rules 1 to 6.
+
+## How the code looks
+
+Code is art. The user wants beautiful code, so read your change again as a reader who sees it for the first time.
+
+- One function does one thing, and its name says what. If a comment must explain what the code does, write the code again. A comment tells only why.
+- The normal case reads from top to bottom. An error leaves early.
+- Write a thing one time. Use a part that exists before you make a new one, and make a new one before you copy.
+- Remove what your change makes useless: old names, options, branches, tests, and documents.
+- Prefer less: fewer lines, states, parameters, and files, but never a short form that hides the meaning.
+- A new part looks like the code around it. If the code around it is not beautiful, improve what you touch.
 
 ## How to add a feature
 
