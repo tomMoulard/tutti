@@ -16,7 +16,7 @@ This folder is its own Compose project, so `docker compose` in this folder never
 | `data/hub/secret.key` | **The key that decrypts the logins of the networks. A backup without it has no login.** |
 | `data/hub/bridges/` | The sessions of WhatsApp, Signal, SMS, LinkedIn, and Instagram |
 | `data/postgres/` | The database |
-| `backups/` | One backup for each of the last 14 days |
+| `backups/` | The last backup of each of the last 14 days, and all the backups of the newest day |
 | `src/` | The source code of the version that runs |
 
 ## The first start

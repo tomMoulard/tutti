@@ -29,11 +29,13 @@ cd $folder
 rm -rf src && mv src.new src
 cp -R src/deploy/. .
 ./setup.sh $domain
-sed -i 's/^TUTTI_VERSION=.*/TUTTI_VERSION=$number-$code/' .env
-export TUTTI_NUMBER=$number TUTTI_CODE=$code TUTTI_DATE=$date
+# .env gets the new version only after the build. A build that fails then
+# leaves the name of an image that exists.
+export TUTTI_VERSION=$number-$code TUTTI_NUMBER=$number TUTTI_CODE=$code TUTTI_DATE=$date
 docker compose build tutti < /dev/null
 docker compose run --rm --no-deps -T tutti ./get-whisper.sh /data/whisper.bin < /dev/null
 if [ -n "\$(docker compose ps -q tutti-backup)" ]; then docker compose exec -T tutti-backup /backup.sh now < /dev/null; fi
+sed -i 's/^TUTTI_VERSION=.*/TUTTI_VERSION=$number-$code/' .env
 END
 if [ -z "${SKIP_APPS:-}" ]; then
   scp -q "bin/Tutti-$domain.apk" "$host:$folder/android/Tutti.apk"
