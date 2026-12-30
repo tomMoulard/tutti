@@ -152,12 +152,18 @@ test("a late press on the phone reads what its notification told, and nothing ne
     g.TuttiShell.notifyState = () => "granted";
     g.TuttiShell.notifyWith = (...args: unknown[]) => g.calls.push({ name: "notifyWith", args });
   });
-  // The options can arrive after the first message.
+  // The options can arrive after the first message. The press is on the
+  // notification of the last message, because a later one stays unread.
   let press = "";
+  let count = 0;
   await expect(async () => {
-    await write("the user sees this");
-    const [, , target, options] = (await calls(page, "notifyWith")).at(-1) ?? [];
-    press = `${target}#${JSON.parse(String(options)).buttons[0].id}`;
+    const text = `the user sees ${++count}`;
+    await write(text);
+    await expect(async () => {
+      const shown = (await calls(page, "notifyWith")).find(([, body]) => body === text);
+      const [, , target, options] = shown ?? [];
+      press = `${target}#${JSON.parse(String(options)).buttons[0].id}`;
+    }).toPass({ timeout: 1000 });
   }).toPass();
   // Android stops the app, and Bob continues.
   await page.goto("about:blank");
