@@ -384,6 +384,8 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
   await expect(button(page, "Archived chats")).toBeVisible();
   await keys("Alt+e");
   await expect.poll(async () => Boolean((await flags()).archived)).toBe(false);
+  // The arrows below use the list of the page, so the chat must be back in it.
+  await expect(button(page, "Archived chats")).toHaveCount(0);
   // A chat cannot hide without a passphrase.
   await keys("Alt+h");
   await expect(page.getByRole("alert")).toContainText("passphrase");
