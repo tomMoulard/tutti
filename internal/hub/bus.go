@@ -111,9 +111,13 @@ func (h *Hub) Subscribe(ctx context.Context, _ *tuttiv1.SubscribeRequest, stream
 					continue
 				}
 			}
-			if !slices.ContainsFunc(waiting, func(w *tuttiv1.SubscribeResponse) bool { return proto.Equal(w, e) }) {
-				waiting = append(waiting, e)
+			// The last of the equal events stays, at the end: an event can
+			// carry a state, as "nobody writes now", and the last state must
+			// arrive last. A notification is an action, so each one leaves.
+			if e.Notification == nil {
+				waiting = slices.DeleteFunc(waiting, func(w *tuttiv1.SubscribeResponse) bool { return proto.Equal(w, e) })
 			}
+			waiting = append(waiting, e)
 		case <-timer.C:
 			for _, e := range waiting {
 				if err := stream.Send(e); err != nil {

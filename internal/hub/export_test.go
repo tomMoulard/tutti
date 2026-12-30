@@ -10,6 +10,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/store/db"
@@ -112,6 +113,9 @@ func SendTimeout() time.Duration { return (&sendWorker{}).Timeout(nil) }
 
 // TellChat tells the clients that a chat changed.
 func (h *Hub) TellChat(personID string) { h.bus.chat(personID, "") }
+
+// Tell sends one event to the clients.
+func (h *Hub) Tell(e *tuttiv1.SubscribeResponse) { h.bus.publish(e) }
 
 // EventPause is the time in which equal events become one.
 const EventPause = eventPause

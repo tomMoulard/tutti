@@ -338,13 +338,45 @@ func TestEqualEventsBecomeOne(t *testing.T) {
 	}
 	e.Hub.TellChat("b")
 	e.Hub.TellChat("a")
-	// The first one leaves at once. The others wait, and equal ones become one.
-	if got := kinds(client.take(), v1.ChangeKind_CHANGE_KIND_CHAT); !slices.Equal(got, []string{"a", "a", "b"}) {
+	// The first one leaves at once. The others wait, and equal ones become
+	// one, at the place of the last of them.
+	if got := kinds(client.take(), v1.ChangeKind_CHANGE_KIND_CHAT); !slices.Equal(got, []string{"a", "b", "a"}) {
 		t.Errorf("events = %v", got)
 	}
 	e.Hub.TellChat("c")
 	if got := kinds(client.take(), v1.ChangeKind_CHANGE_KIND_CHAT); !slices.Equal(got, []string{"c"}) {
 		t.Errorf("events after the pause = %v", got)
+	}
+}
+
+// An event with a state keeps its order: after "stopped", "writes", "stopped"
+// the client must not show a person who writes. Each notification arrives.
+func TestLastStateOfEqualEventsArrivesLast(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	client := listen(t, e)
+	client.take() // The networks start.
+	typing := func(name string) *v1.SubscribeResponse {
+		return &v1.SubscribeResponse{Kind: v1.ChangeKind_CHANGE_KIND_TYPING, PersonId: "alice", Typing: &v1.Typing{Name: name}}
+	}
+	banner := &v1.SubscribeResponse{Kind: v1.ChangeKind_CHANGE_KIND_NOTIFICATION, PersonId: "alice", Notification: &v1.Notification{Title: "Alice", Body: "ok"}}
+	e.Hub.TellChat("first") // It leaves at once, and the next ones wait.
+	for _, x := range []*v1.SubscribeResponse{typing(""), banner, typing("Alice"), typing(""), banner} {
+		e.Hub.Tell(x)
+	}
+	var states []string
+	banners := 0
+	for _, x := range client.take() {
+		switch x.Kind {
+		case v1.ChangeKind_CHANGE_KIND_TYPING:
+			states = append(states, x.Typing.Name)
+		case v1.ChangeKind_CHANGE_KIND_NOTIFICATION:
+			banners++
+		default:
+		}
+	}
+	if !slices.Equal(states, []string{"Alice", ""}) || banners != 2 {
+		t.Errorf("typing = %q, %d notifications", states, banners)
 	}
 }
 
