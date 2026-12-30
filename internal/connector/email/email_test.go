@@ -359,3 +359,29 @@ func TestOlder(t *testing.T) {
 		t.Error("a wrong password is not an error")
 	}
 }
+
+// The simulated server announces a mail that arrives just before the wait. A
+// real server does it too, and without it a mail waits for the next interval.
+func TestMailJustBeforeTheWait(t *testing.T) {
+	s, l := start(t)
+	changed := make(chan struct{}, 8)
+	client, err := l.dialIMAP(t.Context(), func() { changed <- struct{}{} })
+	must(t, err)
+	defer func() { _ = client.Close() }()
+	_, err = client.Select("INBOX", nil).Wait()
+	must(t, err)
+	must(t, client.Noop().Wait())
+	for len(changed) > 0 {
+		<-changed
+	}
+	must(t, s.Receive("Sam Rivera <sam@example.com>", "Lunch", "Are you free?", ""))
+	idle, err := client.Idle()
+	must(t, err)
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Error("the server did not announce the mail")
+	}
+	must(t, idle.Close())
+	must(t, idle.Wait())
+}

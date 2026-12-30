@@ -202,3 +202,20 @@ func (x *session) answer(raw []byte) error {
 	}
 	return nil
 }
+
+// Idle implements imapserver.Session. The library does not announce a mail that
+// came between the last command and this one, and a real server does.
+func (x *imapSession) Idle(w *imapserver.UpdateWriter, stop <-chan struct{}) error {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := x.Poll(w, true); err != nil {
+			return err
+		}
+		select {
+		case <-stop:
+			return nil
+		case <-ticker.C:
+		}
+	}
+}
