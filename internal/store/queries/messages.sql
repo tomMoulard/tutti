@@ -597,6 +597,20 @@ SELECT d.id, d.conversation_id, c.network, (c.identity_id IS NULL)::boolean AS i
 FROM delivery d JOIN conversation c ON c.id = d.conversation_id
 WHERE d.message_id = $1 AND d.status = 'queued' ORDER BY d.id;
 
+-- name: GetText :one
+SELECT * FROM message WHERE owner_id = $1 AND id = $2;
+
+-- name: CopyText :exec
+-- A second message with the text of the first one, right after it.
+INSERT INTO message (id, owner_id, conversation_id, team_id, body, notice, topic_is_manual, topic_id, sent_at, automated,
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, subject, mentions, workflow_name, copied)
+SELECT @copy_id, m.owner_id, m.conversation_id, m.team_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at + interval '1 millisecond', m.automated,
+       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied
+FROM message m WHERE m.owner_id = @owner_id AND m.id = @id;
+
+-- name: ClearText :exec
+UPDATE message SET body = '', mentions = NULL WHERE owner_id = $1 AND id = $2;
+
 -- name: DropDeliveries :exec
 DELETE FROM delivery WHERE message_id = $1;
 

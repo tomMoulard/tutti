@@ -46,6 +46,40 @@ func (q *Queries) ClaimDelivery(ctx context.Context, id string) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const clearText = `-- name: ClearText :exec
+UPDATE message SET body = '', mentions = NULL WHERE owner_id = $1 AND id = $2
+`
+
+type ClearTextParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) ClearText(ctx context.Context, arg ClearTextParams) error {
+	_, err := q.db.Exec(ctx, clearText, arg.OwnerID, arg.ID)
+	return err
+}
+
+const copyText = `-- name: CopyText :exec
+INSERT INTO message (id, owner_id, conversation_id, team_id, body, notice, topic_is_manual, topic_id, sent_at, automated,
+                     unread, reply_to_id, thread_id, also_in_chat, forwarded_from, subject, mentions, workflow_name, copied)
+SELECT $1, m.owner_id, m.conversation_id, m.team_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at + interval '1 millisecond', m.automated,
+       m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.subject, m.mentions, m.workflow_name, m.copied
+FROM message m WHERE m.owner_id = $2 AND m.id = $3
+`
+
+type CopyTextParams struct {
+	CopyID  string
+	OwnerID string
+	ID      string
+}
+
+// A second message with the text of the first one, right after it.
+func (q *Queries) CopyText(ctx context.Context, arg CopyTextParams) error {
+	_, err := q.db.Exec(ctx, copyText, arg.CopyID, arg.OwnerID, arg.ID)
+	return err
+}
+
 const countUnreadThreads = `-- name: CountUnreadThreads :one
 SELECT count(*)::integer FROM (
     SELECT DISTINCT m.thread_id FROM message m
@@ -784,6 +818,55 @@ func (q *Queries) GetQuestionIdentity(ctx context.Context, arg GetQuestionIdenti
 		&i.DisplayName,
 		&i.Phone,
 		&i.Email,
+	)
+	return i, err
+}
+
+const getText = `-- name: GetText :one
+SELECT id, owner_id, conversation_id, team_id, sender_identity_id, external_id, client_id, body, notice, topic_is_manual, topic_id, sent_at, edited_at, deleted_at, automated, scheduled_at, unread, reply_to_id, thread_id, also_in_chat, forwarded_from, held, read_at, remind_at, pinned_at, subject, only_identity_id, mentions, starred_at, removed, workflow_name, copied FROM message WHERE owner_id = $1 AND id = $2
+`
+
+type GetTextParams struct {
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) GetText(ctx context.Context, arg GetTextParams) (Message, error) {
+	row := q.db.QueryRow(ctx, getText, arg.OwnerID, arg.ID)
+	var i Message
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ConversationID,
+		&i.TeamID,
+		&i.SenderIdentityID,
+		&i.ExternalID,
+		&i.ClientID,
+		&i.Body,
+		&i.Notice,
+		&i.TopicIsManual,
+		&i.TopicID,
+		&i.SentAt,
+		&i.EditedAt,
+		&i.DeletedAt,
+		&i.Automated,
+		&i.ScheduledAt,
+		&i.Unread,
+		&i.ReplyToID,
+		&i.ThreadID,
+		&i.AlsoInChat,
+		&i.ForwardedFrom,
+		&i.Held,
+		&i.ReadAt,
+		&i.RemindAt,
+		&i.PinnedAt,
+		&i.Subject,
+		&i.OnlyIdentityID,
+		&i.Mentions,
+		&i.StarredAt,
+		&i.Removed,
+		&i.WorkflowName,
+		&i.Copied,
 	)
 	return i, err
 }
