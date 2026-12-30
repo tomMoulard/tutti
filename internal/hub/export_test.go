@@ -57,6 +57,11 @@ func (h *Hub) WorkResume(ctx context.Context, run string, at time.Time) error {
 	return (&resumeWorker{hub: h}).Work(ctx, job(1, resumeArgs{RunID: run, At: at}))
 }
 
+// WorkResumeEarly does the job of an answer.
+func (h *Hub) WorkResumeEarly(ctx context.Context, run string, at time.Time, message string) error {
+	return (&resumeWorker{hub: h}).Work(ctx, job(1, resumeArgs{RunID: run, At: at, Early: true, MessageID: message}))
+}
+
 func (h *Hub) Answer(ctx context.Context, message string) error { return h.answer(ctx, message) }
 
 // Export writes the file of all the messages.

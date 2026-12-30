@@ -86,8 +86,10 @@ func TestWorkflowDoesNotAnswerAMessageThatIsNotTheLast(t *testing.T) {
 		t.Fatal("the workflow did not start")
 	}
 	// Bob writes again while the model writes. The queue starts no job here.
-	w.Enabled = false
-	w = Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: w}))(t).Workflow
+	// SaveWorkflow would stop the run.
+	if _, err := e.Pool.Exec(ctx, "UPDATE workflow SET enabled = false WHERE id = $1", w.Id); err != nil {
+		t.Fatal(err)
+	}
 	e.Receive("sms", "+33600000003", "Bob", "Hello?")
 	close(release)
 	if err := <-done; err != nil {

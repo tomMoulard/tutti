@@ -10,9 +10,11 @@ A workflow keeps its original person after a merge, and the hub follows the merg
 
 A workflow has steps in a tree: a question with two branches, a repeat with a maximum number of times, and a time to wait for an answer. `internal/core/flow.go` changes the tree into a flat list, so the place of a run is one number. The database keeps this place and the text that the run found. A run that waits needs no memory and no open process. If the hub stops while a run works, the run fails, because nobody knows what it did.
 
-A run belongs to one chat. While it waits there, a new message continues it and does not start a second run. A change of the workflow, or its switch, stops the runs that wait.
+A run belongs to one chat. While it waits there, a new message continues it and does not start a second run. While a run works, a new message waits until the end of its work, because it is not known if the run will wait. The hub stores a run before the model writes, and it looks for an open run under a lock on the workflow.
 
-A workflow can start for each person of a kind, such as an estate agent. It then reads only the chats that the assistant can read, and never a hidden chat. The answer goes to the person who wrote, on the network that this person used. When it sends alone, the rules of the assistant are also true: it asks before a message about a code, a password, or money, and before the first message to a person.
+A change of the workflow, its switch, or a stop also stops the runs that work or wait for an answer. A message that waits for the user stays, but the old steps after it do not run.
+
+A workflow can start for each person of a kind, such as an estate agent. It then reads only the chats that the assistant can read, and never a hidden chat. The answer goes to the person who wrote, on the network that this person used. When it sends alone, the rules of the assistant are also true: it asks before a message about a code, a password, or money, and before the first message to a person. It looks at the text and at each message of the person since the start of the run. If the model has a problem before it knows that the message starts the workflow, the log of the hub has the problem and the user sees no run.
 
 Each workflow has the limit of messages in one day that the assistant has. After it, each message waits for the user.
 

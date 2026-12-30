@@ -215,7 +215,7 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 		instructions: "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
 			" did not say in these messages. If no answer is necessary, or if you do not know the answer, stay silent.",
 		autoSend: level == core.LevelAlone,
-		mustAsk:  func(ctx context.Context, body string) (string, error) { return h.mustAsk(ctx, s, m, body) },
+		mustAsk:  func(ctx context.Context, body string, _ []string) (string, error) { return h.mustAsk(ctx, s, m, body) },
 	})
 	h.workflowChanged()
 	return err
@@ -362,7 +362,7 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 // the workflows with a run that did not do all its steps here, because they
 // must not start a second one.
 func (h *Hub) answerRuns(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.CreateMessageParams, network, personID string) (map[string]bool, error) {
-	runs, err := q.ListOpenRuns(ctx, db.ListOpenRunsParams{OwnerID: h.ownerID, TeamID: msg.TeamID, Network: network})
+	runs, err := h.runsInChat(ctx, q, value(msg.TeamID), network, personID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -372,14 +372,8 @@ func (h *Hub) answerRuns(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.C
 	}
 	working := map[string]bool{}
 	for _, r := range runs {
-		if r.PersonID != nil {
-			id, err := h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *r.PersonID})
-			if err != nil {
-				return nil, err
-			}
-			if id != personID {
-				continue
-			}
+		if r.FirstTurn && r.Status == "running" {
+			continue // It is not known if this run will wait. See triggerWorker.
 		}
 		working[value(r.WorkflowID)] = true
 		if r.Status != "paused" {

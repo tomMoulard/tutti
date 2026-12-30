@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +28,7 @@ const maxInstructions = 300
 // task is one message for the LLM to write.
 type task struct {
 	workflowID *string
+	workflow   db.Workflow // As it was when the job read it. Empty for the assistant.
 	name       string
 	// personID is the original person of a workflow, see workflowPerson.
 	personID, teamID, network string
@@ -39,8 +41,9 @@ type task struct {
 	// onlyLast tells that a newer message in the chat of the source stops the
 	// send, because this message has its own run.
 	onlyLast bool
-	// mustAsk returns a reason to wait for the user in spite of autoSend.
-	mustAsk func(ctx context.Context, body string) (string, error)
+	// mustAsk returns a reason to wait for the user in spite of autoSend. read
+	// has what the person wrote since the start of the run.
+	mustAsk func(ctx context.Context, body string, read []string) (string, error)
 }
 
 // runState is what a run needs to continue later. The database keeps it as JSON.
@@ -52,7 +55,9 @@ type runState struct {
 	Facts        string          `json:"facts,omitempty"`
 	// Read is an ID that is newer than each message that the LLM read, and than
 	// the last approval. A newer message is an answer.
-	Read    string `json:"read"`
+	Read string `json:"read"`
+	// Source is the message that started the run. It stays after a deletion.
+	Source  string `json:"source,omitempty"`
 	Started bool   `json:"started"`
 	Done    int    `json:"done"`
 }
@@ -65,6 +70,11 @@ type turn struct {
 	gaveUp  string        // Why the run cannot continue.
 	ignored bool          // The message does not start this workflow, so there is no run.
 }
+
+var (
+	errOpenRun = precondition("a run of this workflow works or waits in this chat")
+	errChanged = precondition("the workflow changed before the run started")
+)
 
 func (h *Hub) runWorkflow(ctx context.Context, wf db.Workflow, source *located) (db.WorkflowRun, error) {
 	t, err := h.workflowTask(ctx, wf, source)
@@ -84,7 +94,7 @@ func (h *Hub) workflowTask(ctx context.Context, wf db.Workflow, source *located)
 		return task{}, err
 	}
 	t := task{
-		workflowID: &wf.ID, name: wf.Name, personID: value(wf.PersonID), teamID: value(wf.TeamID), network: wf.Network,
+		workflowID: &wf.ID, workflow: wf, name: wf.Name, personID: value(wf.PersonID), teamID: value(wf.TeamID), network: wf.Network,
 		instructions: wf.Instructions, plan: plan, loc: loc, autoSend: wf.AutoSend,
 	}
 	t.anyone = t.personID == "" && t.teamID == ""
@@ -102,9 +112,9 @@ func (h *Hub) workflowTask(ctx context.Context, wf db.Workflow, source *located)
 	if err != nil {
 		return t, err
 	}
-	t.mustAsk = func(ctx context.Context, body string) (string, error) {
-		if t.anyone && t.source != nil {
-			if reason, err := h.risk(ctx, s, t.personID, t.network, body, t.source.Body); err != nil || reason != "" {
+	t.mustAsk = func(ctx context.Context, body string, read []string) (string, error) {
+		if t.anyone {
+			if reason, err := h.risk(ctx, s, t.personID, t.network, append(read, body)...); err != nil || reason != "" {
 				return reason, err
 			}
 		}
@@ -136,23 +146,107 @@ func (h *Hub) runTask(ctx context.Context, t task) (db.WorkflowRun, error) {
 		ID: newID(), OwnerID: h.ownerID, WorkflowID: t.workflowID, PersonID: optional(t.personID), TeamID: optional(t.teamID),
 		Network: t.network, CreatedAt: time.Now(),
 	}
+	st := runState{Instructions: t.instructions}
 	if t.source != nil {
-		run.MessageID = &t.source.Id
+		run.MessageID, st.Source = &t.source.Id, t.source.Id
 	}
 	plan, err := protojson.Marshal(t.plan)
 	if err != nil {
 		return run, err
 	}
-	return h.proceed(ctx, t, run, runState{Plan: plan, Instructions: t.instructions}, nil)
+	st.Plan = plan
+	return h.proceed(ctx, t, run, st, nil)
+}
+
+// runsInChat returns the open runs of a chat, and with a message also the runs
+// that read it as an answer.
+func (h *Hub) runsInChat(ctx context.Context, q *db.Queries, teamID, network, personID, messageID string) ([]db.ListOpenRunsRow, error) {
+	rows, err := q.ListOpenRuns(ctx, db.ListOpenRunsParams{OwnerID: h.ownerID, MessageID: messageID, TeamID: optional(teamID), Network: network})
+	if err != nil {
+		return nil, err
+	}
+	var out []db.ListOpenRunsRow
+	for _, r := range rows {
+		id := personID
+		if r.PersonID != nil {
+			if id, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *r.PersonID}); err != nil {
+				return nil, err
+			}
+		}
+		if id == personID {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// startRun stores a run before the model writes, so that a stop of the workflow
+// also stops this run, and so that a chat has one run of a workflow at a time.
+func (h *Hub) startRun(ctx context.Context, t task, run db.WorkflowRun, steps []runStep) (db.WorkflowRun, error) {
+	text, err := json.Marshal(steps)
+	if err != nil {
+		return run, err
+	}
+	started := run
+	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		ctx := onTx(ctx, tx)
+		now, err := q.LockWorkflow(ctx, db.LockWorkflowParams{OwnerID: h.ownerID, ID: *t.workflowID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errChanged
+		}
+		if err != nil {
+			return err
+		}
+		before := t.workflow
+		before.NextRunAt = now.NextRunAt // The job itself plans the next run.
+		if !reflect.DeepEqual(before, now) {
+			return errChanged
+		}
+		personID := ""
+		if t.personID != "" {
+			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
+				return err
+			}
+		}
+		open, err := h.runsInChat(ctx, q, t.teamID, t.network, personID, value(run.MessageID))
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(open, func(r db.ListOpenRunsRow) bool { return *r.WorkflowID == *t.workflowID }) {
+			return errOpenRun
+		}
+		started, err = q.CreateRun(ctx, db.CreateRunParams{
+			ID: run.ID, OwnerID: run.OwnerID, WorkflowID: run.WorkflowID, Status: "running", PersonID: run.PersonID, TeamID: run.TeamID,
+			Network: run.Network, MessageID: run.MessageID, Steps: text,
+		})
+		return err
+	})
+	if err != nil {
+		return run, err
+	}
+	return started, nil
+}
+
+// failRun ends a run that the hub cannot continue.
+func (h *Hub) failRun(ctx context.Context, run db.WorkflowRun, problem error) {
+	run.Status, run.Error, run.State, run.ResumeAt = "failed", connectMessage(problem), nil, nil
+	if _, err := h.saveRun(ctx, task{}, "running", run, draft{}, false); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		slog.Error("store a failed run", "run", run.ID, "error", err)
+	}
 }
 
 // proceed does the next steps of a run, until it ends or waits. A run without a
-// status is not in the database.
+// status is not in the database. A run of a workflow is there before it writes.
 func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runState, steps []runStep) (db.WorkflowRun, error) {
 	for {
-		now, err := h.nextTurn(ctx, t, &st, &steps)
-		if err == nil && now.ignored {
-			return run, nil
+		now, err := h.nextTurn(ctx, t, &st, &steps, func() (err error) {
+			if t.workflowID != nil {
+				run, err = h.startRun(ctx, t, run, steps)
+			}
+			return err
+		})
+		if now.ignored || errors.Is(err, errOpenRun) || errors.Is(err, errChanged) {
+			return run, err
 		}
 		next := run
 		next.Status, next.Body, next.Error, next.ResumeAt, next.State = "waiting", now.body, "", nil, nil
@@ -212,6 +306,9 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 				return run, err
 			}
 		}
+		if next.Status == "paused" || run.ReadTo != "" {
+			next.ReadTo = st.Read
+		}
 		if next.Steps, err = json.Marshal(append(slices.Clone(steps), last)); err != nil {
 			return run, err
 		}
@@ -220,7 +317,10 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 			return run, nil // The user stopped it, so nothing left.
 		}
 		if err != nil {
-			return saved, err
+			if run.Status == "running" {
+				h.failRun(ctx, run, err)
+			}
+			return run, err
 		}
 		h.afterTurn(ctx, t, saved, d.msg.ID)
 		if saved.Status != "running" {
@@ -234,10 +334,9 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 // saveRun stores a run together with what it does, so that a crash never sends
 // a message two times.
 func (h *Hub) saveRun(ctx context.Context, t task, from string, r db.WorkflowRun, d draft, sends bool) (db.WorkflowRun, error) {
-	if from != "" {
-		// The time of the job can end here. The log must not say that it still runs.
-		ctx = context.WithoutCancel(ctx)
-	}
+	// The time of the job can end here. The log must tell this, and must not say
+	// that the run still works.
+	ctx = context.WithoutCancel(ctx)
 	saved := r
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		var err error
@@ -245,12 +344,12 @@ func (h *Hub) saveRun(ctx context.Context, t task, from string, r db.WorkflowRun
 			saved, err = q.CreateRun(ctx, db.CreateRunParams{
 				ID: r.ID, OwnerID: r.OwnerID, WorkflowID: r.WorkflowID, Status: r.Status, Body: r.Body, Error: r.Error, PersonID: r.PersonID,
 				TeamID: r.TeamID, Network: r.Network, MessageID: r.MessageID, Steps: r.Steps, State: r.State, ResumeAt: r.ResumeAt,
-				Sent: r.Sent, LastSentAt: r.LastSentAt,
+				Sent: r.Sent, LastSentAt: r.LastSentAt, ReadTo: r.ReadTo,
 			})
 		} else {
 			saved, err = q.ContinueRun(ctx, db.ContinueRunParams{
 				OwnerID: r.OwnerID, ID: r.ID, FromStatus: from, Status: r.Status, Body: r.Body, Error: r.Error, Steps: r.Steps, State: r.State,
-				ResumeAt: r.ResumeAt, Sent: r.Sent, LastSentAt: r.LastSentAt,
+				ResumeAt: r.ResumeAt, Sent: r.Sent, LastSentAt: r.LastSentAt, ReadTo: r.ReadTo,
 			})
 		}
 		if err != nil {
@@ -272,6 +371,7 @@ func (h *Hub) saveRun(ctx context.Context, t task, from string, r db.WorkflowRun
 // afterTurn tells the clients what a run did. The run is safe in the database,
 // so a problem is only in the log.
 func (h *Hub) afterTurn(ctx context.Context, t task, run db.WorkflowRun, messageID string) {
+	ctx = context.WithoutCancel(ctx) // See saveRun.
 	if messageID != "" && (run.Status == "sent" || run.Status == "running") {
 		h.messageChanged(ctx, messageID)
 		return
@@ -332,13 +432,13 @@ func (h *Hub) answeredSince(ctx context.Context, t task, run db.WorkflowRun, st 
 // whyAsk returns the reason to wait for the user in spite of autoSend.
 // outdated tells that a newer message has its own run.
 func (h *Hub) whyAsk(ctx context.Context, t task, run db.WorkflowRun, st runState, body string) (reason string, outdated bool, err error) {
-	if run.Status != "" {
-		personID := ""
-		if t.personID != "" {
-			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
-				return "", false, err
-			}
+	personID := ""
+	if t.personID != "" {
+		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
+			return "", false, err
 		}
+	}
+	if len(run.State) > 0 { // Not the first turn.
 		if newer, err := h.answeredSince(ctx, t, run, st, personID); err != nil || newer {
 			return "The chat got a newer message while the workflow wrote.", false, err
 		}
@@ -348,8 +448,18 @@ func (h *Hub) whyAsk(ctx context.Context, t task, run db.WorkflowRun, st runStat
 			return "", newer, err
 		}
 	}
+	var read []string
+	if t.anyone {
+		// The text can answer each of these messages, not only the first one.
+		read, err = h.q.ListAnswers(ctx, db.ListAnswersParams{
+			OwnerID: h.ownerID, First: st.Source, PersonID: personID, Network: t.network,
+		})
+		if err != nil {
+			return "", false, err
+		}
+	}
 	if t.mustAsk != nil {
-		reason, err = t.mustAsk(ctx, body)
+		reason, err = t.mustAsk(ctx, body, read)
 	}
 	return reason, false, err
 }
@@ -509,28 +619,34 @@ func (w writer) question(ctx context.Context, rule, text string) (string, error)
 }
 
 // nextTurn does the steps of a run until there is a text, a time to wait, or
-// the end. The place in st is then after the last step that it did.
-func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runStep) (turn, error) {
+// the end. The place in st is then after the last step that it did. It calls start
+// when the run starts.
+func (h *Hub) nextTurn(ctx context.Context, t task, st *runState, steps *[]runStep, start func() error) (turn, error) {
 	w := writer{h: h, t: t, st: st, steps: steps}
+	// Until the message starts the workflow, the log has nothing: without this, it
+	// has one line for each message of each person.
+	quiet := turn{ignored: !st.Started && t.anyone && t.source != nil}
 	var err error
 	if w.settings, err = h.llmSettings(ctx, t.plan.GetModelId()); err != nil {
-		return turn{}, err
+		return quiet, err
 	}
 	if w.options, err = h.options(ctx); err != nil {
-		return turn{}, err
+		return quiet, err
 	}
 	if w.chat, err = h.chatOptions(ctx, t.personID+t.teamID); err != nil {
-		return turn{}, err
+		return quiet, err
 	}
 	read, later := newID(), st.Started
 	if w.transcript, err = h.readForTask(ctx, t, w.options, st.Started); err != nil {
-		return turn{}, err
+		return quiet, err
 	}
 	if !st.Started {
 		st.Started = true
 		if starts, err := w.starts(ctx); err != nil || !starts {
-			// Without this, the log has one line for each message of each person.
-			return turn{last: true, ignored: t.anyone}, err
+			return turn{last: true, ignored: quiet.ignored}, err
+		}
+		if err := start(); err != nil {
+			return turn{}, err
 		}
 		if t.workflowID == nil { // The assistant. A workflow has its own step.
 			if st.Facts, err = h.busyFacts(ctx, w.options, t.loc); err != nil {
@@ -785,8 +901,16 @@ func (w *resumeWorker) Work(ctx context.Context, job *river.Job[resumeArgs]) err
 		return river.JobSnooze(wait)
 	}
 	if a.MessageID != "" {
-		// A person often writes two or three messages in a row. The last one has its own job.
-		if newer, err := h.q.HasNewerMessage(ctx, a.MessageID); err != nil || newer {
+		// A person often writes two or three messages in a row. The last one has
+		// its own job. A message of the user has none.
+		personID := ""
+		if run.PersonID != nil {
+			if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: *run.PersonID}); err != nil {
+				return err
+			}
+		}
+		chat := task{teamID: value(run.TeamID), network: run.Network}
+		if newer, err := h.answeredSince(ctx, chat, run, runState{Read: a.MessageID}, personID); err != nil || newer {
 			return err
 		}
 	}
@@ -799,10 +923,7 @@ func (w *resumeWorker) Work(ctx context.Context, job *river.Job[resumeArgs]) err
 	}
 	if err := h.resume(ctx, wf, run); err != nil {
 		slog.Error("continue a workflow run", "workflow", wf.ID, "error", err)
-		run.Status, run.Error, run.State = "failed", connectMessage(err), nil
-		if _, err := h.saveRun(ctx, task{}, "running", run, draft{}, false); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			slog.Error("store a failed run", "workflow", wf.ID, "error", err)
-		}
+		h.failRun(ctx, run, err)
 	}
 	h.workflowChanged()
 	return nil

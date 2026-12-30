@@ -161,8 +161,9 @@ func TestWorkflowGivesUpAndTellsTheUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	run = onlyRun(t, e, v1.RunStatus_RUN_STATUS_STOPPED)
-	if run.Error != "Is there a date now? Still no, after 1 time." || len(e.Sent()) != 1 {
-		t.Errorf("run = %v, sent %v", run, e.Sent())
+	e.Eventually("one question", func() bool { return len(e.Sent()) == 1 })
+	if run.Error != "Is there a date now? Still no, after 1 time." {
+		t.Errorf("run = %v", run)
 	}
 	if !slices.ContainsFunc(run.Steps, func(s *v1.RunStep) bool { return s.Detail == "No answer" }) {
 		t.Errorf("steps = %v", run.Steps)
@@ -340,10 +341,10 @@ func TestBranchesOfAWorkflow(t *testing.T) {
 	}
 }
 
-func agents(result v1.WorkflowResult) *v1.Workflow {
+func agents() *v1.Workflow {
 	w := workflow("", true, "I am free")
 	w.Target, w.Network, w.WindowStartMinute, w.WindowEndMinute = nil, "", 0, 24*60
-	w.Plan = &v1.WorkflowPlan{Trigger: onMessage, Sender: "an estate agent", Networks: []string{"sms", "whatsapp"}, Result: result}
+	w.Plan = &v1.WorkflowPlan{Trigger: onMessage, Sender: "an estate agent", Networks: []string{"sms", "whatsapp"}}
 	return w
 }
 
@@ -357,10 +358,10 @@ func TestEachPersonOfAKindStartsAWorkflow(t *testing.T) {
 		}
 		return says("flat")(system, prompt)
 	})
-	_, err := e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: agents(0)})
+	_, err := e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: agents()})
 	wantCode(t, err, connect.CodeFailedPrecondition) // The assistant can read no chat.
 	assistantReads(t, e)
-	w := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: agents(0)}))(t).Workflow
+	w := Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: agents()}))(t).Workflow
 	if w.Target != nil || w.NextRunAt != nil {
 		t.Errorf("workflow = %v", w)
 	}
@@ -391,7 +392,7 @@ func TestEachPersonOfAKindStartsAWorkflow(t *testing.T) {
 		t.Helper()
 		n := len(runs(t, e))
 		e.Receive("whatsapp", "+33600000009", "Camille", body)
-		e.Eventually(body, func() bool { return len(runs(t, e)) == n+1 })
+		e.Eventually(body, func() bool { return len(runs(t, e)) == n+1 && runs(t, e)[0].Status != v1.RunStatus_RUN_STATUS_RUNNING })
 		r := runs(t, e)[0]
 		if got := r.Steps[len(r.Steps)-1].Detail; r.Status != status || got != detail {
 			t.Errorf("%s: %v, %q", body, r.Status, got)
@@ -572,7 +573,7 @@ func TestResumeTellsADatabaseProblem(t *testing.T) {
 	assistantReads(t, e)
 	e.Receive("sms", "+33600000003", "Bob", "hello")
 	script(t, e, says("flat"))
-	w := agents(0)
+	w := agents()
 	w.AutoSend = false
 	w.Plan.Steps = []*v1.WorkflowStep{{Kind: wait, Wait: durationpb.New(time.Hour)}}
 	Must(e.SaveWorkflow(ctx, &v1.SaveWorkflowRequest{Workflow: w}))(t)

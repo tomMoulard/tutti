@@ -415,6 +415,7 @@ type WorkflowRun struct {
 	Steps      []byte
 	State      []byte
 	ResumeAt   *time.Time
+	ReadTo     string
 	Sent       int32
 	LastSentAt *time.Time
 	DraftTaken bool

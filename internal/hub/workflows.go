@@ -577,7 +577,8 @@ func (w *workflowWorker) Work(ctx context.Context, job *river.Job[workflowArgs])
 		return err
 	}
 	if due {
-		if _, err := h.runWorkflow(ctx, wf, nil); err != nil {
+		// An open run in this chat continues, and there is no second one.
+		if _, err := h.runWorkflow(ctx, wf, nil); err != nil && !errors.Is(err, errOpenRun) && !errors.Is(err, errChanged) {
 			slog.Error("workflow run", "workflow", wf.ID, "error", err)
 		}
 	}
@@ -590,6 +591,10 @@ type triggerArgs struct {
 	WorkflowID string `json:"workflow_id"`
 	MessageID  string `json:"message_id"`
 }
+
+// openRunPause is the time until a message looks again at the run that works in
+// its chat.
+const openRunPause = 2 * time.Second
 
 func (triggerArgs) Kind() string { return "trigger_workflow" }
 
@@ -627,6 +632,21 @@ func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) e
 	if err != nil {
 		return err
 	}
+	// A message is an answer to the run that waits here. While a run works, it is
+	// not known if it will wait.
+	open, err := h.runsInChat(ctx, h.q, m.TeamId, m.Network, m.personID, m.Id)
+	if err != nil {
+		return err
+	}
+	for _, r := range open {
+		if *r.WorkflowID != wf.ID {
+			continue
+		}
+		if r.Status == "running" {
+			return river.JobSnooze(openRunPause)
+		}
+		return nil
+	}
 	if forTheLast(plan) {
 		// An answer, or a newer message, has its own job.
 		if newer, err := h.q.HasNewerMessage(ctx, m.Id); err != nil || newer {
@@ -639,7 +659,11 @@ func (w *triggerWorker) Work(ctx context.Context, job *river.Job[triggerArgs]) e
 			return err
 		}
 	}
-	if _, err := h.runWorkflow(ctx, wf, &m); err != nil {
+	_, err = h.runWorkflow(ctx, wf, &m)
+	if errors.Is(err, errOpenRun) {
+		return river.JobSnooze(openRunPause)
+	}
+	if err != nil && !errors.Is(err, errChanged) {
 		slog.Error("workflow run", "workflow", wf.ID, "error", err)
 	}
 	h.workflowChanged()
