@@ -48,7 +48,9 @@ var all = []Driver{
 			Help: "For an Android phone with Google Messages. The phone sends and receives the messages, so it must stay online. " +
 				"First, on the phone, open Google Messages, then your picture, then \"Device pairing\", and use your Google account there. " +
 				"Then, on a computer, open the page below in a private window and log in with the same account. The page shows only code. " +
-				"Open the developer tools (F12), then \"Network\", and load the page again. Click the request \"config\" with the right button, and select \"Copy as cURL\". " +
+				"If it shows something else, open messages.google.com/web/config in the same window. " +
+				"Open the developer tools (F12), then \"Network\", select \"All\", and load the page again. The list then has one request with the name \"config\". " +
+				"Click it with the right button, and select \"Copy as cURL\". " +
 				"Then close the private window without a log out, and paste the text here. Tutti then shows an emoji, and you select the same one on the phone. " +
 				"If \"Device pairing\" on your phone has a QR code scanner, leave the field empty to get a QR code.",
 			Warning: "This connection is not official. Google can change it at any time. The copied text opens your complete Google account, so give it only to a Tutti that you trust.",
