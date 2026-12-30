@@ -335,6 +335,9 @@ export function MessageList(
     if (messages.some((m) => m.id === jumpTo)) {
       jumped.current = true;
       document.getElementById(`message-${jumpTo}`)?.scrollIntoView({ block: "center" });
+      // The list can grow before the scroll event, and it must not go to its end then.
+      const view = scroll.current?.getScrollableNode() as HTMLElement | undefined;
+      if (view) atEnd.current = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
       setFound(jump);
     } else if (hasMore && messages.length < maxMessages && askedWith.current !== messages) {
       // One step for each answer of the hub. The messages stay on the screen in between.
@@ -389,7 +392,7 @@ export function MessageList(
         onContentSizeChange={() => {
           keepTop.current();
           // A link preview makes the list longer. The last message must stay visible.
-          if (atEnd.current && !jump && (started.current || !firstNew))
+          if (atEnd.current && !jumpTo && (started.current || !firstNew))
             scroll.current?.scrollToEnd({ animated: false });
           look.current();
         }}

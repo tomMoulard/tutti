@@ -2,7 +2,7 @@ import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
 import { useActions } from "./actions";
-import { api, changesPerson, useAction, useLive, useWriter, type Writer } from "./api";
+import { api, changesPerson, useAction, useLive, useWriter } from "./api";
 import { CallSheet, TeamCallSheet } from "./CallSheet";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
@@ -107,8 +107,9 @@ function flagActions(chat: Chat | undefined, run: (f: () => Promise<unknown>) =>
 }
 
 /** The person who writes now. The place stays free, so the messages do not move. */
-function WriterLine(props: { writer?: Writer; name?: string }) {
-  const { writer: w } = props;
+function WriterLine(props: { ids: string[]; name?: string }) {
+  // Only this line follows the signals, so a signal does not draw all the messages again.
+  const w = useWriter(props.ids);
   return (
     <View
       aria-live="polite"
@@ -254,7 +255,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
     ...flagActions(props.chat, run),
   ]);
   const name = props.chat?.title ?? known.person?.name ?? "";
-  const writer = useWriter([personId]);
   const address = (network: string) => {
     const all = known.person?.identities.filter((i) => i.network === network) ?? [];
     return all.length > 1 ? "The address with the latest message" : (all[0]?.address ?? "");
@@ -399,7 +399,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           />
         )}
       </View>
-      <WriterLine writer={writer} name={name} />
+      <WriterLine ids={[personId]} name={name} />
       {selection && (
         <SelectionBar count={chosen.length} onForward={() => setForward(chosen)} onClose={select.stop} />
       )}
@@ -580,7 +580,6 @@ function TeamView(props: Common & { teamId: string }) {
     (n) => teams.flatMap((x) => x.members).find((m) => m.name === n)?.personId ?? "",
   );
   const name = mail ? peopleTitle(people) : (props.chat?.title ?? data?.title ?? "");
-  const writer = useWriter([teamId, ...teams.map((x) => x.id)]);
   const relays = teams.filter((x) => x.mode === TeamMode.RELAY);
 
   if (workflows) {
@@ -677,7 +676,7 @@ function TeamView(props: Common & { teamId: string }) {
           />
         )}
       </View>
-      <WriterLine writer={writer} />
+      <WriterLine ids={[teamId, ...teams.map((x) => x.id)]} />
       {selection && (
         <SelectionBar count={chosen.length} onForward={() => setForward(chosen)} onClose={select.stop} />
       )}

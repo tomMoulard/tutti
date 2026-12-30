@@ -203,6 +203,92 @@ test("a search shows a message and leaves the older ones unread", async ({ page,
   await expect.poll(unread).toBe(0);
 });
 
+/** How far the list of the messages is from its end. */
+const fromEnd = (page: Page) =>
+  messages(page).evaluate((log) => {
+    let view = log.parentElement;
+    while (view && !/auto|scroll/.test(getComputedStyle(view).overflowY)) view = view.parentElement;
+    return view ? view.scrollHeight - view.scrollTop - view.clientHeight : -1;
+  });
+
+test("the list stays at its end after a jump, when a message becomes longer", async ({ page, hub }) => {
+  for (let i = 1; i <= 60; i++) {
+    await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: `Line ${i}.` });
+  }
+  const last = await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "The end." });
+  const bob = page.getByRole("list", { name: "Chats" }).getByRole("button", { name: row("Bob Chen") });
+  await expect(bob).toHaveAccessibleName(/, 62 unread$/);
+  await page.getByLabel("Find a chat").fill("Line 20.");
+  await page.getByRole("button", { name: /Line 20\./ }).click();
+  await expect(bubble(page, "Line 20.")).toBeInViewport();
+  await button(page, "Go to the last message").click();
+  await expect(bubble(page, "The end.")).toBeInViewport();
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2);
+  // The same message grows, as it does when its picture or its link card arrives.
+  const body = Array.from({ length: 12 }, (_, i) => `Part ${i + 1}.`).join("\n");
+  await hub.call("EditReceived", { network: "sms", ...last, body });
+  await expect(bubble(page, "Part 12.")).toHaveCount(1);
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2);
+});
+
+test("older messages arrive above the view, and the view stays where it is", async ({ page, hub }) => {
+  test.slow(); // It sends 240 messages.
+  const bob = await place(hub, "Bob Chen");
+  const say = (i: number) => hub.call("SendMessage", { ...bob, network: "sms", body: `Line ${i}.` });
+  await say(1);
+  // A Mac queues 128 new connections, and refuses the next ones.
+  for (let from = 2; from < 240; from += 40) {
+    await Promise.all(Array.from({ length: Math.min(40, 240 - from) }, (_, i) => say(from + i)));
+  }
+  await say(240);
+  await expect.poll(async () => (await hub.sent()).length, { timeout: 45_000 }).toBe(240);
+  await open(page, "Bob Chen");
+  await expect(bubble(page, "Line 240.")).toBeInViewport();
+  await expect(bubble(page, "Line 1.")).toHaveCount(0);
+  const rows = messages(page).locator('[id^="message-"]');
+  const top = `#${await rows.first().getAttribute("id")}`;
+  await button(page, "Show older messages").scrollIntoViewIfNeeded();
+  await expect(page.locator(top)).toBeInViewport();
+  await page.getByLabel("Message", { exact: true }).fill("I write during the load");
+  await button(page, "Show older messages").click();
+  // All the 240 messages, and the one that Bob sent before them. Line 1 is far above the view.
+  await expect(rows).toHaveCount(241);
+  // The message that was the first one is still on the screen, with the older ones above it.
+  await expect(page.locator(top)).toBeInViewport();
+  await expect(bubble(page, "Line 240.")).not.toBeInViewport();
+  expect(await rows.first().getAttribute("id")).not.toBe(top.slice(1));
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("I write during the load");
+  await rows.first().scrollIntoViewIfNeeded();
+  await expect(bubble(page, "Line 1.")).toHaveCount(1);
+});
+
+test("a jump to a message that is not loaded asks for more one time for each answer", async ({
+  page,
+  hub,
+}) => {
+  test.slow(); // It sends 240 messages.
+  const bob = await place(hub, "Bob Chen");
+  const say = (body: string) => hub.call("SendMessage", { ...bob, network: "sms", body });
+  await say("The oldest one.");
+  // A Mac queues 128 new connections, and refuses the next ones.
+  for (let from = 2; from <= 240; from += 40) {
+    await Promise.all(Array.from({ length: Math.min(40, 241 - from) }, (_, i) => say(`Line ${from + i}.`)));
+  }
+  await expect.poll(async () => (await hub.sent()).length, { timeout: 45_000 }).toBe(240);
+  const limits: number[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/GetPersonChat")) limits.push(r.postDataJSON().limit ?? 0);
+  });
+  await page.getByLabel("Find a chat").fill("The oldest one.");
+  await page.getByRole("button", { name: /The oldest one\./ }).click();
+  await expect(bubble(page, "The oldest one.")).toBeInViewport();
+  // The first 200 messages do not have it. A jump doubles the number, one time here.
+  expect(Math.max(...limits)).toBe(400);
+  // A list that stays on the screen must not ask again and again.
+  await page.waitForTimeout(500);
+  expect(Math.max(...limits)).toBe(400);
+});
+
 const signals = async (hub: Hub) => ((await hub.call("ListSignals")).signals ?? []) as string[];
 const write = async (page: Page, text: string) => {
   await page.getByLabel("Message", { exact: true }).fill(text);

@@ -161,6 +161,7 @@ export const test = base.extend<{
           "ReceiveCall",
           "MissCall",
           "ReactReceived",
+          "EditReceived",
           "ReadReceived",
           "TypeReceived",
           "ListSignals",

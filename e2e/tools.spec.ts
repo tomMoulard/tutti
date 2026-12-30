@@ -34,8 +34,11 @@ test("receipts and the typing signal leave only after the user permits them", as
 test("the chat shows who writes, and who read a message", async ({ page, hub }) => {
   await page.getByRole("button", { name: row("Dan Okafor") }).click();
   await expect(messages(page)).toContainText("Chess tonight?");
+  // A person who writes in a different chat does not show here.
+  await hub.call("TypeReceived", { network: "sms", fromAddress: "+33600000003" });
   await hub.call("TypeReceived", { network: "telegram", fromAddress: "@dan" });
   await expect(page.getByText("Dan Okafor is typing")).toBeVisible();
+  await expect(page.getByText(/is typing$/)).toHaveCount(1);
   await hub.call("Receive", { network: "telegram", fromAddress: "@dan", body: "At eight?" });
   await expect(messages(page)).toContainText("At eight?");
   await expect(page.getByText("Dan Okafor is typing")).toHaveCount(0);
