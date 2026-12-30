@@ -23,6 +23,7 @@ import { AskPanel, canAsk, type Turn } from "./AskFile";
 import { errorText } from "./api";
 import {
   AlbumContext,
+  aboutMessage,
   Cover,
   isPdf,
   isPhoto,
@@ -40,7 +41,7 @@ import { takeMoves } from "./Swipe";
 import { useTheme } from "./theme";
 import { Button, ErrorText, IconButton, Net, T } from "./ui";
 
-type Picture = { file: Attachment; messageId: string };
+type Picture = { file: Attachment; message: Message };
 
 /** Shows the files of these messages on the complete screen, one after the other. */
 export function Album(props: { messages: Message[]; children: ReactNode }) {
@@ -51,11 +52,13 @@ export function Album(props: { messages: Message[]; children: ReactNode }) {
     ? props.messages.flatMap((m) =>
         m.deleted
           ? []
-          : m.attachments.filter((a) => !isSound(a) && !a.once).map((file) => ({ file, messageId: m.id })),
+          : m.attachments.filter((a) => !isSound(a) && !a.once).map((file) => ({ file, message: m })),
       )
     : [];
   const at = pictures.findIndex((p) => p.file.id === open);
-  const viewer = actions.get(pictures[at]?.messageId ?? "");
+  const message = pictures[at]?.message;
+  // A list can draw only its first messages, and the viewer also shows the others.
+  const viewer = message && (actions.get(message.id) ?? aboutMessage(message));
   return (
     <AlbumContext.Provider value={album}>
       {props.children}

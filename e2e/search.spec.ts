@@ -125,6 +125,7 @@ test("a long search shows more, and a long message shows its match", async ({ pa
   await button(page, "Show more").click();
   await expect(rows).toHaveCount(55);
   await expect(button(page, "Show more")).toHaveCount(0);
+  await expect(page.getByText("These are the 1000 newest results.")).toHaveCount(0);
   await field(page).fill("giraffe word");
   await expect(rows).toHaveCount(1);
   await field(page).fill("giraffe from:bob has:file");
@@ -136,6 +137,44 @@ test("a long search shows more, and a long message shows its match", async ({ pa
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("...");
   await expect(rows.locator('[role="mark"]')).toBeInViewport();
+});
+
+test("a search with too many results tells how to find the others", async ({ page, hub }) => {
+  await hub.sql(`
+    INSERT INTO message (id, owner_id, conversation_id, sender_identity_id, body, sent_at)
+    SELECT 'old-' || n, m.owner_id, m.conversation_id, m.sender_identity_id, 'giraffe ' || n,
+      m.sent_at - make_interval(mins => n)
+    FROM (SELECT * FROM message WHERE body LIKE 'I am in the train%' ORDER BY id LIMIT 1) m,
+      generate_series(1, 1001) n`);
+  await page.keyboard.press("Alt+Shift+f");
+  await field(page).fill("giraffe");
+  await button(page, "Messages 1001").click();
+  const rows = results(page, "Messages").getByRole("listitem");
+  for (const count of [50, 250, 450, 650, 850]) {
+    await expect(rows).toHaveCount(count);
+    await button(page, "Show more").click();
+  }
+  await expect(rows).toHaveCount(1000);
+  await expect(button(page, "Show more")).toHaveCount(0);
+  const advice = "These are the 1000 newest results. Add a word or a filter to find an older one.";
+  await expect(page.getByText(advice)).toBeVisible();
+});
+
+test("the viewer goes past the files that the first tab shows", async ({ page, hub }) => {
+  for (let i = 1; i <= 12; i++)
+    await hub.call("Receive", { ...ines, body: "", files: [{ ...notes, name: `Plan ${i}.txt` }] });
+  await page.keyboard.press("Alt+Shift+f");
+  await field(page).fill("plan");
+  const rows = results(page, "Files").getByRole("listitem");
+  await expect(rows).toHaveCount(10);
+  await rows.last().getByRole("button").click();
+  await expect(page.getByRole("dialog", { name: "Plan 3.txt" })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("dialog", { name: "Plan 2.txt" })).toContainText("Inès Carrel");
+  await button(page, "Open Plan 1.txt").click();
+  await expect(page.getByRole("dialog", { name: "Plan 1.txt" })).toBeVisible();
+  await button(page, "Back").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("the results tell the team, the subject, and what the user wrote", async ({ page, hub }) => {
@@ -203,6 +242,32 @@ test("a hidden chat leaves the results when it closes", async ({ page, hub }) =>
   await button(page, "Lock now").click();
   await expect(page.getByText("Nothing has “train”")).toBeVisible();
   await expect(tabs(page)).toHaveText("All 0People 0Messages 0Files 0");
+});
+
+test("a hidden chat leaves the results when it closes without an answer of the hub", async ({
+  page,
+  hub,
+}) => {
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
+  await page.keyboard.press("Alt+Shift+f");
+  await field(page).fill("train");
+  await button(page, "Show hidden chats").click();
+  await page.getByRole("dialog").getByLabel("Passphrase", { exact: true }).fill("open sesame");
+  await page.keyboard.press("Enter");
+  await expect(results(page, "Messages")).toContainText("Bob Chen");
+  await page.route("**/SearchMessages", (r) => r.abort());
+  await button(page, "Lock now").click();
+  await expect(tabs(page)).toHaveText("All 0People 0Messages 0Files 0");
+  await expect(results(page, "Messages")).toHaveCount(0);
+  // The next answers fail too, and bring nothing back.
+  await page.waitForTimeout(2000);
+  await expect(results(page, "Messages")).toHaveCount(0);
+  await page.unroute("**/SearchMessages");
+  await field(page).fill("trains");
+  await expect(page.getByText("Nothing has “trains”")).toBeVisible();
 });
 
 test.describe("on a phone", () => {
