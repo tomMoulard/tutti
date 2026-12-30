@@ -404,7 +404,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
 }
 
 /** The smallest columns that keep each name and each value complete. */
-const columns = { names: 130, everywhere: 72, network: 69 };
+const columns = { names: 134, everywhere: 72, network: 69 };
 const allColumns = (networks: number) => columns.names + columns.everywhere + columns.network * networks;
 /** The width that shows all the networks without a scroll. */
 const tableWidth = (networks: number, scale: number) => Math.round(allColumns(networks) * Math.max(1, scale));
