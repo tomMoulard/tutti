@@ -12,6 +12,9 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
   let center = UNUserNotificationCenter.current()
   var page: WKWebView!
   var failed = false
+  /// What the user touched before the page was ready.
+  var target = ""
+  var ready = false
   var files: [WKDownload: URL] = [:]
 
   // MARK: what each system does in its own way
@@ -25,6 +28,10 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
   func place(_ name: String) -> URL { FileManager.default.temporaryDirectory.appendingPathComponent(name) }
   func didSave(_: URL) {}
   func tell(_ title: String, _ text: String) {}
+  /// False when the page shows no notification, because another way brings it.
+  func mayNotify() -> Bool { true }
+  /// A message of page.js for one system only.
+  func other(_ kind: String) {}
 
   // MARK: the page
 
@@ -50,7 +57,10 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
 
   @objc func load() {
     failed = false
-    page.load(URLRequest(url: server))
+    ready = false
+    // The service worker of a browser opens the page in the same way.
+    page.load(URLRequest(url: target.isEmpty ? server : server.appending(queryItems: [.init(name: "chat", value: target)])))
+    target = ""
   }
 
   func isOurs(_ u: URL) -> Bool { u.scheme == server.scheme && u.host == server.host && u.port == server.port }
@@ -97,6 +107,8 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
       <p>Tutti does not answer. Make sure that this device has a connection.</p><p><a href="\(server)">Try again</a></p>
       """, baseURL: nil)
   }
+
+  func webView(_: WKWebView, didFinish _: WKNavigation!) { ready = !failed }
 
   /// The user came back, so the connection is maybe back too.
   func retry() {
@@ -169,24 +181,16 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
     case "close":
       center.removeDeliveredNotifications(withIdentifiers: [id])
     case "notify":
-      let actions = (d["actions"] as? [[String: String]] ?? []).map {
-        UNNotificationAction(identifier: $0["id"] ?? "", title: $0["title"] ?? "")
-      }
+      guard mayNotify() else { return }
       let content = UNMutableNotificationContent()
-      content.title = d["title"] as? String ?? ""
-      content.body = d["body"] as? String ?? ""
-      if d["silent"] as? Bool != true { content.sound = .default }
-      // The system keeps the notification longer than the page lives, so it keeps the target too.
-      content.userInfo = ["target": d["target"] as? String ?? ""]
-      // The same buttons always have the same name.
-      content.categoryIdentifier = actions.map(\.identifier).joined(separator: ",")
-      center.getNotificationCategories { old in
-        let new = UNNotificationCategory(
-          identifier: content.categoryIdentifier, actions: actions, intentIdentifiers: [])
-        self.center.setNotificationCategories(old.filter { $0.identifier != new.identifier }.union([new]))
+      content.fill(
+        title: d["title"] as? String ?? "", body: d["body"] as? String ?? "", target: d["target"] as? String ?? "",
+        silent: d["silent"] as? Bool ?? false)
+      let buttons = (d["actions"] as? [[String: String]] ?? []).map { ($0["id"] ?? "", $0["title"] ?? "") }
+      content.add(buttons: buttons) {
         self.center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
       }
-    default: break
+    default: other(kind)
     }
   }
 
@@ -245,13 +249,20 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
   func userNotificationCenter(
     _: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void
   ) {
+    DispatchQueue.main.async {
+      self.open(r)
+      done()
+    }
+  }
+
+  /// Does what the user selected on a notification.
+  func open(_ r: UNNotificationResponse) {
     let button = r.actionIdentifier == UNNotificationDefaultActionIdentifier ? "" : r.actionIdentifier
     let request = r.notification.request
     let target = request.content.userInfo["target"] as? String ?? ""
-    DispatchQueue.main.async {
-      if button != "archive" && button != "read" { self.show() }
-      if self.page != nil { self.call("tuttiClicked", request.identifier, button, target) }
-      done()
-    }
+    if button != "archive" && button != "read" { show() }
+    if ready { return call("tuttiClicked", request.identifier, button, target) }
+    self.target = target.isEmpty || button.isEmpty ? target : "\(target)#\(button)"
+    if page != nil { load() }
   }
 }

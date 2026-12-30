@@ -290,7 +290,7 @@ type PushDevice struct {
 	Auth        []byte
 	Phone       bool
 	CreatedAt   time.Time
-	Firebase    bool
+	Service     string
 }
 
 type Reaction struct {

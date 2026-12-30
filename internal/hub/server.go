@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/apple"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
@@ -55,6 +56,8 @@ type ServerConfig struct {
 	Google *email.Google
 	// Firebase sends the notifications to the Android app, or nil.
 	Firebase *firebase.Sender
+	// Apple sends them to the iPhone app, or nil.
+	Apple *apple.Sender
 	// Contact is an address of this server, for the push services of the browsers.
 	Contact string
 	// Site has the addresses of a hub on the internet, or is zero at home.
@@ -162,7 +165,7 @@ func (s *Server) open(ctx context.Context, ownerID string) (*userHub, error) {
 		return nil, err
 	}
 	n := s.cfg.Networks(ownerID, owner.Name)
-	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Contact: s.cfg.Contact, Public: s.cfg.Site.public(), Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
+	cfg := Config{Translator: s.cfg.Translator, Transcriber: s.cfg.Transcriber, Voice: s.cfg.Voice, Google: s.cfg.Google, Firebase: s.cfg.Firebase, Apple: s.cfg.Apple, Contact: s.cfg.Contact, Public: s.cfg.Site.public(), Pool: s.cfg.Pool, OwnerID: ownerID, Secrets: s.cfg.Secrets, Drivers: n.Drivers, Contacts: n.Contacts}
 	for _, x := range n.Simulated {
 		cfg.Connectors = append(cfg.Connectors, x)
 	}

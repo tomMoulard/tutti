@@ -22,7 +22,7 @@ import { askToNotify, events, notifyState, type Part, parts, play, uses } from "
 import { chatKey } from "./prefs";
 import { canPush, hasPush, serverCanPush, setPush, startPush, wantsPush } from "./push";
 import { type Common, notifications, QuietSelect } from "./Rules";
-import { shell } from "./shell";
+import { phonePush, shell } from "./shell";
 import { useTheme } from "./theme";
 import { clock, time, whenLater } from "./time";
 import {
@@ -306,6 +306,7 @@ const buttonSets = [
 /** The choice of this device for the time when no page of Tutti is open. */
 function WhenClosed() {
   const [on, setOn] = useState(wantsPush() && hasPush());
+  const by = phonePush()?.by;
   const [server, setServer] = useState(true);
   const { run, error, busy } = useAction();
   useEffect(() => {
@@ -317,8 +318,9 @@ function WhenClosed() {
       <Section title="This device">
         <Card padded>
           <T>
-            This server has no Firebase, so nothing arrives after Android stops Tutti. The person who operates
-            the server can add it. Until then, open Tutti in Chrome and permit its notifications.
+            {by === "Apple"
+              ? "This server has no key of Apple, so nothing arrives after the iPhone stops Tutti. The person who operates the server can add it."
+              : "This server has no Firebase, so nothing arrives after Android stops Tutti. The person who operates the server can add it. Until then, open Tutti in Chrome and permit its notifications."}
           </T>
         </Card>
       </Section>
@@ -327,8 +329,8 @@ function WhenClosed() {
     <Section
       title="This device"
       note={
-        shell()
-          ? "The notifications go through Firebase, a service of Google. It cannot read them."
+        by
+          ? `The notifications go through ${by === "Apple" ? "Apple" : "Firebase, a service of Google"}. It cannot read them.`
           : "The notifications go through the service of your browser, for example Google or Apple. It cannot read them."
       }
     >

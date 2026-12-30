@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -20,7 +21,26 @@ func TestTheAndroidAppReadsIt(t *testing.T) {
 	if out, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("the Android app needs a JDK: %v\n%s", err, out)
 	}
-	phone := exec.CommandContext(t.Context(), "java", "-cp", classes, "app.tutti.SecretTest") //nolint:gosec // As before.
+	testPhone(t, exec.CommandContext(t.Context(), "java", "-cp", classes, "app.tutti.SecretTest")) //nolint:gosec // As before.
+}
+
+// The iPhone app reads it too. Only a Mac can compile its code.
+func TestTheIPhoneAppReadsIt(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" {
+		t.Skip("this needs a Mac")
+	}
+	program := filepath.Join(t.TempDir(), "phone")
+	compile := exec.CommandContext(t.Context(), "swiftc", "-o", program, "../../apps/ios/test/main.swift", "../../apps/apple/shared/Secret.swift") //nolint:gosec // The paths are of this test.
+	if out, err := compile.CombinedOutput(); err != nil {
+		t.Fatalf("the iPhone app needs the command line tools of Xcode: %v\n%s", err, out)
+	}
+	testPhone(t, exec.CommandContext(t.Context(), program)) //nolint:gosec // As before.
+}
+
+// testPhone encrypts texts for a phone that prints what it reads.
+func testPhone(t *testing.T, phone *exec.Cmd) {
+	t.Helper()
 	in, err := phone.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

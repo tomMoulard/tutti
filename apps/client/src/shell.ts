@@ -68,7 +68,7 @@ export type DeviceContact = { name: string; phones: string[]; emails: string[]; 
 export type DeviceBook = { region: string; contacts: DeviceContact[] };
 type BookAnswer = Partial<DeviceBook> & { error?: string };
 
-/** The address of this phone at Firebase. The key and the secret are base64. */
+/** The address of this phone at Firebase or at Apple. The key and the secret are base64. */
 type PushAnswer = { id?: string; key?: string; auth?: string; error?: string };
 
 type Signed = { publicKey?: string; signature?: string; error?: string };
@@ -88,6 +88,8 @@ type Hooks = {
 /** What page.js of the Mac app and the iPhone app (apps/apple) gives to this page. It can be older too. */
 type MacApp = {
   tuttiReadContacts?: () => Promise<BookAnswer>;
+  /** Only in the iPhone app. */
+  tuttiApplePush?: { start: () => Promise<PushAnswer>; stop: () => void };
   webkit?: { messageHandlers?: { tutti?: object } };
 };
 const hooks = globalThis as typeof globalThis & Hooks & MacApp & { TuttiShell?: Shell };
@@ -183,17 +185,31 @@ export function askShellToNotify(app: Shell): Promise<string> {
 
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
-/** What the hub needs to send to this phone while Tutti is closed. */
-export function pushOnPhone(app: Shell) {
-  return new Promise<{ firebaseId: string; key: Uint8Array<ArrayBuffer>; auth: Uint8Array<ArrayBuffer> }>(
-    (done, fail) => {
-      hooks.tuttiPush = ({ id = "", key = "", auth = "", error }) =>
-        error
-          ? fail(new Error(error))
-          : done({ firebaseId: id, key: fromBase64(key), auth: fromBase64(auth) });
-      app.pushStart?.();
-    },
-  );
+/** The service that brings the notifications to an app of a phone while Tutti is closed. */
+export type PhonePush = {
+  by: "Firebase" | "Apple";
+  /** What the hub needs to send to this phone. */
+  start: () => Promise<{ id: string; key: Uint8Array<ArrayBuffer>; auth: Uint8Array<ArrayBuffer> }>;
+  stop: () => void;
+};
+
+/** Undefined in a browser, and in an app that has no such service. */
+export function phonePush(): PhonePush | undefined {
+  const app = shell();
+  const apple = hooks.tuttiApplePush;
+  if (!app?.pushStart && !apple) return undefined;
+  const ask = (): Promise<PushAnswer> =>
+    apple?.start() ??
+    new Promise((done) => {
+      hooks.tuttiPush = done;
+      app?.pushStart?.();
+    });
+  const start = async () => {
+    const { id = "", key = "", auth = "", error } = await ask();
+    if (error) throw new Error(error);
+    return { id, key: fromBase64(key), auth: fromBase64(auth) };
+  };
+  return { by: apple ? "Apple" : "Firebase", start, stop: () => (apple ? apple.stop() : app?.pushStop?.()) };
 }
 
 export function confirmOnPhone(app: Shell): Promise<void> {

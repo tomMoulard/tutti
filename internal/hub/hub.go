@@ -24,6 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/tomMoulard/tutti/gen/tutti/v1/tuttiv1connect"
+	"github.com/tomMoulard/tutti/internal/apple"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/connector/telegram"
@@ -55,6 +56,8 @@ type Config struct {
 	Google *email.Google
 	// Firebase sends the notifications to the Android app, or nil.
 	Firebase *firebase.Sender
+	// Apple sends them to the iPhone app, or nil.
+	Apple *apple.Sender
 	// Contact is an address of this server, for the push services of the browsers.
 	Contact string
 	// Public tells that the hub is on the internet. Then an address that a user
@@ -110,6 +113,7 @@ type Hub struct {
 	dial      email.Dial
 	push      *webpush.Sender
 	firebase  *firebase.Sender
+	apple     *apple.Sender
 	// translator is the address of the free translation, or empty.
 	translator  string
 	transcriber *transcribe.Program
@@ -137,7 +141,7 @@ var _ tuttiv1connect.TuttiServiceHandler = (*Hub)(nil)
 func New(ctx context.Context, cfg Config) (*Hub, error) {
 	h := &Hub{
 		pool: cfg.Pool, q: db.New(database{cfg.Pool}), ownerID: cfg.OwnerID, secrets: cfg.Secrets,
-		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google, firebase: cfg.Firebase,
+		simulated: len(cfg.Connectors) > 0, contacts: cfg.Contacts, translator: cfg.Translator, transcriber: cfg.Transcriber, voice: cfg.Voice, google: cfg.Google, firebase: cfg.Firebase, apple: cfg.Apple,
 		pages: webpage.New(len(cfg.Connectors) > 0), previewSlots: make(chan struct{}, 4), photoWake: make(chan struct{}, 1),
 	}
 	if cfg.Public {

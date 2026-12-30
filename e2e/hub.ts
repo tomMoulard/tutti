@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { goCoverage, record } from "./coverage.ts";
-import { startFirebase } from "./push.ts";
+import { startApple, startFirebase } from "./push.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -125,6 +125,8 @@ export const test = base.extend<
     mail: Awaited<ReturnType<typeof startMailServer>> | undefined;
     withFirebase: boolean;
     firebase: Awaited<ReturnType<typeof startFirebase>> | undefined;
+    withApple: boolean;
+    apple: Awaited<ReturnType<typeof startApple>> | undefined;
   },
   { sql: ReturnType<typeof openDatabase>["sql"] }
 >({
@@ -161,10 +163,30 @@ export const test = base.extend<
     await use(firebase);
     firebase?.stop();
   },
+  // The hub has a key of a simulated Apple.
+  withApple: [false, { option: true }],
+  apple: async ({ withApple }, use) => {
+    const apple = withApple ? await startApple() : undefined;
+    await use(apple);
+    apple?.stop();
+  },
   // Automatic, so that a test with only a page also has a hub.
   hub: [
     async (
-      { page, sql, simulated, signedIn, bridges, web, freeTranslation, voiceText, split, mail, firebase },
+      {
+        page,
+        sql,
+        simulated,
+        signedIn,
+        bridges,
+        web,
+        freeTranslation,
+        voiceText,
+        split,
+        mail,
+        firebase,
+        apple,
+      },
       use,
       info,
     ) => {
@@ -205,6 +227,7 @@ export const test = base.extend<
           }),
         }),
         ...firebase?.env,
+        ...apple?.env,
         ...(split && { TUTTI_APP_URL: place("app"), TUTTI_API_URL: place("api") }),
         TUTTI_TRANSLATE_URL: freeTranslation ? `http://${addr}/fake` : "",
       };

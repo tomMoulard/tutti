@@ -429,3 +429,53 @@ test("a browser that shows no banner from a page keeps its connection", async ({
   await page.waitForTimeout(1500); // A lost connection starts again after one second.
   expect(await page.evaluate(() => (window as Json).streams.length)).toBe(1);
 });
+
+/** Does what Page.swift and App.swift do on an iPhone. */
+const useIPhone = async (page: Page, answer: object) => {
+  const script = readFileSync(new URL("../apps/apple/page.js", import.meta.url), "utf8");
+  await page.addInitScript(`
+    var tuttiPermission = "granted";
+    var tuttiIsPhone = true;
+    window.sent = [];
+    window.webkit = { messageHandlers: { tutti: { postMessage: (m) => {
+      window.sent.push(m.kind);
+      if (m.kind === "push") setTimeout(() => tuttiPushed(${JSON.stringify(JSON.stringify(answer))}));
+    } } } };
+    ${script}`);
+  await page.reload();
+};
+
+test.describe("with a key of Apple", () => {
+  test.use({ withApple: true });
+
+  test("the iPhone app gets the notifications while it is closed", async ({ page, hub, apple }) => {
+    const keys = pushKeys();
+    const id = "0a".repeat(32);
+    await useIPhone(page, { id, key: keys.key.toString("base64"), auth: keys.auth.toString("base64") });
+    await openSettings(page, "Notifications");
+    const choice = page.getByRole("switch", { name: "Also when Tutti is closed" });
+    await expect(choice).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText("The notifications go through Apple. It cannot read them.")).toBeVisible();
+    const write = (body: string) =>
+      hub.call("Receive", { network: "sms", fromAddress: "+33600000003", fromName: "Bob Chen", body });
+    await write("are you there?");
+    await expect.poll(() => apple?.messages.length).toBe(1);
+    expect(apple?.messages[0]?.device).toBe(id);
+    const text = JSON.parse(keys.read(Buffer.from(apple?.messages[0]?.text ?? "", "base64")));
+    expect(text).toMatchObject({ title: "Bob Chen", body: "are you there?", silent: false });
+
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-checked", "false");
+    expect(await page.evaluate(() => (window as Json).sent)).toContain("pushStop");
+    await write("nobody hears this");
+    await expect(page.getByRole("switch", { name: "Also when Tutti is closed" })).toBeVisible();
+    expect(apple?.messages).toHaveLength(1);
+  });
+});
+
+test("the iPhone app tells that the server has no key of Apple", async ({ page }) => {
+  await useIPhone(page, { error: "unused" });
+  await openSettings(page, "Notifications");
+  await expect(page.getByText("This server has no key of Apple")).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Also when Tutti is closed" })).toHaveCount(0);
+});

@@ -11,24 +11,36 @@ import WebKit
     c.delegateClass = Window.self
     return c
   }
+
+  // The answers of Apple about the address of this phone.
+  static var answer: ((Result<Data, Error>) -> Void)?
+  func application(_: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken t: Data) { App.answer?(.success(t)) }
+  func application(_: UIApplication, didFailToRegisterForRemoteNotificationsWithError e: Error) { App.answer?(.failure(e)) }
 }
 
 final class Window: Page, UIWindowSceneDelegate {
   var window: UIWindow?
   let screen = Screen()
   var color: NSKeyValueObservation?
+  /// True when Apple brings the notifications.
+  var hasPush = false
 
-  func scene(_ s: UIScene, willConnectTo _: UISceneSession, options _: UIScene.ConnectionOptions) {
+  func scene(_ s: UIScene, willConnectTo _: UISceneSession, options o: UIScene.ConnectionOptions) {
     guard let s = s as? UIWindowScene else { return }
     center.delegate = self
     window = UIWindow(windowScene: s)
     window?.rootViewController = screen
     window?.makeKeyAndVisible()
+    if let r = o.notificationResponse { open(r) }  // It started the app.
     permission { self.start($0) }
   }
 
   func start(_ permission: String) {
-    makePage(permission) { $0.allowsInlineMediaPlayback = true }
+    makePage(permission) {
+      $0.allowsInlineMediaPlayback = true
+      $0.userContentController.addUserScript(
+        WKUserScript(source: "var tuttiIsPhone = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
     page.scrollView.contentInsetAdjustmentBehavior = .never
     page.translatesAutoresizingMaskIntoConstraints = false
     let view = screen.view!
@@ -53,6 +65,53 @@ final class Window: Page, UIWindowSceneDelegate {
   override var contactSettings: String { "Settings, Apps, Tutti, Contacts" }
   override func openOutside(_ u: URL) { UIApplication.shared.open(u) }
   override func setBadge(_ count: Int) { center.setBadgeCount(count) }
+
+  /// Apple brings the same notification, also a short time after the user left the app.
+  override func mayNotify() -> Bool { !hasPush }
+
+  override func other(_ kind: String) {
+    switch kind {
+    case "push":
+      App.answer = { self.answer($0) }
+      UIApplication.shared.registerForRemoteNotifications()
+    case "pushStop":
+      hasPush = false
+      Secret.forget()
+      UIApplication.shared.unregisterForRemoteNotifications()
+    default: break
+    }
+  }
+
+  /// Gives the hub, through the page, what it needs to send to this phone.
+  func answer(_ r: Result<Data, Error>) {
+    var values: [String: String]
+    switch r {
+    case .failure(let e): values = ["error": "Apple gave no address to this phone. \(e.localizedDescription)"]
+    case .success(let token):
+      var secret = Secret.kept()
+      if secret == nil {
+        let new = Secret()
+        if new.keep() { secret = new }
+      }
+      hasPush = secret != nil
+      values =
+        secret.map {
+          [
+            "id": token.map { String(format: "%02x", $0) }.joined(), "key": $0.open.base64EncodedString(),
+            "auth": $0.auth.base64EncodedString(),
+          ]
+        } ?? ["error": "The phone cannot keep a key."]
+    }
+    call("tuttiPushed", String(data: try! JSONEncoder().encode(values), encoding: .utf8)!)
+  }
+
+  override func userNotificationCenter(
+    _: UNUserNotificationCenter, willPresent n: UNNotification,
+    withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    // While the user looks at Tutti, the numbers in the list are sufficient.
+    done(n.request.trigger is UNPushNotificationTrigger ? [] : [.banner, .list, .sound])
+  }
 
   /// Each file has its own folder, because two files can have the same name.
   override func place(_ name: String) -> URL {

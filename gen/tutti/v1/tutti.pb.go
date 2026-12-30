@@ -8688,7 +8688,9 @@ type GetPushKeyResponse struct {
 	// The browser gives it to its push service, which then accepts this hub only.
 	Key []byte `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// True when this server can send to the Android app, with Firebase.
-	Firebase      bool `protobuf:"varint,950,opt,name=firebase,proto3" json:"firebase,omitempty"`
+	Firebase bool `protobuf:"varint,950,opt,name=firebase,proto3" json:"firebase,omitempty"`
+	// True when this server can send to the iPhone app, with a key of Apple.
+	Apple         bool `protobuf:"varint,951,opt,name=apple,proto3" json:"apple,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8737,7 +8739,14 @@ func (x *GetPushKeyResponse) GetFirebase() bool {
 	return false
 }
 
-// The values come from the subscription of the browser, or from the Android app.
+func (x *GetPushKeyResponse) GetApple() bool {
+	if x != nil {
+		return x.Apple
+	}
+	return false
+}
+
+// The values come from the subscription of the browser, or from the app of a phone.
 type SavePushRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Endpoint string                 `protobuf:"bytes,1,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
@@ -8747,7 +8756,10 @@ type SavePushRequest struct {
 	Phone bool `protobuf:"varint,4,opt,name=phone,proto3" json:"phone,omitempty"`
 	// The address of the Android app at Firebase, its "installation ID". Then the
 	// endpoint is empty, and the key and the secret are those of the app.
-	FirebaseId    string `protobuf:"bytes,950,opt,name=firebase_id,json=firebaseId,proto3" json:"firebase_id,omitempty"`
+	FirebaseId string `protobuf:"bytes,950,opt,name=firebase_id,json=firebaseId,proto3" json:"firebase_id,omitempty"`
+	// The address of the iPhone app at Apple, its "device token" in small hex
+	// letters. As with firebase_id, the endpoint is empty.
+	AppleToken    string `protobuf:"bytes,951,opt,name=apple_token,json=appleToken,proto3" json:"apple_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8813,6 +8825,13 @@ func (x *SavePushRequest) GetPhone() bool {
 func (x *SavePushRequest) GetFirebaseId() string {
 	if x != nil {
 		return x.FirebaseId
+	}
+	return ""
+}
+
+func (x *SavePushRequest) GetAppleToken() string {
+	if x != nil {
+		return x.AppleToken
 	}
 	return ""
 }
@@ -22286,17 +22305,20 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x12SetTimeZoneRequest\x12\x1b\n" +
 	"\ttime_zone\x18\x01 \x01(\tR\btimeZone\"\x15\n" +
 	"\x13SetTimeZoneResponse\"\x13\n" +
-	"\x11GetPushKeyRequest\"C\n" +
+	"\x11GetPushKeyRequest\"Z\n" +
 	"\x12GetPushKeyResponse\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\fR\x03key\x12\x1b\n" +
-	"\bfirebase\x18\xb6\a \x01(\bR\bfirebase\"\x8b\x01\n" +
+	"\bfirebase\x18\xb6\a \x01(\bR\bfirebase\x12\x15\n" +
+	"\x05apple\x18\xb7\a \x01(\bR\x05apple\"\xad\x01\n" +
 	"\x0fSavePushRequest\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\fR\x03key\x12\x12\n" +
 	"\x04auth\x18\x03 \x01(\fR\x04auth\x12\x14\n" +
 	"\x05phone\x18\x04 \x01(\bR\x05phone\x12 \n" +
 	"\vfirebase_id\x18\xb6\a \x01(\tR\n" +
-	"firebaseId\"\x12\n" +
+	"firebaseId\x12 \n" +
+	"\vapple_token\x18\xb7\a \x01(\tR\n" +
+	"appleToken\"\x12\n" +
 	"\x10SavePushResponse\"\x13\n" +
 	"\x11RemovePushRequest\"\x14\n" +
 	"\x12RemovePushResponse\"B\n" +

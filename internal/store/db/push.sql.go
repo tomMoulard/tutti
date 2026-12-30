@@ -43,7 +43,7 @@ const forgetPushAddress = `-- name: ForgetPushAddress :exec
 DELETE FROM push_device WHERE endpoint = $1
 `
 
-// The browsers and the Android apps that get the notifications while Tutti is
+// The browsers and the apps of the phones that get the notifications while Tutti is
 // closed.
 // The last user who logged in with a browser gets its notifications, so the
 // address goes away for each user. Only the browser and the hub know it.
@@ -53,7 +53,7 @@ func (q *Queries) ForgetPushAddress(ctx context.Context, endpoint string) error 
 }
 
 const listPushDevices = `-- name: ListPushDevices :many
-SELECT d.session_hash, d.owner_id, d.endpoint, d.public_key, d.auth, d.phone, d.created_at, d.firebase FROM push_device d JOIN session s ON s.token_hash = d.session_hash
+SELECT d.session_hash, d.owner_id, d.endpoint, d.public_key, d.auth, d.phone, d.created_at, d.service FROM push_device d JOIN session s ON s.token_hash = d.session_hash
 WHERE d.owner_id = $1 AND s.created_at > $2::timestamptz
 `
 
@@ -80,7 +80,7 @@ func (q *Queries) ListPushDevices(ctx context.Context, arg ListPushDevicesParams
 			&i.Auth,
 			&i.Phone,
 			&i.CreatedAt,
-			&i.Firebase,
+			&i.Service,
 		); err != nil {
 			return nil, err
 		}
@@ -93,12 +93,12 @@ func (q *Queries) ListPushDevices(ctx context.Context, arg ListPushDevicesParams
 }
 
 const savePushDevice = `-- name: SavePushDevice :exec
-INSERT INTO push_device (session_hash, owner_id, endpoint, public_key, auth, phone, firebase)
+INSERT INTO push_device (session_hash, owner_id, endpoint, public_key, auth, phone, service)
 SELECT s.token_hash, s.owner_id, $1, $2, $3, $4, $5
 FROM session s WHERE s.token_hash = $6 AND s.owner_id = $7
 ON CONFLICT (session_hash) DO UPDATE
 SET endpoint = EXCLUDED.endpoint, public_key = EXCLUDED.public_key, auth = EXCLUDED.auth, phone = EXCLUDED.phone,
-    firebase = EXCLUDED.firebase
+    service = EXCLUDED.service
 `
 
 type SavePushDeviceParams struct {
@@ -106,7 +106,7 @@ type SavePushDeviceParams struct {
 	PublicKey   []byte
 	Auth        []byte
 	Phone       bool
-	Firebase    bool
+	Service     string
 	SessionHash []byte
 	OwnerID     string
 }
@@ -117,7 +117,7 @@ func (q *Queries) SavePushDevice(ctx context.Context, arg SavePushDeviceParams) 
 		arg.PublicKey,
 		arg.Auth,
 		arg.Phone,
-		arg.Firebase,
+		arg.Service,
 		arg.SessionHash,
 		arg.OwnerID,
 	)
