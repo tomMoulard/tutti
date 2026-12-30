@@ -149,7 +149,10 @@ function isNew(answer: Proto, input: { limit: number }): boolean {
   if (!row || (a.hasMore && a.messages.length < request.limit)) return false;
   const last = a.messages.at(-1)?.sentAt;
   if (!last || !row.lastAt || timestampMs(last) < timestampMs(row.lastAt)) return false;
-  return row.unread > 0 === a.messages.some((m) => m.unread);
+  // The user can have read a part of the chat after the copy. Only the rest of a long chat can
+  // hold more new messages than the copy.
+  const unread = a.messages.filter((m) => m.unread).length;
+  return unread === row.unread || (a.hasMore && unread > 0 && unread < row.unread);
 }
 
 /** Applies the filter of a chat, as the hub does. */
