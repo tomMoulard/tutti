@@ -100,7 +100,7 @@ test.describe("on an Android phone", () => {
     await button(page, /^Open Tutti|^Done|^Continue/)
       .first()
       .click();
-    await button(page, /^\+33600000001, SMS/).click();
+    await button(page, /^\+33 6 00 00 00 01, SMS/).click();
     await page.getByRole("textbox", { name: /^Message/ }).fill("Yes");
     await button(page, /^Send/).click();
     await expect.poll(() => phone.sent).toEqual(["+33600000001: Yes"]);
