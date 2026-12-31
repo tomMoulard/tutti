@@ -8,8 +8,8 @@ import {
   RunStatus,
   type WorkflowRun,
 } from "./gen/tutti/v1/tutti_pb";
-import { Beside, Button, ErrorText, Input, Net, QuoteBox, Row, T, useBubble } from "./kit";
-import { useTheme } from "./theme";
+import { Beside, BubbleField, BubbleText, Button, ErrorText, Net, QuoteBox, Row, T } from "./kit";
+import { placeName } from "./targets";
 
 export const useWorkflows = () =>
   useLive("workflows", [ChangeKind.WORKFLOW, ChangeKind.DIRECTORY], (hub) => hub.listWorkflows({}));
@@ -49,13 +49,11 @@ export function Approval(props: {
   /** The message that it answers is above the card. */
   noSource?: boolean;
 }) {
-  const t = useTheme();
-  const { run: r, name, to, network, team } = props.waits;
-  const [body, setBody] = useState(r.body);
-  const [focus, setFocus] = useState(false);
+  const { run: r, name, to = "a chat", network, team } = props.waits;
+  const [edited, setEdited] = useState<string>();
   const { run, error, busy } = useAction();
   const by = props.networks.find((n) => n.id === network)?.label ?? network;
-  const bubble = useBubble("waits");
+  const body = edited ?? r.body;
   return (
     <View
       role="region"
@@ -64,7 +62,7 @@ export function Approval(props: {
     >
       <View>
         <T bold>
-          {name} wants to write to {to ?? "a chat"}
+          {name} wants to {r.source ? "answer" : "write to"} {to}
         </T>
         {/* The hub tells why it asks, for example because of a price. */}
         {r.error !== "" && (
@@ -73,37 +71,13 @@ export function Approval(props: {
           </T>
         )}
       </View>
-      {r.source !== "" && !props.noSource && <QuoteBox name={to ?? "The message"} body={r.source} />}
-      <Beside right icon={<Net network={network} />} below={`To ${to ?? "a chat"}, waiting for you`}>
-        <View
-          style={{
-            ...bubble,
-            maxWidth: "100%",
-            ...(focus && { borderColor: t.ink, boxShadow: `inset 0 0 0 0.5px ${t.ink}` }),
-          }}
-        >
-          {/* The same text gives the field its size, also in a browser without "field-sizing". */}
-          <View aria-hidden style={{ minWidth: 80, opacity: 0 }}>
-            <T>{`${body}\u200B`}</T>
-          </View>
-          <Input
-            label="Proposed message"
-            multiline
-            value={body}
-            onChangeText={setBody}
-            onFocus={() => setFocus(true)}
-            onBlur={() => setFocus(false)}
-            style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              paddingHorizontal: bubble.paddingHorizontal,
-              paddingVertical: bubble.paddingVertical,
-              lineHeight: Math.round(15 * t.scale * 1.45),
-            }}
-          />
-        </View>
+      {r.source !== "" && !props.noSource && <QuoteBox name={to} body={r.source} />}
+      <Beside right icon={<Net network={network} />} below={`To ${placeName(r.to) || to}, waiting for you`}>
+        {edited === undefined ? (
+          <BubbleText kind="waits">{body}</BubbleText>
+        ) : (
+          <BubbleField autoFocus label="Proposed message" value={body} onChangeText={setEdited} />
+        )}
       </Beside>
       <Row end>
         <Button
@@ -112,6 +86,7 @@ export function Approval(props: {
           disabled={busy}
           onPress={() => void run(() => api.dismissRun({ runId: r.id }))}
         />
+        {edited === undefined && <Button label="Edit" disabled={busy} onPress={() => setEdited(body)} />}
         <Button
           kind="solid"
           network={network}

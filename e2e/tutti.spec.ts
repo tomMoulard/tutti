@@ -317,21 +317,23 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await button(page, "More").click();
   await dialog(page).getByRole("button", { name: "Workflows" }).click();
   await button(page, "New workflow").click();
+  await button(page, "Build it myself").click();
   await page.getByLabel("Name", { exact: true }).fill("Check in");
   await button(page, "AI: Write a message").click();
-  await page.getByLabel("Instructions for the LLM").fill("Ask how the day goes");
-  await button(page, "Save workflow").click();
+  await page.getByLabel("What it should do").fill("Ask how the day goes");
+  await button(page, "Save").click();
   const card = page.getByRole("region", { name: "Check in", exact: true });
   await expect(card).toContainText("Asks you first");
   await button(page, "Details of Check in").click();
   await card.getByRole("button", { name: "Run now" }).click();
-  await expect(page.getByLabel("Proposed message")).toHaveValue(/I read 1 messages/);
+  await expect(page.getByRole("region", { name: "Check in waits" })).toContainText("I read 1 messages");
   expect(await hub.sent()).toEqual([]);
   // The chat list shows that a message waits, and opens it.
   await expect(button(page, "Assistant")).toContainText("message waits for your approval");
   await button(page, "Assistant").click();
   const waiting = page.getByRole("region", { name: "Check in waits" });
   await expect(waiting).toContainText("Check in wants to write to Bob Chen");
+  await waiting.getByRole("button", { name: "Edit" }).click();
   await waiting.getByLabel("Proposed message").fill("How is your day?");
   await waiting.getByRole("button", { name: "Send by SMS" }).click();
   await expect.poll(hub.sent).toEqual(["sms:How is your day?"]);

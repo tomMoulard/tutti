@@ -1,13 +1,16 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { StepKind } from "./gen/tutti/v1/tutti_pb";
-import { Close, Down, type Icon, Up } from "./icons";
+import { Calendar, Clock, Close, Down, Fork, Globe, type Icon, Pencil, Redo, Search, Up } from "./icons";
 import { Field, IconButton, Segments, T } from "./kit";
 import type { Step } from "./steps";
 
 const kinds: {
   kind: StepKind;
   add: string;
+  /** What it is for, in the sheet of the steps. */
+  about: string;
+  icon: Icon;
   group: string;
   label: string;
   example: string;
@@ -15,6 +18,8 @@ const kinds: {
   {
     kind: StepKind.FIND,
     add: "Read and find",
+    about: "A date, an address, a price",
+    icon: Search,
     group: "AI",
     label: "What to find",
     example: "The date and the address",
@@ -22,6 +27,8 @@ const kinds: {
   {
     kind: StepKind.MESSAGE,
     add: "Write a message",
+    about: "A message before the last one",
+    icon: Pencil,
     group: "AI",
     label: "What to write",
     example: "Ask them for a date",
@@ -29,6 +36,8 @@ const kinds: {
   {
     kind: StepKind.CONDITION,
     add: "If, else",
+    about: "If something is true do this, else do that",
+    icon: Fork,
     group: "Logic",
     label: "Question",
     example: "Is there a date?",
@@ -36,19 +45,39 @@ const kinds: {
   {
     kind: StepKind.REPEAT,
     add: "Repeat",
+    about: "Do steps again, with a limit",
+    icon: Redo,
     group: "Logic",
     label: "Repeat until",
     example: "Is there a date?",
   },
-  { kind: StepKind.WAIT, add: "Wait for an answer", group: "Logic", label: "", example: "" },
+  {
+    kind: StepKind.WAIT,
+    add: "Wait for an answer",
+    about: "Go on when they write",
+    icon: Clock,
+    group: "Logic",
+    label: "",
+    example: "",
+  },
+  {
+    kind: StepKind.CALENDAR,
+    add: "Calendar",
+    about: "Free and busy times",
+    icon: Calendar,
+    group: "Tool",
+    label: "",
+    example: "",
+  },
   {
     kind: StepKind.WEB,
     add: "Web request",
+    about: "Read a page of the web",
+    icon: Globe,
     group: "Tool",
     label: "Web address",
     example: "https://example.com/weather",
   },
-  { kind: StepKind.CALENDAR, add: "Look at the calendar", group: "Tool", label: "", example: "" },
 ];
 
 export const kindOf = (kind: StepKind) => kinds.find((k) => k.kind === kind);
@@ -63,6 +92,7 @@ export function span(hours: number): string {
 /** What a step does, in a few words. */
 export function titleOf(s: Step): string {
   if (s.kind === StepKind.WAIT) return `Wait for their answer, ${span(Number(s.wait))}`;
+  if (s.kind === StepKind.CALENDAR) return "Look at the calendar";
   if (s.kind === StepKind.REPEAT) return s.text ? `Repeat until: ${s.text}` : "Repeat";
   return s.text || (kindOf(s.kind)?.add ?? "");
 }

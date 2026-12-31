@@ -715,6 +715,7 @@ test("a workflow changes in the editor and in its list", async ({ page, hub }) =
   await openMerged(page, "Sam Rivera");
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
+  await button(page, "Build it myself").click();
   await page.getByLabel("Name", { exact: true }).fill("Hello");
   await button(page, "Chat: Select a chat").click();
   await page.getByRole("menu").getByRole("button", { name: "Sam Rivera", exact: true }).click();
@@ -727,11 +728,11 @@ test("a workflow changes in the editor and in its list", async ({ page, hub }) =
     await page.getByLabel(name).fill(value);
   }
   await button(page, "AI: Write a message").click();
-  await page.getByLabel("Instructions for the LLM").fill("Say hello");
-  await button(page, "Save workflow").click();
+  await page.getByLabel("What it should do").fill("Say hello");
+  await button(page, "Save").click();
   await expect(page.getByText("Enter the times.")).toBeVisible();
   await page.getByLabel("Longest time (hours)").fill("4");
-  await select(page, "Start", "No answer");
+  await select(page, "Start", "No answer after…");
   await page.getByLabel("Hours without an answer from you").fill("0");
   await expect(page.getByText("Enter the time without an answer.")).toBeVisible();
   await page.getByLabel("Hours without an answer from you").fill("5");
@@ -741,7 +742,7 @@ test("a workflow changes in the editor and in its list", async ({ page, hub }) =
   await button(page, "If, else").click();
   await expect(page.getByText("Complete this step.")).toBeVisible();
   await page.getByLabel("Question", { exact: true }).fill("Is it far?");
-  await button(page, "Look at the calendar").click();
+  await button(page, "Calendar").click();
   await button(page, "Move the step up").click();
   await expect(button(page, "Move the step up")).toBeDisabled();
   await button(page, "Move the step down").click();
@@ -749,30 +750,32 @@ test("a workflow changes in the editor and in its list", async ({ page, hub }) =
   await button(page, "Remove the step").click();
   await page.getByRole("button", { name: /Is it far\?/ }).click();
   await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Is it far?");
-  await button(page, "AI: Say hello").click();
-  await press(page, "The new message");
+  await button(page, "AI: Write an answer").click();
+  await page.getByRole("switch", { name: "Earlier messages" }).click();
+  await expect(page.getByText("The LLM reads no earlier message of this chat.")).toBeVisible();
   await page.getByRole("button", { name: "You: Ask me before it goes" }).click();
   await press(page, "Send alone");
   await expect(page.getByText(/you do not see the message before it leaves/)).toBeVisible();
   await press(page, "Ask me first");
   await page.getByRole("button", { name: /^Send: By / }).click();
   await press(page, "Write by SMS");
-  await button(page, "Save workflow").click();
+  await button(page, "Save").click();
   const card = page.getByRole("region", { name: "Hello", exact: true });
-  await expect(card).toContainText("I do not answer Sam Rivera for 5 h about lunch");
+  await expect(card).toContainText("I do not answer Sam Rivera about lunch in 5 hours");
 
   await button(page, "Details of Hello").click();
   await card.getByRole("button", { name: "Edit" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Hello again");
-  await button(page, "Save workflow").click();
-  await button(page, "Run now").click();
+  await button(page, "Save").click();
+  await button(page, "Back").click();
   const again = page.getByRole("region", { name: "Hello again", exact: true });
+  await button(page, "Details of Hello again").click();
+  await button(page, "Run now").click();
   await page
     .getByRole("region", { name: "Hello again waits" })
     .getByRole("button", { name: "Do not send" })
     .click();
-  await button(page, "Details of Hello again").click();
-  await expect(again).toContainText(/Refused|refused/);
+  await expect(again).toContainText("You did not send it");
   await flip(page, "Hello again is on");
   await expect(again).toContainText("Off");
   await again.getByRole("button", { name: "Delete" }).click();

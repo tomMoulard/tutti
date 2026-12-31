@@ -118,6 +118,7 @@ export const Back = path("M12 4l-6 6 6 6");
 export const Chats = path(
   "M3 5.5A1.5 1.5 0 0 1 4.5 4h11A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H8l-3.5 3v-3A1.5 1.5 0 0 1 3 12.5z",
 );
+export const Calendar = path("M4 5h12v11H4zM4 9h12M7 3v3M13 3v3");
 export const Check = path("M4 10.5l4 4 8-9");
 export const Clock = icon(
   <>

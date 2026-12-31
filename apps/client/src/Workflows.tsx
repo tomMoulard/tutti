@@ -18,20 +18,23 @@ import {
   T,
   Tap,
 } from "./kit";
+import { NewWorkflow } from "./NewWorkflow";
 import { chatKey } from "./prefs";
 import { RunsPage, runLine } from "./Runs";
 import { sizes, useTheme } from "./theme";
 import { when } from "./time";
+import { WorkflowEditor } from "./WorkflowEditor";
 import {
+  chatName,
   type Form,
+  type Line,
   newForm,
   resultText,
   sentence,
   startsByMessage,
   toForm,
-  WorkflowEditor,
-  whenText,
-} from "./WorkflowEditor";
+  whenLine,
+} from "./workflow";
 
 /** All the workflows, or only the workflows of one chat. */
 export function WorkflowsPage(props: {
@@ -55,18 +58,18 @@ export function WorkflowsPage(props: {
     setEdit(undefined);
   }
   const [log, setLog] = useState(false);
+  const [starts, setStarts] = useState(false);
   const chats = list?.chats ?? [];
   const networks = known?.networks ?? [];
   const mine = (data?.workflows ?? []).filter(
     (w) => !props.only || `${w.target.case}/${w.target.value}` === props.only,
   );
-  const chatOf = (w: Workflow) => chats.find((c) => chatKey(c) === `${w.target.case}/${w.target.value}`);
   const waiting = waitingRuns(data).filter((w) => !props.only || mine.some((x) => x.id === w.run.workflowId));
   const on = mine.filter((w) => w.enabled).length;
   const only = chats.find((c) => chatKey(c) === props.only);
   const count = `${on} on, ${mine.length - on} off`;
   const loading = Boolean(props.only) && !only; // The chat list still loads.
-  const create = () => setForm(newForm(only));
+  const create = () => setStarts(true);
   if (log) return <RunsPage networks={networks} onBack={() => setLog(false)} />;
   if (form) {
     return (
@@ -77,6 +80,21 @@ export function WorkflowsPage(props: {
         networks={networks}
         fixed={Boolean(props.only)}
         onClose={() => setForm(undefined)}
+      />
+    );
+  }
+  if (starts) {
+    return (
+      <NewWorkflow
+        chat={only}
+        chats={chats}
+        networks={networks}
+        onEdit={(f = newForm(only)) => {
+          setStarts(false);
+          setForm(f);
+        }}
+        onSaved={() => setStarts(false)}
+        onBack={() => setStarts(false)}
       />
     );
   }
@@ -119,7 +137,7 @@ export function WorkflowsPage(props: {
                   <Item
                     key={w.id}
                     workflow={w}
-                    chat={chatOf(w)}
+                    chats={chats}
                     networks={networks}
                     onEdit={() => setForm(toForm(w))}
                   />
@@ -133,9 +151,14 @@ export function WorkflowsPage(props: {
   );
 }
 
-type Shown = { workflow: Workflow; chat?: Chat; networks: Network[] };
+/** For example "It starts when Bob writes, by SMS". */
+const startsText = ({ title, text }: Line) =>
+  `It starts ${[title, text]
+    .filter(Boolean)
+    .map((x) => x.charAt(0).toLowerCase() + x.slice(1))
+    .join(", ")}`;
 
-function Item(props: Shown & { onEdit: () => void }) {
+function Item(props: { workflow: Workflow; chats: Chat[]; networks: Network[]; onEdit: () => void }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
   const { workflow: w } = props;
@@ -144,7 +167,7 @@ function Item(props: Shown & { onEdit: () => void }) {
   const last = w.recentRuns[0];
   const runs = w.recentRuns.filter((r) => r.status !== RunStatus.WAITING);
   const form = toForm(w);
-  const chat = props.chat?.title ?? "the chat";
+  const chat = chatName(form, props.chats);
   const startsByAnyone = !w.target.case && startsByMessage(form);
   return (
     <View role="region" aria-label={w.name}>
@@ -164,7 +187,7 @@ function Item(props: Shown & { onEdit: () => void }) {
         >
           <T weight="medium">{w.name}</T>
           <T size={14} muted>
-            {sentence(form, chat, props.networks)}. {resultText(form)}
+            {sentence(form, chat)}. {resultText(form, props.networks)}
           </T>
         </Tap>
         {!phone && (
@@ -204,7 +227,7 @@ function Item(props: Shown & { onEdit: () => void }) {
               ? "Off"
               : w.nextRunAt
                 ? `Next run: ${when(w.nextRunAt)}`
-                : `It starts when: ${whenText(form, chat, props.networks)}`}
+                : startsText(whenLine(form, chat, props.networks))}
           </T>
           {runs.map((r) => (
             <View key={r.id} style={{ gap: 2, borderTopWidth: 1, borderColor: t.line, paddingTop: 10 }}>

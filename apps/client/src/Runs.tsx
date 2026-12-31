@@ -2,16 +2,24 @@ import { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Approval } from "./Approval";
 import { api, useAction, useLive } from "./api";
-import { ChangeKind, type Network, RunStatus, StepStatus, type WorkflowRun } from "./gen/tutti/v1/tutti_pb";
-import { Check, Clock, Close, Stop } from "./icons";
-import { Beside, Button, Card, ErrorText, Header, IconButton, Net, T, Tap, useBubble } from "./kit";
+import {
+  ChangeKind,
+  type Network,
+  RunStatus,
+  type RunStep,
+  StepStatus,
+  type WorkflowRun,
+} from "./gen/tutti/v1/tutti_pb";
+import { Check, Clock, Close, type Icon, Redo, Stop } from "./icons";
+import { Beside, BubbleText, Button, Card, ErrorText, Header, IconButton, Net, Row, T, Tap } from "./kit";
+import { placeName } from "./targets";
 import { sizes, useTheme } from "./theme";
 import { when, whenShort } from "./time";
 
 const runText: Record<number, string> = {
   [RunStatus.WAITING]: "Waits for you",
   [RunStatus.SENT]: "Sent",
-  [RunStatus.DISMISSED]: "Not sent, because you refused it",
+  [RunStatus.DISMISSED]: "You did not send it",
   [RunStatus.SKIPPED]: "Nothing to say",
   [RunStatus.FAILED]: "Failed",
   [RunStatus.TOLD]: "Done, wrote to you",
@@ -36,6 +44,10 @@ function shortLine(r: WorkflowRun, networks: Network[]): string {
   const why = r.status === RunStatus.FAILED || r.status === RunStatus.STOPPED;
   return why && r.error ? `${runText[r.status]}: ${r.error}` : runLine(r, networks);
 }
+
+/** A run that still has steps to do. */
+const canStop = (r: WorkflowRun) =>
+  [RunStatus.RUNNING, RunStatus.PAUSED, RunStatus.WAITING].includes(r.status);
 
 /** Each run of each workflow, with its steps. */
 export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
@@ -111,9 +123,13 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
       )}
     </ScrollView>
   );
-  const stop = () => void run(() => api.stopWorkflows({}));
   // Without the list beside it, the top of the page tells which run this is.
   const alone = !wide && now;
+  const stop: { label: string; act: () => Promise<unknown> } | undefined = !alone
+    ? { label: "Stop all workflows", act: () => api.stopWorkflows({}) }
+    : canStop(now)
+      ? { label: "Stop this run", act: () => api.stopRun({ runId: now.id }) }
+      : undefined;
   const back = !wide && now ? () => setSelected(undefined) : props.onBack;
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
@@ -123,16 +139,23 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
           alone
             ? runLine(now, props.networks)
             : phone
-              ? "Each step, and each message"
-              : "Each step, and each message that the LLM wrote"
+              ? "Every step, and every message"
+              : "Every step, and every message a workflow wrote"
         }
         onBack={back}
       >
-        {phone ? (
-          <IconButton label="Stop all workflows" icon={Stop} disabled={busy} onPress={stop} />
-        ) : (
-          <Button kind="light" icon={Stop} label="Stop all workflows" disabled={busy} onPress={stop} />
-        )}
+        {stop &&
+          (phone ? (
+            <IconButton label={stop.label} icon={Stop} disabled={busy} onPress={() => void run(stop.act)} />
+          ) : (
+            <Button
+              kind="light"
+              icon={Stop}
+              label={stop.label}
+              disabled={busy}
+              onPress={() => void run(stop.act)}
+            />
+          ))}
       </Header>
       <ErrorText text={error || stopError} />
       <View style={{ flex: 1, flexDirection: "row" }}>
@@ -150,13 +173,14 @@ export function RunsPage(props: { networks: Network[]; onBack: () => void }) {
   );
 }
 
-/** titled: the state of the run is in the header. */
+/** titled: the header has the state of the run, and the button that stops it. */
 function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) {
-  const t = useTheme();
   const phone = useWindowDimensions().width < 600;
-  const bubble = useBubble("theirs");
   const { run: r, networks } = props;
   const waits = r.status === RunStatus.WAITING;
+  // "Do not send" stops a run that waits for you.
+  const stops = !props.titled && !waits && canStop(r);
+  const { run, error, busy } = useAction();
   const by = networks.find((n) => n.id === r.network)?.label;
   const stepTells = r.steps.some((s) => s.detail === r.error);
   return (
@@ -165,13 +189,7 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
       aria-label={`Run of ${r.workflowName}`}
       style={{ width: "100%", maxWidth: 620, gap: phone ? 14 : 20 }}
     >
-      {r.source !== "" && (
-        <Beside icon={<Net network={r.network} />} below={`From ${r.targetName || "a chat"}`}>
-          <View style={{ ...bubble, maxWidth: "100%" }}>
-            <T color={t.onTheirs}>{r.source}</T>
-          </View>
-        </Beside>
-      )}
+      <RunSource run={r} />
       {/* The card of a run that waits has the same facts. */}
       {!waits && (
         <View>
@@ -189,26 +207,7 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
       )}
       <ErrorText text={r.status === RunStatus.FAILED && !stepTells ? r.error : ""} />
       {r.status === RunStatus.STOPPED && r.error !== "" && !stepTells && <T>{r.error}</T>}
-      {r.steps.length > 0 && (
-        <Card padded style={{ paddingVertical: 18, gap: 16 }}>
-          {r.steps.map((s, i) => {
-            const detail = s.detail || (s.status === StepStatus.WAITING ? `Since ${when(r.createdAt)}` : "");
-            return (
-              <View key={i} style={{ flexDirection: "row", gap: 12 }}>
-                <Mark status={s.status} />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <T weight="medium">{s.title}</T>
-                  {detail !== "" && (
-                    <T size={14} muted lines={6}>
-                      {detail}
-                    </T>
-                  )}
-                </View>
-              </View>
-            );
-          })}
-        </Card>
-      )}
+      <RunSteps run={r} />
       {waits ? (
         <Card>
           <Approval
@@ -233,16 +232,90 @@ function Run(props: { run: WorkflowRun; networks: Network[]; titled: boolean }) 
           </Card>
         )
       )}
+      {(r.canRetry || stops) && (
+        <Row>
+          {r.canRetry && (
+            <Button
+              icon={Redo}
+              label="Try again"
+              disabled={busy}
+              onPress={() => void run(() => api.retryRun({ runId: r.id }))}
+            />
+          )}
+          {stops && (
+            <Button
+              icon={Stop}
+              label="Stop this run"
+              disabled={busy}
+              onPress={() => void run(() => api.stopRun({ runId: r.id }))}
+            />
+          )}
+        </Row>
+      )}
+      <ErrorText text={error} />
     </View>
   );
 }
+
+/** The message that started a run, with the address that it came from. */
+export function RunSource({ run: r }: { run: WorkflowRun }) {
+  if (!r.source) return null;
+  const from = placeName(r.sourceFrom) || r.targetName || "a chat";
+  return (
+    <Beside
+      icon={<Net network={r.network} />}
+      below={[`From ${from}`, when(r.sourceAt)].filter(Boolean).join(", ")}
+    >
+      <BubbleText kind="theirs">{r.source}</BubbleText>
+    </Beside>
+  );
+}
+
+/** The time when a step started to wait, or the address where the message goes. */
+function stepDetail(r: WorkflowRun, s: RunStep): string {
+  if (s.detail) return s.detail;
+  if (s.status === StepStatus.WAITING) return `Since ${when(r.createdAt)}`;
+  const to = placeName(r.to);
+  return s.status === StepStatus.NOT_STARTED && to ? `Goes to ${to}` : "";
+}
+
+export function RunSteps({ run: r }: { run: WorkflowRun }) {
+  if (r.steps.length === 0) return null;
+  return (
+    <Card padded style={{ paddingVertical: 18, gap: 16 }}>
+      {r.steps.map((s, i) => {
+        const detail = stepDetail(r, s);
+        return (
+          <View key={i} style={{ flexDirection: "row", gap: 12 }}>
+            <Mark status={s.status} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T weight="medium">{s.title}</T>
+              {detail !== "" && (
+                <T size={14} muted lines={6}>
+                  {detail}
+                </T>
+              )}
+            </View>
+          </View>
+        );
+      })}
+    </Card>
+  );
+}
+
+const marks: Partial<Record<StepStatus, Icon>> = {
+  [StepStatus.DONE]: Check,
+  [StepStatus.WAITING]: Clock,
+  [StepStatus.FAILED]: Close,
+  [StepStatus.STOPPED]: Stop,
+};
 
 function Mark(props: { status: StepStatus }) {
   const t = useTheme();
   const done = props.status === StepStatus.DONE;
   const failed = props.status === StepStatus.FAILED;
   const waits = props.status === StepStatus.WAITING;
-  const Icon = done ? Check : waits ? Clock : failed ? Close : Stop;
+  const Sign = marks[props.status];
   return (
     <View
       style={{
@@ -256,7 +329,7 @@ function Mark(props: { status: StepStatus }) {
         backgroundColor: done ? t.ink : failed ? t.danger : waits ? t.surface : t.tile,
       }}
     >
-      <Icon size={14} color={done ? t.onInk : failed ? t.onDanger : t.ink} />
+      {Sign && <Sign size={14} color={done ? t.onInk : failed ? t.onDanger : t.ink} />}
     </View>
   );
 }

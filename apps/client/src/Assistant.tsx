@@ -3,28 +3,14 @@ import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Approval, useWorkflows, waitingRuns } from "./Approval";
 import { api, useAction, useLive } from "./api";
 import { ChangeKind, type Chat, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
-import { Next, Send, Settings as SettingsIcon } from "./icons";
-import {
-  AssistantMark,
-  Beside,
-  Button,
-  Card,
-  ErrorText,
-  Header,
-  IconButton,
-  Input,
-  Row,
-  Separator,
-  T,
-  Tap,
-  useBubble,
-} from "./kit";
+import { Settings as SettingsIcon } from "./icons";
+import { Button, Card, ErrorText, Header, IconButton, ListRow, Row, Separator, T } from "./kit";
 import { readsByItself } from "./levels";
 import { useModels } from "./Models";
-import { chatKey, PrefsContext, usePrefs } from "./prefs";
-import { sizes, useTheme } from "./theme";
+import { PrefsContext } from "./prefs";
+import { AssistantBar, Lines, Said } from "./talk";
 import { day, time } from "./time";
-import { summary } from "./WorkflowEditor";
+import { chatName, summary, toForm } from "./workflow";
 
 const examples = [
   "Who waits for an answer from me?",
@@ -43,9 +29,7 @@ export function AssistantPage(props: {
   /** Opens the editor of a workflow. */
   onEdit: (workflowId: string) => void;
 }) {
-  const t = useTheme();
   const phone = useWindowDimensions().width < 600;
-  const { enterIsSend } = usePrefs();
   const settings = useContext(PrefsContext);
   const reads = props.chats.some((c) => c.networks.some((n) => readsByItself(settings, n, c.options)));
   const { data, error } = useLive("assistant", [ChangeKind.ASSISTANT], (hub) =>
@@ -54,7 +38,6 @@ export function AssistantPage(props: {
   const { inUse: ready } = useModels();
   const { data: workflows } = useWorkflows();
   const [text, setText] = useState(props.start ?? "");
-  const [focus, setFocus] = useState(false);
   const { run, error: askError, busy } = useAction();
   const { run: clear } = useAction();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -71,10 +54,9 @@ export function AssistantPage(props: {
       if (!ok) setText((now) => now || body); // The user does not write it again.
     });
   };
-  const line = Math.round(15 * t.scale * 1.45);
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Assistant" subtitle="Reads the chats that you permit" onBack={props.onBack}>
+      <Header title="Assistant" subtitle="Reads your chats. Asks before it sends." onBack={props.onBack}>
         {messages.length > 0 && (
           <Button
             kind="quiet"
@@ -108,7 +90,7 @@ export function AssistantPage(props: {
             ) : (
               <Card style={{ width: "100%", maxWidth: 480 }}>
                 {examples.map((e) => (
-                  <Example key={e} text={e} onPress={() => ask(e)} />
+                  <ListRow key={e} title={e} opens onPress={() => ask(e)} />
                 ))}
               </Card>
             )}
@@ -138,126 +120,14 @@ export function AssistantPage(props: {
           </Card>
         ))}
       </ScrollView>
-      {/* The same place and the same outline as the bar of a chat. */}
-      <View
-        style={{
-          paddingHorizontal: phone ? 12 : 28,
-          paddingTop: 4,
-          paddingBottom: phone ? 28 : 20,
-          gap: 6,
-        }}
-      >
-        <ErrorText text={askError} />
-        <View
-          style={{
-            borderRadius: 20,
-            borderWidth: 1,
-            borderColor: focus ? t.ink : t.edge,
-            boxShadow: focus ? `inset 0 0 0 1px ${t.ink}` : undefined,
-            backgroundColor: t.surface,
-          }}
-        >
-          <Input
-            label="Ask the assistant"
-            multiline
-            onFocus={() => setFocus(true)}
-            onBlur={() => setFocus(false)}
-            value={text}
-            onChangeText={setText}
-            placeholder="Ask, or describe a workflow"
-            onKeyPress={(e) => {
-              const k = e.nativeEvent as unknown as KeyboardEvent;
-              if (k.key !== "Enter" || k.isComposing) return;
-              if (enterIsSend ? !k.shiftKey : k.metaKey || k.ctrlKey) {
-                e.preventDefault();
-                ask(text);
-              }
-            }}
-            style={{
-              // Two lines, also before the first letter.
-              minHeight: 2 * line + 14,
-              maxHeight: 180,
-              paddingHorizontal: 16,
-              paddingTop: 12,
-              paddingBottom: 2,
-              lineHeight: line,
-            }}
-          />
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              padding: 6,
-              paddingTop: 4,
-              paddingLeft: 14,
-            }}
-          >
-            <AssistantMark next />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T size={14} weight="medium">
-                Ask the assistant
-              </T>
-              <T size={13} muted lines={1}>
-                Only Tutti and your LLM see it
-              </T>
-            </View>
-            <IconButton
-              solid
-              strong
-              round
-              label="Send to the assistant"
-              icon={Send}
-              disabled={busy || !text.trim()}
-              onPress={() => ask(text)}
-            />
-          </View>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-/** A question that the user can ask with one press. */
-function Example(props: { text: string; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Tap
-      label={props.text}
-      onPress={props.onPress}
-      style={{
-        minHeight: sizes.row,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-      }}
-    >
-      <T weight="medium" style={{ flex: 1 }}>
-        {props.text}
-      </T>
-      <Next color={t.ink} />
-    </Tap>
-  );
-}
-
-function Said(props: { body: string; fromMe: boolean; at: string; by?: string }) {
-  const t = useTheme();
-  const { fromMe } = props;
-  const bubble = useBubble(fromMe ? "mine" : "theirs");
-  if (!props.body) return null;
-  return (
-    <View role="article" aria-label={`${fromMe ? "You" : "Assistant"}: ${props.body}`}>
-      <Beside
-        right={fromMe}
-        icon={<AssistantMark />}
-        below={props.by ? `${props.at}, by the workflow ${props.by}` : props.at}
-      >
-        <View style={{ ...bubble, maxWidth: "100%" }}>
-          <T color={fromMe ? t.onMine : t.onTheirs}>{props.body}</T>
-        </View>
-      </Beside>
+      <AssistantBar
+        text={text}
+        onText={setText}
+        placeholder="Ask, or describe a workflow"
+        busy={busy}
+        error={askError}
+        onAsk={ask}
+      />
     </View>
   );
 }
@@ -270,7 +140,6 @@ function Proposal(props: {
   networks: Network[];
   onEdit: () => void;
 }) {
-  const t = useTheme();
   const { workflow: w } = props;
   const { run, error, busy } = useAction();
   if (!w) {
@@ -281,8 +150,7 @@ function Proposal(props: {
     ) : null;
   }
   const turn = (enabled: boolean) => void run(() => api.saveWorkflow({ workflow: { ...w, enabled } }));
-  const chat = props.chats.find((c) => chatKey(c) === `${w.target.case}/${w.target.value}`);
-  const lines = summary(w, chat?.title ?? "the chat", props.networks);
+  const form = toForm(w);
   return (
     <View role="region" aria-label={`Workflow ${w.name}`} style={{ width: "100%", maxWidth: 480 }}>
       <Card padded>
@@ -292,20 +160,7 @@ function Proposal(props: {
             {w.enabled ? "It is on" : "Off until you turn it on"}
           </T>
         </View>
-        {lines.map((l, i) => (
-          // Two steps can have the same title.
-          <View key={i} style={{ flexDirection: "row", gap: 12 }}>
-            <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: t.tile }} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T weight="medium">{l.title}</T>
-              {l.text !== "" && (
-                <T size={14} muted>
-                  {l.text}
-                </T>
-              )}
-            </View>
-          </View>
-        ))}
+        <Lines of={summary(form, chatName(form, props.chats), props.networks)} />
         <Row>
           {w.enabled ? (
             <Button label="Turn it off" disabled={busy} onPress={() => turn(false)} />

@@ -22,6 +22,7 @@ async function useAssistant(hub: Hub) {
 async function newWorkflow(page: Page, name: string, chat: string) {
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
+  await button(page, "Build it myself").click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await button(page, "Chat: Select a chat").click();
   await page.getByRole("menu").getByRole("button", { name: chat, exact: true }).click();
@@ -44,7 +45,7 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await expect(button(page, "Send a message")).toBeDisabled();
     await expect(button(page, "Send: Write only to me")).toBeVisible();
     await button(page, "Message arrives").click();
-    await button(page, "Save workflow").click();
+    await button(page, "Save").click();
     await expect(page.getByText("Select a network.")).toBeVisible();
     await press(page, "Start by SMS");
     await expect(page.getByText("Tell who writes, or what the message is about.")).toBeVisible();
@@ -76,25 +77,27 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await expect(page.getByText("Enter the time to wait.")).toBeVisible();
     await page.getByLabel("Hours to wait").fill("24");
     await expect(button(page, "Logic: Wait for their answer, 1 day")).toBeVisible();
-    await button(page, "AI: Write a message").click();
-    await page.getByLabel("Instructions for the LLM").fill("Say when I am free");
+    await button(page, "AI: Write an answer").click();
+    await page.getByLabel("What it should do").fill("Say when I am free");
     await expect(button(page, "Send: On the network they used")).toBeVisible();
-    await button(page, "Save workflow").click();
+    await button(page, "Save").click();
     await expect(card(page, "Agents")).toContainText(
-      "When an estate agent writes, by SMS, answer. Asks you first.",
+      "When an estate agent writes, say when I am free. Asks you first.",
     );
     await button(page, "Details of Agents").click();
     await expect(card(page, "Agents").getByRole("button", { name: "Run now" })).toHaveCount(0);
 
     await hub.call("Receive", { ...bob, body: "The flat is free." });
     const waits = page.getByRole("region", { name: "Agents waits" });
-    await expect(waits).toContainText("Agents wants to write to Bob Chen");
+    await expect(waits).toContainText("Agents wants to answer Bob Chen");
+    await waits.getByRole("button", { name: "Edit" }).click();
     await waits.getByLabel("Proposed message").fill("Which day?");
     await waits.getByRole("button", { name: "Send by SMS" }).click();
     await expect.poll(hub.sent).toEqual(["sms:Which day?"]);
     await expect(card(page, "Agents")).toContainText("Waits for an answer");
     await hub.call("Receive", { ...bob, body: "On Tuesday." });
-    await expect(waits).toContainText("Agents wants to write to Bob Chen");
+    await expect(waits).toContainText("Agents wants to answer Bob Chen");
+    await waits.getByRole("button", { name: "Edit" }).click();
     await waits.getByLabel("Proposed message").fill("I am free");
     await waits.getByRole("button", { name: "Send by SMS" }).click();
     await expect.poll(hub.sent).toEqual(["sms:Which day?", "sms:I am free"]);
@@ -122,8 +125,8 @@ test("a workflow at a set time writes only to the user", async ({ page, hub }) =
   await button(page, "At a set time").click();
   await page.getByLabel("Time", { exact: true }).fill("25:00");
   await button(page, "AI: Write a message").click();
-  await page.getByLabel("Instructions for the LLM").fill("Tell me who waits");
-  await button(page, "Save workflow").click();
+  await page.getByLabel("What it should do").fill("Tell me who waits");
+  await button(page, "Save").click();
   await expect(page.getByText("Enter the time and the day.")).toBeVisible();
   await page.getByLabel("Time", { exact: true }).fill("08:00");
   await expect(button(page, "When: Every weekday at 08:00")).toBeVisible();
@@ -140,9 +143,11 @@ test("a workflow at a set time writes only to the user", async ({ page, hub }) =
   await expect(page.getByText("Enter the time and the day.")).toBeVisible();
   await page.getByLabel("Day", { exact: true }).fill("28");
   await expect(button(page, "When: Each year on 28 February at 08:00")).toBeVisible();
-  await button(page, "Save workflow").click();
+  await button(page, "Save").click();
   const morning = card(page, "Morning");
-  await expect(morning).toContainText("Each year on 28 February at 08:00. Writes only to you.");
+  await expect(morning).toContainText(
+    "Each year on 28 February at 08:00, tell me who waits. Writes only to you.",
+  );
 
   await button(page, "Details of Morning").click();
   await expect(morning).toContainText("Next run:");
@@ -165,8 +170,8 @@ test("a workflow puts a draft in the message field", async ({ page, hub }) => {
   await expect(page.getByText(/It leaves only when you send it/)).toBeVisible();
   await expect(button(page, "Ask me")).toBeDisabled();
   await button(page, "AI: Write a message").click();
-  await page.getByLabel("Instructions for the LLM").fill("Say hello");
-  await button(page, "Save workflow").click();
+  await page.getByLabel("What it should do").fill("Say hello");
+  await button(page, "Save").click();
   await expect(card(page, "Drafts")).toContainText("Drafts only.");
   await button(page, "Details of Drafts").click();
   await card(page, "Drafts").getByRole("button", { name: "Run now" }).click();
@@ -190,8 +195,8 @@ async function writeDraft(page: Page, hub: Hub) {
   await newWorkflow(page, "Drafts", "Bob Chen");
   await button(page, "Save a draft").click();
   await button(page, "AI: Write a message").click();
-  await page.getByLabel("Instructions for the LLM").fill("Say hello");
-  await button(page, "Save workflow").click();
+  await page.getByLabel("What it should do").fill("Say hello");
+  await button(page, "Save").click();
   await button(page, "Details of Drafts").click();
   await card(page, "Drafts").getByRole("button", { name: "Run now" }).click();
   await expect(card(page, "Drafts")).toContainText("Done, wrote 1 draft");
@@ -256,7 +261,7 @@ test("steps move between the branches", async ({ page, hub }) => {
   await press(page, "Go on");
   await expect(page.getByText("Go on", { exact: true })).toHaveCount(2);
   await button(page, "Add a step to Then").click();
-  await button(page, "Look at the calendar").click();
+  await button(page, "Calendar").click();
   const then = page.getByRole("group", { name: "Then: Is it far?" });
   await expect(then.getByRole("button", { name: "Tool: Look at the calendar" })).toBeVisible();
   await expect(button(page, "Move the step up")).toBeDisabled();

@@ -530,7 +530,7 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await expect(proposal).toContainText("It is on");
     await hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body: "What is the plan?" });
     const waits = page.getByRole("region", { name: "Fake workflow waits" });
-    await expect(waits).toContainText("Fake workflow wants to write to Bob Chen");
+    await expect(waits).toContainText("Fake workflow wants to answer Bob Chen");
     // The chat list says when the message came.
     await expect(button(page, "Assistant").getByText(/^\d+:\d\d/)).toBeVisible();
     expect(await hub.sent()).toEqual([]);
@@ -563,7 +563,8 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await useLlm(hub);
     await button(page, "Workflows").click();
     await button(page, "New workflow").click();
-    await button(page, "Save workflow").click();
+    await button(page, "Build it myself").click();
+    await button(page, "Save").click();
     await expect(page.getByText("Give the workflow a name.")).toBeVisible();
     await page.getByLabel("Name", { exact: true }).fill("Meetings");
     await button(page, "Chat: Select a chat").click();
@@ -575,9 +576,9 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await button(page, "If, else").click();
     await page.getByLabel("Question", { exact: true }).fill("Is it impossible?");
     await page.getByLabel("If no, what to write").fill("Ask for a date");
-    await button(page, "AI: Write a message").click();
-    await page.getByLabel("Instructions for the LLM").fill("Say yes");
-    await button(page, "Save workflow").click();
+    await button(page, "AI: Write an answer").click();
+    await page.getByLabel("What it should do").fill("Say yes");
+    await button(page, "Save").click();
     await expect(page.getByRole("region", { name: "Meetings" })).toContainText(
       "Bob Chen writes about a meeting",
     );
@@ -586,10 +587,10 @@ test.describe("workflows between 08:00 and 20:00", () => {
     await expect(page.getByRole("region", { name: "Meetings waits" })).toBeVisible();
     await button(page, "Run log").click();
     const run = page.getByRole("region", { name: "Run of Meetings" });
-    await expect(run).toContainText("Find: the date");
+    await expect(run).toContainText("Found: the date");
     await expect(run).toContainText("No: Ask for a date");
     await run.getByRole("button", { name: "Do not send" }).click();
-    await expect(run).toContainText("because you refused it");
+    await expect(run).toContainText("You did not send it");
     await button(page, "Stop all workflows").click();
     await button(page, "Back").click();
     await expect(page.getByRole("switch", { name: "Meetings is on" })).toHaveAttribute(
@@ -683,6 +684,7 @@ test("the new pages fit a phone", async ({ page, hub }) => {
   }
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
+  await button(page, "Build it myself").click();
   await fits();
 });
 

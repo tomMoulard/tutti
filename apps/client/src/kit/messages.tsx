@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { type PressableProps, View, type ViewStyle } from "react-native";
 import { usePrefs } from "../prefs";
 import { contrastOf, corners, mix, sizes, type Theme, useTheme } from "../theme";
-import { CheckBox } from "./fields";
+import { CheckBox, Input } from "./fields";
 import { Touch } from "./press";
 import { T } from "./text";
 
@@ -55,6 +55,47 @@ export function BubbleText(props: {
       <T color={color} lines={props.lines} style={{ userSelect: props.selectable ? "text" : undefined }}>
         {props.children}
       </T>
+    </View>
+  );
+}
+
+/** A text that the user changes in its bubble. The bubble grows with it. */
+export function BubbleField(props: {
+  label: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  autoFocus?: boolean;
+}) {
+  const t = useTheme();
+  const [focus, setFocus] = useState(false);
+  const bubble = useBubble("waits");
+  return (
+    <View
+      style={{
+        ...bubble,
+        maxWidth: "100%",
+        ...(focus && { borderColor: t.ink, boxShadow: `inset 0 0 0 0.5px ${t.ink}` }),
+      }}
+    >
+      {/* The same text gives the field its size, also in a browser without "field-sizing". */}
+      <View aria-hidden style={{ minWidth: 80, opacity: 0 }}>
+        <T>{`${props.value}\u200B`}</T>
+      </View>
+      <Input
+        {...props}
+        multiline
+        onFocus={() => setFocus(true)}
+        onBlur={() => setFocus(false)}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          paddingHorizontal: bubble.paddingHorizontal,
+          paddingVertical: bubble.paddingVertical,
+          lineHeight: Math.round(sizes.text.normal * t.scale * 1.45),
+        }}
+      />
     </View>
   );
 }

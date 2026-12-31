@@ -23,6 +23,7 @@ import {
   Avatar,
   Badge,
   Beside,
+  BubbleField,
   BubbleText,
   Button,
   Card,
@@ -140,6 +141,11 @@ function Focus(props: { wide?: boolean; children: ReactNode }) {
       </Shown>
     </ShownState>
   );
+}
+
+function BubbleFieldExample() {
+  const [value, setValue] = useState(text);
+  return <BubbleField label="Message" value={value} onChangeText={setValue} />;
 }
 
 function SegmentsExample(props: { options: { label: string; value: string; network?: string }[] }) {
@@ -1163,6 +1169,11 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
             </BubbleText>
           </Shown>
         </>
+      ),
+      BubbleField: () => (
+        <Shown name="The text of a workflow, before it leaves">
+          <BubbleFieldExample />
+        </Shown>
       ),
       MessageBox: () => (
         <>

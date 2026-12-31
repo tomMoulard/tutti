@@ -123,7 +123,7 @@ function Diamond(props: { width: number; height: number; color: string; inset?: 
 }
 
 /** What the workflow does after a "no" without steps. */
-function afterNo(s: Step): [group: string, title: string] {
+export function afterNo(s: Step): [group: string, title: string] {
   if (s.goOn) return ["Next", "Go on"];
   return s.otherwise ? ["AI", s.otherwise] : ["End", "Stop"];
 }
@@ -219,7 +219,6 @@ function Repeat(props: Shared & { step: Step; at: Place }) {
   const t = useTheme();
   const { step: s, at, selected, onSelect, onChange } = props;
   const id = `step:${at}`;
-  const times = (by: number) => onChange(at, { times: s.times + by });
   return (
     <View
       role="group"
@@ -256,31 +255,41 @@ function Repeat(props: Shared & { step: Step; at: Place }) {
       <View style={{ alignItems: "flex-start" }}>
         <Steps {...props} branch="again" name="Repeat" first />
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", width: props.size.width, paddingLeft: 6 }}>
-        <T size={14} style={{ flex: 1 }}>
-          At most
-        </T>
-        <IconButton
-          label="Fewer times"
-          icon={Minus}
-          size={38}
-          disabled={s.times <= 1}
-          onPress={() => times(-1)}
-        />
-        <T size={14} weight="medium">
-          {s.times === 1 ? "1 time" : `${s.times} times`}
-        </T>
-        <IconButton
-          label="More times"
-          icon={Plus}
-          size={38}
-          disabled={s.times >= 20}
-          onPress={() => times(1)}
-        />
+      <View style={{ width: props.size.width, paddingLeft: 6 }}>
+        <Times value={s.times} onChange={(times) => onChange(at, { times })} />
       </View>
       <T size={13} muted style={{ paddingLeft: 6, maxWidth: props.size.width }}>
         {s.goOn ? "Still no: go on" : "Still no: stop and tell me"}
       </T>
+    </View>
+  );
+}
+
+/** How many times a repeat does its steps. */
+export function Times(props: { value: number; onChange: (times: number) => void }) {
+  const { value, onChange } = props;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <T size={14} style={{ flex: 1 }}>
+        At most
+      </T>
+      <IconButton
+        label="Fewer times"
+        icon={Minus}
+        size={38}
+        disabled={value <= 1}
+        onPress={() => onChange(value - 1)}
+      />
+      <T size={14} weight="medium">
+        {value === 1 ? "1 time" : `${value} times`}
+      </T>
+      <IconButton
+        label="More times"
+        icon={Plus}
+        size={38}
+        disabled={value >= 20}
+        onPress={() => onChange(value + 1)}
+      />
     </View>
   );
 }

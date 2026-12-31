@@ -93,22 +93,23 @@ test("a calendar gives its busy times to a workflow with its own model", async (
 
   await button(page, "Workflows").click();
   await button(page, "New workflow").click();
+  await button(page, "Build it myself").click();
   await page.getByLabel("Name", { exact: true }).fill("Propose");
   await button(page, "Chat: Select a chat").click();
   await button(page, "Bob Chen").last().click();
-  await button(page, "Look at the calendar").click();
+  await button(page, "Calendar").click();
   await expect(page.getByRole("region", { name: "Step" })).toContainText("never the name of an event");
   await button(page, "AI: Write a message").click();
-  await page.getByLabel("Instructions for the LLM").fill("Propose a time");
+  await page.getByLabel("What it should do").fill("Propose a time");
   await button(page, "Model: In use: named-two").click();
   await button(page, "named-one").last().click();
-  await button(page, "Save workflow").click();
+  await button(page, "Save").click();
   const card = page.getByRole("region", { name: "Propose", exact: true });
   await button(page, "Details of Propose").click();
   await card.getByRole("button", { name: "Run now" }).click();
-  const proposed = page.getByLabel("Proposed message");
-  await expect(proposed).toHaveValue(/named-one/);
-  await expect(proposed).toHaveValue(/I see your calendar/);
+  const proposed = page.getByRole("region", { name: "Propose waits" });
+  await expect(proposed).toContainText("named-one");
+  await expect(proposed).toContainText("I see your calendar");
 });
 
 test("a reminder waits on the message, and a translation stays on the screen", async ({ page, hub }) => {
