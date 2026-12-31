@@ -43,38 +43,6 @@ export function EditSheet(props: { message: Message; onClose: () => void }) {
   );
 }
 
-/** Asks who loses the message. */
-export function DeleteSheet(props: { message: Message; onClose: () => void }) {
-  const { message: m } = props;
-  const { run, error, busy } = useAction();
-  const remove = (forEveryone: boolean) =>
-    void run(() => api.deleteMessage({ messageId: m.id, forEveryone })).then((ok) => ok && props.onClose());
-  return (
-    <Sheet title="Delete this message?" onClose={props.onClose}>
-      <T lines={4}>{summary(m)}</T>
-      <T size={14} muted>
-        {m.canDeleteForEveryone
-          ? "Only in Tutti: the other people and your other apps keep it."
-          : "It goes away only in Tutti. The other people and your other apps keep it."}
-      </T>
-      <ErrorText text={error} />
-      <View style={{ gap: 8 }}>
-        {m.canDeleteForEveryone && (
-          <Button
-            wide
-            kind="danger"
-            label="Delete for everyone"
-            disabled={busy}
-            onPress={() => remove(true)}
-          />
-        )}
-        <Button wide danger label="Delete only in Tutti" disabled={busy} onPress={() => remove(false)} />
-        <Button wide kind="quiet" label="Cancel" onPress={props.onClose} />
-      </View>
-    </Sheet>
-  );
-}
-
 /** A reaction is a real message on a network that has no reactions, so this asks first. */
 export function EmojiSheet(props: {
   emoji: string;

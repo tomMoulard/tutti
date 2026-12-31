@@ -83,6 +83,9 @@ function borderOf(t: Theme, on: boolean, edge?: "dashed" | "faint", style?: Layo
   };
 }
 
+/** How a screen reader learns that a part of a list is selected. */
+const marks = { option: "aria-selected", radio: "aria-checked" };
+
 /**
  * A place with its own content that the user presses, for example a row or a card.
  * The page or the thing that is open now has `aria-current`, and looks as selected.
@@ -116,7 +119,7 @@ export function Tap({
     <Touch
       role="button"
       aria-label={label}
-      {...(rest.role === "option" ? { "aria-selected": selected } : { "aria-pressed": selected })}
+      {...{ [marks[rest.role as keyof typeof marks] ?? "aria-pressed"]: selected }}
       {...rest}
       style={({ pressed, hovered }) => ({
         ...style,

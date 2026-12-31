@@ -6,7 +6,8 @@ import { type GestureResponderEvent, ScrollView, useWindowDimensions, View } fro
 import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
-import { CodeButton, DeleteSheet, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
+import { CodeButton, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
+import { DeleteSheet, goneText, Refused, refusals, StillThere } from "./Deletion";
 import { moves, nobody, progress, StatusLine, stepOf, type Thing, waitsFor, waitWords } from "./delivery";
 import { ignoreLift, onlyTouch, textSelect } from "./device";
 import { EmojiMenu } from "./Emoji";
@@ -595,6 +596,7 @@ function label(networks: Network[], id: string): string {
 
 function kindOf(m: Message): BubbleKind {
   if (m.deleted) return "deleted";
+  if (m.authorDeleted) return "kept";
   if (!m.fromMe) return "theirs";
   if (waitsFor(m).length > 0) return "later";
   if (nobody(m)) return "failed";
@@ -808,7 +810,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       // The people who have it already keep it, so its text does not come back.
       (ok) => ok && waiting.length === m.deliveries.length && props.onUndo?.(m),
     );
-  const onReply = props.canReply?.(m) === false ? undefined : props.onReply;
+  // An answer or a reaction would tell the author that the message is still here.
+  const onReply = m.authorDeleted || props.canReply?.(m) === false ? undefined : props.onReply;
+  const refused = refusals(m).length > 0;
   const at = props.inThread ? dayTime(m.sentAt) : time(m.sentAt);
   const context = [
     props.placeOf?.(m) ?? "",
@@ -839,10 +843,11 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
       ? [waitWords(m) || "Sending"]
       : [...context, ...(many ? [] : words), note].filter(Boolean);
   // The reason of the failure takes the place of the time.
-  const onlyTime = failed.length > 0 && nobody(m) && details.length === 1 && !copied && m.onlyPersonId === "";
+  const onlyTime =
+    (refused || (failed.length > 0 && nobody(m))) && details.length === 1 && !copied && m.onlyPersonId === "";
   const gap = lines ? 1 : compact ? 3 : 5;
   const places = placesOf(m);
-  const canReact = !m.deleted && !m.held && props.canReact?.(m);
+  const canReact = !m.deleted && !m.authorDeleted && !m.held && props.canReact?.(m);
   // An email with one emoji helps nobody, and a private answer stays private.
   const emojiTo = props.emojiTo?.(m) ?? { networks: [] };
   const canEmoji =
@@ -1050,7 +1055,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                     name={m.replyTo.fromMe ? "You" : m.replyTo.senderName}
                     body={
                       m.replyTo.deleted
-                        ? "This message was deleted"
+                        ? "Deleted message"
                         : m.replyTo.body || (m.replyTo.place ? "Location" : "")
                     }
                     color={color}
@@ -1079,15 +1084,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 <View aria-busy={translates || automatic.busy || undefined}>
                   {m.deleted || plainText ? (
                     <T color={color} style={{ userSelect: textSelect() }}>
-                      {m.deleted ? (
-                        mine ? (
-                          "You deleted this message"
-                        ) : (
-                          "This message was deleted"
-                        )
-                      ) : (
-                        <ShowNames {...takeNames(text, mentions)} color={color} />
-                      )}
+                      {m.deleted ? goneText(m) : <ShowNames {...takeNames(text, mentions)} color={color} />}
                     </T>
                   ) : (
                     text !== "" && (
@@ -1161,10 +1158,18 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {(translation ||
             automatic.offer ||
             (!onlyTime &&
-              (last || open || m.remindAt || m.pinned || m.reactions.length > 0 || failed.length > 0))) && (
+              (last ||
+                open ||
+                m.authorDeleted ||
+                m.remindAt ||
+                m.pinned ||
+                m.reactions.length > 0 ||
+                failed.length > 0))) && (
             <StatusLine message={m} networks={props.networks} things={things} many={many} right={right}>
               <T size={13} muted style={{ flexShrink: 1, textAlign: right ? "right" : "left" }}>
                 {copied ? "copied" : details.join(", ")}
+                {m.authorDeleted &&
+                  `. Kept in Tutti. ${firstName(m.senderName)} deleted it on ${label(props.networks, m.network)}.`}
                 {over && `. Kept in Tutti. Gone from ${label(props.networks, placesOf(m)[0] ?? "")}.`}
                 {m.onlyPersonId !== "" && !m.deleted && (
                   <>
@@ -1197,6 +1202,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               {automatic.offer && !translation && (
                 <TranslationOffer language={automatic.offer} into={m.translateInto} />
               )}
+              {m.deletedByMe && mine && <StillThere message={m} networks={props.networks} />}
               {m.expiresAt && !over && !m.deleted && <TimeLeft message={m} networks={props.networks} />}
             </StatusLine>
           )}
@@ -1241,6 +1247,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               onStop={stop}
             />
           )}
+          {refused && <Refused message={m} right={right} />}
           {failed.map((d) => {
             const by = label(props.networks, d.network);
             return (
@@ -1336,6 +1343,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
               )}
               {topics && <ListRow icon={Tag} title="Topic" onPress={() => act(MessageAction.TOPIC)} />}
               {m.body !== "" &&
+                !m.authorDeleted &&
                 [...new Set([translateInto, ...languages])].map((language) => (
                   <ListRow
                     key={language}
@@ -1361,7 +1369,9 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
         )}
         {dialog === "remind" && <RemindSheet message={m} onClose={() => setDialog(undefined)} />}
         {dialog === "edit" && <EditSheet message={m} onClose={() => setDialog(undefined)} />}
-        {dialog === "delete" && <DeleteSheet message={m} onClose={() => setDialog(undefined)} />}
+        {dialog === "delete" && (
+          <DeleteSheet message={m} networks={props.networks} onClose={() => setDialog(undefined)} />
+        )}
         {emoji !== "" && props.onEmoji && (
           <EmojiSheet
             emoji={emoji}

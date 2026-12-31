@@ -545,6 +545,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     hiddenCameraRoll: false,
     keepDays: 0,
     keepTimed: false,
+    keepDeleted: false,
   },
   advanced: { noApi: false, noCommandLine: false, mcp: false, css: "" },
 };

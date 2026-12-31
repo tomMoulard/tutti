@@ -103,7 +103,7 @@ function Viewer(props: ViewerActions & { pictures: Picture[]; at: number; setOpe
     setError("");
   }, [a?.id]);
   if (!a) return null;
-  const ask = canAsk(a) && (
+  const ask = canAsk(a) && !pictures[at]?.message.authorDeleted && (
     <Button
       kind="light"
       icon={Bot}

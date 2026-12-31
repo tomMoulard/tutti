@@ -336,7 +336,7 @@ test("you change your message, and then delete it for everyone", async ({ page, 
   const ask = page.getByRole("dialog", { name: "Delete this message?" });
   await expect(ask).toContainText("See you at nine");
   await page.screenshot({ path: info.outputPath("delete.png") });
-  await ask.getByRole("button", { name: "Delete for everyone" }).click();
+  await ask.getByRole("button", { name: "Delete" }).click();
   await expect(ask).toHaveCount(0);
   await expect(messages(page)).toContainText("You deleted this message");
   await expect(
@@ -345,7 +345,7 @@ test("you change your message, and then delete it for everyone", async ({ page, 
   await expect(messages(page)).not.toContainText("See you at nine");
   const list = page.getByRole("list", { name: "Chats" });
   await expect(list.getByRole("button", { name: row("Carol Diaz") })).toContainText("You: Deleted message");
-  expect((await signals(hub)).at(-1)).toMatch(/^slack delete /);
+  await expect.poll(async () => (await signals(hub)).at(-1), { timeout: 10_000 }).toMatch(/^slack delete /);
 });
 
 test("a message goes away only in Tutti", async ({ page, hub }) => {
@@ -354,12 +354,12 @@ test("a message goes away only in Tutti", async ({ page, hub }) => {
   await expect(sheet.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
   await sheet.getByRole("button", { name: "Delete" }).click();
   const ask = page.getByRole("dialog", { name: "Delete this message?" });
-  await expect(ask).toContainText("It goes away only in Tutti.");
-  await expect(ask.getByRole("button", { name: "Delete for everyone" })).toHaveCount(0);
+  await expect(ask).toContainText("Only the person who wrote it can delete it for everyone.");
+  await expect(ask.getByRole("radio")).toHaveCount(0);
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(bubble(page, "I am in the train")).toBeVisible();
   await (await actions(page, "I am in the train")).getByRole("button", { name: "Delete" }).click();
-  await ask.getByRole("button", { name: "Delete only in Tutti" }).click();
+  await ask.getByRole("button", { name: "Delete" }).click();
   await expect(bubble(page, "I am in the train")).toHaveCount(0);
   expect(await signals(hub)).toEqual([]);
 });

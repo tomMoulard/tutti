@@ -1,0 +1,235 @@
+import type { Page, TestInfo } from "@playwright/test";
+import { button, expect, type Hub, type Json, messages, openSettings, test } from "./hub.ts";
+
+const picture =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const ines = { network: "whatsapp", fromAddress: "+33612345678", fromName: "Inès Carrel" };
+
+const bubble = (page: Page, text: string) => messages(page).getByRole("article").filter({ hasText: text });
+const open = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+const signals = async (hub: Hub) => ((await hub.call("ListSignals")).signals ?? []) as string[];
+const deletions = async (hub: Hub) => (await signals(hub)).filter((s) => s.includes(" delete "));
+const ask = (page: Page) => page.getByRole("dialog", { name: "Delete this message?" });
+
+async function personOf(hub: Hub, name: string) {
+  const { chats } = await hub.call("ListChats");
+  return chats.find((c: Json) => c.title === name).personId as string;
+}
+
+/** Sends a message to Inès, and shows it. */
+async function toInes(page: Page, hub: Hub, body: string) {
+  await hub.call("Receive", { ...ines, body: "When do you come?" });
+  await expect(page.getByRole("button", { name: /^Inès Carrel/ })).toBeVisible();
+  await hub.call("SendMessage", { personId: await personOf(hub, "Inès Carrel"), network: "whatsapp", body });
+  await open(page, "Inès Carrel");
+  await expect(bubble(page, body).getByRole("button", { name: /Show when$/ })).toBeVisible();
+}
+
+async function startDelete(page: Page, text: string) {
+  await bubble(page, text).hover();
+  await bubble(page, text).getByRole("button", { name: "More actions" }).click();
+  await page
+    .getByRole("dialog", { name: "Message", exact: true })
+    .getByRole("button", { name: "Delete" })
+    .click();
+}
+
+async function shot(page: Page, info: TestInfo, name: string) {
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: info.outputPath(`${name}.png`), animations: "disabled" });
+}
+
+/** Receives a message of Inès, and deletes it as she does after Tutti has it. */
+async function takeBack(hub: Hub, message: object, arrived?: () => Promise<void>) {
+  const at = await hub.call("Receive", { ...ines, ...message });
+  await expect
+    .poll(() => hub.sql(`SELECT count(*) FROM message WHERE external_id = '${at.externalId}'`))
+    .toEqual(["1"]);
+  await arrived?.();
+  await hub.call("DeleteReceived", { network: "whatsapp", ...at });
+}
+
+for (const width of [390, 1360]) {
+  test(`you delete a message for everyone, with a way back, at ${width}`, async ({ page, hub }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await toInes(page, hub, "18:00 works.");
+    await startDelete(page, "18:00 works.");
+    const everyone = ask(page).getByRole("radio", { name: /^For everyone/ });
+    await expect(everyone).toBeChecked();
+    await expect(everyone).toContainText(
+      "It goes from WhatsApp for Inès too. Possible for 2 days after you send it.",
+    );
+    await expect(ask(page).getByRole("radio", { name: /^For me/ })).toContainText(
+      "It goes from Tutti on all your devices. Inès keeps it.",
+    );
+    await shot(page, info, "dialog");
+    await ask(page).getByRole("button", { name: "Delete" }).click();
+    await expect(ask(page)).toHaveCount(0);
+    await expect(bubble(page, "You deleted this message")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Deleted for everyone" })).toBeVisible();
+    await shot(page, info, "undo");
+    await button(page, "Undo the deletion").click();
+    await expect(bubble(page, "18:00 works.")).toBeVisible();
+    expect(await deletions(hub)).toEqual([]);
+
+    // The hub waits, so a closed page changes nothing.
+    await startDelete(page, "18:00 works.");
+    await ask(page).getByRole("button", { name: "Delete" }).click();
+    await expect(bubble(page, "You deleted this message")).toBeVisible();
+    await page.goto("about:blank");
+    expect(await deletions(hub)).toEqual([]);
+    await expect.poll(() => deletions(hub), { timeout: 10_000 }).toHaveLength(1);
+  });
+}
+
+test("you delete a message for you only", async ({ page, hub }) => {
+  await toInes(page, hub, "18:00 works.");
+  await startDelete(page, "18:00 works.");
+  await ask(page)
+    .getByRole("radio", { name: /^For me/ })
+    .click();
+  await ask(page).getByRole("button", { name: "Delete" }).click();
+  await expect(bubble(page, "18:00 works.")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Deleted for you" })).toBeVisible();
+  await button(page, "Undo the deletion").click();
+  await expect(bubble(page, "18:00 works.")).toBeVisible();
+});
+
+test("a message stays with the reason when the network refuses", async ({ page, hub }, info) => {
+  await toInes(page, hub, "18:00 works.");
+  await hub.call("SetBehavior", { network: "whatsapp", sendError: "offline" });
+  await startDelete(page, "18:00 works.");
+  await ask(page).getByRole("button", { name: "Delete" }).click();
+  const message = bubble(page, "18:00 works.");
+  await expect(message.getByRole("alert")).toHaveText("Still there for Inès. WhatsApp refused: offline.", {
+    timeout: 10_000,
+  });
+  await shot(page, info, "refused");
+  await hub.call("SetBehavior", { network: "whatsapp" });
+  await message.getByRole("button", { name: "Try again to delete the message" }).click();
+  await expect(bubble(page, "You deleted this message")).toBeVisible();
+  await expect.poll(() => deletions(hub), { timeout: 10_000 }).toHaveLength(1);
+});
+
+test("the dialog tells why a message can only go from Tutti", async ({ page, hub }, info) => {
+  await toInes(page, hub, "18:00 works.");
+  await hub.sql("UPDATE message SET sent_at = now() - interval '49 hours' WHERE body = '18:00 works.'");
+  await hub.call("Receive", { ...ines, body: "See you!" });
+  await expect(bubble(page, "See you!")).toBeVisible();
+  const reason = async (text: string, expected: string) => {
+    await startDelete(page, text);
+    await expect(ask(page)).toContainText(expected);
+    await expect(ask(page).getByRole("radio")).toHaveCount(0);
+  };
+  await reason("See you!", "Only the person who wrote it can delete it for everyone.");
+  await ask(page).getByRole("button", { name: "Cancel" }).click();
+  await reason(
+    "18:00 works.",
+    "WhatsApp allows this for 2 days. This takes it out of Tutti, and Inès keeps it.",
+  );
+  await shot(page, info, "late");
+  await ask(page).getByRole("button", { name: "Cancel" }).click();
+
+  await open(page, "Bob Chen");
+  const bob = { personId: await personOf(hub, "Bob Chen"), network: "sms" };
+  await hub.call("SendMessage", { ...bob, body: "On my way" });
+  await expect(bubble(page, "On my way").getByRole("button", { name: /Show when$/ })).toBeVisible();
+  await reason("On my way", "SMS cannot take a message back. This takes it out of Tutti, and Bob keeps it.");
+  await ask(page).getByRole("button", { name: "Cancel" }).click();
+  await hub.call("SetBehavior", { network: "sms", sendError: "offline" });
+  await hub.call("SendMessage", { ...bob, body: "Not gone" });
+  await expect(bubble(page, "Not gone").getByRole("alert")).toBeVisible();
+  await reason("Not gone", "It was never sent, so nobody else has it.");
+});
+
+test("a team tells who still has a message", async ({ page, hub }, info) => {
+  await hub.call("Receive", {
+    network: "email",
+    fromAddress: "priya@example.com",
+    fromName: "Priya N",
+    body: "Hi",
+  });
+  await expect(page.getByRole("button", { name: /^Priya N/ })).toBeVisible();
+  const members = await Promise.all(
+    [
+      ["Carol Diaz", "slack"],
+      ["Alice Martin", "whatsapp"],
+      ["Priya N", "email"],
+    ].map(async ([name = "", network]) => ({ personId: await personOf(hub, name), network })),
+  );
+  const { team } = await hub.call("CreateTeam", { name: "Climbers", acceptRelay: true, members });
+  await hub.call("SendTeamMessage", { teamId: team.id, body: "I bring the van." });
+  await open(page, "Climbers");
+  await expect(bubble(page, "the van").getByRole("button", { name: /Show when$/ })).toBeVisible();
+  // Slack has no limit, and the limit of WhatsApp is over.
+  await hub.sql("UPDATE message SET sent_at = now() - interval '49 hours' WHERE body = 'I bring the van.'");
+  await page.reload();
+  await open(page, "Climbers");
+  await startDelete(page, "the van");
+  const everyone = ask(page).getByRole("radio", { name: /^For everyone/ });
+  await expect(everyone).toContainText("It goes from Slack for Carol too. It stays with");
+  await expect(ask(page).getByRole("radio", { name: /^For me/ })).toContainText("The others keep it.");
+  await shot(page, info, "team-dialog");
+  await ask(page).getByRole("button", { name: "Delete" }).click();
+  const gone = bubble(page, "You deleted this message");
+  await gone.getByRole("button", { name: /still have it$/ }).click({ timeout: 10_000 });
+  const list = page.getByRole("dialog", { name: "Who still has it" });
+  await expect(list).toContainText("Carol");
+  await expect(list).toContainText("Deleted");
+  await expect(list).toContainText("Too late. WhatsApp allows this for 2 days.");
+  await expect(list).toContainText("Email cannot take a message back.");
+  await shot(page, info, "team");
+});
+
+test("a line tells who deleted a message", async ({ page, hub }, info) => {
+  await takeBack(hub, { body: "Actually, take the ferry." });
+  await open(page, "Inès Carrel");
+  await expect(bubble(page, "Inès deleted this message")).toBeVisible();
+  await expect(messages(page)).not.toContainText("ferry");
+  await shot(page, info, "author");
+});
+
+for (const width of [390, 1360]) {
+  test(`Tutti keeps a message that its author deletes, at ${width}`, async ({ page, hub }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openSettings(page, "Privacy and data");
+    await expect(page.getByText("Off: the message goes, and a line says who deleted it")).toBeVisible();
+    const everywhere = page.getByRole("switch", { name: "Keep messages that the author deletes" });
+    await expect(everywhere).not.toBeChecked();
+    await everywhere.scrollIntoViewIfNeeded();
+    await shot(page, info, "settings");
+    await page.goto(page.url().replace(/#.*|\?.*/g, ""));
+    await hub.call("Receive", { ...ines, body: "Hello" });
+    await open(page, "Inès Carrel");
+    await button(page, "More").click();
+    const here = page.getByRole("switch", { name: "Keep messages that Inès deletes" });
+    await expect(page.getByText("Only you see them. Inès is not told.")).toBeVisible();
+    await here.scrollIntoViewIfNeeded();
+    await here.click();
+    await expect(here).toBeChecked();
+    await shot(page, info, "options");
+    await page.keyboard.press("Escape");
+
+    const files = [{ name: "plan.png", mediaType: "image/png", data: picture }];
+    const kept = bubble(page, "take the ferry");
+    // Tutti can keep a file only when it had it before.
+    const photo = kept.getByRole("button", { name: "Open plan.png" }).locator("img");
+    await takeBack(hub, { body: "Actually, take the ferry.", files }, () => expect(photo).toBeVisible());
+    await expect(kept).toContainText("Kept in Tutti. Inès deleted it on WhatsApp.");
+    await expect(photo).toBeVisible();
+    await shot(page, info, "kept");
+    // An answer or a reaction tells Inès that the message is still here.
+    await kept.hover();
+    await expect(kept.getByRole("button", { name: /^React|^Reply|^Other reaction/ })).toHaveCount(0);
+
+    await kept.getByRole("button", { name: "Forward" }).click();
+    const sheet = page.getByRole("dialog", { name: "Forward" });
+    await sheet.getByRole("checkbox", { name: /^Carol Diaz/ }).click();
+    await sheet.getByRole("button", { name: "Forward the message" }).click();
+    await expect(sheet.getByRole("alert")).toContainText("The author took this message back.");
+    expect(await hub.sent()).toEqual([]);
+    await sheet.getByRole("button", { name: "Forward anyway" }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => hub.sent()).toHaveLength(1);
+  });
+}

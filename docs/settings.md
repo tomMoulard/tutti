@@ -31,7 +31,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Storage use, deletion of old messages, deletion of all the data | Done |
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
 | Starred messages | Done. The list is a button in the activity. |
-| Edit and delete a sent message | Done, on each network that permits it and during its time. Each message can go away only in Tutti. |
+| Edit and delete a sent message | Done, on each network that permits it and during its time. Each message can go away only in Tutti. A deletion waits 6 seconds in Tutti, so you can undo it. When a network refuses, the message stays with the reason. |
 | Language of the app | Not planned yet |
 
 ## More than WhatsApp
@@ -166,6 +166,7 @@ Tutti also has these options for people who use it all day:
 | The assistant reads the hidden chats by itself while they are open | Off |
 | Keep messages for 1 year or for 90 days. Pinned messages stay. Tutti counts the old messages and asks before it deletes them. When two persons or two networks have different times, the longest time wins. | Always |
 | Keep messages that delete themselves, for all the networks, for one network, or for one chat | Off |
+| Keep messages that the author deletes, for all the chats or for one chat. This starts with the next deletion. Tutti still deletes a file that opens one time and a message with a timer. | Off |
 | A message that a network refuses stays in the chat and asks you. This is not a choice, because Tutti never sends again by itself | Always |
 | New people can join: each person who opens the address can create an account. Only the first user has this option, and `SetSignUp` changes it | On |
 

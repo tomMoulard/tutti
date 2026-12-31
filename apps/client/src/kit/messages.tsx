@@ -18,6 +18,8 @@ const bubbles = (t: Theme) => ({
   later: { color: t.ink, back: t.surface, edge: t.strong },
   failed: { color: t.ink, back: t.surface, edge: t.danger },
   deleted: { color: t.muted, back: t.picture ? t.surface : "transparent", edge: t.line },
+  /** Its author deleted it, and Tutti keeps a copy. */
+  kept: { color: t.ink, back: t.surface, edge: t.strong },
 });
 export type BubbleKind = keyof ReturnType<typeof bubbles>;
 
@@ -34,7 +36,7 @@ export function useBubble(kind: BubbleKind): ViewStyle {
     paddingVertical: compact ? 5 : 10,
     borderRadius: t.radius,
     borderWidth: 1.5,
-    borderStyle: kind === "later" || kind === "private" ? "dashed" : "solid",
+    borderStyle: ["later", "private", "kept"].includes(kind) ? "dashed" : "solid",
     borderColor: edge,
     backgroundColor: back,
   };

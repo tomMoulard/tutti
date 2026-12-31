@@ -707,6 +707,7 @@ function personText(c: Chat, networks: Network[]): string {
     o?.saveFiles && `Save files: ${filesText(o.saveFiles).toLowerCase()}`,
     o?.cameraRoll !== undefined && (o.cameraRoll ? "Saves photos" : "Does not save photos"),
     o?.keepTimed !== undefined && `${o.keepTimed ? "Keeps" : "Deletes"} timed messages`,
+    o?.keepDeleted !== undefined && `${o.keepDeleted ? "Keeps" : "Does not keep"} deleted messages`,
     o?.replyBy && `Reply by ${networks.find((n) => n.id === o.replyBy)?.label ?? o.replyBy}`,
   ].filter(Boolean);
   return all.length > 0 ? `${all.join(". ")}.` : "";

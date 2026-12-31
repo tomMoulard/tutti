@@ -178,6 +178,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Stored on: server computer",
     "Keep a copy on this device: offline",
     "Keep messages: delete old days",
+    "Keep messages that the author deletes: deleted for everyone unsend",
     "Space used: clean up files disk",
     "Chats: assistant read",
     "Files: assistant read",

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useAction } from "./api";
 import { ActionBar, Notice } from "./kit";
 import { usePrefs } from "./prefs";
@@ -12,6 +12,10 @@ type Undo = {
   run?: () => Promise<unknown>;
   /** Also when the gestures offer no way back. */
   always?: boolean;
+  /** How long the way back exists. Without it, the option of the gestures tells. */
+  seconds?: number;
+  /** From an open chat, whose message field must stay free on a phone. */
+  inChat?: boolean;
 };
 
 let last: Undo | undefined;
@@ -38,11 +42,12 @@ export function UndoBar(props: { error?: string }) {
   const t = useTheme();
   const undo = useUndo();
   const { gestureUndo } = usePrefs();
+  const phone = useWindowDimensions().width < 600;
   const { run, error } = useAction();
   const back = undo?.run;
   useEffect(() => {
     if (!undo) return;
-    const seconds = undo.always && gestureUndo === 0 ? 5 : gestureUndo;
+    const seconds = undo.seconds ?? (undo.always && gestureUndo === 0 ? 5 : gestureUndo);
     const timer = setTimeout(() => offerUndo(undefined), seconds * 1000);
     return () => clearTimeout(timer);
   }, [undo, gestureUndo]);
@@ -53,8 +58,7 @@ export function UndoBar(props: { error?: string }) {
       style={{
         position: "absolute",
         left: 12,
-        bottom: 76,
-        maxWidth: 336,
+        ...(phone && undo?.inChat ? { right: 12, bottom: 152 } : { bottom: 76, maxWidth: 336 }),
         borderRadius: undo ? corners.bar : t.radius,
         boxShadow: `0 8px 24px ${t.shadow}`,
       }}

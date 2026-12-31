@@ -394,7 +394,7 @@ test.describe("with a finger", () => {
     await expect(dialog(page)).toHaveCount(0);
     await swipe([330, 300, 240, 180, 120, 70]);
     await expect(page.getByRole("dialog", { name: "Delete this message?" })).toBeVisible();
-    await button(page, "Delete only in Tutti").click();
+    await button(page, "Delete").click();
     await expect(text).toHaveCount(0);
   });
 

@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { type ComponentRef, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useAction } from "./api";
+import { firstName } from "./files";
 import {
   AssistantLevel,
   BackgroundSchema,
@@ -92,6 +93,7 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
   const { chat, run } = props;
   const app = useContext(PrefsContext);
   const person = chat.target.case === "personId";
+  const author = person ? firstName(chat.title) : "people";
   // Show the choice immediately. The list loads again a moment later.
   const [now, setNow] = useState<Values>(chat.options ?? create(ChatOptionsSchema));
   const set = (change: Partial<Omit<Values, "$typeName" | "$unknown">>) => {
@@ -163,6 +165,14 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
           subtitle="Also in the quiet hours"
           on={now.alwaysNotify}
           onChange={(alwaysNotify) => set({ alwaysNotify })}
+        />
+      </Card>
+      <Card>
+        <SwitchRow
+          title={`Keep messages that ${author} ${person ? "deletes" : "delete"}`}
+          subtitle={`Only you see them. ${person ? `${author} is` : "They are"} not told.`}
+          on={now.keepDeleted ?? app.keepDeleted}
+          onChange={(keepDeleted) => set({ keepDeleted })}
         />
       </Card>
       <Section

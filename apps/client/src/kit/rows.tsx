@@ -176,6 +176,69 @@ export function CheckRow(props: {
   );
 }
 
+/** Two or more answers to one question, each with what it does. */
+export function ChoiceCards<V>(props: {
+  /** Read by a screen reader. */
+  label: string;
+  value: V;
+  options: { title: string; text: string; value: V }[];
+  onChange: (value: V) => void;
+}) {
+  return (
+    <View role="radiogroup" aria-label={props.label} style={{ gap: spaces.gap }}>
+      {props.options.map((o) => {
+        const on = o.value === props.value;
+        return (
+          <Tap
+            key={o.title}
+            role="radio"
+            kind="card"
+            corner="bar"
+            label={`${o.title}. ${o.text}`}
+            selected={on}
+            onPress={() => props.onChange(o.value)}
+            style={{
+              flexDirection: "row",
+              gap: spaces.near,
+              minHeight: 64,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+            }}
+          >
+            <Radio on={on} />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <T bold>{o.title}</T>
+              <T size={sizes.text.second} muted>
+                {o.text}
+              </T>
+            </View>
+          </Tap>
+        );
+      })}
+    </View>
+  );
+}
+
+function Radio(props: { on: boolean }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 20,
+        height: 20,
+        marginTop: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 10,
+        borderWidth: 1.5,
+        borderColor: props.on ? t.ink : t.edge,
+      }}
+    >
+      {props.on && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: t.ink }} />}
+    </View>
+  );
+}
+
 /** One option: its name on the left, and its control on the right. */
 export function OptionRow(props: {
   title: string;

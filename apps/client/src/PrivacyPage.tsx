@@ -469,6 +469,12 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
           on={props.settings.keepTimed}
           onChange={(keepTimed) => props.set({ keepTimed })}
         />
+        <SwitchRow
+          title="Keep messages that the author deletes"
+          subtitle="Off: the message goes, and a line says who deleted it"
+          on={props.settings.keepDeleted}
+          onChange={(keepDeleted) => props.set({ keepDeleted })}
+        />
         <OptionRow
           title="Space used"
           subtitle={data && `${sizeText(data.fileBytes)} in ${files}, ${data.messages} messages`}

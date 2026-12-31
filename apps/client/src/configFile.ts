@@ -159,6 +159,7 @@ const places: Record<string, string> = {
   hidden_camera_roll: "privacy.",
   keep_days: "privacy.",
   keep_timed: "privacy.",
+  keep_deleted: "privacy.",
   no_api: "scripts.",
   no_command_line: "scripts.",
   mcp: "scripts.",

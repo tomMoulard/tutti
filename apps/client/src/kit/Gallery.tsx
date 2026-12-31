@@ -34,6 +34,7 @@ import {
   CheckRow,
   Chip,
   ChipRow,
+  ChoiceCards,
   CodeField,
   CodeText,
   Column,
@@ -241,6 +242,21 @@ function CodeExample() {
 function CheckLineExample() {
   const [on, setOn] = useState(false);
   return <CheckLine label="Also show in Studio move" on={on} onChange={setOn} />;
+}
+
+function ChoiceCardsExample() {
+  const [everyone, setEveryone] = useState(true);
+  return (
+    <ChoiceCards
+      label="For whom"
+      value={everyone}
+      onChange={setEveryone}
+      options={[
+        { title: "For everyone", text: "It goes from WhatsApp for Inès too.", value: true },
+        { title: "For me", text: "It goes from Tutti on all your devices.", value: false },
+      ]}
+    />
+  );
 }
 
 function CheckRowExample() {
@@ -757,6 +773,16 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Disabled" wide>
             <CheckRow title="Maman" subtitle="SMS cannot carry files" on={false} disabled onPress={nothing} />
           </Shown>
+        </>
+      ),
+      ChoiceCards: () => (
+        <>
+          <Shown name="Rest" wide>
+            <ChoiceCardsExample />
+          </Shown>
+          <Focus wide>
+            <ChoiceCardsExample />
+          </Focus>
         </>
       ),
       OptionRow: () => (
@@ -1288,11 +1314,13 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       ),
       BubbleText: () => (
         <>
-          {(["mine", "theirs", "waits", "private", "later", "failed", "deleted"] as const).map((kind) => (
-            <Shown key={kind} name={kind}>
-              <BubbleText kind={kind}>{text}</BubbleText>
-            </Shown>
-          ))}
+          {(["mine", "theirs", "waits", "private", "later", "failed", "deleted", "kept"] as const).map(
+            (kind) => (
+              <Shown key={kind} name={kind}>
+                <BubbleText kind={kind}>{text}</BubbleText>
+              </Shown>
+            ),
+          )}
           <Shown name="Two lines of a long text">
             <BubbleText kind="later" lines={2} selectable>
               {`${text} `.repeat(12)}

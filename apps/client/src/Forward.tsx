@@ -99,6 +99,23 @@ function OtherSpaceQuestion(props: {
   );
 }
 
+/** What the user agreed to. */
+type Consent = { fromHidden?: boolean; authorDeleted?: boolean };
+
+/** The hub refuses these messages until the user agrees. */
+const questions: { asks: RegExp; text: string; consent: Consent }[] = [
+  {
+    asks: /hidden chat: confirm/,
+    text: "This comes from a hidden chat. The copy is not hidden.",
+    consent: { fromHidden: true },
+  },
+  {
+    asks: /author deleted this message: confirm/,
+    text: "The author took this message back. The copy tells what it said.",
+    consent: { authorDeleted: true },
+  },
+];
+
 /** Tells who gets the copy, and sends it. */
 function ForwardFooter(props: {
   receivers: string[];
@@ -106,19 +123,19 @@ function ForwardFooter(props: {
   needsAuthor: boolean;
   busy: boolean;
   error: string;
-  onSend: (fromHidden?: boolean) => void;
+  onSend: (more?: Consent) => void;
 }) {
   const { receivers, busy, error, onSend } = props;
-  const isSecret = /hidden chat: confirm/.test(error);
+  const question = questions.find((q) => q.asks.test(error));
   const count = receivers.length === 1 ? "1 chat" : `${receivers.length} chats`;
   return (
     <View style={{ gap: 8 }}>
-      {isSecret ? (
+      {question ? (
         <View role="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <T size={14} style={{ flex: 1 }}>
-            This comes from a hidden chat. The copy is not hidden.
+            {question.text}
           </T>
-          <Button label="Forward anyway" disabled={busy} onPress={() => onSend(true)} />
+          <Button label="Forward anyway" disabled={busy} onPress={() => onSend(question.consent)} />
         </View>
       ) : (
         <ErrorText text={error} />
@@ -196,14 +213,17 @@ export function ForwardSheet(props: {
     }
     setTo(next);
   };
-  const [question, setQuestion] = useState<{ other: OtherSpace; fromHidden: boolean; to: typeof to }>();
+  const [question, setQuestion] = useState<{ other: OtherSpace; to: typeof to }>();
+  const [consent, setConsent] = useState<Consent>({});
   // An answer is only for the receivers of its question.
   const asks = question?.to === to ? question : undefined;
-  const send = (fromHidden = false, toOtherSpace = false) =>
+  const send = (more: Consent = {}, toOtherSpace = false) =>
     void run(async () => {
+      const agreed = { ...consent, ...more };
+      setConsent(agreed);
       setQuestion(undefined);
       const { otherSpace } = await api.forwardMessage({
-        fromHidden,
+        ...agreed,
         toOtherSpace,
         spaceId,
         messageId: all[0]?.id,
@@ -217,7 +237,7 @@ export function ForwardSheet(props: {
             : { personId: c.target.value, network: to[chatKey(c)] },
         ),
       });
-      if (otherSpace) return setQuestion({ other: otherSpace, fromHidden, to });
+      if (otherSpace) return setQuestion({ other: otherSpace, to });
       props.onSent?.();
       props.onClose();
     });
@@ -238,7 +258,7 @@ export function ForwardSheet(props: {
             asks={asks.other}
             messages={all}
             text={whoGets}
-            onSend={() => send(asks.fromHidden, true)}
+            onSend={() => send({}, true)}
             onCancel={() => setQuestion(undefined)}
           />
         ) : (
