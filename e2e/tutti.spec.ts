@@ -737,12 +737,17 @@ test.describe("with a network in a separate program", () => {
     const account = dialog(page);
     await button(page, "Connect WhatsApp").click();
     await expect(account).toContainText("This connection is not official.");
+    // Each code stays for less than a second, so the page itself keeps what it shows.
+    const codes = await page.evaluateHandle(() => {
+      const seen = new Set<string>();
+      new MutationObserver(() => {
+        const code = document.querySelector<HTMLImageElement>('[aria-label="QR code"] img');
+        if (code) seen.add(code.src);
+      }).observe(document.body, { subtree: true, childList: true, attributes: true });
+      return seen;
+    });
     await button(page, "Show the QR code").click();
-    const code = account.getByRole("img", { name: "QR code" });
-    await expect(code).toBeVisible();
-    // The picture is a background here, so this compares what the user sees.
-    const first = await code.screenshot();
-    await expect.poll(async () => (await code.screenshot()).equals(first)).toBe(false);
+    await expect.poll(() => codes.evaluate((seen) => seen.size)).toBe(2);
     await expect(account).toHaveCount(0);
     await button(page, "Open your chats").click();
     await page.getByRole("button", { name: /^Sam Rivera/ }).click();
