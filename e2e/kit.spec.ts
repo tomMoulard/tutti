@@ -12,7 +12,7 @@ function exportedParts() {
   const index = read(resolve(kit, "index.ts"));
   return readdirSync(kit).flatMap((file) => {
     const name = file.replace(/\.tsx?$/, "");
-    const parts = [...read(resolve(kit, file)).matchAll(/^export function ([A-Z]\w*)/gm)].map(
+    const parts = [...read(resolve(kit, file)).matchAll(/^export (?:function|const) ([A-Z]\w*)/gm)].map(
       (m) => m[1] ?? "",
     );
     if (index.includes(`export * from "./${name}"`)) return parts;
@@ -70,6 +70,19 @@ test.describe("the gallery of the parts", () => {
       expect(await style(rest, key), key).toBe(await style(retry("soft, focus"), key));
     await expect(retry("soft, disabled")).toBeDisabled();
 
+    const field = (name: string) => state(page, "Field", name).getByLabel("Team name");
+    const frame = (name: string) => field(name).locator("..");
+    await field("Rest").focus();
+    for (const key of ["border-color", "box-shadow"])
+      await expect(frame("Rest")).toHaveCSS(key, await style(frame("Focus"), key));
+
+    const large = (name: string) => state(page, "Segments", name).getByRole("button", { name: "Large" });
+    await large("Rest").hover();
+    await expect(large("Rest")).toHaveCSS(
+      "background-color",
+      await style(large("Hover"), "background-color"),
+    );
+
     // The usual ring has the color of this bar.
     const undo = state(page, "ActionBar", "Rest").getByRole("button");
     await undo.focus();
@@ -92,12 +105,25 @@ test.describe("the gallery of the parts", () => {
     await expect(phone.getByRole("alert")).toHaveText("This number is too short.");
   });
 
+  test("a screen reader knows what each part is, and which one is selected", async ({ page }) => {
+    await expect(page.locator('[tabindex="0"]:not([role])')).toHaveCount(0);
+    await expect(
+      state(page, "MediaCard", "Rest").getByRole("button", { name: "Open Plan A.pdf" }),
+    ).toBeVisible();
+    await expect(state(page, "Tap", "card, selected").getByRole("button")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(state(page, "QuoteBox", "Opens the thread").getByRole("button")).toBeVisible();
+    await expect(state(page, "SwitchRow", "Off").getByRole("switch")).not.toBeChecked();
+  });
+
   test("the parts work, also from the keyboard", async ({ page }) => {
     const undo = state(page, "Switch", "Off").getByRole("switch");
     await undo.focus();
     await page.keyboard.press("Enter");
     await expect(undo).toBeChecked();
-    await state(page, "Segments", "Texts").getByRole("button", { name: "Large" }).click();
+    await state(page, "Segments", "Rest").getByRole("button", { name: "Large" }).click();
     await state(page, "Slider", "Rest").getByLabel("Text").fill("20");
     await expect(state(page, "Slider", "Rest")).toContainText("20 px");
     await state(page, "Select", "changed").getByRole("button", { name: "Size: Medium" }).click();

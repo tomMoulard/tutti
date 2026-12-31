@@ -83,7 +83,6 @@ export function MenuRow(props: {
       label={props.hint ?? props.label}
       corner="control"
       selected={props.selected}
-      aria-pressed={props.selected}
       onPress={props.onPress}
       style={{
         minHeight: 48,

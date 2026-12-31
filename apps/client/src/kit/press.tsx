@@ -87,6 +87,7 @@ export function Tap({
     <Touch
       role="button"
       aria-label={label}
+      aria-pressed={selected}
       {...rest}
       style={({ pressed, hovered }) => ({
         ...style,

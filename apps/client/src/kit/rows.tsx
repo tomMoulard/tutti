@@ -95,13 +95,7 @@ export function ListRow(props: {
   } as const;
   if (!props.onPress) return <View style={style}>{content}</View>;
   return (
-    <Tap
-      label={props.hint ?? props.title}
-      selected={props.selected}
-      aria-pressed={props.selected}
-      onPress={props.onPress}
-      style={style}
-    >
+    <Tap label={props.hint ?? props.title} selected={props.selected} onPress={props.onPress} style={style}>
       {content}
     </Tap>
   );

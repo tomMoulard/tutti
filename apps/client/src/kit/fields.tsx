@@ -4,6 +4,7 @@ import {
   createElement,
   type ReactNode,
   type Ref,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -12,7 +13,7 @@ import { Platform, TextInput, type TextInputProps, type TextStyle, View } from "
 import { fontStyle } from "../fonts";
 import { Check, type Icon } from "../icons";
 import { corners, sizes, useTheme } from "../theme";
-import { Touch } from "./press";
+import { ShownState, Touch } from "./press";
 import { ErrorText, T } from "./text";
 
 /** A field without a border, for a place that has its own one. */
@@ -45,7 +46,8 @@ export function Field(
   },
 ) {
   const t = useTheme();
-  const [focus, setFocus] = useState(false);
+  const [active, setActive] = useState(false);
+  const focus = useContext(ShownState) === "focus" || active;
   const { hideLabel, style, icon: Mark, adds, right, low, error, ...rest } = props;
   const disabled = props.editable === false;
   return (
@@ -73,8 +75,8 @@ export function Field(
       >
         {Mark && <Mark color={adds ? t.ink : t.muted} />}
         <Input
-          onFocus={() => setFocus(true)}
-          onBlur={() => setFocus(false)}
+          onFocus={() => setActive(true)}
+          onBlur={() => setActive(false)}
           {...{ "aria-invalid": Boolean(error) }}
           style={[
             {

@@ -42,7 +42,6 @@ import {
   Sheet,
   Slider,
   Spinner,
-  StepMark,
   Switch,
   SwitchRow,
   T,
@@ -96,6 +95,17 @@ function Presses(props: { of?: string; wide?: boolean; children: ReactNode }) {
         </ShownState>
       ))}
     </>
+  );
+}
+
+/** For a part that looks the same below the pointer. */
+function Focus(props: { wide?: boolean; children: ReactNode }) {
+  return (
+    <ShownState value="focus">
+      <Shown name="Focus" wide={props.wide}>
+        {props.children}
+      </Shown>
+    </ShownState>
   );
 }
 
@@ -294,9 +304,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       ),
       Segments: () => (
         <>
-          <Shown name="Texts">
+          <Presses>
             <SegmentsExample options={sizeOptions} />
-          </Shown>
+          </Presses>
           <Shown name="Networks, the next message goes to the first">
             <SegmentsExample
               options={[
@@ -317,6 +327,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Rest" wide>
             <Field label="Team name" placeholder="For example, Studio move" />
           </Shown>
+          <Focus wide>
+            <Field label="Team name" defaultValue="Studio mo" />
+          </Focus>
           <Shown name="Error" wide>
             <Field label="Phone number" defaultValue="+33 6 55 50" error="This number is too short." />
           </Shown>
@@ -349,11 +362,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Disabled">
             <SwitchExample on={false} disabled />
           </Shown>
-          <ShownState value="focus">
-            <Shown name="Focus">
-              <SwitchExample on />
-            </Shown>
-          </ShownState>
+          <Focus>
+            <SwitchExample on />
+          </Focus>
         </>
       ),
       CheckBox: () => (
@@ -409,6 +420,14 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         <>
           <Shown name="On" wide>
             <SwitchRow title="Undo send" subtitle="Hold each message for 5 seconds" on onChange={nothing} />
+          </Shown>
+          <Shown name="Off" wide>
+            <SwitchRow
+              title="Undo send"
+              subtitle="Each message leaves at once"
+              on={false}
+              onChange={nothing}
+            />
           </Shown>
           <Shown name="Disabled" wide>
             <SwitchRow
@@ -692,15 +711,6 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
         </>
       ),
-      StepMark: () => (
-        <>
-          {(["done", "waits", "idle", "failed"] as const).map((state) => (
-            <Shown key={state} name={state}>
-              <StepMark state={state} />
-            </Shown>
-          ))}
-        </>
-      ),
     },
   },
   {
@@ -730,9 +740,17 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
         </>
       ),
       QuoteBox: () => (
-        <Shown name="Rest">
-          <QuoteBox name="Inès" body="Are you still in the old flat?" />
-        </Shown>
+        <>
+          <Shown name="Rest">
+            <QuoteBox name="Inès" body="Are you still in the old flat?" />
+          </Shown>
+          <Shown name="Opens the thread">
+            <QuoteBox name="Inès" body="Are you still in the old flat?" onPress={nothing} />
+          </Shown>
+          <Focus>
+            <QuoteBox name="Inès" body="Are you still in the old flat?" onPress={nothing} />
+          </Focus>
+        </>
       ),
       Separator: () => (
         <Shown name="A day" wide>
