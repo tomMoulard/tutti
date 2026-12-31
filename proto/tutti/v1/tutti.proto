@@ -501,8 +501,9 @@ message Delivery {
   // When it was on the device of the person. Empty when the network does not
   // tell it.
   google.protobuf.Timestamp received_at = 2091;
-  // Set while it waits for a network that does not answer. A failed delivery
-  // has it when the wait was longer than one hour, so the user decides.
+  // Set while it waits for a network that does not answer, or for a new try. A
+  // failed delivery has it when the wait was longer than one hour, so the user
+  // decides.
   google.protobuf.Timestamp waits_since = 2180;
   // Set while Tutti waits before it tries again by itself.
   google.protobuf.Timestamp next_try_at = 2181;

@@ -799,23 +799,27 @@ UPDATE delivery SET status = 'queued', waits_since = coalesce(waits_since, @now:
 WHERE id = @id AND status IN ('queued', 'sending');
 
 -- name: TryDeliveryLater :exec
-UPDATE delivery SET status = 'queued', tries = tries + 1, next_try_at = @at::timestamptz WHERE id = @id;
+-- The wait starts at the first failure.
+UPDATE delivery SET status = 'queued', tries = tries + 1, next_try_at = @at::timestamptz, waits_since = coalesce(waits_since, now()) WHERE id = @id;
 
--- name: ListHeldDeliveries :many
--- The oldest message first, so that they leave in their order.
-SELECT d.id, d.message_id, d.waits_since::timestamptz AS waits_since
-FROM delivery d JOIN conversation c ON c.id = d.conversation_id JOIN message m ON m.id = d.message_id
-WHERE d.owner_id = @owner_id AND c.account_id = @account_id AND d.status = 'queued' AND d.waits_since IS NOT NULL
-ORDER BY m.sent_at, m.id FOR UPDATE OF d;
+-- name: ReleaseHeldDeliveries :many
+-- Only what has no next try, so that a delivery never has two jobs. The oldest
+-- message comes first, so that they leave in their order.
+WITH released AS (
+    UPDATE delivery d SET next_try_at = now() FROM conversation c
+    WHERE c.id = d.conversation_id AND d.owner_id = @owner_id AND c.account_id = @account_id
+      AND d.status = 'queued' AND d.waits_since IS NOT NULL AND d.next_try_at IS NULL
+    RETURNING d.id, d.message_id)
+SELECT r.id FROM released r JOIN message m ON m.id = r.message_id ORDER BY m.sent_at, m.id;
 
 -- name: AskAboutDelivery :exec
 -- It waited too long to leave without a question.
-UPDATE delivery SET status = 'failed', error = @error WHERE id = @id AND status = 'queued';
+UPDATE delivery SET status = 'failed', error = @error, next_try_at = NULL WHERE id = @id AND status = 'queued';
 
 -- name: DropWaitingDeliveries :execrows
 DELETE FROM delivery
 WHERE owner_id = @owner_id AND message_id = @message_id AND status IN ('queued', 'failed')
-  AND (waits_since IS NOT NULL OR next_try_at IS NOT NULL);
+  AND waits_since IS NOT NULL;
 
 -- name: HasDeliveries :one
 SELECT EXISTS (SELECT 1 FROM delivery WHERE owner_id = $1 AND message_id = $2);

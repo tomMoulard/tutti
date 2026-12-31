@@ -11,7 +11,7 @@ import (
 )
 
 const askAboutDelivery = `-- name: AskAboutDelivery :exec
-UPDATE delivery SET status = 'failed', error = $1 WHERE id = $2 AND status = 'queued'
+UPDATE delivery SET status = 'failed', error = $1, next_try_at = NULL WHERE id = $2 AND status = 'queued'
 `
 
 type AskAboutDeliveryParams struct {
@@ -425,7 +425,7 @@ func (q *Queries) DropMessage(ctx context.Context, id string) error {
 const dropWaitingDeliveries = `-- name: DropWaitingDeliveries :execrows
 DELETE FROM delivery
 WHERE owner_id = $1 AND message_id = $2 AND status IN ('queued', 'failed')
-  AND (waits_since IS NOT NULL OR next_try_at IS NOT NULL)
+  AND waits_since IS NOT NULL
 `
 
 type DropWaitingDeliveriesParams struct {
@@ -1649,45 +1649,6 @@ func (q *Queries) ListFailedChats(ctx context.Context, arg ListFailedChatsParams
 			return nil, err
 		}
 		items = append(items, chat_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listHeldDeliveries = `-- name: ListHeldDeliveries :many
-SELECT d.id, d.message_id, d.waits_since::timestamptz AS waits_since
-FROM delivery d JOIN conversation c ON c.id = d.conversation_id JOIN message m ON m.id = d.message_id
-WHERE d.owner_id = $1 AND c.account_id = $2 AND d.status = 'queued' AND d.waits_since IS NOT NULL
-ORDER BY m.sent_at, m.id FOR UPDATE OF d
-`
-
-type ListHeldDeliveriesParams struct {
-	OwnerID   string
-	AccountID string
-}
-
-type ListHeldDeliveriesRow struct {
-	ID         string
-	MessageID  string
-	WaitsSince time.Time
-}
-
-// The oldest message first, so that they leave in their order.
-func (q *Queries) ListHeldDeliveries(ctx context.Context, arg ListHeldDeliveriesParams) ([]ListHeldDeliveriesRow, error) {
-	rows, err := q.db.Query(ctx, listHeldDeliveries, arg.OwnerID, arg.AccountID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListHeldDeliveriesRow{}
-	for rows.Next() {
-		var i ListHeldDeliveriesRow
-		if err := rows.Scan(&i.ID, &i.MessageID, &i.WaitsSince); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -3333,6 +3294,42 @@ func (q *Queries) PinMessage(ctx context.Context, arg PinMessageParams) error {
 	return err
 }
 
+const releaseHeldDeliveries = `-- name: ReleaseHeldDeliveries :many
+WITH released AS (
+    UPDATE delivery d SET next_try_at = now() FROM conversation c
+    WHERE c.id = d.conversation_id AND d.owner_id = $1 AND c.account_id = $2
+      AND d.status = 'queued' AND d.waits_since IS NOT NULL AND d.next_try_at IS NULL
+    RETURNING d.id, d.message_id)
+SELECT r.id FROM released r JOIN message m ON m.id = r.message_id ORDER BY m.sent_at, m.id
+`
+
+type ReleaseHeldDeliveriesParams struct {
+	OwnerID   string
+	AccountID string
+}
+
+// Only what has no next try, so that a delivery never has two jobs. The oldest
+// message comes first, so that they leave in their order.
+func (q *Queries) ReleaseHeldDeliveries(ctx context.Context, arg ReleaseHeldDeliveriesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, releaseHeldDeliveries, arg.OwnerID, arg.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const releaseScheduled = `-- name: ReleaseScheduled :exec
 UPDATE message SET scheduled_at = NULL, held = false, sent_at = $2 WHERE id = $1
 `
@@ -3702,7 +3699,7 @@ func (q *Queries) StoreReceipts(ctx context.Context, arg StoreReceiptsParams) (i
 }
 
 const tryDeliveryLater = `-- name: TryDeliveryLater :exec
-UPDATE delivery SET status = 'queued', tries = tries + 1, next_try_at = $1::timestamptz WHERE id = $2
+UPDATE delivery SET status = 'queued', tries = tries + 1, next_try_at = $1::timestamptz, waits_since = coalesce(waits_since, now()) WHERE id = $2
 `
 
 type TryDeliveryLaterParams struct {
@@ -3710,6 +3707,7 @@ type TryDeliveryLaterParams struct {
 	ID string
 }
 
+// The wait starts at the first failure.
 func (q *Queries) TryDeliveryLater(ctx context.Context, arg TryDeliveryLaterParams) error {
 	_, err := q.db.Exec(ctx, tryDeliveryLater, arg.At, arg.ID)
 	return err

@@ -3126,8 +3126,9 @@ type Delivery struct {
 	// When it was on the device of the person. Empty when the network does not
 	// tell it.
 	ReceivedAt *timestamppb.Timestamp `protobuf:"bytes,2091,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
-	// Set while it waits for a network that does not answer. A failed delivery
-	// has it when the wait was longer than one hour, so the user decides.
+	// Set while it waits for a network that does not answer, or for a new try. A
+	// failed delivery has it when the wait was longer than one hour, so the user
+	// decides.
 	WaitsSince *timestamppb.Timestamp `protobuf:"bytes,2180,opt,name=waits_since,json=waitsSince,proto3" json:"waits_since,omitempty"`
 	// Set while Tutti waits before it tries again by itself.
 	NextTryAt     *timestamppb.Timestamp `protobuf:"bytes,2181,opt,name=next_try_at,json=nextTryAt,proto3" json:"next_try_at,omitempty"`

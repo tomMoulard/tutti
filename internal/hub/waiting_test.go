@@ -84,13 +84,11 @@ func TestMessageAsksAfterALongWait(t *testing.T) {
 	breakNetwork(ctx, t, e, "whatsapp")
 	sendAll(t, e, sam, "whatsapp", "lunch?")
 	e.Eventually("the wait", func() bool { return waits(t, e, sam) })
-	if _, err := e.Pool.Exec(ctx, "UPDATE delivery SET waits_since = now() - interval '61 minutes' WHERE waits_since IS NOT NULL"); err != nil {
-		t.Fatal(err)
-	}
+	ageWaits(t, e)
 	repairNetwork(ctx, t, e, "whatsapp")
 	var d *v1.Delivery
 	e.Eventually("the question", func() bool { d = last(t, e, sam).Deliveries[0]; return d.Status == failed })
-	if d.WaitsSince == nil || !strings.Contains(d.Error, "WhatsApp did not answer") || len(e.Sent()) != 0 {
+	if d.WaitsSince == nil || !strings.Contains(d.Error, "it waited more than one hour") || len(e.Sent()) != 0 {
 		t.Errorf("delivery %v, sent %v", d, e.Sent())
 	}
 	Must(e.RetryDelivery(ctx, &v1.RetryDeliveryRequest{DeliveryId: d.Id}))(t)
@@ -156,4 +154,120 @@ func TestNewTryOnlyWhenNothingLeft(t *testing.T) {
 	setBehavior(ctx, t, e, &v1.SetBehaviorRequest{Network: "whatsapp"})
 	Must(e.RetryDelivery(ctx, &v1.RetryDeliveryRequest{DeliveryId: state().Id}))(t)
 	e.Eventually("the message", func() bool { return slices.Equal(e.Sent(), []string{"whatsapp:again"}) })
+}
+
+// ageWaits moves the start of each wait more than one hour into the past.
+func ageWaits(t *testing.T, e *Env) {
+	t.Helper()
+	Must(e.Pool.Exec(t.Context(), "UPDATE delivery SET waits_since = now() - interval '61 minutes' WHERE status = 'queued'"))(t)
+}
+
+// planTry sends a message that fails without a doubt, and waits for the plan of its new try.
+func planTry(t *testing.T, e *Env, person, text string) *v1.Delivery {
+	t.Helper()
+	changeSettings(t, e, func(s *v1.Settings) { s.SendTries = 3 })
+	setBehavior(t.Context(), t, e, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "busy", NotSent: true})
+	sendAll(t, e, person, "whatsapp", text)
+	var d *v1.Delivery
+	e.Eventually("the plan of a new try", func() bool { d = last(t, e, person).Deliveries[0]; return d.NextTryAt != nil })
+	return d
+}
+
+// The answer to the first request did not arrive, so the device sends it again.
+func TestSecondRequestWithAFile(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	team := officeTeam(t, e)
+	file, _ := upload(t, e, "a.txt", "a")
+	person := &v1.SendMessageRequest{PersonId: mergedFriend(t, e), Network: "whatsapp", Body: "look", AttachmentIds: []string{file}, ClientId: "a"}
+	first := Must(e.SendMessage(ctx, person))(t).MessageId
+	if second := Must(e.SendMessage(ctx, person))(t).MessageId; second != first {
+		t.Errorf("the second request gave the message %s, want %s", second, first)
+	}
+	file, _ = upload(t, e, "b.txt", "b")
+	many := &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "all look", AttachmentIds: []string{file}, ClientId: "b"}
+	first = Must(e.SendTeamMessage(ctx, many))(t).MessageId
+	if second := Must(e.SendTeamMessage(ctx, many))(t).MessageId; second != first {
+		t.Errorf("the second request gave the message %s, want %s", second, first)
+	}
+}
+
+// The computer of the hub can sleep before a new try.
+func TestLateNewTryAsks(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	sam := mergedFriend(t, e)
+	d := planTry(t, e, sam, "lunch?")
+	ageWaits(t, e)
+	setBehavior(ctx, t, e, &v1.SetBehaviorRequest{Network: "whatsapp"})
+	if err := e.Hub.WorkSend(ctx, d.Id, 1); err != nil {
+		t.Fatal(err)
+	}
+	if d = last(t, e, sam).Deliveries[0]; d.Status != failed || d.WaitsSince == nil || d.NextTryAt != nil || len(e.Sent()) != 0 {
+		t.Errorf("delivery %v, sent %v", d, e.Sent())
+	}
+}
+
+func TestNewConnectionKeepsThePlan(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	sam := mergedFriend(t, e)
+	breakNetwork(ctx, t, e, "whatsapp")
+	sendAll(t, e, sam, "whatsapp", "later")
+	e.Eventually("the wait", func() bool { return waits(t, e, sam) })
+	changeSettings(t, e, func(s *v1.Settings) { s.SendTries = 3 })
+	setBehavior(ctx, t, e, &v1.SetBehaviorRequest{Network: "whatsapp", SendError: "busy", NotSent: true})
+	Must(e.RetryAccount(ctx, &v1.RetryAccountRequest{AccountId: networkOf(t, e, "whatsapp").Accounts[0].Id}))(t)
+	message := last(t, e, sam).Id
+	planned := func() bool {
+		var tries int
+		Must(0, e.Pool.QueryRow(ctx, "SELECT tries FROM delivery WHERE message_id = $1 AND status = 'queued'", message).Scan(&tries))(t)
+		return tries == 1
+	}
+	e.Eventually("the plan of a new try", planned)
+	breakNetwork(ctx, t, e, "whatsapp")
+	repairNetwork(ctx, t, e, "whatsapp")
+	e.Eventually("the connection", func() bool { return !networkOf(t, e, "whatsapp").Accounts[0].NoAnswer })
+	sendAll(t, e, sam, "whatsapp", "now")
+	e.Eventually("only the new message", func() bool { return slices.Equal(e.Sent(), []string{"whatsapp:now"}) })
+	if !planned() {
+		t.Error("the new connection started the planned try")
+	}
+}
+
+// The hub stopped during the send, so the message possibly left.
+func TestUnknownResultNeverWaits(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	sam := mergedFriend(t, e)
+	d := planTry(t, e, sam, "one time")
+	breakNetwork(ctx, t, e, "whatsapp")
+	Must(e.Pool.Exec(ctx, "UPDATE delivery SET status = 'sending' WHERE id = $1", d.Id))(t)
+	if err := e.Hub.WorkSend(ctx, d.Id, 2); err != nil {
+		t.Fatal(err)
+	}
+	if d = last(t, e, sam).Deliveries[0]; d.Status != failed || !strings.Contains(d.Error, "possibly sent") {
+		t.Errorf("delivery %v", d)
+	}
+}
+
+func TestDropWaitingSolvesTheActivity(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	team := officeTeam(t, e)
+	breakNetwork(ctx, t, e, "whatsapp")
+	m := Must(e.SendTeamMessage(ctx, &v1.SendTeamMessageRequest{TeamId: team.Id, Body: "hi"}))(t).MessageId
+	count := func(status string) (n int) {
+		Must(0, e.Pool.QueryRow(ctx, "SELECT count(*) FROM delivery WHERE message_id = $1 AND status = $2 AND (waits_since IS NOT NULL) = ($2 <> 'sent')", m, status).Scan(&n))(t)
+		return n
+	}
+	e.Eventually("one part, and one that waits", func() bool { return count("sent") == 1 && count("queued") == 1 })
+	ageWaits(t, e)
+	repairNetwork(ctx, t, e, "whatsapp")
+	failures := func() int { return len(activity(t, e, v1.ActivityKind_ACTIVITY_KIND_FAILED).Items) }
+	e.Eventually("the question", func() bool { return failures() == 1 })
+	Must(e.DropWaiting(ctx, &v1.DropWaitingRequest{MessageId: m}))(t)
+	if failures() != 0 {
+		t.Error("the activity still has the failure")
+	}
 }

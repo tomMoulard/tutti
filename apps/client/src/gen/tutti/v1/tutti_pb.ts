@@ -476,8 +476,9 @@ export type Delivery = Message$1<"tutti.v1.Delivery"> & {
   receivedAt?: Timestamp | undefined;
 
   /**
-   * Set while it waits for a network that does not answer. A failed delivery
-   * has it when the wait was longer than one hour, so the user decides.
+   * Set while it waits for a network that does not answer, or for a new try. A
+   * failed delivery has it when the wait was longer than one hour, so the user
+   * decides.
    *
    * @generated from field: google.protobuf.Timestamp waits_since = 2180;
    */

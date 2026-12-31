@@ -66,35 +66,28 @@ func (h *Hub) hold(ctx context.Context, d db.GetDeliveryRow) error {
 }
 
 // releaseHeld sends what waited for a network, in the order of the messages.
-// What waited too long asks the user first.
 func (h *Hub) releaseHeld(ctx context.Context, accountID, network string) error {
-	var held []db.ListHeldDeliveriesRow
-	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) (err error) {
-		held, err = q.ListHeldDeliveries(ctx, db.ListHeldDeliveriesParams{OwnerID: h.ownerID, AccountID: accountID})
+	return h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
+		held, err := q.ReleaseHeldDeliveries(ctx, db.ReleaseHeldDeliveriesParams{OwnerID: h.ownerID, AccountID: accountID})
 		if err != nil {
 			return err
 		}
-		for _, d := range held {
-			if tooLate(d.WaitsSince) {
-				err = q.AskAboutDelivery(ctx, db.AskAboutDeliveryParams{ID: d.ID, Error: "Not sent: " + core.Label(network) + " did not answer for more than one hour."})
-			} else {
-				err = h.enqueueSend(ctx, tx, d.ID, network)
-			}
-			if err != nil {
+		for _, id := range held {
+			if err := h.enqueueSend(ctx, tx, id, network); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	if err != nil {
+}
+
+// ask leaves the decision to the user, because the message is possibly too old.
+func (h *Hub) ask(ctx context.Context, d db.GetDeliveryRow) error {
+	if err := h.q.AskAboutDelivery(ctx, db.AskAboutDeliveryParams{ID: d.ID, Error: "Not sent: it waited more than one hour."}); err != nil {
 		return err
 	}
-	for _, d := range held {
-		if tooLate(d.WaitsSince) {
-			h.messageChanged(ctx, d.MessageID)
-			h.noteFailed(ctx, d.MessageID)
-		}
-	}
+	h.messageChanged(ctx, d.MessageID)
+	h.noteFailed(ctx, d.MessageID)
 	return nil
 }
 
@@ -139,8 +132,11 @@ func (h *Hub) DropWaiting(ctx context.Context, r *tuttiv1.DropWaitingRequest) (*
 			return precondition("this message does not wait now")
 		}
 		sent, err := q.HasDeliveries(ctx, db.HasDeliveriesParams{OwnerID: h.ownerID, MessageID: r.MessageId})
-		if err != nil || sent {
+		if err != nil {
 			return err
+		}
+		if sent {
+			return q.DeleteSolvedActivity(ctx, db.DeleteSolvedActivityParams{OwnerID: h.ownerID, MessageID: r.MessageId})
 		}
 		return dropUnsent(ctx, q, h.ownerID, r.MessageId)
 	})

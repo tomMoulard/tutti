@@ -26,7 +26,7 @@ import (
 // of your door" is harmful two days later.
 const maxLateness = time.Hour
 
-// maxSendTries keeps the last try inside maxLateness.
+// maxSendTries ends the new tries long before maxLateness.
 const maxSendTries = 5
 
 const maxBody = 64 << 10
@@ -592,10 +592,26 @@ func (h *Hub) holdTime(ctx context.Context, network, chatID string) (time.Durati
 	return time.Duration(n) * time.Second, nil
 }
 
+// sentBefore returns the message that already has this client ID, if there is
+// one. It has its files, so a new draft would miss them.
+func (h *Hub) sentBefore(ctx context.Context, clientID string) (string, error) {
+	if clientID == "" {
+		return "", nil
+	}
+	id, err := h.q.FindMessageByClientID(ctx, db.FindMessageByClientIDParams{OwnerID: h.ownerID, ClientID: &clientID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 // SendMessage implements the API.
 func (h *Hub) SendMessage(ctx context.Context, r *tuttiv1.SendMessageRequest) (*tuttiv1.SendMessageResponse, error) {
 	if err := h.guard(ctx, r.PersonId); err != nil {
 		return nil, err
+	}
+	if id, err := h.sentBefore(ctx, r.ClientId); err != nil || id != "" {
+		return &tuttiv1.SendMessageResponse{MessageId: id}, err
 	}
 	o := outgoing{
 		accountID: r.AccountId,
@@ -619,6 +635,9 @@ func (h *Hub) SendMessage(ctx context.Context, r *tuttiv1.SendMessageRequest) (*
 func (h *Hub) SendTeamMessage(ctx context.Context, r *tuttiv1.SendTeamMessageRequest) (*tuttiv1.SendTeamMessageResponse, error) {
 	if err := h.guard(ctx, r.TeamId); err != nil {
 		return nil, err
+	}
+	if id, err := h.sentBefore(ctx, r.ClientId); err != nil || id != "" {
+		return &tuttiv1.SendTeamMessageResponse{MessageId: id}, err
 	}
 	o := outgoing{
 		body: r.Body, files: r.AttachmentIds, replyTo: r.ReplyTo, inChat: r.AlsoInChat, receivers: r.Receivers, mentions: r.Mentions,
@@ -892,8 +911,13 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	if err != nil {
 		return err // Nothing left, so the queue can try again.
 	}
-	if h.mustWait(d) {
-		return h.hold(ctx, d)
+	if d.Status == "queued" { // A second try of this job finds "sending", and the message possibly left.
+		if h.mustWait(d) {
+			return h.hold(ctx, d)
+		}
+		if d.WaitsSince != nil && tooLate(*d.WaitsSince) {
+			return h.ask(ctx, d)
+		}
 	}
 	claimed, err := h.q.ClaimDelivery(ctx, id)
 	if err != nil {
