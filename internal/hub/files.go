@@ -18,6 +18,7 @@ import (
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/photo"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
@@ -50,8 +51,33 @@ func (h *Hub) saveFile(ctx context.Context, q *db.Queries, messageID *string, f 
 			return "", err
 		}
 		p.BlobID, p.Size = &id, int64(len(f.Data))
+		if photo.CanBeClear(p.MediaType) {
+			p.Clear = new(string(photo.LookClear(ctx, f.Data)))
+		}
 	}
 	return p.ID, q.CreateAttachment(ctx, p)
+}
+
+var protoClear = map[string]tuttiv1.Clear{
+	string(photo.Colored): tuttiv1.Clear_CLEAR_COLORED,
+	string(photo.Dark):    tuttiv1.Clear_CLEAR_DARK,
+	string(photo.Light):   tuttiv1.Clear_CLEAR_LIGHT,
+}
+
+// findClear looks one time at a file that was not in Tutti when its message
+// arrived, or that is older than this look.
+func (h *Hub) findClear(ctx context.Context, a db.GetAttachmentRow, data []byte) {
+	if a.Clear != nil || !photo.CanBeClear(a.MediaType) {
+		return
+	}
+	clear := photo.LookClear(ctx, data)
+	if err := h.q.SetClear(ctx, db.SetClearParams{OwnerID: h.ownerID, ID: a.ID, Clear: string(clear)}); err != nil {
+		slog.Error("keep what a picture shows", "error", err)
+		return
+	}
+	if clear != photo.NotClear && a.MessageID != nil {
+		h.messageChanged(ctx, *a.MessageID)
+	}
 }
 
 // cleanName removes the folders and the control characters of a name.
@@ -246,7 +272,7 @@ func (h *Hub) copyFiles(ctx context.Context, files []*tuttiv1.Attachment) ([]str
 		id := newID()
 		err = h.q.CreateAttachment(ctx, db.CreateAttachmentParams{
 			ID: id, OwnerID: h.ownerID, Name: a.Name, MediaType: a.MediaType, Size: a.Size, Voice: a.Voice,
-			DurationMs: a.DurationMs, BlobID: a.BlobID,
+			DurationMs: a.DurationMs, BlobID: a.BlobID, Clear: a.Clear,
 		})
 		if err != nil {
 			return nil, err
@@ -285,6 +311,7 @@ func (h *Hub) serveFile(w http.ResponseWriter, r *http.Request) {
 		httpError(w, err)
 		return
 	}
+	h.findClear(ctx, a, data)
 	serve(w, a.MediaType, a.Name, data)
 }
 

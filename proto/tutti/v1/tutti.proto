@@ -570,6 +570,8 @@ message Message {
   string only_person_id = 32;
   // The address of the sender on the network.
   string sender_address = 33;
+  // The person of the sender, for the photo beside the message.
+  string sender_person_id = 2200;
   // The persons that the text names, in the order of the text.
   repeated Mention mentions = 44;
   // True while each network that has your message permits a new text.
@@ -705,6 +707,18 @@ message Attachment {
   bool opened = 921;
   // Tutti cannot get its content. It opens only in the app of the network.
   bool only_there = 922;
+  // Set for a picture or a video with a clear background, from its own pixels.
+  Clear clear = 2200;
+}
+// Clear tells what a file with a clear background shows on it.
+enum Clear {
+  // The background is not clear.
+  CLEAR_UNSPECIFIED = 0;
+  CLEAR_COLORED = 1;
+  // Nearly all is dark, so it disappears on a dark chat.
+  CLEAR_DARK = 2;
+  // Nearly all is light, so it disappears on a light chat.
+  CLEAR_LIGHT = 3;
 }
 message Reaction {
   reserved 2; // Names without the persons.
@@ -1627,6 +1641,15 @@ message Settings {
   // The user wrote it for the page. It cannot load a file. 20,000 characters at
   // most.
   string css = 2283;
+  PhotosInChats photos_in_chats = 2200;
+  // The complete name above a message. Default: the first name.
+  bool full_sender_names = 2201;
+  // A name in a text is the first name only. The network always gets the
+  // complete one.
+  bool short_mentions = 2202;
+  // Shows each message on one line with its time and its name. It wins over
+  // message_lines.
+  bool compact_messages = 2203;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.
@@ -1660,6 +1683,13 @@ enum DateStyle {
   DATE_STYLE_ISO = 3;
   // 28/12/2026
   DATE_STYLE_NUMBERS = 2130;
+}
+// The chats that show the photo of the sender beside each message.
+enum PhotosInChats {
+  // All of them.
+  PHOTOS_IN_CHATS_UNSPECIFIED = 0;
+  PHOTOS_IN_CHATS_TEAMS = 1;
+  PHOTOS_IN_CHATS_OFF = 2;
 }
 // When a message shows the icon of its network.
 enum NetworkIcons {

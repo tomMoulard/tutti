@@ -7,8 +7,8 @@ INSERT INTO blob (id, data) VALUES ($1, $2);
 SELECT data FROM blob WHERE id = $1;
 
 -- name: CreateAttachment :exec
-INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
+INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll, clear)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
 
 -- name: GetAttachment :one
 SELECT a.*, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
@@ -52,6 +52,9 @@ UPDATE attachment SET message_id = NULL, created_at = now() WHERE owner_id = $1 
 -- name: SetAttachmentBlob :execrows
 -- Changes no row when a different request kept the file first.
 UPDATE attachment SET blob_id = $2, size = $3 WHERE id = $1 AND blob_id IS NULL;
+
+-- name: SetClear :exec
+UPDATE attachment SET clear = @clear::text WHERE owner_id = @owner_id AND id = @id;
 
 -- name: OpenOnce :one
 -- Takes a file that opens one time, for a download. It returns no row for a

@@ -212,8 +212,8 @@ func (q *Queries) CreateActivity(ctx context.Context, arg CreateActivityParams) 
 }
 
 const createAttachment = `-- name: CreateAttachment :exec
-INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO attachment (id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, once, camera_roll, clear)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 `
 
 type CreateAttachmentParams struct {
@@ -229,6 +229,7 @@ type CreateAttachmentParams struct {
 	Remote     string
 	Once       bool
 	CameraRoll bool
+	Clear      *string
 }
 
 func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentParams) error {
@@ -245,6 +246,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		arg.Remote,
 		arg.Once,
 		arg.CameraRoll,
+		arg.Clear,
 	)
 	return err
 }
@@ -435,7 +437,7 @@ func (q *Queries) FinishOnce(ctx context.Context, arg FinishOnceParams) error {
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
+SELECT a.id, a.owner_id, a.message_id, a.name, a.media_type, a.size, a.voice, a.duration_ms, a.blob_id, a.remote, a.created_at, a.transcript, a.once, a.opened_at, a.camera_roll, a.clear, coalesce(m.team_id, i.person_id, '')::text AS chat_id, coalesce(c.network, '')::text AS network,
        coalesce(c.account_id, '')::text AS account_id
 FROM attachment a
 LEFT JOIN message m ON m.id = a.message_id
@@ -465,6 +467,7 @@ type GetAttachmentRow struct {
 	Once       bool
 	OpenedAt   *time.Time
 	CameraRoll bool
+	Clear      *string
 	ChatID     string
 	Network    string
 	AccountID  string
@@ -489,6 +492,7 @@ func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (G
 		&i.Once,
 		&i.OpenedAt,
 		&i.CameraRoll,
+		&i.Clear,
 		&i.ChatID,
 		&i.Network,
 		&i.AccountID,
@@ -627,7 +631,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 }
 
 const listAttachments = `-- name: ListAttachments :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll FROM attachment WHERE owner_id = $1 AND message_id = ANY ($2::text[]) ORDER BY id
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll, clear FROM attachment WHERE owner_id = $1 AND message_id = ANY ($2::text[]) ORDER BY id
 `
 
 type ListAttachmentsParams struct {
@@ -660,6 +664,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.Once,
 			&i.OpenedAt,
 			&i.CameraRoll,
+			&i.Clear,
 		); err != nil {
 			return nil, err
 		}
@@ -998,7 +1003,7 @@ func (q *Queries) ListUnnamedReactions(ctx context.Context, arg ListUnnamedReact
 }
 
 const listUploads = `-- name: ListUploads :many
-SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
+SELECT id, owner_id, message_id, name, media_type, size, voice, duration_ms, blob_id, remote, created_at, transcript, once, opened_at, camera_roll, clear FROM attachment WHERE owner_id = $1 AND id = ANY ($2::text[]) AND message_id IS NULL
 `
 
 type ListUploadsParams struct {
@@ -1032,6 +1037,7 @@ func (q *Queries) ListUploads(ctx context.Context, arg ListUploadsParams) ([]Att
 			&i.Once,
 			&i.OpenedAt,
 			&i.CameraRoll,
+			&i.Clear,
 		); err != nil {
 			return nil, err
 		}
@@ -1302,6 +1308,21 @@ func (q *Queries) SetAttachmentBlob(ctx context.Context, arg SetAttachmentBlobPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setClear = `-- name: SetClear :exec
+UPDATE attachment SET clear = $1::text WHERE owner_id = $2 AND id = $3
+`
+
+type SetClearParams struct {
+	Clear   string
+	OwnerID string
+	ID      string
+}
+
+func (q *Queries) SetClear(ctx context.Context, arg SetClearParams) error {
+	_, err := q.db.Exec(ctx, setClear, arg.Clear, arg.OwnerID, arg.ID)
+	return err
 }
 
 const setReminder = `-- name: SetReminder :exec

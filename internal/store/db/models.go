@@ -69,6 +69,7 @@ type Attachment struct {
 	Once       bool
 	OpenedAt   *time.Time
 	CameraRoll bool
+	Clear      *string
 }
 
 type Blob struct {

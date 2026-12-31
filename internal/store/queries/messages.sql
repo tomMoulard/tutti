@@ -265,7 +265,7 @@ ORDER BY (m.id = @thread_id::text) DESC, m.sent_at, m.id;
 -- All that a screen shows of a message, in no order. A message that the user
 -- removed is not here, but the first message of a thread stays without its text.
 SELECT m.*, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
-       coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
+       coalesce(i.address, '')::text AS sender_address, coalesce(i.person_id, '')::text AS sender_person_id, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id, coalesce(peer.display_name, '')::text AS peer_name,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
        (CASE WHEN q.deleted_at IS NULL AND q.author_deleted_at IS NULL THEN coalesce(q.body, '') ELSE '' END)::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,

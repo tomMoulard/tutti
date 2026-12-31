@@ -943,7 +943,7 @@ func (q *Queries) GetMessageTarget(ctx context.Context, arg GetMessageTargetPara
 
 const getMessages = `-- name: GetMessages :many
 SELECT m.id, m.owner_id, m.conversation_id, m.team_id, m.sender_identity_id, m.external_id, m.client_id, m.body, m.notice, m.topic_is_manual, m.topic_id, m.sent_at, m.edited_at, m.deleted_at, m.automated, m.scheduled_at, m.unread, m.reply_to_id, m.thread_id, m.also_in_chat, m.forwarded_from, m.held, m.read_at, m.remind_at, m.pinned_at, m.subject, m.only_identity_id, m.mentions, m.starred_at, m.removed, m.workflow_name, m.copied, m.topic_sorted, m.timer_seconds, m.expires_at, m.kept, m.place, m.received_at, m.from_quote, m.quoted_text, m.quoted_name, m.quoted_mine, m.delete_due, m.delete_error, m.author_deleted_at, coalesce(c.network, '')::text AS network, coalesce(c.account_id, '')::text AS account_id, coalesce(i.display_name, '')::text AS sender_name,
-       coalesce(i.address, '')::text AS sender_address, coalesce(one.person_id, '')::text AS only_person_id,
+       coalesce(i.address, '')::text AS sender_address, coalesce(i.person_id, '')::text AS sender_person_id, coalesce(one.person_id, '')::text AS only_person_id,
        coalesce(peer.person_id, '')::text AS person_id, coalesce(peer.display_name, '')::text AS peer_name,
        coalesce(CASE WHEN m.topic_is_manual THEN m.topic_id ELSE coalesce(r.topic_id, m.topic_id) END, '')::text AS topic,
        (CASE WHEN q.deleted_at IS NULL AND q.author_deleted_at IS NULL THEN coalesce(q.body, '') ELSE '' END)::text AS quote_body, (q.sender_identity_id IS NULL)::boolean AS quote_from_me,
@@ -1016,6 +1016,7 @@ type GetMessagesRow struct {
 	AccountID        string
 	SenderName       string
 	SenderAddress    string
+	SenderPersonID   string
 	OnlyPersonID     string
 	PersonID         string
 	PeerName         string
@@ -1088,6 +1089,7 @@ func (q *Queries) GetMessages(ctx context.Context, arg GetMessagesParams) ([]Get
 			&i.AccountID,
 			&i.SenderName,
 			&i.SenderAddress,
+			&i.SenderPersonID,
 			&i.OnlyPersonID,
 			&i.PersonID,
 			&i.PeerName,
