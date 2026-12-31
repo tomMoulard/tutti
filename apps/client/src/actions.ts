@@ -284,7 +284,7 @@ const symbols: Record<string, string> = {
   arrowleft: "←",
   arrowright: "→",
   enter: "↵",
-  escape: "Esc",
+  escape: "esc",
   space: "Space",
 };
 

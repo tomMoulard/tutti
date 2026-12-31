@@ -540,7 +540,7 @@ function Main(props: {
     ) : (
       <View style={{ flex: 1, flexDirection: "row" }}>
         <View style={{ flex: 1, minWidth: 0 }}>{content}</View>
-        {panel && <View style={{ width: 420, borderLeftWidth: 1, borderColor: t.line }}>{panel}</View>}
+        {panel && <View style={{ width: 440, borderLeftWidth: 1, borderColor: t.line }}>{panel}</View>}
       </View>
     );
   const backToChats = wide ? undefined : () => go("chats");
@@ -651,8 +651,8 @@ function Main(props: {
             networks={nets}
             settings={options}
             thread={thread}
+            onBack={backToChats}
             onAssistant={() => go("assistant")}
-            onStarred={() => setSheet("starred")}
             onSettings={() => {
               go("settings");
               setTab("notifications");

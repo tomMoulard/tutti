@@ -30,7 +30,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Full quality of photos | Done, for each message, in the sheet "Attach". On at the start. Each network can start with smaller photos. |
 | Storage use, deletion of old messages, deletion of all the data | Done |
 | Wallpaper, for all the chats and for one chat | Done. The picture stays on your devices. A new device gets it when a device that has it is also online. |
-| Starred messages | Done. The list is a button in the activity. |
+| Starred messages | Done. The list is a command of the command palette. |
 | Edit and delete a sent message | Done, on each network that permits it and during its time. Each message can go away only in Tutti. A deletion waits 6 seconds in Tutti, so you can undo it. When a network refuses, the message stays with the reason. |
 | Language of the app | Not planned yet |
 

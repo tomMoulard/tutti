@@ -5,7 +5,7 @@ import { type CallOption, CallState, type Network, type TeamMember } from "./gen
 import { OtherApp } from "./icons";
 import { Avatar, Button, Card, ErrorText, ListRow, Net, Row, Section, Sheet, T } from "./kit";
 import { firstName } from "./names";
-import { readable } from "./targets";
+import { inWords, readable } from "./targets";
 
 type Run = ReturnType<typeof useAction>["run"];
 
@@ -19,6 +19,9 @@ export async function startCall(
   const { call } = await api.startCall({ personId, network, address, ...more });
   if (call?.state === CallState.FAILED) throw new Error(`No call by ${label}: ${call.error}`);
 }
+
+/** The main choice: the network of the last call, or the first one. */
+export const mainCall = (options: CallOption[]) => options.find((o) => o.lastUsed) ?? options[0];
 
 /** The ways to call one person. The user selects the network. */
 export function CallSheet(props: {
@@ -35,8 +38,7 @@ export function CallSheet(props: {
   const { run, error } = useAction();
   // The network of the app that is open.
   const [opened, setOpened] = useState<string>();
-  // The network of the last call is the main choice.
-  const main = options.find((o) => o.lastUsed) ?? options[0];
+  const main = mainCall(options);
   const start = (o: CallOption, video = false) => {
     props.onClose();
     void props.run(() => startCall(props.personId, o, { video }));
@@ -99,7 +101,7 @@ export function CallSheet(props: {
               row(
                 o,
                 o.network === opened
-                  ? `The ${o.label === "Phone" ? "phone" : o.label} app is open. Come back when you finish.`
+                  ? `The ${inWords(o.label)} app is open. Come back when you finish.`
                   : readable(o.address),
                 <Button
                   label="Open"

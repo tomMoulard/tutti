@@ -1,7 +1,14 @@
 import { type ComponentRef, type ReactNode, type Ref, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useLive } from "./api";
-import { ChangeKind, MailReply, type Message, type Receiver, type Team } from "./gen/tutti/v1/tutti_pb";
+import {
+  ChangeKind,
+  type Chat,
+  MailReply,
+  type Message,
+  type Receiver,
+  type Team,
+} from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
 import {
   type Anchor,
@@ -88,11 +95,22 @@ export function PeopleAvatar(props: { names: string[]; ids: string[]; size?: num
             of={{ case: "personId", value: props.ids[i] ?? "" }}
             short={i === 2 ? `+${more}` : undefined}
             size={small}
+            selected={props.selected}
             letters={more ? (i === 2 ? 9 : 8) : undefined}
           />
         </View>
       ))}
     </View>
+  );
+}
+
+/** The people of an email, or the photo of a chat. */
+export function ChatAvatar(props: { chat: Chat; size: number; selected?: boolean }) {
+  const { chat: c, ...look } = props;
+  return c.people.length > 1 ? (
+    <PeopleAvatar names={c.people} ids={c.peopleIds} {...look} />
+  ) : (
+    <Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} {...look} />
   );
 }
 

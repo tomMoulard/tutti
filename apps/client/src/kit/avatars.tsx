@@ -1,6 +1,6 @@
 import { Image, View } from "react-native";
 import { type Face, useFace, usePhoto } from "../photos";
-import { sizes, useTheme } from "../theme";
+import { mix, sizes, useTheme } from "../theme";
 import { Net } from "./networks";
 import { T } from "./text";
 
@@ -28,6 +28,8 @@ export function Avatar(props: {
   /** The size of the letters in pixels, where the circle is too small for its usual ones. */
   letters?: number;
   group?: boolean;
+  /** It is on the color of a selected row, which is almost the one of its circle. */
+  selected?: boolean;
 }) {
   const t = useTheme();
   const size = props.size ?? sizes.avatar.chat;
@@ -40,7 +42,7 @@ export function Avatar(props: {
         width: size,
         height: size,
         borderRadius: props.group ? size * 0.26 : size / 2,
-        backgroundColor: t.tile,
+        backgroundColor: props.selected ? mix(t.selected, t.ink, 0.12) : t.tile,
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",

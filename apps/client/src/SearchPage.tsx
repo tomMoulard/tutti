@@ -6,7 +6,7 @@ import { Album } from "./Album";
 import { useActions } from "./actions";
 import { type ChatId, idOf, isUnlocked, useLive } from "./api";
 import { useBack } from "./back";
-import { ChatAvatar, named } from "./ChatList";
+import { named } from "./ChatList";
 import { wordsWithoutText } from "./cards";
 import { AlbumContext, isSound, sizeText } from "./files";
 import {
@@ -21,6 +21,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { Back, Close, File, More, Plus, Search } from "./icons";
 import { Button, ErrorText, Field, IconButton, Net, Segments, T, Tap } from "./kit";
+import { ChatAvatar } from "./mail";
 import { hasWords, Marked, nearMatch, wordsOf } from "./match";
 import { isNumber } from "./NewChat";
 import { senderOf } from "./names";

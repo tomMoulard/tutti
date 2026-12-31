@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import { ScrollView, type TextInputKeyPressEvent, View } from "react-native";
 import { type ActionInfo, findAction, keyLabels, keysOf } from "./actions";
 import { useLive } from "./api";
+import { mainCall } from "./CallSheet";
 import { type Chat, ChatAction, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Draft, type Icon, Next, Phone, Search, Workflow as WorkflowIcon } from "./icons";
-import { Avatar, Input, Net, T, Tap, TopDialog } from "./kit";
+import { Input, Net, T, Tap, TopDialog } from "./kit";
 import { useDrafts } from "./Models";
+import { ChatAvatar } from "./mail";
 import { folded } from "./match";
 import { chatKey, usePrefs } from "./prefs";
-import { networksOf, offered, placeName, targetId, targetsOf } from "./targets";
+import { inWords, networksOf, offered, placeName, targetId, targetsOf } from "./targets";
 import { useTheme } from "./theme";
 
 /** The keys of a shortcut, as small keyboard keys. */
@@ -40,6 +42,9 @@ export function Keys(props: { keys: string }) {
   );
 }
 
+/** The score of a text that has only the letters in the same order, for example "smr" for "Sam Rivera". */
+const loose = 3;
+
 /** A lower score is better. Undefined means that the text does not match. */
 export function match(text: string, query: string): number | undefined {
   const a = folded(text);
@@ -48,10 +53,9 @@ export function match(text: string, query: string): number | undefined {
   const at = a.indexOf(b);
   if (at === 0) return 0;
   if (at > 0) return a[at - 1] === " " ? 1 : 2;
-  // The letters in the same order, for example "smr" for "Sam Rivera".
   let i = 0;
   for (const c of a) if (c === b[i]) i++;
-  return i === b.length ? 3 : undefined;
+  return i === b.length ? loose : undefined;
 }
 
 type Item = {
@@ -72,12 +76,12 @@ type Group = { title: string; items: Item[] };
 
 const mostItems = 30;
 
-/** The items that match, and the best score of them. */
-function search(title: string, items: Item[], query: string): Group & { score: number } {
+/** The items that match with this score or a better one, and the best score of them. */
+function search(title: string, items: Item[], query: string, worst: number): Group & { score: number } {
   const found = items
     .flatMap((item) => {
       const score = match(item.label, query);
-      return score === undefined ? [] : [{ item, score }];
+      return score === undefined || score > worst ? [] : [{ item, score }];
     })
     .sort((a, b) => a.score - b.score);
   return { title, items: found.slice(0, mostItems).map((x) => x.item), score: found[0]?.score ?? 9 };
@@ -113,17 +117,18 @@ function usePersonItems(chat: Chat | undefined, networks: Network[], does: Does)
     action: id,
     run: () => does.onAction(action, chat),
   });
+  const call = mainCall(data.callOptions);
   return [
     ...targets.map((x) => ({
       id: `person/${x.id}`,
-      label: `Send by ${x.label}`,
+      label: `Send by ${inWords(x.label)}`,
       detail: [x.detail, x.from && `from ${x.from}`].filter(Boolean).join(", "),
       action: `send:${x.network}`,
       network: x.network,
       next: x.id === usual,
       run: () => does.onChat(chat, x.id),
     })),
-    ...(data.callOptions.length > 0 ? [act(ChatAction.CALL, "call", "Call", Phone)] : []),
+    ...(call ? [act(ChatAction.CALL, "call", `Call by ${inWords(call.label)}`, Phone)] : []),
     ...(canDraft && targets.length > 0 ? [act(ChatAction.DRAFT, "draft", "Draft a reply", Draft)] : []),
     act(
       ChatAction.ARCHIVE,
@@ -179,8 +184,10 @@ export function Palette(
     of: w.target.value,
     run: () => props.onRun(w),
   }));
-  const foundChats = search("Chats", chats, query);
-  const foundActions = search("Commands", ready, query);
+  const isFound = [...chats, ...ready].some((item) => (match(item.label, query) ?? loose) < loose);
+  const worst = isFound ? loose - 1 : loose;
+  const foundChats = search("Chats", chats, query, worst);
+  const foundActions = search("Commands", ready, query, worst);
   const [best, ...others] = foundChats.items;
   const person = query.trim() && foundChats.score <= foundActions.score ? best?.chat : undefined;
   const does = usePersonItems(person, networks, props);
@@ -250,7 +257,7 @@ export function Palette(
           borderColor: t.line,
         }}
       >
-        <Search color={t.muted} />
+        <Search color={t.ink} />
         <Input
           autoFocus
           label="Find a person or an action"
@@ -327,12 +334,7 @@ function ItemRow(props: { id: string; item: Item; keys: string; selected: boolea
     >
       <View style={{ width: item.chat ? 32 : 22, alignItems: "center" }}>
         {item.chat ? (
-          <Avatar
-            name={item.label}
-            of={item.chat.target}
-            group={item.chat.target.case === "teamId"}
-            size={32}
-          />
+          <ChatAvatar chat={item.chat} size={32} selected={props.selected} />
         ) : item.network ? (
           <Net network={item.network} next={item.next} />
         ) : (

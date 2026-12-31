@@ -13,7 +13,7 @@ import {
   type WorkflowRun,
 } from "./gen/tutti/v1/tutti_pb";
 import { Beside, BubbleField, BubbleText, Button, ErrorText, MediaCard, Net, Row, T } from "./kit";
-import { placeName } from "./targets";
+import { inWords, placeName } from "./targets";
 
 export const useWorkflows = () =>
   useLive("workflows", [ChangeKind.WORKFLOW, ChangeKind.DIRECTORY], (hub) => hub.listWorkflows({}));
@@ -108,7 +108,7 @@ function CallApproval({ waits }: { waits: Waits }) {
         kind="solid"
         network={call.label === "Phone" ? "phone" : call.network}
         next
-        label={`Call by ${call.label || "phone"}`}
+        label={`Call by ${inWords(call.label || "Phone")}`}
         disabled={!canCall}
         onPress={() => void run(start)}
       />
@@ -156,7 +156,7 @@ function MessageApproval(props: { waits: Waits; networks: Network[] }) {
         kind="solid"
         network={network}
         next
-        label={team ? "Send to the team" : `Send by ${by}`}
+        label={team ? "Send to the team" : `Send by ${inWords(by)}`}
         disabled={!canSend}
         onPress={send}
       />

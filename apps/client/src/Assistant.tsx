@@ -1,15 +1,15 @@
 import { type ComponentRef, useContext, useEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Approval, useWorkflows, waitingRuns } from "./Approval";
-import { api, useAction, useLive } from "./api";
+import { api, useAction } from "./api";
 import { pickFiles, uploadedId, useOneUpload } from "./files";
-import { ChangeKind, type Chat, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
-import { Settings as SettingsIcon, Trash } from "./icons";
+import type { Chat, Network, Workflow } from "./gen/tutti/v1/tutti_pb";
+import { Settings as SettingsIcon } from "./icons";
 import { Button, Card, ErrorText, Header, IconButton, ListRow, Row, Separator, T } from "./kit";
 import { readsByItself } from "./levels";
 import { useModels } from "./Models";
 import { PrefsContext } from "./prefs";
-import { AssistantBar, Lines, Said } from "./talk";
+import { AssistantBar, Lines, Said, useTalk } from "./talk";
 import { day, time, withYourClock } from "./time";
 import { chatName, summary, toForm } from "./workflow";
 
@@ -33,14 +33,11 @@ export function AssistantPage(props: {
   const phone = useWindowDimensions().width < 600;
   const settings = useContext(PrefsContext);
   const reads = props.chats.some((c) => c.networks.some((n) => readsByItself(settings, n, c.options)));
-  const { data, error } = useLive("assistant", [ChangeKind.ASSISTANT], (hub) =>
-    hub.listAssistantMessages({}),
-  );
+  const { data, error } = useTalk();
   const { inUse: ready } = useModels();
   const { data: workflows } = useWorkflows();
   const [text, setText] = useState(props.start ?? "");
   const { run, error: askError, busy } = useAction();
-  const { run: clear } = useAction();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const messages = data?.messages ?? [];
   const waiting = waitingRuns(workflows);
@@ -63,13 +60,6 @@ export function AssistantPage(props: {
   return (
     <View style={{ flex: 1 }}>
       <Header title="Assistant" subtitle="Reads your chats. Asks before it sends." onBack={props.onBack}>
-        {messages.length > 0 && (
-          <IconButton
-            label="Clear the conversation"
-            icon={Trash}
-            onPress={() => void clear(() => api.clearAssistantMessages({}))}
-          />
-        )}
         <IconButton label="Options of the assistant" icon={SettingsIcon} onPress={props.onSettings} />
       </Header>
       <ScrollView

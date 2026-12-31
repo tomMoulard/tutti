@@ -20,6 +20,9 @@ const nameThere = (i: Identity) =>
 export const placeName = (i: Identity | undefined) =>
   i ? readable(i.address) || nameThere(i) || spaced(i.phone) : "";
 
+/** The label of a network in a sentence. "Email" and "Phone" are words, and not names. */
+export const inWords = (label: string) => (["Email", "Phone"].includes(label) ? label.toLowerCase() : label);
+
 /** For example "An SMS" or "A Slack". */
 export const withArticle = (label: string) => `${/^([AEIOX]|SMS)/.test(label) ? "An" : "A"} ${label}`;
 

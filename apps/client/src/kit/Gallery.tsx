@@ -1468,6 +1468,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="Team">
             <Avatar name="Studio move" group />
           </Shown>
+          <Shown name="On a selected row">
+            <Avatar name="Theo Okafor" size={sizes.avatar.list} selected />
+          </Shown>
         </>
       ),
       SenderPhoto: () => (

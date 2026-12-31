@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { type ReactNode, useEffect, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { useWorkflows, type Waits, waitingRuns } from "./Approval";
@@ -25,10 +26,10 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
-  Star,
   Thread,
 } from "./icons";
 import {
+  AssistantMark,
   Avatar,
   Badge,
   Button,
@@ -63,7 +64,6 @@ const tabs: Tab[] = [
   { label: "Mentions", icon: At, kinds: [ActivityKind.MENTION] },
   { label: "Threads", icon: Thread, kinds: [ActivityKind.THREAD] },
   { label: "Not sent", icon: Close, kinds: [ActivityKind.FAILED] },
-  { label: "Reminders", icon: Clock, kinds: [ActivityKind.REMINDER] },
 ];
 
 export const kindNames: { label: string; kind: ActivityKind }[] = [
@@ -97,6 +97,15 @@ function text(a: Activity): string {
 const flip = <V,>(list: V[], value: V) =>
   list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
 
+/** The messages that wait for the user, among all that happened. */
+function newestFirst(waits: Waits[], items: Activity[]): (Waits | Activity)[] {
+  const at = (x: Waits | Activity) => {
+    const moment = "run" in x ? x.run.createdAt : x.at;
+    return moment ? timestampMs(moment) : 0;
+  };
+  return [...waits, ...items].sort((a, b) => at(b) - at(a));
+}
+
 /** What happened since the last visit, for all the chats. */
 export function ActivityPage(props: {
   networks: Network[];
@@ -107,7 +116,7 @@ export function ActivityPage(props: {
   onOpen: (chat: Chat["target"], threadId: string) => void;
   onAssistant: () => void;
   onSettings: () => void;
-  onStarred: () => void;
+  onBack?: () => void;
 }) {
   const t = useTheme();
   const screen = useWindowDimensions().width;
@@ -155,7 +164,9 @@ export function ActivityPage(props: {
       ? waitingRuns(workflows).filter(
           (w) =>
             (query.networks.length === 0 || query.networks.includes(w.network)) &&
-            `${w.name} ${w.to ?? ""} ${w.run.body}`.toLowerCase().includes(text.trim().toLowerCase()),
+            `Assistant ${w.name} ${w.to ?? ""} ${w.run.body}`
+              .toLowerCase()
+              .includes(text.trim().toLowerCase()),
         )
       : [];
   const ids = items.filter((a) => picked.includes(a.id)).map((a) => a.id);
@@ -174,14 +185,13 @@ export function ActivityPage(props: {
     );
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
-      <Header large={props.large} title="Activity">
+      <Header large={props.large} title="Activity" onBack={props.onBack}>
         <IconButton
           label="Mark all as read"
           icon={Check}
           disabled={!data?.unread}
           onPress={() => void run(() => api.markActivityRead({}))}
         />
-        <IconButton label="Starred messages" icon={Star} onPress={props.onStarred} />
         <IconButton label="Activity settings" icon={SettingsIcon} onPress={props.onSettings} />
       </Header>
       <ScrollView
@@ -281,25 +291,26 @@ export function ActivityPage(props: {
           </View>
         )}
         <View role="list" aria-label="Activity">
-          {waits.map((w) => (
-            <WaitItem key={w.run.id} waits={w} wide={wide} stacked={stacked} onPress={props.onAssistant} />
-          ))}
-          {items.map((a) => (
-            <Item
-              key={a.id}
-              item={a}
-              wide={wide}
-              stacked={stacked}
-              open={a.threadId !== "" && a.threadId === props.thread}
-              picked={ids.includes(a.id)}
-              picks={ids.length > 0}
-              onPick={() => setPicked(flip(ids, a.id))}
-              onPress={() => {
-                if (a.unread) void run(() => api.markActivityRead({ ids: [a.id] }));
-                props.onOpen(a.chat as Chat["target"], a.threadId);
-              }}
-            />
-          ))}
+          {newestFirst(waits, items).map((x) =>
+            "run" in x ? (
+              <WaitItem key={x.run.id} waits={x} wide={wide} stacked={stacked} onPress={props.onAssistant} />
+            ) : (
+              <Item
+                key={x.id}
+                item={x}
+                wide={wide}
+                stacked={stacked}
+                open={x.threadId !== "" && x.threadId === props.thread}
+                picked={ids.includes(x.id)}
+                picks={ids.length > 0}
+                onPick={() => setPicked(flip(ids, x.id))}
+                onPress={() => {
+                  if (x.unread) void run(() => api.markActivityRead({ ids: [x.id] }));
+                  props.onOpen(x.chat as Chat["target"], x.threadId);
+                }}
+              />
+            ),
+          )}
         </View>
         {data && items.length + waits.length === 0 && (
           <T muted style={{ textAlign: "center", padding: 24 }}>
@@ -436,7 +447,8 @@ function Line(props: {
   avatar: ReactNode;
   mark: ReactNode;
   text: string;
-  network: string;
+  /** The sign of the network, or of the assistant. */
+  sign: ReactNode;
   place?: string;
   time: string;
   unread: boolean;
@@ -512,7 +524,7 @@ function Line(props: {
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 1 }}>
-              {props.network !== "" && <Net network={props.network} />}
+              {props.sign}
               {props.place !== undefined && (
                 <T size={13} muted lines={1} style={{ flexShrink: 1 }}>
                   {props.place}
@@ -537,16 +549,17 @@ function Line(props: {
 /** A message of the assistant or of a workflow that needs an answer. */
 function WaitItem(props: { waits: Waits; wide: boolean; stacked: boolean; onPress: () => void }) {
   const t = useTheme();
-  const { run, name, to, network } = props.waits;
+  const { run, name, to } = props.waits;
   const text = to ? `An answer to ${to} waits for you` : "A message waits for you";
   return (
     <Line
-      label={`${name}, ${text}`}
-      name={name}
-      avatar={<Avatar name={name} short={name === "Assistant" ? "Ai" : undefined} size={32} group />}
+      label={`Assistant, ${text}`}
+      name="Assistant"
+      avatar={<Avatar name="Assistant" short="Ai" size={32} group />}
       mark={<Check color={t.ink} />}
       text={text}
-      network={network}
+      sign={<AssistantMark />}
+      place={run.workflowId ? name : undefined}
       time={whenShort(run.createdAt)}
       unread
       wide={props.wide}
@@ -576,11 +589,7 @@ function Item(props: {
   const own = failed || a.kind === ActivityKind.REMINDER;
   const Kind = icons[a.kind];
   const name = own ? a.title : a.name || "You";
-  const place = failed
-    ? "Open to retry"
-    : own || a.title === a.name
-      ? "Direct chat"
-      : `In ${spaced(a.title)}`;
+  const place = failed ? "Open to retry" : own || a.title === a.name ? "Direct chat" : spaced(a.title);
   const words = text(a);
   // Beside the text, a phone has a place for the first name of a person.
   const person = !props.wide && !props.stacked && !(own && a.chat.case === "teamId") && /^\p{L}/u.test(name);
@@ -607,6 +616,7 @@ function Item(props: {
               of={own ? a.chat : { case: "personId", value: a.senderId }}
               size={32}
               group={own && a.chat.case === "teamId"}
+              selected={props.open}
             />
           </View>
           <View style={{ pointerEvents: "none", opacity: boxed ? 1 : 0 }}>
@@ -624,7 +634,7 @@ function Item(props: {
         )
       }
       text={words}
-      network={a.network}
+      sign={a.network !== "" && <Net network={a.network} />}
       place={place}
       time={whenShort(a.at)}
       unread={a.unread}

@@ -348,7 +348,8 @@ function ifNo(s: tree.Step): string {
 export function summary(f: Form, chat: string, networks: Network[]): Line[] {
   const lines = (steps: tree.Step[], start: string): Line[] =>
     steps.flatMap((s) => {
-      const { title, text } = stepLine(s, "The model does it");
+      const reads = s.kind === StepKind.FIND && startsByMessage(f);
+      const { title, text } = stepLine(s, reads ? "The model reads the message" : "The model does it");
       return [
         { title: start + title, text: ifNo(s) || text },
         ...lines(s.yes, "Then: "),

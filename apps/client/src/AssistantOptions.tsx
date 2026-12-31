@@ -13,7 +13,7 @@ import {
   type Network,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
-import { Check, Stop } from "./icons";
+import { Check, Stop, Trash } from "./icons";
 import {
   Avatar,
   Button,
@@ -51,7 +51,26 @@ import { Models } from "./Models";
 import { chatKey } from "./prefs";
 import { AddChat, withRule } from "./Rules";
 import type { SetOptions } from "./Settings";
+import { useTalk } from "./talk";
 import { useTheme } from "./theme";
+
+function ClearTalk() {
+  const { data } = useTalk();
+  const { run, error, busy } = useAction();
+  return (
+    <Section title="Your conversation with the assistant">
+      <ErrorText text={error} />
+      <Row>
+        <Button
+          icon={Trash}
+          label="Clear the conversation"
+          disabled={busy || !data?.messages.length}
+          onPress={() => void run(() => api.clearAssistantMessages({}))}
+        />
+      </Row>
+    </Section>
+  );
+}
 
 /** What the assistant does when a message arrives: everywhere, for each network, and for each person. */
 export function AssistantOptions(props: {
@@ -64,10 +83,11 @@ export function AssistantOptions(props: {
   const { settings: s, networks, set } = props;
   const a = s.assistant ?? create(AssistantSettingsSchema);
   const change = (value: Partial<AssistantSettings>) => set((now) => withAssistant(now, value));
-  const reads = (
+  const always = (
     <>
       <Models onDrafts={a.level ? undefined : (on) => set(withDrafts(on))} />
       <Calendars read={a.readCalendar} onRead={(readCalendar) => change({ readCalendar })} />
+      <ClearTalk />
     </>
   );
   if (isStopped(s)) {
@@ -92,7 +112,7 @@ export function AssistantOptions(props: {
             </Card>
           </>
         }
-        right={reads}
+        right={always}
       />
     );
   }
@@ -135,7 +155,7 @@ export function AssistantOptions(props: {
       right={
         <>
           <Limits assistant={a} change={change} />
-          {reads}
+          {always}
           <View style={{ alignItems: "flex-start" }}>
             <Button
               kind="danger"

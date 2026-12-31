@@ -8,7 +8,8 @@ import { Incoming, Outgoing, Phone, Video } from "./icons";
 import { Avatar, Card, ErrorText, Header, IconButton, Net, Page, Section, Segments, T, Tap } from "./kit";
 import { isNumber } from "./NewChat";
 import { whenLooking } from "./read";
-import { useTheme } from "./theme";
+import { inWords } from "./targets";
+import { sizes, spaces, useTheme } from "./theme";
 import { day, howLong, time } from "./time";
 
 type Past = PastCall & { call: Call };
@@ -57,7 +58,11 @@ export function CallsPage(props: { onOpen: (personId: string) => void; onBack?: 
         : Linking.openURL(back.handoffUrl),
     );
   const choice = (
-    <View role="group" aria-label="Which calls" style={{ width: phone ? "100%" : 228 }}>
+    <View
+      role="group"
+      aria-label="Which calls"
+      style={phone ? { width: "100%" } : { width: 228, marginRight: spaces.gap }}
+    >
       <Segments
         fill
         high
@@ -135,16 +140,16 @@ function CallRow(props: { past: Past; busy: boolean; onOpen: () => void; onCall:
         }}
       >
         <Avatar name={c.personName} of={{ case: "personId", value: c.personId }} size={40} />
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <T bold={missed} weight="medium" lines={1} style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <T weight={missed ? "semibold" : "medium"} lines={1} style={{ flex: 1 }}>
               {c.personName}
             </T>
-            <T size={14} muted>
+            <T size={sizes.text.small} muted>
               {at}
             </T>
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Net network={c.network} />
             <Way size={16} color={t.muted} />
             <T size={14} muted lines={1} style={{ flex: 1 }}>
@@ -155,7 +160,7 @@ function CallRow(props: { past: Past; busy: boolean; onOpen: () => void; onCall:
       </Tap>
       {back && (
         <IconButton
-          label={`Call ${c.personName} by ${back.label === "Phone" ? "phone" : back.label}`}
+          label={`Call ${c.personName} by ${inWords(back.label)}`}
           icon={c.video && back.canVideo ? Video : Phone}
           disabled={props.busy}
           onPress={props.onCall}

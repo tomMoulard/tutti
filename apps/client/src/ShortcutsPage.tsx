@@ -170,14 +170,14 @@ function Line(props: {
   const phone = useWindowDimensions().width < 600;
   const { action: a, keys, shares, waits } = props;
   const note = waits
-    ? "Backspace removes them. Escape keeps them."
+    ? "Backspace removes them."
     : shares
       ? `${keyLabels(keys).join(" ")} is also ${shares.label}. Pick another key.`
       : props.refused && "This Mac does not give these keys to Tutti. Pick another key.";
   return (
     <Tap
       label={`Change the keys of ${a.label}`}
-      selected={waits}
+      aria-pressed={waits}
       onPress={props.onPress}
       style={{
         flexDirection: "row",

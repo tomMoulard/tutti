@@ -64,7 +64,7 @@ import {
 } from "./kit";
 import { LiveRow } from "./live";
 import { MergeSheet, SamePerson } from "./Merge";
-import { PeopleAvatar } from "./mail";
+import { ChatAvatar } from "./mail";
 import { folded } from "./match";
 import { isNumber } from "./NewChat";
 import { firstName } from "./names";
@@ -254,7 +254,7 @@ export function ChatRail(props: ListProps) {
           props.place === "assistant",
           () => props.onPlace("assistant"),
           <>
-            <Avatar name="Assistant" short="Ai" group size={40} />
+            <Avatar name="Assistant" short="Ai" group size={40} selected={props.place === "assistant"} />
             <RailBadge value={props.waiting} />
           </>,
         )}
@@ -914,15 +914,6 @@ const rowStyle = {
 
 /** All the names of a chat, for the search. */
 export const named = (c: Chat) => [c.title, ...c.people, c.subject].join(" ").toLowerCase();
-
-export function ChatAvatar(props: { chat: Chat; size: number; selected?: boolean }) {
-  const { chat: c, size, selected } = props;
-  return c.people.length > 1 ? (
-    <PeopleAvatar names={c.people} ids={c.peopleIds} size={size} selected={selected} />
-  ) : (
-    <Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={size} />
-  );
-}
 
 // A finger needs more place than a mouse.
 const rowHeight = (p: { compact: boolean; roomy: boolean }) =>

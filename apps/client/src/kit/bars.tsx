@@ -65,6 +65,8 @@ export function Header(props: {
   );
   // On a phone, the arrow and the buttons are near the edges.
   const tight = phone && props.onBack !== undefined;
+  // Above the tabs of a page, a large title is less high.
+  const low = tight && props.large;
   const start = props.start ?? (tight ? 4 : props.onBack ? 8 : props.large || props.narrow ? 20 : 28);
   return (
     <View
@@ -76,13 +78,13 @@ export function Header(props: {
     >
       <View
         style={{
-          minHeight: 68,
+          minHeight: low ? 52 : 68,
           flexDirection: "row",
           alignItems: "center",
-          gap: tight ? 4 : 10,
+          gap: low ? 0 : tight ? 4 : 10,
           paddingLeft: start,
           paddingRight: tight ? 8 : props.large || props.narrow ? 12 : 20,
-          paddingVertical: 10,
+          paddingVertical: low ? 4 : 10,
         }}
       >
         {props.onBack && (

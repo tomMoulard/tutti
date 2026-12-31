@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
+import { useLive } from "./api";
 import { Cover, type Pending, PendingFiles } from "./files";
-import type { Attachment } from "./gen/tutti/v1/tutti_pb";
+import { type Attachment, ChangeKind } from "./gen/tutti/v1/tutti_pb";
 import { Picture, Send } from "./icons";
 import { AssistantMark, Beside, BubbleText, ErrorText, IconButton, SendBox, SendField, T } from "./kit";
 import { usePrefs } from "./prefs";
@@ -9,6 +10,9 @@ import { sizes, useTheme } from "./theme";
 import type { Line } from "./workflow";
 
 // What the conversation with the assistant and the one about a new workflow share.
+
+export const useTalk = () =>
+  useLive("assistant", [ChangeKind.ASSISTANT], (hub) => hub.listAssistantMessages({}));
 
 /** The place to write to the assistant. It is where the bar of a chat is, with the same outline. */
 export function AssistantBar(props: {
