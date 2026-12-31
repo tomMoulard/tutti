@@ -108,6 +108,7 @@ export function LiveShares(props: { onChat?: (target: Chat["target"]) => void; c
   const lost = useMyPosition(shares);
   const { run, error, busy } = useAction();
   const [all, setAll] = useState(false);
+  if (all && shares.length === 0) setAll(false); // The next live location must not open the sheet.
   const sharing: Sharing = {
     shares,
     now,
@@ -126,7 +127,7 @@ export function LiveShares(props: { onChat?: (target: Chat["target"]) => void; c
   return (
     <SharingContext value={sharing}>
       {props.children}
-      {all && shares.length > 0 && <SharesSheet {...sharing} onClose={() => setAll(false)} />}
+      {all && <SharesSheet {...sharing} onClose={() => setAll(false)} />}
     </SharingContext>
   );
 }

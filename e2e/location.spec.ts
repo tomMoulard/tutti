@@ -325,6 +325,23 @@ test("many chats see the user, and each one stops alone", async ({ page, hub, co
   await expect(bar(page)).toHaveCount(0);
 });
 
+test("the list of the live locations stays closed after the last one ended", async ({ page, context }) => {
+  await permit(context);
+  await locate(page, "Dan Okafor");
+  const share = async () => {
+    await dialog(page).getByRole("tab", { name: "Live" }).click();
+    await button(page, "Share your live location by Telegram").click();
+    await expect(bar(page)).toContainText("Dan sees where you are");
+  };
+  await share();
+  await button(page, "You share your location").click();
+  await dialog(page).getByRole("button", { name: "Stop sharing with Dan Okafor" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await button(page, "Share again").click();
+  await share();
+  await expect(dialog(page)).toHaveCount(0);
+});
+
 /** Starts a live location for Dan and for a team from a different device. */
 async function shareWithTwo(hub: Hub) {
   const { chats } = await hub.call("ListChats");
