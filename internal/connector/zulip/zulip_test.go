@@ -142,9 +142,6 @@ func TestLogin(t *testing.T) {
 	if _, err := d.Start(t.Context(), map[string]string{"server": other.URL, "email": email, "key": key}); err == nil {
 		t.Error("a different server works")
 	}
-	if got, err := cleanServer("Example.ZulipChat.com/#narrow"); err != nil || got != "https://example.zulipchat.com" {
-		t.Errorf("server = %q, %v", got, err)
-	}
 	if _, err := d.Open(json.RawMessage(`"`), nil); err == nil {
 		t.Error("a broken login opens")
 	}

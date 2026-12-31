@@ -7,9 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/mail"
-	"net/url"
 	"strings"
 
 	"github.com/tomMoulard/tutti/internal/connector"
@@ -53,30 +51,9 @@ func (Driver) Form() connector.Form {
 	}
 }
 
-// cleanServer returns the address of a server. Only a server on this computer
-// can work without encryption, because each request has the key.
-func cleanServer(text string) (string, error) {
-	text = strings.TrimSpace(text)
-	if !strings.Contains(text, "://") {
-		text = "https://" + text
-	}
-	u, err := url.Parse(text)
-	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(u.Host, " @") {
-		return "", errors.New("the address of the server is not valid: use an address such as example.zulipchat.com")
-	}
-	local := false
-	if ip := net.ParseIP(u.Hostname()); ip != nil {
-		local = ip.IsLoopback()
-	}
-	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
-		return "", errors.New("the address of the server must start with https://")
-	}
-	return u.Scheme + "://" + strings.ToLower(u.Host), nil
-}
-
 // Start implements connector.Driver.
 func (d Driver) Start(ctx context.Context, values map[string]string) (*connector.Pending, error) {
-	server, err := cleanServer(values["server"])
+	server, err := connector.CleanServer(values["server"], "example.zulipchat.com")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", connector.ErrLogin, err)
 	}

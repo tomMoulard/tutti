@@ -5,10 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime/multipart"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -34,19 +32,8 @@ type client struct {
 }
 
 func newClient(l Login, dial connector.Dial) client {
-	if dial == nil {
-		dial = (&net.Dialer{Timeout: 15 * time.Second}).DialContext
-	}
-	host := l.Server
-	if _, after, ok := strings.Cut(l.Server, "://"); ok {
-		host = after
-	}
-	return client{login: l, host: host, http: &http.Client{
-		// No proxy, because dial must see the address of the server.
-		Transport: &http.Transport{DialContext: dial, TLSHandshakeTimeout: 15 * time.Second, IdleConnTimeout: time.Minute, ForceAttemptHTTP2: true},
-		// A request has the key, so it goes to the server of the user only.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	_, host, _ := strings.Cut(l.Server, "://")
+	return client{login: l, host: host, http: connector.NewClient(dial)}
 }
 
 // refused is an answer of Zulip that is not a success.
@@ -88,7 +75,7 @@ func (c *client) send(ctx context.Context, method, path, mediaType string, body 
 	}
 	r, err := c.http.Do(q)
 	if err != nil {
-		return withoutAddress(err)
+		return connector.Unreachable("Zulip", err)
 	}
 	defer r.Body.Close() //nolint:errcheck // Nothing is left to read.
 	data, err := io.ReadAll(io.LimitReader(r.Body, maxAnswer))
@@ -110,16 +97,6 @@ func (c *client) send(ctx context.Context, method, path, mediaType string, body 
 		e.Msg = r.Status
 	}
 	return &refused{status: r.StatusCode, code: e.Code, text: e.Msg, wait: time.Duration(e.Wait * float64(time.Second))}
-}
-
-// withoutAddress removes the address of the request, which can be long, from an
-// error of the network.
-func withoutAddress(err error) error {
-	var u *url.Error
-	if errors.As(err, &u) {
-		return fmt.Errorf("cannot reach the Zulip server: %w", u.Err)
-	}
-	return err
 }
 
 // change sends a request that changes something. It never repeats it.
@@ -178,7 +155,7 @@ func (c *client) get(ctx context.Context, path string, limit int64) ([]byte, err
 	}
 	r, err := c.http.Do(q)
 	if err != nil {
-		return nil, withoutAddress(err)
+		return nil, connector.Unreachable("Zulip", err)
 	}
 	defer r.Body.Close() //nolint:errcheck // Nothing is left to read.
 	if r.StatusCode != http.StatusOK {
