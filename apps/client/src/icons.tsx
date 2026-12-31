@@ -237,6 +237,8 @@ export const MicOff = path(
 );
 export const Mute = path("M5 13.5V9a5 5 0 0 1 8.5-3.6M15 9v4.5l1.3 1.5H6M8.3 17.3h3.4M3.5 3.5l13 13");
 export const Pause = path("M7 5v10M13 5v10");
+export const Read = path("M2.5 10.5l3.5 3.5 7-8M9.5 13l1 1 7-8");
+export const Rows = path("M4 6h12M4 10h12M4 14h12");
 export const Redo = path("M4 10a6 6 0 0 1 10.3-4.2M14.8 3v3.2h-3.2M16 10a6 6 0 0 1-10.3 4.2M5.2 17v-3.2h3.2");
 export const Reply = path("M8 5L3.5 9.5 8 14M3.5 9.5H11a5 5 0 0 1 5 5");
 export const Stop = icon(<Rect x={5.5} y={5.5} width={9} height={9} rx={1.5} />);
@@ -301,6 +303,11 @@ export const Picture = icon(
   </>,
 );
 export const Star = path("M10 3l2.1 4.5 4.9.6-3.6 3.4.9 4.9-4.3-2.4-4.3 2.4.9-4.9L3 8.1l4.9-.6z");
+export const StarFull: Icon = ({ size = 20, color }) => (
+  <Svg aria-hidden width={size} height={size} viewBox="0 0 20 20" fill={color}>
+    <Path d="M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z" />
+  </Svg>
+);
 export const Tag = icon(
   <>
     <Path d="M3.5 4.5h6l7 7-5 5-7-7z" />

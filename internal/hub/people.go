@@ -481,7 +481,7 @@ func (h *Hub) newChat(ctx context.Context, q *db.Queries, from string, one db.Id
 // keepLevel gives a chat the assistant level of the chat that it was a part of,
 // but never a higher one than its own. A chat without a translation stays so,
 // because a translation gives its messages to the model. The messages also stay
-// as long as before, and the files have the same choices.
+// as long as before, the files have the same choices, and a VIP stays a VIP.
 func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to string, own db.ChatFlag) error {
 	was, err := readChatOptions(from)
 	if err != nil {
@@ -493,7 +493,7 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 	}
 	lower := was.Assistant != 0 && (options.Assistant == 0 || options.Assistant > was.Assistant)
 	silent := was.TranslateInto == core.NoTranslation && options.TranslateInto != core.NoTranslation
-	if !lower && !silent && was.KeepDays == nil && was.SaveFiles == 0 && was.CameraRoll == nil {
+	if !lower && !silent && was.KeepDays == nil && was.SaveFiles == 0 && was.CameraRoll == nil && was.Vip == options.Vip {
 		return nil
 	}
 	if lower {
@@ -511,6 +511,7 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 	if was.CameraRoll != nil {
 		options.CameraRoll = was.CameraRoll
 	}
+	options.Vip = was.Vip
 	text, err := protojson.Marshal(options)
 	if err != nil {
 		return err

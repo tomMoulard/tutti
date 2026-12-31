@@ -89,6 +89,13 @@ func TestNotify(t *testing.T) {
 		"section, night":    {News{Kind: NewsPerson, QuietSection: true}, monday, none},
 		"section, day":      {News{Kind: NewsPerson, QuietSection: true}, monday.Add(-11 * time.Hour), all},
 		"section, always":   {News{Kind: NewsPerson, QuietSection: true, Always: true}, saturday, all},
+		"VIP in a team":     {News{Kind: NewsTeam, VIP: true}, monday, all},
+		"VIP in quiet":      {News{Kind: NewsPerson, VIP: true, Quiet: night, Muted: true}, monday, all},
+		"VIP waits":         {News{Kind: NewsPerson, VIP: true, QuietVIP: true, Quiet: night}, monday, none},
+		"VIP by day":        {News{Kind: NewsPerson, VIP: true, QuietVIP: true, Quiet: night}, monday.Add(-11 * time.Hour), all},
+		"VIP, always":       {News{Kind: NewsPerson, VIP: true, QuietVIP: true, Quiet: night, Always: true}, monday, all},
+		"way of a VIP":      {News{Kind: NewsPerson, VIP: true, Ways: map[NewsKind]Way{NewsVIP: {Phone: true}}}, monday, Way{Phone: true}},
+		"VIP in a pause":    {News{Kind: NewsPerson, VIP: true, PausedUntil: monday.Add(time.Hour)}, monday, none},
 		"failed at night":   {News{Kind: NewsFailed, Quiet: night}, monday, DefaultWay(NewsFailed)},
 	} {
 		if got := Notify(c.news, c.at); got != c.want {

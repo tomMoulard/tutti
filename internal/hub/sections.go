@@ -22,18 +22,19 @@ import (
 type chatExtras struct {
 	flags    map[string]db.ChatFlag
 	unread   map[string]int32
+	vip      map[string]bool
 	failed   map[string]bool
 	sections []core.Section
 }
 
 func (h *Hub) chatExtras(ctx context.Context, flags map[string]db.ChatFlag) (chatExtras, error) {
-	x := chatExtras{flags: flags, unread: map[string]int32{}, failed: map[string]bool{}}
+	x := chatExtras{flags: flags, unread: map[string]int32{}, vip: map[string]bool{}, failed: map[string]bool{}}
 	unread, err := h.q.ListUnreadCounts(ctx, h.ownerID)
 	if err != nil {
 		return x, err
 	}
 	for _, r := range unread {
-		x.unread[r.ChatID] = r.Unread
+		x.unread[r.ChatID], x.vip[r.ChatID] = r.Unread, r.Vip
 	}
 	failed, err := h.q.ListFailedChats(ctx, h.ownerID)
 	if err != nil {
@@ -54,6 +55,7 @@ func (x chatExtras) fill(c *tuttiv1.Chat, ids ...string) error {
 	for _, id := range ids {
 		c.Unread += x.unread[id]
 		c.Failed = c.Failed || x.failed[id]
+		c.VipUnread = c.VipUnread || x.vip[id] && !c.Flags.GetHidden()
 		if f := x.flags[id]; f.SectionByHand && !byHand {
 			byHand, c.SectionByHand, c.SectionId = true, true, value(f.SectionID)
 		}
@@ -94,6 +96,9 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	}
 	if r.GetTeamId() != "" && o.Assistant > tuttiv1.AssistantLevel_ASSISTANT_LEVEL_DRAFT {
 		return nil, invalid("in a team, the assistant writes only when you ask for it")
+	}
+	if r.GetTeamId() != "" && o.Vip {
+		return nil, invalid("only a person can be a VIP")
 	}
 	if tuttiv1.Font_name[int32(o.Font)] == "" {
 		return nil, invalid("unknown font")
@@ -348,6 +353,11 @@ func checkSettings(s *tuttiv1.Settings) error {
 	}
 	if _, err := time.LoadLocation(s.TimeZone); err != nil {
 		return invalid("unknown time zone %q", s.TimeZone)
+	}
+	for _, order := range s.SectionOrders {
+		if tuttiv1.ChatOrder_name[int32(order)] == "" {
+			return invalid("unknown order of the chats")
+		}
 	}
 	if len(s.QuickReactions) > 5 {
 		return invalid("5 quick reactions at most")

@@ -57,6 +57,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   chats: [
     "Order: sort chats",
+    "New messages from VIPs at the top: important first",
     "Keep the order while you look",
     "Sections: groups pinned",
     "Show threads: replies",
@@ -93,6 +94,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   notifications: [
     "Also when Tutti is closed: push",
+    "Also in quiet hours: VIP important star person",
     "Follow Do Not Disturb and Focus: quiet silent",
     "Also every night: quiet hours",
     "Weekend, work networks: saturday sunday quiet",

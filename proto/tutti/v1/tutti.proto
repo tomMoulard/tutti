@@ -56,6 +56,10 @@ service TuttiService {
   rpc TranscribeFile(TranscribeFileRequest) returns (TranscribeFileResponse);
   // The other person sees it only when the option read_receipts is on.
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+  // MarkChatsRead marks each message of these chats as read, and also the
+  // replies in the threads. A network gets a receipt only where read_receipts
+  // is on.
+  rpc MarkChatsRead(MarkChatsReadRequest) returns (MarkChatsReadResponse);
   // Makes a message and the later messages of its chat unread. The network
   // does not know it.
   rpc MarkUnread(MarkUnreadRequest) returns (MarkUnreadResponse);
@@ -692,6 +696,9 @@ message Chat {
   repeated string people_ids = 220;
   // The addresses of a person. Empty for a team.
   repeated Identity identities = 270;
+  // True when a VIP wrote one of the unread messages, also in a team. Never true
+  // for a hidden chat.
+  bool vip_unread = 1010;
 }
 
 message ListChatsRequest {}
@@ -745,6 +752,9 @@ message ChatOptions {
   optional bool camera_roll = 310;
   // Unspecified means the value of the network, or of the settings.
   SaveFiles save_files = 311;
+  // The person is a VIP: a message always tells you, also in a team. Not for a
+  // team.
+  bool vip = 1010;
 }
 enum Font {
   FONT_UNSPECIFIED = 0;
@@ -1157,6 +1167,11 @@ message Settings {
   // Also saves the photos of the hidden chats there, while they are open. Only
   // this option decides for a hidden chat, and the chat can still refuse.
   bool hidden_camera_roll = 312;
+  // The order of the chats in a section that has its own. The key is the ID of
+  // the section, "pinned", "others", or "hidden".
+  map<string, ChatOrder> section_orders = 1010;
+  // A new message of a VIP does not move the chat to the top of its section.
+  bool no_vip_first = 1011;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.
@@ -1255,7 +1270,7 @@ enum BannerButton {
   BANNER_BUTTON_READ = 3;
 }
 message NotificationSettings {
-  // The events that differ from the default: "person", "team", "mention",
+  // The events that differ from the default: "vip", "person", "team", "mention",
   // "reaction", "failed", "assistant", "workflow", "call", "reminder".
   map<string, NotifyWay> ways = 1;
   google.protobuf.Timestamp paused_until = 2;
@@ -1284,6 +1299,8 @@ message NotificationSettings {
   repeated BannerButton buttons = 15;
   // The badge counts the messages, and not the chats.
   bool badge_counts_messages = 16;
+  // A VIP does not tell you in the quiet hours.
+  bool no_vip_in_quiet = 1010;
 }
 // Minutes after midnight. The end can be on the next day. Two equal values
 // mean that there are no quiet hours.
@@ -1537,6 +1554,14 @@ message MarkReadRequest {
   string last_message_id = 4;
 }
 message MarkReadResponse {}
+message MarkChatsReadRequest {
+  repeated string person_ids = 1;
+  repeated string team_ids = 2;
+  // The time of the newest message that you see in the list. A later one stays
+  // unread.
+  google.protobuf.Timestamp until = 3;
+}
+message MarkChatsReadResponse {}
 message MarkUnreadRequest {
   // A message of another person.
   string message_id = 1;

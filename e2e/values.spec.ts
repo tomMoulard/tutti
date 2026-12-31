@@ -225,7 +225,7 @@ test("the pinned chats can be quiet at night, and a failed message always stays"
   const fails = page.getByRole("group", { name: "If sending fails" });
   await expect(fails).toContainText("Keep it here and ask me");
   await expect(fails.getByRole("button")).toHaveCount(0);
-  await button(page, "Organize the sections").click();
+  await button(page, "Organise the sections").click();
   await button(page, "Mute Pinned").click();
   await expect(button(page, "Delete section")).toHaveCount(0);
   await button(page, "Mute at night and on weekends").click();

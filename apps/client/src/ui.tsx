@@ -654,6 +654,7 @@ export function OptionRow(props: {
   subtitle?: string;
   /** Read by a screen reader when the title alone is not clear. */
   name?: string;
+  left?: ReactNode;
   children: ReactNode;
 }) {
   const phone = useWindowDimensions().width < 600;
@@ -673,6 +674,7 @@ export function OptionRow(props: {
         paddingVertical: 8,
       }}
     >
+      {props.left}
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 130 }}>
         <T weight="medium">{props.title}</T>
         {props.subtitle && (
@@ -762,11 +764,12 @@ export function Switch(props: { label: string; on: boolean; onChange: (on: boole
 export function SwitchRow(props: {
   title: string;
   subtitle?: string;
+  left?: ReactNode;
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
-    <OptionRow title={props.title} subtitle={props.subtitle}>
+    <OptionRow title={props.title} subtitle={props.subtitle} left={props.left}>
       <Switch label={props.title} on={props.on} onChange={props.onChange} />
     </OptionRow>
   );
@@ -862,6 +865,8 @@ export function MenuRow(props: {
   detail?: string;
   left?: ReactNode;
   selected?: boolean;
+  /** As selected, but the row shows it with what is at its left. */
+  checked?: boolean;
   onPress: () => void;
 }) {
   const t = useTheme();
@@ -869,7 +874,7 @@ export function MenuRow(props: {
     <Pressable
       role="button"
       aria-label={props.hint ?? props.label}
-      aria-pressed={props.selected}
+      aria-pressed={props.selected ?? props.checked}
       onPress={props.onPress}
       style={({ pressed, hovered }: Press) => ({
         minHeight: 48,

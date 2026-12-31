@@ -5,11 +5,11 @@ import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import { ErrorText, T } from "./ui";
 
-/** What the user did last, and the way back. `label` is for a screen reader. */
+/** What the user did last, and the way back when there is one. `label` is for a screen reader. */
 type Undo = {
   text: string;
-  label: string;
-  run: () => Promise<unknown>;
+  label?: string;
+  run?: () => Promise<unknown>;
   /** Also when the gestures offer no way back. */
   always?: boolean;
 };
@@ -33,12 +33,13 @@ export const useUndo = () =>
     () => last,
   );
 
-/** The bar at the bottom of the list, for the gestures, the merges, and the splits. */
+/** The bar at the bottom of the list. */
 export function UndoBar(props: { error?: string }) {
   const t = useTheme();
   const undo = useUndo();
   const { gestureUndo } = usePrefs();
   const { run, error } = useAction();
+  const back = undo?.run;
   useEffect(() => {
     if (!undo) return;
     const seconds = undo.always && gestureUndo === 0 ? 5 : gestureUndo;
@@ -60,7 +61,7 @@ export function UndoBar(props: { error?: string }) {
         alignItems: "center",
         gap: 12,
         paddingLeft: 16,
-        paddingRight: 8,
+        paddingRight: back ? 8 : 16,
         borderRadius: 14,
         backgroundColor: undo ? t.ink : t.surface,
         boxShadow: `0 8px 24px ${t.shadow}`,
@@ -71,19 +72,21 @@ export function UndoBar(props: { error?: string }) {
           <T size={14} color={t.onInk} style={{ flexShrink: 1 }}>
             {undo.text}
           </T>
-          <Pressable
-            role="button"
-            aria-label={undo.label}
-            onPress={() => {
-              offerUndo(undefined);
-              void run(undo.run);
-            }}
-            style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 10 }}
-          >
-            <T size={14} bold color={t.onInk} style={{ textDecorationLine: "underline" }}>
-              Undo
-            </T>
-          </Pressable>
+          {back && (
+            <Pressable
+              role="button"
+              aria-label={undo.label}
+              onPress={() => {
+                offerUndo(undefined);
+                void run(back);
+              }}
+              style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 10 }}
+            >
+              <T size={14} bold color={t.onInk} style={{ textDecorationLine: "underline" }}>
+                Undo
+              </T>
+            </Pressable>
+          )}
         </>
       ) : (
         <ErrorText text={problem} />

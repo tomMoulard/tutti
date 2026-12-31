@@ -1,10 +1,17 @@
-import { type ComponentRef, useContext, useEffect, useState } from "react";
+import { type ComponentRef, useContext, useEffect, useRef, useState } from "react";
 import { type LayoutRectangle, Pressable, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { api, inOrder, useAction, useLive } from "./api";
+import { api, useAction, useLive } from "./api";
 import { useGrab } from "./drag";
-import { ChangeKind, type Chat, type Section as ChatSection, type Network } from "./gen/tutti/v1/tutti_pb";
+import {
+  ChangeKind,
+  type Chat,
+  type ChatOrder,
+  type Section as ChatSection,
+  type Network,
+} from "./gen/tutti/v1/tutti_pb";
 import { ArrowDown, Bell, Grip, More, Move, Mute, Pencil, Pin, Plus, Search, Send, Trash } from "./icons";
-import { chatKey, PrefsContext, toggleFlag, useKept, usePrefs } from "./prefs";
+import { arrange, firstOnes, ownOrders, setSectionOrder } from "./order";
+import { changeSettings, chatKey, PrefsContext, toggleFlag, useKept } from "./prefs";
 import { useTheme } from "./theme";
 import {
   Avatar,
@@ -22,6 +29,7 @@ import {
   type Press,
   Row,
   Section,
+  Select,
   Sheet,
   SwitchRow,
   T,
@@ -34,7 +42,16 @@ export const others = "others";
 /** The groups that always stay at the end, in this order. */
 export const last = [others, "hidden", "archived"];
 
-export type Group = { id: string; title: string; emoji?: string; chats: Chat[] };
+export type Group = {
+  id: string;
+  title: string;
+  emoji?: string;
+  chats: Chat[];
+  /** The chats with a new message of a VIP. They show also below a closed section. */
+  vips: Chat[];
+};
+/** The news that the open chat had when it opened. They stay, so that it does not move while the user reads. */
+type Opened = { key: string; unread: number; vipUnread: boolean };
 export type Sections = {
   sections: ChatSection[];
   pinnedAt: number;
@@ -42,13 +59,64 @@ export type Sections = {
   quietBefore?: number;
   /** The hidden chats that are open now have their own group. */
   hiddenApart?: boolean;
+  chatOrder: ChatOrder;
+  /** The sections with their own order. */
+  sectionOrders: Record<string, ChatOrder>;
+  noVipFirst: boolean;
+  opened?: Opened;
 };
 
-const none: Sections = { sections: [], pinnedAt: 0 };
+const none = { sections: [], pinnedAt: 0 };
 export function useSections(): Sections {
   const { data = none } = useLive("sections", [ChangeKind.DIRECTORY], (hub) => hub.listSections({}));
-  const { archiveAfterDays: days, hiddenApart } = usePrefs();
-  return { ...data, hiddenApart, quietBefore: days ? Date.now() - days * 24 * 3600_000 : undefined };
+  const {
+    archiveAfterDays: days,
+    hiddenApart,
+    chatOrder,
+    sectionOrders,
+    noVipFirst,
+  } = useContext(PrefsContext);
+  const quietBefore = days ? Date.now() - days * 24 * 3600_000 : undefined;
+  return { ...data, hiddenApart, chatOrder, sectionOrders, noVipFirst, quietBefore };
+}
+
+function useOpened(chat?: Chat): Opened | undefined {
+  const opened = useRef<Opened>(undefined);
+  const key = chat && chatKey(chat);
+  if (!key) opened.current = undefined;
+  else if (key !== opened.current?.key)
+    opened.current = { key, unread: chat.unread, vipUnread: chat.vipUnread };
+  // A VIP can also write while the chat is open.
+  else if (chat.vipUnread) opened.current = { ...opened.current, vipUnread: true };
+  return opened.current;
+}
+
+/** The groups of the chat list. While `still` is true, the chats keep their order, and a new one goes first. */
+export function useGroups(
+  chats: Chat[],
+  sections: Sections,
+  open: Chat | undefined,
+  still: boolean,
+): Group[] {
+  const last = useRef<string[]>([]);
+  const opened = useOpened(open);
+  const groups = allGroups(chats, { ...sections, opened });
+  if (still && last.current.length > 0) {
+    const at = new Map(last.current.map((key, i) => [key, i]));
+    for (const g of groups) g.chats.sort((a, b) => (at.get(chatKey(a)) ?? -1) - (at.get(chatKey(b)) ?? -1));
+  }
+  last.current = groups.flatMap((g) => g.chats.map(chatKey));
+  return groups;
+}
+
+/** Puts the chats of a group in the order of the user. */
+function ordered(g: Omit<Group, "vips">, now: Sections): Group {
+  const { opened } = now;
+  const was = (c: Chat) => (chatKey(c) === opened?.key ? opened : c);
+  const byVip = (c: Chat) => !c.flags?.hidden && (c.vipUnread || was(c).vipUnread);
+  const order = now.sectionOrders[g.id] ?? now.chatOrder;
+  const chats = arrange(g.chats, order, (c) => was(c).unread > 0);
+  return { ...g, chats: now.noVipFirst ? chats : firstOnes(chats, byVip), vips: chats.filter(byVip) };
 }
 
 /** All the groups in the order of the screen, also the empty ones. */
@@ -67,7 +135,7 @@ export function allGroups(all: Chat[], now: Sections): Group[] {
   const active = chats.filter((c) => c.lastAt && !away(c));
   const loose = active.filter((c) => !c.flags?.pinned);
   const known = new Set(sections.map((s) => s.id));
-  const groups: Group[] = sections.map((s) => ({
+  const groups: Omit<Group, "vips">[] = sections.map((s) => ({
     id: s.id,
     title: s.name,
     emoji: s.emoji,
@@ -84,12 +152,8 @@ export function allGroups(all: Chat[], now: Sections): Group[] {
     { id: others, title: "Everything else", chats: loose.filter((c) => !known.has(c.sectionId)) },
     ...(apart.length > 0 ? [{ id: "hidden", title: "Hidden", emoji: "🔒", chats: apart }] : []),
     { id: "archived", title: "Archived", chats: chats.filter((c) => c.lastAt && away(c)) },
-  ];
+  ].map((g) => ordered(g, now));
 }
-
-/** The groups with a chat. */
-export const groupChats = (chats: Chat[], sections: Sections) =>
-  allGroups(chats, sections).filter((g) => g.chats.length > 0);
 
 /** The IDs that the user can put in a different order. */
 export const orderOf = (sections: Sections) =>
@@ -173,12 +237,7 @@ export function SectionsSheet(props: {
   const setQuiet = (g: Group, quiet: boolean) => {
     const s = sections.find((x) => x.id === g.id);
     void run(() =>
-      s
-        ? api.saveSection({ section: { ...s, quiet } })
-        : inOrder(async () => {
-            const now = (await api.getSettings({})).settings ?? options;
-            await api.updateSettings({ settings: { ...now, quietPinned: quiet } });
-          }),
+      s ? api.saveSection({ section: { ...s, quiet } }) : changeSettings(() => ({ quietPinned: quiet })),
     );
   };
   const move = (from: number, to: number) => {
@@ -524,13 +583,14 @@ function Content(props: {
   run: Run;
 }) {
   const { group: g, section: s, run } = props;
+  const { sectionOrders } = useContext(PrefsContext);
   const [picks, setPicks] = useState(false);
   const menu = useAnchor();
   const byHand = props.chats.filter((c) => (s ? c.sectionByHand && c.sectionId === s.id : c.flags?.pinned));
   const save = (change: Partial<ChatSection>) =>
     s && void run(() => api.saveSection({ section: { ...s, ...change } }));
   return (
-    <Section title={`What goes in ${g.title}`} note="A chat you move by hand stays where you put it.">
+    <Section title={g.title} note="A chat you move by hand stays where you put it.">
       <Card>
         <OptionRow title="Chats you put here" subtitle={byHand.map((c) => c.title).join(", ") || "None"}>
           <Button kind="quiet" label="Change" hint="Change the chats" onPress={() => setPicks(true)} />
@@ -547,6 +607,14 @@ function Content(props: {
             </Row>
           </OptionRow>
         )}
+        <OptionRow title="Order of the chats">
+          <Select
+            label="Order of the chats"
+            value={sectionOrders[g.id]}
+            onChange={(order) => void run(() => setSectionOrder(g.id, order))}
+            options={ownOrders}
+          />
+        </OptionRow>
         <SwitchRow
           title="Mute at night and on weekends"
           subtitle="From 22:00 to 07:00, and on Saturday and Sunday"

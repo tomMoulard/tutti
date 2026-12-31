@@ -60,6 +60,7 @@ Tutti also has these options for people who use it all day:
 | Sections with a name in the chat list. The mouse moves a chat to a section, and changes the order | None |
 | Mute a section from 22:00 to 07:00, and on Saturday and Sunday. The pinned chats have this option too | Off |
 | Banner, sound, badge, phone, and watch for each kind of event. A phone uses its own column in place of the banner | See the Notifications page |
+| A VIP always tells you, also in a team, a muted chat, and the quiet hours. The quiet hours can win | Nobody is a VIP |
 | Follow Do Not Disturb and Focus. A browser does not tell Tutti about it, so the device then plays the sound | On |
 | Words that always tell you, for all the networks or for some, and until a day | None |
 | Chats that tell you also in the quiet hours | None |
@@ -91,7 +92,8 @@ Tutti also has these options for people who use it all day:
 | Messages of one person stay together for a time | 5 minutes |
 | No movement, style of the dates | Same as the device |
 | The chat list folds in a narrow window, and shows no chats when it is folded | Off |
-| Order of the chats: newest, unread, or name. The order can wait while you look | Newest first |
+| Order of the chats: newest, unread, or name. A section can have its own. The order can wait while you look | Newest first |
+| A new message of a VIP puts the chat at the top of its section | On |
 | Threads that tell you about a reply: yours, all, or none | Yours |
 | Quiet chats go to the archived ones after a number of days. A new message brings them back | Never |
 | A mark on each chat with a message in its field | On |

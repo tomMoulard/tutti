@@ -37,13 +37,12 @@ import { NewChatPage } from "./NewChat";
 import { NewTeamPage } from "./NewTeam";
 import { countBadge, readTarget, showCount, startNotifications } from "./notify";
 import { OfflineBar } from "./OfflineBar";
-import { useOrder } from "./order";
 import { Palette } from "./Palette";
 import { PhotosContext, usePhotoIds } from "./photos";
 import { chatKey, PrefsContext, useKept } from "./prefs";
 import { keepPress } from "./presses";
 import { startPush } from "./push";
-import { groupChats, useSections } from "./Sections";
+import { useGroups, useSections } from "./Sections";
 import { SettingsMenu, SettingsPage, type Tab } from "./Settings";
 import { ShareSheet } from "./Share";
 import { useCameraRoll } from "./saving";
@@ -230,7 +229,7 @@ function Main(props: {
   const nets = networks?.networks ?? [];
   const options = settings.settings ?? noSettings;
   const [looks, setLooks] = useState(false);
-  const chats = useOrder(loaded?.chats ?? [], options.chatOrder, options.keepOrder && looks);
+  const chats = loaded?.chats ?? [];
   const held = waitingRuns(workflows);
   const waiting = held.length;
   const news = activity?.dot ?? 0;
@@ -292,9 +291,8 @@ function Main(props: {
   useEffect(() => gestures.presses(), [loaded]);
   const actions = useMemo(() => actionList(networks?.networks ?? []), [networks]);
   useShortcuts(actions, settings.settings?.shortcuts ?? {});
-  const visible = groupChats(chats, sections)
-    .filter((g) => g.id !== "archived")
-    .flatMap((g) => g.chats);
+  const groups = useGroups(chats, sections, open && chat, options.keepOrder && looks);
+  const visible = groups.filter((g) => g.id !== "archived").flatMap((g) => g.chats);
   const unread = countBadge(options.notifications, chats, activity?.items ?? [], waiting);
   useEffect(() => showCount(unread), [unread]);
   // The hub needs the time zone for the quiet hours.
@@ -363,6 +361,7 @@ function Main(props: {
   );
   const list = {
     chats,
+    groups,
     sections,
     news,
     newCalls: activity?.unreadCalls ?? 0,

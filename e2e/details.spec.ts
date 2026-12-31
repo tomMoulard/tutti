@@ -1034,7 +1034,7 @@ test("a thread of a team says who gets a quote, and an older thread says its day
 
 test("sections move, close, and go away", async ({ page }) => {
   await openSettings(page, "Chats and messages");
-  await button(page, "Organize the sections").click();
+  await button(page, "Organise the sections").click();
   const sheet = page.getByRole("dialog", { name: "Sections" });
   for (const name of ["Job", "Family"]) {
     await sheet.getByLabel("Name of a new section").fill(name);
@@ -1068,7 +1068,7 @@ test("sections move, close, and go away", async ({ page }) => {
 test("on a phone, a group that is alone has only the mute in its menu", async ({ page, hub }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSettings(page, "Chats and messages");
-  await button(page, "Organize the sections").click();
+  await button(page, "Organise the sections").click();
   await expect(button(page, "Change Pinned")).toBeVisible();
   await button(page, "Mute Pinned").click();
   await expect(button(page, "Mute at night and on weekends")).toBeVisible();
@@ -1082,7 +1082,7 @@ test("a phone moves a section from its menu", async ({ page, hub }) => {
   await hub.call("SaveSection", { section: { name: "Job" } });
   await page.setViewportSize({ width: 390, height: 844 });
   await openSettings(page, "Chats and messages");
-  await button(page, "Organize the sections").click();
+  await button(page, "Organise the sections").click();
   const names = page.getByRole("list", { name: "Order of the sections" }).getByRole("button", {
     name: /^Change /,
   });

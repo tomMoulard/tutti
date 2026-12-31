@@ -30,6 +30,7 @@ export const askToNotify = async () => {
 
 /** The events in the order of the page. The hub has the same defaults. */
 export const events = [
+  { id: "vip", title: "A VIP writes", start: "banner sound badge phone watch" },
   { id: "person", title: "A person writes", start: "banner sound badge phone watch" },
   { id: "team", title: "A team writes", start: "badge" },
   {
@@ -231,8 +232,9 @@ export function countBadge(
   const full = new Set<string>(); // The number of a chat already has its mentions.
   for (const c of chats) {
     const key = chatKey(c);
-    if (c.unread === 0 || quiet.has(key)) continue;
-    if (!uses(n, c.target.case === "teamId" ? "team" : "person", "badge")) continue;
+    if (c.unread === 0 || (quiet.has(key) && !c.vipUnread)) continue;
+    const event = c.vipUnread ? "vip" : c.target.case === "teamId" ? "team" : "person";
+    if (!uses(n, event, "badge")) continue;
     full.add(key);
     add(key, c.unread);
   }

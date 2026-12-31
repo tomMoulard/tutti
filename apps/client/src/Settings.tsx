@@ -4,7 +4,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { Account } from "./Account";
 import { AssistantOptions } from "./AssistantOptions";
 import { type ActionInfo, keysOf, keysOfEvent, pauseShortcuts } from "./actions";
-import { api, inOrder, useAction } from "./api";
+import { api, useAction } from "./api";
 import { Calendars } from "./Calendars";
 import { ChatOptionsSheet } from "./ChatOptions";
 import { ChatsPage } from "./ChatsPage";
@@ -59,7 +59,7 @@ import { allOptions, showOption, type Tab } from "./options";
 import { Keys } from "./Palette";
 import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
-import { chatKey, PrefsContext } from "./prefs";
+import { changeSettings, chatKey, PrefsContext } from "./prefs";
 import { clearRules, hasRules, NetworkTable } from "./Rules";
 import { useTheme } from "./theme";
 import {
@@ -377,6 +377,8 @@ const defaults: Partial<Record<Tab, Change>> = {
     textEmoji: false,
     openLastChat: false,
     chatOrder: ChatOrder.UNSPECIFIED,
+    sectionOrders: {},
+    noVipFirst: false,
     keepOrder: false,
     followThreads: FollowThreads.UNSPECIFIED,
     hideDrafts: false,
@@ -463,8 +465,9 @@ function changedOf(s: Settings, start: Change): string[] {
     if (name === "notifications")
       return now && !equals(NotificationSettingsSchema, s.notifications ?? none, none) ? [name] : [];
     if (Array.isArray(now)) return now.length > 0 ? [name] : [];
-    // Each network and each shortcut is a choice.
-    if (name === "networkRules" || name === "shortcuts") return Object.keys(now ?? {});
+    // Each network, each shortcut, and each section is a choice.
+    if (name === "networkRules" || name === "shortcuts" || name === "sectionOrders")
+      return Object.keys(now ?? {});
     return now !== value ? [name] : [];
   });
 }
@@ -490,14 +493,7 @@ export function SettingsPage(props: {
   const info = pages.find((p) => p.id === tab);
   if (!s || !info) return null;
   const set: SetOptions = (change) =>
-    void run(() =>
-      inOrder(async () => {
-        // The values on the screen can be older than the last save.
-        const now = (await api.getSettings({})).settings ?? s;
-        const values = typeof change === "function" ? change(now) : change;
-        await api.updateSettings({ settings: { ...now, ...values } });
-      }),
-    );
+    void run(() => changeSettings(typeof change === "function" ? change : () => change));
   if (tab === "networks")
     return (
       <NetworksPage

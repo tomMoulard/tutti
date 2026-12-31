@@ -3,7 +3,6 @@ import { EmojiMenu } from "./Emoji";
 import { speeds, useVoiceSpeed } from "./files";
 import {
   type Chat,
-  ChatOrder,
   type ChatView,
   FollowThreads,
   MailReply,
@@ -14,6 +13,7 @@ import {
 import { Plus } from "./icons";
 import { LanguageSelect } from "./LanguageSheet";
 import { deviceLanguage, ofDevice, ownName, readLanguages, translateInto } from "./languages";
+import { orders } from "./order";
 import { reactionsOf } from "./prefs";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
@@ -68,18 +68,20 @@ export function ChatsPage(props: {
         <ErrorText text={props.error} />
         <Section title="Chat list">
           <Card>
-            <OptionRow title="Order">
+            <OptionRow title="Order" subtitle="A section can have its own">
               <Select
                 label="Order"
                 value={s.chatOrder}
                 onChange={(chatOrder) => set({ chatOrder })}
-                options={[
-                  { label: "Newest first", value: ChatOrder.UNSPECIFIED },
-                  { label: "Unread first", value: ChatOrder.UNREAD },
-                  { label: "By name", value: ChatOrder.NAME },
-                ]}
+                options={orders}
               />
             </OptionRow>
+            <SwitchRow
+              title="New messages from VIPs at the top"
+              subtitle="Of their section"
+              on={!s.noVipFirst}
+              onChange={(on) => set({ noVipFirst: !on })}
+            />
             <SwitchRow
               title="Keep the order while you look"
               subtitle="New messages do not move the list"
@@ -87,7 +89,7 @@ export function ChatsPage(props: {
               onChange={(keepOrder) => set({ keepOrder })}
             />
             <OptionRow title="Sections" subtitle={names}>
-              <Button label="Organize" hint="Organize the sections" onPress={() => setSheet("sections")} />
+              <Button label="Organise" hint="Organise the sections" onPress={() => setSheet("sections")} />
             </OptionRow>
             <OptionRow title="Show threads" subtitle="Email, Slack, Teams, and Zulip">
               <Select

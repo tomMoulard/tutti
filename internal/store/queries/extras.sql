@@ -208,8 +208,8 @@ WHERE a.id IN (
     LEFT JOIN identity ki ON ki.id = k.identity_id
     WHERE u.owner_id = @owner_id AND u.unread AND u.kind IN ('reaction', 'call')
       AND (m.team_id = ANY (@team_ids::text[])
-           OR (m.id IS NOT NULL AND m.team_id IS NULL AND i.person_id = @person_id)
-           OR ki.person_id = @person_id));
+           OR (m.id IS NOT NULL AND m.team_id IS NULL AND i.person_id = ANY (@person_ids::text[]))
+           OR ki.person_id = ANY (@person_ids::text[])));
 
 -- name: GetLinkPreview :one
 -- An old page is loaded again.
