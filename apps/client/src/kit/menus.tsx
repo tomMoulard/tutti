@@ -142,7 +142,8 @@ export function MenuRow(props: {
           weight={low ? "regular" : "medium"}
           danger={props.danger}
           lines={1}
-          style={props.labelStyle}
+          // A name in Arabic starts on the side of the others.
+          style={{ textAlign: "left", ...props.labelStyle }}
         >
           {props.label}
         </T>

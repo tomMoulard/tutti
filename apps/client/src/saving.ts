@@ -20,9 +20,12 @@ export const fileChoices = [
   { label: "Never", value: SaveFiles.NEVER },
 ];
 
-/** Who puts the photos in the photos of a phone. A browser cannot do it. */
-export const rollNote = () =>
-  shell() && !shell()?.photoStart ? "Install the new phone app first." : "In the Android app.";
+/** What this device needs before it can put a photo in the photos of a phone. A browser cannot do it. */
+export const rollNote = () => {
+  const app = shell();
+  if (!app) return "In the Android app.";
+  return app.photoStart ? "" : "Install the new phone app first.";
+};
 
 /** The pictures of an email are often logos, so they stay in Tutti. */
 export const canRoll = (n: Network) => n.canSendFiles && n.id !== "email";
@@ -37,8 +40,8 @@ export const savesPhotos = (s: Settings, chat: Chat) =>
   chat.options?.cameraRoll ??
   (chat.flags?.hidden || (s.networkRules[chat.lastNetwork]?.cameraRoll ?? s.cameraRoll));
 
-/** The hub lists the photos of 7 days, so a longer memory has no use. */
-const memory = 8 * 24 * 3600_000;
+/** The hub lists the photos of 7 days, after a delay of up to 30 days. A longer memory has no use. */
+const memory = 38 * 24 * 3600_000;
 /** The time of the last try of each photo that failed. */
 const failed = new Map<string, number>();
 /** A photo that failed waits this time, because the network can be the cause. */
@@ -48,7 +51,7 @@ let last = Promise.resolve();
 
 /**
  * The time of each photo that this phone knows, by the ID of its file. "start"
- * is the first start. After 8 days it goes away, and no older photo is in the list.
+ * is the first start. After 38 days it goes away, and no older photo is in the list.
  */
 function known(): Record<string, number> | undefined {
   const text = localStorage.getItem(keptName("camera-roll"));

@@ -372,7 +372,7 @@ test("new photos go to the photos of the phone, one time", async ({ page, hub })
   // At the first start, all the photos are old.
   await start();
   await openSettings(page, "Chats and messages");
-  await expect(row).toContainText("In the Android app. Each chat can differ.");
+  await expect(row).toContainText("Each chat can differ.");
   const known = () =>
     page.evaluate(() =>
       Object.keys(JSON.parse(localStorage["tutti-camera-roll"] ?? "{}")).filter((id) => id !== "start"),
@@ -543,6 +543,18 @@ test("the settings show the version, and load the latest one", async ({ page, hu
     ", a newer one is ready",
   );
   await page.screenshot({ path: info.outputPath("version.png") });
+  // A server without its script needs the commands, and this device needs only the page.
+  const manual = { commands: "./update.sh", updates: { running: false } };
+  await page.route("**/GetServer", (r) => r.fulfill({ json: manual }));
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await button(page, "Networks").click();
+  await button(page, "Version").first().click();
+  await expect(page.getByRole("group", { name: "Commands for a new version" })).toContainText("./update.sh");
+  await expect(button(page, "Load the page again on this device")).toBeVisible();
+  await expect(button(page, "Load version 0.1.9999")).toHaveCount(0);
+  await page.unroute("**/GetServer");
+  await button(page, "Networks").click();
+  await button(page, "Version").first().click();
   await button(page, "Load version 0.1.9999").click();
   await expect(page.getByRole("list", { name: "Chats" })).toBeVisible();
   await openSettings(page, "Version");
@@ -582,15 +594,17 @@ test("the version page tells how the server gets a new version", async ({ page, 
   await expect(script).toContainText("Running. Looks for a new version every 5 minutes");
   await expect(row("Last update")).toContainText(/Yesterday at 0?4:00.*, version 0\.1\.12/);
   await expect(button(page, "Set it up")).toHaveCount(0);
-  const byHand = row("Commands for a new version");
-  await byHand.getByRole("button", { name: "Copy" }).click();
-  await expect(byHand.getByRole("button", { name: "Copied" })).toBeVisible();
-  expect(await copied()).toBe("./update.sh");
+  // The script gets each version, so there is nothing to do by hand.
+  await expect(page.getByText("Load a new version by hand")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("server.png") });
 
   server.updates.running = false;
   await again();
   await expect(script).toContainText("Not running");
+  const byHand = row("Commands for a new version");
+  await byHand.getByRole("button", { name: "Copy" }).click();
+  await expect(byHand.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await copied()).toBe("./update.sh");
   await button(page, "Set it up").click();
   await row("Commands to set up the updates").getByRole("button", { name: "Copy" }).click();
   await expect.poll(copied).toMatch(/^\(crontab -l .*\.\/update\.sh.*\| crontab -$/);

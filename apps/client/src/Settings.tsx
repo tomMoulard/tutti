@@ -12,7 +12,7 @@ import { ChatsPage } from "./ChatsPage";
 import { isAnyChanged, ResetAll } from "./ConfigEditor";
 import { EverydayPage } from "./EverydayPage";
 import { FontsPage, fontsInUse } from "./FontsPage";
-import { GesturesPage } from "./GesturesPage";
+import { GesturesPage, gestureNote } from "./GesturesPage";
 import {
   type Chat,
   ChatAction,
@@ -40,11 +40,11 @@ import {
   TapSpeed,
   TextSize,
   Theme,
+  ViewerAction,
   WeekStart,
 } from "./gen/tutti/v1/tutti_pb";
 import {
   Bell,
-  Bot,
   Chats,
   Draft,
   Fork,
@@ -60,6 +60,7 @@ import {
   Search,
   Settings as SettingsIcon,
   Star,
+  Workflow,
 } from "./icons";
 import { KeepQuestion } from "./Keep";
 import {
@@ -79,7 +80,7 @@ import {
 import { LookPage, Sample, SampleStrip } from "./LookPage";
 import { NetworksPage, needsYou, type OneNetwork, useAccounts } from "./NetworksPage";
 import { NotifyPage, PauseButton, pausedUntil } from "./NotifyPage";
-import { allOptions, showOption, type Tab } from "./options";
+import { optionsOn, showOption, type Tab } from "./options";
 import { firstOnes } from "./order";
 import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
@@ -190,10 +191,10 @@ const groups: { title: string; pages: PageInfo[] }[] = [
       {
         id: "assistant",
         title: "Assistant",
-        text: "Model, permissions, limits",
+        text: "Model, permissions and limits",
         words:
           "ai llm claude openai local calendar busy endpoint model api key permission level stop topic sort",
-        icon: Bot,
+        icon: Workflow,
       },
       {
         id: "privacy",
@@ -221,7 +222,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
         id: "gestures",
         title: "Gestures",
         text: "Swipe, tap, trackpad",
-        head: "A gesture never sends a message to a person. It opens the composer.",
+        head: gestureNote,
         words:
           "pin archive hide mute reply answer copy topic network forward remind react call preview long hold middle click mouse drag drop merge vibrate undo left hand finger pull back previous page",
         icon: Gesture,
@@ -280,6 +281,7 @@ export function SettingsMenu(props: {
   const t = useTheme();
   const changes = changesOf(props.settings);
   const [listed, setListed] = useState(false);
+  const allOptions = optionsOn(useWindowDimensions().width < 600);
   const { run, error } = useAction();
   const { networks } = useAccounts();
   const { found: newest } = useLastLook();
@@ -330,7 +332,9 @@ export function SettingsMenu(props: {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          paddingHorizontal: 20,
+          paddingLeft: 20,
+          // The text of the button ends above the end of the search field.
+          paddingRight: props.wide ? 9 : 6,
           paddingTop: props.wide ? 14 : 18,
           paddingBottom: 6,
         }}
@@ -373,7 +377,8 @@ export function SettingsMenu(props: {
         contentContainerStyle={{
           paddingHorizontal: props.wide ? 8 : 16,
           paddingBottom: props.wide ? 0 : 16,
-          gap: props.wide ? 0 : 14,
+          gap: props.wide ? 2 : 14,
+          paddingTop: props.wide ? 5 : 0,
         }}
       >
         {found.map((g) => (
@@ -385,9 +390,8 @@ export function SettingsMenu(props: {
                 muted
                 style={{
                   paddingHorizontal: 14,
-                  // The complete list fits in a window that is 900 pixels high.
-                  paddingTop: props.wide ? 2 : 12,
-                  paddingBottom: props.wide ? 2 : 4,
+                  paddingTop: props.wide ? 9 : 12,
+                  paddingBottom: props.wide ? 6 : 4,
                 }}
               >
                 {g.title}
@@ -406,7 +410,7 @@ export function SettingsMenu(props: {
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 14,
-                    minHeight: 48,
+                    minHeight: states[p.id] ? 53 : 48,
                     paddingHorizontal: 14,
                     paddingVertical: 3,
                   }}
@@ -479,6 +483,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     corners: undefined,
     listWidth: 0,
     hideFoldedChats: false,
+    foldedNames: false,
     autoFold: false,
     lineWidth: 0,
     messageLines: false,
@@ -544,6 +549,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     quietPinned: false,
     newEmail: false,
     autoplay: false,
+    autoplayOnWifi: false,
     readReceipts: false,
     typingSignal: false,
     quickReactions: [],
@@ -552,6 +558,8 @@ const defaults: Partial<Record<Tab, Change>> = {
     voiceTextOnDevice: false,
     saveFiles: SaveFiles.UNSPECIFIED,
     cameraRoll: false,
+    cameraRollAfterDays: 0,
+    askSavePlace: false,
     language: "",
     languages: [],
     autoTranslate: false,
@@ -597,6 +605,13 @@ const defaults: Partial<Record<Tab, Change>> = {
     noHoverActions: false,
     noHoldSend: false,
     noPageSwipe: false,
+    viewerTap: ViewerAction.UNSPECIFIED,
+    viewerDoubleTap: ViewerAction.UNSPECIFIED,
+    viewerDoubleTapVideo: ViewerAction.UNSPECIFIED,
+    noViewerSwipe: false,
+    viewerSwipeDown: ViewerAction.UNSPECIFIED,
+    noViewerZoom: false,
+    viewerHold: ViewerAction.UNSPECIFIED,
     pullDown: PullAction.UNSPECIFIED,
   },
   keys: { shortcuts: {}, keySet: KeySet.UNSPECIFIED },

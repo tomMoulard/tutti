@@ -20,9 +20,10 @@ import {
   type Colors,
   ColorsSchema,
 } from "./gen/tutti/v1/tutti_pb";
-import { Button, Card, ErrorText, Field, OptionRow, Row, Section, Segments, T, Tap } from "./kit";
+import { Button, Card, ErrorText, Field, OptionRow, Row, Segments, T, Tap } from "./kit";
 import { savePicture, usePicture } from "./pictures";
 import { PlaceContext, PrefsContext } from "./prefs";
+import type { Common } from "./Rules";
 import { shell } from "./shell";
 import { contrastOf, ThemeContext, themeOfSet, useTheme } from "./theme";
 
@@ -213,16 +214,29 @@ const colorNames: { name: ColorName; title: string; subtitle?: string }[] = [
   { name: "otherMessages", title: "Messages from others" },
 ];
 
-export function ColorsSection(props: {
-  set: ColorSet;
-  value?: Colors;
-  onSelect: (set: ColorSet) => void;
-  onChange: (change: (now?: Colors) => Colors) => void;
-}) {
-  const t = useTheme();
-  const value = props.value ?? create(ColorsSchema);
+export const colorsNote =
+  "Each set has a light and a dark version. The theme above chooses which one you see. Red always means an error or a deletion.";
+
+export function ColorSetRow({ settings: s, set }: Common) {
   // The destination color is an option of its own, so the set stays selected.
-  const changed = colorNames.some(({ name }) => name !== "highlight" && value[name]);
+  const changed = colorNames.some(({ name }) => name !== "highlight" && s.colors?.[name]);
+  return (
+    <Row>
+      {colorSets.map((x) => (
+        <SetButton
+          key={x.name}
+          {...x}
+          on={x.value === s.colorSet && !changed}
+          onPress={() => set({ colorSet: x.value, colors: undefined })}
+        />
+      ))}
+    </Row>
+  );
+}
+
+/** The colors that the user can change one by one. */
+export function OwnColors({ settings: s, set }: Common) {
+  const t = useTheme();
   const current: Record<ColorName, string> = {
     highlight: t.signal,
     background: t.surface,
@@ -233,38 +247,25 @@ export function ColorsSection(props: {
   };
   const hard = Math.min(contrastOf(t.ink, t.surface), contrastOf(t.ink, t.panel)) < 4.5;
   return (
-    <Section
-      title="Colors"
-      note="Each set has a light and a dark version. The theme above chooses which one you see. Red always means an error or a deletion."
-    >
-      <View role="group" aria-label="Colors">
-        <Row>
-          {colorSets.map((x) => (
-            <SetButton
-              key={x.name}
-              {...x}
-              on={x.value === props.set && !changed}
-              onPress={() => props.onSelect(x.value)}
-            />
-          ))}
-        </Row>
-      </View>
+    <>
       <Card>
         {colorNames.map(({ name, title, subtitle }) => (
           <ColorRow
             key={name}
             title={title}
             subtitle={subtitle}
-            value={value[name]}
+            value={s.colors?.[name] ?? ""}
             shown={current[name]}
-            onChange={(hex) => props.onChange((now) => ({ ...(now ?? create(ColorsSchema)), [name]: hex }))}
+            onChange={(hex) =>
+              set((now) => ({ colors: { ...(now.colors ?? create(ColorsSchema)), [name]: hex } }))
+            }
           />
         ))}
       </Card>
       {hard && (
         <ErrorText text="The text is hard to read on this background or on this chat list. Select a darker or a lighter color." />
       )}
-    </Section>
+    </>
   );
 }
 
@@ -376,7 +377,7 @@ function ColorRow(props: {
           <Field
             label={`Color code: ${title}`}
             hideLabel
-            placeholder="From the theme"
+            placeholder="Theme"
             autoCapitalize="characters"
             autoCorrect={false}
             maxLength={7}

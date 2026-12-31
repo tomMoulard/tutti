@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, download, useAction } from "./api";
 import { sizeText } from "./files";
 import type { Chat, ChatOptions, GetStorageResponse, Settings } from "./gen/tutti/v1/tutti_pb";
-import { Button, ErrorText, type PickerLook, Select, Sheet, SheetButtons, T } from "./kit";
+import { Button, ErrorText, type PickerLook, Segments, Select, Sheet, SheetButtons, T } from "./kit";
 import { forgetSaved } from "./saved";
 import { saveFile } from "./shell";
 import { onDate } from "./time";
@@ -40,6 +40,8 @@ export function KeepSelect(props: {
   same?: string;
   /** How the button looks. */
   look?: PickerLook;
+  /** Shows the choices side by side. */
+  open?: boolean;
   onChange: (days?: number) => void;
 }) {
   const [wanted, setWanted] = useState<{ days?: number; loss: GetStorageResponse }>();
@@ -51,18 +53,17 @@ export function KeepSelect(props: {
       if (days || loss.oldMessages > 0n) setWanted({ days, loss });
       else props.onChange(days);
     });
+  const options = [
+    ...(props.same ? [{ label: props.same, value: undefined }] : []),
+    ...keepOptions(props.value),
+  ];
   return (
     <>
-      <Select
-        {...props.look}
-        label={props.label}
-        value={props.value}
-        onChange={pick}
-        options={[
-          ...(props.same ? [{ label: props.same, value: undefined }] : []),
-          ...keepOptions(props.value),
-        ]}
-      />
+      {props.open ? (
+        <Segments fill value={props.value} onChange={pick} options={options} />
+      ) : (
+        <Select {...props.look} label={props.label} value={props.value} onChange={pick} options={options} />
+      )}
       {!wanted && <ErrorText text={error} />}
       {wanted && (
         <KeepQuestion {...wanted} busy={busy} onClose={() => setWanted(undefined)} onAgree={props.onChange} />

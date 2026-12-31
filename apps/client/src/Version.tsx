@@ -3,16 +3,19 @@ import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useLive } from "./api";
 import { hasUnkept } from "./drafts";
-import { Button, Card, ErrorText, OptionRow, Section, T } from "./kit";
+import { Refresh } from "./icons";
+import { Button, Card, ErrorText, OptionRow, Row, Section, T } from "./kit";
 import { hasUnkeptMessage } from "./outbox";
+import { useTheme } from "./theme";
 import { day, onDay, time } from "./time";
-import { AutomaticUpdates, ByHand } from "./Updates";
+import { AutomaticUpdates, ByHand, Commands, StopNote } from "./Updates";
 import { loadedAt, look, thisVersion, useLastLook } from "./update";
 
 const titleOf = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The version of the app on this device, and the way to the newest one. */
 export function VersionPage() {
+  const t = useTheme();
   const { found, at } = useLastLook();
   const [state, setState] = useState<"looks" | "done" | "failed" | "loads">("looks");
   const check = useCallback(async () => {
@@ -28,6 +31,8 @@ export function VersionPage() {
   const known = new Set(mine.changes.map((c) => c.code));
   const news = next?.changes.filter((c) => !known.has(c.code)) ?? [];
   const checked = at === undefined ? undefined : timestampFromMs(at);
+  // A server with a running script gets each new version by itself.
+  const commands = server?.updates?.running ? "" : (server?.commands ?? "");
   const load = () => {
     setState("loads");
     location.reload();
@@ -44,7 +49,7 @@ export function VersionPage() {
             name="Version of this device"
             subtitle={`Loaded ${onDay(timestampFromMs(loadedAt()))}. Code ${now.code}`}
           >
-            {null}
+            <Refresh color={t.ink} />
           </OptionRow>
           {server?.startedAt && (
             <OptionRow
@@ -78,10 +83,14 @@ export function VersionPage() {
         <Section title={`Tutti ${next.name}`} note="Ready to load">
           <Card padded>
             {news.length > 0 && (
-              <View role="list" aria-label={`New in ${next.name}`} style={{ gap: 8 }}>
+              <View role="list" aria-label={`New in ${next.name}`} style={{ gap: 6 }}>
                 {news.map((c) => (
-                  <View key={c.code} role="listitem" style={{ flexDirection: "row", gap: 8 }}>
-                    <T muted>•</T>
+                  <View
+                    key={c.code}
+                    role="listitem"
+                    style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+                  >
+                    <Dot />
                     <T style={{ flex: 1 }}>{titleOf(c.text)}</T>
                   </View>
                 ))}
@@ -92,12 +101,29 @@ export function VersionPage() {
                 You have a message in a hidden chat, or a file that is not ready. The new version removes it.
               </T>
             )}
-            <Button
-              kind="solid"
-              label={state === "loads" ? `Loading version ${next.name}` : `Load version ${next.name}`}
-              disabled={state === "loads"}
-              onPress={load}
-            />
+            {commands && (
+              <>
+                <T size={14} muted>
+                  The update script is not running, so load it by hand on the server:
+                </T>
+                <Commands text={commands} />
+              </>
+            )}
+            <Row>
+              <Button
+                kind={commands ? "light" : "solid"}
+                label={
+                  state === "loads"
+                    ? `Loading version ${next.name}`
+                    : commands
+                      ? "Load the page again on this device"
+                      : `Load version ${next.name}`
+                }
+                disabled={state === "loads"}
+                onPress={load}
+              />
+            </Row>
+            {!commands && <StopNote />}
           </Card>
         </Section>
       ) : (
@@ -113,7 +139,12 @@ export function VersionPage() {
         )
       )}
       {server?.updates && <AutomaticUpdates updates={server.updates} canSetUp={!!server.commands} />}
-      {!!server?.commands && <ByHand commands={server.commands} />}
+      {commands && !next && <ByHand commands={commands} />}
     </>
   );
+}
+
+function Dot() {
+  const t = useTheme();
+  return <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.ink }} />;
 }

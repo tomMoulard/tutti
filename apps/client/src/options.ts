@@ -51,6 +51,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Colors: set palette theme own sepia ocean forest rose midnight plum monokai",
     "Density: compact comfortable space",
     "Text: size letters",
+    "Text size: letters",
     "Corners: round square",
     "Fonts: letters serif google typeface file",
     "Background picture: wallpaper photo",
@@ -70,6 +71,8 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Dates: day month year",
     "First day of the week: monday sunday saturday",
     "Time zone: clock travel city",
+    "Translate messages: language",
+    "Languages you read: translate",
     "Group messages sent within: minutes",
     "Movement and animation: motion",
   ],
@@ -88,6 +91,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Archive quiet chats: old days",
     "Open Tutti on: start last chat activity",
     "Send with: enter key",
+    "Return key sends: enter",
     "Undo send: cancel seconds",
     "If sending fails: error retry, try again by itself",
     "Reply by: network ask",
@@ -106,6 +110,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Play videos and GIFs: autoplay",
     "Save files by itself: download photos",
     "Save photos to the camera roll: phone gallery",
+    "Save files in: place folder downloads ask",
     "Voice messages as text: transcribe",
     "Voice messages become text: server device tinyasr",
     "Voice speed: listen fast",
@@ -119,6 +124,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Devices that get notifications: push closed test remove phone",
     "Also in quiet hours: VIP important star person",
     "Follow Do Not Disturb and Focus: quiet silent",
+    "Follow Do Not Disturb: focus quiet silent",
     "Also every night: quiet hours",
     "Weekend, work networks: saturday sunday quiet",
     "While your calendar says busy: quiet meeting",
@@ -136,6 +142,13 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   gestures: [
     "Swipe right on a page: back",
+    "Tap once: picture video file viewer",
+    "Double tap a picture: zoom viewer",
+    "Double tap a video: seconds viewer",
+    "Swipe left or right: next picture viewer",
+    "Swipe down: close picture viewer",
+    "Two fingers: zoom picture viewer",
+    "Press and hold a file: picture video viewer",
     "Swipe distance",
     "Long swipe starts at",
     "Vibrate",
@@ -159,7 +172,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Keep messages: network delete old days",
     "Save files: network download photos",
     "Camera roll: network photos phone",
-    "Assistant: network level",
+    "On a new message: assistant network level",
     "Reply language: network",
   ],
   people: [
@@ -213,9 +226,33 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
 };
 
+/** The pages of a phone have these names, and not the ones of a computer. */
+const onlyPhone = ["Text size", "Return key sends", "Follow Do Not Disturb"];
+/** A phone has no mouse, no second column, and a shorter page for experts. */
+const onlyComputer = [
+  "Text",
+  "Chat list width",
+  "When the chat list is folded",
+  "Fold it by itself",
+  "Longest line of a message",
+  "Send with",
+  "Open a thread",
+  "Follow Do Not Disturb and Focus",
+  "Two-finger swipe on a chat",
+  "Middle click",
+  "Drag a chat onto another",
+  "Drop a file on a chat",
+  "Point at a chat",
+  "API",
+  "Command line",
+  "MCP server",
+  "Your own CSS",
+  "Logs",
+];
+
 export type OptionInfo = { tab: Tab; title: string; words: string };
 
-export const allOptions: OptionInfo[] = Object.entries(byPage).flatMap(([tab, lines]) =>
+const allOptions: OptionInfo[] = Object.entries(byPage).flatMap(([tab, lines]) =>
   (lines ?? []).map((line) => {
     // A title can have a colon too, for example "Turn :) into an emoji".
     const at = line.lastIndexOf(": ");
@@ -223,6 +260,12 @@ export const allOptions: OptionInfo[] = Object.entries(byPage).flatMap(([tab, li
     return { tab: tab as Tab, title, words: line.toLowerCase() };
   }),
 );
+
+const optionsWithout = (titles: string[]) => allOptions.filter((o) => !titles.includes(o.title));
+const phoneOptions = optionsWithout(onlyComputer);
+const computerOptions = optionsWithout(onlyPhone);
+/** The options that the pages of this screen show. */
+export const optionsOn = (phone: boolean) => (phone ? phoneOptions : computerOptions);
 
 /** Goes to an option on the page that opens now, and marks it for a moment. */
 export function showOption(title: string, color: string) {

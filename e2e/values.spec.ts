@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { allOptions } from "../apps/client/src/options.ts";
+import { type OptionInfo, optionsOn } from "../apps/client/src/options.ts";
 import {
   button,
   dialog,
@@ -117,7 +117,7 @@ test("a phone shows the values of one network at a time", async ({ page, hub }, 
   await expect(page.getByRole("group", { name: "Read receipts" })).toContainText("SMS has none");
   await select(page, "Undo send for SMS", "10 s");
   await expect(button(page, "Undo send for SMS: 10 s")).toBeVisible();
-  await expect(button(page, "Quiet hours for SMS: Same, Never")).toBeVisible();
+  await expect(button(page, "Quiet hours for SMS: Same, Device")).toBeVisible();
   await page.screenshot({ path: info.outputPath("rules-phone.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const { settings } = await hub.call("GetSettings");
@@ -130,25 +130,21 @@ test.describe("with a registration at Google and Apple", () => {
   // These accounts of the user are options only then.
   test.use({ google: true, withAppleLogin: true });
 
+  test("the search of a phone has only the options of a phone", async ({ page, hub }) => {
+    test.slow(); // A page without an option costs three seconds.
+    await setAll(page, hub);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await button(page, "Back").click();
+    const back = () => button(page, "Back").click();
+    // The page of the networks starts with their list, and the options are one step further.
+    const options = optionsOn(true).filter((o) => o.tab !== "networks");
+    expect(await missingOptions(page, options, back)).toEqual([]);
+  });
+
   test("the search knows each option, and opens its page", async ({ page, hub }, info) => {
     await setAll(page, hub);
-    const missing: string[] = [];
-    for (const tab of [...new Set(allOptions.map((o) => o.tab))]) {
-      const titles = allOptions.filter((o) => o.tab === tab).map((o) => o.title);
-      await page.getByLabel("Search the settings").fill("");
-      await page.getByRole("button", { name: names[tab], exact: true }).click();
-      await expect(page.getByRole("heading", { name: names[tab], exact: true }).first()).toBeVisible();
-      for (const title of titles) {
-        const one = page.getByRole("group", { name: title, exact: true });
-        const line = page.getByRole("row", { name: title, exact: true });
-        await one
-          .or(line)
-          .first()
-          .waitFor({ state: "attached", timeout: 3000 })
-          .catch(() => missing.push(`${tab}: ${title}`));
-      }
-    }
-    expect(missing).toEqual([]);
+    const allOptions = optionsOn(false);
+    expect(await missingOptions(page, allOptions)).toEqual([]);
 
     const search = page.getByLabel("Search the settings");
     await expect(search).toHaveAttribute("placeholder", `Search ${allOptions.length} settings`);
@@ -201,6 +197,27 @@ test("the reset of the networks asks before it deletes messages", async ({ page,
 });
 
 /** Opens the hidden options too, so that each page shows all its rows. */
+/** The options of the search that are not on their page. */
+async function missingOptions(page: Page, options: OptionInfo[], next = async () => {}): Promise<string[]> {
+  const missing: string[] = [];
+  for (const tab of new Set(options.map((o) => o.tab))) {
+    await page.getByLabel("Search the settings").fill("");
+    await page.getByRole("button", { name: names[tab], exact: true }).click();
+    await expect(page.getByRole("heading", { name: names[tab], exact: true }).first()).toBeVisible();
+    for (const { title } of options.filter((o) => o.tab === tab)) {
+      const one = page.getByRole("group", { name: title, exact: true });
+      const line = page.getByRole("row", { name: title, exact: true });
+      await one
+        .or(line)
+        .first()
+        .waitFor({ state: "attached", timeout: 3000 })
+        .catch(() => missing.push(`${tab}: ${title}`));
+    }
+    await next();
+  }
+  return missing;
+}
+
 async function setAll(page: Page, hub: Hub) {
   await page.addInitScript(() => Object.defineProperty(Notification, "permission", { get: () => "granted" }));
   await hub.call("SaveSpace", { space: { name: "Work", hours: { weekdays: [1], endMinute: 60 } } });

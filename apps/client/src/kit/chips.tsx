@@ -1,7 +1,7 @@
 import { type ReactNode, useContext } from "react";
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
-import type { Icon } from "../icons";
-import { corners, sizes, useTheme } from "../theme";
+import { Close, type Icon } from "../icons";
+import { corners, sizes, spaces, useTheme } from "../theme";
 import { Below } from "./below";
 import { Net } from "./networks";
 import { Touch } from "./press";
@@ -63,6 +63,43 @@ export function Chip(props: {
       >
         {props.label}
       </T>
+    </Touch>
+  );
+}
+
+/** One word of a list that the user makes. A press removes it, unless it must stay. */
+export function ListChip(props: { label: string; onRemove?: () => void }) {
+  const t = useTheme();
+  const look: ViewStyle = {
+    minHeight: sizes.touch,
+    maxWidth: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spaces.gap,
+    paddingLeft: 14,
+    paddingRight: props.onRemove ? 10 : 14,
+    borderRadius: corners.control,
+    borderWidth: 1,
+    borderColor: t.edge,
+  };
+  const text = (
+    <T size={sizes.text.second} weight="medium" lines={1} style={{ flexShrink: 1 }}>
+      {props.label}
+    </T>
+  );
+  if (!props.onRemove) return <View style={look}>{text}</View>;
+  return (
+    <Touch
+      role="button"
+      aria-label={`Remove ${props.label}`}
+      onPress={props.onRemove}
+      style={({ pressed, hovered }) => ({
+        ...look,
+        backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
+      })}
+    >
+      {text}
+      <Close size={16} color={t.ink} />
     </Touch>
   );
 }

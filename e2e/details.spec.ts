@@ -149,7 +149,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   }
   await select(page, "Order", "By name");
   await select(page, "Show threads", "In the chat");
-  await select(page, "Follow a thread", "Never");
+  await select(page, "Follow a thread", "Only when I ask");
   await select(page, "Archive quiet chats", "After 90 days");
   await select(page, "Open Tutti on", "Last chat");
   await select(page, "Reply by", "The one I use most");
@@ -158,7 +158,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "When you forward, say who wrote it", "No");
   await select(page, "Play videos and GIFs", "By themselves");
   await select(page, "Save files by itself", "Photos only");
-  await select(page, "Save photos to the camera roll", "Always");
+  await select(page, "Save photos to the camera roll", "After 1 week");
   await button(page, "Quick reaction 1, 👌").click();
   await page.getByRole("menu", { name: "Emoji" }).getByRole("button", { name: "🔥" }).click();
   await expect(button(page, "Quick reaction 1, 🔥")).toBeVisible();
@@ -178,6 +178,8 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
   await select(page, "Message swipe left", "All actions");
   await select(page, "Message long swipe left", "Remind me");
   await select(page, "Message press and hold", "Forward");
+  await select(page, "Tap once", "Close");
+  await select(page, "Double tap a picture", "Nothing");
   await slide(page, "Swipe distance", 40);
   await slide(page, "Long swipe", 80);
   await select(page, "Vibrate", "Off");
@@ -229,6 +231,7 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     autoplay: true,
     saveFiles: "SAVE_FILES_PHOTOS",
     cameraRoll: true,
+    cameraRollAfterDays: 7,
     quickReactions: ["🔥", "❤️", "👀", "😂", "👍"],
     density: "DENSITY_COMPACT",
     clock: "CLOCK_24",
@@ -252,6 +255,8 @@ test("each option of the look, the chats, and the gestures stays", async ({ page
     messageSwipeLeft: "MESSAGE_ACTION_MENU",
     messageLongLeft: "MESSAGE_ACTION_REMIND",
     messageHold: "MESSAGE_ACTION_FORWARD",
+    viewerTap: "VIEWER_ACTION_CLOSE",
+    viewerDoubleTap: "VIEWER_ACTION_NONE",
     swipeDistance: 40,
     longSwipe: 80,
     noVibration: true,
@@ -362,7 +367,7 @@ const tooWide = (page: Page) =>
 test("the list of the settings shows its groups, and the search keeps only the pages that match", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 1010 });
   await openSettings(page, "Version");
   // The list needs no scroll, so also its last page is in the window.
   await expect(button(page, "Networks")).toBeInViewport({ ratio: 1 });
@@ -489,7 +494,7 @@ test("the preview of the look stays in the window while the options scroll", asy
   await expect(button(page, "Back")).toBeVisible();
   await button(page, "Dates: Same as device").scrollIntoViewIfNeeded();
   await expect(sample).toBeInViewport({ ratio: 1 });
-  await press(page, "Show");
+  await flip(page, "Network names");
   await expect(page.getByText(/^WhatsApp, /).first()).toBeInViewport();
   expect(await tooWide(page)).toBe(0);
   expect((await hub.call("GetSettings")).settings.networkNames).toBe(true);

@@ -18,6 +18,12 @@ export const useHighContrast = () =>
 
 export const onlyTouch = () => Platform.OS !== "web" || matchMedia("(hover: none)").matches;
 
+/** False on mobile data, and where the browser of a phone does not tell the kind of its connection. */
+export function onWifi(): boolean {
+  const { connection } = navigator as { connection?: { type?: string } };
+  return connection?.type ? connection.type !== "cellular" : !onlyTouch();
+}
+
 /** The word for this device in a sentence. */
 export const thisDevice = () => (onlyTouch() ? "phone" : "computer");
 

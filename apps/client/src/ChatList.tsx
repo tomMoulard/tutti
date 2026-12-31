@@ -204,7 +204,7 @@ function LockButton(props: Pick<ListProps, "lock" | "onUnlock">) {
 /** The folded list: one column of people. */
 export function ChatRail(props: ListProps) {
   const t = useTheme();
-  const { hideFoldedChats } = useContext(PrefsContext);
+  const { hideFoldedChats, foldedNames } = useContext(PrefsContext);
   const { notSent } = useSpaces();
   const groups = props.groups.filter((g) => g.chats.length > 0 && g.id !== "archived");
   const label = props.waiting === 1 ? "1 message waits" : `${props.waiting} messages wait`;
@@ -216,7 +216,7 @@ export function ChatRail(props: ListProps) {
       label={name}
       aria-current={on ? "true" : undefined}
       onPress={onPress}
-      style={{ width: 52, height, alignItems: "center", justifyContent: "center" }}
+      style={{ minWidth: 52, height, alignItems: "center", justifyContent: "center" }}
     >
       {content}
     </Tap>
@@ -230,8 +230,14 @@ export function ChatRail(props: ListProps) {
         () => props.onSelect(c),
         <>
           <ChatAvatar chat={c} size={40} selected={props.selected === chatKey(c)} />
+          {foldedNames && (
+            <T size={12} lines={1} style={{ maxWidth: 66 }}>
+              {firstName(c.title)}
+            </T>
+          )}
           <RailBadge value={isMuted(c) ? 0 : c.unread} failed={c.failed} />
         </>,
+        foldedNames ? 64 : undefined,
       )}
     </View>
   );

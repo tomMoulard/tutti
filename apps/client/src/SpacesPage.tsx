@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { useState } from "react";
+import { useWindowDimensions, View } from "react-native";
 import { api } from "./api";
 import { ClosedSpace, type Settings, type Space, SpaceSchema } from "./gen/tutti/v1/tutti_pb";
 import { aboutSpace, HoursCard, spacesWithHours } from "./Hours";
@@ -37,6 +38,7 @@ export function SpacesPage(props: { settings: Settings; set: SetOptions; error?:
   const [edit, setEdit] = useState<Space>();
   const accounts = networks.flatMap((n) => n.accounts);
   const reach = useReach();
+  const phone = useWindowDimensions().width < 600;
   const save = (id: string, edit: (x: Space) => Partial<Space>) =>
     change(() => editSpaces((x) => (x.id === id ? { ...x, ...edit(x) } : x)));
   return (
@@ -66,12 +68,15 @@ export function SpacesPage(props: { settings: Settings; set: SetOptions; error?:
               {accounts.map((a) => (
                 <OptionRow
                   key={a.id}
+                  below={phone}
                   left={<Net network={a.network} />}
                   title={a.label}
                   subtitle={nameOf(a)}
                   name={`Space of ${a.label}, ${nameOf(a)}`}
                 >
-                  <SpaceChoice account={a} />
+                  <View style={phone && { marginLeft: 34, alignItems: "flex-start" }}>
+                    <SpaceChoice account={a} />
+                  </View>
                 </OptionRow>
               ))}
             </Card>

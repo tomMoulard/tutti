@@ -70,7 +70,7 @@ test("the page of the gestures has an example that takes a swipe", async ({ page
     await page.mouse.up();
   };
   await expect(button(page, "Message two fingers up: Select many")).toBeVisible();
-  await button(page, "Message long swipe left: Remind me").click();
+  await button(page, "Message long swipe left: Copy").click();
   await button(page, "Delete").click();
   await expect(button(page, "Message long swipe left: Delete")).toBeVisible();
   await drag(130, "swipe.png");

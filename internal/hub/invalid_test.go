@@ -88,6 +88,7 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"a long name":                  {bad, run1(h.FindPlaces, &v1.FindPlacesRequest{Query: long})},
 		"look at the sky":              {bad, run1(h.LookAround, &v1.LookAroundRequest{Latitude: 91})},
 		"few days":                     {bad, set(func(s *v1.Settings) { s.KeepDays = 3 })},
+		"late photos":                  {bad, set(func(s *v1.Settings) { s.CameraRollAfterDays = 31 })},
 		"many tries":                   {bad, set(func(s *v1.Settings) { s.SendTries = 6 })},
 		"tries of a rule":              {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {SendTries: &wrong}} })},
 		"DropWaiting":                  {unknown, run1(h.DropWaiting, &v1.DropWaitingRequest{MessageId: missing})},

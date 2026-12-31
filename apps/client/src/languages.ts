@@ -44,6 +44,13 @@ export function readLanguages(s: Settings): string[] {
   return s.languages.length > 0 ? s.languages : [s.language || "English"];
 }
 
+/** Adds a language that the user reads, or removes it. One of them always stays. */
+export const flipLanguage = (name: string) => (now: Settings) => {
+  const saved = readLanguages(now);
+  const next = saved.includes(name) ? saved.filter((x) => x !== name) : [...saved, name];
+  return next.length > 0 ? { languages: next, language: "" } : {};
+};
+
 /** The language of the device. For an unknown one, the hub uses the first language of the user. */
 export function deviceLanguage(s: Settings): string {
   const code = typeof navigator === "undefined" ? "" : navigator.language?.toLowerCase().split("-")[0];

@@ -40,7 +40,8 @@ import {
   T,
   Tap,
 } from "./kit";
-import { askToNotify, events, notifyState, type Part, parts, partsOf, play, uses } from "./notify";
+import { names } from "./names";
+import { askToNotify, events, notifyState, type Part, parts, play, uses } from "./notify";
 import { PushDevices } from "./PushDevices";
 import { changeChat, chatKey } from "./prefs";
 import { canPush } from "./push";
@@ -92,29 +93,40 @@ export function PauseButton(
 const flip = <V,>(list: V[], v: V) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** A phone has its own banner, and the table of a computer has the watch. */
+const phoneColumns: { part: Part; name: string }[] = [
+  { part: "phone", name: "banner" },
+  { part: "sound", name: "sound" },
+  { part: "badge", name: "badge" },
+];
+
 /** The table "What tells you, and how". */
 function Ways(props: {
   value: NotificationSettings;
   onChange: (ways: NotificationSettings["ways"]) => void;
 }) {
   const t = useTheme();
-  const phone = useWindowDimensions().width < 700;
+  const phone = useWindowDimensions().width < 600;
   const { value: n } = props;
-  const cell = { width: phone ? 46 : 104, alignItems: "center", justifyContent: "center" } as const;
+  const columns = phone ? phoneColumns : parts.map((part) => ({ part, name: part }));
+  const cell = { width: phone ? 54 : 124, alignItems: "center", justifyContent: "center" } as const;
+  const end = phone ? 11 : 0;
   const change = (id: string, part: Part) => {
     const now = Object.fromEntries(parts.map((p) => [p, uses(n, id, p)]));
     props.onChange({ ...n.ways, [id]: create(NotifyWaySchema, { ...now, [part]: !now[part] }) });
   };
   return (
     <Card>
-      <View style={{ flexDirection: "row", paddingVertical: 10, backgroundColor: t.panel }}>
-        <T size={13} muted style={{ flex: 1, paddingLeft: phone ? 12 : 14 }}>
+      <View
+        style={{ flexDirection: "row", paddingVertical: 10, paddingRight: end, backgroundColor: t.panel }}
+      >
+        <T size={13} muted style={{ flex: 1, paddingLeft: 16 }}>
           When
         </T>
-        {parts.map((p) => (
-          <View key={p} style={cell}>
-            <T size={phone ? 11 : 13} muted>
-              {capital(p)}
+        {columns.map(({ name }) => (
+          <View key={name} style={cell}>
+            <T size={13} muted>
+              {capital(name)}
             </T>
           </View>
         ))}
@@ -125,10 +137,11 @@ function Ways(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            minHeight: 53,
+            minHeight: phone ? 65 : 53,
+            paddingRight: end,
           }}
         >
-          <View style={{ flex: 1, paddingLeft: phone ? 12 : 16, paddingVertical: 6 }}>
+          <View style={{ flex: 1, paddingLeft: 16, paddingVertical: 6 }}>
             <T weight="medium">{e.title}</T>
             {e.note && (
               <T size={13} muted>
@@ -136,23 +149,19 @@ function Ways(props: {
               </T>
             )}
           </View>
-          {parts.map((p) =>
-            !partsOf(e.id).includes(p) ? (
-              <View key={p} style={cell} />
-            ) : (
-              <Tap
-                key={p}
-                role="checkbox"
-                label={`${e.title}: ${p}`}
-                kind="bare"
-                aria-checked={uses(n, e.id, p)}
-                onPress={() => change(e.id, p)}
-                style={{ ...cell, minHeight: 44 }}
-              >
-                <CheckBox on={uses(n, e.id, p)} />
-              </Tap>
-            ),
-          )}
+          {columns.map(({ part, name }) => (
+            <Tap
+              key={name}
+              role="checkbox"
+              label={`${e.title}: ${name}`}
+              kind="bare"
+              aria-checked={uses(n, e.id, part)}
+              onPress={() => change(e.id, part)}
+              style={{ ...cell, minHeight: 44 }}
+            >
+              <CheckBox on={uses(n, e.id, part)} />
+            </Tap>
+          ))}
         </View>
       ))}
     </Card>
@@ -330,6 +339,11 @@ const buttonSets: Choice<BannerButton[]>[] = [
 const isIPhonePage = () =>
   typeof navigator !== "undefined" && /iphone|ipad/i.test(navigator.userAgent) && notifyState() === "none";
 
+const bannerNote =
+  "A banner shows only while you use a different window. A phone uses the column Phone in place of Banner.";
+const stopsNote =
+  "Android stops Tutti after some time in the background, and then nothing arrives. To get the notifications at all times, open Tutti in Chrome and permit its notifications.";
+
 /** The page "Notifications". */
 export function NotifyPage(
   props: Common & { chats: Chat[]; networks: Network[]; error: string; onSpaces: () => void },
@@ -356,6 +370,8 @@ export function NotifyPage(
     ? summaries
     : [...summaries, n.summaryMinutes];
   const work = networks.filter((x) => x.work).map((x) => x.label);
+  const phone = useWindowDimensions().width < 600;
+  const stops = shell() && !canPush();
   const blocker = shell() ? "Android" : "Your browser";
   return (
     <>
@@ -388,12 +404,8 @@ export function NotifyPage(
           </Card>
         )}
         <Section
-          title="What tells you, and how"
-          note={
-            shell() && !canPush()
-              ? "A phone uses the column Phone in place of Banner. Android stops Tutti after some time in the background, and then nothing arrives. To get them at all times, open Tutti in Chrome and permit its notifications."
-              : "A banner shows only while you use a different window. A phone uses the column Phone in place of Banner."
-          }
+          title={phone ? "What tells you" : "What tells you, and how"}
+          note={stops ? stopsNote : phone ? undefined : bannerNote}
         >
           <Ways value={n} onChange={(ways) => set({ ways })} />
         </Section>
@@ -418,8 +430,8 @@ export function NotifyPage(
               />
             ))}
             <SwitchRow
-              title="Follow Do Not Disturb and Focus"
-              subtitle="From this device"
+              title={phone ? "Follow Do Not Disturb" : "Follow Do Not Disturb and Focus"}
+              subtitle={phone ? "From this phone" : "From this device"}
               on={!n.ignoreDeviceQuiet}
               onChange={(on) => set({ ignoreDeviceQuiet: !on })}
             />
@@ -433,7 +445,7 @@ export function NotifyPage(
             </OptionRow>
             <SwitchRow
               title="Weekend, work networks"
-              subtitle={work.join(" and ") || "Slack and Teams"}
+              subtitle={names(work) || "Slack and Teams"}
               on={n.quietWorkWeekend}
               onChange={(quietWorkWeekend) => set({ quietWorkWeekend })}
             />

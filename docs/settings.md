@@ -50,9 +50,12 @@ Tutti also has these options for people who use it all day. The page "Everyday s
 | Swipe left on a chat, short and long | Archive, hide |
 | Double tap, hold, and two fingers up on a chat | Call, preview, next unread |
 | Swipe right on a message, short and long | Answer, forward |
-| Swipe left on a message, short and long | Back, remind me |
+| Swipe left on a message, short and long | Remind me, copy |
 | Two fingers up on a message | Select many |
 | Double tap and hold on a message. The mouse selects a word with two clicks, so the reaction is for a finger only | The emoji that you use most, all actions |
+| Tap once on an open picture or video, and press and hold it | Shows or hides the buttons, opens the menu |
+| Double tap an open picture, and an open video | Zooms, skips 10 seconds |
+| Swipe left or right on an open file, swipe down, and two fingers | Next or previous file, closes it, zooms |
 | Distance of a short and of a long swipe | 30%, 60% |
 | Swipe right on a page, or left in an open chat, where no chat or message takes it. Back is also a choice for each gesture on a message | Back |
 | Vibrate, and the speed of a double tap and of a hold | Same as the device |
@@ -111,7 +114,7 @@ Tutti also has these options for people who use it all day. The page "Everyday s
 | Network icons: each in the color of its network, or all in gray | In their own colors |
 | Messages of one person stay together for a time | 5 minutes |
 | No movement, style of the dates, first day of the week, time zone | Same as the device |
-| The chat list folds in a narrow window, and shows no chats when it is folded | Off |
+| The chat list folds in a narrow window, and shows no chats when it is folded. It can also show the names below the photos | Off |
 | Order of the chats: newest, unread, or name. A section can have its own. The order can wait while you look | Newest first |
 | A new message of a VIP puts the chat at the top of its section | On |
 | Threads that tell you about a reply: yours, all, or none | Yours |
@@ -128,7 +131,7 @@ Tutti also has these options for people who use it all day. The page "Everyday s
 | An email from the chat answers the newest thread, or starts a new one | Newest thread |
 | Markdown in the messages: bold, lists, and code | On |
 | Remove the place from a JPEG photo before it leaves | On |
-| Videos play by themselves, without sound | Off |
+| Videos play by themselves, without sound: never, always, or on Wi-Fi only, where the device tells it | Off |
 | Lines of the last message: 0, 1, or 2 | 1 |
 | Your own tabs in the activity: a name, the kinds, the networks, only what is new | None |
 | Tutti opens on the last chat, the chat list, or the activity | Chat list |
@@ -161,7 +164,8 @@ Tutti also has these options for people who use it all day. The page "Everyday s
 | Voice messages as text | On |
 | Voice messages become text | On the server |
 | Save files by itself: never, photos only, or all | Never |
-| Save photos to the camera roll, in the Android app | Never |
+| Save photos to the camera roll, in the Android app: at once, or after 1 day, 1 week, or 1 month | Never |
+| Save files in: the folder of the device, or a question each time, where the browser can ask | Same as the device |
 | Lock Tutti one minute after you leave it. It asks for a passphrase first | Off |
 | Lock Tutti when you leave it, or after 1 minute to 1 hour without a touch or a key | Never |
 | Lock the hidden chats again when you leave Tutti, after 1 minute to 1 hour, or never | After 5 minutes |

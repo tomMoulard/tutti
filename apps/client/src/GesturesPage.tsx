@@ -1,7 +1,14 @@
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { ChatAction, MessageAction, PullAction, type Settings, TapSpeed } from "./gen/tutti/v1/tutti_pb";
+import {
+  ChatAction,
+  MessageAction,
+  PullAction,
+  type Settings,
+  TapSpeed,
+  ViewerAction,
+} from "./gen/tutti/v1/tutti_pb";
 import { chatActions as looks } from "./gestures";
 import {
   Back,
@@ -36,6 +43,7 @@ import {
   T,
 } from "./kit";
 import { gesturesOf } from "./prefs";
+import type { Common } from "./Rules";
 import type { SetOptions } from "./Settings";
 import { Swipe, type SwipeSide } from "./Swipe";
 import { useTheme } from "./theme";
@@ -97,15 +105,31 @@ type Gesture = {
 type Cell = { wide?: boolean; tight?: boolean };
 
 const chatSelect = (g: Gesture, cell?: Cell) => (
-  <Select {...cell} label={g.title} options={g.options ?? onChat} value={g.chat} onChange={g.setChat} />
+  <Select
+    hideIcon={!cell}
+    {...cell}
+    label={g.title}
+    options={g.options ?? onChat}
+    value={g.chat}
+    onChange={g.setChat}
+  />
 );
 const nameOnMessage = (g: Gesture) => `Message ${g.title.toLowerCase()}`;
 const messageSelect = (g: Gesture, cell?: Cell) => (
-  <Select {...cell} label={nameOnMessage(g)} options={onMessage} value={g.message} onChange={g.setMessage} />
+  <Select
+    hideIcon={!cell}
+    {...cell}
+    label={nameOnMessage(g)}
+    options={onMessage}
+    value={g.message}
+    onChange={g.setMessage}
+  />
 );
 
 const pickNote = "Pick what each gesture does. “Nothing” is also a choice.";
-const emojiNote = "“My top emoji” is the reaction you use most.";
+/** The page tells it below its title on a computer. */
+export const gestureNote =
+  "A gesture never sends a message to a person. It opens the composer. “My top emoji” is the reaction you use most.";
 
 const percent = (n: number) => `${n}%`;
 
@@ -197,7 +221,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
         <Try settings={s} />
         {phone ? (
           <>
-            <Section title="On a chat" note={pickNote}>
+            <Section title="On a chat">
               <Card>
                 {touch.map((g) => (
                   <OptionRow key={g.title} title={g.title}>
@@ -207,7 +231,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
                 {pageSwipe}
               </Card>
             </Section>
-            <Section title="On a message" note={emojiNote}>
+            <Section title="On a message" note={gestureNote}>
               <Card>
                 {touch.map((g) => (
                   <OptionRow key={g.title} title={g.title} name={nameOnMessage(g)}>
@@ -218,7 +242,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
             </Section>
           </>
         ) : (
-          <Section title="Touch" note={`${pickNote} ${emojiNote}`}>
+          <Section title="Touch" note={pickNote}>
             <Card>
               <View
                 style={{
@@ -261,6 +285,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
             </Card>
           </Section>
         )}
+        <ViewerSection settings={s} set={set} />
       </Column>
       <Column width={320}>
         <Section title="Feel">
@@ -328,67 +353,7 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
             />
           </Card>
         </Section>
-        <Section title="Mouse and trackpad">
-          <Card>
-            <OnOff
-              title="Two-finger swipe on a chat"
-              on="Same as touch"
-              off="Off"
-              no={s.noTrackpadSwipe}
-              onChange={(noTrackpadSwipe) => set({ noTrackpadSwipe })}
-            />
-            <OptionRow title="Middle click">
-              <Select
-                hideIcon
-                label="Middle click"
-                options={middleClicks}
-                value={chat.middle}
-                onChange={(middleClick) => set({ middleClick })}
-              />
-            </OptionRow>
-            <OptionRow title="Drag a chat onto another" subtitle="Hold it there for a moment">
-              <Select
-                label="Drag a chat onto another"
-                value={s.noDragMerge ? "nothing" : s.dragMakesTeam ? "team" : "merge"}
-                onChange={(v) => set({ noDragMerge: v === "nothing", dragMakesTeam: v === "team" })}
-                options={[
-                  { label: "Merge them", value: "merge" },
-                  { label: "Make a team", value: "team" },
-                  { label: "Nothing", value: "nothing" },
-                ]}
-              />
-            </OptionRow>
-            <OptionRow title="Drop a file on a chat">
-              <Select
-                label="Drop a file on a chat"
-                value={s.noDropFiles ? "nothing" : s.askOnDrop ? "ask" : "attach"}
-                onChange={(v) => set({ noDropFiles: v === "nothing", askOnDrop: v === "ask" })}
-                options={[
-                  { label: "Attach, do not send", value: "attach" },
-                  { label: "Ask what to do", value: "ask" },
-                  { label: "Nothing", value: "nothing", old: true },
-                ]}
-              />
-            </OptionRow>
-            <OnOff
-              title="Point at a chat"
-              on="Show Archive, Pin, Draft"
-              no={s.noHoverActions}
-              onChange={(noHoverActions) => set({ noHoverActions })}
-            />
-          </Card>
-        </Section>
-        <Section title="On a picture or video, full screen" note="They work with the buttons hidden too.">
-          <Card>
-            {viewerGestures.map(([gesture, does]) => (
-              <OptionRow key={gesture} title={gesture}>
-                <T size={14} muted>
-                  {does}
-                </T>
-              </OptionRow>
-            ))}
-          </Card>
-        </Section>
+        {!phone && <MouseSection settings={s} set={set} />}
         <Section title="Composer">
           <Card>
             <OnOff
@@ -424,16 +389,124 @@ export function GesturesPage(props: { settings: Settings; set: SetOptions; error
   );
 }
 
-/** The viewer always does the same, so there is nothing to select. */
-const viewerGestures = [
-  ["Tap once", "Hide or show the buttons"],
-  ["Double tap a picture", "Zoom in, then out"],
-  ["Double tap a video", "10 seconds back or on"],
-  ["Swipe left or right", "Next or previous"],
-  ["Swipe down", "Close"],
-  ["Two fingers", "Zoom"],
-  ["Press and hold", "All actions"],
-] as const;
+function MouseSection({ settings: s, set }: Common) {
+  return (
+    <Section title="Mouse and trackpad">
+      <Card>
+        <OnOff
+          title="Two-finger swipe on a chat"
+          on="Same as touch"
+          off="Off"
+          no={s.noTrackpadSwipe}
+          onChange={(noTrackpadSwipe) => set({ noTrackpadSwipe })}
+        />
+        <OptionRow title="Middle click">
+          <Select
+            hideIcon
+            label="Middle click"
+            options={middleClicks}
+            value={gesturesOf(s).chat.middle}
+            onChange={(middleClick) => set({ middleClick })}
+          />
+        </OptionRow>
+        <OptionRow title="Drag a chat onto another" subtitle="Hold it there for a moment">
+          <Select
+            label="Drag a chat onto another"
+            value={s.noDragMerge ? "nothing" : s.dragMakesTeam ? "team" : "merge"}
+            onChange={(v) => set({ noDragMerge: v === "nothing", dragMakesTeam: v === "team" })}
+            options={[
+              { label: "Merge them", value: "merge" },
+              { label: "Make a team", value: "team" },
+              { label: "Nothing", value: "nothing" },
+            ]}
+          />
+        </OptionRow>
+        <OptionRow title="Drop a file on a chat">
+          <Select
+            label="Drop a file on a chat"
+            value={s.noDropFiles ? "nothing" : s.askOnDrop ? "ask" : "attach"}
+            onChange={(v) => set({ noDropFiles: v === "nothing", askOnDrop: v === "ask" })}
+            options={[
+              { label: "Attach, do not send", value: "attach" },
+              { label: "Ask what to do", value: "ask" },
+              { label: "Nothing", value: "nothing", old: true },
+            ]}
+          />
+        </OptionRow>
+        <OnOff
+          title="Point at a chat"
+          on="Show Archive, Pin, Draft"
+          no={s.noHoverActions}
+          onChange={(noHoverActions) => set({ noHoverActions })}
+        />
+      </Card>
+    </Section>
+  );
+}
+
+/** What each gesture on a file can do. The first words of a menu are its own action. */
+const onFile: Choice<ViewerAction>[] = [
+  { label: "Hide or show the buttons", value: ViewerAction.BUTTONS },
+  { label: "Close", value: ViewerAction.CLOSE },
+  { label: "All actions", value: ViewerAction.MENU },
+  { label: "Download", value: ViewerAction.DOWNLOAD },
+  { label: "Forward", value: ViewerAction.FORWARD },
+  { label: "Reply with this", value: ViewerAction.REPLY },
+  { label: "Nothing", value: ViewerAction.NONE },
+];
+
+function ViewerSection({ settings: s, set }: Common) {
+  const phone = useWindowDimensions().width < 600;
+  const { viewer } = gesturesOf(s);
+  const row = (
+    title: string,
+    value: ViewerAction,
+    onChange: (v: ViewerAction) => void,
+    own: Choice<ViewerAction>[] = [],
+    name = title,
+  ) => (
+    <OptionRow title={title} name={name}>
+      <View style={{ width: phone ? "auto" : viewerMenu }}>
+        <Select wide={!phone} label={name} value={value} onChange={onChange} options={[...own, ...onFile]} />
+      </View>
+    </OptionRow>
+  );
+  return (
+    <Section title="On a picture or video, full screen" note="They work with the buttons hidden too.">
+      <Card>
+        {row("Tap once", viewer.tap, (viewerTap) => set({ viewerTap }))}
+        {row("Double tap a picture", viewer.doublePhoto, (viewerDoubleTap) => set({ viewerDoubleTap }), [
+          { label: "Zoom in, then out", value: ViewerAction.ZOOM },
+        ])}
+        {row(
+          "Double tap a video",
+          viewer.doubleVideo,
+          (viewerDoubleTapVideo) => set({ viewerDoubleTapVideo }),
+          [{ label: "10 seconds back or on", value: ViewerAction.SKIP }],
+        )}
+        <OnOff
+          title="Swipe left or right"
+          on="Next or previous"
+          width={phone ? undefined : viewerMenu}
+          no={s.noViewerSwipe}
+          onChange={(noViewerSwipe) => set({ noViewerSwipe })}
+        />
+        {row("Swipe down", viewer.down, (viewerSwipeDown) => set({ viewerSwipeDown }))}
+        <OnOff
+          title="Two fingers"
+          on="Zoom"
+          width={phone ? undefined : viewerMenu}
+          no={s.noViewerZoom}
+          onChange={(noViewerZoom) => set({ noViewerZoom })}
+        />
+        {row("Press and hold", viewer.hold, (viewerHold) => set({ viewerHold }), [], "Press and hold a file")}
+      </Card>
+    </Section>
+  );
+}
+
+/** The menus of a file are in one line below each other. */
+const viewerMenu = 260;
 
 /** One action, or nothing. */
 function OnOff(props: {
@@ -442,26 +515,31 @@ function OnOff(props: {
   on: string;
   off?: string;
   no: boolean;
+  /** The width of the menu, when it is not the one of its text. */
+  width?: number;
   onChange: (no: boolean) => void;
 }) {
   return (
     <OptionRow title={props.title} subtitle={props.subtitle}>
-      <Select
-        label={props.title}
-        options={[
-          { label: props.on, value: false },
-          { label: props.off ?? "Nothing", value: true },
-        ]}
-        value={props.no}
-        onChange={props.onChange}
-      />
+      <View style={{ width: props.width ?? "auto" }}>
+        <Select
+          wide={props.width !== undefined}
+          label={props.title}
+          options={[
+            { label: props.on, value: false },
+            { label: props.off ?? "Nothing", value: true },
+          ]}
+          value={props.no}
+          onChange={props.onChange}
+        />
+      </View>
     </OptionRow>
   );
 }
 
 const example = timestampFromDate(fromClock(2027, 0, 5, 9 * 60 + 12));
 
-/** Two example chats that take the swipes, and only tell their action. One is open on each side. */
+/** Example chats that take the swipes, and only tell their action. A computer has one for each side. */
 function Try(props: { settings: Settings }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
@@ -480,68 +558,64 @@ function Try(props: { settings: Settings }) {
     { way: "Right", short: right, long: longRight, open: 104 },
     { way: "Left", short: left, long: longLeft, open: -104 },
   ];
-  return (
-    <Section
-      title="Try it"
-      note={phone ? "A gesture never sends a message to a person. It opens the composer." : undefined}
-    >
-      <View style={{ gap: 14 }}>
-        {rows.map((r, i) => (
-          <View key={r.way} style={{ gap: 8 }}>
-            <View style={{ borderRadius: t.radius, borderWidth: 1, borderColor: t.line, overflow: "hidden" }}>
-              <Swipe
-                trackpad
-                rest={looks[r.short] || looks[r.long] ? r.open : 0}
-                right={side(right, i)}
-                longRight={side(longRight, i)}
-                left={side(left, i)}
-                longLeft={side(longLeft, i)}
+  const examples = (
+    <View style={{ gap: 14 }}>
+      {(phone ? rows.slice(0, 1) : rows).map((r, i) => (
+        <View key={r.way} style={{ gap: 8 }}>
+          <View style={{ borderRadius: t.radius, borderWidth: 1, borderColor: t.line, overflow: "hidden" }}>
+            <Swipe
+              trackpad
+              rest={looks[r.short] || looks[r.long] ? r.open : 0}
+              right={side(right, i)}
+              longRight={side(longRight, i)}
+              left={side(left, i)}
+              longLeft={side(longLeft, i)}
+            >
+              <View
+                // A screen reader needs the example one time only.
+                {...(i === 0
+                  ? { role: "img" as const, "aria-label": "An example chat" }
+                  : { "aria-hidden": true })}
+                style={{
+                  minHeight: 72,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  backgroundColor: t.surface,
+                  cursor: "pointer",
+                }}
               >
-                <View
-                  // A screen reader needs the example one time only.
-                  {...(i === 0
-                    ? { role: "img" as const, "aria-label": "An example chat" }
-                    : { "aria-hidden": true })}
-                  style={{
-                    minHeight: 72,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 12,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    backgroundColor: t.surface,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Avatar name="Noor Haddad" size={46} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                      <T weight="medium" lines={1} style={{ flexShrink: 1 }}>
-                        Noor Haddad
-                      </T>
-                      <T size={13} muted>
-                        {time(example)}
-                      </T>
-                    </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                      <Net network="telegram" />
-                      <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
-                        Yes, if we take the legs off.
-                      </T>
-                    </View>
+                <Avatar name="Noor Haddad" size={46} />
+                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                    <T weight="medium" lines={1} style={{ flexShrink: 1 }}>
+                      Noor Haddad
+                    </T>
+                    <T size={13} muted>
+                      {time(example)}
+                    </T>
+                  </View>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                    <Net network="telegram" />
+                    <T size={14} muted lines={1} style={{ flexShrink: 1 }}>
+                      Yes, if we take the legs off.
+                    </T>
                   </View>
                 </View>
-              </Swipe>
-            </View>
-            <View aria-live="polite">
-              <T size={13} muted>
-                {last?.row === i ? `That was: ${last.label}. ` : ""}
-                {r.way}: {name(r.short)}, then {name(r.long)}
-              </T>
-            </View>
+              </View>
+            </Swipe>
           </View>
-        ))}
-      </View>
-    </Section>
+          <View aria-live="polite">
+            <T size={13} muted>
+              {last?.row === i ? `That was: ${last.label}. ` : ""}
+              {!phone && `${r.way}: ${name(r.short)}, then ${name(r.long)}`}
+            </T>
+          </View>
+        </View>
+      ))}
+    </View>
   );
+  return phone ? examples : <Section title="Try it">{examples}</Section>;
 }

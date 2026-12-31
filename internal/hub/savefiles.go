@@ -23,8 +23,12 @@ const (
 	fileQueue = "files"
 	// fileTries is the number of downloads of one file, in about 6 minutes.
 	fileTries = 5
-	// rollAge is the age of the oldest photo for the photos of a phone.
+	// rollAge is the time in which a phone gets a photo for its photos, after
+	// the delay of the user.
 	rollAge = 7 * 24 * time.Hour
+	// maxRollDays is the longest delay. A phone knows its photos for some days
+	// more, so that none arrives two times (saving.ts).
+	maxRollDays = 30
 )
 
 type fileArgs struct {
@@ -130,13 +134,14 @@ func (h *Hub) ListCameraRoll(ctx context.Context, _ *tuttiv1.ListCameraRollReque
 		if err != nil {
 			return nil, err
 		}
-		rows, err := h.q.ListNewPhotos(ctx, db.ListNewPhotosParams{OwnerID: h.ownerID, After: time.Now().Add(-rollAge), MediaTypes: core.CameraTypes, Closed: unseen.closed})
+		ready := time.Now().AddDate(0, 0, -int(rules.options.CameraRollAfterDays))
+		rows, err := h.q.ListNewPhotos(ctx, db.ListNewPhotosParams{OwnerID: h.ownerID, After: ready.Add(-rollAge), MediaTypes: core.CameraTypes, Closed: unseen.closed})
 		if err != nil {
 			return nil, err
 		}
 		res := &tuttiv1.ListCameraRollResponse{}
 		for _, r := range rows {
-			if unseen.chats[r.ChatID] {
+			if unseen.chats[r.ChatID] || r.CreatedAt.After(ready) {
 				continue
 			}
 			res.Photos = append(res.Photos, &tuttiv1.CameraRollPhoto{

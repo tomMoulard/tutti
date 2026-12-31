@@ -24,7 +24,14 @@ export function AdvancedPage(props: Common & { chats: Chat[]; error?: string }) 
         <ErrorText text={props.error} />
         <Profiles />
         {file}
-        <More {...props} />
+        <Section
+          title="More"
+          note="A computer also shows the API, the command line, the MCP server, your own CSS, and the logs."
+        >
+          <Card>
+            <WebhooksRow />
+          </Card>
+        </Section>
       </Column>
     );
   return (
@@ -90,22 +97,16 @@ function Scripts(props: Common) {
   return (
     <Section title="For your scripts">
       <Card>
-        <ScriptRows {...props} />
+        <ApiRow {...props} />
+        <CommandRow {...props} />
+        <WebhooksRow />
+        <McpRow {...props} />
+        {props.settings.mcp && <AgentsRow />}
+        <CssRow {...props} />
       </Card>
     </Section>
   );
 }
-
-const ScriptRows = (props: Common) => (
-  <>
-    <ApiRow {...props} />
-    <CommandRow {...props} />
-    <WebhooksRow />
-    <McpRow {...props} />
-    {props.settings.mcp && <AgentsRow />}
-    <CssRow {...props} />
-  </>
-);
 
 function UnderTheHood() {
   const { admin } = useUser() ?? {};
@@ -114,19 +115,6 @@ function UnderTheHood() {
     <Section title="Under the hood">
       <Card>
         <LogsRow />
-      </Card>
-    </Section>
-  );
-}
-
-/** The rows for the scripts and the logs, in one card of a phone. */
-function More(props: Common) {
-  const { admin } = useUser() ?? {};
-  return (
-    <Section title="More">
-      <Card>
-        <ScriptRows {...props} />
-        {admin && <LogsRow />}
       </Card>
     </Section>
   );

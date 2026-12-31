@@ -321,7 +321,6 @@ test("old messages and files go away, after a question", async ({ page, hub }, i
   await button(page, "Clean up").click();
   await expect(page.getByText("5 B are free again.")).toBeVisible();
 
-  await button(page, "Keep messages: Always").click();
   await button(page, "1 year").click();
   await expect(dialog(page)).toHaveAttribute("aria-label", "Keep messages for 1 year?");
   await expect(dialog(page)).toContainText(/No message is from before .+ \d{4}\. Tutti deletes/);
@@ -331,22 +330,21 @@ test("old messages and files go away, after a question", async ({ page, hub }, i
   // On a phone, the buttons are one below the other, and the deletion is first.
   const size = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
-  await button(page, "Keep messages: Always").click();
   await button(page, "1 year").click();
   const top = async (name: string) => (await button(page, name).boundingBox())?.y ?? 0;
   expect(await top("Keep all messages")).toBeGreaterThan((await top("Delete, then keep 1 year")) + 40);
   await page.screenshot({ path: info.outputPath("keep-phone.png") });
   await button(page, "Keep all messages").click();
   if (size) await page.setViewportSize(size);
-  await button(page, "Keep messages: Always").click();
   await button(page, "1 year").click();
   await button(page, "Delete, then keep 1 year").click();
-  await expect(button(page, "Keep messages: 1 year")).toBeVisible();
+  await expect(button(page, "1 year")).toHaveAttribute("aria-pressed", "true");
   expect((await options(hub)).keepDays).toBe(365);
-  await select(page, "Keep messages", "Always");
+  await button(page, "Always").click();
+  await expect(button(page, "Always")).toHaveAttribute("aria-pressed", "true");
   // A different device can set a number that is not in the list.
-  await hub.call("UpdateSettings", { settings: { ...(await options(hub)), keepDays: 90 } });
-  await expect(button(page, "Keep messages: 90 days")).toBeVisible();
+  await hub.call("UpdateSettings", { settings: { ...(await options(hub)), keepDays: 60 } });
+  await expect(button(page, "60 days")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the user deletes everything with the password", async ({ page, hub }) => {
@@ -357,6 +355,10 @@ test("the user deletes everything with the password", async ({ page, hub }) => {
   });
   await openSettings(page, "Privacy and data");
   await button(page, "Delete everything in Tutti").click();
+  // The deletion waits for the password in pale red, and not in gray.
+  const last = button(page, "Delete everything");
+  await expect(last).toBeDisabled();
+  await expect(last).toHaveCSS("opacity", "0.4");
   const password = page.getByLabel("Account password");
   await password.fill("wrong");
   await button(page, "Delete everything").click();

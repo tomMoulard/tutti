@@ -18,7 +18,7 @@ import {
 } from "react-native";
 import { ignoreLift } from "./device";
 import { isPdf, isPhoto, isVideo, useFileUrl, useOutline } from "./files";
-import { type Attachment, Clear } from "./gen/tutti/v1/tutti_pb";
+import { type Attachment, Clear, ViewerAction } from "./gen/tutti/v1/tutti_pb";
 import { ErrorText, T } from "./kit";
 import { NoPreview, PdfPages } from "./Preview";
 import { usePrefs } from "./prefs";
@@ -49,10 +49,8 @@ type Move =
 
 type Actions = {
   go: (by: number) => void;
-  /** One press. */
-  onTap: () => void;
-  onClose: () => void;
-  onMenu: () => void;
+  /** Does what a gesture asks, when it is not about the size or the time of the file. */
+  onAction: (action: ViewerAction) => void;
 };
 
 /**
@@ -78,7 +76,7 @@ export function Stage(
   const t = useTheme();
   const { files, at, bare, size, zoom } = props;
   const phone = useWindowDimensions().width < 600;
-  const { swipeDistance, times } = usePrefs();
+  const { onViewer, swipeDistance, times } = usePrefs();
   const { width } = size;
   const x = useRef(new Animated.Value(0)).current;
   const y = useRef(new Animated.Value(0)).current;
@@ -118,7 +116,7 @@ export function Stage(
     else slide();
   };
   const endDown = (dy: number) => {
-    if (dy > 90) return props.onClose();
+    if (dy > 90) props.onAction(onViewer.down);
     Animated.timing(y, { toValue: 0, duration: 180, useNativeDriver: false }).start();
   };
   /** A place of the screen, counted from the middle of the file. */
@@ -126,13 +124,16 @@ export function Stage(
     const box = (element.current as unknown as HTMLElement).getBoundingClientRect();
     return { x: pageX - box.left - box.width / 2, y: pageY - box.top - box.height / 2 };
   };
-  const doubleTap = (point: Point) => {
-    if (!open) return;
-    if (isPhoto(open)) return props.onZoom(zoom.scale > 1 ? atRest : zoomed(zoom, 2.5, point, size));
+  const act = (action: ViewerAction, point: Point) => {
+    if (action === ViewerAction.ZOOM)
+      return props.onZoom(zoom.scale > 1 ? atRest : zoomed(zoom, 2.5, point, size));
+    if (action !== ViewerAction.SKIP) return props.onAction(action);
     const by = point.x < 0 ? -10 : 10;
     if (props.video) skip(props.video, by);
     setSkipped({ by });
   };
+  const doubleTap = (point: Point) =>
+    open && act(isPhoto(open) ? onViewer.doublePhoto : onViewer.doubleVideo, point);
 
   const move = useRef<Move>({ kind: "none" });
   const holds = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -151,7 +152,7 @@ export function Stage(
       if (move.current.kind !== "none") return;
       move.current = { kind: "over" };
       ignoreLift();
-      props.onMenu();
+      props.onAction(onViewer.hold);
     }, times.hold);
   };
   const follow = (e: GestureResponderEvent, dx: number, dy: number) => {
@@ -159,6 +160,10 @@ export function Stage(
     const now = move.current;
     if (a && b) {
       clearTimeout(holds.current);
+      if (!onViewer.zoom) {
+        move.current = { kind: "over" };
+        return slide();
+      }
       const distance = Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY);
       const center = fromMiddle((a.pageX + b.pageX) / 2, (a.pageY + b.pageY) / 2);
       if (now.kind !== "pinch") {
@@ -174,14 +179,9 @@ export function Stage(
     if (now.kind === "none" && Math.hypot(dx, dy) > 10) {
       clearTimeout(holds.current);
       const side = Math.abs(dx) > 1.5 * Math.abs(dy);
-      move.current =
-        zoom.scale > 1
-          ? { kind: "pan", from: zoom }
-          : side
-            ? { kind: "side" }
-            : dy > 0
-              ? { kind: "down" }
-              : { kind: "over" };
+      if (zoom.scale > 1) move.current = { kind: "pan", from: zoom };
+      else if (side) move.current = { kind: onViewer.side ? "side" : "over" };
+      else move.current = { kind: dy > 0 && onViewer.down !== ViewerAction.NONE ? "down" : "over" };
     }
     if (move.current.kind === "side") moveSide(dx);
     if (move.current.kind === "down") y.setValue(Math.max(0, dy));
@@ -203,11 +203,11 @@ export function Stage(
     // One press waits, because it can be the first one of two.
     firstTap.current = setTimeout(() => {
       firstTap.current = undefined;
-      latest.current.onTap();
+      latest.current.onAction(onViewer.tap);
     }, times.tap);
   };
   const wheel = (e: WheelEvent) => {
-    if (e.ctrlKey) {
+    if (e.ctrlKey && onViewer.zoom) {
       const next = zoomed(
         zoom,
         zoom.scale * Math.exp(-e.deltaY / 100),
@@ -222,6 +222,7 @@ export function Stage(
 
   const calls = {
     ...props,
+    onViewer,
     touches,
     start,
     follow,
@@ -243,6 +244,7 @@ export function Stage(
       onStartShouldSetPanResponder: () => latest.current.touches,
       onMoveShouldSetPanResponderCapture: (_, g) => {
         if (latest.current.touches || g.numberActiveTouches > 1 || browserZooms()) return false;
+        if (!latest.current.onViewer.side) return false;
         if (Math.abs(g.dx) < 10 || Math.abs(g.dx) < 1.5 * Math.abs(g.dy)) return false;
         before.current = g.dx; // The library counts from here.
         return true;
@@ -277,6 +279,7 @@ export function Stage(
         done = false;
       }, 160);
       sum += e.deltaX;
+      if (!latest.current.onViewer.side) return;
       if (done || Math.abs(sum) < 60) return;
       done = true;
       latest.current.go(Math.sign(sum));
@@ -285,7 +288,7 @@ export function Stage(
     const onContextMenu = (e: MouseEvent) => {
       if (!latest.current.touches) return;
       e.preventDefault();
-      latest.current.onMenu();
+      latest.current.onAction(latest.current.onViewer.hold);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("contextmenu", onContextMenu);
@@ -307,7 +310,11 @@ export function Stage(
     <View
       ref={element}
       role="group"
-      aria-label={touches ? `Select to ${bare ? "show" : "hide"} the buttons` : undefined}
+      aria-label={
+        touches && onViewer.tap === ViewerAction.BUTTONS
+          ? `Select to ${bare ? "show" : "hide"} the buttons`
+          : undefined
+      }
       onLayout={(e) => props.onSize(e.nativeEvent.layout)}
       style={[{ flex: 1, backgroundColor: bare ? empty : t.soft }, still, touches ? allTouches : sideTouches]}
       {...pan.panHandlers}

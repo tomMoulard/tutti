@@ -1,4 +1,5 @@
-import { type ReactNode, useState } from "react";
+import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { type ReactNode, useEffect, useState } from "react";
 import { Linking, View } from "react-native";
 import { useActions } from "./actions";
 import { api, useAction, useLive } from "./api";
@@ -13,6 +14,7 @@ import {
   type WorkflowRun,
 } from "./gen/tutti/v1/tutti_pb";
 import { Beside, BubbleField, BubbleText, Button, ErrorText, MediaCard, Net, Row, T } from "./kit";
+import { useKept } from "./prefs";
 import { inWords, placeName } from "./targets";
 
 export const useWorkflows = () =>
@@ -44,6 +46,19 @@ export function waitingRuns(data: ListWorkflowsResponse | undefined): Waits[] {
         })),
     ),
   ];
+}
+
+/** The number of runs that failed since this device showed the workflows. `looks` is true while it does. */
+export function useNewFailures(data: ListWorkflowsResponse | undefined, looks: boolean): number {
+  const [seen, setSeen] = useKept("workflows-seen", 0);
+  const failures = (data?.workflows ?? [])
+    .flatMap((w) => w.recentRuns)
+    .flatMap((r) => (r.status === RunStatus.FAILED && r.createdAt ? timestampMs(r.createdAt) : []));
+  const newest = Math.max(0, ...failures);
+  useEffect(() => {
+    if (looks && newest > seen) setSeen(newest);
+  }, [looks, newest, seen, setSeen]);
+  return failures.filter((at) => at > seen).length;
 }
 
 /** Shows a message of the LLM. You can change it before it leaves. */

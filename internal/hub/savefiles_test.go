@@ -138,6 +138,27 @@ func TestCameraRoll(t *testing.T) {
 	want(open, "unlocked, with the option", "a c+ logo ")
 }
 
+// A photo can wait some days in Tutti before it goes to the phone.
+func TestCameraRollWaits(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	changeSettings(t, e, func(s *v1.Settings) { s.CameraRoll, s.CameraRollAfterDays = true, 7 })
+	for _, days := range []int{6, 8, 13, 15} {
+		id, _ := receive(t, e, withFile(carol(fmt.Sprint(days)), fmt.Sprint(days), "image/png", 9))
+		for _, age := range []string{
+			"UPDATE message SET sent_at = now() - make_interval(days => $2) WHERE id = $1",
+			"UPDATE attachment SET created_at = now() - make_interval(days => $2) WHERE message_id = $1",
+		} {
+			if _, err := e.Pool.Exec(ctx, age, id, days); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := roll(ctx, t, e); got != "8+ 13+ " {
+		t.Errorf("after a week: %q", got)
+	}
+}
+
 // An option is for the photos that arrive after it, also when the phone did not
 // see the older ones.
 func TestCameraRollLeavesOlderPhotos(t *testing.T) {

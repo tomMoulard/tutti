@@ -12,7 +12,7 @@ import {
   save,
   type ViewerActions,
 } from "./files";
-import type { Attachment, Message } from "./gen/tutti/v1/tutti_pb";
+import { type Attachment, type Message, ViewerAction } from "./gen/tutti/v1/tutti_pb";
 import { Bot, Chats, Download, Forward, Hide, Minus, More, PlayFull, Plus, Reply } from "./icons";
 import {
   Button,
@@ -28,6 +28,7 @@ import {
   T,
   Thumb,
 } from "./kit";
+import { usePrefs } from "./prefs";
 import { Stage, takesTouches } from "./Stage";
 import { useTheme } from "./theme";
 import { playOrPause, skip, VideoBar } from "./VideoBar";
@@ -85,6 +86,7 @@ function Viewer(
   },
 ) {
   const t = useTheme();
+  const { askPlace } = usePrefs();
   const { width } = useWindowDimensions();
   const phone = width < 600;
   const { pictures, at } = props;
@@ -159,7 +161,7 @@ function Viewer(
     });
   const download = () => {
     setError("");
-    void save(a).catch((e) => setError(errorText(e)));
+    void save(a, askPlace).catch((e) => setError(errorText(e)));
   };
   const ask = canAsk(a) && !pictures[at]?.message.authorDeleted && (
     <Button
@@ -205,6 +207,14 @@ function Viewer(
     },
     { title: bare ? "Show the buttons" : "Hide the buttons", icon: Hide, run: flip },
   ].filter((x) => x !== undefined && x !== false);
+  const gestures: Partial<Record<ViewerAction, () => void>> = {
+    [ViewerAction.BUTTONS]: flip,
+    [ViewerAction.CLOSE]: close,
+    [ViewerAction.MENU]: () => setMenu(true),
+    [ViewerAction.DOWNLOAD]: download,
+    [ViewerAction.FORWARD]: forward,
+    [ViewerAction.REPLY]: onReply && (() => reply()),
+  };
   const beside = width >= 1000;
   return (
     <FullScreen title={a.name} onClose={bare ? flip : close}>
@@ -251,9 +261,7 @@ function Viewer(
             video={video}
             onVideo={setVideo}
             go={go}
-            onTap={flip}
-            onClose={close}
-            onMenu={() => setMenu(true)}
+            onAction={(action) => gestures[action]?.()}
           />
           <View
             style={{

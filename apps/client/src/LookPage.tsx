@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import {
   BackgroundSchema,
   Clock,
@@ -20,8 +20,8 @@ import {
 import { Send } from "./icons";
 import {
   Avatar,
+  Button,
   Card,
-  ListRow,
   Net,
   OptionRow,
   Section,
@@ -32,9 +32,10 @@ import {
   T,
   Tap,
 } from "./kit";
-import { BackgroundRow, ColorsSection } from "./look";
+import { BackgroundRow, ColorSetRow, colorsNote, OwnColors } from "./look";
 import { Bubble } from "./Messages";
-import { RegionSection } from "./Region";
+import { DatesRow, LanguagesRow, RegionSection, TimeZoneRow, TranslateRow, WeekRow } from "./Region";
+import type { Common } from "./Rules";
 import type { SetOptions } from "./Settings";
 import { contrastWanted, textPx, themeOfSet, useTheme } from "./theme";
 import { fromClock, time } from "./time";
@@ -58,124 +59,160 @@ export const themes = [
   { label: "Light", value: Theme.LIGHT },
   { label: "Dark", value: Theme.DARK },
 ];
+const allThemes = [...themes, { label: "Black", value: Theme.BLACK }];
 export const densities = [
   { label: "Compact", value: Density.COMPACT },
   { label: "Standard", value: Density.UNSPECIFIED },
   { label: "Roomy", value: Density.ROOMY },
 ];
+const textSizes = [
+  { label: "Small", value: 13 },
+  { label: "Standard", value: 15 },
+  { label: "Large", value: 18 },
+];
 /** True when the text does not have the size of the device. */
 export const own = (s: Settings) => s.textPx > 0 || s.textSize !== TextSize.UNSPECIFIED;
 
-/** The page "Appearance". */
-export function LookPage(props: {
+/** One option with a few choices: side by side on a computer, and in a menu on a phone. */
+function FewRow<V>(props: {
+  title: string;
+  subtitle?: string;
+  value: V;
+  /** The name in the menu of a phone can be longer. */
+  options: { label: string; long?: string; value: V }[];
+  onChange: (value: V) => void;
+}) {
+  const { title, value, options, onChange } = props;
+  if (usePhone())
+    return (
+      <OptionRow title={title}>
+        <Select
+          label={title}
+          value={value}
+          onChange={onChange}
+          options={options.map((o) => ({ label: o.long ?? o.label, value: o.value }))}
+        />
+      </OptionRow>
+    );
+  return (
+    <OptionRow title={title} subtitle={props.subtitle}>
+      <Segments value={value} onChange={onChange} options={options} />
+    </OptionRow>
+  );
+}
+
+const usePhone = () => useWindowDimensions().width < 600;
+
+type Props = {
   settings: Settings;
   set: SetOptions;
   /** How many different fonts are in use. */
   fonts: number;
   onFonts: () => void;
-}) {
-  const t = useTheme();
+};
+
+/** The page "Appearance". */
+export function LookPage(props: Props) {
+  return usePhone() ? <PhoneLook {...props} /> : <ComputerLook {...props} />;
+}
+
+function PhoneLook(props: Props) {
   const { settings: s, set } = props;
-  const follows =
-    s.theme === Theme.UNSPECIFIED &&
-    s.clock === Clock.CLOCK_UNSPECIFIED &&
-    contrastWanted(s) === Contrast.UNSPECIFIED &&
-    s.dates === DateStyle.UNSPECIFIED &&
-    !own(s);
+  const size = Math.round(textPx(s));
+  return (
+    <>
+      <Card>
+        <OptionRow below title="Theme">
+          <Segments fill value={s.theme} onChange={(theme) => set({ theme })} options={allThemes} />
+        </OptionRow>
+        <OptionRow below title="Colors" subtitle={colorsNote}>
+          <ColorSetRow settings={s} set={set} />
+        </OptionRow>
+        <OptionRow below title="Density">
+          <Segments fill value={s.density} onChange={(density) => set({ density })} options={densities} />
+        </OptionRow>
+        <TranslateRow settings={s} set={set} />
+        <LanguagesRow settings={s} set={set} />
+        <OptionRow title="Text size">
+          <Select
+            label="Text size"
+            value={own(s) ? size : 0}
+            onChange={(textPx) => set({ textPx, textSize: TextSize.UNSPECIFIED })}
+            options={[
+              { label: "Same as device", value: 0 },
+              ...textSizes,
+              // The computer has each size between 12 and 22.
+              ...(textSizes.some((x) => x.value === size)
+                ? []
+                : [{ label: px(size), value: size, old: true }]),
+            ]}
+          />
+        </OptionRow>
+        <ClockRow settings={s} set={set} />
+        <CornersRow settings={s} set={set} />
+        <StyleRow settings={s} set={set} />
+        <PhotosRow settings={s} set={set} />
+        <SenderRow settings={s} set={set} />
+        <MentionRow settings={s} set={set} />
+        <SwitchRow
+          title="Network names"
+          on={s.networkNames}
+          onChange={(networkNames) => set({ networkNames })}
+        />
+        <MotionRow settings={s} set={set} />
+        <FontsRow {...props} />
+      </Card>
+      <Section title="More options">
+        <Card>
+          <FollowRow settings={s} set={set} />
+          <MarkRow settings={s} set={set} />
+          <ContrastRow settings={s} set={set} />
+          <TilesRow settings={s} set={set} />
+          <IconRow settings={s} set={set} />
+          <FaceRow settings={s} set={set} />
+          <GroupRow settings={s} set={set} />
+          <PictureRow settings={s} set={set} />
+        </Card>
+      </Section>
+      <OwnColors settings={s} set={set} />
+      <Section title="Dates and time">
+        <Card>
+          <DatesRow settings={s} set={set} />
+          <WeekRow settings={s} set={set} />
+          <TimeZoneRow settings={s} set={set} />
+        </Card>
+      </Section>
+    </>
+  );
+}
+
+function ComputerLook(props: Props) {
+  const { settings: s, set } = props;
   return (
     <>
       <Section title="This device">
         <Card>
-          <SwitchRow
-            title="Follow this device"
-            subtitle="Theme, clock, dates, text size, and contrast. A change of any of them below turns this off."
-            on={follows}
-            onChange={(on) =>
-              set(
-                on
-                  ? {
-                      theme: Theme.UNSPECIFIED,
-                      clock: Clock.CLOCK_UNSPECIFIED,
-                      contrast: Contrast.UNSPECIFIED,
-                      highContrast: false,
-                      dates: DateStyle.UNSPECIFIED,
-                      textPx: 0,
-                      textSize: TextSize.UNSPECIFIED,
-                    }
-                  : { textPx: 15 },
-              )
-            }
-          />
+          <FollowRow settings={s} set={set} />
         </Card>
       </Section>
       <Section title="Theme">
         <Card>
           <OptionRow title="Theme">
-            <Segments
-              value={s.theme}
-              onChange={(theme) => set({ theme })}
-              options={[...themes, { label: "Black", value: Theme.BLACK }]}
-            />
+            <Segments value={s.theme} onChange={(theme) => set({ theme })} options={allThemes} />
           </OptionRow>
-          <OptionRow title="Destination color" subtitle="Marks where the next message goes">
-            <View style={{ flexDirection: "row", gap: 2 }}>
-              {marks.map((m) => (
-                <Swatch
-                  key={m.name}
-                  {...m}
-                  hex={m.hex || themeOfSet(s.colorSet, t.version).signal}
-                  on={(s.colors?.highlight ?? "") === m.hex}
-                  onPress={() =>
-                    set((now) => ({ colors: { ...(now.colors ?? create(ColorsSchema)), highlight: m.hex } }))
-                  }
-                />
-              ))}
-            </View>
-          </OptionRow>
-          <OptionRow title="Network icons" subtitle="A tile in the color of each network, or in gray">
-            <Select
-              label="Network icons"
-              value={s.networkIconsOneColor}
-              onChange={(networkIconsOneColor) => set({ networkIconsOneColor })}
-              options={[
-                { label: "In their own colors", value: false },
-                { label: "In one color", value: true },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="High contrast">
-            <Select
-              label="High contrast"
-              value={contrastWanted(s)}
-              onChange={(contrast) => set({ contrast, highContrast: false })}
-              options={[
-                { label: "Same as device", value: Contrast.UNSPECIFIED },
-                { label: "On", value: Contrast.HIGH },
-                { label: "Off", value: Contrast.NORMAL },
-              ]}
-            />
-          </OptionRow>
-          <View role="group" aria-label="Fonts">
-            <ListRow
-              opens
-              title="Fonts"
-              hint={`Fonts, ${props.fonts} in use`}
-              right={<T size={14} muted>{`${props.fonts} in use`}</T>}
-              onPress={props.onFonts}
-            />
-          </View>
-          <BackgroundRow
-            value={s.background}
-            onChange={(background) => set({ background: background && create(BackgroundSchema, background) })}
-          />
+          <MarkRow settings={s} set={set} />
+          <TilesRow settings={s} set={set} />
+          <ContrastRow settings={s} set={set} />
+          <FontsRow {...props} />
+          <PictureRow settings={s} set={set} />
         </Card>
       </Section>
-      <ColorsSection
-        set={s.colorSet}
-        value={s.colors}
-        onSelect={(colorSet) => set({ colorSet, colors: undefined })}
-        onChange={(change) => set((now) => ({ colors: change(now.colors) }))}
-      />
+      <Section title="Colors" note={colorsNote}>
+        <View role="group" aria-label="Colors">
+          <ColorSetRow settings={s} set={set} />
+        </View>
+        <OwnColors settings={s} set={set} />
+      </Section>
       <Section title="Size">
         <Card>
           <OptionRow title="Density">
@@ -191,7 +228,7 @@ export function LookPage(props: {
               ]}
             />
           </OptionRow>
-          <OptionRow title="My size" subtitle="A move of this turns off Device">
+          <OptionRow title="My size" subtitle="Moving this turns off Device">
             <Slider
               label="Text size"
               from={12}
@@ -201,16 +238,7 @@ export function LookPage(props: {
               onChange={(n) => set({ textPx: n, textSize: TextSize.UNSPECIFIED })}
             />
           </OptionRow>
-          <OptionRow title="Corners">
-            <Slider
-              label="Corners"
-              from={0}
-              to={24}
-              value={s.corners ?? 16}
-              text={px}
-              onChange={(corners) => set({ corners })}
-            />
-          </OptionRow>
+          <CornersRow settings={s} set={set} />
           <OptionRow title="Chat list width">
             <Slider
               label="Chat list width"
@@ -225,11 +253,12 @@ export function LookPage(props: {
           <OptionRow title="When the chat list is folded">
             <Select
               label="When the chat list is folded"
-              value={s.hideFoldedChats}
-              onChange={(hideFoldedChats) => set({ hideFoldedChats })}
+              value={s.hideFoldedChats ? "hide" : s.foldedNames ? "names" : "faces"}
+              onChange={(v) => set({ hideFoldedChats: v === "hide", foldedNames: v === "names" })}
               options={[
-                { label: "Show faces", value: false },
-                { label: "Hide it", value: true },
+                { label: "Show faces", value: "faces" },
+                { label: "Show names", value: "names" },
+                { label: "Hide it", value: "hide" },
               ]}
             />
           </OptionRow>
@@ -254,78 +283,13 @@ export function LookPage(props: {
       </Section>
       <Section title="Messages">
         <Card>
-          <OptionRow title="Message style" subtitle="Compact puts each message on one line">
-            <Segments
-              value={s.compactMessages ? "compact" : s.messageLines ? "lines" : "bubbles"}
-              onChange={(style) =>
-                set({ messageLines: style === "lines", compactMessages: style === "compact" })
-              }
-              options={[
-                { label: "Bubbles", value: "bubbles" },
-                { label: "Lines", value: "lines" },
-                { label: "Compact", value: "compact" },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Photos in chats" subtitle="Beside each message that you get">
-            <Segments
-              value={s.photosInChats}
-              onChange={(photosInChats) => set({ photosInChats })}
-              options={[
-                { label: "All chats", value: PhotosInChats.UNSPECIFIED },
-                { label: "Teams", value: PhotosInChats.TEAMS },
-                { label: "Off", value: PhotosInChats.OFF },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Name of the sender" subtitle="In teams, and in Lines and Compact">
-            <Segments
-              value={s.fullSenderNames}
-              onChange={(fullSenderNames) => set({ fullSenderNames })}
-              options={[
-                { label: "Full", value: true },
-                { label: "Short", value: false },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow
-            title="Names in a mention"
-            subtitle="After the @. The network always gets the full name."
-          >
-            <Segments
-              value={s.shortMentions}
-              onChange={(shortMentions) => set({ shortMentions })}
-              options={[
-                { label: "Full", value: false },
-                { label: "Short", value: true },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Contact photo" subtitle="From the device contacts, then the network">
-            <Select
-              label="Contact photo"
-              value={s.initialsOnly}
-              onChange={(initialsOnly) => set({ initialsOnly })}
-              options={[
-                { label: "Photo, or initials", value: false },
-                { label: "Initials only", value: true },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Network icon" subtitle="Beside each message">
-            <Select<NetworkIcons | "change">
-              label="Network icon"
-              value={s.networkIcons || (s.networkOnChange ? "change" : NetworkIcons.UNSPECIFIED)}
-              onChange={(v) => v !== "change" && set({ networkIcons: v, networkOnChange: false })}
-              options={[
-                { label: "Always", value: NetworkIcons.UNSPECIFIED },
-                { label: "Never", value: NetworkIcons.NEVER },
-                { label: "When I point", value: NetworkIcons.ON_POINT },
-                { label: "When it changes", value: "change", old: true },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Network names" subtitle="Beside the time">
+          <StyleRow settings={s} set={set} />
+          <PhotosRow settings={s} set={set} />
+          <SenderRow settings={s} set={set} />
+          <MentionRow settings={s} set={set} />
+          <FaceRow settings={s} set={set} />
+          <IconRow settings={s} set={set} />
+          <OptionRow title="Network names" subtitle="Next to the icon">
             <Segments
               value={s.networkNames}
               onChange={(networkNames) => set({ networkNames })}
@@ -335,36 +299,259 @@ export function LookPage(props: {
               ]}
             />
           </OptionRow>
-          <OptionRow title="Clock">
-            <Segments
-              value={s.clock}
-              onChange={(clock) => set({ clock })}
-              options={[
-                { label: "Device", value: Clock.CLOCK_UNSPECIFIED },
-                { label: "24 h", value: Clock.CLOCK_24 },
-                { label: "12 h", value: Clock.CLOCK_12 },
-              ]}
-            />
-          </OptionRow>
-          <OptionRow title="Group messages sent within">
-            <Select
-              label="Group messages sent within"
-              value={s.groupMinutes ?? 5}
-              onChange={(groupMinutes) => set({ groupMinutes })}
-              options={groups}
-            />
-          </OptionRow>
-          <SwitchRow
-            title="Movement and animation"
-            on={!s.noMotion}
-            onChange={(on) => set({ noMotion: !on })}
-          />
+          <ClockRow settings={s} set={set} />
+          <GroupRow settings={s} set={set} />
+          <MotionRow settings={s} set={set} />
         </Card>
       </Section>
       <RegionSection settings={s} set={set} />
     </>
   );
 }
+
+function FollowRow({ settings: s, set }: Common) {
+  const follows =
+    s.theme === Theme.UNSPECIFIED &&
+    s.clock === Clock.CLOCK_UNSPECIFIED &&
+    contrastWanted(s) === Contrast.UNSPECIFIED &&
+    s.dates === DateStyle.UNSPECIFIED &&
+    !own(s);
+  return (
+    <SwitchRow
+      title="Follow this device"
+      subtitle="Theme, clock, dates, text size, and contrast. A change of any of them turns this off."
+      on={follows}
+      onChange={(on) =>
+        set(
+          on
+            ? {
+                theme: Theme.UNSPECIFIED,
+                clock: Clock.CLOCK_UNSPECIFIED,
+                contrast: Contrast.UNSPECIFIED,
+                highContrast: false,
+                dates: DateStyle.UNSPECIFIED,
+                textPx: 0,
+                textSize: TextSize.UNSPECIFIED,
+              }
+            : { textPx: 15 },
+        )
+      }
+    />
+  );
+}
+
+function MarkRow({ settings: s, set }: Common) {
+  const t = useTheme();
+  return (
+    <OptionRow title="Destination color" subtitle="Marks where the next message goes">
+      <View style={{ flexDirection: "row", gap: 2 }}>
+        {marks.map((m) => (
+          <Swatch
+            key={m.name}
+            {...m}
+            hex={m.hex || themeOfSet(s.colorSet, t.version).signal}
+            on={(s.colors?.highlight ?? "") === m.hex}
+            onPress={() =>
+              set((now) => ({ colors: { ...(now.colors ?? create(ColorsSchema)), highlight: m.hex } }))
+            }
+          />
+        ))}
+      </View>
+    </OptionRow>
+  );
+}
+
+function TilesRow({ settings: s, set }: Common) {
+  return (
+    <OptionRow title="Network icons" subtitle="A tile in the color of each network, or in gray">
+      <Select
+        label="Network icons"
+        value={s.networkIconsOneColor}
+        onChange={(networkIconsOneColor) => set({ networkIconsOneColor })}
+        options={[
+          { label: "In their own colors", value: false },
+          { label: "In one color", value: true },
+        ]}
+      />
+    </OptionRow>
+  );
+}
+
+function ContrastRow({ settings: s, set }: Common) {
+  return (
+    <OptionRow title="High contrast">
+      <Select
+        label="High contrast"
+        value={contrastWanted(s)}
+        onChange={(contrast) => set({ contrast, highContrast: false })}
+        options={[
+          { label: "Same as device", value: Contrast.UNSPECIFIED },
+          { label: "On", value: Contrast.HIGH },
+          { label: "Off", value: Contrast.NORMAL },
+        ]}
+      />
+    </OptionRow>
+  );
+}
+
+function FontsRow({ fonts, onFonts }: Props) {
+  const text = `${fonts} in use`;
+  return (
+    <OptionRow title="Fonts">
+      <Button small opens kind="light" label={text} hint={`Fonts, ${text}`} onPress={onFonts} />
+    </OptionRow>
+  );
+}
+
+const PictureRow = ({ settings: s, set }: Common) => (
+  <BackgroundRow
+    value={s.background}
+    onChange={(background) => set({ background: background && create(BackgroundSchema, background) })}
+  />
+);
+
+function CornersRow({ settings: s, set }: Common) {
+  return (
+    <OptionRow title="Corners">
+      <Slider
+        label="Corners"
+        from={0}
+        to={24}
+        value={s.corners ?? 16}
+        text={px}
+        onChange={(corners) => set({ corners })}
+      />
+    </OptionRow>
+  );
+}
+
+function StyleRow({ settings: s, set }: Common) {
+  return (
+    <FewRow
+      title="Message style"
+      subtitle="Compact puts each message on one line"
+      value={s.compactMessages ? "compact" : s.messageLines ? "lines" : "bubbles"}
+      onChange={(style) => set({ messageLines: style === "lines", compactMessages: style === "compact" })}
+      options={[
+        { label: "Bubbles", value: "bubbles" },
+        { label: "Lines", value: "lines" },
+        { label: "Compact", value: "compact" },
+      ]}
+    />
+  );
+}
+
+function PhotosRow({ settings: s, set }: Common) {
+  return (
+    <FewRow
+      title="Photos in chats"
+      subtitle="Beside each message you get"
+      value={s.photosInChats}
+      onChange={(photosInChats) => set({ photosInChats })}
+      options={[
+        { label: "All chats", value: PhotosInChats.UNSPECIFIED },
+        { label: "Teams", long: "Groups only", value: PhotosInChats.TEAMS },
+        { label: "Off", long: "Never", value: PhotosInChats.OFF },
+      ]}
+    />
+  );
+}
+
+function SenderRow({ settings: s, set }: Common) {
+  return (
+    <FewRow
+      title="Name of the sender"
+      subtitle="In teams, and in Lines and Compact"
+      value={s.fullSenderNames}
+      onChange={(fullSenderNames) => set({ fullSenderNames })}
+      options={[
+        { label: "Full", value: true },
+        { label: "Short", value: false },
+      ]}
+    />
+  );
+}
+
+function MentionRow({ settings: s, set }: Common) {
+  return (
+    <FewRow
+      title="Names in a mention"
+      subtitle="After the @. The network always gets the full name."
+      value={s.shortMentions}
+      onChange={(shortMentions) => set({ shortMentions })}
+      options={[
+        { label: "Full", value: false },
+        { label: "Short", value: true },
+      ]}
+    />
+  );
+}
+
+function FaceRow({ settings: s, set }: Common) {
+  return (
+    <OptionRow title="Contact photo" subtitle="From the device contacts, then the network">
+      <Select
+        label="Contact photo"
+        value={s.initialsOnly}
+        onChange={(initialsOnly) => set({ initialsOnly })}
+        options={[
+          { label: "Photo, or initials", value: false },
+          { label: "Initials only", value: true },
+        ]}
+      />
+    </OptionRow>
+  );
+}
+
+function IconRow({ settings: s, set }: Common) {
+  return (
+    <OptionRow title="Network icon" subtitle="Beside each message">
+      <Select<NetworkIcons | "change">
+        label="Network icon"
+        value={s.networkIcons || (s.networkOnChange ? "change" : NetworkIcons.UNSPECIFIED)}
+        onChange={(v) => v !== "change" && set({ networkIcons: v, networkOnChange: false })}
+        options={[
+          { label: "Always", value: NetworkIcons.UNSPECIFIED },
+          { label: "Never", value: NetworkIcons.NEVER },
+          { label: "When I point", value: NetworkIcons.ON_POINT },
+          { label: "When it changes", value: "change", old: true },
+        ]}
+      />
+    </OptionRow>
+  );
+}
+
+function ClockRow({ settings: s, set }: Common) {
+  return (
+    <FewRow
+      title="Clock"
+      value={s.clock}
+      onChange={(clock) => set({ clock })}
+      options={[
+        { label: "Device", long: "Same as device", value: Clock.CLOCK_UNSPECIFIED },
+        { label: "24 h", long: "24 hours", value: Clock.CLOCK_24 },
+        { label: "12 h", long: "12 hours", value: Clock.CLOCK_12 },
+      ]}
+    />
+  );
+}
+
+function GroupRow({ settings: s, set }: Common) {
+  return (
+    <OptionRow title="Group messages sent within">
+      <Select
+        label="Group messages sent within"
+        value={s.groupMinutes ?? 5}
+        onChange={(groupMinutes) => set({ groupMinutes })}
+        options={groups}
+      />
+    </OptionRow>
+  );
+}
+
+const MotionRow = ({ settings: s, set }: Common) => (
+  <SwitchRow title="Movement and animation" on={!s.noMotion} onChange={(on) => set({ noMotion: !on })} />
+);
 
 function Swatch(props: { name: string; hex: string; on: boolean; onPress: () => void }) {
   const t = useTheme();

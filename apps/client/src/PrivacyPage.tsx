@@ -321,7 +321,7 @@ function HiddenChats(props: {
           </OptionRow>
           <SwitchRow
             title="Their photos go to the camera roll"
-            subtitle={`${rollNote()} Only while unlocked. Other apps see them there.`}
+            subtitle={`${rollNote()} Only while unlocked. Other apps see them there.`.trim()}
             on={s.hiddenCameraRoll}
             onChange={(hiddenCameraRoll) => set({ hiddenCameraRoll })}
           />
@@ -524,8 +524,9 @@ function Storage(props: { settings: Settings; set: SetOptions }) {
             void setKeepsData(on);
           }}
         />
-        <OptionRow title="Keep messages" subtitle={keepDays > 0 ? "Pinned messages stay" : undefined}>
+        <OptionRow below title="Keep messages" subtitle={keepDays > 0 ? "Pinned messages stay" : undefined}>
           <KeepSelect
+            open
             label="Keep messages"
             value={keepDays}
             onChange={(days = 0) => props.set({ keepDays: days })}

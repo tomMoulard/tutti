@@ -39,7 +39,7 @@ import { shrink } from "./pictures";
 import { useKept, usePrefs } from "./prefs";
 import { SpeechSheet } from "./SpeechSheet";
 import { savedFile, saveOpened } from "./saved";
-import { saveFile } from "./shell";
+import { saveFile, saveFileIn } from "./shell";
 import { useVoiceText, wordsOf } from "./speech";
 import { TranslationLine, TranslationOffer } from "./Translation";
 import { useTheme } from "./theme";
@@ -214,8 +214,10 @@ export function useFileUrl(id: string, place?: RefObject<ComponentRef<typeof Vie
   return state;
 }
 
-export async function save(a: Attachment) {
-  await saveFile(await keptUrl(a.id), a.name);
+/** Downloads a file. `asks` lets the user select its place. */
+export async function save(a: Attachment, asks: boolean) {
+  if (asks) await saveFileIn(() => getFile(a.id), a.name);
+  else await saveFile(await keptUrl(a.id), a.name);
 }
 
 /** What the viewer can do with the message of the file. */
@@ -461,6 +463,7 @@ function Video(props: { file: Attachment; onPress: () => void }) {
 /** A file that is not a picture. A press opens it in the viewer. */
 function FileCard(props: { file: Attachment; kept: boolean; onPress: () => void }) {
   const { file: a } = props;
+  const { askPlace } = usePrefs();
   const [error, setError] = useState("");
   return (
     <View style={{ gap: 4 }}>
@@ -473,7 +476,7 @@ function FileCard(props: { file: Attachment; kept: boolean; onPress: () => void 
             icon={Download}
             onPress={() => {
               setError("");
-              void save(a).catch((e) => setError(errorText(e)));
+              void save(a, askPlace).catch((e) => setError(errorText(e)));
             }}
           />
         }

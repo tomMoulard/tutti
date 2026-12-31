@@ -34,7 +34,8 @@ export function Button(props: {
 }) {
   const t = useTheme();
   const { kind = "soft", disabled } = props;
-  const pale = disabled && !props.strong;
+  const red = kind === "danger";
+  const pale = disabled && !props.strong && !red;
   const look = {
     solid: { rest: t.main, over: t.mainHover, down: t.mainPressed, edge: t.main, color: t.onMain },
     soft: { rest: t.soft, over: t.tile, down: t.softPressed, edge: "transparent", color: t.ink },
@@ -72,6 +73,8 @@ export function Button(props: {
         alignItems: "center",
         justifyContent: "center",
         paddingHorizontal: props.small && props.wide ? 8 : 14,
+        // A deletion stays red until it can start.
+        opacity: disabled && red ? 0.4 : 1,
         borderRadius: corners.control,
         borderWidth: kind === "inside" ? 0 : 1,
         borderColor: props.open ? t.ink : !pale ? look.edge : kind === "light" ? t.line : "transparent",

@@ -5,7 +5,7 @@ import { useColorScheme, useWindowDimensions, View } from "react-native";
 import { ActivityPage } from "./Activity";
 import { AnalysisPage } from "./Analyze";
 import { AppLock, lockApp, useCover } from "./AppLock";
-import { useWorkflows, waitingRuns } from "./Approval";
+import { useNewFailures, useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
 import { actionList, keysOf, runSoon, useActions, useShortcuts } from "./actions";
 import { useContactUpdates } from "./addressBook";
@@ -257,6 +257,7 @@ function Main(props: {
   const chats = loaded?.chats ?? [];
   useEffect(() => waitingDraftsAre((workflows?.waiting ?? []).map((r) => r.target.value ?? "")), [workflows]);
   const waiting = waitingRuns(workflows).length;
+  const failedRuns = useNewFailures(workflows, place === "workflows");
   useEffect(() => workflowDraftsAre((workflows?.drafts ?? []).map((r) => r.target.value ?? "")), [workflows]);
   const news = activity?.dot ?? 0;
   const chat = chats.find((c) => c.target.case === selected?.case && c.target.value === selected?.value);
@@ -347,7 +348,7 @@ function Main(props: {
   useShortcuts(actions, settings.settings?.shortcuts ?? {});
   const groups = useGroups(chats, sections, open && chat, options.keepOrder && looks);
   const visible = groups.filter((g) => g.id !== "archived").flatMap((g) => g.chats);
-  const unread = countBadge(options.notifications, chats, activity?.items ?? [], waiting);
+  const unread = countBadge(options.notifications, chats, activity?.items ?? [], waiting, failedRuns);
   useEffect(() => showCount(unread), [unread]);
   // The hub needs the time zone for the quiet hours.
   const zone = deviceZone();

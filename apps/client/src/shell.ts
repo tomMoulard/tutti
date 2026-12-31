@@ -519,6 +519,30 @@ export function loginWindow(): ((page: LoginWindow) => Promise<string | undefine
 
 const partSize = 768 * 1024; // A multiple of 3, so each part is complete base64.
 
+type Place = {
+  createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }>;
+};
+
+/** The window that asks for the place of a file. Only some browsers have it. */
+const placeWindow = () =>
+  (globalThis as { showSaveFilePicker?: (o: { suggestedName: string }) => Promise<Place> })
+    .showSaveFilePicker;
+
+/** True where Tutti can ask for the place of a file. */
+export const canAskPlace = () => !isApp() && placeWindow() !== undefined;
+
+/** Asks for the place of a file, then puts the file there. Nothing happens when the user closes the window. */
+export async function saveFileIn(data: () => Promise<Blob>, name: string) {
+  const place = await placeWindow()?.({ suggestedName: name }).catch((e) => {
+    if (e instanceof DOMException && e.name === "AbortError") return undefined;
+    throw e;
+  });
+  if (!place) return;
+  const file = await place.createWritable();
+  await file.write(await data());
+  await file.close();
+}
+
 /** Gives a file to the user. The address must be a blob of this page. */
 export async function saveFile(url: string, name: string) {
   const app = shell();

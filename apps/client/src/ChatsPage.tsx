@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { useWindowDimensions } from "react-native";
 import { receiptsNote } from "./delivery";
+import { thisDevice } from "./device";
 import { EmojiMenu } from "./Emoji";
 import { speeds, useVoiceSpeed } from "./files";
 import {
@@ -31,7 +33,15 @@ import {
   T,
 } from "./kit";
 import { LanguageSelect } from "./LanguageSheet";
-import { deviceLanguage, languageNames, ofDevice, ownName, readLanguages, translateInto } from "./languages";
+import {
+  deviceLanguage,
+  flipLanguage,
+  languageNames,
+  ofDevice,
+  ownName,
+  readLanguages,
+  translateInto,
+} from "./languages";
 import { isStopped, levelEverywhere, withDrafts } from "./levels";
 import { orders } from "./order";
 import { reactionsOf } from "./prefs";
@@ -40,11 +50,14 @@ import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
 import { SpeechSheet } from "./SpeechSheet";
 import { fileChoices, rollNote } from "./saving";
+import { canAskPlace } from "./shell";
 import { canHear, possibleVoice, speechPacks } from "./speech";
 import { TranslationSheet } from "./Translation";
 import { translationPacks, whyNotHere } from "./translateHere";
 import { useViewCount, ViewSheet } from "./Views";
 
+/** No number of days, for the photos that stay in Tutti. */
+const never = -1;
 const quiet = [0, 14, 30, 90, 180];
 
 export const replyRules: Choice<ReplyBy | "used">[] = [
@@ -125,6 +138,42 @@ export function ChatsPage(props: {
     .filter((g) => g.id !== "archived")
     .map((g) => g.title)
     .join(", ");
+  const phone = useWindowDimensions().width < 600;
+  const filters = (
+    <Section
+      title="Your filters"
+      note="A filter is a search that you keep. It shows when you open the search."
+    >
+      {s.views.length > 0 && (
+        <Card>
+          {s.views.map((v, i) => (
+            <ListRow
+              // Two filters can have the same name.
+              key={`${i}/${v.name}`}
+              title={v.name}
+              subtitle={v.query}
+              right={
+                <Row gap={4} wrap={false}>
+                  <T size={14} muted>
+                    {count(v.query)}
+                  </T>
+                  <Button
+                    kind="quiet"
+                    label="Edit"
+                    hint={`Edit ${v.name}`}
+                    onPress={() => setSheet({ view: v })}
+                  />
+                </Row>
+              }
+            />
+          ))}
+        </Card>
+      )}
+      <Row>
+        <Button icon={Plus} label="New filter" disabled={s.views.length >= 20} onPress={() => setSheet({})} />
+      </Row>
+    </Section>
+  );
   return (
     <>
       <Column width={400}>
@@ -154,7 +203,7 @@ export function ChatsPage(props: {
             <OptionRow title="Sections" subtitle={names}>
               <Button label="Organise" hint="Organise the sections" onPress={() => setSheet("sections")} />
             </OptionRow>
-            <OptionRow title="Show threads" subtitle="Email, Slack, Teams, and Zulip">
+            <OptionRow title="Show threads" subtitle="Email, Slack, Teams and Zulip">
               <Select
                 label="Show threads"
                 value={s.repliesInChat}
@@ -178,21 +227,23 @@ export function ChatsPage(props: {
                     value: FollowThreads.UNSPECIFIED,
                   },
                   { label: "Always", value: FollowThreads.ALL },
-                  { label: "Never", value: FollowThreads.NONE },
+                  { label: "Only when I ask", value: FollowThreads.NONE },
                 ]}
               />
             </OptionRow>
-            <OptionRow title="Open a thread" subtitle="On a window that has the space">
-              <Select
-                label="Open a thread"
-                value={s.threadsFull}
-                onChange={(threadsFull) => set({ threadsFull })}
-                options={[
-                  { label: "Beside the chat", value: false },
-                  { label: "In the place of the chat", value: true },
-                ]}
-              />
-            </OptionRow>
+            {!phone && (
+              <OptionRow title="Open a thread" subtitle="On a large window">
+                <Select
+                  label="Open a thread"
+                  value={s.threadsFull}
+                  onChange={(threadsFull) => set({ threadsFull })}
+                  options={[
+                    { label: "Beside the chat", value: false },
+                    { label: "In the place of the chat", value: true },
+                  ]}
+                />
+              </OptionRow>
+            )}
             <OptionRow title="The line “New” goes away">
               <Select
                 label="The line “New” goes away"
@@ -242,51 +293,23 @@ export function ChatsPage(props: {
             </OptionRow>
           </Card>
         </Section>
-        <Section
-          title="Your filters"
-          note="A filter is a search that you keep. It shows when you open the search."
-        >
-          {s.views.length > 0 && (
-            <Card>
-              {s.views.map((v, i) => (
-                <ListRow
-                  // Two filters can have the same name.
-                  key={`${i}/${v.name}`}
-                  title={v.name}
-                  subtitle={v.query}
-                  right={
-                    <Row gap={4} wrap={false}>
-                      <T size={14} muted>
-                        {count(v.query)}
-                      </T>
-                      <Button
-                        kind="quiet"
-                        label="Edit"
-                        hint={`Edit ${v.name}`}
-                        onPress={() => setSheet({ view: v })}
-                      />
-                    </Row>
-                  }
-                />
-              ))}
-            </Card>
-          )}
-          <Row>
-            <Button
-              icon={Plus}
-              label="New filter"
-              disabled={s.views.length >= 20}
-              onPress={() => setSheet({})}
-            />
-          </Row>
-        </Section>
+        {!phone && filters}
       </Column>
       <Column width={400}>
         <Section title="Writing and sending">
           <Card>
-            <OptionRow title="Send with" subtitle={s.enterIsSend ? "Shift and Enter makes a new line" : ""}>
-              <SendKeys settings={s} set={set} />
-            </OptionRow>
+            {phone ? (
+              <SwitchRow
+                title="Return key sends"
+                subtitle="Off: it starts a new line"
+                on={s.enterIsSend}
+                onChange={(enterIsSend) => set({ enterIsSend })}
+              />
+            ) : (
+              <OptionRow title="Send with" subtitle={s.enterIsSend ? "Shift and Enter makes a new line" : ""}>
+                <SendKeys settings={s} set={set} />
+              </OptionRow>
+            )}
             <OptionRow title="Undo send" subtitle="Holds each message">
               <Slider
                 label="Undo send"
@@ -297,14 +320,6 @@ export function ChatsPage(props: {
                 value={s.undoSendSeconds}
                 text={(n) => (n ? `${n} s` : "Off")}
                 onChange={(undoSendSeconds) => set({ undoSendSeconds })}
-              />
-            </OptionRow>
-            <OptionRow title="If sending fails" subtitle={s.sendTries ? failNote : ""}>
-              <Select
-                label="If sending fails"
-                value={s.sendTries}
-                onChange={(sendTries) => set({ sendTries })}
-                options={failOptions(s.sendTries)}
               />
             </OptionRow>
             <OptionRow title="Reply by">
@@ -364,6 +379,14 @@ export function ChatsPage(props: {
               on={s.askFirst}
               onChange={(askFirst) => set({ askFirst })}
             />
+            <OptionRow title="If sending fails" subtitle={s.sendTries ? failNote : ""}>
+              <Select
+                label="If sending fails"
+                value={s.sendTries}
+                onChange={(sendTries) => set({ sendTries })}
+                options={failOptions(s.sendTries)}
+              />
+            </OptionRow>
             <OptionRow title="Correct spelling">
               <Select
                 label="Correct spelling"
@@ -387,7 +410,7 @@ export function ChatsPage(props: {
               on={!s.plainText}
               onChange={(on) => set({ plainText: !on })}
             />
-            <OptionRow title="Quick reactions" subtitle="The mouse shows the first three">
+            <OptionRow title="Quick reactions" subtitle={phone ? "" : "The mouse shows the first three"}>
               <Row gap={2} wrap={false}>
                 {reactionsOf(s).map((emoji, i, all) => (
                   <EmojiMenu
@@ -446,7 +469,7 @@ export function ChatsPage(props: {
           <Card>
             <SwitchRow
               title="Translate messages"
-              subtitle="The original stays one click away"
+              subtitle={`The original stays one ${phone ? "tap" : "click"} away`}
               on={s.autoTranslate}
               onChange={(autoTranslate) => set({ autoTranslate })}
             />
@@ -473,15 +496,7 @@ export function ChatsPage(props: {
                 title="Languages you read"
                 text={read.length > 2 ? `${read.length} languages` : read.map(ownName).join(", ")}
                 selected={read}
-                // A quick second choice comes before the screen shows the first one.
-                onPick={(name) =>
-                  set((now) => {
-                    const saved = readLanguages(now);
-                    const next = saved.includes(name) ? saved.filter((x) => x !== name) : [...saved, name];
-                    // One of them always stays.
-                    return next.length > 0 ? { languages: next, language: "" } : {};
-                  })
-                }
+                onPick={(name) => set(flipLanguage(name))}
               />
             </OptionRow>
           </Card>
@@ -497,11 +512,12 @@ export function ChatsPage(props: {
             <OptionRow title="Play videos and GIFs" subtitle={s.autoplay ? "Without sound" : undefined}>
               <Select
                 label="Play videos and GIFs"
-                value={s.autoplay}
-                onChange={(autoplay) => set({ autoplay })}
+                value={s.autoplay ? (s.autoplayOnWifi ? "wifi" : "yes") : "no"}
+                onChange={(v) => set({ autoplay: v !== "no", autoplayOnWifi: v === "wifi" })}
                 options={[
-                  { label: "When I click", value: false },
-                  { label: "By themselves", value: true },
+                  { label: phone ? "When I tap" : "When I click", value: "no" },
+                  { label: "By themselves", value: "yes" },
+                  { label: "On Wi-Fi only", value: "wifi", old: !phone },
                 ]}
               />
             </OptionRow>
@@ -515,15 +531,34 @@ export function ChatsPage(props: {
             </OptionRow>
             <OptionRow
               title="Save photos to the camera roll"
-              subtitle={`${rollNote()} Each chat can differ.`}
+              subtitle={`${rollNote()} Each chat can differ.`.trim()}
             >
               <Select
                 label="Save photos to the camera roll"
-                value={s.cameraRoll}
-                onChange={(cameraRoll) => set({ cameraRoll })}
+                value={s.cameraRoll ? s.cameraRollAfterDays : never}
+                onChange={(days) =>
+                  set({ cameraRoll: days !== never, cameraRollAfterDays: Math.max(days, 0) })
+                }
                 options={[
-                  { label: "Never", value: false },
-                  { label: "Always", value: true },
+                  { label: "Never", value: never },
+                  { label: "At once", value: 0 },
+                  { label: "After 1 day", value: 1 },
+                  { label: "After 1 week", value: 7 },
+                  { label: "After 1 month", value: 30 },
+                ]}
+              />
+            </OptionRow>
+            <OptionRow
+              title="Save files in"
+              subtitle={canAskPlace() ? "" : `This ${thisDevice()} selects the place`}
+            >
+              <Select
+                label="Save files in"
+                value={s.askSavePlace}
+                onChange={(askSavePlace) => set({ askSavePlace })}
+                options={[
+                  { label: "Same as device", value: false },
+                  { label: "Ask me each time", value: true },
                 ]}
               />
             </OptionRow>
@@ -554,6 +589,7 @@ export function ChatsPage(props: {
             />
           </Card>
         </Section>
+        {phone && filters}
       </Column>
       {sheet === "sections" && (
         <SectionsSheet chats={chats} networks={networks} onClose={() => setSheet(undefined)} />
@@ -593,7 +629,7 @@ function VoicePlace(props: { settings: Settings; hubCan: boolean; onChange: (onD
   };
   return (
     <>
-      <OptionRow title="Voice messages become text" subtitle={about.filter(Boolean).join(" ")}>
+      <OptionRow below title="Voice messages become text" subtitle={about.filter(Boolean).join(" ")}>
         <Row gap={6}>
           {onDevice && (
             <Button
@@ -636,7 +672,7 @@ function TranslationPlace(props: {
     : `${languages || "Each language needs a download first"}.`;
   return (
     <>
-      <OptionRow title="Where Tutti translates" subtitle={onDevice ? about : undefined}>
+      <OptionRow below={onDevice} title="Where Tutti translates" subtitle={onDevice ? about : undefined}>
         <Row gap={6}>
           {onDevice && !problem && (
             <Button

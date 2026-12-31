@@ -83,9 +83,9 @@ export function AssistantOptions(props: {
   const { settings: s, networks, set } = props;
   const a = s.assistant ?? create(AssistantSettingsSchema);
   const change = (value: Partial<AssistantSettings>) => set((now) => withAssistant(now, value));
-  const always = (
+  const models = <Models onDrafts={a.level ? undefined : (on) => set(withDrafts(on))} />;
+  const rest = (
     <>
-      <Models onDrafts={a.level ? undefined : (on) => set(withDrafts(on))} />
       <Calendars read={a.readCalendar} onRead={(readCalendar) => change({ readCalendar })} />
       <ClearTalk />
     </>
@@ -112,7 +112,12 @@ export function AssistantOptions(props: {
             </Card>
           </>
         }
-        right={always}
+        right={
+          <>
+            {models}
+            {rest}
+          </>
+        }
       />
     );
   }
@@ -155,7 +160,7 @@ export function AssistantOptions(props: {
       right={
         <>
           <Limits assistant={a} change={change} />
-          {always}
+          {models}
           <View style={{ alignItems: "flex-start" }}>
             <Button
               kind="danger"
@@ -164,6 +169,7 @@ export function AssistantOptions(props: {
               onPress={() => set(withLevel(AssistantLevel.OFF))}
             />
           </View>
+          {rest}
         </>
       }
     />

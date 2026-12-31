@@ -52,8 +52,8 @@ export const events = [
 export const parts = ["banner", "sound", "badge", "phone", "watch"] as const;
 export type Part = (typeof parts)[number];
 
-/** The parts that an event can have. Nothing tells when the user saw a workflow, so its number would stay. */
-export const partsOf = (event: string) => parts.filter((p) => event !== "workflow" || p !== "badge");
+/** The parts that belong to an amount. A user turns on the badge of a workflow in the table. */
+const partsOf = (event: string) => parts.filter((p) => event !== "workflow" || p !== "badge");
 
 /** Tells if an event uses a part, such as the badge. */
 export function uses(n: NotificationSettings | undefined, event: string, part: Part): boolean {
@@ -271,6 +271,8 @@ export function countBadge(
   lines: Activity[],
   /** The number of messages that wait for an answer to the assistant. */
   waiting: number,
+  /** The number of runs that failed since the user looked at the workflows. */
+  failedRuns: number,
 ): number {
   const counts = new Map<string, number>();
   const add = (key: string, by = 1) => counts.set(key, (counts.get(key) ?? 0) + by);
@@ -294,6 +296,7 @@ export function countBadge(
     add(key);
   }
   if (waiting > 0 && uses(n, "assistant", "badge")) add("assistant", waiting);
+  if (failedRuns > 0 && uses(n, "workflow", "badge")) add("workflow", failedRuns);
   if (n?.noBadge) return 0;
   return n?.badgeCountsMessages ? [...counts.values()].reduce((a, b) => a + b, 0) : counts.size;
 }

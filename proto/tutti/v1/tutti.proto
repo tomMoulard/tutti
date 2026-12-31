@@ -1623,9 +1623,9 @@ message Settings {
   ChatAction middle_click = 66;
   // Default: forward.
   MessageAction message_long_right = 67;
-  // Default: back to the page before.
-  MessageAction message_swipe_left = 68;
   // Default: a reminder.
+  MessageAction message_swipe_left = 68;
+  // Default: copy.
   MessageAction message_long_left = 69;
   // Default: all the actions.
   MessageAction message_hold = 70;
@@ -1783,6 +1783,48 @@ message Settings {
   repeated string empty_sections = 2223;
   // Tutti does not ask if two chats are of the same person.
   bool no_merge_suggestions = 2224;
+  // The gestures on a picture or a video on the complete screen. Default: the
+  // buttons come or go.
+  ViewerAction viewer_tap = 2600;
+  // Two taps on a picture. Default: zoom.
+  ViewerAction viewer_double_tap = 2601;
+  // Two taps on a video. Default: 10 seconds back or on.
+  ViewerAction viewer_double_tap_video = 2602;
+  // A swipe to the side does not show the next file.
+  bool no_viewer_swipe = 2603;
+  // Default: close.
+  ViewerAction viewer_swipe_down = 2604;
+  // Two fingers do not change the size.
+  bool no_viewer_zoom = 2605;
+  // Default: all the actions.
+  ViewerAction viewer_hold = 2606;
+  // The folded chat list shows the first name below each photo.
+  bool folded_names = 2607;
+  // Asks for the place of each file that the user downloads. Default: the
+  // browser or the app selects it.
+  bool ask_save_place = 2608;
+  // The age of a photo when it goes to the camera roll, 0 to 30 days. 0 means
+  // as soon as it arrives.
+  int32 camera_roll_after_days = 2609;
+  // A video plays by itself only while the device uses Wi-Fi.
+  bool autoplay_on_wifi = 2610;
+}
+enum ViewerAction {
+  // The default of the gesture.
+  VIEWER_ACTION_UNSPECIFIED = 0;
+  VIEWER_ACTION_NONE = 1;
+  // Hides the buttons, or shows them again.
+  VIEWER_ACTION_BUTTONS = 2;
+  // Only for a picture.
+  VIEWER_ACTION_ZOOM = 3;
+  // 10 seconds back on the left half, and on at the right. Only for a video.
+  VIEWER_ACTION_SKIP = 4;
+  VIEWER_ACTION_CLOSE = 5;
+  // Shows all the actions.
+  VIEWER_ACTION_MENU = 6;
+  VIEWER_ACTION_DOWNLOAD = 7;
+  VIEWER_ACTION_FORWARD = 8;
+  VIEWER_ACTION_REPLY = 9;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.

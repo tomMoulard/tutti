@@ -66,6 +66,7 @@ import {
   KeptFrame,
   LineLink,
   LineTab,
+  ListChip,
   ListRow,
   MediaCard,
   MediaFrame,
@@ -605,6 +606,16 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           </Shown>
           <Shown name="Wide block">
             <Chip block="wide" label="Email 4" selected={false} onPress={nothing} />
+          </Shown>
+        </>
+      ),
+      ListChip: () => (
+        <>
+          <Shown name="Stays">
+            <ListChip label="English" />
+          </Shown>
+          <Shown name="With a way out">
+            <ListChip label="Français" onRemove={nothing} />
           </Shown>
         </>
       ),

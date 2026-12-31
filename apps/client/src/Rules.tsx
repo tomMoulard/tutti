@@ -51,6 +51,11 @@ const nights: [string, string][] = [
 ];
 export const quietText = (q: QuietHours) => `${clock(q.startMinute)} to ${clock(q.endMinute)}`;
 
+/** For a cell of the table, for example "18-09". */
+const shortQuiet = (q: QuietHours) =>
+  isNever(q) ? "Never" : [q.startMinute, q.endMinute].map((m) => clock(m).replace(/:00$/, "")).join("-");
+const isNever = (q: QuietHours) => q.startMinute === q.endMinute;
+
 /** Selects the start and the end of the quiet hours. */
 export function QuietSelect(props: {
   label: string;
@@ -67,14 +72,13 @@ export function QuietSelect(props: {
     create(QuietHoursSchema, { startMinute: minutesOfDay(from), endMinute: minutesOfDay(to) }),
   );
   const never = create(QuietHoursSchema);
-  const isNever = (q: QuietHours) => q.startMinute === q.endMinute;
   const all = [...known, ...(props.never ? [never] : [])];
   // The text configuration permits all the times.
   if (props.value && !all.some((q) => quietText(q) === quietText(props.value as QuietHours)))
     all.push(props.value);
   return (
     <Select
-      {...props.look}
+      {...inCell(props.look, props.value && shortQuiet(props.value))}
       label={props.label}
       value={props.value ? quietText(props.value) : ""}
       onChange={(v) => props.onChange(all.find((q) => quietText(q) === v))}
@@ -86,6 +90,7 @@ export function QuietSelect(props: {
   );
 }
 
+const shortFiles = (v: SaveFiles) => (v === SaveFiles.PHOTOS ? "Photos" : undefined);
 const filesText = (v: SaveFiles) => fileChoices.find((f) => f.value === v)?.label ?? "";
 
 const undoTimes = [0, 5, 10, 30];
@@ -214,6 +219,8 @@ const yesNo = [
 
 /** The look of a value in the table, and in the card of one network. "same" is not a value of its own. */
 type LookOf = (same: boolean) => PickerLook;
+/** A cell of the table has no space for a long text. */
+const inCell = (look: PickerLook | undefined, shown?: string) => (look?.cell ? { ...look, shown } : look);
 const inTable: LookOf = (same) => ({ cell: true, look: same ? "same" : "changed" });
 const inCard: LookOf = (same) => ({ look: same ? "same" : "changed" });
 
@@ -226,6 +233,12 @@ type Rule = {
   has?: (n: Network) => boolean;
   /** `same` is the text of the choice that follows the value of all the networks. */
   one: (n: Network, same: string, look: LookOf) => ReactNode;
+};
+
+const shortLevels: Partial<Record<AssistantLevel, string>> = {
+  [AssistantLevel.OFF]: "Nothing",
+  [AssistantLevel.ASK]: "Draft",
+  [AssistantLevel.ALONE]: "Reply",
 };
 
 /** The options that a network can have for itself. */
@@ -261,34 +274,13 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
     ),
   });
   const quiet = s.notifications?.quiet;
+  // Without own hours, the quiet hours of the device count.
+  const noQuiet = s.notifications?.ignoreDeviceQuiet ? "Never" : "Device";
   // Only the page of the assistant starts it again after a stop.
   const level = everywhere.find((l) => l.value === levelEverywhere(s));
   return [
     signal("Read receipts", "readReceipts", "hasReceipts"),
     signal("Typing signal", "typingSignal", "hasTyping"),
-    {
-      title: "Timed messages",
-      now: s.keepTimed ? "Keep" : "Delete",
-      has: (n) => n.hasTimers,
-      all: (look) => (
-        <Select
-          {...look}
-          label="Timed messages everywhere"
-          value={s.keepTimed}
-          onChange={(keepTimed) => set({ keepTimed })}
-          options={copies}
-        />
-      ),
-      one: (n, same, look) => (
-        <Select
-          {...look(rule(n)?.keepTimed === undefined)}
-          label={`Timed messages for ${n.label}`}
-          value={rule(n)?.keepTimed}
-          onChange={(keepTimed) => change(n, { keepTimed })}
-          options={[{ label: same, value: undefined as boolean | undefined }, ...copies]}
-        />
-      ),
-    },
     {
       title: "Undo send",
       now: undoText(s.undoSendSeconds),
@@ -316,12 +308,12 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
     },
     {
       title: "Quiet hours",
-      now: quiet ? quietText(quiet) : "Never",
+      now: quiet ? quietText(quiet) : noQuiet,
       all: (look) => (
         <QuietSelect
           look={look}
           label="Quiet hours everywhere"
-          none="Never"
+          none={noQuiet}
           value={quiet}
           onChange={(quiet) =>
             set((now) => ({ notifications: { ...notifications(now), quiet } as NotificationSettings }))
@@ -340,34 +332,12 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
       ),
     },
     {
-      title: "Keep messages",
-      now: keepText(s.keepDays),
-      all: (look) => (
-        <KeepSelect
-          look={look}
-          label="Keep messages everywhere"
-          value={s.keepDays}
-          onChange={(keepDays = 0) => set({ keepDays })}
-        />
-      ),
-      one: (n, same, look) => (
-        <KeepSelect
-          look={look(rule(n)?.keepDays === undefined)}
-          label={`Keep messages for ${n.label}`}
-          scope={{ network: n.id }}
-          same={same}
-          value={rule(n)?.keepDays}
-          onChange={(keepDays) => change(n, { keepDays })}
-        />
-      ),
-    },
-    {
       title: "Save files",
       now: filesText(s.saveFiles || SaveFiles.NEVER),
       has: (n) => n.canSendFiles,
       all: (look) => (
         <Select
-          {...look}
+          {...inCell(look, shortFiles(s.saveFiles))}
           label="Save files everywhere"
           value={s.saveFiles || SaveFiles.NEVER}
           onChange={(saveFiles) => set({ saveFiles })}
@@ -376,7 +346,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
       ),
       one: (n, same, look) => (
         <Select
-          {...look(!rule(n)?.saveFiles)}
+          {...inCell(look(!rule(n)?.saveFiles), shortFiles(rule(n)?.saveFiles ?? SaveFiles.UNSPECIFIED))}
           label={`Save files for ${n.label}`}
           value={rule(n)?.saveFiles ?? SaveFiles.UNSPECIFIED}
           onChange={(saveFiles) => change(n, { saveFiles })}
@@ -408,13 +378,58 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
       ),
     },
     {
-      title: "Assistant",
+      title: "Keep messages",
+      now: keepText(s.keepDays),
+      all: (look) => (
+        <KeepSelect
+          look={look}
+          label="Keep messages everywhere"
+          value={s.keepDays}
+          onChange={(keepDays = 0) => set({ keepDays })}
+        />
+      ),
+      one: (n, same, look) => (
+        <KeepSelect
+          look={look(rule(n)?.keepDays === undefined)}
+          label={`Keep messages for ${n.label}`}
+          scope={{ network: n.id }}
+          same={same}
+          value={rule(n)?.keepDays}
+          onChange={(keepDays) => change(n, { keepDays })}
+        />
+      ),
+    },
+    {
+      title: "Timed messages",
+      now: s.keepTimed ? "Keep" : "Delete",
+      has: (n) => n.hasTimers,
+      all: (look) => (
+        <Select
+          {...look}
+          label="Timed messages everywhere"
+          value={s.keepTimed}
+          onChange={(keepTimed) => set({ keepTimed })}
+          options={copies}
+        />
+      ),
+      one: (n, same, look) => (
+        <Select
+          {...look(rule(n)?.keepTimed === undefined)}
+          label={`Timed messages for ${n.label}`}
+          value={rule(n)?.keepTimed}
+          onChange={(keepTimed) => change(n, { keepTimed })}
+          options={[{ label: same, value: undefined as boolean | undefined }, ...copies]}
+        />
+      ),
+    },
+    {
+      title: "On a new message",
       now: level?.label ?? "Stopped",
       all:
         level &&
         ((look) => (
           <Select
-            {...look}
+            {...inCell(look, shortLevels[level.value || AssistantLevel.OFF])}
             label="Assistant everywhere"
             value={level.value}
             onChange={(level) => set(withLevel(level))}
@@ -423,7 +438,10 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
         )),
       one: (n, same, look) => (
         <Select
-          {...look(!rule(n)?.assistant)}
+          {...inCell(
+            look(!rule(n)?.assistant),
+            shortLevels[shownLevel(rule(n)?.assistant ?? AssistantLevel.UNSPECIFIED)],
+          )}
           label={`Assistant for ${n.label}`}
           value={shownLevel(rule(n)?.assistant ?? AssistantLevel.UNSPECIFIED)}
           onChange={(assistant) => change(n, { assistant })}
@@ -460,7 +478,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
 }
 
 /** The smallest columns that keep each name and each value complete. */
-const columns = { names: 134, everywhere: 72, network: 64 };
+const columns = { names: 148, everywhere: 72, network: 68 };
 const allColumns = (networks: number) => columns.names + columns.everywhere + columns.network * networks;
 /** The width that shows all the networks without a scroll. */
 const tableWidth = (networks: number, scale: number) => Math.round(allColumns(networks) * Math.max(1, scale));
@@ -474,7 +492,7 @@ function Table(props: { rules: Rule[]; networks: Network[] }) {
   // The columns share the width that is free.
   const width = (column: number) => `${(column / allColumns(networks.length)) * 100}%` as const;
   const wide = { width: width(columns.everywhere), paddingHorizontal: 3 } as const;
-  const cell = { width: width(columns.network), paddingHorizontal: 1 } as const;
+  const cell = { width: width(columns.network), paddingHorizontal: 3 } as const;
   // The names of the options stay when the table scrolls.
   const first = {
     position: "sticky",
@@ -662,8 +680,8 @@ export function NetworkTable(
         title="Values by network"
         note={
           phone
-            ? "“Same” follows Everywhere. A dark outline marks a value you changed. “Timed messages” delete themselves."
-            : "“Same” follows the Everywhere column. An outline marks a value you changed. “None” means the network does not have it. “Timed messages” delete themselves."
+            ? "“Same” follows Everywhere. A dark outline marks a value you changed. Timed messages delete themselves."
+            : "“Same” follows the Everywhere column. An outline marks a value you changed. “None” means the network does not have it. “Timed messages” are the ones that delete themselves."
         }
       >
         {phone ? <OneByOne rules={rules} networks={networks} /> : <Table rules={rules} networks={networks} />}
@@ -674,7 +692,7 @@ export function NetworkTable(
             {people.map((c) => (
               <ListRow
                 key={chatKey(c)}
-                left={<Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={36} />}
+                left={<Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={40} />}
                 title={c.people.length > 1 ? `${c.title}, ${c.people.length} people` : c.title}
                 subtitle={personText(c, networks)}
                 right={<Button label="Edit" hint={`Edit ${c.title}`} onPress={() => props.onChat(c)} />}

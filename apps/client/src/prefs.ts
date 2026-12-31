@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { type Timestamp, timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { createContext, useContext, useState } from "react";
 import { api, inOrder } from "./api";
+import { onWifi } from "./device";
 import {
   type Chat,
   ChatAction,
@@ -15,9 +16,11 @@ import {
   type Settings,
   SettingsSchema,
   TapSpeed,
+  ViewerAction,
 } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
 import { readLanguages, translateInto } from "./languages";
+import { canAskPlace } from "./shell";
 
 export const PrefsContext = createContext<Settings>(create(SettingsSchema));
 
@@ -65,13 +68,22 @@ export function gesturesOf(s: Settings) {
   const message = {
     right: s.messageSwipe || MessageAction.QUOTE,
     longRight: s.messageLongRight || MessageAction.FORWARD,
-    left: s.messageSwipeLeft || MessageAction.BACK,
-    longLeft: s.messageLongLeft || MessageAction.REMIND,
+    left: s.messageSwipeLeft || MessageAction.REMIND,
+    longLeft: s.messageLongLeft || MessageAction.COPY,
     double: s.messageDoubleTap || MessageAction.LIKE,
     hold: s.messageHold || MessageAction.MENU,
     twoFingers: s.messageTwoFingers || MessageAction.SELECT,
   };
-  return { chat, message };
+  const viewer = {
+    tap: s.viewerTap || ViewerAction.BUTTONS,
+    doublePhoto: s.viewerDoubleTap || ViewerAction.ZOOM,
+    doubleVideo: s.viewerDoubleTapVideo || ViewerAction.SKIP,
+    side: !s.noViewerSwipe,
+    down: s.viewerSwipeDown || ViewerAction.CLOSE,
+    zoom: !s.noViewerZoom,
+    hold: s.viewerHold || ViewerAction.MENU,
+  };
+  return { chat, message, viewer };
 }
 
 /** The same gestures for the left hand. */
@@ -94,7 +106,7 @@ export const vibrate = () => {
 /** The options of the user, with the default of each gesture. */
 export function usePrefs() {
   const s = useContext(PrefsContext);
-  const { chat, message } = gesturesOf(s);
+  const { chat, message, viewer } = gesturesOf(s);
   silent = s.noVibration;
   return {
     topEmoji: useContext(TopEmojiContext),
@@ -134,7 +146,8 @@ export function usePrefs() {
     plainText: s.plainText,
     forwardSilent: s.forwardSilent,
     askForward: s.askForward,
-    autoplay: s.autoplay,
+    autoplay: s.autoplay && (!s.autoplayOnWifi || onWifi()),
+    askPlace: s.askSavePlace && canAskPlace(),
     quickReactions: reactionsOf(s),
     views: s.views,
     languages: readLanguages(s),
@@ -147,6 +160,7 @@ export function usePrefs() {
     shortcuts: s.shortcuts,
     onChat: s.swapSides ? swapped(chat) : chat,
     onMessage: s.swapSides ? swapped(message) : message,
+    onViewer: viewer,
     swipeDistance: (s.swipeDistance || 30) / 100,
     longSwipe: (s.longSwipe || 60) / 100,
     times: tapTimes[s.tapSpeed] ?? tapTimes[TapSpeed.UNSPECIFIED],
