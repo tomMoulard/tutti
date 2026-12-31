@@ -764,8 +764,8 @@ test("a workflow changes in the editor and in its list", async ({ page, hub }) =
   await page.getByRole("button", { name: /Is it far\?/ }).click();
   await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Is it far?");
   await button(page, "AI: Write an answer").click();
-  await page.getByRole("switch", { name: "Earlier messages" }).click();
-  await expect(page.getByText("The LLM reads no earlier message of this chat.")).toBeVisible();
+  await flip(page, "Earlier messages");
+  await expect(page.getByRole("switch", { name: "Earlier messages" })).not.toBeChecked();
   await page.getByRole("button", { name: "You: Ask me before it goes" }).click();
   await press(page, "Send alone");
   await expect(page.getByText(/you do not see the message before it leaves/)).toBeVisible();
