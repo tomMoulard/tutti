@@ -23,6 +23,7 @@ const change = async (hub: Hub, values: object) => {
 const bob = "+33600000003";
 const french = "Tu es libre demain soir pour manger ensemble ?";
 const german = "Hast du heute Abend Zeit für ein Bier?";
+const swedish = "Hej, ska vi ses imorgon?";
 const receive = (hub: Hub, body: string, files?: object[]) =>
   hub.call("Receive", { network: "sms", fromAddress: bob, body, files });
 const openBob = (page: Page) =>
@@ -93,12 +94,12 @@ test("two languages without a pack of their own go through English, and a link s
 }) => {
   await change(hub, { translateInto: "French" });
   const link = "https://example.com/karte?tisch=2";
-  await receive(hub, `${german} ${link}.`);
+  await receive(hub, `${german} ${link} ${link}.`);
   await openBob(page);
   await button(page, get("German")).click();
   await expect(pack(page, "German")).toContainText("51.2 MB");
   await download(page).click();
-  await expect(message(page, german)).toContainText(`[en-fr] [de-en] ${german} ${link}.`);
+  await expect(message(page, german)).toContainText(`[en-fr] [de-en] ${german} ${link} ${link}.`);
 
   // The device keeps two pairs in its memory, and removes them for a third one.
   await change(hub, { translateInto: "Japanese" });
@@ -133,7 +134,39 @@ test("the menu of a message translates also without the option for all messages"
   await expect(message(page, "12345")).toContainText(
     "This device does not know the language of this message.",
   );
+  await receive(hub, swedish);
+  await translate("English", swedish);
+  await expect(message(page, swedish)).toContainText(
+    "This device does not know the language of this message.",
+  );
+  await expect(dialog(page)).toHaveCount(0);
   expect(requests).toEqual([]);
+});
+
+test("a device tells that it has no pack into a language, and offers no download", async ({ page, hub }) => {
+  await change(hub, { languages: ["Swedish"] });
+  await receive(hub, french);
+  await openBob(page);
+  await expect(messages(page)).toContainText("No translation: This device cannot translate into Swedish.");
+  await expect(button(page, get("French"))).toHaveCount(0);
+  await openSettings(page, "Chats and messages");
+  await expect(page.getByRole("group", { name: "Where Tutti translates" })).toContainText(
+    "This device cannot translate into Swedish. No message goes to a server.",
+  );
+  await expect(button(page, "Get languages for translations")).toHaveCount(0);
+});
+
+test("a damaged pack does not stop the translation from a different language", async ({ page, hub }) => {
+  await page.route("**/device/model.fren.*", (r) => r.fulfill({ body: "damaged" }));
+  await receive(hub, french);
+  await receive(hub, german);
+  await openBob(page);
+  await button(page, get("French")).click();
+  await download(page).click();
+  await expect(message(page, french)).toContainText("This device cannot translate this message.");
+  await button(page, get("German")).click();
+  await download(page).click();
+  await expect(message(page, german)).toContainText(`[de-en] ${german}`);
 });
 
 test("a voice message becomes text, and then the text has a translation", async ({ page, hub }) => {
@@ -211,7 +244,7 @@ test("a device that cannot translate tells so, and no server gets the message", 
   expect(requests).toEqual([]);
   await openSettings(page, "Chats and messages");
   await expect(page.getByRole("group", { name: "Where Tutti translates" })).toContainText(
-    "This device is too old for it, or has too little memory. No message goes to a server.",
+    "This device is too old to translate, or has too little memory. No message goes to a server.",
   );
 });
 

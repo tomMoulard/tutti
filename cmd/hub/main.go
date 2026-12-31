@@ -202,10 +202,12 @@ func run(ctx context.Context) error {
 	if *fakes {
 		world = worldmap.Simulated()
 	}
+	// The first files here were for speech. A new name makes each hub download them again.
+	deviceFiles := filepath.Join(filepath.Dir(*keyFile), "speech")
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
 		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world,
-		OnDevice: ondevice.New(filepath.Join(filepath.Dir(*keyFile), "device"), ondevice.Speech, ondevice.Translation),
+		OnDevice: ondevice.New(deviceFiles, ondevice.Speech, ondevice.Translation),
 		Install:  hub.Install{Image: os.Getenv("TUTTI_IMAGE"), Commands: os.Getenv("TUTTI_UPDATE_COMMANDS"), Updates: os.Getenv("TUTTI_UPDATE_FOLDER")},
 	})
 	if err != nil {

@@ -24,7 +24,7 @@ import { SpeechSheet } from "./SpeechSheet";
 import { fileChoices, rollNote } from "./saving";
 import { canHear, possibleVoice, speechPacks } from "./speech";
 import { TranslationSheet } from "./Translation";
-import { canTranslate, translationPacks } from "./translateHere";
+import { translationPacks, whyNotHere } from "./translateHere";
 import {
   Button,
   Card,
@@ -562,21 +562,16 @@ function TranslationPlace(props: {
   const mine = translationPacks.useKept() ?? [];
   const languages = languageNames(mine.flatMap((f) => f.languages));
   const onDevice = props.settings.translateOnDevice;
-  const ready = onDevice && canTranslate();
+  const into = translateInto(props.settings);
+  const problem = whyNotHere(into);
+  const about = problem
+    ? `${problem} No message goes to a server.`
+    : `${languages || "Each language needs a download first"}.`;
   return (
     <>
-      <OptionRow
-        title="Where Tutti translates"
-        subtitle={
-          ready
-            ? `${languages || "Each language needs a download first"}.`
-            : onDevice
-              ? "This device is too old for it, or has too little memory. No message goes to a server."
-              : undefined
-        }
-      >
+      <OptionRow title="Where Tutti translates" subtitle={onDevice ? about : undefined}>
         <Row gap={6}>
-          {ready && (
+          {onDevice && !problem && (
             <Button
               kind="quiet"
               label="Languages"
@@ -595,7 +590,7 @@ function TranslationPlace(props: {
           />
         </Row>
       </OptionRow>
-      {asks && <TranslationSheet into={translateInto(props.settings)} onClose={() => setAsks(false)} />}
+      {asks && <TranslationSheet into={into} onClose={() => setAsks(false)} />}
     </>
   );
 }

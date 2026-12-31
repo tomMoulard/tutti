@@ -1,4 +1,4 @@
-# 0021: A device can translate messages, and no server gets them
+# 0022: A device can translate messages, and no server gets them
 
 ## Decision
 
@@ -12,7 +12,7 @@ All the parts that ADR 0020 made for voice messages also do this work: the files
 
 **The device does not store a translation.** It makes one again in some milliseconds. So nothing stays of a message that is deleted, deletes itself, or becomes hidden, and a lock forgets all of them. A hidden chat has no automatic translation, as before.
 
-The device finds the language with `eld`, a small library with the Apache License 2.0. A very short text such as "Merci" is often not clear, and then there is no automatic translation. The menu of the message still translates it.
+The device finds the language with `eld`, a small library with the Apache License 2.0. A very short text such as "Merci" is often not clear, and then there is no automatic translation. The menu of the message then uses the best guess, which can be wrong: it reads "Merci" as Italian. When the language is clear but has no pack, the menu tells that the device does not know it.
 
 ## The quality
 

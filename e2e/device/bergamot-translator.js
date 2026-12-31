@@ -31,7 +31,7 @@ function loadBergamot({ onRuntimeInitialized }) {
     }
     translate(text) {
       // The real one also adds a space to a link.
-      return `[${this.pair}] ${text.replace(/\?(?=\S)/, "? ")}`;
+      return `[${this.pair}] ${text.replace(/\?(?=\S)/g, "? ")}`;
     }
   }
   const results = (texts, ...models) => {

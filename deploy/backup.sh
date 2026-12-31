@@ -13,7 +13,7 @@ backup() {
   # The key first: a database without its key has no login.
   # The bridges write in their files at the same time. GNU tar then writes a
   # good archive and exits with 1. A real error is 2 or more.
-  tar -czf "$name.files.tar.gz.part" -C "$from" --exclude ./whisper.bin --exclude ./whisper.bin.part --exclude ./device . || [ $? -eq 1 ]
+  tar -czf "$name.files.tar.gz.part" -C "$from" --exclude ./whisper.bin --exclude ./whisper.bin.part --exclude ./speech . || [ $? -eq 1 ]
   pg_dump --format=custom --file="$name.dump.part" tutti
   mv "$name.files.tar.gz.part" "$name.files.tar.gz"
   mv "$name.dump.part" "$name.dump"

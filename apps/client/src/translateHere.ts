@@ -20,7 +20,11 @@ export type Answer = { body: string; from: string } | { missing: string };
 export const translationPacks = packs("tutti-translation");
 const bergamot = program<Job, Answer>(() => new Worker(new URL("./translate.worker", import.meta.url)));
 
-export const canTranslate = () => canRun();
+/** Tells why this device cannot translate into a language, or nothing when it can. */
+export function whyNotHere(into: string): string | undefined {
+  if (!canRun()) return "This device is too old to translate, or has too little memory.";
+  if (!codeOf(into)) return `This device cannot translate into ${into}.`;
+}
 
 export async function removeTranslation() {
   await bergamot.stop();
@@ -42,7 +46,8 @@ export const madeHere = (text: string, into: string, read?: string[]) => made.ge
 export async function translateHere(text: string, into: string, read?: string[]): Promise<Translated> {
   const before = madeHere(text, into, read);
   if (before) return before;
-  if (!canTranslate()) throw new Error("This device is too old to translate, or has too little memory.");
+  const problem = whyNotHere(into);
+  if (problem) throw new Error(problem);
   const kept = made; // A lock during the work forgets this answer too.
   const files = await translationPacks.all();
   const answer = await bergamot.ask({ files, text, into: codeOf(into), read: read?.map(codeOf) });

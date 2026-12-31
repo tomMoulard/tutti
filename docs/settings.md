@@ -79,7 +79,7 @@ Tutti also has these options for people who use it all day:
 | Pin a message at the top of its chat, mark it as unread, or select many messages to forward them. Each one is also a choice for a gesture | |
 | A chat opens at its oldest unread message. A message is read when the view reaches it | |
 | Automatic translation of each received message that you look at. It takes the place of the text, and "Show original" brings the text back | Off |
-| Where Tutti translates: the server (LibreTranslate, or the model of the assistant), or this device (`docs/adr/0021-translation-on-the-device.md`) | The server |
+| Where Tutti translates: the server (LibreTranslate, or the model of the assistant), or this device (`docs/adr/0022-translation-on-the-device.md`) | The server |
 | Language of the translations: one language, or the same as the device. One chat can have a different one, or none | The first language that you read |
 | Languages that you read. A message in one of them has no automatic translation | English |
 | More than one model, and a model for each workflow | None |

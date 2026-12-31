@@ -14,7 +14,7 @@ type Visible = ComponentRef<typeof View>;
 const atOneTime = 3;
 const waiting = new Set<() => Promise<void>>();
 let active = 0;
-// After a failure, the app does not ask for the other messages of the screen.
+// After a failure, the app does not ask the hub for the other messages of the screen.
 let pausedUntil = 0;
 
 function next() {
@@ -98,7 +98,7 @@ export function useTranslation({ id, into, text }: Asked, view: RefObject<Visibl
     let gone = false;
     const job = async () => {
       if (gone) return;
-      if (Date.now() < pausedUntil) return setBusy(false);
+      if (!translateOnDevice && Date.now() < pausedUntil) return setBusy(false);
       const answer = await latest.current().then((value): Partial<Result> => ({ value }), problemOf);
       if (gone) return;
       setResult({ key, ...answer });
@@ -114,7 +114,7 @@ export function useTranslation({ id, into, text }: Asked, view: RefObject<Visibl
       stop();
       setBusy(false);
     };
-  }, [ask, key, view]);
+  }, [ask, key, translateOnDevice, view]);
   const missing = now?.missing;
   useEffect(() => {
     if (!missing) return;

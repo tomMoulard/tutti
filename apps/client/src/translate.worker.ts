@@ -157,24 +157,25 @@ function run([first, second]: Model[], text: string): string {
 /** The program can add spaces to a link, or change its capital letters. */
 function withLinks(translated: string, original: string): string {
   let text = translated;
-  for (const [link] of original.matchAll(/\bhttps?:\/\/\S*[^\s.,;:!?)]/g)) {
+  for (const link of new Set(original.match(/\bhttps?:\/\/\S*[^\s.,;:!?)]/g))) {
     const letters = [...link].map((c) => c.replace(/[\\^$.*+?()[\]{}|/-]/, "\\$&"));
-    text = text.replace(new RegExp(letters.join("\\s*"), "i"), () => link);
+    text = text.replace(new RegExp(letters.join("\\s*"), "gi"), () => link);
   }
   return text;
 }
 
 const known: string[] = languages.map((l) => l.code);
 
-/** The code of the language, or nothing. Only a clear one is good enough when nobody asked. */
-function languageOf(text: string, clear: boolean): string {
+/** The code of the language, or nothing. A guess is good enough only when the user asked. */
+function languageOf(text: string, asked: boolean): string {
   const found = eld.detect(text);
-  if (clear) return found.isReliable() && known.includes(found.language) ? found.language : "";
+  if (found.isReliable()) return known.includes(found.language) ? found.language : "";
+  if (!asked) return "";
   return Object.keys(found.getScores()).find((code) => known.includes(code)) ?? "";
 }
 
 async function translate({ files, text, into, read }: Job): Promise<Answer> {
-  const from = languageOf(text, read !== undefined);
+  const from = languageOf(text, read === undefined);
   if (!from || read?.includes(from) || (read && from === into)) return { body: "", from };
   if (from === into) return { body: text, from };
   const pairs = pairsBetween(from, into);

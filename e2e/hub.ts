@@ -211,7 +211,7 @@ export const test = base.extend<
     ) => {
       const db = `e2e_${randomUUID().replaceAll("-", "")}`;
       await sql(`CREATE DATABASE ${db}`);
-      if (deviceFiles) await cp(resolve(root, "e2e/device"), info.outputPath("device"), { recursive: true });
+      if (deviceFiles) await cp(resolve(root, "e2e/device"), info.outputPath("speech"), { recursive: true });
       const addr = `127.0.0.1:${await freePort()}`;
       // The two names are one site for a browser, as the names of one domain.
       const place = (name: string) => `http://${name}.tutti.localhost:${addr.split(":")[1]}`;
