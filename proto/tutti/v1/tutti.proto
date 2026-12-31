@@ -107,6 +107,9 @@ service TuttiService {
   // late: after that, its deliveries fail and the user decides.
   rpc UpdateScheduled(UpdateScheduledRequest) returns (UpdateScheduledResponse);
   rpc CancelScheduled(CancelScheduledRequest) returns (CancelScheduledResponse);
+  // DropWaiting removes a message that waits for its network, or for your
+  // answer after a long wait. The people who have it already keep it.
+  rpc DropWaiting(DropWaitingRequest) returns (DropWaitingResponse);
 
   rpc ListTopics(ListTopicsRequest) returns (ListTopicsResponse);
   rpc CreateTopic(CreateTopicRequest) returns (CreateTopicResponse);
@@ -372,6 +375,8 @@ message OwnAccount {
   string address = 2;
   // The name that you gave the account in Tutti. It never leaves.
   string name = 210;
+  // The connection failed, and Tutti tries again by itself.
+  bool no_answer = 2180;
 }
 message Network {
   string id = 1;
@@ -496,6 +501,11 @@ message Delivery {
   // When it was on the device of the person. Empty when the network does not
   // tell it.
   google.protobuf.Timestamp received_at = 2091;
+  // Set while it waits for a network that does not answer. A failed delivery
+  // has it when the wait was longer than one hour, so the user decides.
+  google.protobuf.Timestamp waits_since = 2180;
+  // Set while Tutti waits before it tries again by itself.
+  google.protobuf.Timestamp next_try_at = 2181;
 }
 
 message Message {
@@ -1409,6 +1419,9 @@ message Settings {
   int32 archive_after_days = 51;
   // Asks before the first message to a person on a network.
   bool ask_first = 52;
+  // How many times Tutti tries again by itself, 0 to 5, when it is certain that
+  // a message did not leave. It never selects a different network.
+  int32 send_tries = 2180;
   bool no_spelling = 53;
   // Shows "*bold*" as the network sends it.
   bool plain_text = 54;
@@ -1775,6 +1788,7 @@ message NetworkRules {
   bool small_photos = 312;
   // The same as in Settings. Unset means the value for all the networks.
   optional bool keep_timed = 420;
+  optional int32 send_tries = 2180;
 }
 message GetStorageRequest {
   // Counts what Tutti deletes with this rule. It changes nothing.
@@ -2207,6 +2221,10 @@ message CancelScheduledRequest {
   string message_id = 1;
 }
 message CancelScheduledResponse {}
+message DropWaitingRequest {
+  string message_id = 1;
+}
+message DropWaitingResponse {}
 
 message RetryDeliveryRequest {
   string delivery_id = 1;

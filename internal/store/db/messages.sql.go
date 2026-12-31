@@ -10,6 +10,21 @@ import (
 	"time"
 )
 
+const askAboutDelivery = `-- name: AskAboutDelivery :exec
+UPDATE delivery SET status = 'failed', error = $1 WHERE id = $2 AND status = 'queued'
+`
+
+type AskAboutDeliveryParams struct {
+	Error string
+	ID    string
+}
+
+// It waited too long to leave without a question.
+func (q *Queries) AskAboutDelivery(ctx context.Context, arg AskAboutDeliveryParams) error {
+	_, err := q.db.Exec(ctx, askAboutDelivery, arg.Error, arg.ID)
+	return err
+}
+
 const changeMessage = `-- name: ChangeMessage :exec
 UPDATE message SET body = $1, mentions = $2, edited_at = $3::timestamptz
 WHERE owner_id = $4 AND id = $5 AND deleted_at IS NULL
@@ -35,7 +50,7 @@ func (q *Queries) ChangeMessage(ctx context.Context, arg ChangeMessageParams) er
 }
 
 const claimDelivery = `-- name: ClaimDelivery :execrows
-UPDATE delivery SET status = 'sending' WHERE id = $1 AND status = 'queued'
+UPDATE delivery SET status = 'sending', next_try_at = NULL WHERE id = $1 AND status = 'queued'
 `
 
 func (q *Queries) ClaimDelivery(ctx context.Context, id string) (int64, error) {
@@ -407,6 +422,25 @@ func (q *Queries) DropMessage(ctx context.Context, id string) error {
 	return err
 }
 
+const dropWaitingDeliveries = `-- name: DropWaitingDeliveries :execrows
+DELETE FROM delivery
+WHERE owner_id = $1 AND message_id = $2 AND status IN ('queued', 'failed')
+  AND (waits_since IS NOT NULL OR next_try_at IS NOT NULL)
+`
+
+type DropWaitingDeliveriesParams struct {
+	OwnerID   string
+	MessageID string
+}
+
+func (q *Queries) DropWaitingDeliveries(ctx context.Context, arg DropWaitingDeliveriesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, dropWaitingDeliveries, arg.OwnerID, arg.MessageID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const editMessage = `-- name: EditMessage :one
 UPDATE message SET body = CASE WHEN reply_to_id IS NULL AND quoted_text = '' THEN $1 ELSE $2::text END, mentions = $3, edited_at = $4
 WHERE message.owner_id = $5 AND message.id = (
@@ -523,16 +557,17 @@ func (q *Queries) FailInterruptedDeliveries(ctx context.Context, arg FailInterru
 }
 
 const failMessageDeliveries = `-- name: FailMessageDeliveries :exec
-UPDATE delivery SET status = 'failed', error = $2 WHERE message_id = $1 AND status = 'queued'
+UPDATE delivery SET status = 'failed', error = $2, waits_since = $3::timestamptz WHERE message_id = $1 AND status = 'queued'
 `
 
 type FailMessageDeliveriesParams struct {
-	MessageID string
-	Error     string
+	MessageID  string
+	Error      string
+	WaitsSince time.Time
 }
 
 func (q *Queries) FailMessageDeliveries(ctx context.Context, arg FailMessageDeliveriesParams) error {
-	_, err := q.db.Exec(ctx, failMessageDeliveries, arg.MessageID, arg.Error)
+	_, err := q.db.Exec(ctx, failMessageDeliveries, arg.MessageID, arg.Error, arg.WaitsSince)
 	return err
 }
 
@@ -757,7 +792,7 @@ func (q *Queries) FindQuotedMessage(ctx context.Context, arg FindQuotedMessagePa
 }
 
 const finishDelivery = `-- name: FinishDelivery :exec
-UPDATE delivery SET status = $2, external_id = $3, error = $4, unsure = unsure OR $5,
+UPDATE delivery SET status = $2, external_id = $3, error = $4, unsure = unsure OR $5, waits_since = NULL,
     sent_at = CASE WHEN $2 = 'sent' THEN now() END WHERE id = $1
 `
 
@@ -781,7 +816,7 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 }
 
 const getDelivery = `-- name: GetDelivery :one
-SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, d.unsure, d.sent_at, d.received_at, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
+SELECT d.id, d.owner_id, d.message_id, d.conversation_id, d.body, d.status, d.error, d.external_id, d.read_at, d.unsure, d.sent_at, d.received_at, d.waits_since, d.tries, d.next_try_at, c.network, c.account_id, c.external_id AS conversation_external_id, m.team_id, m.reply_to_id, m.subject,
        m.body AS message_body, m.mentions, m.place, l.place AS live_place, l.ends_at AS live_ends_at, (m.sender_identity_id IS NULL)::boolean AS from_me, (c.identity_id IS NULL)::boolean AS is_group,
        coalesce(i.person_id, '')::text AS person_id, c.timer_seconds, coalesce(i.blocked, false)::boolean AS blocked
 FROM delivery d
@@ -805,6 +840,9 @@ type GetDeliveryRow struct {
 	Unsure                 bool
 	SentAt                 *time.Time
 	ReceivedAt             *time.Time
+	WaitsSince             *time.Time
+	Tries                  int32
+	NextTryAt              *time.Time
 	Network                string
 	AccountID              string
 	ConversationExternalID string
@@ -839,6 +877,9 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (GetDeliveryRow, e
 		&i.Unsure,
 		&i.SentAt,
 		&i.ReceivedAt,
+		&i.WaitsSince,
+		&i.Tries,
+		&i.NextTryAt,
 		&i.Network,
 		&i.AccountID,
 		&i.ConversationExternalID,
@@ -1175,6 +1216,22 @@ func (q *Queries) GetText(ctx context.Context, arg GetTextParams) (Message, erro
 	return i, err
 }
 
+const hasDeliveries = `-- name: HasDeliveries :one
+SELECT EXISTS (SELECT 1 FROM delivery WHERE owner_id = $1 AND message_id = $2)
+`
+
+type HasDeliveriesParams struct {
+	OwnerID   string
+	MessageID string
+}
+
+func (q *Queries) HasDeliveries(ctx context.Context, arg HasDeliveriesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasDeliveries, arg.OwnerID, arg.MessageID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasLaterTeamMessage = `-- name: HasLaterTeamMessage :one
 SELECT EXISTS (
     SELECT 1 FROM message
@@ -1255,6 +1312,22 @@ func (q *Queries) HasSendingDelivery(ctx context.Context, arg HasSendingDelivery
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const holdDelivery = `-- name: HoldDelivery :exec
+UPDATE delivery SET status = 'queued', waits_since = coalesce(waits_since, $1::timestamptz), next_try_at = NULL
+WHERE id = $2 AND status IN ('queued', 'sending')
+`
+
+type HoldDeliveryParams struct {
+	Now time.Time
+	ID  string
+}
+
+// The network does not answer. A second wait continues the first one.
+func (q *Queries) HoldDelivery(ctx context.Context, arg HoldDeliveryParams) error {
+	_, err := q.db.Exec(ctx, holdDelivery, arg.Now, arg.ID)
+	return err
 }
 
 const isFollowedThread = `-- name: IsFollowedThread :one
@@ -1433,7 +1506,7 @@ func (q *Queries) ListChatFiles(ctx context.Context, arg ListChatFilesParams) ([
 }
 
 const listDeliveries = `-- name: ListDeliveries :many
-SELECT d.id, d.message_id, d.status, d.error, d.sent_at, d.received_at, d.read_at, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
+SELECT d.id, d.message_id, d.status, d.error, d.sent_at, d.received_at, d.read_at, d.waits_since, d.next_try_at, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
        coalesce(i.display_name, '')::text AS recipient
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -1455,6 +1528,8 @@ type ListDeliveriesRow struct {
 	SentAt     *time.Time
 	ReceivedAt *time.Time
 	ReadAt     *time.Time
+	WaitsSince *time.Time
+	NextTryAt  *time.Time
 	Network    string
 	IsKnown    bool
 	Recipient  string
@@ -1477,6 +1552,8 @@ func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) 
 			&i.SentAt,
 			&i.ReceivedAt,
 			&i.ReadAt,
+			&i.WaitsSince,
+			&i.NextTryAt,
 			&i.Network,
 			&i.IsKnown,
 			&i.Recipient,
@@ -1572,6 +1649,45 @@ func (q *Queries) ListFailedChats(ctx context.Context, arg ListFailedChatsParams
 			return nil, err
 		}
 		items = append(items, chat_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHeldDeliveries = `-- name: ListHeldDeliveries :many
+SELECT d.id, d.message_id, d.waits_since::timestamptz AS waits_since
+FROM delivery d JOIN conversation c ON c.id = d.conversation_id JOIN message m ON m.id = d.message_id
+WHERE d.owner_id = $1 AND c.account_id = $2 AND d.status = 'queued' AND d.waits_since IS NOT NULL
+ORDER BY m.sent_at, m.id FOR UPDATE OF d
+`
+
+type ListHeldDeliveriesParams struct {
+	OwnerID   string
+	AccountID string
+}
+
+type ListHeldDeliveriesRow struct {
+	ID         string
+	MessageID  string
+	WaitsSince time.Time
+}
+
+// The oldest message first, so that they leave in their order.
+func (q *Queries) ListHeldDeliveries(ctx context.Context, arg ListHeldDeliveriesParams) ([]ListHeldDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, listHeldDeliveries, arg.OwnerID, arg.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHeldDeliveriesRow{}
+	for rows.Next() {
+		var i ListHeldDeliveriesRow
+		if err := rows.Scan(&i.ID, &i.MessageID, &i.WaitsSince); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -3232,7 +3348,7 @@ func (q *Queries) ReleaseScheduled(ctx context.Context, arg ReleaseScheduledPara
 }
 
 const requeueDelivery = `-- name: RequeueDelivery :one
-UPDATE delivery d SET status = 'queued', error = ''
+UPDATE delivery d SET status = 'queued', error = '', waits_since = NULL, tries = 0
 FROM conversation c
 WHERE d.conversation_id = c.id AND d.owner_id = $1 AND d.id = $2 AND d.status = 'failed'
 RETURNING c.network, d.message_id
@@ -3583,6 +3699,20 @@ func (q *Queries) StoreReceipts(ctx context.Context, arg StoreReceiptsParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const tryDeliveryLater = `-- name: TryDeliveryLater :exec
+UPDATE delivery SET status = 'queued', tries = tries + 1, next_try_at = $1::timestamptz WHERE id = $2
+`
+
+type TryDeliveryLaterParams struct {
+	At time.Time
+	ID string
+}
+
+func (q *Queries) TryDeliveryLater(ctx context.Context, arg TryDeliveryLaterParams) error {
+	_, err := q.db.Exec(ctx, tryDeliveryLater, arg.At, arg.ID)
+	return err
 }
 
 const updateScheduled = `-- name: UpdateScheduled :exec

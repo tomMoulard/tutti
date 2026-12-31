@@ -92,6 +92,7 @@ type Network struct {
 
 	mu       sync.Mutex
 	sendErr  string
+	notSent  bool // It is certain that nothing left after sendErr.
 	delay    time.Duration
 	groups   map[string]group
 	contacts map[string]connector.Contact
@@ -290,11 +291,18 @@ func (n *Network) SetBehavior(sendErr string, delay time.Duration) {
 	n.sendErr, n.delay = sendErr, delay
 }
 
+// SetNotSent makes it certain, or not, that a message that failed did not leave.
+func (n *Network) SetNotSent(certain bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.notSent = certain
+}
+
 // Send implements connector.Connector. Like many real networks, it echoes the
 // message back as an event.
 func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error) {
 	n.mu.Lock()
-	sendErr, delay := n.sendErr, n.delay
+	sendErr, delay, notSent := n.sendErr, n.delay, n.notSent
 	g, isGroup := n.groups[m.ConversationID]
 	n.mu.Unlock()
 	select {
@@ -302,8 +310,14 @@ func (n *Network) Send(ctx context.Context, m connector.Outgoing) (string, error
 		return "", ctx.Err()
 	case <-time.After(delay):
 	}
+	if sendErr != "" && notSent {
+		return "", connector.NotSent(errors.New(sendErr))
+	}
 	if sendErr != "" {
 		return "", errors.New(sendErr)
+	}
+	if _, problem := n.health(); problem != nil {
+		return "", connector.NotSent(problem)
 	}
 	sent := Sent{Network: n.name, ConversationID: m.ConversationID, Body: m.Body, Group: isGroup, ReplyTo: m.ReplyTo, NewThread: m.NewThread, Subject: m.Subject, Mentions: m.Mentions, Place: m.Place, LiveFor: m.LiveFor}
 	if m.LiveFor > 0 && !n.caps.Live || m.Place != nil && !n.caps.Places {

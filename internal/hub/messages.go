@@ -123,6 +123,7 @@ func (h *Hub) addDeliveries(ctx context.Context, ids []string, byID map[string]*
 		m.Deliveries = append(m.Deliveries, &tuttiv1.Delivery{
 			Id: r.ID, Network: r.Network, Recipient: r.Recipient, Status: deliveryStatus[r.Status], Error: r.Error,
 			SentAt: timestamp(r.SentAt), ReceivedAt: timestamp(r.ReceivedAt), ReadAt: timestamp(r.ReadAt),
+			WaitsSince: timestamp(r.WaitsSince), NextTryAt: timestamp(r.NextTryAt),
 		})
 	}
 	for id, m := range byID {

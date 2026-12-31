@@ -51,7 +51,8 @@ func (h *Hub) ListNetworks(ctx context.Context, r *tuttiv1.ListNetworksRequest) 
 		var accounts []*tuttiv1.OwnAccount
 		for _, x := range links {
 			if x.network == id {
-				accounts = append(accounts, &tuttiv1.OwnAccount{Id: x.accountID, Address: x.shownAddress(), Name: h.links.status(x).name})
+				now := h.links.status(x)
+				accounts = append(accounts, &tuttiv1.OwnAccount{Id: x.accountID, Address: x.shownAddress(), Name: now.name, NoAnswer: now.noAnswer()})
 			}
 		}
 		if len(accounts) == 0 {
@@ -90,6 +91,9 @@ func checkNetworks(s *tuttiv1.Settings) error {
 	for id, rule := range s.NetworkRules {
 		if utf8.RuneCountInString(rule.GetSignature()) > maxSignature {
 			return invalid("the signature of %s is too long", core.Label(id))
+		}
+		if n := rule.GetSendTries(); n < 0 || n > maxSendTries {
+			return invalid("Tutti cannot try %d times to send a message by %s", n, core.Label(id))
 		}
 		if !slices.Contains(importPeriods, rule.GetImportDays()) {
 			return invalid("Tutti cannot import %d days", rule.GetImportDays())

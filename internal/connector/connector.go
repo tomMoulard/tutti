@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"math"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,23 @@ var ErrUnsupported = errors.New("the network does not support this operation")
 // ErrLogin is the error when the network refuses the login. The hub does not
 // try again, because many wrong logins can block the account.
 var ErrLogin = errors.New("the network refused the login")
+
+// ErrNotSent is in an error of Send after which it is certain that nothing left.
+var ErrNotSent = errors.New("the message did not leave")
+
+type notSent struct{ error }
+
+func (e notSent) Unwrap() []error { return []error{e.error, ErrNotSent} }
+
+// NotSent adds ErrNotSent to an error, and keeps its text.
+func NotSent(err error) error { return notSent{err} }
+
+// DidNotLeave tells if it is certain that nothing left. A server that Tutti
+// could not connect to got nothing.
+func DidNotLeave(err error) bool {
+	var dial *net.OpError
+	return errors.Is(err, ErrNotSent) || errors.As(err, &dial) && dial.Op == "dial"
+}
 
 // Capabilities declares what a connector can do.
 type Capabilities struct {
@@ -345,7 +363,8 @@ type Connector interface {
 	OpenDirect(ctx context.Context, address string) (string, error)
 
 	// Send returns the ID of the message on the network. After an error, the
-	// message is not sent, or its state is unknown.
+	// message is not sent, or its state is unknown. DidNotLeave tells when it is
+	// certain.
 	Send(ctx context.Context, m Outgoing) (string, error)
 
 	// React adds or removes a reaction. The network can echo it as an event.

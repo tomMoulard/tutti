@@ -6,6 +6,16 @@ import (
 	"time"
 )
 
+func TestWaitBeforeTryEndsInOneHour(t *testing.T) {
+	var all time.Duration
+	for tries := range 5 {
+		all += WaitBeforeTry(tries)
+	}
+	if first := WaitBeforeTry(0); first != 30*time.Second || all > time.Hour {
+		t.Errorf("the first wait is %s, all are %s", first, all)
+	}
+}
+
 func TestNextRun(t *testing.T) {
 	paris, err := time.LoadLocation("Europe/Paris")
 	if err != nil {

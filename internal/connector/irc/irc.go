@@ -199,7 +199,7 @@ func (c *Connector) Send(ctx context.Context, m connector.Outgoing) (string, err
 	}
 	c.mu.Unlock()
 	if s == nil {
-		return "", errClosed
+		return "", connector.NotSent(errClosed)
 	}
 	defer func() {
 		c.mu.Lock()

@@ -379,6 +379,7 @@ func checkSettings(s *tuttiv1.Settings) error {
 		{"the minutes of a group", s.GetGroupMinutes(), 0, 60},
 		{"the days before the archive", s.ArchiveAfterDays, 0, 365},
 		{"the days before a message goes away", s.KeepDays, minKeepDays, maxKeepDays},
+		{"the number of new tries", s.SendTries, 0, maxSendTries},
 		{"the minutes before the lock", s.LockMinutes, -1, 60},
 		{"the distance of a swipe", s.SwipeDistance, 15, 60},
 		{"the distance of a long swipe", s.LongSwipe, 40, 90},

@@ -343,6 +343,13 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"CancelScheduled": func() func(context.Context) error {
 			return run1(h.CancelScheduled, &v1.CancelScheduledRequest{MessageId: w.later(false)})
 		},
+		"DropWaiting": func() func(context.Context) error {
+			id := w.later(false)
+			if _, err := w.Pool.Exec(w.t.Context(), "UPDATE delivery SET waits_since = now() WHERE message_id = $1", id); err != nil {
+				w.t.Fatal(err)
+			}
+			return run1(h.DropWaiting, &v1.DropWaitingRequest{MessageId: id})
+		},
 		"RetryDelivery": func() func(context.Context) error {
 			return run1(h.RetryDelivery, &v1.RetryDeliveryRequest{DeliveryId: w.failed(false)})
 		},

@@ -1140,7 +1140,9 @@ type SetBehaviorRequest struct {
 	// Not empty ends the connection with this problem, until an empty one.
 	LinkError string `protobuf:"bytes,210,opt,name=link_error,json=linkError,proto3" json:"link_error,omitempty"`
 	// The problem is that the network refuses the login.
-	SignedOut     bool `protobuf:"varint,211,opt,name=signed_out,json=signedOut,proto3" json:"signed_out,omitempty"`
+	SignedOut bool `protobuf:"varint,211,opt,name=signed_out,json=signedOut,proto3" json:"signed_out,omitempty"`
+	// It is certain that a message with send_error did not leave.
+	NotSent       bool `protobuf:"varint,2180,opt,name=not_sent,json=notSent,proto3" json:"not_sent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1206,6 +1208,13 @@ func (x *SetBehaviorRequest) GetLinkError() string {
 func (x *SetBehaviorRequest) GetSignedOut() bool {
 	if x != nil {
 		return x.SignedOut
+	}
+	return false
+}
+
+func (x *SetBehaviorRequest) GetNotSent() bool {
+	if x != nil {
+		return x.NotSent
 	}
 	return false
 }
@@ -2466,7 +2475,7 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x1f\n" +
 	"\vexternal_id\x18\x03 \x01(\tR\n" +
 	"externalId\"\x18\n" +
-	"\x16DeleteReceivedResponse\"\xc7\x01\n" +
+	"\x16DeleteReceivedResponse\"\xe3\x01\n" +
 	"\x12SetBehaviorRequest\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x1d\n" +
 	"\n" +
@@ -2476,7 +2485,8 @@ const file_tutti_v1_fake_proto_rawDesc = "" +
 	"\n" +
 	"link_error\x18\xd2\x01 \x01(\tR\tlinkError\x12\x1e\n" +
 	"\n" +
-	"signed_out\x18\xd3\x01 \x01(\bR\tsignedOut\"\x15\n" +
+	"signed_out\x18\xd3\x01 \x01(\bR\tsignedOut\x12\x1a\n" +
+	"\bnot_sent\x18\x84\x11 \x01(\bR\anotSent\"\x15\n" +
 	"\x13SetBehaviorResponse\"\xe4\x03\n" +
 	"\vSentMessage\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12'\n" +

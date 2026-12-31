@@ -2392,7 +2392,9 @@ type OwnAccount struct {
 	// Your own address. Empty for a simulated network.
 	Address string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
 	// The name that you gave the account in Tutti. It never leaves.
-	Name          string `protobuf:"bytes,210,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,210,opt,name=name,proto3" json:"name,omitempty"`
+	// The connection failed, and Tutti tries again by itself.
+	NoAnswer      bool `protobuf:"varint,2180,opt,name=no_answer,json=noAnswer,proto3" json:"no_answer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2446,6 +2448,13 @@ func (x *OwnAccount) GetName() string {
 		return x.Name
 	}
 	return ""
+}
+
+func (x *OwnAccount) GetNoAnswer() bool {
+	if x != nil {
+		return x.NoAnswer
+	}
+	return false
 }
 
 type Network struct {
@@ -3116,7 +3125,12 @@ type Delivery struct {
 	SentAt *timestamppb.Timestamp `protobuf:"bytes,2090,opt,name=sent_at,json=sentAt,proto3" json:"sent_at,omitempty"`
 	// When it was on the device of the person. Empty when the network does not
 	// tell it.
-	ReceivedAt    *timestamppb.Timestamp `protobuf:"bytes,2091,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
+	ReceivedAt *timestamppb.Timestamp `protobuf:"bytes,2091,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
+	// Set while it waits for a network that does not answer. A failed delivery
+	// has it when the wait was longer than one hour, so the user decides.
+	WaitsSince *timestamppb.Timestamp `protobuf:"bytes,2180,opt,name=waits_since,json=waitsSince,proto3" json:"waits_since,omitempty"`
+	// Set while Tutti waits before it tries again by itself.
+	NextTryAt     *timestamppb.Timestamp `protobuf:"bytes,2181,opt,name=next_try_at,json=nextTryAt,proto3" json:"next_try_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3203,6 +3217,20 @@ func (x *Delivery) GetSentAt() *timestamppb.Timestamp {
 func (x *Delivery) GetReceivedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ReceivedAt
+	}
+	return nil
+}
+
+func (x *Delivery) GetWaitsSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.WaitsSince
+	}
+	return nil
+}
+
+func (x *Delivery) GetNextTryAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextTryAt
 	}
 	return nil
 }
@@ -8386,8 +8414,11 @@ type Settings struct {
 	// chats. 0 means never, and 365 is the maximum.
 	ArchiveAfterDays int32 `protobuf:"varint,51,opt,name=archive_after_days,json=archiveAfterDays,proto3" json:"archive_after_days,omitempty"`
 	// Asks before the first message to a person on a network.
-	AskFirst   bool `protobuf:"varint,52,opt,name=ask_first,json=askFirst,proto3" json:"ask_first,omitempty"`
-	NoSpelling bool `protobuf:"varint,53,opt,name=no_spelling,json=noSpelling,proto3" json:"no_spelling,omitempty"`
+	AskFirst bool `protobuf:"varint,52,opt,name=ask_first,json=askFirst,proto3" json:"ask_first,omitempty"`
+	// How many times Tutti tries again by itself, 0 to 5, when it is certain that
+	// a message did not leave. It never selects a different network.
+	SendTries  int32 `protobuf:"varint,2180,opt,name=send_tries,json=sendTries,proto3" json:"send_tries,omitempty"`
+	NoSpelling bool  `protobuf:"varint,53,opt,name=no_spelling,json=noSpelling,proto3" json:"no_spelling,omitempty"`
 	// Shows "*bold*" as the network sends it.
 	PlainText bool `protobuf:"varint,54,opt,name=plain_text,json=plainText,proto3" json:"plain_text,omitempty"`
 	// A forwarded message does not say who wrote it, at the start.
@@ -8964,6 +8995,13 @@ func (x *Settings) GetAskFirst() bool {
 		return x.AskFirst
 	}
 	return false
+}
+
+func (x *Settings) GetSendTries() int32 {
+	if x != nil {
+		return x.SendTries
+	}
+	return 0
 }
 
 func (x *Settings) GetNoSpelling() bool {
@@ -10114,7 +10152,8 @@ type NetworkRules struct {
 	// each message.
 	SmallPhotos bool `protobuf:"varint,312,opt,name=small_photos,json=smallPhotos,proto3" json:"small_photos,omitempty"`
 	// The same as in Settings. Unset means the value for all the networks.
-	KeepTimed     *bool `protobuf:"varint,420,opt,name=keep_timed,json=keepTimed,proto3,oneof" json:"keep_timed,omitempty"`
+	KeepTimed     *bool  `protobuf:"varint,420,opt,name=keep_timed,json=keepTimed,proto3,oneof" json:"keep_timed,omitempty"`
+	SendTries     *int32 `protobuf:"varint,2180,opt,name=send_tries,json=sendTries,proto3,oneof" json:"send_tries,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10245,6 +10284,13 @@ func (x *NetworkRules) GetKeepTimed() bool {
 		return *x.KeepTimed
 	}
 	return false
+}
+
+func (x *NetworkRules) GetSendTries() int32 {
+	if x != nil && x.SendTries != nil {
+		return *x.SendTries
+	}
+	return 0
 }
 
 type GetStorageRequest struct {
@@ -14715,6 +14761,86 @@ func (*CancelScheduledResponse) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{169}
 }
 
+type DropWaitingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MessageId     string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DropWaitingRequest) Reset() {
+	*x = DropWaitingRequest{}
+	mi := &file_tutti_v1_tutti_proto_msgTypes[170]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DropWaitingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DropWaitingRequest) ProtoMessage() {}
+
+func (x *DropWaitingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tutti_v1_tutti_proto_msgTypes[170]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DropWaitingRequest.ProtoReflect.Descriptor instead.
+func (*DropWaitingRequest) Descriptor() ([]byte, []int) {
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{170}
+}
+
+func (x *DropWaitingRequest) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+type DropWaitingResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DropWaitingResponse) Reset() {
+	*x = DropWaitingResponse{}
+	mi := &file_tutti_v1_tutti_proto_msgTypes[171]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DropWaitingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DropWaitingResponse) ProtoMessage() {}
+
+func (x *DropWaitingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tutti_v1_tutti_proto_msgTypes[171]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DropWaitingResponse.ProtoReflect.Descriptor instead.
+func (*DropWaitingResponse) Descriptor() ([]byte, []int) {
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{171}
+}
+
 type RetryDeliveryRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	DeliveryId    string                 `protobuf:"bytes,1,opt,name=delivery_id,json=deliveryId,proto3" json:"delivery_id,omitempty"`
@@ -14724,7 +14850,7 @@ type RetryDeliveryRequest struct {
 
 func (x *RetryDeliveryRequest) Reset() {
 	*x = RetryDeliveryRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[170]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14736,7 +14862,7 @@ func (x *RetryDeliveryRequest) String() string {
 func (*RetryDeliveryRequest) ProtoMessage() {}
 
 func (x *RetryDeliveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[170]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14749,7 +14875,7 @@ func (x *RetryDeliveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryDeliveryRequest.ProtoReflect.Descriptor instead.
 func (*RetryDeliveryRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{170}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *RetryDeliveryRequest) GetDeliveryId() string {
@@ -14767,7 +14893,7 @@ type RetryDeliveryResponse struct {
 
 func (x *RetryDeliveryResponse) Reset() {
 	*x = RetryDeliveryResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[171]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14779,7 +14905,7 @@ func (x *RetryDeliveryResponse) String() string {
 func (*RetryDeliveryResponse) ProtoMessage() {}
 
 func (x *RetryDeliveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[171]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14792,7 +14918,7 @@ func (x *RetryDeliveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryDeliveryResponse.ProtoReflect.Descriptor instead.
 func (*RetryDeliveryResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{171}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{173}
 }
 
 type ResendDeliveryRequest struct {
@@ -14805,7 +14931,7 @@ type ResendDeliveryRequest struct {
 
 func (x *ResendDeliveryRequest) Reset() {
 	*x = ResendDeliveryRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[172]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14817,7 +14943,7 @@ func (x *ResendDeliveryRequest) String() string {
 func (*ResendDeliveryRequest) ProtoMessage() {}
 
 func (x *ResendDeliveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[172]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14830,7 +14956,7 @@ func (x *ResendDeliveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResendDeliveryRequest.ProtoReflect.Descriptor instead.
 func (*ResendDeliveryRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{172}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *ResendDeliveryRequest) GetDeliveryId() string {
@@ -14856,7 +14982,7 @@ type ResendDeliveryResponse struct {
 
 func (x *ResendDeliveryResponse) Reset() {
 	*x = ResendDeliveryResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[173]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14868,7 +14994,7 @@ func (x *ResendDeliveryResponse) String() string {
 func (*ResendDeliveryResponse) ProtoMessage() {}
 
 func (x *ResendDeliveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[173]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14881,7 +15007,7 @@ func (x *ResendDeliveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResendDeliveryResponse.ProtoReflect.Descriptor instead.
 func (*ResendDeliveryResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{173}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *ResendDeliveryResponse) GetMessageId() string {
@@ -14903,7 +15029,7 @@ type ForwardTarget struct {
 
 func (x *ForwardTarget) Reset() {
 	*x = ForwardTarget{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[174]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14915,7 +15041,7 @@ func (x *ForwardTarget) String() string {
 func (*ForwardTarget) ProtoMessage() {}
 
 func (x *ForwardTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[174]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14928,7 +15054,7 @@ func (x *ForwardTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardTarget.ProtoReflect.Descriptor instead.
 func (*ForwardTarget) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{174}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *ForwardTarget) GetPersonId() string {
@@ -14976,7 +15102,7 @@ type ForwardMessageRequest struct {
 
 func (x *ForwardMessageRequest) Reset() {
 	*x = ForwardMessageRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[175]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14988,7 +15114,7 @@ func (x *ForwardMessageRequest) String() string {
 func (*ForwardMessageRequest) ProtoMessage() {}
 
 func (x *ForwardMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[175]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15001,7 +15127,7 @@ func (x *ForwardMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardMessageRequest.ProtoReflect.Descriptor instead.
 func (*ForwardMessageRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{175}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *ForwardMessageRequest) GetMessageId() string {
@@ -15077,7 +15203,7 @@ type ForwardMessageResponse struct {
 
 func (x *ForwardMessageResponse) Reset() {
 	*x = ForwardMessageResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[176]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15089,7 +15215,7 @@ func (x *ForwardMessageResponse) String() string {
 func (*ForwardMessageResponse) ProtoMessage() {}
 
 func (x *ForwardMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[176]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15102,7 +15228,7 @@ func (x *ForwardMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardMessageResponse.ProtoReflect.Descriptor instead.
 func (*ForwardMessageResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{176}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *ForwardMessageResponse) GetOtherSpace() *OtherSpace {
@@ -15123,7 +15249,7 @@ type OtherSpace struct {
 
 func (x *OtherSpace) Reset() {
 	*x = OtherSpace{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[177]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15135,7 +15261,7 @@ func (x *OtherSpace) String() string {
 func (*OtherSpace) ProtoMessage() {}
 
 func (x *OtherSpace) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[177]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15148,7 +15274,7 @@ func (x *OtherSpace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OtherSpace.ProtoReflect.Descriptor instead.
 func (*OtherSpace) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{177}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *OtherSpace) GetFromSpaceId() string {
@@ -15178,7 +15304,7 @@ type SetReactionRequest struct {
 
 func (x *SetReactionRequest) Reset() {
 	*x = SetReactionRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[178]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15190,7 +15316,7 @@ func (x *SetReactionRequest) String() string {
 func (*SetReactionRequest) ProtoMessage() {}
 
 func (x *SetReactionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[178]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15203,7 +15329,7 @@ func (x *SetReactionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReactionRequest.ProtoReflect.Descriptor instead.
 func (*SetReactionRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{178}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *SetReactionRequest) GetMessageId() string {
@@ -15235,7 +15361,7 @@ type SetReactionResponse struct {
 
 func (x *SetReactionResponse) Reset() {
 	*x = SetReactionResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[179]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15247,7 +15373,7 @@ func (x *SetReactionResponse) String() string {
 func (*SetReactionResponse) ProtoMessage() {}
 
 func (x *SetReactionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[179]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15260,7 +15386,7 @@ func (x *SetReactionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReactionResponse.ProtoReflect.Descriptor instead.
 func (*SetReactionResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{179}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{181}
 }
 
 type MarkReadRequest struct {
@@ -15279,7 +15405,7 @@ type MarkReadRequest struct {
 
 func (x *MarkReadRequest) Reset() {
 	*x = MarkReadRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[180]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15291,7 +15417,7 @@ func (x *MarkReadRequest) String() string {
 func (*MarkReadRequest) ProtoMessage() {}
 
 func (x *MarkReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[180]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15304,7 +15430,7 @@ func (x *MarkReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkReadRequest.ProtoReflect.Descriptor instead.
 func (*MarkReadRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{180}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *MarkReadRequest) GetTarget() isMarkReadRequest_Target {
@@ -15379,7 +15505,7 @@ type MarkReadResponse struct {
 
 func (x *MarkReadResponse) Reset() {
 	*x = MarkReadResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[181]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15391,7 +15517,7 @@ func (x *MarkReadResponse) String() string {
 func (*MarkReadResponse) ProtoMessage() {}
 
 func (x *MarkReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[181]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15404,7 +15530,7 @@ func (x *MarkReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkReadResponse.ProtoReflect.Descriptor instead.
 func (*MarkReadResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{181}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{183}
 }
 
 type MarkChatsReadRequest struct {
@@ -15420,7 +15546,7 @@ type MarkChatsReadRequest struct {
 
 func (x *MarkChatsReadRequest) Reset() {
 	*x = MarkChatsReadRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[182]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15432,7 +15558,7 @@ func (x *MarkChatsReadRequest) String() string {
 func (*MarkChatsReadRequest) ProtoMessage() {}
 
 func (x *MarkChatsReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[182]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15445,7 +15571,7 @@ func (x *MarkChatsReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkChatsReadRequest.ProtoReflect.Descriptor instead.
 func (*MarkChatsReadRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{182}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *MarkChatsReadRequest) GetPersonIds() []string {
@@ -15477,7 +15603,7 @@ type MarkChatsReadResponse struct {
 
 func (x *MarkChatsReadResponse) Reset() {
 	*x = MarkChatsReadResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[183]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15489,7 +15615,7 @@ func (x *MarkChatsReadResponse) String() string {
 func (*MarkChatsReadResponse) ProtoMessage() {}
 
 func (x *MarkChatsReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[183]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15502,7 +15628,7 @@ func (x *MarkChatsReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkChatsReadResponse.ProtoReflect.Descriptor instead.
 func (*MarkChatsReadResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{183}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{185}
 }
 
 type MarkUnreadRequest struct {
@@ -15515,7 +15641,7 @@ type MarkUnreadRequest struct {
 
 func (x *MarkUnreadRequest) Reset() {
 	*x = MarkUnreadRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[184]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15527,7 +15653,7 @@ func (x *MarkUnreadRequest) String() string {
 func (*MarkUnreadRequest) ProtoMessage() {}
 
 func (x *MarkUnreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[184]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15540,7 +15666,7 @@ func (x *MarkUnreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkUnreadRequest.ProtoReflect.Descriptor instead.
 func (*MarkUnreadRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{184}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *MarkUnreadRequest) GetMessageId() string {
@@ -15558,7 +15684,7 @@ type MarkUnreadResponse struct {
 
 func (x *MarkUnreadResponse) Reset() {
 	*x = MarkUnreadResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[185]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15570,7 +15696,7 @@ func (x *MarkUnreadResponse) String() string {
 func (*MarkUnreadResponse) ProtoMessage() {}
 
 func (x *MarkUnreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[185]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15583,7 +15709,7 @@ func (x *MarkUnreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkUnreadResponse.ProtoReflect.Descriptor instead.
 func (*MarkUnreadResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{185}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{187}
 }
 
 type SetReminderRequest struct {
@@ -15597,7 +15723,7 @@ type SetReminderRequest struct {
 
 func (x *SetReminderRequest) Reset() {
 	*x = SetReminderRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[186]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15609,7 +15735,7 @@ func (x *SetReminderRequest) String() string {
 func (*SetReminderRequest) ProtoMessage() {}
 
 func (x *SetReminderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[186]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15622,7 +15748,7 @@ func (x *SetReminderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReminderRequest.ProtoReflect.Descriptor instead.
 func (*SetReminderRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{186}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *SetReminderRequest) GetMessageId() string {
@@ -15647,7 +15773,7 @@ type SetReminderResponse struct {
 
 func (x *SetReminderResponse) Reset() {
 	*x = SetReminderResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[187]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15659,7 +15785,7 @@ func (x *SetReminderResponse) String() string {
 func (*SetReminderResponse) ProtoMessage() {}
 
 func (x *SetReminderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[187]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15672,7 +15798,7 @@ func (x *SetReminderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReminderResponse.ProtoReflect.Descriptor instead.
 func (*SetReminderResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{187}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{189}
 }
 
 type PinMessageRequest struct {
@@ -15685,7 +15811,7 @@ type PinMessageRequest struct {
 
 func (x *PinMessageRequest) Reset() {
 	*x = PinMessageRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[188]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15697,7 +15823,7 @@ func (x *PinMessageRequest) String() string {
 func (*PinMessageRequest) ProtoMessage() {}
 
 func (x *PinMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[188]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15710,7 +15836,7 @@ func (x *PinMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinMessageRequest.ProtoReflect.Descriptor instead.
 func (*PinMessageRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{188}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *PinMessageRequest) GetMessageId() string {
@@ -15735,7 +15861,7 @@ type PinMessageResponse struct {
 
 func (x *PinMessageResponse) Reset() {
 	*x = PinMessageResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[189]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15747,7 +15873,7 @@ func (x *PinMessageResponse) String() string {
 func (*PinMessageResponse) ProtoMessage() {}
 
 func (x *PinMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[189]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15760,7 +15886,7 @@ func (x *PinMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinMessageResponse.ProtoReflect.Descriptor instead.
 func (*PinMessageResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{189}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{191}
 }
 
 type StarMessageRequest struct {
@@ -15773,7 +15899,7 @@ type StarMessageRequest struct {
 
 func (x *StarMessageRequest) Reset() {
 	*x = StarMessageRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[190]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15785,7 +15911,7 @@ func (x *StarMessageRequest) String() string {
 func (*StarMessageRequest) ProtoMessage() {}
 
 func (x *StarMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[190]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15798,7 +15924,7 @@ func (x *StarMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StarMessageRequest.ProtoReflect.Descriptor instead.
 func (*StarMessageRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{190}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *StarMessageRequest) GetMessageId() string {
@@ -15823,7 +15949,7 @@ type StarMessageResponse struct {
 
 func (x *StarMessageResponse) Reset() {
 	*x = StarMessageResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[191]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15835,7 +15961,7 @@ func (x *StarMessageResponse) String() string {
 func (*StarMessageResponse) ProtoMessage() {}
 
 func (x *StarMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[191]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15848,7 +15974,7 @@ func (x *StarMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StarMessageResponse.ProtoReflect.Descriptor instead.
 func (*StarMessageResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{191}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{193}
 }
 
 type ListStarredMessagesRequest struct {
@@ -15859,7 +15985,7 @@ type ListStarredMessagesRequest struct {
 
 func (x *ListStarredMessagesRequest) Reset() {
 	*x = ListStarredMessagesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[192]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15871,7 +15997,7 @@ func (x *ListStarredMessagesRequest) String() string {
 func (*ListStarredMessagesRequest) ProtoMessage() {}
 
 func (x *ListStarredMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[192]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15884,7 +16010,7 @@ func (x *ListStarredMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStarredMessagesRequest.ProtoReflect.Descriptor instead.
 func (*ListStarredMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{192}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{194}
 }
 
 type ListStarredMessagesResponse struct {
@@ -15897,7 +16023,7 @@ type ListStarredMessagesResponse struct {
 
 func (x *ListStarredMessagesResponse) Reset() {
 	*x = ListStarredMessagesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[193]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15909,7 +16035,7 @@ func (x *ListStarredMessagesResponse) String() string {
 func (*ListStarredMessagesResponse) ProtoMessage() {}
 
 func (x *ListStarredMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[193]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15922,7 +16048,7 @@ func (x *ListStarredMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStarredMessagesResponse.ProtoReflect.Descriptor instead.
 func (*ListStarredMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{193}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *ListStarredMessagesResponse) GetMessages() []*FoundMessage {
@@ -15942,7 +16068,7 @@ type EditMessageRequest struct {
 
 func (x *EditMessageRequest) Reset() {
 	*x = EditMessageRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[194]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15954,7 +16080,7 @@ func (x *EditMessageRequest) String() string {
 func (*EditMessageRequest) ProtoMessage() {}
 
 func (x *EditMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[194]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15967,7 +16093,7 @@ func (x *EditMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EditMessageRequest.ProtoReflect.Descriptor instead.
 func (*EditMessageRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{194}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *EditMessageRequest) GetMessageId() string {
@@ -15992,7 +16118,7 @@ type EditMessageResponse struct {
 
 func (x *EditMessageResponse) Reset() {
 	*x = EditMessageResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[195]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16004,7 +16130,7 @@ func (x *EditMessageResponse) String() string {
 func (*EditMessageResponse) ProtoMessage() {}
 
 func (x *EditMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[195]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16017,7 +16143,7 @@ func (x *EditMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EditMessageResponse.ProtoReflect.Descriptor instead.
 func (*EditMessageResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{195}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{197}
 }
 
 type DeleteMessageRequest struct {
@@ -16031,7 +16157,7 @@ type DeleteMessageRequest struct {
 
 func (x *DeleteMessageRequest) Reset() {
 	*x = DeleteMessageRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[196]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16043,7 +16169,7 @@ func (x *DeleteMessageRequest) String() string {
 func (*DeleteMessageRequest) ProtoMessage() {}
 
 func (x *DeleteMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[196]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16056,7 +16182,7 @@ func (x *DeleteMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMessageRequest.ProtoReflect.Descriptor instead.
 func (*DeleteMessageRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{196}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *DeleteMessageRequest) GetMessageId() string {
@@ -16081,7 +16207,7 @@ type DeleteMessageResponse struct {
 
 func (x *DeleteMessageResponse) Reset() {
 	*x = DeleteMessageResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[197]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16093,7 +16219,7 @@ func (x *DeleteMessageResponse) String() string {
 func (*DeleteMessageResponse) ProtoMessage() {}
 
 func (x *DeleteMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[197]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16106,7 +16232,7 @@ func (x *DeleteMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMessageResponse.ProtoReflect.Descriptor instead.
 func (*DeleteMessageResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{197}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{199}
 }
 
 type TranslateMessageRequest struct {
@@ -16123,7 +16249,7 @@ type TranslateMessageRequest struct {
 
 func (x *TranslateMessageRequest) Reset() {
 	*x = TranslateMessageRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[198]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16135,7 +16261,7 @@ func (x *TranslateMessageRequest) String() string {
 func (*TranslateMessageRequest) ProtoMessage() {}
 
 func (x *TranslateMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[198]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16148,7 +16274,7 @@ func (x *TranslateMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranslateMessageRequest.ProtoReflect.Descriptor instead.
 func (*TranslateMessageRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{198}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *TranslateMessageRequest) GetMessageId() string {
@@ -16185,7 +16311,7 @@ type TranslateMessageResponse struct {
 
 func (x *TranslateMessageResponse) Reset() {
 	*x = TranslateMessageResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[199]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16197,7 +16323,7 @@ func (x *TranslateMessageResponse) String() string {
 func (*TranslateMessageResponse) ProtoMessage() {}
 
 func (x *TranslateMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[199]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16210,7 +16336,7 @@ func (x *TranslateMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranslateMessageResponse.ProtoReflect.Descriptor instead.
 func (*TranslateMessageResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{199}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *TranslateMessageResponse) GetBody() string {
@@ -16243,7 +16369,7 @@ type TranscribeFileRequest struct {
 
 func (x *TranscribeFileRequest) Reset() {
 	*x = TranscribeFileRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[200]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16255,7 +16381,7 @@ func (x *TranscribeFileRequest) String() string {
 func (*TranscribeFileRequest) ProtoMessage() {}
 
 func (x *TranscribeFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[200]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16268,7 +16394,7 @@ func (x *TranscribeFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscribeFileRequest.ProtoReflect.Descriptor instead.
 func (*TranscribeFileRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{200}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *TranscribeFileRequest) GetFileId() string {
@@ -16287,7 +16413,7 @@ type TranscribeFileResponse struct {
 
 func (x *TranscribeFileResponse) Reset() {
 	*x = TranscribeFileResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[201]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16299,7 +16425,7 @@ func (x *TranscribeFileResponse) String() string {
 func (*TranscribeFileResponse) ProtoMessage() {}
 
 func (x *TranscribeFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[201]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16312,7 +16438,7 @@ func (x *TranscribeFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscribeFileResponse.ProtoReflect.Descriptor instead.
 func (*TranscribeFileResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{201}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *TranscribeFileResponse) GetText() string {
@@ -16330,7 +16456,7 @@ type ListDeviceFilesRequest struct {
 
 func (x *ListDeviceFilesRequest) Reset() {
 	*x = ListDeviceFilesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[202]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16342,7 +16468,7 @@ func (x *ListDeviceFilesRequest) String() string {
 func (*ListDeviceFilesRequest) ProtoMessage() {}
 
 func (x *ListDeviceFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[202]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16355,7 +16481,7 @@ func (x *ListDeviceFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeviceFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListDeviceFilesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{202}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{204}
 }
 
 type ListDeviceFilesResponse struct {
@@ -16368,7 +16494,7 @@ type ListDeviceFilesResponse struct {
 
 func (x *ListDeviceFilesResponse) Reset() {
 	*x = ListDeviceFilesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[203]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16380,7 +16506,7 @@ func (x *ListDeviceFilesResponse) String() string {
 func (*ListDeviceFilesResponse) ProtoMessage() {}
 
 func (x *ListDeviceFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[203]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16393,7 +16519,7 @@ func (x *ListDeviceFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeviceFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListDeviceFilesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{203}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *ListDeviceFilesResponse) GetSpeech() []*DeviceFile {
@@ -16424,7 +16550,7 @@ type DeviceFile struct {
 
 func (x *DeviceFile) Reset() {
 	*x = DeviceFile{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[204]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16436,7 +16562,7 @@ func (x *DeviceFile) String() string {
 func (*DeviceFile) ProtoMessage() {}
 
 func (x *DeviceFile) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[204]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16449,7 +16575,7 @@ func (x *DeviceFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceFile.ProtoReflect.Descriptor instead.
 func (*DeviceFile) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{204}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *DeviceFile) GetName() string {
@@ -16483,7 +16609,7 @@ type ListReceiptsRequest struct {
 
 func (x *ListReceiptsRequest) Reset() {
 	*x = ListReceiptsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[205]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16495,7 +16621,7 @@ func (x *ListReceiptsRequest) String() string {
 func (*ListReceiptsRequest) ProtoMessage() {}
 
 func (x *ListReceiptsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[205]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16508,7 +16634,7 @@ func (x *ListReceiptsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReceiptsRequest.ProtoReflect.Descriptor instead.
 func (*ListReceiptsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{205}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *ListReceiptsRequest) GetMessageId() string {
@@ -16527,7 +16653,7 @@ type ListReceiptsResponse struct {
 
 func (x *ListReceiptsResponse) Reset() {
 	*x = ListReceiptsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[206]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16539,7 +16665,7 @@ func (x *ListReceiptsResponse) String() string {
 func (*ListReceiptsResponse) ProtoMessage() {}
 
 func (x *ListReceiptsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[206]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16552,7 +16678,7 @@ func (x *ListReceiptsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReceiptsResponse.ProtoReflect.Descriptor instead.
 func (*ListReceiptsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{206}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *ListReceiptsResponse) GetReceipts() []*Receipt {
@@ -16579,7 +16705,7 @@ type Receipt struct {
 
 func (x *Receipt) Reset() {
 	*x = Receipt{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[207]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16591,7 +16717,7 @@ func (x *Receipt) String() string {
 func (*Receipt) ProtoMessage() {}
 
 func (x *Receipt) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[207]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16604,7 +16730,7 @@ func (x *Receipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Receipt.ProtoReflect.Descriptor instead.
 func (*Receipt) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{207}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *Receipt) GetName() string {
@@ -16670,7 +16796,7 @@ type SetTypingRequest struct {
 
 func (x *SetTypingRequest) Reset() {
 	*x = SetTypingRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[208]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16682,7 +16808,7 @@ func (x *SetTypingRequest) String() string {
 func (*SetTypingRequest) ProtoMessage() {}
 
 func (x *SetTypingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[208]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16695,7 +16821,7 @@ func (x *SetTypingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTypingRequest.ProtoReflect.Descriptor instead.
 func (*SetTypingRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{208}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *SetTypingRequest) GetPersonId() string {
@@ -16734,7 +16860,7 @@ type SetTypingResponse struct {
 
 func (x *SetTypingResponse) Reset() {
 	*x = SetTypingResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[209]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16746,7 +16872,7 @@ func (x *SetTypingResponse) String() string {
 func (*SetTypingResponse) ProtoMessage() {}
 
 func (x *SetTypingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[209]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16759,7 +16885,7 @@ func (x *SetTypingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTypingResponse.ProtoReflect.Descriptor instead.
 func (*SetTypingResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{209}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{211}
 }
 
 type GetLinkPreviewRequest struct {
@@ -16771,7 +16897,7 @@ type GetLinkPreviewRequest struct {
 
 func (x *GetLinkPreviewRequest) Reset() {
 	*x = GetLinkPreviewRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[210]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16783,7 +16909,7 @@ func (x *GetLinkPreviewRequest) String() string {
 func (*GetLinkPreviewRequest) ProtoMessage() {}
 
 func (x *GetLinkPreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[210]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16796,7 +16922,7 @@ func (x *GetLinkPreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLinkPreviewRequest.ProtoReflect.Descriptor instead.
 func (*GetLinkPreviewRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{210}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *GetLinkPreviewRequest) GetMessageId() string {
@@ -16821,7 +16947,7 @@ type LinkPreview struct {
 
 func (x *LinkPreview) Reset() {
 	*x = LinkPreview{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[211]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16833,7 +16959,7 @@ func (x *LinkPreview) String() string {
 func (*LinkPreview) ProtoMessage() {}
 
 func (x *LinkPreview) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[211]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16846,7 +16972,7 @@ func (x *LinkPreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkPreview.ProtoReflect.Descriptor instead.
 func (*LinkPreview) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{211}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *LinkPreview) GetUrl() string {
@@ -16901,7 +17027,7 @@ type GetLinkPreviewResponse struct {
 
 func (x *GetLinkPreviewResponse) Reset() {
 	*x = GetLinkPreviewResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[212]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16913,7 +17039,7 @@ func (x *GetLinkPreviewResponse) String() string {
 func (*GetLinkPreviewResponse) ProtoMessage() {}
 
 func (x *GetLinkPreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[212]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16926,7 +17052,7 @@ func (x *GetLinkPreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLinkPreviewResponse.ProtoReflect.Descriptor instead.
 func (*GetLinkPreviewResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{212}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *GetLinkPreviewResponse) GetPreview() *LinkPreview {
@@ -16946,7 +17072,7 @@ type GetThreadRequest struct {
 
 func (x *GetThreadRequest) Reset() {
 	*x = GetThreadRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[213]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16958,7 +17084,7 @@ func (x *GetThreadRequest) String() string {
 func (*GetThreadRequest) ProtoMessage() {}
 
 func (x *GetThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[213]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16971,7 +17097,7 @@ func (x *GetThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetThreadRequest.ProtoReflect.Descriptor instead.
 func (*GetThreadRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{213}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *GetThreadRequest) GetMessageId() string {
@@ -17002,7 +17128,7 @@ type GetThreadResponse struct {
 
 func (x *GetThreadResponse) Reset() {
 	*x = GetThreadResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[214]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17014,7 +17140,7 @@ func (x *GetThreadResponse) String() string {
 func (*GetThreadResponse) ProtoMessage() {}
 
 func (x *GetThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[214]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17027,7 +17153,7 @@ func (x *GetThreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetThreadResponse.ProtoReflect.Descriptor instead.
 func (*GetThreadResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{214}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *GetThreadResponse) GetMessages() []*Message {
@@ -17124,7 +17250,7 @@ type ListThreadsRequest struct {
 
 func (x *ListThreadsRequest) Reset() {
 	*x = ListThreadsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[215]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17136,7 +17262,7 @@ func (x *ListThreadsRequest) String() string {
 func (*ListThreadsRequest) ProtoMessage() {}
 
 func (x *ListThreadsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[215]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17149,7 +17275,7 @@ func (x *ListThreadsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListThreadsRequest.ProtoReflect.Descriptor instead.
 func (*ListThreadsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{215}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *ListThreadsRequest) GetOnlyUnread() bool {
@@ -17211,7 +17337,7 @@ type ListThreadsResponse struct {
 
 func (x *ListThreadsResponse) Reset() {
 	*x = ListThreadsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[216]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17223,7 +17349,7 @@ func (x *ListThreadsResponse) String() string {
 func (*ListThreadsResponse) ProtoMessage() {}
 
 func (x *ListThreadsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[216]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17236,7 +17362,7 @@ func (x *ListThreadsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListThreadsResponse.ProtoReflect.Descriptor instead.
 func (*ListThreadsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{216}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *ListThreadsResponse) GetThreads() []*GetThreadResponse {
@@ -17287,7 +17413,7 @@ type ListFilesRequest struct {
 
 func (x *ListFilesRequest) Reset() {
 	*x = ListFilesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[217]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17299,7 +17425,7 @@ func (x *ListFilesRequest) String() string {
 func (*ListFilesRequest) ProtoMessage() {}
 
 func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[217]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17312,7 +17438,7 @@ func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListFilesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{217}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *ListFilesRequest) GetPersonId() string {
@@ -17347,7 +17473,7 @@ type ListFilesResponse struct {
 
 func (x *ListFilesResponse) Reset() {
 	*x = ListFilesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[218]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17359,7 +17485,7 @@ func (x *ListFilesResponse) String() string {
 func (*ListFilesResponse) ProtoMessage() {}
 
 func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[218]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17372,7 +17498,7 @@ func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListFilesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{218}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *ListFilesResponse) GetMessages() []*Message {
@@ -17397,7 +17523,7 @@ type ListImportsRequest struct {
 
 func (x *ListImportsRequest) Reset() {
 	*x = ListImportsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[219]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17409,7 +17535,7 @@ func (x *ListImportsRequest) String() string {
 func (*ListImportsRequest) ProtoMessage() {}
 
 func (x *ListImportsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[219]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17422,7 +17548,7 @@ func (x *ListImportsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImportsRequest.ProtoReflect.Descriptor instead.
 func (*ListImportsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{219}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{221}
 }
 
 type ListImportsResponse struct {
@@ -17435,7 +17561,7 @@ type ListImportsResponse struct {
 
 func (x *ListImportsResponse) Reset() {
 	*x = ListImportsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[220]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17447,7 +17573,7 @@ func (x *ListImportsResponse) String() string {
 func (*ListImportsResponse) ProtoMessage() {}
 
 func (x *ListImportsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[220]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17460,7 +17586,7 @@ func (x *ListImportsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImportsResponse.ProtoReflect.Descriptor instead.
 func (*ListImportsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{220}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *ListImportsResponse) GetImports() []*NetworkImport {
@@ -17490,7 +17616,7 @@ type NetworkImport struct {
 
 func (x *NetworkImport) Reset() {
 	*x = NetworkImport{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[221]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17502,7 +17628,7 @@ func (x *NetworkImport) String() string {
 func (*NetworkImport) ProtoMessage() {}
 
 func (x *NetworkImport) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[221]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17515,7 +17641,7 @@ func (x *NetworkImport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkImport.ProtoReflect.Descriptor instead.
 func (*NetworkImport) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{221}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *NetworkImport) GetNetwork() string {
@@ -17588,7 +17714,7 @@ type SearchMessagesRequest struct {
 
 func (x *SearchMessagesRequest) Reset() {
 	*x = SearchMessagesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[222]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17600,7 +17726,7 @@ func (x *SearchMessagesRequest) String() string {
 func (*SearchMessagesRequest) ProtoMessage() {}
 
 func (x *SearchMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[222]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17613,7 +17739,7 @@ func (x *SearchMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchMessagesRequest.ProtoReflect.Descriptor instead.
 func (*SearchMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{222}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *SearchMessagesRequest) GetQuery() string {
@@ -17673,7 +17799,7 @@ type FoundMessage struct {
 
 func (x *FoundMessage) Reset() {
 	*x = FoundMessage{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[223]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17685,7 +17811,7 @@ func (x *FoundMessage) String() string {
 func (*FoundMessage) ProtoMessage() {}
 
 func (x *FoundMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[223]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17698,7 +17824,7 @@ func (x *FoundMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FoundMessage.ProtoReflect.Descriptor instead.
 func (*FoundMessage) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{223}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *FoundMessage) GetMessage() *Message {
@@ -17767,7 +17893,7 @@ type FoundFile struct {
 
 func (x *FoundFile) Reset() {
 	*x = FoundFile{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[224]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17779,7 +17905,7 @@ func (x *FoundFile) String() string {
 func (*FoundFile) ProtoMessage() {}
 
 func (x *FoundFile) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[224]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17792,7 +17918,7 @@ func (x *FoundFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FoundFile.ProtoReflect.Descriptor instead.
 func (*FoundFile) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{224}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *FoundFile) GetFileId() string {
@@ -17830,7 +17956,7 @@ type SearchMessagesResponse struct {
 
 func (x *SearchMessagesResponse) Reset() {
 	*x = SearchMessagesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[225]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17842,7 +17968,7 @@ func (x *SearchMessagesResponse) String() string {
 func (*SearchMessagesResponse) ProtoMessage() {}
 
 func (x *SearchMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[225]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17855,7 +17981,7 @@ func (x *SearchMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchMessagesResponse.ProtoReflect.Descriptor instead.
 func (*SearchMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{225}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *SearchMessagesResponse) GetMessages() []*FoundMessage {
@@ -17936,7 +18062,7 @@ type Activity struct {
 
 func (x *Activity) Reset() {
 	*x = Activity{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[226]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17948,7 +18074,7 @@ func (x *Activity) String() string {
 func (*Activity) ProtoMessage() {}
 
 func (x *Activity) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[226]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17961,7 +18087,7 @@ func (x *Activity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Activity.ProtoReflect.Descriptor instead.
 func (*Activity) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{226}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *Activity) GetId() string {
@@ -18104,7 +18230,7 @@ type ListActivityRequest struct {
 
 func (x *ListActivityRequest) Reset() {
 	*x = ListActivityRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[227]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18116,7 +18242,7 @@ func (x *ListActivityRequest) String() string {
 func (*ListActivityRequest) ProtoMessage() {}
 
 func (x *ListActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[227]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18129,7 +18255,7 @@ func (x *ListActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivityRequest.ProtoReflect.Descriptor instead.
 func (*ListActivityRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{227}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *ListActivityRequest) GetKinds() []ActivityKind {
@@ -18177,7 +18303,7 @@ type ListActivityResponse struct {
 
 func (x *ListActivityResponse) Reset() {
 	*x = ListActivityResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[228]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18189,7 +18315,7 @@ func (x *ListActivityResponse) String() string {
 func (*ListActivityResponse) ProtoMessage() {}
 
 func (x *ListActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[228]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18202,7 +18328,7 @@ func (x *ListActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivityResponse.ProtoReflect.Descriptor instead.
 func (*ListActivityResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{228}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *ListActivityResponse) GetItems() []*Activity {
@@ -18254,7 +18380,7 @@ type MarkActivityReadRequest struct {
 
 func (x *MarkActivityReadRequest) Reset() {
 	*x = MarkActivityReadRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[229]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18266,7 +18392,7 @@ func (x *MarkActivityReadRequest) String() string {
 func (*MarkActivityReadRequest) ProtoMessage() {}
 
 func (x *MarkActivityReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[229]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18279,7 +18405,7 @@ func (x *MarkActivityReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkActivityReadRequest.ProtoReflect.Descriptor instead.
 func (*MarkActivityReadRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{229}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *MarkActivityReadRequest) GetIds() []string {
@@ -18311,7 +18437,7 @@ type MarkActivityReadResponse struct {
 
 func (x *MarkActivityReadResponse) Reset() {
 	*x = MarkActivityReadResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[230]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18323,7 +18449,7 @@ func (x *MarkActivityReadResponse) String() string {
 func (*MarkActivityReadResponse) ProtoMessage() {}
 
 func (x *MarkActivityReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[230]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18336,7 +18462,7 @@ func (x *MarkActivityReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkActivityReadResponse.ProtoReflect.Descriptor instead.
 func (*MarkActivityReadResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{230}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{232}
 }
 
 type ListTopicsRequest struct {
@@ -18347,7 +18473,7 @@ type ListTopicsRequest struct {
 
 func (x *ListTopicsRequest) Reset() {
 	*x = ListTopicsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[231]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18359,7 +18485,7 @@ func (x *ListTopicsRequest) String() string {
 func (*ListTopicsRequest) ProtoMessage() {}
 
 func (x *ListTopicsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[231]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18372,7 +18498,7 @@ func (x *ListTopicsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTopicsRequest.ProtoReflect.Descriptor instead.
 func (*ListTopicsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{231}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{233}
 }
 
 type ListTopicsResponse struct {
@@ -18384,7 +18510,7 @@ type ListTopicsResponse struct {
 
 func (x *ListTopicsResponse) Reset() {
 	*x = ListTopicsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[232]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18396,7 +18522,7 @@ func (x *ListTopicsResponse) String() string {
 func (*ListTopicsResponse) ProtoMessage() {}
 
 func (x *ListTopicsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[232]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18409,7 +18535,7 @@ func (x *ListTopicsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTopicsResponse.ProtoReflect.Descriptor instead.
 func (*ListTopicsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{232}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *ListTopicsResponse) GetTopics() []*Topic {
@@ -18428,7 +18554,7 @@ type CreateTopicRequest struct {
 
 func (x *CreateTopicRequest) Reset() {
 	*x = CreateTopicRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[233]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18440,7 +18566,7 @@ func (x *CreateTopicRequest) String() string {
 func (*CreateTopicRequest) ProtoMessage() {}
 
 func (x *CreateTopicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[233]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18453,7 +18579,7 @@ func (x *CreateTopicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTopicRequest.ProtoReflect.Descriptor instead.
 func (*CreateTopicRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{233}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *CreateTopicRequest) GetName() string {
@@ -18472,7 +18598,7 @@ type CreateTopicResponse struct {
 
 func (x *CreateTopicResponse) Reset() {
 	*x = CreateTopicResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[234]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18484,7 +18610,7 @@ func (x *CreateTopicResponse) String() string {
 func (*CreateTopicResponse) ProtoMessage() {}
 
 func (x *CreateTopicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[234]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18497,7 +18623,7 @@ func (x *CreateTopicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTopicResponse.ProtoReflect.Descriptor instead.
 func (*CreateTopicResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{234}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *CreateTopicResponse) GetTopic() *Topic {
@@ -18519,7 +18645,7 @@ type SetTopicRuleRequest struct {
 
 func (x *SetTopicRuleRequest) Reset() {
 	*x = SetTopicRuleRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[235]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18531,7 +18657,7 @@ func (x *SetTopicRuleRequest) String() string {
 func (*SetTopicRuleRequest) ProtoMessage() {}
 
 func (x *SetTopicRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[235]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18544,7 +18670,7 @@ func (x *SetTopicRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTopicRuleRequest.ProtoReflect.Descriptor instead.
 func (*SetTopicRuleRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{235}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *SetTopicRuleRequest) GetPersonId() string {
@@ -18576,7 +18702,7 @@ type SetTopicRuleResponse struct {
 
 func (x *SetTopicRuleResponse) Reset() {
 	*x = SetTopicRuleResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[236]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18588,7 +18714,7 @@ func (x *SetTopicRuleResponse) String() string {
 func (*SetTopicRuleResponse) ProtoMessage() {}
 
 func (x *SetTopicRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[236]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18601,7 +18727,7 @@ func (x *SetTopicRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTopicRuleResponse.ProtoReflect.Descriptor instead.
 func (*SetTopicRuleResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{236}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{238}
 }
 
 type SetMessageTopicRequest struct {
@@ -18617,7 +18743,7 @@ type SetMessageTopicRequest struct {
 
 func (x *SetMessageTopicRequest) Reset() {
 	*x = SetMessageTopicRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[237]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18629,7 +18755,7 @@ func (x *SetMessageTopicRequest) String() string {
 func (*SetMessageTopicRequest) ProtoMessage() {}
 
 func (x *SetMessageTopicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[237]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18642,7 +18768,7 @@ func (x *SetMessageTopicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMessageTopicRequest.ProtoReflect.Descriptor instead.
 func (*SetMessageTopicRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{237}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *SetMessageTopicRequest) GetMessageId() string {
@@ -18674,7 +18800,7 @@ type SetMessageTopicResponse struct {
 
 func (x *SetMessageTopicResponse) Reset() {
 	*x = SetMessageTopicResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[238]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18686,7 +18812,7 @@ func (x *SetMessageTopicResponse) String() string {
 func (*SetMessageTopicResponse) ProtoMessage() {}
 
 func (x *SetMessageTopicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[238]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18699,7 +18825,7 @@ func (x *SetMessageTopicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMessageTopicResponse.ProtoReflect.Descriptor instead.
 func (*SetMessageTopicResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{238}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{240}
 }
 
 type ListPersonTopicsRequest struct {
@@ -18711,7 +18837,7 @@ type ListPersonTopicsRequest struct {
 
 func (x *ListPersonTopicsRequest) Reset() {
 	*x = ListPersonTopicsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[239]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18723,7 +18849,7 @@ func (x *ListPersonTopicsRequest) String() string {
 func (*ListPersonTopicsRequest) ProtoMessage() {}
 
 func (x *ListPersonTopicsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[239]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18736,7 +18862,7 @@ func (x *ListPersonTopicsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPersonTopicsRequest.ProtoReflect.Descriptor instead.
 func (*ListPersonTopicsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{239}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *ListPersonTopicsRequest) GetPersonId() string {
@@ -18761,7 +18887,7 @@ type ListPersonTopicsResponse struct {
 
 func (x *ListPersonTopicsResponse) Reset() {
 	*x = ListPersonTopicsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[240]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18773,7 +18899,7 @@ func (x *ListPersonTopicsResponse) String() string {
 func (*ListPersonTopicsResponse) ProtoMessage() {}
 
 func (x *ListPersonTopicsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[240]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18786,7 +18912,7 @@ func (x *ListPersonTopicsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPersonTopicsResponse.ProtoReflect.Descriptor instead.
 func (*ListPersonTopicsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{240}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{242}
 }
 
 func (x *ListPersonTopicsResponse) GetTopics() []*PersonTopic {
@@ -18828,7 +18954,7 @@ type PersonTopic struct {
 
 func (x *PersonTopic) Reset() {
 	*x = PersonTopic{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[241]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18840,7 +18966,7 @@ func (x *PersonTopic) String() string {
 func (*PersonTopic) ProtoMessage() {}
 
 func (x *PersonTopic) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[241]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18853,7 +18979,7 @@ func (x *PersonTopic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PersonTopic.ProtoReflect.Descriptor instead.
 func (*PersonTopic) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{241}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *PersonTopic) GetTopic() *Topic {
@@ -18886,7 +19012,7 @@ type SortTopicsRequest struct {
 
 func (x *SortTopicsRequest) Reset() {
 	*x = SortTopicsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[242]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18898,7 +19024,7 @@ func (x *SortTopicsRequest) String() string {
 func (*SortTopicsRequest) ProtoMessage() {}
 
 func (x *SortTopicsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[242]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18911,7 +19037,7 @@ func (x *SortTopicsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SortTopicsRequest.ProtoReflect.Descriptor instead.
 func (*SortTopicsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{242}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{244}
 }
 
 func (x *SortTopicsRequest) GetPersonId() string {
@@ -18929,7 +19055,7 @@ type SortTopicsResponse struct {
 
 func (x *SortTopicsResponse) Reset() {
 	*x = SortTopicsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[243]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18941,7 +19067,7 @@ func (x *SortTopicsResponse) String() string {
 func (*SortTopicsResponse) ProtoMessage() {}
 
 func (x *SortTopicsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[243]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18954,7 +19080,7 @@ func (x *SortTopicsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SortTopicsResponse.ProtoReflect.Descriptor instead.
 func (*SortTopicsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{243}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{245}
 }
 
 type RenameTopicRequest struct {
@@ -18967,7 +19093,7 @@ type RenameTopicRequest struct {
 
 func (x *RenameTopicRequest) Reset() {
 	*x = RenameTopicRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[244]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18979,7 +19105,7 @@ func (x *RenameTopicRequest) String() string {
 func (*RenameTopicRequest) ProtoMessage() {}
 
 func (x *RenameTopicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[244]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18992,7 +19118,7 @@ func (x *RenameTopicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameTopicRequest.ProtoReflect.Descriptor instead.
 func (*RenameTopicRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{244}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *RenameTopicRequest) GetTopicId() string {
@@ -19017,7 +19143,7 @@ type RenameTopicResponse struct {
 
 func (x *RenameTopicResponse) Reset() {
 	*x = RenameTopicResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[245]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19029,7 +19155,7 @@ func (x *RenameTopicResponse) String() string {
 func (*RenameTopicResponse) ProtoMessage() {}
 
 func (x *RenameTopicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[245]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19042,7 +19168,7 @@ func (x *RenameTopicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameTopicResponse.ProtoReflect.Descriptor instead.
 func (*RenameTopicResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{245}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{247}
 }
 
 type MergeTopicsRequest struct {
@@ -19057,7 +19183,7 @@ type MergeTopicsRequest struct {
 
 func (x *MergeTopicsRequest) Reset() {
 	*x = MergeTopicsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[246]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19069,7 +19195,7 @@ func (x *MergeTopicsRequest) String() string {
 func (*MergeTopicsRequest) ProtoMessage() {}
 
 func (x *MergeTopicsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[246]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19082,7 +19208,7 @@ func (x *MergeTopicsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeTopicsRequest.ProtoReflect.Descriptor instead.
 func (*MergeTopicsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{246}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{248}
 }
 
 func (x *MergeTopicsRequest) GetPersonId() string {
@@ -19114,7 +19240,7 @@ type MergeTopicsResponse struct {
 
 func (x *MergeTopicsResponse) Reset() {
 	*x = MergeTopicsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[247]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19126,7 +19252,7 @@ func (x *MergeTopicsResponse) String() string {
 func (*MergeTopicsResponse) ProtoMessage() {}
 
 func (x *MergeTopicsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[247]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19139,7 +19265,7 @@ func (x *MergeTopicsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeTopicsResponse.ProtoReflect.Descriptor instead.
 func (*MergeTopicsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{247}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{249}
 }
 
 type MergeSuggestion struct {
@@ -19154,7 +19280,7 @@ type MergeSuggestion struct {
 
 func (x *MergeSuggestion) Reset() {
 	*x = MergeSuggestion{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[248]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19166,7 +19292,7 @@ func (x *MergeSuggestion) String() string {
 func (*MergeSuggestion) ProtoMessage() {}
 
 func (x *MergeSuggestion) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[248]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19179,7 +19305,7 @@ func (x *MergeSuggestion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeSuggestion.ProtoReflect.Descriptor instead.
 func (*MergeSuggestion) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{248}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{250}
 }
 
 func (x *MergeSuggestion) GetKeep() *Person {
@@ -19214,7 +19340,7 @@ type ListMergeSuggestionsRequest struct {
 
 func (x *ListMergeSuggestionsRequest) Reset() {
 	*x = ListMergeSuggestionsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[249]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19226,7 +19352,7 @@ func (x *ListMergeSuggestionsRequest) String() string {
 func (*ListMergeSuggestionsRequest) ProtoMessage() {}
 
 func (x *ListMergeSuggestionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[249]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19239,7 +19365,7 @@ func (x *ListMergeSuggestionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeSuggestionsRequest.ProtoReflect.Descriptor instead.
 func (*ListMergeSuggestionsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{249}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{251}
 }
 
 func (x *ListMergeSuggestionsRequest) GetPersonId() string {
@@ -19258,7 +19384,7 @@ type ListMergeSuggestionsResponse struct {
 
 func (x *ListMergeSuggestionsResponse) Reset() {
 	*x = ListMergeSuggestionsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[250]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19270,7 +19396,7 @@ func (x *ListMergeSuggestionsResponse) String() string {
 func (*ListMergeSuggestionsResponse) ProtoMessage() {}
 
 func (x *ListMergeSuggestionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[250]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19283,7 +19409,7 @@ func (x *ListMergeSuggestionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergeSuggestionsResponse.ProtoReflect.Descriptor instead.
 func (*ListMergeSuggestionsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{250}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *ListMergeSuggestionsResponse) GetSuggestions() []*MergeSuggestion {
@@ -19303,7 +19429,7 @@ type DismissMergeSuggestionRequest struct {
 
 func (x *DismissMergeSuggestionRequest) Reset() {
 	*x = DismissMergeSuggestionRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[251]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19315,7 +19441,7 @@ func (x *DismissMergeSuggestionRequest) String() string {
 func (*DismissMergeSuggestionRequest) ProtoMessage() {}
 
 func (x *DismissMergeSuggestionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[251]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19328,7 +19454,7 @@ func (x *DismissMergeSuggestionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissMergeSuggestionRequest.ProtoReflect.Descriptor instead.
 func (*DismissMergeSuggestionRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{251}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *DismissMergeSuggestionRequest) GetPersonId() string {
@@ -19353,7 +19479,7 @@ type DismissMergeSuggestionResponse struct {
 
 func (x *DismissMergeSuggestionResponse) Reset() {
 	*x = DismissMergeSuggestionResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[252]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19365,7 +19491,7 @@ func (x *DismissMergeSuggestionResponse) String() string {
 func (*DismissMergeSuggestionResponse) ProtoMessage() {}
 
 func (x *DismissMergeSuggestionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[252]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19378,7 +19504,7 @@ func (x *DismissMergeSuggestionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissMergeSuggestionResponse.ProtoReflect.Descriptor instead.
 func (*DismissMergeSuggestionResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{252}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{254}
 }
 
 type MergePersonsRequest struct {
@@ -19393,7 +19519,7 @@ type MergePersonsRequest struct {
 
 func (x *MergePersonsRequest) Reset() {
 	*x = MergePersonsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[253]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19405,7 +19531,7 @@ func (x *MergePersonsRequest) String() string {
 func (*MergePersonsRequest) ProtoMessage() {}
 
 func (x *MergePersonsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[253]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19418,7 +19544,7 @@ func (x *MergePersonsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergePersonsRequest.ProtoReflect.Descriptor instead.
 func (*MergePersonsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{253}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *MergePersonsRequest) GetKeepPersonId() string {
@@ -19454,7 +19580,7 @@ type MergePersonsResponse struct {
 
 func (x *MergePersonsResponse) Reset() {
 	*x = MergePersonsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[254]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19466,7 +19592,7 @@ func (x *MergePersonsResponse) String() string {
 func (*MergePersonsResponse) ProtoMessage() {}
 
 func (x *MergePersonsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[254]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19479,7 +19605,7 @@ func (x *MergePersonsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergePersonsResponse.ProtoReflect.Descriptor instead.
 func (*MergePersonsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{254}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{256}
 }
 
 func (x *MergePersonsResponse) GetMergeId() string {
@@ -19508,7 +19634,7 @@ type PreviewMergeRequest struct {
 
 func (x *PreviewMergeRequest) Reset() {
 	*x = PreviewMergeRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[255]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19520,7 +19646,7 @@ func (x *PreviewMergeRequest) String() string {
 func (*PreviewMergeRequest) ProtoMessage() {}
 
 func (x *PreviewMergeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[255]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19533,7 +19659,7 @@ func (x *PreviewMergeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewMergeRequest.ProtoReflect.Descriptor instead.
 func (*PreviewMergeRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{255}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *PreviewMergeRequest) GetKeepPersonId() string {
@@ -19566,7 +19692,7 @@ type PreviewMergeResponse struct {
 
 func (x *PreviewMergeResponse) Reset() {
 	*x = PreviewMergeResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[256]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19578,7 +19704,7 @@ func (x *PreviewMergeResponse) String() string {
 func (*PreviewMergeResponse) ProtoMessage() {}
 
 func (x *PreviewMergeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[256]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19591,7 +19717,7 @@ func (x *PreviewMergeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewMergeResponse.ProtoReflect.Descriptor instead.
 func (*PreviewMergeResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{256}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{258}
 }
 
 func (x *PreviewMergeResponse) GetChat() *GetPersonChatResponse {
@@ -19613,7 +19739,7 @@ type Merge struct {
 
 func (x *Merge) Reset() {
 	*x = Merge{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[257]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19625,7 +19751,7 @@ func (x *Merge) String() string {
 func (*Merge) ProtoMessage() {}
 
 func (x *Merge) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[257]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19638,7 +19764,7 @@ func (x *Merge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Merge.ProtoReflect.Descriptor instead.
 func (*Merge) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{257}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *Merge) GetId() string {
@@ -19677,7 +19803,7 @@ type ListMergesRequest struct {
 
 func (x *ListMergesRequest) Reset() {
 	*x = ListMergesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[258]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19689,7 +19815,7 @@ func (x *ListMergesRequest) String() string {
 func (*ListMergesRequest) ProtoMessage() {}
 
 func (x *ListMergesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[258]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19702,7 +19828,7 @@ func (x *ListMergesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergesRequest.ProtoReflect.Descriptor instead.
 func (*ListMergesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{258}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{260}
 }
 
 type ListMergesResponse struct {
@@ -19714,7 +19840,7 @@ type ListMergesResponse struct {
 
 func (x *ListMergesResponse) Reset() {
 	*x = ListMergesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[259]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19726,7 +19852,7 @@ func (x *ListMergesResponse) String() string {
 func (*ListMergesResponse) ProtoMessage() {}
 
 func (x *ListMergesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[259]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19739,7 +19865,7 @@ func (x *ListMergesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMergesResponse.ProtoReflect.Descriptor instead.
 func (*ListMergesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{259}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *ListMergesResponse) GetMerges() []*Merge {
@@ -19758,7 +19884,7 @@ type UndoMergeRequest struct {
 
 func (x *UndoMergeRequest) Reset() {
 	*x = UndoMergeRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[260]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19770,7 +19896,7 @@ func (x *UndoMergeRequest) String() string {
 func (*UndoMergeRequest) ProtoMessage() {}
 
 func (x *UndoMergeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[260]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19783,7 +19909,7 @@ func (x *UndoMergeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoMergeRequest.ProtoReflect.Descriptor instead.
 func (*UndoMergeRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{260}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *UndoMergeRequest) GetMergeId() string {
@@ -19801,7 +19927,7 @@ type UndoMergeResponse struct {
 
 func (x *UndoMergeResponse) Reset() {
 	*x = UndoMergeResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[261]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19813,7 +19939,7 @@ func (x *UndoMergeResponse) String() string {
 func (*UndoMergeResponse) ProtoMessage() {}
 
 func (x *UndoMergeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[261]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19826,7 +19952,7 @@ func (x *UndoMergeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoMergeResponse.ProtoReflect.Descriptor instead.
 func (*UndoMergeResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{261}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{263}
 }
 
 type SplitPersonRequest struct {
@@ -19839,7 +19965,7 @@ type SplitPersonRequest struct {
 
 func (x *SplitPersonRequest) Reset() {
 	*x = SplitPersonRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[262]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19851,7 +19977,7 @@ func (x *SplitPersonRequest) String() string {
 func (*SplitPersonRequest) ProtoMessage() {}
 
 func (x *SplitPersonRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[262]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19864,7 +19990,7 @@ func (x *SplitPersonRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SplitPersonRequest.ProtoReflect.Descriptor instead.
 func (*SplitPersonRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{262}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{264}
 }
 
 func (x *SplitPersonRequest) GetPersonId() string {
@@ -19891,7 +20017,7 @@ type SplitPersonResponse struct {
 
 func (x *SplitPersonResponse) Reset() {
 	*x = SplitPersonResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[263]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19903,7 +20029,7 @@ func (x *SplitPersonResponse) String() string {
 func (*SplitPersonResponse) ProtoMessage() {}
 
 func (x *SplitPersonResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[263]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19916,7 +20042,7 @@ func (x *SplitPersonResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SplitPersonResponse.ProtoReflect.Descriptor instead.
 func (*SplitPersonResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{263}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *SplitPersonResponse) GetPersonId() string {
@@ -19934,7 +20060,7 @@ type GetContactsRequest struct {
 
 func (x *GetContactsRequest) Reset() {
 	*x = GetContactsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[264]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19946,7 +20072,7 @@ func (x *GetContactsRequest) String() string {
 func (*GetContactsRequest) ProtoMessage() {}
 
 func (x *GetContactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[264]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19959,7 +20085,7 @@ func (x *GetContactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContactsRequest.ProtoReflect.Descriptor instead.
 func (*GetContactsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{264}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{266}
 }
 
 type GetContactsResponse struct {
@@ -19976,7 +20102,7 @@ type GetContactsResponse struct {
 
 func (x *GetContactsResponse) Reset() {
 	*x = GetContactsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[265]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19988,7 +20114,7 @@ func (x *GetContactsResponse) String() string {
 func (*GetContactsResponse) ProtoMessage() {}
 
 func (x *GetContactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[265]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20001,7 +20127,7 @@ func (x *GetContactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContactsResponse.ProtoReflect.Descriptor instead.
 func (*GetContactsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{265}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{267}
 }
 
 func (x *GetContactsResponse) GetAvailable() bool {
@@ -20045,7 +20171,7 @@ type ContactImport struct {
 
 func (x *ContactImport) Reset() {
 	*x = ContactImport{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[266]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20057,7 +20183,7 @@ func (x *ContactImport) String() string {
 func (*ContactImport) ProtoMessage() {}
 
 func (x *ContactImport) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[266]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20070,7 +20196,7 @@ func (x *ContactImport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactImport.ProtoReflect.Descriptor instead.
 func (*ContactImport) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{266}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *ContactImport) GetSource() ContactSource {
@@ -20109,7 +20235,7 @@ type ImportedContact struct {
 
 func (x *ImportedContact) Reset() {
 	*x = ImportedContact{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[267]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20121,7 +20247,7 @@ func (x *ImportedContact) String() string {
 func (*ImportedContact) ProtoMessage() {}
 
 func (x *ImportedContact) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[267]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20134,7 +20260,7 @@ func (x *ImportedContact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportedContact.ProtoReflect.Descriptor instead.
 func (*ImportedContact) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{267}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *ImportedContact) GetName() string {
@@ -20188,7 +20314,7 @@ type ImportContactsRequest struct {
 
 func (x *ImportContactsRequest) Reset() {
 	*x = ImportContactsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[268]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20200,7 +20326,7 @@ func (x *ImportContactsRequest) String() string {
 func (*ImportContactsRequest) ProtoMessage() {}
 
 func (x *ImportContactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[268]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20213,7 +20339,7 @@ func (x *ImportContactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportContactsRequest.ProtoReflect.Descriptor instead.
 func (*ImportContactsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{268}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{270}
 }
 
 func (x *ImportContactsRequest) GetSource() ContactSource {
@@ -20264,7 +20390,7 @@ type ImportContactsResponse struct {
 
 func (x *ImportContactsResponse) Reset() {
 	*x = ImportContactsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[269]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20276,7 +20402,7 @@ func (x *ImportContactsResponse) String() string {
 func (*ImportContactsResponse) ProtoMessage() {}
 
 func (x *ImportContactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[269]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20289,7 +20415,7 @@ func (x *ImportContactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportContactsResponse.ProtoReflect.Descriptor instead.
 func (*ImportContactsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{269}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *ImportContactsResponse) GetCount() int32 {
@@ -20324,7 +20450,7 @@ type ContactPhoto struct {
 
 func (x *ContactPhoto) Reset() {
 	*x = ContactPhoto{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[270]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20336,7 +20462,7 @@ func (x *ContactPhoto) String() string {
 func (*ContactPhoto) ProtoMessage() {}
 
 func (x *ContactPhoto) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[270]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20349,7 +20475,7 @@ func (x *ContactPhoto) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactPhoto.ProtoReflect.Descriptor instead.
 func (*ContactPhoto) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{270}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *ContactPhoto) GetVersion() string {
@@ -20375,7 +20501,7 @@ type ImportContactPhotosRequest struct {
 
 func (x *ImportContactPhotosRequest) Reset() {
 	*x = ImportContactPhotosRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[271]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20387,7 +20513,7 @@ func (x *ImportContactPhotosRequest) String() string {
 func (*ImportContactPhotosRequest) ProtoMessage() {}
 
 func (x *ImportContactPhotosRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[271]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20400,7 +20526,7 @@ func (x *ImportContactPhotosRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportContactPhotosRequest.ProtoReflect.Descriptor instead.
 func (*ImportContactPhotosRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{271}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *ImportContactPhotosRequest) GetPhotos() []*ContactPhoto {
@@ -20418,7 +20544,7 @@ type ImportContactPhotosResponse struct {
 
 func (x *ImportContactPhotosResponse) Reset() {
 	*x = ImportContactPhotosResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[272]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20430,7 +20556,7 @@ func (x *ImportContactPhotosResponse) String() string {
 func (*ImportContactPhotosResponse) ProtoMessage() {}
 
 func (x *ImportContactPhotosResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[272]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20443,7 +20569,7 @@ func (x *ImportContactPhotosResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportContactPhotosResponse.ProtoReflect.Descriptor instead.
 func (*ImportContactPhotosResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{272}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{274}
 }
 
 type DeleteContactsRequest struct {
@@ -20454,7 +20580,7 @@ type DeleteContactsRequest struct {
 
 func (x *DeleteContactsRequest) Reset() {
 	*x = DeleteContactsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[273]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20466,7 +20592,7 @@ func (x *DeleteContactsRequest) String() string {
 func (*DeleteContactsRequest) ProtoMessage() {}
 
 func (x *DeleteContactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[273]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20479,7 +20605,7 @@ func (x *DeleteContactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteContactsRequest.ProtoReflect.Descriptor instead.
 func (*DeleteContactsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{273}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{275}
 }
 
 type DeleteContactsResponse struct {
@@ -20490,7 +20616,7 @@ type DeleteContactsResponse struct {
 
 func (x *DeleteContactsResponse) Reset() {
 	*x = DeleteContactsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[274]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20502,7 +20628,7 @@ func (x *DeleteContactsResponse) String() string {
 func (*DeleteContactsResponse) ProtoMessage() {}
 
 func (x *DeleteContactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[274]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20515,7 +20641,7 @@ func (x *DeleteContactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteContactsResponse.ProtoReflect.Descriptor instead.
 func (*DeleteContactsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{274}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{276}
 }
 
 type Contact struct {
@@ -20541,7 +20667,7 @@ type Contact struct {
 
 func (x *Contact) Reset() {
 	*x = Contact{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[275]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20553,7 +20679,7 @@ func (x *Contact) String() string {
 func (*Contact) ProtoMessage() {}
 
 func (x *Contact) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[275]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20566,7 +20692,7 @@ func (x *Contact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Contact.ProtoReflect.Descriptor instead.
 func (*Contact) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{275}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{277}
 }
 
 func (x *Contact) GetId() string {
@@ -20642,7 +20768,7 @@ type ListContactsRequest struct {
 
 func (x *ListContactsRequest) Reset() {
 	*x = ListContactsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[276]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[278]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20654,7 +20780,7 @@ func (x *ListContactsRequest) String() string {
 func (*ListContactsRequest) ProtoMessage() {}
 
 func (x *ListContactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[276]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[278]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20667,7 +20793,7 @@ func (x *ListContactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListContactsRequest.ProtoReflect.Descriptor instead.
 func (*ListContactsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{276}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{278}
 }
 
 func (x *ListContactsRequest) GetPersonId() string {
@@ -20688,7 +20814,7 @@ type ListContactsResponse struct {
 
 func (x *ListContactsResponse) Reset() {
 	*x = ListContactsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[277]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[279]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20700,7 +20826,7 @@ func (x *ListContactsResponse) String() string {
 func (*ListContactsResponse) ProtoMessage() {}
 
 func (x *ListContactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[277]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[279]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20713,7 +20839,7 @@ func (x *ListContactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListContactsResponse.ProtoReflect.Descriptor instead.
 func (*ListContactsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{277}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{279}
 }
 
 func (x *ListContactsResponse) GetContacts() []*Contact {
@@ -20738,7 +20864,7 @@ type SaveContactRequest struct {
 
 func (x *SaveContactRequest) Reset() {
 	*x = SaveContactRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[278]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[280]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20750,7 +20876,7 @@ func (x *SaveContactRequest) String() string {
 func (*SaveContactRequest) ProtoMessage() {}
 
 func (x *SaveContactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[278]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[280]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20763,7 +20889,7 @@ func (x *SaveContactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveContactRequest.ProtoReflect.Descriptor instead.
 func (*SaveContactRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{278}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{280}
 }
 
 func (x *SaveContactRequest) GetContact() *Contact {
@@ -20805,7 +20931,7 @@ type SaveContactResponse struct {
 
 func (x *SaveContactResponse) Reset() {
 	*x = SaveContactResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[279]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[281]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20817,7 +20943,7 @@ func (x *SaveContactResponse) String() string {
 func (*SaveContactResponse) ProtoMessage() {}
 
 func (x *SaveContactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[279]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[281]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20830,7 +20956,7 @@ func (x *SaveContactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveContactResponse.ProtoReflect.Descriptor instead.
 func (*SaveContactResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{279}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{281}
 }
 
 func (x *SaveContactResponse) GetContact() *Contact {
@@ -20856,7 +20982,7 @@ type DeleteContactRequest struct {
 
 func (x *DeleteContactRequest) Reset() {
 	*x = DeleteContactRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[280]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[282]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20868,7 +20994,7 @@ func (x *DeleteContactRequest) String() string {
 func (*DeleteContactRequest) ProtoMessage() {}
 
 func (x *DeleteContactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[280]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[282]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20881,7 +21007,7 @@ func (x *DeleteContactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteContactRequest.ProtoReflect.Descriptor instead.
 func (*DeleteContactRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{280}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{282}
 }
 
 func (x *DeleteContactRequest) GetContactId() string {
@@ -20899,7 +21025,7 @@ type DeleteContactResponse struct {
 
 func (x *DeleteContactResponse) Reset() {
 	*x = DeleteContactResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[281]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[283]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20911,7 +21037,7 @@ func (x *DeleteContactResponse) String() string {
 func (*DeleteContactResponse) ProtoMessage() {}
 
 func (x *DeleteContactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[281]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[283]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20924,7 +21050,7 @@ func (x *DeleteContactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteContactResponse.ProtoReflect.Descriptor instead.
 func (*DeleteContactResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{281}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{283}
 }
 
 type ChatPhoto struct {
@@ -20941,7 +21067,7 @@ type ChatPhoto struct {
 
 func (x *ChatPhoto) Reset() {
 	*x = ChatPhoto{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[282]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[284]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20953,7 +21079,7 @@ func (x *ChatPhoto) String() string {
 func (*ChatPhoto) ProtoMessage() {}
 
 func (x *ChatPhoto) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[282]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[284]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20966,7 +21092,7 @@ func (x *ChatPhoto) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatPhoto.ProtoReflect.Descriptor instead.
 func (*ChatPhoto) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{282}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{284}
 }
 
 func (x *ChatPhoto) GetTarget() isChatPhoto_Target {
@@ -21025,7 +21151,7 @@ type ListCameraRollRequest struct {
 
 func (x *ListCameraRollRequest) Reset() {
 	*x = ListCameraRollRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[283]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[285]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21037,7 +21163,7 @@ func (x *ListCameraRollRequest) String() string {
 func (*ListCameraRollRequest) ProtoMessage() {}
 
 func (x *ListCameraRollRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[283]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[285]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21050,7 +21176,7 @@ func (x *ListCameraRollRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCameraRollRequest.ProtoReflect.Descriptor instead.
 func (*ListCameraRollRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{283}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{285}
 }
 
 type CameraRollPhoto struct {
@@ -21068,7 +21194,7 @@ type CameraRollPhoto struct {
 
 func (x *CameraRollPhoto) Reset() {
 	*x = CameraRollPhoto{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[284]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[286]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21080,7 +21206,7 @@ func (x *CameraRollPhoto) String() string {
 func (*CameraRollPhoto) ProtoMessage() {}
 
 func (x *CameraRollPhoto) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[284]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[286]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21093,7 +21219,7 @@ func (x *CameraRollPhoto) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CameraRollPhoto.ProtoReflect.Descriptor instead.
 func (*CameraRollPhoto) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{284}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{286}
 }
 
 func (x *CameraRollPhoto) GetAttachmentId() string {
@@ -21140,7 +21266,7 @@ type ListCameraRollResponse struct {
 
 func (x *ListCameraRollResponse) Reset() {
 	*x = ListCameraRollResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[285]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[287]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21152,7 +21278,7 @@ func (x *ListCameraRollResponse) String() string {
 func (*ListCameraRollResponse) ProtoMessage() {}
 
 func (x *ListCameraRollResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[285]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[287]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21165,7 +21291,7 @@ func (x *ListCameraRollResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCameraRollResponse.ProtoReflect.Descriptor instead.
 func (*ListCameraRollResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{285}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{287}
 }
 
 func (x *ListCameraRollResponse) GetPhotos() []*CameraRollPhoto {
@@ -21183,7 +21309,7 @@ type ListPhotosRequest struct {
 
 func (x *ListPhotosRequest) Reset() {
 	*x = ListPhotosRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[286]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[288]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21195,7 +21321,7 @@ func (x *ListPhotosRequest) String() string {
 func (*ListPhotosRequest) ProtoMessage() {}
 
 func (x *ListPhotosRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[286]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[288]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21208,7 +21334,7 @@ func (x *ListPhotosRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPhotosRequest.ProtoReflect.Descriptor instead.
 func (*ListPhotosRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{286}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{288}
 }
 
 type ListPhotosResponse struct {
@@ -21220,7 +21346,7 @@ type ListPhotosResponse struct {
 
 func (x *ListPhotosResponse) Reset() {
 	*x = ListPhotosResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[287]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[289]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21232,7 +21358,7 @@ func (x *ListPhotosResponse) String() string {
 func (*ListPhotosResponse) ProtoMessage() {}
 
 func (x *ListPhotosResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[287]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[289]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21245,7 +21371,7 @@ func (x *ListPhotosResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPhotosResponse.ProtoReflect.Descriptor instead.
 func (*ListPhotosResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{287}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{289}
 }
 
 func (x *ListPhotosResponse) GetPhotos() []*ChatPhoto {
@@ -21265,7 +21391,7 @@ type Photo struct {
 
 func (x *Photo) Reset() {
 	*x = Photo{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[288]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[290]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21277,7 +21403,7 @@ func (x *Photo) String() string {
 func (*Photo) ProtoMessage() {}
 
 func (x *Photo) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[288]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[290]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21290,7 +21416,7 @@ func (x *Photo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Photo.ProtoReflect.Descriptor instead.
 func (*Photo) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{288}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{290}
 }
 
 func (x *Photo) GetId() string {
@@ -21316,7 +21442,7 @@ type GetPhotosRequest struct {
 
 func (x *GetPhotosRequest) Reset() {
 	*x = GetPhotosRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[289]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[291]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21328,7 +21454,7 @@ func (x *GetPhotosRequest) String() string {
 func (*GetPhotosRequest) ProtoMessage() {}
 
 func (x *GetPhotosRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[289]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[291]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21341,7 +21467,7 @@ func (x *GetPhotosRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPhotosRequest.ProtoReflect.Descriptor instead.
 func (*GetPhotosRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{289}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{291}
 }
 
 func (x *GetPhotosRequest) GetPhotoIds() []string {
@@ -21361,7 +21487,7 @@ type GetPhotosResponse struct {
 
 func (x *GetPhotosResponse) Reset() {
 	*x = GetPhotosResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[290]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[292]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21373,7 +21499,7 @@ func (x *GetPhotosResponse) String() string {
 func (*GetPhotosResponse) ProtoMessage() {}
 
 func (x *GetPhotosResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[290]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[292]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21386,7 +21512,7 @@ func (x *GetPhotosResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPhotosResponse.ProtoReflect.Descriptor instead.
 func (*GetPhotosResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{290}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{292}
 }
 
 func (x *GetPhotosResponse) GetPhotos() []*Photo {
@@ -21410,7 +21536,7 @@ type PhotoChoice struct {
 
 func (x *PhotoChoice) Reset() {
 	*x = PhotoChoice{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[291]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[293]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21422,7 +21548,7 @@ func (x *PhotoChoice) String() string {
 func (*PhotoChoice) ProtoMessage() {}
 
 func (x *PhotoChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[291]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[293]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21435,7 +21561,7 @@ func (x *PhotoChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PhotoChoice.ProtoReflect.Descriptor instead.
 func (*PhotoChoice) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{291}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{293}
 }
 
 func (x *PhotoChoice) GetId() string {
@@ -21468,7 +21594,7 @@ type ListPhotoChoicesRequest struct {
 
 func (x *ListPhotoChoicesRequest) Reset() {
 	*x = ListPhotoChoicesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[292]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[294]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21480,7 +21606,7 @@ func (x *ListPhotoChoicesRequest) String() string {
 func (*ListPhotoChoicesRequest) ProtoMessage() {}
 
 func (x *ListPhotoChoicesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[292]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[294]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21493,7 +21619,7 @@ func (x *ListPhotoChoicesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPhotoChoicesRequest.ProtoReflect.Descriptor instead.
 func (*ListPhotoChoicesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{292}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{294}
 }
 
 func (x *ListPhotoChoicesRequest) GetPersonId() string {
@@ -21516,7 +21642,7 @@ type ListPhotoChoicesResponse struct {
 
 func (x *ListPhotoChoicesResponse) Reset() {
 	*x = ListPhotoChoicesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[293]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[295]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21528,7 +21654,7 @@ func (x *ListPhotoChoicesResponse) String() string {
 func (*ListPhotoChoicesResponse) ProtoMessage() {}
 
 func (x *ListPhotoChoicesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[293]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[295]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21541,7 +21667,7 @@ func (x *ListPhotoChoicesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPhotoChoicesResponse.ProtoReflect.Descriptor instead.
 func (*ListPhotoChoicesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{293}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{295}
 }
 
 func (x *ListPhotoChoicesResponse) GetChoices() []*PhotoChoice {
@@ -21582,7 +21708,7 @@ type SetPhotoRequest struct {
 
 func (x *SetPhotoRequest) Reset() {
 	*x = SetPhotoRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[294]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[296]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21594,7 +21720,7 @@ func (x *SetPhotoRequest) String() string {
 func (*SetPhotoRequest) ProtoMessage() {}
 
 func (x *SetPhotoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[294]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[296]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21607,7 +21733,7 @@ func (x *SetPhotoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPhotoRequest.ProtoReflect.Descriptor instead.
 func (*SetPhotoRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{294}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{296}
 }
 
 func (x *SetPhotoRequest) GetPersonId() string {
@@ -21690,7 +21816,7 @@ type SetPhotoResponse struct {
 
 func (x *SetPhotoResponse) Reset() {
 	*x = SetPhotoResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[295]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[297]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21702,7 +21828,7 @@ func (x *SetPhotoResponse) String() string {
 func (*SetPhotoResponse) ProtoMessage() {}
 
 func (x *SetPhotoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[295]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[297]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21715,7 +21841,7 @@ func (x *SetPhotoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPhotoResponse.ProtoReflect.Descriptor instead.
 func (*SetPhotoResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{295}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{297}
 }
 
 type TeamMemberInput struct {
@@ -21729,7 +21855,7 @@ type TeamMemberInput struct {
 
 func (x *TeamMemberInput) Reset() {
 	*x = TeamMemberInput{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[296]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[298]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21741,7 +21867,7 @@ func (x *TeamMemberInput) String() string {
 func (*TeamMemberInput) ProtoMessage() {}
 
 func (x *TeamMemberInput) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[296]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[298]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21754,7 +21880,7 @@ func (x *TeamMemberInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TeamMemberInput.ProtoReflect.Descriptor instead.
 func (*TeamMemberInput) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{296}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{298}
 }
 
 func (x *TeamMemberInput) GetPersonId() string {
@@ -21794,7 +21920,7 @@ type TeamMember struct {
 
 func (x *TeamMember) Reset() {
 	*x = TeamMember{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[297]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[299]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21806,7 +21932,7 @@ func (x *TeamMember) String() string {
 func (*TeamMember) ProtoMessage() {}
 
 func (x *TeamMember) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[297]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[299]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21819,7 +21945,7 @@ func (x *TeamMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TeamMember.ProtoReflect.Descriptor instead.
 func (*TeamMember) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{297}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{299}
 }
 
 func (x *TeamMember) GetPersonId() string {
@@ -21895,7 +22021,7 @@ type PreviewTeamRequest struct {
 
 func (x *PreviewTeamRequest) Reset() {
 	*x = PreviewTeamRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[298]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[300]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21907,7 +22033,7 @@ func (x *PreviewTeamRequest) String() string {
 func (*PreviewTeamRequest) ProtoMessage() {}
 
 func (x *PreviewTeamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[298]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[300]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21920,7 +22046,7 @@ func (x *PreviewTeamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewTeamRequest.ProtoReflect.Descriptor instead.
 func (*PreviewTeamRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{298}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{300}
 }
 
 func (x *PreviewTeamRequest) GetName() string {
@@ -21951,7 +22077,7 @@ type PreviewTeamResponse struct {
 
 func (x *PreviewTeamResponse) Reset() {
 	*x = PreviewTeamResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[299]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[301]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21963,7 +22089,7 @@ func (x *PreviewTeamResponse) String() string {
 func (*PreviewTeamResponse) ProtoMessage() {}
 
 func (x *PreviewTeamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[299]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[301]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21976,7 +22102,7 @@ func (x *PreviewTeamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewTeamResponse.ProtoReflect.Descriptor instead.
 func (*PreviewTeamResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{299}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{301}
 }
 
 func (x *PreviewTeamResponse) GetMode() TeamMode {
@@ -22018,7 +22144,7 @@ type TeamNotice struct {
 
 func (x *TeamNotice) Reset() {
 	*x = TeamNotice{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[300]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[302]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22030,7 +22156,7 @@ func (x *TeamNotice) String() string {
 func (*TeamNotice) ProtoMessage() {}
 
 func (x *TeamNotice) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[300]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[302]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22043,7 +22169,7 @@ func (x *TeamNotice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TeamNotice.ProtoReflect.Descriptor instead.
 func (*TeamNotice) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{300}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{302}
 }
 
 func (x *TeamNotice) GetNetwork() string {
@@ -22079,7 +22205,7 @@ type CreateTeamRequest struct {
 
 func (x *CreateTeamRequest) Reset() {
 	*x = CreateTeamRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[301]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[303]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22091,7 +22217,7 @@ func (x *CreateTeamRequest) String() string {
 func (*CreateTeamRequest) ProtoMessage() {}
 
 func (x *CreateTeamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[301]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[303]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22104,7 +22230,7 @@ func (x *CreateTeamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTeamRequest.ProtoReflect.Descriptor instead.
 func (*CreateTeamRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{301}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{303}
 }
 
 func (x *CreateTeamRequest) GetName() string {
@@ -22137,7 +22263,7 @@ type CreateTeamResponse struct {
 
 func (x *CreateTeamResponse) Reset() {
 	*x = CreateTeamResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[302]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[304]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22149,7 +22275,7 @@ func (x *CreateTeamResponse) String() string {
 func (*CreateTeamResponse) ProtoMessage() {}
 
 func (x *CreateTeamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[302]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[304]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22162,7 +22288,7 @@ func (x *CreateTeamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTeamResponse.ProtoReflect.Descriptor instead.
 func (*CreateTeamResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{302}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{304}
 }
 
 func (x *CreateTeamResponse) GetTeam() *Team {
@@ -22199,7 +22325,7 @@ type Team struct {
 
 func (x *Team) Reset() {
 	*x = Team{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[303]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[305]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22211,7 +22337,7 @@ func (x *Team) String() string {
 func (*Team) ProtoMessage() {}
 
 func (x *Team) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[303]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[305]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22224,7 +22350,7 @@ func (x *Team) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Team.ProtoReflect.Descriptor instead.
 func (*Team) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{303}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{305}
 }
 
 func (x *Team) GetId() string {
@@ -22330,7 +22456,7 @@ type ChangeTeamRequest struct {
 
 func (x *ChangeTeamRequest) Reset() {
 	*x = ChangeTeamRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[304]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[306]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22342,7 +22468,7 @@ func (x *ChangeTeamRequest) String() string {
 func (*ChangeTeamRequest) ProtoMessage() {}
 
 func (x *ChangeTeamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[304]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[306]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22355,7 +22481,7 @@ func (x *ChangeTeamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeTeamRequest.ProtoReflect.Descriptor instead.
 func (*ChangeTeamRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{304}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{306}
 }
 
 func (x *ChangeTeamRequest) GetTeamId() string {
@@ -22455,7 +22581,7 @@ type ChangeTeamResponse struct {
 
 func (x *ChangeTeamResponse) Reset() {
 	*x = ChangeTeamResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[305]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[307]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22467,7 +22593,7 @@ func (x *ChangeTeamResponse) String() string {
 func (*ChangeTeamResponse) ProtoMessage() {}
 
 func (x *ChangeTeamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[305]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[307]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22480,7 +22606,7 @@ func (x *ChangeTeamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeTeamResponse.ProtoReflect.Descriptor instead.
 func (*ChangeTeamResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{305}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{307}
 }
 
 func (x *ChangeTeamResponse) GetTeam() *Team {
@@ -22512,7 +22638,7 @@ type MailTeam struct {
 
 func (x *MailTeam) Reset() {
 	*x = MailTeam{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[306]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[308]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22524,7 +22650,7 @@ func (x *MailTeam) String() string {
 func (*MailTeam) ProtoMessage() {}
 
 func (x *MailTeam) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[306]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[308]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22537,7 +22663,7 @@ func (x *MailTeam) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MailTeam.ProtoReflect.Descriptor instead.
 func (*MailTeam) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{306}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{308}
 }
 
 func (x *MailTeam) GetEveryone() []*Receiver {
@@ -22575,7 +22701,7 @@ type GetTeamChatRequest struct {
 
 func (x *GetTeamChatRequest) Reset() {
 	*x = GetTeamChatRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[307]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[309]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22587,7 +22713,7 @@ func (x *GetTeamChatRequest) String() string {
 func (*GetTeamChatRequest) ProtoMessage() {}
 
 func (x *GetTeamChatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[307]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[309]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22600,7 +22726,7 @@ func (x *GetTeamChatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTeamChatRequest.ProtoReflect.Descriptor instead.
 func (*GetTeamChatRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{307}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{309}
 }
 
 func (x *GetTeamChatRequest) GetTeamId() string {
@@ -22645,7 +22771,7 @@ type GetTeamChatResponse struct {
 
 func (x *GetTeamChatResponse) Reset() {
 	*x = GetTeamChatResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[308]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[310]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22657,7 +22783,7 @@ func (x *GetTeamChatResponse) String() string {
 func (*GetTeamChatResponse) ProtoMessage() {}
 
 func (x *GetTeamChatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[308]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[310]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22670,7 +22796,7 @@ func (x *GetTeamChatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTeamChatResponse.ProtoReflect.Descriptor instead.
 func (*GetTeamChatResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{308}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{310}
 }
 
 func (x *GetTeamChatResponse) GetTitle() string {
@@ -22749,7 +22875,7 @@ type LoadOlderMessagesRequest struct {
 
 func (x *LoadOlderMessagesRequest) Reset() {
 	*x = LoadOlderMessagesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[309]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[311]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22761,7 +22887,7 @@ func (x *LoadOlderMessagesRequest) String() string {
 func (*LoadOlderMessagesRequest) ProtoMessage() {}
 
 func (x *LoadOlderMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[309]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[311]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22774,7 +22900,7 @@ func (x *LoadOlderMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoadOlderMessagesRequest.ProtoReflect.Descriptor instead.
 func (*LoadOlderMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{309}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{311}
 }
 
 func (x *LoadOlderMessagesRequest) GetPersonId() string {
@@ -22806,7 +22932,7 @@ type LoadOlderMessagesResponse struct {
 
 func (x *LoadOlderMessagesResponse) Reset() {
 	*x = LoadOlderMessagesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[310]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[312]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22818,7 +22944,7 @@ func (x *LoadOlderMessagesResponse) String() string {
 func (*LoadOlderMessagesResponse) ProtoMessage() {}
 
 func (x *LoadOlderMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[310]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[312]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22831,7 +22957,7 @@ func (x *LoadOlderMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoadOlderMessagesResponse.ProtoReflect.Descriptor instead.
 func (*LoadOlderMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{310}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{312}
 }
 
 // The message goes to this team only, not to the other teams of the chat.
@@ -22862,7 +22988,7 @@ type SendTeamMessageRequest struct {
 
 func (x *SendTeamMessageRequest) Reset() {
 	*x = SendTeamMessageRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[311]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[313]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22874,7 +23000,7 @@ func (x *SendTeamMessageRequest) String() string {
 func (*SendTeamMessageRequest) ProtoMessage() {}
 
 func (x *SendTeamMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[311]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[313]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22887,7 +23013,7 @@ func (x *SendTeamMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendTeamMessageRequest.ProtoReflect.Descriptor instead.
 func (*SendTeamMessageRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{311}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{313}
 }
 
 func (x *SendTeamMessageRequest) GetTeamId() string {
@@ -22976,7 +23102,7 @@ type SendTeamMessageResponse struct {
 
 func (x *SendTeamMessageResponse) Reset() {
 	*x = SendTeamMessageResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[312]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[314]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22988,7 +23114,7 @@ func (x *SendTeamMessageResponse) String() string {
 func (*SendTeamMessageResponse) ProtoMessage() {}
 
 func (x *SendTeamMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[312]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[314]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23001,7 +23127,7 @@ func (x *SendTeamMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendTeamMessageResponse.ProtoReflect.Descriptor instead.
 func (*SendTeamMessageResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{312}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{314}
 }
 
 func (x *SendTeamMessageResponse) GetMessageId() string {
@@ -23030,7 +23156,7 @@ type CallOption struct {
 
 func (x *CallOption) Reset() {
 	*x = CallOption{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[313]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[315]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23042,7 +23168,7 @@ func (x *CallOption) String() string {
 func (*CallOption) ProtoMessage() {}
 
 func (x *CallOption) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[313]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[315]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23055,7 +23181,7 @@ func (x *CallOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallOption.ProtoReflect.Descriptor instead.
 func (*CallOption) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{313}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{315}
 }
 
 func (x *CallOption) GetNetwork() string {
@@ -23131,7 +23257,7 @@ type Call struct {
 
 func (x *Call) Reset() {
 	*x = Call{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[314]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[316]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23143,7 +23269,7 @@ func (x *Call) String() string {
 func (*Call) ProtoMessage() {}
 
 func (x *Call) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[314]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[316]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23156,7 +23282,7 @@ func (x *Call) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Call.ProtoReflect.Descriptor instead.
 func (*Call) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{314}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{316}
 }
 
 func (x *Call) GetId() string {
@@ -23274,7 +23400,7 @@ type StartCallRequest struct {
 
 func (x *StartCallRequest) Reset() {
 	*x = StartCallRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[315]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[317]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23286,7 +23412,7 @@ func (x *StartCallRequest) String() string {
 func (*StartCallRequest) ProtoMessage() {}
 
 func (x *StartCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[315]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[317]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23299,7 +23425,7 @@ func (x *StartCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartCallRequest.ProtoReflect.Descriptor instead.
 func (*StartCallRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{315}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{317}
 }
 
 func (x *StartCallRequest) GetPersonId() string {
@@ -23346,7 +23472,7 @@ type StartCallResponse struct {
 
 func (x *StartCallResponse) Reset() {
 	*x = StartCallResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[316]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[318]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23358,7 +23484,7 @@ func (x *StartCallResponse) String() string {
 func (*StartCallResponse) ProtoMessage() {}
 
 func (x *StartCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[316]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[318]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23371,7 +23497,7 @@ func (x *StartCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartCallResponse.ProtoReflect.Descriptor instead.
 func (*StartCallResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{316}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{318}
 }
 
 func (x *StartCallResponse) GetCall() *Call {
@@ -23390,7 +23516,7 @@ type AnswerCallRequest struct {
 
 func (x *AnswerCallRequest) Reset() {
 	*x = AnswerCallRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[317]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[319]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23402,7 +23528,7 @@ func (x *AnswerCallRequest) String() string {
 func (*AnswerCallRequest) ProtoMessage() {}
 
 func (x *AnswerCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[317]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[319]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23415,7 +23541,7 @@ func (x *AnswerCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerCallRequest.ProtoReflect.Descriptor instead.
 func (*AnswerCallRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{317}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{319}
 }
 
 func (x *AnswerCallRequest) GetCallId() string {
@@ -23433,7 +23559,7 @@ type AnswerCallResponse struct {
 
 func (x *AnswerCallResponse) Reset() {
 	*x = AnswerCallResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[318]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[320]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23445,7 +23571,7 @@ func (x *AnswerCallResponse) String() string {
 func (*AnswerCallResponse) ProtoMessage() {}
 
 func (x *AnswerCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[318]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[320]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23458,7 +23584,7 @@ func (x *AnswerCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerCallResponse.ProtoReflect.Descriptor instead.
 func (*AnswerCallResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{318}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{320}
 }
 
 type EndCallRequest struct {
@@ -23470,7 +23596,7 @@ type EndCallRequest struct {
 
 func (x *EndCallRequest) Reset() {
 	*x = EndCallRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[319]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[321]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23482,7 +23608,7 @@ func (x *EndCallRequest) String() string {
 func (*EndCallRequest) ProtoMessage() {}
 
 func (x *EndCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[319]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[321]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23495,7 +23621,7 @@ func (x *EndCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EndCallRequest.ProtoReflect.Descriptor instead.
 func (*EndCallRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{319}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{321}
 }
 
 func (x *EndCallRequest) GetCallId() string {
@@ -23513,7 +23639,7 @@ type EndCallResponse struct {
 
 func (x *EndCallResponse) Reset() {
 	*x = EndCallResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[320]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[322]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23525,7 +23651,7 @@ func (x *EndCallResponse) String() string {
 func (*EndCallResponse) ProtoMessage() {}
 
 func (x *EndCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[320]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[322]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23538,7 +23664,7 @@ func (x *EndCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EndCallResponse.ProtoReflect.Descriptor instead.
 func (*EndCallResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{320}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{322}
 }
 
 type GetCallRequest struct {
@@ -23550,7 +23676,7 @@ type GetCallRequest struct {
 
 func (x *GetCallRequest) Reset() {
 	*x = GetCallRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[321]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[323]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23562,7 +23688,7 @@ func (x *GetCallRequest) String() string {
 func (*GetCallRequest) ProtoMessage() {}
 
 func (x *GetCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[321]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[323]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23575,7 +23701,7 @@ func (x *GetCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCallRequest.ProtoReflect.Descriptor instead.
 func (*GetCallRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{321}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{323}
 }
 
 func (x *GetCallRequest) GetCallId() string {
@@ -23594,7 +23720,7 @@ type GetCallResponse struct {
 
 func (x *GetCallResponse) Reset() {
 	*x = GetCallResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[322]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[324]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23606,7 +23732,7 @@ func (x *GetCallResponse) String() string {
 func (*GetCallResponse) ProtoMessage() {}
 
 func (x *GetCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[322]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[324]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23619,7 +23745,7 @@ func (x *GetCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCallResponse.ProtoReflect.Descriptor instead.
 func (*GetCallResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{322}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{324}
 }
 
 func (x *GetCallResponse) GetCall() *Call {
@@ -23637,7 +23763,7 @@ type ListActiveCallsRequest struct {
 
 func (x *ListActiveCallsRequest) Reset() {
 	*x = ListActiveCallsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[323]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[325]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23649,7 +23775,7 @@ func (x *ListActiveCallsRequest) String() string {
 func (*ListActiveCallsRequest) ProtoMessage() {}
 
 func (x *ListActiveCallsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[323]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[325]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23662,7 +23788,7 @@ func (x *ListActiveCallsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActiveCallsRequest.ProtoReflect.Descriptor instead.
 func (*ListActiveCallsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{323}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{325}
 }
 
 type ListActiveCallsResponse struct {
@@ -23674,7 +23800,7 @@ type ListActiveCallsResponse struct {
 
 func (x *ListActiveCallsResponse) Reset() {
 	*x = ListActiveCallsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[324]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[326]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23686,7 +23812,7 @@ func (x *ListActiveCallsResponse) String() string {
 func (*ListActiveCallsResponse) ProtoMessage() {}
 
 func (x *ListActiveCallsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[324]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[326]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23699,7 +23825,7 @@ func (x *ListActiveCallsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActiveCallsResponse.ProtoReflect.Descriptor instead.
 func (*ListActiveCallsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{324}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{326}
 }
 
 func (x *ListActiveCallsResponse) GetCalls() []*Call {
@@ -23721,7 +23847,7 @@ type UpdateCallRequest struct {
 
 func (x *UpdateCallRequest) Reset() {
 	*x = UpdateCallRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[325]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[327]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23733,7 +23859,7 @@ func (x *UpdateCallRequest) String() string {
 func (*UpdateCallRequest) ProtoMessage() {}
 
 func (x *UpdateCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[325]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[327]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23746,7 +23872,7 @@ func (x *UpdateCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCallRequest.ProtoReflect.Descriptor instead.
 func (*UpdateCallRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{325}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{327}
 }
 
 func (x *UpdateCallRequest) GetCallId() string {
@@ -23778,7 +23904,7 @@ type UpdateCallResponse struct {
 
 func (x *UpdateCallResponse) Reset() {
 	*x = UpdateCallResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[326]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[328]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23790,7 +23916,7 @@ func (x *UpdateCallResponse) String() string {
 func (*UpdateCallResponse) ProtoMessage() {}
 
 func (x *UpdateCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[326]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[328]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23803,7 +23929,7 @@ func (x *UpdateCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCallResponse.ProtoReflect.Descriptor instead.
 func (*UpdateCallResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{326}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{328}
 }
 
 type PastCall struct {
@@ -23825,7 +23951,7 @@ type PastCall struct {
 
 func (x *PastCall) Reset() {
 	*x = PastCall{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[327]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[329]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23837,7 +23963,7 @@ func (x *PastCall) String() string {
 func (*PastCall) ProtoMessage() {}
 
 func (x *PastCall) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[327]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[329]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23850,7 +23976,7 @@ func (x *PastCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PastCall.ProtoReflect.Descriptor instead.
 func (*PastCall) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{327}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{329}
 }
 
 func (x *PastCall) GetCall() *Call {
@@ -23897,7 +24023,7 @@ type ListCallsRequest struct {
 
 func (x *ListCallsRequest) Reset() {
 	*x = ListCallsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[328]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[330]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23909,7 +24035,7 @@ func (x *ListCallsRequest) String() string {
 func (*ListCallsRequest) ProtoMessage() {}
 
 func (x *ListCallsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[328]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[330]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23922,7 +24048,7 @@ func (x *ListCallsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCallsRequest.ProtoReflect.Descriptor instead.
 func (*ListCallsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{328}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{330}
 }
 
 func (x *ListCallsRequest) GetOnlyMissed() bool {
@@ -23942,7 +24068,7 @@ type ListCallsResponse struct {
 
 func (x *ListCallsResponse) Reset() {
 	*x = ListCallsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[329]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[331]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23954,7 +24080,7 @@ func (x *ListCallsResponse) String() string {
 func (*ListCallsResponse) ProtoMessage() {}
 
 func (x *ListCallsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[329]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[331]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23967,7 +24093,7 @@ func (x *ListCallsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCallsResponse.ProtoReflect.Descriptor instead.
 func (*ListCallsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{329}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{331}
 }
 
 func (x *ListCallsResponse) GetCalls() []*PastCall {
@@ -23998,7 +24124,7 @@ type Model struct {
 
 func (x *Model) Reset() {
 	*x = Model{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[330]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[332]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24010,7 +24136,7 @@ func (x *Model) String() string {
 func (*Model) ProtoMessage() {}
 
 func (x *Model) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[330]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[332]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24023,7 +24149,7 @@ func (x *Model) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Model.ProtoReflect.Descriptor instead.
 func (*Model) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{330}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{332}
 }
 
 func (x *Model) GetId() string {
@@ -24083,7 +24209,7 @@ type ListModelsRequest struct {
 
 func (x *ListModelsRequest) Reset() {
 	*x = ListModelsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[331]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[333]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24095,7 +24221,7 @@ func (x *ListModelsRequest) String() string {
 func (*ListModelsRequest) ProtoMessage() {}
 
 func (x *ListModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[331]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[333]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24108,7 +24234,7 @@ func (x *ListModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListModelsRequest.ProtoReflect.Descriptor instead.
 func (*ListModelsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{331}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{333}
 }
 
 type ListModelsResponse struct {
@@ -24120,7 +24246,7 @@ type ListModelsResponse struct {
 
 func (x *ListModelsResponse) Reset() {
 	*x = ListModelsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[332]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[334]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24132,7 +24258,7 @@ func (x *ListModelsResponse) String() string {
 func (*ListModelsResponse) ProtoMessage() {}
 
 func (x *ListModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[332]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[334]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24145,7 +24271,7 @@ func (x *ListModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListModelsResponse.ProtoReflect.Descriptor instead.
 func (*ListModelsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{332}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{334}
 }
 
 func (x *ListModelsResponse) GetModels() []*Model {
@@ -24167,7 +24293,7 @@ type ListEndpointModelsRequest struct {
 
 func (x *ListEndpointModelsRequest) Reset() {
 	*x = ListEndpointModelsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[333]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[335]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24179,7 +24305,7 @@ func (x *ListEndpointModelsRequest) String() string {
 func (*ListEndpointModelsRequest) ProtoMessage() {}
 
 func (x *ListEndpointModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[333]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[335]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24192,7 +24318,7 @@ func (x *ListEndpointModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEndpointModelsRequest.ProtoReflect.Descriptor instead.
 func (*ListEndpointModelsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{333}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{335}
 }
 
 func (x *ListEndpointModelsRequest) GetBaseUrl() string {
@@ -24225,7 +24351,7 @@ type ListEndpointModelsResponse struct {
 
 func (x *ListEndpointModelsResponse) Reset() {
 	*x = ListEndpointModelsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[334]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[336]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24237,7 +24363,7 @@ func (x *ListEndpointModelsResponse) String() string {
 func (*ListEndpointModelsResponse) ProtoMessage() {}
 
 func (x *ListEndpointModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[334]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[336]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24250,7 +24376,7 @@ func (x *ListEndpointModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEndpointModelsResponse.ProtoReflect.Descriptor instead.
 func (*ListEndpointModelsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{334}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{336}
 }
 
 func (x *ListEndpointModelsResponse) GetModels() []string {
@@ -24273,7 +24399,7 @@ type SaveModelRequest struct {
 
 func (x *SaveModelRequest) Reset() {
 	*x = SaveModelRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[335]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[337]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24285,7 +24411,7 @@ func (x *SaveModelRequest) String() string {
 func (*SaveModelRequest) ProtoMessage() {}
 
 func (x *SaveModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[335]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[337]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24298,7 +24424,7 @@ func (x *SaveModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveModelRequest.ProtoReflect.Descriptor instead.
 func (*SaveModelRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{335}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{337}
 }
 
 func (x *SaveModelRequest) GetModel() *Model {
@@ -24324,7 +24450,7 @@ type SaveModelResponse struct {
 
 func (x *SaveModelResponse) Reset() {
 	*x = SaveModelResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[336]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[338]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24336,7 +24462,7 @@ func (x *SaveModelResponse) String() string {
 func (*SaveModelResponse) ProtoMessage() {}
 
 func (x *SaveModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[336]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[338]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24349,7 +24475,7 @@ func (x *SaveModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveModelResponse.ProtoReflect.Descriptor instead.
 func (*SaveModelResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{336}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{338}
 }
 
 func (x *SaveModelResponse) GetModel() *Model {
@@ -24368,7 +24494,7 @@ type DeleteModelRequest struct {
 
 func (x *DeleteModelRequest) Reset() {
 	*x = DeleteModelRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[337]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[339]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24380,7 +24506,7 @@ func (x *DeleteModelRequest) String() string {
 func (*DeleteModelRequest) ProtoMessage() {}
 
 func (x *DeleteModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[337]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[339]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24393,7 +24519,7 @@ func (x *DeleteModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteModelRequest.ProtoReflect.Descriptor instead.
 func (*DeleteModelRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{337}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{339}
 }
 
 func (x *DeleteModelRequest) GetModelId() string {
@@ -24411,7 +24537,7 @@ type DeleteModelResponse struct {
 
 func (x *DeleteModelResponse) Reset() {
 	*x = DeleteModelResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[338]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[340]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24423,7 +24549,7 @@ func (x *DeleteModelResponse) String() string {
 func (*DeleteModelResponse) ProtoMessage() {}
 
 func (x *DeleteModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[338]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[340]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24436,7 +24562,7 @@ func (x *DeleteModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteModelResponse.ProtoReflect.Descriptor instead.
 func (*DeleteModelResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{338}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{340}
 }
 
 type UseModelRequest struct {
@@ -24448,7 +24574,7 @@ type UseModelRequest struct {
 
 func (x *UseModelRequest) Reset() {
 	*x = UseModelRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[339]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[341]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24460,7 +24586,7 @@ func (x *UseModelRequest) String() string {
 func (*UseModelRequest) ProtoMessage() {}
 
 func (x *UseModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[339]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[341]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24473,7 +24599,7 @@ func (x *UseModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UseModelRequest.ProtoReflect.Descriptor instead.
 func (*UseModelRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{339}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{341}
 }
 
 func (x *UseModelRequest) GetModelId() string {
@@ -24491,7 +24617,7 @@ type UseModelResponse struct {
 
 func (x *UseModelResponse) Reset() {
 	*x = UseModelResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[340]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[342]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24503,7 +24629,7 @@ func (x *UseModelResponse) String() string {
 func (*UseModelResponse) ProtoMessage() {}
 
 func (x *UseModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[340]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[342]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24516,7 +24642,7 @@ func (x *UseModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UseModelResponse.ProtoReflect.Descriptor instead.
 func (*UseModelResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{340}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{342}
 }
 
 type TestModelRequest struct {
@@ -24528,7 +24654,7 @@ type TestModelRequest struct {
 
 func (x *TestModelRequest) Reset() {
 	*x = TestModelRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[341]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[343]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24540,7 +24666,7 @@ func (x *TestModelRequest) String() string {
 func (*TestModelRequest) ProtoMessage() {}
 
 func (x *TestModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[341]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[343]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24553,7 +24679,7 @@ func (x *TestModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestModelRequest.ProtoReflect.Descriptor instead.
 func (*TestModelRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{341}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{343}
 }
 
 func (x *TestModelRequest) GetModelId() string {
@@ -24572,7 +24698,7 @@ type TestModelResponse struct {
 
 func (x *TestModelResponse) Reset() {
 	*x = TestModelResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[342]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[344]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24584,7 +24710,7 @@ func (x *TestModelResponse) String() string {
 func (*TestModelResponse) ProtoMessage() {}
 
 func (x *TestModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[342]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[344]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24597,7 +24723,7 @@ func (x *TestModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestModelResponse.ProtoReflect.Descriptor instead.
 func (*TestModelResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{342}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{344}
 }
 
 func (x *TestModelResponse) GetAnswer() string {
@@ -24626,7 +24752,7 @@ type LocalModel struct {
 
 func (x *LocalModel) Reset() {
 	*x = LocalModel{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[343]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[345]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24638,7 +24764,7 @@ func (x *LocalModel) String() string {
 func (*LocalModel) ProtoMessage() {}
 
 func (x *LocalModel) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[343]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[345]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24651,7 +24777,7 @@ func (x *LocalModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalModel.ProtoReflect.Descriptor instead.
 func (*LocalModel) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{343}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{345}
 }
 
 func (x *LocalModel) GetId() string {
@@ -24711,7 +24837,7 @@ type ListLocalModelsRequest struct {
 
 func (x *ListLocalModelsRequest) Reset() {
 	*x = ListLocalModelsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[344]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[346]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24723,7 +24849,7 @@ func (x *ListLocalModelsRequest) String() string {
 func (*ListLocalModelsRequest) ProtoMessage() {}
 
 func (x *ListLocalModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[344]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[346]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24736,7 +24862,7 @@ func (x *ListLocalModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLocalModelsRequest.ProtoReflect.Descriptor instead.
 func (*ListLocalModelsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{344}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{346}
 }
 
 type ListLocalModelsResponse struct {
@@ -24756,7 +24882,7 @@ type ListLocalModelsResponse struct {
 
 func (x *ListLocalModelsResponse) Reset() {
 	*x = ListLocalModelsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[345]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[347]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24768,7 +24894,7 @@ func (x *ListLocalModelsResponse) String() string {
 func (*ListLocalModelsResponse) ProtoMessage() {}
 
 func (x *ListLocalModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[345]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[347]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24781,7 +24907,7 @@ func (x *ListLocalModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLocalModelsResponse.ProtoReflect.Descriptor instead.
 func (*ListLocalModelsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{345}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{347}
 }
 
 func (x *ListLocalModelsResponse) GetOffered() bool {
@@ -24831,7 +24957,7 @@ type LocalModelDownload struct {
 
 func (x *LocalModelDownload) Reset() {
 	*x = LocalModelDownload{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[346]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[348]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24843,7 +24969,7 @@ func (x *LocalModelDownload) String() string {
 func (*LocalModelDownload) ProtoMessage() {}
 
 func (x *LocalModelDownload) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[346]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[348]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24856,7 +24982,7 @@ func (x *LocalModelDownload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalModelDownload.ProtoReflect.Descriptor instead.
 func (*LocalModelDownload) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{346}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{348}
 }
 
 func (x *LocalModelDownload) GetLocalModelId() string {
@@ -24889,7 +25015,7 @@ type DownloadLocalModelRequest struct {
 
 func (x *DownloadLocalModelRequest) Reset() {
 	*x = DownloadLocalModelRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[347]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[349]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24901,7 +25027,7 @@ func (x *DownloadLocalModelRequest) String() string {
 func (*DownloadLocalModelRequest) ProtoMessage() {}
 
 func (x *DownloadLocalModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[347]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[349]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24914,7 +25040,7 @@ func (x *DownloadLocalModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadLocalModelRequest.ProtoReflect.Descriptor instead.
 func (*DownloadLocalModelRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{347}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{349}
 }
 
 func (x *DownloadLocalModelRequest) GetLocalModelId() string {
@@ -24932,7 +25058,7 @@ type DownloadLocalModelResponse struct {
 
 func (x *DownloadLocalModelResponse) Reset() {
 	*x = DownloadLocalModelResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[348]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[350]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24944,7 +25070,7 @@ func (x *DownloadLocalModelResponse) String() string {
 func (*DownloadLocalModelResponse) ProtoMessage() {}
 
 func (x *DownloadLocalModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[348]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[350]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24957,7 +25083,7 @@ func (x *DownloadLocalModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadLocalModelResponse.ProtoReflect.Descriptor instead.
 func (*DownloadLocalModelResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{348}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{350}
 }
 
 type StopLocalModelDownloadRequest struct {
@@ -24968,7 +25094,7 @@ type StopLocalModelDownloadRequest struct {
 
 func (x *StopLocalModelDownloadRequest) Reset() {
 	*x = StopLocalModelDownloadRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[349]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[351]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24980,7 +25106,7 @@ func (x *StopLocalModelDownloadRequest) String() string {
 func (*StopLocalModelDownloadRequest) ProtoMessage() {}
 
 func (x *StopLocalModelDownloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[349]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[351]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24993,7 +25119,7 @@ func (x *StopLocalModelDownloadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopLocalModelDownloadRequest.ProtoReflect.Descriptor instead.
 func (*StopLocalModelDownloadRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{349}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{351}
 }
 
 type StopLocalModelDownloadResponse struct {
@@ -25004,7 +25130,7 @@ type StopLocalModelDownloadResponse struct {
 
 func (x *StopLocalModelDownloadResponse) Reset() {
 	*x = StopLocalModelDownloadResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[350]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[352]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25016,7 +25142,7 @@ func (x *StopLocalModelDownloadResponse) String() string {
 func (*StopLocalModelDownloadResponse) ProtoMessage() {}
 
 func (x *StopLocalModelDownloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[350]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[352]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25029,7 +25155,7 @@ func (x *StopLocalModelDownloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopLocalModelDownloadResponse.ProtoReflect.Descriptor instead.
 func (*StopLocalModelDownloadResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{350}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{352}
 }
 
 type Calendar struct {
@@ -25046,7 +25172,7 @@ type Calendar struct {
 
 func (x *Calendar) Reset() {
 	*x = Calendar{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[351]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[353]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25058,7 +25184,7 @@ func (x *Calendar) String() string {
 func (*Calendar) ProtoMessage() {}
 
 func (x *Calendar) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[351]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[353]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25071,7 +25197,7 @@ func (x *Calendar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Calendar.ProtoReflect.Descriptor instead.
 func (*Calendar) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{351}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{353}
 }
 
 func (x *Calendar) GetId() string {
@@ -25110,7 +25236,7 @@ type ListCalendarsRequest struct {
 
 func (x *ListCalendarsRequest) Reset() {
 	*x = ListCalendarsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[352]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[354]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25122,7 +25248,7 @@ func (x *ListCalendarsRequest) String() string {
 func (*ListCalendarsRequest) ProtoMessage() {}
 
 func (x *ListCalendarsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[352]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[354]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25135,7 +25261,7 @@ func (x *ListCalendarsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCalendarsRequest.ProtoReflect.Descriptor instead.
 func (*ListCalendarsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{352}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{354}
 }
 
 type ListCalendarsResponse struct {
@@ -25147,7 +25273,7 @@ type ListCalendarsResponse struct {
 
 func (x *ListCalendarsResponse) Reset() {
 	*x = ListCalendarsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[353]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[355]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25159,7 +25285,7 @@ func (x *ListCalendarsResponse) String() string {
 func (*ListCalendarsResponse) ProtoMessage() {}
 
 func (x *ListCalendarsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[353]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[355]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25172,7 +25298,7 @@ func (x *ListCalendarsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCalendarsResponse.ProtoReflect.Descriptor instead.
 func (*ListCalendarsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{353}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{355}
 }
 
 func (x *ListCalendarsResponse) GetCalendars() []*Calendar {
@@ -25193,7 +25319,7 @@ type AddCalendarRequest struct {
 
 func (x *AddCalendarRequest) Reset() {
 	*x = AddCalendarRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[354]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[356]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25205,7 +25331,7 @@ func (x *AddCalendarRequest) String() string {
 func (*AddCalendarRequest) ProtoMessage() {}
 
 func (x *AddCalendarRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[354]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[356]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25218,7 +25344,7 @@ func (x *AddCalendarRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddCalendarRequest.ProtoReflect.Descriptor instead.
 func (*AddCalendarRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{354}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{356}
 }
 
 func (x *AddCalendarRequest) GetName() string {
@@ -25244,7 +25370,7 @@ type AddCalendarResponse struct {
 
 func (x *AddCalendarResponse) Reset() {
 	*x = AddCalendarResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[355]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[357]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25256,7 +25382,7 @@ func (x *AddCalendarResponse) String() string {
 func (*AddCalendarResponse) ProtoMessage() {}
 
 func (x *AddCalendarResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[355]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[357]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25269,7 +25395,7 @@ func (x *AddCalendarResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddCalendarResponse.ProtoReflect.Descriptor instead.
 func (*AddCalendarResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{355}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{357}
 }
 
 func (x *AddCalendarResponse) GetCalendar() *Calendar {
@@ -25288,7 +25414,7 @@ type DeleteCalendarRequest struct {
 
 func (x *DeleteCalendarRequest) Reset() {
 	*x = DeleteCalendarRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[356]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[358]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25300,7 +25426,7 @@ func (x *DeleteCalendarRequest) String() string {
 func (*DeleteCalendarRequest) ProtoMessage() {}
 
 func (x *DeleteCalendarRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[356]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[358]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25313,7 +25439,7 @@ func (x *DeleteCalendarRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCalendarRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCalendarRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{356}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{358}
 }
 
 func (x *DeleteCalendarRequest) GetCalendarId() string {
@@ -25331,7 +25457,7 @@ type DeleteCalendarResponse struct {
 
 func (x *DeleteCalendarResponse) Reset() {
 	*x = DeleteCalendarResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[357]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[359]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25343,7 +25469,7 @@ func (x *DeleteCalendarResponse) String() string {
 func (*DeleteCalendarResponse) ProtoMessage() {}
 
 func (x *DeleteCalendarResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[357]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[359]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25356,7 +25482,7 @@ func (x *DeleteCalendarResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCalendarResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCalendarResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{357}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{359}
 }
 
 type Event struct {
@@ -25374,7 +25500,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[358]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[360]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25386,7 +25512,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[358]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[360]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25399,7 +25525,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{358}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{360}
 }
 
 func (x *Event) GetTitle() string {
@@ -25454,7 +25580,7 @@ type ListEventsRequest struct {
 
 func (x *ListEventsRequest) Reset() {
 	*x = ListEventsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[359]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[361]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25466,7 +25592,7 @@ func (x *ListEventsRequest) String() string {
 func (*ListEventsRequest) ProtoMessage() {}
 
 func (x *ListEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[359]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[361]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25479,7 +25605,7 @@ func (x *ListEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListEventsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{359}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{361}
 }
 
 func (x *ListEventsRequest) GetDays() int32 {
@@ -25499,7 +25625,7 @@ type ListEventsResponse struct {
 
 func (x *ListEventsResponse) Reset() {
 	*x = ListEventsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[360]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[362]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25511,7 +25637,7 @@ func (x *ListEventsResponse) String() string {
 func (*ListEventsResponse) ProtoMessage() {}
 
 func (x *ListEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[360]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[362]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25524,7 +25650,7 @@ func (x *ListEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListEventsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{360}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{362}
 }
 
 func (x *ListEventsResponse) GetEvents() []*Event {
@@ -25553,7 +25679,7 @@ type AnalyzeChatRequest struct {
 
 func (x *AnalyzeChatRequest) Reset() {
 	*x = AnalyzeChatRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[361]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[363]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25565,7 +25691,7 @@ func (x *AnalyzeChatRequest) String() string {
 func (*AnalyzeChatRequest) ProtoMessage() {}
 
 func (x *AnalyzeChatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[361]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[363]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25578,7 +25704,7 @@ func (x *AnalyzeChatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeChatRequest.ProtoReflect.Descriptor instead.
 func (*AnalyzeChatRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{361}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{363}
 }
 
 func (x *AnalyzeChatRequest) GetTarget() isAnalyzeChatRequest_Target {
@@ -25667,7 +25793,7 @@ type AnalyzeChatResponse struct {
 
 func (x *AnalyzeChatResponse) Reset() {
 	*x = AnalyzeChatResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[362]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[364]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25679,7 +25805,7 @@ func (x *AnalyzeChatResponse) String() string {
 func (*AnalyzeChatResponse) ProtoMessage() {}
 
 func (x *AnalyzeChatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[362]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[364]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25692,7 +25818,7 @@ func (x *AnalyzeChatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeChatResponse.ProtoReflect.Descriptor instead.
 func (*AnalyzeChatResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{362}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{364}
 }
 
 func (x *AnalyzeChatResponse) GetAnswer() string {
@@ -25718,7 +25844,7 @@ type GetDigestRequest struct {
 
 func (x *GetDigestRequest) Reset() {
 	*x = GetDigestRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[363]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[365]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25730,7 +25856,7 @@ func (x *GetDigestRequest) String() string {
 func (*GetDigestRequest) ProtoMessage() {}
 
 func (x *GetDigestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[363]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[365]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25743,7 +25869,7 @@ func (x *GetDigestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDigestRequest.ProtoReflect.Descriptor instead.
 func (*GetDigestRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{363}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{365}
 }
 
 func (x *GetDigestRequest) GetPeriod() DigestPeriod {
@@ -25783,7 +25909,7 @@ type DigestItem struct {
 
 func (x *DigestItem) Reset() {
 	*x = DigestItem{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[364]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[366]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25795,7 +25921,7 @@ func (x *DigestItem) String() string {
 func (*DigestItem) ProtoMessage() {}
 
 func (x *DigestItem) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[364]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[366]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25808,7 +25934,7 @@ func (x *DigestItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DigestItem.ProtoReflect.Descriptor instead.
 func (*DigestItem) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{364}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{366}
 }
 
 func (x *DigestItem) GetText() string {
@@ -25924,7 +26050,7 @@ type GetDigestResponse struct {
 
 func (x *GetDigestResponse) Reset() {
 	*x = GetDigestResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[365]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[367]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25936,7 +26062,7 @@ func (x *GetDigestResponse) String() string {
 func (*GetDigestResponse) ProtoMessage() {}
 
 func (x *GetDigestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[365]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[367]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25949,7 +26075,7 @@ func (x *GetDigestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDigestResponse.ProtoReflect.Descriptor instead.
 func (*GetDigestResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{365}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{367}
 }
 
 func (x *GetDigestResponse) GetChanged() string {
@@ -26024,7 +26150,7 @@ type FileToRead struct {
 
 func (x *FileToRead) Reset() {
 	*x = FileToRead{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[366]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[368]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26036,7 +26162,7 @@ func (x *FileToRead) String() string {
 func (*FileToRead) ProtoMessage() {}
 
 func (x *FileToRead) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[366]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[368]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26049,7 +26175,7 @@ func (x *FileToRead) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileToRead.ProtoReflect.Descriptor instead.
 func (*FileToRead) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{366}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{368}
 }
 
 func (x *FileToRead) GetFileId() string {
@@ -26083,7 +26209,7 @@ type FileQuestion struct {
 
 func (x *FileQuestion) Reset() {
 	*x = FileQuestion{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[367]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[369]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26095,7 +26221,7 @@ func (x *FileQuestion) String() string {
 func (*FileQuestion) ProtoMessage() {}
 
 func (x *FileQuestion) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[367]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[369]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26108,7 +26234,7 @@ func (x *FileQuestion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileQuestion.ProtoReflect.Descriptor instead.
 func (*FileQuestion) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{367}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{369}
 }
 
 func (x *FileQuestion) GetQuestion() string {
@@ -26139,7 +26265,7 @@ type AskAboutFileRequest struct {
 
 func (x *AskAboutFileRequest) Reset() {
 	*x = AskAboutFileRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[368]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[370]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26151,7 +26277,7 @@ func (x *AskAboutFileRequest) String() string {
 func (*AskAboutFileRequest) ProtoMessage() {}
 
 func (x *AskAboutFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[368]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[370]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26164,7 +26290,7 @@ func (x *AskAboutFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskAboutFileRequest.ProtoReflect.Descriptor instead.
 func (*AskAboutFileRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{368}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{370}
 }
 
 func (x *AskAboutFileRequest) GetFiles() []*FileToRead {
@@ -26203,7 +26329,7 @@ type AskAboutFileResponse struct {
 
 func (x *AskAboutFileResponse) Reset() {
 	*x = AskAboutFileResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[369]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[371]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26215,7 +26341,7 @@ func (x *AskAboutFileResponse) String() string {
 func (*AskAboutFileResponse) ProtoMessage() {}
 
 func (x *AskAboutFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[369]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[371]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26228,7 +26354,7 @@ func (x *AskAboutFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskAboutFileResponse.ProtoReflect.Descriptor instead.
 func (*AskAboutFileResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{369}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{371}
 }
 
 func (x *AskAboutFileResponse) GetAnswer() string {
@@ -26274,7 +26400,7 @@ type DraftReplyRequest struct {
 
 func (x *DraftReplyRequest) Reset() {
 	*x = DraftReplyRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[370]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[372]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26286,7 +26412,7 @@ func (x *DraftReplyRequest) String() string {
 func (*DraftReplyRequest) ProtoMessage() {}
 
 func (x *DraftReplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[370]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[372]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26299,7 +26425,7 @@ func (x *DraftReplyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftReplyRequest.ProtoReflect.Descriptor instead.
 func (*DraftReplyRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{370}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{372}
 }
 
 func (x *DraftReplyRequest) GetTarget() isDraftReplyRequest_Target {
@@ -26380,7 +26506,7 @@ type DraftReplyResponse struct {
 
 func (x *DraftReplyResponse) Reset() {
 	*x = DraftReplyResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[371]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[373]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26392,7 +26518,7 @@ func (x *DraftReplyResponse) String() string {
 func (*DraftReplyResponse) ProtoMessage() {}
 
 func (x *DraftReplyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[371]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[373]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26405,7 +26531,7 @@ func (x *DraftReplyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftReplyResponse.ProtoReflect.Descriptor instead.
 func (*DraftReplyResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{371}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{373}
 }
 
 func (x *DraftReplyResponse) GetBody() string {
@@ -26424,7 +26550,7 @@ type AskAssistantRequest struct {
 
 func (x *AskAssistantRequest) Reset() {
 	*x = AskAssistantRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[372]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[374]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26436,7 +26562,7 @@ func (x *AskAssistantRequest) String() string {
 func (*AskAssistantRequest) ProtoMessage() {}
 
 func (x *AskAssistantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[372]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[374]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26449,7 +26575,7 @@ func (x *AskAssistantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskAssistantRequest.ProtoReflect.Descriptor instead.
 func (*AskAssistantRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{372}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{374}
 }
 
 func (x *AskAssistantRequest) GetBody() string {
@@ -26467,7 +26593,7 @@ type AskAssistantResponse struct {
 
 func (x *AskAssistantResponse) Reset() {
 	*x = AskAssistantResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[373]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[375]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26479,7 +26605,7 @@ func (x *AskAssistantResponse) String() string {
 func (*AskAssistantResponse) ProtoMessage() {}
 
 func (x *AskAssistantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[373]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[375]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26492,7 +26618,7 @@ func (x *AskAssistantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskAssistantResponse.ProtoReflect.Descriptor instead.
 func (*AskAssistantResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{373}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{375}
 }
 
 type AssistantMessage struct {
@@ -26511,7 +26637,7 @@ type AssistantMessage struct {
 
 func (x *AssistantMessage) Reset() {
 	*x = AssistantMessage{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[374]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[376]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26523,7 +26649,7 @@ func (x *AssistantMessage) String() string {
 func (*AssistantMessage) ProtoMessage() {}
 
 func (x *AssistantMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[374]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[376]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26536,7 +26662,7 @@ func (x *AssistantMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssistantMessage.ProtoReflect.Descriptor instead.
 func (*AssistantMessage) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{374}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{376}
 }
 
 func (x *AssistantMessage) GetId() string {
@@ -26589,7 +26715,7 @@ type ListAssistantMessagesRequest struct {
 
 func (x *ListAssistantMessagesRequest) Reset() {
 	*x = ListAssistantMessagesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[375]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[377]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26601,7 +26727,7 @@ func (x *ListAssistantMessagesRequest) String() string {
 func (*ListAssistantMessagesRequest) ProtoMessage() {}
 
 func (x *ListAssistantMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[375]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[377]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26614,7 +26740,7 @@ func (x *ListAssistantMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAssistantMessagesRequest.ProtoReflect.Descriptor instead.
 func (*ListAssistantMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{375}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{377}
 }
 
 type ListAssistantMessagesResponse struct {
@@ -26627,7 +26753,7 @@ type ListAssistantMessagesResponse struct {
 
 func (x *ListAssistantMessagesResponse) Reset() {
 	*x = ListAssistantMessagesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[376]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[378]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26639,7 +26765,7 @@ func (x *ListAssistantMessagesResponse) String() string {
 func (*ListAssistantMessagesResponse) ProtoMessage() {}
 
 func (x *ListAssistantMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[376]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[378]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26652,7 +26778,7 @@ func (x *ListAssistantMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAssistantMessagesResponse.ProtoReflect.Descriptor instead.
 func (*ListAssistantMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{376}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{378}
 }
 
 func (x *ListAssistantMessagesResponse) GetMessages() []*AssistantMessage {
@@ -26670,7 +26796,7 @@ type ClearAssistantMessagesRequest struct {
 
 func (x *ClearAssistantMessagesRequest) Reset() {
 	*x = ClearAssistantMessagesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[377]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[379]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26682,7 +26808,7 @@ func (x *ClearAssistantMessagesRequest) String() string {
 func (*ClearAssistantMessagesRequest) ProtoMessage() {}
 
 func (x *ClearAssistantMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[377]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[379]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26695,7 +26821,7 @@ func (x *ClearAssistantMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearAssistantMessagesRequest.ProtoReflect.Descriptor instead.
 func (*ClearAssistantMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{377}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{379}
 }
 
 type ClearAssistantMessagesResponse struct {
@@ -26706,7 +26832,7 @@ type ClearAssistantMessagesResponse struct {
 
 func (x *ClearAssistantMessagesResponse) Reset() {
 	*x = ClearAssistantMessagesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[378]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[380]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26718,7 +26844,7 @@ func (x *ClearAssistantMessagesResponse) String() string {
 func (*ClearAssistantMessagesResponse) ProtoMessage() {}
 
 func (x *ClearAssistantMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[378]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[380]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26731,7 +26857,7 @@ func (x *ClearAssistantMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearAssistantMessagesResponse.ProtoReflect.Descriptor instead.
 func (*ClearAssistantMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{378}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{380}
 }
 
 // A time of the day, on some days.
@@ -26750,7 +26876,7 @@ type SetTime struct {
 
 func (x *SetTime) Reset() {
 	*x = SetTime{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[379]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[381]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26762,7 +26888,7 @@ func (x *SetTime) String() string {
 func (*SetTime) ProtoMessage() {}
 
 func (x *SetTime) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[379]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[381]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26775,7 +26901,7 @@ func (x *SetTime) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTime.ProtoReflect.Descriptor instead.
 func (*SetTime) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{379}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{381}
 }
 
 func (x *SetTime) GetMinute() int32 {
@@ -26830,7 +26956,7 @@ type WorkflowStep struct {
 
 func (x *WorkflowStep) Reset() {
 	*x = WorkflowStep{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[380]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[382]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26842,7 +26968,7 @@ func (x *WorkflowStep) String() string {
 func (*WorkflowStep) ProtoMessage() {}
 
 func (x *WorkflowStep) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[380]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[382]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26855,7 +26981,7 @@ func (x *WorkflowStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowStep.ProtoReflect.Descriptor instead.
 func (*WorkflowStep) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{380}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{382}
 }
 
 func (x *WorkflowStep) GetKind() StepKind {
@@ -26956,7 +27082,7 @@ type WorkflowPlan struct {
 
 func (x *WorkflowPlan) Reset() {
 	*x = WorkflowPlan{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[381]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[383]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26968,7 +27094,7 @@ func (x *WorkflowPlan) String() string {
 func (*WorkflowPlan) ProtoMessage() {}
 
 func (x *WorkflowPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[381]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[383]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26981,7 +27107,7 @@ func (x *WorkflowPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowPlan.ProtoReflect.Descriptor instead.
 func (*WorkflowPlan) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{381}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{383}
 }
 
 func (x *WorkflowPlan) GetTrigger() TriggerKind {
@@ -27095,7 +27221,7 @@ type RunStep struct {
 
 func (x *RunStep) Reset() {
 	*x = RunStep{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[382]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[384]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27107,7 +27233,7 @@ func (x *RunStep) String() string {
 func (*RunStep) ProtoMessage() {}
 
 func (x *RunStep) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[382]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[384]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27120,7 +27246,7 @@ func (x *RunStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunStep.ProtoReflect.Descriptor instead.
 func (*RunStep) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{382}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{384}
 }
 
 func (x *RunStep) GetTitle() string {
@@ -27159,7 +27285,7 @@ type ListRunsRequest struct {
 
 func (x *ListRunsRequest) Reset() {
 	*x = ListRunsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[383]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[385]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27171,7 +27297,7 @@ func (x *ListRunsRequest) String() string {
 func (*ListRunsRequest) ProtoMessage() {}
 
 func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[383]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[385]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27184,7 +27310,7 @@ func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListRunsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{383}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{385}
 }
 
 type ListRunsResponse struct {
@@ -27197,7 +27323,7 @@ type ListRunsResponse struct {
 
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[384]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[386]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27209,7 +27335,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[384]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[386]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27222,7 +27348,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{384}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{386}
 }
 
 func (x *ListRunsResponse) GetRuns() []*WorkflowRun {
@@ -27240,7 +27366,7 @@ type StopWorkflowsRequest struct {
 
 func (x *StopWorkflowsRequest) Reset() {
 	*x = StopWorkflowsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[385]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[387]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27252,7 +27378,7 @@ func (x *StopWorkflowsRequest) String() string {
 func (*StopWorkflowsRequest) ProtoMessage() {}
 
 func (x *StopWorkflowsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[385]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[387]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27265,7 +27391,7 @@ func (x *StopWorkflowsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopWorkflowsRequest.ProtoReflect.Descriptor instead.
 func (*StopWorkflowsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{385}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{387}
 }
 
 type StopWorkflowsResponse struct {
@@ -27276,7 +27402,7 @@ type StopWorkflowsResponse struct {
 
 func (x *StopWorkflowsResponse) Reset() {
 	*x = StopWorkflowsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[386]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[388]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27288,7 +27414,7 @@ func (x *StopWorkflowsResponse) String() string {
 func (*StopWorkflowsResponse) ProtoMessage() {}
 
 func (x *StopWorkflowsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[386]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[388]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27301,7 +27427,7 @@ func (x *StopWorkflowsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopWorkflowsResponse.ProtoReflect.Descriptor instead.
 func (*StopWorkflowsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{386}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{388}
 }
 
 type Workflow struct {
@@ -27337,7 +27463,7 @@ type Workflow struct {
 
 func (x *Workflow) Reset() {
 	*x = Workflow{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[387]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[389]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27349,7 +27475,7 @@ func (x *Workflow) String() string {
 func (*Workflow) ProtoMessage() {}
 
 func (x *Workflow) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[387]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[389]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27362,7 +27488,7 @@ func (x *Workflow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Workflow.ProtoReflect.Descriptor instead.
 func (*Workflow) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{387}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{389}
 }
 
 func (x *Workflow) GetId() string {
@@ -27539,7 +27665,7 @@ type WorkflowRun struct {
 
 func (x *WorkflowRun) Reset() {
 	*x = WorkflowRun{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[388]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[390]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27551,7 +27677,7 @@ func (x *WorkflowRun) String() string {
 func (*WorkflowRun) ProtoMessage() {}
 
 func (x *WorkflowRun) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[388]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[390]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27564,7 +27690,7 @@ func (x *WorkflowRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRun.ProtoReflect.Descriptor instead.
 func (*WorkflowRun) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{388}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{390}
 }
 
 func (x *WorkflowRun) GetId() string {
@@ -27728,7 +27854,7 @@ type ListWorkflowsRequest struct {
 
 func (x *ListWorkflowsRequest) Reset() {
 	*x = ListWorkflowsRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[389]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[391]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27740,7 +27866,7 @@ func (x *ListWorkflowsRequest) String() string {
 func (*ListWorkflowsRequest) ProtoMessage() {}
 
 func (x *ListWorkflowsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[389]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[391]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27753,7 +27879,7 @@ func (x *ListWorkflowsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkflowsRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkflowsRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{389}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{391}
 }
 
 type ListWorkflowsResponse struct {
@@ -27769,7 +27895,7 @@ type ListWorkflowsResponse struct {
 
 func (x *ListWorkflowsResponse) Reset() {
 	*x = ListWorkflowsResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[390]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[392]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27781,7 +27907,7 @@ func (x *ListWorkflowsResponse) String() string {
 func (*ListWorkflowsResponse) ProtoMessage() {}
 
 func (x *ListWorkflowsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[390]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[392]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27794,7 +27920,7 @@ func (x *ListWorkflowsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkflowsResponse.ProtoReflect.Descriptor instead.
 func (*ListWorkflowsResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{390}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{392}
 }
 
 func (x *ListWorkflowsResponse) GetWorkflows() []*Workflow {
@@ -27831,7 +27957,7 @@ type TakeDraftRequest struct {
 
 func (x *TakeDraftRequest) Reset() {
 	*x = TakeDraftRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[391]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[393]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27843,7 +27969,7 @@ func (x *TakeDraftRequest) String() string {
 func (*TakeDraftRequest) ProtoMessage() {}
 
 func (x *TakeDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[391]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[393]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27856,7 +27982,7 @@ func (x *TakeDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeDraftRequest.ProtoReflect.Descriptor instead.
 func (*TakeDraftRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{391}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{393}
 }
 
 func (x *TakeDraftRequest) GetTarget() isTakeDraftRequest_Target {
@@ -27911,7 +28037,7 @@ type TakeDraftResponse struct {
 
 func (x *TakeDraftResponse) Reset() {
 	*x = TakeDraftResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[392]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[394]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27923,7 +28049,7 @@ func (x *TakeDraftResponse) String() string {
 func (*TakeDraftResponse) ProtoMessage() {}
 
 func (x *TakeDraftResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[392]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[394]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27936,7 +28062,7 @@ func (x *TakeDraftResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeDraftResponse.ProtoReflect.Descriptor instead.
 func (*TakeDraftResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{392}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{394}
 }
 
 func (x *TakeDraftResponse) GetBody() string {
@@ -27963,7 +28089,7 @@ type SaveWorkflowRequest struct {
 
 func (x *SaveWorkflowRequest) Reset() {
 	*x = SaveWorkflowRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[393]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[395]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27975,7 +28101,7 @@ func (x *SaveWorkflowRequest) String() string {
 func (*SaveWorkflowRequest) ProtoMessage() {}
 
 func (x *SaveWorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[393]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[395]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27988,7 +28114,7 @@ func (x *SaveWorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveWorkflowRequest.ProtoReflect.Descriptor instead.
 func (*SaveWorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{393}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{395}
 }
 
 func (x *SaveWorkflowRequest) GetWorkflow() *Workflow {
@@ -28007,7 +28133,7 @@ type SaveWorkflowResponse struct {
 
 func (x *SaveWorkflowResponse) Reset() {
 	*x = SaveWorkflowResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[394]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[396]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28019,7 +28145,7 @@ func (x *SaveWorkflowResponse) String() string {
 func (*SaveWorkflowResponse) ProtoMessage() {}
 
 func (x *SaveWorkflowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[394]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[396]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28032,7 +28158,7 @@ func (x *SaveWorkflowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveWorkflowResponse.ProtoReflect.Descriptor instead.
 func (*SaveWorkflowResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{394}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{396}
 }
 
 func (x *SaveWorkflowResponse) GetWorkflow() *Workflow {
@@ -28051,7 +28177,7 @@ type DeleteWorkflowRequest struct {
 
 func (x *DeleteWorkflowRequest) Reset() {
 	*x = DeleteWorkflowRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[395]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[397]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28063,7 +28189,7 @@ func (x *DeleteWorkflowRequest) String() string {
 func (*DeleteWorkflowRequest) ProtoMessage() {}
 
 func (x *DeleteWorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[395]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[397]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28076,7 +28202,7 @@ func (x *DeleteWorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkflowRequest.ProtoReflect.Descriptor instead.
 func (*DeleteWorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{395}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{397}
 }
 
 func (x *DeleteWorkflowRequest) GetWorkflowId() string {
@@ -28094,7 +28220,7 @@ type DeleteWorkflowResponse struct {
 
 func (x *DeleteWorkflowResponse) Reset() {
 	*x = DeleteWorkflowResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[396]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[398]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28106,7 +28232,7 @@ func (x *DeleteWorkflowResponse) String() string {
 func (*DeleteWorkflowResponse) ProtoMessage() {}
 
 func (x *DeleteWorkflowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[396]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[398]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28119,7 +28245,7 @@ func (x *DeleteWorkflowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkflowResponse.ProtoReflect.Descriptor instead.
 func (*DeleteWorkflowResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{396}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{398}
 }
 
 type RunWorkflowRequest struct {
@@ -28131,7 +28257,7 @@ type RunWorkflowRequest struct {
 
 func (x *RunWorkflowRequest) Reset() {
 	*x = RunWorkflowRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[397]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[399]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28143,7 +28269,7 @@ func (x *RunWorkflowRequest) String() string {
 func (*RunWorkflowRequest) ProtoMessage() {}
 
 func (x *RunWorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[397]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[399]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28156,7 +28282,7 @@ func (x *RunWorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunWorkflowRequest.ProtoReflect.Descriptor instead.
 func (*RunWorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{397}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{399}
 }
 
 func (x *RunWorkflowRequest) GetWorkflowId() string {
@@ -28175,7 +28301,7 @@ type RunWorkflowResponse struct {
 
 func (x *RunWorkflowResponse) Reset() {
 	*x = RunWorkflowResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[398]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[400]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28187,7 +28313,7 @@ func (x *RunWorkflowResponse) String() string {
 func (*RunWorkflowResponse) ProtoMessage() {}
 
 func (x *RunWorkflowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[398]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[400]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28200,7 +28326,7 @@ func (x *RunWorkflowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunWorkflowResponse.ProtoReflect.Descriptor instead.
 func (*RunWorkflowResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{398}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{400}
 }
 
 func (x *RunWorkflowResponse) GetRun() *WorkflowRun {
@@ -28221,7 +28347,7 @@ type ApproveRunRequest struct {
 
 func (x *ApproveRunRequest) Reset() {
 	*x = ApproveRunRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[399]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[401]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28233,7 +28359,7 @@ func (x *ApproveRunRequest) String() string {
 func (*ApproveRunRequest) ProtoMessage() {}
 
 func (x *ApproveRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[399]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[401]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28246,7 +28372,7 @@ func (x *ApproveRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveRunRequest.ProtoReflect.Descriptor instead.
 func (*ApproveRunRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{399}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{401}
 }
 
 func (x *ApproveRunRequest) GetRunId() string {
@@ -28271,7 +28397,7 @@ type ApproveRunResponse struct {
 
 func (x *ApproveRunResponse) Reset() {
 	*x = ApproveRunResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[400]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[402]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28283,7 +28409,7 @@ func (x *ApproveRunResponse) String() string {
 func (*ApproveRunResponse) ProtoMessage() {}
 
 func (x *ApproveRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[400]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[402]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28296,7 +28422,7 @@ func (x *ApproveRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveRunResponse.ProtoReflect.Descriptor instead.
 func (*ApproveRunResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{400}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{402}
 }
 
 type TestWorkflowRequest struct {
@@ -28309,7 +28435,7 @@ type TestWorkflowRequest struct {
 
 func (x *TestWorkflowRequest) Reset() {
 	*x = TestWorkflowRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[401]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[403]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28321,7 +28447,7 @@ func (x *TestWorkflowRequest) String() string {
 func (*TestWorkflowRequest) ProtoMessage() {}
 
 func (x *TestWorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[401]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[403]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28334,7 +28460,7 @@ func (x *TestWorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestWorkflowRequest.ProtoReflect.Descriptor instead.
 func (*TestWorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{401}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{403}
 }
 
 func (x *TestWorkflowRequest) GetWorkflow() *Workflow {
@@ -28360,7 +28486,7 @@ type TestWorkflowResponse struct {
 
 func (x *TestWorkflowResponse) Reset() {
 	*x = TestWorkflowResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[402]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[404]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28372,7 +28498,7 @@ func (x *TestWorkflowResponse) String() string {
 func (*TestWorkflowResponse) ProtoMessage() {}
 
 func (x *TestWorkflowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[402]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[404]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28385,7 +28511,7 @@ func (x *TestWorkflowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestWorkflowResponse.ProtoReflect.Descriptor instead.
 func (*TestWorkflowResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{402}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{404}
 }
 
 func (x *TestWorkflowResponse) GetRun() *WorkflowRun {
@@ -28404,7 +28530,7 @@ type ListTestMessagesRequest struct {
 
 func (x *ListTestMessagesRequest) Reset() {
 	*x = ListTestMessagesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[403]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[405]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28416,7 +28542,7 @@ func (x *ListTestMessagesRequest) String() string {
 func (*ListTestMessagesRequest) ProtoMessage() {}
 
 func (x *ListTestMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[403]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[405]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28429,7 +28555,7 @@ func (x *ListTestMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTestMessagesRequest.ProtoReflect.Descriptor instead.
 func (*ListTestMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{403}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{405}
 }
 
 func (x *ListTestMessagesRequest) GetWorkflow() *Workflow {
@@ -28449,7 +28575,7 @@ type ListTestMessagesResponse struct {
 
 func (x *ListTestMessagesResponse) Reset() {
 	*x = ListTestMessagesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[404]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[406]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28461,7 +28587,7 @@ func (x *ListTestMessagesResponse) String() string {
 func (*ListTestMessagesResponse) ProtoMessage() {}
 
 func (x *ListTestMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[404]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[406]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28474,7 +28600,7 @@ func (x *ListTestMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTestMessagesResponse.ProtoReflect.Descriptor instead.
 func (*ListTestMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{404}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{406}
 }
 
 func (x *ListTestMessagesResponse) GetMessages() []*Message {
@@ -28496,7 +28622,7 @@ type DraftWorkflowRequest struct {
 
 func (x *DraftWorkflowRequest) Reset() {
 	*x = DraftWorkflowRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[405]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[407]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28508,7 +28634,7 @@ func (x *DraftWorkflowRequest) String() string {
 func (*DraftWorkflowRequest) ProtoMessage() {}
 
 func (x *DraftWorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[405]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[407]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28521,7 +28647,7 @@ func (x *DraftWorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftWorkflowRequest.ProtoReflect.Descriptor instead.
 func (*DraftWorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{405}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{407}
 }
 
 func (x *DraftWorkflowRequest) GetTalk() []*AssistantMessage {
@@ -28549,7 +28675,7 @@ type DraftWorkflowResponse struct {
 
 func (x *DraftWorkflowResponse) Reset() {
 	*x = DraftWorkflowResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[406]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[408]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28561,7 +28687,7 @@ func (x *DraftWorkflowResponse) String() string {
 func (*DraftWorkflowResponse) ProtoMessage() {}
 
 func (x *DraftWorkflowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[406]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[408]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28574,7 +28700,7 @@ func (x *DraftWorkflowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftWorkflowResponse.ProtoReflect.Descriptor instead.
 func (*DraftWorkflowResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{406}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{408}
 }
 
 func (x *DraftWorkflowResponse) GetAnswer() string {
@@ -28600,7 +28726,7 @@ type StopRunRequest struct {
 
 func (x *StopRunRequest) Reset() {
 	*x = StopRunRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[407]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[409]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28612,7 +28738,7 @@ func (x *StopRunRequest) String() string {
 func (*StopRunRequest) ProtoMessage() {}
 
 func (x *StopRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[407]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[409]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28625,7 +28751,7 @@ func (x *StopRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopRunRequest.ProtoReflect.Descriptor instead.
 func (*StopRunRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{407}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{409}
 }
 
 func (x *StopRunRequest) GetRunId() string {
@@ -28643,7 +28769,7 @@ type StopRunResponse struct {
 
 func (x *StopRunResponse) Reset() {
 	*x = StopRunResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[408]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[410]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28655,7 +28781,7 @@ func (x *StopRunResponse) String() string {
 func (*StopRunResponse) ProtoMessage() {}
 
 func (x *StopRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[408]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[410]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28668,7 +28794,7 @@ func (x *StopRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopRunResponse.ProtoReflect.Descriptor instead.
 func (*StopRunResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{408}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{410}
 }
 
 type RetryRunRequest struct {
@@ -28680,7 +28806,7 @@ type RetryRunRequest struct {
 
 func (x *RetryRunRequest) Reset() {
 	*x = RetryRunRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[409]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[411]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28692,7 +28818,7 @@ func (x *RetryRunRequest) String() string {
 func (*RetryRunRequest) ProtoMessage() {}
 
 func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[409]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[411]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28705,7 +28831,7 @@ func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryRunRequest.ProtoReflect.Descriptor instead.
 func (*RetryRunRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{409}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{411}
 }
 
 func (x *RetryRunRequest) GetRunId() string {
@@ -28723,7 +28849,7 @@ type RetryRunResponse struct {
 
 func (x *RetryRunResponse) Reset() {
 	*x = RetryRunResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[410]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[412]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28735,7 +28861,7 @@ func (x *RetryRunResponse) String() string {
 func (*RetryRunResponse) ProtoMessage() {}
 
 func (x *RetryRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[410]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[412]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28748,7 +28874,7 @@ func (x *RetryRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryRunResponse.ProtoReflect.Descriptor instead.
 func (*RetryRunResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{410}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{412}
 }
 
 type DismissRunRequest struct {
@@ -28760,7 +28886,7 @@ type DismissRunRequest struct {
 
 func (x *DismissRunRequest) Reset() {
 	*x = DismissRunRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[411]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[413]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28772,7 +28898,7 @@ func (x *DismissRunRequest) String() string {
 func (*DismissRunRequest) ProtoMessage() {}
 
 func (x *DismissRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[411]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[413]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28785,7 +28911,7 @@ func (x *DismissRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissRunRequest.ProtoReflect.Descriptor instead.
 func (*DismissRunRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{411}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{413}
 }
 
 func (x *DismissRunRequest) GetRunId() string {
@@ -28803,7 +28929,7 @@ type DismissRunResponse struct {
 
 func (x *DismissRunResponse) Reset() {
 	*x = DismissRunResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[412]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[414]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28815,7 +28941,7 @@ func (x *DismissRunResponse) String() string {
 func (*DismissRunResponse) ProtoMessage() {}
 
 func (x *DismissRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[412]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[414]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28828,7 +28954,7 @@ func (x *DismissRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissRunResponse.ProtoReflect.Descriptor instead.
 func (*DismissRunResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{412}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{414}
 }
 
 type Passkey struct {
@@ -28846,7 +28972,7 @@ type Passkey struct {
 
 func (x *Passkey) Reset() {
 	*x = Passkey{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[413]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[415]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28858,7 +28984,7 @@ func (x *Passkey) String() string {
 func (*Passkey) ProtoMessage() {}
 
 func (x *Passkey) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[413]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[415]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28871,7 +28997,7 @@ func (x *Passkey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Passkey.ProtoReflect.Descriptor instead.
 func (*Passkey) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{413}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{415}
 }
 
 func (x *Passkey) GetId() string {
@@ -28917,7 +29043,7 @@ type ListPasskeysRequest struct {
 
 func (x *ListPasskeysRequest) Reset() {
 	*x = ListPasskeysRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[414]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[416]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28929,7 +29055,7 @@ func (x *ListPasskeysRequest) String() string {
 func (*ListPasskeysRequest) ProtoMessage() {}
 
 func (x *ListPasskeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[414]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[416]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28942,7 +29068,7 @@ func (x *ListPasskeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPasskeysRequest.ProtoReflect.Descriptor instead.
 func (*ListPasskeysRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{414}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{416}
 }
 
 type ListPasskeysResponse struct {
@@ -28954,7 +29080,7 @@ type ListPasskeysResponse struct {
 
 func (x *ListPasskeysResponse) Reset() {
 	*x = ListPasskeysResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[415]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[417]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28966,7 +29092,7 @@ func (x *ListPasskeysResponse) String() string {
 func (*ListPasskeysResponse) ProtoMessage() {}
 
 func (x *ListPasskeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[415]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[417]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28979,7 +29105,7 @@ func (x *ListPasskeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPasskeysResponse.ProtoReflect.Descriptor instead.
 func (*ListPasskeysResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{415}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{417}
 }
 
 func (x *ListPasskeysResponse) GetPasskeys() []*Passkey {
@@ -29000,7 +29126,7 @@ type StartPasskeyRequest struct {
 
 func (x *StartPasskeyRequest) Reset() {
 	*x = StartPasskeyRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[416]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[418]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29012,7 +29138,7 @@ func (x *StartPasskeyRequest) String() string {
 func (*StartPasskeyRequest) ProtoMessage() {}
 
 func (x *StartPasskeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[416]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[418]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29025,7 +29151,7 @@ func (x *StartPasskeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartPasskeyRequest.ProtoReflect.Descriptor instead.
 func (*StartPasskeyRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{416}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{418}
 }
 
 func (x *StartPasskeyRequest) GetPhone() bool {
@@ -29045,7 +29171,7 @@ type StartPasskeyResponse struct {
 
 func (x *StartPasskeyResponse) Reset() {
 	*x = StartPasskeyResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[417]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[419]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29057,7 +29183,7 @@ func (x *StartPasskeyResponse) String() string {
 func (*StartPasskeyResponse) ProtoMessage() {}
 
 func (x *StartPasskeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[417]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[419]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29070,7 +29196,7 @@ func (x *StartPasskeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartPasskeyResponse.ProtoReflect.Descriptor instead.
 func (*StartPasskeyResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{417}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{419}
 }
 
 func (x *StartPasskeyResponse) GetSessionId() string {
@@ -29098,7 +29224,7 @@ type FinishPasskeyRequest struct {
 
 func (x *FinishPasskeyRequest) Reset() {
 	*x = FinishPasskeyRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[418]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[420]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29110,7 +29236,7 @@ func (x *FinishPasskeyRequest) String() string {
 func (*FinishPasskeyRequest) ProtoMessage() {}
 
 func (x *FinishPasskeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[418]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[420]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29123,7 +29249,7 @@ func (x *FinishPasskeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishPasskeyRequest.ProtoReflect.Descriptor instead.
 func (*FinishPasskeyRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{418}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{420}
 }
 
 func (x *FinishPasskeyRequest) GetSessionId() string {
@@ -29155,7 +29281,7 @@ type FinishPasskeyResponse struct {
 
 func (x *FinishPasskeyResponse) Reset() {
 	*x = FinishPasskeyResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[419]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[421]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29167,7 +29293,7 @@ func (x *FinishPasskeyResponse) String() string {
 func (*FinishPasskeyResponse) ProtoMessage() {}
 
 func (x *FinishPasskeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[419]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[421]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29180,7 +29306,7 @@ func (x *FinishPasskeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishPasskeyResponse.ProtoReflect.Descriptor instead.
 func (*FinishPasskeyResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{419}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{421}
 }
 
 type DeletePasskeyRequest struct {
@@ -29192,7 +29318,7 @@ type DeletePasskeyRequest struct {
 
 func (x *DeletePasskeyRequest) Reset() {
 	*x = DeletePasskeyRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[420]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[422]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29204,7 +29330,7 @@ func (x *DeletePasskeyRequest) String() string {
 func (*DeletePasskeyRequest) ProtoMessage() {}
 
 func (x *DeletePasskeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[420]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[422]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29217,7 +29343,7 @@ func (x *DeletePasskeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePasskeyRequest.ProtoReflect.Descriptor instead.
 func (*DeletePasskeyRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{420}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{422}
 }
 
 func (x *DeletePasskeyRequest) GetPasskeyId() string {
@@ -29235,7 +29361,7 @@ type DeletePasskeyResponse struct {
 
 func (x *DeletePasskeyResponse) Reset() {
 	*x = DeletePasskeyResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[421]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[423]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29247,7 +29373,7 @@ func (x *DeletePasskeyResponse) String() string {
 func (*DeletePasskeyResponse) ProtoMessage() {}
 
 func (x *DeletePasskeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[421]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[423]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29260,7 +29386,7 @@ func (x *DeletePasskeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePasskeyResponse.ProtoReflect.Descriptor instead.
 func (*DeletePasskeyResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{421}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{423}
 }
 
 type StartPasskeyUnlockRequest struct {
@@ -29273,7 +29399,7 @@ type StartPasskeyUnlockRequest struct {
 
 func (x *StartPasskeyUnlockRequest) Reset() {
 	*x = StartPasskeyUnlockRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[422]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[424]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29285,7 +29411,7 @@ func (x *StartPasskeyUnlockRequest) String() string {
 func (*StartPasskeyUnlockRequest) ProtoMessage() {}
 
 func (x *StartPasskeyUnlockRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[422]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[424]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29298,7 +29424,7 @@ func (x *StartPasskeyUnlockRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartPasskeyUnlockRequest.ProtoReflect.Descriptor instead.
 func (*StartPasskeyUnlockRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{422}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{424}
 }
 
 func (x *StartPasskeyUnlockRequest) GetPhone() bool {
@@ -29318,7 +29444,7 @@ type StartPasskeyUnlockResponse struct {
 
 func (x *StartPasskeyUnlockResponse) Reset() {
 	*x = StartPasskeyUnlockResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[423]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[425]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29330,7 +29456,7 @@ func (x *StartPasskeyUnlockResponse) String() string {
 func (*StartPasskeyUnlockResponse) ProtoMessage() {}
 
 func (x *StartPasskeyUnlockResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[423]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[425]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29343,7 +29469,7 @@ func (x *StartPasskeyUnlockResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartPasskeyUnlockResponse.ProtoReflect.Descriptor instead.
 func (*StartPasskeyUnlockResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{423}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{425}
 }
 
 func (x *StartPasskeyUnlockResponse) GetSessionId() string {
@@ -29370,7 +29496,7 @@ type FinishPasskeyUnlockRequest struct {
 
 func (x *FinishPasskeyUnlockRequest) Reset() {
 	*x = FinishPasskeyUnlockRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[424]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[426]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29382,7 +29508,7 @@ func (x *FinishPasskeyUnlockRequest) String() string {
 func (*FinishPasskeyUnlockRequest) ProtoMessage() {}
 
 func (x *FinishPasskeyUnlockRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[424]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[426]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29395,7 +29521,7 @@ func (x *FinishPasskeyUnlockRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishPasskeyUnlockRequest.ProtoReflect.Descriptor instead.
 func (*FinishPasskeyUnlockRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{424}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{426}
 }
 
 func (x *FinishPasskeyUnlockRequest) GetSessionId() string {
@@ -29421,7 +29547,7 @@ type FinishPasskeyUnlockResponse struct {
 
 func (x *FinishPasskeyUnlockResponse) Reset() {
 	*x = FinishPasskeyUnlockResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[425]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[427]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29433,7 +29559,7 @@ func (x *FinishPasskeyUnlockResponse) String() string {
 func (*FinishPasskeyUnlockResponse) ProtoMessage() {}
 
 func (x *FinishPasskeyUnlockResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[425]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[427]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29446,7 +29572,7 @@ func (x *FinishPasskeyUnlockResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishPasskeyUnlockResponse.ProtoReflect.Descriptor instead.
 func (*FinishPasskeyUnlockResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{425}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{427}
 }
 
 func (x *FinishPasskeyUnlockResponse) GetToken() string {
@@ -29485,7 +29611,7 @@ type Notification struct {
 
 func (x *Notification) Reset() {
 	*x = Notification{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[426]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[428]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29497,7 +29623,7 @@ func (x *Notification) String() string {
 func (*Notification) ProtoMessage() {}
 
 func (x *Notification) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[426]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[428]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29510,7 +29636,7 @@ func (x *Notification) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Notification.ProtoReflect.Descriptor instead.
 func (*Notification) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{426}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{428}
 }
 
 func (x *Notification) GetTitle() string {
@@ -29598,7 +29724,7 @@ type SubscribeRequest struct {
 
 func (x *SubscribeRequest) Reset() {
 	*x = SubscribeRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[427]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[429]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29610,7 +29736,7 @@ func (x *SubscribeRequest) String() string {
 func (*SubscribeRequest) ProtoMessage() {}
 
 func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[427]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[429]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29623,7 +29749,7 @@ func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{427}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{429}
 }
 
 type SubscribeResponse struct {
@@ -29645,7 +29771,7 @@ type SubscribeResponse struct {
 
 func (x *SubscribeResponse) Reset() {
 	*x = SubscribeResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[428]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[430]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29657,7 +29783,7 @@ func (x *SubscribeResponse) String() string {
 func (*SubscribeResponse) ProtoMessage() {}
 
 func (x *SubscribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[428]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[430]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29670,7 +29796,7 @@ func (x *SubscribeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeResponse.ProtoReflect.Descriptor instead.
 func (*SubscribeResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{428}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{430}
 }
 
 func (x *SubscribeResponse) GetKind() ChangeKind {
@@ -29742,7 +29868,7 @@ type Typing struct {
 
 func (x *Typing) Reset() {
 	*x = Typing{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[429]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[431]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29754,7 +29880,7 @@ func (x *Typing) String() string {
 func (*Typing) ProtoMessage() {}
 
 func (x *Typing) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[429]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[431]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29767,7 +29893,7 @@ func (x *Typing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Typing.ProtoReflect.Descriptor instead.
 func (*Typing) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{429}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{431}
 }
 
 func (x *Typing) GetName() string {
@@ -29802,7 +29928,7 @@ type FindPlacesRequest struct {
 
 func (x *FindPlacesRequest) Reset() {
 	*x = FindPlacesRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[430]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[432]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29814,7 +29940,7 @@ func (x *FindPlacesRequest) String() string {
 func (*FindPlacesRequest) ProtoMessage() {}
 
 func (x *FindPlacesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[430]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[432]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29827,7 +29953,7 @@ func (x *FindPlacesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindPlacesRequest.ProtoReflect.Descriptor instead.
 func (*FindPlacesRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{430}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{432}
 }
 
 func (x *FindPlacesRequest) GetQuery() string {
@@ -29853,7 +29979,7 @@ type FindPlacesResponse struct {
 
 func (x *FindPlacesResponse) Reset() {
 	*x = FindPlacesResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[431]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[433]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29865,7 +29991,7 @@ func (x *FindPlacesResponse) String() string {
 func (*FindPlacesResponse) ProtoMessage() {}
 
 func (x *FindPlacesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[431]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[433]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29878,7 +30004,7 @@ func (x *FindPlacesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindPlacesResponse.ProtoReflect.Descriptor instead.
 func (*FindPlacesResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{431}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{433}
 }
 
 func (x *FindPlacesResponse) GetPlaces() []*Place {
@@ -29898,7 +30024,7 @@ type LookAroundRequest struct {
 
 func (x *LookAroundRequest) Reset() {
 	*x = LookAroundRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[432]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[434]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29910,7 +30036,7 @@ func (x *LookAroundRequest) String() string {
 func (*LookAroundRequest) ProtoMessage() {}
 
 func (x *LookAroundRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[432]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[434]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29923,7 +30049,7 @@ func (x *LookAroundRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookAroundRequest.ProtoReflect.Descriptor instead.
 func (*LookAroundRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{432}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{434}
 }
 
 func (x *LookAroundRequest) GetLatitude() float64 {
@@ -29953,7 +30079,7 @@ type LookAroundResponse struct {
 
 func (x *LookAroundResponse) Reset() {
 	*x = LookAroundResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[433]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[435]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29965,7 +30091,7 @@ func (x *LookAroundResponse) String() string {
 func (*LookAroundResponse) ProtoMessage() {}
 
 func (x *LookAroundResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[433]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[435]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29978,7 +30104,7 @@ func (x *LookAroundResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookAroundResponse.ProtoReflect.Descriptor instead.
 func (*LookAroundResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{433}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{435}
 }
 
 func (x *LookAroundResponse) GetHere() *Place {
@@ -30005,7 +30131,7 @@ type MoveLiveRequest struct {
 
 func (x *MoveLiveRequest) Reset() {
 	*x = MoveLiveRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[434]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[436]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -30017,7 +30143,7 @@ func (x *MoveLiveRequest) String() string {
 func (*MoveLiveRequest) ProtoMessage() {}
 
 func (x *MoveLiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[434]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[436]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -30030,7 +30156,7 @@ func (x *MoveLiveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveLiveRequest.ProtoReflect.Descriptor instead.
 func (*MoveLiveRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{434}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{436}
 }
 
 func (x *MoveLiveRequest) GetMessageId() string {
@@ -30055,7 +30181,7 @@ type MoveLiveResponse struct {
 
 func (x *MoveLiveResponse) Reset() {
 	*x = MoveLiveResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[435]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[437]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -30067,7 +30193,7 @@ func (x *MoveLiveResponse) String() string {
 func (*MoveLiveResponse) ProtoMessage() {}
 
 func (x *MoveLiveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[435]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[437]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -30080,7 +30206,7 @@ func (x *MoveLiveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveLiveResponse.ProtoReflect.Descriptor instead.
 func (*MoveLiveResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{435}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{437}
 }
 
 type StopLiveRequest struct {
@@ -30092,7 +30218,7 @@ type StopLiveRequest struct {
 
 func (x *StopLiveRequest) Reset() {
 	*x = StopLiveRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[436]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[438]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -30104,7 +30230,7 @@ func (x *StopLiveRequest) String() string {
 func (*StopLiveRequest) ProtoMessage() {}
 
 func (x *StopLiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[436]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[438]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -30117,7 +30243,7 @@ func (x *StopLiveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopLiveRequest.ProtoReflect.Descriptor instead.
 func (*StopLiveRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{436}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{438}
 }
 
 func (x *StopLiveRequest) GetMessageId() string {
@@ -30135,7 +30261,7 @@ type StopLiveResponse struct {
 
 func (x *StopLiveResponse) Reset() {
 	*x = StopLiveResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[437]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[439]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -30147,7 +30273,7 @@ func (x *StopLiveResponse) String() string {
 func (*StopLiveResponse) ProtoMessage() {}
 
 func (x *StopLiveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[437]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[439]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -30160,7 +30286,7 @@ func (x *StopLiveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopLiveResponse.ProtoReflect.Descriptor instead.
 func (*StopLiveResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{437}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{439}
 }
 
 type ListLiveRequest struct {
@@ -30171,7 +30297,7 @@ type ListLiveRequest struct {
 
 func (x *ListLiveRequest) Reset() {
 	*x = ListLiveRequest{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[438]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[440]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -30183,7 +30309,7 @@ func (x *ListLiveRequest) String() string {
 func (*ListLiveRequest) ProtoMessage() {}
 
 func (x *ListLiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[438]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[440]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -30196,7 +30322,7 @@ func (x *ListLiveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLiveRequest.ProtoReflect.Descriptor instead.
 func (*ListLiveRequest) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{438}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{440}
 }
 
 type ListLiveResponse struct {
@@ -30208,7 +30334,7 @@ type ListLiveResponse struct {
 
 func (x *ListLiveResponse) Reset() {
 	*x = ListLiveResponse{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[439]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[441]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -30220,7 +30346,7 @@ func (x *ListLiveResponse) String() string {
 func (*ListLiveResponse) ProtoMessage() {}
 
 func (x *ListLiveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[439]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[441]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -30233,7 +30359,7 @@ func (x *ListLiveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLiveResponse.ProtoReflect.Descriptor instead.
 func (*ListLiveResponse) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{439}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{441}
 }
 
 func (x *ListLiveResponse) GetShares() []*LiveShare {
@@ -30259,7 +30385,7 @@ type LiveShare struct {
 
 func (x *LiveShare) Reset() {
 	*x = LiveShare{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[440]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[442]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -30271,7 +30397,7 @@ func (x *LiveShare) String() string {
 func (*LiveShare) ProtoMessage() {}
 
 func (x *LiveShare) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[440]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[442]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -30284,7 +30410,7 @@ func (x *LiveShare) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiveShare.ProtoReflect.Descriptor instead.
 func (*LiveShare) Descriptor() ([]byte, []int) {
-	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{440}
+	return file_tutti_v1_tutti_proto_rawDescGZIP(), []int{442}
 }
 
 func (x *LiveShare) GetMessageId() string {
@@ -30332,7 +30458,7 @@ type LoginForm_Link struct {
 
 func (x *LoginForm_Link) Reset() {
 	*x = LoginForm_Link{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[442]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[444]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -30344,7 +30470,7 @@ func (x *LoginForm_Link) String() string {
 func (*LoginForm_Link) ProtoMessage() {}
 
 func (x *LoginForm_Link) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[442]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[444]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -30387,7 +30513,7 @@ type LoginForm_Field struct {
 
 func (x *LoginForm_Field) Reset() {
 	*x = LoginForm_Field{}
-	mi := &file_tutti_v1_tutti_proto_msgTypes[443]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[445]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -30399,7 +30525,7 @@ func (x *LoginForm_Field) String() string {
 func (*LoginForm_Field) ProtoMessage() {}
 
 func (x *LoginForm_Field) ProtoReflect() protoreflect.Message {
-	mi := &file_tutti_v1_tutti_proto_msgTypes[443]
+	mi := &file_tutti_v1_tutti_proto_msgTypes[445]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -30454,12 +30580,13 @@ var File_tutti_v1_tutti_proto protoreflect.FileDescriptor
 
 const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\n" +
-	"\x14tutti/v1/tutti.proto\x12\btutti.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"K\n" +
+	"\x14tutti/v1/tutti.proto\x12\btutti.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"i\n" +
 	"\n" +
 	"OwnAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x13\n" +
-	"\x04name\x18\xd2\x01 \x01(\tR\x04name\"\xe0\x06\n" +
+	"\x04name\x18\xd2\x01 \x01(\tR\x04name\x12\x1c\n" +
+	"\tno_answer\x18\x84\x11 \x01(\bR\bnoAnswer\"\xe0\x06\n" +
 	"\aNetwork\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12(\n" +
@@ -30525,7 +30652,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"@\n" +
 	"\tTopicRule\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x19\n" +
-	"\btopic_id\x18\x02 \x01(\tR\atopicId\"\xc3\x02\n" +
+	"\btopic_id\x18\x02 \x01(\tR\atopicId\"\xbe\x03\n" +
 	"\bDelivery\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x12\x1c\n" +
@@ -30535,7 +30662,10 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\aread_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x124\n" +
 	"\asent_at\x18\xaa\x10 \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAt\x12<\n" +
 	"\vreceived_at\x18\xab\x10 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"receivedAt\"\x82\x0e\n" +
+	"receivedAt\x12<\n" +
+	"\vwaits_since\x18\x84\x11 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"waitsSince\x12;\n" +
+	"\vnext_try_at\x18\x85\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tnextTryAt\"\x82\x0e\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x12\x17\n" +
@@ -30961,7 +31091,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"onlyUnread\"4\n" +
 	"\bChatView\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05query\x18\x02 \x01(\tR\x05query\"\x980\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\"\xb80\n" +
 	"\bSettings\x12%\n" +
 	"\x05theme\x18\x01 \x01(\x0e2\x0f.tutti.v1.ThemeR\x05theme\x12/\n" +
 	"\ttext_size\x18\x02 \x01(\x0e2\x12.tutti.v1.TextSizeR\btextSize\x12\"\n" +
@@ -31025,7 +31155,9 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\vhide_drafts\x182 \x01(\bR\n" +
 	"hideDrafts\x12,\n" +
 	"\x12archive_after_days\x183 \x01(\x05R\x10archiveAfterDays\x12\x1b\n" +
-	"\task_first\x184 \x01(\bR\baskFirst\x12\x1f\n" +
+	"\task_first\x184 \x01(\bR\baskFirst\x12\x1e\n" +
+	"\n" +
+	"send_tries\x18\x84\x11 \x01(\x05R\tsendTries\x12\x1f\n" +
 	"\vno_spelling\x185 \x01(\bR\n" +
 	"noSpelling\x12\x1d\n" +
 	"\n" +
@@ -31188,7 +31320,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x12max_messages_a_day\x18\x03 \x01(\x05R\x0fmaxMessagesADay\x12/\n" +
 	"\x13allow_many_messages\x18\xb5\x10 \x01(\bR\x11allowManyMessages\x12#\n" +
 	"\rread_calendar\x18\x04 \x01(\bR\freadCalendar\x12#\n" +
-	"\rno_topic_sort\x18\x82\x10 \x01(\bR\vnoTopicSort\"\xb9\x05\n" +
+	"\rno_topic_sort\x18\x82\x10 \x01(\bR\vnoTopicSort\"\xed\x05\n" +
 	"\fNetworkRules\x12/\n" +
 	"\x11undo_send_seconds\x18\x01 \x01(\x05H\x00R\x0fundoSendSeconds\x88\x01\x01\x12*\n" +
 	"\x05quiet\x18\x02 \x01(\v2\x14.tutti.v1.QuietHoursR\x05quiet\x126\n" +
@@ -31207,14 +31339,17 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"cameraRoll\x88\x01\x01\x12\"\n" +
 	"\fsmall_photos\x18\xb8\x02 \x01(\bR\vsmallPhotos\x12#\n" +
 	"\n" +
-	"keep_timed\x18\xa4\x03 \x01(\bH\x05R\tkeepTimed\x88\x01\x01B\x14\n" +
+	"keep_timed\x18\xa4\x03 \x01(\bH\x05R\tkeepTimed\x88\x01\x01\x12#\n" +
+	"\n" +
+	"send_tries\x18\x84\x11 \x01(\x05H\x06R\tsendTries\x88\x01\x01B\x14\n" +
 	"\x12_undo_send_secondsB\x10\n" +
 	"\x0e_read_receiptsB\x10\n" +
 	"\x0e_typing_signalB\f\n" +
 	"\n" +
 	"_keep_daysB\x0e\n" +
 	"\f_camera_rollB\r\n" +
-	"\v_keep_timed\">\n" +
+	"\v_keep_timedB\r\n" +
+	"\v_send_tries\">\n" +
 	"\x11GetStorageRequest\x12)\n" +
 	"\x05check\x18\xa2\x02 \x01(\v2\x12.tutti.v1.KeepRuleR\x05check\"\xa3\x01\n" +
 	"\bKeepRule\x12\x1b\n" +
@@ -31505,7 +31640,11 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x16CancelScheduledRequest\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\"\x19\n" +
-	"\x17CancelScheduledResponse\"7\n" +
+	"\x17CancelScheduledResponse\"3\n" +
+	"\x12DropWaitingRequest\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x01 \x01(\tR\tmessageId\"\x15\n" +
+	"\x13DropWaitingResponse\"7\n" +
 	"\x14RetryDeliveryRequest\x12\x1f\n" +
 	"\vdelivery_id\x18\x01 \x01(\tR\n" +
 	"deliveryId\"\x17\n" +
@@ -32792,7 +32931,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x11CHANGE_KIND_TOOLS\x10\v\x12\x16\n" +
 	"\x11CHANGE_KIND_PHOTO\x10\xdc\x01\x12\x1c\n" +
 	"\x17CHANGE_KIND_LOCAL_MODEL\x10\xba\x04\x12\x19\n" +
-	"\x14CHANGE_KIND_PRESENCE\x10\xa4\x032\xa9g\n" +
+	"\x14CHANGE_KIND_PRESENCE\x10\xa4\x032\xf5g\n" +
 	"\fTuttiService\x12M\n" +
 	"\fListNetworks\x12\x1d.tutti.v1.ListNetworksRequest\x1a\x1e.tutti.v1.ListNetworksResponse\x12M\n" +
 	"\fListAccounts\x12\x1d.tutti.v1.ListAccountsRequest\x1a\x1e.tutti.v1.ListAccountsResponse\x12S\n" +
@@ -32842,7 +32981,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\fListActivity\x12\x1d.tutti.v1.ListActivityRequest\x1a\x1e.tutti.v1.ListActivityResponse\x12Y\n" +
 	"\x10MarkActivityRead\x12!.tutti.v1.MarkActivityReadRequest\x1a\".tutti.v1.MarkActivityReadResponse\x12V\n" +
 	"\x0fUpdateScheduled\x12 .tutti.v1.UpdateScheduledRequest\x1a!.tutti.v1.UpdateScheduledResponse\x12V\n" +
-	"\x0fCancelScheduled\x12 .tutti.v1.CancelScheduledRequest\x1a!.tutti.v1.CancelScheduledResponse\x12G\n" +
+	"\x0fCancelScheduled\x12 .tutti.v1.CancelScheduledRequest\x1a!.tutti.v1.CancelScheduledResponse\x12J\n" +
+	"\vDropWaiting\x12\x1c.tutti.v1.DropWaitingRequest\x1a\x1d.tutti.v1.DropWaitingResponse\x12G\n" +
 	"\n" +
 	"ListTopics\x12\x1b.tutti.v1.ListTopicsRequest\x1a\x1c.tutti.v1.ListTopicsResponse\x12J\n" +
 	"\vCreateTopic\x12\x1c.tutti.v1.CreateTopicRequest\x1a\x1d.tutti.v1.CreateTopicResponse\x12M\n" +
@@ -33003,7 +33143,7 @@ func file_tutti_v1_tutti_proto_rawDescGZIP() []byte {
 }
 
 var file_tutti_v1_tutti_proto_enumTypes = make([]protoimpl.EnumInfo, 40)
-var file_tutti_v1_tutti_proto_msgTypes = make([]protoimpl.MessageInfo, 450)
+var file_tutti_v1_tutti_proto_msgTypes = make([]protoimpl.MessageInfo, 452)
 var file_tutti_v1_tutti_proto_goTypes = []any{
 	(LiveWay)(0),                           // 0: tutti.v1.LiveWay
 	(DeliveryStatus)(0),                    // 1: tutti.v1.DeliveryStatus
@@ -33215,957 +33355,963 @@ var file_tutti_v1_tutti_proto_goTypes = []any{
 	(*UpdateScheduledResponse)(nil),        // 207: tutti.v1.UpdateScheduledResponse
 	(*CancelScheduledRequest)(nil),         // 208: tutti.v1.CancelScheduledRequest
 	(*CancelScheduledResponse)(nil),        // 209: tutti.v1.CancelScheduledResponse
-	(*RetryDeliveryRequest)(nil),           // 210: tutti.v1.RetryDeliveryRequest
-	(*RetryDeliveryResponse)(nil),          // 211: tutti.v1.RetryDeliveryResponse
-	(*ResendDeliveryRequest)(nil),          // 212: tutti.v1.ResendDeliveryRequest
-	(*ResendDeliveryResponse)(nil),         // 213: tutti.v1.ResendDeliveryResponse
-	(*ForwardTarget)(nil),                  // 214: tutti.v1.ForwardTarget
-	(*ForwardMessageRequest)(nil),          // 215: tutti.v1.ForwardMessageRequest
-	(*ForwardMessageResponse)(nil),         // 216: tutti.v1.ForwardMessageResponse
-	(*OtherSpace)(nil),                     // 217: tutti.v1.OtherSpace
-	(*SetReactionRequest)(nil),             // 218: tutti.v1.SetReactionRequest
-	(*SetReactionResponse)(nil),            // 219: tutti.v1.SetReactionResponse
-	(*MarkReadRequest)(nil),                // 220: tutti.v1.MarkReadRequest
-	(*MarkReadResponse)(nil),               // 221: tutti.v1.MarkReadResponse
-	(*MarkChatsReadRequest)(nil),           // 222: tutti.v1.MarkChatsReadRequest
-	(*MarkChatsReadResponse)(nil),          // 223: tutti.v1.MarkChatsReadResponse
-	(*MarkUnreadRequest)(nil),              // 224: tutti.v1.MarkUnreadRequest
-	(*MarkUnreadResponse)(nil),             // 225: tutti.v1.MarkUnreadResponse
-	(*SetReminderRequest)(nil),             // 226: tutti.v1.SetReminderRequest
-	(*SetReminderResponse)(nil),            // 227: tutti.v1.SetReminderResponse
-	(*PinMessageRequest)(nil),              // 228: tutti.v1.PinMessageRequest
-	(*PinMessageResponse)(nil),             // 229: tutti.v1.PinMessageResponse
-	(*StarMessageRequest)(nil),             // 230: tutti.v1.StarMessageRequest
-	(*StarMessageResponse)(nil),            // 231: tutti.v1.StarMessageResponse
-	(*ListStarredMessagesRequest)(nil),     // 232: tutti.v1.ListStarredMessagesRequest
-	(*ListStarredMessagesResponse)(nil),    // 233: tutti.v1.ListStarredMessagesResponse
-	(*EditMessageRequest)(nil),             // 234: tutti.v1.EditMessageRequest
-	(*EditMessageResponse)(nil),            // 235: tutti.v1.EditMessageResponse
-	(*DeleteMessageRequest)(nil),           // 236: tutti.v1.DeleteMessageRequest
-	(*DeleteMessageResponse)(nil),          // 237: tutti.v1.DeleteMessageResponse
-	(*TranslateMessageRequest)(nil),        // 238: tutti.v1.TranslateMessageRequest
-	(*TranslateMessageResponse)(nil),       // 239: tutti.v1.TranslateMessageResponse
-	(*TranscribeFileRequest)(nil),          // 240: tutti.v1.TranscribeFileRequest
-	(*TranscribeFileResponse)(nil),         // 241: tutti.v1.TranscribeFileResponse
-	(*ListDeviceFilesRequest)(nil),         // 242: tutti.v1.ListDeviceFilesRequest
-	(*ListDeviceFilesResponse)(nil),        // 243: tutti.v1.ListDeviceFilesResponse
-	(*DeviceFile)(nil),                     // 244: tutti.v1.DeviceFile
-	(*ListReceiptsRequest)(nil),            // 245: tutti.v1.ListReceiptsRequest
-	(*ListReceiptsResponse)(nil),           // 246: tutti.v1.ListReceiptsResponse
-	(*Receipt)(nil),                        // 247: tutti.v1.Receipt
-	(*SetTypingRequest)(nil),               // 248: tutti.v1.SetTypingRequest
-	(*SetTypingResponse)(nil),              // 249: tutti.v1.SetTypingResponse
-	(*GetLinkPreviewRequest)(nil),          // 250: tutti.v1.GetLinkPreviewRequest
-	(*LinkPreview)(nil),                    // 251: tutti.v1.LinkPreview
-	(*GetLinkPreviewResponse)(nil),         // 252: tutti.v1.GetLinkPreviewResponse
-	(*GetThreadRequest)(nil),               // 253: tutti.v1.GetThreadRequest
-	(*GetThreadResponse)(nil),              // 254: tutti.v1.GetThreadResponse
-	(*ListThreadsRequest)(nil),             // 255: tutti.v1.ListThreadsRequest
-	(*ListThreadsResponse)(nil),            // 256: tutti.v1.ListThreadsResponse
-	(*ListFilesRequest)(nil),               // 257: tutti.v1.ListFilesRequest
-	(*ListFilesResponse)(nil),              // 258: tutti.v1.ListFilesResponse
-	(*ListImportsRequest)(nil),             // 259: tutti.v1.ListImportsRequest
-	(*ListImportsResponse)(nil),            // 260: tutti.v1.ListImportsResponse
-	(*NetworkImport)(nil),                  // 261: tutti.v1.NetworkImport
-	(*SearchMessagesRequest)(nil),          // 262: tutti.v1.SearchMessagesRequest
-	(*FoundMessage)(nil),                   // 263: tutti.v1.FoundMessage
-	(*FoundFile)(nil),                      // 264: tutti.v1.FoundFile
-	(*SearchMessagesResponse)(nil),         // 265: tutti.v1.SearchMessagesResponse
-	(*Activity)(nil),                       // 266: tutti.v1.Activity
-	(*ListActivityRequest)(nil),            // 267: tutti.v1.ListActivityRequest
-	(*ListActivityResponse)(nil),           // 268: tutti.v1.ListActivityResponse
-	(*MarkActivityReadRequest)(nil),        // 269: tutti.v1.MarkActivityReadRequest
-	(*MarkActivityReadResponse)(nil),       // 270: tutti.v1.MarkActivityReadResponse
-	(*ListTopicsRequest)(nil),              // 271: tutti.v1.ListTopicsRequest
-	(*ListTopicsResponse)(nil),             // 272: tutti.v1.ListTopicsResponse
-	(*CreateTopicRequest)(nil),             // 273: tutti.v1.CreateTopicRequest
-	(*CreateTopicResponse)(nil),            // 274: tutti.v1.CreateTopicResponse
-	(*SetTopicRuleRequest)(nil),            // 275: tutti.v1.SetTopicRuleRequest
-	(*SetTopicRuleResponse)(nil),           // 276: tutti.v1.SetTopicRuleResponse
-	(*SetMessageTopicRequest)(nil),         // 277: tutti.v1.SetMessageTopicRequest
-	(*SetMessageTopicResponse)(nil),        // 278: tutti.v1.SetMessageTopicResponse
-	(*ListPersonTopicsRequest)(nil),        // 279: tutti.v1.ListPersonTopicsRequest
-	(*ListPersonTopicsResponse)(nil),       // 280: tutti.v1.ListPersonTopicsResponse
-	(*PersonTopic)(nil),                    // 281: tutti.v1.PersonTopic
-	(*SortTopicsRequest)(nil),              // 282: tutti.v1.SortTopicsRequest
-	(*SortTopicsResponse)(nil),             // 283: tutti.v1.SortTopicsResponse
-	(*RenameTopicRequest)(nil),             // 284: tutti.v1.RenameTopicRequest
-	(*RenameTopicResponse)(nil),            // 285: tutti.v1.RenameTopicResponse
-	(*MergeTopicsRequest)(nil),             // 286: tutti.v1.MergeTopicsRequest
-	(*MergeTopicsResponse)(nil),            // 287: tutti.v1.MergeTopicsResponse
-	(*MergeSuggestion)(nil),                // 288: tutti.v1.MergeSuggestion
-	(*ListMergeSuggestionsRequest)(nil),    // 289: tutti.v1.ListMergeSuggestionsRequest
-	(*ListMergeSuggestionsResponse)(nil),   // 290: tutti.v1.ListMergeSuggestionsResponse
-	(*DismissMergeSuggestionRequest)(nil),  // 291: tutti.v1.DismissMergeSuggestionRequest
-	(*DismissMergeSuggestionResponse)(nil), // 292: tutti.v1.DismissMergeSuggestionResponse
-	(*MergePersonsRequest)(nil),            // 293: tutti.v1.MergePersonsRequest
-	(*MergePersonsResponse)(nil),           // 294: tutti.v1.MergePersonsResponse
-	(*PreviewMergeRequest)(nil),            // 295: tutti.v1.PreviewMergeRequest
-	(*PreviewMergeResponse)(nil),           // 296: tutti.v1.PreviewMergeResponse
-	(*Merge)(nil),                          // 297: tutti.v1.Merge
-	(*ListMergesRequest)(nil),              // 298: tutti.v1.ListMergesRequest
-	(*ListMergesResponse)(nil),             // 299: tutti.v1.ListMergesResponse
-	(*UndoMergeRequest)(nil),               // 300: tutti.v1.UndoMergeRequest
-	(*UndoMergeResponse)(nil),              // 301: tutti.v1.UndoMergeResponse
-	(*SplitPersonRequest)(nil),             // 302: tutti.v1.SplitPersonRequest
-	(*SplitPersonResponse)(nil),            // 303: tutti.v1.SplitPersonResponse
-	(*GetContactsRequest)(nil),             // 304: tutti.v1.GetContactsRequest
-	(*GetContactsResponse)(nil),            // 305: tutti.v1.GetContactsResponse
-	(*ContactImport)(nil),                  // 306: tutti.v1.ContactImport
-	(*ImportedContact)(nil),                // 307: tutti.v1.ImportedContact
-	(*ImportContactsRequest)(nil),          // 308: tutti.v1.ImportContactsRequest
-	(*ImportContactsResponse)(nil),         // 309: tutti.v1.ImportContactsResponse
-	(*ContactPhoto)(nil),                   // 310: tutti.v1.ContactPhoto
-	(*ImportContactPhotosRequest)(nil),     // 311: tutti.v1.ImportContactPhotosRequest
-	(*ImportContactPhotosResponse)(nil),    // 312: tutti.v1.ImportContactPhotosResponse
-	(*DeleteContactsRequest)(nil),          // 313: tutti.v1.DeleteContactsRequest
-	(*DeleteContactsResponse)(nil),         // 314: tutti.v1.DeleteContactsResponse
-	(*Contact)(nil),                        // 315: tutti.v1.Contact
-	(*ListContactsRequest)(nil),            // 316: tutti.v1.ListContactsRequest
-	(*ListContactsResponse)(nil),           // 317: tutti.v1.ListContactsResponse
-	(*SaveContactRequest)(nil),             // 318: tutti.v1.SaveContactRequest
-	(*SaveContactResponse)(nil),            // 319: tutti.v1.SaveContactResponse
-	(*DeleteContactRequest)(nil),           // 320: tutti.v1.DeleteContactRequest
-	(*DeleteContactResponse)(nil),          // 321: tutti.v1.DeleteContactResponse
-	(*ChatPhoto)(nil),                      // 322: tutti.v1.ChatPhoto
-	(*ListCameraRollRequest)(nil),          // 323: tutti.v1.ListCameraRollRequest
-	(*CameraRollPhoto)(nil),                // 324: tutti.v1.CameraRollPhoto
-	(*ListCameraRollResponse)(nil),         // 325: tutti.v1.ListCameraRollResponse
-	(*ListPhotosRequest)(nil),              // 326: tutti.v1.ListPhotosRequest
-	(*ListPhotosResponse)(nil),             // 327: tutti.v1.ListPhotosResponse
-	(*Photo)(nil),                          // 328: tutti.v1.Photo
-	(*GetPhotosRequest)(nil),               // 329: tutti.v1.GetPhotosRequest
-	(*GetPhotosResponse)(nil),              // 330: tutti.v1.GetPhotosResponse
-	(*PhotoChoice)(nil),                    // 331: tutti.v1.PhotoChoice
-	(*ListPhotoChoicesRequest)(nil),        // 332: tutti.v1.ListPhotoChoicesRequest
-	(*ListPhotoChoicesResponse)(nil),       // 333: tutti.v1.ListPhotoChoicesResponse
-	(*SetPhotoRequest)(nil),                // 334: tutti.v1.SetPhotoRequest
-	(*SetPhotoResponse)(nil),               // 335: tutti.v1.SetPhotoResponse
-	(*TeamMemberInput)(nil),                // 336: tutti.v1.TeamMemberInput
-	(*TeamMember)(nil),                     // 337: tutti.v1.TeamMember
-	(*PreviewTeamRequest)(nil),             // 338: tutti.v1.PreviewTeamRequest
-	(*PreviewTeamResponse)(nil),            // 339: tutti.v1.PreviewTeamResponse
-	(*TeamNotice)(nil),                     // 340: tutti.v1.TeamNotice
-	(*CreateTeamRequest)(nil),              // 341: tutti.v1.CreateTeamRequest
-	(*CreateTeamResponse)(nil),             // 342: tutti.v1.CreateTeamResponse
-	(*Team)(nil),                           // 343: tutti.v1.Team
-	(*ChangeTeamRequest)(nil),              // 344: tutti.v1.ChangeTeamRequest
-	(*ChangeTeamResponse)(nil),             // 345: tutti.v1.ChangeTeamResponse
-	(*MailTeam)(nil),                       // 346: tutti.v1.MailTeam
-	(*GetTeamChatRequest)(nil),             // 347: tutti.v1.GetTeamChatRequest
-	(*GetTeamChatResponse)(nil),            // 348: tutti.v1.GetTeamChatResponse
-	(*LoadOlderMessagesRequest)(nil),       // 349: tutti.v1.LoadOlderMessagesRequest
-	(*LoadOlderMessagesResponse)(nil),      // 350: tutti.v1.LoadOlderMessagesResponse
-	(*SendTeamMessageRequest)(nil),         // 351: tutti.v1.SendTeamMessageRequest
-	(*SendTeamMessageResponse)(nil),        // 352: tutti.v1.SendTeamMessageResponse
-	(*CallOption)(nil),                     // 353: tutti.v1.CallOption
-	(*Call)(nil),                           // 354: tutti.v1.Call
-	(*StartCallRequest)(nil),               // 355: tutti.v1.StartCallRequest
-	(*StartCallResponse)(nil),              // 356: tutti.v1.StartCallResponse
-	(*AnswerCallRequest)(nil),              // 357: tutti.v1.AnswerCallRequest
-	(*AnswerCallResponse)(nil),             // 358: tutti.v1.AnswerCallResponse
-	(*EndCallRequest)(nil),                 // 359: tutti.v1.EndCallRequest
-	(*EndCallResponse)(nil),                // 360: tutti.v1.EndCallResponse
-	(*GetCallRequest)(nil),                 // 361: tutti.v1.GetCallRequest
-	(*GetCallResponse)(nil),                // 362: tutti.v1.GetCallResponse
-	(*ListActiveCallsRequest)(nil),         // 363: tutti.v1.ListActiveCallsRequest
-	(*ListActiveCallsResponse)(nil),        // 364: tutti.v1.ListActiveCallsResponse
-	(*UpdateCallRequest)(nil),              // 365: tutti.v1.UpdateCallRequest
-	(*UpdateCallResponse)(nil),             // 366: tutti.v1.UpdateCallResponse
-	(*PastCall)(nil),                       // 367: tutti.v1.PastCall
-	(*ListCallsRequest)(nil),               // 368: tutti.v1.ListCallsRequest
-	(*ListCallsResponse)(nil),              // 369: tutti.v1.ListCallsResponse
-	(*Model)(nil),                          // 370: tutti.v1.Model
-	(*ListModelsRequest)(nil),              // 371: tutti.v1.ListModelsRequest
-	(*ListModelsResponse)(nil),             // 372: tutti.v1.ListModelsResponse
-	(*ListEndpointModelsRequest)(nil),      // 373: tutti.v1.ListEndpointModelsRequest
-	(*ListEndpointModelsResponse)(nil),     // 374: tutti.v1.ListEndpointModelsResponse
-	(*SaveModelRequest)(nil),               // 375: tutti.v1.SaveModelRequest
-	(*SaveModelResponse)(nil),              // 376: tutti.v1.SaveModelResponse
-	(*DeleteModelRequest)(nil),             // 377: tutti.v1.DeleteModelRequest
-	(*DeleteModelResponse)(nil),            // 378: tutti.v1.DeleteModelResponse
-	(*UseModelRequest)(nil),                // 379: tutti.v1.UseModelRequest
-	(*UseModelResponse)(nil),               // 380: tutti.v1.UseModelResponse
-	(*TestModelRequest)(nil),               // 381: tutti.v1.TestModelRequest
-	(*TestModelResponse)(nil),              // 382: tutti.v1.TestModelResponse
-	(*LocalModel)(nil),                     // 383: tutti.v1.LocalModel
-	(*ListLocalModelsRequest)(nil),         // 384: tutti.v1.ListLocalModelsRequest
-	(*ListLocalModelsResponse)(nil),        // 385: tutti.v1.ListLocalModelsResponse
-	(*LocalModelDownload)(nil),             // 386: tutti.v1.LocalModelDownload
-	(*DownloadLocalModelRequest)(nil),      // 387: tutti.v1.DownloadLocalModelRequest
-	(*DownloadLocalModelResponse)(nil),     // 388: tutti.v1.DownloadLocalModelResponse
-	(*StopLocalModelDownloadRequest)(nil),  // 389: tutti.v1.StopLocalModelDownloadRequest
-	(*StopLocalModelDownloadResponse)(nil), // 390: tutti.v1.StopLocalModelDownloadResponse
-	(*Calendar)(nil),                       // 391: tutti.v1.Calendar
-	(*ListCalendarsRequest)(nil),           // 392: tutti.v1.ListCalendarsRequest
-	(*ListCalendarsResponse)(nil),          // 393: tutti.v1.ListCalendarsResponse
-	(*AddCalendarRequest)(nil),             // 394: tutti.v1.AddCalendarRequest
-	(*AddCalendarResponse)(nil),            // 395: tutti.v1.AddCalendarResponse
-	(*DeleteCalendarRequest)(nil),          // 396: tutti.v1.DeleteCalendarRequest
-	(*DeleteCalendarResponse)(nil),         // 397: tutti.v1.DeleteCalendarResponse
-	(*Event)(nil),                          // 398: tutti.v1.Event
-	(*ListEventsRequest)(nil),              // 399: tutti.v1.ListEventsRequest
-	(*ListEventsResponse)(nil),             // 400: tutti.v1.ListEventsResponse
-	(*AnalyzeChatRequest)(nil),             // 401: tutti.v1.AnalyzeChatRequest
-	(*AnalyzeChatResponse)(nil),            // 402: tutti.v1.AnalyzeChatResponse
-	(*GetDigestRequest)(nil),               // 403: tutti.v1.GetDigestRequest
-	(*DigestItem)(nil),                     // 404: tutti.v1.DigestItem
-	(*GetDigestResponse)(nil),              // 405: tutti.v1.GetDigestResponse
-	(*FileToRead)(nil),                     // 406: tutti.v1.FileToRead
-	(*FileQuestion)(nil),                   // 407: tutti.v1.FileQuestion
-	(*AskAboutFileRequest)(nil),            // 408: tutti.v1.AskAboutFileRequest
-	(*AskAboutFileResponse)(nil),           // 409: tutti.v1.AskAboutFileResponse
-	(*DraftReplyRequest)(nil),              // 410: tutti.v1.DraftReplyRequest
-	(*DraftReplyResponse)(nil),             // 411: tutti.v1.DraftReplyResponse
-	(*AskAssistantRequest)(nil),            // 412: tutti.v1.AskAssistantRequest
-	(*AskAssistantResponse)(nil),           // 413: tutti.v1.AskAssistantResponse
-	(*AssistantMessage)(nil),               // 414: tutti.v1.AssistantMessage
-	(*ListAssistantMessagesRequest)(nil),   // 415: tutti.v1.ListAssistantMessagesRequest
-	(*ListAssistantMessagesResponse)(nil),  // 416: tutti.v1.ListAssistantMessagesResponse
-	(*ClearAssistantMessagesRequest)(nil),  // 417: tutti.v1.ClearAssistantMessagesRequest
-	(*ClearAssistantMessagesResponse)(nil), // 418: tutti.v1.ClearAssistantMessagesResponse
-	(*SetTime)(nil),                        // 419: tutti.v1.SetTime
-	(*WorkflowStep)(nil),                   // 420: tutti.v1.WorkflowStep
-	(*WorkflowPlan)(nil),                   // 421: tutti.v1.WorkflowPlan
-	(*RunStep)(nil),                        // 422: tutti.v1.RunStep
-	(*ListRunsRequest)(nil),                // 423: tutti.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),               // 424: tutti.v1.ListRunsResponse
-	(*StopWorkflowsRequest)(nil),           // 425: tutti.v1.StopWorkflowsRequest
-	(*StopWorkflowsResponse)(nil),          // 426: tutti.v1.StopWorkflowsResponse
-	(*Workflow)(nil),                       // 427: tutti.v1.Workflow
-	(*WorkflowRun)(nil),                    // 428: tutti.v1.WorkflowRun
-	(*ListWorkflowsRequest)(nil),           // 429: tutti.v1.ListWorkflowsRequest
-	(*ListWorkflowsResponse)(nil),          // 430: tutti.v1.ListWorkflowsResponse
-	(*TakeDraftRequest)(nil),               // 431: tutti.v1.TakeDraftRequest
-	(*TakeDraftResponse)(nil),              // 432: tutti.v1.TakeDraftResponse
-	(*SaveWorkflowRequest)(nil),            // 433: tutti.v1.SaveWorkflowRequest
-	(*SaveWorkflowResponse)(nil),           // 434: tutti.v1.SaveWorkflowResponse
-	(*DeleteWorkflowRequest)(nil),          // 435: tutti.v1.DeleteWorkflowRequest
-	(*DeleteWorkflowResponse)(nil),         // 436: tutti.v1.DeleteWorkflowResponse
-	(*RunWorkflowRequest)(nil),             // 437: tutti.v1.RunWorkflowRequest
-	(*RunWorkflowResponse)(nil),            // 438: tutti.v1.RunWorkflowResponse
-	(*ApproveRunRequest)(nil),              // 439: tutti.v1.ApproveRunRequest
-	(*ApproveRunResponse)(nil),             // 440: tutti.v1.ApproveRunResponse
-	(*TestWorkflowRequest)(nil),            // 441: tutti.v1.TestWorkflowRequest
-	(*TestWorkflowResponse)(nil),           // 442: tutti.v1.TestWorkflowResponse
-	(*ListTestMessagesRequest)(nil),        // 443: tutti.v1.ListTestMessagesRequest
-	(*ListTestMessagesResponse)(nil),       // 444: tutti.v1.ListTestMessagesResponse
-	(*DraftWorkflowRequest)(nil),           // 445: tutti.v1.DraftWorkflowRequest
-	(*DraftWorkflowResponse)(nil),          // 446: tutti.v1.DraftWorkflowResponse
-	(*StopRunRequest)(nil),                 // 447: tutti.v1.StopRunRequest
-	(*StopRunResponse)(nil),                // 448: tutti.v1.StopRunResponse
-	(*RetryRunRequest)(nil),                // 449: tutti.v1.RetryRunRequest
-	(*RetryRunResponse)(nil),               // 450: tutti.v1.RetryRunResponse
-	(*DismissRunRequest)(nil),              // 451: tutti.v1.DismissRunRequest
-	(*DismissRunResponse)(nil),             // 452: tutti.v1.DismissRunResponse
-	(*Passkey)(nil),                        // 453: tutti.v1.Passkey
-	(*ListPasskeysRequest)(nil),            // 454: tutti.v1.ListPasskeysRequest
-	(*ListPasskeysResponse)(nil),           // 455: tutti.v1.ListPasskeysResponse
-	(*StartPasskeyRequest)(nil),            // 456: tutti.v1.StartPasskeyRequest
-	(*StartPasskeyResponse)(nil),           // 457: tutti.v1.StartPasskeyResponse
-	(*FinishPasskeyRequest)(nil),           // 458: tutti.v1.FinishPasskeyRequest
-	(*FinishPasskeyResponse)(nil),          // 459: tutti.v1.FinishPasskeyResponse
-	(*DeletePasskeyRequest)(nil),           // 460: tutti.v1.DeletePasskeyRequest
-	(*DeletePasskeyResponse)(nil),          // 461: tutti.v1.DeletePasskeyResponse
-	(*StartPasskeyUnlockRequest)(nil),      // 462: tutti.v1.StartPasskeyUnlockRequest
-	(*StartPasskeyUnlockResponse)(nil),     // 463: tutti.v1.StartPasskeyUnlockResponse
-	(*FinishPasskeyUnlockRequest)(nil),     // 464: tutti.v1.FinishPasskeyUnlockRequest
-	(*FinishPasskeyUnlockResponse)(nil),    // 465: tutti.v1.FinishPasskeyUnlockResponse
-	(*Notification)(nil),                   // 466: tutti.v1.Notification
-	(*SubscribeRequest)(nil),               // 467: tutti.v1.SubscribeRequest
-	(*SubscribeResponse)(nil),              // 468: tutti.v1.SubscribeResponse
-	(*Typing)(nil),                         // 469: tutti.v1.Typing
-	(*FindPlacesRequest)(nil),              // 470: tutti.v1.FindPlacesRequest
-	(*FindPlacesResponse)(nil),             // 471: tutti.v1.FindPlacesResponse
-	(*LookAroundRequest)(nil),              // 472: tutti.v1.LookAroundRequest
-	(*LookAroundResponse)(nil),             // 473: tutti.v1.LookAroundResponse
-	(*MoveLiveRequest)(nil),                // 474: tutti.v1.MoveLiveRequest
-	(*MoveLiveResponse)(nil),               // 475: tutti.v1.MoveLiveResponse
-	(*StopLiveRequest)(nil),                // 476: tutti.v1.StopLiveRequest
-	(*StopLiveResponse)(nil),               // 477: tutti.v1.StopLiveResponse
-	(*ListLiveRequest)(nil),                // 478: tutti.v1.ListLiveRequest
-	(*ListLiveResponse)(nil),               // 479: tutti.v1.ListLiveResponse
-	(*LiveShare)(nil),                      // 480: tutti.v1.LiveShare
-	nil,                                    // 481: tutti.v1.FormLogin.ValuesEntry
-	(*LoginForm_Link)(nil),                 // 482: tutti.v1.LoginForm.Link
-	(*LoginForm_Field)(nil),                // 483: tutti.v1.LoginForm.Field
-	nil,                                    // 484: tutti.v1.Settings.ShortcutsEntry
-	nil,                                    // 485: tutti.v1.Settings.NetworkRulesEntry
-	nil,                                    // 486: tutti.v1.Settings.SectionOrdersEntry
-	nil,                                    // 487: tutti.v1.NotificationSettings.WaysEntry
-	nil,                                    // 488: tutti.v1.GetPersonChatResponse.DefaultAccountsEntry
-	nil,                                    // 489: tutti.v1.ListThreadsResponse.NetworksEntry
-	(*timestamppb.Timestamp)(nil),          // 490: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),            // 491: google.protobuf.Duration
+	(*DropWaitingRequest)(nil),             // 210: tutti.v1.DropWaitingRequest
+	(*DropWaitingResponse)(nil),            // 211: tutti.v1.DropWaitingResponse
+	(*RetryDeliveryRequest)(nil),           // 212: tutti.v1.RetryDeliveryRequest
+	(*RetryDeliveryResponse)(nil),          // 213: tutti.v1.RetryDeliveryResponse
+	(*ResendDeliveryRequest)(nil),          // 214: tutti.v1.ResendDeliveryRequest
+	(*ResendDeliveryResponse)(nil),         // 215: tutti.v1.ResendDeliveryResponse
+	(*ForwardTarget)(nil),                  // 216: tutti.v1.ForwardTarget
+	(*ForwardMessageRequest)(nil),          // 217: tutti.v1.ForwardMessageRequest
+	(*ForwardMessageResponse)(nil),         // 218: tutti.v1.ForwardMessageResponse
+	(*OtherSpace)(nil),                     // 219: tutti.v1.OtherSpace
+	(*SetReactionRequest)(nil),             // 220: tutti.v1.SetReactionRequest
+	(*SetReactionResponse)(nil),            // 221: tutti.v1.SetReactionResponse
+	(*MarkReadRequest)(nil),                // 222: tutti.v1.MarkReadRequest
+	(*MarkReadResponse)(nil),               // 223: tutti.v1.MarkReadResponse
+	(*MarkChatsReadRequest)(nil),           // 224: tutti.v1.MarkChatsReadRequest
+	(*MarkChatsReadResponse)(nil),          // 225: tutti.v1.MarkChatsReadResponse
+	(*MarkUnreadRequest)(nil),              // 226: tutti.v1.MarkUnreadRequest
+	(*MarkUnreadResponse)(nil),             // 227: tutti.v1.MarkUnreadResponse
+	(*SetReminderRequest)(nil),             // 228: tutti.v1.SetReminderRequest
+	(*SetReminderResponse)(nil),            // 229: tutti.v1.SetReminderResponse
+	(*PinMessageRequest)(nil),              // 230: tutti.v1.PinMessageRequest
+	(*PinMessageResponse)(nil),             // 231: tutti.v1.PinMessageResponse
+	(*StarMessageRequest)(nil),             // 232: tutti.v1.StarMessageRequest
+	(*StarMessageResponse)(nil),            // 233: tutti.v1.StarMessageResponse
+	(*ListStarredMessagesRequest)(nil),     // 234: tutti.v1.ListStarredMessagesRequest
+	(*ListStarredMessagesResponse)(nil),    // 235: tutti.v1.ListStarredMessagesResponse
+	(*EditMessageRequest)(nil),             // 236: tutti.v1.EditMessageRequest
+	(*EditMessageResponse)(nil),            // 237: tutti.v1.EditMessageResponse
+	(*DeleteMessageRequest)(nil),           // 238: tutti.v1.DeleteMessageRequest
+	(*DeleteMessageResponse)(nil),          // 239: tutti.v1.DeleteMessageResponse
+	(*TranslateMessageRequest)(nil),        // 240: tutti.v1.TranslateMessageRequest
+	(*TranslateMessageResponse)(nil),       // 241: tutti.v1.TranslateMessageResponse
+	(*TranscribeFileRequest)(nil),          // 242: tutti.v1.TranscribeFileRequest
+	(*TranscribeFileResponse)(nil),         // 243: tutti.v1.TranscribeFileResponse
+	(*ListDeviceFilesRequest)(nil),         // 244: tutti.v1.ListDeviceFilesRequest
+	(*ListDeviceFilesResponse)(nil),        // 245: tutti.v1.ListDeviceFilesResponse
+	(*DeviceFile)(nil),                     // 246: tutti.v1.DeviceFile
+	(*ListReceiptsRequest)(nil),            // 247: tutti.v1.ListReceiptsRequest
+	(*ListReceiptsResponse)(nil),           // 248: tutti.v1.ListReceiptsResponse
+	(*Receipt)(nil),                        // 249: tutti.v1.Receipt
+	(*SetTypingRequest)(nil),               // 250: tutti.v1.SetTypingRequest
+	(*SetTypingResponse)(nil),              // 251: tutti.v1.SetTypingResponse
+	(*GetLinkPreviewRequest)(nil),          // 252: tutti.v1.GetLinkPreviewRequest
+	(*LinkPreview)(nil),                    // 253: tutti.v1.LinkPreview
+	(*GetLinkPreviewResponse)(nil),         // 254: tutti.v1.GetLinkPreviewResponse
+	(*GetThreadRequest)(nil),               // 255: tutti.v1.GetThreadRequest
+	(*GetThreadResponse)(nil),              // 256: tutti.v1.GetThreadResponse
+	(*ListThreadsRequest)(nil),             // 257: tutti.v1.ListThreadsRequest
+	(*ListThreadsResponse)(nil),            // 258: tutti.v1.ListThreadsResponse
+	(*ListFilesRequest)(nil),               // 259: tutti.v1.ListFilesRequest
+	(*ListFilesResponse)(nil),              // 260: tutti.v1.ListFilesResponse
+	(*ListImportsRequest)(nil),             // 261: tutti.v1.ListImportsRequest
+	(*ListImportsResponse)(nil),            // 262: tutti.v1.ListImportsResponse
+	(*NetworkImport)(nil),                  // 263: tutti.v1.NetworkImport
+	(*SearchMessagesRequest)(nil),          // 264: tutti.v1.SearchMessagesRequest
+	(*FoundMessage)(nil),                   // 265: tutti.v1.FoundMessage
+	(*FoundFile)(nil),                      // 266: tutti.v1.FoundFile
+	(*SearchMessagesResponse)(nil),         // 267: tutti.v1.SearchMessagesResponse
+	(*Activity)(nil),                       // 268: tutti.v1.Activity
+	(*ListActivityRequest)(nil),            // 269: tutti.v1.ListActivityRequest
+	(*ListActivityResponse)(nil),           // 270: tutti.v1.ListActivityResponse
+	(*MarkActivityReadRequest)(nil),        // 271: tutti.v1.MarkActivityReadRequest
+	(*MarkActivityReadResponse)(nil),       // 272: tutti.v1.MarkActivityReadResponse
+	(*ListTopicsRequest)(nil),              // 273: tutti.v1.ListTopicsRequest
+	(*ListTopicsResponse)(nil),             // 274: tutti.v1.ListTopicsResponse
+	(*CreateTopicRequest)(nil),             // 275: tutti.v1.CreateTopicRequest
+	(*CreateTopicResponse)(nil),            // 276: tutti.v1.CreateTopicResponse
+	(*SetTopicRuleRequest)(nil),            // 277: tutti.v1.SetTopicRuleRequest
+	(*SetTopicRuleResponse)(nil),           // 278: tutti.v1.SetTopicRuleResponse
+	(*SetMessageTopicRequest)(nil),         // 279: tutti.v1.SetMessageTopicRequest
+	(*SetMessageTopicResponse)(nil),        // 280: tutti.v1.SetMessageTopicResponse
+	(*ListPersonTopicsRequest)(nil),        // 281: tutti.v1.ListPersonTopicsRequest
+	(*ListPersonTopicsResponse)(nil),       // 282: tutti.v1.ListPersonTopicsResponse
+	(*PersonTopic)(nil),                    // 283: tutti.v1.PersonTopic
+	(*SortTopicsRequest)(nil),              // 284: tutti.v1.SortTopicsRequest
+	(*SortTopicsResponse)(nil),             // 285: tutti.v1.SortTopicsResponse
+	(*RenameTopicRequest)(nil),             // 286: tutti.v1.RenameTopicRequest
+	(*RenameTopicResponse)(nil),            // 287: tutti.v1.RenameTopicResponse
+	(*MergeTopicsRequest)(nil),             // 288: tutti.v1.MergeTopicsRequest
+	(*MergeTopicsResponse)(nil),            // 289: tutti.v1.MergeTopicsResponse
+	(*MergeSuggestion)(nil),                // 290: tutti.v1.MergeSuggestion
+	(*ListMergeSuggestionsRequest)(nil),    // 291: tutti.v1.ListMergeSuggestionsRequest
+	(*ListMergeSuggestionsResponse)(nil),   // 292: tutti.v1.ListMergeSuggestionsResponse
+	(*DismissMergeSuggestionRequest)(nil),  // 293: tutti.v1.DismissMergeSuggestionRequest
+	(*DismissMergeSuggestionResponse)(nil), // 294: tutti.v1.DismissMergeSuggestionResponse
+	(*MergePersonsRequest)(nil),            // 295: tutti.v1.MergePersonsRequest
+	(*MergePersonsResponse)(nil),           // 296: tutti.v1.MergePersonsResponse
+	(*PreviewMergeRequest)(nil),            // 297: tutti.v1.PreviewMergeRequest
+	(*PreviewMergeResponse)(nil),           // 298: tutti.v1.PreviewMergeResponse
+	(*Merge)(nil),                          // 299: tutti.v1.Merge
+	(*ListMergesRequest)(nil),              // 300: tutti.v1.ListMergesRequest
+	(*ListMergesResponse)(nil),             // 301: tutti.v1.ListMergesResponse
+	(*UndoMergeRequest)(nil),               // 302: tutti.v1.UndoMergeRequest
+	(*UndoMergeResponse)(nil),              // 303: tutti.v1.UndoMergeResponse
+	(*SplitPersonRequest)(nil),             // 304: tutti.v1.SplitPersonRequest
+	(*SplitPersonResponse)(nil),            // 305: tutti.v1.SplitPersonResponse
+	(*GetContactsRequest)(nil),             // 306: tutti.v1.GetContactsRequest
+	(*GetContactsResponse)(nil),            // 307: tutti.v1.GetContactsResponse
+	(*ContactImport)(nil),                  // 308: tutti.v1.ContactImport
+	(*ImportedContact)(nil),                // 309: tutti.v1.ImportedContact
+	(*ImportContactsRequest)(nil),          // 310: tutti.v1.ImportContactsRequest
+	(*ImportContactsResponse)(nil),         // 311: tutti.v1.ImportContactsResponse
+	(*ContactPhoto)(nil),                   // 312: tutti.v1.ContactPhoto
+	(*ImportContactPhotosRequest)(nil),     // 313: tutti.v1.ImportContactPhotosRequest
+	(*ImportContactPhotosResponse)(nil),    // 314: tutti.v1.ImportContactPhotosResponse
+	(*DeleteContactsRequest)(nil),          // 315: tutti.v1.DeleteContactsRequest
+	(*DeleteContactsResponse)(nil),         // 316: tutti.v1.DeleteContactsResponse
+	(*Contact)(nil),                        // 317: tutti.v1.Contact
+	(*ListContactsRequest)(nil),            // 318: tutti.v1.ListContactsRequest
+	(*ListContactsResponse)(nil),           // 319: tutti.v1.ListContactsResponse
+	(*SaveContactRequest)(nil),             // 320: tutti.v1.SaveContactRequest
+	(*SaveContactResponse)(nil),            // 321: tutti.v1.SaveContactResponse
+	(*DeleteContactRequest)(nil),           // 322: tutti.v1.DeleteContactRequest
+	(*DeleteContactResponse)(nil),          // 323: tutti.v1.DeleteContactResponse
+	(*ChatPhoto)(nil),                      // 324: tutti.v1.ChatPhoto
+	(*ListCameraRollRequest)(nil),          // 325: tutti.v1.ListCameraRollRequest
+	(*CameraRollPhoto)(nil),                // 326: tutti.v1.CameraRollPhoto
+	(*ListCameraRollResponse)(nil),         // 327: tutti.v1.ListCameraRollResponse
+	(*ListPhotosRequest)(nil),              // 328: tutti.v1.ListPhotosRequest
+	(*ListPhotosResponse)(nil),             // 329: tutti.v1.ListPhotosResponse
+	(*Photo)(nil),                          // 330: tutti.v1.Photo
+	(*GetPhotosRequest)(nil),               // 331: tutti.v1.GetPhotosRequest
+	(*GetPhotosResponse)(nil),              // 332: tutti.v1.GetPhotosResponse
+	(*PhotoChoice)(nil),                    // 333: tutti.v1.PhotoChoice
+	(*ListPhotoChoicesRequest)(nil),        // 334: tutti.v1.ListPhotoChoicesRequest
+	(*ListPhotoChoicesResponse)(nil),       // 335: tutti.v1.ListPhotoChoicesResponse
+	(*SetPhotoRequest)(nil),                // 336: tutti.v1.SetPhotoRequest
+	(*SetPhotoResponse)(nil),               // 337: tutti.v1.SetPhotoResponse
+	(*TeamMemberInput)(nil),                // 338: tutti.v1.TeamMemberInput
+	(*TeamMember)(nil),                     // 339: tutti.v1.TeamMember
+	(*PreviewTeamRequest)(nil),             // 340: tutti.v1.PreviewTeamRequest
+	(*PreviewTeamResponse)(nil),            // 341: tutti.v1.PreviewTeamResponse
+	(*TeamNotice)(nil),                     // 342: tutti.v1.TeamNotice
+	(*CreateTeamRequest)(nil),              // 343: tutti.v1.CreateTeamRequest
+	(*CreateTeamResponse)(nil),             // 344: tutti.v1.CreateTeamResponse
+	(*Team)(nil),                           // 345: tutti.v1.Team
+	(*ChangeTeamRequest)(nil),              // 346: tutti.v1.ChangeTeamRequest
+	(*ChangeTeamResponse)(nil),             // 347: tutti.v1.ChangeTeamResponse
+	(*MailTeam)(nil),                       // 348: tutti.v1.MailTeam
+	(*GetTeamChatRequest)(nil),             // 349: tutti.v1.GetTeamChatRequest
+	(*GetTeamChatResponse)(nil),            // 350: tutti.v1.GetTeamChatResponse
+	(*LoadOlderMessagesRequest)(nil),       // 351: tutti.v1.LoadOlderMessagesRequest
+	(*LoadOlderMessagesResponse)(nil),      // 352: tutti.v1.LoadOlderMessagesResponse
+	(*SendTeamMessageRequest)(nil),         // 353: tutti.v1.SendTeamMessageRequest
+	(*SendTeamMessageResponse)(nil),        // 354: tutti.v1.SendTeamMessageResponse
+	(*CallOption)(nil),                     // 355: tutti.v1.CallOption
+	(*Call)(nil),                           // 356: tutti.v1.Call
+	(*StartCallRequest)(nil),               // 357: tutti.v1.StartCallRequest
+	(*StartCallResponse)(nil),              // 358: tutti.v1.StartCallResponse
+	(*AnswerCallRequest)(nil),              // 359: tutti.v1.AnswerCallRequest
+	(*AnswerCallResponse)(nil),             // 360: tutti.v1.AnswerCallResponse
+	(*EndCallRequest)(nil),                 // 361: tutti.v1.EndCallRequest
+	(*EndCallResponse)(nil),                // 362: tutti.v1.EndCallResponse
+	(*GetCallRequest)(nil),                 // 363: tutti.v1.GetCallRequest
+	(*GetCallResponse)(nil),                // 364: tutti.v1.GetCallResponse
+	(*ListActiveCallsRequest)(nil),         // 365: tutti.v1.ListActiveCallsRequest
+	(*ListActiveCallsResponse)(nil),        // 366: tutti.v1.ListActiveCallsResponse
+	(*UpdateCallRequest)(nil),              // 367: tutti.v1.UpdateCallRequest
+	(*UpdateCallResponse)(nil),             // 368: tutti.v1.UpdateCallResponse
+	(*PastCall)(nil),                       // 369: tutti.v1.PastCall
+	(*ListCallsRequest)(nil),               // 370: tutti.v1.ListCallsRequest
+	(*ListCallsResponse)(nil),              // 371: tutti.v1.ListCallsResponse
+	(*Model)(nil),                          // 372: tutti.v1.Model
+	(*ListModelsRequest)(nil),              // 373: tutti.v1.ListModelsRequest
+	(*ListModelsResponse)(nil),             // 374: tutti.v1.ListModelsResponse
+	(*ListEndpointModelsRequest)(nil),      // 375: tutti.v1.ListEndpointModelsRequest
+	(*ListEndpointModelsResponse)(nil),     // 376: tutti.v1.ListEndpointModelsResponse
+	(*SaveModelRequest)(nil),               // 377: tutti.v1.SaveModelRequest
+	(*SaveModelResponse)(nil),              // 378: tutti.v1.SaveModelResponse
+	(*DeleteModelRequest)(nil),             // 379: tutti.v1.DeleteModelRequest
+	(*DeleteModelResponse)(nil),            // 380: tutti.v1.DeleteModelResponse
+	(*UseModelRequest)(nil),                // 381: tutti.v1.UseModelRequest
+	(*UseModelResponse)(nil),               // 382: tutti.v1.UseModelResponse
+	(*TestModelRequest)(nil),               // 383: tutti.v1.TestModelRequest
+	(*TestModelResponse)(nil),              // 384: tutti.v1.TestModelResponse
+	(*LocalModel)(nil),                     // 385: tutti.v1.LocalModel
+	(*ListLocalModelsRequest)(nil),         // 386: tutti.v1.ListLocalModelsRequest
+	(*ListLocalModelsResponse)(nil),        // 387: tutti.v1.ListLocalModelsResponse
+	(*LocalModelDownload)(nil),             // 388: tutti.v1.LocalModelDownload
+	(*DownloadLocalModelRequest)(nil),      // 389: tutti.v1.DownloadLocalModelRequest
+	(*DownloadLocalModelResponse)(nil),     // 390: tutti.v1.DownloadLocalModelResponse
+	(*StopLocalModelDownloadRequest)(nil),  // 391: tutti.v1.StopLocalModelDownloadRequest
+	(*StopLocalModelDownloadResponse)(nil), // 392: tutti.v1.StopLocalModelDownloadResponse
+	(*Calendar)(nil),                       // 393: tutti.v1.Calendar
+	(*ListCalendarsRequest)(nil),           // 394: tutti.v1.ListCalendarsRequest
+	(*ListCalendarsResponse)(nil),          // 395: tutti.v1.ListCalendarsResponse
+	(*AddCalendarRequest)(nil),             // 396: tutti.v1.AddCalendarRequest
+	(*AddCalendarResponse)(nil),            // 397: tutti.v1.AddCalendarResponse
+	(*DeleteCalendarRequest)(nil),          // 398: tutti.v1.DeleteCalendarRequest
+	(*DeleteCalendarResponse)(nil),         // 399: tutti.v1.DeleteCalendarResponse
+	(*Event)(nil),                          // 400: tutti.v1.Event
+	(*ListEventsRequest)(nil),              // 401: tutti.v1.ListEventsRequest
+	(*ListEventsResponse)(nil),             // 402: tutti.v1.ListEventsResponse
+	(*AnalyzeChatRequest)(nil),             // 403: tutti.v1.AnalyzeChatRequest
+	(*AnalyzeChatResponse)(nil),            // 404: tutti.v1.AnalyzeChatResponse
+	(*GetDigestRequest)(nil),               // 405: tutti.v1.GetDigestRequest
+	(*DigestItem)(nil),                     // 406: tutti.v1.DigestItem
+	(*GetDigestResponse)(nil),              // 407: tutti.v1.GetDigestResponse
+	(*FileToRead)(nil),                     // 408: tutti.v1.FileToRead
+	(*FileQuestion)(nil),                   // 409: tutti.v1.FileQuestion
+	(*AskAboutFileRequest)(nil),            // 410: tutti.v1.AskAboutFileRequest
+	(*AskAboutFileResponse)(nil),           // 411: tutti.v1.AskAboutFileResponse
+	(*DraftReplyRequest)(nil),              // 412: tutti.v1.DraftReplyRequest
+	(*DraftReplyResponse)(nil),             // 413: tutti.v1.DraftReplyResponse
+	(*AskAssistantRequest)(nil),            // 414: tutti.v1.AskAssistantRequest
+	(*AskAssistantResponse)(nil),           // 415: tutti.v1.AskAssistantResponse
+	(*AssistantMessage)(nil),               // 416: tutti.v1.AssistantMessage
+	(*ListAssistantMessagesRequest)(nil),   // 417: tutti.v1.ListAssistantMessagesRequest
+	(*ListAssistantMessagesResponse)(nil),  // 418: tutti.v1.ListAssistantMessagesResponse
+	(*ClearAssistantMessagesRequest)(nil),  // 419: tutti.v1.ClearAssistantMessagesRequest
+	(*ClearAssistantMessagesResponse)(nil), // 420: tutti.v1.ClearAssistantMessagesResponse
+	(*SetTime)(nil),                        // 421: tutti.v1.SetTime
+	(*WorkflowStep)(nil),                   // 422: tutti.v1.WorkflowStep
+	(*WorkflowPlan)(nil),                   // 423: tutti.v1.WorkflowPlan
+	(*RunStep)(nil),                        // 424: tutti.v1.RunStep
+	(*ListRunsRequest)(nil),                // 425: tutti.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),               // 426: tutti.v1.ListRunsResponse
+	(*StopWorkflowsRequest)(nil),           // 427: tutti.v1.StopWorkflowsRequest
+	(*StopWorkflowsResponse)(nil),          // 428: tutti.v1.StopWorkflowsResponse
+	(*Workflow)(nil),                       // 429: tutti.v1.Workflow
+	(*WorkflowRun)(nil),                    // 430: tutti.v1.WorkflowRun
+	(*ListWorkflowsRequest)(nil),           // 431: tutti.v1.ListWorkflowsRequest
+	(*ListWorkflowsResponse)(nil),          // 432: tutti.v1.ListWorkflowsResponse
+	(*TakeDraftRequest)(nil),               // 433: tutti.v1.TakeDraftRequest
+	(*TakeDraftResponse)(nil),              // 434: tutti.v1.TakeDraftResponse
+	(*SaveWorkflowRequest)(nil),            // 435: tutti.v1.SaveWorkflowRequest
+	(*SaveWorkflowResponse)(nil),           // 436: tutti.v1.SaveWorkflowResponse
+	(*DeleteWorkflowRequest)(nil),          // 437: tutti.v1.DeleteWorkflowRequest
+	(*DeleteWorkflowResponse)(nil),         // 438: tutti.v1.DeleteWorkflowResponse
+	(*RunWorkflowRequest)(nil),             // 439: tutti.v1.RunWorkflowRequest
+	(*RunWorkflowResponse)(nil),            // 440: tutti.v1.RunWorkflowResponse
+	(*ApproveRunRequest)(nil),              // 441: tutti.v1.ApproveRunRequest
+	(*ApproveRunResponse)(nil),             // 442: tutti.v1.ApproveRunResponse
+	(*TestWorkflowRequest)(nil),            // 443: tutti.v1.TestWorkflowRequest
+	(*TestWorkflowResponse)(nil),           // 444: tutti.v1.TestWorkflowResponse
+	(*ListTestMessagesRequest)(nil),        // 445: tutti.v1.ListTestMessagesRequest
+	(*ListTestMessagesResponse)(nil),       // 446: tutti.v1.ListTestMessagesResponse
+	(*DraftWorkflowRequest)(nil),           // 447: tutti.v1.DraftWorkflowRequest
+	(*DraftWorkflowResponse)(nil),          // 448: tutti.v1.DraftWorkflowResponse
+	(*StopRunRequest)(nil),                 // 449: tutti.v1.StopRunRequest
+	(*StopRunResponse)(nil),                // 450: tutti.v1.StopRunResponse
+	(*RetryRunRequest)(nil),                // 451: tutti.v1.RetryRunRequest
+	(*RetryRunResponse)(nil),               // 452: tutti.v1.RetryRunResponse
+	(*DismissRunRequest)(nil),              // 453: tutti.v1.DismissRunRequest
+	(*DismissRunResponse)(nil),             // 454: tutti.v1.DismissRunResponse
+	(*Passkey)(nil),                        // 455: tutti.v1.Passkey
+	(*ListPasskeysRequest)(nil),            // 456: tutti.v1.ListPasskeysRequest
+	(*ListPasskeysResponse)(nil),           // 457: tutti.v1.ListPasskeysResponse
+	(*StartPasskeyRequest)(nil),            // 458: tutti.v1.StartPasskeyRequest
+	(*StartPasskeyResponse)(nil),           // 459: tutti.v1.StartPasskeyResponse
+	(*FinishPasskeyRequest)(nil),           // 460: tutti.v1.FinishPasskeyRequest
+	(*FinishPasskeyResponse)(nil),          // 461: tutti.v1.FinishPasskeyResponse
+	(*DeletePasskeyRequest)(nil),           // 462: tutti.v1.DeletePasskeyRequest
+	(*DeletePasskeyResponse)(nil),          // 463: tutti.v1.DeletePasskeyResponse
+	(*StartPasskeyUnlockRequest)(nil),      // 464: tutti.v1.StartPasskeyUnlockRequest
+	(*StartPasskeyUnlockResponse)(nil),     // 465: tutti.v1.StartPasskeyUnlockResponse
+	(*FinishPasskeyUnlockRequest)(nil),     // 466: tutti.v1.FinishPasskeyUnlockRequest
+	(*FinishPasskeyUnlockResponse)(nil),    // 467: tutti.v1.FinishPasskeyUnlockResponse
+	(*Notification)(nil),                   // 468: tutti.v1.Notification
+	(*SubscribeRequest)(nil),               // 469: tutti.v1.SubscribeRequest
+	(*SubscribeResponse)(nil),              // 470: tutti.v1.SubscribeResponse
+	(*Typing)(nil),                         // 471: tutti.v1.Typing
+	(*FindPlacesRequest)(nil),              // 472: tutti.v1.FindPlacesRequest
+	(*FindPlacesResponse)(nil),             // 473: tutti.v1.FindPlacesResponse
+	(*LookAroundRequest)(nil),              // 474: tutti.v1.LookAroundRequest
+	(*LookAroundResponse)(nil),             // 475: tutti.v1.LookAroundResponse
+	(*MoveLiveRequest)(nil),                // 476: tutti.v1.MoveLiveRequest
+	(*MoveLiveResponse)(nil),               // 477: tutti.v1.MoveLiveResponse
+	(*StopLiveRequest)(nil),                // 478: tutti.v1.StopLiveRequest
+	(*StopLiveResponse)(nil),               // 479: tutti.v1.StopLiveResponse
+	(*ListLiveRequest)(nil),                // 480: tutti.v1.ListLiveRequest
+	(*ListLiveResponse)(nil),               // 481: tutti.v1.ListLiveResponse
+	(*LiveShare)(nil),                      // 482: tutti.v1.LiveShare
+	nil,                                    // 483: tutti.v1.FormLogin.ValuesEntry
+	(*LoginForm_Link)(nil),                 // 484: tutti.v1.LoginForm.Link
+	(*LoginForm_Field)(nil),                // 485: tutti.v1.LoginForm.Field
+	nil,                                    // 486: tutti.v1.Settings.ShortcutsEntry
+	nil,                                    // 487: tutti.v1.Settings.NetworkRulesEntry
+	nil,                                    // 488: tutti.v1.Settings.SectionOrdersEntry
+	nil,                                    // 489: tutti.v1.NotificationSettings.WaysEntry
+	nil,                                    // 490: tutti.v1.GetPersonChatResponse.DefaultAccountsEntry
+	nil,                                    // 491: tutti.v1.ListThreadsResponse.NetworksEntry
+	(*timestamppb.Timestamp)(nil),          // 492: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),            // 493: google.protobuf.Duration
 }
 var file_tutti_v1_tutti_proto_depIdxs = []int32{
 	40,  // 0: tutti.v1.Network.accounts:type_name -> tutti.v1.OwnAccount
 	0,   // 1: tutti.v1.Network.live:type_name -> tutti.v1.LiveWay
 	44,  // 2: tutti.v1.Person.identities:type_name -> tutti.v1.Identity
 	1,   // 3: tutti.v1.Delivery.status:type_name -> tutti.v1.DeliveryStatus
-	490, // 4: tutti.v1.Delivery.read_at:type_name -> google.protobuf.Timestamp
-	490, // 5: tutti.v1.Delivery.sent_at:type_name -> google.protobuf.Timestamp
-	490, // 6: tutti.v1.Delivery.received_at:type_name -> google.protobuf.Timestamp
-	490, // 7: tutti.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
-	48,  // 8: tutti.v1.Message.deliveries:type_name -> tutti.v1.Delivery
-	490, // 9: tutti.v1.Message.scheduled_at:type_name -> google.protobuf.Timestamp
-	56,  // 10: tutti.v1.Message.attachments:type_name -> tutti.v1.Attachment
-	57,  // 11: tutti.v1.Message.reactions:type_name -> tutti.v1.Reaction
-	59,  // 12: tutti.v1.Message.reply_to:type_name -> tutti.v1.Quote
-	60,  // 13: tutti.v1.Message.thread:type_name -> tutti.v1.ThreadSummary
-	490, // 14: tutti.v1.Message.read_at:type_name -> google.protobuf.Timestamp
-	490, // 15: tutti.v1.Message.remind_at:type_name -> google.protobuf.Timestamp
-	55,  // 16: tutti.v1.Message.translation:type_name -> tutti.v1.Translation
-	490, // 17: tutti.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
-	53,  // 18: tutti.v1.Message.receivers:type_name -> tutti.v1.Receiver
-	54,  // 19: tutti.v1.Message.mentions:type_name -> tutti.v1.Mention
-	52,  // 20: tutti.v1.Message.login_code:type_name -> tutti.v1.LoginCode
-	490, // 21: tutti.v1.Message.expires_at:type_name -> google.protobuf.Timestamp
-	490, // 22: tutti.v1.Message.received_at:type_name -> google.protobuf.Timestamp
-	50,  // 23: tutti.v1.Message.place:type_name -> tutti.v1.Place
-	51,  // 24: tutti.v1.Message.live:type_name -> tutti.v1.Live
-	490, // 25: tutti.v1.Live.ends_at:type_name -> google.protobuf.Timestamp
-	490, // 26: tutti.v1.Live.ended_at:type_name -> google.protobuf.Timestamp
-	490, // 27: tutti.v1.Live.seen_at:type_name -> google.protobuf.Timestamp
-	490, // 28: tutti.v1.LoginCode.valid_until:type_name -> google.protobuf.Timestamp
-	58,  // 29: tutti.v1.Reaction.people:type_name -> tutti.v1.Reactor
-	490, // 30: tutti.v1.ThreadSummary.last_at:type_name -> google.protobuf.Timestamp
-	41,  // 31: tutti.v1.ListNetworksResponse.networks:type_name -> tutti.v1.Network
-	2,   // 32: tutti.v1.Account.state:type_name -> tutti.v1.AccountState
-	72,  // 33: tutti.v1.Account.login_form:type_name -> tutti.v1.LoginForm
-	490, // 34: tutti.v1.Account.last_sync:type_name -> google.protobuf.Timestamp
-	63,  // 35: tutti.v1.ListAccountsResponse.accounts:type_name -> tutti.v1.Account
-	67,  // 36: tutti.v1.ConnectAccountRequest.email:type_name -> tutti.v1.EmailLogin
-	68,  // 37: tutti.v1.ConnectAccountRequest.telegram:type_name -> tutti.v1.TelegramLogin
-	70,  // 38: tutti.v1.ConnectAccountRequest.form:type_name -> tutti.v1.FormLogin
-	66,  // 39: tutti.v1.ConnectAccountRequest.google:type_name -> tutti.v1.GoogleLogin
-	481, // 40: tutti.v1.FormLogin.values:type_name -> tutti.v1.FormLogin.ValuesEntry
-	482, // 41: tutti.v1.LoginForm.links:type_name -> tutti.v1.LoginForm.Link
-	483, // 42: tutti.v1.LoginForm.fields:type_name -> tutti.v1.LoginForm.Field
-	71,  // 43: tutti.v1.LoginForm.window:type_name -> tutti.v1.LoginWindow
-	3,   // 44: tutti.v1.ConnectAccountResponse.next:type_name -> tutti.v1.LoginStep
-	490, // 45: tutti.v1.Chat.last_at:type_name -> google.protobuf.Timestamp
-	83,  // 46: tutti.v1.Chat.flags:type_name -> tutti.v1.ChatFlags
-	84,  // 47: tutti.v1.Chat.options:type_name -> tutti.v1.ChatOptions
-	44,  // 48: tutti.v1.Chat.identities:type_name -> tutti.v1.Identity
-	80,  // 49: tutti.v1.ListChatsResponse.chats:type_name -> tutti.v1.Chat
-	4,   // 50: tutti.v1.ChatOptions.assistant:type_name -> tutti.v1.AssistantLevel
-	5,   // 51: tutti.v1.ChatOptions.font:type_name -> tutti.v1.Font
-	85,  // 52: tutti.v1.ChatOptions.background:type_name -> tutti.v1.Background
-	16,  // 53: tutti.v1.ChatOptions.save_files:type_name -> tutti.v1.SaveFiles
-	84,  // 54: tutti.v1.SetChatOptionsRequest.options:type_name -> tutti.v1.ChatOptions
-	93,  // 55: tutti.v1.Space.hours:type_name -> tutti.v1.SpaceHours
-	490, // 56: tutti.v1.SpaceSwitch.at:type_name -> google.protobuf.Timestamp
-	490, // 57: tutti.v1.SpaceSwitch.quiet_until:type_name -> google.protobuf.Timestamp
-	92,  // 58: tutti.v1.ListSpacesResponse.spaces:type_name -> tutti.v1.Space
-	97,  // 59: tutti.v1.ListSpacesResponse.not_sent:type_name -> tutti.v1.NotSent
-	94,  // 60: tutti.v1.ListSpacesResponse.switched:type_name -> tutti.v1.SpaceSwitch
-	92,  // 61: tutti.v1.SaveSpaceRequest.space:type_name -> tutti.v1.Space
-	92,  // 62: tutti.v1.SaveSpaceResponse.space:type_name -> tutti.v1.Space
-	104, // 63: tutti.v1.ListSectionsResponse.sections:type_name -> tutti.v1.Section
-	104, // 64: tutti.v1.SaveSectionRequest.section:type_name -> tutti.v1.Section
-	104, // 65: tutti.v1.SaveSectionResponse.section:type_name -> tutti.v1.Section
-	83,  // 66: tutti.v1.SetChatFlagsRequest.flags:type_name -> tutti.v1.ChatFlags
-	28,  // 67: tutti.v1.ActivityTab.kinds:type_name -> tutti.v1.ActivityKind
-	6,   // 68: tutti.v1.Settings.theme:type_name -> tutti.v1.Theme
-	9,   // 69: tutti.v1.Settings.text_size:type_name -> tutti.v1.TextSize
-	10,  // 70: tutti.v1.Settings.density:type_name -> tutti.v1.Density
-	11,  // 71: tutti.v1.Settings.chat_swipe_right:type_name -> tutti.v1.ChatAction
-	11,  // 72: tutti.v1.Settings.chat_swipe_left:type_name -> tutti.v1.ChatAction
-	12,  // 73: tutti.v1.Settings.message_swipe:type_name -> tutti.v1.MessageAction
-	12,  // 74: tutti.v1.Settings.message_double_tap:type_name -> tutti.v1.MessageAction
-	484, // 75: tutti.v1.Settings.shortcuts:type_name -> tutti.v1.Settings.ShortcutsEntry
-	123, // 76: tutti.v1.Settings.notifications:type_name -> tutti.v1.NotificationSettings
-	125, // 77: tutti.v1.Settings.assistant:type_name -> tutti.v1.AssistantSettings
-	485, // 78: tutti.v1.Settings.network_rules:type_name -> tutti.v1.Settings.NetworkRulesEntry
-	8,   // 79: tutti.v1.Settings.clock:type_name -> tutti.v1.Clock
-	118, // 80: tutti.v1.Settings.views:type_name -> tutti.v1.ChatView
-	5,   // 81: tutti.v1.Settings.font:type_name -> tutti.v1.Font
-	85,  // 82: tutti.v1.Settings.background:type_name -> tutti.v1.Background
-	120, // 83: tutti.v1.Settings.colors:type_name -> tutti.v1.Colors
-	19,  // 84: tutti.v1.Settings.dates:type_name -> tutti.v1.DateStyle
-	22,  // 85: tutti.v1.Settings.contrast:type_name -> tutti.v1.Contrast
-	23,  // 86: tutti.v1.Settings.chat_order:type_name -> tutti.v1.ChatOrder
-	24,  // 87: tutti.v1.Settings.follow_threads:type_name -> tutti.v1.FollowThreads
-	117, // 88: tutti.v1.Settings.activity_tabs:type_name -> tutti.v1.ActivityTab
-	11,  // 89: tutti.v1.Settings.chat_long_right:type_name -> tutti.v1.ChatAction
-	11,  // 90: tutti.v1.Settings.chat_long_left:type_name -> tutti.v1.ChatAction
-	11,  // 91: tutti.v1.Settings.chat_double_tap:type_name -> tutti.v1.ChatAction
-	11,  // 92: tutti.v1.Settings.chat_hold:type_name -> tutti.v1.ChatAction
-	11,  // 93: tutti.v1.Settings.two_fingers_up:type_name -> tutti.v1.ChatAction
-	11,  // 94: tutti.v1.Settings.middle_click:type_name -> tutti.v1.ChatAction
-	12,  // 95: tutti.v1.Settings.message_long_right:type_name -> tutti.v1.MessageAction
-	12,  // 96: tutti.v1.Settings.message_swipe_left:type_name -> tutti.v1.MessageAction
-	12,  // 97: tutti.v1.Settings.message_long_left:type_name -> tutti.v1.MessageAction
-	12,  // 98: tutti.v1.Settings.message_hold:type_name -> tutti.v1.MessageAction
-	13,  // 99: tutti.v1.Settings.tap_speed:type_name -> tutti.v1.TapSpeed
-	14,  // 100: tutti.v1.Settings.pull_down:type_name -> tutti.v1.PullAction
-	28,  // 101: tutti.v1.Settings.activity_hidden:type_name -> tutti.v1.ActivityKind
-	18,  // 102: tutti.v1.Settings.hidden_forward:type_name -> tutti.v1.HiddenForward
-	17,  // 103: tutti.v1.Settings.mail_reply:type_name -> tutti.v1.MailReply
-	12,  // 104: tutti.v1.Settings.message_two_fingers:type_name -> tutti.v1.MessageAction
-	16,  // 105: tutti.v1.Settings.save_files:type_name -> tutti.v1.SaveFiles
-	486, // 106: tutti.v1.Settings.section_orders:type_name -> tutti.v1.Settings.SectionOrdersEntry
-	15,  // 107: tutti.v1.Settings.closed_space:type_name -> tutti.v1.ClosedSpace
-	20,  // 108: tutti.v1.Settings.network_icons:type_name -> tutti.v1.NetworkIcons
-	21,  // 109: tutti.v1.Settings.reply_by:type_name -> tutti.v1.ReplyBy
-	7,   // 110: tutti.v1.Settings.color_set:type_name -> tutti.v1.ColorSet
-	490, // 111: tutti.v1.WordRule.until:type_name -> google.protobuf.Timestamp
-	487, // 112: tutti.v1.NotificationSettings.ways:type_name -> tutti.v1.NotificationSettings.WaysEntry
-	490, // 113: tutti.v1.NotificationSettings.paused_until:type_name -> google.protobuf.Timestamp
-	124, // 114: tutti.v1.NotificationSettings.quiet:type_name -> tutti.v1.QuietHours
-	122, // 115: tutti.v1.NotificationSettings.word_rules:type_name -> tutti.v1.WordRule
-	25,  // 116: tutti.v1.NotificationSettings.sound:type_name -> tutti.v1.NotifySound
-	26,  // 117: tutti.v1.NotificationSettings.buttons:type_name -> tutti.v1.BannerButton
-	4,   // 118: tutti.v1.AssistantSettings.level:type_name -> tutti.v1.AssistantLevel
-	124, // 119: tutti.v1.NetworkRules.quiet:type_name -> tutti.v1.QuietHours
-	4,   // 120: tutti.v1.NetworkRules.assistant:type_name -> tutti.v1.AssistantLevel
-	16,  // 121: tutti.v1.NetworkRules.save_files:type_name -> tutti.v1.SaveFiles
-	128, // 122: tutti.v1.GetStorageRequest.check:type_name -> tutti.v1.KeepRule
-	490, // 123: tutti.v1.GetServerResponse.started_at:type_name -> google.protobuf.Timestamp
-	134, // 124: tutti.v1.GetServerResponse.updates:type_name -> tutti.v1.AutomaticUpdates
-	490, // 125: tutti.v1.AutomaticUpdates.updated_at:type_name -> google.protobuf.Timestamp
-	119, // 126: tutti.v1.GetSettingsResponse.settings:type_name -> tutti.v1.Settings
-	490, // 127: tutti.v1.GetSettingsResponse.passphrase_set_at:type_name -> google.protobuf.Timestamp
-	119, // 128: tutti.v1.UpdateSettingsRequest.settings:type_name -> tutti.v1.Settings
-	490, // 129: tutti.v1.SettingsVersion.until:type_name -> google.protobuf.Timestamp
-	119, // 130: tutti.v1.SettingsVersion.settings:type_name -> tutti.v1.Settings
-	139, // 131: tutti.v1.ListSettingsVersionsResponse.versions:type_name -> tutti.v1.SettingsVersion
-	142, // 132: tutti.v1.ListProfilesResponse.profiles:type_name -> tutti.v1.Profile
-	142, // 133: tutti.v1.SaveProfileRequest.profile:type_name -> tutti.v1.Profile
-	142, // 134: tutti.v1.SaveProfileResponse.profile:type_name -> tutti.v1.Profile
-	490, // 135: tutti.v1.Webhook.last_at:type_name -> google.protobuf.Timestamp
-	151, // 136: tutti.v1.ListWebhooksResponse.webhooks:type_name -> tutti.v1.Webhook
-	151, // 137: tutti.v1.SaveWebhookRequest.webhook:type_name -> tutti.v1.Webhook
-	151, // 138: tutti.v1.SaveWebhookResponse.webhook:type_name -> tutti.v1.Webhook
-	490, // 139: tutti.v1.Agent.added_at:type_name -> google.protobuf.Timestamp
-	490, // 140: tutti.v1.Agent.seen_at:type_name -> google.protobuf.Timestamp
-	158, // 141: tutti.v1.ListAgentsResponse.agents:type_name -> tutti.v1.Agent
-	158, // 142: tutti.v1.AddAgentResponse.agent:type_name -> tutti.v1.Agent
-	490, // 143: tutti.v1.LogLine.at:type_name -> google.protobuf.Timestamp
-	165, // 144: tutti.v1.ListLogsResponse.lines:type_name -> tutti.v1.LogLine
-	45,  // 145: tutti.v1.GetPersonChatResponse.person:type_name -> tutti.v1.Person
-	49,  // 146: tutti.v1.GetPersonChatResponse.messages:type_name -> tutti.v1.Message
-	47,  // 147: tutti.v1.GetPersonChatResponse.topic_rules:type_name -> tutti.v1.TopicRule
-	353, // 148: tutti.v1.GetPersonChatResponse.call_options:type_name -> tutti.v1.CallOption
-	49,  // 149: tutti.v1.GetPersonChatResponse.scheduled:type_name -> tutti.v1.Message
-	84,  // 150: tutti.v1.GetPersonChatResponse.options:type_name -> tutti.v1.ChatOptions
-	49,  // 151: tutti.v1.GetPersonChatResponse.pinned:type_name -> tutti.v1.Message
-	488, // 152: tutti.v1.GetPersonChatResponse.default_accounts:type_name -> tutti.v1.GetPersonChatResponse.DefaultAccountsEntry
-	46,  // 153: tutti.v1.GetPersonChatResponse.topics:type_name -> tutti.v1.Topic
-	188, // 154: tutti.v1.GetPersonChatResponse.timers:type_name -> tutti.v1.ChatTimer
-	187, // 155: tutti.v1.GetPersonChatResponse.elsewhere:type_name -> tutti.v1.ChatElsewhere
-	490, // 156: tutti.v1.GetChatFactsResponse.first_at:type_name -> google.protobuf.Timestamp
-	186, // 157: tutti.v1.GetChatFactsResponse.spaces:type_name -> tutti.v1.ChatSpace
-	193, // 158: tutti.v1.ListBlockedResponse.people:type_name -> tutti.v1.BlockedPerson
-	490, // 159: tutti.v1.Presence.last_seen:type_name -> google.protobuf.Timestamp
-	196, // 160: tutti.v1.GetPresenceResponse.presences:type_name -> tutti.v1.Presence
-	200, // 161: tutti.v1.GetProfileResponse.profile:type_name -> tutti.v1.OwnProfile
-	490, // 162: tutti.v1.SendMessageRequest.send_at:type_name -> google.protobuf.Timestamp
-	50,  // 163: tutti.v1.SendMessageRequest.place:type_name -> tutti.v1.Place
-	490, // 164: tutti.v1.UpdateScheduledRequest.send_at:type_name -> google.protobuf.Timestamp
-	214, // 165: tutti.v1.ForwardMessageRequest.targets:type_name -> tutti.v1.ForwardTarget
-	217, // 166: tutti.v1.ForwardMessageResponse.other_space:type_name -> tutti.v1.OtherSpace
-	490, // 167: tutti.v1.MarkChatsReadRequest.until:type_name -> google.protobuf.Timestamp
-	490, // 168: tutti.v1.SetReminderRequest.at:type_name -> google.protobuf.Timestamp
-	263, // 169: tutti.v1.ListStarredMessagesResponse.messages:type_name -> tutti.v1.FoundMessage
-	244, // 170: tutti.v1.ListDeviceFilesResponse.speech:type_name -> tutti.v1.DeviceFile
-	244, // 171: tutti.v1.ListDeviceFilesResponse.translation:type_name -> tutti.v1.DeviceFile
-	247, // 172: tutti.v1.ListReceiptsResponse.receipts:type_name -> tutti.v1.Receipt
-	1,   // 173: tutti.v1.Receipt.status:type_name -> tutti.v1.DeliveryStatus
-	490, // 174: tutti.v1.Receipt.sent_at:type_name -> google.protobuf.Timestamp
-	490, // 175: tutti.v1.Receipt.received_at:type_name -> google.protobuf.Timestamp
-	490, // 176: tutti.v1.Receipt.read_at:type_name -> google.protobuf.Timestamp
-	251, // 177: tutti.v1.GetLinkPreviewResponse.preview:type_name -> tutti.v1.LinkPreview
-	49,  // 178: tutti.v1.GetThreadResponse.messages:type_name -> tutti.v1.Message
-	254, // 179: tutti.v1.ListThreadsResponse.threads:type_name -> tutti.v1.GetThreadResponse
-	489, // 180: tutti.v1.ListThreadsResponse.networks:type_name -> tutti.v1.ListThreadsResponse.NetworksEntry
-	49,  // 181: tutti.v1.ListFilesResponse.messages:type_name -> tutti.v1.Message
-	261, // 182: tutti.v1.ListImportsResponse.imports:type_name -> tutti.v1.NetworkImport
-	27,  // 183: tutti.v1.NetworkImport.state:type_name -> tutti.v1.ImportState
-	490, // 184: tutti.v1.NetworkImport.oldest:type_name -> google.protobuf.Timestamp
-	49,  // 185: tutti.v1.FoundMessage.message:type_name -> tutti.v1.Message
-	263, // 186: tutti.v1.FoundFile.found:type_name -> tutti.v1.FoundMessage
-	263, // 187: tutti.v1.SearchMessagesResponse.messages:type_name -> tutti.v1.FoundMessage
-	264, // 188: tutti.v1.SearchMessagesResponse.files:type_name -> tutti.v1.FoundFile
-	490, // 189: tutti.v1.SearchMessagesResponse.oldest:type_name -> google.protobuf.Timestamp
-	28,  // 190: tutti.v1.Activity.kind:type_name -> tutti.v1.ActivityKind
-	490, // 191: tutti.v1.Activity.at:type_name -> google.protobuf.Timestamp
-	28,  // 192: tutti.v1.ListActivityRequest.kinds:type_name -> tutti.v1.ActivityKind
-	266, // 193: tutti.v1.ListActivityResponse.items:type_name -> tutti.v1.Activity
-	46,  // 194: tutti.v1.ListTopicsResponse.topics:type_name -> tutti.v1.Topic
-	46,  // 195: tutti.v1.CreateTopicResponse.topic:type_name -> tutti.v1.Topic
-	281, // 196: tutti.v1.ListPersonTopicsResponse.topics:type_name -> tutti.v1.PersonTopic
-	46,  // 197: tutti.v1.PersonTopic.topic:type_name -> tutti.v1.Topic
-	45,  // 198: tutti.v1.MergeSuggestion.keep:type_name -> tutti.v1.Person
-	45,  // 199: tutti.v1.MergeSuggestion.merge:type_name -> tutti.v1.Person
-	288, // 200: tutti.v1.ListMergeSuggestionsResponse.suggestions:type_name -> tutti.v1.MergeSuggestion
-	183, // 201: tutti.v1.PreviewMergeResponse.chat:type_name -> tutti.v1.GetPersonChatResponse
-	297, // 202: tutti.v1.ListMergesResponse.merges:type_name -> tutti.v1.Merge
-	490, // 203: tutti.v1.GetContactsResponse.imported_at:type_name -> google.protobuf.Timestamp
-	306, // 204: tutti.v1.GetContactsResponse.imports:type_name -> tutti.v1.ContactImport
-	29,  // 205: tutti.v1.ContactImport.source:type_name -> tutti.v1.ContactSource
-	490, // 206: tutti.v1.ContactImport.at:type_name -> google.protobuf.Timestamp
-	29,  // 207: tutti.v1.ImportContactsRequest.source:type_name -> tutti.v1.ContactSource
-	307, // 208: tutti.v1.ImportContactsRequest.contacts:type_name -> tutti.v1.ImportedContact
-	310, // 209: tutti.v1.ImportContactPhotosRequest.photos:type_name -> tutti.v1.ContactPhoto
-	315, // 210: tutti.v1.ListContactsResponse.contacts:type_name -> tutti.v1.Contact
-	315, // 211: tutti.v1.SaveContactRequest.contact:type_name -> tutti.v1.Contact
-	315, // 212: tutti.v1.SaveContactResponse.contact:type_name -> tutti.v1.Contact
-	490, // 213: tutti.v1.CameraRollPhoto.received_at:type_name -> google.protobuf.Timestamp
-	324, // 214: tutti.v1.ListCameraRollResponse.photos:type_name -> tutti.v1.CameraRollPhoto
-	322, // 215: tutti.v1.ListPhotosResponse.photos:type_name -> tutti.v1.ChatPhoto
-	328, // 216: tutti.v1.GetPhotosResponse.photos:type_name -> tutti.v1.Photo
-	331, // 217: tutti.v1.ListPhotoChoicesResponse.choices:type_name -> tutti.v1.PhotoChoice
-	336, // 218: tutti.v1.PreviewTeamRequest.members:type_name -> tutti.v1.TeamMemberInput
-	30,  // 219: tutti.v1.PreviewTeamResponse.mode:type_name -> tutti.v1.TeamMode
-	337, // 220: tutti.v1.PreviewTeamResponse.members:type_name -> tutti.v1.TeamMember
-	340, // 221: tutti.v1.PreviewTeamResponse.notices:type_name -> tutti.v1.TeamNotice
-	336, // 222: tutti.v1.CreateTeamRequest.members:type_name -> tutti.v1.TeamMemberInput
-	343, // 223: tutti.v1.CreateTeamResponse.team:type_name -> tutti.v1.Team
-	30,  // 224: tutti.v1.Team.mode:type_name -> tutti.v1.TeamMode
-	337, // 225: tutti.v1.Team.members:type_name -> tutti.v1.TeamMember
-	346, // 226: tutti.v1.Team.mail:type_name -> tutti.v1.MailTeam
-	490, // 227: tutti.v1.Team.created_at:type_name -> google.protobuf.Timestamp
-	336, // 228: tutti.v1.ChangeTeamRequest.add:type_name -> tutti.v1.TeamMemberInput
-	343, // 229: tutti.v1.ChangeTeamResponse.team:type_name -> tutti.v1.Team
-	340, // 230: tutti.v1.ChangeTeamResponse.notices:type_name -> tutti.v1.TeamNotice
-	53,  // 231: tutti.v1.MailTeam.everyone:type_name -> tutti.v1.Receiver
-	343, // 232: tutti.v1.GetTeamChatResponse.teams:type_name -> tutti.v1.Team
-	49,  // 233: tutti.v1.GetTeamChatResponse.messages:type_name -> tutti.v1.Message
-	49,  // 234: tutti.v1.GetTeamChatResponse.scheduled:type_name -> tutti.v1.Message
-	49,  // 235: tutti.v1.GetTeamChatResponse.pinned:type_name -> tutti.v1.Message
-	188, // 236: tutti.v1.GetTeamChatResponse.timers:type_name -> tutti.v1.ChatTimer
-	490, // 237: tutti.v1.SendTeamMessageRequest.send_at:type_name -> google.protobuf.Timestamp
-	53,  // 238: tutti.v1.SendTeamMessageRequest.receivers:type_name -> tutti.v1.Receiver
-	54,  // 239: tutti.v1.SendTeamMessageRequest.mentions:type_name -> tutti.v1.Mention
-	50,  // 240: tutti.v1.SendTeamMessageRequest.place:type_name -> tutti.v1.Place
-	31,  // 241: tutti.v1.Call.state:type_name -> tutti.v1.CallState
-	490, // 242: tutti.v1.Call.started_at:type_name -> google.protobuf.Timestamp
-	490, // 243: tutti.v1.Call.connected_at:type_name -> google.protobuf.Timestamp
-	490, // 244: tutti.v1.Call.ended_at:type_name -> google.protobuf.Timestamp
-	354, // 245: tutti.v1.StartCallResponse.call:type_name -> tutti.v1.Call
-	354, // 246: tutti.v1.GetCallResponse.call:type_name -> tutti.v1.Call
-	354, // 247: tutti.v1.ListActiveCallsResponse.calls:type_name -> tutti.v1.Call
-	354, // 248: tutti.v1.PastCall.call:type_name -> tutti.v1.Call
-	353, // 249: tutti.v1.PastCall.back:type_name -> tutti.v1.CallOption
-	367, // 250: tutti.v1.ListCallsResponse.calls:type_name -> tutti.v1.PastCall
-	370, // 251: tutti.v1.ListModelsResponse.models:type_name -> tutti.v1.Model
-	370, // 252: tutti.v1.SaveModelRequest.model:type_name -> tutti.v1.Model
-	370, // 253: tutti.v1.SaveModelResponse.model:type_name -> tutti.v1.Model
-	383, // 254: tutti.v1.ListLocalModelsResponse.models:type_name -> tutti.v1.LocalModel
-	386, // 255: tutti.v1.ListLocalModelsResponse.download:type_name -> tutti.v1.LocalModelDownload
-	391, // 256: tutti.v1.ListCalendarsResponse.calendars:type_name -> tutti.v1.Calendar
-	391, // 257: tutti.v1.AddCalendarResponse.calendar:type_name -> tutti.v1.Calendar
-	490, // 258: tutti.v1.Event.start:type_name -> google.protobuf.Timestamp
-	490, // 259: tutti.v1.Event.end:type_name -> google.protobuf.Timestamp
-	398, // 260: tutti.v1.ListEventsResponse.events:type_name -> tutti.v1.Event
-	32,  // 261: tutti.v1.GetDigestRequest.period:type_name -> tutti.v1.DigestPeriod
-	49,  // 262: tutti.v1.DigestItem.message:type_name -> tutti.v1.Message
-	490, // 263: tutti.v1.DigestItem.due:type_name -> google.protobuf.Timestamp
-	404, // 264: tutti.v1.GetDigestResponse.waiting:type_name -> tutti.v1.DigestItem
-	404, // 265: tutti.v1.GetDigestResponse.promised:type_name -> tutti.v1.DigestItem
-	406, // 266: tutti.v1.AskAboutFileRequest.files:type_name -> tutti.v1.FileToRead
-	407, // 267: tutti.v1.AskAboutFileRequest.earlier:type_name -> tutti.v1.FileQuestion
-	490, // 268: tutti.v1.AssistantMessage.at:type_name -> google.protobuf.Timestamp
-	414, // 269: tutti.v1.ListAssistantMessagesResponse.messages:type_name -> tutti.v1.AssistantMessage
-	34,  // 270: tutti.v1.WorkflowStep.kind:type_name -> tutti.v1.StepKind
-	420, // 271: tutti.v1.WorkflowStep.yes_steps:type_name -> tutti.v1.WorkflowStep
-	420, // 272: tutti.v1.WorkflowStep.no_steps:type_name -> tutti.v1.WorkflowStep
-	420, // 273: tutti.v1.WorkflowStep.steps:type_name -> tutti.v1.WorkflowStep
-	491, // 274: tutti.v1.WorkflowStep.wait:type_name -> google.protobuf.Duration
-	33,  // 275: tutti.v1.WorkflowPlan.trigger:type_name -> tutti.v1.TriggerKind
-	491, // 276: tutti.v1.WorkflowPlan.no_answer_after:type_name -> google.protobuf.Duration
-	420, // 277: tutti.v1.WorkflowPlan.steps:type_name -> tutti.v1.WorkflowStep
-	35,  // 278: tutti.v1.WorkflowPlan.result:type_name -> tutti.v1.WorkflowResult
-	419, // 279: tutti.v1.WorkflowPlan.at:type_name -> tutti.v1.SetTime
-	36,  // 280: tutti.v1.WorkflowPlan.on_failure:type_name -> tutti.v1.OnFailure
-	37,  // 281: tutti.v1.RunStep.status:type_name -> tutti.v1.StepStatus
-	490, // 282: tutti.v1.RunStep.since:type_name -> google.protobuf.Timestamp
-	428, // 283: tutti.v1.ListRunsResponse.runs:type_name -> tutti.v1.WorkflowRun
-	491, // 284: tutti.v1.Workflow.min_interval:type_name -> google.protobuf.Duration
-	491, // 285: tutti.v1.Workflow.max_interval:type_name -> google.protobuf.Duration
-	490, // 286: tutti.v1.Workflow.next_run_at:type_name -> google.protobuf.Timestamp
-	428, // 287: tutti.v1.Workflow.recent_runs:type_name -> tutti.v1.WorkflowRun
-	421, // 288: tutti.v1.Workflow.plan:type_name -> tutti.v1.WorkflowPlan
-	38,  // 289: tutti.v1.WorkflowRun.status:type_name -> tutti.v1.RunStatus
-	490, // 290: tutti.v1.WorkflowRun.created_at:type_name -> google.protobuf.Timestamp
-	422, // 291: tutti.v1.WorkflowRun.steps:type_name -> tutti.v1.RunStep
-	44,  // 292: tutti.v1.WorkflowRun.to:type_name -> tutti.v1.Identity
-	44,  // 293: tutti.v1.WorkflowRun.source_from:type_name -> tutti.v1.Identity
-	490, // 294: tutti.v1.WorkflowRun.source_at:type_name -> google.protobuf.Timestamp
-	427, // 295: tutti.v1.ListWorkflowsResponse.workflows:type_name -> tutti.v1.Workflow
-	428, // 296: tutti.v1.ListWorkflowsResponse.waiting:type_name -> tutti.v1.WorkflowRun
-	428, // 297: tutti.v1.ListWorkflowsResponse.drafts:type_name -> tutti.v1.WorkflowRun
-	427, // 298: tutti.v1.SaveWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
-	427, // 299: tutti.v1.SaveWorkflowResponse.workflow:type_name -> tutti.v1.Workflow
-	428, // 300: tutti.v1.RunWorkflowResponse.run:type_name -> tutti.v1.WorkflowRun
-	427, // 301: tutti.v1.TestWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
-	428, // 302: tutti.v1.TestWorkflowResponse.run:type_name -> tutti.v1.WorkflowRun
-	427, // 303: tutti.v1.ListTestMessagesRequest.workflow:type_name -> tutti.v1.Workflow
-	49,  // 304: tutti.v1.ListTestMessagesResponse.messages:type_name -> tutti.v1.Message
-	414, // 305: tutti.v1.DraftWorkflowRequest.talk:type_name -> tutti.v1.AssistantMessage
-	427, // 306: tutti.v1.DraftWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
-	427, // 307: tutti.v1.DraftWorkflowResponse.workflow:type_name -> tutti.v1.Workflow
-	490, // 308: tutti.v1.Passkey.created_at:type_name -> google.protobuf.Timestamp
-	490, // 309: tutti.v1.Passkey.used_at:type_name -> google.protobuf.Timestamp
-	453, // 310: tutti.v1.ListPasskeysResponse.passkeys:type_name -> tutti.v1.Passkey
-	490, // 311: tutti.v1.Notification.at:type_name -> google.protobuf.Timestamp
-	39,  // 312: tutti.v1.SubscribeResponse.kind:type_name -> tutti.v1.ChangeKind
-	466, // 313: tutti.v1.SubscribeResponse.notification:type_name -> tutti.v1.Notification
-	469, // 314: tutti.v1.SubscribeResponse.typing:type_name -> tutti.v1.Typing
-	196, // 315: tutti.v1.SubscribeResponse.presence:type_name -> tutti.v1.Presence
-	50,  // 316: tutti.v1.FindPlacesRequest.near:type_name -> tutti.v1.Place
-	50,  // 317: tutti.v1.FindPlacesResponse.places:type_name -> tutti.v1.Place
-	50,  // 318: tutti.v1.LookAroundResponse.here:type_name -> tutti.v1.Place
-	50,  // 319: tutti.v1.LookAroundResponse.near:type_name -> tutti.v1.Place
-	50,  // 320: tutti.v1.MoveLiveRequest.place:type_name -> tutti.v1.Place
-	480, // 321: tutti.v1.ListLiveResponse.shares:type_name -> tutti.v1.LiveShare
-	490, // 322: tutti.v1.LiveShare.ends_at:type_name -> google.protobuf.Timestamp
-	126, // 323: tutti.v1.Settings.NetworkRulesEntry.value:type_name -> tutti.v1.NetworkRules
-	23,  // 324: tutti.v1.Settings.SectionOrdersEntry.value:type_name -> tutti.v1.ChatOrder
-	121, // 325: tutti.v1.NotificationSettings.WaysEntry.value:type_name -> tutti.v1.NotifyWay
-	61,  // 326: tutti.v1.TuttiService.ListNetworks:input_type -> tutti.v1.ListNetworksRequest
-	64,  // 327: tutti.v1.TuttiService.ListAccounts:input_type -> tutti.v1.ListAccountsRequest
-	69,  // 328: tutti.v1.TuttiService.ConnectAccount:input_type -> tutti.v1.ConnectAccountRequest
-	74,  // 329: tutti.v1.TuttiService.DisconnectAccount:input_type -> tutti.v1.DisconnectAccountRequest
-	76,  // 330: tutti.v1.TuttiService.UpdateAccount:input_type -> tutti.v1.UpdateAccountRequest
-	78,  // 331: tutti.v1.TuttiService.RetryAccount:input_type -> tutti.v1.RetryAccountRequest
-	81,  // 332: tutti.v1.TuttiService.ListChats:input_type -> tutti.v1.ListChatsRequest
-	42,  // 333: tutti.v1.TuttiService.StartChat:input_type -> tutti.v1.StartChatRequest
-	182, // 334: tutti.v1.TuttiService.GetPersonChat:input_type -> tutti.v1.GetPersonChatRequest
-	184, // 335: tutti.v1.TuttiService.GetChatFacts:input_type -> tutti.v1.GetChatFactsRequest
-	204, // 336: tutti.v1.TuttiService.SendMessage:input_type -> tutti.v1.SendMessageRequest
-	210, // 337: tutti.v1.TuttiService.RetryDelivery:input_type -> tutti.v1.RetryDeliveryRequest
-	212, // 338: tutti.v1.TuttiService.ResendDelivery:input_type -> tutti.v1.ResendDeliveryRequest
-	215, // 339: tutti.v1.TuttiService.ForwardMessage:input_type -> tutti.v1.ForwardMessageRequest
-	218, // 340: tutti.v1.TuttiService.SetReaction:input_type -> tutti.v1.SetReactionRequest
-	226, // 341: tutti.v1.TuttiService.SetReminder:input_type -> tutti.v1.SetReminderRequest
-	228, // 342: tutti.v1.TuttiService.PinMessage:input_type -> tutti.v1.PinMessageRequest
-	230, // 343: tutti.v1.TuttiService.StarMessage:input_type -> tutti.v1.StarMessageRequest
-	232, // 344: tutti.v1.TuttiService.ListStarredMessages:input_type -> tutti.v1.ListStarredMessagesRequest
-	234, // 345: tutti.v1.TuttiService.EditMessage:input_type -> tutti.v1.EditMessageRequest
-	236, // 346: tutti.v1.TuttiService.DeleteMessage:input_type -> tutti.v1.DeleteMessageRequest
-	238, // 347: tutti.v1.TuttiService.TranslateMessage:input_type -> tutti.v1.TranslateMessageRequest
-	240, // 348: tutti.v1.TuttiService.TranscribeFile:input_type -> tutti.v1.TranscribeFileRequest
-	242, // 349: tutti.v1.TuttiService.ListDeviceFiles:input_type -> tutti.v1.ListDeviceFilesRequest
-	220, // 350: tutti.v1.TuttiService.MarkRead:input_type -> tutti.v1.MarkReadRequest
-	222, // 351: tutti.v1.TuttiService.MarkChatsRead:input_type -> tutti.v1.MarkChatsReadRequest
-	224, // 352: tutti.v1.TuttiService.MarkUnread:input_type -> tutti.v1.MarkUnreadRequest
-	248, // 353: tutti.v1.TuttiService.SetTyping:input_type -> tutti.v1.SetTypingRequest
-	189, // 354: tutti.v1.TuttiService.SetTimer:input_type -> tutti.v1.SetTimerRequest
-	191, // 355: tutti.v1.TuttiService.SetBlocked:input_type -> tutti.v1.SetBlockedRequest
-	194, // 356: tutti.v1.TuttiService.ListBlocked:input_type -> tutti.v1.ListBlockedRequest
-	197, // 357: tutti.v1.TuttiService.GetPresence:input_type -> tutti.v1.GetPresenceRequest
-	199, // 358: tutti.v1.TuttiService.GetProfile:input_type -> tutti.v1.GetProfileRequest
-	202, // 359: tutti.v1.TuttiService.SetProfile:input_type -> tutti.v1.SetProfileRequest
-	245, // 360: tutti.v1.TuttiService.ListReceipts:input_type -> tutti.v1.ListReceiptsRequest
-	250, // 361: tutti.v1.TuttiService.GetLinkPreview:input_type -> tutti.v1.GetLinkPreviewRequest
-	257, // 362: tutti.v1.TuttiService.ListFiles:input_type -> tutti.v1.ListFilesRequest
-	253, // 363: tutti.v1.TuttiService.GetThread:input_type -> tutti.v1.GetThreadRequest
-	255, // 364: tutti.v1.TuttiService.ListThreads:input_type -> tutti.v1.ListThreadsRequest
-	262, // 365: tutti.v1.TuttiService.SearchMessages:input_type -> tutti.v1.SearchMessagesRequest
-	267, // 366: tutti.v1.TuttiService.ListActivity:input_type -> tutti.v1.ListActivityRequest
-	269, // 367: tutti.v1.TuttiService.MarkActivityRead:input_type -> tutti.v1.MarkActivityReadRequest
-	206, // 368: tutti.v1.TuttiService.UpdateScheduled:input_type -> tutti.v1.UpdateScheduledRequest
-	208, // 369: tutti.v1.TuttiService.CancelScheduled:input_type -> tutti.v1.CancelScheduledRequest
-	271, // 370: tutti.v1.TuttiService.ListTopics:input_type -> tutti.v1.ListTopicsRequest
-	273, // 371: tutti.v1.TuttiService.CreateTopic:input_type -> tutti.v1.CreateTopicRequest
-	275, // 372: tutti.v1.TuttiService.SetTopicRule:input_type -> tutti.v1.SetTopicRuleRequest
-	277, // 373: tutti.v1.TuttiService.SetMessageTopic:input_type -> tutti.v1.SetMessageTopicRequest
-	279, // 374: tutti.v1.TuttiService.ListPersonTopics:input_type -> tutti.v1.ListPersonTopicsRequest
-	282, // 375: tutti.v1.TuttiService.SortTopics:input_type -> tutti.v1.SortTopicsRequest
-	284, // 376: tutti.v1.TuttiService.RenameTopic:input_type -> tutti.v1.RenameTopicRequest
-	286, // 377: tutti.v1.TuttiService.MergeTopics:input_type -> tutti.v1.MergeTopicsRequest
-	289, // 378: tutti.v1.TuttiService.ListMergeSuggestions:input_type -> tutti.v1.ListMergeSuggestionsRequest
-	291, // 379: tutti.v1.TuttiService.DismissMergeSuggestion:input_type -> tutti.v1.DismissMergeSuggestionRequest
-	293, // 380: tutti.v1.TuttiService.MergePersons:input_type -> tutti.v1.MergePersonsRequest
-	295, // 381: tutti.v1.TuttiService.PreviewMerge:input_type -> tutti.v1.PreviewMergeRequest
-	298, // 382: tutti.v1.TuttiService.ListMerges:input_type -> tutti.v1.ListMergesRequest
-	300, // 383: tutti.v1.TuttiService.UndoMerge:input_type -> tutti.v1.UndoMergeRequest
-	302, // 384: tutti.v1.TuttiService.SplitPerson:input_type -> tutti.v1.SplitPersonRequest
-	304, // 385: tutti.v1.TuttiService.GetContacts:input_type -> tutti.v1.GetContactsRequest
-	308, // 386: tutti.v1.TuttiService.ImportContacts:input_type -> tutti.v1.ImportContactsRequest
-	311, // 387: tutti.v1.TuttiService.ImportContactPhotos:input_type -> tutti.v1.ImportContactPhotosRequest
-	313, // 388: tutti.v1.TuttiService.DeleteContacts:input_type -> tutti.v1.DeleteContactsRequest
-	316, // 389: tutti.v1.TuttiService.ListContacts:input_type -> tutti.v1.ListContactsRequest
-	318, // 390: tutti.v1.TuttiService.SaveContact:input_type -> tutti.v1.SaveContactRequest
-	320, // 391: tutti.v1.TuttiService.DeleteContact:input_type -> tutti.v1.DeleteContactRequest
-	326, // 392: tutti.v1.TuttiService.ListPhotos:input_type -> tutti.v1.ListPhotosRequest
-	329, // 393: tutti.v1.TuttiService.GetPhotos:input_type -> tutti.v1.GetPhotosRequest
-	323, // 394: tutti.v1.TuttiService.ListCameraRoll:input_type -> tutti.v1.ListCameraRollRequest
-	332, // 395: tutti.v1.TuttiService.ListPhotoChoices:input_type -> tutti.v1.ListPhotoChoicesRequest
-	334, // 396: tutti.v1.TuttiService.SetPhoto:input_type -> tutti.v1.SetPhotoRequest
-	338, // 397: tutti.v1.TuttiService.PreviewTeam:input_type -> tutti.v1.PreviewTeamRequest
-	341, // 398: tutti.v1.TuttiService.CreateTeam:input_type -> tutti.v1.CreateTeamRequest
-	344, // 399: tutti.v1.TuttiService.ChangeTeam:input_type -> tutti.v1.ChangeTeamRequest
-	347, // 400: tutti.v1.TuttiService.GetTeamChat:input_type -> tutti.v1.GetTeamChatRequest
-	349, // 401: tutti.v1.TuttiService.LoadOlderMessages:input_type -> tutti.v1.LoadOlderMessagesRequest
-	259, // 402: tutti.v1.TuttiService.ListImports:input_type -> tutti.v1.ListImportsRequest
-	351, // 403: tutti.v1.TuttiService.SendTeamMessage:input_type -> tutti.v1.SendTeamMessageRequest
-	470, // 404: tutti.v1.TuttiService.FindPlaces:input_type -> tutti.v1.FindPlacesRequest
-	472, // 405: tutti.v1.TuttiService.LookAround:input_type -> tutti.v1.LookAroundRequest
-	474, // 406: tutti.v1.TuttiService.MoveLive:input_type -> tutti.v1.MoveLiveRequest
-	476, // 407: tutti.v1.TuttiService.StopLive:input_type -> tutti.v1.StopLiveRequest
-	478, // 408: tutti.v1.TuttiService.ListLive:input_type -> tutti.v1.ListLiveRequest
-	355, // 409: tutti.v1.TuttiService.StartCall:input_type -> tutti.v1.StartCallRequest
-	357, // 410: tutti.v1.TuttiService.AnswerCall:input_type -> tutti.v1.AnswerCallRequest
-	359, // 411: tutti.v1.TuttiService.EndCall:input_type -> tutti.v1.EndCallRequest
-	361, // 412: tutti.v1.TuttiService.GetCall:input_type -> tutti.v1.GetCallRequest
-	363, // 413: tutti.v1.TuttiService.ListActiveCalls:input_type -> tutti.v1.ListActiveCallsRequest
-	365, // 414: tutti.v1.TuttiService.UpdateCall:input_type -> tutti.v1.UpdateCallRequest
-	368, // 415: tutti.v1.TuttiService.ListCalls:input_type -> tutti.v1.ListCallsRequest
-	371, // 416: tutti.v1.TuttiService.ListModels:input_type -> tutti.v1.ListModelsRequest
-	373, // 417: tutti.v1.TuttiService.ListEndpointModels:input_type -> tutti.v1.ListEndpointModelsRequest
-	375, // 418: tutti.v1.TuttiService.SaveModel:input_type -> tutti.v1.SaveModelRequest
-	377, // 419: tutti.v1.TuttiService.DeleteModel:input_type -> tutti.v1.DeleteModelRequest
-	379, // 420: tutti.v1.TuttiService.UseModel:input_type -> tutti.v1.UseModelRequest
-	381, // 421: tutti.v1.TuttiService.TestModel:input_type -> tutti.v1.TestModelRequest
-	384, // 422: tutti.v1.TuttiService.ListLocalModels:input_type -> tutti.v1.ListLocalModelsRequest
-	387, // 423: tutti.v1.TuttiService.DownloadLocalModel:input_type -> tutti.v1.DownloadLocalModelRequest
-	389, // 424: tutti.v1.TuttiService.StopLocalModelDownload:input_type -> tutti.v1.StopLocalModelDownloadRequest
-	392, // 425: tutti.v1.TuttiService.ListCalendars:input_type -> tutti.v1.ListCalendarsRequest
-	394, // 426: tutti.v1.TuttiService.AddCalendar:input_type -> tutti.v1.AddCalendarRequest
-	396, // 427: tutti.v1.TuttiService.DeleteCalendar:input_type -> tutti.v1.DeleteCalendarRequest
-	399, // 428: tutti.v1.TuttiService.ListEvents:input_type -> tutti.v1.ListEventsRequest
-	401, // 429: tutti.v1.TuttiService.AnalyzeChat:input_type -> tutti.v1.AnalyzeChatRequest
-	403, // 430: tutti.v1.TuttiService.GetDigest:input_type -> tutti.v1.GetDigestRequest
-	408, // 431: tutti.v1.TuttiService.AskAboutFile:input_type -> tutti.v1.AskAboutFileRequest
-	410, // 432: tutti.v1.TuttiService.DraftReply:input_type -> tutti.v1.DraftReplyRequest
-	412, // 433: tutti.v1.TuttiService.AskAssistant:input_type -> tutti.v1.AskAssistantRequest
-	415, // 434: tutti.v1.TuttiService.ListAssistantMessages:input_type -> tutti.v1.ListAssistantMessagesRequest
-	417, // 435: tutti.v1.TuttiService.ClearAssistantMessages:input_type -> tutti.v1.ClearAssistantMessagesRequest
-	423, // 436: tutti.v1.TuttiService.ListRuns:input_type -> tutti.v1.ListRunsRequest
-	425, // 437: tutti.v1.TuttiService.StopWorkflows:input_type -> tutti.v1.StopWorkflowsRequest
-	429, // 438: tutti.v1.TuttiService.ListWorkflows:input_type -> tutti.v1.ListWorkflowsRequest
-	433, // 439: tutti.v1.TuttiService.SaveWorkflow:input_type -> tutti.v1.SaveWorkflowRequest
-	435, // 440: tutti.v1.TuttiService.DeleteWorkflow:input_type -> tutti.v1.DeleteWorkflowRequest
-	437, // 441: tutti.v1.TuttiService.RunWorkflow:input_type -> tutti.v1.RunWorkflowRequest
-	441, // 442: tutti.v1.TuttiService.TestWorkflow:input_type -> tutti.v1.TestWorkflowRequest
-	443, // 443: tutti.v1.TuttiService.ListTestMessages:input_type -> tutti.v1.ListTestMessagesRequest
-	445, // 444: tutti.v1.TuttiService.DraftWorkflow:input_type -> tutti.v1.DraftWorkflowRequest
-	431, // 445: tutti.v1.TuttiService.TakeDraft:input_type -> tutti.v1.TakeDraftRequest
-	439, // 446: tutti.v1.TuttiService.ApproveRun:input_type -> tutti.v1.ApproveRunRequest
-	451, // 447: tutti.v1.TuttiService.DismissRun:input_type -> tutti.v1.DismissRunRequest
-	447, // 448: tutti.v1.TuttiService.StopRun:input_type -> tutti.v1.StopRunRequest
-	449, // 449: tutti.v1.TuttiService.RetryRun:input_type -> tutti.v1.RetryRunRequest
-	127, // 450: tutti.v1.TuttiService.GetStorage:input_type -> tutti.v1.GetStorageRequest
-	130, // 451: tutti.v1.TuttiService.CleanUpFiles:input_type -> tutti.v1.CleanUpFilesRequest
-	132, // 452: tutti.v1.TuttiService.GetServer:input_type -> tutti.v1.GetServerRequest
-	135, // 453: tutti.v1.TuttiService.GetSettings:input_type -> tutti.v1.GetSettingsRequest
-	137, // 454: tutti.v1.TuttiService.UpdateSettings:input_type -> tutti.v1.UpdateSettingsRequest
-	168, // 455: tutti.v1.TuttiService.SetTimeZone:input_type -> tutti.v1.SetTimeZoneRequest
-	140, // 456: tutti.v1.TuttiService.ListSettingsVersions:input_type -> tutti.v1.ListSettingsVersionsRequest
-	143, // 457: tutti.v1.TuttiService.ListProfiles:input_type -> tutti.v1.ListProfilesRequest
-	145, // 458: tutti.v1.TuttiService.SaveProfile:input_type -> tutti.v1.SaveProfileRequest
-	147, // 459: tutti.v1.TuttiService.DeleteProfile:input_type -> tutti.v1.DeleteProfileRequest
-	149, // 460: tutti.v1.TuttiService.UseProfile:input_type -> tutti.v1.UseProfileRequest
-	152, // 461: tutti.v1.TuttiService.ListWebhooks:input_type -> tutti.v1.ListWebhooksRequest
-	154, // 462: tutti.v1.TuttiService.SaveWebhook:input_type -> tutti.v1.SaveWebhookRequest
-	156, // 463: tutti.v1.TuttiService.DeleteWebhook:input_type -> tutti.v1.DeleteWebhookRequest
-	159, // 464: tutti.v1.TuttiService.ListAgents:input_type -> tutti.v1.ListAgentsRequest
-	161, // 465: tutti.v1.TuttiService.AddAgent:input_type -> tutti.v1.AddAgentRequest
-	163, // 466: tutti.v1.TuttiService.RemoveAgent:input_type -> tutti.v1.RemoveAgentRequest
-	166, // 467: tutti.v1.TuttiService.ListLogs:input_type -> tutti.v1.ListLogsRequest
-	170, // 468: tutti.v1.TuttiService.GetPushKey:input_type -> tutti.v1.GetPushKeyRequest
-	172, // 469: tutti.v1.TuttiService.SavePush:input_type -> tutti.v1.SavePushRequest
-	174, // 470: tutti.v1.TuttiService.RemovePush:input_type -> tutti.v1.RemovePushRequest
-	95,  // 471: tutti.v1.TuttiService.ListSpaces:input_type -> tutti.v1.ListSpacesRequest
-	98,  // 472: tutti.v1.TuttiService.SaveSpace:input_type -> tutti.v1.SaveSpaceRequest
-	100, // 473: tutti.v1.TuttiService.DeleteSpace:input_type -> tutti.v1.DeleteSpaceRequest
-	102, // 474: tutti.v1.TuttiService.OpenSpace:input_type -> tutti.v1.OpenSpaceRequest
-	115, // 475: tutti.v1.TuttiService.SetChatFlags:input_type -> tutti.v1.SetChatFlagsRequest
-	90,  // 476: tutti.v1.TuttiService.SetChatOptions:input_type -> tutti.v1.SetChatOptionsRequest
-	105, // 477: tutti.v1.TuttiService.ListSections:input_type -> tutti.v1.ListSectionsRequest
-	107, // 478: tutti.v1.TuttiService.SaveSection:input_type -> tutti.v1.SaveSectionRequest
-	109, // 479: tutti.v1.TuttiService.DeleteSection:input_type -> tutti.v1.DeleteSectionRequest
-	111, // 480: tutti.v1.TuttiService.OrderSections:input_type -> tutti.v1.OrderSectionsRequest
-	113, // 481: tutti.v1.TuttiService.SetChatSection:input_type -> tutti.v1.SetChatSectionRequest
-	454, // 482: tutti.v1.TuttiService.ListPasskeys:input_type -> tutti.v1.ListPasskeysRequest
-	456, // 483: tutti.v1.TuttiService.StartPasskey:input_type -> tutti.v1.StartPasskeyRequest
-	458, // 484: tutti.v1.TuttiService.FinishPasskey:input_type -> tutti.v1.FinishPasskeyRequest
-	460, // 485: tutti.v1.TuttiService.DeletePasskey:input_type -> tutti.v1.DeletePasskeyRequest
-	462, // 486: tutti.v1.TuttiService.StartPasskeyUnlock:input_type -> tutti.v1.StartPasskeyUnlockRequest
-	464, // 487: tutti.v1.TuttiService.FinishPasskeyUnlock:input_type -> tutti.v1.FinishPasskeyUnlockRequest
-	176, // 488: tutti.v1.TuttiService.SetPassphrase:input_type -> tutti.v1.SetPassphraseRequest
-	178, // 489: tutti.v1.TuttiService.Unlock:input_type -> tutti.v1.UnlockRequest
-	180, // 490: tutti.v1.TuttiService.Lock:input_type -> tutti.v1.LockRequest
-	467, // 491: tutti.v1.TuttiService.Subscribe:input_type -> tutti.v1.SubscribeRequest
-	86,  // 492: tutti.v1.TuttiService.GetPicture:input_type -> tutti.v1.GetPictureRequest
-	88,  // 493: tutti.v1.TuttiService.GivePicture:input_type -> tutti.v1.GivePictureRequest
-	62,  // 494: tutti.v1.TuttiService.ListNetworks:output_type -> tutti.v1.ListNetworksResponse
-	65,  // 495: tutti.v1.TuttiService.ListAccounts:output_type -> tutti.v1.ListAccountsResponse
-	73,  // 496: tutti.v1.TuttiService.ConnectAccount:output_type -> tutti.v1.ConnectAccountResponse
-	75,  // 497: tutti.v1.TuttiService.DisconnectAccount:output_type -> tutti.v1.DisconnectAccountResponse
-	77,  // 498: tutti.v1.TuttiService.UpdateAccount:output_type -> tutti.v1.UpdateAccountResponse
-	79,  // 499: tutti.v1.TuttiService.RetryAccount:output_type -> tutti.v1.RetryAccountResponse
-	82,  // 500: tutti.v1.TuttiService.ListChats:output_type -> tutti.v1.ListChatsResponse
-	43,  // 501: tutti.v1.TuttiService.StartChat:output_type -> tutti.v1.StartChatResponse
-	183, // 502: tutti.v1.TuttiService.GetPersonChat:output_type -> tutti.v1.GetPersonChatResponse
-	185, // 503: tutti.v1.TuttiService.GetChatFacts:output_type -> tutti.v1.GetChatFactsResponse
-	205, // 504: tutti.v1.TuttiService.SendMessage:output_type -> tutti.v1.SendMessageResponse
-	211, // 505: tutti.v1.TuttiService.RetryDelivery:output_type -> tutti.v1.RetryDeliveryResponse
-	213, // 506: tutti.v1.TuttiService.ResendDelivery:output_type -> tutti.v1.ResendDeliveryResponse
-	216, // 507: tutti.v1.TuttiService.ForwardMessage:output_type -> tutti.v1.ForwardMessageResponse
-	219, // 508: tutti.v1.TuttiService.SetReaction:output_type -> tutti.v1.SetReactionResponse
-	227, // 509: tutti.v1.TuttiService.SetReminder:output_type -> tutti.v1.SetReminderResponse
-	229, // 510: tutti.v1.TuttiService.PinMessage:output_type -> tutti.v1.PinMessageResponse
-	231, // 511: tutti.v1.TuttiService.StarMessage:output_type -> tutti.v1.StarMessageResponse
-	233, // 512: tutti.v1.TuttiService.ListStarredMessages:output_type -> tutti.v1.ListStarredMessagesResponse
-	235, // 513: tutti.v1.TuttiService.EditMessage:output_type -> tutti.v1.EditMessageResponse
-	237, // 514: tutti.v1.TuttiService.DeleteMessage:output_type -> tutti.v1.DeleteMessageResponse
-	239, // 515: tutti.v1.TuttiService.TranslateMessage:output_type -> tutti.v1.TranslateMessageResponse
-	241, // 516: tutti.v1.TuttiService.TranscribeFile:output_type -> tutti.v1.TranscribeFileResponse
-	243, // 517: tutti.v1.TuttiService.ListDeviceFiles:output_type -> tutti.v1.ListDeviceFilesResponse
-	221, // 518: tutti.v1.TuttiService.MarkRead:output_type -> tutti.v1.MarkReadResponse
-	223, // 519: tutti.v1.TuttiService.MarkChatsRead:output_type -> tutti.v1.MarkChatsReadResponse
-	225, // 520: tutti.v1.TuttiService.MarkUnread:output_type -> tutti.v1.MarkUnreadResponse
-	249, // 521: tutti.v1.TuttiService.SetTyping:output_type -> tutti.v1.SetTypingResponse
-	190, // 522: tutti.v1.TuttiService.SetTimer:output_type -> tutti.v1.SetTimerResponse
-	192, // 523: tutti.v1.TuttiService.SetBlocked:output_type -> tutti.v1.SetBlockedResponse
-	195, // 524: tutti.v1.TuttiService.ListBlocked:output_type -> tutti.v1.ListBlockedResponse
-	198, // 525: tutti.v1.TuttiService.GetPresence:output_type -> tutti.v1.GetPresenceResponse
-	201, // 526: tutti.v1.TuttiService.GetProfile:output_type -> tutti.v1.GetProfileResponse
-	203, // 527: tutti.v1.TuttiService.SetProfile:output_type -> tutti.v1.SetProfileResponse
-	246, // 528: tutti.v1.TuttiService.ListReceipts:output_type -> tutti.v1.ListReceiptsResponse
-	252, // 529: tutti.v1.TuttiService.GetLinkPreview:output_type -> tutti.v1.GetLinkPreviewResponse
-	258, // 530: tutti.v1.TuttiService.ListFiles:output_type -> tutti.v1.ListFilesResponse
-	254, // 531: tutti.v1.TuttiService.GetThread:output_type -> tutti.v1.GetThreadResponse
-	256, // 532: tutti.v1.TuttiService.ListThreads:output_type -> tutti.v1.ListThreadsResponse
-	265, // 533: tutti.v1.TuttiService.SearchMessages:output_type -> tutti.v1.SearchMessagesResponse
-	268, // 534: tutti.v1.TuttiService.ListActivity:output_type -> tutti.v1.ListActivityResponse
-	270, // 535: tutti.v1.TuttiService.MarkActivityRead:output_type -> tutti.v1.MarkActivityReadResponse
-	207, // 536: tutti.v1.TuttiService.UpdateScheduled:output_type -> tutti.v1.UpdateScheduledResponse
-	209, // 537: tutti.v1.TuttiService.CancelScheduled:output_type -> tutti.v1.CancelScheduledResponse
-	272, // 538: tutti.v1.TuttiService.ListTopics:output_type -> tutti.v1.ListTopicsResponse
-	274, // 539: tutti.v1.TuttiService.CreateTopic:output_type -> tutti.v1.CreateTopicResponse
-	276, // 540: tutti.v1.TuttiService.SetTopicRule:output_type -> tutti.v1.SetTopicRuleResponse
-	278, // 541: tutti.v1.TuttiService.SetMessageTopic:output_type -> tutti.v1.SetMessageTopicResponse
-	280, // 542: tutti.v1.TuttiService.ListPersonTopics:output_type -> tutti.v1.ListPersonTopicsResponse
-	283, // 543: tutti.v1.TuttiService.SortTopics:output_type -> tutti.v1.SortTopicsResponse
-	285, // 544: tutti.v1.TuttiService.RenameTopic:output_type -> tutti.v1.RenameTopicResponse
-	287, // 545: tutti.v1.TuttiService.MergeTopics:output_type -> tutti.v1.MergeTopicsResponse
-	290, // 546: tutti.v1.TuttiService.ListMergeSuggestions:output_type -> tutti.v1.ListMergeSuggestionsResponse
-	292, // 547: tutti.v1.TuttiService.DismissMergeSuggestion:output_type -> tutti.v1.DismissMergeSuggestionResponse
-	294, // 548: tutti.v1.TuttiService.MergePersons:output_type -> tutti.v1.MergePersonsResponse
-	296, // 549: tutti.v1.TuttiService.PreviewMerge:output_type -> tutti.v1.PreviewMergeResponse
-	299, // 550: tutti.v1.TuttiService.ListMerges:output_type -> tutti.v1.ListMergesResponse
-	301, // 551: tutti.v1.TuttiService.UndoMerge:output_type -> tutti.v1.UndoMergeResponse
-	303, // 552: tutti.v1.TuttiService.SplitPerson:output_type -> tutti.v1.SplitPersonResponse
-	305, // 553: tutti.v1.TuttiService.GetContacts:output_type -> tutti.v1.GetContactsResponse
-	309, // 554: tutti.v1.TuttiService.ImportContacts:output_type -> tutti.v1.ImportContactsResponse
-	312, // 555: tutti.v1.TuttiService.ImportContactPhotos:output_type -> tutti.v1.ImportContactPhotosResponse
-	314, // 556: tutti.v1.TuttiService.DeleteContacts:output_type -> tutti.v1.DeleteContactsResponse
-	317, // 557: tutti.v1.TuttiService.ListContacts:output_type -> tutti.v1.ListContactsResponse
-	319, // 558: tutti.v1.TuttiService.SaveContact:output_type -> tutti.v1.SaveContactResponse
-	321, // 559: tutti.v1.TuttiService.DeleteContact:output_type -> tutti.v1.DeleteContactResponse
-	327, // 560: tutti.v1.TuttiService.ListPhotos:output_type -> tutti.v1.ListPhotosResponse
-	330, // 561: tutti.v1.TuttiService.GetPhotos:output_type -> tutti.v1.GetPhotosResponse
-	325, // 562: tutti.v1.TuttiService.ListCameraRoll:output_type -> tutti.v1.ListCameraRollResponse
-	333, // 563: tutti.v1.TuttiService.ListPhotoChoices:output_type -> tutti.v1.ListPhotoChoicesResponse
-	335, // 564: tutti.v1.TuttiService.SetPhoto:output_type -> tutti.v1.SetPhotoResponse
-	339, // 565: tutti.v1.TuttiService.PreviewTeam:output_type -> tutti.v1.PreviewTeamResponse
-	342, // 566: tutti.v1.TuttiService.CreateTeam:output_type -> tutti.v1.CreateTeamResponse
-	345, // 567: tutti.v1.TuttiService.ChangeTeam:output_type -> tutti.v1.ChangeTeamResponse
-	348, // 568: tutti.v1.TuttiService.GetTeamChat:output_type -> tutti.v1.GetTeamChatResponse
-	350, // 569: tutti.v1.TuttiService.LoadOlderMessages:output_type -> tutti.v1.LoadOlderMessagesResponse
-	260, // 570: tutti.v1.TuttiService.ListImports:output_type -> tutti.v1.ListImportsResponse
-	352, // 571: tutti.v1.TuttiService.SendTeamMessage:output_type -> tutti.v1.SendTeamMessageResponse
-	471, // 572: tutti.v1.TuttiService.FindPlaces:output_type -> tutti.v1.FindPlacesResponse
-	473, // 573: tutti.v1.TuttiService.LookAround:output_type -> tutti.v1.LookAroundResponse
-	475, // 574: tutti.v1.TuttiService.MoveLive:output_type -> tutti.v1.MoveLiveResponse
-	477, // 575: tutti.v1.TuttiService.StopLive:output_type -> tutti.v1.StopLiveResponse
-	479, // 576: tutti.v1.TuttiService.ListLive:output_type -> tutti.v1.ListLiveResponse
-	356, // 577: tutti.v1.TuttiService.StartCall:output_type -> tutti.v1.StartCallResponse
-	358, // 578: tutti.v1.TuttiService.AnswerCall:output_type -> tutti.v1.AnswerCallResponse
-	360, // 579: tutti.v1.TuttiService.EndCall:output_type -> tutti.v1.EndCallResponse
-	362, // 580: tutti.v1.TuttiService.GetCall:output_type -> tutti.v1.GetCallResponse
-	364, // 581: tutti.v1.TuttiService.ListActiveCalls:output_type -> tutti.v1.ListActiveCallsResponse
-	366, // 582: tutti.v1.TuttiService.UpdateCall:output_type -> tutti.v1.UpdateCallResponse
-	369, // 583: tutti.v1.TuttiService.ListCalls:output_type -> tutti.v1.ListCallsResponse
-	372, // 584: tutti.v1.TuttiService.ListModels:output_type -> tutti.v1.ListModelsResponse
-	374, // 585: tutti.v1.TuttiService.ListEndpointModels:output_type -> tutti.v1.ListEndpointModelsResponse
-	376, // 586: tutti.v1.TuttiService.SaveModel:output_type -> tutti.v1.SaveModelResponse
-	378, // 587: tutti.v1.TuttiService.DeleteModel:output_type -> tutti.v1.DeleteModelResponse
-	380, // 588: tutti.v1.TuttiService.UseModel:output_type -> tutti.v1.UseModelResponse
-	382, // 589: tutti.v1.TuttiService.TestModel:output_type -> tutti.v1.TestModelResponse
-	385, // 590: tutti.v1.TuttiService.ListLocalModels:output_type -> tutti.v1.ListLocalModelsResponse
-	388, // 591: tutti.v1.TuttiService.DownloadLocalModel:output_type -> tutti.v1.DownloadLocalModelResponse
-	390, // 592: tutti.v1.TuttiService.StopLocalModelDownload:output_type -> tutti.v1.StopLocalModelDownloadResponse
-	393, // 593: tutti.v1.TuttiService.ListCalendars:output_type -> tutti.v1.ListCalendarsResponse
-	395, // 594: tutti.v1.TuttiService.AddCalendar:output_type -> tutti.v1.AddCalendarResponse
-	397, // 595: tutti.v1.TuttiService.DeleteCalendar:output_type -> tutti.v1.DeleteCalendarResponse
-	400, // 596: tutti.v1.TuttiService.ListEvents:output_type -> tutti.v1.ListEventsResponse
-	402, // 597: tutti.v1.TuttiService.AnalyzeChat:output_type -> tutti.v1.AnalyzeChatResponse
-	405, // 598: tutti.v1.TuttiService.GetDigest:output_type -> tutti.v1.GetDigestResponse
-	409, // 599: tutti.v1.TuttiService.AskAboutFile:output_type -> tutti.v1.AskAboutFileResponse
-	411, // 600: tutti.v1.TuttiService.DraftReply:output_type -> tutti.v1.DraftReplyResponse
-	413, // 601: tutti.v1.TuttiService.AskAssistant:output_type -> tutti.v1.AskAssistantResponse
-	416, // 602: tutti.v1.TuttiService.ListAssistantMessages:output_type -> tutti.v1.ListAssistantMessagesResponse
-	418, // 603: tutti.v1.TuttiService.ClearAssistantMessages:output_type -> tutti.v1.ClearAssistantMessagesResponse
-	424, // 604: tutti.v1.TuttiService.ListRuns:output_type -> tutti.v1.ListRunsResponse
-	426, // 605: tutti.v1.TuttiService.StopWorkflows:output_type -> tutti.v1.StopWorkflowsResponse
-	430, // 606: tutti.v1.TuttiService.ListWorkflows:output_type -> tutti.v1.ListWorkflowsResponse
-	434, // 607: tutti.v1.TuttiService.SaveWorkflow:output_type -> tutti.v1.SaveWorkflowResponse
-	436, // 608: tutti.v1.TuttiService.DeleteWorkflow:output_type -> tutti.v1.DeleteWorkflowResponse
-	438, // 609: tutti.v1.TuttiService.RunWorkflow:output_type -> tutti.v1.RunWorkflowResponse
-	442, // 610: tutti.v1.TuttiService.TestWorkflow:output_type -> tutti.v1.TestWorkflowResponse
-	444, // 611: tutti.v1.TuttiService.ListTestMessages:output_type -> tutti.v1.ListTestMessagesResponse
-	446, // 612: tutti.v1.TuttiService.DraftWorkflow:output_type -> tutti.v1.DraftWorkflowResponse
-	432, // 613: tutti.v1.TuttiService.TakeDraft:output_type -> tutti.v1.TakeDraftResponse
-	440, // 614: tutti.v1.TuttiService.ApproveRun:output_type -> tutti.v1.ApproveRunResponse
-	452, // 615: tutti.v1.TuttiService.DismissRun:output_type -> tutti.v1.DismissRunResponse
-	448, // 616: tutti.v1.TuttiService.StopRun:output_type -> tutti.v1.StopRunResponse
-	450, // 617: tutti.v1.TuttiService.RetryRun:output_type -> tutti.v1.RetryRunResponse
-	129, // 618: tutti.v1.TuttiService.GetStorage:output_type -> tutti.v1.GetStorageResponse
-	131, // 619: tutti.v1.TuttiService.CleanUpFiles:output_type -> tutti.v1.CleanUpFilesResponse
-	133, // 620: tutti.v1.TuttiService.GetServer:output_type -> tutti.v1.GetServerResponse
-	136, // 621: tutti.v1.TuttiService.GetSettings:output_type -> tutti.v1.GetSettingsResponse
-	138, // 622: tutti.v1.TuttiService.UpdateSettings:output_type -> tutti.v1.UpdateSettingsResponse
-	169, // 623: tutti.v1.TuttiService.SetTimeZone:output_type -> tutti.v1.SetTimeZoneResponse
-	141, // 624: tutti.v1.TuttiService.ListSettingsVersions:output_type -> tutti.v1.ListSettingsVersionsResponse
-	144, // 625: tutti.v1.TuttiService.ListProfiles:output_type -> tutti.v1.ListProfilesResponse
-	146, // 626: tutti.v1.TuttiService.SaveProfile:output_type -> tutti.v1.SaveProfileResponse
-	148, // 627: tutti.v1.TuttiService.DeleteProfile:output_type -> tutti.v1.DeleteProfileResponse
-	150, // 628: tutti.v1.TuttiService.UseProfile:output_type -> tutti.v1.UseProfileResponse
-	153, // 629: tutti.v1.TuttiService.ListWebhooks:output_type -> tutti.v1.ListWebhooksResponse
-	155, // 630: tutti.v1.TuttiService.SaveWebhook:output_type -> tutti.v1.SaveWebhookResponse
-	157, // 631: tutti.v1.TuttiService.DeleteWebhook:output_type -> tutti.v1.DeleteWebhookResponse
-	160, // 632: tutti.v1.TuttiService.ListAgents:output_type -> tutti.v1.ListAgentsResponse
-	162, // 633: tutti.v1.TuttiService.AddAgent:output_type -> tutti.v1.AddAgentResponse
-	164, // 634: tutti.v1.TuttiService.RemoveAgent:output_type -> tutti.v1.RemoveAgentResponse
-	167, // 635: tutti.v1.TuttiService.ListLogs:output_type -> tutti.v1.ListLogsResponse
-	171, // 636: tutti.v1.TuttiService.GetPushKey:output_type -> tutti.v1.GetPushKeyResponse
-	173, // 637: tutti.v1.TuttiService.SavePush:output_type -> tutti.v1.SavePushResponse
-	175, // 638: tutti.v1.TuttiService.RemovePush:output_type -> tutti.v1.RemovePushResponse
-	96,  // 639: tutti.v1.TuttiService.ListSpaces:output_type -> tutti.v1.ListSpacesResponse
-	99,  // 640: tutti.v1.TuttiService.SaveSpace:output_type -> tutti.v1.SaveSpaceResponse
-	101, // 641: tutti.v1.TuttiService.DeleteSpace:output_type -> tutti.v1.DeleteSpaceResponse
-	103, // 642: tutti.v1.TuttiService.OpenSpace:output_type -> tutti.v1.OpenSpaceResponse
-	116, // 643: tutti.v1.TuttiService.SetChatFlags:output_type -> tutti.v1.SetChatFlagsResponse
-	91,  // 644: tutti.v1.TuttiService.SetChatOptions:output_type -> tutti.v1.SetChatOptionsResponse
-	106, // 645: tutti.v1.TuttiService.ListSections:output_type -> tutti.v1.ListSectionsResponse
-	108, // 646: tutti.v1.TuttiService.SaveSection:output_type -> tutti.v1.SaveSectionResponse
-	110, // 647: tutti.v1.TuttiService.DeleteSection:output_type -> tutti.v1.DeleteSectionResponse
-	112, // 648: tutti.v1.TuttiService.OrderSections:output_type -> tutti.v1.OrderSectionsResponse
-	114, // 649: tutti.v1.TuttiService.SetChatSection:output_type -> tutti.v1.SetChatSectionResponse
-	455, // 650: tutti.v1.TuttiService.ListPasskeys:output_type -> tutti.v1.ListPasskeysResponse
-	457, // 651: tutti.v1.TuttiService.StartPasskey:output_type -> tutti.v1.StartPasskeyResponse
-	459, // 652: tutti.v1.TuttiService.FinishPasskey:output_type -> tutti.v1.FinishPasskeyResponse
-	461, // 653: tutti.v1.TuttiService.DeletePasskey:output_type -> tutti.v1.DeletePasskeyResponse
-	463, // 654: tutti.v1.TuttiService.StartPasskeyUnlock:output_type -> tutti.v1.StartPasskeyUnlockResponse
-	465, // 655: tutti.v1.TuttiService.FinishPasskeyUnlock:output_type -> tutti.v1.FinishPasskeyUnlockResponse
-	177, // 656: tutti.v1.TuttiService.SetPassphrase:output_type -> tutti.v1.SetPassphraseResponse
-	179, // 657: tutti.v1.TuttiService.Unlock:output_type -> tutti.v1.UnlockResponse
-	181, // 658: tutti.v1.TuttiService.Lock:output_type -> tutti.v1.LockResponse
-	468, // 659: tutti.v1.TuttiService.Subscribe:output_type -> tutti.v1.SubscribeResponse
-	87,  // 660: tutti.v1.TuttiService.GetPicture:output_type -> tutti.v1.GetPictureResponse
-	89,  // 661: tutti.v1.TuttiService.GivePicture:output_type -> tutti.v1.GivePictureResponse
-	494, // [494:662] is the sub-list for method output_type
-	326, // [326:494] is the sub-list for method input_type
-	326, // [326:326] is the sub-list for extension type_name
-	326, // [326:326] is the sub-list for extension extendee
-	0,   // [0:326] is the sub-list for field type_name
+	492, // 4: tutti.v1.Delivery.read_at:type_name -> google.protobuf.Timestamp
+	492, // 5: tutti.v1.Delivery.sent_at:type_name -> google.protobuf.Timestamp
+	492, // 6: tutti.v1.Delivery.received_at:type_name -> google.protobuf.Timestamp
+	492, // 7: tutti.v1.Delivery.waits_since:type_name -> google.protobuf.Timestamp
+	492, // 8: tutti.v1.Delivery.next_try_at:type_name -> google.protobuf.Timestamp
+	492, // 9: tutti.v1.Message.sent_at:type_name -> google.protobuf.Timestamp
+	48,  // 10: tutti.v1.Message.deliveries:type_name -> tutti.v1.Delivery
+	492, // 11: tutti.v1.Message.scheduled_at:type_name -> google.protobuf.Timestamp
+	56,  // 12: tutti.v1.Message.attachments:type_name -> tutti.v1.Attachment
+	57,  // 13: tutti.v1.Message.reactions:type_name -> tutti.v1.Reaction
+	59,  // 14: tutti.v1.Message.reply_to:type_name -> tutti.v1.Quote
+	60,  // 15: tutti.v1.Message.thread:type_name -> tutti.v1.ThreadSummary
+	492, // 16: tutti.v1.Message.read_at:type_name -> google.protobuf.Timestamp
+	492, // 17: tutti.v1.Message.remind_at:type_name -> google.protobuf.Timestamp
+	55,  // 18: tutti.v1.Message.translation:type_name -> tutti.v1.Translation
+	492, // 19: tutti.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
+	53,  // 20: tutti.v1.Message.receivers:type_name -> tutti.v1.Receiver
+	54,  // 21: tutti.v1.Message.mentions:type_name -> tutti.v1.Mention
+	52,  // 22: tutti.v1.Message.login_code:type_name -> tutti.v1.LoginCode
+	492, // 23: tutti.v1.Message.expires_at:type_name -> google.protobuf.Timestamp
+	492, // 24: tutti.v1.Message.received_at:type_name -> google.protobuf.Timestamp
+	50,  // 25: tutti.v1.Message.place:type_name -> tutti.v1.Place
+	51,  // 26: tutti.v1.Message.live:type_name -> tutti.v1.Live
+	492, // 27: tutti.v1.Live.ends_at:type_name -> google.protobuf.Timestamp
+	492, // 28: tutti.v1.Live.ended_at:type_name -> google.protobuf.Timestamp
+	492, // 29: tutti.v1.Live.seen_at:type_name -> google.protobuf.Timestamp
+	492, // 30: tutti.v1.LoginCode.valid_until:type_name -> google.protobuf.Timestamp
+	58,  // 31: tutti.v1.Reaction.people:type_name -> tutti.v1.Reactor
+	492, // 32: tutti.v1.ThreadSummary.last_at:type_name -> google.protobuf.Timestamp
+	41,  // 33: tutti.v1.ListNetworksResponse.networks:type_name -> tutti.v1.Network
+	2,   // 34: tutti.v1.Account.state:type_name -> tutti.v1.AccountState
+	72,  // 35: tutti.v1.Account.login_form:type_name -> tutti.v1.LoginForm
+	492, // 36: tutti.v1.Account.last_sync:type_name -> google.protobuf.Timestamp
+	63,  // 37: tutti.v1.ListAccountsResponse.accounts:type_name -> tutti.v1.Account
+	67,  // 38: tutti.v1.ConnectAccountRequest.email:type_name -> tutti.v1.EmailLogin
+	68,  // 39: tutti.v1.ConnectAccountRequest.telegram:type_name -> tutti.v1.TelegramLogin
+	70,  // 40: tutti.v1.ConnectAccountRequest.form:type_name -> tutti.v1.FormLogin
+	66,  // 41: tutti.v1.ConnectAccountRequest.google:type_name -> tutti.v1.GoogleLogin
+	483, // 42: tutti.v1.FormLogin.values:type_name -> tutti.v1.FormLogin.ValuesEntry
+	484, // 43: tutti.v1.LoginForm.links:type_name -> tutti.v1.LoginForm.Link
+	485, // 44: tutti.v1.LoginForm.fields:type_name -> tutti.v1.LoginForm.Field
+	71,  // 45: tutti.v1.LoginForm.window:type_name -> tutti.v1.LoginWindow
+	3,   // 46: tutti.v1.ConnectAccountResponse.next:type_name -> tutti.v1.LoginStep
+	492, // 47: tutti.v1.Chat.last_at:type_name -> google.protobuf.Timestamp
+	83,  // 48: tutti.v1.Chat.flags:type_name -> tutti.v1.ChatFlags
+	84,  // 49: tutti.v1.Chat.options:type_name -> tutti.v1.ChatOptions
+	44,  // 50: tutti.v1.Chat.identities:type_name -> tutti.v1.Identity
+	80,  // 51: tutti.v1.ListChatsResponse.chats:type_name -> tutti.v1.Chat
+	4,   // 52: tutti.v1.ChatOptions.assistant:type_name -> tutti.v1.AssistantLevel
+	5,   // 53: tutti.v1.ChatOptions.font:type_name -> tutti.v1.Font
+	85,  // 54: tutti.v1.ChatOptions.background:type_name -> tutti.v1.Background
+	16,  // 55: tutti.v1.ChatOptions.save_files:type_name -> tutti.v1.SaveFiles
+	84,  // 56: tutti.v1.SetChatOptionsRequest.options:type_name -> tutti.v1.ChatOptions
+	93,  // 57: tutti.v1.Space.hours:type_name -> tutti.v1.SpaceHours
+	492, // 58: tutti.v1.SpaceSwitch.at:type_name -> google.protobuf.Timestamp
+	492, // 59: tutti.v1.SpaceSwitch.quiet_until:type_name -> google.protobuf.Timestamp
+	92,  // 60: tutti.v1.ListSpacesResponse.spaces:type_name -> tutti.v1.Space
+	97,  // 61: tutti.v1.ListSpacesResponse.not_sent:type_name -> tutti.v1.NotSent
+	94,  // 62: tutti.v1.ListSpacesResponse.switched:type_name -> tutti.v1.SpaceSwitch
+	92,  // 63: tutti.v1.SaveSpaceRequest.space:type_name -> tutti.v1.Space
+	92,  // 64: tutti.v1.SaveSpaceResponse.space:type_name -> tutti.v1.Space
+	104, // 65: tutti.v1.ListSectionsResponse.sections:type_name -> tutti.v1.Section
+	104, // 66: tutti.v1.SaveSectionRequest.section:type_name -> tutti.v1.Section
+	104, // 67: tutti.v1.SaveSectionResponse.section:type_name -> tutti.v1.Section
+	83,  // 68: tutti.v1.SetChatFlagsRequest.flags:type_name -> tutti.v1.ChatFlags
+	28,  // 69: tutti.v1.ActivityTab.kinds:type_name -> tutti.v1.ActivityKind
+	6,   // 70: tutti.v1.Settings.theme:type_name -> tutti.v1.Theme
+	9,   // 71: tutti.v1.Settings.text_size:type_name -> tutti.v1.TextSize
+	10,  // 72: tutti.v1.Settings.density:type_name -> tutti.v1.Density
+	11,  // 73: tutti.v1.Settings.chat_swipe_right:type_name -> tutti.v1.ChatAction
+	11,  // 74: tutti.v1.Settings.chat_swipe_left:type_name -> tutti.v1.ChatAction
+	12,  // 75: tutti.v1.Settings.message_swipe:type_name -> tutti.v1.MessageAction
+	12,  // 76: tutti.v1.Settings.message_double_tap:type_name -> tutti.v1.MessageAction
+	486, // 77: tutti.v1.Settings.shortcuts:type_name -> tutti.v1.Settings.ShortcutsEntry
+	123, // 78: tutti.v1.Settings.notifications:type_name -> tutti.v1.NotificationSettings
+	125, // 79: tutti.v1.Settings.assistant:type_name -> tutti.v1.AssistantSettings
+	487, // 80: tutti.v1.Settings.network_rules:type_name -> tutti.v1.Settings.NetworkRulesEntry
+	8,   // 81: tutti.v1.Settings.clock:type_name -> tutti.v1.Clock
+	118, // 82: tutti.v1.Settings.views:type_name -> tutti.v1.ChatView
+	5,   // 83: tutti.v1.Settings.font:type_name -> tutti.v1.Font
+	85,  // 84: tutti.v1.Settings.background:type_name -> tutti.v1.Background
+	120, // 85: tutti.v1.Settings.colors:type_name -> tutti.v1.Colors
+	19,  // 86: tutti.v1.Settings.dates:type_name -> tutti.v1.DateStyle
+	22,  // 87: tutti.v1.Settings.contrast:type_name -> tutti.v1.Contrast
+	23,  // 88: tutti.v1.Settings.chat_order:type_name -> tutti.v1.ChatOrder
+	24,  // 89: tutti.v1.Settings.follow_threads:type_name -> tutti.v1.FollowThreads
+	117, // 90: tutti.v1.Settings.activity_tabs:type_name -> tutti.v1.ActivityTab
+	11,  // 91: tutti.v1.Settings.chat_long_right:type_name -> tutti.v1.ChatAction
+	11,  // 92: tutti.v1.Settings.chat_long_left:type_name -> tutti.v1.ChatAction
+	11,  // 93: tutti.v1.Settings.chat_double_tap:type_name -> tutti.v1.ChatAction
+	11,  // 94: tutti.v1.Settings.chat_hold:type_name -> tutti.v1.ChatAction
+	11,  // 95: tutti.v1.Settings.two_fingers_up:type_name -> tutti.v1.ChatAction
+	11,  // 96: tutti.v1.Settings.middle_click:type_name -> tutti.v1.ChatAction
+	12,  // 97: tutti.v1.Settings.message_long_right:type_name -> tutti.v1.MessageAction
+	12,  // 98: tutti.v1.Settings.message_swipe_left:type_name -> tutti.v1.MessageAction
+	12,  // 99: tutti.v1.Settings.message_long_left:type_name -> tutti.v1.MessageAction
+	12,  // 100: tutti.v1.Settings.message_hold:type_name -> tutti.v1.MessageAction
+	13,  // 101: tutti.v1.Settings.tap_speed:type_name -> tutti.v1.TapSpeed
+	14,  // 102: tutti.v1.Settings.pull_down:type_name -> tutti.v1.PullAction
+	28,  // 103: tutti.v1.Settings.activity_hidden:type_name -> tutti.v1.ActivityKind
+	18,  // 104: tutti.v1.Settings.hidden_forward:type_name -> tutti.v1.HiddenForward
+	17,  // 105: tutti.v1.Settings.mail_reply:type_name -> tutti.v1.MailReply
+	12,  // 106: tutti.v1.Settings.message_two_fingers:type_name -> tutti.v1.MessageAction
+	16,  // 107: tutti.v1.Settings.save_files:type_name -> tutti.v1.SaveFiles
+	488, // 108: tutti.v1.Settings.section_orders:type_name -> tutti.v1.Settings.SectionOrdersEntry
+	15,  // 109: tutti.v1.Settings.closed_space:type_name -> tutti.v1.ClosedSpace
+	20,  // 110: tutti.v1.Settings.network_icons:type_name -> tutti.v1.NetworkIcons
+	21,  // 111: tutti.v1.Settings.reply_by:type_name -> tutti.v1.ReplyBy
+	7,   // 112: tutti.v1.Settings.color_set:type_name -> tutti.v1.ColorSet
+	492, // 113: tutti.v1.WordRule.until:type_name -> google.protobuf.Timestamp
+	489, // 114: tutti.v1.NotificationSettings.ways:type_name -> tutti.v1.NotificationSettings.WaysEntry
+	492, // 115: tutti.v1.NotificationSettings.paused_until:type_name -> google.protobuf.Timestamp
+	124, // 116: tutti.v1.NotificationSettings.quiet:type_name -> tutti.v1.QuietHours
+	122, // 117: tutti.v1.NotificationSettings.word_rules:type_name -> tutti.v1.WordRule
+	25,  // 118: tutti.v1.NotificationSettings.sound:type_name -> tutti.v1.NotifySound
+	26,  // 119: tutti.v1.NotificationSettings.buttons:type_name -> tutti.v1.BannerButton
+	4,   // 120: tutti.v1.AssistantSettings.level:type_name -> tutti.v1.AssistantLevel
+	124, // 121: tutti.v1.NetworkRules.quiet:type_name -> tutti.v1.QuietHours
+	4,   // 122: tutti.v1.NetworkRules.assistant:type_name -> tutti.v1.AssistantLevel
+	16,  // 123: tutti.v1.NetworkRules.save_files:type_name -> tutti.v1.SaveFiles
+	128, // 124: tutti.v1.GetStorageRequest.check:type_name -> tutti.v1.KeepRule
+	492, // 125: tutti.v1.GetServerResponse.started_at:type_name -> google.protobuf.Timestamp
+	134, // 126: tutti.v1.GetServerResponse.updates:type_name -> tutti.v1.AutomaticUpdates
+	492, // 127: tutti.v1.AutomaticUpdates.updated_at:type_name -> google.protobuf.Timestamp
+	119, // 128: tutti.v1.GetSettingsResponse.settings:type_name -> tutti.v1.Settings
+	492, // 129: tutti.v1.GetSettingsResponse.passphrase_set_at:type_name -> google.protobuf.Timestamp
+	119, // 130: tutti.v1.UpdateSettingsRequest.settings:type_name -> tutti.v1.Settings
+	492, // 131: tutti.v1.SettingsVersion.until:type_name -> google.protobuf.Timestamp
+	119, // 132: tutti.v1.SettingsVersion.settings:type_name -> tutti.v1.Settings
+	139, // 133: tutti.v1.ListSettingsVersionsResponse.versions:type_name -> tutti.v1.SettingsVersion
+	142, // 134: tutti.v1.ListProfilesResponse.profiles:type_name -> tutti.v1.Profile
+	142, // 135: tutti.v1.SaveProfileRequest.profile:type_name -> tutti.v1.Profile
+	142, // 136: tutti.v1.SaveProfileResponse.profile:type_name -> tutti.v1.Profile
+	492, // 137: tutti.v1.Webhook.last_at:type_name -> google.protobuf.Timestamp
+	151, // 138: tutti.v1.ListWebhooksResponse.webhooks:type_name -> tutti.v1.Webhook
+	151, // 139: tutti.v1.SaveWebhookRequest.webhook:type_name -> tutti.v1.Webhook
+	151, // 140: tutti.v1.SaveWebhookResponse.webhook:type_name -> tutti.v1.Webhook
+	492, // 141: tutti.v1.Agent.added_at:type_name -> google.protobuf.Timestamp
+	492, // 142: tutti.v1.Agent.seen_at:type_name -> google.protobuf.Timestamp
+	158, // 143: tutti.v1.ListAgentsResponse.agents:type_name -> tutti.v1.Agent
+	158, // 144: tutti.v1.AddAgentResponse.agent:type_name -> tutti.v1.Agent
+	492, // 145: tutti.v1.LogLine.at:type_name -> google.protobuf.Timestamp
+	165, // 146: tutti.v1.ListLogsResponse.lines:type_name -> tutti.v1.LogLine
+	45,  // 147: tutti.v1.GetPersonChatResponse.person:type_name -> tutti.v1.Person
+	49,  // 148: tutti.v1.GetPersonChatResponse.messages:type_name -> tutti.v1.Message
+	47,  // 149: tutti.v1.GetPersonChatResponse.topic_rules:type_name -> tutti.v1.TopicRule
+	355, // 150: tutti.v1.GetPersonChatResponse.call_options:type_name -> tutti.v1.CallOption
+	49,  // 151: tutti.v1.GetPersonChatResponse.scheduled:type_name -> tutti.v1.Message
+	84,  // 152: tutti.v1.GetPersonChatResponse.options:type_name -> tutti.v1.ChatOptions
+	49,  // 153: tutti.v1.GetPersonChatResponse.pinned:type_name -> tutti.v1.Message
+	490, // 154: tutti.v1.GetPersonChatResponse.default_accounts:type_name -> tutti.v1.GetPersonChatResponse.DefaultAccountsEntry
+	46,  // 155: tutti.v1.GetPersonChatResponse.topics:type_name -> tutti.v1.Topic
+	188, // 156: tutti.v1.GetPersonChatResponse.timers:type_name -> tutti.v1.ChatTimer
+	187, // 157: tutti.v1.GetPersonChatResponse.elsewhere:type_name -> tutti.v1.ChatElsewhere
+	492, // 158: tutti.v1.GetChatFactsResponse.first_at:type_name -> google.protobuf.Timestamp
+	186, // 159: tutti.v1.GetChatFactsResponse.spaces:type_name -> tutti.v1.ChatSpace
+	193, // 160: tutti.v1.ListBlockedResponse.people:type_name -> tutti.v1.BlockedPerson
+	492, // 161: tutti.v1.Presence.last_seen:type_name -> google.protobuf.Timestamp
+	196, // 162: tutti.v1.GetPresenceResponse.presences:type_name -> tutti.v1.Presence
+	200, // 163: tutti.v1.GetProfileResponse.profile:type_name -> tutti.v1.OwnProfile
+	492, // 164: tutti.v1.SendMessageRequest.send_at:type_name -> google.protobuf.Timestamp
+	50,  // 165: tutti.v1.SendMessageRequest.place:type_name -> tutti.v1.Place
+	492, // 166: tutti.v1.UpdateScheduledRequest.send_at:type_name -> google.protobuf.Timestamp
+	216, // 167: tutti.v1.ForwardMessageRequest.targets:type_name -> tutti.v1.ForwardTarget
+	219, // 168: tutti.v1.ForwardMessageResponse.other_space:type_name -> tutti.v1.OtherSpace
+	492, // 169: tutti.v1.MarkChatsReadRequest.until:type_name -> google.protobuf.Timestamp
+	492, // 170: tutti.v1.SetReminderRequest.at:type_name -> google.protobuf.Timestamp
+	265, // 171: tutti.v1.ListStarredMessagesResponse.messages:type_name -> tutti.v1.FoundMessage
+	246, // 172: tutti.v1.ListDeviceFilesResponse.speech:type_name -> tutti.v1.DeviceFile
+	246, // 173: tutti.v1.ListDeviceFilesResponse.translation:type_name -> tutti.v1.DeviceFile
+	249, // 174: tutti.v1.ListReceiptsResponse.receipts:type_name -> tutti.v1.Receipt
+	1,   // 175: tutti.v1.Receipt.status:type_name -> tutti.v1.DeliveryStatus
+	492, // 176: tutti.v1.Receipt.sent_at:type_name -> google.protobuf.Timestamp
+	492, // 177: tutti.v1.Receipt.received_at:type_name -> google.protobuf.Timestamp
+	492, // 178: tutti.v1.Receipt.read_at:type_name -> google.protobuf.Timestamp
+	253, // 179: tutti.v1.GetLinkPreviewResponse.preview:type_name -> tutti.v1.LinkPreview
+	49,  // 180: tutti.v1.GetThreadResponse.messages:type_name -> tutti.v1.Message
+	256, // 181: tutti.v1.ListThreadsResponse.threads:type_name -> tutti.v1.GetThreadResponse
+	491, // 182: tutti.v1.ListThreadsResponse.networks:type_name -> tutti.v1.ListThreadsResponse.NetworksEntry
+	49,  // 183: tutti.v1.ListFilesResponse.messages:type_name -> tutti.v1.Message
+	263, // 184: tutti.v1.ListImportsResponse.imports:type_name -> tutti.v1.NetworkImport
+	27,  // 185: tutti.v1.NetworkImport.state:type_name -> tutti.v1.ImportState
+	492, // 186: tutti.v1.NetworkImport.oldest:type_name -> google.protobuf.Timestamp
+	49,  // 187: tutti.v1.FoundMessage.message:type_name -> tutti.v1.Message
+	265, // 188: tutti.v1.FoundFile.found:type_name -> tutti.v1.FoundMessage
+	265, // 189: tutti.v1.SearchMessagesResponse.messages:type_name -> tutti.v1.FoundMessage
+	266, // 190: tutti.v1.SearchMessagesResponse.files:type_name -> tutti.v1.FoundFile
+	492, // 191: tutti.v1.SearchMessagesResponse.oldest:type_name -> google.protobuf.Timestamp
+	28,  // 192: tutti.v1.Activity.kind:type_name -> tutti.v1.ActivityKind
+	492, // 193: tutti.v1.Activity.at:type_name -> google.protobuf.Timestamp
+	28,  // 194: tutti.v1.ListActivityRequest.kinds:type_name -> tutti.v1.ActivityKind
+	268, // 195: tutti.v1.ListActivityResponse.items:type_name -> tutti.v1.Activity
+	46,  // 196: tutti.v1.ListTopicsResponse.topics:type_name -> tutti.v1.Topic
+	46,  // 197: tutti.v1.CreateTopicResponse.topic:type_name -> tutti.v1.Topic
+	283, // 198: tutti.v1.ListPersonTopicsResponse.topics:type_name -> tutti.v1.PersonTopic
+	46,  // 199: tutti.v1.PersonTopic.topic:type_name -> tutti.v1.Topic
+	45,  // 200: tutti.v1.MergeSuggestion.keep:type_name -> tutti.v1.Person
+	45,  // 201: tutti.v1.MergeSuggestion.merge:type_name -> tutti.v1.Person
+	290, // 202: tutti.v1.ListMergeSuggestionsResponse.suggestions:type_name -> tutti.v1.MergeSuggestion
+	183, // 203: tutti.v1.PreviewMergeResponse.chat:type_name -> tutti.v1.GetPersonChatResponse
+	299, // 204: tutti.v1.ListMergesResponse.merges:type_name -> tutti.v1.Merge
+	492, // 205: tutti.v1.GetContactsResponse.imported_at:type_name -> google.protobuf.Timestamp
+	308, // 206: tutti.v1.GetContactsResponse.imports:type_name -> tutti.v1.ContactImport
+	29,  // 207: tutti.v1.ContactImport.source:type_name -> tutti.v1.ContactSource
+	492, // 208: tutti.v1.ContactImport.at:type_name -> google.protobuf.Timestamp
+	29,  // 209: tutti.v1.ImportContactsRequest.source:type_name -> tutti.v1.ContactSource
+	309, // 210: tutti.v1.ImportContactsRequest.contacts:type_name -> tutti.v1.ImportedContact
+	312, // 211: tutti.v1.ImportContactPhotosRequest.photos:type_name -> tutti.v1.ContactPhoto
+	317, // 212: tutti.v1.ListContactsResponse.contacts:type_name -> tutti.v1.Contact
+	317, // 213: tutti.v1.SaveContactRequest.contact:type_name -> tutti.v1.Contact
+	317, // 214: tutti.v1.SaveContactResponse.contact:type_name -> tutti.v1.Contact
+	492, // 215: tutti.v1.CameraRollPhoto.received_at:type_name -> google.protobuf.Timestamp
+	326, // 216: tutti.v1.ListCameraRollResponse.photos:type_name -> tutti.v1.CameraRollPhoto
+	324, // 217: tutti.v1.ListPhotosResponse.photos:type_name -> tutti.v1.ChatPhoto
+	330, // 218: tutti.v1.GetPhotosResponse.photos:type_name -> tutti.v1.Photo
+	333, // 219: tutti.v1.ListPhotoChoicesResponse.choices:type_name -> tutti.v1.PhotoChoice
+	338, // 220: tutti.v1.PreviewTeamRequest.members:type_name -> tutti.v1.TeamMemberInput
+	30,  // 221: tutti.v1.PreviewTeamResponse.mode:type_name -> tutti.v1.TeamMode
+	339, // 222: tutti.v1.PreviewTeamResponse.members:type_name -> tutti.v1.TeamMember
+	342, // 223: tutti.v1.PreviewTeamResponse.notices:type_name -> tutti.v1.TeamNotice
+	338, // 224: tutti.v1.CreateTeamRequest.members:type_name -> tutti.v1.TeamMemberInput
+	345, // 225: tutti.v1.CreateTeamResponse.team:type_name -> tutti.v1.Team
+	30,  // 226: tutti.v1.Team.mode:type_name -> tutti.v1.TeamMode
+	339, // 227: tutti.v1.Team.members:type_name -> tutti.v1.TeamMember
+	348, // 228: tutti.v1.Team.mail:type_name -> tutti.v1.MailTeam
+	492, // 229: tutti.v1.Team.created_at:type_name -> google.protobuf.Timestamp
+	338, // 230: tutti.v1.ChangeTeamRequest.add:type_name -> tutti.v1.TeamMemberInput
+	345, // 231: tutti.v1.ChangeTeamResponse.team:type_name -> tutti.v1.Team
+	342, // 232: tutti.v1.ChangeTeamResponse.notices:type_name -> tutti.v1.TeamNotice
+	53,  // 233: tutti.v1.MailTeam.everyone:type_name -> tutti.v1.Receiver
+	345, // 234: tutti.v1.GetTeamChatResponse.teams:type_name -> tutti.v1.Team
+	49,  // 235: tutti.v1.GetTeamChatResponse.messages:type_name -> tutti.v1.Message
+	49,  // 236: tutti.v1.GetTeamChatResponse.scheduled:type_name -> tutti.v1.Message
+	49,  // 237: tutti.v1.GetTeamChatResponse.pinned:type_name -> tutti.v1.Message
+	188, // 238: tutti.v1.GetTeamChatResponse.timers:type_name -> tutti.v1.ChatTimer
+	492, // 239: tutti.v1.SendTeamMessageRequest.send_at:type_name -> google.protobuf.Timestamp
+	53,  // 240: tutti.v1.SendTeamMessageRequest.receivers:type_name -> tutti.v1.Receiver
+	54,  // 241: tutti.v1.SendTeamMessageRequest.mentions:type_name -> tutti.v1.Mention
+	50,  // 242: tutti.v1.SendTeamMessageRequest.place:type_name -> tutti.v1.Place
+	31,  // 243: tutti.v1.Call.state:type_name -> tutti.v1.CallState
+	492, // 244: tutti.v1.Call.started_at:type_name -> google.protobuf.Timestamp
+	492, // 245: tutti.v1.Call.connected_at:type_name -> google.protobuf.Timestamp
+	492, // 246: tutti.v1.Call.ended_at:type_name -> google.protobuf.Timestamp
+	356, // 247: tutti.v1.StartCallResponse.call:type_name -> tutti.v1.Call
+	356, // 248: tutti.v1.GetCallResponse.call:type_name -> tutti.v1.Call
+	356, // 249: tutti.v1.ListActiveCallsResponse.calls:type_name -> tutti.v1.Call
+	356, // 250: tutti.v1.PastCall.call:type_name -> tutti.v1.Call
+	355, // 251: tutti.v1.PastCall.back:type_name -> tutti.v1.CallOption
+	369, // 252: tutti.v1.ListCallsResponse.calls:type_name -> tutti.v1.PastCall
+	372, // 253: tutti.v1.ListModelsResponse.models:type_name -> tutti.v1.Model
+	372, // 254: tutti.v1.SaveModelRequest.model:type_name -> tutti.v1.Model
+	372, // 255: tutti.v1.SaveModelResponse.model:type_name -> tutti.v1.Model
+	385, // 256: tutti.v1.ListLocalModelsResponse.models:type_name -> tutti.v1.LocalModel
+	388, // 257: tutti.v1.ListLocalModelsResponse.download:type_name -> tutti.v1.LocalModelDownload
+	393, // 258: tutti.v1.ListCalendarsResponse.calendars:type_name -> tutti.v1.Calendar
+	393, // 259: tutti.v1.AddCalendarResponse.calendar:type_name -> tutti.v1.Calendar
+	492, // 260: tutti.v1.Event.start:type_name -> google.protobuf.Timestamp
+	492, // 261: tutti.v1.Event.end:type_name -> google.protobuf.Timestamp
+	400, // 262: tutti.v1.ListEventsResponse.events:type_name -> tutti.v1.Event
+	32,  // 263: tutti.v1.GetDigestRequest.period:type_name -> tutti.v1.DigestPeriod
+	49,  // 264: tutti.v1.DigestItem.message:type_name -> tutti.v1.Message
+	492, // 265: tutti.v1.DigestItem.due:type_name -> google.protobuf.Timestamp
+	406, // 266: tutti.v1.GetDigestResponse.waiting:type_name -> tutti.v1.DigestItem
+	406, // 267: tutti.v1.GetDigestResponse.promised:type_name -> tutti.v1.DigestItem
+	408, // 268: tutti.v1.AskAboutFileRequest.files:type_name -> tutti.v1.FileToRead
+	409, // 269: tutti.v1.AskAboutFileRequest.earlier:type_name -> tutti.v1.FileQuestion
+	492, // 270: tutti.v1.AssistantMessage.at:type_name -> google.protobuf.Timestamp
+	416, // 271: tutti.v1.ListAssistantMessagesResponse.messages:type_name -> tutti.v1.AssistantMessage
+	34,  // 272: tutti.v1.WorkflowStep.kind:type_name -> tutti.v1.StepKind
+	422, // 273: tutti.v1.WorkflowStep.yes_steps:type_name -> tutti.v1.WorkflowStep
+	422, // 274: tutti.v1.WorkflowStep.no_steps:type_name -> tutti.v1.WorkflowStep
+	422, // 275: tutti.v1.WorkflowStep.steps:type_name -> tutti.v1.WorkflowStep
+	493, // 276: tutti.v1.WorkflowStep.wait:type_name -> google.protobuf.Duration
+	33,  // 277: tutti.v1.WorkflowPlan.trigger:type_name -> tutti.v1.TriggerKind
+	493, // 278: tutti.v1.WorkflowPlan.no_answer_after:type_name -> google.protobuf.Duration
+	422, // 279: tutti.v1.WorkflowPlan.steps:type_name -> tutti.v1.WorkflowStep
+	35,  // 280: tutti.v1.WorkflowPlan.result:type_name -> tutti.v1.WorkflowResult
+	421, // 281: tutti.v1.WorkflowPlan.at:type_name -> tutti.v1.SetTime
+	36,  // 282: tutti.v1.WorkflowPlan.on_failure:type_name -> tutti.v1.OnFailure
+	37,  // 283: tutti.v1.RunStep.status:type_name -> tutti.v1.StepStatus
+	492, // 284: tutti.v1.RunStep.since:type_name -> google.protobuf.Timestamp
+	430, // 285: tutti.v1.ListRunsResponse.runs:type_name -> tutti.v1.WorkflowRun
+	493, // 286: tutti.v1.Workflow.min_interval:type_name -> google.protobuf.Duration
+	493, // 287: tutti.v1.Workflow.max_interval:type_name -> google.protobuf.Duration
+	492, // 288: tutti.v1.Workflow.next_run_at:type_name -> google.protobuf.Timestamp
+	430, // 289: tutti.v1.Workflow.recent_runs:type_name -> tutti.v1.WorkflowRun
+	423, // 290: tutti.v1.Workflow.plan:type_name -> tutti.v1.WorkflowPlan
+	38,  // 291: tutti.v1.WorkflowRun.status:type_name -> tutti.v1.RunStatus
+	492, // 292: tutti.v1.WorkflowRun.created_at:type_name -> google.protobuf.Timestamp
+	424, // 293: tutti.v1.WorkflowRun.steps:type_name -> tutti.v1.RunStep
+	44,  // 294: tutti.v1.WorkflowRun.to:type_name -> tutti.v1.Identity
+	44,  // 295: tutti.v1.WorkflowRun.source_from:type_name -> tutti.v1.Identity
+	492, // 296: tutti.v1.WorkflowRun.source_at:type_name -> google.protobuf.Timestamp
+	429, // 297: tutti.v1.ListWorkflowsResponse.workflows:type_name -> tutti.v1.Workflow
+	430, // 298: tutti.v1.ListWorkflowsResponse.waiting:type_name -> tutti.v1.WorkflowRun
+	430, // 299: tutti.v1.ListWorkflowsResponse.drafts:type_name -> tutti.v1.WorkflowRun
+	429, // 300: tutti.v1.SaveWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
+	429, // 301: tutti.v1.SaveWorkflowResponse.workflow:type_name -> tutti.v1.Workflow
+	430, // 302: tutti.v1.RunWorkflowResponse.run:type_name -> tutti.v1.WorkflowRun
+	429, // 303: tutti.v1.TestWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
+	430, // 304: tutti.v1.TestWorkflowResponse.run:type_name -> tutti.v1.WorkflowRun
+	429, // 305: tutti.v1.ListTestMessagesRequest.workflow:type_name -> tutti.v1.Workflow
+	49,  // 306: tutti.v1.ListTestMessagesResponse.messages:type_name -> tutti.v1.Message
+	416, // 307: tutti.v1.DraftWorkflowRequest.talk:type_name -> tutti.v1.AssistantMessage
+	429, // 308: tutti.v1.DraftWorkflowRequest.workflow:type_name -> tutti.v1.Workflow
+	429, // 309: tutti.v1.DraftWorkflowResponse.workflow:type_name -> tutti.v1.Workflow
+	492, // 310: tutti.v1.Passkey.created_at:type_name -> google.protobuf.Timestamp
+	492, // 311: tutti.v1.Passkey.used_at:type_name -> google.protobuf.Timestamp
+	455, // 312: tutti.v1.ListPasskeysResponse.passkeys:type_name -> tutti.v1.Passkey
+	492, // 313: tutti.v1.Notification.at:type_name -> google.protobuf.Timestamp
+	39,  // 314: tutti.v1.SubscribeResponse.kind:type_name -> tutti.v1.ChangeKind
+	468, // 315: tutti.v1.SubscribeResponse.notification:type_name -> tutti.v1.Notification
+	471, // 316: tutti.v1.SubscribeResponse.typing:type_name -> tutti.v1.Typing
+	196, // 317: tutti.v1.SubscribeResponse.presence:type_name -> tutti.v1.Presence
+	50,  // 318: tutti.v1.FindPlacesRequest.near:type_name -> tutti.v1.Place
+	50,  // 319: tutti.v1.FindPlacesResponse.places:type_name -> tutti.v1.Place
+	50,  // 320: tutti.v1.LookAroundResponse.here:type_name -> tutti.v1.Place
+	50,  // 321: tutti.v1.LookAroundResponse.near:type_name -> tutti.v1.Place
+	50,  // 322: tutti.v1.MoveLiveRequest.place:type_name -> tutti.v1.Place
+	482, // 323: tutti.v1.ListLiveResponse.shares:type_name -> tutti.v1.LiveShare
+	492, // 324: tutti.v1.LiveShare.ends_at:type_name -> google.protobuf.Timestamp
+	126, // 325: tutti.v1.Settings.NetworkRulesEntry.value:type_name -> tutti.v1.NetworkRules
+	23,  // 326: tutti.v1.Settings.SectionOrdersEntry.value:type_name -> tutti.v1.ChatOrder
+	121, // 327: tutti.v1.NotificationSettings.WaysEntry.value:type_name -> tutti.v1.NotifyWay
+	61,  // 328: tutti.v1.TuttiService.ListNetworks:input_type -> tutti.v1.ListNetworksRequest
+	64,  // 329: tutti.v1.TuttiService.ListAccounts:input_type -> tutti.v1.ListAccountsRequest
+	69,  // 330: tutti.v1.TuttiService.ConnectAccount:input_type -> tutti.v1.ConnectAccountRequest
+	74,  // 331: tutti.v1.TuttiService.DisconnectAccount:input_type -> tutti.v1.DisconnectAccountRequest
+	76,  // 332: tutti.v1.TuttiService.UpdateAccount:input_type -> tutti.v1.UpdateAccountRequest
+	78,  // 333: tutti.v1.TuttiService.RetryAccount:input_type -> tutti.v1.RetryAccountRequest
+	81,  // 334: tutti.v1.TuttiService.ListChats:input_type -> tutti.v1.ListChatsRequest
+	42,  // 335: tutti.v1.TuttiService.StartChat:input_type -> tutti.v1.StartChatRequest
+	182, // 336: tutti.v1.TuttiService.GetPersonChat:input_type -> tutti.v1.GetPersonChatRequest
+	184, // 337: tutti.v1.TuttiService.GetChatFacts:input_type -> tutti.v1.GetChatFactsRequest
+	204, // 338: tutti.v1.TuttiService.SendMessage:input_type -> tutti.v1.SendMessageRequest
+	212, // 339: tutti.v1.TuttiService.RetryDelivery:input_type -> tutti.v1.RetryDeliveryRequest
+	214, // 340: tutti.v1.TuttiService.ResendDelivery:input_type -> tutti.v1.ResendDeliveryRequest
+	217, // 341: tutti.v1.TuttiService.ForwardMessage:input_type -> tutti.v1.ForwardMessageRequest
+	220, // 342: tutti.v1.TuttiService.SetReaction:input_type -> tutti.v1.SetReactionRequest
+	228, // 343: tutti.v1.TuttiService.SetReminder:input_type -> tutti.v1.SetReminderRequest
+	230, // 344: tutti.v1.TuttiService.PinMessage:input_type -> tutti.v1.PinMessageRequest
+	232, // 345: tutti.v1.TuttiService.StarMessage:input_type -> tutti.v1.StarMessageRequest
+	234, // 346: tutti.v1.TuttiService.ListStarredMessages:input_type -> tutti.v1.ListStarredMessagesRequest
+	236, // 347: tutti.v1.TuttiService.EditMessage:input_type -> tutti.v1.EditMessageRequest
+	238, // 348: tutti.v1.TuttiService.DeleteMessage:input_type -> tutti.v1.DeleteMessageRequest
+	240, // 349: tutti.v1.TuttiService.TranslateMessage:input_type -> tutti.v1.TranslateMessageRequest
+	242, // 350: tutti.v1.TuttiService.TranscribeFile:input_type -> tutti.v1.TranscribeFileRequest
+	244, // 351: tutti.v1.TuttiService.ListDeviceFiles:input_type -> tutti.v1.ListDeviceFilesRequest
+	222, // 352: tutti.v1.TuttiService.MarkRead:input_type -> tutti.v1.MarkReadRequest
+	224, // 353: tutti.v1.TuttiService.MarkChatsRead:input_type -> tutti.v1.MarkChatsReadRequest
+	226, // 354: tutti.v1.TuttiService.MarkUnread:input_type -> tutti.v1.MarkUnreadRequest
+	250, // 355: tutti.v1.TuttiService.SetTyping:input_type -> tutti.v1.SetTypingRequest
+	189, // 356: tutti.v1.TuttiService.SetTimer:input_type -> tutti.v1.SetTimerRequest
+	191, // 357: tutti.v1.TuttiService.SetBlocked:input_type -> tutti.v1.SetBlockedRequest
+	194, // 358: tutti.v1.TuttiService.ListBlocked:input_type -> tutti.v1.ListBlockedRequest
+	197, // 359: tutti.v1.TuttiService.GetPresence:input_type -> tutti.v1.GetPresenceRequest
+	199, // 360: tutti.v1.TuttiService.GetProfile:input_type -> tutti.v1.GetProfileRequest
+	202, // 361: tutti.v1.TuttiService.SetProfile:input_type -> tutti.v1.SetProfileRequest
+	247, // 362: tutti.v1.TuttiService.ListReceipts:input_type -> tutti.v1.ListReceiptsRequest
+	252, // 363: tutti.v1.TuttiService.GetLinkPreview:input_type -> tutti.v1.GetLinkPreviewRequest
+	259, // 364: tutti.v1.TuttiService.ListFiles:input_type -> tutti.v1.ListFilesRequest
+	255, // 365: tutti.v1.TuttiService.GetThread:input_type -> tutti.v1.GetThreadRequest
+	257, // 366: tutti.v1.TuttiService.ListThreads:input_type -> tutti.v1.ListThreadsRequest
+	264, // 367: tutti.v1.TuttiService.SearchMessages:input_type -> tutti.v1.SearchMessagesRequest
+	269, // 368: tutti.v1.TuttiService.ListActivity:input_type -> tutti.v1.ListActivityRequest
+	271, // 369: tutti.v1.TuttiService.MarkActivityRead:input_type -> tutti.v1.MarkActivityReadRequest
+	206, // 370: tutti.v1.TuttiService.UpdateScheduled:input_type -> tutti.v1.UpdateScheduledRequest
+	208, // 371: tutti.v1.TuttiService.CancelScheduled:input_type -> tutti.v1.CancelScheduledRequest
+	210, // 372: tutti.v1.TuttiService.DropWaiting:input_type -> tutti.v1.DropWaitingRequest
+	273, // 373: tutti.v1.TuttiService.ListTopics:input_type -> tutti.v1.ListTopicsRequest
+	275, // 374: tutti.v1.TuttiService.CreateTopic:input_type -> tutti.v1.CreateTopicRequest
+	277, // 375: tutti.v1.TuttiService.SetTopicRule:input_type -> tutti.v1.SetTopicRuleRequest
+	279, // 376: tutti.v1.TuttiService.SetMessageTopic:input_type -> tutti.v1.SetMessageTopicRequest
+	281, // 377: tutti.v1.TuttiService.ListPersonTopics:input_type -> tutti.v1.ListPersonTopicsRequest
+	284, // 378: tutti.v1.TuttiService.SortTopics:input_type -> tutti.v1.SortTopicsRequest
+	286, // 379: tutti.v1.TuttiService.RenameTopic:input_type -> tutti.v1.RenameTopicRequest
+	288, // 380: tutti.v1.TuttiService.MergeTopics:input_type -> tutti.v1.MergeTopicsRequest
+	291, // 381: tutti.v1.TuttiService.ListMergeSuggestions:input_type -> tutti.v1.ListMergeSuggestionsRequest
+	293, // 382: tutti.v1.TuttiService.DismissMergeSuggestion:input_type -> tutti.v1.DismissMergeSuggestionRequest
+	295, // 383: tutti.v1.TuttiService.MergePersons:input_type -> tutti.v1.MergePersonsRequest
+	297, // 384: tutti.v1.TuttiService.PreviewMerge:input_type -> tutti.v1.PreviewMergeRequest
+	300, // 385: tutti.v1.TuttiService.ListMerges:input_type -> tutti.v1.ListMergesRequest
+	302, // 386: tutti.v1.TuttiService.UndoMerge:input_type -> tutti.v1.UndoMergeRequest
+	304, // 387: tutti.v1.TuttiService.SplitPerson:input_type -> tutti.v1.SplitPersonRequest
+	306, // 388: tutti.v1.TuttiService.GetContacts:input_type -> tutti.v1.GetContactsRequest
+	310, // 389: tutti.v1.TuttiService.ImportContacts:input_type -> tutti.v1.ImportContactsRequest
+	313, // 390: tutti.v1.TuttiService.ImportContactPhotos:input_type -> tutti.v1.ImportContactPhotosRequest
+	315, // 391: tutti.v1.TuttiService.DeleteContacts:input_type -> tutti.v1.DeleteContactsRequest
+	318, // 392: tutti.v1.TuttiService.ListContacts:input_type -> tutti.v1.ListContactsRequest
+	320, // 393: tutti.v1.TuttiService.SaveContact:input_type -> tutti.v1.SaveContactRequest
+	322, // 394: tutti.v1.TuttiService.DeleteContact:input_type -> tutti.v1.DeleteContactRequest
+	328, // 395: tutti.v1.TuttiService.ListPhotos:input_type -> tutti.v1.ListPhotosRequest
+	331, // 396: tutti.v1.TuttiService.GetPhotos:input_type -> tutti.v1.GetPhotosRequest
+	325, // 397: tutti.v1.TuttiService.ListCameraRoll:input_type -> tutti.v1.ListCameraRollRequest
+	334, // 398: tutti.v1.TuttiService.ListPhotoChoices:input_type -> tutti.v1.ListPhotoChoicesRequest
+	336, // 399: tutti.v1.TuttiService.SetPhoto:input_type -> tutti.v1.SetPhotoRequest
+	340, // 400: tutti.v1.TuttiService.PreviewTeam:input_type -> tutti.v1.PreviewTeamRequest
+	343, // 401: tutti.v1.TuttiService.CreateTeam:input_type -> tutti.v1.CreateTeamRequest
+	346, // 402: tutti.v1.TuttiService.ChangeTeam:input_type -> tutti.v1.ChangeTeamRequest
+	349, // 403: tutti.v1.TuttiService.GetTeamChat:input_type -> tutti.v1.GetTeamChatRequest
+	351, // 404: tutti.v1.TuttiService.LoadOlderMessages:input_type -> tutti.v1.LoadOlderMessagesRequest
+	261, // 405: tutti.v1.TuttiService.ListImports:input_type -> tutti.v1.ListImportsRequest
+	353, // 406: tutti.v1.TuttiService.SendTeamMessage:input_type -> tutti.v1.SendTeamMessageRequest
+	472, // 407: tutti.v1.TuttiService.FindPlaces:input_type -> tutti.v1.FindPlacesRequest
+	474, // 408: tutti.v1.TuttiService.LookAround:input_type -> tutti.v1.LookAroundRequest
+	476, // 409: tutti.v1.TuttiService.MoveLive:input_type -> tutti.v1.MoveLiveRequest
+	478, // 410: tutti.v1.TuttiService.StopLive:input_type -> tutti.v1.StopLiveRequest
+	480, // 411: tutti.v1.TuttiService.ListLive:input_type -> tutti.v1.ListLiveRequest
+	357, // 412: tutti.v1.TuttiService.StartCall:input_type -> tutti.v1.StartCallRequest
+	359, // 413: tutti.v1.TuttiService.AnswerCall:input_type -> tutti.v1.AnswerCallRequest
+	361, // 414: tutti.v1.TuttiService.EndCall:input_type -> tutti.v1.EndCallRequest
+	363, // 415: tutti.v1.TuttiService.GetCall:input_type -> tutti.v1.GetCallRequest
+	365, // 416: tutti.v1.TuttiService.ListActiveCalls:input_type -> tutti.v1.ListActiveCallsRequest
+	367, // 417: tutti.v1.TuttiService.UpdateCall:input_type -> tutti.v1.UpdateCallRequest
+	370, // 418: tutti.v1.TuttiService.ListCalls:input_type -> tutti.v1.ListCallsRequest
+	373, // 419: tutti.v1.TuttiService.ListModels:input_type -> tutti.v1.ListModelsRequest
+	375, // 420: tutti.v1.TuttiService.ListEndpointModels:input_type -> tutti.v1.ListEndpointModelsRequest
+	377, // 421: tutti.v1.TuttiService.SaveModel:input_type -> tutti.v1.SaveModelRequest
+	379, // 422: tutti.v1.TuttiService.DeleteModel:input_type -> tutti.v1.DeleteModelRequest
+	381, // 423: tutti.v1.TuttiService.UseModel:input_type -> tutti.v1.UseModelRequest
+	383, // 424: tutti.v1.TuttiService.TestModel:input_type -> tutti.v1.TestModelRequest
+	386, // 425: tutti.v1.TuttiService.ListLocalModels:input_type -> tutti.v1.ListLocalModelsRequest
+	389, // 426: tutti.v1.TuttiService.DownloadLocalModel:input_type -> tutti.v1.DownloadLocalModelRequest
+	391, // 427: tutti.v1.TuttiService.StopLocalModelDownload:input_type -> tutti.v1.StopLocalModelDownloadRequest
+	394, // 428: tutti.v1.TuttiService.ListCalendars:input_type -> tutti.v1.ListCalendarsRequest
+	396, // 429: tutti.v1.TuttiService.AddCalendar:input_type -> tutti.v1.AddCalendarRequest
+	398, // 430: tutti.v1.TuttiService.DeleteCalendar:input_type -> tutti.v1.DeleteCalendarRequest
+	401, // 431: tutti.v1.TuttiService.ListEvents:input_type -> tutti.v1.ListEventsRequest
+	403, // 432: tutti.v1.TuttiService.AnalyzeChat:input_type -> tutti.v1.AnalyzeChatRequest
+	405, // 433: tutti.v1.TuttiService.GetDigest:input_type -> tutti.v1.GetDigestRequest
+	410, // 434: tutti.v1.TuttiService.AskAboutFile:input_type -> tutti.v1.AskAboutFileRequest
+	412, // 435: tutti.v1.TuttiService.DraftReply:input_type -> tutti.v1.DraftReplyRequest
+	414, // 436: tutti.v1.TuttiService.AskAssistant:input_type -> tutti.v1.AskAssistantRequest
+	417, // 437: tutti.v1.TuttiService.ListAssistantMessages:input_type -> tutti.v1.ListAssistantMessagesRequest
+	419, // 438: tutti.v1.TuttiService.ClearAssistantMessages:input_type -> tutti.v1.ClearAssistantMessagesRequest
+	425, // 439: tutti.v1.TuttiService.ListRuns:input_type -> tutti.v1.ListRunsRequest
+	427, // 440: tutti.v1.TuttiService.StopWorkflows:input_type -> tutti.v1.StopWorkflowsRequest
+	431, // 441: tutti.v1.TuttiService.ListWorkflows:input_type -> tutti.v1.ListWorkflowsRequest
+	435, // 442: tutti.v1.TuttiService.SaveWorkflow:input_type -> tutti.v1.SaveWorkflowRequest
+	437, // 443: tutti.v1.TuttiService.DeleteWorkflow:input_type -> tutti.v1.DeleteWorkflowRequest
+	439, // 444: tutti.v1.TuttiService.RunWorkflow:input_type -> tutti.v1.RunWorkflowRequest
+	443, // 445: tutti.v1.TuttiService.TestWorkflow:input_type -> tutti.v1.TestWorkflowRequest
+	445, // 446: tutti.v1.TuttiService.ListTestMessages:input_type -> tutti.v1.ListTestMessagesRequest
+	447, // 447: tutti.v1.TuttiService.DraftWorkflow:input_type -> tutti.v1.DraftWorkflowRequest
+	433, // 448: tutti.v1.TuttiService.TakeDraft:input_type -> tutti.v1.TakeDraftRequest
+	441, // 449: tutti.v1.TuttiService.ApproveRun:input_type -> tutti.v1.ApproveRunRequest
+	453, // 450: tutti.v1.TuttiService.DismissRun:input_type -> tutti.v1.DismissRunRequest
+	449, // 451: tutti.v1.TuttiService.StopRun:input_type -> tutti.v1.StopRunRequest
+	451, // 452: tutti.v1.TuttiService.RetryRun:input_type -> tutti.v1.RetryRunRequest
+	127, // 453: tutti.v1.TuttiService.GetStorage:input_type -> tutti.v1.GetStorageRequest
+	130, // 454: tutti.v1.TuttiService.CleanUpFiles:input_type -> tutti.v1.CleanUpFilesRequest
+	132, // 455: tutti.v1.TuttiService.GetServer:input_type -> tutti.v1.GetServerRequest
+	135, // 456: tutti.v1.TuttiService.GetSettings:input_type -> tutti.v1.GetSettingsRequest
+	137, // 457: tutti.v1.TuttiService.UpdateSettings:input_type -> tutti.v1.UpdateSettingsRequest
+	168, // 458: tutti.v1.TuttiService.SetTimeZone:input_type -> tutti.v1.SetTimeZoneRequest
+	140, // 459: tutti.v1.TuttiService.ListSettingsVersions:input_type -> tutti.v1.ListSettingsVersionsRequest
+	143, // 460: tutti.v1.TuttiService.ListProfiles:input_type -> tutti.v1.ListProfilesRequest
+	145, // 461: tutti.v1.TuttiService.SaveProfile:input_type -> tutti.v1.SaveProfileRequest
+	147, // 462: tutti.v1.TuttiService.DeleteProfile:input_type -> tutti.v1.DeleteProfileRequest
+	149, // 463: tutti.v1.TuttiService.UseProfile:input_type -> tutti.v1.UseProfileRequest
+	152, // 464: tutti.v1.TuttiService.ListWebhooks:input_type -> tutti.v1.ListWebhooksRequest
+	154, // 465: tutti.v1.TuttiService.SaveWebhook:input_type -> tutti.v1.SaveWebhookRequest
+	156, // 466: tutti.v1.TuttiService.DeleteWebhook:input_type -> tutti.v1.DeleteWebhookRequest
+	159, // 467: tutti.v1.TuttiService.ListAgents:input_type -> tutti.v1.ListAgentsRequest
+	161, // 468: tutti.v1.TuttiService.AddAgent:input_type -> tutti.v1.AddAgentRequest
+	163, // 469: tutti.v1.TuttiService.RemoveAgent:input_type -> tutti.v1.RemoveAgentRequest
+	166, // 470: tutti.v1.TuttiService.ListLogs:input_type -> tutti.v1.ListLogsRequest
+	170, // 471: tutti.v1.TuttiService.GetPushKey:input_type -> tutti.v1.GetPushKeyRequest
+	172, // 472: tutti.v1.TuttiService.SavePush:input_type -> tutti.v1.SavePushRequest
+	174, // 473: tutti.v1.TuttiService.RemovePush:input_type -> tutti.v1.RemovePushRequest
+	95,  // 474: tutti.v1.TuttiService.ListSpaces:input_type -> tutti.v1.ListSpacesRequest
+	98,  // 475: tutti.v1.TuttiService.SaveSpace:input_type -> tutti.v1.SaveSpaceRequest
+	100, // 476: tutti.v1.TuttiService.DeleteSpace:input_type -> tutti.v1.DeleteSpaceRequest
+	102, // 477: tutti.v1.TuttiService.OpenSpace:input_type -> tutti.v1.OpenSpaceRequest
+	115, // 478: tutti.v1.TuttiService.SetChatFlags:input_type -> tutti.v1.SetChatFlagsRequest
+	90,  // 479: tutti.v1.TuttiService.SetChatOptions:input_type -> tutti.v1.SetChatOptionsRequest
+	105, // 480: tutti.v1.TuttiService.ListSections:input_type -> tutti.v1.ListSectionsRequest
+	107, // 481: tutti.v1.TuttiService.SaveSection:input_type -> tutti.v1.SaveSectionRequest
+	109, // 482: tutti.v1.TuttiService.DeleteSection:input_type -> tutti.v1.DeleteSectionRequest
+	111, // 483: tutti.v1.TuttiService.OrderSections:input_type -> tutti.v1.OrderSectionsRequest
+	113, // 484: tutti.v1.TuttiService.SetChatSection:input_type -> tutti.v1.SetChatSectionRequest
+	456, // 485: tutti.v1.TuttiService.ListPasskeys:input_type -> tutti.v1.ListPasskeysRequest
+	458, // 486: tutti.v1.TuttiService.StartPasskey:input_type -> tutti.v1.StartPasskeyRequest
+	460, // 487: tutti.v1.TuttiService.FinishPasskey:input_type -> tutti.v1.FinishPasskeyRequest
+	462, // 488: tutti.v1.TuttiService.DeletePasskey:input_type -> tutti.v1.DeletePasskeyRequest
+	464, // 489: tutti.v1.TuttiService.StartPasskeyUnlock:input_type -> tutti.v1.StartPasskeyUnlockRequest
+	466, // 490: tutti.v1.TuttiService.FinishPasskeyUnlock:input_type -> tutti.v1.FinishPasskeyUnlockRequest
+	176, // 491: tutti.v1.TuttiService.SetPassphrase:input_type -> tutti.v1.SetPassphraseRequest
+	178, // 492: tutti.v1.TuttiService.Unlock:input_type -> tutti.v1.UnlockRequest
+	180, // 493: tutti.v1.TuttiService.Lock:input_type -> tutti.v1.LockRequest
+	469, // 494: tutti.v1.TuttiService.Subscribe:input_type -> tutti.v1.SubscribeRequest
+	86,  // 495: tutti.v1.TuttiService.GetPicture:input_type -> tutti.v1.GetPictureRequest
+	88,  // 496: tutti.v1.TuttiService.GivePicture:input_type -> tutti.v1.GivePictureRequest
+	62,  // 497: tutti.v1.TuttiService.ListNetworks:output_type -> tutti.v1.ListNetworksResponse
+	65,  // 498: tutti.v1.TuttiService.ListAccounts:output_type -> tutti.v1.ListAccountsResponse
+	73,  // 499: tutti.v1.TuttiService.ConnectAccount:output_type -> tutti.v1.ConnectAccountResponse
+	75,  // 500: tutti.v1.TuttiService.DisconnectAccount:output_type -> tutti.v1.DisconnectAccountResponse
+	77,  // 501: tutti.v1.TuttiService.UpdateAccount:output_type -> tutti.v1.UpdateAccountResponse
+	79,  // 502: tutti.v1.TuttiService.RetryAccount:output_type -> tutti.v1.RetryAccountResponse
+	82,  // 503: tutti.v1.TuttiService.ListChats:output_type -> tutti.v1.ListChatsResponse
+	43,  // 504: tutti.v1.TuttiService.StartChat:output_type -> tutti.v1.StartChatResponse
+	183, // 505: tutti.v1.TuttiService.GetPersonChat:output_type -> tutti.v1.GetPersonChatResponse
+	185, // 506: tutti.v1.TuttiService.GetChatFacts:output_type -> tutti.v1.GetChatFactsResponse
+	205, // 507: tutti.v1.TuttiService.SendMessage:output_type -> tutti.v1.SendMessageResponse
+	213, // 508: tutti.v1.TuttiService.RetryDelivery:output_type -> tutti.v1.RetryDeliveryResponse
+	215, // 509: tutti.v1.TuttiService.ResendDelivery:output_type -> tutti.v1.ResendDeliveryResponse
+	218, // 510: tutti.v1.TuttiService.ForwardMessage:output_type -> tutti.v1.ForwardMessageResponse
+	221, // 511: tutti.v1.TuttiService.SetReaction:output_type -> tutti.v1.SetReactionResponse
+	229, // 512: tutti.v1.TuttiService.SetReminder:output_type -> tutti.v1.SetReminderResponse
+	231, // 513: tutti.v1.TuttiService.PinMessage:output_type -> tutti.v1.PinMessageResponse
+	233, // 514: tutti.v1.TuttiService.StarMessage:output_type -> tutti.v1.StarMessageResponse
+	235, // 515: tutti.v1.TuttiService.ListStarredMessages:output_type -> tutti.v1.ListStarredMessagesResponse
+	237, // 516: tutti.v1.TuttiService.EditMessage:output_type -> tutti.v1.EditMessageResponse
+	239, // 517: tutti.v1.TuttiService.DeleteMessage:output_type -> tutti.v1.DeleteMessageResponse
+	241, // 518: tutti.v1.TuttiService.TranslateMessage:output_type -> tutti.v1.TranslateMessageResponse
+	243, // 519: tutti.v1.TuttiService.TranscribeFile:output_type -> tutti.v1.TranscribeFileResponse
+	245, // 520: tutti.v1.TuttiService.ListDeviceFiles:output_type -> tutti.v1.ListDeviceFilesResponse
+	223, // 521: tutti.v1.TuttiService.MarkRead:output_type -> tutti.v1.MarkReadResponse
+	225, // 522: tutti.v1.TuttiService.MarkChatsRead:output_type -> tutti.v1.MarkChatsReadResponse
+	227, // 523: tutti.v1.TuttiService.MarkUnread:output_type -> tutti.v1.MarkUnreadResponse
+	251, // 524: tutti.v1.TuttiService.SetTyping:output_type -> tutti.v1.SetTypingResponse
+	190, // 525: tutti.v1.TuttiService.SetTimer:output_type -> tutti.v1.SetTimerResponse
+	192, // 526: tutti.v1.TuttiService.SetBlocked:output_type -> tutti.v1.SetBlockedResponse
+	195, // 527: tutti.v1.TuttiService.ListBlocked:output_type -> tutti.v1.ListBlockedResponse
+	198, // 528: tutti.v1.TuttiService.GetPresence:output_type -> tutti.v1.GetPresenceResponse
+	201, // 529: tutti.v1.TuttiService.GetProfile:output_type -> tutti.v1.GetProfileResponse
+	203, // 530: tutti.v1.TuttiService.SetProfile:output_type -> tutti.v1.SetProfileResponse
+	248, // 531: tutti.v1.TuttiService.ListReceipts:output_type -> tutti.v1.ListReceiptsResponse
+	254, // 532: tutti.v1.TuttiService.GetLinkPreview:output_type -> tutti.v1.GetLinkPreviewResponse
+	260, // 533: tutti.v1.TuttiService.ListFiles:output_type -> tutti.v1.ListFilesResponse
+	256, // 534: tutti.v1.TuttiService.GetThread:output_type -> tutti.v1.GetThreadResponse
+	258, // 535: tutti.v1.TuttiService.ListThreads:output_type -> tutti.v1.ListThreadsResponse
+	267, // 536: tutti.v1.TuttiService.SearchMessages:output_type -> tutti.v1.SearchMessagesResponse
+	270, // 537: tutti.v1.TuttiService.ListActivity:output_type -> tutti.v1.ListActivityResponse
+	272, // 538: tutti.v1.TuttiService.MarkActivityRead:output_type -> tutti.v1.MarkActivityReadResponse
+	207, // 539: tutti.v1.TuttiService.UpdateScheduled:output_type -> tutti.v1.UpdateScheduledResponse
+	209, // 540: tutti.v1.TuttiService.CancelScheduled:output_type -> tutti.v1.CancelScheduledResponse
+	211, // 541: tutti.v1.TuttiService.DropWaiting:output_type -> tutti.v1.DropWaitingResponse
+	274, // 542: tutti.v1.TuttiService.ListTopics:output_type -> tutti.v1.ListTopicsResponse
+	276, // 543: tutti.v1.TuttiService.CreateTopic:output_type -> tutti.v1.CreateTopicResponse
+	278, // 544: tutti.v1.TuttiService.SetTopicRule:output_type -> tutti.v1.SetTopicRuleResponse
+	280, // 545: tutti.v1.TuttiService.SetMessageTopic:output_type -> tutti.v1.SetMessageTopicResponse
+	282, // 546: tutti.v1.TuttiService.ListPersonTopics:output_type -> tutti.v1.ListPersonTopicsResponse
+	285, // 547: tutti.v1.TuttiService.SortTopics:output_type -> tutti.v1.SortTopicsResponse
+	287, // 548: tutti.v1.TuttiService.RenameTopic:output_type -> tutti.v1.RenameTopicResponse
+	289, // 549: tutti.v1.TuttiService.MergeTopics:output_type -> tutti.v1.MergeTopicsResponse
+	292, // 550: tutti.v1.TuttiService.ListMergeSuggestions:output_type -> tutti.v1.ListMergeSuggestionsResponse
+	294, // 551: tutti.v1.TuttiService.DismissMergeSuggestion:output_type -> tutti.v1.DismissMergeSuggestionResponse
+	296, // 552: tutti.v1.TuttiService.MergePersons:output_type -> tutti.v1.MergePersonsResponse
+	298, // 553: tutti.v1.TuttiService.PreviewMerge:output_type -> tutti.v1.PreviewMergeResponse
+	301, // 554: tutti.v1.TuttiService.ListMerges:output_type -> tutti.v1.ListMergesResponse
+	303, // 555: tutti.v1.TuttiService.UndoMerge:output_type -> tutti.v1.UndoMergeResponse
+	305, // 556: tutti.v1.TuttiService.SplitPerson:output_type -> tutti.v1.SplitPersonResponse
+	307, // 557: tutti.v1.TuttiService.GetContacts:output_type -> tutti.v1.GetContactsResponse
+	311, // 558: tutti.v1.TuttiService.ImportContacts:output_type -> tutti.v1.ImportContactsResponse
+	314, // 559: tutti.v1.TuttiService.ImportContactPhotos:output_type -> tutti.v1.ImportContactPhotosResponse
+	316, // 560: tutti.v1.TuttiService.DeleteContacts:output_type -> tutti.v1.DeleteContactsResponse
+	319, // 561: tutti.v1.TuttiService.ListContacts:output_type -> tutti.v1.ListContactsResponse
+	321, // 562: tutti.v1.TuttiService.SaveContact:output_type -> tutti.v1.SaveContactResponse
+	323, // 563: tutti.v1.TuttiService.DeleteContact:output_type -> tutti.v1.DeleteContactResponse
+	329, // 564: tutti.v1.TuttiService.ListPhotos:output_type -> tutti.v1.ListPhotosResponse
+	332, // 565: tutti.v1.TuttiService.GetPhotos:output_type -> tutti.v1.GetPhotosResponse
+	327, // 566: tutti.v1.TuttiService.ListCameraRoll:output_type -> tutti.v1.ListCameraRollResponse
+	335, // 567: tutti.v1.TuttiService.ListPhotoChoices:output_type -> tutti.v1.ListPhotoChoicesResponse
+	337, // 568: tutti.v1.TuttiService.SetPhoto:output_type -> tutti.v1.SetPhotoResponse
+	341, // 569: tutti.v1.TuttiService.PreviewTeam:output_type -> tutti.v1.PreviewTeamResponse
+	344, // 570: tutti.v1.TuttiService.CreateTeam:output_type -> tutti.v1.CreateTeamResponse
+	347, // 571: tutti.v1.TuttiService.ChangeTeam:output_type -> tutti.v1.ChangeTeamResponse
+	350, // 572: tutti.v1.TuttiService.GetTeamChat:output_type -> tutti.v1.GetTeamChatResponse
+	352, // 573: tutti.v1.TuttiService.LoadOlderMessages:output_type -> tutti.v1.LoadOlderMessagesResponse
+	262, // 574: tutti.v1.TuttiService.ListImports:output_type -> tutti.v1.ListImportsResponse
+	354, // 575: tutti.v1.TuttiService.SendTeamMessage:output_type -> tutti.v1.SendTeamMessageResponse
+	473, // 576: tutti.v1.TuttiService.FindPlaces:output_type -> tutti.v1.FindPlacesResponse
+	475, // 577: tutti.v1.TuttiService.LookAround:output_type -> tutti.v1.LookAroundResponse
+	477, // 578: tutti.v1.TuttiService.MoveLive:output_type -> tutti.v1.MoveLiveResponse
+	479, // 579: tutti.v1.TuttiService.StopLive:output_type -> tutti.v1.StopLiveResponse
+	481, // 580: tutti.v1.TuttiService.ListLive:output_type -> tutti.v1.ListLiveResponse
+	358, // 581: tutti.v1.TuttiService.StartCall:output_type -> tutti.v1.StartCallResponse
+	360, // 582: tutti.v1.TuttiService.AnswerCall:output_type -> tutti.v1.AnswerCallResponse
+	362, // 583: tutti.v1.TuttiService.EndCall:output_type -> tutti.v1.EndCallResponse
+	364, // 584: tutti.v1.TuttiService.GetCall:output_type -> tutti.v1.GetCallResponse
+	366, // 585: tutti.v1.TuttiService.ListActiveCalls:output_type -> tutti.v1.ListActiveCallsResponse
+	368, // 586: tutti.v1.TuttiService.UpdateCall:output_type -> tutti.v1.UpdateCallResponse
+	371, // 587: tutti.v1.TuttiService.ListCalls:output_type -> tutti.v1.ListCallsResponse
+	374, // 588: tutti.v1.TuttiService.ListModels:output_type -> tutti.v1.ListModelsResponse
+	376, // 589: tutti.v1.TuttiService.ListEndpointModels:output_type -> tutti.v1.ListEndpointModelsResponse
+	378, // 590: tutti.v1.TuttiService.SaveModel:output_type -> tutti.v1.SaveModelResponse
+	380, // 591: tutti.v1.TuttiService.DeleteModel:output_type -> tutti.v1.DeleteModelResponse
+	382, // 592: tutti.v1.TuttiService.UseModel:output_type -> tutti.v1.UseModelResponse
+	384, // 593: tutti.v1.TuttiService.TestModel:output_type -> tutti.v1.TestModelResponse
+	387, // 594: tutti.v1.TuttiService.ListLocalModels:output_type -> tutti.v1.ListLocalModelsResponse
+	390, // 595: tutti.v1.TuttiService.DownloadLocalModel:output_type -> tutti.v1.DownloadLocalModelResponse
+	392, // 596: tutti.v1.TuttiService.StopLocalModelDownload:output_type -> tutti.v1.StopLocalModelDownloadResponse
+	395, // 597: tutti.v1.TuttiService.ListCalendars:output_type -> tutti.v1.ListCalendarsResponse
+	397, // 598: tutti.v1.TuttiService.AddCalendar:output_type -> tutti.v1.AddCalendarResponse
+	399, // 599: tutti.v1.TuttiService.DeleteCalendar:output_type -> tutti.v1.DeleteCalendarResponse
+	402, // 600: tutti.v1.TuttiService.ListEvents:output_type -> tutti.v1.ListEventsResponse
+	404, // 601: tutti.v1.TuttiService.AnalyzeChat:output_type -> tutti.v1.AnalyzeChatResponse
+	407, // 602: tutti.v1.TuttiService.GetDigest:output_type -> tutti.v1.GetDigestResponse
+	411, // 603: tutti.v1.TuttiService.AskAboutFile:output_type -> tutti.v1.AskAboutFileResponse
+	413, // 604: tutti.v1.TuttiService.DraftReply:output_type -> tutti.v1.DraftReplyResponse
+	415, // 605: tutti.v1.TuttiService.AskAssistant:output_type -> tutti.v1.AskAssistantResponse
+	418, // 606: tutti.v1.TuttiService.ListAssistantMessages:output_type -> tutti.v1.ListAssistantMessagesResponse
+	420, // 607: tutti.v1.TuttiService.ClearAssistantMessages:output_type -> tutti.v1.ClearAssistantMessagesResponse
+	426, // 608: tutti.v1.TuttiService.ListRuns:output_type -> tutti.v1.ListRunsResponse
+	428, // 609: tutti.v1.TuttiService.StopWorkflows:output_type -> tutti.v1.StopWorkflowsResponse
+	432, // 610: tutti.v1.TuttiService.ListWorkflows:output_type -> tutti.v1.ListWorkflowsResponse
+	436, // 611: tutti.v1.TuttiService.SaveWorkflow:output_type -> tutti.v1.SaveWorkflowResponse
+	438, // 612: tutti.v1.TuttiService.DeleteWorkflow:output_type -> tutti.v1.DeleteWorkflowResponse
+	440, // 613: tutti.v1.TuttiService.RunWorkflow:output_type -> tutti.v1.RunWorkflowResponse
+	444, // 614: tutti.v1.TuttiService.TestWorkflow:output_type -> tutti.v1.TestWorkflowResponse
+	446, // 615: tutti.v1.TuttiService.ListTestMessages:output_type -> tutti.v1.ListTestMessagesResponse
+	448, // 616: tutti.v1.TuttiService.DraftWorkflow:output_type -> tutti.v1.DraftWorkflowResponse
+	434, // 617: tutti.v1.TuttiService.TakeDraft:output_type -> tutti.v1.TakeDraftResponse
+	442, // 618: tutti.v1.TuttiService.ApproveRun:output_type -> tutti.v1.ApproveRunResponse
+	454, // 619: tutti.v1.TuttiService.DismissRun:output_type -> tutti.v1.DismissRunResponse
+	450, // 620: tutti.v1.TuttiService.StopRun:output_type -> tutti.v1.StopRunResponse
+	452, // 621: tutti.v1.TuttiService.RetryRun:output_type -> tutti.v1.RetryRunResponse
+	129, // 622: tutti.v1.TuttiService.GetStorage:output_type -> tutti.v1.GetStorageResponse
+	131, // 623: tutti.v1.TuttiService.CleanUpFiles:output_type -> tutti.v1.CleanUpFilesResponse
+	133, // 624: tutti.v1.TuttiService.GetServer:output_type -> tutti.v1.GetServerResponse
+	136, // 625: tutti.v1.TuttiService.GetSettings:output_type -> tutti.v1.GetSettingsResponse
+	138, // 626: tutti.v1.TuttiService.UpdateSettings:output_type -> tutti.v1.UpdateSettingsResponse
+	169, // 627: tutti.v1.TuttiService.SetTimeZone:output_type -> tutti.v1.SetTimeZoneResponse
+	141, // 628: tutti.v1.TuttiService.ListSettingsVersions:output_type -> tutti.v1.ListSettingsVersionsResponse
+	144, // 629: tutti.v1.TuttiService.ListProfiles:output_type -> tutti.v1.ListProfilesResponse
+	146, // 630: tutti.v1.TuttiService.SaveProfile:output_type -> tutti.v1.SaveProfileResponse
+	148, // 631: tutti.v1.TuttiService.DeleteProfile:output_type -> tutti.v1.DeleteProfileResponse
+	150, // 632: tutti.v1.TuttiService.UseProfile:output_type -> tutti.v1.UseProfileResponse
+	153, // 633: tutti.v1.TuttiService.ListWebhooks:output_type -> tutti.v1.ListWebhooksResponse
+	155, // 634: tutti.v1.TuttiService.SaveWebhook:output_type -> tutti.v1.SaveWebhookResponse
+	157, // 635: tutti.v1.TuttiService.DeleteWebhook:output_type -> tutti.v1.DeleteWebhookResponse
+	160, // 636: tutti.v1.TuttiService.ListAgents:output_type -> tutti.v1.ListAgentsResponse
+	162, // 637: tutti.v1.TuttiService.AddAgent:output_type -> tutti.v1.AddAgentResponse
+	164, // 638: tutti.v1.TuttiService.RemoveAgent:output_type -> tutti.v1.RemoveAgentResponse
+	167, // 639: tutti.v1.TuttiService.ListLogs:output_type -> tutti.v1.ListLogsResponse
+	171, // 640: tutti.v1.TuttiService.GetPushKey:output_type -> tutti.v1.GetPushKeyResponse
+	173, // 641: tutti.v1.TuttiService.SavePush:output_type -> tutti.v1.SavePushResponse
+	175, // 642: tutti.v1.TuttiService.RemovePush:output_type -> tutti.v1.RemovePushResponse
+	96,  // 643: tutti.v1.TuttiService.ListSpaces:output_type -> tutti.v1.ListSpacesResponse
+	99,  // 644: tutti.v1.TuttiService.SaveSpace:output_type -> tutti.v1.SaveSpaceResponse
+	101, // 645: tutti.v1.TuttiService.DeleteSpace:output_type -> tutti.v1.DeleteSpaceResponse
+	103, // 646: tutti.v1.TuttiService.OpenSpace:output_type -> tutti.v1.OpenSpaceResponse
+	116, // 647: tutti.v1.TuttiService.SetChatFlags:output_type -> tutti.v1.SetChatFlagsResponse
+	91,  // 648: tutti.v1.TuttiService.SetChatOptions:output_type -> tutti.v1.SetChatOptionsResponse
+	106, // 649: tutti.v1.TuttiService.ListSections:output_type -> tutti.v1.ListSectionsResponse
+	108, // 650: tutti.v1.TuttiService.SaveSection:output_type -> tutti.v1.SaveSectionResponse
+	110, // 651: tutti.v1.TuttiService.DeleteSection:output_type -> tutti.v1.DeleteSectionResponse
+	112, // 652: tutti.v1.TuttiService.OrderSections:output_type -> tutti.v1.OrderSectionsResponse
+	114, // 653: tutti.v1.TuttiService.SetChatSection:output_type -> tutti.v1.SetChatSectionResponse
+	457, // 654: tutti.v1.TuttiService.ListPasskeys:output_type -> tutti.v1.ListPasskeysResponse
+	459, // 655: tutti.v1.TuttiService.StartPasskey:output_type -> tutti.v1.StartPasskeyResponse
+	461, // 656: tutti.v1.TuttiService.FinishPasskey:output_type -> tutti.v1.FinishPasskeyResponse
+	463, // 657: tutti.v1.TuttiService.DeletePasskey:output_type -> tutti.v1.DeletePasskeyResponse
+	465, // 658: tutti.v1.TuttiService.StartPasskeyUnlock:output_type -> tutti.v1.StartPasskeyUnlockResponse
+	467, // 659: tutti.v1.TuttiService.FinishPasskeyUnlock:output_type -> tutti.v1.FinishPasskeyUnlockResponse
+	177, // 660: tutti.v1.TuttiService.SetPassphrase:output_type -> tutti.v1.SetPassphraseResponse
+	179, // 661: tutti.v1.TuttiService.Unlock:output_type -> tutti.v1.UnlockResponse
+	181, // 662: tutti.v1.TuttiService.Lock:output_type -> tutti.v1.LockResponse
+	470, // 663: tutti.v1.TuttiService.Subscribe:output_type -> tutti.v1.SubscribeResponse
+	87,  // 664: tutti.v1.TuttiService.GetPicture:output_type -> tutti.v1.GetPictureResponse
+	89,  // 665: tutti.v1.TuttiService.GivePicture:output_type -> tutti.v1.GivePictureResponse
+	497, // [497:666] is the sub-list for method output_type
+	328, // [328:497] is the sub-list for method input_type
+	328, // [328:328] is the sub-list for extension type_name
+	328, // [328:328] is the sub-list for extension extendee
+	0,   // [0:328] is the sub-list for field type_name
 }
 
 func init() { file_tutti_v1_tutti_proto_init() }
@@ -34203,71 +34349,71 @@ func file_tutti_v1_tutti_proto_init() {
 	file_tutti_v1_tutti_proto_msgTypes[86].OneofWrappers = []any{}
 	file_tutti_v1_tutti_proto_msgTypes[88].OneofWrappers = []any{}
 	file_tutti_v1_tutti_proto_msgTypes[162].OneofWrappers = []any{}
-	file_tutti_v1_tutti_proto_msgTypes[180].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[182].OneofWrappers = []any{
 		(*MarkReadRequest_PersonId)(nil),
 		(*MarkReadRequest_TeamId)(nil),
 		(*MarkReadRequest_ThreadId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[214].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[216].OneofWrappers = []any{
 		(*GetThreadResponse_PersonId)(nil),
 		(*GetThreadResponse_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[223].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[225].OneofWrappers = []any{
 		(*FoundMessage_PersonId)(nil),
 		(*FoundMessage_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[226].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[228].OneofWrappers = []any{
 		(*Activity_PersonId)(nil),
 		(*Activity_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[282].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[284].OneofWrappers = []any{
 		(*ChatPhoto_PersonId)(nil),
 		(*ChatPhoto_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[294].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[296].OneofWrappers = []any{
 		(*SetPhotoRequest_Initials)(nil),
 		(*SetPhotoRequest_ChoiceId)(nil),
 		(*SetPhotoRequest_Data)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[304].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[306].OneofWrappers = []any{
 		(*ChangeTeamRequest_Name)(nil),
 		(*ChangeTeamRequest_Add)(nil),
 		(*ChangeTeamRequest_RemoveIdentityId)(nil),
 		(*ChangeTeamRequest_Leave)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[325].OneofWrappers = []any{}
-	file_tutti_v1_tutti_proto_msgTypes[361].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[327].OneofWrappers = []any{}
+	file_tutti_v1_tutti_proto_msgTypes[363].OneofWrappers = []any{
 		(*AnalyzeChatRequest_PersonId)(nil),
 		(*AnalyzeChatRequest_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[364].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[366].OneofWrappers = []any{
 		(*DigestItem_PersonId)(nil),
 		(*DigestItem_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[370].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[372].OneofWrappers = []any{
 		(*DraftReplyRequest_PersonId)(nil),
 		(*DraftReplyRequest_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[387].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[389].OneofWrappers = []any{
 		(*Workflow_PersonId)(nil),
 		(*Workflow_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[388].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[390].OneofWrappers = []any{
 		(*WorkflowRun_PersonId)(nil),
 		(*WorkflowRun_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[391].OneofWrappers = []any{
+	file_tutti_v1_tutti_proto_msgTypes[393].OneofWrappers = []any{
 		(*TakeDraftRequest_PersonId)(nil),
 		(*TakeDraftRequest_TeamId)(nil),
 	}
-	file_tutti_v1_tutti_proto_msgTypes[426].OneofWrappers = []any{}
+	file_tutti_v1_tutti_proto_msgTypes[428].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tutti_v1_tutti_proto_rawDesc), len(file_tutti_v1_tutti_proto_rawDesc)),
 			NumEnums:      40,
-			NumMessages:   450,
+			NumMessages:   452,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

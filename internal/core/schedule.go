@@ -41,6 +41,10 @@ func NextRun(now time.Time, shortest, longest time.Duration, w Window, random fu
 	return start.Add(time.Duration(random() * float64(min(spread, end.Sub(start)))))
 }
 
+// WaitBeforeTry returns the time before Tutti sends a message again by itself.
+// Each wait is two times longer than the one before.
+func WaitBeforeTry(tries int) time.Duration { return 30 * time.Second << tries }
+
 // Wait returns the time until the window opens, or zero inside the window.
 func (w Window) Wait(now time.Time) time.Duration {
 	if w.Contains(now) {

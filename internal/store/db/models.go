@@ -159,6 +159,9 @@ type Delivery struct {
 	Unsure         bool
 	SentAt         *time.Time
 	ReceivedAt     *time.Time
+	WaitsSince     *time.Time
+	Tries          int32
+	NextTryAt      *time.Time
 }
 
 type Identity struct {

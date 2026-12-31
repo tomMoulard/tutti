@@ -204,7 +204,7 @@ func (r *remote) call(ctx context.Context, method string, params, result any) er
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return fmt.Errorf("%s is not connected now", r.driver.Name)
+	return connector.NotSent(fmt.Errorf("%s is not connected now", r.driver.Name))
 }
 
 func (r *remote) OpenDirect(ctx context.Context, address string) (id string, err error) {

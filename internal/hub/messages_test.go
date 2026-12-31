@@ -1151,6 +1151,10 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			_, err := e.EditMessage(ctx, &v1.EditMessageRequest{MessageId: id, Body: "x"})
 			return err
 		},
+		"DropWaiting": func() error {
+			_, err := e.DropWaiting(ctx, &v1.DropWaitingRequest{MessageId: id})
+			return err
+		},
 		"DeleteMessage": func() error {
 			_, err := e.DeleteMessage(ctx, &v1.DeleteMessageRequest{MessageId: id})
 			return err

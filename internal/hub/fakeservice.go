@@ -265,6 +265,7 @@ func (s *FakeService) SetBehavior(_ context.Context, r *tuttiv1.SetBehaviorReque
 		return nil, err
 	}
 	n.SetBehavior(r.SendError, r.SendDelay.AsDuration())
+	n.SetNotSent(r.NotSent)
 	var problem error
 	if r.LinkError != "" {
 		if problem = errors.New(r.LinkError); r.SignedOut {

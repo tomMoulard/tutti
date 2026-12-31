@@ -767,7 +767,7 @@ INSERT INTO delivery (id, owner_id, message_id, conversation_id, body)
 VALUES ($1, $2, $3, $4, $5);
 
 -- name: ListDeliveries :many
-SELECT d.id, d.message_id, d.status, d.error, d.sent_at, d.received_at, d.read_at, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
+SELECT d.id, d.message_id, d.status, d.error, d.sent_at, d.received_at, d.read_at, d.waits_since, d.next_try_at, c.network, (d.external_id IS NOT NULL)::boolean AS is_known,
        coalesce(i.display_name, '')::text AS recipient
 FROM delivery d
 JOIN conversation c ON c.id = d.conversation_id
@@ -787,18 +787,45 @@ LEFT JOIN live_location l ON l.message_id = m.id
 WHERE d.id = $1;
 
 -- name: ClaimDelivery :execrows
-UPDATE delivery SET status = 'sending' WHERE id = $1 AND status = 'queued';
+UPDATE delivery SET status = 'sending', next_try_at = NULL WHERE id = $1 AND status = 'queued';
 
 -- name: FinishDelivery :exec
-UPDATE delivery SET status = $2, external_id = $3, error = $4, unsure = unsure OR $5,
+UPDATE delivery SET status = $2, external_id = $3, error = $4, unsure = unsure OR $5, waits_since = NULL,
     sent_at = CASE WHEN $2 = 'sent' THEN now() END WHERE id = $1;
+
+-- name: HoldDelivery :exec
+-- The network does not answer. A second wait continues the first one.
+UPDATE delivery SET status = 'queued', waits_since = coalesce(waits_since, @now::timestamptz), next_try_at = NULL
+WHERE id = @id AND status IN ('queued', 'sending');
+
+-- name: TryDeliveryLater :exec
+UPDATE delivery SET status = 'queued', tries = tries + 1, next_try_at = @at::timestamptz WHERE id = @id;
+
+-- name: ListHeldDeliveries :many
+-- The oldest message first, so that they leave in their order.
+SELECT d.id, d.message_id, d.waits_since::timestamptz AS waits_since
+FROM delivery d JOIN conversation c ON c.id = d.conversation_id JOIN message m ON m.id = d.message_id
+WHERE d.owner_id = @owner_id AND c.account_id = @account_id AND d.status = 'queued' AND d.waits_since IS NOT NULL
+ORDER BY m.sent_at, m.id FOR UPDATE OF d;
+
+-- name: AskAboutDelivery :exec
+-- It waited too long to leave without a question.
+UPDATE delivery SET status = 'failed', error = @error WHERE id = @id AND status = 'queued';
+
+-- name: DropWaitingDeliveries :execrows
+DELETE FROM delivery
+WHERE owner_id = @owner_id AND message_id = @message_id AND status IN ('queued', 'failed')
+  AND (waits_since IS NOT NULL OR next_try_at IS NOT NULL);
+
+-- name: HasDeliveries :one
+SELECT EXISTS (SELECT 1 FROM delivery WHERE owner_id = $1 AND message_id = $2);
 
 -- name: FailUnfinishedDelivery :execrows
 -- The hub could not store the result of the send, so it is unknown.
 UPDATE delivery SET status = 'failed', error = $2, unsure = true WHERE id = $1 AND status = 'sending';
 
 -- name: RequeueDelivery :one
-UPDATE delivery d SET status = 'queued', error = ''
+UPDATE delivery d SET status = 'queued', error = '', waits_since = NULL, tries = 0
 FROM conversation c
 WHERE d.conversation_id = c.id AND d.owner_id = $1 AND d.id = $2 AND d.status = 'failed'
 RETURNING c.network, d.message_id;
@@ -860,7 +887,7 @@ UPDATE message SET scheduled_at = NULL, held = false, sent_at = $2 WHERE id = $1
 UPDATE delivery SET body = $2 WHERE id = $1;
 
 -- name: FailMessageDeliveries :exec
-UPDATE delivery SET status = 'failed', error = $2 WHERE message_id = $1 AND status = 'queued';
+UPDATE delivery SET status = 'failed', error = $2, waits_since = @waits_since::timestamptz WHERE message_id = $1 AND status = 'queued';
 
 -- name: ListQueuedDeliveries :many
 SELECT d.id, d.conversation_id, c.network, (c.identity_id IS NULL)::boolean AS is_group

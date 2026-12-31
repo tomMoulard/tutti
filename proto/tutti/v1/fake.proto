@@ -163,6 +163,8 @@ message SetBehaviorRequest {
   string link_error = 210;
   // The problem is that the network refuses the login.
   bool signed_out = 211;
+  // It is certain that a message with send_error did not leave.
+  bool not_sent = 2180;
 }
 message SetBehaviorResponse {}
 message SentMessage {

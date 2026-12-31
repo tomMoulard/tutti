@@ -160,7 +160,7 @@ func (c *Connector) client(ctx context.Context) (*tg.Client, error) {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return nil, errors.New("Telegram is not connected now") //nolint:staticcheck // The name of the network has a capital.
+	return nil, connector.NotSent(errors.New("Telegram is not connected now")) //nolint:staticcheck // The name of the network has a capital.
 }
 
 // peer returns the address of a conversation for a request.

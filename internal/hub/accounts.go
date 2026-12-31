@@ -53,6 +53,8 @@ func (x *link) shownAddress() string {
 type status struct {
 	state tuttiv1.AccountState
 	err   string
+	// failures counts the failed connections since the last good one.
+	failures int
 	// refused is the reason when the network refused the login. Only the user
 	// can repair this.
 	refused  error
@@ -199,6 +201,9 @@ func (h *Hub) setState(x *link, state tuttiv1.AccountState, err error) {
 	x.state, x.err = state, ""
 	if err != nil {
 		x.err = err.Error()
+		x.failures++
+	} else {
+		x.failures = 0
 	}
 	h.links.mu.Unlock()
 	h.bus.account()
@@ -238,6 +243,11 @@ func (h *Hub) operate(ctx context.Context, x *link) {
 				h.setState(x, tuttiv1.AccountState_ACCOUNT_STATE_CONNECTED, nil)
 				h.photosWanted()
 				history.Go(func() { h.syncBlocked(ctx, x) })
+				history.Go(func() {
+					if err := h.releaseHeld(ctx, x.accountID, network); err != nil && ctx.Err() == nil {
+						slogWarn("send what waited for a network", x, err)
+					}
+				})
 				return nil
 			}
 			if _, ok := e.(connector.BlocksChanged); ok {

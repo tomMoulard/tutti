@@ -153,6 +153,9 @@ const (
 	// TuttiServiceCancelScheduledProcedure is the fully-qualified name of the TuttiService's
 	// CancelScheduled RPC.
 	TuttiServiceCancelScheduledProcedure = "/tutti.v1.TuttiService/CancelScheduled"
+	// TuttiServiceDropWaitingProcedure is the fully-qualified name of the TuttiService's DropWaiting
+	// RPC.
+	TuttiServiceDropWaitingProcedure = "/tutti.v1.TuttiService/DropWaiting"
 	// TuttiServiceListTopicsProcedure is the fully-qualified name of the TuttiService's ListTopics RPC.
 	TuttiServiceListTopicsProcedure = "/tutti.v1.TuttiService/ListTopics"
 	// TuttiServiceCreateTopicProcedure is the fully-qualified name of the TuttiService's CreateTopic
@@ -574,6 +577,9 @@ type TuttiServiceClient interface {
 	// late: after that, its deliveries fail and the user decides.
 	UpdateScheduled(context.Context, *v1.UpdateScheduledRequest) (*v1.UpdateScheduledResponse, error)
 	CancelScheduled(context.Context, *v1.CancelScheduledRequest) (*v1.CancelScheduledResponse, error)
+	// DropWaiting removes a message that waits for its network, or for your
+	// answer after a long wait. The people who have it already keep it.
+	DropWaiting(context.Context, *v1.DropWaitingRequest) (*v1.DropWaitingResponse, error)
 	ListTopics(context.Context, *v1.ListTopicsRequest) (*v1.ListTopicsResponse, error)
 	CreateTopic(context.Context, *v1.CreateTopicRequest) (*v1.CreateTopicResponse, error)
 	SetTopicRule(context.Context, *v1.SetTopicRuleRequest) (*v1.SetTopicRuleResponse, error)
@@ -1086,6 +1092,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceCancelScheduledProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("CancelScheduled")),
+			connect.WithClientOptions(opts...),
+		),
+		dropWaiting: connect.NewClient[v1.DropWaitingRequest, v1.DropWaitingResponse](
+			httpClient,
+			baseURL+TuttiServiceDropWaitingProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("DropWaiting")),
 			connect.WithClientOptions(opts...),
 		),
 		listTopics: connect.NewClient[v1.ListTopicsRequest, v1.ListTopicsResponse](
@@ -1881,6 +1893,7 @@ type tuttiServiceClient struct {
 	markActivityRead       *connect.Client[v1.MarkActivityReadRequest, v1.MarkActivityReadResponse]
 	updateScheduled        *connect.Client[v1.UpdateScheduledRequest, v1.UpdateScheduledResponse]
 	cancelScheduled        *connect.Client[v1.CancelScheduledRequest, v1.CancelScheduledResponse]
+	dropWaiting            *connect.Client[v1.DropWaitingRequest, v1.DropWaitingResponse]
 	listTopics             *connect.Client[v1.ListTopicsRequest, v1.ListTopicsResponse]
 	createTopic            *connect.Client[v1.CreateTopicRequest, v1.CreateTopicResponse]
 	setTopicRule           *connect.Client[v1.SetTopicRuleRequest, v1.SetTopicRuleResponse]
@@ -2397,6 +2410,15 @@ func (c *tuttiServiceClient) UpdateScheduled(ctx context.Context, req *v1.Update
 // CancelScheduled calls tutti.v1.TuttiService.CancelScheduled.
 func (c *tuttiServiceClient) CancelScheduled(ctx context.Context, req *v1.CancelScheduledRequest) (*v1.CancelScheduledResponse, error) {
 	response, err := c.cancelScheduled.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DropWaiting calls tutti.v1.TuttiService.DropWaiting.
+func (c *tuttiServiceClient) DropWaiting(ctx context.Context, req *v1.DropWaitingRequest) (*v1.DropWaitingResponse, error) {
+	response, err := c.dropWaiting.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3611,6 +3633,9 @@ type TuttiServiceHandler interface {
 	// late: after that, its deliveries fail and the user decides.
 	UpdateScheduled(context.Context, *v1.UpdateScheduledRequest) (*v1.UpdateScheduledResponse, error)
 	CancelScheduled(context.Context, *v1.CancelScheduledRequest) (*v1.CancelScheduledResponse, error)
+	// DropWaiting removes a message that waits for its network, or for your
+	// answer after a long wait. The people who have it already keep it.
+	DropWaiting(context.Context, *v1.DropWaitingRequest) (*v1.DropWaitingResponse, error)
 	ListTopics(context.Context, *v1.ListTopicsRequest) (*v1.ListTopicsResponse, error)
 	CreateTopic(context.Context, *v1.CreateTopicRequest) (*v1.CreateTopicResponse, error)
 	SetTopicRule(context.Context, *v1.SetTopicRuleRequest) (*v1.SetTopicRuleResponse, error)
@@ -4119,6 +4144,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceCancelScheduledProcedure,
 		svc.CancelScheduled,
 		connect.WithSchema(tuttiServiceMethods.ByName("CancelScheduled")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceDropWaitingHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceDropWaitingProcedure,
+		svc.DropWaiting,
+		connect.WithSchema(tuttiServiceMethods.ByName("DropWaiting")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceListTopicsHandler := connect.NewUnaryHandlerSimple(
@@ -4955,6 +4986,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceUpdateScheduledHandler.ServeHTTP(w, r)
 		case TuttiServiceCancelScheduledProcedure:
 			tuttiServiceCancelScheduledHandler.ServeHTTP(w, r)
+		case TuttiServiceDropWaitingProcedure:
+			tuttiServiceDropWaitingHandler.ServeHTTP(w, r)
 		case TuttiServiceListTopicsProcedure:
 			tuttiServiceListTopicsHandler.ServeHTTP(w, r)
 		case TuttiServiceCreateTopicProcedure:
@@ -5386,6 +5419,10 @@ func (UnimplementedTuttiServiceHandler) UpdateScheduled(context.Context, *v1.Upd
 
 func (UnimplementedTuttiServiceHandler) CancelScheduled(context.Context, *v1.CancelScheduledRequest) (*v1.CancelScheduledResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.CancelScheduled is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) DropWaiting(context.Context, *v1.DropWaitingRequest) (*v1.DropWaitingResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.DropWaiting is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListTopics(context.Context, *v1.ListTopicsRequest) (*v1.ListTopicsResponse, error) {

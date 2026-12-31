@@ -26,6 +26,9 @@ import (
 // of your door" is harmful two days later.
 const maxLateness = time.Hour
 
+// maxSendTries keeps the last try inside maxLateness.
+const maxSendTries = 5
+
 const maxBody = 64 << 10
 
 // outgoing is what the user wrote.
@@ -726,6 +729,15 @@ func dropMessage(ctx context.Context, q *db.Queries, id string) error {
 	return q.DropMessage(ctx, id)
 }
 
+// dropUnsent removes a message that nobody got. Its files are uploads again, so
+// that the user can send them later.
+func dropUnsent(ctx context.Context, q *db.Queries, ownerID, id string) error {
+	if _, err := q.DetachFiles(ctx, db.DetachFilesParams{OwnerID: ownerID, MessageID: id}); err != nil {
+		return err
+	}
+	return dropMessage(ctx, q, id)
+}
+
 // ForwardMessage implements the API.
 func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageRequest) (*tuttiv1.ForwardMessageResponse, error) {
 	if len(r.Targets) == 0 || len(r.Targets) > 20 {
@@ -874,8 +886,14 @@ func (w *sendWorker) Timeout(*river.Job[sendArgs]) time.Duration { return sendTi
 func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 	h, id := w.hub, job.Args.DeliveryID
 	d, err := h.q.GetDelivery(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // The user stopped the message while it waited.
+	}
 	if err != nil {
 		return err // Nothing left, so the queue can try again.
+	}
+	if h.mustWait(d) {
+		return h.hold(ctx, d)
 	}
 	claimed, err := h.q.ClaimDelivery(ctx, id)
 	if err != nil {
@@ -906,21 +924,24 @@ func (w *sendWorker) Work(ctx context.Context, job *river.Job[sendArgs]) error {
 			result.Unsure = err != nil && ctx.Err() != nil
 		}
 	}
+	store := context.WithoutCancel(ctx) // Record the result during a shutdown too.
 	if err != nil {
+		if stays, problem := h.staysQueued(store, d, err); stays || problem != nil {
+			return problem
+		}
 		result.Status, result.Error, result.ExternalID = "failed", reason(err), nil
 	}
 	if result.Unsure {
 		result.Error = "The send did not end in time. The message is possibly sent."
 	}
-	ctx = context.WithoutCancel(ctx) // Record the result during a shutdown too.
-	if err := h.q.FinishDelivery(ctx, result); err != nil {
+	if err := h.q.FinishDelivery(store, result); err != nil {
 		return err
 	}
-	h.messageChanged(ctx, d.MessageID)
+	h.messageChanged(store, d.MessageID)
 	if result.Status == "failed" {
-		h.noteFailed(ctx, d.MessageID)
+		h.noteFailed(store, d.MessageID)
 	} else if d.LiveEndsAt != nil {
-		h.stopLate(ctx, d.MessageID)
+		h.stopLate(store, d.MessageID)
 	}
 	return nil
 }
@@ -1049,7 +1070,7 @@ func (w *releaseWorker) Work(ctx context.Context, job *river.Job[releaseArgs]) e
 // releaseDue sends a message, if its time did not change. The second call for
 // the same message has no effect.
 func (h *Hub) releaseDue(ctx context.Context, id string, at time.Time) error {
-	released, late := false, time.Since(at) > maxLateness
+	released, late := false, tooLate(at)
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		m, err := q.LockScheduled(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !m.ScheduledAt.Equal(at)) {
@@ -1077,7 +1098,7 @@ func (h *Hub) release(ctx context.Context, tx pgx.Tx, q *db.Queries, m db.Messag
 	}
 	if tooLate {
 		return q.FailMessageDeliveries(ctx, db.FailMessageDeliveriesParams{
-			MessageID: m.ID, Error: "Not sent: Tutti was off at the scheduled time.",
+			MessageID: m.ID, Error: "Not sent: Tutti was off at the scheduled time.", WaitsSince: *m.ScheduledAt,
 		})
 	}
 	return h.leave(ctx, tx, q, m.ID)
@@ -1193,11 +1214,7 @@ func (h *Hub) envelopeOf(ctx context.Context, q *db.Queries, m db.Message) (enve
 // CancelScheduled implements the API.
 func (h *Hub) CancelScheduled(ctx context.Context, r *tuttiv1.CancelScheduledRequest) (*tuttiv1.CancelScheduledResponse, error) {
 	err := h.changeScheduled(ctx, r.MessageId, func(_ pgx.Tx, q *db.Queries, m db.Message) error {
-		// The files are uploads again, so that the user can send them later.
-		if _, err := q.DetachFiles(ctx, db.DetachFilesParams{OwnerID: h.ownerID, MessageID: m.ID}); err != nil {
-			return err
-		}
-		return dropMessage(ctx, q, m.ID)
+		return dropUnsent(ctx, q, h.ownerID, m.ID)
 	})
 	return &tuttiv1.CancelScheduledResponse{}, err
 }
