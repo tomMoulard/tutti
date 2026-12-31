@@ -203,8 +203,10 @@ export function Composer(props: {
   sender?: string;
   /** Tells the network that the user writes. The hub looks at the options. */
   onTyping?: (target: string) => void;
-  /** Asks the assistant for a text. Undefined when the assistant is off. */
+  /** Asks the assistant for a text. Undefined when the user stopped the assistant. */
   onDraft?: (target: string, draft: string, change: string) => Promise<string>;
+  /** What the assistant wrote by itself. It waits in the field until the user sends it. */
+  waiting?: { id: string; text: string; target: string };
 }) {
   const t = useTheme();
   const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend, voiceText } = usePrefs();
@@ -242,6 +244,7 @@ export function Composer(props: {
   const [failed, setFailed] = useState(start.error ?? "");
   // The text that the assistant wrote, and the panel that changes it.
   const [written, setWritten] = useState(false);
+  const [offered, setOffered] = useState<{ id: string; text: string }>();
   const [change, setChange] = useState<string>();
   const drafting = useAction();
   const [later, setLater] = useState(false);
@@ -271,8 +274,9 @@ export function Composer(props: {
     gone.current = undefined;
     clientId.current = newClientId();
   }, [text]);
+  const isOffered = text !== "" && text === offered?.text;
   useEffect(() => {
-    if (text || uploads.list.length > 0 || reply) {
+    if ((text && !isOffered) || uploads.list.length > 0 || reply) {
       keepDraft(props.draftKey, {
         text,
         picked,
@@ -287,7 +291,20 @@ export function Composer(props: {
         chat,
       });
     } else keepDraft(props.draftKey);
-  }, [props.draftKey, chat, text, picked, uploads.list, uploads.full, reply, as, spoken, receivers, names]);
+  }, [
+    props.draftKey,
+    chat,
+    text,
+    isOffered,
+    picked,
+    uploads.list,
+    uploads.full,
+    reply,
+    as,
+    spoken,
+    receivers,
+    names,
+  ]);
 
   const voice = uploads.list.find((p) => p.file.voice);
   // Without the programs of the hub, a recording has no words to choose from.
@@ -554,6 +571,26 @@ export function Composer(props: {
       setWritten(true);
       setChange(undefined);
     });
+  };
+
+  const { waiting } = props;
+  const waitingId = waiting?.id;
+  const offer = useRef(() => {});
+  offer.current = () => {
+    // The text of the user stays.
+    if (text !== "" && !isOffered) return;
+    setOffered(waiting);
+    if (!waiting && !isOffered) return;
+    setText(waiting?.text ?? "");
+    setPicked(waiting?.target);
+    setWritten(Boolean(waiting));
+  };
+  useEffect(() => offer.current(), [waitingId]);
+  const removeDraft = () => {
+    setText("");
+    setWritten(false);
+    if (offered) void drafting.run(() => api.dismissRun({ runId: offered.id }));
+    setOffered(undefined);
   };
 
   const nextTarget = (by: number) => {
@@ -966,15 +1003,7 @@ export function Composer(props: {
                     />
                   )}
                   {written && (
-                    <IconButton
-                      label="Remove the draft"
-                      icon={Close}
-                      width={width}
-                      onPress={() => {
-                        setText("");
-                        setWritten(false);
-                      }}
-                    />
+                    <IconButton label="Remove the draft" icon={Close} width={width} onPress={removeDraft} />
                   )}
                   <View style={{ width: 1, height: 20, marginHorizontal: 4, backgroundColor: t.line }} />
                 </>

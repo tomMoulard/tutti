@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
+import { useWorkflows } from "./Approval";
 import { paneWidth, usePaneOpen } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, changesPerson, useAction, useLive, useWriter } from "./api";
@@ -9,7 +10,6 @@ import { aiRows, ChatOptionsSheet } from "./ChatOptions";
 import { Composer, type Put } from "./Composer";
 import { ForwardSheet } from "./Forward";
 import {
-  AssistantLevel,
   ChangeKind,
   type Chat,
   type Message,
@@ -22,11 +22,12 @@ import { More, Phone, Tag } from "./icons";
 import { ChatLook } from "./look";
 import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
+import { useDrafts } from "./Models";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
 import { PersonPage } from "./PersonPage";
 import { PinnedBar } from "./Pinned";
-import { chatKey, toggleFlag, usePrefs } from "./prefs";
+import { chatKey, toggleFlag } from "./prefs";
 import { useReadUpTo } from "./read";
 import { SelectionBar, useSelection } from "./Selection";
 import { TeamPage } from "./TeamPage";
@@ -209,6 +210,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   );
   useLimit(limit, reload);
   const { run, error: callError } = useAction();
+  const canDraft = useDrafts();
+  const waiting = useWorkflows().data?.waiting.find((r) => r.target.value === personId);
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
   const older = useOlder(data?.hasOlder, { personId, networks }, more);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
@@ -448,7 +451,7 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           api.sendMessage({ personId, ...readTarget(target), topicId, ...m })
         }
         onDraft={
-          data && data.assistant > AssistantLevel.OFF
+          canDraft
             ? async (target, draft, change) =>
                 (
                   await api.draftReply({
@@ -459,6 +462,14 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
                   })
                 ).body
             : undefined
+        }
+        waiting={
+          data &&
+          waiting && {
+            id: waiting.id,
+            text: waiting.body,
+            target: targetId(network(waiting.network), data.defaultAccounts[waiting.network]),
+          }
         }
       />
       {sheet === "call" && data && (
@@ -566,7 +577,7 @@ function TeamView(props: Common & { teamId: string }) {
   const [newFrom, setNewFrom] = useState<string>();
   const [thread, setThread] = useState(props.focus?.threadId);
   const [threadPut, setThreadPut] = useState<Put>();
-  const { assistantOn } = usePrefs();
+  const canDraft = useDrafts();
   const { run, error: flagError } = useAction();
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
   const older = useOlder(data?.hasOlder, { teamId }, more);
@@ -608,7 +619,6 @@ function TeamView(props: Common & { teamId: string }) {
       setThreadPut({ text });
     } else setPut({ reply: { to: m, target: m.teamId }, text });
   };
-  const level = props.chat?.options?.assistant || (assistantOn ? AssistantLevel.DRAFT : AssistantLevel.OFF);
   const placeName = (x: Team) =>
     `${x.mode === TeamMode.RELAY ? "All networks" : label(x.members[0]?.network ?? "")}: ${x.name}`;
   const places = teams.map((x) => {
@@ -768,7 +778,7 @@ function TeamView(props: Common & { teamId: string }) {
           messages={data?.messages}
           onSend={({ target, ...m }) => api.sendTeamMessage({ teamId: target, ...m })}
           onDraft={
-            level > AssistantLevel.OFF
+            canDraft
               ? async (target, draft, change) =>
                   (await api.draftReply({ target: { case: "teamId", value: target }, draft, change })).body
               : undefined

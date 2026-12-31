@@ -112,7 +112,9 @@ Tutti also has these options for people who use it all day:
 | Name of an account, and the account that starts new chats | The address, the first account |
 | Different values for one network: read receipts, typing signal, undo send, quiet hours, time that Tutti keeps the messages, assistant, language of the answers, files, camera roll | Same as everywhere |
 | Different values for one person or team: network of the reply, assistant, always tell me, size of the text, undo send, one or more languages of the answers, time that Tutti keeps the messages, files, camera roll. A person wins over a network, and a network wins over everywhere | Same as everywhere |
-| What the assistant can do: off, draft, ask me, on its own | Off |
+| When a message arrives, the assistant does nothing, writes a draft, or sends a reply. Its buttons work in every chat | Do nothing |
+| A limit in words for what the assistant says to one person | None |
+| The assistant asks before it sends more than a number of messages a day, or no such limit | 20 messages |
 | Swipe on the icon of the network to change the network | Off |
 | All the options as text, to edit or to copy to another computer | Advanced page |
 | Voice messages as text | On |
@@ -129,7 +131,7 @@ Tutti also has these options for people who use it all day:
 | Notification of a hidden chat, without a name and a text | On |
 | Search finds the hidden chats while they are open | On |
 | The photos of the hidden chats go to the camera roll while they are open | Off |
-| The assistant reads the hidden chats while they are open | Off |
+| The assistant reads the hidden chats by itself while they are open | Off |
 | Keep messages for 1 month to 3 years. Pinned messages stay. Tutti counts the old messages and asks before it deletes them. When two persons or two networks have different times, the longest time wins. | Always |
 | A message that a network refuses stays in the chat and asks you. This is not a choice, because Tutti never sends again by itself | Always |
 | New people can join: each person who opens the address can create an account. Only the first user has this option, and `SetSignUp` changes it | On |

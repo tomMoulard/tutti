@@ -168,7 +168,14 @@ export function onOtherWindow(run: () => void) {
 }
 
 export const draftOf = (key: string) => drafts.get(key);
-export const hasDraft = (key: string) => drafts.has(key);
+// The chats with a draft of the assistant. The hub keeps it, and not the device.
+let waiting = new Set<string>();
+export function waitingDraftsAre(chats: string[]) {
+  waiting = new Set(chats);
+  for (const tell of watchers) tell();
+}
+
+export const hasDraft = (key: string) => drafts.has(key) || waiting.has(key);
 /** True for a draft that a reload removes. */
 export const hasUnkept = () =>
   [...drafts].some(([key, d]) => isSecret(key, d) || d.files.some((p) => !p.file.id));
@@ -210,5 +217,5 @@ export const useHasDraft = (key: string) =>
       watchers.add(tell);
       return () => watchers.delete(tell);
     },
-    () => drafts.has(key),
+    () => hasDraft(key),
   );

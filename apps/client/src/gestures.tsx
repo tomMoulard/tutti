@@ -6,6 +6,7 @@ import type { Focus } from "./ChatScreen";
 import { hasDraft } from "./drafts";
 import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
+import { useDrafts } from "./Models";
 import { chatKey, flagOf, usePrefs } from "./prefs";
 import { doPresses, hasPresses } from "./presses";
 import { useTheme } from "./theme";
@@ -71,7 +72,8 @@ export function useChatGestures(props: {
   opened: (chat: Chat) => void;
   view: ReactNode;
 } {
-  const { onChat, times, gestureUndo, assistantOn } = usePrefs();
+  const { onChat, times, gestureUndo } = usePrefs();
+  const canDraft = useDrafts();
   const { run, error } = useAction();
   const [peek, setPeek] = useState<Chat>();
 
@@ -111,7 +113,7 @@ export function useChatGestures(props: {
       props.onOpen(chat.target);
       // The assistant never replaces a text of the user.
       const own = hasDraft(chat.target.value ?? "");
-      runSoon(assistantOn && !own ? "draft" : "write", "write");
+      runSoon(canDraft && !own ? "draft" : "write", "write");
     }
     if (action === ChatAction.NEW_WINDOW) {
       const address = `${location.pathname}?${windowName}=${encodeURIComponent(chatKey(chat))}`;

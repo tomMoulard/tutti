@@ -1,13 +1,14 @@
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
 import { Approval, Beside, useBubble, useWorkflows, waitingRuns } from "./Approval";
 import { api, useAction, useLive } from "./api";
 import { fontStyle } from "./fonts";
 import { ChangeKind, type Chat, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
 import { Bot, Next, Send, Settings as SettingsIcon } from "./icons";
+import { readsByItself } from "./levels";
 import { Separator } from "./Messages";
 import { useModels } from "./Models";
-import { chatKey, usePrefs } from "./prefs";
+import { chatKey, PrefsContext, usePrefs } from "./prefs";
 import { useTheme } from "./theme";
 import { day, time } from "./time";
 import { Button, Card, ErrorText, Header, IconButton, type Press, Row, T } from "./ui";
@@ -30,7 +31,9 @@ export function AssistantPage(props: {
 }) {
   const t = useTheme();
   const phone = useWindowDimensions().width < 600;
-  const { enterIsSend, assistantOn } = usePrefs();
+  const { enterIsSend } = usePrefs();
+  const settings = useContext(PrefsContext);
+  const reads = props.chats.some((c) => c.networks.some((n) => readsByItself(settings, n, c.options)));
   const { data, error } = useLive("assistant", [ChangeKind.ASSISTANT], (hub) =>
     hub.listAssistantMessages({}),
   );
@@ -79,11 +82,11 @@ export function AssistantPage(props: {
             <T bold size={20}>
               Ask about your messages
             </T>
-            {!ready || !assistantOn ? (
+            {!ready || !reads ? (
               <>
                 <T muted style={{ textAlign: "center", maxWidth: 420 }}>
                   {ready
-                    ? "Select what the assistant can read. It is off until you permit it."
+                    ? "The assistant answers from the chats where it writes a draft or sends a reply. Select them in the settings."
                     : "The assistant needs a model. Add one in the settings."}
                 </T>
                 <Button kind="solid" label="Open the settings" onPress={props.onSettings} />

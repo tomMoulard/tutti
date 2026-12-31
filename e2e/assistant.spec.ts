@@ -154,7 +154,7 @@ test("all the levels of the assistant are on a phone, and none is cut", async ({
   await page.setViewportSize(phone);
   await openSettings(page, "Assistant");
   const email = page.getByRole("group", { name: "Assistant for Email" });
-  await expect(email.getByRole("button")).toHaveCount(5);
+  await expect(email.getByRole("button")).toHaveText(["Do nothing", "Write a draft", "Send a reply"]);
   for (const part of await email.getByRole("button").locator("> *").all()) {
     expect(await whole(part)).toBe(true);
   }
@@ -164,7 +164,7 @@ test("all the levels of the assistant are on a phone, and none is cut", async ({
   // A large screen has two columns, and the levels come first.
   await page.setViewportSize(desktop);
   await expect(async () => {
-    const levels = await box(page.getByRole("heading", { name: "What it can do" }));
+    const levels = await box(page.getByRole("heading", { name: "When a message arrives" }));
     const asks = await box(page.getByRole("heading", { name: "It always asks you before it" }));
     expect(levels.y).toBe(asks.y);
     expect(levels.x).toBeLessThan(asks.x);
@@ -198,4 +198,104 @@ test("the question of an email is complete on a phone, and the panel stands abov
   expect(panel.width).toBe(500);
   expect(panel.x).toBeCloseTo(bar.x, 0);
   expect(bar.y - panel.bottom).toBeCloseTo(8, 0);
+});
+
+test.describe("a draft that the assistant writes when a message arrives", () => {
+  const text = (page: Page) => page.getByLabel("Message", { exact: true });
+  const bob = (page: Page) => page.getByRole("button", { name: /^Bob Chen/ });
+  const write = (hub: Hub, body: string) =>
+    hub.call("Receive", { network: "sms", fromAddress: "+33600000003", body });
+  const waits = async (hub: Hub) => ((await hub.call("ListWorkflows")).waiting ?? []).length;
+
+  test.beforeEach(async ({ page, hub }) => {
+    await hub.call("SaveModel", {
+      model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" },
+    });
+    await openSettings(page, "Chats and messages");
+    await page.getByRole("switch", { name: "Write a draft when a message arrives" }).click();
+    await expect
+      .poll(async () => (await hub.call("GetSettings")).settings.assistant?.level)
+      .toBe("ASSISTANT_LEVEL_ASK");
+    await button(page, "Chats").click();
+  });
+
+  test("it waits in the chat, and the user sends it or removes it", async ({ page, hub }) => {
+    await bob(page).click();
+    await expect(text(page)).toHaveValue("");
+    await write(hub, "Can we meet?");
+    await expect(text(page)).toHaveValue(/^Hello from the fake LLM/);
+    expect(await hub.sent()).toEqual([]);
+    await button(page, "Remove the draft").click();
+    await expect(text(page)).toHaveValue("");
+    await expect.poll(() => waits(hub)).toBe(0);
+
+    await write(hub, "At noon?");
+    await expect(text(page)).toHaveValue(/^Hello from the fake LLM/);
+    await text(page).press("Enter");
+    await expect.poll(hub.sent).toHaveLength(1);
+    await expect(text(page)).toHaveValue("");
+    await expect.poll(() => waits(hub)).toBe(0);
+  });
+
+  test("it never replaces the text of the user, and leaves when it is not current", async ({ page, hub }) => {
+    await bob(page).click();
+    await text(page).fill("I write this myself");
+    await write(hub, "Can we meet?");
+    await expect.poll(() => waits(hub)).toBe(1);
+    await expect(text(page)).toHaveValue("I write this myself");
+    await text(page).fill("");
+
+    // It is there when the user opens the chat again.
+    await page.getByRole("button", { name: /^Emma Rossi/ }).click();
+    await bob(page).click();
+    await expect(text(page)).toHaveValue(/^Hello from the fake LLM/);
+    const { waiting } = await hub.call("ListWorkflows");
+    await hub.call("DismissRun", { runId: waiting[0].id });
+    await expect(text(page)).toHaveValue("");
+    expect(await hub.sent()).toEqual([]);
+  });
+});
+
+test("the buttons of the assistant work in each chat until the user stops it", async ({ page, hub }) => {
+  await hub.call("SaveModel", { model: { name: "Fake", baseUrl: `${hub.url}/fake/llm/v1`, model: "fake" } });
+  await page.getByRole("button", { name: /^Bob Chen/ }).click();
+  await button(page, "Draft a reply").click();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue(/^Fake draft/);
+  await button(page, "Assistant").click();
+  await expect(page.getByText(/^The assistant answers from the chats/)).toBeVisible();
+
+  await openSettings(page, "Assistant");
+  await button(page, "Stop the assistant").click();
+  await expect(page.getByText("You stopped the assistant")).toBeVisible();
+  await button(page, "Chats and messages").click();
+  await expect(page.getByRole("group", { name: "Archive quiet chats" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Write a draft when a message arrives" })).toHaveCount(0);
+  await button(page, "Chats").click();
+  await expect(button(page, "Attach")).toBeVisible();
+  await expect(button(page, "Draft a reply")).toHaveCount(0);
+  await button(page, "More").click();
+  await expect(page.getByRole("dialog", { name: "Chat options" })).toContainText(
+    "You stopped the assistant.",
+  );
+});
+
+test("a team has one choice: the assistant can read it by itself", async ({ page, hub }) => {
+  await openSettings(page, "Assistant");
+  await button(page, "Add a person or a team: Add a person or a team").click();
+  await page.getByRole("menu").getByRole("button", { name: "Climbing", exact: true }).click();
+  const reads = page.getByRole("switch", { name: "Assistant for Climbing: read it by itself" });
+  await expect(reads).toHaveAttribute("aria-checked", "false");
+  await reads.click();
+  await expect(reads).toHaveAttribute("aria-checked", "true");
+  await button(page, "Chats").click();
+  await page.getByRole("button", { name: /^Climbing(?! gear)/ }).click();
+  await button(page, "More").click();
+  const same = page.getByRole("switch", { name: "The assistant can read it by itself" });
+  await expect(same).toHaveAttribute("aria-checked", "true");
+  await same.click();
+  const level = async () => {
+    const { chats } = await hub.call("ListChats");
+    return chats.find((c: { title: string }) => c.title === "Climbing").options.assistant;
+  };
+  await expect.poll(level).toBe("ASSISTANT_LEVEL_OFF");
 });

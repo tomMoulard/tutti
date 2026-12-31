@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { createContext, useContext, useState } from "react";
 import { api } from "./api";
 import {
-  AssistantLevel,
   type Chat,
   ChatAction,
   type ChatFlags,
@@ -107,7 +106,6 @@ export function usePrefs() {
     autoTranslate: s.autoTranslate,
     assistantReadsHidden: s.assistantReadsHidden,
     voiceText: !s.noVoiceText,
-    assistantOn: (s.assistant?.level ?? 0) > AssistantLevel.OFF,
     shortcuts: s.shortcuts,
     onChat: s.swapSides ? swapped(chat) : chat,
     onMessage: s.swapSides ? swapped(message) : message,

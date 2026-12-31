@@ -300,6 +300,7 @@ test("the LLM analyzes a chat and writes a message that waits for approval", asy
   await button(page, "Model: Select a model").click();
   await expect(page.getByRole("menu", { name: "Model" })).toContainText("named-large");
   await button(page, "fake").click();
+  await page.getByRole("switch", { name: "Write a draft when a message arrives" }).click();
   await button(page, "Save and test").click();
   await expect(page.getByText(/^Saved\. The model answers: Fake/)).toBeVisible();
   await button(page, "Save the model").click();

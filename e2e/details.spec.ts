@@ -294,7 +294,7 @@ test("the notifications and the table of the networks keep each choice", async (
   // The pictures of an email stay in Tutti, and an SMS has no files.
   for (const name of ["Camera roll for Email", "Camera roll for SMS", "Save files for SMS"])
     await expect(page.getByRole("button", { name })).toHaveCount(0);
-  await select(page, "Assistant for Email", "Ask me");
+  await select(page, "Assistant for Email", "Write a draft");
   await select(page, "Assistant for Email", "Same");
   await button(page, "Add a person or a team: Add a person or a team").click();
   await button(page, "Bob Chen").last().click();
@@ -304,14 +304,15 @@ test("the notifications and the table of the networks keep each choice", async (
   await sheet.getByRole("switch", { name: "Always tell me" }).click();
   await sheet.getByRole("button", { name: "Mute", exact: true }).click();
   await expect(sheet.getByRole("button", { name: "Unmute", exact: true })).toBeVisible();
-  const level = sheet.getByRole("group", { name: "Assistant in this chat" });
-  await expect(level).toContainText("As in the settings. Everywhere: Off.");
-  await level.getByRole("button", { name: "Draft", exact: true }).click();
-  await level.getByRole("button", { name: "As in the settings" }).click();
-  await expect(level).toContainText("As in the settings.");
-  await level.getByRole("button", { name: "Draft", exact: true }).click();
+  const arrives = sheet.getByRole("group", { name: "When a message arrives" });
+  await expect(arrives).toContainText("As in the settings. The assistant buttons always work.");
+  await arrives.getByRole("button", { name: "Write a draft" }).click();
+  await expect(arrives).toContainText("A draft waits here until you send it.");
+  await sheet.getByRole("button", { name: "As in the settings" }).click();
+  await expect(arrives.getByRole("button", { name: "Do nothing" })).toHaveAttribute("aria-pressed", "true");
+  await arrives.getByRole("button", { name: "Write a draft" }).click();
   await sheet.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByText("Assistant: Draft. Always rings. Muted.")).toBeVisible();
+  await expect(page.getByText("Assistant: write a draft. Always rings. Muted.")).toBeVisible();
   await button(page, "Edit Bob Chen").click();
   await expect(sheet).toBeVisible();
   await sheet.getByRole("button", { name: "Close" }).click();
@@ -487,24 +488,44 @@ test("the assistant has a limit for each network, person, and day", async ({ pag
   await addModel(hub);
   await openSettings(page, "Assistant");
   const slack = page.getByRole("group", { name: "Assistant for Slack" });
-  await expect(slack.getByRole("button")).toHaveText(["Same", "Off", "Draft", "Ask me", "On its own"]);
-  await expect(button(page, "Assistant for Slack: Same")).toHaveAttribute("aria-pressed", "true");
-  await level(page, "Assistant for Slack", "On its own");
-  await expect(button(page, "Assistant for Slack: Same")).toHaveAttribute("aria-pressed", "false");
+  await expect(slack.getByRole("button")).toHaveText(["Do nothing", "Write a draft", "Send a reply"]);
+  // A network shows the level of everywhere until it has its own.
+  await level(page, "Assistant everywhere", "Write a draft");
+  await expect(button(page, "Assistant for Slack: Write a draft")).toHaveAttribute("aria-pressed", "true");
+  await level(page, "Assistant for Slack", "Do nothing");
+  await button(page, "Assistant for Slack: as everywhere").click();
+  await expect(button(page, "Assistant for Slack: Write a draft")).toHaveAttribute("aria-pressed", "true");
+  await level(page, "Assistant for Slack", "Send a reply");
   await select(page, "Messages in a day", "5");
   await flip(page, "Writes to someone new");
   await button(page, "Add a person or a team: Add a person or a team").click();
   await button(page, "Bob Chen").last().click();
-  await expect(button(page, "Assistant for Bob Chen: Off")).toHaveAttribute("aria-pressed", "true");
-  await level(page, "Assistant for Bob Chen", "Draft");
-  await button(page, "Remove the exception for Bob Chen").click();
+  await expect(button(page, "Assistant for Bob Chen: Do nothing")).toHaveAttribute("aria-pressed", "true");
+  await level(page, "Assistant for Bob Chen", "Write a draft");
+  await button(page, "Exception for Bob Chen").click();
+  await page.getByLabel("What it may say").fill("May say I will call");
+  await button(page, "Save the limit").click();
+  await expect(button(page, "Exception for Bob Chen")).toHaveText("May say I will call");
+  await button(page, "Exception for Bob Chen").click();
+  await button(page, "Remove the exception").click();
   await expect(page.getByRole("button", { name: /^Assistant for Bob Chen/ })).toHaveCount(0);
   const { settings } = await hub.call("GetSettings");
   expect(settings.networkRules).toEqual({ slack: { assistant: "ASSISTANT_LEVEL_ALONE" } });
-  expect(settings.assistant).toEqual({ maxMessagesADay: 5, allowNewPeople: true });
+  expect(settings.assistant).toEqual({
+    level: "ASSISTANT_LEVEL_ASK",
+    maxMessagesADay: 5,
+    allowNewPeople: true,
+  });
+  await flip(page, "Sends more messages a day");
+  await expect(page.getByRole("button", { name: /^Messages in a day/ })).toHaveCount(0);
   await button(page, "Stop the assistant").click();
   await button(page, "Start it again").click();
   await expect(button(page, "Stop the assistant")).toBeVisible();
+  await button(page, "Reset this page").click();
+  await expect(button(page, "Reset this page")).toHaveCount(0);
+  const reset = (await hub.call("GetSettings")).settings;
+  expect(reset.assistant ?? {}).toEqual({});
+  expect(reset.networkRules ?? {}).toEqual({});
 
   await page.getByLabel("Name of the calendar").fill("Work");
   await page.getByLabel("Private address in the iCal format").fill(`${hub.url}/fake/calendar.ics`);
@@ -1652,23 +1673,23 @@ test("the options of a chat are side by side, and a large text has a menu", asyn
     await expect.poll(sam).toBe(label.toLowerCase());
   }
 
-  // On a phone, five choices fit on one line, but not with a large text.
+  // On a phone, three choices fit on one line, but not with a large text.
   await button(page, "Close").click();
   await page.setViewportSize({ width: 390, height: 844 });
   await button(page, "More").click();
-  const assistant = sheet.getByRole("group", { name: "Assistant in this chat" });
-  await expect(assistant.getByRole("button")).toHaveCount(5);
+  const assistant = sheet.getByRole("group", { name: "When a message arrives" });
+  await expect(assistant.getByRole("button")).toHaveCount(3);
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, textPx: 22 } });
   await expect(assistant.getByRole("button")).toHaveCount(1);
-  await assistant.getByRole("button", { name: "Assistant in this chat: As in the settings" }).click();
+  await assistant.getByRole("button", { name: "When a message arrives: Do nothing" }).click();
   await page
-    .getByRole("menu", { name: "Assistant in this chat" })
-    .getByRole("button", { name: "Draft", exact: true })
+    .getByRole("menu", { name: "When a message arrives" })
+    .getByRole("button", { name: "Write a draft", exact: true })
     .click();
-  await expect(sheet).toContainText("It writes a draft when you ask. You send it.");
+  await expect(sheet).toContainText("A draft waits here until you send it.");
   await hub.call("UpdateSettings", { settings });
-  await expect(assistant.getByRole("button", { name: "Draft", exact: true })).toHaveAttribute(
+  await expect(assistant.getByRole("button", { name: "Write a draft", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );

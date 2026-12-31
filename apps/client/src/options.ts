@@ -139,9 +139,9 @@ const byPage: Partial<Record<Tab, string[]>> = {
   ],
   assistant: [
     "The assistant can use my free and busy times: calendar",
-    "Assistant everywhere: level off draft ask",
+    "Assistant everywhere: when a message arrives level draft reply nothing",
     "Writes to someone new: person",
-    "Sends more messages in a day than: limit",
+    "Sends more messages a day: limit",
   ],
   privacy: [
     "Lock Tutti: time minutes",
@@ -156,7 +156,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Notifications: hidden chats",
     "Find them in search: hidden chats",
     "Their photos go to the camera roll: hidden chats phone",
-    "The assistant can read them: hidden chats",
+    "The assistant can read them by itself: hidden chats",
     "Your passphrase: change password lock",
     "Stored on: server computer",
     "Keep a copy on this device: offline",

@@ -81,7 +81,7 @@ test("the mouse runs the actions of a chat, and the user can undo them", async (
   await expect(list(page).getByRole("listitem").first()).toContainText("Bob Chen");
   await chat(page, "Bob Chen").hover();
   await expect(button(page, "Unpin: Bob Chen")).toBeVisible();
-  // The assistant is off, so the user writes.
+  // There is no model, so the user writes.
   await button(page, "Draft a reply: Bob Chen").click();
   await expect(field(page)).toBeFocused();
   await expect(messages(page)).toContainText("in the train");

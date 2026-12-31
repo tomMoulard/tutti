@@ -1,22 +1,35 @@
 import { create } from "@bufbuild/protobuf";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { api, useAction } from "./api";
 import { Calendars } from "./Calendars";
-import { everywhere, levels } from "./ChatOptions";
 import {
   AssistantLevel,
   type AssistantSettings,
   AssistantSettingsSchema,
   type Chat,
+  type ChatOptions,
   ChatOptionsSchema,
   type Network,
   type Settings,
 } from "./gen/tutti/v1/tutti_pb";
 import { Check, Stop } from "./icons";
+import {
+  everywhere,
+  isStopped,
+  levelEverywhere,
+  levelIn,
+  levels,
+  readsByItself,
+  shownLevel,
+  withAssistant,
+  withDrafts,
+  withLevel,
+} from "./levels";
 import { Models } from "./Models";
 import { chatKey } from "./prefs";
 import { AddChat, withRule } from "./Rules";
+import type { SetOptions } from "./Settings";
 import { useTheme } from "./theme";
 import {
   Avatar,
@@ -24,6 +37,7 @@ import {
   Card,
   Column,
   ErrorText,
+  Field,
   ListRow,
   Net,
   OptionRow,
@@ -32,39 +46,30 @@ import {
   Section,
   Segments,
   Select,
+  Sheet,
+  Switch,
   SwitchRow,
   T,
 } from "./ui";
 
-/** What the assistant can do: everywhere, for each network, and for each person. */
+/** What the assistant does when a message arrives: everywhere, for each network, and for each person. */
 export function AssistantOptions(props: {
   settings: Settings;
-  set: (change: Partial<Omit<Settings, "$typeName" | "$unknown">>) => void;
+  set: SetOptions;
   networks: Network[];
   chats: Chat[];
   error: string;
 }) {
-  const t = useTheme();
-  const { settings: s, networks } = props;
-  const { run, error } = useAction();
+  const { settings: s, networks, set } = props;
   const a = s.assistant ?? create(AssistantSettingsSchema);
-  const set = (change: Partial<AssistantSettings>) =>
-    props.set({ assistant: { ...a, ...change } as AssistantSettings });
-  const own = props.chats.filter((c) => c.options?.assistant);
-  const setChat = (c: Chat, assistant: AssistantLevel) =>
-    void run(() =>
-      api.setChatOptions({
-        target: c.target as { case: "personId"; value: string },
-        options: { ...(c.options ?? create(ChatOptionsSchema)), assistant },
-      }),
-    );
+  const change = (value: Partial<AssistantSettings>) => set((now) => withAssistant(now, value));
   const reads = (
     <>
-      <Models />
-      <Calendars read={a.readCalendar} onRead={(readCalendar) => set({ readCalendar })} />
+      <Models onDrafts={a.level ? undefined : (on) => set(withDrafts(on))} />
+      <Calendars read={a.readCalendar} onRead={(readCalendar) => change({ readCalendar })} />
     </>
   );
-  if (a.level === AssistantLevel.OFF) {
+  if (isStopped(s)) {
     return (
       <Columns
         left={
@@ -80,7 +85,7 @@ export function AssistantOptions(props: {
                 <Button
                   kind="solid"
                   label="Start it again"
-                  onPress={() => set({ level: AssistantLevel.UNSPECIFIED })}
+                  onPress={() => set(withLevel(AssistantLevel.UNSPECIFIED))}
                 />
               </Row>
             </Card>
@@ -90,102 +95,225 @@ export function AssistantOptions(props: {
       />
     );
   }
-  const same = { label: "Same", value: AssistantLevel.UNSPECIFIED };
-  const limit = a.maxMessagesADay || 20;
   return (
     <Columns
       left={
         <>
           <Section
-            title="What it can do"
-            note="Draft: you send. Ask me: you approve. On its own: it sends and tells you."
+            title="When a message arrives"
+            note="A draft waits in the chat until you send it. A reply is sent for you, and the assistant tells you. Its buttons work in every chat, whatever you choose here."
           >
-            <ErrorText text={props.error || error} />
+            <ErrorText text={props.error} />
             <Card>
-              <LevelRow
-                title="Everywhere"
-                name="Assistant everywhere"
-                value={a.level}
-                onChange={(level) => set({ level })}
-                options={everywhere}
-              />
-              {networks.map((n) => (
-                <LevelRow
-                  key={n.id}
-                  left={<Net network={n.id} />}
-                  title={n.label}
-                  name={`Assistant for ${n.label}`}
-                  value={s.networkRules[n.id]?.assistant ?? AssistantLevel.UNSPECIFIED}
-                  onChange={(assistant) => props.set(withRule(s, n.id, { assistant }))}
-                  options={[same, ...levels]}
+              <LevelRow title="Everywhere" name="Assistant everywhere">
+                <Levels
+                  name="Assistant everywhere"
+                  value={levelEverywhere(s)}
+                  onChange={(level) => set(withLevel(level))}
+                  options={everywhere}
                 />
+              </LevelRow>
+              {networks.map((n) => (
+                <NetworkLevel key={n.id} network={n} settings={s} set={set} />
               ))}
             </Card>
           </Section>
-          <Section title="Exceptions for people">
-            {own.length > 0 && (
-              <Card>
-                {own.map((c) => (
-                  <LevelRow
-                    key={chatKey(c)}
-                    left={
-                      <Avatar name={c.title} of={c.target} group={c.target.case === "teamId"} size={40} />
-                    }
-                    title={c.title}
-                    name={`Assistant for ${c.title}`}
-                    value={c.options?.assistant ?? AssistantLevel.UNSPECIFIED}
-                    onChange={(v) => setChat(c, v)}
-                    onRemove={() => setChat(c, AssistantLevel.UNSPECIFIED)}
-                    options={levels.filter(
-                      (l) => c.target.case === "personId" || l.value <= AssistantLevel.DRAFT,
-                    )}
-                  />
-                ))}
-              </Card>
-            )}
-            <AddChat
-              chats={props.chats.filter((c) => !own.includes(c))}
-              onChat={(c) => setChat(c, AssistantLevel.OFF)}
-            />
-          </Section>
+          <Exceptions settings={s} chats={props.chats} />
         </>
       }
       right={
         <>
-          <Section title="It always asks you before it">
-            <Card>
-              <ListRow title="Writes about a code or a password" right={<Check color={t.ink} />} />
-              <ListRow title="Writes about money" right={<Check color={t.ink} />} />
-              <SwitchRow
-                title="Writes to someone new"
-                subtitle="A person that you did not write to before"
-                on={!a.allowNewPeople}
-                onChange={(on) => set({ allowNewPeople: !on })}
-              />
-              <OptionRow title="Sends more messages in a day than">
-                <Select
-                  label="Messages in a day"
-                  value={limit}
-                  onChange={(maxMessagesADay) => set({ maxMessagesADay })}
-                  options={[...new Set([5, 10, 20, 50, 100, limit])]
-                    .toSorted((x, y) => x - y)
-                    .map((n) => ({ label: String(n), value: n }))}
-                />
-              </OptionRow>
-            </Card>
-          </Section>
+          <Limits assistant={a} change={change} />
           {reads}
           <View style={{ alignItems: "flex-start" }}>
             <Button
               kind="danger"
               icon={Stop}
               label="Stop the assistant"
-              onPress={() => set({ level: AssistantLevel.OFF })}
+              onPress={() => set(withLevel(AssistantLevel.OFF))}
             />
           </View>
         </>
       }
     />
+  );
+}
+
+function NetworkLevel(props: { network: Network; settings: Settings; set: SetOptions }) {
+  const { network: n, settings: s } = props;
+  const name = `Assistant for ${n.label}`;
+  const setLevel = (assistant: AssistantLevel) => props.set((now) => withRule(now, n.id, { assistant }));
+  return (
+    <LevelRow
+      left={<Net network={n.id} />}
+      title={n.label}
+      name={name}
+      below={
+        s.networkRules[n.id]?.assistant
+          ? {
+              text: "As everywhere",
+              hint: `${name}: as everywhere`,
+              onPress: () => setLevel(AssistantLevel.UNSPECIFIED),
+            }
+          : undefined
+      }
+    >
+      <Levels name={name} value={shownLevel(levelIn(s, n.id))} onChange={setLevel} options={levels} />
+    </LevelRow>
+  );
+}
+
+function Exceptions(props: { settings: Settings; chats: Chat[] }) {
+  const { run, error } = useAction();
+  const [edited, setEdited] = useState<Chat>();
+  const own = props.chats.filter((c) => c.options?.assistant);
+  const change = (c: Chat, value: Partial<ChatOptions>) =>
+    run(() =>
+      api.setChatOptions({
+        target: c.target as { case: "personId"; value: string },
+        options: { ...(c.options ?? create(ChatOptionsSchema)), ...value },
+      }),
+    );
+  return (
+    <Section
+      title="Exceptions for people"
+      note={own.length > 0 ? "“Reset this page” does not change them." : undefined}
+    >
+      <ErrorText text={error} />
+      {own.length > 0 && (
+        <Card>
+          {own.map((c) => {
+            const name = `Assistant for ${c.title}`;
+            const isTeam = c.target.case === "teamId";
+            return (
+              <LevelRow
+                key={chatKey(c)}
+                left={<Avatar name={c.title} of={c.target} group={isTeam} size={40} />}
+                title={c.title}
+                name={name}
+                small={isTeam}
+                below={{
+                  text: c.options?.assistantLimit || (isTeam ? "It can read this team" : "Limit or remove"),
+                  hint: `Exception for ${c.title}`,
+                  onPress: () => setEdited(c),
+                }}
+              >
+                {isTeam ? (
+                  <Switch
+                    label={`${name}: read it by itself`}
+                    on={readsByItself(props.settings, c.lastNetwork, c.options)}
+                    onChange={(on) =>
+                      void change(c, { assistant: on ? AssistantLevel.DRAFT : AssistantLevel.OFF })
+                    }
+                  />
+                ) : (
+                  <Levels
+                    name={name}
+                    value={shownLevel(levelIn(props.settings, c.lastNetwork, c.options))}
+                    onChange={(assistant) => void change(c, { assistant })}
+                    options={levels}
+                  />
+                )}
+              </LevelRow>
+            );
+          })}
+        </Card>
+      )}
+      <AddChat
+        chats={props.chats.filter((c) => !own.includes(c))}
+        onChat={(c) => void change(c, { assistant: AssistantLevel.OFF })}
+      />
+      {edited && (
+        <ExceptionSheet
+          chat={edited}
+          onChange={(value) => change(edited, value)}
+          error={error}
+          onClose={() => setEdited(undefined)}
+        />
+      )}
+    </Section>
+  );
+}
+
+/** The limit in words of one exception, and the way to remove it. */
+function ExceptionSheet(props: {
+  chat: Chat;
+  error: string;
+  onChange: (value: Partial<ChatOptions>) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const { chat, onClose } = props;
+  const [limit, setLimit] = useState(chat.options?.assistantLimit ?? "");
+  const change = (value: Partial<ChatOptions>) => void props.onChange(value).then((ok) => ok && onClose());
+  const isPerson = chat.target.case === "personId";
+  return (
+    <Sheet title={`Exception for ${chat.title}`} onClose={onClose}>
+      {isPerson && (
+        <>
+          <Field
+            label="What it may say"
+            placeholder="For example: may say you will call"
+            maxLength={200}
+            value={limit}
+            onChangeText={setLimit}
+          />
+          <T size={14} muted>
+            The assistant says nothing outside of this limit when it writes by itself.
+          </T>
+        </>
+      )}
+      <ErrorText text={props.error} />
+      <Row>
+        {isPerson && (
+          <Button kind="solid" label="Save the limit" onPress={() => change({ assistantLimit: limit })} />
+        )}
+        <Button
+          label="Remove the exception"
+          onPress={() => change({ assistant: AssistantLevel.UNSPECIFIED, assistantLimit: "" })}
+        />
+      </Row>
+    </Sheet>
+  );
+}
+
+function Limits(props: {
+  assistant: AssistantSettings;
+  change: (value: Partial<AssistantSettings>) => void;
+}) {
+  const t = useTheme();
+  const { assistant: a, change } = props;
+  const limit = a.maxMessagesADay || 20;
+  return (
+    <Section title="It always asks you before it">
+      <Card>
+        <ListRow title="Shares a code or a password" right={<Check color={t.ink} />} />
+        <ListRow title="Talks about money" right={<Check color={t.ink} />} />
+        <SwitchRow
+          title="Writes to someone new"
+          on={!a.allowNewPeople}
+          onChange={(on) => change({ allowNewPeople: !on })}
+        />
+        <OptionRow title={`Sends more than ${limit} messages a day`} name="Sends more messages a day">
+          <Row wrap={false}>
+            {!a.allowManyMessages && (
+              <Select
+                label="Messages in a day"
+                value={limit}
+                onChange={(maxMessagesADay) => change({ maxMessagesADay })}
+                options={[...new Set([5, 10, 20, 50, 100, limit])]
+                  .toSorted((x, y) => x - y)
+                  .map((n) => ({ label: String(n), value: n }))}
+              />
+            )}
+            <Switch
+              label="Sends more messages a day"
+              on={!a.allowManyMessages}
+              onChange={(on) => change({ allowManyMessages: !on })}
+            />
+          </Row>
+        </OptionRow>
+      </Card>
+    </Section>
   );
 }
 
@@ -201,48 +329,47 @@ const Columns = (props: { left: ReactNode; right: ReactNode }) => (
   </>
 );
 
-/** What the assistant can do in one place, with all its levels on the screen. */
-function LevelRow(props: {
-  title: string;
+function Levels(props: {
   /** Read by a screen reader before each level. */
   name: string;
-  left?: ReactNode;
   value: AssistantLevel;
   options: { label: string; value: AssistantLevel }[];
   onChange: (level: AssistantLevel) => void;
-  onRemove?: () => void;
+}) {
+  return (
+    <Segments
+      side={13}
+      value={props.value}
+      onChange={props.onChange}
+      options={props.options.map((o) => ({ ...o, hint: `${props.name}: ${o.label}` }))}
+    />
+  );
+}
+
+/** One place of the assistant. On a phone, its control is below the name. */
+function LevelRow(props: {
+  title: string;
+  /** Read by a screen reader. */
+  name: string;
+  left?: ReactNode;
+  /** A small button below the title. */
+  below?: { text: string; hint: string; onPress: () => void };
+  /** The control stays beside the name on a phone. */
+  small?: boolean;
+  children: ReactNode;
 }) {
   const t = useTheme();
-  const phone = useWindowDimensions().width < 600;
-  const { onRemove } = props;
-  const remove = onRemove && (
-    <Pressable
-      role="button"
-      aria-label={`Remove the exception for ${props.title}`}
-      onPress={onRemove}
-      hitSlop={8}
-      style={({ pressed, hovered }: Press) => ({
-        alignSelf: phone ? "center" : "flex-start",
-        paddingHorizontal: 6,
-        marginHorizontal: -6,
-        borderRadius: 8,
-        backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-      })}
-    >
-      <T size={14} muted>
-        Remove
-      </T>
-    </Pressable>
-  );
+  const narrow = useWindowDimensions().width < 600 && !props.small;
+  const { below } = props;
   return (
     <View
       role="group"
       aria-label={props.name}
       style={{
-        flexDirection: phone ? "column" : "row",
-        flexWrap: phone ? "nowrap" : "wrap",
-        alignItems: phone ? "stretch" : "center",
-        gap: phone ? 10 : 12,
+        flexDirection: narrow ? "column" : "row",
+        flexWrap: narrow ? "nowrap" : "wrap",
+        alignItems: narrow ? "stretch" : "center",
+        gap: narrow ? 10 : 12,
         paddingHorizontal: 16,
         paddingVertical: 10,
       }}
@@ -252,7 +379,7 @@ function LevelRow(props: {
           flexGrow: 1,
           flexShrink: 1,
           // A larger text puts the levels below the name, before it cuts the name.
-          flexBasis: phone ? "auto" : 146 * t.scale,
+          flexBasis: narrow ? "auto" : 146 * t.scale,
           minWidth: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -264,19 +391,28 @@ function LevelRow(props: {
           <T weight="medium" lines={1}>
             {props.title}
           </T>
-          {!phone && remove}
+          {below && (
+            <Pressable
+              role="button"
+              aria-label={below.hint}
+              onPress={below.onPress}
+              hitSlop={8}
+              style={({ pressed, hovered }: Press) => ({
+                alignSelf: "flex-start",
+                paddingHorizontal: 6,
+                marginHorizontal: -6,
+                borderRadius: 8,
+                backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
+              })}
+            >
+              <T size={14} muted>
+                {below.text}
+              </T>
+            </Pressable>
+          )}
         </View>
-        {phone && remove}
       </View>
-      <View style={{ alignSelf: phone ? "flex-start" : "center", maxWidth: "100%" }}>
-        <Segments
-          // Five levels have less space, so that they fit in one row of a phone.
-          side={props.options.length < 5 ? 13 : phone ? 8 : 10}
-          value={props.value}
-          onChange={props.onChange}
-          options={props.options.map((o) => ({ ...o, hint: `${props.name}: ${o.label}` }))}
-        />
-      </View>
+      <View style={{ alignSelf: narrow ? "flex-start" : "center", maxWidth: "100%" }}>{props.children}</View>
     </View>
   );
 }

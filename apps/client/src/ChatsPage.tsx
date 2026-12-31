@@ -2,6 +2,7 @@ import { useState } from "react";
 import { EmojiMenu } from "./Emoji";
 import { speeds, useVoiceSpeed } from "./files";
 import {
+  AssistantLevel,
   type Chat,
   ChatOrder,
   type ChatView,
@@ -14,6 +15,7 @@ import {
 import { Plus } from "./icons";
 import { LanguageSelect } from "./LanguageSheet";
 import { deviceLanguage, ofDevice, ownName, readLanguages, translateInto } from "./languages";
+import { isStopped, levelEverywhere, withDrafts } from "./levels";
 import { reactionsOf } from "./prefs";
 import { allGroups, SectionsSheet, useSections } from "./Sections";
 import type { SetOptions } from "./Settings";
@@ -52,6 +54,7 @@ export function ChatsPage(props: {
   const [speed, setSpeed] = useVoiceSpeed();
   const count = useViewCount(chats);
   const read = readLanguages(s);
+  const level = levelEverywhere(s);
   // The list can change while the sheet is open, so a place in it is not enough.
   const edited = typeof sheet === "object" ? sheet.view : undefined;
   const at = edited
@@ -129,6 +132,18 @@ export function ChatsPage(props: {
               on={!s.hideDrafts}
               onChange={(on) => set({ hideDrafts: !on })}
             />
+            {!isStopped(s) && (
+              <SwitchRow
+                title="Write a draft when a message arrives"
+                subtitle={
+                  level === AssistantLevel.ALONE
+                    ? "Now the assistant sends a reply. A network or a chat can have its own choice."
+                    : "Everywhere. A network or a chat can have its own choice."
+                }
+                on={level === AssistantLevel.ASK}
+                onChange={(on) => set(withDrafts(on))}
+              />
+            )}
             <OptionRow title="Archive quiet chats" subtitle="A new message brings a chat back">
               <Select
                 label="Archive quiet chats"
