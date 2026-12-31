@@ -203,44 +203,6 @@ export function Toolbar(props: { label: string; right?: boolean; children: React
   );
 }
 
-/** An emoji below a message, with the number of people. A press adds or removes the one of the user. */
-export function Reaction(props: {
-  emoji: string;
-  names: string[];
-  /** The user is one of them. */
-  mine: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const t = useTheme();
-  const { emoji, names, mine, disabled } = props;
-  return (
-    <Touch
-      role="button"
-      aria-label={`${emoji} from ${names.join(", ")}`}
-      aria-pressed={mine}
-      disabled={disabled}
-      onPress={props.onPress}
-      style={({ hovered }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 4,
-        minHeight: 30,
-        paddingHorizontal: 9,
-        borderRadius: 15,
-        borderWidth: 2,
-        borderColor: mine ? t.ink : t.surface,
-        backgroundColor: hovered && !disabled ? t.pressed : t.tile,
-      })}
-    >
-      <T size={sizes.text.small}>{emoji}</T>
-      <T size={sizes.text.small} weight="medium">
-        {names.length}
-      </T>
-    </Touch>
-  );
-}
-
 /** Puts an icon beside a bubble, and a line below it, as in a chat. */
 export function Beside(props: { icon: ReactNode; right?: boolean; below?: string; children: ReactNode }) {
   const { lineWidth } = usePrefs();

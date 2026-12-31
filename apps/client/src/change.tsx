@@ -7,7 +7,7 @@ import { newClientId } from "./drafts";
 import { ChangeKind, type FoundMessage, type Message, type Network } from "./gen/tutti/v1/tutti_pb";
 import { Close, Copy } from "./icons";
 import { Button, Card, ErrorText, Field, IconButton, ListRow, Row, Sheet, T } from "./kit";
-import { names } from "./mail";
+import { names } from "./names";
 import { placeWords } from "./place";
 import { day, time } from "./time";
 

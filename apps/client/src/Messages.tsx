@@ -73,11 +73,13 @@ import {
   useBubbleColors,
 } from "./kit";
 import { LinkCard } from "./LinkCard";
+import { useUser } from "./Login";
 import { giveMyPosition } from "./live";
 import { Backdrop } from "./look";
-import { AddedLine, names } from "./mail";
+import { AddedLine } from "./mail";
 import { Markdown } from "./markdown";
 import { ShowNames, takeNames } from "./mentions";
+import { names } from "./names";
 import { atOnce, margin, Near, NearList, waits } from "./near";
 import { MissingLanguage } from "./onDevice";
 import { PlaceCard, runs } from "./PlaceCard";
@@ -688,6 +690,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     quickReactions,
   } = usePrefs();
   const { run, error } = useAction();
+  const user = useUser()?.name ?? "";
   const onTwoFingers = useRef(() => {});
   const onDoubleClick = useRef((_: number) => {});
   useEffect(() => {
@@ -777,6 +780,7 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   // The reason of the failure takes the place of the time.
   const onlyTime = failed.length > 0 && nobody(m) && details.length === 1 && !copied && m.onlyPersonId === "";
   const gap = lines ? 1 : compact ? 3 : 5;
+  const places = placesOf(m);
   const canReact = !m.deleted && !m.held && props.canReact?.(m);
   // An email with one emoji helps nobody, and a private answer stays private.
   const emojiTo = props.emojiTo?.(m) ?? { networks: [] };
@@ -1080,10 +1084,10 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 <Reaction
                   key={r.emoji}
                   emoji={r.emoji}
-                  names={[...(r.mine ? ["You"] : []), ...r.names]}
-                  mine={r.mine}
-                  disabled={!canReact}
-                  onPress={() => react(r.emoji)}
+                  all={m.reactions}
+                  user={user}
+                  network={places.length === 1 ? label(props.networks, places[0] ?? "") : "The network"}
+                  onToggle={canReact ? () => react(r.emoji) : undefined}
                 />
               ))}
             </View>

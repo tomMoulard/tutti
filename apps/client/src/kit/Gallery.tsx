@@ -264,6 +264,17 @@ function SelectableExample() {
   );
 }
 
+const person = (name: string) => ({ personId: name, name });
+const reactions = [
+  { emoji: "🎉", mine: false, people: ["Theo Okafor", "Jonas Weber", "Priya Raman"].map(person), unnamed: 0 },
+  { emoji: "👍", mine: true, people: [], unnamed: 0 },
+  { emoji: "👀", mine: false, people: [], unnamed: 4 },
+];
+
+function ReactionExample(props: { emoji: string }) {
+  return <Reaction emoji={props.emoji} all={reactions} user="Ada" network="Google Chat" onToggle={nothing} />;
+}
+
 function SendExample() {
   const [focus, setFocus] = useState(false);
   return (
@@ -1269,16 +1280,16 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
       Reaction: () => (
         <>
           <Shown name="From other people">
-            <Reaction emoji="🎉" names={["Noor", "Theo"]} mine={false} onPress={nothing} />
+            <ReactionExample emoji="🎉" />
           </Shown>
           <Shown name="With yours">
-            <Reaction emoji="👍" names={["You"]} mine onPress={nothing} />
+            <ReactionExample emoji="👍" />
           </Shown>
-          <Shown name="Disabled">
-            <Reaction emoji="🎉" names={["Noor"]} mine={false} disabled onPress={nothing} />
+          <Shown name="Without names">
+            <ReactionExample emoji="👀" />
           </Shown>
           <Focus>
-            <Reaction emoji="🎉" names={["Noor"]} mine={false} onPress={nothing} />
+            <ReactionExample emoji="🎉" />
           </Focus>
         </>
       ),

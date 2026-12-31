@@ -4,13 +4,9 @@ import { useLive } from "./api";
 import { ChangeKind, MailReply, type Message, type Receiver, type Team } from "./gen/tutti/v1/tutti_pb";
 import { Plus } from "./icons";
 import { type Anchor, Avatar, Button, Field, Net, Popover, Row, Segments, Sheet, T, Tap } from "./kit";
+import { names } from "./names";
 import { usePrefs } from "./prefs";
 import { useTheme } from "./theme";
-
-/** For example "Noor, Theo and you". */
-export function names(all: string[]): string {
-  return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? "");
-}
 
 const firstName = (name: string) => (name.includes("@") ? name : (name.trim().split(/\s+/)[0] ?? name));
 const firsts = (list: { name: string }[]) => list.map((x) => firstName(x.name));

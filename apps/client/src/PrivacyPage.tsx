@@ -33,6 +33,7 @@ import {
 } from "./kit";
 import { languageNames } from "./languages";
 import { readsByItself } from "./levels";
+import { names } from "./names";
 import type { Kept } from "./onDevice";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
 import { Proof, withProof } from "./password";
@@ -56,8 +57,6 @@ const timesOf = (atOnce: number, never: number) => [
 const lockTimes = timesOf(-1, 0);
 const hiddenTimes = timesOf(0, -1);
 const idleText = (atOnce: boolean) => (atOnce ? "When you leave Tutti" : "Without a touch or a key");
-const names = (all: string[]) =>
-  all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
 
 /** The page "Privacy and data". */
 export function PrivacyPage(props: {

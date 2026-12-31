@@ -331,7 +331,7 @@ test.describe("with a finger", () => {
     // a double tap has a limit of time.
     for (let i = 0; i < 2; i++)
       await page.touchscreen.tap(first.x + first.width / 2, first.y + first.height / 2);
-    await expect(button(page, "👍 from You")).toBeVisible();
+    await expect(button(page, "👍, You. See who reacted")).toBeVisible();
     const cdp = await context.newCDPSession(page);
     // The reaction moved the message.
     const box = await text.boundingBox();

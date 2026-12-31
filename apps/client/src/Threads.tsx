@@ -28,8 +28,8 @@ import {
   Tap,
 } from "./kit";
 import { Bubble } from "./Messages";
-import { names } from "./mail";
 import { choicesOf } from "./mentions";
+import { names } from "./names";
 import { placeWords } from "./place";
 import { usePrefs } from "./prefs";
 import { useMarkRead } from "./read";

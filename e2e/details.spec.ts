@@ -1093,7 +1093,7 @@ test.describe("on a phone", () => {
     };
     await hold();
     await sheet.getByRole("button", { name: "React with 👍" }).click();
-    await expect(button(page, "👍 from You")).toBeVisible();
+    await expect(button(page, "👍, You. See who reacted")).toBeVisible();
     await hold();
     await sheet.getByRole("button", { name: /^Copy the text/ }).click();
     await expect

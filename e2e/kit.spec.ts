@@ -141,9 +141,8 @@ test.describe("the gallery of the parts", () => {
     );
     await expect(state(page, "ActionBar", "Without an action").getByRole("button")).toHaveCount(0);
     await expect(state(page, "MediaCard", "Error").getByRole("button")).toHaveCount(0);
-    await expect(state(page, "Reaction", "With yours").getByRole("button")).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    await expect(state(page, "Reaction", "With yours").getByRole("button")).toHaveAccessibleName(
+      "👍, You. See who reacted",
     );
     await expect(state(page, "CheckRow", "Disabled").getByRole("checkbox")).toBeDisabled();
     // The keyboard has the buttons of a message, and not its bubble.

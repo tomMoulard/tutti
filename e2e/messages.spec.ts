@@ -48,7 +48,7 @@ test("the toolbar of a message has the actions of the design", async ({ page }) 
   const sheet = await actions(page, "I pushed the new mockups");
   await expect(sheet.getByRole("button", { name: /^React with/ })).toHaveCount(5);
   await sheet.getByRole("button", { name: "React with 👌" }).click();
-  await expect(button(page, "👌 from You")).toBeVisible();
+  await expect(button(page, "👌, You. See who reacted")).toBeVisible();
 });
 
 test("a search finds each emoji, and the list keeps the frequent ones", async ({ page }) => {
@@ -62,7 +62,7 @@ test("a search finds each emoji, and the list keeps the frequent ones", async ({
   await expect(menu).toContainText("No emoji has this name.");
   await search.fill("giraffe");
   await menu.getByRole("group", { name: "Found" }).getByRole("button", { name: "🦒" }).click();
-  await expect(button(page, "🦒 from You")).toBeVisible();
+  await expect(button(page, "🦒, You. See who reacted")).toBeVisible();
   await button(page, "Emoji").click();
   await menu.getByRole("group", { name: "You use these often" }).getByRole("button", { name: "🦒" }).click();
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("🦒");

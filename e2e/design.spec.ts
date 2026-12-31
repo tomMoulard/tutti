@@ -77,14 +77,17 @@ test("an answer in WhatsApp stays on WhatsApp and shows the question", async ({ 
   await expect(page.getByRole("group", { name: "Answers" })).toHaveCount(0);
 });
 
-test("a reaction goes to the network, and a second click removes it", async ({ page }) => {
+test("a reaction goes to the network, and its card removes it", async ({ page }) => {
   await page.getByRole("button", { name: row("Dan Okafor") }).click();
   const chess = messages(page).getByRole("article").filter({ hasText: "Chess" });
   await chess.hover();
   await chess.getByRole("button", { name: "React with 👀" }).click();
-  const mine = chess.getByRole("button", { name: "👀 from You" });
-  await expect(mine).toHaveAttribute("aria-pressed", "true");
+  const mine = chess.getByRole("button", { name: "👀, You. See who reacted" });
   await mine.click();
+  await page
+    .getByRole("dialog", { name: "Who reacted" })
+    .getByRole("button", { name: "Remove your 👀" })
+    .click();
   await expect(mine).toHaveCount(0);
   // SMS has no reactions, so the emoji is a message. messages.spec.ts sends it.
   await page.getByRole("button", { name: row("Bob Chen") }).click();
