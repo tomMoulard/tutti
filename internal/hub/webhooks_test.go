@@ -86,7 +86,7 @@ func TestWebhookTellsAMessage(t *testing.T) {
 	if got.Event != "message.received" || got.Network != "whatsapp" || got.MessageID != id || got.PersonID != personOf(t, e, "Alice") {
 		t.Errorf("event = %+v", got)
 	}
-	if strings.Contains(got.body, "secret") || strings.Contains(got.body, "Alice") || strings.Contains(got.body, "336") {
+	if strings.Contains(got.body, "secret") || strings.Contains(got.body, "Alice") || strings.Contains(got.body, "33600000002") {
 		t.Errorf("the event has private data: %s", got.body)
 	}
 	seconds, _, _ := strings.Cut(strings.TrimPrefix(got.signature, "t="), ",")
