@@ -367,8 +367,6 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 		}
 		res.DefaultIdentityId = to.ID
 	}
-	res.AssistantNetworks = assistantNetworks(settings, available, res.Options)
-	res.Assistant = protoLevel(assistantLevel(settings, res.DefaultNetwork, res.Options))
 	if res.DefaultAccounts, err = h.lastAccounts(ctx, r.PersonId); err != nil {
 		return nil, err
 	}
@@ -417,17 +415,9 @@ func (h *Hub) getTeamChat(ctx context.Context, r *tuttiv1.GetTeamChatRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	// The first team has the options of the chat.
-	options, err := h.chatOptions(ctx, chat[0])
-	if err != nil {
-		return nil, err
-	}
 	res := &tuttiv1.GetTeamChatResponse{Title: dir.title(chat)}
 	shown := []string{}
 	for _, id := range chat {
-		if len(assistantNetworks(settings, dir.networks([]string{id}), options)) > 0 {
-			res.AssistantTeamIds = append(res.AssistantTeamIds, id)
-		}
 		res.Teams = append(res.Teams, dir.teams[id])
 		if len(r.OnlyTeamIds) == 0 || slices.Contains(r.OnlyTeamIds, id) {
 			shown = append(shown, id)

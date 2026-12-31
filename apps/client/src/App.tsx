@@ -18,7 +18,7 @@ import { type Focus, PersonChat, TeamChat } from "./ChatScreen";
 import { ContactPage } from "./ContactPage";
 import { StarredSheet } from "./change";
 import { useHighContrast } from "./device";
-import { isHiddenChat, workflowDraftsAre } from "./drafts";
+import { isHiddenChat, waitingDraftsAre, workflowDraftsAre } from "./drafts";
 import { useFont } from "./fonts";
 import {
   BannerButton,
@@ -245,6 +245,7 @@ function Main(props: {
   const [looks, setLooks] = useState(false);
   const chats = loaded?.chats ?? [];
   const held = waitingRuns(workflows);
+  useEffect(() => waitingDraftsAre((workflows?.waiting ?? []).map((r) => r.target.value ?? "")), [workflows]);
   const waiting = held.length;
   useEffect(() => workflowDraftsAre((workflows?.drafts ?? []).map((r) => r.target.value ?? "")), [workflows]);
   const news = activity?.dot ?? 0;

@@ -191,7 +191,14 @@ export function onOtherWindow(run: () => void) {
 }
 
 export const draftOf = (key: string) => drafts.get(key);
-export const hasDraft = (key: string) => drafts.has(key);
+// The chats with a draft of the assistant. The hub keeps it, and not the device.
+let waiting = new Set<string>();
+export function waitingDraftsAre(chats: string[]) {
+  waiting = new Set(chats);
+  for (const tell of watchers) tell();
+}
+
+export const hasDraft = (key: string) => drafts.has(key) || waiting.has(key);
 /** True for a draft that a reload removes. */
 export const hasUnkept = () =>
   held.size > 0 || [...drafts].some(([key, d]) => isSecret(key, d) || d.files.some((p) => !p.file.id));
@@ -248,7 +255,7 @@ const held = new Map<string, { body: string; network: string }>();
 
 /** Tells if a message waits in the field of a chat. */
 export const useHasDraft = (key: string) =>
-  useSyncExternalStore(watch, () => drafts.has(key) || written.has(key) || held.has(key));
+  useSyncExternalStore(watch, () => hasDraft(key) || written.has(key) || held.has(key));
 
 /**
  * Puts the draft of a workflow in the empty message field of a chat. The hub
@@ -260,7 +267,7 @@ export function useWorkflowDraft(
 ) {
   const kind = to?.case;
   const key = to?.value ?? "";
-  const ready = useSyncExternalStore(watch, () => (written.has(key) || held.has(key)) && !drafts.has(key));
+  const ready = useSyncExternalStore(watch, () => (written.has(key) || held.has(key)) && !hasDraft(key));
   const latest = useRef(put);
   latest.current = put;
   const open = useRef("");
@@ -271,7 +278,7 @@ export function useWorkflowDraft(
     };
   }, [key]);
   useEffect(() => {
-    if (!ready || !kind || drafts.has(key)) return;
+    if (!ready || !kind || hasDraft(key)) return;
     const waits = held.get(key);
     if (waits) {
       held.delete(key);
@@ -281,7 +288,7 @@ export function useWorkflowDraft(
     api.takeDraft({ target: { case: kind, value: key } }).then(
       ({ body, network }) => {
         if (!body) return;
-        if (drafts.has(key)) {
+        if (hasDraft(key)) {
           held.set(key, { body, network }); // The user started to type.
           for (const tell of watchers) tell();
         } else if (open.current === key) latest.current(body, network);

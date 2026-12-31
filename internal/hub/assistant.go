@@ -28,14 +28,15 @@ const (
 	answerDelay = 8 * time.Second
 )
 
-// assistantLevel returns what the assistant can do in a chat, on one network.
+// assistantLevel returns what the assistant does by itself in a chat, on one
+// network.
 // The numbers of the API and of core are the same.
 func assistantLevel(s *tuttiv1.Settings, network string, chat *tuttiv1.ChatOptions) core.Level {
 	return core.AssistantLevel(core.Level(s.Assistant.GetLevel()), core.Level(s.NetworkRules[network].GetAssistant()), core.Level(chat.GetAssistant()))
 }
 
-// assistantNetworks returns the networks of a chat that the assistant can read,
-// and where it can write a draft.
+// assistantNetworks returns the networks of a chat that the assistant can read
+// by itself.
 func assistantNetworks(s *tuttiv1.Settings, networks []string, chat *tuttiv1.ChatOptions) []string {
 	var out []string
 	for _, n := range networks {
@@ -52,8 +53,10 @@ func isOn(networks []string, network string) bool {
 	return network == "" || slices.Contains(networks, network)
 }
 
-func protoLevel(l core.Level) tuttiv1.AssistantLevel {
-	return tuttiv1.AssistantLevel(l) //nolint:gosec // The levels are 0 to 4.
+// assistantStopped tells that the user stopped the assistant everywhere. Then
+// its buttons do nothing too.
+func assistantStopped(s *tuttiv1.Settings) bool {
+	return core.Level(s.Assistant.GetLevel()) == core.LevelOff
 }
 
 // languageRule tells the LLM in which language to write. A chat wins over a
@@ -85,16 +88,18 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	chatID := personID + r.GetTeamId()
+	if assistantStopped(s) {
+		return nil, errAssistantStopped
+	}
 	// An unlock lets the user read a hidden chat, and not the assistant.
 	hidden, err := h.hiddenFromAssistant(ctx, s)
 	if err != nil {
 		return nil, err
 	}
-	if hidden[chatID] {
+	if hidden[personID+r.GetTeamId()] {
 		return nil, precondition("the assistant does not read the hidden chats: permit it in the settings of the privacy")
 	}
-	networks, options, err := h.draftNetworks(ctx, s, chatID, r)
+	options, err := h.draftOptions(ctx, personID, r.GetTeamId())
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +116,6 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	if err != nil {
 		return nil, err
 	}
-	messages = slices.DeleteFunc(messages, func(m *tuttiv1.Message) bool { return !isOn(networks, m.Network) })
 	system := "You write one chat message as " + h.name() + ". Answer with the text of the message only, " +
 		languageRule(s, r.Network, options) + ". " + dataRule
 	user := "The time is " + time.Now().In(loc).Format("Monday 2006-01-02 15:04") + ".\n" + busy
@@ -135,30 +139,21 @@ func (h *Hub) DraftReply(ctx context.Context, r *tuttiv1.DraftReplyRequest) (*tu
 	return &tuttiv1.DraftReplyResponse{Body: strings.TrimSpace(body)}, nil
 }
 
-// draftNetworks returns the networks that a draft reads, and the options of the
-// chat. It is an error when the assistant is off on all of the networks.
-func (h *Hub) draftNetworks(ctx context.Context, s *tuttiv1.Settings, chatID string, r *tuttiv1.DraftReplyRequest) ([]string, *tuttiv1.ChatOptions, error) {
-	networks := []string{r.Network}
-	if id := r.GetTeamId(); id != "" {
-		dir, err := h.loadTeams(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		chat := dir.chatOf(id)
-		if chat == nil {
-			return nil, nil, found(pgx.ErrNoRows, "team")
-		}
-		// Teams with the same people are one chat, and the first one has its options.
-		networks, chatID = dir.networks([]string{id}), chat[0]
+// draftOptions returns the options of the chat that gets the draft.
+func (h *Hub) draftOptions(ctx context.Context, personID, teamID string) (*tuttiv1.ChatOptions, error) {
+	if teamID == "" {
+		return h.chatOptions(ctx, personID)
 	}
-	options, err := h.chatOptions(ctx, chatID)
+	dir, err := h.loadTeams(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if networks = assistantNetworks(s, networks, options); len(networks) == 0 {
-		return nil, nil, errAssistantOff
+	chat := dir.chatOf(teamID)
+	if chat == nil {
+		return nil, found(pgx.ErrNoRows, "team")
 	}
-	return networks, options, nil
+	// Teams with the same people are one chat, and the first one has its options.
+	return h.chatOptions(ctx, chat[0])
 }
 
 type answerArgs struct {
@@ -221,22 +216,44 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 	}
 	_, err = h.runTask(ctx, task{
 		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s), place: place,
-		instructions: "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
-			" did not say in these messages. If no answer is necessary, or if you do not know the answer, stay silent.",
-		autoSend: level == core.LevelAlone,
-		mustAsk:  func(ctx context.Context, body string, _ []string) (string, error) { return h.mustAsk(ctx, s, m, body) },
+		instructions: h.answerInstructions(options.AssistantLimit),
+		autoSend:     level == core.LevelAlone,
+		onlyLast:     true,
+		mustAsk:      func(ctx context.Context, body string, _ []string) (string, error) { return h.mustAsk(ctx, s, m, body) },
 	})
 	h.workflowChanged()
 	return err
 }
 
+func (h *Hub) answerInstructions(limit string) string {
+	text := "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
+		" did not say in these messages. If no answer is necessary, or if you do not know the answer, stay silent."
+	if limit != "" {
+		text += " " + h.name() + " set this limit for the answers in this chat: " + limit + ". Say nothing outside of it."
+	}
+	return text
+}
+
+// closeDrafts ends the drafts of the assistant that wait in a conversation or
+// for a person, because a newer message makes them wrong. It tells if there was
+// one.
+func (h *Hub) closeDrafts(ctx context.Context, q *db.Queries, of db.DismissDraftsParams) (bool, error) {
+	of.OwnerID = h.ownerID
+	runs, err := q.DismissDrafts(ctx, of)
+	if err != nil {
+		return false, err
+	}
+	for _, run := range runs {
+		if err := closeRun(ctx, q, run, tuttiv1.StepStatus_STEP_STATUS_STOPPED, "The chat got a newer message"); err != nil {
+			return false, err
+		}
+	}
+	return len(runs) > 0, nil
+}
+
 // mustAsk returns the reason why the assistant cannot send an answer on its
 // own, or an empty text.
 func (h *Hub) mustAsk(ctx context.Context, s *tuttiv1.Settings, m located, body string) (string, error) {
-	// The model needs time to write. An answer to an old question is wrong.
-	if newer, err := h.q.HasNewerMessage(ctx, m.Id); err != nil || newer {
-		return "The chat got a newer message while the assistant wrote.", err
-	}
 	if reason, err := h.risk(ctx, s, m.personID, m.Network, body, m.Body); err != nil || reason != "" {
 		return reason, err
 	}
@@ -264,6 +281,9 @@ func (h *Hub) risk(ctx context.Context, s *tuttiv1.Settings, personID, network s
 // tooMany returns the reason to ask the user after the limit of the day. count
 // gives the messages since midnight.
 func tooMany(s *tuttiv1.Settings, count func(midnight time.Time) (int64, error)) (string, error) {
+	if s.Assistant.GetAllowManyMessages() {
+		return "", nil
+	}
 	limit := int64(s.Assistant.GetMaxMessagesADay())
 	if limit == 0 {
 		limit = defaultMessagesADay
@@ -606,7 +626,7 @@ type readable struct {
 	messages []*tuttiv1.Message
 }
 
-var errNoReadable = precondition("the assistant can read no chat: turn it on in the settings")
+var errNoReadable = precondition("the assistant can read no chat by itself: select “Write a draft” or “Send a reply” in its settings")
 
 // readableChats returns the chats of the view that the assistant can read,
 // without the hidden ones, with their messages from the list. With networks, it

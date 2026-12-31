@@ -178,6 +178,15 @@ RETURNING *;
 UPDATE workflow_run SET status = 'paused', resume_at = @resume_at, read_to = @read::text, state = jsonb_set(state, '{read}', to_jsonb(@read::text))
 WHERE owner_id = @owner_id AND id = @id;
 
+-- name: DismissDrafts :many
+-- The answers of the assistant that wait in a conversation, or in all the
+-- conversations with a person.
+UPDATE workflow_run r SET status = 'dismissed'
+FROM message m JOIN conversation c ON c.id = m.conversation_id LEFT JOIN identity i ON i.id = c.identity_id
+WHERE r.owner_id = $1 AND m.id = r.message_id AND r.workflow_id IS NULL AND r.status = 'waiting'
+  AND (c.id = sqlc.narg('conversation_id')::text OR i.person_id = sqlc.narg('person_id')::text)
+RETURNING r.*;
+
 -- name: GetRun :one
 SELECT * FROM workflow_run WHERE owner_id = $1 AND id = $2;
 

@@ -1,11 +1,26 @@
 import { create } from "@bufbuild/protobuf";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { api, errorText, useAction, useLive } from "./api";
 import { ChangeKind, type Model, ModelSchema } from "./gen/tutti/v1/tutti_pb";
 import { Check } from "./icons";
 import { LocalModelRow, useLocalModels } from "./LocalModel";
+import { isStopped } from "./levels";
+import { PrefsContext } from "./prefs";
 import { useTheme } from "./theme";
-import { Button, Card, ErrorText, Field, ListRow, OptionRow, Row, Section, Select, Sheet, T } from "./ui";
+import {
+  Button,
+  Card,
+  ErrorText,
+  Field,
+  ListRow,
+  OptionRow,
+  Row,
+  Section,
+  Select,
+  Sheet,
+  SwitchRow,
+  T,
+} from "./ui";
 
 /** The models of the user. All the screens share this list. */
 export function useModels() {
@@ -15,6 +30,13 @@ export function useModels() {
 
 /** Where Ollama answers, on the computer of the hub. */
 const ollamaUrl = "http://localhost:11434/v1";
+
+/** True when the buttons of the assistant can write a text. They work in every chat. */
+export function useDrafts(): boolean {
+  const stopped = isStopped(useContext(PrefsContext));
+  const { inUse } = useModels();
+  return !stopped && Boolean(inUse);
+}
 
 /** The usual choices. A model with the same address takes the place of one. */
 const presets = [
@@ -54,7 +76,8 @@ function about(m: Model): string {
   return `${m.model}. ${key}.`;
 }
 
-export function Models() {
+/** onDrafts gets the choice of the user about the drafts, together with the first model. */
+export function Models(props: { onDrafts?: (on: boolean) => void }) {
   const t = useTheme();
   const { models, known } = useModels();
   const [edit, setEdit] = useState<Model>();
@@ -66,10 +89,7 @@ export function Models() {
     (p) => !models.some((m) => m.baseUrl === p.baseUrl) && !(downloads && p.baseUrl === ollamaUrl),
   );
   return (
-    <Section
-      title="Model"
-      note="The model reads the messages that you allow. Tutti sends messages to it only when you ask for it, when you turn on a workflow, or when you permit the assistant."
-    >
+    <Section title="Model" note="The model reads the messages you allow. Nothing else leaves Tutti.">
       <ErrorText text={error} />
       <Card>
         {models.map((m) => (
@@ -129,7 +149,13 @@ export function Models() {
           }
         />
       </Card>
-      {edit && <ModelSheet start={edit} onClose={() => setEdit(undefined)} />}
+      {edit && (
+        <ModelSheet
+          start={edit}
+          onDrafts={models.length === 0 ? props.onDrafts : undefined}
+          onClose={() => setEdit(undefined)}
+        />
+      )}
     </Section>
   );
 }
@@ -153,7 +179,10 @@ function useEndpoint(modelId: string, ask: { baseUrl: string; apiKey: string } |
   return { models: known?.models ?? [], error: known?.error ?? "", loading: Boolean(ask) && !known };
 }
 
-function ModelSheet(props: { start: Model; onClose: () => void }) {
+function ModelSheet(props: { start: Model; onDrafts?: (on: boolean) => void; onClose: () => void }) {
+  // The question stays after "Save and test", when the model is not the first one now.
+  const [onDrafts] = useState(() => props.onDrafts);
+  const [drafts, setDrafts] = useState(false);
   const [m, setM] = useState(props.start);
   const [key, setKey] = useState("");
   const [answer, setAnswer] = useState("");
@@ -166,6 +195,7 @@ function ModelSheet(props: { start: Model; onClose: () => void }) {
     const { model } = await api.saveModel({ model: m, apiKey: key });
     if (model) setM(model); // A second "Save" must not add a second model.
     setKey("");
+    onDrafts?.(drafts);
     return model?.id ?? "";
   };
   // The hub gets an address and a key only after the user leaves the field.
@@ -242,6 +272,20 @@ function ModelSheet(props: { start: Model; onClose: () => void }) {
             ? "Tutti gets the list of models."
             : "Enter the API key. Then Tutti gets the list of models."}
         </T>
+      )}
+      {onDrafts && (
+        <Card>
+          <SwitchRow
+            title="Write a draft when a message arrives"
+            subtitle={`${
+              isLocal(m)
+                ? "The model then reads each new message."
+                : `Each new message then goes to ${m.name || "this model"}, and you pay for it.`
+            } If this is off, it writes only when you press its button.`}
+            on={drafts}
+            onChange={setDrafts}
+          />
+        </Card>
       )}
       <ErrorText text={error} />
       {answer !== "" && <T size={14}>Saved. The model answers: {answer}</T>}

@@ -202,7 +202,7 @@ func flagsOf(ctx context.Context, t *testing.T, e *Env, id string) string {
 	t.Helper()
 	for _, c := range Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats {
 		if c.GetPersonId() == id || c.GetTeamId() == id {
-			return fmt.Sprintf("muted %t, archived %t, assistant %d", c.Flags.Muted, c.Flags.Archived, c.Options.Assistant)
+			return fmt.Sprintf("muted %t, archived %t, assistant %d, limit %s", c.Flags.Muted, c.Flags.Archived, c.Options.Assistant, c.Options.AssistantLimit)
 		}
 	}
 	return "hidden"
@@ -224,12 +224,13 @@ func TestASplitKeepsTheSilenceAndTheAssistantLevel(t *testing.T) {
 	setLevel(ctx, t, e, sms, v1.AssistantLevel_ASSISTANT_LEVEL_ALONE)
 	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: mail, MergePersonId: noor}))(t)
 	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: mail, MergePersonId: sms}))(t)
-	setLevel(ctx, t, e, mail, v1.AssistantLevel_ASSISTANT_LEVEL_OFF)
+	limited := &v1.ChatOptions{Assistant: v1.AssistantLevel_ASSISTANT_LEVEL_OFF, AssistantLimit: "Only the time"}
+	Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: mail}, Options: limited}))(t)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: mail}, Flags: &v1.ChatFlags{Muted: true, Archived: true, Pinned: true}}))(t)
 	split := func(network string) string {
 		return Must(e.SplitPerson(ctx, &v1.SplitPersonRequest{PersonId: mail, IdentityId: identity(t, e, mail, network)}))(t).PersonId
 	}
-	want := "muted true, archived true, assistant 1"
+	want := "muted true, archived true, assistant 1, limit Only the time"
 	// The address with no merge of its own gets a new person, and the phone number its old one.
 	for _, network := range []string{"email", "sms"} {
 		if got := flagsOf(ctx, t, e, split(network)); got != want {
@@ -238,6 +239,61 @@ func TestASplitKeepsTheSilenceAndTheAssistantLevel(t *testing.T) {
 	}
 	if got := flagsOf(ctx, t, e, mail); got != want {
 		t.Errorf("the chat that stays = %s", got)
+	}
+}
+
+// The limits of all the chats stay, so the assistant never says more than before.
+func TestAMergeKeepsTheLimitsOfTheAssistant(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx := t.Context()
+	sms := e.Receive("sms", "+33600000009", "Noor H", "one")
+	chat := e.Receive("telegram", "@noorh", "Noor Haddad", "two")
+	mail := e.Receive("email", "noor@studio.example", "Noor", "three")
+	limit := func(person, text string) {
+		t.Helper()
+		o := &v1.ChatOptions{AssistantLimit: text}
+		Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: o}))(t)
+	}
+	has := func(person, want string) {
+		t.Helper()
+		if got := Must(e.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: person}))(t).Options.AssistantLimit; got != want {
+			t.Errorf("limit = %q, want %q", got, want)
+		}
+	}
+	limit(chat, "Only say you will call")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: sms, MergePersonId: chat}))(t)
+	has(sms, "Only say you will call")
+	limit(mail, "Only the time")
+	id := Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: sms, MergePersonId: mail}))(t).MergeId
+	has(sms, "Only say you will call; Only the time")
+	Must(e.UndoMerge(ctx, &v1.UndoMergeRequest{MergeId: id}))(t)
+	has(mail, "Only say you will call; Only the time")
+}
+
+// The address book merges two chats without a question.
+func TestAMergeNeverRaisesTheAssistantLevel(t *testing.T) {
+	t.Parallel()
+	const none, off, alone = v1.AssistantLevel_ASSISTANT_LEVEL_UNSPECIFIED, v1.AssistantLevel_ASSISTANT_LEVEL_OFF, v1.AssistantLevel_ASSISTANT_LEVEL_ALONE
+	for _, c := range []struct{ everywhere, sms, email, want v1.AssistantLevel }{
+		{alone, none, off, off},
+		{alone, off, none, off},
+		{none, alone, none, off},
+		{none, alone, alone, alone},
+		{alone, none, none, none},
+	} {
+		e, ctx := Start(t), t.Context()
+		setAssistant(t, e, &v1.AssistantSettings{Level: c.everywhere})
+		bob := e.Receive("sms", "+33600000003", "Bob", "by sms")
+		mail := e.Receive("email", "bob@chen.example", "R. C.", "by email")
+		for person, level := range map[string]v1.AssistantLevel{bob: c.sms, mail: c.email} {
+			setLevel(ctx, t, e, person, level)
+		}
+		Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{}))(t)
+		one := chat(t, e, bob)
+		if len(one.Messages) != 2 || one.Options.Assistant != c.want {
+			t.Errorf("%v: %d messages, level %v", c, len(one.Messages), one.Options.Assistant)
+		}
 	}
 }
 
@@ -287,7 +343,7 @@ func TestAHiddenTeamStaysHiddenAfterASplit(t *testing.T) {
 			if got := flagsOf(ctx, t, e, id); got != "hidden" {
 				t.Errorf("undo %t: a hidden team shows: %s", undo, got)
 			}
-			if got := flagsOf(open, t, e, id); got != "muted false, archived false, assistant 1" {
+			if got := flagsOf(open, t, e, id); got != "muted false, archived false, assistant 1, limit " {
 				t.Errorf("undo %t: after the unlock = %s", undo, got)
 			}
 		}

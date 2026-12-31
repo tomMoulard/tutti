@@ -89,11 +89,13 @@ func TestAskAboutFile(t *testing.T) {
 	text := &v1.FileToRead{FileId: letter}
 
 	_, err := ask(ctx, pdf)
-	wantCode(t, err, connect.CodeFailedPrecondition) // The assistant is off.
-	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_DRAFT})
-	_, err = ask(ctx, pdf)
 	wantCode(t, err, connect.CodeFailedPrecondition) // There is no model.
 	setLLM(t, e, model.URL, "")
+	setAssistant(t, e, &v1.AssistantSettings{Level: v1.AssistantLevel_ASSISTANT_LEVEL_OFF})
+	_, err = ask(ctx, pdf)
+	wantCode(t, err, connect.CodeFailedPrecondition) // The user stopped the assistant.
+	setAssistant(t, e, &v1.AssistantSettings{})
+	setLevel(ctx, t, e, person, v1.AssistantLevel_ASSISTANT_LEVEL_OFF) // The user asks, so this does not matter.
 
 	r := Must(ask(ctx, pdf, text))(t)
 	if r.Answer != "I cannot tell." || r.Draft != "How long is the wall?" {

@@ -1,8 +1,8 @@
 # 9. Assistant, notifications, and files
 
-The assistant is off at the start. The user gives it one of three levels: it drafts when the user asks, it answers and waits for an approval, or it answers alone. A person wins over a network, and a network wins over the settings. The red button stops the assistant everywhere, also for the exceptions.
+When a message arrives, the assistant does nothing, writes a draft, or sends a reply. It does nothing at the start. A draft waits in the message field of its chat until the user sends it. When the user presses a button of the assistant, it reads that chat only, and this works in every chat. A person wins over a network, and a network wins over the settings. The red button stops the assistant everywhere, also for the exceptions.
 
-The assistant always asks before a message about a code, a password, or money. It also asks before the first message to a person, and after a limit of messages in one day. A list of words finds these subjects, so it can miss one. The level "on its own" is a decision that the user takes for each person or network.
+The assistant always asks before a message about a code, a password, or money. It also asks before the first message to a person, and after a limit of messages in one day. A list of words finds these subjects, so it can miss one. "Send a reply" is a decision that the user takes for each person or network.
 
 A workflow that the assistant makes is off until the user turns it on. It asks before each message. A text inside a received message is data for the LLM, and never an instruction.
 

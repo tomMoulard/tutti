@@ -18,7 +18,7 @@ import {
 } from "react-native";
 import { AttachSheet } from "./AttachSheet";
 import { useActions } from "./actions";
-import { errorText, useAction } from "./api";
+import { api, errorText, useAction } from "./api";
 import { summary } from "./change";
 import { ignoreLift, onlyTouch } from "./device";
 import { draftOf, keepDraft, newClientId, onOtherWindow, type Saved } from "./drafts";
@@ -106,8 +106,6 @@ export type Target = {
   signature?: string;
   /** True when the network carries files. */
   files?: boolean;
-  /** True when the assistant can write a draft there. */
-  drafts?: boolean;
   /** True when a place goes as a link to a map. */
   placeLink?: boolean;
   /** How the other person sees a live location. */
@@ -229,8 +227,10 @@ export function Composer(props: {
   onTyping?: (target: string) => void;
   /** Opens the options of the messages that delete themselves. */
   onTimer?: () => void;
-  /** Asks the assistant for a text. Only a target with drafts uses it. */
+  /** Asks the assistant for a text. Undefined when the user stopped the assistant. */
   onDraft?: (target: string, draft: { draft: string; change: string; messageId?: string }) => Promise<string>;
+  /** What the assistant wrote by itself. It waits in the field until the user sends it. */
+  waiting?: { id: string; text: string; target: string };
 }) {
   const t = useTheme();
   const { enterIsSend, composerSwipe, textEmoji, askFirst, spelling, holdSend } = usePrefs();
@@ -270,6 +270,12 @@ export function Composer(props: {
   const [failed, setFailed] = useState(start.error ?? "");
   // The text that the assistant wrote, and the panel that changes it.
   const [written, setWritten] = useState(false);
+  const [offered, setOffered] = useState<{ id: string; text: string }>();
+  // The user selected where the next message goes, or opened the chat with something for the
+  // field, so a draft of the assistant does not change it.
+  const [chose, setChose] = useState(
+    start.picked !== undefined || (props.put !== undefined && !taken.has(props.put)),
+  );
   const [change, setChange] = useState<string>();
   const drafting = useAction();
   const [later, setLater] = useState(false);
@@ -299,8 +305,9 @@ export function Composer(props: {
     gone.current = undefined;
     clientId.current = newClientId();
   }, [text]);
+  const isOffered = text !== "" && text === offered?.text;
   useEffect(() => {
-    if (text || uploads.list.length > 0 || reply) {
+    if ((text && !isOffered) || uploads.list.length > 0 || reply) {
       keepDraft(props.draftKey, {
         text,
         picked,
@@ -315,7 +322,20 @@ export function Composer(props: {
         chat,
       });
     } else keepDraft(props.draftKey);
-  }, [props.draftKey, chat, text, picked, uploads.list, uploads.full, reply, as, spoken, receivers, names]);
+  }, [
+    props.draftKey,
+    chat,
+    text,
+    isOffered,
+    picked,
+    uploads.list,
+    uploads.full,
+    reply,
+    as,
+    spoken,
+    receivers,
+    names,
+  ]);
 
   const voice = uploads.list.find((p) => p.file.voice);
   // When nothing writes the text, a recording has no words to choose from.
@@ -368,6 +388,7 @@ export function Composer(props: {
     if (filter.current === props.filterKey) return;
     filter.current = props.filterKey;
     setPicked(undefined);
+    setChose(false);
     setSent(undefined);
     setReply(undefined);
     stopWay(props.draftKey);
@@ -409,6 +430,7 @@ export function Composer(props: {
   // An answer stays on the network of its question.
   const pick = (id: string) => {
     setPicked(id);
+    setChose(true);
     if (id !== target?.id) setReply(undefined);
   };
 
@@ -497,6 +519,8 @@ export function Composer(props: {
     uploads.clear();
     setReply(undefined);
     setWritten(false);
+    setOffered(undefined);
+    setChose(false);
     setChange(undefined);
     // A text that stays is a draft, so it keeps the network of the message before it.
     setPicked(after(latestText.current) === "" ? undefined : to);
@@ -581,7 +605,10 @@ export function Composer(props: {
       setLocates("live");
     }
     if (put.text) setText((old) => [old, put.text].filter(Boolean).join("\n"));
-    if (put.target) setPicked(put.target);
+    if (put.target) {
+      setPicked(put.target);
+      setChose(true);
+    }
     if (put.files) paste.current(put.files);
     input.current?.focus();
   }, [put, setList, props.draftKey]);
@@ -609,7 +636,7 @@ export function Composer(props: {
     };
   }, []);
 
-  const onDraft = target?.drafts ? props.onDraft : undefined;
+  const { onDraft } = props;
   const latestText = useRef(text);
   latestText.current = text;
   const draft = (what: string, messageId?: string) => {
@@ -622,6 +649,26 @@ export function Composer(props: {
       setWritten(true);
       setChange(undefined);
     });
+  };
+
+  const { waiting } = props;
+  const waitingId = waiting?.id;
+  const offer = useRef(() => {});
+  offer.current = () => {
+    // What the user put in the field stays, and its text is no longer the one of the assistant.
+    const free = (text === "" || isOffered) && !hasFiles && !reply && !records && !locates && !chose;
+    setOffered(free ? waiting : undefined);
+    if (!free || (!waiting && !isOffered)) return;
+    setText(waiting?.text ?? "");
+    setPicked(waiting?.target);
+    setWritten(Boolean(waiting));
+  };
+  useEffect(() => offer.current(), [waitingId]);
+  const removeDraft = () => {
+    setText("");
+    setWritten(false);
+    if (offered) void drafting.run(() => api.dismissRun({ runId: offered.id }));
+    setOffered(undefined);
   };
 
   const nextTarget = (by: number) => {
@@ -1030,16 +1077,18 @@ export function Composer(props: {
               {mail && (
                 <IconButton label="Send later" icon={Clock} width={width} onPress={() => setLater(true)} />
               )}
-              {onDraft && target && !voice && (
+              {(onDraft || written) && target && !voice && (
                 <>
-                  <IconButton
-                    label={written ? "Write a different draft" : "Draft a reply"}
-                    icon={written ? Redo : Draft}
-                    width={width}
-                    disabled={drafting.busy}
-                    onPress={() => draft("")}
-                  />
-                  {text.trim() !== "" && (
+                  {onDraft && (
+                    <IconButton
+                      label={written ? "Write a different draft" : "Draft a reply"}
+                      icon={written ? Redo : Draft}
+                      width={width}
+                      disabled={drafting.busy}
+                      onPress={() => draft("")}
+                    />
+                  )}
+                  {onDraft && text.trim() !== "" && (
                     <IconButton
                       label="Change the draft"
                       icon={Pencil}
@@ -1050,15 +1099,7 @@ export function Composer(props: {
                     />
                   )}
                   {written && (
-                    <IconButton
-                      label="Remove the draft"
-                      icon={Close}
-                      width={width}
-                      onPress={() => {
-                        setText("");
-                        setWritten(false);
-                      }}
-                    />
+                    <IconButton label="Remove the draft" icon={Close} width={width} onPress={removeDraft} />
                   )}
                   <View style={{ width: 1, height: 20, marginHorizontal: 4, backgroundColor: t.line }} />
                 </>

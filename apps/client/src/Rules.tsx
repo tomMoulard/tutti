@@ -1,10 +1,8 @@
-import { create } from "@bufbuild/protobuf";
+import { create, equals } from "@bufbuild/protobuf";
 import { type ReactNode, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { everywhere, levels } from "./ChatOptions";
 import {
   AssistantLevel,
-  type AssistantSettings,
   AssistantSettingsSchema,
   type Chat,
   type Network,
@@ -20,6 +18,7 @@ import {
 import { Globe } from "./icons";
 import { KeepSelect, keepText } from "./Keep";
 import { languages, noTranslation, ownName } from "./languages";
+import { everywhere, isStopped, levelEverywhere, levels, shownLevel, withLevel } from "./levels";
 import { chatKey } from "./prefs";
 import type { SetOptions } from "./Settings";
 import { canRoll, fileChoices } from "./saving";
@@ -162,6 +161,19 @@ export const clearRules = (s: Settings) => ({
   }),
 });
 
+/** Resets the page of the assistant. A stop stays, and so do the exceptions for people. */
+export const clearAssistant = (s: Settings) => ({
+  assistant: create(AssistantSettingsSchema, { level: isStopped(s) ? AssistantLevel.OFF : undefined }),
+  networkRules: change(s, { assistant: AssistantLevel.UNSPECIFIED }),
+});
+
+export const hasAssistant = (s: Settings) =>
+  !equals(
+    AssistantSettingsSchema,
+    s.assistant ?? create(AssistantSettingsSchema),
+    clearAssistant(s).assistant,
+  ) || Object.values(s.networkRules).some((r) => r.assistant);
+
 /** True when a network has a rule of the page "Rules by network". */
 export const hasRules = (s: Settings) =>
   Object.keys(change(s, { hideInComposer: false, signature: "", importDays: 0, smallPhotos: false })).length >
@@ -231,7 +243,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
   });
   const quiet = s.notifications?.quiet;
   // Only the page of the assistant starts it again after a stop.
-  const level = everywhere.find((l) => l.value === (s.assistant?.level ?? AssistantLevel.UNSPECIFIED));
+  const level = everywhere.find((l) => l.value === levelEverywhere(s));
   return [
     signal("Read receipts", "readReceipts", "hasReceipts"),
     signal("Typing signal", "typingSignal", "hasTyping"),
@@ -386,14 +398,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
             {...look}
             label="Assistant everywhere"
             value={level.value}
-            onChange={(level) =>
-              set((now) => ({
-                assistant: {
-                  ...(now.assistant ?? create(AssistantSettingsSchema)),
-                  level,
-                } as AssistantSettings,
-              }))
-            }
+            onChange={(level) => set(withLevel(level))}
             options={everywhere}
           />
         )),
@@ -401,7 +406,7 @@ function rulesOf({ settings: s, set }: Common): Rule[] {
         <Select
           {...look(!rule(n)?.assistant)}
           label={`Assistant for ${n.label}`}
-          value={rule(n)?.assistant ?? AssistantLevel.UNSPECIFIED}
+          value={shownLevel(rule(n)?.assistant ?? AssistantLevel.UNSPECIFIED)}
           onChange={(assistant) => change(n, { assistant })}
           options={[{ label: same, value: AssistantLevel.UNSPECIFIED }, ...levels]}
         />
@@ -666,10 +671,10 @@ export function NetworkTable(
 /** For example "VIP. Text 18 px. Reply by SMS." */
 function personText(c: Chat, networks: Network[]): string {
   const o = c.options;
-  const level = levels.find((l) => l.value === o?.assistant);
+  const level = levels.find((l) => l.value === (o && shownLevel(o.assistant)));
   const all = [
     o?.vip && "VIP",
-    level && (level.value === AssistantLevel.OFF ? "No assistant" : `Assistant: ${level.label}`),
+    level && `Assistant: ${level.label.toLowerCase()}`,
     o?.alwaysNotify && "Always rings",
     c.flags?.muted && "Muted",
     o?.textPx && `Text ${o.textPx} px`,

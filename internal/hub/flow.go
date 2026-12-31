@@ -25,6 +25,8 @@ import (
 // maxInstructions stops a run whose repeats give too much work to the model.
 const maxInstructions = 300
 
+const newerMessage = "The chat got a newer message while the model wrote."
+
 // task is one message for the LLM to write.
 type task struct {
 	workflowID *string
@@ -40,7 +42,7 @@ type task struct {
 	place                     view // Where the task reads and writes.
 	autoSend                  bool
 	// onlyLast tells that a newer message in the chat of the source stops the
-	// send, because this message has its own run.
+	// task, because this message has its own run.
 	onlyLast bool
 	// mustAsk returns a reason to wait for the user in spite of autoSend. read
 	// has what the person wrote since the start of the run.
@@ -100,7 +102,7 @@ func (h *Hub) workflowTask(ctx context.Context, wf db.Workflow, source *located)
 	}
 	t.anyone = t.personID == "" && t.teamID == ""
 	if source != nil {
-		t.source, t.onlyLast = source.Message, forTheLast(plan)
+		t.source, t.onlyLast = source.Message, t.autoSend && forTheLast(plan)
 		if t.teamID == "" {
 			// The answer goes to the network that the person used, and never to another one.
 			t.network = source.Network
@@ -283,16 +285,19 @@ func (h *Hub) proceed(ctx context.Context, t task, run db.WorkflowRun, st runSta
 				next.Body = ""
 				fail(err)
 			}
-		case !t.autoSend:
 		default:
-			reason, outdated, err := h.whyAsk(ctx, t, run, st, now.body)
+			reason := ""
+			outdated, err := h.isOutdated(ctx, t, run)
+			if err == nil && !outdated && t.autoSend {
+				reason, err = h.whyAsk(ctx, t, run, st, now.body)
+			}
 			switch {
 			case err != nil:
 				fail(err)
 			case outdated:
 				next.Body, next.Status = "", "skipped"
-				last.Status, last.Detail = stepStopped, "The chat got a newer message while the workflow wrote."
-			case reason != "":
+				last.Status, last.Detail = stepStopped, newerMessage
+			case reason != "" || !t.autoSend:
 				last.Detail = reason
 			default:
 				next.Status, last.Status, sends = "sent", stepDone, true
@@ -444,43 +449,46 @@ func (h *Hub) answeredSince(ctx context.Context, t task, run db.WorkflowRun, st 
 	})
 }
 
+// isOutdated tells that a newer message has its own run. The model needs time to
+// write, so the newer message can come before the end of the first turn.
+func (h *Hub) isOutdated(ctx context.Context, t task, run db.WorkflowRun) (bool, error) {
+	if !t.onlyLast || len(run.State) > 0 {
+		return false, nil
+	}
+	return h.q.HasNewerMessage(ctx, t.source.Id)
+}
+
 // whyAsk returns the reason to wait for the user in spite of autoSend.
-// outdated tells that a newer message has its own run.
-func (h *Hub) whyAsk(ctx context.Context, t task, run db.WorkflowRun, st runState, body string) (reason string, outdated bool, err error) {
+func (h *Hub) whyAsk(ctx context.Context, t task, run db.WorkflowRun, st runState, body string) (reason string, err error) {
 	personID := ""
 	if t.personID != "" {
 		if personID, err = h.q.ResolvePerson(ctx, db.ResolvePersonParams{OwnerID: h.ownerID, ID: t.personID}); err != nil {
-			return "", false, err
+			return "", err
 		}
 	}
 	if len(run.State) > 0 { // Not the first turn.
 		if newer, err := h.answeredSince(ctx, t, run, st, personID); err != nil || newer {
-			return "The chat got a newer message while the workflow wrote.", false, err
-		}
-	} else if t.onlyLast {
-		// The model needs time to write. The run of the newer message answers.
-		if newer, err := h.q.HasNewerMessage(ctx, t.source.Id); err != nil || newer {
-			return "", newer, err
+			return newerMessage, err
 		}
 	}
 	var read []string
 	if t.anyone {
 		closed, err := h.closed(ctx)
 		if err != nil {
-			return "", false, err
+			return "", err
 		}
 		// The text can answer each of these messages, not only the first one.
 		read, err = h.q.ListAnswers(ctx, db.ListAnswersParams{
 			OwnerID: h.ownerID, First: st.Source, PersonID: personID, Network: t.network, Closed: closed.accounts,
 		})
 		if err != nil {
-			return "", false, err
+			return "", err
 		}
 	}
 	if t.mustAsk != nil {
 		reason, err = t.mustAsk(ctx, body, read)
 	}
-	return reason, false, err
+	return reason, err
 }
 
 // mayTell refuses to write about a hidden chat in the conversation with the

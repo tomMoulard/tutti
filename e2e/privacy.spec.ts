@@ -44,7 +44,7 @@ test("each option of the privacy page stays, and needs the passphrase", async ({
   await select(page, "Notifications of hidden chats", "None");
   await flip(page, "Find them in search");
   await flip(page, "Their photos go to the camera roll");
-  await flip(page, "The assistant can read them");
+  await flip(page, "The assistant can read them by itself");
   await page.screenshot({ path: info.outputPath("privacy-open.png"), fullPage: true });
   expect(await options(hub)).toMatchObject({
     showInSwitcher: true,

@@ -104,12 +104,11 @@ test("a call does not change the network of a text that waits", async ({ page, h
   expect(await hub.sent()).toEqual([]);
 });
 
-test("a draft follows the rule of the network of its question", async ({ page, hub }) => {
-  // The next message to Sam goes to WhatsApp, where the assistant is off.
+test("a draft goes to the network of its question", async ({ page, hub }) => {
+  // The next message to Sam goes to WhatsApp, where the assistant does nothing by itself.
   await readAll(hub, { assistant: { level: draft }, networkRules: { whatsapp: { assistant: off } } });
   await openMerged(page, "Sam Rivera");
   await expectTarget(page, "WhatsApp");
-  await expect(button(page, "Draft a reply")).toHaveCount(0);
   await analysis(page);
   await button(page, "Draft a reply: Sam Rivera asks: Are you free for a beer on Friday?").click();
   await expect(field(page)).toHaveValue(/^Fake draft/);

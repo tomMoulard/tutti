@@ -112,7 +112,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		defer h.groupMu.Unlock()
 	}
 	var personID, teamID, writerID string
-	var isNew, noted bool
+	var isNew, noted, answered bool
 	var read []string
 	var timed *db.Conversation // The timer of the chat, or of a message of Tutti, changed.
 	var news *news
@@ -249,6 +249,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		if history || e.Notice {
 			return nil
 		}
+		if answered, err = h.closeDrafts(ctx, q, db.DismissDraftsParams{ConversationID: msg.ConversationID}); err != nil {
+			return err
+		}
 		if e.Sender == nil {
 			// The owner answered in the native app, so the owner read the rest.
 			read, err = q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: e.At})
@@ -292,6 +295,9 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		h.lines.read(read)
 		if noted {
 			h.bus.activity()
+		}
+		if answered {
+			h.workflowChanged()
 		}
 		if news != nil {
 			news.writerID, news.accounts = writerID, []string{x.accountID}

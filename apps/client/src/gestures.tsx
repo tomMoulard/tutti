@@ -7,6 +7,7 @@ import { summary } from "./change";
 import { hasDraft } from "./drafts";
 import { ChangeKind, type Chat, ChatAction, type Message } from "./gen/tutti/v1/tutti_pb";
 import { Archive, Check, Draft, Hide, type Icon, Look, Mute, Next, Phone, Pin, Plus } from "./icons";
+import { useDrafts } from "./Models";
 import { chatKey, flagOf, usePrefs } from "./prefs";
 import { doPresses, hasPresses } from "./presses";
 import { useTheme } from "./theme";
@@ -73,7 +74,8 @@ export function useChatGestures(props: {
   opened: (chat: Chat) => void;
   view: ReactNode;
 } {
-  const { onChat, times, gestureUndo, assistantOn } = usePrefs();
+  const { onChat, times, gestureUndo } = usePrefs();
+  const canDraft = useDrafts();
   const { run, error } = useAction();
   const [peek, setPeek] = useState<Chat>();
 
@@ -115,8 +117,7 @@ export function useChatGestures(props: {
       // The assistant never replaces a text of the user.
       const own = hasDraft(chat.target.value ?? "");
       props.onOpen(chat.target, own ? place : at);
-      // A chat can permit the assistant while it is off for the others.
-      runSoon((assistantOn || at?.target) && !own ? "draft" : "write", "write", at?.question);
+      runSoon(canDraft && !own ? "draft" : "write", "write", at?.question);
     }
     if (action === ChatAction.NEW_WINDOW) {
       const address = `${location.pathname}?${windowName}=${encodeURIComponent(chatKey(chat))}`;

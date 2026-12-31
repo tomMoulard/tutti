@@ -5,7 +5,6 @@ import { lockApp } from "./AppLock";
 import { api, setUnlockToken, useAction, useLive, users } from "./api";
 import { sizeText } from "./files";
 import {
-  AssistantLevel,
   ChangeKind,
   type Chat,
   type GetSettingsResponse,
@@ -16,6 +15,7 @@ import { lockNow, minutesText, UnlockForm } from "./Hidden";
 import { Lock } from "./icons";
 import { exportData, KeepSelect } from "./Keep";
 import { forgetKept } from "./kept";
+import { readsByItself } from "./levels";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
 import { Proof, withProof } from "./password";
 import { forgetPictures } from "./pictures";
@@ -132,14 +132,17 @@ export function PrivacyPage(props: {
       </Column>
       <Column width={400}>
         <Storage settings={s} set={set} />
-        <Section title="What the assistant can read">
+        <Section
+          title="What the assistant can read by itself"
+          note="When you press its button in a chat, it reads that chat."
+        >
           <Card>
-            <OptionRow title="Chats" subtitle="Each network and each person can differ">
+            <OptionRow title="Chats">
               <Button label={readable(s, chats)} hint="Chats of the assistant" onPress={props.onAssistant} />
             </OptionRow>
-            <OptionRow title="Files" subtitle="It gets the names only">
+            <OptionRow title="Files">
               <T size={14} muted>
-                Never
+                Never, it gets the names only
               </T>
             </OptionRow>
           </Card>
@@ -161,13 +164,8 @@ export function PrivacyPage(props: {
 
 /** For example "All but 3". */
 function readable(s: Settings, chats: Chat[]): string {
-  const off = (level?: AssistantLevel) => !level || level === AssistantLevel.OFF;
-  const reads = (c: Chat) => {
-    if (c.flags?.hidden && !s.assistantReadsHidden) return false;
-    if (c.options?.assistant) return !off(c.options.assistant);
-    const level = s.networkRules[c.lastNetwork]?.assistant;
-    return !off(level || s.assistant?.level);
-  };
+  const reads = (c: Chat) =>
+    (!c.flags?.hidden || s.assistantReadsHidden) && readsByItself(s, c.lastNetwork, c.options);
   const known = chats.filter((c) => c.lastAt);
   const no = known.filter((c) => !reads(c)).length;
   return no === known.length ? "None" : no === 0 ? "All" : `All but ${no}`;
@@ -264,7 +262,7 @@ function HiddenChats(props: {
             onChange={(hiddenCameraRoll) => set({ hiddenCameraRoll })}
           />
           <SwitchRow
-            title="The assistant can read them"
+            title="The assistant can read them by itself"
             subtitle="Only while unlocked. Its answers stay visible after the lock."
             on={s.assistantReadsHidden}
             onChange={(assistantReadsHidden) => set({ assistantReadsHidden })}

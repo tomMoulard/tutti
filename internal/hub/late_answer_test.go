@@ -43,10 +43,13 @@ func TestAssistantDoesNotAnswerAfterTheOwner(t *testing.T) {
 	// The owner answers while the model writes.
 	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: "whatsapp", Body: "Yes, at six"}))(t)
 	close(release)
-	e.Eventually("the answer of the assistant waits", func() bool { return len(waiting(t, e)) == 1 })
+	e.Eventually("the assistant stops", func() bool { return len(runs(t, e)) == 1 })
 	e.Eventually("the answer of the owner leaves", func() bool { return len(e.Sent()) == 2 })
 	time.Sleep(300 * time.Millisecond) // Time for a wrong second answer.
-	run := waiting(t, e)[0]
+	run := runs(t, e)[0]
+	if run.Status != v1.RunStatus_RUN_STATUS_SKIPPED {
+		t.Errorf("run = %v", run) // The field of the chat shows a run that waits.
+	}
 	if got := e.Sent(); !slices.Equal(got, []string{"whatsapp:hi", "whatsapp:Yes, at six"}) || !strings.Contains(run.Steps[len(run.Steps)-1].Detail, "newer message") {
 		t.Errorf("sent %v, run = %v", got, run)
 	}

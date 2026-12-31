@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
-	"google.golang.org/protobuf/encoding/protojson"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -321,6 +320,9 @@ func (h *Hub) merge(ctx context.Context, q *db.Queries, keep string, persons []s
 	if err := rules.join(ctx, q, h.ownerID, networks); err != nil {
 		return nil, err
 	}
+	if err := h.joinLevel(ctx, q, keep, networks); err != nil {
+		return nil, err
+	}
 	var out []string
 	for _, id := range persons {
 		moved, err := q.MoveIdentities(ctx, db.MoveIdentitiesParams{ToPersonID: keep, OwnerID: h.ownerID, FromPersonID: id})
@@ -593,9 +595,10 @@ func (h *Hub) newChat(ctx context.Context, q *db.Queries, from string, one db.Id
 }
 
 // keepLevel gives a chat the assistant level of the chat that it was a part of,
-// but never a higher one than its own. A chat without a translation stays so,
-// because a translation gives its messages to the model. The messages also stay
-// as long as before, the files have the same choices, and a VIP stays a VIP.
+// but never a higher one than its own, and its limit. A chat without a
+// translation stays so, because a translation gives its messages to the model.
+// The messages also stay as long as before, the files have the same choices, and
+// a VIP stays a VIP.
 func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to string, own db.ChatFlag) error {
 	was, err := readChatOptions(from)
 	if err != nil {
@@ -606,12 +609,16 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 		return err
 	}
 	lower := was.Assistant != 0 && (options.Assistant == 0 || options.Assistant > was.Assistant)
+	limited := was.AssistantLimit != "" && options.AssistantLimit == ""
 	silent := was.TranslateInto == core.NoTranslation && options.TranslateInto != core.NoTranslation
-	if !lower && !silent && was.KeepDays == nil && was.KeepTimed == nil && was.SaveFiles == 0 && was.CameraRoll == nil && was.Vip == options.Vip {
+	if !lower && !limited && !silent && was.KeepDays == nil && was.KeepTimed == nil && was.SaveFiles == 0 && was.CameraRoll == nil && was.Vip == options.Vip {
 		return nil
 	}
 	if lower {
 		options.Assistant = was.Assistant
+	}
+	if limited {
+		options.AssistantLimit = was.AssistantLimit
 	}
 	if silent {
 		options.TranslateInto = core.NoTranslation
@@ -629,11 +636,40 @@ func (h *Hub) keepLevel(ctx context.Context, q *db.Queries, from db.ChatFlag, to
 		options.CameraRoll = was.CameraRoll
 	}
 	options.Vip = was.Vip
-	text, err := protojson.Marshal(options)
+	return writeChatOptions(ctx, q, h.ownerID, to, options)
+}
+
+// joinLevel gives the chat that stays the lowest assistant level of the chats
+// that become one, so a merge never lets the assistant read or send more.
+func (h *Hub) joinLevel(ctx context.Context, q *db.Queries, keep string, networks map[string][]string) error {
+	s, err := h.options(ctx)
 	if err != nil {
 		return err
 	}
-	return q.SetChatOptions(ctx, db.SetChatOptionsParams{OwnerID: h.ownerID, ChatID: to, Options: text})
+	flags, err := h.chatFlags(ctx)
+	if err != nil {
+		return err
+	}
+	chosen, lowest := false, core.LevelAlone
+	for id, used := range networks {
+		options, err := readChatOptions(flags[id])
+		if err != nil {
+			return err
+		}
+		chosen = chosen || options.Assistant != 0
+		for _, network := range used {
+			lowest = min(lowest, assistantLevel(s, network, options))
+		}
+	}
+	if !chosen {
+		return nil
+	}
+	options, err := readChatOptions(flags[keep])
+	if err != nil {
+		return err
+	}
+	options.Assistant = tuttiv1.AssistantLevel(lowest) //nolint:gosec // The levels are 0 to 4.
+	return writeChatOptions(ctx, q, h.ownerID, keep, options)
 }
 
 // keepTeamsPrivate does keepPrivate for each chat of a person, before some of

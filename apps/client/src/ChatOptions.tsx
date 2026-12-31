@@ -14,6 +14,7 @@ import { Archive, Bell, Globe, Hide, type Icon, Mute, Pin } from "./icons";
 import { KeepSelect } from "./Keep";
 import { LanguageSelect } from "./LanguageSheet";
 import { languages, noTranslation, ownName } from "./languages";
+import { isStopped, levelIn, levels, readsByItself, readsNote, shownLevel } from "./levels";
 import { BackgroundRow, FontRow } from "./look";
 import { changeChat, type Flag, PrefsContext, toggleFlag, usePrefs } from "./prefs";
 import { undoOptions } from "./Rules";
@@ -21,6 +22,7 @@ import { SectionRow } from "./Sections";
 import { fileChoices, hasRollChoice } from "./saving";
 import { useTheme } from "./theme";
 import {
+  Button,
   Card,
   ErrorText,
   ListRow,
@@ -29,6 +31,7 @@ import {
   Picker,
   Popover,
   type Press,
+  Row,
   Section,
   Segments,
   Select,
@@ -38,19 +41,6 @@ import {
   useAnchor,
 } from "./ui";
 import { VipCard } from "./Vip";
-
-/** The levels of the assistant, from none to all. */
-export const levels = [
-  { label: "Off", value: AssistantLevel.OFF, text: "It does not read the chat." },
-  { label: "Draft", value: AssistantLevel.DRAFT, text: "It writes a draft when you ask. You send it." },
-  { label: "Ask me", value: AssistantLevel.ASK, text: "It answers each new message. You approve it first." },
-  { label: "On its own", value: AssistantLevel.ALONE, text: "It answers in your name, and tells you." },
-];
-
-/** The levels for all the chats. "Off" permits exceptions, and is not a stop. */
-export const everywhere = levels.map((l) =>
-  l.value === AssistantLevel.OFF ? { ...l, value: AssistantLevel.UNSPECIFIED } : l,
-);
 
 /** The options of one chat, and the ways to its other pages. */
 export function ChatOptionsSheet(props: {
@@ -112,7 +102,6 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
         ? "A hidden chat has no automatic translation"
         : `Tutti does not translate ${read.map(ownName).join(", ")}`;
   const by = mine.find((n) => n.id === now.replyBy);
-  const wider = levels.find((l) => l.value === app.assistant?.level)?.label ?? "Off";
   const known = [...new Set([...languages.map((l) => l.name), ...now.replyLanguages])];
   return (
     <>
@@ -135,20 +124,16 @@ function Options(props: { chat: Chat; networks: Network[]; run: Run }) {
           ]}
         />
       )}
-      <Choice
-        title="Assistant in this chat"
-        note={
-          levels.find((l) => l.value === now.assistant)?.text ?? `As in the settings. Everywhere: ${wider}.`
-        }
-        value={now.assistant}
-        onChange={(assistant) => set({ assistant })}
-        options={[
-          { label: "Default", hint: "As in the settings", value: AssistantLevel.UNSPECIFIED },
-          // The assistant writes to a team only when you ask for a draft.
-          ...levels.filter((l) => person || l.value <= AssistantLevel.DRAFT),
-        ]}
-      />
+      {person && <Arrival chat={chat} own={now.assistant} set={(assistant) => set({ assistant })} />}
       <Card>
+        {!person && (
+          <SwitchRow
+            title="The assistant can read it by itself"
+            subtitle="For your questions and the summaries. It writes here only when you press its button."
+            on={readsByItself(app, chat.lastNetwork, now)}
+            onChange={(reads) => set({ assistant: reads ? AssistantLevel.DRAFT : AssistantLevel.OFF })}
+          />
+        )}
         <OptionRow title="Translate messages into" subtitle={untranslated}>
           <View style={{ maxWidth: 190 }}>
             <LanguageSelect
@@ -302,6 +287,39 @@ function Languages(props: { known: string[]; value: string[]; onChange: (v: stri
         </Popover>
       )}
     </>
+  );
+}
+
+/** What the assistant does in the chat of one person when a message arrives. */
+function Arrival(props: { chat: Chat; own: AssistantLevel; set: (level: AssistantLevel) => void }) {
+  const { chat, own } = props;
+  const app = useContext(PrefsContext);
+  const options = create(ChatOptionsSchema, { assistant: own });
+  const level = levelIn(app, chat.lastNetwork, options);
+  const reads = readsNote(level);
+  const choice = own ? "A draft waits here until you send it." : "As in the settings.";
+  const note = isStopped(app)
+    ? "You stopped the assistant. Start it again in the settings."
+    : `${reads ? `${reads}.` : choice} The assistant buttons always work.`;
+  return (
+    <View style={{ gap: 4 }}>
+      <Choice
+        title="When a message arrives"
+        note={note}
+        value={shownLevel(level)}
+        onChange={props.set}
+        options={levels}
+      />
+      {own !== AssistantLevel.UNSPECIFIED && (
+        <Row>
+          <Button
+            kind="quiet"
+            label="As in the settings"
+            onPress={() => props.set(AssistantLevel.UNSPECIFIED)}
+          />
+        </Row>
+      )}
+    </View>
   );
 }
 

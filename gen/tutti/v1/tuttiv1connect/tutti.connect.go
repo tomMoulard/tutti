@@ -630,10 +630,11 @@ type TuttiServiceClient interface {
 	// read to the LLM endpoint of the user. It sends nothing to a person. The same
 	// messages give the same answer without a new question to the LLM.
 	GetDigest(context.Context, *v1.GetDigestRequest) (*v1.GetDigestResponse, error)
-	// The LLM gets these files and the questions only, and no message. The
-	// assistant must not be off in the chat of the files. Nothing is stored.
+	// The LLM gets these files and the questions only, and no message. Nothing is
+	// stored.
 	AskAboutFile(context.Context, *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error)
-	// DraftReply writes an answer for the message field. It sends nothing.
+	// DraftReply writes an answer for the message field, in each chat. It sends
+	// nothing.
 	DraftReply(context.Context, *v1.DraftReplyRequest) (*v1.DraftReplyResponse, error)
 	// The assistant reads only the chats where its level is not OFF.
 	AskAssistant(context.Context, *v1.AskAssistantRequest) (*v1.AskAssistantResponse, error)
@@ -3297,10 +3298,11 @@ type TuttiServiceHandler interface {
 	// read to the LLM endpoint of the user. It sends nothing to a person. The same
 	// messages give the same answer without a new question to the LLM.
 	GetDigest(context.Context, *v1.GetDigestRequest) (*v1.GetDigestResponse, error)
-	// The LLM gets these files and the questions only, and no message. The
-	// assistant must not be off in the chat of the files. Nothing is stored.
+	// The LLM gets these files and the questions only, and no message. Nothing is
+	// stored.
 	AskAboutFile(context.Context, *v1.AskAboutFileRequest) (*v1.AskAboutFileResponse, error)
-	// DraftReply writes an answer for the message field. It sends nothing.
+	// DraftReply writes an answer for the message field, in each chat. It sends
+	// nothing.
 	DraftReply(context.Context, *v1.DraftReplyRequest) (*v1.DraftReplyResponse, error)
 	// The assistant reads only the chats where its level is not OFF.
 	AskAssistant(context.Context, *v1.AskAssistantRequest) (*v1.AskAssistantResponse, error)

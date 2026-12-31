@@ -62,7 +62,7 @@ import { Keys } from "./Palette";
 import { People } from "./People";
 import { PrivacyPage } from "./PrivacyPage";
 import { changeSettings, chatKey } from "./prefs";
-import { clearRules, hasRules, NetworkTable, rulesWidth } from "./Rules";
+import { clearAssistant, clearRules, hasAssistant, hasRules, NetworkTable, rulesWidth } from "./Rules";
 import { SpacesPage } from "./SpacesPage";
 import { useTheme } from "./theme";
 import { time } from "./time";
@@ -168,7 +168,7 @@ const groups: { title: string; pages: PageInfo[] }[] = [
       {
         id: "assistant",
         title: "Assistant",
-        text: "What it can do, its model, your calendar",
+        text: "Model, permissions and limits",
         words:
           "ai llm claude openai local calendar busy endpoint model api key permission level stop topic sort",
         icon: Bot,
@@ -550,7 +550,19 @@ function changedOf(s: Settings, start: Change): string[] {
 /** The number of the options that differ from their default. */
 const countChanges = (s: Settings) =>
   Object.values(defaults).reduce((n, start) => n + changedOf(s, start).length, 0);
-const isChanged = (s: Settings, start: Change) => changedOf(s, start).length > 0;
+
+/** What "Reset this page" does. The rules of a network belong to more than one page. */
+const resets: Partial<Record<Tab, { isChanged: (s: Settings) => boolean; clear: (s: Settings) => Change }>> =
+  {
+    ...Object.fromEntries(
+      Object.entries(defaults).map(([tab, start]) => [
+        tab,
+        { isChanged: (s: Settings) => changedOf(s, start).length > 0, clear: () => start },
+      ]),
+    ),
+    rules: { isChanged: hasRules, clear: clearRules },
+    assistant: { isChanged: hasAssistant, clear: clearAssistant },
+  };
 
 export function SettingsPage(props: {
   tab: Tab;
@@ -590,7 +602,7 @@ export function SettingsPage(props: {
         onBack={props.onBack}
       />
     );
-  const start = defaults[tab];
+  const start = resets[tab];
   const commands = `${props.actions.length} commands`;
   const text =
     tab === "keys"
@@ -605,8 +617,7 @@ export function SettingsPage(props: {
   const beside = room >= 780;
   const paused = tab === "notifications" && phone ? pausedUntil(s) : undefined;
   const pause = tab === "notifications" && <PauseButton settings={s} set={set} small={phone} />;
-  const changed = start && (tab === "rules" ? hasRules(s) : isChanged(s, start));
-  const clear = () => start && set(tab === "rules" ? clearRules : start);
+  const clear = () => start && set(start.clear);
   const reset = async () => {
     if (tab === "rules") {
       // The networks lose their time to keep messages, and this can delete some.
@@ -622,7 +633,11 @@ export function SettingsPage(props: {
         subtitle={text}
         foot={paused && `Paused until ${time(paused)}`}
         onBack={props.onBack}
-        reset={changed && <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />}
+        reset={
+          start?.isChanged(s) && (
+            <Button kind="quiet" label="Reset this page" onPress={() => void run(reset)} />
+          )
+        }
       >
         {pause}
       </Header>

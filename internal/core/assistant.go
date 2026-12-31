@@ -5,16 +5,16 @@ import (
 	"strings"
 )
 
-// Level is what the assistant can do in a chat.
+// Level is what the assistant does by itself in a chat when a message arrives.
 type Level int
 
 // The levels, from the least to the most. Inherit is the zero value.
 const (
-	Inherit Level = iota
-	LevelOff
-	LevelDraft
-	LevelAsk
-	LevelAlone
+	Inherit    Level = iota
+	LevelOff         // It does nothing, and does not read the chat by itself.
+	LevelDraft       // It does nothing, but it knows the chat for a question of the user.
+	LevelAsk         // It writes a draft.
+	LevelAlone       // It sends a reply.
 )
 
 // AssistantLevel returns the level that applies. A chat wins over a network,

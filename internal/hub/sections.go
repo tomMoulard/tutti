@@ -77,6 +77,14 @@ func readChatOptions(f db.ChatFlag) (*tuttiv1.ChatOptions, error) {
 	return out, err
 }
 
+func writeChatOptions(ctx context.Context, q *db.Queries, ownerID, chatID string, options *tuttiv1.ChatOptions) error {
+	text, err := protojson.Marshal(options)
+	if err != nil {
+		return err
+	}
+	return q.SetChatOptions(ctx, db.SetChatOptionsParams{OwnerID: ownerID, ChatID: chatID, Options: text})
+}
+
 func (h *Hub) chatOptions(ctx context.Context, chatID string) (*tuttiv1.ChatOptions, error) {
 	flags, err := h.chatFlags(ctx)
 	if err != nil {
@@ -121,6 +129,9 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	if err := checkLanguages(o.ReplyLanguages); err != nil {
 		return nil, err
 	}
+	if o.AssistantLimit = strings.TrimSpace(o.AssistantLimit); len([]rune(o.AssistantLimit)) > maxLimitText {
+		return nil, invalid("the limit of the assistant can have %d characters", maxLimitText)
+	}
 	if err := checkKeepDays(o.KeepDays); err != nil {
 		return nil, err
 	}
@@ -128,12 +139,8 @@ func (h *Hub) SetChatOptions(ctx context.Context, r *tuttiv1.SetChatOptionsReque
 	if err != nil {
 		return nil, err
 	}
-	text, err := protojson.Marshal(o)
-	if err != nil {
-		return nil, err
-	}
 	err = h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
-		return q.SetChatOptions(ctx, db.SetChatOptionsParams{OwnerID: h.ownerID, ChatID: id, Options: text})
+		return writeChatOptions(ctx, q, h.ownerID, id, o)
 	})
 	if err == nil && ((before.KeepDays == nil) != (o.KeepDays == nil) || before.GetKeepDays() != o.GetKeepDays()) {
 		err = h.deleteOld(ctx)
@@ -297,6 +304,7 @@ func (h *Hub) SetChatSection(ctx context.Context, r *tuttiv1.SetChatSectionReque
 
 const (
 	maxUndoSeconds = 60
+	maxLimitText   = 1000 // The field has 200, and a merge joins the limits of the chats.
 	maxWords       = 50
 	minTextPx      = 12
 	maxTextPx      = 22

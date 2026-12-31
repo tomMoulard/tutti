@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AnalyzeSheet } from "./Analyze";
+import { useWorkflows } from "./Approval";
 import { paneWidth, usePaneOpen } from "./AttachSheet";
 import { useActions } from "./actions";
 import { api, changesPerson, useAction, useLive, useWriter } from "./api";
@@ -22,6 +23,7 @@ import { More, Phone, Tag } from "./icons";
 import { ChatLook } from "./look";
 import { MergeSheet } from "./Merge";
 import { MessageList, maxMessages } from "./Messages";
+import { useDrafts } from "./Models";
 import { mailLine, PeopleAvatar, peopleTitle } from "./mail";
 import { choicesOf } from "./mentions";
 import { PersonPage } from "./PersonPage";
@@ -231,6 +233,8 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
   );
   useLimit(limit, reload);
   const { run, error: callError } = useAction();
+  const canDraft = useDrafts();
+  const waiting = useWorkflows().data?.waiting.find((r) => r.target.value === personId);
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
   const older = useOlder(data?.hasOlder, { personId, networks }, more);
   const label = (id: string) => props.networks.find((n) => n.id === id)?.label ?? id;
@@ -493,7 +497,6 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
           ),
           (n) => ({
             detail: address(n.id),
-            drafts: data?.assistantNetworks.includes(n.id),
             first: data?.newNetworks.includes(n.id),
           }),
         ).map((x) => ({ ...x, timer: timerOf(timers, x.id, firstName) }))}
@@ -512,11 +515,23 @@ function PersonView(props: Common & { personId: string; topics: Topic[] }) {
             ...m,
           })
         }
-        onDraft={async (target, draft) => {
-          const { network } = readTarget(target);
-          return (await api.draftReply({ target: { case: "personId", value: personId }, network, ...draft }))
-            .body;
-        }}
+        onDraft={
+          canDraft
+            ? async (target, draft) => {
+                const { network } = readTarget(target);
+                const to = { case: "personId", value: personId } as const;
+                return (await api.draftReply({ target: to, network, ...draft })).body;
+              }
+            : undefined
+        }
+        waiting={
+          data &&
+          waiting && {
+            id: waiting.id,
+            text: waiting.body,
+            target: targetId(network(waiting.network), data.defaultAccounts[waiting.network]),
+          }
+        }
       />
       {sheet === "call" && data && (
         <CallSheet
@@ -641,6 +656,7 @@ function TeamView(props: Common & { teamId: string }) {
   const [newFrom, setNewFrom] = useState<string>();
   const [thread, setThread] = useState(props.focus?.threadId);
   const [threadPut, setThreadPut] = useState<Put>();
+  const canDraft = useDrafts();
   const { run, error: flagError } = useAction();
   const more = (far?: boolean) => setLimit(moreLimit(limit, far));
   const older = useOlder(data?.hasOlder, { teamId }, more);
@@ -701,7 +717,6 @@ function TeamView(props: Common & { teamId: string }) {
         relay,
       ),
       signature: props.networks.find((n) => n.id === network)?.signature,
-      drafts: data?.assistantTeamIds.includes(x.id),
       mail: x.mail && x,
       names: choicesOf(x, props.networks),
     };
@@ -861,8 +876,11 @@ function TeamView(props: Common & { teamId: string }) {
           put={put}
           messages={data?.messages}
           onSend={({ target, ...m }) => api.sendTeamMessage({ teamId: target, ...m })}
-          onDraft={async (target, draft) =>
-            (await api.draftReply({ target: { case: "teamId", value: target }, ...draft })).body
+          onDraft={
+            canDraft
+              ? async (target, draft) =>
+                  (await api.draftReply({ target: { case: "teamId", value: target }, ...draft })).body
+              : undefined
           }
         />
       )}

@@ -402,6 +402,62 @@ func (q *Queries) DeleteWorkflow(ctx context.Context, arg DeleteWorkflowParams) 
 	return result.RowsAffected(), nil
 }
 
+const dismissDrafts = `-- name: DismissDrafts :many
+UPDATE workflow_run r SET status = 'dismissed'
+FROM message m JOIN conversation c ON c.id = m.conversation_id LEFT JOIN identity i ON i.id = c.identity_id
+WHERE r.owner_id = $1 AND m.id = r.message_id AND r.workflow_id IS NULL AND r.status = 'waiting'
+  AND (c.id = $2::text OR i.person_id = $3::text)
+RETURNING r.id, r.owner_id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.person_id, r.team_id, r.network, r.message_id, r.steps, r.state, r.resume_at, r.read_to, r.sent, r.last_sent_at, r.draft_taken, r.accounts
+`
+
+type DismissDraftsParams struct {
+	OwnerID        string
+	ConversationID *string
+	PersonID       *string
+}
+
+// The answers of the assistant that wait in a conversation, or in all the
+// conversations with a person.
+func (q *Queries) DismissDrafts(ctx context.Context, arg DismissDraftsParams) ([]WorkflowRun, error) {
+	rows, err := q.db.Query(ctx, dismissDrafts, arg.OwnerID, arg.ConversationID, arg.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkflowRun{}
+	for rows.Next() {
+		var i WorkflowRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.WorkflowID,
+			&i.Status,
+			&i.Body,
+			&i.Error,
+			&i.CreatedAt,
+			&i.PersonID,
+			&i.TeamID,
+			&i.Network,
+			&i.MessageID,
+			&i.Steps,
+			&i.State,
+			&i.ResumeAt,
+			&i.ReadTo,
+			&i.Sent,
+			&i.LastSentAt,
+			&i.DraftTaken,
+			&i.Accounts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const failInterruptedRuns = `-- name: FailInterruptedRuns :exec
 UPDATE workflow_run SET status = 'failed', error = $1 WHERE owner_id = $2 AND status = 'running'
 `
