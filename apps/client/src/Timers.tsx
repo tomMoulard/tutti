@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { api, inOrder, useAction } from "./api";
 import {
   type Chat,
@@ -13,7 +13,7 @@ import {
 import { Check, Clock } from "./icons";
 import { accountName, readTarget } from "./targets";
 import { useTheme } from "./theme";
-import { Button, Card, ErrorText, ListRow, Net, type Press, Row, Section, Segments, Sheet, T } from "./ui";
+import { Button, Card, ErrorText, ListRow, Net, Row, Section, Segments, Sheet, T, Tap } from "./ui";
 
 // The messages that delete themselves: the network gives the time, and Tutti
 // deletes its copy at the end, or keeps it when the user wants that.
@@ -131,35 +131,34 @@ export function TimerBar(props: Place & { to: string; onOpen: () => void }) {
   const title = kept ? "Tutti keeps the messages that delete themselves" : "Some messages delete themselves";
   const text = summary(props) + (kept ? `. ${props.to} is not told` : "");
   return (
-    <Pressable
-      role="button"
-      aria-label={`${title}. ${text}. Options`}
-      onPress={props.onOpen}
-      style={({ pressed, hovered }: Press) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        minHeight: 52,
-        paddingHorizontal: 20,
-        paddingVertical: 6,
-        borderBottomWidth: 1,
-        borderColor: t.line,
-        backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.panel,
-      })}
-    >
-      <Clock size={20} color={t.ink} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T size={14} weight="medium" lines={1}>
-          {title}
+    <View style={{ borderBottomWidth: 1, borderColor: t.line, backgroundColor: t.panel }}>
+      <Tap
+        kind="list"
+        label={`${title}. ${text}. Options`}
+        onPress={props.onOpen}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          minHeight: 52,
+          paddingHorizontal: 20,
+          paddingVertical: 6,
+        }}
+      >
+        <Clock size={20} color={t.ink} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T size={14} weight="medium" lines={1}>
+            {title}
+          </T>
+          <T size={13} muted lines={1}>
+            {text}
+          </T>
+        </View>
+        <T size={14} style={{ textDecorationLine: "underline" }}>
+          Options
         </T>
-        <T size={13} muted lines={1}>
-          {text}
-        </T>
-      </View>
-      <T size={14} style={{ textDecorationLine: "underline" }}>
-        Options
-      </T>
-    </Pressable>
+      </Tap>
+    </View>
   );
 }
 
@@ -167,34 +166,32 @@ export function TimerBar(props: Place & { to: string; onOpen: () => void }) {
 export function TimerStrip(props: { network: string; label: string; text: string; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
-      role="button"
-      aria-label={`Goes by ${props.label}. ${props.text}. Change`}
-      onPress={props.onPress}
-      style={({ pressed, hovered }: Press) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        minHeight: 50,
-        paddingHorizontal: 14,
-        paddingVertical: 4,
-        borderBottomWidth: 1,
-        borderColor: t.line,
-        borderTopLeftRadius: 17,
-        borderTopRightRadius: 17,
-        backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-      })}
-    >
-      <Net network={props.network} next />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T weight="medium" lines={1}>
-          {props.label}
-        </T>
-        <T size={13} muted lines={1}>
-          {props.text}
-        </T>
-      </View>
-    </Pressable>
+    <View style={{ borderBottomWidth: 1, borderColor: t.line }}>
+      <Tap
+        label={`Goes by ${props.label}. ${props.text}. Change`}
+        onPress={props.onPress}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          minHeight: 50,
+          paddingHorizontal: 14,
+          paddingVertical: 4,
+          borderTopLeftRadius: 17,
+          borderTopRightRadius: 17,
+        }}
+      >
+        <Net network={props.network} next />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T weight="medium" lines={1}>
+            {props.label}
+          </T>
+          <T size={13} muted lines={1}>
+            {props.text}
+          </T>
+        </View>
+      </Tap>
+    </View>
   );
 }
 
@@ -292,21 +289,20 @@ export function TimerSheet(
         <View role="radiogroup" aria-label="When the time is over, Tutti">
           <Card>
             {choices.map((c) => (
-              <Pressable
+              <Tap
                 key={c.title}
                 role="radio"
-                aria-label={`${c.title}. ${c.subtitle}`}
+                label={`${c.title}. ${c.subtitle}`}
                 aria-checked={keep === c.value}
                 onPress={() => change(c.value)}
-                style={({ pressed, hovered }: Press) => ({
+                style={{
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 12,
                   minHeight: 60,
                   paddingHorizontal: 16,
                   paddingVertical: 8,
-                  backgroundColor: pressed ? t.pressed : hovered ? t.soft : "transparent",
-                })}
+                }}
               >
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <T weight="medium">{c.title}</T>
@@ -315,7 +311,7 @@ export function TimerSheet(
                   </T>
                 </View>
                 {keep === c.value && <Check color={t.ink} />}
-              </Pressable>
+              </Tap>
             ))}
           </Card>
         </View>
