@@ -306,8 +306,15 @@ type events struct {
 	list []*v1.SubscribeResponse
 }
 
+// listen waits until the networks are connected, because each connection is an
+// event too.
 func listen(t *testing.T, e *Env) *events {
 	t.Helper()
+	e.Eventually("the networks", func() bool {
+		return !slices.ContainsFunc(Must(e.ListAccounts(t.Context(), &v1.ListAccountsRequest{}))(t).Accounts, func(a *v1.Account) bool {
+			return a.State != v1.AccountState_ACCOUNT_STATE_CONNECTED
+		})
+	})
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	stream := Must(e.Subscribe(ctx, &v1.SubscribeRequest{}))(t)
@@ -351,7 +358,7 @@ func TestEqualEventsBecomeOne(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
 	client := listen(t, e)
-	client.take() // The networks start.
+	client.take() // The last events of the start.
 	for range 50 {
 		e.Hub.TellChat("a")
 	}
@@ -374,7 +381,7 @@ func TestLastStateOfEqualEventsArrivesLast(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
 	client := listen(t, e)
-	client.take() // The networks start.
+	client.take() // The last events of the start.
 	typing := func(name string) *v1.SubscribeResponse {
 		return &v1.SubscribeResponse{Kind: v1.ChangeKind_CHANGE_KIND_TYPING, PersonId: "alice", Typing: &v1.Typing{Name: name}}
 	}
