@@ -83,6 +83,22 @@ test("a photo of a network takes the place of the initials", async ({ page, hub 
   await expectColor(row(page, "Flat visit"), "none");
 });
 
+test("the preview of a new team has the photos of its people", async ({ page, hub }) => {
+  await profile(page, hub, alice, "red");
+  await button(page, "New").click();
+  await button(page, "New team").click();
+  await page.getByLabel("Team name").fill("Studio move");
+  await button(page, "Add a person").click();
+  await button(page, "Member Bob Chen, SMS").click();
+  await button(page, "Member Alice Martin, WhatsApp").click();
+  await button(page, "Done").click();
+  const preview = page
+    .getByText("Who can carry boxes on Friday?")
+    .locator("xpath=ancestor::*[@aria-hidden][1]");
+  await expect(preview).toContainText("I can, from 8 to 12.");
+  await expectColor(preview, "red");
+});
+
 test("the picture of a group follows the group", async ({ page, hub }, info) => {
   const { groupId } = await hub.call("CreateGroup", {
     network: "whatsapp",

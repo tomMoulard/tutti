@@ -129,7 +129,7 @@ export function PersonPage(
           onClose={closeSheet}
         />
       )}
-      {sheet === "merges" && merges.length > 0 && <MergedChatsSheet merges={merges} onClose={closeSheet} />}
+      {sheet === "merges" && <MergedChatsSheet merges={merges} onClose={closeSheet} />}
       {contact?.note && (
         <Section title="Note" note="Only you see it.">
           <Card padded>
@@ -258,23 +258,27 @@ function MergedChatsSheet(props: { merges: Merge[]; onClose: () => void }) {
     <Sheet title="Merged chats" onClose={props.onClose}>
       <T muted>Two entries of one person become one chat. You can undo it.</T>
       <ErrorText text={error} />
-      <Card>
-        {props.merges.map((m) => (
-          <ListRow
-            key={m.id}
-            title={m.mergedName}
-            subtitle="Merged into this chat"
-            right={
-              <Button
-                kind="quiet"
-                label="Split"
-                hint={`Undo the merge of ${m.mergedName}`}
-                onPress={() => void run(() => api.undoMerge({ mergeId: m.id }))}
-              />
-            }
-          />
-        ))}
-      </Card>
+      {props.merges.length > 0 ? (
+        <Card>
+          {props.merges.map((m) => (
+            <ListRow
+              key={m.id}
+              title={m.mergedName}
+              subtitle="Merged into this chat"
+              right={
+                <Button
+                  kind="quiet"
+                  label="Split"
+                  hint={`Undo the merge of ${m.mergedName}`}
+                  onPress={() => void run(() => api.undoMerge({ mergeId: m.id }))}
+                />
+              }
+            />
+          ))}
+        </Card>
+      ) : (
+        <T muted>This chat has no merge.</T>
+      )}
     </Sheet>
   );
 }

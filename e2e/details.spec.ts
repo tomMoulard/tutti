@@ -1111,6 +1111,11 @@ test.describe("on a phone", () => {
       await client.click({ delay: 900 });
       await expect(sheet).toBeVisible();
     };
+    const holdForTopic = async () => {
+      await hold();
+      await sheet.getByRole("button", { name: "More", exact: true }).click();
+      await sheet.getByRole("button", { name: "Topic", exact: true }).click();
+    };
     await hold();
     await sheet.getByRole("button", { name: "React with 👍" }).click();
     await expect(button(page, "👍, You. See who reacted")).toBeVisible();
@@ -1119,16 +1124,13 @@ test.describe("on a phone", () => {
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toContain("The client accepted");
-    await hold();
-    await sheet.getByRole("button", { name: /^Topic/ }).click();
+    await holdForTopic();
     await button(page, "Move to Work").click();
     await expect(messages(page)).toContainText("Work");
-    await hold();
-    await sheet.getByRole("button", { name: /^Topic/ }).click();
+    await holdForTopic();
     await button(page, "No topic").click();
     await expect(messages(page).getByText(/, Work/)).toHaveCount(0);
-    await hold();
-    await sheet.getByRole("button", { name: /^Topic/ }).click();
+    await holdForTopic();
     await button(page, "Use the rule").click();
     await hold();
     await sheet.getByRole("button", { name: /^Reply/ }).click();
@@ -1159,15 +1161,23 @@ test("the page of a person merges, splits, and adds a topic", async ({ page }) =
   await button(page, "Add topic").click();
   await select(page, "Topic for SMS", "Trains");
   await button(page, "Close").click();
-  await button(page, "Merge a chat").click();
-  await page.getByLabel("Search a name, number or address").fill("carol");
-  await button(page, "Merge Carol Diaz, Slack").click();
-  await button(page, "Merge 2 chats").click();
-  await expect(page.getByText("One person, two addresses.")).toBeVisible();
+  const mergeCarol = async () => {
+    await button(page, "Merge a chat").click();
+    await page.getByLabel("Search a name, number or address").fill("carol");
+    await button(page, "Merge Carol Diaz, Slack").click();
+    await button(page, "Merge 2 chats").click();
+    await expect(page.getByText("One person, two addresses.")).toBeVisible();
+  };
+  await mergeCarol();
   await button(page, "Merged chats").click();
   await button(page, "Undo the merge of Carol Diaz").click();
-  await expect(dialog(page)).toHaveCount(0);
+  await expect(dialog(page)).toContainText("This chat has no merge.");
+  await button(page, "Close").click();
   await expect(page.getByText("One address.")).toBeVisible();
+  // The next merge does not open the sheet of the merges again.
+  await mergeCarol();
+  await expect(button(page, "Merged chats")).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
   await button(page, "Open the topic Trains, 1 message").click();
   await expect(messages(page)).toContainText("in the train");
   await page.keyboard.press("Alt+0");

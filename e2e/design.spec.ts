@@ -779,12 +779,17 @@ test("a chat has its own font and picture, and the app has its own colors", asyn
   await page.getByLabel("Find a font in Google Fonts").fill("lora");
   await button(page, "Lora").click();
   await button(page, "Done").click();
+  await button(page, "More").click();
   const chooser = page.waitForEvent("filechooser");
   await button(page, "Select a background picture").click();
   const buffer = Buffer.from(await picture(page), "base64");
   await (await chooser).setFiles({ name: "sea.png", mimeType: "image/png", buffer });
   await button(page, "Faint").click();
   await expect(button(page, "Faint")).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByRole("dialog", { name: "More", exact: true })
+    .getByRole("button", { name: "Close" })
+    .click();
   await button(page, "Close").click();
   await expect(page.getByRole("img", { name: "Background" })).toBeVisible();
   await expect.poll(() => style("font-family")).toContain("Lora");
