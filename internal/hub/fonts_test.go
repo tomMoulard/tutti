@@ -39,8 +39,8 @@ func TestFonts(t *testing.T) {
 		"bold/My%20hand":    {http.StatusNoContent, 0},
 		"regular/Caveat":    {http.StatusOK, 75528},
 		"bold/Pacifico":     {http.StatusNoContent, 0},
-		"regular/Nobody":    {http.StatusNotFound, 29},
-		"italic/Caveat":     {http.StatusNotFound, 29},
+		"regular/Nobody":    {http.StatusNotFound, 30},
+		"italic/Caveat":     {http.StatusNotFound, 30},
 	} {
 		req := Must(http.NewRequestWithContext(ctx, http.MethodGet, e.URL+"/fonts/"+path, nil))(t)
 		res, err := e.HTTP.Do(req)

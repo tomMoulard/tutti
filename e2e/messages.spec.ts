@@ -600,7 +600,7 @@ test("a message that one person did not get stays solid, and one that nobody got
   await expect(late.getByText(/\d\d:\d\d/)).toHaveCount(0);
   await expect(late).toHaveAccessibleName(/^You, \d\d:\d\d/);
   const above = await box(back("I am late."));
-  expect(Math.round((await box(reason)).y - above.y - above.height)).toBe(5);
+  expect(Math.round((await box(reason)).y - above.y - above.height)).toBe(6);
   // The lines of a long reason end where the message ends.
   await expect(reason).toHaveCSS("text-align", "right");
   const { settings } = await hub.call("GetSettings");

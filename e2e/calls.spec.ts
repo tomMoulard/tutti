@@ -181,7 +181,7 @@ test("a call button in a group opens its members, and the user calls one", async
   // Slack has its calls in its own app.
   await page.getByRole("button", { name: /^Carol Diaz/ }).click();
   await button(page, "Call").click();
-  const sheet = page.getByRole("dialog", { name: "Call Carol Diaz" });
+  const sheet = page.getByRole("dialog", { name: "Call Carol" });
   await expect(sheet).toContainText("Opens another app");
   const popup = context.waitForEvent("page");
   await button(page, "Open Slack").click();

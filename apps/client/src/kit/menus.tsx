@@ -74,7 +74,7 @@ export function MenuRow(props: {
   label: string;
   hint?: string;
   detail?: string;
-  /** For a label that shows its own font. */
+  /** For a label that shows its own font. It is larger. */
   labelStyle?: TextStyle;
   left?: ReactNode;
   right?: ReactNode;
@@ -107,7 +107,7 @@ export function MenuRow(props: {
       {props.left}
       <View style={{ flex: 1, minWidth: 0 }}>
         <T
-          size={props.tall ? sizes.text.normal : sizes.text.second}
+          size={props.labelStyle ? 19 : props.tall ? sizes.text.normal : sizes.text.second}
           weight="medium"
           danger={props.danger}
           lines={1}

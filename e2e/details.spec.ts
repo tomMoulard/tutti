@@ -1500,6 +1500,7 @@ test("the hidden chats lock after a time, and tell the problems of a passkey", a
   });
   await button(page, "Add").click();
   await expect(page.getByRole("alert")).toContainText("The device gave no passkey.");
+  await button(page, "Cancel").click();
   await button(page, "Change the passphrase").click();
   await page.getByLabel("Passphrase now").fill("wrong");
   await page.getByLabel("New passphrase", { exact: true }).fill("open sesame 2");

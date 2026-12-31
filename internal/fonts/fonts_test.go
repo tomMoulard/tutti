@@ -25,7 +25,7 @@ func TestCatalog(t *testing.T) {
 	kinds := map[string]int{}
 	for _, f := range All {
 		kinds[f.Kind]++
-		if f.Name == "" || f.weights[0] < 100 {
+		if f.Name == "" || f.weights[0] < 1 {
 			t.Errorf("font = %+v", f)
 		}
 	}

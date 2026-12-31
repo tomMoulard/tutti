@@ -359,7 +359,7 @@ test("the user deletes everything with the password", async ({ page, hub }) => {
   const password = page.getByLabel("Account password");
   await password.fill("wrong");
   await button(page, "Delete everything").click();
-  await expect(dialog(page).getByRole("alert")).toContainText("the current password is wrong");
+  await expect(dialog(page).getByRole("alert")).toContainText("The current password is wrong.");
   expect((await hub.call("ListTopics")).topics.length).toBeGreaterThan(0);
   await password.fill(user.password);
   await button(page, "Delete everything").click();

@@ -400,6 +400,7 @@ test.describe("in Paris", () => {
     await button(page, "Done").click();
     await expect(button(page, "Time zone: Pacific/Auckland")).toBeVisible();
     await expect.poll(zone).toMatchObject({ timeZone: "Pacific/Auckland", ownTimeZone: true });
+    await button(page, "Chats").click();
     await expect.poll(shown).not.toBe(before);
     // The next start of the page keeps it.
     await page.reload();
@@ -410,6 +411,7 @@ test.describe("in Paris", () => {
     await button(page, "Time zone: Pacific/Auckland").click();
     await button(page, "Same as device").click();
     await button(page, "Done").click();
+    await button(page, "Chats").click();
     await expect.poll(shown).toBe(before);
     await expect.poll(async () => (await zone()).timeZone).toBe("Europe/Paris");
   });
@@ -476,11 +478,9 @@ test("each place has its own font, also one of Google Fonts and one of the user"
 
   const chat = (await hub.call("ListChats")).chats.find((c: { title: string }) => c.title === "Bob Chen");
   await hub.call("SetChatOptions", { personId: chat.personId, options: { font: "Nunito" } });
-  const own = button(page, "Bob Chen");
-  await expect(page.getByText("Nunito")).toBeVisible();
-  await own.last().click();
+  await button(page, "Bob Chen: Nunito").click();
   await search.fill("lora");
-  await button(page, "Lora").last().click();
+  await button(page, "Lora").click();
   await expect
     .poll(async () => (await hub.call("ListChats")).chats.map((c: Json) => c.options?.font).filter(Boolean))
     .toEqual(["Lora"]);

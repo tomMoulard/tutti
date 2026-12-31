@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { pickFiles } from "./files";
-import { addOwnFont, deviceFont, fontStyle, isIncluded, sampleStyle } from "./fonts";
+import { addOwnFont, deviceFont, fontStyle, includedFonts, isIncluded, sampleStyle } from "./fonts";
 import {
   type Chat,
   type Font,
@@ -22,7 +22,6 @@ import {
   Column,
   ErrorText,
   IconButton,
-  ListRow,
   OptionRow,
   Picker,
   PickList,
@@ -36,7 +35,7 @@ import { ChatLook } from "./look";
 import { Bubble } from "./Messages";
 import { changeChat, chatKey } from "./prefs";
 import type { SetOptions } from "./Settings";
-import { codeFont, spaces, textFont, useTheme } from "./theme";
+import { codeFont, sizes, spaces, textFont, useTheme } from "./theme";
 
 const places = [
   { option: "font", name: "Tutti itself", start: textFont },
@@ -123,21 +122,32 @@ export function FontsPage(props: {
       {own.length > 0 && (
         <Card>
           {own.map((c) => (
-            <ListRow
-              key={chatKey(c)}
-              title={c.title}
-              subtitle={c.options?.font}
-              left={<Avatar name={c.title} of={c.target} size={36} />}
-              selected={c === chat}
-              onPress={() => setChatId(chatKey(c))}
-              beside={
-                <IconButton
-                  label={`Remove the font of ${c.title}`}
-                  icon={Close}
-                  onPress={() => void run(() => changeChat(c, { font: "" }))}
-                />
-              }
-            />
+            <View key={chatKey(c)} style={{ flexDirection: "row", alignItems: "center", paddingRight: 8 }}>
+              <Tap
+                label={`${c.title}: ${c.options?.font}`}
+                corner="frame"
+                selected={c === chat}
+                onPress={() => setChatId(chatKey(c))}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: sizes.row,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                }}
+              >
+                <Avatar name={c.title} of={c.target} size={36} />
+                <FontOf name={c.title} font={c.options?.font ?? ""} />
+              </Tap>
+              <IconButton
+                label={`Remove the font of ${c.title}`}
+                icon={Close}
+                onPress={() => void run(() => changeChat(c, { font: "" }))}
+              />
+            </View>
           ))}
         </Card>
       )}
@@ -198,18 +208,26 @@ function PlaceCard(props: { name: string; font: string; on: boolean; onPress: ()
         minWidth: 0,
         minHeight: 76,
         justifyContent: "center",
-        gap: 2,
         paddingHorizontal: 14,
         paddingVertical: 12,
       }}
     >
+      <FontOf {...props} />
+    </Tap>
+  );
+}
+
+/** A place or a chat, and its font. */
+function FontOf(props: { name: string; font: string }) {
+  return (
+    <View style={{ flexShrink: 1, minWidth: 0, gap: 2 }}>
       <T size={14} muted lines={1}>
         {props.name}
       </T>
       <T size={17} lines={1} style={fontStyle(props.font)}>
         {props.font}
       </T>
-    </Tap>
+    </View>
   );
 }
 
@@ -300,7 +318,7 @@ function Sources(props: {
 const nameOf = (file: File) =>
   file.name
     .replace(/\.[^.]*$/, "")
-    .replace(/[^\p{L}\p{N} ._+-]+/gu, " ")
+    .replace(/[^\p{L}\p{N}._+-]+/gu, " ")
     .trim()
     .slice(0, 80);
 
@@ -325,7 +343,7 @@ function useFonts() {
     own,
     all: [
       ...own,
-      ...google.filter((f) => isIncluded(f.name)),
+      ...includedFonts.flatMap((name) => google.find((f) => f.name === name) ?? []),
       { name: deviceFont, kind: FontKind.UNSPECIFIED },
       ...google.filter((f) => !isIncluded(f.name)),
     ],
