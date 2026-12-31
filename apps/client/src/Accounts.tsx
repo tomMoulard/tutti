@@ -14,8 +14,9 @@ import { LoginWith } from "./gen/tutti/v1/users_pb";
 import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, Spinner, T } from "./kit";
 import { PageCode, PageWait, untilBack } from "./LoginWith";
 import { NameField, type useAccounts } from "./NetworksPage";
+import { PhoneSmsPage } from "./PhoneSms";
 import { rememberAccounts, useSpaces } from "./Spaces";
-import { closeLogin, isApp, loginWindow } from "./shell";
+import { closeLogin, isApp, loginWindow, phoneSms } from "./shell";
 import { useTheme } from "./theme";
 import { askAgain, useTrip } from "./trip";
 
@@ -90,6 +91,7 @@ export function AddAccount(props: {
   const [picked, setPicked] = useState(props.network);
   const [name, setName] = useState("");
   const [done, setDone] = useState(false);
+  const [byGoogle, setByGoogle] = useState(false);
   const n = networks.find((x) => x.id === picked);
   const ready = done && n !== undefined && n.accounts.length > 0 && !n.accounts.some(isConnecting);
   const { spaces } = useSpaces();
@@ -120,6 +122,17 @@ export function AddAccount(props: {
             ))}
         </Card>
       </Sheet>
+    );
+  }
+  const phone = n.id === "sms" && !byGoogle ? phoneSms() : undefined;
+  if (phone && (!account || account.address === phone.name)) {
+    return (
+      <PhoneSmsPage
+        phone={phone}
+        accounts={n.accounts}
+        onGoogle={() => setByGoogle(true)}
+        onClose={onClose}
+      />
     );
   }
   const form = all.find((a) => a.network === n.id)?.loginForm;

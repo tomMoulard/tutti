@@ -295,6 +295,7 @@ export const PlayFull: Icon = ({ size = 20, color }) => (
 export const Plus = path("M10 4v12M4 10h12");
 export const Minus = path("M4 10h12");
 export const Quote = path("M4 4.5h12v6.5H9l-3.5 3v-3H4zM9.5 14h4l2.5 2.2V11");
+export const Server = path("M4 4h12v4H4zM4 12h12v4H4zM7 6h.01M7 14h.01");
 export const Search = icon(
   <>
     <Circle cx={9} cy={9} r={5.5} />

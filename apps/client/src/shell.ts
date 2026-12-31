@@ -33,6 +33,15 @@ export type Shell = {
   directStart?: () => void;
   /** Ends the connection, and forgets the address. */
   directStop?: () => void;
+  /** Asks for the permission to read and to send SMS. The answer arrives in tuttiSms. */
+  askForSms?: () => void;
+  /** Tells if the user permits it. It asks nothing. */
+  mayUseSms?: () => boolean;
+  /** The model of the phone. */
+  phoneName?: () => string;
+  /** The hub knows this secret now, so the app gives it the SMS and sends the ones of Tutti. */
+  startSms?: (secret: string) => void;
+  stopSms?: () => void;
   /** True when Android can hold the connection back while the phone sleeps. */
   directSleeps?: () => boolean;
   /** Asks the user to permit the connection at all times. tuttiBattery tells the end of the question. */
@@ -126,6 +135,7 @@ type Hooks = {
   tuttiSigned?: (answer: Signed) => void;
   tuttiPush?: (answer: PushAnswer) => void;
   tuttiBattery?: () => void;
+  tuttiSms?: (allowed: boolean) => void;
   tuttiContacts?: (answer: BookAnswer) => void;
   tuttiContactAdded?: (answer: AddedAnswer) => void;
   tuttiLoggedIn?: (answer: LoginAnswer) => void;
@@ -334,6 +344,37 @@ export function phonePushes(): PhonePush[] {
 
 /** The app ends its own connection to the hub. */
 export const endConnection = () => shell()?.directStop?.();
+
+/** The SMS of the phone that shows this page. */
+export type PhoneSms = {
+  name: string;
+  may: () => boolean;
+  /** Asks the user, and tells the answer. */
+  allow: () => Promise<boolean>;
+  start: (secret: string) => void;
+  openSettings: () => void;
+};
+
+/** Undefined where the app cannot carry SMS. */
+export function phoneSms(): PhoneSms | undefined {
+  const app = shell();
+  if (!app?.askForSms) return undefined;
+  const allow = () =>
+    new Promise<boolean>((done) => {
+      hooks.tuttiSms = done;
+      app.askForSms?.();
+    });
+  return {
+    name: app.phoneName?.() ?? "",
+    may: () => app.mayUseSms?.() ?? false,
+    allow,
+    start: (secret) => app.startSms?.(secret),
+    openSettings: () => app.openSettings?.(),
+  };
+}
+
+/** The app gives no SMS to the hub after this. */
+export const stopSms = () => shell()?.stopSms?.();
 
 /** The address of the hosted server, and the one that the user entered or an empty text. */
 export type Servers = { hosted: string; own: string };
