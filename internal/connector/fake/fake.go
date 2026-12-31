@@ -153,6 +153,7 @@ func Defaults(answerAfter time.Duration) ([]*Network, *Log) {
 		"messenger": {
 			Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/mp4", Files: true, OneFile: true, NoCaption: true, Reactions: true, OneReaction: true, Replies: true, Receipts: true, Typing: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: connector.Always,
 		},
+		"bluesky": {Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, Reactions: true, Replies: true, Receipts: true, Mentions: true},
 	}
 	var out []*Network
 	for _, n := range core.Networks {

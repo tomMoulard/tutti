@@ -20,6 +20,7 @@ require (
 	github.com/riverqueue/river v0.51.3
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.3
 	github.com/riverqueue/river/rivertype v0.51.3
+	github.com/rivo/uniseg v0.4.7
 	github.com/slack-go/slack v0.36.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/net v0.65.0
