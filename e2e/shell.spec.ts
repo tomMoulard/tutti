@@ -889,6 +889,8 @@ test("without Firebase, the phone app keeps its own connection for the notificat
   await expect(closedChoice(page)).toHaveAttribute("aria-checked", "false");
   await expect.poll(() => phone.open).toBe(0);
   await write("nobody hears this");
+  // The page shows it, so the hub is done with it.
+  await expect.poll(async () => JSON.stringify(await calls(page, "notify"))).toContain("nobody hears this");
   await closedChoice(page).click();
   await expect(closedChoice(page)).toHaveAttribute("aria-checked", "true");
   await expect.poll(() => phone.open).toBe(1);
