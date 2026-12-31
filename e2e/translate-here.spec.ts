@@ -14,7 +14,8 @@ import {
 // This device translates the messages. The program and the packs of e2e/device
 // take the place of the real ones, and nothing comes from the internet.
 
-test.use({ deviceFiles: true });
+// A request that goes through the service worker does not stop at page.route.
+test.use({ deviceFiles: true, serviceWorkers: "block" });
 
 const change = async (hub: Hub, values: object) => {
   const { settings } = await hub.call("GetSettings");
@@ -86,6 +87,29 @@ test("the first message in a language asks before the download, and then all hav
   await message(page, french).getByRole("button", { name: "Translate", exact: true }).click();
   await expect(message(page, french)).toContainText("[fr-en]");
   expect(requests).toEqual([]);
+});
+
+test("a message with many marks shows the offer, and its translation is behind the dots", async ({
+  page,
+  hub,
+}) => {
+  await receive(hub, french);
+  await openBob(page);
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  const { messages: list } = await hub.call("GetPersonChat", { personId });
+  const messageId = list.at(-1).id;
+  await hub.call("PinMessage", { messageId, pinned: true });
+  await hub.call("StarMessage", { messageId, starred: true });
+  await hub.call("SetReminder", { messageId, at: new Date(Date.now() + 3_600_000).toISOString() });
+  await expect(button(page, "More about this message")).toBeVisible();
+  await button(page, get("French")).click();
+  await download(page).click();
+  await expect(message(page, french)).toContainText("[fr-en]");
+  await button(page, "More about this message").click();
+  await expect(dialog(page)).toContainText("From French");
+  await button(page, "Show original").click();
+  await expect(message(page, french)).not.toContainText("[fr-en]");
 });
 
 test("two languages without a pack of their own go through English, and a link stays", async ({

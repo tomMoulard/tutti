@@ -14,7 +14,8 @@ import {
 // This device writes voice messages as text. The programs of e2e/device take
 // the place of the real ones, and nothing comes from the internet.
 
-test.use({ deviceFiles: true });
+// A request that goes through the service worker does not stop at page.route.
+test.use({ deviceFiles: true, serviceWorkers: "block" });
 
 const english = 0;
 const unclear = 0.4;
