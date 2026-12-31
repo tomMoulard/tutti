@@ -114,6 +114,21 @@ export function Welcome(props: { title: string; text: string }) {
   );
 }
 
+/** A line between two ways to log in. */
+function Or() {
+  const t = useTheme();
+  const line = <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      {line}
+      <T size={14} muted>
+        or
+      </T>
+      {line}
+    </View>
+  );
+}
+
 function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser) => void }) {
   const t = useTheme();
   const [{ needsSetUp: first, signUpClosed, google }, setSession] = useState(props.session);
@@ -167,6 +182,8 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
             </T>
           </View>
         </View>
+        {google && <ContinueWithGoogle onProgress={setAtGoogle} onDone={props.onDone} />}
+        {google && !atGoogle && <Or />}
         {!atGoogle && (
           <View style={{ gap: 14 }}>
             <Field
@@ -213,7 +230,6 @@ function LoginPage(props: { session: GetSessionResponse; onDone: (user: LastUser
             />
           </View>
         )}
-        {google && <ContinueWithGoogle onProgress={setAtGoogle} onDone={props.onDone} />}
         {!first && !atGoogle && (
           <View
             style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center" }}

@@ -29,6 +29,7 @@ service UserService {
   // StartGoogle began. Only the browser that called StartGoogle can call it.
   rpc FinishGoogle(FinishGoogleRequest) returns (FinishGoogleResponse);
   // DisconnectGoogle needs a user with a password, who can still log in after it.
+  // It logs out the other devices of the user.
   rpc DisconnectGoogle(DisconnectGoogleRequest) returns (DisconnectGoogleResponse);
   // LogOut ends the session of this device.
   rpc LogOut(LogOutRequest) returns (LogOutResponse);
@@ -46,7 +47,7 @@ service UserService {
   rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
   rpc AddUser(AddUserRequest) returns (AddUserResponse);
   // ResetPassword is for a user who forgot the password. It logs out all the
-  // devices of this user.
+  // devices of this user, and disconnects the Google account.
   rpc ResetPassword(ResetPasswordRequest) returns (ResetPasswordResponse);
   // RemoveUser deletes a user with all the data. The networks keep their copy.
   rpc RemoveUser(RemoveUserRequest) returns (RemoveUserResponse);
@@ -73,7 +74,8 @@ message GetSessionResponse {
   bool needs_set_up = 2;
   // True when new people cannot join with SignUp. Only a visitor gets it.
   bool sign_up_closed = 200;
-  // True when a visitor can continue with Google. Only a visitor gets it.
+  // True when a visitor can continue with Google. Only a visitor gets it. False
+  // at an address of the hub that Google cannot open for this device.
   bool google = 201;
 }
 
@@ -163,7 +165,7 @@ message ListDevicesResponse {
   google.protobuf.Timestamp password_changed_at = 2;
   // True for a user who logs in with Google only.
   bool no_password = 200;
-  // True when this hub has a registration at Google.
+  // True when this device can continue with Google.
   bool google = 201;
   // The address of the connected Google account, or empty.
   string google_address = 202;
@@ -179,6 +181,8 @@ message LogOutDeviceResponse {}
 message ChangePasswordRequest {
   string current = 1;
   string new = 2;
+  // Also disconnects the Google account.
+  bool disconnect_google = 200;
 }
 message ChangePasswordResponse {}
 

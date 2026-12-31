@@ -1,9 +1,30 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect, useRef, useState } from "react";
 import { Linking, View } from "react-native";
-import { useAction, users } from "./api";
+import { isUnreachable, useAction, users } from "./api";
 import { type FinishGoogleResponse, GoogleStep, type User } from "./gen/tutti/v1/users_pb";
 import * as I from "./icons";
 import { Button, ErrorText, Field, Row, T } from "./ui";
+
+/**
+ * Asks until the browser is back from Google. A phone can stop Tutti while the
+ * page of Google is in front, so a lost connection does not end the login.
+ */
+export async function untilBack<T>(
+  signal: AbortSignal,
+  ask: () => Promise<T>,
+  isAway: (answer: T) => boolean,
+): Promise<T> {
+  for (;;) {
+    try {
+      const answer = await ask();
+      if (!isAway(answer)) return answer;
+    } catch (e) {
+      if (signal.aborted || !isUnreachable(e)) throw e;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+}
 
 /** The user is on the page of Google. */
 export function GoogleWait(props: { url: string; onClose: () => void }) {
@@ -87,6 +108,14 @@ function GoogleName(props: {
   );
 }
 
+/** Tells if the user can correct the answer of a step. All other errors end the login. */
+function canCorrect(step: GoogleStep | undefined, e: unknown): boolean {
+  if (step === undefined) return false;
+  const { code } = ConnectError.from(e);
+  const isNameInUse = step === GoogleStep.NAME && code === Code.AlreadyExists;
+  return isUnreachable(e) || code === Code.InvalidArgument || isNameInUse;
+}
+
 /**
  * The button of Google, and what follows it. A visitor logs in. A user connects
  * a Google account with the password, or confirms the connected one.
@@ -108,15 +137,16 @@ export function ContinueWithGoogle(props: {
     setStep(undefined);
     props.onProgress?.(address !== "");
   };
-  const finish = async (answer: { code?: string; name?: string }) => {
+  const finish = async (ask: (signal: AbortSignal) => Promise<FinishGoogleResponse>) => {
     const { signal } = trip.current;
     try {
-      let next = await users.finishGoogle(answer, { signal });
-      while (next.next === GoogleStep.BROWSER) next = await users.finishGoogle({}, { signal });
+      const next = await ask(signal);
       if (next.user) props.onDone(next.user);
       else setStep(next);
     } catch (e) {
-      if (!signal.aborted) throw e;
+      if (signal.aborted) return;
+      if (!canCorrect(step?.next, e)) show("");
+      throw e;
     }
   };
   const start = () =>
@@ -126,13 +156,20 @@ export function ContinueWithGoogle(props: {
       show(page.url);
       // Some browsers open no page after a wait. The user then has the button.
       void Linking.openURL(page.url).catch(() => undefined);
-      await finish({});
-    }).then((ok) => ok || show(""));
+      await finish((signal) =>
+        untilBack(
+          signal,
+          () => users.finishGoogle({}, { signal }),
+          (x) => x.next === GoogleStep.BROWSER,
+        ),
+      );
+    });
   const cancel = () => {
     trip.current.abort();
     show("");
   };
-  const answer = (value: { code?: string; name?: string }) => void run(() => finish(value));
+  const answer = (value: { code?: string; name?: string }) =>
+    void run(() => finish((signal) => users.finishGoogle(value, { signal })));
   const form = { busy, error, onClose: cancel };
   if (step?.next === GoogleStep.CODE)
     return <GoogleCode {...form} label="Continue" onCode={(code) => answer({ code })} />;

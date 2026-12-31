@@ -355,12 +355,25 @@ test.describe("with a registration at Google", () => {
     await allow(page);
     await field(page, "New password").fill(user.password);
     await field(page, "New password again").fill(user.password);
+    // The confirmation lasts some minutes only. After that, the button returns.
+    await page.route(
+      "**/ChangePassword",
+      (r) =>
+        r.fulfill({
+          status: 403,
+          json: { code: "permission_denied", message: "confirm with Google first" },
+        }),
+      { times: 1 },
+    );
+    await button(page, "Save").click();
+    await expect(page.getByRole("alert")).toContainText("confirm with Google first");
+    await allow(page);
     await button(page, "Save").click();
     await expect(page.getByText("Changed today")).toBeVisible();
     await button(page, "Disconnect Google").click();
     await field(page, "Password now").fill(user.password);
     await button(page, "Disconnect").click();
-    await expect(page.getByText("Log in without your password")).toBeVisible();
+    await expect(page.getByText("Not connected")).toBeVisible();
   });
 
   test("a user connects Google, and logs in with the code of a different browser", async ({
@@ -391,7 +404,7 @@ test.describe("with a registration at Google", () => {
     await google.close();
 
     await button(page, "Log out").click();
-    await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Log in", exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("google-log-in.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: info.outputPath("google-log-in-phone.png") });
@@ -403,5 +416,35 @@ test.describe("with a registration at Google", () => {
     await typed.fill(String(await again.getByRole("heading").textContent()));
     await button(page, "Continue").click();
     await expect(chat(page, "Bob Chen")).toBeVisible();
+
+    // A person who changes the password sees who else can log in.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openSettings(page, "Your account");
+    await button(page, "Change the password").click();
+    await expect(page.getByText(`${mail?.address} can log in as you`)).toBeVisible();
+    await page.getByRole("switch", { name: "Also disconnect Google" }).click();
+    await page.screenshot({ path: info.outputPath("google-password.png") });
+    await field(page, "Password now").fill(user.password);
+    await field(page, "New password").fill(user.password);
+    await field(page, "New password again").fill(user.password);
+    await button(page, "Save").click();
+    await expect(page.getByText("Not connected")).toBeVisible();
+  });
+
+  test("a login continues after a lost connection, and ends after too many wrong codes", async ({ page }) => {
+    // A phone stops the requests of Tutti while the page of Google is in front.
+    let lost = 0;
+    await page.route("**/FinishGoogle", (r) => (lost++ === 0 ? r.abort() : r.continue()));
+    await atGoogle(page, "Allow");
+    const typed = page.getByLabel("The code on the page of Google");
+    for (let tries = 1; tries <= 5; tries++) {
+      await typed.fill(`0000 000${"x".repeat(tries)}`);
+      await button(page, "Continue").click();
+      await expect(page.getByRole("alert")).toContainText(
+        tries < 5 ? "this is not the code of the page" : "too many wrong codes",
+      );
+    }
+    await expect(button(page, "Continue with Google")).toBeEnabled();
+    await expect(typed).toHaveCount(0);
   });
 });

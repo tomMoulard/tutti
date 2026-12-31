@@ -631,6 +631,9 @@ test.describe("with a sign-in at Google", () => {
     // Google opens the hub with the name of this computer. Without a session
     // there, as for an app that opens a browser, the page shows a code.
     await context.clearCookies({ domain: "localhost" });
+    // A phone also stops the requests of Tutti while that browser is in front.
+    let requests = 0;
+    await page.route("**/ConnectAccount", (r) => (++requests === 2 ? r.abort() : r.continue()));
     const google = await signIn("Allow");
     const code = google.getByRole("heading");
     await expect(code).toHaveText(/^\d{4} \d{4}$/);

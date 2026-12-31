@@ -17,7 +17,7 @@ import { Lock } from "./icons";
 import { exportData, KeepSelect } from "./Keep";
 import { forgetKept } from "./kept";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
-import { Proof } from "./password";
+import { Proof, withProof } from "./password";
 import { forgetPictures } from "./pictures";
 import type { SetOptions } from "./Settings";
 import { forgetSaved, keepsData, setKeepsData } from "./saved";
@@ -508,7 +508,7 @@ function DeleteSheet(props: { onClose: () => void }) {
   const { run, error, busy } = useAction();
   useEffect(() => void run(async () => setNoPassword((await users.listDevices({})).noPassword)), [run]);
   const erase = async () => {
-    await users.deleteMyData({ password });
+    await withProof(noPassword, setPassword, () => users.deleteMyData({ password }));
     await forgetSaved();
     forgetKept();
     await forgetPictures().catch(() => undefined);

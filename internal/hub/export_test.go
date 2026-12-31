@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -77,13 +78,24 @@ func (s *Server) Users() tuttiv1connect.UserServiceHandler { return accounts{s} 
 
 // WithSession adds the token of a user to a direct call.
 func WithSession(ctx context.Context, token string) context.Context {
-	return context.WithValue(ctx, visitorKey{}, visitor{token: token})
+	return context.WithValue(ctx, visitorKey{}, visitor{token: token, host: "localhost"})
 }
 
 // WithGoogle adds the key of a login with Google, and the token of a user, to a
 // direct call.
 func WithGoogle(ctx context.Context, key, token string) context.Context {
-	return context.WithValue(ctx, visitorKey{}, visitor{google: key, token: token})
+	return context.WithValue(ctx, visitorKey{}, visitor{google: key, token: token, host: "localhost"})
+}
+
+// FillGoogleVisits opens as many logins with Google as the hub keeps for the
+// visitors.
+func (s *Server) FillGoogleVisits() error {
+	for n := range maxGoogleVisits {
+		if _, err := s.googleVisits.add(&googleVisit{googleTrip: newGoogleTrip(), from: strconv.Itoa(n)}, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // EndGoogleVisits makes all the logins with Google too old.

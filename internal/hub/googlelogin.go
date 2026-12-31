@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"maps"
+	"net/netip"
+	"net/url"
 	"sync"
 	"time"
 
@@ -12,14 +14,16 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
+	"github.com/tomMoulard/tutti/internal/connector/email"
 	"github.com/tomMoulard/tutti/internal/core"
 	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
 const (
-	// Nobody needs a session to start a visit, so the hub keeps only some.
-	maxGoogleVisits  = 1000
-	maxVisitsByPlace = 10
+	// A visitor needs no session to start a visit, so the hub keeps only some.
+	maxGoogleVisits = 10_000
+	// maxVisitsBySource is for one user, or for one site of visitors.
+	maxVisitsBySource = 10
 	// confirmTime is how long a user without a password is confirmed.
 	confirmTime = 5 * time.Minute
 )
@@ -29,6 +33,7 @@ var (
 	errManyVisits   = connect.NewError(connect.CodeResourceExhausted, errors.New("many logins with Google wait now: try again in 10 minutes"))
 	errGoogleInUse  = connect.NewError(connect.CodeAlreadyExists, errors.New("a different user has this Google account"))
 	errGoogleClosed = connect.NewError(connect.CodePermissionDenied, errors.New("no user has this Google account, and new people cannot join this server. If you have an account, log in with your password and connect Google in the settings"))
+	errOtherGoogle  = connect.NewError(connect.CodePermissionDenied, errors.New("this is not your Google account in Tutti"))
 	errConfirm      = connect.NewError(connect.CodePermissionDenied, errors.New("confirm with Google first"))
 	errNeedPassword = precondition("set a password first: without Google and a password, you cannot log in again")
 )
@@ -38,7 +43,7 @@ var (
 type googleVisit struct {
 	*googleTrip
 
-	from            string // The address of the device.
+	from            string // The user, or the site of a visitor.
 	nonce, verifier string
 	ownerID         string // The user who started it, or empty for a visitor.
 	confirms        bool   // The user has a Google account already.
@@ -62,14 +67,17 @@ func (g *googleVisits) add(x *googleVisit, old string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	delete(g.open, string(hashToken(old)))
-	now, same := time.Now(), 0
+	now, same, visitors := time.Now(), 0, 0
 	maps.DeleteFunc(g.open, func(_ string, v *googleVisit) bool { return now.After(v.ends) })
 	for _, v := range g.open {
 		if v.from == x.from {
 			same++
 		}
+		if v.ownerID == "" {
+			visitors++
+		}
 	}
-	if same >= maxVisitsByPlace || len(g.open) >= maxGoogleVisits {
+	if same >= maxVisitsBySource || x.ownerID == "" && visitors >= maxGoogleVisits {
 		return "", errManyVisits
 	}
 	if g.open == nil {
@@ -144,17 +152,42 @@ func (s *Server) finishVisit(ctx context.Context, x *googleVisit, code string) s
 	})
 }
 
+// google returns the registration at Google, or nil when the browser of this
+// visitor cannot come back. Google opens only the address of the registration.
+// At home this is "localhost", which is a different computer for a phone.
+func (a accounts) google(ctx context.Context) *email.Google {
+	g := a.s.cfg.Google
+	if g == nil {
+		return nil
+	}
+	redirect, err := url.Parse(g.Redirect)
+	if err != nil {
+		return nil
+	}
+	here := url.URL{Host: visitorOf(ctx).host}
+	from, to := here.Hostname(), redirect.Hostname()
+	if from == to || isThisComputer(from) && isThisComputer(to) {
+		return g
+	}
+	return nil
+}
+
+func isThisComputer(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return host == "localhost" || err == nil && ip.IsLoopback()
+}
+
 // StartGoogle implements the API.
 func (a accounts) StartGoogle(ctx context.Context, r *tuttiv1.StartGoogleRequest) (*tuttiv1.StartGoogleResponse, error) {
-	google := a.s.cfg.Google
+	google := a.google(ctx)
 	if google == nil {
 		return nil, errNoGoogle
 	}
 	v := visitorOf(ctx)
-	x := &googleVisit{googleTrip: newGoogleTrip(), from: v.from, nonce: rand.Text(), verifier: rand.Text() + rand.Text()}
+	x := &googleVisit{googleTrip: newGoogleTrip(), from: v.site, nonce: rand.Text(), verifier: rand.Text() + rand.Text()}
 	u, err := a.user(ctx)
 	if err == nil {
-		x.ownerID = u.Id
+		x.ownerID, x.from = u.Id, u.Id
 		x.confirms, err = a.mayConnect(ctx, u.Id, r.Password)
 	} else if errors.Is(err, errLogIn) {
 		err = nil // A visitor.
@@ -269,7 +302,7 @@ func (a accounts) connectGoogle(ctx context.Context, x *googleVisit) (*tuttiv1.U
 			return nil, err
 		}
 		if o.GoogleSub == nil || *o.GoogleSub != x.who.Subject {
-			return nil, invalid("this is not the Google account of %s", u.Name)
+			return nil, errOtherGoogle
 		}
 		a.s.googleVisits.confirm(visitorOf(ctx).token)
 		return u, nil
@@ -297,5 +330,8 @@ func (a accounts) DisconnectGoogle(ctx context.Context, r *tuttiv1.DisconnectGoo
 	if err := a.checkPassword(ctx, u.Id, r.Password); err != nil {
 		return nil, err
 	}
-	return &tuttiv1.DisconnectGoogleResponse{}, a.s.q.DisconnectGoogle(ctx, u.Id)
+	if err := a.s.q.DisconnectGoogle(ctx, u.Id); err != nil {
+		return nil, err
+	}
+	return &tuttiv1.DisconnectGoogleResponse{}, a.endSessions(ctx, u.Id, hashToken(visitorOf(ctx).token))
 }

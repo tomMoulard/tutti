@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { View } from "react-native";
 import { ContinueWithGoogle } from "./google";
 import { Field, T } from "./ui";
@@ -25,6 +26,23 @@ export function Proof(props: {
     );
   if (props.value) return <T>Google confirmed that it is you.</T>;
   return <ContinueWithGoogle onDone={() => props.onChange("confirmed")} />;
+}
+
+/**
+ * Does an action that needs a proof. The confirmation of Google lasts some
+ * minutes only. When the hub wants a new one, the button of Google returns.
+ */
+export async function withProof(
+  noPassword: boolean | undefined,
+  onChange: (value: string) => void,
+  action: () => Promise<unknown>,
+) {
+  try {
+    await action();
+  } catch (e) {
+    if (noPassword && ConnectError.from(e).code === Code.PermissionDenied) onChange("");
+    throw e;
+  }
 }
 
 /**

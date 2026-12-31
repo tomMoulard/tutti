@@ -55,13 +55,18 @@ type answer struct {
 // as the proxy does. The headers are pairs of a name and a value.
 func publicHub(t *testing.T) func(method, url, body string, headers ...string) answer {
 	t.Helper()
+	return onTheInternet(t, StartReal(t).Server)
+}
+
+func onTheInternet(t *testing.T, s *hub.Server) func(method, url, body string, headers ...string) answer {
+	t.Helper()
 	web := t.TempDir()
 	for name, text := range map[string]string{"index.html": "<head></head>", "app.js": "run()"} {
 		if err := os.WriteFile(filepath.Join(web, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	h := hub.Handler(StartReal(t).Server, web, "", Must(hub.ParseSite(appURL, apiURL))(t))
+	h := hub.Handler(s, web, "", Must(hub.ParseSite(appURL, apiURL))(t))
 	return func(method, url, body string, headers ...string) answer {
 		r := httptest.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
 		for i := 0; i < len(headers); i += 2 {

@@ -58,7 +58,9 @@ type visitor struct {
 	token  string
 	google string // The key of the login with Google in progress.
 	cookie string // The name of the cookie for this address.
+	host   string // The address of the hub in this request.
 	from   string // The address of the device.
+	site   string // The part of this address that one customer of a provider has.
 	device string // The name of the device, for the list of the user.
 	public bool   // The device uses the address on the internet, with HTTPS.
 	// The language of the device, for example "French". Empty when it is unknown.
@@ -78,7 +80,7 @@ type visitorKey struct{}
 // address of the device at the end of a header.
 func newVisitor(r *http.Request, public bool) visitor {
 	_, port, _ := net.SplitHostPort(r.Host)
-	v := visitor{cookie: "tutti_" + port, public: public, device: core.DeviceName(r.UserAgent()), language: translate.FromHeader(r.Header.Get("Accept-Language"))}
+	v := visitor{host: r.Host, cookie: "tutti_" + port, public: public, device: core.DeviceName(r.UserAgent()), language: translate.FromHeader(r.Header.Get("Accept-Language"))}
 	v.from, _, _ = net.SplitHostPort(r.RemoteAddr)
 	if public {
 		v.cookie = "__Host-tutti"
@@ -86,7 +88,7 @@ func newVisitor(r *http.Request, public bool) visitor {
 			v.from = strings.TrimSpace(all[strings.LastIndex(all, ",")+1:])
 		}
 	}
-	v.from = home(v.from)
+	v.from, v.site = network(v.from, 64), network(v.from, 48)
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		v.token = token
 	} else if c, err := r.Cookie(v.cookie); err == nil {
@@ -98,14 +100,15 @@ func newVisitor(r *http.Request, public bool) visitor {
 	return v
 }
 
-// home returns the part of an address that one person cannot change. A device
-// with IPv6 selects the last half of its address, so a limit must ignore it.
-func home(address string) string {
+// network returns the first bits of an address with IPv6, and a complete address
+// with IPv4. A device selects the last 64 bits of its address, and a provider can
+// give all the networks with the same first 48 bits to one customer.
+func network(address string, bits int) string {
 	ip, err := netip.ParseAddr(address)
 	if err != nil || ip.Unmap().Is4() {
 		return address
 	}
-	return netip.PrefixFrom(ip.WithZone(""), 64).Masked().String()
+	return netip.PrefixFrom(ip.WithZone(""), bits).Masked().String()
 }
 
 func visitorOf(ctx context.Context) visitor {
@@ -402,7 +405,7 @@ func (a accounts) GetSession(ctx context.Context, _ *tuttiv1.GetSessionRequest) 
 		return nil, err
 	}
 	first, err := a.s.q.GetOwner(ctx, FirstUser)
-	return &tuttiv1.GetSessionResponse{NeedsSetUp: !hasLogin(first), SignUpClosed: first.SignUpClosed, Google: a.s.cfg.Google != nil}, err
+	return &tuttiv1.GetSessionResponse{NeedsSetUp: !hasLogin(first), SignUpClosed: first.SignUpClosed, Google: a.google(ctx) != nil}, err
 }
 
 // SetUp implements the API.
@@ -485,7 +488,7 @@ func (a accounts) ListDevices(ctx context.Context, _ *tuttiv1.ListDevicesRequest
 		return nil, err
 	}
 	rows, err := a.s.q.ListSessions(ctx, db.ListSessionsParams{OwnerID: u.Id, After: time.Now().Add(-sessionTime)})
-	res := &tuttiv1.ListDevicesResponse{NoPassword: o.PasswordHash == nil, Google: a.s.cfg.Google != nil, GoogleAddress: o.GoogleAddress}
+	res := &tuttiv1.ListDevicesResponse{NoPassword: o.PasswordHash == nil, Google: a.google(ctx) != nil, GoogleAddress: o.GoogleAddress}
 	if !res.NoPassword {
 		res.PasswordChangedAt = timestamp(o.PasswordAt)
 	}
@@ -518,18 +521,23 @@ func (a accounts) LogOutDevice(ctx context.Context, r *tuttiv1.LogOutDeviceReque
 }
 
 // setPassword ends all the sessions of a user, but not the session keep.
-func (a accounts) setPassword(ctx context.Context, ownerID, password string, keep []byte) error {
+func (a accounts) setPassword(ctx context.Context, ownerID, password string, withoutGoogle bool, keep []byte) error {
 	salt, hash, err := newPassword(password)
 	if err != nil {
 		return err
 	}
-	n, err := a.s.q.SetPassword(ctx, db.SetPasswordParams{ID: ownerID, PasswordSalt: salt, PasswordHash: hash})
+	n, err := a.s.q.SetPassword(ctx, db.SetPasswordParams{ID: ownerID, PasswordSalt: salt, PasswordHash: hash, WithoutGoogle: withoutGoogle})
 	if err == nil && n == 0 {
 		err = pgx.ErrNoRows
 	}
 	if err != nil {
 		return found(err, "user")
 	}
+	return a.endSessions(ctx, ownerID, keep)
+}
+
+// endSessions logs out all the devices of a user, but not the session keep.
+func (a accounts) endSessions(ctx context.Context, ownerID string, keep []byte) error {
 	ended, err := a.s.q.DeleteOtherSessions(ctx, db.DeleteOtherSessionsParams{OwnerID: ownerID, Keep: keep})
 	a.s.devices.end(ended...)
 	return err
@@ -544,7 +552,7 @@ func (a accounts) ChangePassword(ctx context.Context, r *tuttiv1.ChangePasswordR
 	if err := a.checkPassword(ctx, u.Id, r.Current); err != nil {
 		return nil, err
 	}
-	return &tuttiv1.ChangePasswordResponse{}, a.setPassword(ctx, u.Id, r.New, hashToken(visitorOf(ctx).token))
+	return &tuttiv1.ChangePasswordResponse{}, a.setPassword(ctx, u.Id, r.New, r.DisconnectGoogle, hashToken(visitorOf(ctx).token))
 }
 
 // checkPassword makes sure that the person at the screen is the user. A user
@@ -676,7 +684,8 @@ func (a accounts) signUp(ctx context.Context, name string, prove func() (proof, 
 	return u, err
 }
 
-// ResetPassword implements the API.
+// ResetPassword implements the API. It also disconnects Google, because this
+// account is possibly of the person who took the old password.
 func (a accounts) ResetPassword(ctx context.Context, r *tuttiv1.ResetPasswordRequest) (*tuttiv1.ResetPasswordResponse, error) {
 	if err := a.needAdmin(ctx); err != nil {
 		return nil, err
@@ -684,7 +693,7 @@ func (a accounts) ResetPassword(ctx context.Context, r *tuttiv1.ResetPasswordReq
 	if r.UserId == FirstUser {
 		return nil, precondition("change your own password with your current password")
 	}
-	return &tuttiv1.ResetPasswordResponse{}, a.setPassword(ctx, r.UserId, r.Password, nil)
+	return &tuttiv1.ResetPasswordResponse{}, a.setPassword(ctx, r.UserId, r.Password, true, nil)
 }
 
 // RemoveUser implements the API. The logins go first, so nobody logs in

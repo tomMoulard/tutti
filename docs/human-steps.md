@@ -60,7 +60,7 @@ Google did not examine the app, so it shows a warning before the sign-in. Select
 
 A user who has an account already logs in with the password first, then connects Google in Settings, Your account. Tutti does not connect the two by itself, also when the address is the same.
 
-With `make run`, sign in on the computer of the hub, because Google opens `localhost` after the sign-in.
+With `make run`, sign in on the computer of the hub, because Google opens `localhost` after the sign-in. A phone that opens this hub by its address on the Wi-Fi does not show the button "Continue with Google".
 
 ## The iPhone app on TestFlight
 

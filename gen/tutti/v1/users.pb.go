@@ -194,7 +194,8 @@ type GetSessionResponse struct {
 	NeedsSetUp bool `protobuf:"varint,2,opt,name=needs_set_up,json=needsSetUp,proto3" json:"needs_set_up,omitempty"`
 	// True when new people cannot join with SignUp. Only a visitor gets it.
 	SignUpClosed bool `protobuf:"varint,200,opt,name=sign_up_closed,json=signUpClosed,proto3" json:"sign_up_closed,omitempty"`
-	// True when a visitor can continue with Google. Only a visitor gets it.
+	// True when a visitor can continue with Google. Only a visitor gets it. False
+	// at an address of the hub that Google cannot open for this device.
 	Google        bool `protobuf:"varint,201,opt,name=google,proto3" json:"google,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1044,7 +1045,7 @@ type ListDevicesResponse struct {
 	PasswordChangedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=password_changed_at,json=passwordChangedAt,proto3" json:"password_changed_at,omitempty"`
 	// True for a user who logs in with Google only.
 	NoPassword bool `protobuf:"varint,200,opt,name=no_password,json=noPassword,proto3" json:"no_password,omitempty"`
-	// True when this hub has a registration at Google.
+	// True when this device can continue with Google.
 	Google bool `protobuf:"varint,201,opt,name=google,proto3" json:"google,omitempty"`
 	// The address of the connected Google account, or empty.
 	GoogleAddress string `protobuf:"bytes,202,opt,name=google_address,json=googleAddress,proto3" json:"google_address,omitempty"`
@@ -1200,11 +1201,13 @@ func (*LogOutDeviceResponse) Descriptor() ([]byte, []int) {
 // A user without a password confirms with StartGoogle and FinishGoogle in place
 // of the current password. The confirmation lasts some minutes.
 type ChangePasswordRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Current       string                 `protobuf:"bytes,1,opt,name=current,proto3" json:"current,omitempty"`
-	New           string                 `protobuf:"bytes,2,opt,name=new,proto3" json:"new,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Current string                 `protobuf:"bytes,1,opt,name=current,proto3" json:"current,omitempty"`
+	New     string                 `protobuf:"bytes,2,opt,name=new,proto3" json:"new,omitempty"`
+	// Also disconnects the Google account.
+	DisconnectGoogle bool `protobuf:"varint,200,opt,name=disconnect_google,json=disconnectGoogle,proto3" json:"disconnect_google,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ChangePasswordRequest) Reset() {
@@ -1249,6 +1252,13 @@ func (x *ChangePasswordRequest) GetNew() string {
 		return x.New
 	}
 	return ""
+}
+
+func (x *ChangePasswordRequest) GetDisconnectGoogle() bool {
+	if x != nil {
+		return x.DisconnectGoogle
+	}
+	return false
 }
 
 type ChangePasswordResponse struct {
@@ -1869,10 +1879,11 @@ const file_tutti_v1_users_proto_rawDesc = "" +
 	"\x0egoogle_address\x18\xca\x01 \x01(\tR\rgoogleAddress\"2\n" +
 	"\x13LogOutDeviceRequest\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"\x16\n" +
-	"\x14LogOutDeviceResponse\"C\n" +
+	"\x14LogOutDeviceResponse\"q\n" +
 	"\x15ChangePasswordRequest\x12\x18\n" +
 	"\acurrent\x18\x01 \x01(\tR\acurrent\x12\x10\n" +
-	"\x03new\x18\x02 \x01(\tR\x03new\"\x18\n" +
+	"\x03new\x18\x02 \x01(\tR\x03new\x12,\n" +
+	"\x11disconnect_google\x18\xc8\x01 \x01(\bR\x10disconnectGoogle\"\x18\n" +
 	"\x16ChangePasswordResponse\"1\n" +
 	"\x13DeleteMyDataRequest\x12\x1a\n" +
 	"\bpassword\x18\x01 \x01(\tR\bpassword\"\x16\n" +

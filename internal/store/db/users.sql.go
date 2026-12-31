@@ -430,17 +430,26 @@ func (q *Queries) SeeSessions(ctx context.Context, arg SeeSessionsParams) error 
 }
 
 const setPassword = `-- name: SetPassword :execrows
-UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now() WHERE id = $1
+UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now(),
+  google_sub = CASE WHEN $4::boolean THEN NULL ELSE google_sub END,
+  google_address = CASE WHEN $4::boolean THEN '' ELSE google_address END
+WHERE id = $1
 `
 
 type SetPasswordParams struct {
-	ID           string
-	PasswordSalt []byte
-	PasswordHash []byte
+	ID            string
+	PasswordSalt  []byte
+	PasswordHash  []byte
+	WithoutGoogle bool
 }
 
 func (q *Queries) SetPassword(ctx context.Context, arg SetPasswordParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setPassword, arg.ID, arg.PasswordSalt, arg.PasswordHash)
+	result, err := q.db.Exec(ctx, setPassword,
+		arg.ID,
+		arg.PasswordSalt,
+		arg.PasswordHash,
+		arg.WithoutGoogle,
+	)
 	if err != nil {
 		return 0, err
 	}
