@@ -119,12 +119,12 @@ func (c *Connector) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.finish(in)
-	if err := c.tell(r.Context(), in); err != nil {
-		http.Error(w, "the server cannot take the messages now", http.StatusServiceUnavailable)
-		return
+	refused := c.tell(r.Context(), in) != nil
+	if r.Context().Err() != nil {
+		return // The phone does not get the orders of this answer.
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(answer{Since: time.Now().Add(-c.Age()).UnixMilli(), Orders: c.take()})
+	_ = json.NewEncoder(w).Encode(answer{Refused: refused, Since: time.Now().Add(-c.Age()).UnixMilli(), Orders: c.take()})
 }
 
 // line is one connection of a phone.

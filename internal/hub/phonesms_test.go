@@ -144,6 +144,30 @@ func TestSMSWaitsForAPhoneThatSleeps(t *testing.T) {
 	}
 }
 
+// The hub takes the SMS of the Messages app only after the end of the send,
+// and the send needs the phone.
+func TestSMSLeavesAfterAnAnswerInTheMessagesApp(t *testing.T) {
+	t.Parallel()
+	e := startPhones(t)
+	phone, _ := connectPhone(t, e, "a")
+	sam := smsChat(t, e, phone)
+	phone.Sleep(true)
+	sendAll(t, e, sam, "sms", "from Tutti")
+	e.Eventually("the send", func() bool { return count(t, e, "SELECT count(*) FROM delivery WHERE status = 'sending'") == 1 })
+	phone.Has(phonesmstest.SMS{Address: "+33600000001", Body: "from the Messages app", At: time.Now().UnixMilli(), Mine: true})
+	phone.Sleep(false)
+	phone.Report()
+	e.Eventually("the two messages after the first one", func() bool { return len(chat(t, e, sam).Messages) == 3 })
+	if got := phone.Sent(); !slices.Equal(got, []string{"+33600000001:from Tutti"}) {
+		t.Errorf("the phone sent %q", got)
+	}
+	for _, m := range chat(t, e, sam).Messages {
+		if len(m.Deliveries) > 0 && m.Deliveries[0].Status != sent {
+			t.Errorf("delivery = %v", m.Deliveries[0])
+		}
+	}
+}
+
 func TestSMSWithoutAResultFails(t *testing.T) {
 	t.Parallel()
 	e := startPhones(t)
@@ -217,6 +241,14 @@ func TestTheAndroidAppReportsItsSMS(t *testing.T) {
 		chats := Must(e.ListChats(t.Context(), &v1.ListChatsRequest{}))(t).Chats
 		return len(chats) == 1 && chats[0].LastBody == "Zoé 🎉"
 	})
+}
+
+func TestTheAndroidAppKnowsItsLateSMS(t *testing.T) {
+	t.Parallel()
+	out, err := exec.CommandContext(t.Context(), "java", "-cp", compileAndroid(t), "app.tutti.SmsOrdersTest").CombinedOutput()
+	if err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
 }
 
 func TestPhoneLoginValues(t *testing.T) {

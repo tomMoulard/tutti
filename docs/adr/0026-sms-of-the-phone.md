@@ -5,14 +5,14 @@ SMS now works in three ways: the Messages app of a Mac, Google Messages (see num
 ## How it works
 
 - `Texts.java` keeps a connection to the hub, as `Direct.java` does for the notifications. Both use `Link.java`. This connection carries no message. It only tells the phone that something waits.
-- The phone then sends a report: the new messages of its list, and the results of the orders. The answer has the next orders. `internal/connector/phonesms/wire.go` has the form of both.
+- The phone then sends a report: the new messages of its list, and the results of the orders. The answer has the next orders. It has them also when the hub refuses the messages, because the hub takes no message of a chat while it sends there. The phone then gives the messages again. `internal/connector/phonesms/wire.go` has the form of both.
 - The phone makes no copy of the messages. It reads the list that all the apps for SMS of Android share, and it keeps its place in this list.
 - Tutti is not the app for SMS of the phone. Thus it cannot mark a message as read, delete it, or receive the pictures of an MMS.
 
 ## One send at most
 
 - The hub gives an order to the phone one time, in the answer to a report. When the phone does not take the order, it is certain that the SMS did not leave. The message then waits for the phone as any message waits for its network, and it asks after one hour.
-- When the phone took the order and tells no result, the SMS possibly left. The message fails, and the user decides. The message in the list of the phone carries the ID of the delivery, so a late one does not make a second message in the chat.
+- When the phone took the order and tells no result, the SMS possibly left. The message fails, and the user decides. The message in the list of the phone carries the ID of the delivery, so a late one does not make a second message in the chat. `SmsOrders.java` remembers the ID before the send. It does so only while the app runs: if Android ends the app during a send, the chat can show the failed message and the SMS.
 - A failed part of a long SMS also gives an unknown result. Only "no mobile network" for each part means that nothing left.
 
 ## One phone, one user

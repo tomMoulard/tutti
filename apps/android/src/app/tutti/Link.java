@@ -16,6 +16,7 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
+import java.util.Locale;
 
 /**
  * A connection to the server that stays while Tutti is closed. Android lets it live as long as its small
@@ -54,9 +55,14 @@ abstract class Link extends Service implements Keeper.Phone, Line.Phone {
   /** The part of the address of the server after its name. */
   abstract String path();
 
+  /** Android starts a service again by itself, also after the user took its permission back. */
+  boolean mayRun() {
+    return true;
+  }
+
   /** What this phone keeps of the connection: "address", "on", and "last". */
   static SharedPreferences kept(Context c, Class<? extends Link> link) {
-    return c.getSharedPreferences(link == Texts.class ? "texts" : "direct", MODE_PRIVATE);
+    return c.getSharedPreferences(link.getSimpleName().toLowerCase(Locale.ROOT), MODE_PRIVATE);
   }
 
   final SharedPreferences kept() {
@@ -101,17 +107,13 @@ abstract class Link extends Service implements Keeper.Phone, Line.Phone {
 
   @Override
   public void onCreate() {
-    awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tutti:connection");
-    awake.setReferenceCounted(false);
+    awake = wakeLock("tutti:connection");
     // Android shows its own, larger notification for a channel of a lower importance.
     NotificationChannel quiet = new NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW);
     quiet.setShowBadge(false);
     getSystemService(NotificationManager.class).createNotificationChannel(quiet);
-    try {
-      startForeground(NOTICE, notice());
-    } catch (IllegalStateException e) {
+    if (!shows() || !mayRun()) {
       ended = true; // The end of this service does not stop the alarm.
-      notNow(this, getClass(), e);
       stopSelf();
       return;
     }
@@ -119,6 +121,25 @@ abstract class Link extends Service implements Keeper.Phone, Line.Phone {
     network = networks.getActiveNetwork();
     networks.registerDefaultNetworkCallback(changes);
     new Thread(keeper, "connection").start();
+  }
+
+  /** Shows the notification. Returns false when Android does not permit it now. */
+  private boolean shows() {
+    try {
+      startForeground(NOTICE, notice());
+      return true;
+    } catch (IllegalStateException e) {
+      notNow(this, getClass(), e);
+      return false;
+    }
+  }
+
+  /** Keeps the phone awake for one thread. Each thread needs its own, because its release ends it for all. */
+  final PowerManager.WakeLock wakeLock(String name) {
+    PowerManager.WakeLock lock =
+        getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, name);
+    lock.setReferenceCounted(false);
+    return lock;
   }
 
   private Notification notice() {
@@ -142,7 +163,7 @@ abstract class Link extends Service implements Keeper.Phone, Line.Phone {
     return START_STICKY;
   }
 
-  /** False when Android did not permit the start. */
+  /** False when Android or the user did not permit the start. */
   final boolean runs() {
     return !ended;
   }
@@ -217,7 +238,7 @@ abstract class Link extends Service implements Keeper.Phone, Line.Phone {
 
   /** Each connection has its own alarm. */
   private static PendingIntent alarm(Context c, Class<? extends Link> link) {
-    int id = link == Texts.class ? 1 : 0;
-    return PendingIntent.getBroadcast(c, id, new Intent(c, Wake.class), PendingIntent.FLAG_IMMUTABLE);
+    Intent wake = new Intent(c, Wake.class).setAction(link.getName());
+    return PendingIntent.getBroadcast(c, 0, wake, PendingIntent.FLAG_IMMUTABLE);
   }
 }

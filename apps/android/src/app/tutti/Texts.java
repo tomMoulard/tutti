@@ -6,11 +6,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
+import android.os.PowerManager;
 import android.provider.Telephony;
 import android.util.Log;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -32,12 +32,14 @@ public final class Texts extends Link {
       new ContentObserver(null) {
         @Override
         public void onChange(boolean self) {
-          reportSoon(0);
+          reportNow();
         }
       };
 
+  private PowerManager.WakeLock working;
+
   /** Does one report at a time. Only this thread uses the fields below. After the end it does nothing. */
-  private final ScheduledExecutorService worker =
+  private final ScheduledThreadPoolExecutor worker =
       new ScheduledThreadPoolExecutor(1, new ThreadPoolExecutor.DiscardPolicy());
 
   private SmsList list;
@@ -72,12 +74,18 @@ public final class Texts extends Link {
   }
 
   @Override
+  boolean mayRun() {
+    return permitted(this);
+  }
+
+  @Override
   public void onCreate() {
-    super.onCreate();
-    if (!runs()) return;
-    list = new SmsList(getContentResolver());
-    sender = new SmsSender(this, list);
-    getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI, true, changes);
+    working = wakeLock("tutti:sms");
+    SmsOrders orders = new SmsOrders();
+    list = new SmsList(getContentResolver(), orders);
+    sender = new SmsSender(this, orders, list);
+    super.onCreate(); // The connection starts, and its thread uses these.
+    if (runs()) getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI, true, changes);
   }
 
   @Override
@@ -90,23 +98,31 @@ public final class Texts extends Link {
   /** The server has an order, or it listens now. */
   @Override
   public void got(String id, byte[] nothing) {
-    reportSoon(0);
+    reportNow();
   }
 
-  private void reportSoon(long pause) {
-    worker.schedule(this::reportAll, pause, TimeUnit.MILLISECONDS);
+  /** Takes the place of each report that waits. */
+  private void reportNow() {
+    working.acquire(WORK);
+    worker.getQueue().clear();
+    worker.execute(this::reportAll);
+  }
+
+  private void reportLater() {
+    long pause = Keeper.pause(++problems);
+    if (worker.getQueue().isEmpty()) worker.schedule(this::reportAll, pause, TimeUnit.MILLISECONDS);
   }
 
   private void reportAll() {
-    stayAwake(WORK);
+    working.acquire(WORK);
     try {
       while (report()) problems = 0;
       problems = 0;
     } catch (IOException | JSONException | RuntimeException e) {
       Log.w("Tutti", "the server did not take the SMS", e);
-      reportSoon(Keeper.pause(++problems));
+      reportLater();
     } finally {
-      sleep();
+      working.release();
     }
   }
 
@@ -131,12 +147,14 @@ public final class Texts extends Link {
     JSONObject answer = new JSONObject(text);
     long wanted = answer.getLong("since");
     boolean older = wanted < since;
-    SharedPreferences.Editor now = kept.edit().putLong("told", older ? 0 : news.last());
-    if (older) now.putLong("since", wanted);
-    now.apply();
+    boolean refused = answer.getBoolean("refused");
+    if (older) kept.edit().putLong("told", 0).putLong("since", wanted).apply();
+    else if (!refused) kept.edit().putLong("told", news.last()).apply();
     JSONArray orders = answer.getJSONArray("orders");
     for (int i = 0; i < orders.length(); i++) results.put(obey(orders.getJSONObject(i)));
-    return older || news.more() || results.length() > 0;
+    if (older || results.length() > 0) return true;
+    if (refused) throw new IOException("the server cannot take the messages now");
+    return news.more();
   }
 
   private JSONObject obey(JSONObject order) throws JSONException {

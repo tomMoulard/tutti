@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -30,11 +31,12 @@ final class SmsSender {
       Set.of(SmsManager.RESULT_ERROR_NO_SERVICE, SmsManager.RESULT_ERROR_RADIO_OFF);
 
   private final Context context;
+  private final SmsOrders orders;
   private final SmsList list;
-  private int asked;
 
-  SmsSender(Context context, SmsList list) {
+  SmsSender(Context context, SmsOrders orders, SmsList list) {
     this.context = context;
+    this.orders = orders;
     this.list = list;
   }
 
@@ -53,25 +55,26 @@ final class SmsSender {
             rest.countDown();
           }
         };
-    String action = SENT + ++asked; // A late answer for the message before is not one for this message.
+    String action = SENT + UUID.randomUUID(); // A new try has the same order, and a late answer is not for it.
     listen(answers, action);
+    orders.begin(order, to, body, start);
     try {
       ArrayList<PendingIntent> ends = new ArrayList<>();
       for (int i = 0; i < parts.size(); i++) ends.add(end(action, i));
       phone.sendMultipartTextMessage(to, null, parts, ends, null);
       if (!rest.await(WAIT, TimeUnit.SECONDS)) {
-        return failure("The phone did not tell in time if the SMS left, so it is possibly sent.", true);
+        return failed("The phone did not tell in time if the SMS left, so it is possibly sent.", true);
       }
     } catch (IllegalArgumentException | SecurityException e) {
-      return failure("Android refused the SMS: " + e.getMessage(), false);
+      return failed("Android refused the SMS: " + e.getMessage(), false);
     } catch (InterruptedException | RuntimeException e) {
-      return failure("The phone stopped the SMS, so it is possibly sent.", true);
+      return failed("The phone stopped the SMS, so it is possibly sent.", true);
     } finally {
       context.unregisterReceiver(answers);
     }
     String problem = problem(codes);
-    if (problem != null) return failure(problem, !NO_NETWORK.containsAll(codes));
-    JSONObject message = list.sent(order, to, body, start);
+    if (problem != null) return failed(problem, !NO_NETWORK.containsAll(codes));
+    JSONObject message = list.sent(order, start);
     return message == null ? new JSONObject() : new JSONObject().put("message", message);
   }
 
@@ -100,7 +103,8 @@ final class SmsSender {
     return "Android did not send the SMS. Its error is " + bad.get(0) + ".";
   }
 
-  private static JSONObject failure(String text, boolean unsure) throws JSONException {
+  private JSONObject failed(String text, boolean unsure) throws JSONException {
+    if (!unsure) orders.withdraw();
     return new JSONObject().put("error", text).put("unsure", unsure);
   }
 }

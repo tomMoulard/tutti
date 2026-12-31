@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -127,7 +128,7 @@ func (p *Phone) Connect() (ended <-chan int, end func()) {
 		}
 		defer res.Body.Close() //nolint:errcheck // It only reads.
 		for s := bufio.NewScanner(res.Body); s.Scan(); {
-			if res.StatusCode == http.StatusOK && s.Text() != "" {
+			if res.StatusCode == http.StatusOK && strings.HasPrefix(s.Text(), "data:") {
 				go p.Report()
 			}
 		}
@@ -170,13 +171,17 @@ func (p *Phone) report() (more bool, err error) {
 		return false, fmt.Errorf("the hub answers %d", res.StatusCode)
 	}
 	var in struct {
-		Since  int64
-		Orders []order
+		Refused bool
+		Since   int64
+		Orders  []order
 	}
 	if err := json.NewDecoder(res.Body).Decode(&in); err != nil {
 		return false, err
 	}
-	p.told, p.results = len(p.all), nil
+	p.results = nil
+	if !in.Refused {
+		p.told = len(p.all)
+	}
 	if in.Since < p.since {
 		p.told, p.since, more = 0, in.Since, true
 	}
@@ -184,6 +189,9 @@ func (p *Phone) report() (more bool, err error) {
 		if r := p.obey(o); !p.mute {
 			p.results, more = append(p.results, r), true
 		}
+	}
+	if in.Refused && !more {
+		return false, errors.New("the hub did not take the messages")
 	}
 	return more, nil
 }

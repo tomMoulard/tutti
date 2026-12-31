@@ -322,7 +322,7 @@ func compileAndroid(t *testing.T) string {
 	const app = "../../apps/android"
 	classes := t.TempDir()
 	args := []string{"-d", classes}
-	for _, file := range []string{"src/app/tutti/Secret.java", "src/app/tutti/Keeper.java", "src/app/tutti/Line.java", "test/LineTest.java", "test/KeeperTest.java", "test/PostTest.java"} {
+	for _, file := range []string{"src/app/tutti/Secret.java", "src/app/tutti/Keeper.java", "src/app/tutti/Line.java", "src/app/tutti/SmsOrders.java", "test/LineTest.java", "test/KeeperTest.java", "test/PostTest.java", "test/SmsOrdersTest.java"} {
 		args = append(args, filepath.Join(app, file))
 	}
 	if out, err := exec.CommandContext(t.Context(), "javac", args...).CombinedOutput(); err != nil {

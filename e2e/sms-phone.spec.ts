@@ -28,8 +28,8 @@ async function usePhone(page: Page, hub: Hub, answers: boolean[]) {
   const report = async () => {
     const res = await request(JSON.stringify({ region: "FR", messages: phone.news, results }));
     if (!res.ok) return;
-    const { orders } = (await res.json()) as { orders: Order[] };
-    phone.news = [];
+    const { orders, refused } = (await res.json()) as { orders: Order[]; refused: boolean };
+    if (!refused) phone.news = [];
     results = orders.map(obey);
     if (results.length > 0) await report();
   };

@@ -3,8 +3,6 @@ package app.tutti;
 import android.content.ContentResolver;
 import android.database.Cursor;
 import android.provider.Telephony.Sms;
-import java.util.HashMap;
-import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -24,11 +22,11 @@ final class SmsList {
 
   private final ContentResolver phone;
 
-  /** The orders of the messages that Tutti sent, by their number in the list. */
-  private final Map<Long, String> orders = new HashMap<>();
+  private final SmsOrders orders;
 
-  SmsList(ContentResolver phone) {
+  SmsList(ContentResolver phone, SmsOrders orders) {
     this.phone = phone;
+    this.orders = orders;
   }
 
   News after(long last, long since) throws JSONException {
@@ -49,20 +47,17 @@ final class SmsList {
     JSONArray messages = new JSONArray();
     try (Cursor c = query("date <= ?", "date DESC", time)) {
       while (c != null && messages.length() < limit && c.moveToNext()) {
-        if (isDone(c) && isSame(c.getString(1), number)) messages.put(message(c));
+        if (isDone(c) && SmsOrders.isSame(c.getString(1), number)) messages.put(message(c));
       }
     }
     return messages;
   }
 
   /** The message that an order sent, or null. Android puts it in the list. */
-  JSONObject sent(String order, String number, String body, long start) throws JSONException {
+  JSONObject sent(String order, long start) throws JSONException {
     try (Cursor c = query("type = 2 AND date >= ?", "_id DESC", start)) {
       while (c != null && c.moveToNext()) {
-        if (orders.containsKey(c.getLong(0)) || !isSame(c.getString(1), number)) continue;
-        if (!body.equals(c.getString(2))) continue;
-        orders.put(c.getLong(0), order);
-        return message(c);
+        if (isDone(c) && order.equals(order(c))) return message(c);
       }
     }
     return null;
@@ -85,25 +80,27 @@ final class SmsList {
         && c.getLong(3) > System.currentTimeMillis() - LEAVING;
   }
 
-  /** A number in the list often has no country, so only its end is the same. The server compares the complete ones. */
-  private static boolean isSame(String address, String number) {
-    if (address == null) return false;
-    return address.equals(number) || number.startsWith("+") && end(address).equals(end(number));
+  private static boolean isMine(Cursor c) {
+    return c.getInt(4) == Sms.MESSAGE_TYPE_SENT;
   }
 
-  private static String end(String number) {
-    String digits = number.replaceAll("[^0-9]", "");
-    return digits.substring(Math.max(0, digits.length() - 7));
+  private static String body(Cursor c) {
+    String body = c.getString(2);
+    return body == null ? "" : body;
+  }
+
+  /** The order of a message, or an empty text. */
+  private String order(Cursor c) {
+    return isMine(c) ? orders.of(c.getLong(0), c.getString(1), body(c), c.getLong(3)) : "";
   }
 
   private JSONObject message(Cursor c) throws JSONException {
-    String body = c.getString(2);
     return new JSONObject()
         .put("address", c.getString(1))
-        .put("body", body == null ? "" : body)
+        .put("body", body(c))
         .put("at", c.getLong(3))
-        .put("mine", c.getInt(4) == Sms.MESSAGE_TYPE_SENT)
+        .put("mine", isMine(c))
         .put("read", c.getInt(5) != 0)
-        .put("ref", orders.getOrDefault(c.getLong(0), ""));
+        .put("ref", order(c));
   }
 }

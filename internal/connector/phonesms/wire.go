@@ -25,6 +25,10 @@ type report struct {
 
 // answer is the answer to a report.
 type answer struct {
+	// Refused tells that the hub did not take all the messages, so the phone
+	// gives them again. The orders are valid: the hub refuses a message of a chat
+	// while it sends there, and this send is possibly one of them.
+	Refused bool `json:"refused"`
 	// Since is the time of the first message that the phone gives by itself.
 	Since  int64   `json:"since"`
 	Orders []order `json:"orders"`

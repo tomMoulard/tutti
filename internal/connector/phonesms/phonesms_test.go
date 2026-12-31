@@ -275,6 +275,67 @@ func TestRunEndsWhenTheHubDoesNotListen(t *testing.T) {
 	}
 }
 
+func TestAReportBeforeTheHubListensComesAgain(t *testing.T) {
+	t.Parallel()
+	phone, c := start(t)
+	phone.Has(phonesmstest.SMS{Address: sam, Body: "early", At: time.Now().UnixMilli()})
+	reported := make(chan struct{})
+	go func() {
+		phone.Report()
+		close(reported)
+	}()
+	time.Sleep(100 * time.Millisecond)
+	events, _ := run(t, c)
+	phone.Connect()
+	next(t, events)
+	if m := message(t, events); m.Body != "early" {
+		t.Errorf("message = %+v", m)
+	}
+	next(t, reported)
+}
+
+// The hub refuses the messages, and the phone hangs up before the answer.
+func TestAPhoneThatHangsUpGetsNoOrder(t *testing.T) {
+	t.Parallel()
+	phone, c := start(t)
+	phone.Connect()
+	listens, asked := make(chan struct{}), make(chan struct{})
+	go c.Run(t.Context(), func(ctx context.Context, e connector.Event) error { //nolint:errcheck // The test ends it.
+		if _, ok := e.(connector.Connected); ok {
+			close(listens)
+			return nil
+		}
+		close(asked)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	next(t, listens)
+	phone.Sleep(true)
+	sent := make(chan error, 1)
+	go func() {
+		_, err := c.Send(t.Context(), connector.Outgoing{Ref: "ref", ConversationID: sam, Body: "one"})
+		sent <- err
+	}()
+	time.Sleep(100 * time.Millisecond) // The order waits.
+	ctx, hangUp := context.WithCancel(t.Context())
+	go func() {
+		<-asked
+		hangUp()
+	}()
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, phone.URL+phonesms.Path, strings.NewReader(`{"messages": [{"address": "Shop"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer "+phone.Secret)
+	if res, err := http.DefaultClient.Do(r); err == nil {
+		_ = res.Body.Close()
+		t.Error("the phone got an answer")
+	}
+	if err := next(t, sent); !connector.DidNotLeave(err) {
+		t.Errorf("Send = %v", err)
+	}
+}
+
 func TestTheServerKnowsItsPhones(t *testing.T) {
 	t.Parallel()
 	phone, c := start(t)
@@ -284,9 +345,6 @@ func TestTheServerKnowsItsPhones(t *testing.T) {
 	}
 	if got := phone.Status("no JSON"); got != http.StatusBadRequest {
 		t.Errorf("a wrong report = %d", got)
-	}
-	if got := phone.Status("{}"); got != http.StatusServiceUnavailable {
-		t.Errorf("a report before the hub listens = %d", got)
 	}
 	ended, _ := phone.Connect()
 	events, _ := run(t, c)
