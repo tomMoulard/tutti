@@ -190,6 +190,8 @@ test("a person who writes shows in the chat and in the list", async ({ page, hub
 });
 
 test("a hidden chat never shows that a person writes", async ({ page, hub }) => {
+  // The page follows the hub when the chat goes away. Before that, a signal is lost.
+  await expect(row(page, "Bob Chen")).toBeVisible();
   await hub.call("SetPassphrase", { new: "open sesame" });
   await hub.call("SetChatFlags", { ...(await chatOf(hub, "Bob Chen")), flags: { hidden: true } });
   await expect(row(page, "Bob Chen")).toHaveCount(0);

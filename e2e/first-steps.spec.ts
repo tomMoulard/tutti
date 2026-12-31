@@ -138,10 +138,11 @@ test.describe("a new user", () => {
       await expect(zulip).toContainText("No answer from Zulip", { timeout: 30_000 });
       await page.setViewportSize(phone);
       await page.screenshot({ path: info.outputPath("failed.png") });
-      signedOut = true;
-      const retry = page.waitForRequest("**/RetryAccount");
+      // The next try tells that the login ended. Before it, the row keeps "Try again".
+      page.on("request", (r) => {
+        signedOut ||= r.url().endsWith("/RetryAccount");
+      });
       await zulip.getByRole("button", { name: "Try again" }).click();
-      await retry;
       await expect(zulip).toContainText("Signed out");
       await zulip.getByRole("button", { name: "Sign in again" }).click();
       await expect(page.getByRole("dialog", { name: "Connect Zulip" })).toBeVisible();
