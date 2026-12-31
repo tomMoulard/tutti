@@ -87,6 +87,7 @@ func TestSiteHasTwoAddresses(t *testing.T) {
 		{"GET", appURL + "/", 200, `<meta name="tutti-api" content="` + apiURL + `" /></head>`},
 		{"GET", appURL + "/app.js", 200, "run()"},
 		{"POST", appURL + session, 404, ""},
+		{"GET", appURL + "/phone", 410, ""},
 		{"GET", apiURL + "/", 404, ""},
 		{"GET", apiURL + "/app.js", 404, ""},
 		{"GET", apiURL + "/export", 401, ""},

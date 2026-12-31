@@ -12,7 +12,7 @@ import {
 } from "./gen/tutti/v1/tutti_pb";
 import { UserService } from "./gen/tutti/v1/users_pb";
 import { chatChanged, chatsAre, completeChat, forgetUser, keeper, savedTransport } from "./saved";
-import { forgetShared } from "./shell";
+import { endConnection, forgetShared } from "./shell";
 
 // The token stays in memory only, so a reload locks the hidden chats.
 let unlockToken = "";
@@ -61,6 +61,7 @@ function checkSession(e: unknown) {
 export async function leave() {
   // The Android app is not the page: a share that waits there is of this user too.
   forgetShared();
+  endConnection();
   await forgetUser();
   location.reload();
 }

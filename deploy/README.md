@@ -75,7 +75,7 @@ GitHub signs the Android app with its own key (`docs/human-steps.md`), and Andro
 
 ## Notifications of the Android app
 
-`TUTTI_FIREBASE_ACCOUNT` in `.env` is the key of the service account of a Firebase project, as base64. `docs/human-steps.md` in the repository explains how to get it. The app needs the file `google-services.json` of the same project when it is built. Without them, the Android app gets notifications only until Android stops it.
+`TUTTI_FIREBASE_ACCOUNT` in `.env` is the key of the service account of a Firebase project, as base64. `docs/human-steps.md` in the repository explains how to get it. The app needs the file `google-services.json` of the same project when it is built. They are optional: without them, the Android app keeps its own connection to this server, at `https://app.tutti.SITE/phone`. It works only while the gate is open.
 
 ## Backup
 

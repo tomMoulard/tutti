@@ -1398,6 +1398,10 @@ message SavePushRequest {
   // The address of the iPhone app at Apple, its "device token" in small hex
   // letters. As with firebase_id, the endpoint is empty.
   string apple_token = 951;
+  // The address of the Android app without Firebase: a secret of 32 bytes in
+  // small hex letters, which the app made. The app then keeps a connection to
+  // this server with it. As with firebase_id, the endpoint is empty.
+  string direct_address = 952;
 }
 message SavePushResponse {}
 message RemovePushRequest {}

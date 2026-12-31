@@ -114,6 +114,7 @@ type Hub struct {
 	push      *webpush.Sender
 	firebase  *firebase.Sender
 	apple     *apple.Sender
+	lines     lines
 	// translator is the address of the free translation, or empty.
 	translator  string
 	transcriber *transcribe.Program

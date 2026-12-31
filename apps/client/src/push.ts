@@ -3,28 +3,33 @@ import { api } from "./api";
 import { onlyTouch } from "./device";
 import type { SavePushRequestSchema } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
-import { type PhonePush, phonePush, shell } from "./shell";
+import { type PhonePush, phonePushes, shell } from "./shell";
 
 // The notifications of this device while Tutti is closed. The hub sends them to
-// the push service of the browser, to Firebase for the Android app, or to Apple
-// for the iPhone app. They cannot read them.
+// the push service of the browser, to Firebase or the own connection of the
+// Android app, or to Apple for the iPhone app. The services cannot read them.
 
 const choice = () => keptName("push");
 let on = false;
+let way: PhonePush["by"] | undefined;
 
-/** True when this device gets the notifications from its push service. */
+/** True when this device gets the notifications while Tutti is closed. */
 export const hasPush = () => on;
+/** What brings them to the app of a phone. Undefined in a browser, and while they are off. */
+export const pushWay = () => way;
 
 /** A browser has it only at a safe address. An Android app from before Firebase does not have it. */
 export const canPush = () =>
-  !!phonePush() || (!shell() && typeof PushManager !== "undefined" && !!navigator.serviceWorker);
+  phonePushes().length > 0 || (!shell() && typeof PushManager !== "undefined" && !!navigator.serviceWorker);
 
-/** Only a server with an account at Firebase or a key of Apple sends to the app of a phone. */
-export async function serverCanPush() {
-  const phone = phonePush();
-  if (!phone) return true;
+/**
+ * The ways to the app of a phone that this server can use, the best one first.
+ * Firebase and Apple need an account of the server.
+ */
+export async function usablePushes(): Promise<PhonePush[]> {
   const { firebase, apple } = await api.getPushKey({});
-  return phone.by === "Apple" ? apple : firebase;
+  const works = { Firebase: firebase, Apple: apple, connection: true };
+  return phonePushes().filter((p) => works[p.by]);
 }
 
 /** The user can turn it off for one device. */
@@ -50,25 +55,46 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /** Returns false when the user turned the push off before the end. */
-const save = (device: MessageInitShape<typeof SavePushRequestSchema>, mine: number) =>
+const save = (device: MessageInitShape<typeof SavePushRequestSchema>, mine: number, phone?: PhonePush) =>
   inTurn(async () => {
     if (mine !== turn) return false;
     await api.savePush(device, limit);
+    phone?.saved?.();
+    way = phone?.by;
     on = true;
     return true;
   });
 
-async function subscribePhone(phone: PhonePush): Promise<boolean> {
+const fields = { Firebase: "firebaseId", Apple: "appleToken", connection: "directAddress" };
+const names = (phones: PhonePush[]) => phones.map((p) => p.by).join();
+/** What the server and the app had at the last start. */
+let tried = "";
+
+/** Takes the first way that works: a phone can have no services of Google. */
+async function subscribePhone(phones: PhonePush[]): Promise<boolean> {
   const mine = turn;
-  if (!(await serverCanPush())) throw new Error(`This server cannot send through ${phone.by}.`);
-  const { id, ...keys } = await phone.start();
-  return save({ ...keys, phone: true, [phone.by === "Apple" ? "appleToken" : "firebaseId"]: id }, mine);
+  tried = names(phones);
+  let problem: unknown = new Error("This server cannot send to this app.");
+  for (const phone of phones) {
+    try {
+      const { id, ...keys } = await phone.start();
+      return await save({ ...keys, phone: true, [fields[phone.by]]: id }, mine, phone);
+    } catch (e) {
+      problem = e;
+    }
+  }
+  throw problem;
+}
+
+/** The server can get Firebase later, or lose it. Then the phone takes the other way. */
+async function followServer() {
+  const phones = await usablePushes();
+  if (names(phones) !== tried) await subscribePhone(phones);
 }
 
 /** Returns false when the user turned the push off before the end. */
 async function subscribe(): Promise<boolean> {
-  const phone = phonePush();
-  if (phone) return subscribePhone(phone);
+  if (phonePushes().length > 0) return subscribePhone(await usablePushes());
   const mine = turn;
   await navigator.serviceWorker.register("/notify.js");
   const { pushManager } = await navigator.serviceWorker.ready;
@@ -94,10 +120,10 @@ let starting: Promise<void> | undefined;
  * start and after each new connection, and one start is sufficient.
  */
 export function startPush(): Promise<void> {
-  if (on || !canPush() || !wantsPush()) return Promise.resolve();
+  if (!canPush() || !wantsPush() || (on && !way)) return Promise.resolve();
   if ((shell()?.notifyState() ?? Notification.permission) !== "granted") return Promise.resolve();
   // Without a connection, the hub still has the values of the last time.
-  starting ??= subscribe()
+  starting ??= (on ? followServer() : subscribe())
     .then(
       () => undefined,
       () => undefined,
@@ -117,8 +143,9 @@ export async function setPush(wanted: boolean) {
   turn++;
   await inTurn(async () => {
     await api.removePush({}, limit);
-    phonePush()?.stop();
+    for (const phone of phonePushes()) phone.stop();
     on = false;
+    way = undefined;
     localStorage.setItem(choice(), "off");
   });
 }

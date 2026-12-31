@@ -9,7 +9,7 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Compact lists, hidden message previews | Done |
 | Hidden chats with a passphrase and auto-lock | Done |
 | Hidden chats with a face, a fingerprint, or a PIN | Done. A browser uses a passkey. The Android app uses a key in the secure chip of the phone, because its window has no passkeys. |
-| Notifications, sounds, quiet hours, mute a chat | Done, also while Tutti is closed in a browser. The Android app gets them while it is closed when the server and the app have the values of a Firebase project (`docs/human-steps.md`). The Mac app must be open. |
+| Notifications, sounds, quiet hours, mute a chat | Done, also while Tutti is closed in a browser. The Android app gets them while it is closed with its own connection to the server, or through Firebase when the server and the app have the values of a project (`docs/human-steps.md`). The Mac app must be open. |
 | Photos, files, voice messages, reactions, replies | Done, on each network that has them |
 | Read receipts, typing signal | Done, on each network that has them. Off at the start. |
 | Link previews, export of the chats | Done. The export is on the page "Privacy and data". |

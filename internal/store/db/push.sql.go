@@ -38,6 +38,30 @@ func (q *Queries) DeletePushDevice(ctx context.Context, arg DeletePushDevicePara
 	return err
 }
 
+const findDirectDevice = `-- name: FindDirectDevice :one
+SELECT d.session_hash, d.owner_id FROM push_device d JOIN session s ON s.token_hash = d.session_hash
+WHERE d.service = 'direct' AND d.endpoint = $1 AND s.created_at > $2::timestamptz
+`
+
+type FindDirectDeviceParams struct {
+	Endpoint string
+	After    time.Time
+}
+
+type FindDirectDeviceRow struct {
+	SessionHash []byte
+	OwnerID     string
+}
+
+// The app that opens a connection shows only its address, so this query finds the
+// owner. The endpoint of such an app is the hash of its address.
+func (q *Queries) FindDirectDevice(ctx context.Context, arg FindDirectDeviceParams) (FindDirectDeviceRow, error) {
+	row := q.db.QueryRow(ctx, findDirectDevice, arg.Endpoint, arg.After)
+	var i FindDirectDeviceRow
+	err := row.Scan(&i.SessionHash, &i.OwnerID)
+	return i, err
+}
+
 const forgetPushAddress = `-- name: ForgetPushAddress :exec
 
 DELETE FROM push_device WHERE endpoint = $1

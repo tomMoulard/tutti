@@ -20,7 +20,7 @@ import (
 
 // pushText is what the service worker of the page reads, see
 // apps/client/public/notify.js. The apps of the phones read the same in
-// Push.java and in Reader.swift.
+// Inbox.java and in Reader.swift.
 type pushText struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
@@ -40,6 +40,7 @@ type pushText struct {
 const (
 	byFirebase = "firebase"
 	byApple    = "apple"
+	byDirect   = "direct" // The app keeps a connection to this hub, see direct.go.
 )
 
 type pushAction struct {
@@ -125,6 +126,8 @@ func (h *Hub) pushTo(ctx context.Context, d db.PushDevice, target string, data [
 		err = h.firebase.Send(ctx, device, data)
 	case d.Service == byApple && h.apple != nil:
 		err = h.apple.Send(ctx, device, target, data)
+	case d.Service == byDirect:
+		err = h.lines.send(d.SessionHash, device, data)
 	}
 	if errors.Is(err, webpush.ErrGone) || errors.Is(err, firebase.ErrGone) || errors.Is(err, apple.ErrGone) {
 		err = h.q.DeleteGonePushDevice(ctx, db.DeleteGonePushDeviceParams{OwnerID: h.ownerID, Endpoint: d.Endpoint})
@@ -164,23 +167,36 @@ func (h *Hub) SavePush(ctx context.Context, r *tuttiv1.SavePushRequest) (*tuttiv
 		service, check, d.Endpoint = byFirebase, firebase.Check, r.FirebaseId
 	case r.AppleToken != "":
 		service, check, d.Endpoint = byApple, apple.Check, r.AppleToken
+	case r.DirectAddress != "":
+		service, check, d.Endpoint = byDirect, checkDirect, r.DirectAddress
 	}
 	if err := check(d); err != nil {
 		return nil, invalid("%v", err)
 	}
-	return &tuttiv1.SavePushResponse{}, h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+	if service == byDirect {
+		d.Endpoint = hashAddress(d.Endpoint)
+	}
+	session := hashToken(visitorOf(ctx).token)
+	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
 		if err := q.ForgetPushAddress(ctx, d.Endpoint); err != nil {
 			return err
 		}
 		return q.SavePushDevice(ctx, db.SavePushDeviceParams{
-			Endpoint: d.Endpoint, PublicKey: d.Key, Auth: d.Auth, Phone: r.Phone || service != "", Service: service, SessionHash: hashToken(visitorOf(ctx).token), OwnerID: h.ownerID,
+			Endpoint: d.Endpoint, PublicKey: d.Key, Auth: d.Auth, Phone: r.Phone || service != "", Service: service, SessionHash: session, OwnerID: h.ownerID,
 		})
 	})
+	if err == nil {
+		h.lines.keepOnly(session, d.Endpoint)
+	}
+	return &tuttiv1.SavePushResponse{}, err
 }
 
 // RemovePush implements the API.
 func (h *Hub) RemovePush(ctx context.Context, _ *tuttiv1.RemovePushRequest) (*tuttiv1.RemovePushResponse, error) {
-	return &tuttiv1.RemovePushResponse{}, h.q.DeletePushDevice(ctx, db.DeletePushDeviceParams{
-		OwnerID: h.ownerID, SessionHash: hashToken(visitorOf(ctx).token),
-	})
+	session := hashToken(visitorOf(ctx).token)
+	err := h.q.DeletePushDevice(ctx, db.DeletePushDeviceParams{OwnerID: h.ownerID, SessionHash: session})
+	if err == nil {
+		h.lines.keepOnly(session, "")
+	}
+	return &tuttiv1.RemovePushResponse{}, err
 }

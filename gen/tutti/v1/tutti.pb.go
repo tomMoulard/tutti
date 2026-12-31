@@ -8759,7 +8759,11 @@ type SavePushRequest struct {
 	FirebaseId string `protobuf:"bytes,950,opt,name=firebase_id,json=firebaseId,proto3" json:"firebase_id,omitempty"`
 	// The address of the iPhone app at Apple, its "device token" in small hex
 	// letters. As with firebase_id, the endpoint is empty.
-	AppleToken    string `protobuf:"bytes,951,opt,name=apple_token,json=appleToken,proto3" json:"apple_token,omitempty"`
+	AppleToken string `protobuf:"bytes,951,opt,name=apple_token,json=appleToken,proto3" json:"apple_token,omitempty"`
+	// The address of the Android app without Firebase: a secret of 32 bytes in
+	// small hex letters, which the app made. The app then keeps a connection to
+	// this server with it. As with firebase_id, the endpoint is empty.
+	DirectAddress string `protobuf:"bytes,952,opt,name=direct_address,json=directAddress,proto3" json:"direct_address,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8832,6 +8836,13 @@ func (x *SavePushRequest) GetFirebaseId() string {
 func (x *SavePushRequest) GetAppleToken() string {
 	if x != nil {
 		return x.AppleToken
+	}
+	return ""
+}
+
+func (x *SavePushRequest) GetDirectAddress() string {
+	if x != nil {
+		return x.DirectAddress
 	}
 	return ""
 }
@@ -22309,7 +22320,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x12GetPushKeyResponse\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\fR\x03key\x12\x1b\n" +
 	"\bfirebase\x18\xb6\a \x01(\bR\bfirebase\x12\x15\n" +
-	"\x05apple\x18\xb7\a \x01(\bR\x05apple\"\xad\x01\n" +
+	"\x05apple\x18\xb7\a \x01(\bR\x05apple\"\xd5\x01\n" +
 	"\x0fSavePushRequest\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\fR\x03key\x12\x12\n" +
@@ -22318,7 +22329,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\vfirebase_id\x18\xb6\a \x01(\tR\n" +
 	"firebaseId\x12 \n" +
 	"\vapple_token\x18\xb7\a \x01(\tR\n" +
-	"appleToken\"\x12\n" +
+	"appleToken\x12&\n" +
+	"\x0edirect_address\x18\xb8\a \x01(\tR\rdirectAddress\"\x12\n" +
 	"\x10SavePushResponse\"\x13\n" +
 	"\x11RemovePushRequest\"\x14\n" +
 	"\x12RemovePushResponse\"B\n" +
