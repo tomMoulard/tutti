@@ -82,8 +82,9 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 		return err
 	}
 	info, _ := core.FindNetwork(n.network)
+	muted := flags[chatID].Muted || options.MutedUntil != nil && time.Now().Before(options.MutedUntil.AsTime())
 	in := core.News{
-		Kind: n.kind, Network: n.network, Body: n.body, Work: info.Work, Muted: flags[chatID].Muted, Named: n.named, Always: options.AlwaysNotify,
+		Kind: n.kind, Network: n.network, Body: n.body, Work: info.Work, Muted: muted, Named: n.named, Always: options.AlwaysNotify,
 		VIP: writer.Vip, QuietVIP: s.Notifications.GetNoVipInQuiet(),
 		Ways: map[core.NewsKind]core.Way{},
 	}
@@ -191,14 +192,12 @@ func (h *Hub) noteMessage(ctx context.Context, tx pgx.Tx, q *db.Queries, msg db.
 		if err != nil {
 			return nil, false, err
 		}
-		follow := s.FollowThreads
-		followed := follow != tuttiv1.FollowThreads_FOLLOW_THREADS_NONE && (h.capabilities(network).Threads || !s.QuotesInChat)
-		if team != nil && follow == tuttiv1.FollowThreads_FOLLOW_THREADS_UNSPECIFIED {
-			if followed, err = q.IsFollowedThread(ctx, *msg.ThreadID); err != nil {
-				return nil, false, err
-			}
+		thread, err := q.GetThreadFollow(ctx, db.GetThreadFollowParams{OwnerID: h.ownerID, ID: *msg.ThreadID})
+		if err != nil {
+			return nil, false, err
 		}
-		if followed {
+		shown := h.capabilities(network).Threads || !s.QuotesInChat
+		if shown && follows(s.FollowThreads, thread, team != nil) {
 			kind = "thread"
 			if team != nil {
 				n.kind = core.NewsMention // An answer to you is as important as your name.

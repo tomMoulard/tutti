@@ -530,6 +530,32 @@ func (q *Queries) GetLinkPreview(ctx context.Context, url string) (LinkPreview, 
 	return i, err
 }
 
+const getTopEmoji = `-- name: GetTopEmoji :many
+SELECT emoji FROM reaction WHERE owner_id = $1 AND identity_id IS NULL
+GROUP BY emoji ORDER BY count(*) DESC, max(created_at) DESC LIMIT 1
+`
+
+// The one emoji that the user reacts with most, or no row.
+func (q *Queries) GetTopEmoji(ctx context.Context, ownerID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, getTopEmoji, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var emoji string
+		if err := rows.Scan(&emoji); err != nil {
+			return nil, err
+		}
+		items = append(items, emoji)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActivity = `-- name: ListActivity :many
 SELECT a.id, a.kind, a.emoji, a.unread, a.created_at, coalesce(ip.name, '')::text AS name, coalesce(i.person_id, '')::text AS sender_id,
        (CASE WHEN m.deleted_at IS NULL THEN coalesce(m.body, '') ELSE '' END)::text AS body, m.team_id, coalesce(m.thread_id, '')::text AS thread_id,

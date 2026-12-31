@@ -249,6 +249,7 @@ func TestUsersAreSeparate(t *testing.T) {
 		"ListThreads":      run1(ana.ListThreads, &v1.ListThreadsRequest{PersonId: sam})(ctx),
 		"ListReceipts":     run1(ana.ListReceipts, &v1.ListReceiptsRequest{MessageId: m.Id})(ctx),
 		"PinMessage":       run1(ana.PinMessage, &v1.PinMessageRequest{MessageId: m.Id, Pinned: true})(ctx),
+		"FollowThread":     run1(ana.FollowThread, &v1.FollowThreadRequest{MessageId: m.Id, Follow: true})(ctx),
 		"StarMessage":      run1(ana.StarMessage, &v1.StarMessageRequest{MessageId: m.Id, Starred: true})(ctx),
 		"EditMessage":      run1(ana.EditMessage, &v1.EditMessageRequest{MessageId: m.Id, Body: "x"})(ctx),
 		"DeleteMessage":    run1(ana.DeleteMessage, &v1.DeleteMessageRequest{MessageId: m.Id})(ctx),
@@ -607,7 +608,7 @@ func TestEachQueryHasAnOwner(t *testing.T) {
 	for _, name := range strings.Fields(`
 		CreateBlob GetBlob DeleteOldUploads DeleteUnusedBlobs SetAttachmentBlob DeleteAttachments GetLinkPreview SaveLinkPreview
 		CreateContactPoints SetNextRun SetRunSteps LockDueWorkflow HasNewerMessage ListReached ListReachedByAll MarkDeliveriesReached MarkNativeReached ListReadPlaces
-		IsFollowedThread GetDelivery ClaimDelivery FinishDelivery FailUnfinishedDelivery LockScheduled UpdateScheduled ReleaseScheduled HoldDelivery TryDeliveryLater AskAboutDelivery
+		GetDelivery ClaimDelivery FinishDelivery FailUnfinishedDelivery LockScheduled UpdateScheduled ReleaseScheduled HoldDelivery TryDeliveryLater AskAboutDelivery
 		DeleteBlobs SetDeliveryBody FailMessageDeliveries ListQueuedDeliveries DropDeliveries DropMessage ForgetPushAddress FindDirectDevice FindLiveBySecret`) {
 		internal[name] = true
 	}

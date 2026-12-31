@@ -256,12 +256,22 @@ func reactionWith(m *tuttiv1.Message, emoji string) *tuttiv1.Reaction {
 
 func (h *Hub) addThreads(ctx context.Context, ids []string, byID map[string]*tuttiv1.Message) error {
 	rows, err := h.q.ListThreadSummaries(ctx, db.ListThreadSummariesParams{OwnerID: h.ownerID, Ids: ids})
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	s, err := h.options(ctx)
+	if err != nil {
+		return err
+	}
 	for _, r := range rows {
 		m := byID[value(r.ThreadID)]
+		thread := db.GetThreadFollowRow{Followed: r.Followed, Mine: r.Mine || m.FromMe}
+		inTeam := m.TeamId != ""
 		m.Thread = &tuttiv1.ThreadSummary{
 			Replies: r.Replies, Unread: r.Unread, LastAt: timestamppb.New(r.LastAt), Names: r.Names, PersonIds: r.PersonIds, Failed: r.Failed,
-			FromQuotes: r.FromQuotes, Mine: r.Mine || m.FromMe || m.TeamId == "",
+			FromQuotes: r.FromQuotes, Followed: follows(s.FollowThreads, thread, inTeam),
+			Mine: follows(tuttiv1.FollowThreads_FOLLOW_THREADS_UNSPECIFIED, thread, inTeam),
 		}
 	}
-	return err
+	return nil
 }

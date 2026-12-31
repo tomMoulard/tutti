@@ -600,6 +600,19 @@ func TestNotifications(t *testing.T) {
 		t.Errorf("a muted chat sent %v", n)
 	}
 	flags(&v1.ChatFlags{})
+	mute := func(until time.Duration) {
+		Must(e.SetChatOptions(ctx, &v1.SetChatOptionsRequest{Target: &v1.SetChatOptionsRequest_PersonId{PersonId: person}, Options: &v1.ChatOptions{MutedUntil: timestamppb.New(time.Now().Add(until))}}))(t)
+	}
+	mute(time.Hour)
+	receive(t, e, alice("in this hour"))
+	if n := next(); len(n) != 0 {
+		t.Errorf("a chat that is muted for an hour sent %v", n)
+	}
+	mute(-time.Second)
+	receive(t, e, alice("after the hour"))
+	if n := next(1); len(n) != 1 {
+		t.Errorf("after the hour: %v", n)
+	}
 	settings := func(change *v1.NotificationSettings) {
 		s := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
 		s.Notifications = change
@@ -915,10 +928,15 @@ func TestSectionsAndOptions(t *testing.T) {
 	pinnedAt(2) // A new section goes to the end.
 	changeSettings(t, e, func(s *v1.Settings) {
 		s.SectionOrders = map[string]v1.ChatOrder{late.Id: v1.ChatOrder_CHAT_ORDER_NAME, friends.Id: v1.ChatOrder_CHAT_ORDER_UNREAD}
+		s.EmptySections = []string{late.Id, friends.Id}
 	})
 	Must(e.DeleteSection(ctx, &v1.DeleteSectionRequest{SectionId: late.Id}))(t)
 	Must(e.DeleteSection(ctx, &v1.DeleteSectionRequest{SectionId: work.Id}))(t)
-	if orders := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings.SectionOrders; len(orders) != 1 || orders[friends.Id] != v1.ChatOrder_CHAT_ORDER_UNREAD {
+	left := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings
+	if !slices.Equal(left.EmptySections, []string{friends.Id}) {
+		t.Errorf("the empty sections after a deletion = %v", left.EmptySections)
+	}
+	if orders := left.SectionOrders; len(orders) != 1 || orders[friends.Id] != v1.ChatOrder_CHAT_ORDER_UNREAD {
 		t.Errorf("the orders after a deletion = %v", orders)
 	}
 	pinnedAt(1)
@@ -1048,7 +1066,11 @@ func TestHiddenChatIsClosedInEachMethod(t *testing.T) {
 			return err
 		},
 		"DeleteContact": func() error { _, err := e.DeleteContact(ctx, &v1.DeleteContactRequest{ContactId: secret}); return err },
-		"GetThread":     func() error { _, err := e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}); return err },
+		"FollowThread": func() error {
+			_, err := e.FollowThread(ctx, &v1.FollowThreadRequest{MessageId: id, Follow: true})
+			return err
+		},
+		"GetThread": func() error { _, err := e.GetThread(ctx, &v1.GetThreadRequest{MessageId: id}); return err },
 		"StartCall": func() error {
 			_, err := e.StartCall(ctx, &v1.StartCallRequest{PersonId: person, Network: "whatsapp"})
 			return err

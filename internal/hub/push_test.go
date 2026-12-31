@@ -284,6 +284,17 @@ func TestPushToTheAndroidApp(t *testing.T) {
 	if ms := Must(strconv.ParseInt(at, 10, 64))(t); name != "read" || ms < before || ms > time.Now().UnixMilli() {
 		t.Errorf("the button is %q", actions[1].Action)
 	}
+	changeSettings(t, e, func(s *v1.Settings) {
+		s.Notifications = &v1.NotificationSettings{Buttons: []v1.BannerButton{v1.BannerButton_BANNER_BUTTON_MUTE_HOUR, v1.BannerButton_BANNER_BUTTON_ONLY_NAMED}}
+	})
+	e.Receive("sms", "+33600000001", "Sam", "nobody is named here")
+	if a := next().Actions; len(a) != 1 || a[0].Title != "Mute 1 hour" {
+		t.Errorf("the buttons of a person = %+v", a)
+	}
+	receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000002", GroupId: group, Body: "look", Mentioned: true})
+	if a := next().Actions; len(a) != 2 || a[1].Title != "Only when named" {
+		t.Errorf("the buttons of a team = %+v", a)
+	}
 	changeSettings(t, e, func(s *v1.Settings) { s.Notifications = nil })
 
 	// The name and the text of a hidden chat do not leave.

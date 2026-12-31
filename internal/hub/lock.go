@@ -328,14 +328,24 @@ func (h *Hub) GetSettings(ctx context.Context, _ *tuttiv1.GetSettingsRequest) (*
 		return nil, err
 	}
 	unlocked, err := h.unlocked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	top, err := h.topEmoji(ctx)
 	res := &tuttiv1.GetSettingsResponse{
 		Settings: options, HasPassphrase: s.PassphraseHash != nil, Unlocked: unlocked, LocalTranslation: h.translator != "",
-		CanTranscribe: h.transcriber != nil,
+		CanTranscribe: h.transcriber != nil, TopEmoji: top,
 	}
 	if s.PassphraseSetAt != nil {
 		res.PassphraseSetAt = timestamppb.New(*s.PassphraseSetAt)
 	}
 	return res, err
+}
+
+// topEmoji returns the emoji that the user reacts with most.
+func (h *Hub) topEmoji(ctx context.Context) (string, error) {
+	top, err := h.q.GetTopEmoji(ctx, h.ownerID)
+	return append(top, "👍")[0], err
 }
 
 // UpdateSettings implements the API.
@@ -421,7 +431,7 @@ func sameKeepDays(a, b *tuttiv1.Settings) bool {
 
 // lockOptions are the lock and the options of the hidden chats.
 var lockOptions = []protoreflect.Name{
-	"auto_lock_minutes", "lock_minutes", "lock_passphrase_only", "hidden_apart", "hidden_forward", "hidden_silent",
+	"auto_lock_minutes", "lock_minutes", "lock_on_leave", "lock_passphrase_only", "hidden_apart", "hidden_forward", "hidden_silent",
 	"hidden_not_in_search", "assistant_reads_hidden", "hidden_camera_roll", "hidden_name_only",
 }
 

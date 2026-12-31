@@ -91,17 +91,19 @@ func (q *Queries) DeleteSection(ctx context.Context, arg DeleteSectionParams) (i
 	return result.RowsAffected(), nil
 }
 
-const forgetSectionOrder = `-- name: ForgetSectionOrder :exec
-UPDATE settings SET options = options #- ARRAY['sectionOrders', $1::text] WHERE owner_id = $2
+const forgetSectionOptions = `-- name: ForgetSectionOptions :exec
+UPDATE settings SET options = jsonb_set(options #- ARRAY['sectionOrders', $1::text],
+    '{emptySections}', coalesce(options->'emptySections', '[]') - $1::text)
+WHERE owner_id = $2
 `
 
-type ForgetSectionOrderParams struct {
+type ForgetSectionOptionsParams struct {
 	SectionID string
 	OwnerID   string
 }
 
-func (q *Queries) ForgetSectionOrder(ctx context.Context, arg ForgetSectionOrderParams) error {
-	_, err := q.db.Exec(ctx, forgetSectionOrder, arg.SectionID, arg.OwnerID)
+func (q *Queries) ForgetSectionOptions(ctx context.Context, arg ForgetSectionOptionsParams) error {
+	_, err := q.db.Exec(ctx, forgetSectionOptions, arg.SectionID, arg.OwnerID)
 	return err
 }
 

@@ -137,6 +137,9 @@ const (
 	TuttiServiceListFilesProcedure = "/tutti.v1.TuttiService/ListFiles"
 	// TuttiServiceGetThreadProcedure is the fully-qualified name of the TuttiService's GetThread RPC.
 	TuttiServiceGetThreadProcedure = "/tutti.v1.TuttiService/GetThread"
+	// TuttiServiceFollowThreadProcedure is the fully-qualified name of the TuttiService's FollowThread
+	// RPC.
+	TuttiServiceFollowThreadProcedure = "/tutti.v1.TuttiService/FollowThread"
 	// TuttiServiceListThreadsProcedure is the fully-qualified name of the TuttiService's ListThreads
 	// RPC.
 	TuttiServiceListThreadsProcedure = "/tutti.v1.TuttiService/ListThreads"
@@ -572,6 +575,9 @@ type TuttiServiceClient interface {
 	ListFiles(context.Context, *v1.ListFilesRequest) (*v1.ListFilesResponse, error)
 	// A thread is a message with its replies.
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
+	// Tells you about the new replies of a thread, or stops it. Without it,
+	// Settings.follow_threads decides.
+	FollowThread(context.Context, *v1.FollowThreadRequest) (*v1.FollowThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
 	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
 	// SearchMessages reads the text and the names of the files of all the chats
@@ -1068,6 +1074,12 @@ func NewTuttiServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+TuttiServiceGetThreadProcedure,
 			connect.WithSchema(tuttiServiceMethods.ByName("GetThread")),
+			connect.WithClientOptions(opts...),
+		),
+		followThread: connect.NewClient[v1.FollowThreadRequest, v1.FollowThreadResponse](
+			httpClient,
+			baseURL+TuttiServiceFollowThreadProcedure,
+			connect.WithSchema(tuttiServiceMethods.ByName("FollowThread")),
 			connect.WithClientOptions(opts...),
 		),
 		listThreads: connect.NewClient[v1.ListThreadsRequest, v1.ListThreadsResponse](
@@ -1900,6 +1912,7 @@ type tuttiServiceClient struct {
 	getLinkPreview         *connect.Client[v1.GetLinkPreviewRequest, v1.GetLinkPreviewResponse]
 	listFiles              *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
 	getThread              *connect.Client[v1.GetThreadRequest, v1.GetThreadResponse]
+	followThread           *connect.Client[v1.FollowThreadRequest, v1.FollowThreadResponse]
 	listThreads            *connect.Client[v1.ListThreadsRequest, v1.ListThreadsResponse]
 	searchMessages         *connect.Client[v1.SearchMessagesRequest, v1.SearchMessagesResponse]
 	listActivity           *connect.Client[v1.ListActivityRequest, v1.ListActivityResponse]
@@ -2378,6 +2391,15 @@ func (c *tuttiServiceClient) ListFiles(ctx context.Context, req *v1.ListFilesReq
 // GetThread calls tutti.v1.TuttiService.GetThread.
 func (c *tuttiServiceClient) GetThread(ctx context.Context, req *v1.GetThreadRequest) (*v1.GetThreadResponse, error) {
 	response, err := c.getThread.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// FollowThread calls tutti.v1.TuttiService.FollowThread.
+func (c *tuttiServiceClient) FollowThread(ctx context.Context, req *v1.FollowThreadRequest) (*v1.FollowThreadResponse, error) {
+	response, err := c.followThread.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -3648,6 +3670,9 @@ type TuttiServiceHandler interface {
 	ListFiles(context.Context, *v1.ListFilesRequest) (*v1.ListFilesResponse, error)
 	// A thread is a message with its replies.
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
+	// Tells you about the new replies of a thread, or stops it. Without it,
+	// Settings.follow_threads decides.
+	FollowThread(context.Context, *v1.FollowThreadRequest) (*v1.FollowThreadResponse, error)
 	// ListThreads gives the threads where you wrote, the newest first.
 	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
 	// SearchMessages reads the text and the names of the files of all the chats
@@ -4140,6 +4165,12 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 		TuttiServiceGetThreadProcedure,
 		svc.GetThread,
 		connect.WithSchema(tuttiServiceMethods.ByName("GetThread")),
+		connect.WithHandlerOptions(opts...),
+	)
+	tuttiServiceFollowThreadHandler := connect.NewUnaryHandlerSimple(
+		TuttiServiceFollowThreadProcedure,
+		svc.FollowThread,
+		connect.WithSchema(tuttiServiceMethods.ByName("FollowThread")),
 		connect.WithHandlerOptions(opts...),
 	)
 	tuttiServiceListThreadsHandler := connect.NewUnaryHandlerSimple(
@@ -5008,6 +5039,8 @@ func NewTuttiServiceHandler(svc TuttiServiceHandler, opts ...connect.HandlerOpti
 			tuttiServiceListFilesHandler.ServeHTTP(w, r)
 		case TuttiServiceGetThreadProcedure:
 			tuttiServiceGetThreadHandler.ServeHTTP(w, r)
+		case TuttiServiceFollowThreadProcedure:
+			tuttiServiceFollowThreadHandler.ServeHTTP(w, r)
 		case TuttiServiceListThreadsProcedure:
 			tuttiServiceListThreadsHandler.ServeHTTP(w, r)
 		case TuttiServiceSearchMessagesProcedure:
@@ -5433,6 +5466,10 @@ func (UnimplementedTuttiServiceHandler) ListFiles(context.Context, *v1.ListFiles
 
 func (UnimplementedTuttiServiceHandler) GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.GetThread is not implemented"))
+}
+
+func (UnimplementedTuttiServiceHandler) FollowThread(context.Context, *v1.FollowThreadRequest) (*v1.FollowThreadResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.TuttiService.FollowThread is not implemented"))
 }
 
 func (UnimplementedTuttiServiceHandler) ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error) {

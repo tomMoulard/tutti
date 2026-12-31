@@ -247,7 +247,7 @@ func (h *Hub) DeleteSection(ctx context.Context, r *tuttiv1.DeleteSectionRequest
 		if err := q.ReleaseSection(ctx, db.ReleaseSectionParams{OwnerID: h.ownerID, SectionID: &r.SectionId}); err != nil {
 			return err
 		}
-		if err := q.ForgetSectionOrder(ctx, db.ForgetSectionOrderParams{OwnerID: h.ownerID, SectionID: r.SectionId}); err != nil {
+		if err := q.ForgetSectionOptions(ctx, db.ForgetSectionOptionsParams{OwnerID: h.ownerID, SectionID: r.SectionId}); err != nil {
 			return err
 		}
 		n, err := q.DeleteSection(ctx, db.DeleteSectionParams{OwnerID: h.ownerID, ID: r.SectionId})
@@ -360,6 +360,7 @@ func checkLanguages(list []string) error {
 
 const (
 	maxViews         = 20
+	maxEmptySections = 200
 	maxReplyLanguage = 50
 )
 
@@ -399,6 +400,9 @@ func checkSettings(s *tuttiv1.Settings) error {
 		if tuttiv1.ChatOrder_name[int32(order)] == "" {
 			return invalid("unknown order of the chats")
 		}
+	}
+	if len(s.EmptySections) > maxEmptySections {
+		return invalid("there are too many sections")
 	}
 	if len(s.QuickReactions) > 5 {
 		return invalid("5 quick reactions at most")

@@ -219,6 +219,7 @@ func TestEachMethodTellsADatabaseProblem(t *testing.T) {
 		"SaveModel":              run1(h.SaveModel, &v1.SaveModelRequest{Model: &v1.Model{Id: w.model, Name: "Fake", BaseUrl: w.URL + "/fake/llm/v1", Model: "fake"}}),
 		"UseModel":               run1(h.UseModel, &v1.UseModelRequest{ModelId: w.model}),
 		"SetReminder":            run1(h.SetReminder, &v1.SetReminderRequest{MessageId: w.question, At: soon}),
+		"FollowThread":           run1(h.FollowThread, &v1.FollowThreadRequest{MessageId: w.groupMessage, Follow: true}),
 		"StarMessage":            run1(h.StarMessage, &v1.StarMessageRequest{MessageId: w.question, Starred: true}),
 		"ListReceipts":           run1(h.ListReceipts, &v1.ListReceiptsRequest{MessageId: w.question}),
 		"PinMessage":             run1(h.PinMessage, &v1.PinMessageRequest{MessageId: w.question, Pinned: true}),

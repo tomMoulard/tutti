@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -58,6 +59,32 @@ func (h *Hub) chatTitle(ctx context.Context, m located) (string, error) {
 	}
 	p, err := h.q.GetPerson(ctx, db.GetPersonParams{OwnerID: h.ownerID, ID: m.personID})
 	return p.Name, err
+}
+
+// follows is true when the user wants to know about a new reply of the thread.
+func follows(rule tuttiv1.FollowThreads, t db.GetThreadFollowRow, inTeam bool) bool {
+	switch {
+	case t.Followed != nil:
+		return *t.Followed
+	case rule == tuttiv1.FollowThreads_FOLLOW_THREADS_UNSPECIFIED:
+		return t.Mine || !inTeam
+	default:
+		return rule != tuttiv1.FollowThreads_FOLLOW_THREADS_NONE
+	}
+}
+
+// FollowThread implements the API.
+func (h *Hub) FollowThread(ctx context.Context, r *tuttiv1.FollowThreadRequest) (*tuttiv1.FollowThreadResponse, error) {
+	m, err := h.visibleMessage(ctx, r.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	first := cmp.Or(m.ThreadId, m.Id)
+	if err := h.q.FollowThread(ctx, db.FollowThreadParams{OwnerID: h.ownerID, ID: first, Follow: r.Follow}); err != nil {
+		return nil, err
+	}
+	h.messageChanged(ctx, first)
+	return &tuttiv1.FollowThreadResponse{}, nil
 }
 
 // GetThread implements the API.

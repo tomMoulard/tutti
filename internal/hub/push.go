@@ -51,10 +51,12 @@ type pushAction struct {
 
 // pushActions has the names of src/notify.ts.
 var pushActions = map[tuttiv1.BannerButton]pushAction{
-	tuttiv1.BannerButton_BANNER_BUTTON_DRAFT:   {"draft", "Draft a reply"},
-	tuttiv1.BannerButton_BANNER_BUTTON_ARCHIVE: {"archive", "Archive"},
-	tuttiv1.BannerButton_BANNER_BUTTON_READ:    {"read", "Mark as read"},
-	tuttiv1.BannerButton_BANNER_BUTTON_REPLY:   {"reply", "Reply"},
+	tuttiv1.BannerButton_BANNER_BUTTON_DRAFT:      {"draft", "Draft a reply"},
+	tuttiv1.BannerButton_BANNER_BUTTON_ARCHIVE:    {"archive", "Archive"},
+	tuttiv1.BannerButton_BANNER_BUTTON_READ:       {"read", "Mark as read"},
+	tuttiv1.BannerButton_BANNER_BUTTON_REPLY:      {"reply", "Reply"},
+	tuttiv1.BannerButton_BANNER_BUTTON_MUTE_HOUR:  {"mutehour", "Mute 1 hour"},
+	tuttiv1.BannerButton_BANNER_BUTTON_ONLY_NAMED: {"onlynamed", "Only when named"},
 }
 
 // tell gives a notification to the open pages, and to the devices without one.
@@ -126,12 +128,15 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 
 // bannerButtons returns the buttons that the notification can have. A hidden
 // chat has none. In another space only "Reply" works, because it opens the chat.
+// Nobody is named in the chat of one person.
 func bannerButtons(e *tuttiv1.SubscribeResponse, x *tuttiv1.NotificationSettings) []tuttiv1.BannerButton {
 	switch {
 	case e.PersonId+e.TeamId == "":
 		return nil
 	case e.Notification.SpaceId != nil:
 		return slices.DeleteFunc(slices.Clone(x.GetButtons()), func(b tuttiv1.BannerButton) bool { return b != tuttiv1.BannerButton_BANNER_BUTTON_REPLY })
+	case e.TeamId == "":
+		return slices.DeleteFunc(slices.Clone(x.GetButtons()), func(b tuttiv1.BannerButton) bool { return b == tuttiv1.BannerButton_BANNER_BUTTON_ONLY_NAMED })
 	default:
 		return x.GetButtons()
 	}

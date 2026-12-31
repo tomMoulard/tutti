@@ -267,6 +267,11 @@ func TestSamePeopleOnTwoNetworksAreOneChat(t *testing.T) {
 		return out
 	}
 	e.Eventually("two groups", func() bool { return len(teams()) == 2 })
+	changeSettings(t, e, func(s *v1.Settings) { s.NoMergeSuggestions = true })
+	if s := Must(e.ListMergeSuggestions(ctx, &v1.ListMergeSuggestionsRequest{}))(t).Suggestions; len(s) != 0 {
+		t.Errorf("the option is off, but Tutti suggests %v", s)
+	}
+	changeSettings(t, e, func(s *v1.Settings) { s.NoMergeSuggestions = false })
 	// The user confirms that each pair is one person.
 	for range 2 {
 		s := Must(e.ListMergeSuggestions(ctx, &v1.ListMergeSuggestionsRequest{}))(t).Suggestions[0]

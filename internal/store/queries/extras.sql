@@ -109,6 +109,11 @@ WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NOT DISTINCT FROM sql
 -- name: ListOwnReactions :many
 SELECT emoji FROM reaction WHERE owner_id = $1 AND message_id = $2 AND identity_id IS NULL ORDER BY id;
 
+-- name: GetTopEmoji :many
+-- The one emoji that the user reacts with most, or no row.
+SELECT emoji FROM reaction WHERE owner_id = $1 AND identity_id IS NULL
+GROUP BY emoji ORDER BY count(*) DESC, max(created_at) DESC LIMIT 1;
+
 -- name: ClearUnnamedReactions :exec
 DELETE FROM unnamed_reaction WHERE owner_id = $1 AND message_id = $2;
 

@@ -290,10 +290,11 @@ SELECT m.thread_id, count(*)::integer AS replies, (count(*) FILTER (WHERE m.unre
        ARRAY(SELECT min(i.person_id) FROM message r JOIN identity i ON i.id = r.sender_identity_id
              WHERE r.thread_id = m.thread_id AND r.scheduled_at IS NULL AND NOT r.removed GROUP BY i.display_name ORDER BY i.display_name)::text[] AS person_ids,
        bool_and(m.from_quote)::boolean AS from_quotes, bool_or(m.sender_identity_id IS NULL)::boolean AS mine,
-       bool_or(m.deleted_at IS NULL AND EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status = 'failed'))::boolean AS failed
-FROM message m
+       bool_or(m.deleted_at IS NULL AND EXISTS (SELECT 1 FROM delivery d WHERE d.message_id = m.id AND d.status = 'failed'))::boolean AS failed,
+       t.followed
+FROM message m JOIN message t ON t.id = m.thread_id
 WHERE m.owner_id = $1 AND m.thread_id = ANY (@ids::text[]) AND m.scheduled_at IS NULL AND NOT m.removed
-GROUP BY m.thread_id;
+GROUP BY m.thread_id, t.followed;
 
 -- name: ListThreads :many
 -- All the threads that the user can see, the newest first, with their chat. mine
@@ -303,7 +304,7 @@ GROUP BY m.thread_id;
 -- from the replies, which are few, and not from all the messages.
 SELECT t.id, t.team_id, coalesce(peer.person_id, '')::text AS person_id, coalesce(team.name, p.name, '')::text AS title,
        coalesce(c.network, leg.network, '')::text AS network, x.from_quotes, x.unread,
-       (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)::boolean AS mine
+       coalesce(t.followed, t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)::boolean AS mine
 FROM (
     SELECT m.thread_id, max(m.sent_at) AS last_at, bool_or(m.sender_identity_id IS NULL) AS mine,
            bool_or(m.unread)::boolean AS unread, bool_and(m.from_quote)::boolean AS from_quotes
@@ -337,7 +338,7 @@ JOIN message t ON t.id = x.thread_id
 LEFT JOIN conversation c ON c.id = t.conversation_id
 LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = @owner_id
-  AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR EXISTS (
+  AND coalesce(t.followed, t.team_id IS NULL OR t.sender_identity_id IS NULL OR EXISTS (
       SELECT 1 FROM message r WHERE r.thread_id = t.id AND r.scheduled_at IS NULL AND NOT r.removed AND r.sender_identity_id IS NULL))
   AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
   AND NOT coalesce(c.account_id, '') = ANY (@closed::text[]);
@@ -647,11 +648,15 @@ WHERE d.owner_id = @owner_id AND NOT coalesce(c.account_id, '') = ANY (@closed::
     SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
     WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at);
 
--- name: IsFollowedThread :one
-SELECT EXISTS (
-    SELECT 1 FROM message m
-    WHERE (m.id = @thread_id::text OR m.thread_id = @thread_id::text) AND m.sender_identity_id IS NULL
-);
+-- name: GetThreadFollow :one
+-- What the user selected for the thread, and if the user wrote in it.
+SELECT t.followed, EXISTS (
+    SELECT 1 FROM message m WHERE (m.id = t.id OR m.thread_id = t.id) AND m.sender_identity_id IS NULL
+) AS mine
+FROM message t WHERE t.owner_id = $1 AND t.id = $2;
+
+-- name: FollowThread :exec
+UPDATE message SET followed = @follow::boolean WHERE owner_id = @owner_id AND id = @id;
 
 -- name: ListPersonChats :many
 -- The last message of each person. Each conversation gives its last message

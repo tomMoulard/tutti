@@ -165,6 +165,7 @@ func TestClosedSpaceIsInNoAnswer(t *testing.T) {
 		"GetProfile":          run1(e.GetProfile, &v1.GetProfileRequest{AccountId: accountsOn(t, e, "whatsapp")[0]}),
 		"SetProfile":          run1(e.SetProfile, &v1.SetProfileRequest{AccountId: accountsOn(t, e, "whatsapp")[0]}),
 		"GetThread":           run1(e.GetThread, &v1.GetThreadRequest{MessageId: id}),
+		"FollowThread":        run1(e.FollowThread, &v1.FollowThreadRequest{MessageId: id, Follow: true}),
 		"GetThread of a team": run1(e.GetThread, &v1.GetThreadRequest{MessageId: inGroup}),
 		"MarkRead":            run1(e.MarkRead, &v1.MarkReadRequest{Target: &v1.MarkReadRequest_PersonId{PersonId: person}, LastMessageId: id}),
 		"MarkUnread":          run1(e.MarkUnread, &v1.MarkUnreadRequest{MessageId: id}),

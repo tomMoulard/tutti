@@ -176,6 +176,10 @@ func TestOptionsOfTheHiddenChats(t *testing.T) {
 	_, err := e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s})
 	wantCode(t, err, connect.CodePermissionDenied)
 	Must(e.UpdateSettings(open, &v1.UpdateSettingsRequest{Settings: s}))(t)
+	s.LockOnLeave = true
+	_, err = e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s})
+	wantCode(t, err, connect.CodePermissionDenied)
+	s.LockOnLeave = false
 	s.HidePreviews = true
 	Must(e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s}))(t)
 

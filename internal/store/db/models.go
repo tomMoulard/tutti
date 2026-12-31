@@ -271,6 +271,7 @@ type Message struct {
 	PlannedAt        *time.Time
 	WrittenAt        *time.Time
 	OnlySome         bool
+	Followed         *bool
 }
 
 type MessageReceipt struct {

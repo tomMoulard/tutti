@@ -99,6 +99,9 @@ service TuttiService {
 
   // A thread is a message with its replies.
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
+  // Tells you about the new replies of a thread, or stops it. Without it,
+  // Settings.follow_threads decides.
+  rpc FollowThread(FollowThreadRequest) returns (FollowThreadResponse);
   // ListThreads gives the threads where you wrote, the newest first.
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
   // SearchMessages reads the text and the names of the files of all the chats
@@ -760,8 +763,11 @@ message ThreadSummary {
   bool failed = 230;
   // The network has no threads: the thread is a chain of quotes.
   bool from_quotes = 2170;
-  // You take part: it is the thread of a person, or you wrote in it.
+  // You take part: it is the thread of a person, or you wrote in it. FollowThread
+  // changes it.
   bool mine = 2171;
+  // A new reply tells you, by FollowThread or by Settings.follow_threads.
+  bool followed = 2220;
 }
 
 message ListNetworksRequest {
@@ -1081,6 +1087,8 @@ message ChatOptions {
   optional bool keep_deleted = 2190;
   // What the assistant can say in this chat by itself, in the words of the user.
   string assistant_limit = 2100;
+  // A muted chat until this time.
+  google.protobuf.Timestamp muted_until = 2220;
 }
 enum Font {
   FONT_UNSPECIFIED = 0;
@@ -1332,7 +1340,8 @@ enum MessageAction {
   MESSAGE_ACTION_TOPIC = 4;
   MESSAGE_ACTION_FORWARD = 5;
   MESSAGE_ACTION_REMIND = 6;
-  // Adds a thumb. A network without reactions asks to send it as a reply.
+  // Adds the emoji that you use most, see GetSettingsResponse.top_emoji. A
+  // network without reactions asks to send it as a reply.
   MESSAGE_ACTION_LIKE = 7;
   // Shows all the actions.
   MESSAGE_ACTION_MENU = 8;
@@ -1384,7 +1393,7 @@ message Settings {
   ChatAction chat_swipe_left = 8;
   // Default: answer the message.
   MessageAction message_swipe = 9;
-  // Default: a thumb, for a finger only.
+  // Default: the emoji that you use most, for a finger only.
   MessageAction message_double_tap = 10;
   // A swipe on the icon of the network selects the next one.
   bool composer_swipe = 11;
@@ -1655,6 +1664,19 @@ message Settings {
   // Shows each message on one line with its time and its name. It wins over
   // message_lines.
   bool compact_messages = 2203;
+  // The screen locks when the user left Tutti one minute ago. It needs the
+  // passphrase, as lock_minutes.
+  bool lock_on_leave = 2220;
+  // The line "New" stays until the user leaves the chat, and not only until the
+  // user answers.
+  bool new_line_stays = 2221;
+  // A thread opens in the place of its chat, also when it fits beside it.
+  bool threads_full = 2222;
+  // The sections that the list also shows without a chat. The IDs are the ones
+  // of section_orders.
+  repeated string empty_sections = 2223;
+  // Tutti does not ask if two chats are of the same person.
+  bool no_merge_suggestions = 2224;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.
@@ -1780,6 +1802,9 @@ enum BannerButton {
   BANNER_BUTTON_READ = 3;
   // Opens the chat with the cursor in the field.
   BANNER_BUTTON_REPLY = 2130;
+  BANNER_BUTTON_MUTE_HOUR = 2220;
+  // Mutes a team. A muted chat still tells you when someone names you.
+  BANNER_BUTTON_ONLY_NAMED = 2221;
 }
 message NotificationSettings {
   // The events that differ from the default: "vip", "person", "team", "mention",
@@ -1922,6 +1947,8 @@ message GetSettingsResponse {
   bool can_transcribe = 5;
   // Unset for a passphrase from before this field.
   google.protobuf.Timestamp passphrase_set_at = 290;
+  // The emoji of most of your reactions. 👍 before the first one.
+  string top_emoji = 2220;
 }
 message UpdateSettingsRequest {
   Settings settings = 1;
@@ -2415,6 +2442,12 @@ message StarMessageRequest {
   bool starred = 2;
 }
 message StarMessageResponse {}
+message FollowThreadRequest {
+  // The first message of the thread, or one of its replies.
+  string message_id = 1;
+  bool follow = 2;
+}
+message FollowThreadResponse {}
 message ListStarredMessagesRequest {}
 message ListStarredMessagesResponse {
   // The last star first, 200 at most.

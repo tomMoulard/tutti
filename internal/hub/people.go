@@ -107,6 +107,13 @@ func (h *Hub) listMergeSuggestions(ctx context.Context, only string) (*tuttiv1.L
 	if only != "" && !slices.Contains(ids, only) {
 		return nil, cmp.Or(h.guard(ctx, only), found(pgx.ErrNoRows, "person"))
 	}
+	s, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.NoMergeSuggestions && only == "" { // The page of a person asks by itself.
+		return &tuttiv1.ListMergeSuggestionsResponse{}, nil
+	}
 	persons, err := h.persons(ctx, ids)
 	if err != nil {
 		return nil, err

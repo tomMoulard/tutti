@@ -542,6 +542,59 @@ func TestFollowThreads(t *testing.T) {
 	}
 }
 
+func TestFollowOneThread(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	g := Must(e.Fake.CreateGroup(ctx, &v1.CreateGroupRequest{Network: "slack", Title: "Office", Members: []*v1.FakeContact{{Address: "U1", Name: "Dan"}, {Address: "U2", Name: "Eve"}}}))(t).GroupId
+	root, at := receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U1", GroupId: g, Body: "Who comes?"})
+	reply := func() string {
+		id, _ := receive(t, e, &v1.ReceiveRequest{Network: "slack", FromAddress: "U2", GroupId: g, Body: "I do", ReplyTo: at.ExternalId})
+		return id
+	}
+	last := reply() // The other people talk, so the user does not follow the thread.
+	for _, x := range []struct {
+		message string
+		rule    v1.FollowThreads
+		follow  bool
+	}{
+		{root, v1.FollowThreads_FOLLOW_THREADS_NONE, true},
+		{last, v1.FollowThreads_FOLLOW_THREADS_ALL, false}, // A reply also names its thread.
+	} {
+		changeSettings(t, e, func(s *v1.Settings) { s.FollowThreads = x.rule })
+		Must(e.FollowThread(ctx, &v1.FollowThreadRequest{MessageId: x.message, Follow: x.follow}))(t)
+		lines := func() int { return len(activity(t, e, v1.ActivityKind_ACTIVITY_KIND_THREAD).Items) }
+		before := lines()
+		reply()
+		if told := lines() > before; told != x.follow {
+			t.Errorf("follow %t: the activity has a new line = %t", x.follow, told)
+		}
+		team := chatOf(t, e, "Office").GetTeamId()
+		if m := Must(e.GetTeamChat(ctx, &v1.GetTeamChatRequest{TeamId: team}))(t).Messages[0]; m.Thread.Mine != x.follow || m.Thread.Followed != x.follow {
+			t.Errorf("follow %t: the card says %v", x.follow, m.Thread)
+		}
+		if n := len(Must(e.ListThreads(ctx, &v1.ListThreadsRequest{OnlyMine: true}))(t).Threads); n == 1 != x.follow {
+			t.Errorf("follow %t: %d threads of the user", x.follow, n)
+		}
+	}
+}
+
+func TestTopEmoji(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	want := func(emoji string) {
+		t.Helper()
+		if got := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).TopEmoji; got != emoji {
+			t.Errorf("the top emoji is %q, want %q", got, emoji)
+		}
+	}
+	want("👍")
+	for _, emoji := range []string{"🎉", "❤️", "❤️"} {
+		id, _ := receive(t, e, alice("Hi"))
+		Must(e.SetReaction(ctx, &v1.SetReactionRequest{MessageId: id, Emoji: emoji}))(t)
+	}
+	want("❤️")
+}
+
 func TestOptionsOfSending(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
