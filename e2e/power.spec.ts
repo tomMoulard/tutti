@@ -208,7 +208,7 @@ test("the palette has the networks of a person, and what the user can do", async
   await find(page, "Sam Rivera");
   await expect(sam.getByRole("button", { name: "Unarchive this chat" })).toBeVisible();
   await sam.getByRole("button", { name: "Call" }).click();
-  await expect(page.getByRole("dialog", { name: "Call Sam Rivera" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Call Sam" })).toBeVisible();
   expect(await hub.sent()).toEqual([]);
 });
 
@@ -413,7 +413,7 @@ test("the Mac app takes the keys that work everywhere", async ({ page, hub }, in
   await expect(palette(page)).toBeVisible();
   await page.keyboard.press("Escape");
   expect(await hub.sent()).toEqual([]);
-  await openSettings(page, "Your account");
+  await openSettings(page, "Account");
   await button(page, "Log out").click();
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
   await expect.poll(keys).toEqual({});
