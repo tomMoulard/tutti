@@ -123,6 +123,7 @@ func TestSamePeople(t *testing.T) {
 func TestNormalizePhone(t *testing.T) {
 	for in, want := range map[string]string{
 		"+33 6 00-00.00 01": "+33600000001", "0033600000001": "+33600000001", "0600000001": "", "+12": "",
+		"+123456789012345": "+123456789012345", "+33 6 12 34 56 78 / +33 6 12 34 56 79": "",
 	} {
 		if got := NormalizePhone(in); got != want {
 			t.Errorf("NormalizePhone(%q) = %q, want %q", in, got, want)

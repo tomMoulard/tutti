@@ -95,7 +95,7 @@ func (h *Hub) readComputer(ctx context.Context) (contacts.Book, error) {
 // contacts of a file replace only the old ones with the same addresses. A book
 // without an address changes nothing: the device maybe hides the contacts.
 func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Book) (*tuttiv1.ImportContactsResponse, error) {
-	regions := h.regions(book.Region)
+	regions := h.bookRegions(source, book.Region)
 	points := []string{} // Not nil, because nil means all the contacts of the source.
 	var ids, names, owners []string
 	var photos bookPhotos
@@ -149,6 +149,16 @@ func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Boo
 		return h.useContacts(onTx(ctx, tx), q)
 	})
 	return res, err
+}
+
+// bookRegions returns the countries for the local numbers of an address book.
+// The user writes them for the country of the phone or of the computer, and this
+// country comes first. A file only has the language of the browser.
+func (h *Hub) bookRegions(source, device string) []string {
+	if source == "added" {
+		return h.regions(device)
+	}
+	return append([]string{device}, h.regions(device)...)
 }
 
 // useContacts gives the names of the contacts to the persons without a name, and

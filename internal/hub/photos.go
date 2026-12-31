@@ -32,7 +32,9 @@ const (
 	photoTimeout = 30 * time.Second
 	// maxContactPhotos is the number of photos of one address book.
 	maxContactPhotos = 5000
-	maxPhotoRequest  = 20
+	// maxPhotosTogether is the number of photos of one request. The client sends 40.
+	maxPhotosTogether = 50
+	maxPhotoRequest   = 20
 )
 
 // photosWanted starts a search for the photos that are missing.
@@ -446,6 +448,9 @@ func createPhoto(ctx context.Context, q *db.Queries, data []byte) (string, error
 
 // ImportContactPhotos implements the API.
 func (h *Hub) ImportContactPhotos(ctx context.Context, r *tuttiv1.ImportContactPhotosRequest) (*tuttiv1.ImportContactPhotosResponse, error) {
+	if len(r.Photos) > maxPhotosTogether {
+		return nil, invalid("Tutti accepts %d photos at a time", maxPhotosTogether)
+	}
 	h.bookMu.Lock()
 	defer h.bookMu.Unlock()
 	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {

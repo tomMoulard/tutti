@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -204,6 +205,45 @@ func TestLocalNumbersOfTheContacts(t *testing.T) {
 	wantNames(t, e, "", "Ana: +33600000010", "Zoé: +12127365000")
 }
 
+// A French number can also be a German one, and an account in Germany changes
+// nothing for the phone book of a French phone.
+func TestThePhoneKnowsTheCountryOfItsContacts(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	Must(e.Fake.AddAccount(ctx, &v1.AddAccountRequest{Network: "sms", Address: "+4915112345678"}))(t)
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Region: "FR", Contacts: []*v1.ImportedContact{
+		{Name: "Mum", Phones: []string{"06 12 34 56 78"}},
+		{Name: "Uncle", Phones: []string{"0151 23456789"}}, // Not a number of France.
+	}}))(t)
+	wantNames(t, e, "", "Mum: +33612345678", "Uncle: +4915123456789")
+}
+
+// A proxy ends a request after one minute.
+func TestTenThousandContacts(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	ctx, stop := context.WithTimeout(t.Context(), time.Minute)
+	defer stop()
+	bob := e.Receive("sms", "+33612340000", "Bob", "by sms")
+	e.Receive("email", "bob@chen.example", "R. C.", "by email")
+	book := make([]*v1.ImportedContact, 10_000)
+	for i := range book {
+		book[i] = &v1.ImportedContact{Name: fmt.Sprintf("Person %d", i), Phones: []string{fmt.Sprintf("06 1234 %04d", i)}}
+	}
+	book[0].Emails = []string{"bob@chen.example"}
+	for range 2 { // The second time replaces all the contacts.
+		if n := Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Region: "FR", Contacts: book}))(t).Count; n != 10_000 {
+			t.Errorf("%d contacts came", n)
+		}
+	}
+	if n := len(names(t, e, "")); n != 10_000 {
+		t.Errorf("%d contacts", n)
+	}
+	if n := len(chat(t, e, bob).Messages); n != 2 {
+		t.Errorf("the chat has %d messages", n)
+	}
+}
+
 func TestAnAddressIsTooLongForTheIndex(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -213,7 +253,7 @@ func TestAnAddressIsTooLongForTheIndex(t *testing.T) {
 	}
 	Must(e.ImportContacts(t.Context(), &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Contacts: []*v1.ImportedContact{
 		{Name: "Ana", Phones: []string{"+33600000010"}, Emails: []string{long.String() + "@example.com"}},
-		{Name: "Bob", Phones: []string{"+33600000011"}},
+		{Name: "Bob", Phones: []string{"+33600000011", "+" + long.String()}},
 	}}))(t)
 	wantNames(t, e, "", "Ana: +33600000010", "Bob: +33600000011")
 }

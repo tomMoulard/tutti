@@ -45,6 +45,7 @@ function versionOf(photo: string): string {
 }
 
 type Tell = (step: string) => void;
+const waiting = "Waiting for your answer";
 
 /** Sends the contacts, and then only the photos that the hub does not have. */
 async function send(source: ContactSource, book: DeviceBook, tell: Tell) {
@@ -76,11 +77,13 @@ async function sendPhotos(all: { version: string; photo: string }[], tell: Tell)
 }
 
 async function readFiles(files: File[], tell: Tell) {
+  tell("Reading the file");
   const all = await Promise.all(files.map(async (f) => readCards(await f.arrayBuffer())));
   return send(ContactSource.ADDED, { region: region(), contacts: all.flat() }, tell);
 }
 
 async function selectSome(from: Picker, tell: Tell) {
+  tell(waiting);
   const some = await from.select(["name", "tel", "email"], { multiple: true });
   if (some.length === 0) return undefined;
   const contacts = some.map((c) => ({ name: c.name?.[0] ?? "", phones: c.tel ?? [], emails: c.email ?? [] }));
@@ -98,7 +101,8 @@ function report({ count, leftOut }: ImportContactsResponse): string {
 
 /**
  * Asks for the contacts of this device or of the computer of the hub. With
- * onlyQuestion, it disappears after the user gave them.
+ * onlyQuestion, it disappears after the user gave them, but not before it told
+ * the result.
  */
 export function Contacts(props: { onlyQuestion?: boolean }) {
   const { data } = useLive("contacts", [ChangeKind.DIRECTORY], (hub) => hub.getContacts({}));
@@ -108,16 +112,18 @@ export function Contacts(props: { onlyQuestion?: boolean }) {
   const device = deviceBook();
   const some = picker();
   const direct = device !== undefined || data?.available;
-  if (!data || (props.onlyQuestion && (data.count > 0 || !direct))) return null;
+  if (!data) return null;
+  const answered = data.count > 0 && news === "" && error === "";
+  if (props.onlyQuestion && (answered || !direct)) return null;
   const get = async (from: () => Promise<ImportContactsResponse | undefined>) => {
     let answer: ImportContactsResponse | undefined;
-    setNews("Waiting for your answer");
     await run(async () => {
       answer = await from();
     });
     setNews(answer ? report(answer) : "");
   };
   const use = async () => {
+    setNews(waiting);
     if (!device) return api.importContacts({});
     const book = await device.read();
     return send(device.on === "phone" ? ContactSource.PHONE : ContactSource.MAC, book, setNews);

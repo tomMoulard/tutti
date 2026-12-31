@@ -209,6 +209,7 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"email":                     {bad, run1(h.StartChat, &v1.StartChatRequest{Email: "bob", Network: "email"})},
 		"contacts of what":          {bad, run1(h.ImportContacts, &v1.ImportContactsRequest{Source: 99})},
 		"many contacts":             {bad, run1(h.ImportContacts, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_ADDED, Contacts: make([]*v1.ImportedContact, 50_001)})},
+		"many contact photos":       {bad, run1(h.ImportContactPhotos, &v1.ImportContactPhotosRequest{Photos: make([]*v1.ContactPhoto, 51)})},
 		"no photos":                 {bad, run1(h.GetPhotos, &v1.GetPhotosRequest{})},
 		"many photos":               {bad, run1(h.GetPhotos, &v1.GetPhotosRequest{PhotoIds: make([]string, 21)})},
 		"photos of nobody":          {unknown, run1(h.ListPhotoChoices, &v1.ListPhotoChoicesRequest{PersonId: missing})},

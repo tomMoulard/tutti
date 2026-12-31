@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { button, expect, expectTarget, type Hub, openSettings, test } from "./hub.ts";
+import { button, expect, expectTarget, type Hub, openSettings, startMailServer, test } from "./hub.ts";
 
 const names = async (hub: Hub) =>
   ((await hub.call("ListContacts")).contacts ?? []).map(
@@ -193,8 +193,8 @@ test("a file gives names, merges, and new chats", async ({ page, hub }) => {
 type Person = { name: string; phones: string[]; emails: string[]; photo?: string };
 type Answer = { region?: string; contacts?: Person[]; error?: string };
 
-/** Opens the page as the Android app does. `answer` runs in the page and gives the address book. */
-async function openPhone(page: Page, answer: () => Answer | Promise<Answer>) {
+/** Makes the page the one of the Android app. `answer` runs in the page and gives the address book. */
+async function becomePhone(page: Page, answer: () => Answer | Promise<Answer>) {
   await page.addInitScript(`globalThis.answer = ${answer};`);
   await page.addInitScript(() => {
     const g = globalThis as unknown as { answer: typeof answer; tuttiContacts: (a: Answer) => void };
@@ -209,6 +209,10 @@ async function openPhone(page: Page, answer: () => Answer | Promise<Answer>) {
     });
   });
   await page.reload();
+}
+
+async function openPhone(page: Page, answer: () => Answer | Promise<Answer>) {
+  await becomePhone(page, answer);
   await openSettings(page, "People");
 }
 
@@ -383,6 +387,31 @@ test("one contact of the address book is one chat, and a split stays", async ({ 
 
 test.describe("a hub without a Mac", () => {
   test.use({ simulated: false });
+
+  test("the first question about the contacts tells its result", async ({ page }) => {
+    await becomePhone(page, () => ({
+      region: "FR",
+      contacts: [{ name: "Mum", phones: ["06 00 00 09 07"], emails: [], photo: "AAAA" }],
+    }));
+    const server = await startMailServer();
+    try {
+      await button(page, "Connect Zulip").click();
+      await page.getByLabel("Address of your Zulip").fill(server.zulip);
+      await page.getByLabel("Your email address in Zulip").fill(server.address);
+      await page.getByLabel("API key", { exact: true }).fill(server.password);
+      await button(page, "Connect Zulip").last().click();
+      await page.route("**/ImportContactPhotos", (r) => r.abort());
+      await button(page, "Use my contacts").click();
+      await expect(page.getByRole("alert")).toContainText("some photos are missing");
+      await expect(page.getByText("Tutti uses 1 contact to")).toBeVisible();
+      await page.unroute("**/ImportContactPhotos");
+      await button(page, "Update contacts").click();
+      await expect(page.getByRole("status")).toHaveText("1 contact came.");
+    } finally {
+      server.stop();
+    }
+  });
+
   test("Chrome on a phone lets the user select some contacts", async ({ page, hub }) => {
     await page.addInitScript(() => {
       const lists: object[][] = [

@@ -9,9 +9,16 @@ import (
 	"github.com/nyaruka/phonenumbers"
 )
 
+// An international number has 15 digits at most.
+const (
+	minPhoneDigits = 7
+	maxPhoneDigits = 15
+)
+
 // NormalizePhone keeps only the digits of an international number. It returns
 // an empty string for a local number, because "06 00..." is not unique in the
-// world and a wrong merge suggestion is worse than none.
+// world and a wrong merge suggestion is worse than none. Two numbers in one text
+// are also not a number.
 func NormalizePhone(s string) string {
 	s = strings.TrimSpace(s)
 	if rest, ok := strings.CutPrefix(s, "00"); ok {
@@ -26,7 +33,7 @@ func NormalizePhone(s string) string {
 		}
 		return -1
 	}, s)
-	if len(digits) < 7 {
+	if len(digits) < minPhoneDigits || len(digits) > maxPhoneDigits {
 		return ""
 	}
 	return "+" + digits
