@@ -583,7 +583,7 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
     await expect(d).toHaveCount(0);
   };
   await keys("Alt+c");
-  await close("Call Sam Rivera");
+  await close("Call Sam");
   await keys("Alt+o");
   await close("Chat options");
   await keys("Alt+y");
@@ -1727,7 +1727,7 @@ test("the ways to call keep a complete number on a narrow phone with a large tex
   await openMerged(page, "Sam Rivera");
   await page.setViewportSize({ width: 390, height: 844 });
   await button(page, "Call").click();
-  const sheet = page.getByRole("dialog", { name: "Call Sam Rivera" });
+  const sheet = page.getByRole("dialog", { name: "Call Sam" });
   const number = sheet.getByText("+33600000001", { exact: true }).first();
   const call = button(page, "Call with WhatsApp");
   /** The number is on one line, and the title is complete. */

@@ -262,7 +262,7 @@ test("on a phone, the bar is above the field of a thread that opens from the act
   page,
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Activity" }).click();
+  await button(page, "Activity").click();
   await page
     .getByRole("button", { name: /first page/ })
     .first()

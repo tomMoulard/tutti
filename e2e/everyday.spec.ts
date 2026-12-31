@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { button, dialog, expect, type Hub, openSettings, select, test } from "./hub.ts";
+import { button, dialog, expect, type Hub, openHidden, openSettings, select, test } from "./hub.ts";
 
 const passphrase = "open sesame";
 const settings = async (hub: Hub) => (await hub.call("GetSettings")).settings;
@@ -124,8 +124,7 @@ test("Tutti locks one minute after the user leaves", async ({ page, hub }) => {
 
   // The person who knows the passphrase can turn it off.
   await openSettings(page, "Privacy and data");
-  await page.getByLabel("Passphrase", { exact: true }).fill(passphrase);
-  await button(page, "Unlock").click();
+  await openHidden(page, passphrase);
   await expect(option).toBeEnabled();
   await option.click();
   await expect(option).not.toBeChecked();
