@@ -15,6 +15,7 @@ import { type GestureResponderEvent, ScrollView, useWindowDimensions, View } fro
 import { Album } from "./Album";
 import { api, useAction } from "./api";
 import { goBack } from "./back";
+import { cardNotes } from "./cards";
 import { CodeButton, EditSheet, EmojiSheet, summary, useOldCode } from "./change";
 import { DeleteSheet, goneText, Refused, refusals, StillThere } from "./Deletion";
 import { moves, nobody, progress, StatusLine, stepOf, type Thing, waitsFor, waitWords } from "./delivery";
@@ -114,6 +115,7 @@ import { Suggestions } from "./Suggestions";
 import { Swipe } from "./Swipe";
 import { TimeLeft, useOver } from "./Timers";
 import { TranslationLine, TranslationOffer, TranslationSheet } from "./Translation";
+import { fileNotes, sendsLink } from "./targets";
 import { useTheme } from "./theme";
 import { day, dayKey, dayTime, onDate, pastTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
@@ -279,9 +281,24 @@ function sameGroup(a: Message | undefined, b: Message | undefined, minutes: numb
   );
 }
 
-/** True when a file can go to this network as a link too. */
-const canLink = (networks: Network[], id: string) =>
-  networks.some((n) => n.id === id && n.canSendFiles && n.fileLinkDays > 0);
+/** The network of a failed message, when its files can leave as links there. */
+const linkInstead = (m: Message, networks: Network[], id: string) =>
+  m.teamId || m.attachments.length === 0
+    ? undefined
+    : networks.find((n) => n.id === id && n.canSendFiles && n.fileLinkDays > 0);
+
+/** What the buttons of a failed message change in it. */
+const resendNotes = (m: Message, others: Network[], link?: Network) =>
+  [
+    link && `The link works for ${link.fileLinkDays} days.`,
+    m.attachments.length > 0 && fileNotes(others),
+    m.card && cardNotes(others, [m.card], { author: m.forwardedFrom !== "" }),
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** A second try does not help a file that is too large for the network. */
+const isTooLarge = (problem: string) => /too (large|big)|\d MB\b/i.test(problem);
 
 /** About the height of a message that is not drawn yet. */
 function heightOf(m: Message): number {
@@ -1323,6 +1340,10 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
           {failed.map((d) => {
             const by = networkLabel(props.networks, d.network);
             const to = m.teamId && d.recipient;
+            const link = linkInstead(m, props.networks, d.network);
+            const linkFirst = link && isTooLarge(d.error);
+            const others = props.others?.(m) ?? [];
+            const notes = resendNotes(m, others, link);
             return (
               <View key={d.id} style={{ alignItems: right ? "flex-end" : "flex-start", gap: 5 }}>
                 <View role="alert">
@@ -1336,30 +1357,39 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
                 <Row end={right}>
                   <Button
                     // Soft when the other people got the message.
-                    kind={nobody(m) ? "solid" : "soft"}
+                    kind={nobody(m) && !linkFirst ? "solid" : "soft"}
                     label="Retry"
                     hint={to ? `Retry for ${to} by ${by}` : `Retry by ${by}`}
                     onPress={() => void run(() => api.retryDelivery({ deliveryId: d.id }))}
                   />
-                  {!m.teamId && m.attachments.length > 0 && canLink(props.networks, d.network) && (
+                  {link && (
                     <Button
+                      kind={linkFirst ? "solid" : "soft"}
                       network={d.network}
                       label="Send as a link"
                       hint={`Send as a link by ${by}`}
                       onPress={() => resend(d.id, d.network, true)}
                     />
                   )}
-                  {props.others?.(m).map((n) => (
-                    <Button
-                      key={n.id}
-                      network={n.id}
-                      label="Send"
-                      hint={`Send by ${n.label} instead`}
-                      onPress={() => resend(d.id, n.id)}
-                    />
-                  ))}
+                  {others.map((n) => {
+                    const what = m.attachments.length > 0 && sendsLink(n) ? "Send as a link" : "Send";
+                    return (
+                      <Button
+                        key={n.id}
+                        network={n.id}
+                        label={what}
+                        hint={`${what} by ${n.label} instead`}
+                        onPress={() => resend(d.id, n.id)}
+                      />
+                    );
+                  })}
                   <FailMenu network={d.network} label={by} run={run} />
                 </Row>
+                {notes !== "" && (
+                  <T size={13} muted style={{ textAlign: right ? "right" : "left" }}>
+                    {notes}
+                  </T>
+                )}
               </View>
             );
           })}

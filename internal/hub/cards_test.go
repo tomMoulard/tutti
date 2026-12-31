@@ -134,6 +134,22 @@ func TestPollAsText(t *testing.T) {
 	wantCode(t, err, connect.CodeInvalidArgument)
 }
 
+// Signal has no poll that answers a message, so the list leaves with the quote.
+func TestPollThatAnswers(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	for network, wantCard := range map[string]bool{"whatsapp": true, "signal": false} {
+		person := e.Receive(network, "+33600000002", "Alice", "What do we eat?")
+		question := last(t, e, person)
+		before := len(sentMessages(t, e))
+		left(t, e, Must(e.SendMessage(t.Context(), &v1.SendMessageRequest{PersonId: person, Network: network, Card: lunch(false), ReplyTo: question.Id}))(t).MessageId)
+		s := sentMessages(t, e)[before]
+		if s.ReplyTo == "" || (s.Card != nil) != wantCard || !wantCard && s.Body != lunchNote {
+			t.Errorf("%s got %v", network, s)
+		}
+	}
+}
+
 func TestEventOnEachNetwork(t *testing.T) {
 	t.Parallel()
 	e := Start(t)
@@ -198,6 +214,21 @@ func TestForwardACard(t *testing.T) {
 	e.Eventually("the copies", func() bool { return len(e.Sent()) == 2 })
 	if all := strings.Join(e.Sent(), "|"); !strings.Contains(all, lunchNote) || !strings.Contains(all, "Zoe\n+33600000009\nzoe@example.org") {
 		t.Errorf("sent = %q", all)
+	}
+}
+
+// A received poll can be longer than the ones that the user writes.
+func TestForwardALongPoll(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	sam := mergedFriend(t, e)
+	long := lunch(false)
+	long.Poll.Question = strings.Repeat("x", 250)
+	poll, _ := receive(t, e, &v1.ReceiveRequest{Network: "whatsapp", FromAddress: "+33600000001", Card: long})
+	Must(e.ForwardMessage(t.Context(), &v1.ForwardMessageRequest{MessageId: poll, Targets: []*v1.ForwardTarget{{PersonId: sam, Network: "whatsapp"}}}))(t)
+	e.Eventually("the copy", func() bool { return len(e.Sent()) == 1 })
+	if s := sentMessages(t, e)[0]; s.Card != nil || !strings.HasPrefix(s.Body, long.Poll.Question+"\n1. Pizza") {
+		t.Errorf("the copy = %v", s)
 	}
 }
 

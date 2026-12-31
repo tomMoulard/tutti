@@ -129,6 +129,8 @@ type envelope struct {
 	place *core.Place
 	live  *live
 	card  *core.MessageCard
+	// answers is true for a message that shows its question.
+	answers bool
 	// links has the address of each file, or is empty when no link can leave.
 	links  []string
 	asLink bool
@@ -142,7 +144,7 @@ func (e envelope) wire(network string, caps connector.Capabilities, isGroup bool
 	if e.place != nil {
 		body = e.withPlace(caps, isGroup, body)
 	}
-	if e.card != nil && (!caps.Shows(e.card) || !e.alone(caps, isGroup, body)) {
+	if e.card != nil && !e.showsCard(caps, isGroup, body) {
 		body = strings.TrimSpace(body + "\n" + e.card.Note())
 	}
 	body = core.ForwardBody(e.forwardedFrom, body)
@@ -231,7 +233,7 @@ func (h *Hub) prepare(ctx context.Context, d *draft, o outgoing, threads bool, i
 		d.msg.ThreadID, d.msg.AlsoInChat = threadOf(question.Id, optional(question.ThreadId)), true
 		return e, nil
 	}
-	d.msg.ReplyToID = &o.replyTo
+	d.msg.ReplyToID, e.answers = &o.replyTo, true
 	d.msg.ThreadID = threadOf(question.Id, optional(question.ThreadId))
 	d.msg.AlsoInChat, d.msg.FromQuote = o.inChat || !threads, !threads
 	if !question.AuthorDeleted {

@@ -2781,6 +2781,9 @@ type Network struct {
 	// a poll then leaves as a numbered list.
 	PollAnswers int32    `protobuf:"varint,2290,opt,name=poll_answers,json=pollAnswers,proto3" json:"poll_answers,omitempty"`
 	EventWay    EventWay `protobuf:"varint,2291,opt,name=event_way,json=eventWay,proto3,enum=tutti.v1.EventWay" json:"event_way,omitempty"`
+	// True when a poll and an event can answer a message. If not, such an answer
+	// leaves as text.
+	CardReplies bool `protobuf:"varint,2293,opt,name=card_replies,json=cardReplies,proto3" json:"card_replies,omitempty"`
 	// A file can leave as a link to this server. The link opens it for this number
 	// of days. It is 0 when the server has no public address.
 	FileLinkDays  int32 `protobuf:"varint,2292,opt,name=file_link_days,json=fileLinkDays,proto3" json:"file_link_days,omitempty"`
@@ -3012,6 +3015,13 @@ func (x *Network) GetEventWay() EventWay {
 		return x.EventWay
 	}
 	return EventWay_EVENT_WAY_UNSPECIFIED
+}
+
+func (x *Network) GetCardReplies() bool {
+	if x != nil {
+		return x.CardReplies
+	}
+	return false
 }
 
 func (x *Network) GetFileLinkDays() int32 {
@@ -32784,7 +32794,7 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x13\n" +
 	"\x04name\x18\xd2\x01 \x01(\tR\x04name\x12\x1c\n" +
-	"\tno_answer\x18\x84\x11 \x01(\bR\bnoAnswer\"\xff\a\n" +
+	"\tno_answer\x18\x84\x11 \x01(\bR\bnoAnswer\"\xa3\b\n" +
 	"\aNetwork\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12(\n" +
@@ -32822,7 +32832,8 @@ const file_tutti_v1_tutti_proto_rawDesc = "" +
 	"has_places\x18\x88\x04 \x01(\bR\thasPlaces\x12&\n" +
 	"\x04live\x18\x89\x04 \x01(\x0e2\x11.tutti.v1.LiveWayR\x04live\x12\"\n" +
 	"\fpoll_answers\x18\xf2\x11 \x01(\x05R\vpollAnswers\x120\n" +
-	"\tevent_way\x18\xf3\x11 \x01(\x0e2\x12.tutti.v1.EventWayR\beventWay\x12%\n" +
+	"\tevent_way\x18\xf3\x11 \x01(\x0e2\x12.tutti.v1.EventWayR\beventWay\x12\"\n" +
+	"\fcard_replies\x18\xf5\x11 \x01(\bR\vcardReplies\x12%\n" +
 	"\x0efile_link_days\x18\xf4\x11 \x01(\x05R\ffileLinkDays\"\x8f\x01\n" +
 	"\x10StartChatRequest\x12\x14\n" +
 	"\x05phone\x18\x01 \x01(\tR\x05phone\x12\x18\n" +

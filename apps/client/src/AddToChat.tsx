@@ -16,7 +16,7 @@ import {
 import { GifSearch, gifFile, HasGifs } from "./gifs";
 import { Close, Plus } from "./icons";
 import { Button, Card, Field, IconButton, MomentField, Segments, SwitchRow, T } from "./kit";
-import { linkNote, sendsLink, takesFiles } from "./targets";
+import { fileNotes, takesFiles } from "./targets";
 
 /** What leaves alone, without the text of the field. */
 export type Extra = "gif" | "poll" | "event";
@@ -49,7 +49,10 @@ function eventOf(card?: CardMessage): EventText {
   };
 }
 
-function cardReady(card: CardMessage, target: Target, after?: (id: string) => void): Ready {
+/** Where the message goes, and if it answers a question. */
+type Destination = { target: Target; answers: boolean };
+
+function cardReady(card: CardMessage, to: Destination, after?: (id: string) => void): Ready {
   return {
     send: {
       key: toJsonString(CardSchema, card),
@@ -57,20 +60,20 @@ function cardReady(card: CardMessage, target: Target, after?: (id: string) => vo
       parts: async () => ({ card }),
       after,
     },
-    way: cardWay(target.networks, card),
+    way: cardWay(to.target.networks, card, { question: to.answers }),
   };
 }
 
-function readyPoll(form: PollText, target: Target): Ready {
+function readyPoll(form: PollText, to: Destination): Ready {
   const answers = form.answers.map((a) => a.trim()).filter(Boolean);
   const question = form.question.trim();
   if (!question || answers.length < minAnswers) return { needs: "Needs a question and 2 answers" };
   if (new Set(answers).size < answers.length) return { needs: "Needs different answers" };
   const poll = create(PollSchema, { question, answers, several: form.several });
-  return cardReady(create(CardSchema, { poll }), target);
+  return cardReady(create(CardSchema, { poll }), to);
 }
 
-function readyEvent(form: EventText, target: Target): Ready {
+function readyEvent(form: EventText, to: Destination): Ready {
   const name = form.name.trim();
   if (!name || !form.date) return { needs: "Needs a name and a date" };
   const event = create(PlannedEventSchema, {
@@ -80,7 +83,7 @@ function readyEvent(form: EventText, target: Target): Ready {
   });
   return cardReady(
     create(CardSchema, { event }),
-    target,
+    to,
     form.keep ? (id) => void saveEvent(id, event) : undefined,
   );
 }
@@ -96,11 +99,11 @@ async function gifParts(gif: Gif) {
 
 function readyGif(gif: Gif | undefined, target: Target): Ready {
   if (!gif) return { needs: "Pick a GIF first" };
-  const [only] = target.networks;
   if (!target.networks.some(takesFiles)) return { needs: `${target.label} cannot carry files` };
+  const notes = fileNotes(target.networks);
   return {
     send: { key: gif.id, subject: "GIF", parts: () => gifParts(gif) },
-    way: only && target.networks.length === 1 && sendsLink(only) ? `. ${linkNote(only)}` : "",
+    way: notes && `. ${notes}`,
   };
 }
 
@@ -112,6 +115,8 @@ export function AddToChat(props: {
   /** The name of the person, or "the team". */
   to: string;
   target: Target;
+  /** True when the message answers a question. */
+  answers: boolean;
   /** Set until the user selects a network. */
   needsNetwork?: string;
   /** The icon of the network. It opens the list of the networks. */
@@ -127,8 +132,8 @@ export function AddToChat(props: {
   const [gif, setGif] = useState<Gif>();
   const ready = {
     gif: () => readyGif(gif, target),
-    poll: () => readyPoll(poll, target),
-    event: () => readyEvent(event, target),
+    poll: () => readyPoll(poll, props),
+    event: () => readyEvent(event, props),
   }[tab]();
   const what = { gif: "the GIF", poll: "the poll", event: "the event" }[tab];
   return (

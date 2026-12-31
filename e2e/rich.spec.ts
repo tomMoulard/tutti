@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import {
   button,
@@ -212,6 +213,10 @@ test("finds a GIF, plays it, and sends it", async ({ page, hub }, info) => {
   await button(page, "Stop the GIF").click();
   await expect(button(page, "Play the GIF").locator("canvas")).toBeVisible();
   await expect(chat(page, "Dan Okafor")).toContainText("You sent a GIF");
+  await page.screenshot({ path: info.outputPath("gif-in-chat.png") });
+  await button(page, /^Open .*\.gif$/).click();
+  await expect(button(page, "Download")).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect.poll(hub.sent).toHaveLength(1);
 
   // A network without files gets no GIF.
@@ -223,7 +228,8 @@ test("finds a GIF, plays it, and sends it", async ({ page, hub }, info) => {
   await expect(button(page, "Send the GIF by SMS")).toBeDisabled();
 });
 
-test("a team tells what each of its networks gets", async ({ page, hub }) => {
+/** A team with a person on SMS and a person on Telegram. */
+async function boardGames(hub: Hub) {
   const { chats } = await hub.call("ListChats");
   const member = (name: string, network: string) => ({
     personId: chats.find((c: Json) => c.title === name).personId,
@@ -231,11 +237,67 @@ test("a team tells what each of its networks gets", async ({ page, hub }) => {
   });
   const members = [member("Bob Chen", "sms"), member("Dan Okafor", "telegram")];
   await hub.call("CreateTeam", { name: "Board games", members, acceptRelay: true });
+}
+
+test("a team tells what each of its networks gets", async ({ page, hub }) => {
+  await boardGames(hub);
   await chat(page, "Board games").click();
   await add(page, "Poll");
   await writePoll(page, "Chess or go?", ["Chess", "Go"]);
   await expect(dialog(page)).toContainText("SMS gets a numbered list");
   await expect(dialog(page)).not.toContainText("Telegram gets");
+  await dialog(page).getByRole("button", { name: "GIF" }).click();
+  await dialog(page).getByRole("group", { name: "GIFs" }).getByRole("button").first().click();
+  await expect(dialog(page)).toContainText("To 2 people. SMS gets only the name of a file.");
+});
+
+test("a poll that answers a message leaves Signal as text, and the pane says it before", async ({
+  page,
+  hub,
+}) => {
+  await hub.call("Receive", { ...ines, network: "signal", body: "What do we eat?" });
+  await chat(page, "Inès Carrel").click();
+  await add(page, "Poll");
+  await writePoll(page, "Lunch?", ["Pizza", "Soup"]);
+  await expect(dialog(page)).toContainText("To Inès Carrel");
+  await expect(dialog(page)).not.toContainText("as a numbered list");
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+  await messages(page).getByText("What do we eat?").hover();
+  await button(page, "Reply in a thread").last().click();
+  const thread = page.getByRole("region", { name: "Thread", exact: true });
+  await thread.getByRole("button", { name: "Attach" }).click();
+  await dialog(page).getByRole("button", { name: "Poll" }).click();
+  await writePoll(page, "Lunch?", ["Pizza", "Soup"]);
+  await expect(dialog(page)).toContainText("To Inès Carrel, as a numbered list");
+});
+
+test("a forward of a poll tells what the network gets", async ({ page, hub }) => {
+  await hub.call("Receive", { ...ines, card: train });
+  await chat(page, "Inès Carrel").click();
+  await card(page, "Poll: Which train on Saturday?").hover();
+  await button(page, "Forward").last().click();
+  const sheet = page.getByRole("dialog", { name: "Forward" });
+  await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
+  await expect(sheet).toContainText("SMS gets a numbered list.");
+});
+
+test("two events without a connection are two events in the calendar", async ({ page, context }) => {
+  await chat(page, "Dan Okafor").click();
+  await expectTarget(page, "Telegram");
+  await context.setOffline(true);
+  const ids = [];
+  for (const name of ["Dinner", "Climbing"]) {
+    await page.keyboard.press("Alt+Shift+d");
+    await plan(page, name, "2027-01-09", "20:00");
+    const file = page.waitForEvent("download");
+    await button(page, "Send the event by Telegram").click();
+    const text = (await readFile(await (await file).path(), "utf8")).replaceAll("\r\n ", "");
+    ids.push(/UID:(.*)@tutti/.exec(text)?.[1]);
+  }
+  expect(ids[0]).toBeTruthy();
+  expect(ids[1]).toBeTruthy();
+  expect(ids[0]).not.toBe(ids[1]);
+  await context.setOffline(false);
 });
 
 test("shows the contacts that a person shared", async ({ page, hub }) => {
@@ -313,6 +375,39 @@ test.describe("a server on the internet", () => {
     await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
     await expect(sheet).toContainText("SMS cannot carry files. It sends a link for 7 days.");
     await button(page, "Forward the message").click();
+    await expect.poll(async () => (await hub.sent())[0]).toMatch(/^sms:.*\/shared\//s);
+  });
+
+  test("a team tells that a link leaves, for a forward and for a GIF", async ({ page, hub }) => {
+    await boardGames(hub);
+    const text = { name: plan.name, mediaType: plan.mimeType, data: plan.buffer.toString("base64") };
+    await hub.call("Receive", { ...ines, files: [text] });
+    await chat(page, "Inès Carrel").click();
+    await button(page, "Open plan.txt").hover();
+    await button(page, "Forward").last().click();
+    const sheet = page.getByRole("dialog", { name: "Forward" });
+    await sheet.getByRole("checkbox", { name: /^Board games/ }).click();
+    await expect(sheet).toContainText("SMS cannot carry files. It sends a link for 7 days.");
+    await sheet.getByRole("button", { name: "Close" }).click();
+
+    await chat(page, "Board games").click();
+    await add(page, "GIF");
+    await dialog(page).getByRole("group", { name: "GIFs" }).getByRole("button").first().click();
+    await expect(dialog(page)).toContainText("SMS cannot carry files. It sends a link for 7 days.");
+  });
+
+  test("a failed file tells which button sends a link", async ({ page, hub }, info) => {
+    await openMerged(page, "Sam Rivera");
+    await sendWith(page, "WhatsApp");
+    await hub.call("SetBehavior", { network: "whatsapp", sendError: "no connection" });
+    await attach(page);
+    await button(page, "Send 1 file by WhatsApp").click();
+    await expect(messages(page)).toContainText("SMS cannot carry files. It sends a link for 7 days.");
+    await expect(messages(page)).toContainText("The link works for 7 days.");
+    await expect(button(page, "Send by SMS instead")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("failed.png") });
+    expect(await hub.sent()).toEqual([]);
+    await button(page, "Send as a link by SMS instead").click();
     await expect.poll(async () => (await hub.sent())[0]).toMatch(/^sms:.*\/shared\//s);
   });
 

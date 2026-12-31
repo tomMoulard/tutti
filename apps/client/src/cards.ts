@@ -28,20 +28,38 @@ export const eventTime = (date: string, clock: string) => ({
   allDay: clock === "",
 });
 
+/** What leaves together with a card. A network can then show the card only as text. */
+type With = { question?: boolean; author?: boolean };
+
 /** What a network shows in place of a card. Empty when it shows the card. */
-function formOn(n: Network, card: Card): string {
-  if (card.poll) return n.pollAnswers >= card.poll.answers.length ? "" : "a numbered list";
-  if (n.eventWay === EventWay.NETWORK && !card.event?.allDay) return "";
+function formOn(n: Network, card: Card, { question, author }: With): string {
+  const alone = !author && (!question || n.cardReplies);
+  if (card.poll) return alone && n.pollAnswers >= card.poll.answers.length ? "" : "a numbered list";
+  if (!card.event) return "the contacts as text";
+  if (alone && n.eventWay === EventWay.NETWORK && !card.event.allDay) return "";
   return n.eventWay === EventWay.UNSPECIFIED ? "a line of text" : "a calendar invite";
 }
 
-/** How a card leaves, for example ", as a numbered list". */
-export function cardWay(networks: Network[], card: Card): string {
-  const forms = networks.map((n) => ({ network: n.label, form: formOn(n, card) })).filter((x) => x.form);
-  const [first] = forms;
-  if (!first) return "";
-  if (networks.length === 1) return `, as ${first.form}`;
-  return `. ${forms.map((x) => `${x.network} gets ${x.form}`).join(". ")}`;
+/** How a card leaves, for example ", as a numbered list". It continues the line with the receiver. */
+export function cardWay(networks: Network[], card: Card, more: With): string {
+  const [first, second] = networks;
+  if (first && !second) {
+    const form = formOn(first, card, more);
+    return form && `, as ${form}`;
+  }
+  const notes = cardNotes(networks, [card], more);
+  return notes && `. ${notes}`;
+}
+
+/** What each network gets in place of these cards, for example "SMS gets a numbered list." */
+export function cardNotes(networks: Network[], cards: Card[], more: With): string {
+  const notes = networks.flatMap((n) =>
+    cards
+      .map((c) => formOn(n, c, more))
+      .filter(Boolean)
+      .map((form) => `${n.label} gets ${form}.`),
+  );
+  return [...new Set(notes)].join(" ");
 }
 
 /** Gives an event to the calendar of the device, as a file. */

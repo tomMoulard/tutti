@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { shortName } from "./Composer";
-import { wordsWithoutText } from "./cards";
+import { cardNotes, wordsWithoutText } from "./cards";
 import { aboutMessage, FileLine } from "./files";
 import { ChangeKind, type Chat, type Message, type Network, type OtherSpace } from "./gen/tutti/v1/tutti_pb";
 import { Search, Send } from "./icons";
@@ -26,7 +26,7 @@ import {
 } from "./kit";
 import { chatKey, usePrefs } from "./prefs";
 import { useSpaces } from "./Spaces";
-import { accountName, linkNote, placeName, readable, sendsLink, takesFiles } from "./targets";
+import { accountName, fileNotes, placeName, readable, takesFiles } from "./targets";
 import { useTheme } from "./theme";
 
 /** The networks of a chat that can carry what the user sends. */
@@ -132,6 +132,8 @@ const questions: { asks: RegExp; text: string; consent: Consent }[] = [
 /** Tells who gets the copy, and sends it. */
 function ForwardFooter(props: {
   receivers: string[];
+  /** What a network gets in a different form. */
+  notes: string;
   many: boolean;
   needsAuthor: boolean;
   busy: boolean;
@@ -152,6 +154,11 @@ function ForwardFooter(props: {
         </View>
       ) : (
         <ErrorText text={error} />
+      )}
+      {props.notes !== "" && (
+        <T size={13} muted>
+          {props.notes}
+        </T>
       )}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -219,6 +226,13 @@ export function ForwardSheet(props: {
     const network = to[chatKey(c)];
     return network ? `${shortName(c.title)} by ${label(network)}` : c.title;
   };
+  const goesTo = networks.filter((n) =>
+    chosen.some((c) => (c.target.case === "teamId" ? c.networks.includes(n.id) : to[chatKey(c)] === n.id)),
+  );
+  const cards = all.flatMap((m) => m.card ?? []);
+  const notes = [files && fileNotes(goesTo), cardNotes(goesTo, cards, { author: sayAuthor })]
+    .filter(Boolean)
+    .join(" ");
   const findAccounts = (c: Chat) =>
     void run(async () => {
       const personId = c.target.value;
@@ -287,6 +301,7 @@ export function ForwardSheet(props: {
         ) : (
           <ForwardFooter
             receivers={chosen.map(place)}
+            notes={notes}
             many={all.length > 1}
             needsAuthor={sayAuthor === undefined}
             busy={busy}
@@ -352,11 +367,9 @@ export function ForwardSheet(props: {
               subtitle={
                 off
                   ? `${c.networks.map(label).join(" and ")} cannot carry files`
-                  : files && network && sendsLink(network)
-                    ? `${linkNote(network)}.`
-                    : person
-                      ? placeOf(c, network, accountOf(c))
-                      : `${c.members} people`
+                  : person
+                    ? placeOf(c, network, accountOf(c))
+                    : `${c.members} people`
               }
               hint={`${c.title}, ${c.networks.map(label).join(" and ")}`}
               left={<Avatar name={c.title} of={c.target} group={!person} size={40} />}

@@ -456,6 +456,9 @@ message Network {
   // a poll then leaves as a numbered list.
   int32 poll_answers = 2290;
   EventWay event_way = 2291;
+  // True when a poll and an event can answer a message. If not, such an answer
+  // leaves as text.
+  bool card_replies = 2293;
   // A file can leave as a link to this server. The link opens it for this number
   // of days. It is 0 when the server has no public address.
   int32 file_link_days = 2292;

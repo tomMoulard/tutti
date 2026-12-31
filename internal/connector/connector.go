@@ -123,6 +123,9 @@ type Capabilities struct {
 	PollAnswers int
 	// Events tells that Send carries an event with a time.
 	Events bool
+	// CardReplies tells that a poll and an event can answer a message. If not,
+	// such an answer leaves as text.
+	CardReplies bool
 	// GIFType is the media type of a GIF on the network, for example "video/mp4".
 	// The hub changes a picture that moves to it. Empty means that the picture
 	// can stay as it is.

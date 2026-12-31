@@ -279,7 +279,7 @@ export function Attachments(props: {
       )}
       {list.map((a) =>
         a.gif ? (
-          <GifFrame key={a.id} file={a} />
+          <GifFrame key={a.id} file={a} onOpen={() => album?.open(a.id)} />
         ) : isPhoto(a) ? null : isSound(a) ? (
           <Sound key={a.id} file={a} said={props.said} into={props.translateInto} />
         ) : isVideo(a) && Platform.OS === "web" ? (
@@ -359,39 +359,44 @@ function Picture(props: { url: string; file: Attachment }) {
   );
 }
 
-/** A GIF stands still until the user plays it. */
-function GifFrame(props: { file: Attachment }) {
+/** A GIF stands still until the user plays it. The button opens it on the complete screen. */
+function GifFrame(props: { file: Attachment; onOpen: () => void }) {
   const t = useTheme();
   const place = useRef<ComponentRef<typeof View>>(null);
   const { url, error } = useFileUrl(props.file.id, place);
   const { autoplay } = usePrefs();
   const [plays, setPlays] = useState(autoplay);
   return (
-    <MediaFrame
-      ref={place}
-      round
-      label={plays ? "Stop the GIF" : "Play the GIF"}
-      size={{ width: 240, height: 150 }}
-      error={error}
-      onPress={() => setPlays(!plays)}
-    >
-      {url && <MovingPicture url={url} video={isVideo(props.file)} plays={plays} />}
-      <View
-        style={{
-          position: "absolute",
-          left: 8,
-          bottom: 8,
-          paddingVertical: 3,
-          paddingHorizontal: 8,
-          borderRadius: 8,
-          backgroundColor: t.ink,
-        }}
+    <View>
+      <MediaFrame
+        ref={place}
+        round
+        label={plays ? "Stop the GIF" : "Play the GIF"}
+        size={{ width: 240, height: 150 }}
+        error={error}
+        onPress={() => setPlays(!plays)}
       >
-        <T size={12} weight="semibold" color={t.onInk}>
-          {plays ? "Stop" : "Play GIF"}
-        </T>
+        {url && <MovingPicture url={url} video={isVideo(props.file)} plays={plays} />}
+        <View
+          style={{
+            position: "absolute",
+            left: 8,
+            bottom: 8,
+            paddingVertical: 3,
+            paddingHorizontal: 8,
+            borderRadius: 8,
+            backgroundColor: t.ink,
+          }}
+        >
+          <T size={12} weight="semibold" color={t.onInk}>
+            {plays ? "Stop" : "Play GIF"}
+          </T>
+        </View>
+      </MediaFrame>
+      <View style={{ position: "absolute", right: 8, bottom: 8 }}>
+        <Button kind="light" label="Open" hint={`Open ${props.file.name}`} onPress={props.onOpen} />
       </View>
-    </MediaFrame>
+    </View>
   );
 }
 

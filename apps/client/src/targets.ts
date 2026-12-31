@@ -90,9 +90,16 @@ export const networksOf = (networks: Network[], person?: Person) =>
 /** True when a file leaves as a link, because the network cannot carry it. */
 export const sendsLink = (n: Network) => !n.canSendFiles && n.fileLinkDays > 0;
 export const takesFiles = (n: Network) => n.canSendFiles || sendsLink(n);
-/** Tells before the message leaves that a file is a link there, and when it ends. */
-export const linkNote = (n: Network) =>
-  `${n.label} cannot carry files. It sends a link for ${n.fileLinkDays} days`;
+/** Tells before the message leaves what these networks get in place of a file, and when a link ends. */
+export const fileNotes = (networks: Network[]) =>
+  networks
+    .filter((n) => !n.canSendFiles)
+    .map((n) =>
+      sendsLink(n)
+        ? `${n.label} cannot carry files. It sends a link for ${n.fileLinkDays} days.`
+        : `${n.label} gets only the name of a file.`,
+    )
+    .join(" ");
 
 /** The ones of these networks that can send a failed message in place of its own. */
 export const othersFor = (networks: Network[], m: Message) =>

@@ -118,7 +118,7 @@ func (*Connector) Network() string { return "telegram" }
 func (*Connector) Capabilities() connector.Capabilities {
 	return connector.Capabilities{
 		Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg", Files: true, OneFile: true, FillsClear: true, Reactions: true, OneReaction: true, Replies: true, TellsRead: true, Receipts: true, Typing: true, Numbers: true, Mentions: true, EditFor: 48 * time.Hour, DeleteFor: connector.Always,
-		Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true, Places: true, Live: true, PollAnswers: 10,
+		Timed: true, Timers: []time.Duration{day, 7 * day, 30 * day}, Block: true, Unblock: true, Presence: true, Profile: true, Places: true, Live: true, PollAnswers: 10, CardReplies: true,
 	}
 }
 
@@ -841,6 +841,7 @@ func (c *Connector) again(ctx context.Context, api *tg.Client, conversation stri
 	ids := []tg.InputMessageClass{&tg.InputMessageID{ID: id}}
 	if !strings.HasPrefix(conversation, channelPrefix) {
 		found, err := api.MessagesGetMessages(ctx, ids)
+		c.meet(found)
 		return messagesOf(found), err
 	}
 	p, err := c.peer(conversation)
@@ -854,6 +855,7 @@ func (c *Connector) again(ctx context.Context, api *tg.Client, conversation stri
 	found, err := api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
 		Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash}, ID: ids,
 	})
+	c.meet(found)
 	return messagesOf(found), err
 }
 
@@ -1290,7 +1292,7 @@ func (c *Connector) listen(d tg.UpdateDispatcher, sink connector.Sink) {
 	})
 	d.OnMessagePoll(func(ctx context.Context, e tg.Entities, u *tg.UpdateMessagePoll) error {
 		entities(e)
-		return c.count(ctx, sink, u.PollID, u.Results)
+		return c.pollChanged(ctx, sink, u)
 	})
 }
 

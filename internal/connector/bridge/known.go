@@ -52,7 +52,7 @@ var all = []Driver{
 		// WhatsApp tells its users "a little over 2 days" (August 2022). The bridge of
 		// the authors of the library gives 48 hours: DeleteMaxAge in
 		// mautrix-whatsapp, pkg/connector/capabilities.go.
-		Capabilities: connector.Capabilities{Places: true, PollAnswers: 12, Events: true, GIFType: "video/mp4", Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg; codecs=opus", Files: true, OneFile: true, NoVoiceCaption: true, Reactions: true, OneReaction: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour, Timed: true, Timers: []time.Duration{day, 7 * day, 90 * day}, Block: true, Unblock: true, Profile: true},
+		Capabilities: connector.Capabilities{Places: true, PollAnswers: 12, Events: true, CardReplies: true, GIFType: "video/mp4", Photos: true, RenameGroups: true, AddMembers: true, RemoveMembers: true, LeaveGroups: true, History: true, Groups: true, VoiceType: "audio/ogg; codecs=opus", Files: true, OneFile: true, NoVoiceCaption: true, Reactions: true, OneReaction: true, Replies: true, TellsReceived: true, TellsRead: true, Receipts: true, Numbers: true, Mentions: true, Everyone: true, EditFor: 15 * time.Minute, DeleteFor: 48 * time.Hour, Timed: true, Timers: []time.Duration{day, 7 * day, 90 * day}, Block: true, Unblock: true, Profile: true},
 	},
 	{
 		Name: "sms",

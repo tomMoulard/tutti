@@ -216,9 +216,12 @@ func (e PlannedEvent) note() string {
 
 var numbersOnly = regexp.MustCompile(`^\s*\d{1,2}(?:\s*[\s,;+&]\s*\d{1,2})*\s*\.?\s*$`)
 
+// HasOnlyNumbers tells if a text can be the answer to a poll.
+func HasOnlyNumbers(text string) bool { return numbersOnly.MatchString(text) }
+
 // ReadAnswer finds the answer to a poll in a text that has only numbers.
 func (p Poll) ReadAnswer(text string) ([]int, bool) {
-	if !numbersOnly.MatchString(text) {
+	if !HasOnlyNumbers(text) {
 		return nil, false
 	}
 	var choices []int

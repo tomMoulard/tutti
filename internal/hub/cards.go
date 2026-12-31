@@ -91,11 +91,10 @@ func (h *Hub) addCard(ctx context.Context, o *outgoing, card *tuttiv1.Card) erro
 	if card == nil {
 		return nil
 	}
-	s, err := h.options(ctx)
+	c, err := h.localCard(ctx, card)
 	if err != nil {
 		return err
 	}
-	c := readCard(card, location(s))
 	if problem := c.Problem(); problem != "" {
 		return invalid("%s", problem)
 	}
@@ -106,14 +105,36 @@ func (h *Hub) addCard(ctx context.Context, o *outgoing, card *tuttiv1.Card) erro
 	return nil
 }
 
-// copyCard gives the card of a message to its copy. Contacts leave as text,
-// because the user cannot send a contact to a network yet.
+// copyCard gives the card of a message to its copy. A card that the user cannot
+// send leaves as text: contacts, and a poll that is too long.
 func (h *Hub) copyCard(ctx context.Context, o *outgoing, card *tuttiv1.Card) error {
-	if len(card.GetContacts()) == 0 {
-		return h.addCard(ctx, o, card)
+	if card == nil {
+		return nil
 	}
-	o.body = readCard(card, time.UTC).Note()
+	c, err := h.localCard(ctx, card)
+	if err != nil {
+		return err
+	}
+	if c.Problem() == "" {
+		o.card = c
+	} else {
+		o.body = c.Note()
+	}
 	return nil
+}
+
+// localCard reads a card, with the event in the time zone of the user.
+func (h *Hub) localCard(ctx context.Context, card *tuttiv1.Card) (*core.MessageCard, error) {
+	s, err := h.options(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return readCard(card, location(s)), nil
+}
+
+// showsCard tells if the network gets the card itself, and not its text.
+func (e envelope) showsCard(caps connector.Capabilities, isGroup bool, body string) bool {
+	return caps.Shows(e.card) && e.alone(caps, isGroup, body) && (!e.answers || caps.CardReplies)
 }
 
 // eventWay tells how an event leaves on a network.
@@ -308,6 +329,9 @@ func (h *Hub) changeCard(ctx context.Context, x *link, conversationID, externalI
 // readNumbers takes a message with only numbers as the answer to the last poll
 // that left as a numbered list.
 func (h *Hub) readNumbers(ctx context.Context, q *db.Queries, m db.CreateMessageParams) error {
+	if !core.HasOnlyNumbers(m.Body) {
+		return nil
+	}
 	last, err := q.LastPollAsText(ctx, db.LastPollAsTextParams{OwnerID: h.ownerID, ConversationID: value(m.ConversationID), Since: m.SentAt.Add(-answerTime)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

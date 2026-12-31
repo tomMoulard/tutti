@@ -104,7 +104,7 @@ import { PrefsContext, usePrefs } from "./prefs";
 import { Swipe } from "./Swipe";
 import { useVoiceText, wordsOf } from "./speech";
 import { TimerStrip } from "./Timers";
-import { findTarget, linkNote, lostDiscussion, readMail, sendsLink } from "./targets";
+import { fileNotes, findTarget, lostDiscussion, readMail, sendsLink } from "./targets";
 import { useTheme } from "./theme";
 import { laterChoices, whenFull, whenLater } from "./time";
 import type { Stopped } from "./Waiting";
@@ -520,9 +520,8 @@ export function Composer(props: {
   const [warns, setWarns] = useState<Waiting>();
   // The user writes the subject of a new email. An answer has the one of its question.
   const starts = target?.discussion === "" && !reply && !noNetwork;
-  // The networks that get a link in place of the files.
-  const linked = leaves.length > 0 && target && !noNetwork ? target.networks.filter(sendsLink) : [];
-  const noFiles = leaves.length > 0 && target !== undefined && !target.files && linked.length === 0;
+  const noFiles =
+    leaves.length > 0 && target !== undefined && !target.files && !target.networks.some(sendsLink);
   const canLeave =
     defaultTarget !== undefined && target !== undefined && (!mail || mail.ready) && !onWay && !busy;
   const ready =
@@ -599,13 +598,14 @@ export function Composer(props: {
     const of = `${to} ${alone.key}`;
     if (aloneId.current.of !== of) aloneId.current = { of, id: newClientId() };
     let id = "";
+    const clientId = aloneId.current.id;
     const ok = await run(async () => {
       const message = { target: to, body: "", mentions: [], attachmentIds: [], files: [], alsoInChat: also };
       const answers = { replyTo: reply?.id ?? "", receivers: mail?.list ?? [] };
       const sent = {
         ...message,
         ...answers,
-        clientId: aloneId.current.id,
+        clientId,
         subject: starts ? subject.trim() || alone.subject : undefined,
         ...(await alone.parts()),
       };
@@ -613,7 +613,7 @@ export function Composer(props: {
     });
     if (!ok) return;
     aloneId.current = { of: "", id: "" };
-    alone.after?.(id);
+    alone.after?.(id || clientId); // The hub gives no ID to a message that waits here.
     setReply(undefined);
     if (!hasDraft) {
       setPicked(undefined);
@@ -851,14 +851,15 @@ export function Composer(props: {
   // An answer shows its question, and not the discussion that a new email continues.
   const shownTarget = target && { ...target, first, discussion: reply ? undefined : target.discussion };
   // It tells before the send that a link leaves, and when it ends.
-  const linkText = linked.map((n) => `${linkNote(n)}.`).join(" ");
+  const filesText = leaves.length > 0 && target && !noNetwork && !noFiles ? fileNotes(target.networks) : "";
+  const linkDays = target?.networks.find(sendsLink)?.fileLinkDays;
   const usualLine = (x: Target): Line | undefined => {
     if (noNetwork) return { title: selectPlace };
     if (noFiles) return { title: x.label, note: `${x.label} cannot carry files`, danger: true };
     const known = props.thread
       ? { title: threadTitle(x), note: route(x) }
       : lineOf(x, props.targets, to, phone);
-    return known && linkText ? { ...known, note: linkText } : known;
+    return known && filesText ? { ...known, note: filesText } : known;
   };
   const line = shownTarget && !mail ? usualLine(shownTarget) : undefined;
   const placeLabel = !shownTarget
@@ -867,7 +868,7 @@ export function Composer(props: {
       ? `${selectPlace}. Change`
       : [
           sendLabel(shownTarget, props.thread && "Reply"),
-          noFiles ? line?.note : linkText.replace(/\.$/, "") || whereOf(shownTarget, to),
+          noFiles ? line?.note : filesText.replace(/\.$/, "") || whereOf(shownTarget, to),
           "Change",
         ]
           .filter(Boolean)
@@ -899,15 +900,15 @@ export function Composer(props: {
             alignItems: "center",
             justifyContent: complete ? "flex-start" : "center",
             gap: 10,
-            paddingHorizontal: complete || linkText ? 8 : 0,
+            paddingHorizontal: complete || filesText ? 8 : 0,
             paddingVertical: 2,
           }}
         >
           {/* The people of an email are above the text, with the icon of the next message. */}
           {targetMark(target, !mail && !noNetwork)}
-          {!complete && linkText !== "" && (
+          {!complete && filesText !== "" && (
             <T size={14} weight="medium" lines={1} style={{ flexShrink: 1 }}>
-              Sends a link for {linked[0]?.fileLinkDays} days
+              {linkDays ? `Sends a link for ${linkDays} days` : filesText}
             </T>
           )}
           {complete && (
@@ -918,8 +919,8 @@ export function Composer(props: {
                 </T>
                 <Down size={16} color={t.ink} />
               </View>
-              <T size={13} muted lines={target.from || linkText ? 2 : 1}>
-                {linkText || route(target) + (hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
+              <T size={13} muted lines={target.from || filesText ? 2 : 1}>
+                {filesText || route(target) + (hasFiles ? `, with ${countFiles(leaves.length)}` : "")}
               </T>
             </View>
           )}
@@ -1426,6 +1427,7 @@ export function Composer(props: {
           {...extra}
           to={props.to}
           target={target}
+          answers={reply !== undefined || props.thread !== undefined}
           needsNetwork={noNetwork ? selectPlace : undefined}
           network={networkMark(target)}
           onSend={(x) => void send(undefined, false, x)}
