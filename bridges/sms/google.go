@@ -68,6 +68,9 @@ func pairGoogle(ctx context.Context, cli google, auth *libgm.AuthData, show func
 
 // reason tells the user what to do after an error of the pairing.
 func reason(err error) error {
+	if errors.Is(err, events.ErrInvalidCredentials) {
+		return fmt.Errorf("%w: Google ended the session, so copy the request again from a new private window", connector.ErrLogin)
+	}
 	for _, x := range []struct {
 		is   error
 		text string
@@ -81,7 +84,6 @@ func reason(err error) error {
 		{libgm.ErrPairingCancelled, "you refused the pairing on the phone"},
 		{libgm.ErrPairingTimeout, "nobody selected the emoji on the phone in time: start again"},
 		{libgm.ErrPairingSuperseded, "a newer pairing replaced this one: start again"},
-		{events.ErrInvalidCredentials, "Google refused the session: copy the request again from a new private window"},
 		{events.ErrCallerNoPermission, "Google does not permit this account to pair, for example an account of a company: use a personal account"},
 	} {
 		if errors.Is(err, x.is) {

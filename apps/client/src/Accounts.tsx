@@ -1,4 +1,5 @@
 import { base64Encode } from "@bufbuild/protobuf/wire";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { useEffect, useRef, useState } from "react";
 import { Image, Linking, View } from "react-native";
 import { api, useAction } from "./api";
@@ -14,12 +15,13 @@ import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, Spinner, T } 
 import { NameField, type useAccounts } from "./NetworksPage";
 import { rememberAccounts, useSpaces } from "./Spaces";
 import { useTheme } from "./theme";
+import { askAgain, useTrip } from "./trip";
 
 const copied = "Copy a request from your browser";
 
 /** How the user connects an account, for the list of the networks. */
 const ways: Record<string, { first: string; more?: string }> = {
-  whatsapp: { first: "Scan a code with your phone", more: "Scan a code with the phone that has the number" },
+  whatsapp: { first: "Link your phone with a code", more: "Link the phone that has the number" },
   sms: { first: "Use the number on your phone", more: "From an Android phone, with Google Messages" },
   telegram: { first: "Sign in with your number", more: "Sign in with another number" },
   email: { first: "Gmail, Outlook or IMAP" },
@@ -184,20 +186,19 @@ function GoogleForm(props: Login & { name: string; address: string; onStep: (on:
   const { name, address, accountName, onClose, onDone, onStep } = props;
   const [step, setStep] = useState<ConnectAccountResponse>();
   const { run, error, busy } = useAction();
-  const trip = useRef(new AbortController());
-  useEffect(() => () => trip.current.abort(), []);
+  const trip = useTrip();
   const ask = (value: { name?: string; address?: string; wait?: boolean; code?: string }) =>
-    api.connectAccount({ accountName, login: { case: "google", value } }, { signal: trip.current.signal });
+    api.connectAccount({ accountName, login: { case: "google", value } }, { signal: trip.signal() });
   const start = () =>
     void run(async () => {
-      trip.current = new AbortController();
+      trip.start();
       const page = await ask({ name, address });
       setStep(page);
       onStep(true);
       // Some browsers open no page after a wait. The user then has the button.
       void Linking.openURL(page.url).catch(() => undefined);
       const next = await untilBack(
-        trip.current.signal,
+        trip.signal(),
         () => ask({ wait: true }),
         (x) => x.next === LoginStep.BROWSER,
       );
@@ -333,28 +334,29 @@ function NetworkForm(props: Login & { network: string; label: string; form: Logi
   const [renews, setRenews] = useState(account?.signedOut === true && form.renew !== "");
   const [step, setStep] = useState<ConnectAccountResponse>();
   const { run, error, busy } = useAction();
-  const trip = useRef(new AbortController());
-  useEffect(() => () => trip.current.abort(), []);
+  const trip = useTrip();
   const ask = (value: { values?: Record<string, string>; renew?: string; wait?: boolean }) =>
     api.connectAccount(
       { accountName, login: { case: "form", value: { network, ...value } } },
-      { signal: trip.current.signal },
+      { signal: trip.signal() },
     );
   // The user does each step in a different app or on a different device.
-  const connect = () =>
-    void run(async () => {
-      trip.current = new AbortController();
-      let next = await ask(renews ? { renew: account?.id } : { values });
-      while (next.next !== LoginStep.UNSPECIFIED) {
-        setStep(next);
-        next = await untilBack(
-          trip.current.signal,
-          () => ask({ wait: true }),
-          () => false,
-        );
-      }
-      onDone();
-    }).then((ok) => ok || setStep(undefined));
+  const signIn = async () => {
+    trip.start();
+    let next = await ask(renews ? { renew: account?.id } : { values });
+    while (next.next !== LoginStep.UNSPECIFIED) {
+      setStep(next);
+      next = await askAgain(trip.signal(), () => ask({ wait: true }));
+    }
+    onDone();
+  };
+  const backToForm = (e: unknown) => {
+    setStep(undefined);
+    const isRefused = ConnectError.from(e).code === Code.InvalidArgument;
+    if (isRefused) setRenews(false);
+    throw e;
+  };
+  const connect = () => void run(() => signIn().catch(backToForm));
   const ready = renews || form.fields.every((f) => f.optional || values[f.key]?.trim());
   return (
     <View style={{ gap: 12 }}>

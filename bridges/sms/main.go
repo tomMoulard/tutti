@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 
@@ -57,7 +56,7 @@ func (driver) Renew(_ context.Context, login json.RawMessage) (*connector.Pendin
 		return nil, err
 	}
 	if len(old.Cookies) == 0 { // An older login with a QR code.
-		return nil, errors.New("Tutti has no Google session of this phone: copy a request") //nolint:staticcheck // Tutti is a name.
+		return nil, fmt.Errorf("%w: Tutti has no Google session of this phone, so copy a request", connector.ErrLogin)
 	}
 	return startGoogle(old.CopyForRepair()), nil
 }

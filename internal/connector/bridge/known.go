@@ -67,7 +67,7 @@ var all = []Driver{
 				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://messages.google.com/web/config'...", Secret: true},
 			},
 			Action: "Connect the phone",
-			Renew:  "Tutti still has your Google session. Open Google Messages on the phone. Tutti then shows an emoji, and you select the same one on the phone.",
+			Renew:  "Tutti uses your last Google session, if Google still accepts it. Open Google Messages on the phone. Tutti then shows an emoji, and you select the same one on the phone.",
 		},
 		Capabilities: connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, OneFile: true, NoCaption: true, Reactions: true, TellsReceived: true, Receipts: true, Typing: true, Numbers: true},
 	},

@@ -208,6 +208,54 @@ func TestDisconnectRemovesTheKeys(t *testing.T) {
 	}
 }
 
+// slowDriver needs some time to open an account.
+type slowDriver struct {
+	keyDriver
+
+	opening, goOn chan struct{}
+}
+
+func (d *slowDriver) Open(login json.RawMessage, save func(json.RawMessage) error) (connector.Connector, error) {
+	d.opening <- struct{}{}
+	<-d.goOn
+	return d.keyDriver.Open(login, save)
+}
+
+// A phone can end its request while the hub saves the login, and then ask again.
+func TestLoginContinuesWithoutTheDevice(t *testing.T) {
+	d := &slowDriver{opening: make(chan struct{}, 2), goOn: make(chan struct{})}
+	e := StartReal(t, d)
+	ask := func(ctx context.Context, in *v1.FormLogin) <-chan error {
+		answer := make(chan error, 1)
+		go func() {
+			_, err := e.Hub.ConnectAccount(ctx, &v1.ConnectAccountRequest{Login: &v1.ConnectAccountRequest_Form{Form: in}})
+			answer <- err
+		}()
+		return answer
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	first := ask(ctx, &v1.FormLogin{Network: "slack", Values: map[string]string{"token": "x"}})
+	<-d.opening
+	leave()
+	second := ask(t.Context(), &v1.FormLogin{Network: "slack", Wait: true})
+	select {
+	case err := <-second:
+		t.Fatalf("the second request does not wait for the save: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(d.goOn)
+	if err := <-first; err != nil {
+		t.Errorf("the save without the device = %v", err)
+	}
+	if err := <-second; err != nil {
+		t.Errorf("the second request = %v", err)
+	}
+	accountOf(t, e, "slack", "tom")
+	if got := d.all(); got != `"login"` {
+		t.Errorf("logins = %s", got)
+	}
+}
+
 // renewDriver signs in again with the stored login.
 type renewDriver struct{ keyDriver }
 

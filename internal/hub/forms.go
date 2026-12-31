@@ -24,22 +24,24 @@ type formLogin struct {
 	Login   json.RawMessage
 }
 
-// login is one login in progress.
+// login is a login in progress, or the last one that ended. A phone can lose an
+// answer while it shows a different app, so it can ask for the end again.
 type login struct {
 	pending *connector.Pending
 	step    connector.Step
+	// paused is the account that the login replaces, or nil.
+	paused *link
+	save   sync.Once
+	saved  error
 }
 
 // logins holds one login for each network.
 type logins struct {
 	mu  sync.Mutex
 	all map[string]*login
-	// connected has each network with a last login that is complete. A phone can
-	// lose this answer while it shows a different app, so it asks again.
-	connected map[string]bool
 }
 
-// set replaces the login in progress, or removes it when x is nil.
+// set replaces the login of a network, or removes it when x is nil.
 func (l *logins) set(network string, x *login) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -47,9 +49,8 @@ func (l *logins) set(network string, x *login) {
 		old.pending.Close()
 	}
 	if l.all == nil {
-		l.all, l.connected = map[string]*login{}, map[string]bool{}
+		l.all = map[string]*login{}
 	}
-	delete(l.connected, network)
 	if delete(l.all, network); x != nil {
 		l.all[network] = x
 	}
@@ -65,27 +66,11 @@ func (l *logins) get(network string) (*login, connector.Step) {
 	return x, x.step
 }
 
-// complete tells if x is still the login in progress, and removes it.
-func (l *logins) complete(network string, x *login) bool {
+// show remembers the step that the user sees.
+func (l *logins) show(x *login, step connector.Step) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.all[network] != x {
-		return false
-	}
-	delete(l.all, network)
-	return true
-}
-
-func (l *logins) setConnected(network string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.connected[network] = true
-}
-
-func (l *logins) isConnected(network string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.connected[network]
+	x.step = step
 }
 
 func protoForm(f connector.Form) *tuttiv1.LoginForm {
@@ -150,35 +135,15 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 	if d == nil {
 		return nil, invalid("Tutti cannot connect the network %q", in.Network)
 	}
-	var account *link
-	switch {
-	case in.Wait:
-	case in.Renew != "":
-		p, err := h.renew(ctx, d, in.Renew)
+	if !in.Wait {
+		x, resume, err := h.startForm(ctx, d, in)
+		defer resume()
 		if err != nil {
 			return nil, err
 		}
-		h.logins.set(in.Network, &login{pending: p})
-	default:
-		values, err := valuesOf(d.Form(), in.Values)
-		if err != nil {
-			return nil, err
-		}
-		if one, ok := d.(connector.Exclusive); ok {
-			var resume func()
-			account, resume = h.pause(in.Network, one.Address(values))
-			defer resume()
-		}
-		p, err := d.Start(ctx, values)
-		if err != nil {
-			return nil, err
-		}
-		h.logins.set(in.Network, &login{pending: p})
+		h.logins.set(in.Network, x)
 	}
 	x, last := h.logins.get(in.Network)
-	if x == nil && h.logins.isConnected(in.Network) {
-		return &tuttiv1.ConnectAccountResponse{}, nil
-	}
 	if x == nil {
 		return nil, precondition("the login ended: start again")
 	}
@@ -186,32 +151,65 @@ func (h *Hub) connectForm(ctx context.Context, name string, in *tuttiv1.FormLogi
 	defer cancel()
 	step, err := x.pending.Next(waitCtx, last)
 	if err != nil {
-		h.logins.complete(in.Network, x)
 		return nil, err
 	}
 	if step.Kind == connector.StepDone {
-		if !h.logins.complete(in.Network, x) {
-			return nil, precondition("a different login started")
-		}
-		if account != nil {
-			step.Address = account.address // "Sam" and "sam" are one account.
-			if step.Login, err = d.(connector.Exclusive).Continue(step.Login, account.connector); err != nil {
-				return nil, err
-			}
-		}
-		c, err := d.Open(step.Login, h.keepLogin(in.Network, step.Address))
-		if err != nil {
-			return nil, err
-		}
-		if err := h.saveLogin(ctx, c, step.Address, name, formLogin{step.Address, step.Login}); err != nil {
-			return nil, err
-		}
-		h.logins.setConnected(in.Network)
-		return &tuttiv1.ConnectAccountResponse{}, nil
+		return &tuttiv1.ConnectAccountResponse{}, h.finishForm(ctx, d, x, name, step)
 	}
-	h.logins.mu.Lock()
-	x.step = step
-	h.logins.mu.Unlock()
+	h.logins.show(x, step)
+	return protoStep(step)
+}
+
+// startForm starts a login with what the hub keeps of an account, or with the
+// values of the form. resume ends the pause of the account that it replaces.
+func (h *Hub) startForm(ctx context.Context, d connector.Driver, in *tuttiv1.FormLogin) (x *login, resume func(), err error) {
+	x, resume = &login{}, func() {}
+	if in.Renew != "" {
+		x.pending, err = h.renew(ctx, d, in.Renew)
+		return x, resume, err
+	}
+	values, err := valuesOf(d.Form(), in.Values)
+	if err != nil {
+		return nil, resume, err
+	}
+	if one, ok := d.(connector.Exclusive); ok {
+		x.paused, resume = h.pause(in.Network, one.Address(values))
+	}
+	x.pending, err = d.Start(ctx, values)
+	return x, resume, err
+}
+
+// finishForm saves a complete login one time, also when the device goes away. A
+// device that asks again waits for the same save.
+func (h *Hub) finishForm(ctx context.Context, d connector.Driver, x *login, name string, step connector.Step) error {
+	x.save.Do(func() {
+		if now, _ := h.logins.get(d.Network()); now != x {
+			x.saved = precondition("a different login started")
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		x.saved = h.saveForm(ctx, d, x.paused, name, step)
+	})
+	return x.saved
+}
+
+// saveForm connects the account of a complete login.
+func (h *Hub) saveForm(ctx context.Context, d connector.Driver, paused *link, name string, step connector.Step) (err error) {
+	if paused != nil {
+		step.Address = paused.address // "Sam" and "sam" are one account.
+		if step.Login, err = d.(connector.Exclusive).Continue(step.Login, paused.connector); err != nil {
+			return err
+		}
+	}
+	c, err := d.Open(step.Login, h.keepLogin(d.Network(), step.Address))
+	if err != nil {
+		return err
+	}
+	return h.saveLogin(ctx, c, step.Address, name, formLogin{step.Address, step.Login})
+}
+
+func protoStep(step connector.Step) (*tuttiv1.ConnectAccountResponse, error) {
 	res := &tuttiv1.ConnectAccountResponse{Text: step.Text, Url: step.URL, Help: step.Help, Next: map[connector.StepKind]tuttiv1.LoginStep{
 		connector.StepScan: tuttiv1.LoginStep_LOGIN_STEP_SCAN, connector.StepOpen: tuttiv1.LoginStep_LOGIN_STEP_OPEN,
 		connector.StepConfirm: tuttiv1.LoginStep_LOGIN_STEP_CONFIRM,

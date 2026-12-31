@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A simulated bridge for Google Messages. The phone removes the first pairing,
-// so the account needs a second one with the same Google session.
+// so the account needs a second one with the same Google session. A request with
+// "ended" has a session that Google does not accept again.
 import { event, forever, serve, step } from "./serve.mjs";
 
 /** The user selects the emoji on the phone some time after it is there. */
@@ -12,8 +13,11 @@ const pair = async (login) => {
 let login;
 
 serve({
-  login: () => pair({ removed: true }),
-  renew: () => pair({ removed: false }),
+  login: ({ request }) => pair({ removed: true, ended: request.includes("ended") }),
+  async renew({ ended }) {
+    if (ended) throw Object.assign(new Error("Google ended the session"), { kind: "login" });
+    return pair({ removed: false });
+  },
   async open(saved) {
     login = saved;
   },

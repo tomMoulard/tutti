@@ -629,10 +629,14 @@ func TestLoginWithoutANetwork(t *testing.T) {
 
 func TestRenewNeedsASessionOfGoogle(t *testing.T) {
 	t.Parallel()
-	for _, login := range []string{"[", "{}"} {
-		if _, err := (driver{}).Renew(t.Context(), json.RawMessage(login)); err == nil {
-			t.Errorf("%s works", login)
-		}
+	if _, err := (driver{}).Renew(t.Context(), json.RawMessage("[")); err == nil {
+		t.Error("a broken login works")
+	}
+	if _, err := (driver{}).Renew(t.Context(), json.RawMessage("{}")); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("a login with a QR code = %v", err)
+	}
+	if err := reason(events.ErrInvalidCredentials); !errors.Is(err, connector.ErrLogin) {
+		t.Errorf("a session that Google ended = %v", err)
 	}
 }
 

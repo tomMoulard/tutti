@@ -1,28 +1,21 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Linking, View } from "react-native";
 import { isUnreachable, useAction, users } from "./api";
 import { type FinishGoogleResponse, GoogleStep, type User } from "./gen/tutti/v1/users_pb";
 import * as I from "./icons";
 import { Button, ErrorText, Field, Row, T } from "./kit";
+import { askAgain, useTrip } from "./trip";
 
-/**
- * Asks until the browser is back from Google. A phone can stop Tutti while the
- * page of Google is in front, so a lost connection does not end the login.
- */
+/** Asks until the browser is back from Google. */
 export async function untilBack<T>(
   signal: AbortSignal,
   ask: () => Promise<T>,
   isAway: (answer: T) => boolean,
 ): Promise<T> {
   for (;;) {
-    try {
-      const answer = await ask();
-      if (!isAway(answer)) return answer;
-    } catch (e) {
-      if (signal.aborted || !isUnreachable(e)) throw e;
-      await new Promise((done) => setTimeout(done, 1000));
-    }
+    const answer = await askAgain(signal, ask);
+    if (!isAway(answer)) return answer;
   }
 }
 
@@ -130,15 +123,14 @@ export function ContinueWithGoogle(props: {
   const [url, setUrl] = useState("");
   const [step, setStep] = useState<FinishGoogleResponse>();
   const { run, error, busy } = useAction();
-  const trip = useRef(new AbortController());
-  useEffect(() => () => trip.current.abort(), []);
+  const trip = useTrip();
   const show = (address: string) => {
     setUrl(address);
     setStep(undefined);
     props.onProgress?.(address !== "");
   };
   const finish = async (ask: (signal: AbortSignal) => Promise<FinishGoogleResponse>) => {
-    const { signal } = trip.current;
+    const signal = trip.signal();
     try {
       const next = await ask(signal);
       if (next.user) props.onDone(next.user);
@@ -151,7 +143,7 @@ export function ContinueWithGoogle(props: {
   };
   const start = () =>
     void run(async () => {
-      trip.current = new AbortController();
+      trip.start();
       const page = await users.startGoogle({ password: props.password });
       show(page.url);
       // Some browsers open no page after a wait. The user then has the button.
@@ -165,7 +157,7 @@ export function ContinueWithGoogle(props: {
       );
     });
   const cancel = () => {
-    trip.current.abort();
+    trip.end();
     show("");
   };
   const answer = (value: { code?: string; name?: string }) =>

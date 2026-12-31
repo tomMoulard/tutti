@@ -39,7 +39,7 @@ test.describe("with the programs of the networks", () => {
 
     await openNetwork(page, "SMS");
     await button(page, "Sign in again").click();
-    await expect(form).toContainText("Tutti still has your Google session.");
+    await expect(form).toContainText("Tutti uses your last Google session");
     await expect(form.getByRole("textbox")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("again.png") });
     await form.getByRole("button", { name: "Use a new login" }).click();
@@ -53,7 +53,26 @@ test.describe("with the programs of the networks", () => {
     await expect(page.getByRole("group", { name: "ada@example.com" })).toBeVisible();
   });
 
+  test("a Google session that ended needs a new request", async ({ page }) => {
+    await button(page, "Connect SMS").click();
+    const form = dialog(page);
+    const request = form.getByLabel("The copied request");
+    await request.fill("curl 'https://messages.google.com/web/config?ended'");
+    await form.getByRole("button", { name: "Connect the phone" }).click();
+    await expect(form).toHaveCount(0);
+
+    await openNetwork(page, "SMS");
+    await button(page, "Sign in again").click();
+    await expect(request).toHaveCount(0);
+    await form.getByRole("button", { name: "Sign in again" }).click();
+    await expect(form).toContainText("Google ended the session");
+    await expect(request).toBeVisible();
+  });
+
   test("the list tells how each network connects", async ({ page }) => {
+    await expect(page.getByRole("region", { name: "WhatsApp", exact: true })).toContainText(
+      "Link your phone with a code",
+    );
     for (const network of ["Messenger", "X", "Google Chat"]) {
       await expect(page.getByRole("region", { name: network, exact: true })).toContainText(
         "Copy a request from your browser",
