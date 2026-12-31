@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/core"
@@ -68,10 +69,15 @@ func lookWhere(ctx context.Context, r interface {
 	if r.GetAllSpaces() {
 		return everywhere(ctx)
 	}
-	if r.GetSpaceId() != "" {
-		return lookIn(ctx, r.GetSpaceId())
+	return lookAt(ctx, r.GetSpaceId())
+}
+
+// lookAt makes a context see a space, or the open one without an ID.
+func lookAt(ctx context.Context, space string) context.Context {
+	if space == "" {
+		return ctx
 	}
-	return ctx
+	return lookIn(ctx, space)
 }
 
 // workView is what a workflow reads and writes in. A text for the user goes to
@@ -347,6 +353,33 @@ func firstSpace(spaces []db.Space, accounts ...string) string {
 	return everything
 }
 
+// leavesSpace tells the two spaces of a forward, when no space has both the
+// account of a message and the accounts of a copy. An account without a space
+// has nothing that can leave a space.
+func (h *Hub) leavesSpace(ctx context.Context, sources []located, copies []draft) (*tuttiv1.OtherSpace, error) {
+	spaces, err := h.q.ListSpaces(ctx, h.ownerID)
+	if err != nil || len(spaces) == 0 {
+		return nil, err
+	}
+	for _, c := range copies {
+		var chats []string
+		for _, d := range c.deliveries {
+			chats = append(chats, d.conversationID)
+		}
+		to, err := h.q.ListConversationAccounts(ctx, db.ListConversationAccountsParams{OwnerID: h.ownerID, Ids: chats})
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range sources {
+			from := firstSpace(spaces, m.AccountId)
+			if from != everything && firstSpace(spaces, append(to, m.AccountId)...) == everything {
+				return &tuttiv1.OtherSpace{FromSpaceId: from, ToSpaceId: firstSpace(spaces, to...)}, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
 // showsWork tells which workflows this request can see. Each one belongs to a
 // space, and "Everything" shows all of them.
 func (h *Hub) showsWork(ctx context.Context) (func(space *string) bool, error) {
@@ -385,7 +418,7 @@ func (h *Hub) lockedSpaces(ctx context.Context) (map[string]bool, error) {
 }
 
 func protoSpace(s db.Space) *tuttiv1.Space {
-	return &tuttiv1.Space{Id: s.ID, Name: s.Name, AccountIds: s.Accounts, AskPasskey: s.AskPasskey}
+	return &tuttiv1.Space{Id: s.ID, Name: s.Name, AccountIds: s.Accounts, AskPasskey: s.AskPasskey, Hours: protoHours(s)}
 }
 
 // ListSpaces implements the API.
@@ -400,6 +433,9 @@ func (h *Hub) listSpaces(ctx context.Context) (*tuttiv1.ListSpacesResponse, erro
 	}
 	res := &tuttiv1.ListSpacesResponse{}
 	if res.OpenSpaceId, err = h.openSpace(ctx); err != nil {
+		return nil, err
+	}
+	if res.Switched, err = h.switched(ctx, spaces); err != nil {
 		return nil, err
 	}
 	closed, err := h.closed(ctx)
@@ -474,9 +510,19 @@ func (h *Hub) SaveSpace(ctx context.Context, r *tuttiv1.SaveSpaceRequest) (*tutt
 	if err != nil {
 		return nil, err
 	}
-	s, err := h.q.SaveSpace(ctx, p)
+	var s db.Space
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) error {
+		old, err := q.GetSpace(ctx, db.GetSpaceParams{OwnerID: h.ownerID, ID: p.ID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if s, err = q.SaveSpace(ctx, p); err != nil || proto.Equal(protoHours(old), protoHours(s)) {
+			return found(err, "space")
+		}
+		return q.RestartSpaceHours(ctx, h.ownerID)
+	})
 	if err != nil {
-		return nil, found(err, "space")
+		return nil, err
 	}
 	h.spacesChanged()
 	return &tuttiv1.SaveSpaceResponse{Space: protoSpace(s)}, nil
@@ -484,8 +530,14 @@ func (h *Hub) SaveSpace(ctx context.Context, r *tuttiv1.SaveSpaceRequest) (*tutt
 
 func (h *Hub) checkSpace(ctx context.Context, s *tuttiv1.Space) (db.SaveSpaceParams, error) {
 	accounts := slices.Sorted(slices.Values(s.GetAccountIds()))
+	hours := s.GetHours()
 	p := db.SaveSpaceParams{
 		ID: s.GetId(), OwnerID: h.ownerID, Name: strings.TrimSpace(s.GetName()), Accounts: list(slices.Compact(accounts)), AskPasskey: s.GetAskPasskey(),
+		Weekdays:    list(slices.Compact(slices.Sorted(slices.Values(hours.GetWeekdays())))),
+		StartMinute: hours.GetStartMinute(), EndMinute: hours.GetEndMinute(), Switches: hours.GetSwitches(),
+	}
+	if !coreHours(hours).Valid() {
+		return p, invalid("the hours of a space need two different times and the days of a week")
 	}
 	if p.Name == "" || utf8.RuneCountInString(p.Name) > maxSpaceName {
 		return p, invalid("the space needs a name of 1 to %d characters", maxSpaceName)
@@ -558,7 +610,7 @@ func (h *Hub) OpenSpace(ctx context.Context, r *tuttiv1.OpenSpaceRequest) (*tutt
 	if locked[r.SpaceId] {
 		return nil, errSpaceLocked
 	}
-	err = h.q.SetOpenSpace(ctx, db.SetOpenSpaceParams{OwnerID: h.ownerID, SpaceID: optional(r.SpaceId)})
+	err = h.q.SetOpenSpace(ctx, db.SetOpenSpaceParams{OwnerID: h.ownerID, SpaceID: optional(r.SpaceId), Stays: r.Stay})
 	h.spacesChanged()
 	return &tuttiv1.OpenSpaceResponse{}, err
 }
@@ -629,28 +681,52 @@ const (
 )
 
 // spaceTells hides the news of a closed space, and the names of a space that
-// waits for the passkey. A message that was not sent always tells the user.
-func (h *Hub) spaceTells(ctx context.Context, n news) (tells, error) {
+// waits for the passkey. A message that was not sent always tells the user. The
+// news of a person who can always reach the user come with their space.
+func (h *Hub) spaceTells(ctx context.Context, n news, reaches bool) (tells, *string, error) {
 	space, err := h.userSpace(ctx)
 	if err != nil {
-		return tellsNothing, err
+		return tellsNothing, nil, err
 	}
 	opened, err := h.closedIn(ctx, space, true)
 	if err != nil {
-		return tellsNothing, err
+		return tellsNothing, nil, err
 	}
-	switch closed := opened.hasAny(n.accounts, n.teamID); {
-	case closed && n.kind == core.NewsFailed:
-		return tellsNotSent, nil
-	case closed:
-		return tellsNothing, nil
+	isClosed := opened.hasAny(n.accounts, n.teamID)
+	switch {
+	case isClosed && n.kind == core.NewsFailed:
+		return tellsNotSent, nil, nil
+	case isClosed && !(reaches && n.isFromPerson()):
+		return tellsNothing, nil, nil
+	case isClosed:
+		other, shows, err := h.spaceWithNews(ctx, n)
+		if err != nil || !shows {
+			return tellsNoName, nil, err
+		}
+		return tellsAll, &other, nil
 	}
 	locked, err := h.closedIn(ctx, space, false)
 	if err != nil {
-		return tellsNothing, err
+		return tellsNothing, nil, err
 	}
 	if locked.hasAny(n.accounts, n.teamID) {
-		return tellsNoName, nil
+		return tellsNoName, nil, nil
 	}
-	return tellsAll, nil
+	return tellsAll, nil, nil
+}
+
+// spaceWithNews returns the first space that shows the news without the
+// passkey, or "Everything". It returns false when all of them ask for it.
+func (h *Hub) spaceWithNews(ctx context.Context, n news) (string, bool, error) {
+	spaces, err := h.q.ListSpaces(ctx, h.ownerID)
+	if err != nil {
+		return everything, false, err
+	}
+	for _, s := range append(spaces, db.Space{ID: everything}) {
+		closed, err := h.closedIn(ctx, s.ID, false)
+		if err != nil || !closed.hasAny(n.accounts, n.teamID) {
+			return s.ID, err == nil, err
+		}
+	}
+	return everything, false, nil
 }

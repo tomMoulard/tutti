@@ -421,6 +421,7 @@ func (h *Hub) SetTimeZone(ctx context.Context, r *tuttiv1.SetTimeZoneRequest) (*
 	}
 	err := h.q.SetTimeZone(ctx, db.SetTimeZoneParams{OwnerID: h.ownerID, TimeZone: r.TimeZone})
 	h.bus.directory()
+	wake(h.spaceWake)
 	return &tuttiv1.SetTimeZoneResponse{}, err
 }
 

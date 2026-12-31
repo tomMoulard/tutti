@@ -38,12 +38,7 @@ const (
 )
 
 // photosWanted starts a search for the photos that are missing.
-func (h *Hub) photosWanted() {
-	select {
-	case h.photoWake <- struct{}{}:
-	default: // The search starts already.
-	}
-}
+func (h *Hub) photosWanted() { wake(h.photoWake) }
 
 // watchPhotos gets the photos of the persons and the groups until ctx ends.
 func (h *Hub) watchPhotos(ctx context.Context) {

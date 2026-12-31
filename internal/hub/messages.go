@@ -15,9 +15,9 @@ import (
 )
 
 // list makes a parameter for the database, where nil is not an empty list.
-func list(s []string) []string {
+func list[T any](s []T) []T {
 	if s == nil {
-		return []string{}
+		return []T{}
 	}
 	return s
 }

@@ -766,21 +766,19 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 		}
 		sources = append(sources, m)
 	}
-	type item struct {
-		draft    draft
-		clientID string
-	}
-	var items []item
+	var drafts []draft
+	var clientIDs []string
+	there := lookAt(ctx, r.SpaceId)
 	for i, t := range r.Targets {
-		if err := h.guard(ctx, t.PersonId, t.TeamId); err != nil {
+		if err := h.guard(there, t.PersonId, t.TeamId); err != nil {
 			return nil, err
 		}
 		add := func(o outgoing, name string) (err error) {
 			var d draft
 			if t.TeamId != "" {
-				d, err = h.draftToTeam(ctx, t.TeamId, o)
+				d, err = h.draftToTeam(there, t.TeamId, o)
 			} else {
-				d, err = h.draftToPerson(ctx, t.PersonId, t.Network, o)
+				d, err = h.draftToPerson(there, t.PersonId, t.Network, o)
 			}
 			if err != nil {
 				return err
@@ -792,7 +790,7 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 			if r.ClientId != "" {
 				id = fmt.Sprintf("%s/%d%s", r.ClientId, i, name)
 			}
-			items = append(items, item{d, id})
+			drafts, clientIDs = append(drafts, d), append(clientIDs, id)
 			return nil
 		}
 		for n, source := range sources {
@@ -828,11 +826,17 @@ func (h *Hub) ForwardMessage(ctx context.Context, r *tuttiv1.ForwardMessageReque
 			return nil, err
 		}
 	}
+	if !r.ToOtherSpace {
+		other, err := h.leavesSpace(ctx, sources, drafts)
+		if err != nil || other != nil {
+			return &tuttiv1.ForwardMessageResponse{OtherSpace: other}, err
+		}
+	}
 	// All the messages leave, or none.
-	ids := make([]string, len(items))
+	ids := make([]string, len(drafts))
 	err = h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) (err error) {
-		for i, x := range items {
-			if ids[i], err = h.queue(ctx, tx, q, x.draft, x.clientID, nil); err != nil {
+		for i, d := range drafts {
+			if ids[i], err = h.queue(ctx, tx, q, d, clientIDs[i], nil); err != nil {
 				return err
 			}
 		}

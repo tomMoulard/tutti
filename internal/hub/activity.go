@@ -37,8 +37,9 @@ func newNews(kind core.NewsKind, network, personID, teamID, title, body string) 
 	return &news{kind: kind, network: network, personID: personID, teamID: teamID, title: title, body: body}
 }
 
-// hasNameAsTitle is false for a title about an event, such as "Not sent".
-func (n news) hasNameAsTitle() bool {
+// isFromPerson tells that the title is the name of a person or a team. It is
+// false for an event, such as "Not sent".
+func (n news) isFromPerson() bool {
 	switch n.kind {
 	case core.NewsPerson, core.NewsTeam, core.NewsMention, core.NewsReaction, core.NewsCall:
 		return true
@@ -60,10 +61,6 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	if err != nil {
 		return err
 	}
-	tells, err := h.spaceTells(ctx, n)
-	if err != nil || tells == tellsNothing {
-		return err
-	}
 	flags, err := h.chatFlags(ctx)
 	if err != nil {
 		return err
@@ -74,6 +71,10 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	}
 	options, err := readChatOptions(flags[chatID])
 	if err != nil {
+		return err
+	}
+	tells, otherSpace, err := h.spaceTells(ctx, n, options.AlwaysNotify)
+	if err != nil || tells == tellsNothing {
 		return err
 	}
 	writer, err := readChatOptions(flags[n.writerID])
@@ -122,6 +123,9 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 		return err
 	}
 	now := time.Now().In(location(s))
+	if in.OutOfHours, err = h.outOfHours(ctx, n, now); err != nil {
+		return err
+	}
 	way := core.Notify(in, now)
 	if !way.Banner && !way.Phone && n.messageID != "" {
 		if err := h.holdForSummary(ctx, s, n.messageID, now); err != nil {
@@ -133,7 +137,7 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	}
 	e := &tuttiv1.SubscribeResponse{
 		Kind: tuttiv1.ChangeKind_CHANGE_KIND_NOTIFICATION, PersonId: n.personID, TeamId: n.teamID,
-		Notification: &tuttiv1.Notification{Title: n.title, Body: n.body, Banner: way.Banner, Sound: way.Sound, Phone: way.Phone, Watch: way.Watch, Network: n.network, At: timestamppb.New(core.NotifiedAt(now, n.sentAt))},
+		Notification: &tuttiv1.Notification{Title: n.title, Body: n.body, Banner: way.Banner, Sound: way.Sound, Phone: way.Phone, Watch: way.Watch, Network: n.network, At: timestamppb.New(core.NotifiedAt(now, n.sentAt)), SpaceId: otherSpace},
 	}
 	if s.Notifications.GetHideText() {
 		e.Notification.Body = "New message"
@@ -148,8 +152,8 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 		if s.HiddenSilent {
 			return nil
 		}
-		e.PersonId, e.TeamId, e.Notification.Body, e.Notification.Network = "", "", "New message", ""
-		if tells == tellsNoName || !s.HiddenNameOnly || !n.hasNameAsTitle() {
+		e.PersonId, e.TeamId, e.Notification.Body, e.Notification.Network, e.Notification.SpaceId = "", "", "New message", "", nil
+		if tells == tellsNoName || !s.HiddenNameOnly || !n.isFromPerson() {
 			e.Notification.Title = "Tutti"
 		}
 	}

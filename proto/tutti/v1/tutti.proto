@@ -659,7 +659,10 @@ message ThreadSummary {
   bool failed = 230;
 }
 
-message ListNetworksRequest {}
+message ListNetworksRequest {
+  // Lists the networks of this space in place of the open one.
+  string space_id = 2163;
+}
 message ListNetworksResponse {
   repeated Network networks = 1;
   // You have more accounts, which the open space does not show.
@@ -1001,6 +1004,26 @@ message Space {
   // Set by the hub. The new messages of the accounts that are closed now. 0
   // for a space that is locked.
   int32 unread = 5;
+  SpaceHours hours = 2160;
+}
+// The time of a space, in the time zone of the user. Outside it, the space sends
+// no notifications.
+message SpaceHours {
+  // 0 is Sunday. Without a day, the space has no hours.
+  repeated int32 weekdays = 1;
+  // Minutes after midnight. The end can be on the next day.
+  int32 start_minute = 2;
+  int32 end_minute = 3;
+  // The space opens at the start. At the end, the first space without hours
+  // opens.
+  bool switches = 4;
+}
+// The hours of a space opened a different space.
+message SpaceSwitch {
+  string from_space_id = 1;
+  google.protobuf.Timestamp at = 2;
+  // The next start of the space that closed. Empty when it has no hours.
+  google.protobuf.Timestamp quiet_until = 3;
 }
 message ListSpacesRequest {}
 message ListSpacesResponse {
@@ -1009,6 +1032,8 @@ message ListSpacesResponse {
   string open_space_id = 2;
   // The messages that were not sent from an account that is closed now.
   repeated NotSent not_sent = 3;
+  // Set until the user opens a space, also the one that is open already.
+  SpaceSwitch switched = 2161;
 }
 message NotSent {
   // Empty for an account that is in no space: only "Everything" shows it.
@@ -1030,6 +1055,8 @@ message DeleteSpaceResponse {}
 message OpenSpaceRequest {
   // Empty opens "Everything".
   string space_id = 1;
+  // The space stays open at the end of its hours, until the next OpenSpace.
+  bool stay = 2162;
 }
 message OpenSpaceResponse {}
 
@@ -2006,8 +2033,20 @@ message ForwardMessageRequest {
   repeated string more_message_ids = 6;
   // The user agreed to a forward from a hidden chat.
   bool from_hidden = 7;
+  // The space of the targets, in place of the open one.
+  string space_id = 2164;
+  // The user agreed to a forward to a different space.
+  bool to_other_space = 2165;
 }
-message ForwardMessageResponse {}
+message ForwardMessageResponse {
+  // Set when nothing left, because the user must agree first.
+  OtherSpace other_space = 2166;
+}
+// Each ID is empty for an account that is in no space.
+message OtherSpace {
+  string from_space_id = 1;
+  string to_space_id = 2;
+}
 message SetReactionRequest {
   string message_id = 1;
   string emoji = 2;
@@ -3502,6 +3541,9 @@ message Notification {
   // The clock of the hub at the notification. A button "Mark as read" that
   // waits for hours reads the messages up to this time only.
   google.protobuf.Timestamp at = 680;
+  // Set when the open space does not show the chat, because this person can
+  // always reach the user. A click opens this space. Empty is "Everything".
+  optional string space_id = 2167;
 }
 
 enum ChangeKind {

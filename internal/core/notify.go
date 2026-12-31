@@ -99,6 +99,7 @@ type News struct {
 	Quiet       Quiet
 	Busy        bool // The calendar says so, and the user wants no notification then.
 	WorkWeekend bool // No notification from work on a weekend.
+	OutOfHours  bool // The space of the chat is outside its hours.
 	// QuietSection is true when the section of the chat is silent at night and
 	// on weekends.
 	QuietSection bool
@@ -124,7 +125,7 @@ func (n News) way(k NewsKind) Way {
 // isQuiet tells if a time is in one of the quiet hours of the news.
 func (n News) isQuiet(now time.Time) bool {
 	weekend := now.Weekday() == time.Saturday || now.Weekday() == time.Sunday
-	return n.Busy || n.Quiet.Contains(now) || (n.WorkWeekend && n.Work && weekend) ||
+	return n.Busy || n.OutOfHours || n.Quiet.Contains(now) || (n.WorkWeekend && n.Work && weekend) ||
 		(n.QuietSection && (weekend || Night.Contains(now)))
 }
 

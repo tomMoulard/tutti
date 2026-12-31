@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -80,10 +81,11 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 	case e.TeamId != "":
 		text.Target = "teamId/" + e.TeamId
 	}
-	if e.PersonId+e.TeamId != "" { // A hidden chat has no buttons.
-		for _, b := range x.GetButtons() {
-			text.Actions = append(text.Actions, pushActions[b])
-		}
+	if n.SpaceId != nil {
+		text.Target += "/" + *n.SpaceId
+	}
+	for _, b := range bannerButtons(e, x) {
+		text.Actions = append(text.Actions, pushActions[b])
 	}
 	data, err := json.Marshal(text)
 	if err != nil {
@@ -120,6 +122,19 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 		}
 	}
 	return nil
+}
+
+// bannerButtons returns the buttons that the notification can have. A hidden
+// chat has none. In another space only "Reply" works, because it opens the chat.
+func bannerButtons(e *tuttiv1.SubscribeResponse, x *tuttiv1.NotificationSettings) []tuttiv1.BannerButton {
+	switch {
+	case e.PersonId+e.TeamId == "":
+		return nil
+	case e.Notification.SpaceId != nil:
+		return slices.DeleteFunc(slices.Clone(x.GetButtons()), func(b tuttiv1.BannerButton) bool { return b != tuttiv1.BannerButton_BANNER_BUTTON_REPLY })
+	default:
+		return x.GetButtons()
+	}
 }
 
 // letterhead is what a sender knows about a notification that it cannot read.

@@ -372,6 +372,9 @@ type Setting struct {
 	PassphraseHash  []byte
 	PassphraseSetAt *time.Time
 	OpenSpaceID     *string
+	SpaceSince      time.Time
+	SpaceStays      bool
+	SpaceLeftID     *string
 }
 
 type SilentMessage struct {
@@ -386,6 +389,10 @@ type Space struct {
 	Accounts       []string
 	AskPasskey     bool
 	PinnedPosition int32
+	Weekdays       []int32
+	StartMinute    int32
+	EndMinute      int32
+	Switches       bool
 }
 
 type SpaceChat struct {

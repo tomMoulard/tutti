@@ -823,11 +823,13 @@ func TestInvalidSpaces(t *testing.T) {
 		code connect.Code
 		call func(context.Context) error
 	}{
-		"no name":           {connect.CodeInvalidArgument, run1(e.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Name: " "}})},
-		"unknown account":   {connect.CodeInvalidArgument, run1(e.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Name: "Work", AccountIds: []string{"x"}}})},
-		"unknown space":     {connect.CodeNotFound, run1(e.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Id: "x", Name: "Work"}})},
-		"open unknown":      {connect.CodeNotFound, run1(e.OpenSpace, &v1.OpenSpaceRequest{SpaceId: "x"})},
-		"delete an unknown": {connect.CodeNotFound, run1(e.DeleteSpace, &v1.DeleteSpaceRequest{SpaceId: "x"})},
+		"no name":            {connect.CodeInvalidArgument, run1(e.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Name: " "}})},
+		"unknown account":    {connect.CodeInvalidArgument, run1(e.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Name: "Work", AccountIds: []string{"x"}}})},
+		"unknown space":      {connect.CodeNotFound, run1(e.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Id: "x", Name: "Work"}})},
+		"same start and end": {connect.CodeInvalidArgument, run1(e.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Name: "Work", Hours: &v1.SpaceHours{Weekdays: []int32{1}}}})},
+		"no such day":        {connect.CodeInvalidArgument, run1(e.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Name: "Work", Hours: &v1.SpaceHours{Weekdays: []int32{7}, EndMinute: 60}}})},
+		"open unknown":       {connect.CodeNotFound, run1(e.OpenSpace, &v1.OpenSpaceRequest{SpaceId: "x"})},
+		"delete an unknown":  {connect.CodeNotFound, run1(e.DeleteSpace, &v1.DeleteSpaceRequest{SpaceId: "x"})},
 	} {
 		if err := c.call(t.Context()); connect.CodeOf(err) != c.code {
 			t.Errorf("%s: error = %v", name, err)

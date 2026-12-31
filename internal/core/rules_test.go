@@ -103,6 +103,7 @@ func TestNotify(t *testing.T) {
 		"assistant":         {News{Kind: NewsAssistant}, monday, Way{Banner: true, Phone: true}},
 		"pause wins":        {News{Kind: NewsPerson, PausedUntil: monday.Add(time.Hour), Body: "urgent", Words: []WordRule{{Words: []string{"urgent"}}}}, monday, none},
 		"work on a weekend": {News{Kind: NewsPerson, Work: true, WorkWeekend: true}, saturday, none},
+		"out of hours":      {News{Kind: NewsPerson, OutOfHours: true}, saturday, none},
 		"friend, weekend":   {News{Kind: NewsPerson, WorkWeekend: true}, saturday, all},
 		"section, weekend":  {News{Kind: NewsPerson, QuietSection: true}, saturday, none},
 		"section, night":    {News{Kind: NewsPerson, QuietSection: true}, monday, none},

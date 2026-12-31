@@ -94,9 +94,13 @@ func nextRun(w db.Workflow, now time.Time) (time.Time, error) {
 }
 
 func setTime(at *tuttiv1.SetTime) core.SetTime {
-	out := core.SetTime{Minute: int(at.GetMinute()), Month: time.Month(at.GetMonth()), Day: int(at.GetDay())}
-	for _, d := range at.GetWeekdays() {
-		out.Weekdays = append(out.Weekdays, time.Weekday(d))
+	return core.SetTime{Minute: int(at.GetMinute()), Weekdays: weekdays(at.GetWeekdays()), Month: time.Month(at.GetMonth()), Day: int(at.GetDay())}
+}
+
+// weekdays reads the days of a week. 0 is Sunday.
+func weekdays(days []int32) (out []time.Weekday) {
+	for _, d := range days {
+		out = append(out, time.Weekday(d))
 	}
 	return out
 }

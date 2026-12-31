@@ -106,7 +106,7 @@ func (q *Queries) ForgetSectionOrder(ctx context.Context, arg ForgetSectionOrder
 }
 
 const getSettings = `-- name: GetSettings :one
-SELECT owner_id, options, passphrase_salt, passphrase_hash, passphrase_set_at, open_space_id FROM settings WHERE owner_id = $1
+SELECT owner_id, options, passphrase_salt, passphrase_hash, passphrase_set_at, open_space_id, space_since, space_stays, space_left_id FROM settings WHERE owner_id = $1
 `
 
 func (q *Queries) GetSettings(ctx context.Context, ownerID string) (Setting, error) {
@@ -119,6 +119,9 @@ func (q *Queries) GetSettings(ctx context.Context, ownerID string) (Setting, err
 		&i.PassphraseHash,
 		&i.PassphraseSetAt,
 		&i.OpenSpaceID,
+		&i.SpaceSince,
+		&i.SpaceStays,
+		&i.SpaceLeftID,
 	)
 	return i, err
 }

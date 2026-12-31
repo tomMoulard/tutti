@@ -35,12 +35,12 @@ const (
 )
 
 // ListNetworks implements the API.
-func (h *Hub) ListNetworks(ctx context.Context, _ *tuttiv1.ListNetworksRequest) (*tuttiv1.ListNetworksResponse, error) {
+func (h *Hub) ListNetworks(ctx context.Context, r *tuttiv1.ListNetworksRequest) (*tuttiv1.ListNetworksResponse, error) {
 	s, err := h.options(ctx)
 	if err != nil {
 		return nil, err
 	}
-	links, err := h.openLinks(ctx)
+	links, err := h.openLinks(lookAt(ctx, r.SpaceId))
 	if err != nil {
 		return nil, err
 	}

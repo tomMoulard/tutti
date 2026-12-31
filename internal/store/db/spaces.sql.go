@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const countClosedFailed = `-- name: CountClosedFailed :many
@@ -114,7 +115,7 @@ func (q *Queries) DeleteSpace(ctx context.Context, arg DeleteSpaceParams) (int64
 }
 
 const getSpace = `-- name: GetSpace :one
-SELECT id, owner_id, name, accounts, ask_passkey, pinned_position FROM space WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, name, accounts, ask_passkey, pinned_position, weekdays, start_minute, end_minute, switches FROM space WHERE owner_id = $1 AND id = $2
 `
 
 type GetSpaceParams struct {
@@ -132,6 +133,10 @@ func (q *Queries) GetSpace(ctx context.Context, arg GetSpaceParams) (Space, erro
 		&i.Accounts,
 		&i.AskPasskey,
 		&i.PinnedPosition,
+		&i.Weekdays,
+		&i.StartMinute,
+		&i.EndMinute,
+		&i.Switches,
 	)
 	return i, err
 }
@@ -301,6 +306,35 @@ func (q *Queries) ListClosedTeams(ctx context.Context, arg ListClosedTeamsParams
 	return items, nil
 }
 
+const listConversationAccounts = `-- name: ListConversationAccounts :many
+SELECT DISTINCT account_id FROM conversation WHERE owner_id = $1 AND id = ANY ($2::text[]) ORDER BY account_id
+`
+
+type ListConversationAccountsParams struct {
+	OwnerID string
+	Ids     []string
+}
+
+func (q *Queries) ListConversationAccounts(ctx context.Context, arg ListConversationAccountsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listConversationAccounts, arg.OwnerID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var account_id string
+		if err := rows.Scan(&account_id); err != nil {
+			return nil, err
+		}
+		items = append(items, account_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listElsewhere = `-- name: ListElsewhere :many
 SELECT DISTINCT ON (c.network) c.network, s.id AS space_id, s.name AS space_name
 FROM identity i
@@ -441,7 +475,7 @@ func (q *Queries) ListSpaceChats(ctx context.Context, arg ListSpaceChatsParams) 
 }
 
 const listSpaces = `-- name: ListSpaces :many
-SELECT id, owner_id, name, accounts, ask_passkey, pinned_position FROM space WHERE owner_id = $1 ORDER BY id
+SELECT id, owner_id, name, accounts, ask_passkey, pinned_position, weekdays, start_minute, end_minute, switches FROM space WHERE owner_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListSpaces(ctx context.Context, ownerID string) ([]Space, error) {
@@ -460,6 +494,10 @@ func (q *Queries) ListSpaces(ctx context.Context, ownerID string) ([]Space, erro
 			&i.Accounts,
 			&i.AskPasskey,
 			&i.PinnedPosition,
+			&i.Weekdays,
+			&i.StartMinute,
+			&i.EndMinute,
+			&i.Switches,
 		); err != nil {
 			return nil, err
 		}
@@ -508,19 +546,35 @@ func (q *Queries) PinSpaceChat(ctx context.Context, arg PinSpaceChatParams) erro
 	return err
 }
 
+const restartSpaceHours = `-- name: RestartSpaceHours :exec
+UPDATE settings SET space_stays = false, space_since = now(), space_left_id = NULL WHERE owner_id = $1
+`
+
+// New hours count from now, and not for the times that are over.
+func (q *Queries) RestartSpaceHours(ctx context.Context, ownerID string) error {
+	_, err := q.db.Exec(ctx, restartSpaceHours, ownerID)
+	return err
+}
+
 const saveSpace = `-- name: SaveSpace :one
-INSERT INTO space (id, owner_id, name, accounts, ask_passkey) VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (id) DO UPDATE SET name = excluded.name, accounts = excluded.accounts, ask_passkey = excluded.ask_passkey
+INSERT INTO space (id, owner_id, name, accounts, ask_passkey, weekdays, start_minute, end_minute, switches)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (id) DO UPDATE SET name = excluded.name, accounts = excluded.accounts, ask_passkey = excluded.ask_passkey,
+    weekdays = excluded.weekdays, start_minute = excluded.start_minute, end_minute = excluded.end_minute, switches = excluded.switches
 WHERE space.owner_id = excluded.owner_id
-RETURNING id, owner_id, name, accounts, ask_passkey, pinned_position
+RETURNING id, owner_id, name, accounts, ask_passkey, pinned_position, weekdays, start_minute, end_minute, switches
 `
 
 type SaveSpaceParams struct {
-	ID         string
-	OwnerID    string
-	Name       string
-	Accounts   []string
-	AskPasskey bool
+	ID          string
+	OwnerID     string
+	Name        string
+	Accounts    []string
+	AskPasskey  bool
+	Weekdays    []int32
+	StartMinute int32
+	EndMinute   int32
+	Switches    bool
 }
 
 func (q *Queries) SaveSpace(ctx context.Context, arg SaveSpaceParams) (Space, error) {
@@ -530,6 +584,10 @@ func (q *Queries) SaveSpace(ctx context.Context, arg SaveSpaceParams) (Space, er
 		arg.Name,
 		arg.Accounts,
 		arg.AskPasskey,
+		arg.Weekdays,
+		arg.StartMinute,
+		arg.EndMinute,
+		arg.Switches,
 	)
 	var i Space
 	err := row.Scan(
@@ -539,21 +597,27 @@ func (q *Queries) SaveSpace(ctx context.Context, arg SaveSpaceParams) (Space, er
 		&i.Accounts,
 		&i.AskPasskey,
 		&i.PinnedPosition,
+		&i.Weekdays,
+		&i.StartMinute,
+		&i.EndMinute,
+		&i.Switches,
 	)
 	return i, err
 }
 
 const setOpenSpace = `-- name: SetOpenSpace :exec
-UPDATE settings SET open_space_id = $1 WHERE owner_id = $2
+UPDATE settings SET open_space_id = $1, space_stays = $2, space_since = now(), space_left_id = NULL
+WHERE owner_id = $3
 `
 
 type SetOpenSpaceParams struct {
 	SpaceID *string
+	Stays   bool
 	OwnerID string
 }
 
 func (q *Queries) SetOpenSpace(ctx context.Context, arg SetOpenSpaceParams) error {
-	_, err := q.db.Exec(ctx, setOpenSpace, arg.SpaceID, arg.OwnerID)
+	_, err := q.db.Exec(ctx, setOpenSpace, arg.SpaceID, arg.Stays, arg.OwnerID)
 	return err
 }
 
@@ -594,4 +658,32 @@ type StopSpaceWorkflowsParams struct {
 func (q *Queries) StopSpaceWorkflows(ctx context.Context, arg StopSpaceWorkflowsParams) error {
 	_, err := q.db.Exec(ctx, stopSpaceWorkflows, arg.OwnerID, arg.SpaceID)
 	return err
+}
+
+const switchSpace = `-- name: SwitchSpace :execrows
+UPDATE settings SET open_space_id = $1::text, space_since = $2, space_left_id = open_space_id
+WHERE owner_id = $3 AND open_space_id = $4::text AND space_since = $5 AND NOT space_stays
+`
+
+type SwitchSpaceParams struct {
+	ToID    string
+	At      time.Time
+	OwnerID string
+	FromID  string
+	Since   time.Time
+}
+
+// It does nothing when the user opened a space in the meantime.
+func (q *Queries) SwitchSpace(ctx context.Context, arg SwitchSpaceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, switchSpace,
+		arg.ToID,
+		arg.At,
+		arg.OwnerID,
+		arg.FromID,
+		arg.Since,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

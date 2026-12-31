@@ -5,8 +5,10 @@ SELECT * FROM space WHERE owner_id = $1 ORDER BY id;
 SELECT * FROM space WHERE owner_id = $1 AND id = $2;
 
 -- name: SaveSpace :one
-INSERT INTO space (id, owner_id, name, accounts, ask_passkey) VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (id) DO UPDATE SET name = excluded.name, accounts = excluded.accounts, ask_passkey = excluded.ask_passkey
+INSERT INTO space (id, owner_id, name, accounts, ask_passkey, weekdays, start_minute, end_minute, switches)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (id) DO UPDATE SET name = excluded.name, accounts = excluded.accounts, ask_passkey = excluded.ask_passkey,
+    weekdays = excluded.weekdays, start_minute = excluded.start_minute, end_minute = excluded.end_minute, switches = excluded.switches
 WHERE space.owner_id = excluded.owner_id
 RETURNING *;
 
@@ -17,7 +19,20 @@ UPDATE workflow SET enabled = false, next_run_at = NULL WHERE owner_id = $1 AND 
 DELETE FROM space WHERE owner_id = $1 AND id = $2;
 
 -- name: SetOpenSpace :exec
-UPDATE settings SET open_space_id = sqlc.narg('space_id') WHERE owner_id = @owner_id;
+UPDATE settings SET open_space_id = sqlc.narg('space_id'), space_stays = @stays, space_since = now(), space_left_id = NULL
+WHERE owner_id = @owner_id;
+
+-- name: SwitchSpace :execrows
+-- It does nothing when the user opened a space in the meantime.
+UPDATE settings SET open_space_id = @to_id::text, space_since = @at, space_left_id = open_space_id
+WHERE owner_id = @owner_id AND open_space_id = @from_id::text AND space_since = @since AND NOT space_stays;
+
+-- name: RestartSpaceHours :exec
+-- New hours count from now, and not for the times that are over.
+UPDATE settings SET space_stays = false, space_since = now(), space_left_id = NULL WHERE owner_id = $1;
+
+-- name: ListConversationAccounts :many
+SELECT DISTINCT account_id FROM conversation WHERE owner_id = $1 AND id = ANY (@ids::text[]) ORDER BY account_id;
 
 -- name: ListOwnAccounts :many
 -- The accounts of these IDs that belong to the owner.

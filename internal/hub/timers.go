@@ -22,10 +22,13 @@ const timerCheck = time.Minute
 func inSeconds(d time.Duration) int32 { return int32(d / time.Second) } //nolint:gosec // The timers of the networks have some years at most.
 
 // timersChanged starts a search for messages whose time is over.
-func (h *Hub) timersChanged() {
+func (h *Hub) timersChanged() { wake(h.timerWake) }
+
+// wake starts the next turn of a loop now. The channel holds one signal.
+func wake(loop chan struct{}) {
 	select {
-	case h.timerWake <- struct{}{}:
-	default: // The search starts already.
+	case loop <- struct{}{}:
+	default: // The turn starts already.
 	}
 }
 
