@@ -24,13 +24,16 @@ import (
 func main() {
 	zerologger.Logger = zerolog.Nop() // The logs of the library can have parts of messages.
 	web := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSHandshakeTimeout: 20 * time.Second, IdleConnTimeout: 90 * time.Second, ForceAttemptHTTP2: true}
-	if err := bridge.Serve(context.Background(), driver{web}, os.Stdin, os.Stdout); err != nil {
+	if err := bridge.Serve(context.Background(), driver{web, pageKey()}, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "googlechat:", err)
 		os.Exit(1)
 	}
 }
 
-type driver struct{ web http.RoundTripper }
+type driver struct {
+	web http.RoundTripper
+	key string // The key of the page.
+}
 
 func (driver) Network() string      { return "googlechat" }
 func (driver) Form() connector.Form { return connector.Form{} } // The hub has it.
@@ -46,10 +49,11 @@ func (d driver) Start(_ context.Context, fields map[string]string) (*connector.P
 	if err != nil {
 		return nil, err
 	}
+	if d.key == "" {
+		return nil, errors.New("this build of Tutti has no key of the page of Google Chat: run \"make bridges\"")
+	}
+	now.Key = d.key
 	return connector.Begin(func(ctx context.Context, _ func(connector.Step)) (connector.Step, error) {
-		if now.Key, err = pageKey(ctx, d.web); err != nil {
-			return connector.Step{}, err
-		}
 		return connect(ctx, newClient(now, func(session) error { return nil }, d.web))
 	}), nil
 }

@@ -10,6 +10,7 @@ before:
     # The page of the image. scripts/stamp-version.sh writes the version in it.
     - pnpm install --frozen-lockfile
     - pnpm --filter @tutti/client build
+    - ./scripts/get-googlechat-key.sh bridges/googlechat/key/key.txt
     # The files of deploy/, for deploy/update.sh on a server.
     - mkdir -p out
     - tar -czf out/tutti-deploy.tar.gz -C deploy .

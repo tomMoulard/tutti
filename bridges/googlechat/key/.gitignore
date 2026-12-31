@@ -1,0 +1,3 @@
+# scripts/get-googlechat-key.sh writes the key here. This folder must exist for a build.
+*
+!.gitignore

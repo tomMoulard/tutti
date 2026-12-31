@@ -74,6 +74,7 @@ bin:
 .PHONY: bridges test-bridges
 bridges:
 	mkdir -p bin/bridges
+	./scripts/get-googlechat-key.sh bridges/googlechat/key/key.txt
 	cd bridges && go build -o ../bin/bridges/ ./whatsapp ./sms ./linkedin ./instagram ./messenger ./gvoice ./x ./googlechat ./signal
 
 ## web-cover, bin-cover: the same code, but it counts which statements run. The

@@ -57,7 +57,6 @@ type server struct {
 	cookies  string         // The cookies of the last request.
 	set      []string       // The next new cookies.
 	page     string
-	source   string // The file of the library.
 	store    string // The site that takes the content of a file.
 	sessions int
 	requests int // The requests of the last session.
@@ -94,11 +93,6 @@ func start(t *testing.T) *server {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		_, _ = io.WriteString(w, s.page)
-	})
-	mux.HandleFunc("GET raw.githubusercontent.com/", func(w http.ResponseWriter, _ *http.Request) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		_, _ = io.WriteString(w, s.source)
 	})
 	mux.HandleFunc("GET chat.google.com/u/0/webchannel/register", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("/u/0/webchannel/events", s.channel)
