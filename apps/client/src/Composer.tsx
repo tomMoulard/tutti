@@ -52,7 +52,7 @@ import {
   Redo,
   Send as SendIcon,
 } from "./icons";
-import { QuoteBox } from "./Messages";
+import { QuoteBox } from "./kit";
 import { MailWarning, PeopleSheet, ReplyLine, useMailReply } from "./mail";
 import { type Choice, MentionList, useMentions } from "./mentions";
 import { onWayEnd, sendAfterUploads, stopWay, useOnWay } from "./onway";

@@ -1,9 +1,9 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useAction } from "./api";
+import { ActionBar, Notice } from "./kit";
 import { usePrefs } from "./prefs";
-import { useTheme } from "./theme";
-import { ErrorText, T } from "./ui";
+import { corners, useTheme } from "./theme";
 
 /** What the user did last, and the way back. `label` is for a screen reader. */
 type Undo = {
@@ -49,44 +49,27 @@ export function UndoBar(props: { error?: string }) {
   if (!undo && !problem) return null;
   return (
     <View
-      role="status"
       style={{
         position: "absolute",
         left: 12,
         bottom: 76,
         maxWidth: 336,
-        minHeight: 52,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        paddingLeft: 16,
-        paddingRight: 8,
-        borderRadius: 14,
-        backgroundColor: undo ? t.ink : t.surface,
+        borderRadius: corners.bar,
         boxShadow: `0 8px 24px ${t.shadow}`,
       }}
     >
       {undo ? (
-        <>
-          <T size={14} color={t.onInk} style={{ flexShrink: 1 }}>
-            {undo.text}
-          </T>
-          <Pressable
-            role="button"
-            aria-label={undo.label}
-            onPress={() => {
-              offerUndo(undefined);
-              void run(undo.run);
-            }}
-            style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 10 }}
-          >
-            <T size={14} bold color={t.onInk} style={{ textDecorationLine: "underline" }}>
-              Undo
-            </T>
-          </Pressable>
-        </>
+        <ActionBar
+          text={undo.text}
+          action="Undo"
+          hint={undo.label}
+          onPress={() => {
+            offerUndo(undefined);
+            void run(undo.run);
+          }}
+        />
       ) : (
-        <ErrorText text={problem} />
+        <Notice state="danger" title={problem} />
       )}
     </View>
   );

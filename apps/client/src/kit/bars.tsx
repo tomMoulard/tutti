@@ -1,0 +1,235 @@
+import type { ReactNode } from "react";
+import { ActivityIndicator, useWindowDimensions, View } from "react-native";
+import { useBack } from "../back";
+import { Back, Close, ErrorMark, type Icon } from "../icons";
+import { corners, mix, sizes, spaces, useTheme } from "../theme";
+import { IconButton } from "./buttons";
+import { Net } from "./networks";
+import { Touch } from "./press";
+import { T } from "./text";
+
+/** The top of each screen: the title, one line below it, and the buttons. */
+export function Header(props: {
+  title: string;
+  subtitle?: string;
+  /** Replaces the subtitle. */
+  below?: ReactNode;
+  left?: ReactNode;
+  /** A line below all of it. */
+  foot?: string;
+  /** A quiet button beside the title. On a phone it goes below a title that needs the space. */
+  reset?: ReactNode;
+  onBack?: () => void;
+  /** Shows a cross in place of the arrow, because the way back saves nothing. */
+  closes?: boolean;
+  /** Makes the title a link. */
+  onTitle?: () => void;
+  /** The first screen of a tab on a phone has a large title. */
+  large?: boolean;
+  /** The top of a narrow panel, where the title starts nearer to the side. */
+  narrow?: boolean;
+  /** Where the title starts, to stand above a content with its own space at the side. */
+  start?: number;
+  children?: ReactNode;
+}) {
+  const t = useTheme();
+  const phone = useWindowDimensions().width < 600;
+  useBack(props.onBack);
+  const title = (
+    <>
+      <T
+        bold
+        size={props.large ? sizes.text.title : sizes.text.header}
+        lines={1}
+        heading
+        style={props.large ? undefined : { letterSpacing: sizes.text.header * t.scale * -0.01 }}
+      >
+        {props.title}
+      </T>
+      {props.below ??
+        (props.subtitle ? (
+          <T size={sizes.text.small} muted lines={1}>
+            {props.subtitle}
+          </T>
+        ) : null)}
+    </>
+  );
+  // On a phone, the arrow and the buttons are near the edges.
+  const tight = phone && props.onBack !== undefined;
+  const start = props.start ?? (tight ? 4 : props.onBack ? 8 : props.large || props.narrow ? 20 : 28);
+  return (
+    <View
+      style={{
+        borderBottomWidth: props.large ? 0 : 1,
+        borderColor: t.line,
+        backgroundColor: t.surface,
+      }}
+    >
+      <View
+        style={{
+          minHeight: 68,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: tight ? 4 : 10,
+          paddingLeft: start,
+          paddingRight: tight ? 8 : props.large || props.narrow ? 12 : 20,
+          paddingVertical: 10,
+        }}
+      >
+        {props.onBack && (
+          <IconButton
+            label={props.closes ? "Close without saving" : "Back"}
+            icon={props.closes ? Close : Back}
+            onPress={props.onBack}
+          />
+        )}
+        {tight && props.left ? <View style={{ marginHorizontal: 3 }}>{props.left}</View> : props.left}
+        {phone && props.reset ? (
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              columnGap: 20,
+            }}
+          >
+            <View style={{ flexGrow: 1, minWidth: 0, maxWidth: "100%", gap: 2 }}>{title}</View>
+            {/* On the line below, the text of the button starts where the title starts. */}
+            <View style={{ marginLeft: -17 }}>{props.reset}</View>
+          </View>
+        ) : props.onTitle ? (
+          <Touch
+            role="link"
+            aria-label={props.title}
+            onPress={props.onTitle}
+            style={({ hovered }) => ({
+              flex: 1,
+              minWidth: 0,
+              gap: 2,
+              borderRadius: corners.inner,
+              backgroundColor: hovered ? t.soft : "transparent",
+            })}
+          >
+            {title}
+          </Touch>
+        ) : (
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>{title}</View>
+        )}
+        {props.children}
+        {!phone && props.reset}
+      </View>
+      {props.foot ? (
+        <T
+          size={sizes.text.small}
+          muted
+          lines={1}
+          style={{ paddingLeft: Math.max(start, 16), paddingRight: 20, paddingBottom: 10 }}
+        >
+          {props.foot}
+        </T>
+      ) : null}
+    </View>
+  );
+}
+
+/** Something takes time. */
+export function Spinner() {
+  return <ActivityIndicator size="small" color={useTheme().ink} />;
+}
+
+/** Tells the state of something that is not in the hands of Tutti: the device, the server, or a network. */
+export function Notice(props: {
+  title: string;
+  text?: string;
+  /** "busy" is a wait that ends by itself, and "danger" is a problem that waits for the user. */
+  state?: "rest" | "busy" | "danger";
+  icon?: Icon;
+  /** Shows the icon of a network. */
+  network?: string;
+  /** What the user can do, for example a button. */
+  children?: ReactNode;
+}) {
+  const t = useTheme();
+  const { state = "rest", icon: Mark } = props;
+  const danger = state === "danger";
+  return (
+    <View
+      role={danger ? "alert" : "status"}
+      style={{
+        flexDirection: "row",
+        // The mark of a problem stays beside the first line.
+        alignItems: danger ? "flex-start" : "center",
+        gap: spaces.near,
+        paddingVertical: 14,
+        paddingHorizontal: spaces.side,
+        borderRadius: t.radius,
+        borderWidth: 1.5,
+        borderColor: danger ? t.danger : "transparent",
+        backgroundColor: danger ? t.surface : t.soft,
+      }}
+    >
+      {state === "busy" && <Spinner />}
+      {danger && <ErrorMark color={t.danger} />}
+      {Mark && <Mark color={t.ink} />}
+      {props.network && <Net network={props.network} />}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T weight="medium">{props.title}</T>
+        {props.text && (
+          <T size={sizes.text.second} muted>
+            {props.text}
+          </T>
+        )}
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
+/** Tells what the user did, or what is open now, with the one way to end it. */
+export function ActionBar(props: {
+  text: string;
+  action: string;
+  /** Read by a screen reader in place of the action. */
+  hint?: string;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <View
+      role="status"
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spaces.gap,
+        padding: 6,
+        paddingLeft: spaces.side,
+        borderRadius: corners.bar,
+        backgroundColor: t.ink,
+      }}
+    >
+      <T size={sizes.text.second} color={t.onInk} style={{ flexGrow: 1, flexShrink: 1 }}>
+        {props.text}
+      </T>
+      <Touch
+        role="button"
+        aria-label={props.hint ?? props.action}
+        onPress={props.onPress}
+        style={({ pressed, hovered }) => ({
+          minHeight: sizes.touch,
+          justifyContent: "center",
+          paddingHorizontal: spaces.near,
+          borderRadius: corners.inner,
+          // The usual color of the focus is the color of the bar.
+          outlineColor: t.onInk,
+          backgroundColor: mix(t.inkHover, t.onInk, pressed ? 0.22 : hovered ? 0.12 : 0),
+        })}
+      >
+        <T size={sizes.text.second} weight="medium" color={t.onInk}>
+          {props.action}
+        </T>
+      </Touch>
+    </View>
+  );
+}

@@ -1,0 +1,203 @@
+import {
+  type ComponentProps,
+  type ComponentRef,
+  createElement,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Platform, TextInput, type TextInputProps, type TextStyle, View } from "react-native";
+import { fontStyle } from "../fonts";
+import { Check, type Icon } from "../icons";
+import { corners, sizes, useTheme } from "../theme";
+import { Touch } from "./press";
+import { ErrorText, T } from "./text";
+
+/** A field without a border, for a place that has its own one. */
+export function Input(
+  props: Omit<TextInputProps, "aria-label"> & { label: string; ref?: Ref<ComponentRef<typeof TextInput>> },
+) {
+  const t = useTheme();
+  const { label, style, ...rest } = props;
+  return (
+    <TextInput
+      aria-label={label}
+      placeholderTextColor={t.muted}
+      style={[{ color: t.ink, fontSize: sizes.text.normal * t.scale, ...fontStyle(t.font) }, style]}
+      {...rest}
+    />
+  );
+}
+
+export function Field(
+  props: ComponentProps<typeof Input> & {
+    hideLabel?: boolean;
+    icon?: Icon;
+    /** The field adds something, so its icon is as strong as its text. */
+    adds?: boolean;
+    right?: ReactNode;
+    /** As high as the button beside it. */
+    low?: boolean;
+    /** What is wrong with the text. */
+    error?: string;
+  },
+) {
+  const t = useTheme();
+  const [focus, setFocus] = useState(false);
+  const { hideLabel, style, icon: Mark, adds, right, low, error, ...rest } = props;
+  const disabled = props.editable === false;
+  return (
+    <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 130 }}>
+      {!hideLabel && (
+        <T size={sizes.text.second} weight="medium">
+          {props.label}
+        </T>
+      )}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: right ? 8 : 10,
+          // A search field is lower than a field with a label.
+          minHeight: Mark || low ? sizes.touch : 46,
+          paddingLeft: 14,
+          paddingRight: right ? 8 : 14,
+          borderRadius: corners.control,
+          borderWidth: 1,
+          borderColor: error ? t.danger : focus ? t.ink : Mark && !adds ? t.line : t.edge,
+          boxShadow: focus ? `0 0 0 1px ${error ? t.danger : t.ink}` : undefined,
+          backgroundColor: disabled ? t.soft : t.surface,
+        }}
+      >
+        {Mark && <Mark color={adds ? t.ink : t.muted} />}
+        <Input
+          onFocus={() => setFocus(true)}
+          onBlur={() => setFocus(false)}
+          {...{ "aria-invalid": Boolean(error) }}
+          style={[
+            {
+              flex: 1,
+              minWidth: 0,
+              color: disabled ? t.muted : t.ink,
+              paddingVertical: Mark || low ? 10 : 11,
+            },
+            // A long placeholder ends with "...", not in the middle of a letter.
+            { textOverflow: "ellipsis" } as TextStyle,
+            style,
+          ]}
+          {...rest}
+        />
+        {right}
+      </View>
+      <ErrorText text={error} />
+    </View>
+  );
+}
+
+/** A number between two limits. It tells the value after the last move. */
+export function Slider(props: {
+  label: string;
+  value: number;
+  from: number;
+  to: number;
+  step?: number;
+  /** The text beside it, for example "15 px". */
+  text: (value: number) => string;
+  onChange: (value: number) => void;
+}) {
+  const { from, to, onChange } = props;
+  const [moved, setMoved] = useState<number>();
+  const value = moved ?? props.value;
+  const last = useRef(onChange);
+  last.current = onChange;
+  const sent = useRef<number>(undefined);
+  useEffect(() => {
+    if (moved === undefined) return;
+    const timer = setTimeout(() => {
+      sent.current = moved;
+      last.current(moved);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [moved]);
+  // The saved value arrives, and it wins from now on. A move after the save stays, and its save follows.
+  useEffect(() => setMoved((m) => (m === sent.current ? undefined : m)), [props.value]);
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      {Platform.OS === "web" &&
+        createElement("input", {
+          type: "range",
+          "aria-label": props.label,
+          "aria-valuetext": props.text(value),
+          min: from,
+          max: to,
+          step: props.step ?? 1,
+          value,
+          onChange: (e: { target: { value: string } }) => setMoved(Number(e.target.value)),
+          style: { width: 128, "--part": `${((value - from) / (to - from)) * 100}%` },
+        })}
+      <T size={sizes.text.second} style={{ minWidth: 46, textAlign: "right" }}>
+        {props.text(value)}
+      </T>
+    </View>
+  );
+}
+
+export function Switch(props: {
+  label: string;
+  on: boolean;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const t = useTheme();
+  const { on, disabled } = props;
+  return (
+    <Touch
+      role="switch"
+      aria-label={props.label}
+      aria-checked={on}
+      disabled={disabled}
+      onPress={() => props.onChange(!on)}
+      hitSlop={8}
+      style={() => ({
+        width: 48,
+        height: 28,
+        borderRadius: 14,
+        padding: 3,
+        alignItems: on ? "flex-end" : "flex-start",
+        backgroundColor: disabled ? t.tile : on ? t.ink : t.strong,
+      })}
+    >
+      <View
+        style={{
+          width: 22,
+          height: 22,
+          borderRadius: 11,
+          backgroundColor: on && !disabled ? t.onInk : "#FFFFFF",
+        }}
+      />
+    </Touch>
+  );
+}
+
+/** The box of a list where you can select more than one row. */
+export function CheckBox(props: { on: boolean }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 8,
+        borderWidth: 1.5,
+        borderColor: props.on ? t.ink : t.strong,
+        backgroundColor: props.on ? t.ink : t.surface,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {props.on && <Check size={15} color={t.onInk} strokeWidth={2} />}
+    </View>
+  );
+}

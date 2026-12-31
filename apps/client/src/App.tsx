@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { StatusBar } from "expo-status-bar";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, useColorScheme, useWindowDimensions, View } from "react-native";
 import { FirstAccounts } from "./Accounts";
 import { ActivityPage } from "./Activity";
@@ -58,7 +58,17 @@ import { WorkflowsPage } from "./Workflows";
 
 const noSettings = create(SettingsSchema);
 
+/** The page that shows the parts of the kit. Only a hub with simulated networks has its address. */
+const Gallery = lazy(() => import("./kit/Gallery"));
+const inGallery = typeof location !== "undefined" && location.pathname === "/kit";
+
 export function App() {
+  if (inGallery)
+    return (
+      <Suspense>
+        <Gallery />
+      </Suspense>
+    );
   return (
     <Gate>
       <Signed />

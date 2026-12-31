@@ -19,4 +19,5 @@ META="<meta name=\"tutti-version\" content=\"$version\" data-code=\"$code\" data
   { print }' index.html >index.html.new
 mv index.html.new index.html
 grep -q tutti-version index.html
-find _expo assets -type f ! -name '*.map' | LC_ALL=C sort | sed 's/.*/"&"/' | paste -sd, - | sed 's/^/[/; s/$/]/' >page-files.json
+# No device keeps the page of the parts (kit/Gallery.tsx), because no user opens it.
+find _expo assets -type f ! -name '*.map' ! -name 'Gallery-*' | LC_ALL=C sort | sed 's/.*/"&"/' | paste -sd, - | sed 's/^/[/; s/$/]/' >page-files.json

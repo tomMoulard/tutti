@@ -1,11 +1,10 @@
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Image, Linking, Pressable, View } from "react-native";
+import { Image, Linking, View } from "react-native";
 import { api, onLock } from "./api";
 import type { LinkPreview, Message } from "./gen/tutti/v1/tutti_pb";
+import { MediaCard, T } from "./kit";
 import { usePrefs } from "./prefs";
-import { useTheme } from "./theme";
 import { whenVisible } from "./translate";
-import { type Press, T } from "./ui";
 
 type Shown = LinkPreview & { picture?: string };
 
@@ -76,26 +75,16 @@ export function useLinkPreview(message: Message) {
 
 /** The page of the first link, above its message. */
 export function LinkCard(props: { message: Message }) {
-  const t = useTheme();
   const { place, preview, wanted } = useLinkPreview(props.message);
   if (!wanted) return null;
   return (
     // Before the page is here, it takes no space above the text.
     <View ref={place} style={preview ? { maxWidth: "100%" } : { position: "absolute", width: 1, height: 1 }}>
       {preview && (
-        <Pressable
+        <MediaCard
           role="link"
-          aria-label={`${preview.title}, ${preview.site}`}
+          label={`${preview.title}, ${preview.site}`}
           onPress={() => void Linking.openURL(preview.url)}
-          style={({ pressed, hovered }: Press) => ({
-            width: 300,
-            maxWidth: "100%",
-            overflow: "hidden",
-            borderRadius: t.radius,
-            borderWidth: 1,
-            borderColor: t.line,
-            backgroundColor: pressed ? t.pressed : hovered ? t.soft : t.surface,
-          })}
         >
           {preview.picture && (
             <Image
@@ -117,7 +106,7 @@ export function LinkCard(props: { message: Message }) {
               {preview.site}
             </T>
           </View>
-        </Pressable>
+        </MediaCard>
       )}
     </View>
   );

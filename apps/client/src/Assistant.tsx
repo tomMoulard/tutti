@@ -1,11 +1,11 @@
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
-import { Approval, Beside, useBubble, useWorkflows, waitingRuns } from "./Approval";
+import { Approval, useWorkflows, waitingRuns } from "./Approval";
 import { api, useAction, useLive } from "./api";
 import { fontStyle } from "./fonts";
 import { ChangeKind, type Chat, type Network, type Workflow } from "./gen/tutti/v1/tutti_pb";
 import { Bot, Next, Send, Settings as SettingsIcon } from "./icons";
-import { Separator } from "./Messages";
+import { Beside, Separator, useBubble } from "./kit";
 import { useModels } from "./Models";
 import { chatKey, usePrefs } from "./prefs";
 import { useTheme } from "./theme";

@@ -1,0 +1,834 @@
+import { create } from "@bufbuild/protobuf";
+import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
+import { ScrollView, View } from "react-native";
+import { useFont } from "../fonts";
+import { Font, SettingsSchema, Theme } from "../gen/tutti/v1/tutti_pb";
+import { Clock, Download, Forward, Pencil, Phone, Search, Settings } from "../icons";
+import { corners, installWebStyles, makeTheme, sizes, spaces, ThemeContext, useTheme } from "../theme";
+import {
+  ActionBar,
+  AssistantMark,
+  Avatar,
+  Badge,
+  Beside,
+  BubbleText,
+  Button,
+  Card,
+  CheckBox,
+  Chip,
+  Column,
+  Count,
+  ErrorText,
+  Field,
+  FullScreen,
+  Header,
+  IconButton,
+  Input,
+  ListRow,
+  MediaCard,
+  MenuRow,
+  Net,
+  Notice,
+  OptionRow,
+  Page,
+  Picker,
+  Popover,
+  QuoteBox,
+  Row,
+  Section,
+  Segments,
+  Select,
+  Separator,
+  Sheet,
+  Slider,
+  Spinner,
+  StepMark,
+  Switch,
+  SwitchRow,
+  T,
+  Tap,
+  useAnchor,
+} from ".";
+import { ShownState } from "./press";
+
+// Each part of the kit in each of its states. e2e/kit.spec.ts opens this page.
+
+const nothing = () => undefined;
+
+/** One state of a part, with its name below it. */
+function Shown(props: { name: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <View
+      role="group"
+      aria-label={props.name}
+      style={{ gap: spaces.gap, width: props.wide ? 360 : "auto", maxWidth: "100%" }}
+    >
+      <View style={{ alignItems: props.wide ? "stretch" : "flex-start" }}>{props.children}</View>
+      <T size={sizes.text.small} muted>
+        {props.name}
+      </T>
+    </View>
+  );
+}
+
+/** Keeps the states of one kind on their own line. */
+function Line(props: { children: ReactNode }) {
+  return (
+    <View style={{ width: "100%" }}>
+      <Row gap={spaces.page}>{props.children}</Row>
+    </View>
+  );
+}
+
+/** The states that the pointer and the keyboard give. */
+function Presses(props: { of?: string; wide?: boolean; children: ReactNode }) {
+  const name = (state: string) => (props.of ? `${props.of}, ${state.toLowerCase()}` : state);
+  return (
+    <>
+      <Shown name={name("Rest")} wide={props.wide}>
+        {props.children}
+      </Shown>
+      {(["hover", "pressed", "focus"] as const).map((state) => (
+        <ShownState key={state} value={state}>
+          <Shown name={name(state.charAt(0).toUpperCase() + state.slice(1))} wide={props.wide}>
+            {props.children}
+          </Shown>
+        </ShownState>
+      ))}
+    </>
+  );
+}
+
+function SegmentsExample(props: { options: { label: string; value: string; network?: string }[] }) {
+  const [value, setValue] = useState(props.options[0]?.value ?? "");
+  return <Segments options={props.options} value={value} onChange={setValue} />;
+}
+
+const sizeOptions = [
+  { label: "Small", value: "small" },
+  { label: "Medium", value: "medium" },
+  { label: "Large", value: "large" },
+];
+
+function SelectExample(props: { look?: "same" | "changed" | "add" | "quiet" }) {
+  const [value, setValue] = useState("medium");
+  return <Select label="Size" look={props.look} options={sizeOptions} value={value} onChange={setValue} />;
+}
+
+function SliderExample() {
+  const [value, setValue] = useState(15);
+  return <Slider label="Text" value={value} from={12} to={22} text={(v) => `${v} px`} onChange={setValue} />;
+}
+
+function SwitchExample(props: { on: boolean; disabled?: boolean }) {
+  const [on, setOn] = useState(props.on);
+  return <Switch label="Undo send" on={on} disabled={props.disabled} onChange={setOn} />;
+}
+
+/** Opens something above the page. */
+function Opens(props: { name: string; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button label={`Open the ${props.name}`} onPress={() => setOpen(true)} />
+      {open && props.children(() => setOpen(false))}
+    </>
+  );
+}
+
+function PopoverExample() {
+  const { ref, anchor, open, close } = useAnchor();
+  return (
+    <View ref={ref}>
+      <Button label="Open the menu" onPress={open} />
+      {anchor && (
+        <Popover anchor={anchor} label="Example menu" width={260} onClose={close}>
+          <MenuRow label="Mark all as read" onPress={close} />
+        </Popover>
+      )}
+    </View>
+  );
+}
+
+const kinds = ["solid", "soft", "quiet", "light", "danger"] as const;
+const networks =
+  "whatsapp sms telegram email slack teams linkedin instagram messenger imessage signal zulip irc phone";
+const text = "I will be there at 18:00.";
+
+const families: { title: string; parts: Record<string, ComponentType> }[] = [
+  {
+    title: "Text",
+    parts: {
+      T: () => (
+        <>
+          <Shown name="Title of a screen on a phone, 26">
+            <T bold size={sizes.text.title}>
+              Inès Carrel
+            </T>
+          </Shown>
+          <Shown name="Header, 17">
+            <T bold size={sizes.text.header}>
+              Chat options
+            </T>
+          </Shown>
+          <Shown name="Message, 15">
+            <T>18:00 works for me.</T>
+          </Shown>
+          <Shown name="Second line, 14">
+            <T size={sizes.text.second} muted>
+              Hold each message for 5 seconds
+            </T>
+          </Shown>
+          <Shown name="Time, 13">
+            <T size={sizes.text.small} muted>
+              09:40
+            </T>
+          </Shown>
+          <Shown name="Link">
+            <T onPress={nothing}>Lease for rue Oberkampf</T>
+          </Shown>
+        </>
+      ),
+      ErrorText: () => (
+        <>
+          <Shown name="Below a field">
+            <ErrorText text="This number is too short." />
+          </Shown>
+          <Shown name="On a page with one form" wide>
+            <ErrorText marked text="the password is not correct" />
+          </Shown>
+        </>
+      ),
+    },
+  },
+  {
+    title: "Buttons",
+    parts: {
+      Button: () => (
+        <>
+          {kinds.map((kind) => (
+            <Line key={kind}>
+              <Presses of={kind}>
+                <Button kind={kind} label="Retry" onPress={nothing} />
+              </Presses>
+              <Shown name={`${kind}, disabled`}>
+                <Button kind={kind} label="Retry" disabled onPress={nothing} />
+              </Shown>
+            </Line>
+          ))}
+          <Shown name="Open">
+            <Button label="Filters" open onPress={nothing} />
+          </Shown>
+          <Shown name="With an icon">
+            <Button kind="solid" icon={Forward} label="Forward" onPress={nothing} />
+          </Shown>
+          <Shown name="Sends by a network">
+            <Button kind="solid" network="sms" next label="Send by SMS" onPress={nothing} />
+          </Shown>
+          <Shown name="Deletes">
+            <Button kind="quiet" danger label="Delete" onPress={nothing} />
+          </Shown>
+          <Shown name="Small">
+            <Button small label="Add" onPress={nothing} />
+          </Shown>
+        </>
+      ),
+      IconButton: () => (
+        <>
+          <Presses>
+            <IconButton icon={Phone} label="Call" onPress={nothing} />
+          </Presses>
+          <Shown name="Disabled">
+            <IconButton icon={Phone} label="Call" disabled onPress={nothing} />
+          </Shown>
+          <Shown name="Active">
+            <IconButton icon={Phone} label="Call" active onPress={nothing} />
+          </Shown>
+          <Shown name="Solid and round">
+            <IconButton icon={Forward} label="Send" solid round onPress={nothing} />
+          </Shown>
+          <Shown name="Quiet">
+            <IconButton icon={Pencil} label="Edit" quiet onPress={nothing} />
+          </Shown>
+        </>
+      ),
+      Tap: () => {
+        const content = <T>Any content</T>;
+        const style = { padding: spaces.near };
+        return (
+          <>
+            {(["plain", "list", "card"] as const).map((kind) => (
+              <Line key={kind}>
+                <Presses of={kind}>
+                  <Tap kind={kind} corner="control" label={kind} style={style} onPress={nothing}>
+                    {content}
+                  </Tap>
+                </Presses>
+                <Shown name={`${kind}, selected`}>
+                  <Tap kind={kind} corner="control" selected label={kind} style={style} onPress={nothing}>
+                    {content}
+                  </Tap>
+                </Shown>
+              </Line>
+            ))}
+          </>
+        );
+      },
+    },
+  },
+  {
+    title: "Chips",
+    parts: {
+      Chip: () => (
+        <>
+          <Presses>
+            <Chip label="Unread" selected={false} onPress={nothing} />
+          </Presses>
+          <Shown name="Selected">
+            <Chip label="Unread" selected onPress={nothing} />
+          </Shown>
+          <Shown name="With a network">
+            <Chip label="WhatsApp" network="whatsapp" selected={false} onPress={nothing} />
+          </Shown>
+        </>
+      ),
+      Segments: () => (
+        <>
+          <Shown name="Texts">
+            <SegmentsExample options={sizeOptions} />
+          </Shown>
+          <Shown name="Networks, the next message goes to the first">
+            <SegmentsExample
+              options={[
+                { label: "WhatsApp", value: "whatsapp", network: "whatsapp" },
+                { label: "SMS", value: "sms", network: "sms" },
+              ]}
+            />
+          </Shown>
+        </>
+      ),
+    },
+  },
+  {
+    title: "Fields",
+    parts: {
+      Field: () => (
+        <>
+          <Shown name="Rest" wide>
+            <Field label="Team name" placeholder="For example, Studio move" />
+          </Shown>
+          <Shown name="Error" wide>
+            <Field label="Phone number" defaultValue="+33 6 55 50" error="This number is too short." />
+          </Shown>
+          <Shown name="Disabled" wide>
+            <Field label="Workspace" defaultValue="Northlight" editable={false} />
+          </Shown>
+          <Shown name="Search" wide>
+            <Field label="Find a chat" hideLabel icon={Search} placeholder="Find a chat" />
+          </Shown>
+        </>
+      ),
+      Input: () => (
+        <Shown name="Without a border" wide>
+          <Input label="Message" placeholder="Message to Inès" />
+        </Shown>
+      ),
+      Slider: () => (
+        <Shown name="Rest">
+          <SliderExample />
+        </Shown>
+      ),
+      Switch: () => (
+        <>
+          <Shown name="On">
+            <SwitchExample on />
+          </Shown>
+          <Shown name="Off">
+            <SwitchExample on={false} />
+          </Shown>
+          <Shown name="Disabled">
+            <SwitchExample on={false} disabled />
+          </Shown>
+          <ShownState value="focus">
+            <Shown name="Focus">
+              <SwitchExample on />
+            </Shown>
+          </ShownState>
+        </>
+      ),
+      CheckBox: () => (
+        <>
+          <Shown name="On">
+            <CheckBox on />
+          </Shown>
+          <Shown name="Off">
+            <CheckBox on={false} />
+          </Shown>
+        </>
+      ),
+    },
+  },
+  {
+    title: "Rows",
+    parts: {
+      Row: () => (
+        <Shown name="Two buttons">
+          <Row>
+            <Button kind="solid" label="Merge" onPress={nothing} />
+            <Button label="Preview" onPress={nothing} />
+          </Row>
+        </Shown>
+      ),
+      ListRow: () => (
+        <>
+          <Presses wide>
+            <ListRow
+              left={<Net network="whatsapp" />}
+              title="WhatsApp"
+              subtitle="+33 6 55 50 41 18"
+              opens
+              onPress={nothing}
+            />
+          </Presses>
+          <Shown name="Selected" wide>
+            <ListRow title="WhatsApp" subtitle="+33 6 55 50 41 18" selected onPress={nothing} />
+          </Shown>
+          <Shown name="Error" wide>
+            <ListRow icon={Settings} title="LinkedIn" subtitle="Signed out" danger opens />
+          </Shown>
+        </>
+      ),
+      OptionRow: () => (
+        <Shown name="Rest" wide>
+          <OptionRow title="Size" subtitle="Of each picture">
+            <SelectExample />
+          </OptionRow>
+        </Shown>
+      ),
+      SwitchRow: () => (
+        <>
+          <Shown name="On" wide>
+            <SwitchRow title="Undo send" subtitle="Hold each message for 5 seconds" on onChange={nothing} />
+          </Shown>
+          <Shown name="Disabled" wide>
+            <SwitchRow
+              title="Read receipts on Slack"
+              subtitle="Slack does not have them"
+              on={false}
+              disabled
+              onChange={nothing}
+            />
+          </Shown>
+        </>
+      ),
+    },
+  },
+  {
+    title: "Cards",
+    parts: {
+      Card: () => (
+        <>
+          <Shown name="With rows" wide>
+            <Card>
+              <ListRow title="WhatsApp" subtitle="+33 6 55 50 41 18" />
+              <ListRow title="Email" subtitle="ines@carrel.example" />
+            </Card>
+          </Shown>
+          <Shown name="With a space inside" wide>
+            <Card padded>
+              <T bold>Is this the same person?</T>
+            </Card>
+          </Shown>
+        </>
+      ),
+      Section: () => (
+        <Shown name="Rest" wide>
+          <Section
+            title="Section, card and list row"
+            note="A section has a title, a line of help and one card."
+          >
+            <Card>
+              <ListRow title="Telegram" subtitle="Telegram signed you out" />
+            </Card>
+          </Section>
+        </Shown>
+      ),
+      MediaCard: () => (
+        <>
+          <Presses wide>
+            <MediaCard label="Open Plan A.pdf" onPress={nothing}>
+              <T style={{ padding: spaces.side }}>Plan A.pdf</T>
+            </MediaCard>
+          </Presses>
+          <Shown name="With a button beside it" wide>
+            <MediaCard
+              label="Open Plan A.pdf"
+              right={<IconButton icon={Download} label="Download Plan A.pdf" onPress={nothing} />}
+              onPress={nothing}
+            >
+              <T style={{ padding: spaces.side }}>Plan A.pdf</T>
+            </MediaCard>
+          </Shown>
+        </>
+      ),
+    },
+  },
+  {
+    title: "Menus",
+    parts: {
+      MenuRow: () => (
+        <>
+          <Presses wide>
+            <MenuRow left={<Net network="sms" />} label="SMS" detail="+33 6 55 50 41 18" onPress={nothing} />
+          </Presses>
+          <Shown name="Selected" wide>
+            <MenuRow left={<Net network="whatsapp" next />} label="WhatsApp" selected onPress={nothing} />
+          </Shown>
+        </>
+      ),
+      Popover: () => (
+        <Shown name="Beside its button">
+          <PopoverExample />
+        </Shown>
+      ),
+      Picker: () => (
+        <Presses>
+          <Picker label="Size: Medium" text="Medium" opens="menu" onPress={nothing} />
+        </Presses>
+      ),
+      Select: () => (
+        <>
+          <Shown name="Rest">
+            <SelectExample />
+          </Shown>
+          {(["same", "changed", "add", "quiet"] as const).map((look) => (
+            <Shown key={look} name={look}>
+              <SelectExample look={look} />
+            </Shown>
+          ))}
+        </>
+      ),
+    },
+  },
+  {
+    title: "Sheets",
+    parts: {
+      Sheet: () => (
+        <Shown name="A dialog, and a sheet from the bottom on a phone">
+          <Opens name="sheet">
+            {(close) => (
+              <Sheet
+                title="Merge these two chats?"
+                footer={<Button kind="solid" wide label="Merge" onPress={close} />}
+                onClose={close}
+              >
+                <T>You can split them again.</T>
+              </Sheet>
+            )}
+          </Opens>
+        </Shown>
+      ),
+      FullScreen: () => (
+        <Shown name="For one thing, such as a photo">
+          <Opens name="complete screen">
+            {(close) => (
+              <FullScreen title="Kitchen.jpg" onClose={close}>
+                <Header title="Kitchen.jpg" onBack={close} />
+              </FullScreen>
+            )}
+          </Opens>
+        </Shown>
+      ),
+    },
+  },
+  {
+    title: "Bars and notices",
+    parts: {
+      Header: () => (
+        <>
+          <Shown name="With a way back" wide>
+            <Header title="Chat options" subtitle="Inès Carrel" onBack={nothing} />
+          </Shown>
+          <Shown name="Large, on a phone" wide>
+            <Header large title="Chats" />
+          </Shown>
+        </>
+      ),
+      Notice: () => (
+        <>
+          <Shown name="Rest" wide>
+            <Notice icon={Clock} title="This computer is offline" text="It tries again by itself." />
+          </Shown>
+          <Shown name="Busy" wide>
+            <Notice state="busy" title="Calling your server" text="tutti.home.example" />
+          </Shown>
+          <Shown name="With an action" wide>
+            <Notice network="whatsapp" title="WhatsApp does not answer" text="The other networks work.">
+              <Button kind="light" label="Try now" onPress={nothing} />
+            </Notice>
+          </Shown>
+          <Shown name="Error" wide>
+            <Notice
+              state="danger"
+              title="LinkedIn signed you out"
+              text="New messages wait on LinkedIn until you sign in."
+            />
+          </Shown>
+        </>
+      ),
+      ActionBar: () => (
+        <Presses wide>
+          <ActionBar text="Deleted for everyone" action="Undo" onPress={nothing} />
+        </Presses>
+      ),
+      Spinner: () => (
+        <Shown name="Busy">
+          <Spinner />
+        </Shown>
+      ),
+    },
+  },
+  {
+    title: "Pages",
+    parts: {
+      Page: () => (
+        <Shown name="With two columns">
+          <View style={{ width: 640, maxWidth: "100%", height: 160 }}>
+            <Page>
+              <Column width={200}>
+                <T>First column</T>
+              </Column>
+              <Column width={200}>
+                <T>Second column</T>
+              </Column>
+            </Page>
+          </View>
+        </Shown>
+      ),
+      Column: () => (
+        <Shown name="Two sections below each other" wide>
+          <Row>
+            <Column width={200}>
+              <T>First section</T>
+              <T>Second section</T>
+            </Column>
+          </Row>
+        </Shown>
+      ),
+    },
+  },
+  {
+    title: "Avatars",
+    parts: {
+      Avatar: () => (
+        <>
+          <Shown name="Person page, 84">
+            <Avatar name="Jonas Weber" size={sizes.avatar.page} />
+          </Shown>
+          <Shown name="Chat row, 46">
+            <Avatar name="Priya Raman" />
+          </Shown>
+          <Shown name="List row, 40">
+            <Avatar name="Theo Okafor" size={sizes.avatar.list} />
+          </Shown>
+          <Shown name="Unknown number">
+            <Avatar name="+33 6 55 50 64 20" />
+          </Shown>
+          <Shown name="Team">
+            <Avatar name="Studio move" group />
+          </Shown>
+          <Shown name="Selected">
+            <Avatar name="Priya Raman" selected />
+          </Shown>
+        </>
+      ),
+    },
+  },
+  {
+    title: "Network icons and marks",
+    parts: {
+      Net: () => (
+        <>
+          {networks.split(" ").map((network) => (
+            <Shown key={network} name={network}>
+              <Net network={network} />
+            </Shown>
+          ))}
+          <Shown name="Goes here next">
+            <Net network="whatsapp" next />
+          </Shown>
+          <Shown name="Selected">
+            <Net network="whatsapp" on />
+          </Shown>
+        </>
+      ),
+      AssistantMark: () => (
+        <>
+          <Shown name="Rest">
+            <AssistantMark />
+          </Shown>
+          <Shown name="Goes here next">
+            <AssistantMark next />
+          </Shown>
+        </>
+      ),
+      Badge: () => (
+        <>
+          <Shown name="New messages">
+            <Badge value={4} />
+          </Shown>
+          <Shown name="More than 99">
+            <Badge value={120} />
+          </Shown>
+        </>
+      ),
+      Count: () => (
+        <>
+          <Shown name="Rest">
+            <Count value={4} />
+          </Shown>
+          <Shown name="People who get the next message">
+            <Count value={4} next />
+          </Shown>
+        </>
+      ),
+      StepMark: () => (
+        <>
+          {(["done", "waits", "idle", "failed"] as const).map((state) => (
+            <Shown key={state} name={state}>
+              <StepMark state={state} />
+            </Shown>
+          ))}
+        </>
+      ),
+    },
+  },
+  {
+    title: "Messages",
+    parts: {
+      BubbleText: () => (
+        <>
+          {(["mine", "theirs", "waits", "later", "failed", "deleted"] as const).map((kind) => (
+            <Shown key={kind} name={kind}>
+              <BubbleText kind={kind}>{text}</BubbleText>
+            </Shown>
+          ))}
+        </>
+      ),
+      Beside: () => (
+        <>
+          <Shown name="From a person">
+            <Beside icon={<Net network="slack" />} below="09:30">
+              <BubbleText kind="theirs">The van is booked.</BubbleText>
+            </Beside>
+          </Shown>
+          <Shown name="From you" wide>
+            <Beside right icon={<Net network="whatsapp" />} below="09:40">
+              <BubbleText kind="mine">{text}</BubbleText>
+            </Beside>
+          </Shown>
+        </>
+      ),
+      QuoteBox: () => (
+        <Shown name="Rest">
+          <QuoteBox name="Inès" body="Are you still in the old flat?" />
+        </Shown>
+      ),
+      Separator: () => (
+        <Shown name="A day" wide>
+          <Separator text="Today" />
+        </Shown>
+      ),
+    },
+  },
+];
+
+const colors = [
+  { name: "Ink", key: "ink", use: "Text, sent messages, main button" },
+  { name: "Grey text", key: "muted", use: "Second line, times" },
+  { name: "Edge", key: "edge", use: "Borders of fields and chips" },
+  { name: "Soft", key: "soft", use: "Received messages, soft button" },
+  { name: "Panel", key: "panel", use: "Chat list" },
+  { name: "Signal", key: "signal", use: "Where the next message goes. Nothing else." },
+  { name: "Red", key: "danger", use: "Not sent. End or stop." },
+] as const;
+
+function Colors() {
+  const t = useTheme();
+  return (
+    <Row gap={spaces.sheet}>
+      {colors.map((c) => (
+        <View key={c.key} style={{ width: 160, gap: spaces.tight, alignSelf: "flex-start" }}>
+          <View
+            style={{
+              height: 88,
+              borderRadius: corners.bar,
+              borderWidth: 1,
+              borderColor: t.line,
+              backgroundColor: t[c.key],
+            }}
+          />
+          <T bold>{c.name}</T>
+          <T size={sizes.text.small} muted>
+            {t[c.key]}
+          </T>
+          <T size={sizes.text.small} muted>
+            {c.use}
+          </T>
+        </View>
+      ))}
+    </Row>
+  );
+}
+
+function Parts() {
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spaces.page, gap: 40 }}>
+      <Section title="Color">
+        <Colors />
+      </Section>
+      {families.map((family) => (
+        <View key={family.title} style={{ gap: spaces.page }}>
+          <T bold heading size={sizes.text.title}>
+            {family.title}
+          </T>
+          {Object.entries(family.parts).map(([name, Example]) => (
+            <View key={name} role="region" aria-label={name}>
+              <Section title={name}>
+                <Row gap={spaces.page}>
+                  <Example />
+                </Row>
+              </Section>
+            </View>
+          ))}
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+const themes = [
+  { label: "Light", value: Theme.LIGHT },
+  { label: "Dark", value: Theme.DARK },
+  { label: "Black", value: Theme.BLACK },
+];
+
+export default function Gallery() {
+  const [wanted, setWanted] = useState(Theme.LIGHT);
+  const theme = useMemo(
+    () => makeTheme(create(SettingsSchema, { theme: wanted }), { dark: false, high: false }),
+    [wanted],
+  );
+  useEffect(() => installWebStyles(theme), [theme]);
+  if (!useFont(Font.UNSPECIFIED)) return null;
+  return (
+    <ThemeContext value={theme}>
+      <View style={{ flex: 1, backgroundColor: theme.surface }}>
+        <Header title="Parts of Tutti">
+          <Segments options={themes} value={wanted} onChange={setWanted} />
+        </Header>
+        <Parts />
+      </View>
+    </ThemeContext>
+  );
+}

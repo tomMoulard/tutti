@@ -1,0 +1,133 @@
+import { useContext } from "react";
+import { View, type ViewStyle } from "react-native";
+import type { Icon } from "../icons";
+import { corners, sizes, useTheme } from "../theme";
+import { Below } from "./below";
+import { Net } from "./networks";
+import { Touch } from "./press";
+import { T } from "./text";
+
+/** One choice of a small set, for example a topic. */
+export function Chip(props: {
+  label: string;
+  hint?: string;
+  selected: boolean;
+  onPress: () => void;
+  network?: string;
+  icon?: Icon;
+}) {
+  const t = useTheme();
+  const Mark = props.icon;
+  return (
+    <Touch
+      role="button"
+      aria-label={props.hint ?? props.label}
+      aria-pressed={props.selected}
+      onPress={props.onPress}
+      style={({ pressed, hovered }) => ({
+        minHeight: sizes.touch,
+        maxWidth: 260,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 7,
+        paddingHorizontal: 14,
+        borderRadius: sizes.touch / 2,
+        borderWidth: 1,
+        borderColor: props.selected ? t.ink : t.edge,
+        backgroundColor: props.selected ? t.ink : pressed ? t.pressed : hovered ? t.soft : t.surface,
+      })}
+    >
+      {props.network !== undefined && <Net network={props.network} size={20} />}
+      {Mark && <Mark size={16} color={props.selected ? t.onInk : t.ink} />}
+      <T
+        size={14}
+        weight="medium"
+        color={props.selected ? t.onInk : t.ink}
+        lines={1}
+        style={{ flexShrink: 1 }}
+      >
+        {props.label}
+      </T>
+    </Touch>
+  );
+}
+
+const equalParts = {
+  display: "grid",
+  gridAutoFlow: "column",
+  gridAutoColumns: "1fr",
+  flexGrow: 1,
+  maxWidth: "100%",
+} as unknown as ViewStyle;
+
+/** Two to five choices of equal importance. Exactly one is active. */
+export function Segments<V>(props: {
+  /**
+   * The hint is for a screen reader, when the label is a sign. A network shows only its icon.
+   * In a control with `fill`, a choice with a larger share is wider.
+   */
+  options: { label: string; hint?: string; value: V; network?: string; share?: number }[];
+  value: V;
+  onChange: (v: V) => void;
+  /** The choice shows a different form, and is not a value. */
+  tabs?: boolean;
+  /**
+   * The space on each side of a text. No text is cut then: the choices that do
+   * not fit go to a second row.
+   */
+  side?: number;
+  /** For a row of a list that has two lines of text. */
+  low?: boolean;
+  /** Uses the complete width. The parts are equal, but never smaller than their text. */
+  fill?: boolean;
+}) {
+  const t = useTheme();
+  // On a phone, the parts are equal. The control stays beside its title when it is small enough.
+  // Below the title, it takes the width of the row.
+  const below = useContext(Below);
+  // A large text needs the space at its sides.
+  const side = props.side ?? (below ? (t.scale > 1.2 ? 3 : 8) : props.fill ? 8 : props.low ? 10 : 13);
+  return (
+    <View
+      role={props.tabs ? "tablist" : undefined}
+      style={[
+        { flexDirection: "row", backgroundColor: t.soft, borderRadius: 13, padding: 3, gap: 2 },
+        below && equalParts,
+        props.side !== undefined && { flexWrap: "wrap" },
+      ]}
+    >
+      {props.options.map((o) => {
+        const on = o.value === props.value;
+        return (
+          <Touch
+            key={o.label}
+            role={props.tabs ? "tab" : "button"}
+            aria-label={o.hint ?? o.label}
+            {...(props.tabs ? { "aria-selected": on } : { "aria-pressed": on })}
+            onPress={() => props.onChange(o.value)}
+            style={({ pressed, hovered }) => ({
+              flexGrow: o.share ?? 1,
+              flexShrink: 1,
+              flexBasis: props.fill ? 0 : "auto",
+              minHeight: props.fill ? sizes.touch : props.low ? 38 : 40,
+              minWidth: props.fill ? "auto" : below ? 34 : 0,
+              paddingHorizontal: side,
+              borderRadius: corners.inner,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: on ? t.thumb : pressed || hovered ? t.pressed : "transparent",
+            })}
+          >
+            {o.network !== undefined ? (
+              <Net network={o.network} next={on} />
+            ) : (
+              <T size={14} weight="medium" lines={1}>
+                {o.label}
+              </T>
+            )}
+          </Touch>
+        );
+      })}
+    </View>
+  );
+}

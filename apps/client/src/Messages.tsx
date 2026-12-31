@@ -51,6 +51,7 @@ import {
   Thread,
   Trash,
 } from "./icons";
+import { QuoteBox, Separator } from "./kit";
 import { LinkCard } from "./LinkCard";
 import { Backdrop } from "./look";
 import { AddedLine, names } from "./mail";
@@ -61,7 +62,7 @@ import { usePrefs, vibrate } from "./prefs";
 import { RemindSheet } from "./Remind";
 import type { Selection } from "./Selection";
 import { Swipe } from "./Swipe";
-import { contrastOf, mix, type Theme, useTheme } from "./theme";
+import { mix, type Theme, useTheme } from "./theme";
 import { day, dayTime, time, whenLater } from "./time";
 import { type Translated, useTranslation } from "./translate";
 import {
@@ -520,30 +521,6 @@ function Selectable(props: { message: Message; first: boolean; selection: Select
       <CheckBox on={on} />
       <View style={{ flex: 1, minWidth: 0, pointerEvents: "none" }}>{props.children}</View>
     </Pressable>
-  );
-}
-
-/** A line with a day. The space below it comes from the message, or from `below`. */
-export function Separator(props: { text: string; below?: number }) {
-  const t = useTheme();
-  const { compact } = usePrefs();
-  const line = <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />;
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 14,
-        paddingTop: compact ? 8 : 14,
-        paddingBottom: props.below,
-      }}
-    >
-      {line}
-      <T size={13} muted>
-        {props.text}
-      </T>
-      {line}
-    </View>
   );
 }
 
@@ -1289,38 +1266,6 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
     </Swipe>
   );
 }, sameBubble);
-
-/** The text that a message answers. `on` is the color behind it. onPress opens the thread of the two. */
-export function QuoteBox(props: {
-  name: string;
-  body: string;
-  color?: string;
-  on?: string;
-  onPress?: () => void;
-}) {
-  const t = useTheme();
-  const { color = t.ink, on = t.surface } = props;
-  const softer = mix(on, color, 0.8);
-  // The colors of the user can be near each other, and then the text keeps its own one.
-  const text = contrastOf(softer, on) >= 4.5 ? softer : color;
-  return (
-    <Pressable
-      role={props.onPress && "button"}
-      aria-label={props.onPress && `Open the thread of ${props.name}: ${props.body || "File"}`}
-      tabIndex={props.onPress ? undefined : -1}
-      disabled={!props.onPress}
-      onPress={props.onPress}
-      style={{ borderLeftWidth: 3, borderColor: t.strong, paddingLeft: 10, marginBottom: 6 }}
-    >
-      <T size={14} color={text} lines={1}>
-        {props.name}
-      </T>
-      <T size={14} color={text} lines={2}>
-        {props.body || "File"}
-      </T>
-    </Pressable>
-  );
-}
 
 /** Without an emoji, the button opens the list of all of them. */
 function EmojiButton(props: { emoji?: string; label?: string; large?: boolean; onPress: () => void }) {

@@ -24,10 +24,91 @@
         "noReactNativeRawText": {
           "level": "error",
           "options": {
-            "skip": ["T"]
+            "skip": ["T", "BubbleText"]
+          }
+        }
+      },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "react-native": {
+                "importNames": [
+                  "ActivityIndicator",
+                  "Button",
+                  "Modal",
+                  "Pressable",
+                  "Switch",
+                  "TextInput",
+                  "TouchableHighlight",
+                  "TouchableNativeFeedback",
+                  "TouchableOpacity",
+                  "TouchableWithoutFeedback"
+                ],
+                "message": "Use a part of apps/client/src/kit/. If it is missing, add it there and to its gallery."
+              }
+            }
           }
         }
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/client/src/kit/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/client/src/Accounts.tsx",
+        "apps/client/src/Activity.tsx",
+        "apps/client/src/Album.tsx",
+        "apps/client/src/Approval.tsx",
+        "apps/client/src/AskFile.tsx",
+        "apps/client/src/Assistant.tsx",
+        "apps/client/src/AssistantOptions.tsx",
+        "apps/client/src/AttachSheet.tsx",
+        "apps/client/src/Calls.tsx",
+        "apps/client/src/ChatList.tsx",
+        "apps/client/src/ChatOptions.tsx",
+        "apps/client/src/Composer.tsx",
+        "apps/client/src/ContactPhoto.tsx",
+        "apps/client/src/Emoji.tsx",
+        "apps/client/src/FilesAndLinks.tsx",
+        "apps/client/src/Forward.tsx",
+        "apps/client/src/LookPage.tsx",
+        "apps/client/src/Messages.tsx",
+        "apps/client/src/NetworksPage.tsx",
+        "apps/client/src/NotifyPage.tsx",
+        "apps/client/src/Once.tsx",
+        "apps/client/src/Palette.tsx",
+        "apps/client/src/Pinned.tsx",
+        "apps/client/src/Rules.tsx",
+        "apps/client/src/Runs.tsx",
+        "apps/client/src/Sections.tsx",
+        "apps/client/src/Settings.tsx",
+        "apps/client/src/Threads.tsx",
+        "apps/client/src/WorkflowEditor.tsx",
+        "apps/client/src/Workflows.tsx",
+        "apps/client/src/files.tsx",
+        "apps/client/src/look.tsx",
+        "apps/client/src/mail.tsx",
+        "apps/client/src/mentions.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    }
+  ]
 }
