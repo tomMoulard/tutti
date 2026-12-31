@@ -168,7 +168,7 @@ test("many messages leave together", async ({ page, hub }) => {
   await button(page, "Forward the selected messages").click();
   const sheet = page.getByRole("dialog", { name: "Forward" });
   await expect(sheet).toContainText("I pushed the new mockups.");
-  await expect(sheet).toContainText("Say that Carol Diaz wrote it");
+  await expect(sheet).toContainText("Say that Carol wrote it");
   await sheet.getByRole("checkbox", { name: /^Bob Chen/ }).click();
   await button(page, "Forward the messages").click();
   await expect(sheet).toHaveCount(0);
@@ -500,7 +500,21 @@ test("a thread tells that a reply did not leave", async ({ page, hub }) => {
   expect([link.width, link.height]).toEqual([380, 44]);
 });
 
-test("a picture in a chat keeps the shape of the original, and stays small", async ({ page, hub }) => {
+test("a phone number has spaces on each screen, and a message keeps its text", async ({ page, hub }) => {
+  const number = "+33655504118";
+  await hub.call("Receive", { network: "sms", fromAddress: number, body: number });
+  await page.getByRole("button", { name: /^\+33 6 55 50 41 18, SMS/ }).click();
+  await expect(page.getByRole("link", { name: "+33 6 55 50 41 18" })).toBeVisible();
+  await expect(messages(page).getByText(number, { exact: true })).toBeVisible();
+  await expect(page.getByPlaceholder("Message to +33 6 55 50 41 18")).toBeVisible();
+});
+
+test("a team shows the first names of its people", async ({ page }) => {
+  await page.getByRole("button", { name: /^Climbing gear/ }).click();
+  await expect(page.getByText("Dan, Alice", { exact: true })).toBeVisible();
+});
+
+test("a picture in a chat shows its middle part, and stays small", async ({ page, hub }) => {
   const picture = (name: string, data: string) => ({ name, mediaType: "image/png", data });
   const files = [
     picture(
@@ -526,15 +540,14 @@ test("a picture in a chat keeps the shape of the original, and stays small", asy
     });
   await open(page, "Vic");
   const size = async (name: string) => {
-    // A picture loads when the user sees it, and then it gets its shape.
+    // A picture loads when the user sees it.
     await button(page, `Open ${name}`).scrollIntoViewIfNeeded();
     const box = await button(page, `Open ${name}`).boundingBox();
     return `${Math.round(box?.width ?? 0)} x ${Math.round(box?.height ?? 0)}`;
   };
-  // 2 by 3, 4 by 2, and 1 by 40: the last one shows only its middle part.
-  await expect.poll(() => size("tall.png")).toBe("200 x 300");
-  await expect.poll(() => size("wide.png")).toBe("260 x 130");
-  await expect.poll(() => size("long.png")).toBe("150 x 300");
+  // 2 by 3, 4 by 2, and 1 by 40: each one shows its middle part.
+  for (const name of ["tall.png", "wide.png", "long.png"])
+    await expect.poll(() => size(name)).toBe("220 x 120");
 });
 
 const box = async (at: Locator) => {

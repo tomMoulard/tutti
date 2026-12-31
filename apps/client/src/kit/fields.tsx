@@ -42,8 +42,6 @@ export function Field(
     right?: ReactNode;
     /** As high as the button beside it. */
     low?: boolean;
-    /** The field of a form, so its border is as strong as the one of the other fields. */
-    inForm?: boolean;
     /** The main field of a page. */
     large?: boolean;
     /** What is wrong with the text. */

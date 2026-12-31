@@ -42,7 +42,7 @@ test("the calls page shows the history, and a call goes back on its network", as
 
   // An unknown number, a call without an answer, and a call that the user declines.
   await miss(hub, "+33155503208");
-  await expect(calls.first()).toContainText("+33155503208");
+  await expect(calls.first()).toContainText("+33 1 55 50 32 08");
   await expect(calls.first()).toContainText("Missed. Not in your contacts");
   const { call } = await hub.call("StartCall", { personId: await idOf(hub, "Bob Chen"), network: "sms" });
   await hub.call("EndCall", { callId: call.id });
@@ -130,7 +130,7 @@ test("a video call has mute and video, and the sheet shows the last network", as
   await bar(page).getByRole("button", { name: "End call" }).click();
   await expect(bar(page)).toHaveCount(0);
   await button(page, "Call").click();
-  await expect(page.getByRole("dialog", { name: "Call Bob" })).toContainText("+33600000003. Used last.");
+  await expect(page.getByRole("dialog", { name: "Call Bob" })).toContainText("+33 6 00 00 00 03. Used last.");
   await button(page, "Close").click();
 
   await hub.call("Receive", {

@@ -150,7 +150,7 @@ test("sends a poll, and answers it", async ({ page, hub }) => {
   await expect(pane.getByLabel("Answer 2", { exact: true })).toHaveValue("Nobody");
   await expect(button(page, "Remove Answer 2")).toHaveCount(0);
   await page.getByRole("switch", { name: "Several answers" }).click();
-  await expect(pane).toContainText("To Dan Okafor");
+  await expect(pane).toContainText("To Dan");
   await expect(pane).not.toContainText("as a numbered list");
   await send.click();
   await expect(pane).toHaveCount(0);
@@ -171,7 +171,7 @@ test("a network without polls and events gets a text, and the pane says it befor
   await chat(page, "Bob Chen").click();
   await add(page, "Poll");
   await writePoll(page, "Which day?", ["Friday", "Sunday"]);
-  await expect(dialog(page)).toContainText("To Bob Chen, as a numbered list");
+  await expect(dialog(page)).toContainText("To Bob, as a numbered list");
   await button(page, "Send the poll by SMS").click();
   await expect.poll(async () => (await hub.sent())[0]).toMatch(/^sms:Which day\?\n1\. Friday\n2\. Sunday/);
 
@@ -179,7 +179,7 @@ test("a network without polls and events gets a text, and the pane says it befor
   await expect(dialog(page)).toContainText("Needs a name and a date");
   await plan(page, "Dinner", "2027-01-09", "20:00");
   await dialog(page).getByLabel("Place").fill("Old town");
-  await expect(dialog(page)).toContainText("To Bob Chen, as a line of text");
+  await expect(dialog(page)).toContainText("To Bob, as a line of text");
   const file = page.waitForEvent("download");
   await button(page, "Send the event by SMS").click();
   expect((await file).suggestedFilename()).toBe("event.ics");
@@ -322,7 +322,7 @@ test("a poll that answers a message leaves Signal as text, and the pane says it 
   await chat(page, "Inès Carrel").click();
   await add(page, "Poll");
   await writePoll(page, "Lunch?", ["Pizza", "Soup"]);
-  await expect(dialog(page)).toContainText("To Inès Carrel");
+  await expect(dialog(page)).toContainText("To Inès");
   await expect(dialog(page)).not.toContainText("as a numbered list");
   await dialog(page).getByRole("button", { name: "Close" }).click();
   await messages(page).getByText("What do we eat?").hover();
@@ -331,7 +331,7 @@ test("a poll that answers a message leaves Signal as text, and the pane says it 
   await thread.getByRole("button", { name: "Attach" }).click();
   await dialog(page).getByRole("button", { name: "Poll" }).click();
   await writePoll(page, "Lunch?", ["Pizza", "Soup"]);
-  await expect(dialog(page)).toContainText("To Inès Carrel, as a numbered list");
+  await expect(dialog(page)).toContainText("To Inès, as a numbered list");
 });
 
 test("a forward of a poll tells what the network gets", async ({ page, hub }) => {
@@ -370,7 +370,7 @@ test("shows the contacts that a person shared", async ({ page, hub }) => {
   await hub.call("Receive", { ...ines, card: { contacts: [taxi, hotel] } });
   await expect(chat(page, "Inès Carrel")).toContainText("2 contacts");
   await chat(page, "Inès Carrel").click();
-  await expect(card(page, "Contact: Lille Taxi")).toContainText("+33320000000");
+  await expect(card(page, "Contact: Lille Taxi")).toContainText("+33 3 20 00 00 00");
   await expect(card(page, "2 contacts")).toContainText("desk@hotel.example");
 });
 

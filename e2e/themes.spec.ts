@@ -234,11 +234,14 @@ test("the page has the theme and the contrast of the device until the user selec
   hub,
 }) => {
   const look = () =>
-    button(page, "Command palette").evaluate((e) => ({
-      page: getComputedStyle(document.documentElement).backgroundColor,
-      scheme: getComputedStyle(document.documentElement).colorScheme,
-      ink: getComputedStyle(e.ownerDocument.querySelector("h1, [role=heading]") as Element).color,
-    }));
+    page
+      .getByRole("heading")
+      .first()
+      .evaluate((e) => ({
+        page: getComputedStyle(document.documentElement).backgroundColor,
+        scheme: getComputedStyle(document.documentElement).colorScheme,
+        ink: getComputedStyle(e).color,
+      }));
   await change(hub, { theme: "THEME_UNSPECIFIED" });
   await page.emulateMedia({ colorScheme: "light" });
   await expect.poll(look).toEqual({ page: white, scheme: "light", ink });

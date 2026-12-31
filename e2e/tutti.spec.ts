@@ -260,7 +260,7 @@ test("calls: select the provider, talk, end, and answer", async ({ page, hub }) 
   await button(page, "Call with WhatsApp").click();
   await expect(page.getByRole("alert")).toContainText("No call by WhatsApp: phone offline");
   await hub.call("ReceiveCall", { network: "telegram", fromAddress: "@dan", fromName: "Dan Okafor" });
-  await expect(bar).toContainText("Dan Okafor calls you");
+  await expect(bar).toContainText("Dan calls you");
   await bar.getByRole("button", { name: "Answer" }).click();
   await expect(bar).toContainText("Telegram, 00:0");
 });
@@ -270,11 +270,15 @@ test("a message can leave later, and can change before that", async ({ page, hub
   await page.getByLabel("Message", { exact: true }).fill("Happy birthday");
   await nextMessage(page, "SMS").click();
   await button(page, "Send later").click();
+  // The day of a near date is clear without its year.
+  await expect(button(page, "Tomorrow morning")).toContainText(
+    /(Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d+ [A-Z][a-z]+|[A-Z][a-z]+ \d+), 0?8:00/,
+  );
   await button(page, "Pick a date and time").click();
   await expect(button(page, "Select a future time")).toBeDisabled();
   await page.getByLabel("Date and time", { exact: true }).fill("2099-01-31T09:30");
   await expect(dialog(page)).toContainText(
-    "Goes to Bob Chen, +33600000003. If you write to Bob before then, Tutti asks again.",
+    "Goes to +33 6 00 00 00 03. If you write to Bob before then, Tutti asks again.",
   );
   await button(page, /^Send by SMS, .*2099/).click();
   const scheduled = page.getByRole("region", { name: "Scheduled" });
@@ -864,7 +868,7 @@ test("a chat starts with a phone number", async ({ page, hub }) => {
 
   await number.fill("+33 6 00 00 07 77");
   await button(page, "Write with Signal").click();
-  await expect(page.getByRole("heading", { name: "+33600000777" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "+33 6 00 00 07 77" })).toBeVisible();
   await expectTarget(page, "Signal");
   expect(await hub.sent()).toEqual([]);
   await page.getByLabel("Message", { exact: true }).fill("Hello, it is me");

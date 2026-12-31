@@ -196,8 +196,8 @@ test("the palette has the networks of a person, and what the user can do", async
   await find(page, "sám riv");
   const sam = palette(page).getByRole("group", { name: "Sam Rivera" });
   await expect(sam.getByRole("button")).toHaveText([
-    /^Send by WhatsApp\+33600000001/,
-    /^Send by SMS\+33600000001/,
+    /^Send by WhatsApp\+33 6 00 00 00 01/,
+    /^Send by SMS\+33 6 00 00 00 01/,
     /^Call/,
     /^Archive this chat/,
   ]);

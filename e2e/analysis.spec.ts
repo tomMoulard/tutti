@@ -178,11 +178,11 @@ test("a promise opens its message", async ({ page, hub }) => {
 
   await analysis(page);
   await expect(button(page, "Open the message: bring the tape")).toContainText(
-    /To Bob Chen, today at (18:00|06:00 PM)/,
+    /To Bob, today at (18:00|06:00 PM)/,
   );
-  await expect(button(page, "Open the message: wash the car")).toContainText(/To Bob Chen, today$/);
-  await expect(button(page, "Open the message: pay")).toContainText(/To Bob Chen, .*2031$/);
-  await expect(button(page, "Open the message: think")).toContainText("To Bob Chen, no date");
+  await expect(button(page, "Open the message: wash the car")).toContainText(/To Bob, today$/);
+  await expect(button(page, "Open the message: pay")).toContainText(/To Bob, .*2031$/);
+  await expect(button(page, "Open the message: think")).toContainText("To Bob, no date");
   await expect(page.getByText(/ in Work$/)).toBeVisible();
   await button(page, "Open the message: bring the tape").click();
   await expect(page.locator(`#message-${messageId}`)).toBeInViewport();

@@ -209,6 +209,10 @@ test("Tutti asks one time before a new person outside the company gets a reply",
   const replyTo = await openLease(page, hub);
   await receive(hub, camille, { subject: "Lease", body: "I add Paul.", replyTo, to: [ines], copy: [paul] });
   await expect(messages(page)).toContainText("Camille Roy added Paul Girard");
+  // A person outside your company shows the complete name.
+  const by = (body: string) => messages(page).getByRole("article").filter({ hasText: body });
+  await expect(by("I add Paul.").getByText("Camille Roy", { exact: true })).toBeVisible();
+  await expect(by("Here is the lease.").getByText("Inès", { exact: true })).toBeVisible();
   await expect(line(page)).toContainText("Paul is new here");
   await text(page).fill("Hello Paul");
   await text(page).press("Enter");

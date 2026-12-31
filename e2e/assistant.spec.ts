@@ -50,7 +50,7 @@ test("a message that waits is a bubble at the right, and it grows with its text"
   await button(page, "Workflows").click();
   await expect(page.getByText("When Bob Chen writes, say yes. Asks you first.")).toBeVisible();
   const card = page.getByRole("region", { name: "Meetings waits" });
-  await expect(card).toContainText("To +33600000003, waiting for you");
+  await expect(card).toContainText("To +33 6 00 00 00 03, waiting for you");
   await expect(card.getByText("Can we meet?")).toBeVisible();
   await card.getByRole("button", { name: "Edit" }).click();
   const text = card.getByLabel("Proposed message");
@@ -94,7 +94,7 @@ test("a phone shows the complete titles of the workflows and of a run", async ({
   // The message that started the run comes one time, before the steps.
   const run = page.getByRole("region", { name: "Run of Meetings" });
   await expect(run.getByText("Can we meet?")).toHaveCount(1);
-  await expect(run).toContainText("From +33600000003, ");
+  await expect(run).toContainText("From +33 6 00 00 00 03, ");
 });
 
 test("a run that failed tells its problem one time", async ({ page, hub }) => {

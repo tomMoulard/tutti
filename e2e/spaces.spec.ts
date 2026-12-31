@@ -501,7 +501,7 @@ test("a forward to the other space asks each time", async ({ page, hub }, info) 
   const send = sheet.getByRole("button", { name: "Forward the message" });
   await send.click();
   const question = sheet.getByRole("alert", { name: "Send this from Private?" });
-  await expect(question).toContainText(/The message is from Work\. Bob Chen gets it by \w+\./);
+  await expect(question).toContainText(/The message is from Work\. Bob gets it by \w+\./);
   await page.screenshot({ path: info.outputPath("forward.png"), animations: "disabled" });
   const before = (await hub.call("ListSent")).messages?.length ?? 0;
   await question.getByRole("button", { name: "Cancel" }).click();

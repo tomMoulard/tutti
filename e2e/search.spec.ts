@@ -70,8 +70,8 @@ test("a search explains its filters, and helps when it finds nothing", async ({ 
   await expect(field(page)).toBeFocused();
   await expect(page.getByText("You can also write")).toBeVisible();
   await expect(page.getByText("since:monday")).toBeVisible();
-  // On a computer, quick access is only in the chat list.
-  await expect(button(page, "Command palette")).toHaveCount(1);
+  // On a computer, quick access is only in the chat list, when the keys have a place there.
+  await expect(button(page, "Command palette")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("help.png") });
 
   await field(page).fill("zebra");

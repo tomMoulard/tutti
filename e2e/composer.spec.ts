@@ -56,7 +56,7 @@ test("the icon says where the message goes, and words come only when it is not e
   await openMerged(page, "Sam Rivera");
   await sendWith(page, "WhatsApp");
   await expect(place(page)).toHaveText("");
-  await expect(place(page)).toHaveAttribute("title", "WhatsApp. Sam Rivera, +33600000001");
+  await expect(place(page)).toHaveAttribute("title", "WhatsApp. +33 6 00 00 00 01");
   expect(await place(page).boundingBox()).toMatchObject({ width: 44, height: 44 });
   await expect(text(page)).toHaveAttribute("placeholder", "Message to Sam");
 
@@ -154,11 +154,11 @@ test.describe("on a phone", () => {
     await page.reload();
     await page.getByRole("button", { name: /^Dan Okafor/ }).click();
     await expect(button(page, "Draft a reply")).toBeVisible();
-    expect(await bar(page)).toEqual({ x: 12, width: 366, height: 92, below: 28 });
+    expect(await bar(page)).toEqual({ x: 12, width: 366, height: 114, below: 28 });
     await button(page, "Draft a reply").click();
     await expect(button(page, "Clear the draft")).toBeVisible();
     await expect(button(page, "Record a voice message")).toHaveCount(0);
-    expect((await bar(page)).height).toBe(92);
+    expect((await bar(page)).height).toBe(114);
     await button(page, "Change the draft").click();
     const panel = page.getByRole("region", { name: "Change the draft" });
     expect((await panel.boundingBox())?.height).toBe(174);
@@ -191,7 +191,7 @@ test.describe("on a phone", () => {
     await sheet.getByRole("button", { name: "File" }).click();
     await (await chooser).setFiles({ name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("a") });
     // The files show before they leave.
-    await expect(dialog(page)).toHaveAccessibleName("Send 1 file to Dan Okafor");
+    await expect(dialog(page)).toHaveAccessibleName("Send 1 file to Dan");
     await dialog(page).getByRole("button", { name: "Remove plan.txt" }).click();
     await dialog(page).getByRole("button", { name: "Close" }).click();
 
@@ -325,7 +325,7 @@ test("the send menu names the person, and shows no code of a network", async ({ 
   await page.getByRole("button", { name: /^Lou, WhatsApp and LinkedIn/ }).click();
   await nextMessage(page).click();
   const menu = page.getByRole("menu", { name: "Send with" });
-  await expect(menu).toContainText("Lou, +33600000951");
+  await expect(menu).toContainText("+33 6 00 00 09 51");
   await expect(menu).toContainText("Lou Martin");
   await expect(page.getByText("ACoAAAA2ogkB3H")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("menu.png") });

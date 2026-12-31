@@ -595,7 +595,7 @@ test("the keyboard opens each page and each option of a chat", async ({ page, hu
   await keys("Alt+m");
   await expect(page.getByLabel(field, { exact: true })).toBeFocused();
   await keys("Alt+f");
-  await close("Send files to Sam Rivera");
+  await close("Send files to Sam");
   await keys("Alt+Shift+2");
   await expect(button(page, "Show only SMS")).toHaveAttribute("aria-pressed", "true");
   await expect(messages(page)).not.toContainText("The client accepted");
@@ -1222,7 +1222,7 @@ test("a thread of a team says who gets a quote, and an older thread says its day
   // The user wrote last, so the thread has no new reply and is a row.
   await page.getByRole("button", { name: /^Who brings the ropes/ }).click();
   const team = page.getByRole("region", { name: "Thread", exact: true });
-  await expect(team).toContainText("Bob Chen gets it with a quote");
+  await expect(team).toContainText("Bob gets it with a quote");
   const carol = page.getByRole("region", { name: "Thread in Carol Diaz" });
   await carol.getByLabel("Reply in this thread").fill("Later");
   await button(page, "Mark all as read").click();
@@ -1475,13 +1475,23 @@ test("the days of old messages have a name", async ({ page, hub }) => {
   const sentAt = chat.messages.find((m: Json) => m.body.includes("in the train")).sentAt;
   for (const [days, text] of [
     [1, /Yesterday/],
-    [3, /day, /],
-    [400, /20\d\d|day/],
+    [3, /(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day/],
+    [400, /20\d\d/],
   ] as const) {
     await page.clock.setFixedTime(daysAfter(sentAt, days));
     await page.reload();
     await open(page, "Bob Chen");
     await expect(messages(page)).toContainText(text);
+  }
+  // The list has less space: the day of this week, then the date.
+  for (const [days, text] of [
+    [3, /(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/],
+    [30, /\d [A-Z][a-z]{2}|[A-Z][a-z]{2} \d/],
+  ] as const) {
+    await page.clock.setFixedTime(daysAfter(sentAt, days));
+    await page.reload();
+    const at = page.getByRole("button", { name: /^Bob Chen/ }).getByText(text);
+    await expect(at.first()).toBeVisible();
   }
 });
 
@@ -1739,7 +1749,7 @@ test("the ways to call keep a complete number on a narrow phone with a large tex
   await page.setViewportSize({ width: 390, height: 844 });
   await button(page, "Call").click();
   const sheet = page.getByRole("dialog", { name: "Call Sam" });
-  const number = sheet.getByText("+33600000001", { exact: true }).first();
+  const number = sheet.getByText("+33 6 00 00 00 01", { exact: true }).first();
   const call = button(page, "Call with WhatsApp");
   /** The number is on one line, and the title is complete. */
   const complete = async () => {

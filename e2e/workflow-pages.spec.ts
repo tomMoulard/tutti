@@ -262,11 +262,11 @@ test("a test with an old message shows each step, and sends nothing", async ({ p
   await button(page, "Test with an old message").click();
   await button(page, "Test with: Can we meet?").click();
   const sheet = dialog(page);
-  await expect(sheet).toContainText("From +33600000003");
+  await expect(sheet).toContainText("From +33 6 00 00 00 03");
   await expect(sheet).toContainText("Found: The date");
-  await expect(sheet).toContainText("Goes to +33600000003");
+  await expect(sheet).toContainText("Goes to +33 6 00 00 00 03");
   await expect(sheet).toContainText("Hello from the fake LLM");
-  await expect(sheet).toContainText("Not sent to +33600000003");
+  await expect(sheet).toContainText("Not sent to +33 6 00 00 00 03");
   await button(page, "Select a different message").click();
   await expect(button(page, "Test with: Can we meet?")).toBeVisible();
   expect(await hub.sent()).toEqual([]);
@@ -281,11 +281,11 @@ test("a message that waits shows its address, and the run stops from the log", a
   await button(page, "Workflows").click();
   const waits = page.getByRole("region", { name: "Meetings waits" });
   await expect(waits).toContainText("Meetings wants to answer Bob Chen");
-  await expect(waits).toContainText("To +33600000003, waiting for you");
+  await expect(waits).toContainText("To +33 6 00 00 00 03, waiting for you");
   await button(page, "Run log").click();
   await button(page, "Meetings, Waits for you").click();
   const run = page.getByRole("region", { name: "Run of Meetings" });
-  await expect(run).toContainText("Goes to +33600000003");
+  await expect(run).toContainText("Goes to +33 6 00 00 00 03");
   await expect(run).toContainText(/Since \d+:\d\d/);
   await button(page, "Stop this run").click();
   await expect(run).toContainText("You stopped it");

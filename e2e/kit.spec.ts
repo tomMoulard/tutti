@@ -94,7 +94,20 @@ test.describe("the gallery of the parts", () => {
     expect(await height(state(page, "Button", "solid, rest").getByRole("button"))).toBe(44);
     expect(await height(state(page, "IconButton", "Rest").getByRole("button", { name: "Call" }))).toBe(44);
     expect(await height(state(page, "Chip", "Rest").getByRole("button", { name: "Unread" }))).toBe(44);
-    expect(await height(state(page, "MenuRow", "Rest").getByRole("button", { name: "SMS" }))).toBe(48);
+    expect(await height(state(page, "MenuRow", "Rest").getByRole("button", { name: "SMS" }))).toBe(56);
+    expect(await height(state(page, "MenuRow", "Low").getByRole("button"))).toBe(40);
+    expect(await height(state(page, "Segments", "Rest").getByRole("button").first())).toBe(38);
+    const parts = await state(page, "Segments", "High, with equal parts").getByRole("button").all();
+    const boxes = await Promise.all(parts.map((p) => p.boundingBox()));
+    expect(boxes.map((b) => b?.height)).toEqual([44, 44, 44]);
+    expect(new Set(boxes.map((b) => Math.round(b?.width ?? 0))).size).toBe(1);
+    await expect(state(page, "Button", "soft, rest").getByRole("button")).toHaveCSS("padding-left", "14px");
+    for (const name of ["Button", "IconButton"])
+      await expect(state(page, name, "Strong, disabled").getByRole("button")).toHaveCSS(
+        "background-color",
+        "rgb(24, 25, 27)",
+      );
+    expect(await height(state(page, "CheckBox", "On").locator("> :first-child"))).toBe(20);
     expect(await height(state(page, "Switch", "On").getByRole("switch"))).toBe(28);
     await expect(state(page, "Chip", "Selected").getByRole("button")).toHaveAttribute("aria-pressed", "true");
     await expect(state(page, "Switch", "Disabled").getByRole("switch")).toBeDisabled();

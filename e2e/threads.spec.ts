@@ -33,7 +33,7 @@ test("the quotes of WhatsApp are a thread, and a reply there quotes the last one
   await messages(page)
     .getByRole("button", { name: /^1 reply/ })
     .click();
-  await expect(thread(page)).toContainText("Replies to Inès Carrel");
+  await expect(thread(page)).toContainText("Replies to Inès");
   await expect(thread(page)).toContainText("Built from the quotes in this chat");
   await expect(button(page, "Reply by WhatsApp. Goes with a quote of the last reply. Change")).toBeVisible();
   await expect(thread(page).getByRole("checkbox")).toHaveCount(0);
@@ -141,7 +141,7 @@ test("the chips count the threads and show a part of them", async ({ page, hub }
   await chip(page, "All 4").click();
   await expect(page.getByRole("heading", { name: "Read", exact: true })).toBeVisible();
   await button(page, "Is the lamp yours?. Noor Haddad, 2 messages. Noor: Yes, keep it.").click();
-  await expect(thread(page)).toContainText("Replies to Noor Haddad");
+  await expect(thread(page)).toContainText("Replies to Noor");
 });
 
 test("an email with many people shows who gets the reply, and its title opens the chat", async ({

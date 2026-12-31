@@ -55,7 +55,7 @@ test("the chat list asks about each suggestion, and a merge has a way back", asy
   await noor(hub);
   await expect(card(page)).toContainText("1 of 1");
   await expect(card(page)).toContainText("Noor Haddad");
-  await expect(card(page)).toContainText("+33655506420");
+  await expect(card(page)).toContainText("+33 6 55 50 64 20");
   // A search needs the place of the question.
   await page.getByLabel("Find a chat").fill("noor");
   await expect(samePerson(page)).toHaveCount(0);
@@ -64,14 +64,14 @@ test("the chat list asks about each suggestion, and a merge has a way back", asy
 
   await inCard(page, "Merge").click();
   await expect(page.getByRole("status")).toContainText("Merged into one chat with Noor.");
-  await expect(chat(page, "\\+33655506420")).toHaveCount(0);
+  await expect(chat(page, "\\+33 6 55 50 64 20")).toHaveCount(0);
   await expect(chat(page, "Noor Haddad, .* and ")).toHaveCount(1);
   await button(page, "Undo the merge").click();
-  await expect(chat(page, "\\+33655506420")).toHaveCount(1);
+  await expect(chat(page, "\\+33 6 55 50 64 20")).toHaveCount(1);
   await expect(card(page)).toBeVisible();
   await inCard(page, "Not the same person").click();
   await expect(card(page)).toHaveCount(0);
-  await expect(chat(page, "\\+33655506420")).toHaveCount(1);
+  await expect(chat(page, "\\+33 6 55 50 64 20")).toHaveCount(1);
 });
 
 test("the merge sheet shows the chat before the merge", async ({ page, hub }) => {
@@ -136,7 +136,7 @@ test("a chat merges from its options, and one network gets its own chat again", 
   // The network of the next message has the label, and no button.
   await expect(page.getByText("Replies go here")).toHaveCount(1);
   await expect(button(page, "Split Slack, U0CAROL")).toHaveCount(0);
-  await button(page, "Split SMS, +33600000003").click();
+  await button(page, "Split SMS, +33 6 00 00 00 03").click();
   await expect(page.getByRole("status")).toContainText("SMS has its own chat now.");
   await expect(page.getByText("One address.")).toBeVisible();
   // Each of the two old chats is there again.
@@ -165,7 +165,7 @@ test("a new team has a preview, and each person has a network", async ({ page, h
   await expect(page.getByText("Addresses stay private.")).toBeVisible();
   await expect(page.getByText("Bob, Carol, Alice")).toBeVisible();
   await expect(page.getByText("Who can carry boxes on Friday?")).toBeVisible();
-  await expect(page.getByText("+33600000003")).toBeVisible();
+  await expect(page.getByText("+33 6 00 00 00 03")).toBeVisible();
   await expect(button(page, "Network for Bob Chen: SMS")).toBeVisible();
   await button(page, "Create team").click();
   await expect(dialog(page)).toContainText("Messages from Slack leave the company");
@@ -245,10 +245,10 @@ test("a new team shows the address that gets the first message", async ({ page, 
   await button(page, "Done").click();
   // Before the hub selects the address, the page names none.
   await expect(button(page, "Network for Zoe Park: SMS")).toBeVisible();
-  await expect(page.getByText("+33600000103")).toHaveCount(0);
+  await expect(page.getByText("+33 6 00 00 01 03")).toHaveCount(0);
   await page.getByLabel("Team name").fill("Trip");
-  await expect(page.getByText("+33600000199")).toBeVisible();
-  await expect(page.getByText("+33600000103")).toHaveCount(0);
+  await expect(page.getByText("+33 6 00 00 01 99")).toBeVisible();
+  await expect(page.getByText("+33 6 00 00 01 03")).toHaveCount(0);
 });
 
 test("the group of a network changes its name and its members", async ({ page, hub }) => {

@@ -228,7 +228,7 @@ test("the activity shows what is new and opens it", async ({ page, hub }) => {
     fromAddress: "@dan",
     fromName: "Dan Okafor",
   });
-  await expect(page.getByRole("region", { name: "Call" })).toContainText("Dan Okafor calls you");
+  await expect(page.getByRole("region", { name: "Call" })).toContainText("Dan calls you");
   await hub.call("MissCall", { network: "telegram", callId });
   await expect(list).toContainText("Missed call");
   await button(page, "Threads").last().click();

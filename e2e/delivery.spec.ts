@@ -122,7 +122,7 @@ test("three things at a message go behind the dots, and each has its way back", 
   await expect(dialog(page)).not.toContainText("Pinned");
   await dialog(page).getByRole("button", { name: "Remove", exact: true }).click();
   // Two things have space beside the time again.
-  await expect(mine.getByText(/^\d\d:\d\d.*, reminder /)).toBeVisible();
+  await expect(mine.getByText(/^\d\d:\d\d.*, reminder tomorrow, /)).toBeVisible();
   await expect(mine.getByRole("button", { name: "More about this message" })).toHaveCount(0);
   const messageOf = async () =>
     (await hub.call("GetPersonChat", await chatOf(hub, "Bob Chen"))).messages.at(-1);

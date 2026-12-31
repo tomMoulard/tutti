@@ -47,7 +47,7 @@ test("the user makes a contact, writes to it, and changes it", async ({ page, hu
 
   // The new contact is ready for its first message, on each of its addresses.
   await expect(page.getByLabel("Name, phone number, or email address")).toHaveValue("Inès Carrel");
-  await expect(page.getByText("Write to +33655504118")).toBeVisible();
+  await expect(page.getByText("Write to +33 6 55 50 41 18")).toBeVisible();
   await button(page, "Write with Email").click();
   await expect(page.getByRole("heading", { name: "Inès Carrel" })).toBeVisible();
   await expectTarget(page, "Email");
@@ -87,11 +87,11 @@ test("the user makes a contact, writes to it, and changes it", async ({ page, hu
 
 test("a person of a chat becomes a contact", async ({ page, hub }) => {
   await hub.call("Receive", { network: "sms", fromAddress: "+33600000901", body: "who am I" });
-  await page.getByRole("button", { name: /^\+33600000901/ }).click();
-  await page.getByRole("link", { name: "+33600000901" }).click();
+  await page.getByRole("button", { name: /^\+33 6 00 00 09 01/ }).click();
+  await page.getByRole("link", { name: "+33 6 00 00 09 01" }).click();
   await button(page, "Add to contacts").click();
   await expect(field(page, "First name")).toHaveValue("");
-  await expect(button(page, "Remove +33600000901")).toBeVisible();
+  await expect(button(page, "Remove +33 6 00 00 09 01")).toBeVisible();
   await field(page, "First name").fill("Zoé");
   await button(page, "Save").click();
   await expect(page.getByRole("heading", { name: "Zoé" })).toBeVisible();
@@ -121,7 +121,7 @@ test("a person of a chat becomes a contact", async ({ page, hub }) => {
   await button(page, "Edit contact").click();
   await button(page, "Delete in Tutti").click();
   await button(page, "Contact Zoé").click();
-  await expect(page.getByText("Write to +33600000901")).toBeVisible();
+  await expect(page.getByText("Write to +33 6 00 00 09 01")).toBeVisible();
 });
 
 const cards = `BEGIN:VCARD
@@ -164,7 +164,7 @@ const giveFile = async (page: Page, content: Buffer) => {
 
 test("a file gives names, merges, and new chats", async ({ page, hub }) => {
   await hub.call("Receive", { network: "sms", fromAddress: "+33600000903", body: "who am I" });
-  await expect(page.getByRole("button", { name: /^\+33600000903/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^\+33 6 00 00 09 03/ })).toBeVisible();
   await add(page, "New chat");
   await button(page, "Import your contacts").click();
   await giveFile(page, Buffer.from("nothing"));

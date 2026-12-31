@@ -24,7 +24,7 @@ test.describe("with the programs of the networks", () => {
     await expect(form).toHaveCount(0);
     expect(requests).toBeGreaterThan(2);
     await openNetwork(page, "WhatsApp");
-    await expect(page.getByRole("group", { name: "+33612345678" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "+33 6 12 34 56 78" })).toBeVisible();
   });
 
   test("a phone that ended the pairing needs only the emoji", async ({ page }, info) => {
