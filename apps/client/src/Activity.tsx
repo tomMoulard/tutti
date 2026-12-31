@@ -26,6 +26,7 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
+  Star,
   Thread,
 } from "./icons";
 import {
@@ -123,6 +124,8 @@ export function ActivityPage(props: {
   onOpen: (chat: Chat["target"], threadId: string) => void;
   onAssistant: () => void;
   onSettings: () => void;
+  /** A phone has no command palette, which opens this list on a large screen. */
+  onStarred?: () => void;
   onBack?: () => void;
 }) {
   const t = useTheme();
@@ -199,6 +202,7 @@ export function ActivityPage(props: {
           disabled={!data?.unread}
           onPress={() => void run(() => api.markActivityRead({}))}
         />
+        {props.onStarred && <IconButton label="Starred messages" icon={Star} onPress={props.onStarred} />}
         <IconButton label="Activity settings" icon={SettingsIcon} onPress={props.onSettings} />
       </Header>
       <ScrollView

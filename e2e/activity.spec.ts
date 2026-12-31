@@ -90,6 +90,13 @@ const middle = async (l: Locator) => {
   return box.y + box.height / 2;
 };
 
+test("a phone opens the starred messages from the activity", async ({ page }) => {
+  await expect(button(page, "Starred messages")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "Starred messages").click();
+  await expect(page.getByRole("dialog", { name: "Starred messages" })).toBeVisible();
+});
+
 test("a phone goes back from the activity to the chats", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await button(page, "Back").click();

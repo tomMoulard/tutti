@@ -653,6 +653,7 @@ function Main(props: {
             thread={thread}
             onBack={backToChats}
             onAssistant={() => go("assistant")}
+            onStarred={wide ? undefined : () => setSheet("starred")}
             onSettings={() => {
               go("settings");
               setTab("notifications");
