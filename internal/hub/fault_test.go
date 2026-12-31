@@ -593,7 +593,8 @@ func TestEachEventTellsADatabaseProblem(t *testing.T) {
 			return connector.MessagesRead{ConversationID: w.aliceConv, ExternalID: own, At: time.Now()}
 		}},
 		"a receipt in a group": {network: "slack", event: func() connector.Event {
-			return connector.MessagesArrived{ConversationID: w.groupConv, ExternalID: external(w.office()), From: &people[0], At: time.Now()}
+			sent := w.id("SELECT external_id FROM delivery WHERE message_id = $1", w.office())
+			return connector.MessagesArrived{ConversationID: w.groupConv, ExternalID: sent, From: &people[0], At: time.Now()}
 		}},
 		"read on my phone": {network: "whatsapp", event: func() connector.Event {
 			m, _ := receive(t, w.Env, alice("unread"))
