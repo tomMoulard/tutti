@@ -115,6 +115,24 @@ test("a network that does not name the people gives their number", async ({ page
   ).toBeVisible();
 });
 
+test("a reaction without people and without a number does not show", async ({ page, hub }) => {
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Bob Chen");
+  const json = await hub.call("GetPersonChat", { personId });
+  json.messages.at(-1).reactions = [
+    { emoji: "👍" },
+    { emoji: "🎉", people: [{ personId, name: "Bob Chen" }] },
+  ];
+  await page.route("**/GetPersonChat", (r) => r.fulfill({ json }));
+  await page.reload();
+  await page
+    .getByRole("list", { name: "Chats" })
+    .getByRole("button", { name: /^Bob Chen/ })
+    .click();
+  await expect(button(page, "🎉, Bob Chen. See who reacted")).toBeVisible();
+  await expect(messages(page).getByText("👍")).toHaveCount(0);
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 

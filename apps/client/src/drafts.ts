@@ -1,4 +1,4 @@
-import { create, fromJson, type JsonValue, toJson } from "@bufbuild/protobuf";
+import { create, type DescMessage, fromJson, type JsonValue, toJson } from "@bufbuild/protobuf";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { api, isUnlocked } from "./api";
 import type { Pending, SendAs } from "./files";
@@ -101,6 +101,10 @@ const toDisk = (d: Saved): Written => ({
   space: d.space,
 });
 
+/** A draft of an older version can have a field that is gone. */
+const read = <T extends DescMessage>(schema: T, json: JsonValue) =>
+  fromJson(schema, json, { ignoreUnknownFields: true });
+
 const fromDisk = (d: Written): Saved => ({
   text: d.text,
   picked: d.picked,
@@ -108,14 +112,14 @@ const fromDisk = (d: Written): Saved => ({
   as: d.as,
   spoken: d.spoken,
   small: d.small,
-  reply: d.reply ? fromJson(MessageSchema, d.reply) : undefined,
+  reply: d.reply ? read(MessageSchema, d.reply) : undefined,
   files: (d.files ?? []).map((f) => {
-    const file = fromJson(AttachmentSchema, f);
+    const file = read(AttachmentSchema, f);
     return { key: file.id, file };
   }),
   receivers: d.receivers && {
     team: d.receivers.team,
-    list: d.receivers.list.map((r) => fromJson(ReceiverSchema, r)),
+    list: d.receivers.list.map((r) => read(ReceiverSchema, r)),
   },
   names: d.names,
   chat: d.chat,

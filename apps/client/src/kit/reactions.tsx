@@ -214,6 +214,8 @@ export function Reaction(props: {
   const reaction = all.find((r) => r.emoji === emoji);
   if (!reaction) return null;
   const { mine, people, unnamed } = reaction;
+  const count = people.length + (mine ? 1 : 0) + unnamed;
+  if (count === 0) return null; // The device keeps copies from before the names had a person.
   const who = namesOf(reaction);
   return (
     <View ref={names.ref}>
@@ -239,7 +241,7 @@ export function Reaction(props: {
       >
         <T size={sizes.text.small}>{emoji}</T>
         <T size={sizes.text.small} weight="medium">
-          {people.length + (mine ? 1 : 0) + unnamed}
+          {count}
         </T>
       </Touch>
       {names.anchor && !everybody.anchor && (

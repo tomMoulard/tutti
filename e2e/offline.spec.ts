@@ -369,6 +369,31 @@ test("a text that a different window sent goes one time, also when this window s
   await expect.poll(hub.sent).toEqual(["sms:hello", "sms:and one more"]);
 });
 
+test("a draft from an older version keeps its text, and so do the ones after it", async ({ page }) => {
+  const text = page.getByLabel(field, { exact: true });
+  for (const [name, draft] of [
+    ["Bob Chen", "an answer"],
+    ["Carol Diaz", "a question"],
+  ] as const) {
+    await row(page, name).click();
+    await text.fill(draft);
+  }
+  const drafts = () => page.evaluate(() => localStorage.getItem("tutti-drafts") ?? "{}");
+  await expect.poll(drafts).toContain("a question");
+  await page.evaluate(() => {
+    const all = JSON.parse(localStorage.getItem("tutti-drafts") ?? "{}");
+    // The reactions had only names, without the persons.
+    for (const d of Object.values<{ reply?: object }>(all))
+      d.reply = { id: "old", body: "Lunch?", reactions: [{ emoji: "👍", names: ["Alice"] }] };
+    localStorage.setItem("tutti-drafts", JSON.stringify(all));
+  });
+  await page.reload();
+  await row(page, "Bob Chen").click();
+  await expect(text).toHaveValue("an answer");
+  await row(page, "Carol Diaz").click();
+  await expect(text).toHaveValue("a question");
+});
+
 test("a new chat list does not bring back a draft that a different window sent", async ({
   page,
   hub,
