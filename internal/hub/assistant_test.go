@@ -345,8 +345,8 @@ func TestDraftReplyAnswersOneMessage(t *testing.T) {
 	wantCode(t, err, connect.CodeNotFound)
 }
 
-// A team on many networks gives the assistant no message of a network where it is off.
-func TestDraftReplyInARelaySkipsANetwork(t *testing.T) {
+// The user asks for the draft, so the level of a network does not matter.
+func TestDraftReplyInARelayReadsEachNetwork(t *testing.T) {
 	t.Parallel()
 	e, ctx := Start(t), t.Context()
 	team, _, _ := relayTeam(t, e)
@@ -363,7 +363,7 @@ func TestDraftReplyInARelaySkipsANetwork(t *testing.T) {
 	})
 	prompt, _ := digestServer(t, e, "Yes.")
 	Must(e.DraftReply(ctx, &v1.DraftReplyRequest{Target: &v1.DraftReplyRequest_TeamId{TeamId: team.Id}}))(t)
-	if p := prompt(); !strings.Contains(p, "lemon") || strings.Contains(p, "orange") {
+	if p := prompt(); !strings.Contains(p, "lemon") || !strings.Contains(p, "orange") {
 		t.Errorf("prompt = %s", p)
 	}
 }
