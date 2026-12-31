@@ -28,13 +28,16 @@ export function Proof(props: {
       />
     );
   if (props.value) return <T>{`${props.value} confirmed that it is you.`}</T>;
+  const connected = connectedTo(account);
   const here = servicesOf(account);
-  return (
-    <ContinueWith
-      services={connectedTo(account).filter((x) => here.includes(x))}
-      onDone={(_, service) => props.onChange(serviceName(service))}
-    />
-  );
+  const usable = connected.filter((x) => here.includes(x));
+  if (usable.length === 0)
+    return (
+      <T>
+        {`This server cannot ask ${connected.map(serviceName).join(" and ")} who you are. The person who manages it can turn this on again.`}
+      </T>
+    );
+  return <ContinueWith services={usable} onDone={(_, service) => props.onChange(serviceName(service))} />;
 }
 
 /**

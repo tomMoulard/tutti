@@ -1,8 +1,8 @@
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { useAction } from "./api";
-import { openServer, type Servers, servers } from "./shell";
 import { Button, ErrorText, Field, Segments, T } from "./kit";
+import { openServer, type Servers, servers } from "./shell";
 
 /** The app permits the same addresses, see Servers.java. A test build can open this page without HTTPS. */
 function addressOf(text: string): string {
@@ -38,6 +38,7 @@ function Choice(props: { known: Servers; isNew?: boolean; children: ReactNode })
       <View role="group" aria-label="Tutti server">
         <Segments
           fill
+          disabled={busy}
           options={[
             { label: "Hosted by Tutti", value: false },
             { label: "My own server", value: true },
@@ -54,6 +55,7 @@ function Choice(props: { known: Servers; isNew?: boolean; children: ReactNode })
           autoCorrect={false}
           autoComplete="off"
           inputMode="url"
+          editable={!busy}
           value={text}
           onChangeText={setText}
           onSubmitEditing={open}
@@ -70,6 +72,7 @@ function Choice(props: { known: Servers; isNew?: boolean; children: ReactNode })
       ) : (
         <>
           <ErrorText marked text={error} />
+          {busy && <T muted>Tutti looks for this server.</T>}
           <Button wide kind="solid" label="Continue" disabled={busy || !wanted} onPress={open} />
         </>
       )}

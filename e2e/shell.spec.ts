@@ -1039,6 +1039,25 @@ test.describe("with Firebase", () => {
     expect(firebase?.messages).toHaveLength(1);
   });
 
+  test("an app with a different Firebase project keeps its own connection", async ({ page, hub }) => {
+    await useShell(page, [], { error: "unused" });
+    const phone = await useOwnConnection(page, hub);
+    const useProject = async (project: string) => {
+      await page.addInitScript((project) => {
+        (globalThis as Json).TuttiShell.pushProject = () => project;
+      }, project);
+      await page.reload();
+      await openSettings(page, "Notifications");
+    };
+    await useProject("a-different-project");
+    await expect(page.getByText(ownConnection)).toBeVisible();
+    await expect.poll(() => phone.open).toBe(1);
+    expect(await calls(page, "pushStart")).toEqual([]);
+
+    await useProject("tutti-test");
+    await expect.poll(async () => (await calls(page, "pushStart")).length).toBeGreaterThan(0);
+  });
+
   test("the phone app gets the notifications while it is closed", async ({ page, hub, firebase }) => {
     const keys = pushKeys();
     const address = {
@@ -1159,6 +1178,10 @@ test.describe("before the login", () => {
     await page.screenshot({ path: info.outputPath("own-server.png") });
     await button(page, "Continue").click();
     expect(await calls(page, "openServer")).toEqual([["https://tutti.home.example"]]);
+    // A late answer replaces the page, so the user cannot start something different.
+    await expect(page.getByText("Tutti looks for this server.")).toBeVisible();
+    await expect(button(page, "Hosted by Tutti")).toBeDisabled();
+    await expect(address(page)).not.toBeEditable();
     await page.evaluate(() =>
       (globalThis as unknown as WithServers).tuttiServer(
         "There is no Tutti at this address, or it does not answer.",
@@ -1197,6 +1220,22 @@ test.describe("before the login", () => {
     await expect(page.getByText("Tutti cannot reach the hub")).toBeVisible();
     await button(page, "Hosted by Tutti").click();
     await expect(button(page, "Continue")).toBeEnabled();
+  });
+
+  test.describe("with a login of Google", () => {
+    test.use({ google: true });
+
+    test("the form is complete again after a login that the user left", async ({ page, hub }) => {
+      await hub.call("SetUp", user);
+      await useServers(page, hub.url);
+      await button(page, "Continue with Google").click();
+      await expect(button(page, "Open the page")).toBeVisible();
+      await expect(password(page)).toHaveCount(0);
+      await button(page, "My own server").click();
+      await button(page, "Hosted by Tutti").click();
+      await expect(password(page)).toBeVisible();
+      await expect(button(page, "Create an account")).toBeVisible();
+    });
   });
 
   test("an app for one server has no choice", async ({ page }) => {

@@ -117,6 +117,7 @@ export function Segments<V>(props: {
   side?: number;
   /** For a row of a list that has two lines of text. */
   low?: boolean;
+  disabled?: boolean;
   /** Uses the complete width. The parts are equal, but never smaller than their text. */
   fill?: boolean;
 }) {
@@ -143,8 +144,10 @@ export function Segments<V>(props: {
             role={props.tabs ? "tab" : "button"}
             aria-label={o.hint ?? o.label}
             {...(props.tabs ? { "aria-selected": on } : { "aria-pressed": on })}
+            disabled={props.disabled}
             onPress={() => props.onChange(o.value)}
             style={({ pressed, hovered }) => ({
+              opacity: props.disabled ? 0.5 : 1,
               flexGrow: o.share ?? 1,
               flexShrink: 1,
               flexBasis: props.fill ? 0 : "auto",

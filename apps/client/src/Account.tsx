@@ -25,7 +25,7 @@ import {
   T,
 } from "./kit";
 import { useUser } from "./Login";
-import { addressAt, ContinueWith, connectedTo, serviceName, servicesOf } from "./LoginWith";
+import { addressAt, allServices, ContinueWith, connectedTo, serviceName, servicesOf } from "./LoginWith";
 import { isStrong, PasswordRule, Proof, withProof } from "./password";
 import { onDay } from "./time";
 
@@ -185,7 +185,7 @@ function LogInWith(props: { data: ListDevicesResponse; onChange: () => Promise<u
   const [open, setOpen] = useState<LoginWith>();
   const here = servicesOf(data);
   const connected = connectedTo(data);
-  const shown = [LoginWith.GOOGLE, LoginWith.APPLE].filter((x) => here.includes(x) || connected.includes(x));
+  const shown = allServices.filter((x) => here.includes(x) || connected.includes(x));
   if (shown.length === 0) return null;
   const names = shown.map(serviceName).join(" and ");
   const many = shown.length > 1;

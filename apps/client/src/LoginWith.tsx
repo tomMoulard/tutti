@@ -12,20 +12,20 @@ import {
 import { Button, ErrorText, Field, Row, T } from "./kit";
 
 /** The services that can log in a user. */
-const services = [LoginWith.GOOGLE, LoginWith.APPLE];
+export const allServices = [LoginWith.GOOGLE, LoginWith.APPLE];
 
 export const serviceName = (service: LoginWith) => (service === LoginWith.APPLE ? "Apple" : "Google");
 
 /** The services that this device can continue with. */
 export const servicesOf = (hub: { google: boolean; apple: boolean }) =>
-  services.filter((x) => (x === LoginWith.APPLE ? hub.apple : hub.google));
+  allServices.filter((x) => (x === LoginWith.APPLE ? hub.apple : hub.google));
 
 /** The address of the connected account of a service, or an empty text. */
 export const addressAt = (account: ListDevicesResponse, service: LoginWith) =>
   service === LoginWith.APPLE ? account.appleAddress : account.googleAddress;
 
 /** The services that log in this user. */
-export const connectedTo = (account: ListDevicesResponse) => services.filter((x) => addressAt(account, x));
+export const connectedTo = (account: ListDevicesResponse) => allServices.filter((x) => addressAt(account, x));
 
 /**
  * Asks until the browser is back from Google or Apple. A phone can stop Tutti
@@ -150,17 +150,25 @@ export function ContinueWith(props: {
   services: LoginWith[];
   password?: string;
   disabled?: boolean;
-  /** Tells if the login is in progress, to hide the other ways. */
+  /** Tells if the login is in progress, to hide the other ways. The function must stay the same. */
   onProgress?: (on: boolean) => void;
   onDone: (user: User, service: LoginWith) => void;
 }) {
   const [trip, setTrip] = useState<Trip>();
   const { run, error, busy } = useAction();
   const life = useRef(new AbortController());
-  useEffect(() => () => life.current.abort(), []);
+  const { onProgress } = props;
+  // The parent shows the other ways again, also when these buttons leave in the middle of a login.
+  useEffect(
+    () => () => {
+      life.current.abort();
+      onProgress?.(false);
+    },
+    [onProgress],
+  );
   const show = (next?: Trip) => {
     setTrip(next);
-    props.onProgress?.(next !== undefined);
+    onProgress?.(next !== undefined);
   };
   const finish = async (now: Trip, ask: (signal: AbortSignal) => Promise<FinishLoginResponse>) => {
     const { signal } = life.current;
@@ -177,7 +185,8 @@ export function ContinueWith(props: {
   const start = (service: LoginWith) =>
     void run(async () => {
       life.current = new AbortController();
-      const { url } = await users.startLogin({ with: service, password: props.password });
+      const { signal } = life.current;
+      const { url } = await users.startLogin({ with: service, password: props.password }, { signal });
       show({ service, url });
       // Some browsers open no page after a wait. The user then has the button.
       void Linking.openURL(url).catch(() => undefined);

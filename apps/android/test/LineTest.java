@@ -2,6 +2,7 @@ package app.tutti;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.net.ServerSocket;
 import java.security.GeneralSecurityException;
 import java.util.Base64;
 
@@ -12,6 +13,7 @@ import java.util.Base64;
 final class LineTest {
   public static void main(String[] args) throws Exception {
     if (!Line.finds(args[0]) || Line.finds(args[0] + "/other")) throw new AssertionError("Line.finds is wrong");
+    findsNoSilentServer();
     Base64.Encoder out = Base64.getEncoder();
     Secret s = Secret.create();
     say(out.encodeToString(s.open()));
@@ -20,6 +22,16 @@ final class LineTest {
     for (String to = in.readLine(); to != null; to = in.readLine()) {
       String[] parts = to.split(" ", 2);
       new Thread(() -> listen(args[0], parts[0], parts[1], s)).start();
+    }
+  }
+
+  /** It takes the connection and never answers. The user does not wait as long as the notifications. */
+  private static void findsNoSilentServer() throws Exception {
+    try (ServerSocket silent = new ServerSocket(0)) {
+      long start = System.nanoTime();
+      boolean found = Line.finds("http://127.0.0.1:" + silent.getLocalPort());
+      long seconds = (System.nanoTime() - start) / 1_000_000_000;
+      if (found || seconds > 20) throw new AssertionError("Line.finds needs " + seconds + " seconds");
     }
   }
 

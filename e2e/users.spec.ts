@@ -492,6 +492,17 @@ test.describe("with a registration at Google and Apple", () => {
     await button(page, "Create account").click();
     await expect(chat(page, "Bob Chen")).toBeVisible();
 
+    // The operator removed the registration at Apple, so nothing can prove who is here.
+    await page.route("**/ListDevices", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), apple: false } });
+    });
+    await openSettings(page, "Your account");
+    await button(page, "Set a password").click();
+    await expect(page.getByText("This server cannot ask Apple who you are.")).toBeVisible();
+    await page.unroute("**/ListDevices");
+    await page.reload();
+
     await openSettings(page, "Your account");
     await expect(page.getByText("You log in with Apple only")).toBeVisible();
     await expect(

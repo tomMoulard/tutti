@@ -26,6 +26,9 @@ final class Line implements Keeper.Connection {
 
   private static final int CONNECT = 30_000;
 
+  /** The user waits for this answer. */
+  private static final int QUESTION = 10_000;
+
   private final String server;
   private final String address;
   private final String last;
@@ -45,37 +48,41 @@ final class Line implements Keeper.Connection {
 
   /** True when Tutti answers there. Only Tutti knows /phone, and it refuses a phone without an address. */
   static boolean finds(String server) {
-    Phone nobody =
-        new Phone() {
-          @Override
-          public void lives() {}
-
-          @Override
-          public void got(String id, byte[] secret) {}
-        };
     try {
-      return !new Line(server, "", "", nobody).listen();
+      HttpURLConnection c = call(server, "", QUESTION, QUESTION);
+      try {
+        return c.getResponseCode() == HttpURLConnection.HTTP_GONE;
+      } finally {
+        c.disconnect();
+      }
     } catch (IOException e) {
       return false;
     }
   }
 
+  /** Prepares the request. It leaves with the first question about the answer. */
+  private static HttpURLConnection call(String server, String address, int connect, int silence)
+      throws IOException {
+    HttpURLConnection c = (HttpURLConnection) URI.create(server + "/phone").toURL().openConnection();
+    c.setConnectTimeout(connect);
+    c.setReadTimeout(silence);
+    c.setUseCaches(false);
+    c.setInstanceFollowRedirects(false); // The address is for this server only.
+    c.setRequestProperty("Authorization", "Bearer " + address);
+    c.setRequestProperty("Accept", "text/event-stream");
+    c.setRequestProperty("Accept-Encoding", "identity");
+    return c;
+  }
+
   /** Returns false when the server does not know this address. */
   @Override
   public boolean listen() throws IOException {
-    HttpURLConnection c = (HttpURLConnection) URI.create(server + "/phone").toURL().openConnection();
+    HttpURLConnection c = call(server, address, CONNECT, SILENCE);
     synchronized (this) {
       if (closed) return true;
       open = c;
     }
     try {
-      c.setConnectTimeout(CONNECT);
-      c.setReadTimeout(SILENCE);
-      c.setUseCaches(false);
-      c.setInstanceFollowRedirects(false); // The address is for this server only.
-      c.setRequestProperty("Authorization", "Bearer " + address);
-      c.setRequestProperty("Accept", "text/event-stream");
-      c.setRequestProperty("Accept-Encoding", "identity");
       if (!last.isEmpty()) c.setRequestProperty("Last-Event-ID", last);
       int status = c.getResponseCode();
       if (status == HttpURLConnection.HTTP_GONE) return false;

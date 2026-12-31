@@ -506,6 +506,9 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
           <Shown name="More than one">
             <Segments options={sizeOptions} values={["small", "large"]} onChange={nothing} />
           </Shown>
+          <Shown name="Disabled">
+            <Segments options={sizeOptions} value="small" disabled onChange={nothing} />
+          </Shown>
         </>
       ),
     },
