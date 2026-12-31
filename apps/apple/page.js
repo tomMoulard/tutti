@@ -71,6 +71,21 @@
     for (const done of readers.splice(0)) done(JSON.parse(book));
   };
 
+  let mayRead = () => undefined;
+  window.tuttiMayReadContacts = () =>
+    new Promise((done) => {
+      mayRead = done;
+      send("mayContacts");
+    });
+  window.tuttiContactsMay = (yes) => mayRead(yes === "yes");
+  let added = () => undefined;
+  window.tuttiAddContact = (contact) =>
+    new Promise((done) => {
+      added = done;
+      send("addContact", { contact });
+    });
+  window.tuttiContactAdded = (answer) => added(JSON.parse(answer));
+
   // Only an iPhone stops an open app, so only there Apple brings the notifications.
   if (window.tuttiIsPhone) {
     let answer = () => undefined;

@@ -8,6 +8,7 @@ import { AppLock, lockApp, useCover } from "./AppLock";
 import { useWorkflows, waitingRuns } from "./Approval";
 import { AssistantPage } from "./Assistant";
 import { actionList, runSoon, useActions, useShortcuts } from "./actions";
+import { useContactUpdates } from "./addressBook";
 import { afterReconnect, api, isUnlocked, setUnlockToken, startEvents, useLive, useSame } from "./api";
 import { BackSwipe, goBack } from "./back";
 import { CallBar } from "./CallBar";
@@ -465,6 +466,7 @@ function Main(props: {
 
   const [shared, forgetShared] = useShared();
   useCameraRoll();
+  useContactUpdates(!options.noContactUpdates);
 
   const both = width >= 1180; // The thread is beside the list, and not in its place.
   const panel = thread && (

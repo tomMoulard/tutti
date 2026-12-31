@@ -210,6 +210,7 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"email by SMS":              {notNow, run1(h.StartChat, &v1.StartChatRequest{Email: "a@b.example", Network: "sms"})},
 		"email":                     {bad, run1(h.StartChat, &v1.StartChatRequest{Email: "bob", Network: "email"})},
 		"contacts of what":          {bad, run1(h.ImportContacts, &v1.ImportContactsRequest{Source: 99})},
+		"contacts of a long device": {bad, run1(h.ImportContacts, &v1.ImportContactsRequest{Device: strings.Repeat("a", 101)})},
 		"many contacts":             {bad, run1(h.ImportContacts, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_ADDED, Contacts: make([]*v1.ImportedContact, 50_001)})},
 		"many contact photos":       {bad, run1(h.ImportContactPhotos, &v1.ImportContactPhotosRequest{Photos: make([]*v1.ContactPhoto, 51)})},
 		"no photos":                 {bad, run1(h.GetPhotos, &v1.GetPhotosRequest{})},

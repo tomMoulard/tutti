@@ -46,6 +46,7 @@ public final class Main extends Activity {
   static final int CONTACTS = 4;
   static final int BATTERY = 5;
   private static final int LOCATION = 6;
+  static final int NEW_CONTACT = 7;
   private static final String[] WHERE = {
     Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
   };
@@ -303,6 +304,7 @@ public final class Main extends Activity {
   public void onRequestPermissionsResult(int request, String[] names, int[] answers) {
     if (request == NOTIFY) permissionAnswered();
     if (request == CONTACTS) shell.contactsAnswered();
+    if (request == NEW_CONTACT) shell.newContactAnswered();
     if (request == LOCATION && wantsLocation != null) {
       wantsLocation.run();
       wantsLocation = null;
@@ -332,6 +334,10 @@ public final class Main extends Activity {
 
   void contacts(JSONObject answer) {
     run("tuttiContacts?.(" + answer + ")");
+  }
+
+  void contactAdded(JSONObject answer) {
+    run("tuttiContactAdded?.(" + answer + ")");
   }
 
   /** Another app shared something. The page takes it when the user is in. */

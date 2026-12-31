@@ -6,7 +6,7 @@ The Mac app is one Swift file with a WebKit window. It opens one address only, f
 
 The address `tutti://open` shows its window. The landing page uses it.
 
-WebKit gives an app no notifications and no badge. `apps/apple/page.js` adds them in the form of a browser, so the page has no code for the Mac app. It also gives the contacts of the Mac to the page. The app has no sandbox, so this needs only a text in `Info.plist`. macOS can ask for the permission again after each new install, because the app has no certificate.
+WebKit gives an app no notifications and no badge. `apps/apple/page.js` adds them in the form of a browser, so the page has no code for the Mac app. It also gives the contacts of the Mac to the page, and adds a new contact of the page to them. The app has no sandbox, so this needs only a text in `Info.plist`. macOS can ask for the permission again after each new install, because the app has no certificate.
 
 The app continues when the user closes its window, so that notifications arrive. Command and Q stops it.
 

@@ -21,8 +21,13 @@ export function usePhotoIds(): Map<string, string> {
 
 /** The address of the photo of a person or a group. Undefined means the initials. */
 export function useFace(of?: Face): string | undefined {
+  return usePhoto(usePhotoIdOf()(of));
+}
+
+/** Finds the ID of the photo of a person or a group. Undefined means the initials. */
+export function usePhotoIdOf() {
   const ids = useContext(PhotosContext);
-  return usePhoto(of && ids.get(keyOf(of)));
+  return (of?: Face) => of && ids.get(keyOf(of));
 }
 
 const most = 20; // Photos in one request.

@@ -177,13 +177,17 @@ export function setUnlockToken(token: string) {
   refresh();
 }
 
-let lastSave: Promise<unknown> = Promise.resolve();
-/** Runs the saves one after the other, so an old value never arrives last. */
-export function inOrder<T>(save: () => Promise<T>): Promise<T> {
-  const next = lastSave.then(save, save);
-  lastSave = next;
-  return next;
+/** Makes a queue: each work starts after the end of the one before. */
+export function makeQueue() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(work: () => Promise<T>): Promise<T> => {
+    const next = last.then(work, work);
+    last = next.catch(() => undefined);
+    return next;
+  };
 }
+/** Runs the saves one after the other, so an old value never arrives last. */
+export const inOrder = makeQueue();
 
 export function errorText(e: unknown): string {
   return isUnreachable(e) ? "Tutti cannot reach the hub." : ConnectError.from(e).rawMessage;

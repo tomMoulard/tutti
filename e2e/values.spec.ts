@@ -219,6 +219,7 @@ const names: Record<string, string> = {
   assistant: "Assistant",
   privacy: "Privacy and data",
   version: "Version",
+  people: "People",
 };
 
 test("the menu of the settings tells the state of the networks", async ({ page }) => {

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -21,15 +22,15 @@ import (
 // GetContacts implements the API. It returns no names, because a contact can
 // belong to a hidden chat.
 func (h *Hub) GetContacts(ctx context.Context, _ *tuttiv1.GetContactsRequest) (*tuttiv1.GetContactsResponse, error) {
-	info, err := h.q.GetContactInfo(ctx, h.ownerID)
-	if err != nil {
-		return nil, err
+	imports, err := h.q.ListImports(ctx, h.ownerID)
+	res := &tuttiv1.GetContactsResponse{Available: h.contacts != nil}
+	for _, i := range imports {
+		source := tuttiv1.ContactSource(slices.Index(contactSources, i.Source)) //nolint:gosec // The list is short.
+		res.Count += int32(i.Count)                                             //nolint:gosec // An address book is small.
+		res.ImportedAt = timestamppb.New(i.ImportedAt)
+		res.Imports = append(res.Imports, &tuttiv1.ContactImport{Source: source, At: res.ImportedAt, Device: i.Device})
 	}
-	res := &tuttiv1.GetContactsResponse{Available: h.contacts != nil, Count: int32(info.Count)} //nolint:gosec // An address book is small.
-	if info.Count > 0 {
-		res.ImportedAt = timestamppb.New(info.ImportedAt)
-	}
-	return res, nil
+	return res, err
 }
 
 const (
@@ -37,20 +38,23 @@ const (
 	// maxContacts and maxAddresses are more than an address book has.
 	maxContacts  = 50_000
 	maxAddresses = 100
+	maxDevice    = 100 // The characters of the name of a device.
 )
+
+// contactSources has the name of each ContactSource, in the order of its numbers.
+var contactSources = []string{"computer", "phone", "mac", "added"}
 
 // ImportContacts implements the API. A device gives its own address book, and
 // without a source this computer reads the one that it has.
 func (h *Hub) ImportContacts(ctx context.Context, r *tuttiv1.ImportContactsRequest) (*tuttiv1.ImportContactsResponse, error) {
-	source := map[tuttiv1.ContactSource]string{
-		tuttiv1.ContactSource_CONTACT_SOURCE_UNSPECIFIED: "computer", tuttiv1.ContactSource_CONTACT_SOURCE_PHONE: "phone",
-		tuttiv1.ContactSource_CONTACT_SOURCE_MAC: "mac", tuttiv1.ContactSource_CONTACT_SOURCE_ADDED: "added",
-	}[r.Source]
-	if source == "" {
+	if r.Source < 0 || int(r.Source) >= len(contactSources) {
 		return nil, invalid("unknown source of contacts")
 	}
 	if len(r.Contacts) > maxContacts {
 		return nil, invalid("Tutti accepts %d contacts at most", maxContacts)
+	}
+	if len(r.Device) > maxDevice {
+		return nil, invalid("the name of the device is too long")
 	}
 	book := contacts.Book{Region: r.Region}
 	for _, c := range r.Contacts {
@@ -58,11 +62,12 @@ func (h *Hub) ImportContacts(ctx context.Context, r *tuttiv1.ImportContactsReque
 	}
 	if r.Source == tuttiv1.ContactSource_CONTACT_SOURCE_UNSPECIFIED {
 		var err error
-		if book, err = h.readComputer(ctx); err != nil {
+		if book, err = h.readComputer(ctx, !r.Automatic); err != nil {
 			return nil, err
 		}
 	}
-	res, err := h.keepContacts(ctx, source, book)
+	source := contactSources[r.Source]
+	res, err := h.keepContacts(ctx, source, clean(r.Device), book)
 	if err != nil {
 		return nil, err
 	}
@@ -71,8 +76,9 @@ func (h *Hub) ImportContacts(ctx context.Context, r *tuttiv1.ImportContactsReque
 	return res, nil
 }
 
-// readComputer asks the system of this computer for its address book.
-func (h *Hub) readComputer(ctx context.Context) (contacts.Book, error) {
+// readComputer asks the system of this computer for its address book. Without
+// asks, it shows no question about the permission.
+func (h *Hub) readComputer(ctx context.Context, asks bool) (contacts.Book, error) {
 	var none contacts.Book
 	if h.contacts == nil {
 		return none, precondition("Tutti cannot read the contacts of this computer")
@@ -81,7 +87,7 @@ func (h *Hub) readComputer(ctx context.Context) (contacts.Book, error) {
 		return none, precondition("Tutti waits for your answer to the question about the contacts")
 	}
 	defer h.contactsMu.Unlock()
-	book, err := h.contacts(ctx)
+	book, err := h.contacts(ctx, asks)
 	if errors.Is(err, contacts.ErrDenied) {
 		return none, precondition("%w", err)
 	}
@@ -94,7 +100,7 @@ func (h *Hub) readComputer(ctx context.Context) (contacts.Book, error) {
 // keepContacts stores the contacts of one source in place of the old ones. The
 // contacts of a file replace only the old ones with the same addresses. A book
 // without an address changes nothing: the device maybe hides the contacts.
-func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Book) (*tuttiv1.ImportContactsResponse, error) {
+func (h *Hub) keepContacts(ctx context.Context, source, device string, book contacts.Book) (*tuttiv1.ImportContactsResponse, error) {
 	regions := h.bookRegions(source, book.Region)
 	points := []string{} // Not nil, because nil means all the contacts of the source.
 	var ids, names, owners []string
@@ -137,7 +143,7 @@ func (h *Hub) keepContacts(ctx context.Context, source string, book contacts.Boo
 		if err := q.DeleteContactsOf(ctx, old); err != nil {
 			return err
 		}
-		if err := q.CreateContacts(ctx, db.CreateContactsParams{Ids: ids, OwnerID: h.ownerID, Source: source, Names: names}); err != nil {
+		if err := q.CreateContacts(ctx, db.CreateContactsParams{Ids: ids, OwnerID: h.ownerID, Source: source, Device: device, Names: names}); err != nil {
 			return err
 		}
 		if err := q.CreateContactPoints(ctx, db.CreateContactPointsParams{ContactIds: owners, PointValues: points}); err != nil {
@@ -272,7 +278,11 @@ func (h *Hub) readContacts(ctx context.Context) (*addressBook, error) {
 
 // isHidden tells if a contact belongs to a hidden chat.
 func (b *addressBook) isHidden(c *tuttiv1.Contact) bool {
-	return slices.ContainsFunc(c.PersonIds, func(id string) bool { return b.hidden[id] })
+	return anyIn(b.hidden, c.PersonIds)
+}
+
+func anyIn(chats map[string]bool, ids []string) bool {
+	return slices.ContainsFunc(ids, func(id string) bool { return chats[id] })
 }
 
 // findContact returns the contact with this ID, but not the one of a hidden chat.
@@ -337,6 +347,15 @@ func (h *Hub) checkContact(c *tuttiv1.Contact, region string) (p db.SaveContactP
 	return p, slices.Compact(points), nil
 }
 
+// newContactID gives the same ID to each request with the same key, so a device
+// that lost the answer can ask again.
+func (h *Hub) newContactID(key []byte) string {
+	if len(key) == 0 {
+		return newID()
+	}
+	return uuid.NewSHA1(uuid.NameSpaceOID, append([]byte(h.ownerID), key...)).String()
+}
+
 // SaveContact implements the API.
 func (h *Hub) SaveContact(ctx context.Context, r *tuttiv1.SaveContactRequest) (*tuttiv1.SaveContactResponse, error) {
 	p, points, err := h.checkContact(r.Contact, r.Region)
@@ -348,7 +367,7 @@ func (h *Hub) SaveContact(ctx context.Context, r *tuttiv1.SaveContactRequest) (*
 		return nil, err
 	}
 	person := r.PersonId
-	p.ID = newID()
+	p.ID = h.newContactID(r.Key)
 	if id := r.Contact.GetId(); id != "" {
 		old, err := h.findContact(ctx, b, id)
 		if err != nil {
@@ -407,7 +426,11 @@ func (h *Hub) SaveContact(ctx context.Context, r *tuttiv1.SaveContactRequest) (*
 		return nil, err
 	}
 	c, err := h.findContact(ctx, b, p.ID)
-	return &tuttiv1.SaveContactResponse{Contact: c}, err
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := h.allHidden(ctx)
+	return &tuttiv1.SaveContactResponse{Contact: c, Hidden: anyIn(hidden, c.PersonIds)}, err
 }
 
 // DeleteContact implements the API. The person keeps the name and the chat.

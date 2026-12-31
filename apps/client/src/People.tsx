@@ -1,12 +1,13 @@
 import { View } from "react-native";
 import { api, useAction, useLive } from "./api";
 import { Contacts } from "./Contacts";
-import { ChangeKind, type MergeSuggestion, type Person } from "./gen/tutti/v1/tutti_pb";
-import { Button, Card, ErrorText, ListRow, Net, Row, Section, T } from "./kit";
+import { ChangeKind, type MergeSuggestion, type Person, type Settings } from "./gen/tutti/v1/tutti_pb";
+import { Button, Card, ErrorText, ListRow, Net, Row, Section, SwitchRow, T } from "./kit";
+import type { SetOptions } from "./Settings";
 import { placeName } from "./targets";
 
 /** The merges: what Tutti suggests, and what the user did. */
-export function People() {
+export function People(props: { settings: Settings; set: SetOptions }) {
   const { data, error } = useLive("suggestions", [ChangeKind.CHAT, ChangeKind.DIRECTORY], (hub) =>
     hub.listMergeSuggestions({}),
   );
@@ -16,7 +17,16 @@ export function People() {
   const merged = merges?.merges ?? [];
   return (
     <>
-      <Contacts />
+      <Contacts>
+        <Card>
+          <SwitchRow
+            title="Update contacts by itself"
+            subtitle="Once a day, when you open Tutti. Only from the device that gave its contacts last."
+            on={!props.settings.noContactUpdates}
+            onChange={(on) => props.set({ noContactUpdates: !on })}
+          />
+        </Card>
+      </Contacts>
       <Section
         title="Is this the same person?"
         note="Merge two entries of one person to get one chat. You can undo it."

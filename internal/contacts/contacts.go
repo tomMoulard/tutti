@@ -33,8 +33,9 @@ type Book struct {
 	Contacts []Contact `json:"contacts"`
 }
 
-// Reader reads an address book. The first time, it asks for the permission.
-type Reader func(ctx context.Context) (Book, error)
+// Reader reads an address book. With asks, it can show the question about the
+// permission.
+type Reader func(ctx context.Context, asks bool) (Book, error)
 
 // Mac returns the reader for the helper app at this path. It returns nil when
 // the app does not exist, for example on another system.
@@ -46,13 +47,13 @@ func Mac(app string) Reader {
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
 		return nil
 	}
-	return func(ctx context.Context) (Book, error) { return readMac(ctx, path) }
+	return func(ctx context.Context, asks bool) (Book, error) { return readMac(ctx, path, asks) }
 }
 
 // opener is variable, so that the tests also run on a computer without macOS.
 var opener = "/usr/bin/open"
 
-func readMac(ctx context.Context, app string) (Book, error) {
+func readMac(ctx context.Context, app string, asks bool) (Book, error) {
 	// The user needs time to read the question.
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -64,7 +65,12 @@ func readMac(ctx context.Context, app string) (Book, error) {
 	file := filepath.Join(dir, "contacts.json")
 	// "open" starts the app as its own program. Thus macOS asks for Tutti, and
 	// not for the terminal that started the hub.
-	out, startErr := exec.CommandContext(ctx, opener, "-W", "-n", "-a", app, "--args", file).CombinedOutput() //nolint:gosec // The operator selects the path.
+	args := []string{"-W", "-n", "-a", app, "--args", file}
+	if !asks {
+		// "-g" keeps the program of the user in front.
+		args = append(append([]string{"-g"}, args...), "quiet")
+	}
+	out, startErr := exec.CommandContext(ctx, opener, args...).CombinedOutput() //nolint:gosec // The operator selects the path.
 	if ctx.Err() != nil {
 		return Book{}, errors.New("nobody answered the question about the contacts")
 	}
@@ -95,7 +101,7 @@ func readMac(ctx context.Context, app string) (Book, error) {
 }
 
 // Simulated is a small address book for the simulated networks.
-func Simulated(context.Context) (Book, error) {
+func Simulated(context.Context, bool) (Book, error) {
 	return Book{Region: "FR", Contacts: []Contact{
 		{Name: "Robert Chen", Phones: []string{"06 00 00 00 03"}, Emails: []string{"Bob@chen.example"}},
 		{Name: "Emma Rossi", Emails: []string{"emma@example.com"}},

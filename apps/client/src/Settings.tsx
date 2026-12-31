@@ -493,6 +493,7 @@ const defaults: Partial<Record<Tab, Change>> = {
     activityDotByAnswer: false,
   },
   rules: { networkRules: {}, replyLanguage: "" },
+  people: { noContactUpdates: false },
   gestures: {
     chatSwipeRight: ChatAction.UNSPECIFIED,
     chatSwipeLeft: ChatAction.UNSPECIFIED,
@@ -711,7 +712,7 @@ export function SettingsPage(props: {
           <Column width={432} grow={1.35}>
             <ErrorText text={error} />
             {tab === "look" && <LookPage settings={s} set={set} />}
-            {tab === "people" && <People />}
+            {tab === "people" && <People settings={s} set={set} />}
             {tab === "rules" && (
               <NetworkTable
                 settings={s}

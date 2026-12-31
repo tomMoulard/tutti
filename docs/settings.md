@@ -92,6 +92,7 @@ Tutti also has these options for people who use it all day:
 | Density: compact, standard, roomy | Standard |
 | Messages as bubbles or as lines | Bubbles |
 | Contact photo: the photo of the address book, then of the network, or only the initials | Photo, or initials |
+| Update contacts by itself: once a day, when you open Tutti. Only from the device that gave its contacts last, or from the Mac of the server | On |
 | Name of the network beside the time | Off |
 | Icon of the network beside a message: always, never, or while the mouse is on the message | Always |
 | Spaces such as Work and Private: each one shows only the chats, calls, activity, and numbers of its accounts. An account can be in more than one. Each space has its own sections and pins | None, so Tutti shows all the accounts |

@@ -9,8 +9,8 @@ DELETE FROM contact c WHERE c.owner_id = @owner_id AND c.source = @source
        OR EXISTS (SELECT 1 FROM contact_point p WHERE p.contact_id = c.id AND p.value = ANY (sqlc.narg('points')::text[])));
 
 -- name: CreateContacts :exec
-INSERT INTO contact (id, owner_id, source, name)
-SELECT unnest(@ids::text[]), @owner_id, @source, unnest(@names::text[]);
+INSERT INTO contact (id, owner_id, source, device, name)
+SELECT unnest(@ids::text[]), @owner_id, @source, @device, unnest(@names::text[]);
 
 -- name: SaveContact :exec
 INSERT INTO contact (id, owner_id, source, name, first_name, last_name, note, person_id)
@@ -73,9 +73,11 @@ WHERE c.owner_id = @owner_id AND c.source = 'tutti' AND c.person_id IS NULL
 INSERT INTO contact_point (contact_id, value)
 SELECT unnest(@contact_ids::text[]), unnest(@point_values::text[]);
 
--- name: GetContactInfo :one
-SELECT count(*) AS count, coalesce(max(imported_at), 'epoch')::timestamptz AS imported_at
-FROM contact WHERE owner_id = $1 AND source <> 'tutti';
+-- name: ListImports :many
+-- The number of contacts of each source, and its last import. The newest one comes last.
+SELECT source, max(device)::text AS device, count(*) AS count, max(imported_at)::timestamptz AS imported_at
+FROM contact WHERE owner_id = $1 AND source <> 'tutti'
+GROUP BY source ORDER BY max(imported_at);
 
 -- name: ListContactCandidates :many
 -- Two persons that have an address in the same contact.

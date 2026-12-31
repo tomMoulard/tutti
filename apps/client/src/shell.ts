@@ -69,6 +69,10 @@ export type Shell = {
   sign?: (keys: string, text: string, create: boolean) => void;
   /** Asks for the permission, then reads the contacts. The answer arrives in tuttiContacts. */
   readContacts?: () => void;
+  /** Tells if the user permits it. It asks nothing. */
+  mayReadContacts?: () => boolean;
+  /** Asks for the permission, then adds a contact, a NewDeviceContact as JSON. The answer arrives in tuttiContactAdded. */
+  addContact?: (contact: string) => void;
   /** What another app shared with Tutti, as JSON, or an empty text. It stays in the app until sharedEnd. */
   shared?: () => string;
   /** Asks for the part of a shared file from this byte, because a call has a limit. The answer arrives in tuttiSharedPart. */
@@ -89,6 +93,17 @@ export type DeviceContact = { name: string; phones: string[]; emails: string[]; 
 export type DeviceBook = { region: string; contacts: DeviceContact[] };
 type BookAnswer = Partial<DeviceBook> & { error?: string };
 
+/** The photo is base64. */
+export type NewDeviceContact = {
+  firstName: string;
+  lastName: string;
+  phones: string[];
+  emails: string[];
+  photo?: string;
+};
+/** Nothing is added when a contact of the device has one of the addresses. */
+type AddedAnswer = { added?: boolean; error?: string };
+
 /** The address of this phone, which the hub needs to send to it. The key and the secret are base64. */
 type PushAnswer = { id?: string; key?: string; auth?: string; error?: string };
 
@@ -104,6 +119,7 @@ type Hooks = {
   tuttiPush?: (answer: PushAnswer) => void;
   tuttiBattery?: () => void;
   tuttiContacts?: (answer: BookAnswer) => void;
+  tuttiContactAdded?: (answer: AddedAnswer) => void;
   tuttiShared?: () => void;
   tuttiSharedPart?: (part: SharedPart) => void;
   tuttiServer?: (problem: string) => void;
@@ -111,6 +127,8 @@ type Hooks = {
 /** What page.js of the Mac app and the iPhone app (apps/apple) gives to this page. It can be older too. */
 type MacApp = {
   tuttiReadContacts?: () => Promise<BookAnswer>;
+  tuttiMayReadContacts?: () => Promise<boolean>;
+  tuttiAddContact?: (contact: NewDeviceContact) => Promise<AddedAnswer>;
   /** Only in the iPhone app. */
   tuttiApplePush?: { start: () => Promise<PushAnswer>; stop: () => void };
   webkit?: { messageHandlers?: { tutti?: object } };
@@ -206,7 +224,13 @@ export function askShellToNotify(app: Shell): Promise<string> {
   });
 }
 
-const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+export const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+export function toBase64(bytes: Uint8Array): string {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(text);
+}
 
 /** A way for the notifications to the app of a phone while Tutti is closed. */
 export type PhonePush = {
@@ -297,8 +321,24 @@ function readOnPhone(app: Shell): Promise<BookAnswer> {
   });
 }
 
-/** Reads the address book of this device. Undefined where the page cannot do it. */
-export function deviceBook(): { on: "phone" | "Mac"; read: () => Promise<DeviceBook> } | undefined {
+function addOnPhone(app: Shell, contact: NewDeviceContact): Promise<AddedAnswer> {
+  return new Promise((done) => {
+    hooks.tuttiContactAdded = done;
+    app.addContact?.(JSON.stringify(contact));
+  });
+}
+
+export type AddressBook = {
+  on: "phone" | "Mac";
+  read: () => Promise<DeviceBook>;
+  /** Tells if the user permits it, without a question. Not in an older app. */
+  mayRead?: () => Promise<boolean>;
+  /** Tells if the contact is new on the device. Not in an older app. */
+  add?: (contact: NewDeviceContact) => Promise<boolean>;
+};
+
+/** The address book of this device. Undefined where the page cannot read it. */
+export function deviceBook(): AddressBook | undefined {
   const app = shell();
   const ask = app?.readContacts ? () => readOnPhone(app) : hooks.tuttiReadContacts;
   if (!ask) return undefined;
@@ -307,7 +347,20 @@ export function deviceBook(): { on: "phone" | "Mac"; read: () => Promise<DeviceB
     if (error) throw new Error(error);
     return { region, contacts };
   };
-  return { on: app || /iPhone/.test(navigator.userAgent) ? "phone" : "Mac", read };
+  const mayRead = app?.mayReadContacts
+    ? async () => app.mayReadContacts?.() ?? false
+    : hooks.tuttiMayReadContacts;
+  const askToAdd = app?.addContact
+    ? (contact: NewDeviceContact) => addOnPhone(app, contact)
+    : hooks.tuttiAddContact;
+  const add =
+    askToAdd &&
+    (async (contact: NewDeviceContact) => {
+      const { added = false, error } = await askToAdd(contact);
+      if (error) throw new Error(error);
+      return added;
+    });
+  return { on: app || /iPhone/.test(navigator.userAgent) ? "phone" : "Mac", read, mayRead, add };
 }
 
 /** True in an app from before the contacts. */
@@ -344,9 +397,7 @@ async function writeFile(app: Shell, id: number, data: Blob) {
   if (id < 0) throw new Error("The phone cannot save this file.");
   for (let at = 0; at < data.size; at += partSize) {
     const bytes = new Uint8Array(await data.slice(at, at + partSize).arrayBuffer());
-    let text = "";
-    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    app.savePart(id, btoa(text));
+    app.savePart(id, toBase64(bytes));
   }
   return app.saveEnd(id);
 }

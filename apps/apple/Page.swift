@@ -16,6 +16,8 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
   var target = ""
   var ready = false
   var files: [WKDownload: URL] = [:]
+  /// One new contact after the other, so the second one finds the first one.
+  let newContacts = DispatchQueue(label: "contacts")
 
   // MARK: what each system does in its own way
 
@@ -175,6 +177,10 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
       }
     case "contacts":
       readContacts { self.call("tuttiContactsRead", $0) }
+    case "mayContacts":
+      call("tuttiContactsMay", mayReadContacts() ? "yes" : "no")
+    case "addContact":
+      addContact(d["contact"] as? [String: Any] ?? [:]) { self.call("tuttiContactAdded", $0) }
     case "badge":
       let count = d["count"] as? Int ?? 0
       setBadge(count)
@@ -241,6 +247,48 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
     }
   }
 
+  /// Tells if the user permits it. It asks nothing. An iPhone can also permit only some contacts.
+  func mayReadContacts() -> Bool {
+    ![.notDetermined, .denied, .restricted].contains(CNContactStore.authorizationStatus(for: .contacts))
+  }
+
+  /// Adds a contact of the page to the address book, and gives the answer as JSON. The first time,
+  /// the system asks for the permission.
+  func addContact(_ values: [String: Any], _ then: @escaping (String) -> Void) {
+    struct Answer: Encodable {
+      var added = false
+      var error: String?
+    }
+    let store = CNContactStore()
+    store.requestAccess(for: .contacts) { granted, _ in
+      self.newContacts.async {
+        var answer = Answer()
+        if granted {
+          do { answer.added = try store.add(self.contact(values)) } catch { answer.error = error.localizedDescription }
+        } else {
+          answer.error = "Tutti has no permission to add a contact. Permit it in \(self.contactSettings)."
+        }
+        let text = String(data: try! JSONEncoder().encode(answer), encoding: .utf8)!
+        DispatchQueue.main.async { then(text) }
+      }
+    }
+  }
+
+  /// The contact that page.js describes. shell.ts of the client has its form.
+  private func contact(_ values: [String: Any]) -> CNMutableContact {
+    let c = CNMutableContact()
+    c.givenName = values["firstName"] as? String ?? ""
+    c.familyName = values["lastName"] as? String ?? ""
+    c.phoneNumbers = (values["phones"] as? [String] ?? []).map {
+      CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: $0))
+    }
+    c.emailAddresses = (values["emails"] as? [String] ?? []).map {
+      CNLabeledValue(label: CNLabelOther, value: $0 as NSString)
+    }
+    c.imageData = (values["photo"] as? String).flatMap { Data(base64Encoded: $0) }
+    return c
+  }
+
   func userNotificationCenter(
     _: UNUserNotificationCenter, willPresent _: UNNotification,
     withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
@@ -264,5 +312,22 @@ class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WK
     if ready { return call("tuttiClicked", request.identifier, button, target) }
     self.target = target.isEmpty || button.isEmpty ? target : "\(target)#\(button)"
     if page != nil { load() }
+  }
+}
+
+extension CNContactStore {
+  /// Adds a contact where the system puts the new ones. It returns false, and changes nothing, when
+  /// a contact has one of the addresses.
+  fileprivate func add(_ c: CNMutableContact) throws -> Bool {
+    let searches =
+      c.phoneNumbers.map { CNContact.predicateForContacts(matching: $0.value) }
+      + c.emailAddresses.map { CNContact.predicateForContacts(matchingEmailAddress: $0.value as String) }
+    for search in searches {
+      if try !unifiedContacts(matching: search, keysToFetch: []).isEmpty { return false }
+    }
+    let request = CNSaveRequest()
+    request.add(c, toContainerWithIdentifier: nil)
+    try execute(request)
+    return true
   }
 }

@@ -147,6 +147,7 @@ const byPage: Partial<Record<Tab, string[]>> = {
     "Assistant: network level",
     "Reply language: network",
   ],
+  people: ["Update contacts by itself: address book phone import"],
   assistant: [
     "The assistant can use my free and busy times: calendar",
     "Assistant everywhere: when a message arrives level draft reply nothing",

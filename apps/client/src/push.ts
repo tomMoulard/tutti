@@ -1,5 +1,5 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import { api } from "./api";
+import { api, makeQueue } from "./api";
 import { onlyTouch } from "./device";
 import type { SavePushRequestSchema } from "./gen/tutti/v1/tutti_pb";
 import { keptName } from "./kept";
@@ -43,18 +43,13 @@ const same = (a: ArrayBuffer | null | undefined, b: Uint8Array) =>
 /** A new number when the user turns it off. A start with an older number ends. */
 let turn = 0;
 const limit = { timeoutMs: 10_000 };
-let last: Promise<unknown> = Promise.resolve();
 
 /**
  * One change on the hub after the other, so that an address never arrives after
  * its removal. Only calls with a time limit wait here: the browser can need for
  * ever to give the address, and the user can turn the push off at any time.
  */
-function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  const next = last.then(work, work);
-  last = next.catch(() => undefined);
-  return next;
-}
+const inTurn = makeQueue();
 
 /** Returns false when the user turned the push off before the end. */
 const save = (device: MessageInitShape<typeof SavePushRequestSchema>, mine: number, phone?: PhonePush) =>

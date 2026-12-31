@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.OperationApplicationException;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -19,6 +20,7 @@ import android.os.CancellationSignal;
 import android.os.Environment;
 import android.os.FileUtils;
 import android.os.PowerManager;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.provider.ContactsContract;
 import android.provider.ContactsContract.CommonDataKinds.Email;
@@ -90,6 +92,11 @@ final class Shell {
   /** Tutti reads the contacts with its own permission, so a different app must not select them. */
   private static final List<String> OWN_DATA = List.of(ContactsContract.AUTHORITY, "contacts");
 
+  /** AddressBook looks for the contact before it adds one. */
+  private static final String[] ADD_CONTACTS = {
+    Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS
+  };
+
   /** A silent file says nothing to the user. */
   private record File(Uri uri, OutputStream out, boolean silent) {}
 
@@ -127,6 +134,9 @@ final class Shell {
   private int readShare;
   /** Reads the shared files, one part at a time. Only this thread changes what is shared. */
   private final ExecutorService reader = Executors.newSingleThreadExecutor();
+
+  /** The contact that waits for the permission. */
+  private volatile String newContact;
 
   Shell(Main main) {
     this.main = main;
@@ -735,6 +745,56 @@ final class Shell {
     else
       main.runOnUiThread(
           () -> main.requestPermissions(new String[] {Manifest.permission.READ_CONTACTS}, Main.CONTACTS));
+  }
+
+  /** Tells if the user permits it. It asks nothing. */
+  @JavascriptInterface
+  public boolean mayReadContacts() {
+    return may(Manifest.permission.READ_CONTACTS);
+  }
+
+  /**
+   * Asks for the permission when the user needs it, then adds a contact to the phone. AddressBook
+   * has the form of the JSON.
+   */
+  @JavascriptInterface
+  public void addContact(String contact) {
+    newContact = contact;
+    if (mayAddContacts()) newContactAnswered();
+    else main.runOnUiThread(() -> main.requestPermissions(ADD_CONTACTS, Main.NEW_CONTACT));
+  }
+
+  private boolean mayAddContacts() {
+    return may(Manifest.permission.READ_CONTACTS) && may(Manifest.permission.WRITE_CONTACTS);
+  }
+
+  void newContactAnswered() {
+    String contact = newContact;
+    new Thread(
+            () -> {
+              try {
+                main.contactAdded(addNow(contact));
+              } catch (JSONException e) {
+                throw new IllegalStateException(e);
+              }
+            })
+        .start();
+  }
+
+  private JSONObject addNow(String contact) throws JSONException {
+    if (!mayAddContacts()) {
+      return new JSONObject()
+          .put(
+              "error",
+              "Tutti has no permission to add a contact. Permit it in the settings of the phone: Apps,"
+                  + " Tutti, Permissions.");
+    }
+    try {
+      return new JSONObject()
+          .put("added", AddressBook.add(main.getContentResolver(), new JSONObject(contact)));
+    } catch (OperationApplicationException | RemoteException | RuntimeException e) {
+      return new JSONObject().put("error", "The phone cannot add the contact: " + e);
+    }
   }
 
   /** A large address book takes time, so another thread reads it. */

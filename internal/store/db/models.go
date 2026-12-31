@@ -115,6 +115,7 @@ type Contact struct {
 	LastName   string
 	Note       string
 	PersonID   *string
+	Device     string
 }
 
 type ContactPoint struct {

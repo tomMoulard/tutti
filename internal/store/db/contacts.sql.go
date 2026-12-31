@@ -26,14 +26,15 @@ func (q *Queries) CreateContactPoints(ctx context.Context, arg CreateContactPoin
 }
 
 const createContacts = `-- name: CreateContacts :exec
-INSERT INTO contact (id, owner_id, source, name)
-SELECT unnest($1::text[]), $2, $3, unnest($4::text[])
+INSERT INTO contact (id, owner_id, source, device, name)
+SELECT unnest($1::text[]), $2, $3, $4, unnest($5::text[])
 `
 
 type CreateContactsParams struct {
 	Ids     []string
 	OwnerID string
 	Source  string
+	Device  string
 	Names   []string
 }
 
@@ -42,6 +43,7 @@ func (q *Queries) CreateContacts(ctx context.Context, arg CreateContactsParams) 
 		arg.Ids,
 		arg.OwnerID,
 		arg.Source,
+		arg.Device,
 		arg.Names,
 	)
 	return err
@@ -139,23 +141,6 @@ func (q *Queries) FindContactPerson(ctx context.Context, arg FindContactPersonPa
 	var person_id string
 	err := row.Scan(&person_id)
 	return person_id, err
-}
-
-const getContactInfo = `-- name: GetContactInfo :one
-SELECT count(*) AS count, coalesce(max(imported_at), 'epoch')::timestamptz AS imported_at
-FROM contact WHERE owner_id = $1 AND source <> 'tutti'
-`
-
-type GetContactInfoRow struct {
-	Count      int64
-	ImportedAt time.Time
-}
-
-func (q *Queries) GetContactInfo(ctx context.Context, ownerID string) (GetContactInfoRow, error) {
-	row := q.db.QueryRow(ctx, getContactInfo, ownerID)
-	var i GetContactInfoRow
-	err := row.Scan(&i.Count, &i.ImportedAt)
-	return i, err
 }
 
 const linkContacts = `-- name: LinkContacts :exec
@@ -308,6 +293,45 @@ func (q *Queries) ListContacts(ctx context.Context, ownerID string) ([]ListConta
 			&i.PersonID,
 			&i.PhotoID,
 			&i.Points,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listImports = `-- name: ListImports :many
+SELECT source, max(device)::text AS device, count(*) AS count, max(imported_at)::timestamptz AS imported_at
+FROM contact WHERE owner_id = $1 AND source <> 'tutti'
+GROUP BY source ORDER BY max(imported_at)
+`
+
+type ListImportsRow struct {
+	Source     string
+	Device     string
+	Count      int64
+	ImportedAt time.Time
+}
+
+// The number of contacts of each source, and its last import. The newest one comes last.
+func (q *Queries) ListImports(ctx context.Context, ownerID string) ([]ListImportsRow, error) {
+	rows, err := q.db.Query(ctx, listImports, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListImportsRow{}
+	for rows.Next() {
+		var i ListImportsRow
+		if err := rows.Scan(
+			&i.Source,
+			&i.Device,
+			&i.Count,
+			&i.ImportedAt,
 		); err != nil {
 			return nil, err
 		}

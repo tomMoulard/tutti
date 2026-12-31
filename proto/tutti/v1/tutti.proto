@@ -1456,6 +1456,8 @@ message Settings {
   // Tutti asks the networks for no old messages. Default: it asks.
   bool pause_import = 2250;
   ColorSet color_set = 1820;
+  // The device does not give its address book again by itself.
+  bool no_contact_updates = 1780;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.
@@ -2434,6 +2436,7 @@ message GetContactsResponse {
   // The contacts that have a phone number or an email address.
   int32 count = 2;
   google.protobuf.Timestamp imported_at = 3;
+  repeated ContactImport imports = 1780;
 }
 // Where a copy of an address book comes from.
 enum ContactSource {
@@ -2445,6 +2448,13 @@ enum ContactSource {
   CONTACT_SOURCE_MAC = 2;
   // A file, or some contacts that the user selected. They come to the others.
   CONTACT_SOURCE_ADDED = 3;
+}
+// The last import of a source.
+message ContactImport {
+  ContactSource source = 1;
+  google.protobuf.Timestamp at = 2;
+  // As in ImportContactsRequest.
+  string device = 3;
 }
 message ImportedContact {
   string name = 1;
@@ -2460,6 +2470,10 @@ message ImportContactsRequest {
   // The country of the device, for the numbers without a country code.
   string region = 12;
   repeated ImportedContact contacts = 13;
+  // The app does this by itself. The computer of the hub then shows no question.
+  bool automatic = 1780;
+  // A random name that the device gives itself, so it knows its own import.
+  string device = 1781;
 }
 message ImportContactsResponse {
   int32 count = 1;
@@ -2512,9 +2526,13 @@ message SaveContactRequest {
   string person_id = 2;
   // The country of the device, as in StartChatRequest.
   string region = 3;
+  // Random, for a new contact. A repeated request with the same key makes no second one.
+  bytes key = 1780;
 }
 message SaveContactResponse {
   Contact contact = 1;
+  // The contact belongs to a hidden chat, so no other program must get it.
+  bool hidden = 1780;
 }
 message DeleteContactRequest {
   string contact_id = 1;

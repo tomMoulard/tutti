@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/contacts"
@@ -108,10 +109,72 @@ func TestContactsRefused(t *testing.T) {
 	if Must(e.GetContacts(t.Context(), &v1.GetContactsRequest{}))(t).Available {
 		t.Error("contacts are available without an address book")
 	}
-	e.Contacts = func(context.Context) (contacts.Book, error) { return contacts.Book{}, contacts.ErrDenied }
+	e.Contacts = func(context.Context, bool) (contacts.Book, error) { return contacts.Book{}, contacts.ErrDenied }
 	e.Restart()
 	_, err = e.ImportContacts(t.Context(), &v1.ImportContactsRequest{})
 	wantCode(t, err, connect.CodeFailedPrecondition)
+}
+
+func TestAnAutomaticImportAsksNothing(t *testing.T) {
+	t.Parallel()
+	e, ctx := StartReal(t), t.Context()
+	var asked []bool
+	e.Contacts = func(ctx context.Context, asks bool) (contacts.Book, error) {
+		asked = append(asked, asks)
+		return contacts.Simulated(ctx, asks)
+	}
+	e.Restart()
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{}))(t)
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Automatic: true}))(t)
+	if !slices.Equal(asked, []bool{true, false}) {
+		t.Errorf("questions = %v", asked)
+	}
+}
+
+// The phone saves the new contact, and the next import brings it back.
+func TestANewContactComesBackFromThePhone(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	e.Receive("sms", "+33600000071", "+33600000071", "hi")
+	r := &v1.SaveContactRequest{Contact: contact("Inès", "Carrel", "+33600000071", "ines@carrel.example"), Key: []byte("form")}
+	r.Contact.Note = "the flat"
+	first := Must(e.SaveContact(ctx, r))(t).Contact
+	if again := Must(e.SaveContact(ctx, r))(t).Contact; !proto.Equal(first, again) {
+		t.Errorf("a repeated request made %v after %v", again, first)
+	}
+	Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: v1.ContactSource_CONTACT_SOURCE_PHONE, Region: "FR", Contacts: []*v1.ImportedContact{
+		{Name: "Carrel Inès", Phones: []string{"06 00 00 00 71"}, Emails: []string{"ines@carrel.example"}},
+	}}))(t)
+	e.Receive("email", "ines@carrel.example", "I. C.", "by email")
+	list := Must(e.ListContacts(ctx, &v1.ListContactsRequest{}))(t).Contacts
+	if len(list) != 1 || list[0].Id != first.Id || list[0].Note != "the flat" {
+		t.Errorf("contacts = %v", list)
+	}
+	chats := Must(e.ListChats(ctx, &v1.ListChatsRequest{}))(t).Chats
+	if len(chats) != 1 || chats[0].Title != "Inès Carrel" {
+		t.Errorf("chats = %v", chats)
+	}
+	// Each form has its own key.
+	r.Key, r.Contact = []byte("other form"), contact("Zoé", "", "+33600000072")
+	Must(e.SaveContact(ctx, r))(t)
+	wantNames(t, e, "", "Inès Carrel: +33600000071 ines@carrel.example", "Zoé: +33600000072")
+}
+
+// The app of a device gives a new contact to other programs, so it must know.
+func TestSaveContactTellsAHiddenChat(t *testing.T) {
+	t.Parallel()
+	e := Start(t)
+	open := unlocked(t, e)
+	e.Receive("sms", "+33600000951", "Lou", "hi")
+	Must(e.SetChatFlags(t.Context(), &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: personOf(t, e, "Lou")}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
+	// The list of the open space does not have this chat.
+	work, _ := newSpaces(t, e)
+	openSpace(t.Context(), t, e, work.Id)
+	for number, want := range map[string]bool{"+33600000951": true, "+33600000952": false} {
+		if r := Must(e.SaveContact(open, &v1.SaveContactRequest{Contact: contact("New", "", number)}))(t); r.Hidden != want {
+			t.Errorf("%s is hidden = %v, want %v", number, r.Hidden, want)
+		}
+	}
 }
 
 func contact(first, last string, addresses ...string) *v1.Contact {
@@ -170,9 +233,25 @@ func TestDevicesGiveTheirContacts(t *testing.T) {
 	give(added, card("Bob", "06 00 00 00 13"), card("Cleo", "06 00 00 00 14"))
 	give(added, card("Bobby", "06 00 00 00 13"))
 	wantNames(t, e, "", "Ana Lopez: +33600000010", "Bobby: +33600000013", "Cleo: +33600000014", "Zoé: +33600000012")
-	if c := Must(e.GetContacts(ctx, &v1.GetContactsRequest{}))(t); c.Available || c.Count != 5 {
+	c := Must(e.GetContacts(ctx, &v1.GetContactsRequest{}))(t)
+	if c.Available || c.Count != 5 {
 		t.Errorf("contacts = %v", c)
 	}
+	var sources []v1.ContactSource
+	for _, i := range c.Imports {
+		sources = append(sources, i.Source)
+	}
+	if !slices.Equal(sources, []v1.ContactSource{phone, mac, added}) || !proto.Equal(c.Imports[2].At, c.ImportedAt) {
+		t.Errorf("imports = %v, the last one at %v", c.Imports, c.ImportedAt)
+	}
+	// A device knows its own import by its name.
+	for _, device := range []string{"laptop", "desktop"} {
+		Must(e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: mac, Device: device, Contacts: []*v1.ImportedContact{card("Zoé", "+33600000012")}}))(t)
+		if last := Must(e.GetContacts(ctx, &v1.GetContactsRequest{}))(t).Imports[2]; last.Source != mac || last.Device != device {
+			t.Errorf("last import = %v, want the one of %s", last, device)
+		}
+	}
+	give(mac, card("ana lopez", "+33600000010"), card("Zoé", "06 00 00 00 12"))
 	// A phone that hides its contacts does not remove the ones from before.
 	for _, list := range [][]*v1.ImportedContact{nil, {card("Nobody")}} {
 		_, err := e.ImportContacts(ctx, &v1.ImportContactsRequest{Source: phone, Contacts: list})

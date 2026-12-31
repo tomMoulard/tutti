@@ -13,7 +13,7 @@
   <key>LSRequiresIPhoneOS</key><true/>
   <key>NSCameraUsageDescription</key><string>Tutti sends the photos and videos that you take.</string>
   <key>NSContactsUsageDescription</key>
-  <string>Tutti shows the names of your contacts and makes one chat of each person. Only your Tutti server keeps them.</string>
+  <string>Tutti shows the names of your contacts and makes one chat of each person. It adds the contacts that you create in Tutti. Only your Tutti server keeps them.</string>
   <key>NSMicrophoneUsageDescription</key><string>Tutti records your voice messages.</string>
   <key>NSPhotoLibraryAddUsageDescription</key><string>Tutti saves the photos that you select.</string>
   <key>TuttiServer</key><string>https://$(TUTTI_SERVER)</string>

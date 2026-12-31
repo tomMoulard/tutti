@@ -22,6 +22,9 @@ test("the user makes a contact, writes to it, and changes it", async ({ page, hu
   await button(page, "Close without saving").click();
   await add(page, "New contact");
   await expect(button(page, "Save")).toBeDisabled();
+  await expect(
+    page.getByText("The contact stays in Tutti, because a browser cannot add it to your address book."),
+  ).toBeVisible();
   await field(page, "First name").fill("Inès");
   await field(page, "Last name").fill("Carrel");
   await field(page, "Phone number or email address 1").fill("12");
@@ -192,23 +195,68 @@ test("a file gives names, merges, and new chats", async ({ page, hub }) => {
 
 type Person = { name: string; phones: string[]; emails: string[]; photo?: string };
 type Answer = { region?: string; contacts?: Person[]; error?: string };
+type NewPerson = { firstName: string; lastName: string; phones: string[]; emails: string[]; photo?: string };
+/** What the simulated phone does. A test changes it in the page. */
+type Phone = {
+  answer: () => Answer | Promise<Answer>;
+  permits: boolean;
+  reads: number;
+  add: (contact: NewPerson) => { added?: boolean; error?: string };
+  added: NewPerson[];
+};
 
 /** Makes the page the one of the Android app. `answer` runs in the page and gives the address book. */
 async function becomePhone(page: Page, answer: () => Answer | Promise<Answer>) {
-  await page.addInitScript(`globalThis.answer = ${answer};`);
+  await page.addInitScript(`globalThis.phone = {
+    answer: ${answer}, permits: true, reads: 0, add: () => ({ added: true }), added: [] };`);
   await page.addInitScript(() => {
-    const g = globalThis as unknown as { answer: typeof answer; tuttiContacts: (a: Answer) => void };
+    const g = globalThis as unknown as {
+      phone: Phone;
+      tuttiContacts: (a: Answer) => void;
+      tuttiContactAdded: (a: ReturnType<Phone["add"]>) => void;
+    };
     Object.assign(g, {
       TuttiShell: {
         looks: () => true,
         notifyState: () => "granted",
         takeTarget: () => "",
         colors: () => undefined,
-        readContacts: () => setTimeout(async () => g.tuttiContacts(await g.answer())),
+        readContacts: () => {
+          g.phone.reads++;
+          setTimeout(async () => g.tuttiContacts(await g.phone.answer()));
+        },
+        mayReadContacts: () => g.phone.permits,
+        addContact: (json: string) => {
+          const contact = JSON.parse(json);
+          g.phone.added.push(contact);
+          setTimeout(() => g.tuttiContactAdded(g.phone.add(contact)));
+        },
       },
     });
   });
   await page.reload();
+}
+
+/** An installed app from before these methods. */
+async function becomeOldPhone(page: Page, ...missing: string[]) {
+  await page.addInitScript((names) => {
+    const { TuttiShell } = globalThis as unknown as { TuttiShell: Record<string, unknown> };
+    for (const name of names) delete TuttiShell[name];
+  }, missing);
+  await page.reload();
+}
+
+const reads = (page: Page) => page.evaluate(() => (globalThis as unknown as { phone: Phone }).phone.reads);
+const addedTo = (page: Page) => page.evaluate(() => (globalThis as unknown as { phone: Phone }).phone.added);
+
+/** The user leaves the app, and comes back. */
+const comeBack = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+/** The user comes back, and Tutti asks the hub if it must update the contacts. */
+async function comeBackAndLook(page: Page) {
+  const answers = ["GetContacts", "GetSettings"].map((name) => page.waitForResponse(`**/${name}`));
+  await comeBack(page);
+  for (const answer of await Promise.all(answers)) await answer.finished();
 }
 
 async function openPhone(page: Page, answer: () => Answer | Promise<Answer>) {
@@ -217,7 +265,7 @@ async function openPhone(page: Page, answer: () => Answer | Promise<Answer>) {
 }
 
 /** Changes what the phone answers. */
-const answers = (page: Page, answer: () => Answer) => page.evaluate(`globalThis.answer = ${answer}`);
+const answers = (page: Page, answer: () => Answer) => page.evaluate(`phone.answer = ${answer}`);
 
 test("the phone app gives the contacts of the phone", async ({ page, hub }) => {
   await openPhone(page, () => ({ error: "Tutti has no permission to read your contacts." }));
@@ -249,13 +297,389 @@ test("the phone app gives the contacts of the phone", async ({ page, hub }) => {
   expect(await names(hub)).toEqual(["Mum +33600000907"]);
 
   // An installed app from before the contacts continues to work.
-  await page.addInitScript(() => {
-    delete (globalThis as unknown as { TuttiShell: { readContacts?: unknown } }).TuttiShell.readContacts;
-  });
-  await page.reload();
+  await becomeOldPhone(page, "readContacts");
   await openSettings(page, "People");
   await expect(page.getByText("This version of the app cannot read the contacts.")).toBeVisible();
   await expect(button(page, "Import a contacts file")).toBeVisible();
+});
+
+const mum = { name: "Mum", phones: ["06 00 00 09 07"], emails: [] };
+
+test("the phone gives its contacts again by itself, once a day", async ({ page, hub }) => {
+  await openPhone(page, () => ({
+    region: "FR",
+    contacts: [{ name: "Mum", phones: ["06 00 00 09 07"], emails: [] }],
+  }));
+  // Without a first import, the app reads nothing.
+  await comeBack(page);
+  await button(page, "Use my contacts").click();
+  await expect(page.getByRole("status")).toHaveText("1 contact came.");
+  expect(await reads(page)).toBe(1);
+
+  await page.clock.setFixedTime(Date.now() + 23 * 3600_000);
+  await comeBackAndLook(page);
+  expect(await reads(page)).toBe(1);
+  await answers(page, () => ({
+    region: "FR",
+    contacts: [
+      { name: "Mum", phones: ["06 00 00 09 07"], emails: [] },
+      { name: "Dad", phones: ["06 00 00 09 08"], emails: [] },
+    ],
+  }));
+  await page.clock.setFixedTime(Date.now() + 25 * 3600_000);
+  await comeBack(page);
+  await expect(page.getByText("Tutti uses 2 contacts to")).toBeVisible();
+  expect(await reads(page)).toBe(2);
+
+  // A problem shows on the page, and the next opening tries again.
+  await answers(page, () => ({ error: "The phone cannot read the contacts." }));
+  await comeBack(page);
+  const problem = page.getByText(/^Tutti could not update your contacts by itself: /);
+  await expect(problem).toContainText("The phone cannot read the contacts.");
+  expect(await reads(page)).toBe(3);
+  await answers(page, () => ({ contacts: [] }));
+  await comeBack(page);
+  await expect(problem).toContainText("it changed nothing");
+  expect(await names(hub)).toHaveLength(2);
+
+  // The app never asks for the permission by itself.
+  await page.evaluate(() => {
+    (globalThis as unknown as { phone: Phone }).phone.permits = false;
+  });
+  await comeBack(page);
+  await expect(problem).toContainText("Your phone does not permit Tutti to read your contacts now.");
+  expect(await reads(page)).toBe(4);
+
+  await page.evaluate(() => {
+    (globalThis as unknown as { phone: Phone }).phone.permits = true;
+  });
+  // A different phone gave its contacts after this one, so this one stops.
+  await hub.call("ImportContacts", { source: "CONTACT_SOURCE_PHONE", region: "FR", contacts: [mum] });
+  await comeBackAndLook(page);
+  expect(await reads(page)).toBe(4);
+  await expect(problem).toHaveCount(0);
+  const press = page.getByText(
+    "Press Update contacts one time to start the automatic update on this device.",
+  );
+  await expect(press).toBeVisible();
+  await answers(page, () => ({
+    region: "FR",
+    contacts: [{ name: "Mum", phones: ["06 00 00 09 07"], emails: [] }],
+  }));
+  await button(page, "Update contacts").click();
+  await expect(press).toHaveCount(0);
+  await button(page, "Remove contacts").click();
+  await expect(button(page, "Use my contacts")).toBeVisible();
+  await expect(press).toHaveCount(0);
+  await comeBackAndLook(page);
+  expect(await reads(page)).toBe(5);
+});
+
+test("the contacts stay away when the user removes them during an update", async ({ page, hub }) => {
+  await openPhone(page, () => ({
+    region: "FR",
+    contacts: [{ name: "Mum", phones: ["06 00 00 09 07"], emails: [] }],
+  }));
+  await button(page, "Use my contacts").click();
+  await expect(page.getByRole("status")).toHaveText("1 contact came.");
+  await page.evaluate(`{
+    const { answer } = phone;
+    phone.answer = () => new Promise((done) => { globalThis.finish = () => done(answer()); });
+  }`);
+  await page.clock.setFixedTime(Date.now() + 25 * 3600_000);
+  await comeBack(page);
+  await expect.poll(() => page.evaluate("typeof finish")).toBe("function");
+  const both = ["ImportContacts", "DeleteContacts"].map((name) => page.waitForResponse(`**/${name}`));
+  await button(page, "Remove contacts").click();
+  await page.evaluate("finish()");
+  await Promise.all(both);
+  await expect(button(page, "Use my contacts")).toBeVisible();
+  expect(await names(hub)).toEqual([]);
+});
+
+test("the switch stops the automatic update", async ({ page }) => {
+  await openPhone(page, () => ({
+    region: "FR",
+    contacts: [{ name: "Mum", phones: ["06 00 00 09 07"], emails: [] }],
+  }));
+  await button(page, "Use my contacts").click();
+  await expect(page.getByRole("status")).toHaveText("1 contact came.");
+  const byItself = page.getByRole("switch", { name: "Update contacts by itself" });
+  await expect(byItself).toBeChecked();
+  await byItself.click();
+  await expect(byItself).not.toBeChecked();
+  await page.clock.setFixedTime(Date.now() + 25 * 3600_000);
+  await comeBack(page);
+  expect(await reads(page)).toBe(1);
+  // The switch counts at once.
+  await byItself.click();
+  await expect.poll(() => reads(page)).toBe(2);
+
+  await becomeOldPhone(page, "mayReadContacts");
+  await openSettings(page, "People");
+  await expect(
+    page.getByText("This version of the app cannot update the contacts by itself. Install the new one."),
+  ).toBeVisible();
+  expect(await reads(page)).toBe(0);
+});
+
+test("the switch of a different device counts from the first look", async ({ page, hub }) => {
+  await openPhone(page, () => ({
+    region: "FR",
+    contacts: [{ name: "Mum", phones: ["06 00 00 09 07"], emails: [] }],
+  }));
+  await button(page, "Use my contacts").click();
+  await expect(page.getByRole("status")).toHaveText("1 contact came.");
+  const { settings } = await hub.call("GetSettings");
+  const app = page.url();
+  await page.goto("about:blank");
+  await hub.call("UpdateSettings", { settings: { ...settings, noContactUpdates: true } });
+  await page.clock.setFixedTime(Date.now() + 25 * 3600_000);
+  // The app starts with the options that it kept.
+  await page.route("**/GetSettings", async (r) => {
+    await new Promise((done) => setTimeout(done, 1000));
+    await r.continue();
+  });
+  await page.goto(app);
+  await openSettings(page, "People");
+  await expect(page.getByRole("switch", { name: "Update contacts by itself" })).not.toBeChecked();
+  expect(await reads(page)).toBe(0);
+});
+
+/** Starts an import that loses its connection before the photos. */
+async function stopInTheMiddle(page: Page) {
+  await openPhone(page, async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 8;
+    canvas.getContext("2d")?.fillRect(0, 0, 8, 8);
+    const photo = canvas.toDataURL("image/png").split(",")[1];
+    return { region: "FR", contacts: [{ name: "Mum", phones: ["06 00 00 09 07"], emails: [], photo }] };
+  });
+  await page.route("**/ImportContactPhotos", (r) => r.abort());
+  await button(page, "Use my contacts").click();
+  await expect(page.getByRole("alert")).toContainText("some photos are missing");
+  await page.unroute("**/ImportContactPhotos");
+}
+
+test("an import that stopped in the middle does not replace the one of a newer phone", async ({
+  page,
+  hub,
+}) => {
+  await stopInTheMiddle(page);
+  const dad = { name: "Dad", phones: ["06 00 00 09 08"], emails: [] };
+  await hub.call("ImportContacts", { source: "CONTACT_SOURCE_PHONE", region: "FR", contacts: [dad] });
+  await page.reload();
+  await openSettings(page, "People");
+  await expect(page.getByText("Press Update contacts one time")).toBeVisible();
+  expect(await reads(page)).toBe(0);
+  expect(await names(hub)).toEqual(["Dad +33600000908"]);
+});
+
+test("an import that stopped in the middle ends at the next opening", async ({ page, hub }) => {
+  await stopInTheMiddle(page);
+  await page.reload();
+  await expect
+    .poll(async () =>
+      (await hub.call("ListContacts")).contacts.filter((c: { photoId?: string }) => c.photoId),
+    )
+    .toHaveLength(1);
+});
+
+test("the Mac of the hub gives its contacts again by itself", async ({ page, hub }) => {
+  const importedAt = async () => Date.parse((await hub.call("GetContacts")).importedAt);
+  await openSettings(page, "People");
+  await button(page, "Use my contacts").click();
+  await expect(page.getByText("Tutti uses 2 contacts to")).toBeVisible();
+  await hub.sql("UPDATE contact SET imported_at = imported_at - interval '25 hours'");
+  expect(await importedAt()).toBeLessThan(Date.now() - 24 * 3600_000);
+  const request = page.waitForRequest("**/ImportContacts");
+  await comeBack(page);
+  expect((await request).postDataJSON()).toEqual({ automatic: true });
+  await expect.poll(importedAt).toBeGreaterThan(Date.now() - 60_000);
+});
+
+/** Fills the form of a new contact. */
+async function writeContact(page: Page, first: string, address: string) {
+  await add(page, "New contact");
+  await field(page, "First name").fill(first);
+  await field(page, "Phone number or email address 1").fill(address);
+}
+const chosen = (page: Page) => page.getByLabel("Name, phone number, or email address");
+
+test("a new contact also goes to the phone, one time", async ({ page, hub }) => {
+  await becomePhone(page, () => ({ contacts: [] }));
+  await writeContact(page, "Inès", "+33 6 55 50 41 18");
+  await expect(
+    page.getByText("Tutti also adds this contact to your phone. The note stays in Tutti."),
+  ).toBeVisible();
+  await field(page, "Note, only for you").fill("The flat");
+
+  // The hub saves the contact, but its answer never arrives. The user tries again.
+  await page.route("**/SaveContact", async (r) => {
+    await r.fetch();
+    await r.abort();
+  });
+  await button(page, "Save").click();
+  await expect(page.getByRole("alert")).toContainText("cannot reach the hub");
+  await page.unroute("**/SaveContact");
+  await button(page, "Save").dblclick();
+  await expect(chosen(page)).toHaveValue("Inès");
+  expect(await names(hub)).toEqual(["Inès +33655504118"]);
+  expect(await addedTo(page)).toEqual([
+    { firstName: "Inès", lastName: "", phones: ["+33655504118"], emails: [] },
+  ]);
+
+  // A change stays in Tutti.
+  await button(page, "Edit contact").click();
+  await expect(page.getByText(/^Changes stay in Tutti. It never changes the contacts/)).toBeVisible();
+  await field(page, "Last name").fill("Carrel");
+  await button(page, "Save").click();
+  await expect(chosen(page)).toHaveValue("Inès Carrel");
+  expect(await addedTo(page)).toHaveLength(1);
+
+  // The phone brings the contact back, and it is one contact with the name of Tutti.
+  await answers(page, () => ({
+    region: "FR",
+    contacts: [{ name: "Inès", phones: ["06 55 50 41 18"], emails: [] }],
+  }));
+  await openSettings(page, "People");
+  await button(page, "Use my contacts").click();
+  await expect(page.getByRole("status")).toHaveText("1 contact came.");
+  expect(await names(hub)).toEqual(["Inès Carrel +33655504118"]);
+});
+
+test("the page of a person makes a contact on the phone after a lost answer", async ({ page }) => {
+  await becomePhone(page, () => ({ contacts: [] }));
+  await page
+    .getByRole("button", { name: /^Alice Martin/ })
+    .filter({ hasText: "photos from the trip" })
+    .click();
+  await page.getByRole("link", { name: "Alice Martin" }).click();
+  await button(page, "Add to contacts").click();
+  await page.route("**/SaveContact", async (r) => {
+    await r.fetch();
+    await r.abort();
+  });
+  const saved = page.waitForResponse(
+    async (r) => r.url().endsWith("/ListContacts") && (await r.text()).includes("madeHere"),
+  );
+  await button(page, "Save").click();
+  await expect(page.getByRole("alert")).toContainText("cannot reach the hub");
+  await saved;
+  await page.unroute("**/SaveContact");
+  await button(page, "Save").click();
+  await expect(button(page, "Edit contact")).toBeVisible();
+  expect(await addedTo(page)).toHaveLength(1);
+});
+
+test("a refusal of the phone keeps the contact in Tutti", async ({ page, hub }) => {
+  await becomePhone(page, () => ({ contacts: [] }));
+  await page.evaluate(() => {
+    const { phone } = globalThis as unknown as { phone: Phone };
+    phone.add = () => ({ error: "Tutti has no permission to add a contact." });
+  });
+  await writeContact(page, "Zoé", "+33600000911");
+  await button(page, "Save").click();
+  const problem = page.getByRole("alert");
+  await expect(problem).toContainText("Zoé is in Tutti, but not on your phone");
+  await expect(problem).toContainText("Tutti has no permission to add a contact.");
+  expect(await names(hub)).toEqual(["Zoé +33600000911"]);
+  await button(page, "Continue").click();
+  await expect(chosen(page)).toHaveValue("Zoé");
+
+  await writeContact(page, "Ana", "ana@example.com");
+  await button(page, "Save").click();
+  await expect(problem).toBeVisible();
+  // The phone has a contact with this address already, so it adds nothing.
+  await page.evaluate(() => {
+    const { phone } = globalThis as unknown as { phone: Phone };
+    phone.add = () => ({ added: false });
+  });
+  await button(page, "Try again").click();
+  await expect(chosen(page)).toHaveValue("Ana");
+  expect(await names(hub)).toEqual(["Ana ana@example.com", "Zoé +33600000911"]);
+
+  await becomeOldPhone(page, "addContact");
+  await add(page, "New contact");
+  await expect(
+    page.getByText("This version of the app cannot add the contact to your device. Install the new one."),
+  ).toBeVisible();
+});
+
+test("the phone gets the photo of the person", async ({ page, hub }) => {
+  const alice = { network: "whatsapp", address: "+33600000002" };
+  const paint = (color: string) =>
+    page.evaluate((fill) => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
+      const pen = canvas.getContext("2d");
+      if (pen) pen.fillStyle = fill;
+      pen?.fillRect(0, 0, 64, 64);
+      return canvas.toDataURL().split(",")[1] ?? "";
+    }, color);
+  await becomePhone(page, () => ({ contacts: [] }));
+  await hub.call("SetProfilePhoto", { ...alice, data: await paint("red") });
+  const { chats } = await hub.call("ListChats");
+  const idOf = (title: string) => chats.find((c: { title: string }) => c.title === title).personId;
+  const photoOf = async (personId: string) =>
+    (await hub.call("ListPhotos")).photos?.find((p: { personId?: string }) => p.personId === personId)
+      ?.photoId;
+  await expect.poll(() => photoOf(idOf("Alice Martin"))).toBeTruthy();
+
+  await page
+    .getByRole("button", { name: /^Alice Martin/ })
+    .filter({ hasText: "photos from the trip" })
+    .click();
+  await page.getByRole("link", { name: "Alice Martin" }).click();
+  await expect(page.locator("img").first()).toBeVisible();
+  await button(page, "Add to contacts").click();
+  await button(page, "Save").click();
+  await expect(button(page, "Edit contact")).toBeVisible();
+  const [contact] = await addedTo(page);
+  expect(contact).toMatchObject({ firstName: "Alice", lastName: "Martin", phones: ["+33600000002"] });
+  expect(contact?.photo).toBeTruthy();
+
+  // The photo comes back with the contacts. The new photo of Alice still shows.
+  await hub.call("ImportContacts", {
+    source: "CONTACT_SOURCE_PHONE",
+    contacts: [{ name: "Alice Martin", phones: ["+33600000002"], photo: contact?.photo }],
+  });
+  const old = await photoOf(idOf("Alice Martin"));
+  await hub.call("SetProfilePhoto", { ...alice, data: await paint("green") });
+  await expect.poll(() => photoOf(idOf("Alice Martin"))).not.toBe(old);
+});
+
+test("a contact of a hidden chat stays in Tutti", async ({ page, hub }) => {
+  await becomePhone(page, () => ({ contacts: [] }));
+  await hub.call("Receive", { network: "sms", fromAddress: "+33600000951", fromName: "Lou", body: "hi" });
+  await expect(page.getByRole("button", { name: /^Lou/ })).toBeVisible();
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: { title: string }) => c.title === "Lou");
+  await hub.call("SetPassphrase", { new: "open sesame" });
+  await hub.call("SetChatFlags", { personId, flags: { hidden: true } });
+  await openSettings(page, "Privacy and data");
+  await page.getByLabel("Passphrase", { exact: true }).fill("open sesame");
+  await button(page, "Unlock").click();
+  await button(page, "Chats").click();
+  await page.getByRole("button", { name: /^Lou/ }).click();
+  await page.getByRole("link", { name: "Lou" }).click();
+  await button(page, "Add to contacts").click();
+  await expect(page.getByText("The chat is hidden, so the contact stays in Tutti.")).toBeVisible();
+  await button(page, "Save").click();
+  await expect(button(page, "Edit contact")).toBeVisible();
+  await button(page, "Edit contact").click();
+  await button(page, "Delete in Tutti").click();
+
+  // The form does not know who has this number, and the open space does not show the chat.
+  const { accounts } = await hub.call("ListAccounts");
+  const slack = accounts.filter((a: { network: string }) => a.network === "slack");
+  const work = { name: "Work", accountIds: slack.map((a: { id: string }) => a.id) };
+  const { space } = await hub.call("SaveSpace", { space: work });
+  await hub.call("OpenSpace", { spaceId: space.id });
+  await expect(button(page, "Space: Work. Change")).toBeVisible();
+  await writeContact(page, "Lou", "+33600000951");
+  await button(page, "Save").click();
+  await expect(page.getByRole("alert")).toContainText("The chat with this person is hidden.");
+  expect(await addedTo(page)).toEqual([]);
 });
 
 /** A phone book of 2,500 contacts. 600 of them have a photo of the largest size. */
@@ -346,6 +770,11 @@ test("the Mac app gives the contacts of the Mac", async ({ page, hub }) => {
     window.webkit = { messageHandlers: { tutti: { postMessage: (m) => {
       if (m.kind === "contacts") setTimeout(() => tuttiContactsRead(JSON.stringify(
         { region: "FR", contacts: [{ name: "Papa", phones: ["06 00 00 09 08"], emails: ["papa@example.com"] }] })));
+      if (m.kind === "mayContacts") setTimeout(() => tuttiContactsMay("yes"));
+      if (m.kind === "addContact") {
+        globalThis.added = m.contact;
+        setTimeout(() => tuttiContactAdded(JSON.stringify({ added: true })));
+      }
     } } } };
     ${script}`);
   await page.reload();
@@ -353,6 +782,22 @@ test("the Mac app gives the contacts of the Mac", async ({ page, hub }) => {
   await button(page, "Use my contacts").click();
   await expect(page.getByText("Tutti uses 1 contact to")).toBeVisible();
   expect(await names(hub)).toEqual(["Papa +33600000908 papa@example.com"]);
+
+  await page.clock.setFixedTime(Date.now() + 25 * 3600_000);
+  const again = page.waitForResponse("**/ImportContacts");
+  await comeBack(page);
+  await again;
+  await button(page, "Chats").click();
+  await writeContact(page, "Zoé", "zoe@example.com");
+  await expect(page.getByText("Tutti also adds this contact to your Mac.")).toBeVisible();
+  await button(page, "Save").click();
+  await expect(chosen(page)).toHaveValue("Zoé");
+  expect(await page.evaluate("added")).toEqual({
+    firstName: "Zoé",
+    lastName: "",
+    phones: [],
+    emails: ["zoe@example.com"],
+  });
 });
 
 test("one contact of the address book is one chat, and a split stays", async ({ page, hub }) => {

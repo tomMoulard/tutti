@@ -17,7 +17,7 @@
   <key>LSApplicationCategoryType</key><string>public.app-category.social-networking</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSContactsUsageDescription</key>
-  <string>Tutti shows the names of your contacts and finds the chats of one person. Only your Tutti server keeps them.</string>
+  <string>Tutti shows the names of your contacts and finds the chats of one person. It adds the contacts that you create in Tutti. Only your Tutti server keeps them.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Tutti records your voice messages.</string>
   <key>TuttiServer</key><string>https://SERVER</string>
