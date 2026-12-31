@@ -250,30 +250,26 @@ test("a picture with a clear background shows directly on the chat", async ({ pa
 });
 
 test("a smaller copy of a picture keeps its clear background", async ({ page, hub }) => {
-  await change(hub, { networkRules: { whatsapp: { smallPhotos: true } } });
+  await change(hub, { networkRules: { sms: { smallPhotos: true } } });
   await open(page, "Bob Chen");
-  const large = await page.evaluate(() => {
-    const canvas = Object.assign(document.createElement("canvas"), { width: 2400, height: 2400 });
-    const pen = canvas.getContext("2d");
-    // Many colors, so that the original is large.
-    for (let i = 0; i < 60_000; i++) {
-      if (pen) pen.fillStyle = `hsl(${(i * 7919) % 360} 80% ${30 + (i % 40)}%)`;
-      pen?.fillRect(300 + ((i * 7) % 1800), 300 + ((i * 13) % 1800), 9, 9);
-    }
-    return canvas.toDataURL("image/png").split(",")[1] ?? "";
-  });
-  await page.getByLabel("Message", { exact: true }).evaluate((field, data) => {
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const size = await page.getByLabel("Message", { exact: true }).evaluate(async (field) => {
+    const canvas = new OffscreenCanvas(2400, 2400);
+    // A square of many colors, so that the file is large.
+    const square = new ImageData(1000, 1000);
+    for (let i = 0; i < square.data.length; i++) square.data[i] = i % 4 === 3 ? 255 : Math.random() * 255;
+    canvas.getContext("2d")?.putImageData(square, 700, 700);
+    const file = new File([await canvas.convertToBlob()], "logo.png", { type: "image/png" });
     const list = new DataTransfer();
-    list.items.add(new File([bytes], "logo.png", { type: "image/png" }));
+    list.items.add(file);
     field.dispatchEvent(
       new ClipboardEvent("paste", { clipboardData: list, bubbles: true, cancelable: true }),
     );
-  }, large);
-  await expect(page.getByText("logo.png").first()).toBeVisible();
+    return file.size;
+  });
+  const facts = `media_type || ' ' || clear || ' ' || (size < ${size * 0.8})`;
   await expect
-    .poll(async () => hub.sql("SELECT media_type || ' ' || clear FROM attachment WHERE name = 'logo.png'"))
-    .toContain("image/png colored");
+    .poll(async () => hub.sql(`SELECT ${facts} FROM attachment WHERE name = 'logo.png'`))
+    .toEqual(["image/png colored true"]);
 });
 
 type At = { x: number; y: number };
