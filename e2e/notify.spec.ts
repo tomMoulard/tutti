@@ -435,7 +435,7 @@ const useIPhone = async (page: Page, answer: object) => {
   const script = readFileSync(new URL("../apps/apple/page.js", import.meta.url), "utf8");
   await page.addInitScript(`
     var tuttiPermission = "granted";
-    var tuttiIsPhone = true;
+    window.tuttiIsPhone = true;
     window.sent = [];
     window.webkit = { messageHandlers: { tutti: { postMessage: (m) => {
       window.sent.push(m.kind);
