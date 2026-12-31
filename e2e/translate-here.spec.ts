@@ -182,6 +182,12 @@ test("a device tells that it has no pack into a language, and offers no download
 
 test("a damaged pack does not stop the translation from a different language", async ({ page, hub }) => {
   await page.route("**/device/model.fren.*", (r) => r.fulfill({ body: "damaged" }));
+  // The damage stops the program. It starts again so slowly that the next pack arrives before.
+  let starts = 0;
+  await page.route("**/translate-*.js", async (r) => {
+    if (++starts > 1) await new Promise((done) => setTimeout(done, 2000));
+    await r.continue();
+  });
   await receive(hub, french);
   await receive(hub, german);
   await openBob(page);

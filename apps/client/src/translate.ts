@@ -72,8 +72,8 @@ type Result = {
   error?: string;
   /** The language that this device has no pack for. */
   missing?: string;
-  /** The device has other packs since, so it tries again. The offer stays until the answer. */
-  old?: boolean;
+  /** The packs of the device at the start of the work, see `packs` below. */
+  packs: number;
 };
 
 /** The translation of a received text, when the user looks at it. The hub or this device makes it. */
@@ -82,11 +82,15 @@ export function useTranslation({ id, into, text }: Asked, view: RefObject<Visibl
   const [result, setResult] = useState<Result>();
   const [busy, setBusy] = useState(false);
   const [offers, setOffers] = useState(false);
+  // Counts the changes of the packs. A message without its pack tries again
+  // after each one, also when it came during the work. The offer stays until the answer.
+  const [packs, setPacks] = useState(0);
   const wanted = into !== "" && text !== "";
   const before = wanted && translateOnDevice ? madeHere(text, into, read) : undefined;
   const key = [id, into, translateOnDevice && read, text].join("/");
   const now = wanted && result?.key === key ? result : undefined;
-  const ask = wanted && !before && (!now || now.old);
+  const missing = now?.missing;
+  const ask = wanted && !before && (!now || (missing !== undefined && now.packs !== packs));
   const make = (): Promise<Translated> =>
     translateOnDevice
       ? translateHere(text, into, read)
@@ -101,7 +105,7 @@ export function useTranslation({ id, into, text }: Asked, view: RefObject<Visibl
       if (!translateOnDevice && Date.now() < pausedUntil) return setBusy(false);
       const answer = await latest.current().then((value): Partial<Result> => ({ value }), problemOf);
       if (gone) return;
-      setResult({ key, ...answer });
+      setResult({ key, packs, ...answer });
       setBusy(false);
     };
     const stop = whenVisible(view.current, () => {
@@ -114,17 +118,18 @@ export function useTranslation({ id, into, text }: Asked, view: RefObject<Visibl
       stop();
       setBusy(false);
     };
-  }, [ask, key, translateOnDevice, view]);
-  const missing = now?.missing;
+  }, [ask, key, packs, translateOnDevice, view]);
+  const needsPack = ask || missing !== undefined;
+  useEffect(() => {
+    if (needsPack) return translationPacks.whenChanged(() => setPacks((n) => n + 1));
+  }, [needsPack]);
   useEffect(() => {
     if (!missing) return;
     const first = !offered.has(missing);
     offered.add(missing);
     setOffers(first);
-    const stop = translationPacks.whenChanged(() => setResult((r) => r && { ...r, old: true }));
     return () => {
       if (first) offered.delete(missing);
-      stop();
     };
   }, [missing]);
   const value = before ?? now?.value;
