@@ -768,8 +768,14 @@ func TestSectionsAndOptions(t *testing.T) {
 	pinnedAt(2, friends.Id, work.Id, "pinned")
 	late := save(&v1.Section{Name: "Late"})
 	pinnedAt(2) // A new section goes to the end.
+	changeSettings(t, e, func(s *v1.Settings) {
+		s.SectionOrders = map[string]v1.ChatOrder{late.Id: v1.ChatOrder_CHAT_ORDER_NAME, friends.Id: v1.ChatOrder_CHAT_ORDER_UNREAD}
+	})
 	Must(e.DeleteSection(ctx, &v1.DeleteSectionRequest{SectionId: late.Id}))(t)
 	Must(e.DeleteSection(ctx, &v1.DeleteSectionRequest{SectionId: work.Id}))(t)
+	if orders := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t).Settings.SectionOrders; len(orders) != 1 || orders[friends.Id] != v1.ChatOrder_CHAT_ORDER_UNREAD {
+		t.Errorf("the orders after a deletion = %v", orders)
+	}
 	pinnedAt(1)
 	list := Must(e.ListSections(ctx, &v1.ListSectionsRequest{}))(t).Sections
 	if len(list) != 1 || chatOf(t, e, "Carol").SectionId != "" {

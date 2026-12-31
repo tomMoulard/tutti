@@ -40,9 +40,9 @@ export function SectionMenu(props: {
   const phone = useWindowDimensions().width < 600;
   const { group: g, run, onClose } = props;
   const unread = g.chats.filter((c) => c.unread > 0);
-  const act = (run: () => void) => () => {
+  const act = (choice: () => unknown) => () => {
     onClose();
-    run();
+    choice();
   };
   const setOrder = (order?: ChatOrder) => act(() => run(() => setSectionOrder(g.id, order)));
   const line = (

@@ -399,21 +399,13 @@ func (h *Hub) MarkChatsRead(ctx context.Context, r *tuttiv1.MarkChatsReadRequest
 	if r.Until == nil {
 		return nil, invalid("the time of the newest message is missing")
 	}
-	persons, teams := list(r.PersonIds), []string{}
-	for _, id := range persons {
-		if _, err := h.chatIDs(ctx, id, ""); err != nil {
-			return nil, err
-		}
-	}
-	for _, id := range r.TeamIds {
-		chat, err := h.chatIDs(ctx, "", id)
-		if err != nil {
-			return nil, err
-		}
-		teams = append(teams, chat...)
+	persons := list(r.PersonIds)
+	teams, err := snapshot(ctx, h, func(ctx context.Context) ([]string, error) { return h.teamsOf(ctx, persons, r.TeamIds) })
+	if err != nil {
+		return nil, err
 	}
 	var ids []string
-	err := h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) (err error) {
+	err = h.inTx(ctx, func(_ pgx.Tx, q *db.Queries) (err error) {
 		ids, err = q.MarkChatRead(ctx, db.MarkChatReadParams{
 			OwnerID: h.ownerID, TeamIds: teams, PersonIds: persons, Replies: true, Until: r.Until.AsTime(),
 		})
@@ -437,6 +429,25 @@ func (h *Hub) MarkChatsRead(ctx context.Context, r *tuttiv1.MarkChatsReadRequest
 	h.bus.activity()
 	h.sendReceipts(ctx, ids)
 	return &tuttiv1.MarkChatsReadResponse{}, nil
+}
+
+// teamsOf returns the teams that the chats of teamIDs show together. It refuses
+// the complete list when one of the chats is hidden or unknown.
+func (h *Hub) teamsOf(ctx context.Context, personIDs, teamIDs []string) ([]string, error) {
+	for _, id := range personIDs {
+		if _, err := h.chatIDs(ctx, id, ""); err != nil {
+			return nil, err
+		}
+	}
+	teams := []string{}
+	for _, id := range teamIDs {
+		chat, err := h.chatIDs(ctx, "", id)
+		if err != nil {
+			return nil, err
+		}
+		teams = append(teams, chat...)
+	}
+	return teams, nil
 }
 
 // MarkUnread implements the API.

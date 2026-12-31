@@ -55,6 +55,9 @@ UPDATE chat_flags SET section_by_hand = false, section_id = NULL WHERE owner_id 
 -- name: DeleteSection :execrows
 DELETE FROM section WHERE owner_id = $1 AND id = $2;
 
+-- name: ForgetSectionOrder :exec
+UPDATE settings SET options = options #- ARRAY['sectionOrders', @section_id::text] WHERE owner_id = @owner_id;
+
 -- name: OrderSection :exec
 UPDATE section SET position = $3 WHERE owner_id = $1 AND id = $2;
 
