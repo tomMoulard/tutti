@@ -22,60 +22,110 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type GoogleStep int32
+// LoginWith is a service that knows who a person is.
+type LoginWith int32
 
 const (
-	// The work is complete.
-	GoogleStep_GOOGLE_STEP_UNSPECIFIED GoogleStep = 0
-	// The user is on the page of Google. Call FinishGoogle again.
-	GoogleStep_GOOGLE_STEP_BROWSER GoogleStep = 1
-	// A different browser came back from Google, and it shows a code.
-	GoogleStep_GOOGLE_STEP_CODE GoogleStep = 2
-	// No user has this Google account. A name creates a new user.
-	GoogleStep_GOOGLE_STEP_NAME GoogleStep = 3
+	LoginWith_LOGIN_WITH_UNSPECIFIED LoginWith = 0
+	LoginWith_LOGIN_WITH_GOOGLE      LoginWith = 1
+	LoginWith_LOGIN_WITH_APPLE       LoginWith = 2
 )
 
-// Enum value maps for GoogleStep.
+// Enum value maps for LoginWith.
 var (
-	GoogleStep_name = map[int32]string{
-		0: "GOOGLE_STEP_UNSPECIFIED",
-		1: "GOOGLE_STEP_BROWSER",
-		2: "GOOGLE_STEP_CODE",
-		3: "GOOGLE_STEP_NAME",
+	LoginWith_name = map[int32]string{
+		0: "LOGIN_WITH_UNSPECIFIED",
+		1: "LOGIN_WITH_GOOGLE",
+		2: "LOGIN_WITH_APPLE",
 	}
-	GoogleStep_value = map[string]int32{
-		"GOOGLE_STEP_UNSPECIFIED": 0,
-		"GOOGLE_STEP_BROWSER":     1,
-		"GOOGLE_STEP_CODE":        2,
-		"GOOGLE_STEP_NAME":        3,
+	LoginWith_value = map[string]int32{
+		"LOGIN_WITH_UNSPECIFIED": 0,
+		"LOGIN_WITH_GOOGLE":      1,
+		"LOGIN_WITH_APPLE":       2,
 	}
 )
 
-func (x GoogleStep) Enum() *GoogleStep {
-	p := new(GoogleStep)
+func (x LoginWith) Enum() *LoginWith {
+	p := new(LoginWith)
 	*p = x
 	return p
 }
 
-func (x GoogleStep) String() string {
+func (x LoginWith) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (GoogleStep) Descriptor() protoreflect.EnumDescriptor {
+func (LoginWith) Descriptor() protoreflect.EnumDescriptor {
 	return file_tutti_v1_users_proto_enumTypes[0].Descriptor()
 }
 
-func (GoogleStep) Type() protoreflect.EnumType {
+func (LoginWith) Type() protoreflect.EnumType {
 	return &file_tutti_v1_users_proto_enumTypes[0]
 }
 
-func (x GoogleStep) Number() protoreflect.EnumNumber {
+func (x LoginWith) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use GoogleStep.Descriptor instead.
-func (GoogleStep) EnumDescriptor() ([]byte, []int) {
+// Deprecated: Use LoginWith.Descriptor instead.
+func (LoginWith) EnumDescriptor() ([]byte, []int) {
 	return file_tutti_v1_users_proto_rawDescGZIP(), []int{0}
+}
+
+type EntryStep int32
+
+const (
+	// The work is complete.
+	EntryStep_ENTRY_STEP_UNSPECIFIED EntryStep = 0
+	// The user is on the page of the service. Call FinishLogin again.
+	EntryStep_ENTRY_STEP_BROWSER EntryStep = 1
+	// A different browser came back from the service, and it shows a code.
+	EntryStep_ENTRY_STEP_CODE EntryStep = 2
+	// No user has this account of the service. A name creates a new user.
+	EntryStep_ENTRY_STEP_NAME EntryStep = 3
+)
+
+// Enum value maps for EntryStep.
+var (
+	EntryStep_name = map[int32]string{
+		0: "ENTRY_STEP_UNSPECIFIED",
+		1: "ENTRY_STEP_BROWSER",
+		2: "ENTRY_STEP_CODE",
+		3: "ENTRY_STEP_NAME",
+	}
+	EntryStep_value = map[string]int32{
+		"ENTRY_STEP_UNSPECIFIED": 0,
+		"ENTRY_STEP_BROWSER":     1,
+		"ENTRY_STEP_CODE":        2,
+		"ENTRY_STEP_NAME":        3,
+	}
+)
+
+func (x EntryStep) Enum() *EntryStep {
+	p := new(EntryStep)
+	*p = x
+	return p
+}
+
+func (x EntryStep) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EntryStep) Descriptor() protoreflect.EnumDescriptor {
+	return file_tutti_v1_users_proto_enumTypes[1].Descriptor()
+}
+
+func (EntryStep) Type() protoreflect.EnumType {
+	return &file_tutti_v1_users_proto_enumTypes[1]
+}
+
+func (x EntryStep) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EntryStep.Descriptor instead.
+func (EntryStep) EnumDescriptor() ([]byte, []int) {
+	return file_tutti_v1_users_proto_rawDescGZIP(), []int{1}
 }
 
 type User struct {
@@ -196,7 +246,9 @@ type GetSessionResponse struct {
 	SignUpClosed bool `protobuf:"varint,200,opt,name=sign_up_closed,json=signUpClosed,proto3" json:"sign_up_closed,omitempty"`
 	// True when a visitor can continue with Google. Only a visitor gets it. False
 	// at an address of the hub that Google cannot open for this device.
-	Google        bool `protobuf:"varint,201,opt,name=google,proto3" json:"google,omitempty"`
+	Google bool `protobuf:"varint,201,opt,name=google,proto3" json:"google,omitempty"`
+	// The same for Apple.
+	Apple         bool `protobuf:"varint,2260,opt,name=apple,proto3" json:"apple,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -255,6 +307,13 @@ func (x *GetSessionResponse) GetSignUpClosed() bool {
 func (x *GetSessionResponse) GetGoogle() bool {
 	if x != nil {
 		return x.Google
+	}
+	return false
+}
+
+func (x *GetSessionResponse) GetApple() bool {
+	if x != nil {
+		return x.Apple
 	}
 	return false
 }
@@ -566,28 +625,29 @@ func (x *LogInResponse) GetToken() string {
 	return ""
 }
 
-type StartGoogleRequest struct {
+type StartLoginRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The password of the user, to connect a Google account. Not for a visitor.
-	Password      string `protobuf:"bytes,1,opt,name=password,proto3" json:"password,omitempty"`
+	With  LoginWith              `protobuf:"varint,1,opt,name=with,proto3,enum=tutti.v1.LoginWith" json:"with,omitempty"`
+	// The password of the user, to connect an account. Not for a visitor.
+	Password      string `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *StartGoogleRequest) Reset() {
-	*x = StartGoogleRequest{}
+func (x *StartLoginRequest) Reset() {
+	*x = StartLoginRequest{}
 	mi := &file_tutti_v1_users_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *StartGoogleRequest) String() string {
+func (x *StartLoginRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*StartGoogleRequest) ProtoMessage() {}
+func (*StartLoginRequest) ProtoMessage() {}
 
-func (x *StartGoogleRequest) ProtoReflect() protoreflect.Message {
+func (x *StartLoginRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_tutti_v1_users_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -599,39 +659,46 @@ func (x *StartGoogleRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use StartGoogleRequest.ProtoReflect.Descriptor instead.
-func (*StartGoogleRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use StartLoginRequest.ProtoReflect.Descriptor instead.
+func (*StartLoginRequest) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_users_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *StartGoogleRequest) GetPassword() string {
+func (x *StartLoginRequest) GetWith() LoginWith {
+	if x != nil {
+		return x.With
+	}
+	return LoginWith_LOGIN_WITH_UNSPECIFIED
+}
+
+func (x *StartLoginRequest) GetPassword() string {
 	if x != nil {
 		return x.Password
 	}
 	return ""
 }
 
-type StartGoogleResponse struct {
+type StartLoginResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *StartGoogleResponse) Reset() {
-	*x = StartGoogleResponse{}
+func (x *StartLoginResponse) Reset() {
+	*x = StartLoginResponse{}
 	mi := &file_tutti_v1_users_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *StartGoogleResponse) String() string {
+func (x *StartLoginResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*StartGoogleResponse) ProtoMessage() {}
+func (*StartLoginResponse) ProtoMessage() {}
 
-func (x *StartGoogleResponse) ProtoReflect() protoreflect.Message {
+func (x *StartLoginResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_tutti_v1_users_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -643,42 +710,42 @@ func (x *StartGoogleResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use StartGoogleResponse.ProtoReflect.Descriptor instead.
-func (*StartGoogleResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use StartLoginResponse.ProtoReflect.Descriptor instead.
+func (*StartLoginResponse) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_users_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *StartGoogleResponse) GetUrl() string {
+func (x *StartLoginResponse) GetUrl() string {
 	if x != nil {
 		return x.Url
 	}
 	return ""
 }
 
-type FinishGoogleRequest struct {
+type FinishLoginRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The code of the page, after GOOGLE_STEP_CODE.
+	// The code of the page, after ENTRY_STEP_CODE.
 	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
-	// The name of the new user, after GOOGLE_STEP_NAME.
+	// The name of the new user, after ENTRY_STEP_NAME.
 	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *FinishGoogleRequest) Reset() {
-	*x = FinishGoogleRequest{}
+func (x *FinishLoginRequest) Reset() {
+	*x = FinishLoginRequest{}
 	mi := &file_tutti_v1_users_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *FinishGoogleRequest) String() string {
+func (x *FinishLoginRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*FinishGoogleRequest) ProtoMessage() {}
+func (*FinishLoginRequest) ProtoMessage() {}
 
-func (x *FinishGoogleRequest) ProtoReflect() protoreflect.Message {
+func (x *FinishLoginRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_tutti_v1_users_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -690,50 +757,50 @@ func (x *FinishGoogleRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use FinishGoogleRequest.ProtoReflect.Descriptor instead.
-func (*FinishGoogleRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use FinishLoginRequest.ProtoReflect.Descriptor instead.
+func (*FinishLoginRequest) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_users_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *FinishGoogleRequest) GetCode() string {
+func (x *FinishLoginRequest) GetCode() string {
 	if x != nil {
 		return x.Code
 	}
 	return ""
 }
 
-func (x *FinishGoogleRequest) GetName() string {
+func (x *FinishLoginRequest) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-type FinishGoogleResponse struct {
+type FinishLoginResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Next  GoogleStep             `protobuf:"varint,1,opt,name=next,proto3,enum=tutti.v1.GoogleStep" json:"next,omitempty"`
+	Next  EntryStep              `protobuf:"varint,1,opt,name=next,proto3,enum=tutti.v1.EntryStep" json:"next,omitempty"`
 	// The user, when the work is complete.
 	User *User `protobuf:"bytes,2,opt,name=user,proto3" json:"user,omitempty"`
-	// The name at Google, for GOOGLE_STEP_NAME.
+	// The name at the service, for ENTRY_STEP_NAME. Apple gives it one time only.
 	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *FinishGoogleResponse) Reset() {
-	*x = FinishGoogleResponse{}
+func (x *FinishLoginResponse) Reset() {
+	*x = FinishLoginResponse{}
 	mi := &file_tutti_v1_users_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *FinishGoogleResponse) String() string {
+func (x *FinishLoginResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*FinishGoogleResponse) ProtoMessage() {}
+func (*FinishLoginResponse) ProtoMessage() {}
 
-func (x *FinishGoogleResponse) ProtoReflect() protoreflect.Message {
+func (x *FinishLoginResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_tutti_v1_users_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -745,53 +812,54 @@ func (x *FinishGoogleResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use FinishGoogleResponse.ProtoReflect.Descriptor instead.
-func (*FinishGoogleResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use FinishLoginResponse.ProtoReflect.Descriptor instead.
+func (*FinishLoginResponse) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_users_proto_rawDescGZIP(), []int{12}
 }
 
-func (x *FinishGoogleResponse) GetNext() GoogleStep {
+func (x *FinishLoginResponse) GetNext() EntryStep {
 	if x != nil {
 		return x.Next
 	}
-	return GoogleStep_GOOGLE_STEP_UNSPECIFIED
+	return EntryStep_ENTRY_STEP_UNSPECIFIED
 }
 
-func (x *FinishGoogleResponse) GetUser() *User {
+func (x *FinishLoginResponse) GetUser() *User {
 	if x != nil {
 		return x.User
 	}
 	return nil
 }
 
-func (x *FinishGoogleResponse) GetName() string {
+func (x *FinishLoginResponse) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-type DisconnectGoogleRequest struct {
+type DisconnectLoginRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Password      string                 `protobuf:"bytes,1,opt,name=password,proto3" json:"password,omitempty"`
+	With          LoginWith              `protobuf:"varint,1,opt,name=with,proto3,enum=tutti.v1.LoginWith" json:"with,omitempty"`
+	Password      string                 `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DisconnectGoogleRequest) Reset() {
-	*x = DisconnectGoogleRequest{}
+func (x *DisconnectLoginRequest) Reset() {
+	*x = DisconnectLoginRequest{}
 	mi := &file_tutti_v1_users_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DisconnectGoogleRequest) String() string {
+func (x *DisconnectLoginRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DisconnectGoogleRequest) ProtoMessage() {}
+func (*DisconnectLoginRequest) ProtoMessage() {}
 
-func (x *DisconnectGoogleRequest) ProtoReflect() protoreflect.Message {
+func (x *DisconnectLoginRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_tutti_v1_users_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -803,38 +871,45 @@ func (x *DisconnectGoogleRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DisconnectGoogleRequest.ProtoReflect.Descriptor instead.
-func (*DisconnectGoogleRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use DisconnectLoginRequest.ProtoReflect.Descriptor instead.
+func (*DisconnectLoginRequest) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_users_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *DisconnectGoogleRequest) GetPassword() string {
+func (x *DisconnectLoginRequest) GetWith() LoginWith {
+	if x != nil {
+		return x.With
+	}
+	return LoginWith_LOGIN_WITH_UNSPECIFIED
+}
+
+func (x *DisconnectLoginRequest) GetPassword() string {
 	if x != nil {
 		return x.Password
 	}
 	return ""
 }
 
-type DisconnectGoogleResponse struct {
+type DisconnectLoginResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DisconnectGoogleResponse) Reset() {
-	*x = DisconnectGoogleResponse{}
+func (x *DisconnectLoginResponse) Reset() {
+	*x = DisconnectLoginResponse{}
 	mi := &file_tutti_v1_users_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DisconnectGoogleResponse) String() string {
+func (x *DisconnectLoginResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DisconnectGoogleResponse) ProtoMessage() {}
+func (*DisconnectLoginResponse) ProtoMessage() {}
 
-func (x *DisconnectGoogleResponse) ProtoReflect() protoreflect.Message {
+func (x *DisconnectLoginResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_tutti_v1_users_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -846,8 +921,8 @@ func (x *DisconnectGoogleResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DisconnectGoogleResponse.ProtoReflect.Descriptor instead.
-func (*DisconnectGoogleResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use DisconnectLoginResponse.ProtoReflect.Descriptor instead.
+func (*DisconnectLoginResponse) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_users_proto_rawDescGZIP(), []int{14}
 }
 
@@ -1043,12 +1118,15 @@ type ListDevicesResponse struct {
 	Devices []*Device              `protobuf:"bytes,1,rep,name=devices,proto3" json:"devices,omitempty"`
 	// Absent for a password of an old version.
 	PasswordChangedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=password_changed_at,json=passwordChangedAt,proto3" json:"password_changed_at,omitempty"`
-	// True for a user who logs in with Google only.
+	// True for a user who logs in with Google or Apple only.
 	NoPassword bool `protobuf:"varint,200,opt,name=no_password,json=noPassword,proto3" json:"no_password,omitempty"`
 	// True when this device can continue with Google.
 	Google bool `protobuf:"varint,201,opt,name=google,proto3" json:"google,omitempty"`
 	// The address of the connected Google account, or empty.
 	GoogleAddress string `protobuf:"bytes,202,opt,name=google_address,json=googleAddress,proto3" json:"google_address,omitempty"`
+	// The same two values for Apple.
+	Apple         bool   `protobuf:"varint,2260,opt,name=apple,proto3" json:"apple,omitempty"`
+	AppleAddress  string `protobuf:"bytes,2261,opt,name=apple_address,json=appleAddress,proto3" json:"apple_address,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1114,6 +1192,20 @@ func (x *ListDevicesResponse) GetGoogle() bool {
 func (x *ListDevicesResponse) GetGoogleAddress() string {
 	if x != nil {
 		return x.GoogleAddress
+	}
+	return ""
+}
+
+func (x *ListDevicesResponse) GetApple() bool {
+	if x != nil {
+		return x.Apple
+	}
+	return false
+}
+
+func (x *ListDevicesResponse) GetAppleAddress() string {
+	if x != nil {
+		return x.AppleAddress
 	}
 	return ""
 }
@@ -1198,16 +1290,18 @@ func (*LogOutDeviceResponse) Descriptor() ([]byte, []int) {
 	return file_tutti_v1_users_proto_rawDescGZIP(), []int{21}
 }
 
-// A user without a password confirms with StartGoogle and FinishGoogle in place
-// of the current password. The confirmation lasts some minutes.
+// A user without a password confirms with StartLogin and FinishLogin in place of
+// the current password. The confirmation lasts some minutes.
 type ChangePasswordRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Current string                 `protobuf:"bytes,1,opt,name=current,proto3" json:"current,omitempty"`
 	New     string                 `protobuf:"bytes,2,opt,name=new,proto3" json:"new,omitempty"`
 	// Also disconnects the Google account.
 	DisconnectGoogle bool `protobuf:"varint,200,opt,name=disconnect_google,json=disconnectGoogle,proto3" json:"disconnect_google,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Also disconnects the Apple account.
+	DisconnectApple bool `protobuf:"varint,2260,opt,name=disconnect_apple,json=disconnectApple,proto3" json:"disconnect_apple,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ChangePasswordRequest) Reset() {
@@ -1257,6 +1351,13 @@ func (x *ChangePasswordRequest) GetNew() string {
 func (x *ChangePasswordRequest) GetDisconnectGoogle() bool {
 	if x != nil {
 		return x.DisconnectGoogle
+	}
+	return false
+}
+
+func (x *ChangePasswordRequest) GetDisconnectApple() bool {
+	if x != nil {
+		return x.DisconnectApple
 	}
 	return false
 }
@@ -1909,13 +2010,14 @@ const file_tutti_v1_users_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
 	"\x05admin\x18\x03 \x01(\bR\x05admin\x128\n" +
 	"\tlast_seen\x18\xc8\x01 \x01(\v2\x1a.google.protobuf.TimestampR\blastSeen\"\x13\n" +
-	"\x11GetSessionRequest\"\x9a\x01\n" +
+	"\x11GetSessionRequest\"\xb1\x01\n" +
 	"\x12GetSessionResponse\x12\"\n" +
 	"\x04user\x18\x01 \x01(\v2\x0e.tutti.v1.UserR\x04user\x12 \n" +
 	"\fneeds_set_up\x18\x02 \x01(\bR\n" +
 	"needsSetUp\x12%\n" +
 	"\x0esign_up_closed\x18\xc8\x01 \x01(\bR\fsignUpClosed\x12\x17\n" +
-	"\x06google\x18\xc9\x01 \x01(\bR\x06google\">\n" +
+	"\x06google\x18\xc9\x01 \x01(\bR\x06google\x12\x15\n" +
+	"\x05apple\x18\xd4\x11 \x01(\bR\x05apple\">\n" +
 	"\fSetUpRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"3\n" +
@@ -1933,21 +2035,23 @@ const file_tutti_v1_users_proto_rawDesc = "" +
 	"want_token\x18\x03 \x01(\bR\twantToken\"I\n" +
 	"\rLogInResponse\x12\"\n" +
 	"\x04user\x18\x01 \x01(\v2\x0e.tutti.v1.UserR\x04user\x12\x14\n" +
-	"\x05token\x18\x02 \x01(\tR\x05token\"0\n" +
-	"\x12StartGoogleRequest\x12\x1a\n" +
-	"\bpassword\x18\x01 \x01(\tR\bpassword\"'\n" +
-	"\x13StartGoogleResponse\x12\x10\n" +
-	"\x03url\x18\x01 \x01(\tR\x03url\"=\n" +
-	"\x13FinishGoogleRequest\x12\x12\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\"X\n" +
+	"\x11StartLoginRequest\x12'\n" +
+	"\x04with\x18\x01 \x01(\x0e2\x13.tutti.v1.LoginWithR\x04with\x12\x1a\n" +
+	"\bpassword\x18\x02 \x01(\tR\bpassword\"&\n" +
+	"\x12StartLoginResponse\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"<\n" +
+	"\x12FinishLoginRequest\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"x\n" +
-	"\x14FinishGoogleResponse\x12(\n" +
-	"\x04next\x18\x01 \x01(\x0e2\x14.tutti.v1.GoogleStepR\x04next\x12\"\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"v\n" +
+	"\x13FinishLoginResponse\x12'\n" +
+	"\x04next\x18\x01 \x01(\x0e2\x13.tutti.v1.EntryStepR\x04next\x12\"\n" +
 	"\x04user\x18\x02 \x01(\v2\x0e.tutti.v1.UserR\x04user\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\"5\n" +
-	"\x17DisconnectGoogleRequest\x12\x1a\n" +
-	"\bpassword\x18\x01 \x01(\tR\bpassword\"\x1a\n" +
-	"\x18DisconnectGoogleResponse\"\x0f\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"]\n" +
+	"\x16DisconnectLoginRequest\x12'\n" +
+	"\x04with\x18\x01 \x01(\x0e2\x13.tutti.v1.LoginWithR\x04with\x12\x1a\n" +
+	"\bpassword\x18\x02 \x01(\tR\bpassword\"\x19\n" +
+	"\x17DisconnectLoginResponse\"\x0f\n" +
 	"\rLogOutRequest\"\x10\n" +
 	"\x0eLogOutResponse\"\xbd\x01\n" +
 	"\x06Device\x12\x0e\n" +
@@ -1957,21 +2061,24 @@ const file_tutti_v1_users_proto_rawDesc = "" +
 	"\flogged_in_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"loggedInAt\x127\n" +
 	"\tlast_seen\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\blastSeen\"\x14\n" +
-	"\x12ListDevicesRequest\"\xf0\x01\n" +
+	"\x12ListDevicesRequest\"\xad\x02\n" +
 	"\x13ListDevicesResponse\x12*\n" +
 	"\adevices\x18\x01 \x03(\v2\x10.tutti.v1.DeviceR\adevices\x12J\n" +
 	"\x13password_changed_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x11passwordChangedAt\x12 \n" +
 	"\vno_password\x18\xc8\x01 \x01(\bR\n" +
 	"noPassword\x12\x17\n" +
 	"\x06google\x18\xc9\x01 \x01(\bR\x06google\x12&\n" +
-	"\x0egoogle_address\x18\xca\x01 \x01(\tR\rgoogleAddress\"2\n" +
+	"\x0egoogle_address\x18\xca\x01 \x01(\tR\rgoogleAddress\x12\x15\n" +
+	"\x05apple\x18\xd4\x11 \x01(\bR\x05apple\x12$\n" +
+	"\rapple_address\x18\xd5\x11 \x01(\tR\fappleAddress\"2\n" +
 	"\x13LogOutDeviceRequest\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"\x16\n" +
-	"\x14LogOutDeviceResponse\"q\n" +
+	"\x14LogOutDeviceResponse\"\x9d\x01\n" +
 	"\x15ChangePasswordRequest\x12\x18\n" +
 	"\acurrent\x18\x01 \x01(\tR\acurrent\x12\x10\n" +
 	"\x03new\x18\x02 \x01(\tR\x03new\x12,\n" +
-	"\x11disconnect_google\x18\xc8\x01 \x01(\bR\x10disconnectGoogle\"\x18\n" +
+	"\x11disconnect_google\x18\xc8\x01 \x01(\bR\x10disconnectGoogle\x12*\n" +
+	"\x10disconnect_apple\x18\xd4\x11 \x01(\bR\x0fdisconnectApple\"\x18\n" +
 	"\x16ChangePasswordResponse\"'\n" +
 	"\x11ChangeNameRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"8\n" +
@@ -1998,23 +2105,27 @@ const file_tutti_v1_users_proto_rawDesc = "" +
 	"\x12RemoveUserResponse\"*\n" +
 	"\x10SetSignUpRequest\x12\x16\n" +
 	"\x06closed\x18\x01 \x01(\bR\x06closed\"\x13\n" +
-	"\x11SetSignUpResponse*n\n" +
-	"\n" +
-	"GoogleStep\x12\x1b\n" +
-	"\x17GOOGLE_STEP_UNSPECIFIED\x10\x00\x12\x17\n" +
-	"\x13GOOGLE_STEP_BROWSER\x10\x01\x12\x14\n" +
-	"\x10GOOGLE_STEP_CODE\x10\x02\x12\x14\n" +
-	"\x10GOOGLE_STEP_NAME\x10\x032\xa9\n" +
+	"\x11SetSignUpResponse*T\n" +
+	"\tLoginWith\x12\x1a\n" +
+	"\x16LOGIN_WITH_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11LOGIN_WITH_GOOGLE\x10\x01\x12\x14\n" +
+	"\x10LOGIN_WITH_APPLE\x10\x02*i\n" +
+	"\tEntryStep\x12\x1a\n" +
+	"\x16ENTRY_STEP_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12ENTRY_STEP_BROWSER\x10\x01\x12\x13\n" +
+	"\x0fENTRY_STEP_CODE\x10\x02\x12\x13\n" +
+	"\x0fENTRY_STEP_NAME\x10\x032\xa0\n" +
 	"\n" +
 	"\vUserService\x12G\n" +
 	"\n" +
 	"GetSession\x12\x1b.tutti.v1.GetSessionRequest\x1a\x1c.tutti.v1.GetSessionResponse\x128\n" +
 	"\x05SetUp\x12\x16.tutti.v1.SetUpRequest\x1a\x17.tutti.v1.SetUpResponse\x12;\n" +
 	"\x06SignUp\x12\x17.tutti.v1.SignUpRequest\x1a\x18.tutti.v1.SignUpResponse\x128\n" +
-	"\x05LogIn\x12\x16.tutti.v1.LogInRequest\x1a\x17.tutti.v1.LogInResponse\x12J\n" +
-	"\vStartGoogle\x12\x1c.tutti.v1.StartGoogleRequest\x1a\x1d.tutti.v1.StartGoogleResponse\x12M\n" +
-	"\fFinishGoogle\x12\x1d.tutti.v1.FinishGoogleRequest\x1a\x1e.tutti.v1.FinishGoogleResponse\x12Y\n" +
-	"\x10DisconnectGoogle\x12!.tutti.v1.DisconnectGoogleRequest\x1a\".tutti.v1.DisconnectGoogleResponse\x12;\n" +
+	"\x05LogIn\x12\x16.tutti.v1.LogInRequest\x1a\x17.tutti.v1.LogInResponse\x12G\n" +
+	"\n" +
+	"StartLogin\x12\x1b.tutti.v1.StartLoginRequest\x1a\x1c.tutti.v1.StartLoginResponse\x12J\n" +
+	"\vFinishLogin\x12\x1c.tutti.v1.FinishLoginRequest\x1a\x1d.tutti.v1.FinishLoginResponse\x12V\n" +
+	"\x0fDisconnectLogin\x12 .tutti.v1.DisconnectLoginRequest\x1a!.tutti.v1.DisconnectLoginResponse\x12;\n" +
 	"\x06LogOut\x12\x17.tutti.v1.LogOutRequest\x1a\x18.tutti.v1.LogOutResponse\x12J\n" +
 	"\vListDevices\x12\x1c.tutti.v1.ListDevicesRequest\x1a\x1d.tutti.v1.ListDevicesResponse\x12M\n" +
 	"\fLogOutDevice\x12\x1d.tutti.v1.LogOutDeviceRequest\x1a\x1e.tutti.v1.LogOutDeviceResponse\x12S\n" +
@@ -2041,106 +2152,109 @@ func file_tutti_v1_users_proto_rawDescGZIP() []byte {
 	return file_tutti_v1_users_proto_rawDescData
 }
 
-var file_tutti_v1_users_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_tutti_v1_users_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_tutti_v1_users_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_tutti_v1_users_proto_goTypes = []any{
-	(GoogleStep)(0),                  // 0: tutti.v1.GoogleStep
-	(*User)(nil),                     // 1: tutti.v1.User
-	(*GetSessionRequest)(nil),        // 2: tutti.v1.GetSessionRequest
-	(*GetSessionResponse)(nil),       // 3: tutti.v1.GetSessionResponse
-	(*SetUpRequest)(nil),             // 4: tutti.v1.SetUpRequest
-	(*SetUpResponse)(nil),            // 5: tutti.v1.SetUpResponse
-	(*SignUpRequest)(nil),            // 6: tutti.v1.SignUpRequest
-	(*SignUpResponse)(nil),           // 7: tutti.v1.SignUpResponse
-	(*LogInRequest)(nil),             // 8: tutti.v1.LogInRequest
-	(*LogInResponse)(nil),            // 9: tutti.v1.LogInResponse
-	(*StartGoogleRequest)(nil),       // 10: tutti.v1.StartGoogleRequest
-	(*StartGoogleResponse)(nil),      // 11: tutti.v1.StartGoogleResponse
-	(*FinishGoogleRequest)(nil),      // 12: tutti.v1.FinishGoogleRequest
-	(*FinishGoogleResponse)(nil),     // 13: tutti.v1.FinishGoogleResponse
-	(*DisconnectGoogleRequest)(nil),  // 14: tutti.v1.DisconnectGoogleRequest
-	(*DisconnectGoogleResponse)(nil), // 15: tutti.v1.DisconnectGoogleResponse
-	(*LogOutRequest)(nil),            // 16: tutti.v1.LogOutRequest
-	(*LogOutResponse)(nil),           // 17: tutti.v1.LogOutResponse
-	(*Device)(nil),                   // 18: tutti.v1.Device
-	(*ListDevicesRequest)(nil),       // 19: tutti.v1.ListDevicesRequest
-	(*ListDevicesResponse)(nil),      // 20: tutti.v1.ListDevicesResponse
-	(*LogOutDeviceRequest)(nil),      // 21: tutti.v1.LogOutDeviceRequest
-	(*LogOutDeviceResponse)(nil),     // 22: tutti.v1.LogOutDeviceResponse
-	(*ChangePasswordRequest)(nil),    // 23: tutti.v1.ChangePasswordRequest
-	(*ChangePasswordResponse)(nil),   // 24: tutti.v1.ChangePasswordResponse
-	(*ChangeNameRequest)(nil),        // 25: tutti.v1.ChangeNameRequest
-	(*ChangeNameResponse)(nil),       // 26: tutti.v1.ChangeNameResponse
-	(*DeleteMyDataRequest)(nil),      // 27: tutti.v1.DeleteMyDataRequest
-	(*DeleteMyDataResponse)(nil),     // 28: tutti.v1.DeleteMyDataResponse
-	(*ListUsersRequest)(nil),         // 29: tutti.v1.ListUsersRequest
-	(*ListUsersResponse)(nil),        // 30: tutti.v1.ListUsersResponse
-	(*AddUserRequest)(nil),           // 31: tutti.v1.AddUserRequest
-	(*AddUserResponse)(nil),          // 32: tutti.v1.AddUserResponse
-	(*ResetPasswordRequest)(nil),     // 33: tutti.v1.ResetPasswordRequest
-	(*ResetPasswordResponse)(nil),    // 34: tutti.v1.ResetPasswordResponse
-	(*RemoveUserRequest)(nil),        // 35: tutti.v1.RemoveUserRequest
-	(*RemoveUserResponse)(nil),       // 36: tutti.v1.RemoveUserResponse
-	(*SetSignUpRequest)(nil),         // 37: tutti.v1.SetSignUpRequest
-	(*SetSignUpResponse)(nil),        // 38: tutti.v1.SetSignUpResponse
-	(*timestamppb.Timestamp)(nil),    // 39: google.protobuf.Timestamp
+	(LoginWith)(0),                  // 0: tutti.v1.LoginWith
+	(EntryStep)(0),                  // 1: tutti.v1.EntryStep
+	(*User)(nil),                    // 2: tutti.v1.User
+	(*GetSessionRequest)(nil),       // 3: tutti.v1.GetSessionRequest
+	(*GetSessionResponse)(nil),      // 4: tutti.v1.GetSessionResponse
+	(*SetUpRequest)(nil),            // 5: tutti.v1.SetUpRequest
+	(*SetUpResponse)(nil),           // 6: tutti.v1.SetUpResponse
+	(*SignUpRequest)(nil),           // 7: tutti.v1.SignUpRequest
+	(*SignUpResponse)(nil),          // 8: tutti.v1.SignUpResponse
+	(*LogInRequest)(nil),            // 9: tutti.v1.LogInRequest
+	(*LogInResponse)(nil),           // 10: tutti.v1.LogInResponse
+	(*StartLoginRequest)(nil),       // 11: tutti.v1.StartLoginRequest
+	(*StartLoginResponse)(nil),      // 12: tutti.v1.StartLoginResponse
+	(*FinishLoginRequest)(nil),      // 13: tutti.v1.FinishLoginRequest
+	(*FinishLoginResponse)(nil),     // 14: tutti.v1.FinishLoginResponse
+	(*DisconnectLoginRequest)(nil),  // 15: tutti.v1.DisconnectLoginRequest
+	(*DisconnectLoginResponse)(nil), // 16: tutti.v1.DisconnectLoginResponse
+	(*LogOutRequest)(nil),           // 17: tutti.v1.LogOutRequest
+	(*LogOutResponse)(nil),          // 18: tutti.v1.LogOutResponse
+	(*Device)(nil),                  // 19: tutti.v1.Device
+	(*ListDevicesRequest)(nil),      // 20: tutti.v1.ListDevicesRequest
+	(*ListDevicesResponse)(nil),     // 21: tutti.v1.ListDevicesResponse
+	(*LogOutDeviceRequest)(nil),     // 22: tutti.v1.LogOutDeviceRequest
+	(*LogOutDeviceResponse)(nil),    // 23: tutti.v1.LogOutDeviceResponse
+	(*ChangePasswordRequest)(nil),   // 24: tutti.v1.ChangePasswordRequest
+	(*ChangePasswordResponse)(nil),  // 25: tutti.v1.ChangePasswordResponse
+	(*ChangeNameRequest)(nil),       // 26: tutti.v1.ChangeNameRequest
+	(*ChangeNameResponse)(nil),      // 27: tutti.v1.ChangeNameResponse
+	(*DeleteMyDataRequest)(nil),     // 28: tutti.v1.DeleteMyDataRequest
+	(*DeleteMyDataResponse)(nil),    // 29: tutti.v1.DeleteMyDataResponse
+	(*ListUsersRequest)(nil),        // 30: tutti.v1.ListUsersRequest
+	(*ListUsersResponse)(nil),       // 31: tutti.v1.ListUsersResponse
+	(*AddUserRequest)(nil),          // 32: tutti.v1.AddUserRequest
+	(*AddUserResponse)(nil),         // 33: tutti.v1.AddUserResponse
+	(*ResetPasswordRequest)(nil),    // 34: tutti.v1.ResetPasswordRequest
+	(*ResetPasswordResponse)(nil),   // 35: tutti.v1.ResetPasswordResponse
+	(*RemoveUserRequest)(nil),       // 36: tutti.v1.RemoveUserRequest
+	(*RemoveUserResponse)(nil),      // 37: tutti.v1.RemoveUserResponse
+	(*SetSignUpRequest)(nil),        // 38: tutti.v1.SetSignUpRequest
+	(*SetSignUpResponse)(nil),       // 39: tutti.v1.SetSignUpResponse
+	(*timestamppb.Timestamp)(nil),   // 40: google.protobuf.Timestamp
 }
 var file_tutti_v1_users_proto_depIdxs = []int32{
-	39, // 0: tutti.v1.User.last_seen:type_name -> google.protobuf.Timestamp
-	1,  // 1: tutti.v1.GetSessionResponse.user:type_name -> tutti.v1.User
-	1,  // 2: tutti.v1.SetUpResponse.user:type_name -> tutti.v1.User
-	1,  // 3: tutti.v1.SignUpResponse.user:type_name -> tutti.v1.User
-	1,  // 4: tutti.v1.LogInResponse.user:type_name -> tutti.v1.User
-	0,  // 5: tutti.v1.FinishGoogleResponse.next:type_name -> tutti.v1.GoogleStep
-	1,  // 6: tutti.v1.FinishGoogleResponse.user:type_name -> tutti.v1.User
-	39, // 7: tutti.v1.Device.logged_in_at:type_name -> google.protobuf.Timestamp
-	39, // 8: tutti.v1.Device.last_seen:type_name -> google.protobuf.Timestamp
-	18, // 9: tutti.v1.ListDevicesResponse.devices:type_name -> tutti.v1.Device
-	39, // 10: tutti.v1.ListDevicesResponse.password_changed_at:type_name -> google.protobuf.Timestamp
-	1,  // 11: tutti.v1.ChangeNameResponse.user:type_name -> tutti.v1.User
-	1,  // 12: tutti.v1.ListUsersResponse.users:type_name -> tutti.v1.User
-	1,  // 13: tutti.v1.AddUserResponse.user:type_name -> tutti.v1.User
-	2,  // 14: tutti.v1.UserService.GetSession:input_type -> tutti.v1.GetSessionRequest
-	4,  // 15: tutti.v1.UserService.SetUp:input_type -> tutti.v1.SetUpRequest
-	6,  // 16: tutti.v1.UserService.SignUp:input_type -> tutti.v1.SignUpRequest
-	8,  // 17: tutti.v1.UserService.LogIn:input_type -> tutti.v1.LogInRequest
-	10, // 18: tutti.v1.UserService.StartGoogle:input_type -> tutti.v1.StartGoogleRequest
-	12, // 19: tutti.v1.UserService.FinishGoogle:input_type -> tutti.v1.FinishGoogleRequest
-	14, // 20: tutti.v1.UserService.DisconnectGoogle:input_type -> tutti.v1.DisconnectGoogleRequest
-	16, // 21: tutti.v1.UserService.LogOut:input_type -> tutti.v1.LogOutRequest
-	19, // 22: tutti.v1.UserService.ListDevices:input_type -> tutti.v1.ListDevicesRequest
-	21, // 23: tutti.v1.UserService.LogOutDevice:input_type -> tutti.v1.LogOutDeviceRequest
-	23, // 24: tutti.v1.UserService.ChangePassword:input_type -> tutti.v1.ChangePasswordRequest
-	25, // 25: tutti.v1.UserService.ChangeName:input_type -> tutti.v1.ChangeNameRequest
-	27, // 26: tutti.v1.UserService.DeleteMyData:input_type -> tutti.v1.DeleteMyDataRequest
-	29, // 27: tutti.v1.UserService.ListUsers:input_type -> tutti.v1.ListUsersRequest
-	31, // 28: tutti.v1.UserService.AddUser:input_type -> tutti.v1.AddUserRequest
-	33, // 29: tutti.v1.UserService.ResetPassword:input_type -> tutti.v1.ResetPasswordRequest
-	35, // 30: tutti.v1.UserService.RemoveUser:input_type -> tutti.v1.RemoveUserRequest
-	37, // 31: tutti.v1.UserService.SetSignUp:input_type -> tutti.v1.SetSignUpRequest
-	3,  // 32: tutti.v1.UserService.GetSession:output_type -> tutti.v1.GetSessionResponse
-	5,  // 33: tutti.v1.UserService.SetUp:output_type -> tutti.v1.SetUpResponse
-	7,  // 34: tutti.v1.UserService.SignUp:output_type -> tutti.v1.SignUpResponse
-	9,  // 35: tutti.v1.UserService.LogIn:output_type -> tutti.v1.LogInResponse
-	11, // 36: tutti.v1.UserService.StartGoogle:output_type -> tutti.v1.StartGoogleResponse
-	13, // 37: tutti.v1.UserService.FinishGoogle:output_type -> tutti.v1.FinishGoogleResponse
-	15, // 38: tutti.v1.UserService.DisconnectGoogle:output_type -> tutti.v1.DisconnectGoogleResponse
-	17, // 39: tutti.v1.UserService.LogOut:output_type -> tutti.v1.LogOutResponse
-	20, // 40: tutti.v1.UserService.ListDevices:output_type -> tutti.v1.ListDevicesResponse
-	22, // 41: tutti.v1.UserService.LogOutDevice:output_type -> tutti.v1.LogOutDeviceResponse
-	24, // 42: tutti.v1.UserService.ChangePassword:output_type -> tutti.v1.ChangePasswordResponse
-	26, // 43: tutti.v1.UserService.ChangeName:output_type -> tutti.v1.ChangeNameResponse
-	28, // 44: tutti.v1.UserService.DeleteMyData:output_type -> tutti.v1.DeleteMyDataResponse
-	30, // 45: tutti.v1.UserService.ListUsers:output_type -> tutti.v1.ListUsersResponse
-	32, // 46: tutti.v1.UserService.AddUser:output_type -> tutti.v1.AddUserResponse
-	34, // 47: tutti.v1.UserService.ResetPassword:output_type -> tutti.v1.ResetPasswordResponse
-	36, // 48: tutti.v1.UserService.RemoveUser:output_type -> tutti.v1.RemoveUserResponse
-	38, // 49: tutti.v1.UserService.SetSignUp:output_type -> tutti.v1.SetSignUpResponse
-	32, // [32:50] is the sub-list for method output_type
-	14, // [14:32] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	40, // 0: tutti.v1.User.last_seen:type_name -> google.protobuf.Timestamp
+	2,  // 1: tutti.v1.GetSessionResponse.user:type_name -> tutti.v1.User
+	2,  // 2: tutti.v1.SetUpResponse.user:type_name -> tutti.v1.User
+	2,  // 3: tutti.v1.SignUpResponse.user:type_name -> tutti.v1.User
+	2,  // 4: tutti.v1.LogInResponse.user:type_name -> tutti.v1.User
+	0,  // 5: tutti.v1.StartLoginRequest.with:type_name -> tutti.v1.LoginWith
+	1,  // 6: tutti.v1.FinishLoginResponse.next:type_name -> tutti.v1.EntryStep
+	2,  // 7: tutti.v1.FinishLoginResponse.user:type_name -> tutti.v1.User
+	0,  // 8: tutti.v1.DisconnectLoginRequest.with:type_name -> tutti.v1.LoginWith
+	40, // 9: tutti.v1.Device.logged_in_at:type_name -> google.protobuf.Timestamp
+	40, // 10: tutti.v1.Device.last_seen:type_name -> google.protobuf.Timestamp
+	19, // 11: tutti.v1.ListDevicesResponse.devices:type_name -> tutti.v1.Device
+	40, // 12: tutti.v1.ListDevicesResponse.password_changed_at:type_name -> google.protobuf.Timestamp
+	2,  // 13: tutti.v1.ChangeNameResponse.user:type_name -> tutti.v1.User
+	2,  // 14: tutti.v1.ListUsersResponse.users:type_name -> tutti.v1.User
+	2,  // 15: tutti.v1.AddUserResponse.user:type_name -> tutti.v1.User
+	3,  // 16: tutti.v1.UserService.GetSession:input_type -> tutti.v1.GetSessionRequest
+	5,  // 17: tutti.v1.UserService.SetUp:input_type -> tutti.v1.SetUpRequest
+	7,  // 18: tutti.v1.UserService.SignUp:input_type -> tutti.v1.SignUpRequest
+	9,  // 19: tutti.v1.UserService.LogIn:input_type -> tutti.v1.LogInRequest
+	11, // 20: tutti.v1.UserService.StartLogin:input_type -> tutti.v1.StartLoginRequest
+	13, // 21: tutti.v1.UserService.FinishLogin:input_type -> tutti.v1.FinishLoginRequest
+	15, // 22: tutti.v1.UserService.DisconnectLogin:input_type -> tutti.v1.DisconnectLoginRequest
+	17, // 23: tutti.v1.UserService.LogOut:input_type -> tutti.v1.LogOutRequest
+	20, // 24: tutti.v1.UserService.ListDevices:input_type -> tutti.v1.ListDevicesRequest
+	22, // 25: tutti.v1.UserService.LogOutDevice:input_type -> tutti.v1.LogOutDeviceRequest
+	24, // 26: tutti.v1.UserService.ChangePassword:input_type -> tutti.v1.ChangePasswordRequest
+	26, // 27: tutti.v1.UserService.ChangeName:input_type -> tutti.v1.ChangeNameRequest
+	28, // 28: tutti.v1.UserService.DeleteMyData:input_type -> tutti.v1.DeleteMyDataRequest
+	30, // 29: tutti.v1.UserService.ListUsers:input_type -> tutti.v1.ListUsersRequest
+	32, // 30: tutti.v1.UserService.AddUser:input_type -> tutti.v1.AddUserRequest
+	34, // 31: tutti.v1.UserService.ResetPassword:input_type -> tutti.v1.ResetPasswordRequest
+	36, // 32: tutti.v1.UserService.RemoveUser:input_type -> tutti.v1.RemoveUserRequest
+	38, // 33: tutti.v1.UserService.SetSignUp:input_type -> tutti.v1.SetSignUpRequest
+	4,  // 34: tutti.v1.UserService.GetSession:output_type -> tutti.v1.GetSessionResponse
+	6,  // 35: tutti.v1.UserService.SetUp:output_type -> tutti.v1.SetUpResponse
+	8,  // 36: tutti.v1.UserService.SignUp:output_type -> tutti.v1.SignUpResponse
+	10, // 37: tutti.v1.UserService.LogIn:output_type -> tutti.v1.LogInResponse
+	12, // 38: tutti.v1.UserService.StartLogin:output_type -> tutti.v1.StartLoginResponse
+	14, // 39: tutti.v1.UserService.FinishLogin:output_type -> tutti.v1.FinishLoginResponse
+	16, // 40: tutti.v1.UserService.DisconnectLogin:output_type -> tutti.v1.DisconnectLoginResponse
+	18, // 41: tutti.v1.UserService.LogOut:output_type -> tutti.v1.LogOutResponse
+	21, // 42: tutti.v1.UserService.ListDevices:output_type -> tutti.v1.ListDevicesResponse
+	23, // 43: tutti.v1.UserService.LogOutDevice:output_type -> tutti.v1.LogOutDeviceResponse
+	25, // 44: tutti.v1.UserService.ChangePassword:output_type -> tutti.v1.ChangePasswordResponse
+	27, // 45: tutti.v1.UserService.ChangeName:output_type -> tutti.v1.ChangeNameResponse
+	29, // 46: tutti.v1.UserService.DeleteMyData:output_type -> tutti.v1.DeleteMyDataResponse
+	31, // 47: tutti.v1.UserService.ListUsers:output_type -> tutti.v1.ListUsersResponse
+	33, // 48: tutti.v1.UserService.AddUser:output_type -> tutti.v1.AddUserResponse
+	35, // 49: tutti.v1.UserService.ResetPassword:output_type -> tutti.v1.ResetPasswordResponse
+	37, // 50: tutti.v1.UserService.RemoveUser:output_type -> tutti.v1.RemoveUserResponse
+	39, // 51: tutti.v1.UserService.SetSignUp:output_type -> tutti.v1.SetSignUpResponse
+	34, // [34:52] is the sub-list for method output_type
+	16, // [16:34] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_tutti_v1_users_proto_init() }
@@ -2153,7 +2267,7 @@ func file_tutti_v1_users_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tutti_v1_users_proto_rawDesc), len(file_tutti_v1_users_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,

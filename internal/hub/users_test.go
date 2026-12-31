@@ -115,17 +115,17 @@ func TestNothingWithoutASession(t *testing.T) {
 	}
 	wantCode(t, stream.Err(), connect.CodeUnauthenticated)
 	for name, call := range map[string]func() error{
-		"ChangeName":       func() error { _, err := api.ChangeName(ctx, &v1.ChangeNameRequest{Name: "x"}); return err },
-		"ChangePassword":   func() error { _, err := api.ChangePassword(ctx, &v1.ChangePasswordRequest{}); return err },
-		"DeleteMyData":     func() error { _, err := api.DeleteMyData(ctx, &v1.DeleteMyDataRequest{}); return err },
-		"DisconnectGoogle": func() error { _, err := api.DisconnectGoogle(ctx, &v1.DisconnectGoogleRequest{}); return err },
-		"ListUsers":        func() error { _, err := api.ListUsers(ctx, &v1.ListUsersRequest{}); return err },
-		"ListDevices":      func() error { _, err := api.ListDevices(ctx, &v1.ListDevicesRequest{}); return err },
-		"LogOutDevice":     func() error { _, err := api.LogOutDevice(ctx, &v1.LogOutDeviceRequest{}); return err },
-		"RemoveUser":       func() error { _, err := api.RemoveUser(ctx, &v1.RemoveUserRequest{}); return err },
-		"SetSignUp":        func() error { _, err := api.SetSignUp(ctx, &v1.SetSignUpRequest{}); return err },
-		"AddUser":          func() error { _, err := api.AddUser(ctx, &v1.AddUserRequest{}); return err },
-		"ResetPassword":    func() error { _, err := api.ResetPassword(ctx, &v1.ResetPasswordRequest{}); return err },
+		"ChangeName":      func() error { _, err := api.ChangeName(ctx, &v1.ChangeNameRequest{Name: "x"}); return err },
+		"ChangePassword":  func() error { _, err := api.ChangePassword(ctx, &v1.ChangePasswordRequest{}); return err },
+		"DeleteMyData":    func() error { _, err := api.DeleteMyData(ctx, &v1.DeleteMyDataRequest{}); return err },
+		"DisconnectLogin": func() error { _, err := api.DisconnectLogin(ctx, &v1.DisconnectLoginRequest{}); return err },
+		"ListUsers":       func() error { _, err := api.ListUsers(ctx, &v1.ListUsersRequest{}); return err },
+		"ListDevices":     func() error { _, err := api.ListDevices(ctx, &v1.ListDevicesRequest{}); return err },
+		"LogOutDevice":    func() error { _, err := api.LogOutDevice(ctx, &v1.LogOutDeviceRequest{}); return err },
+		"RemoveUser":      func() error { _, err := api.RemoveUser(ctx, &v1.RemoveUserRequest{}); return err },
+		"SetSignUp":       func() error { _, err := api.SetSignUp(ctx, &v1.SetSignUpRequest{}); return err },
+		"AddUser":         func() error { _, err := api.AddUser(ctx, &v1.AddUserRequest{}); return err },
+		"ResetPassword":   func() error { _, err := api.ResetPassword(ctx, &v1.ResetPasswordRequest{}); return err },
 	} {
 		if err := call(); connect.CodeOf(err) != connect.CodeUnauthenticated {
 			t.Errorf("%s = %v", name, err)

@@ -11,8 +11,8 @@ import (
 )
 
 const claimOwner = `-- name: ClaimOwner :execrows
-UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now(), google_sub = $5, google_address = $6
-WHERE id = $1 AND password_hash IS NULL AND google_sub IS NULL
+UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now(), google_sub = $5, google_address = $6, apple_sub = $7, apple_address = $8
+WHERE id = $1 AND password_hash IS NULL AND google_sub IS NULL AND apple_sub IS NULL
 `
 
 type ClaimOwnerParams struct {
@@ -22,6 +22,8 @@ type ClaimOwnerParams struct {
 	PasswordHash  []byte
 	GoogleSub     *string
 	GoogleAddress string
+	AppleSub      *string
+	AppleAddress  string
 }
 
 // Only the first request gets the account.
@@ -33,6 +35,8 @@ func (q *Queries) ClaimOwner(ctx context.Context, arg ClaimOwnerParams) (int64, 
 		arg.PasswordHash,
 		arg.GoogleSub,
 		arg.GoogleAddress,
+		arg.AppleSub,
+		arg.AppleAddress,
 	)
 	if err != nil {
 		return 0, err
@@ -54,18 +58,34 @@ func (q *Queries) CloseSignUp(ctx context.Context, arg CloseSignUpParams) error 
 	return err
 }
 
-const connectGoogle = `-- name: ConnectGoogle :execrows
-UPDATE owner SET google_sub = $3::text, google_address = $2 WHERE id = $1 AND google_sub IS NULL
+const connectLogin = `-- name: ConnectLogin :execrows
+UPDATE owner SET
+  google_sub = COALESCE($1::text, google_sub),
+  google_address = CASE WHEN $1::text IS NULL THEN google_address ELSE $2 END,
+  apple_sub = COALESCE($3::text, apple_sub),
+  apple_address = CASE WHEN $3::text IS NULL THEN apple_address ELSE $4 END
+WHERE id = $5
+  AND ($1::text IS NULL OR google_sub IS NULL)
+  AND ($3::text IS NULL OR apple_sub IS NULL)
 `
 
-type ConnectGoogleParams struct {
-	ID            string
+type ConnectLoginParams struct {
+	GoogleSub     *string
 	GoogleAddress string
-	GoogleSub     string
+	AppleSub      *string
+	AppleAddress  string
+	ID            string
 }
 
-func (q *Queries) ConnectGoogle(ctx context.Context, arg ConnectGoogleParams) (int64, error) {
-	result, err := q.db.Exec(ctx, connectGoogle, arg.ID, arg.GoogleAddress, arg.GoogleSub)
+// The request has the ID of one service. The account of the other one stays.
+func (q *Queries) ConnectLogin(ctx context.Context, arg ConnectLoginParams) (int64, error) {
+	result, err := q.db.Exec(ctx, connectLogin,
+		arg.GoogleSub,
+		arg.GoogleAddress,
+		arg.AppleSub,
+		arg.AppleAddress,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -89,7 +109,8 @@ func (q *Queries) CreateFirstOwner(ctx context.Context, arg CreateFirstOwnerPara
 }
 
 const createOwner = `-- name: CreateOwner :exec
-INSERT INTO owner (id, name, password_salt, password_hash, password_at, google_sub, google_address) VALUES ($1, $2, $3, $4, now(), $5, $6)
+INSERT INTO owner (id, name, password_salt, password_hash, password_at, google_sub, google_address, apple_sub, apple_address)
+VALUES ($1, $2, $3, $4, now(), $5, $6, $7, $8)
 `
 
 type CreateOwnerParams struct {
@@ -99,6 +120,8 @@ type CreateOwnerParams struct {
 	PasswordHash  []byte
 	GoogleSub     *string
 	GoogleAddress string
+	AppleSub      *string
+	AppleAddress  string
 }
 
 func (q *Queries) CreateOwner(ctx context.Context, arg CreateOwnerParams) error {
@@ -109,6 +132,8 @@ func (q *Queries) CreateOwner(ctx context.Context, arg CreateOwnerParams) error 
 		arg.PasswordHash,
 		arg.GoogleSub,
 		arg.GoogleAddress,
+		arg.AppleSub,
+		arg.AppleAddress,
 	)
 	return err
 }
@@ -201,21 +226,38 @@ func (q *Queries) DeleteSessionByID(ctx context.Context, arg DeleteSessionByIDPa
 	return token_hash, err
 }
 
-const disconnectGoogle = `-- name: DisconnectGoogle :exec
-UPDATE owner SET google_sub = NULL, google_address = '' WHERE id = $1
+const disconnectLogin = `-- name: DisconnectLogin :exec
+UPDATE owner SET
+  google_sub = CASE WHEN $1::boolean THEN NULL ELSE google_sub END,
+  google_address = CASE WHEN $1::boolean THEN '' ELSE google_address END,
+  apple_sub = CASE WHEN $2::boolean THEN NULL ELSE apple_sub END,
+  apple_address = CASE WHEN $2::boolean THEN '' ELSE apple_address END
+WHERE id = $3
 `
 
-func (q *Queries) DisconnectGoogle(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, disconnectGoogle, id)
+type DisconnectLoginParams struct {
+	Google bool
+	Apple  bool
+	ID     string
+}
+
+func (q *Queries) DisconnectLogin(ctx context.Context, arg DisconnectLoginParams) error {
+	_, err := q.db.Exec(ctx, disconnectLogin, arg.Google, arg.Apple, arg.ID)
 	return err
 }
 
-const findOwnerByGoogle = `-- name: FindOwnerByGoogle :one
-SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address FROM owner WHERE google_sub = $1::text
+const findOwnerByLogin = `-- name: FindOwnerByLogin :one
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address, apple_sub, apple_address FROM owner WHERE google_sub = $1::text OR apple_sub = $2::text
 `
 
-func (q *Queries) FindOwnerByGoogle(ctx context.Context, googleSub string) (Owner, error) {
-	row := q.db.QueryRow(ctx, findOwnerByGoogle, googleSub)
+type FindOwnerByLoginParams struct {
+	GoogleSub *string
+	AppleSub  *string
+}
+
+// The request has the ID of one service. The other one is absent, and finds nobody.
+func (q *Queries) FindOwnerByLogin(ctx context.Context, arg FindOwnerByLoginParams) (Owner, error) {
+	row := q.db.QueryRow(ctx, findOwnerByLogin, arg.GoogleSub, arg.AppleSub)
 	var i Owner
 	err := row.Scan(
 		&i.ID,
@@ -228,12 +270,14 @@ func (q *Queries) FindOwnerByGoogle(ctx context.Context, googleSub string) (Owne
 		&i.SignUpClosed,
 		&i.GoogleSub,
 		&i.GoogleAddress,
+		&i.AppleSub,
+		&i.AppleAddress,
 	)
 	return i, err
 }
 
 const findOwnerByName = `-- name: FindOwnerByName :one
-SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address FROM owner WHERE lower(name) = lower($1::text) AND password_hash IS NOT NULL
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address, apple_sub, apple_address FROM owner WHERE lower(name) = lower($1::text) AND password_hash IS NOT NULL
 `
 
 func (q *Queries) FindOwnerByName(ctx context.Context, name string) (Owner, error) {
@@ -250,6 +294,8 @@ func (q *Queries) FindOwnerByName(ctx context.Context, name string) (Owner, erro
 		&i.SignUpClosed,
 		&i.GoogleSub,
 		&i.GoogleAddress,
+		&i.AppleSub,
+		&i.AppleAddress,
 	)
 	return i, err
 }
@@ -278,7 +324,8 @@ func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) (FindS
 }
 
 const forgetOwnerLogins = `-- name: ForgetOwnerLogins :execrows
-UPDATE owner SET password_salt = NULL, password_hash = NULL, google_sub = NULL, google_address = '' WHERE id = $1
+UPDATE owner SET password_salt = NULL, password_hash = NULL,
+  google_sub = NULL, google_address = '', apple_sub = NULL, apple_address = '' WHERE id = $1
 `
 
 // After this, nobody can log in as this user.
@@ -291,7 +338,7 @@ func (q *Queries) ForgetOwnerLogins(ctx context.Context, id string) (int64, erro
 }
 
 const getOwner = `-- name: GetOwner :one
-SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address FROM owner WHERE id = $1
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address, apple_sub, apple_address FROM owner WHERE id = $1
 `
 
 func (q *Queries) GetOwner(ctx context.Context, id string) (Owner, error) {
@@ -308,12 +355,14 @@ func (q *Queries) GetOwner(ctx context.Context, id string) (Owner, error) {
 		&i.SignUpClosed,
 		&i.GoogleSub,
 		&i.GoogleAddress,
+		&i.AppleSub,
+		&i.AppleAddress,
 	)
 	return i, err
 }
 
 const listOwners = `-- name: ListOwners :many
-SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address FROM owner ORDER BY lower(name)
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address, apple_sub, apple_address FROM owner ORDER BY lower(name)
 `
 
 func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
@@ -336,6 +385,8 @@ func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
 			&i.SignUpClosed,
 			&i.GoogleSub,
 			&i.GoogleAddress,
+			&i.AppleSub,
+			&i.AppleAddress,
 		); err != nil {
 			return nil, err
 		}
@@ -446,7 +497,9 @@ func (q *Queries) SeeSessions(ctx context.Context, arg SeeSessionsParams) error 
 const setPassword = `-- name: SetPassword :execrows
 UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now(),
   google_sub = CASE WHEN $4::boolean THEN NULL ELSE google_sub END,
-  google_address = CASE WHEN $4::boolean THEN '' ELSE google_address END
+  google_address = CASE WHEN $4::boolean THEN '' ELSE google_address END,
+  apple_sub = CASE WHEN $5::boolean THEN NULL ELSE apple_sub END,
+  apple_address = CASE WHEN $5::boolean THEN '' ELSE apple_address END
 WHERE id = $1
 `
 
@@ -455,6 +508,7 @@ type SetPasswordParams struct {
 	PasswordSalt  []byte
 	PasswordHash  []byte
 	WithoutGoogle bool
+	WithoutApple  bool
 }
 
 func (q *Queries) SetPassword(ctx context.Context, arg SetPasswordParams) (int64, error) {
@@ -463,6 +517,7 @@ func (q *Queries) SetPassword(ctx context.Context, arg SetPasswordParams) (int64
 		arg.PasswordSalt,
 		arg.PasswordHash,
 		arg.WithoutGoogle,
+		arg.WithoutApple,
 	)
 	if err != nil {
 		return 0, err

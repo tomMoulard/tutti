@@ -22,6 +22,8 @@ import (
 	. "github.com/tomMoulard/tutti/internal/hubtest"
 )
 
+const google = v1.LoginWith_LOGIN_WITH_GOOGLE
+
 // googleDevice is a browser or an app with its own cookies.
 type googleDevice struct {
 	t   *testing.T
@@ -51,7 +53,7 @@ func loginHub(t *testing.T) (*Env, *mailtest.Google, func() googleDevice) {
 // start opens the page of Google, and returns the state that comes back.
 func (d googleDevice) start(password string) string {
 	d.t.Helper()
-	page := Must(d.api.StartGoogle(d.t.Context(), &v1.StartGoogleRequest{Password: password}))(d.t).Url
+	page := Must(d.api.StartLogin(d.t.Context(), &v1.StartLoginRequest{With: google, Password: password}))(d.t).Url
 	if code := status(d.t, d.web, page, ""); code != http.StatusOK {
 		d.t.Fatalf("the page of Google = %d", code)
 	}
@@ -69,8 +71,8 @@ func (d googleDevice) back(state, code string) string {
 	return string(Must(io.ReadAll(res.Body))(d.t))
 }
 
-func (d googleDevice) finish(code, name string) (*v1.FinishGoogleResponse, error) {
-	return d.api.FinishGoogle(d.t.Context(), &v1.FinishGoogleRequest{Code: code, Name: name})
+func (d googleDevice) finish(code, name string) (*v1.FinishLoginResponse, error) {
+	return d.api.FinishLogin(d.t.Context(), &v1.FinishLoginRequest{Code: code, Name: name})
 }
 
 // enter does a complete login in one browser.
@@ -88,7 +90,7 @@ func (d googleDevice) session() *v1.GetSessionResponse {
 // key returns the cookie of the login with Google.
 func (d googleDevice) key() string {
 	for _, c := range d.web.Jar.Cookies(Must(url.Parse(d.e.URL))(d.t)) {
-		if strings.HasSuffix(c.Name, "_google") {
+		if strings.HasSuffix(c.Name, "_visit") {
 			return c.Value
 		}
 	}
@@ -104,7 +106,7 @@ func TestGoogleLoginNeedsARegistration(t *testing.T) {
 	if Must(api.GetSession(t.Context(), &v1.GetSessionRequest{}))(t).Google {
 		t.Error("a visitor sees Google")
 	}
-	_, err := api.StartGoogle(t.Context(), &v1.StartGoogleRequest{})
+	_, err := api.StartLogin(t.Context(), &v1.StartLoginRequest{With: google})
 	wantCode(t, err, connect.CodeFailedPrecondition)
 }
 
@@ -116,7 +118,7 @@ func TestGoogleCreatesTheFirstAccount(t *testing.T) {
 		t.Fatalf("session = %v", s)
 	}
 	d.back(d.start(""), "right")
-	if got := Must(d.finish("", ""))(t); got.Next != v1.GoogleStep_GOOGLE_STEP_NAME || got.Name != "Maya Google" || got.User != nil {
+	if got := Must(d.finish("", ""))(t); got.Next != v1.EntryStep_ENTRY_STEP_NAME || got.Name != "Maya Google" || got.User != nil {
 		t.Fatalf("step = %v", got)
 	}
 	_, err := d.finish("", strings.Repeat("a", 65))
@@ -172,7 +174,7 @@ func TestGoogleLoginInADifferentBrowser(t *testing.T) {
 	if shown == nil {
 		t.Fatal("no code for a different browser")
 	}
-	if got := Must(attacker.finish("", ""))(t); got.Next != v1.GoogleStep_GOOGLE_STEP_CODE || got.User != nil {
+	if got := Must(attacker.finish("", ""))(t); got.Next != v1.EntryStep_ENTRY_STEP_CODE || got.User != nil {
 		t.Fatalf("step = %v", got)
 	}
 	if u := attacker.session().User; u != nil {
@@ -194,7 +196,7 @@ func TestGoogleLoginInADifferentBrowser(t *testing.T) {
 	page.Subject.Store("a new person")
 	app, outside := device(), device()
 	shown = shownCode.FindStringSubmatch(outside.back(app.start(""), "right"))
-	if got := Must(app.finish(shown[1], ""))(t); got.Next != v1.GoogleStep_GOOGLE_STEP_NAME {
+	if got := Must(app.finish(shown[1], ""))(t); got.Next != v1.EntryStep_ENTRY_STEP_NAME {
 		t.Fatalf("step = %v", got)
 	}
 	if u := Must(app.finish("", "Ana"))(t).User; u.GetName() != "Ana" {
@@ -215,7 +217,7 @@ func TestGoogleNeverTakesAUser(t *testing.T) {
 	// The same name, and later the same address, are not the same user.
 	d := device()
 	d.back(d.start(""), "right")
-	if got := Must(d.finish("", ""))(t); got.Next != v1.GoogleStep_GOOGLE_STEP_NAME {
+	if got := Must(d.finish("", ""))(t); got.Next != v1.EntryStep_ENTRY_STEP_NAME {
 		t.Fatalf("step = %v", got)
 	}
 	_, err := d.finish("", "Maya Google")
@@ -227,7 +229,7 @@ func TestGoogleNeverTakesAUser(t *testing.T) {
 	page.Subject.Store("other")
 	third := device()
 	third.back(third.start(""), "right")
-	if got := Must(third.finish("", ""))(t); got.Next != v1.GoogleStep_GOOGLE_STEP_NAME {
+	if got := Must(third.finish("", ""))(t); got.Next != v1.EntryStep_ENTRY_STEP_NAME {
 		t.Errorf("the same address = %v", got)
 	}
 
@@ -262,7 +264,7 @@ func TestUserConnectsGoogle(t *testing.T) {
 	if a := account(); a.NoPassword || !a.Google || a.GoogleAddress != "" || a.PasswordChangedAt == nil {
 		t.Errorf("account = %v", a)
 	}
-	_, err := d.api.StartGoogle(ctx, &v1.StartGoogleRequest{Password: "wrong"})
+	_, err := d.api.StartLogin(ctx, &v1.StartLoginRequest{With: google, Password: "wrong"})
 	wantCode(t, err, connect.CodePermissionDenied)
 	d.enter(password, "")
 	if a := account(); a.GoogleAddress != "maya@example.com" {
@@ -283,9 +285,9 @@ func TestUserConnectsGoogle(t *testing.T) {
 	wantCode(t, err, connect.CodeFailedPrecondition)
 	Must(d.api.LogIn(ctx, &v1.LogInRequest{Name: "Tom", Password: password}))(t)
 
-	_, err = d.api.DisconnectGoogle(ctx, &v1.DisconnectGoogleRequest{Password: "wrong"})
+	_, err = d.api.DisconnectLogin(ctx, &v1.DisconnectLoginRequest{With: google, Password: "wrong"})
 	wantCode(t, err, connect.CodePermissionDenied)
-	Must(d.api.DisconnectGoogle(ctx, &v1.DisconnectGoogleRequest{Password: password}))(t)
+	Must(d.api.DisconnectLogin(ctx, &v1.DisconnectLoginRequest{With: google, Password: password}))(t)
 	if a := account(); a.GoogleAddress != "" {
 		t.Errorf("account = %v", a)
 	}
@@ -295,7 +297,7 @@ func TestUserConnectsGoogle(t *testing.T) {
 	Must(other.api.LogIn(ctx, &v1.LogInRequest{Name: "Tom", Password: password}))(t)
 	late := device()
 	late.back(late.start(""), "right")
-	if got := Must(late.finish("", ""))(t); got.Next != v1.GoogleStep_GOOGLE_STEP_NAME {
+	if got := Must(late.finish("", ""))(t); got.Next != v1.EntryStep_ENTRY_STEP_NAME {
 		t.Errorf("a disconnected account = %v", got)
 	}
 
@@ -317,7 +319,7 @@ func TestUserWithoutAPassword(t *testing.T) {
 	if !a.NoPassword || a.PasswordChangedAt != nil {
 		t.Errorf("account = %v", a)
 	}
-	_, err := d.api.DisconnectGoogle(ctx, &v1.DisconnectGoogleRequest{})
+	_, err := d.api.DisconnectLogin(ctx, &v1.DisconnectLoginRequest{With: google})
 	wantCode(t, err, connect.CodeFailedPrecondition)
 	set := &v1.ChangePasswordRequest{New: password}
 	_, err = d.api.ChangePassword(ctx, set)
@@ -338,13 +340,13 @@ func TestUserWithoutAPassword(t *testing.T) {
 	d.enter("", "")
 	_, err = second.api.ChangePassword(ctx, set)
 	wantCode(t, err, connect.CodePermissionDenied)
-	e.Server.EndGoogleVisits()
+	e.Server.EndVisits()
 	_, err = d.api.ChangePassword(ctx, set)
 	wantCode(t, err, connect.CodePermissionDenied)
 	d.enter("", "")
 	Must(d.api.DeleteMyData(ctx, &v1.DeleteMyDataRequest{}))(t)
 	Must(d.api.ChangePassword(ctx, set))(t)
-	Must(d.api.DisconnectGoogle(ctx, &v1.DisconnectGoogleRequest{Password: password}))(t)
+	Must(d.api.DisconnectLogin(ctx, &v1.DisconnectLoginRequest{With: google, Password: password}))(t)
 	Must(device().api.LogIn(ctx, &v1.LogInRequest{Name: "Maya", Password: password}))(t)
 
 	// The first user gives a password to a person who lost the Google account.
@@ -402,7 +404,7 @@ func TestGoogleNeedsAnAddressThatComesBack(t *testing.T) {
 		if got := Must(api.GetSession(t.Context(), &v1.GetSessionRequest{}))(t).Google; got != want {
 			t.Errorf("Google at %s = %v", host, got)
 		}
-		if _, err := api.StartGoogle(t.Context(), &v1.StartGoogleRequest{}); (err == nil) != want {
+		if _, err := api.StartLogin(t.Context(), &v1.StartLoginRequest{With: google}); (err == nil) != want {
 			t.Errorf("the start at %s = %v", host, err)
 		}
 	}
@@ -447,7 +449,7 @@ func TestGoogleLoginFails(t *testing.T) {
 
 	// Too old, and a second return.
 	state := d.start("")
-	e.Server.EndGoogleVisits()
+	e.Server.EndVisits()
 	if text := d.back(state, "right"); !strings.Contains(text, "This sign-in ended") {
 		t.Errorf("an old login = %s", text)
 	}
@@ -468,9 +470,9 @@ func TestGoogleLoginsAreLimited(t *testing.T) {
 	for range 9 {
 		device().start("")
 	}
-	_, err := device().api.StartGoogle(t.Context(), &v1.StartGoogleRequest{})
+	_, err := device().api.StartLogin(t.Context(), &v1.StartLoginRequest{With: google})
 	wantCode(t, err, connect.CodeResourceExhausted)
-	e.Server.EndGoogleVisits()
+	e.Server.EndVisits()
 	device().start("")
 }
 
@@ -481,7 +483,7 @@ func TestGoogleLoginsOfOnePersonOnTheInternet(t *testing.T) {
 	e.Google.Redirect = apiURL + "/google"
 	send := onTheInternet(t, e.Server)
 	start := func(from string) int {
-		return send("POST", apiURL+"/tutti.v1.UserService/StartGoogle", "{}", "Content-Type", "application/json", "X-Forwarded-For", from).status
+		return send("POST", apiURL+"/tutti.v1.UserService/StartLogin", `{"with":"LOGIN_WITH_GOOGLE"}`, "Content-Type", "application/json", "X-Forwarded-For", from).status
 	}
 	for n := range 11 {
 		want := http.StatusOK
@@ -505,10 +507,10 @@ func TestVisitorsDoNotUseTheLoginsOfUsers(t *testing.T) {
 	e, _, device := loginHub(t)
 	user := device()
 	Must(user.api.SetUp(t.Context(), &v1.SetUpRequest{Name: "Tom", Password: password}))(t)
-	if err := e.Server.FillGoogleVisits(); err != nil {
+	if err := e.Server.FillVisits(); err != nil {
 		t.Fatal(err)
 	}
-	_, err := device().api.StartGoogle(t.Context(), &v1.StartGoogleRequest{})
+	_, err := device().api.StartLogin(t.Context(), &v1.StartLoginRequest{With: google})
 	wantCode(t, err, connect.CodeResourceExhausted)
 	user.enter(password, "")
 
@@ -518,7 +520,7 @@ func TestVisitorsDoNotUseTheLoginsOfUsers(t *testing.T) {
 		Must(d.api.LogIn(t.Context(), &v1.LogInRequest{Name: "Tom", Password: password}))(t)
 		d.start("")
 	}
-	_, err = e.Server.Users().StartGoogle(hub.WithSession(t.Context(), Must(e.Server.OpenSession(t.Context(), hub.FirstUser))(t)), &v1.StartGoogleRequest{})
+	_, err = e.Server.Users().StartLogin(hub.WithSession(t.Context(), Must(e.Server.OpenSession(t.Context(), hub.FirstUser))(t)), &v1.StartLoginRequest{With: google})
 	wantCode(t, err, connect.CodeResourceExhausted)
 }
 
@@ -533,17 +535,17 @@ func TestGoogleLoginTellsAProblem(t *testing.T) {
 	finish := func(id, name string) func() func(context.Context) error {
 		return func() func(context.Context) error {
 			n++
-			e.Server.EndGoogleVisits()
+			e.Server.EndVisits()
 			page.Subject.Store(strings.Repeat("s", n))
 			token, d := "", device()
 			if id != "" {
-				Must(first.api.DisconnectGoogle(ctx, &v1.DisconnectGoogleRequest{Password: password}))(t)
+				Must(first.api.DisconnectLogin(ctx, &v1.DisconnectLoginRequest{With: google, Password: password}))(t)
 				Must(d.api.LogIn(ctx, &v1.LogInRequest{Name: "Tom", Password: password}))(t)
 				token = session(id)
 			}
 			d.back(d.start(password), "right")
 			return func(ctx context.Context) error {
-				_, err := api.FinishGoogle(hub.WithGoogle(ctx, d.key(), token), &v1.FinishGoogleRequest{Name: strings.Repeat(name, n)})
+				_, err := api.FinishLogin(hub.WithVisit(ctx, d.key(), token), &v1.FinishLoginRequest{Name: strings.Repeat(name, n)})
 				return err
 			}
 		}
@@ -552,24 +554,24 @@ func TestGoogleLoginTellsAProblem(t *testing.T) {
 	t.Run("connect", func(t *testing.T) { EachFault(t, finish(hub.FirstUser, "")) })
 	t.Run("confirm", func(t *testing.T) {
 		EachFault(t, func() func(context.Context) error {
-			e.Server.EndGoogleVisits()
+			e.Server.EndVisits()
 			d := device()
 			Must(d.api.LogIn(ctx, &v1.LogInRequest{Name: "Tom", Password: password}))(t)
 			d.back(d.start(""), "right")
 			token := session(hub.FirstUser)
 			return func(ctx context.Context) error {
-				_, err := api.FinishGoogle(hub.WithGoogle(ctx, d.key(), token), &v1.FinishGoogleRequest{})
+				_, err := api.FinishLogin(hub.WithVisit(ctx, d.key(), token), &v1.FinishLoginRequest{})
 				return err
 			}
 		})
 	})
 	t.Run("log in", func(t *testing.T) {
 		EachFault(t, func() func(context.Context) error {
-			e.Server.EndGoogleVisits()
+			e.Server.EndVisits()
 			d := device()
 			d.back(d.start(""), "right")
 			return func(ctx context.Context) error {
-				_, err := api.FinishGoogle(hub.WithGoogle(ctx, d.key(), ""), &v1.FinishGoogleRequest{})
+				_, err := api.FinishLogin(hub.WithVisit(ctx, d.key(), ""), &v1.FinishLoginRequest{})
 				return err
 			}
 		})
@@ -578,7 +580,7 @@ func TestGoogleLoginTellsAProblem(t *testing.T) {
 		EachFault(t, func() func(context.Context) error {
 			token := session(hub.FirstUser)
 			return func(ctx context.Context) error {
-				_, err := api.StartGoogle(hub.WithSession(ctx, token), &v1.StartGoogleRequest{Password: password})
+				_, err := api.StartLogin(hub.WithSession(ctx, token), &v1.StartLoginRequest{With: google, Password: password})
 				return err
 			}
 		})
@@ -587,7 +589,7 @@ func TestGoogleLoginTellsAProblem(t *testing.T) {
 		EachFault(t, func() func(context.Context) error {
 			token := session(hub.FirstUser)
 			return func(ctx context.Context) error {
-				_, err := api.DisconnectGoogle(hub.WithSession(ctx, token), &v1.DisconnectGoogleRequest{Password: password})
+				_, err := api.DisconnectLogin(hub.WithSession(ctx, token), &v1.DisconnectLoginRequest{With: google, Password: password})
 				return err
 			}
 		})
@@ -597,7 +599,7 @@ func TestGoogleLoginTellsAProblem(t *testing.T) {
 		d.start("")
 		short, stop := context.WithCancel(ctx)
 		stop()
-		if _, err := api.FinishGoogle(hub.WithGoogle(short, d.key(), ""), &v1.FinishGoogleRequest{}); err == nil {
+		if _, err := api.FinishLogin(hub.WithVisit(short, d.key(), ""), &v1.FinishLoginRequest{}); err == nil {
 			t.Error("no error")
 		}
 	})

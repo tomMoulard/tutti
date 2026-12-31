@@ -63,6 +63,8 @@ type ServerConfig struct {
 	// Telegram is the app of this server at Telegram. When it is empty, each
 	// user enters an own one.
 	Telegram telegram.App
+	// AppleLogin is the registration for the login to Tutti with Apple, or nil.
+	AppleLogin *apple.Login
 	// Firebase sends the notifications to the Android app, or nil.
 	Firebase *firebase.Sender
 	// Ollama runs the models of this computer, or is nil. Only the first user of
@@ -91,8 +93,8 @@ type Server struct {
 	logins  guesses
 	signUps signUps
 	devices devices
-	// googleVisits are the logins on the page of Google.
-	googleVisits googleVisits
+	// visits are the logins on the page of Google or Apple.
+	visits visits
 	// simulated is true when the users have no real network.
 	simulated bool
 

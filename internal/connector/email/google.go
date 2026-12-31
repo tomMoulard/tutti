@@ -129,31 +129,20 @@ func (g *Google) LoginPage(state, nonce, verifier string) string {
 
 // Who changes the code that Google gave to the browser into the person. The
 // nonce and the verifier are those of LoginPage.
-func (g *Google) Who(ctx context.Context, code, nonce, verifier string) (core.GoogleClaims, error) {
+func (g *Google) Who(ctx context.Context, code, nonce, verifier string) (core.LoginClaims, error) {
 	t, err := g.ask(ctx, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {g.Redirect}, "code_verifier": {verifier}})
 	if err != nil {
-		return core.GoogleClaims{}, err
+		return core.LoginClaims{}, err
 	}
-	who := claimsOf(t.ID)
-	if problem := who.Problem(g.ID, nonce, time.Now()); problem != "" {
-		return core.GoogleClaims{}, fmt.Errorf("Tutti cannot trust the answer of Google: %s", problem) //nolint:staticcheck,revive // Tutti is a name.
+	who := core.ReadLoginClaims(t.ID)
+	if problem := who.Problem(core.Google, g.ID, nonce, time.Now()); problem != "" {
+		return core.LoginClaims{}, fmt.Errorf("Tutti cannot trust the answer of Google: %s", problem) //nolint:staticcheck,revive // Tutti is a name.
 	}
 	return who, nil
 }
 
-// claimsOf reads an ID token. The token comes directly from Google with HTTPS,
-// so its signature needs no test. A token that nobody can read has no claims.
-func claimsOf(token string) (claims core.GoogleClaims) {
-	if parts := strings.Split(token, "."); len(parts) == 3 {
-		if text, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
-			_ = json.Unmarshal(text, &claims)
-		}
-	}
-	return claims
-}
-
 func addressOf(token string) (string, error) {
-	address := claimsOf(token).Address
+	address := core.ReadLoginClaims(token).Address
 	if !strings.Contains(address, "@") {
 		return "", errors.New("Google did not tell the address of the account") //nolint:staticcheck,revive // Google is a name.
 	}

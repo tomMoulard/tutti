@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file tutti/v1/users.proto.
  */
 export const file_tutti_v1_users: GenFile = /*@__PURE__*/
-  fileDesc("ChR0dXR0aS92MS91c2Vycy5wcm90bxIIdHV0dGkudjEiXwoEVXNlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWFkbWluGAMgASgIEi4KCWxhc3Rfc2VlbhjIASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhMKEUdldFNlc3Npb25SZXF1ZXN0InIKEkdldFNlc3Npb25SZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlchIUCgxuZWVkc19zZXRfdXAYAiABKAgSFwoOc2lnbl91cF9jbG9zZWQYyAEgASgIEg8KBmdvb2dsZRjJASABKAgiLgoMU2V0VXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLQoNU2V0VXBSZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlciIvCg1TaWduVXBSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoOU2lnblVwUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXIiQgoMTG9nSW5SZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkSEgoKd2FudF90b2tlbhgDIAEoCCI8Cg1Mb2dJblJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyEg0KBXRva2VuGAIgASgJIiYKElN0YXJ0R29vZ2xlUmVxdWVzdBIQCghwYXNzd29yZBgBIAEoCSIiChNTdGFydEdvb2dsZVJlc3BvbnNlEgsKA3VybBgBIAEoCSIxChNGaW5pc2hHb29nbGVSZXF1ZXN0EgwKBGNvZGUYASABKAkSDAoEbmFtZRgCIAEoCSJmChRGaW5pc2hHb29nbGVSZXNwb25zZRIiCgRuZXh0GAEgASgOMhQudHV0dGkudjEuR29vZ2xlU3RlcBIcCgR1c2VyGAIgASgLMg4udHV0dGkudjEuVXNlchIMCgRuYW1lGAMgASgJIisKF0Rpc2Nvbm5lY3RHb29nbGVSZXF1ZXN0EhAKCHBhc3N3b3JkGAEgASgJIhoKGERpc2Nvbm5lY3RHb29nbGVSZXNwb25zZSIPCg1Mb2dPdXRSZXF1ZXN0IhAKDkxvZ091dFJlc3BvbnNlIpQBCgZEZXZpY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdjdXJyZW50GAMgASgIEjAKDGxvZ2dlZF9pbl9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbGFzdF9zZWVuGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIUChJMaXN0RGV2aWNlc1JlcXVlc3QisQEKE0xpc3REZXZpY2VzUmVzcG9uc2USIQoHZGV2aWNlcxgBIAMoCzIQLnR1dHRpLnYxLkRldmljZRI3ChNwYXNzd29yZF9jaGFuZ2VkX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgtub19wYXNzd29yZBjIASABKAgSDwoGZ29vZ2xlGMkBIAEoCBIXCg5nb29nbGVfYWRkcmVzcxjKASABKAkiKAoTTG9nT3V0RGV2aWNlUmVxdWVzdBIRCglkZXZpY2VfaWQYASABKAkiFgoUTG9nT3V0RGV2aWNlUmVzcG9uc2UiUQoVQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0Eg8KB2N1cnJlbnQYASABKAkSCwoDbmV3GAIgASgJEhoKEWRpc2Nvbm5lY3RfZ29vZ2xlGMgBIAEoCCIYChZDaGFuZ2VQYXNzd29yZFJlc3BvbnNlIiEKEUNoYW5nZU5hbWVSZXF1ZXN0EgwKBG5hbWUYASABKAkiMgoSQ2hhbmdlTmFtZVJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIicKE0RlbGV0ZU15RGF0YVJlcXVlc3QSEAoIcGFzc3dvcmQYASABKAkiFgoURGVsZXRlTXlEYXRhUmVzcG9uc2UiEgoQTGlzdFVzZXJzUmVxdWVzdCJLChFMaXN0VXNlcnNSZXNwb25zZRIdCgV1c2VycxgBIAMoCzIOLnR1dHRpLnYxLlVzZXISFwoOc2lnbl91cF9jbG9zZWQYyAEgASgIIjAKDkFkZFVzZXJSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLwoPQWRkVXNlclJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIjkKFFJlc2V0UGFzc3dvcmRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiFwoVUmVzZXRQYXNzd29yZFJlc3BvbnNlIiQKEVJlbW92ZVVzZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiFAoSUmVtb3ZlVXNlclJlc3BvbnNlIiIKEFNldFNpZ25VcFJlcXVlc3QSDgoGY2xvc2VkGAEgASgIIhMKEVNldFNpZ25VcFJlc3BvbnNlKm4KCkdvb2dsZVN0ZXASGwoXR09PR0xFX1NURVBfVU5TUEVDSUZJRUQQABIXChNHT09HTEVfU1RFUF9CUk9XU0VSEAESFAoQR09PR0xFX1NURVBfQ09ERRACEhQKEEdPT0dMRV9TVEVQX05BTUUQAzKpCgoLVXNlclNlcnZpY2USRwoKR2V0U2Vzc2lvbhIbLnR1dHRpLnYxLkdldFNlc3Npb25SZXF1ZXN0GhwudHV0dGkudjEuR2V0U2Vzc2lvblJlc3BvbnNlEjgKBVNldFVwEhYudHV0dGkudjEuU2V0VXBSZXF1ZXN0GhcudHV0dGkudjEuU2V0VXBSZXNwb25zZRI7CgZTaWduVXASFy50dXR0aS52MS5TaWduVXBSZXF1ZXN0GhgudHV0dGkudjEuU2lnblVwUmVzcG9uc2USOAoFTG9nSW4SFi50dXR0aS52MS5Mb2dJblJlcXVlc3QaFy50dXR0aS52MS5Mb2dJblJlc3BvbnNlEkoKC1N0YXJ0R29vZ2xlEhwudHV0dGkudjEuU3RhcnRHb29nbGVSZXF1ZXN0Gh0udHV0dGkudjEuU3RhcnRHb29nbGVSZXNwb25zZRJNCgxGaW5pc2hHb29nbGUSHS50dXR0aS52MS5GaW5pc2hHb29nbGVSZXF1ZXN0Gh4udHV0dGkudjEuRmluaXNoR29vZ2xlUmVzcG9uc2USWQoQRGlzY29ubmVjdEdvb2dsZRIhLnR1dHRpLnYxLkRpc2Nvbm5lY3RHb29nbGVSZXF1ZXN0GiIudHV0dGkudjEuRGlzY29ubmVjdEdvb2dsZVJlc3BvbnNlEjsKBkxvZ091dBIXLnR1dHRpLnYxLkxvZ091dFJlcXVlc3QaGC50dXR0aS52MS5Mb2dPdXRSZXNwb25zZRJKCgtMaXN0RGV2aWNlcxIcLnR1dHRpLnYxLkxpc3REZXZpY2VzUmVxdWVzdBodLnR1dHRpLnYxLkxpc3REZXZpY2VzUmVzcG9uc2USTQoMTG9nT3V0RGV2aWNlEh0udHV0dGkudjEuTG9nT3V0RGV2aWNlUmVxdWVzdBoeLnR1dHRpLnYxLkxvZ091dERldmljZVJlc3BvbnNlElMKDkNoYW5nZVBhc3N3b3JkEh8udHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0GiAudHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXNwb25zZRJHCgpDaGFuZ2VOYW1lEhsudHV0dGkudjEuQ2hhbmdlTmFtZVJlcXVlc3QaHC50dXR0aS52MS5DaGFuZ2VOYW1lUmVzcG9uc2USTQoMRGVsZXRlTXlEYXRhEh0udHV0dGkudjEuRGVsZXRlTXlEYXRhUmVxdWVzdBoeLnR1dHRpLnYxLkRlbGV0ZU15RGF0YVJlc3BvbnNlEkQKCUxpc3RVc2VycxIaLnR1dHRpLnYxLkxpc3RVc2Vyc1JlcXVlc3QaGy50dXR0aS52MS5MaXN0VXNlcnNSZXNwb25zZRI+CgdBZGRVc2VyEhgudHV0dGkudjEuQWRkVXNlclJlcXVlc3QaGS50dXR0aS52MS5BZGRVc2VyUmVzcG9uc2USUAoNUmVzZXRQYXNzd29yZBIeLnR1dHRpLnYxLlJlc2V0UGFzc3dvcmRSZXF1ZXN0Gh8udHV0dGkudjEuUmVzZXRQYXNzd29yZFJlc3BvbnNlEkcKClJlbW92ZVVzZXISGy50dXR0aS52MS5SZW1vdmVVc2VyUmVxdWVzdBocLnR1dHRpLnYxLlJlbW92ZVVzZXJSZXNwb25zZRJECglTZXRTaWduVXASGi50dXR0aS52MS5TZXRTaWduVXBSZXF1ZXN0GhsudHV0dGkudjEuU2V0U2lnblVwUmVzcG9uc2VCMlowZ2l0aHViLmNvbS90b21Nb3VsYXJkL3R1dHRpL2dlbi90dXR0aS92MTt0dXR0aXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChR0dXR0aS92MS91c2Vycy5wcm90bxIIdHV0dGkudjEiXwoEVXNlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWFkbWluGAMgASgIEi4KCWxhc3Rfc2VlbhjIASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhMKEUdldFNlc3Npb25SZXF1ZXN0IoIBChJHZXRTZXNzaW9uUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXISFAoMbmVlZHNfc2V0X3VwGAIgASgIEhcKDnNpZ25fdXBfY2xvc2VkGMgBIAEoCBIPCgZnb29nbGUYyQEgASgIEg4KBWFwcGxlGNQRIAEoCCIuCgxTZXRVcFJlcXVlc3QSDAoEbmFtZRgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSItCg1TZXRVcFJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIi8KDVNpZ25VcFJlcXVlc3QSDAoEbmFtZRgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSIuCg5TaWduVXBSZXNwb25zZRIcCgR1c2VyGAEgASgLMg4udHV0dGkudjEuVXNlciJCCgxMb2dJblJlcXVlc3QSDAoEbmFtZRgBIAEoCRIQCghwYXNzd29yZBgCIAEoCRISCgp3YW50X3Rva2VuGAMgASgIIjwKDUxvZ0luUmVzcG9uc2USHAoEdXNlchgBIAEoCzIOLnR1dHRpLnYxLlVzZXISDQoFdG9rZW4YAiABKAkiSAoRU3RhcnRMb2dpblJlcXVlc3QSIQoEd2l0aBgBIAEoDjITLnR1dHRpLnYxLkxvZ2luV2l0aBIQCghwYXNzd29yZBgCIAEoCSIhChJTdGFydExvZ2luUmVzcG9uc2USCwoDdXJsGAEgASgJIjAKEkZpbmlzaExvZ2luUmVxdWVzdBIMCgRjb2RlGAEgASgJEgwKBG5hbWUYAiABKAkiZAoTRmluaXNoTG9naW5SZXNwb25zZRIhCgRuZXh0GAEgASgOMhMudHV0dGkudjEuRW50cnlTdGVwEhwKBHVzZXIYAiABKAsyDi50dXR0aS52MS5Vc2VyEgwKBG5hbWUYAyABKAkiTQoWRGlzY29ubmVjdExvZ2luUmVxdWVzdBIhCgR3aXRoGAEgASgOMhMudHV0dGkudjEuTG9naW5XaXRoEhAKCHBhc3N3b3JkGAIgASgJIhkKF0Rpc2Nvbm5lY3RMb2dpblJlc3BvbnNlIg8KDUxvZ091dFJlcXVlc3QiEAoOTG9nT3V0UmVzcG9uc2UilAEKBkRldmljZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB2N1cnJlbnQYAyABKAgSMAoMbG9nZ2VkX2luX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBItCglsYXN0X3NlZW4YBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhQKEkxpc3REZXZpY2VzUmVxdWVzdCLZAQoTTGlzdERldmljZXNSZXNwb25zZRIhCgdkZXZpY2VzGAEgAygLMhAudHV0dGkudjEuRGV2aWNlEjcKE3Bhc3N3b3JkX2NoYW5nZWRfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKC25vX3Bhc3N3b3JkGMgBIAEoCBIPCgZnb29nbGUYyQEgASgIEhcKDmdvb2dsZV9hZGRyZXNzGMoBIAEoCRIOCgVhcHBsZRjUESABKAgSFgoNYXBwbGVfYWRkcmVzcxjVESABKAkiKAoTTG9nT3V0RGV2aWNlUmVxdWVzdBIRCglkZXZpY2VfaWQYASABKAkiFgoUTG9nT3V0RGV2aWNlUmVzcG9uc2UibAoVQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0Eg8KB2N1cnJlbnQYASABKAkSCwoDbmV3GAIgASgJEhoKEWRpc2Nvbm5lY3RfZ29vZ2xlGMgBIAEoCBIZChBkaXNjb25uZWN0X2FwcGxlGNQRIAEoCCIYChZDaGFuZ2VQYXNzd29yZFJlc3BvbnNlIiEKEUNoYW5nZU5hbWVSZXF1ZXN0EgwKBG5hbWUYASABKAkiMgoSQ2hhbmdlTmFtZVJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIicKE0RlbGV0ZU15RGF0YVJlcXVlc3QSEAoIcGFzc3dvcmQYASABKAkiFgoURGVsZXRlTXlEYXRhUmVzcG9uc2UiEgoQTGlzdFVzZXJzUmVxdWVzdCJLChFMaXN0VXNlcnNSZXNwb25zZRIdCgV1c2VycxgBIAMoCzIOLnR1dHRpLnYxLlVzZXISFwoOc2lnbl91cF9jbG9zZWQYyAEgASgIIjAKDkFkZFVzZXJSZXF1ZXN0EgwKBG5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLwoPQWRkVXNlclJlc3BvbnNlEhwKBHVzZXIYASABKAsyDi50dXR0aS52MS5Vc2VyIjkKFFJlc2V0UGFzc3dvcmRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiFwoVUmVzZXRQYXNzd29yZFJlc3BvbnNlIiQKEVJlbW92ZVVzZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiFAoSUmVtb3ZlVXNlclJlc3BvbnNlIiIKEFNldFNpZ25VcFJlcXVlc3QSDgoGY2xvc2VkGAEgASgIIhMKEVNldFNpZ25VcFJlc3BvbnNlKlQKCUxvZ2luV2l0aBIaChZMT0dJTl9XSVRIX1VOU1BFQ0lGSUVEEAASFQoRTE9HSU5fV0lUSF9HT09HTEUQARIUChBMT0dJTl9XSVRIX0FQUExFEAIqaQoJRW50cnlTdGVwEhoKFkVOVFJZX1NURVBfVU5TUEVDSUZJRUQQABIWChJFTlRSWV9TVEVQX0JST1dTRVIQARITCg9FTlRSWV9TVEVQX0NPREUQAhITCg9FTlRSWV9TVEVQX05BTUUQAzKgCgoLVXNlclNlcnZpY2USRwoKR2V0U2Vzc2lvbhIbLnR1dHRpLnYxLkdldFNlc3Npb25SZXF1ZXN0GhwudHV0dGkudjEuR2V0U2Vzc2lvblJlc3BvbnNlEjgKBVNldFVwEhYudHV0dGkudjEuU2V0VXBSZXF1ZXN0GhcudHV0dGkudjEuU2V0VXBSZXNwb25zZRI7CgZTaWduVXASFy50dXR0aS52MS5TaWduVXBSZXF1ZXN0GhgudHV0dGkudjEuU2lnblVwUmVzcG9uc2USOAoFTG9nSW4SFi50dXR0aS52MS5Mb2dJblJlcXVlc3QaFy50dXR0aS52MS5Mb2dJblJlc3BvbnNlEkcKClN0YXJ0TG9naW4SGy50dXR0aS52MS5TdGFydExvZ2luUmVxdWVzdBocLnR1dHRpLnYxLlN0YXJ0TG9naW5SZXNwb25zZRJKCgtGaW5pc2hMb2dpbhIcLnR1dHRpLnYxLkZpbmlzaExvZ2luUmVxdWVzdBodLnR1dHRpLnYxLkZpbmlzaExvZ2luUmVzcG9uc2USVgoPRGlzY29ubmVjdExvZ2luEiAudHV0dGkudjEuRGlzY29ubmVjdExvZ2luUmVxdWVzdBohLnR1dHRpLnYxLkRpc2Nvbm5lY3RMb2dpblJlc3BvbnNlEjsKBkxvZ091dBIXLnR1dHRpLnYxLkxvZ091dFJlcXVlc3QaGC50dXR0aS52MS5Mb2dPdXRSZXNwb25zZRJKCgtMaXN0RGV2aWNlcxIcLnR1dHRpLnYxLkxpc3REZXZpY2VzUmVxdWVzdBodLnR1dHRpLnYxLkxpc3REZXZpY2VzUmVzcG9uc2USTQoMTG9nT3V0RGV2aWNlEh0udHV0dGkudjEuTG9nT3V0RGV2aWNlUmVxdWVzdBoeLnR1dHRpLnYxLkxvZ091dERldmljZVJlc3BvbnNlElMKDkNoYW5nZVBhc3N3b3JkEh8udHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0GiAudHV0dGkudjEuQ2hhbmdlUGFzc3dvcmRSZXNwb25zZRJHCgpDaGFuZ2VOYW1lEhsudHV0dGkudjEuQ2hhbmdlTmFtZVJlcXVlc3QaHC50dXR0aS52MS5DaGFuZ2VOYW1lUmVzcG9uc2USTQoMRGVsZXRlTXlEYXRhEh0udHV0dGkudjEuRGVsZXRlTXlEYXRhUmVxdWVzdBoeLnR1dHRpLnYxLkRlbGV0ZU15RGF0YVJlc3BvbnNlEkQKCUxpc3RVc2VycxIaLnR1dHRpLnYxLkxpc3RVc2Vyc1JlcXVlc3QaGy50dXR0aS52MS5MaXN0VXNlcnNSZXNwb25zZRI+CgdBZGRVc2VyEhgudHV0dGkudjEuQWRkVXNlclJlcXVlc3QaGS50dXR0aS52MS5BZGRVc2VyUmVzcG9uc2USUAoNUmVzZXRQYXNzd29yZBIeLnR1dHRpLnYxLlJlc2V0UGFzc3dvcmRSZXF1ZXN0Gh8udHV0dGkudjEuUmVzZXRQYXNzd29yZFJlc3BvbnNlEkcKClJlbW92ZVVzZXISGy50dXR0aS52MS5SZW1vdmVVc2VyUmVxdWVzdBocLnR1dHRpLnYxLlJlbW92ZVVzZXJSZXNwb25zZRJECglTZXRTaWduVXASGi50dXR0aS52MS5TZXRTaWduVXBSZXF1ZXN0GhsudHV0dGkudjEuU2V0U2lnblVwUmVzcG9uc2VCMlowZ2l0aHViLmNvbS90b21Nb3VsYXJkL3R1dHRpL2dlbi90dXR0aS92MTt0dXR0aXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message tutti.v1.User
@@ -98,6 +98,13 @@ export type GetSessionResponse = Message<"tutti.v1.GetSessionResponse"> & {
    * @generated from field: bool google = 201;
    */
   google: boolean;
+
+  /**
+   * The same for Apple.
+   *
+   * @generated from field: bool apple = 2260;
+   */
+  apple: boolean;
 };
 
 /**
@@ -241,28 +248,33 @@ export const LogInResponseSchema: GenMessage<LogInResponse> = /*@__PURE__*/
   messageDesc(file_tutti_v1_users, 8);
 
 /**
- * @generated from message tutti.v1.StartGoogleRequest
+ * @generated from message tutti.v1.StartLoginRequest
  */
-export type StartGoogleRequest = Message<"tutti.v1.StartGoogleRequest"> & {
+export type StartLoginRequest = Message<"tutti.v1.StartLoginRequest"> & {
   /**
-   * The password of the user, to connect a Google account. Not for a visitor.
+   * @generated from field: tutti.v1.LoginWith with = 1;
+   */
+  with: LoginWith;
+
+  /**
+   * The password of the user, to connect an account. Not for a visitor.
    *
-   * @generated from field: string password = 1;
+   * @generated from field: string password = 2;
    */
   password: string;
 };
 
 /**
- * Describes the message tutti.v1.StartGoogleRequest.
- * Use `create(StartGoogleRequestSchema)` to create a new message.
+ * Describes the message tutti.v1.StartLoginRequest.
+ * Use `create(StartLoginRequestSchema)` to create a new message.
  */
-export const StartGoogleRequestSchema: GenMessage<StartGoogleRequest> = /*@__PURE__*/
+export const StartLoginRequestSchema: GenMessage<StartLoginRequest> = /*@__PURE__*/
   messageDesc(file_tutti_v1_users, 9);
 
 /**
- * @generated from message tutti.v1.StartGoogleResponse
+ * @generated from message tutti.v1.StartLoginResponse
  */
-export type StartGoogleResponse = Message<"tutti.v1.StartGoogleResponse"> & {
+export type StartLoginResponse = Message<"tutti.v1.StartLoginResponse"> & {
   /**
    * @generated from field: string url = 1;
    */
@@ -270,25 +282,25 @@ export type StartGoogleResponse = Message<"tutti.v1.StartGoogleResponse"> & {
 };
 
 /**
- * Describes the message tutti.v1.StartGoogleResponse.
- * Use `create(StartGoogleResponseSchema)` to create a new message.
+ * Describes the message tutti.v1.StartLoginResponse.
+ * Use `create(StartLoginResponseSchema)` to create a new message.
  */
-export const StartGoogleResponseSchema: GenMessage<StartGoogleResponse> = /*@__PURE__*/
+export const StartLoginResponseSchema: GenMessage<StartLoginResponse> = /*@__PURE__*/
   messageDesc(file_tutti_v1_users, 10);
 
 /**
- * @generated from message tutti.v1.FinishGoogleRequest
+ * @generated from message tutti.v1.FinishLoginRequest
  */
-export type FinishGoogleRequest = Message<"tutti.v1.FinishGoogleRequest"> & {
+export type FinishLoginRequest = Message<"tutti.v1.FinishLoginRequest"> & {
   /**
-   * The code of the page, after GOOGLE_STEP_CODE.
+   * The code of the page, after ENTRY_STEP_CODE.
    *
    * @generated from field: string code = 1;
    */
   code: string;
 
   /**
-   * The name of the new user, after GOOGLE_STEP_NAME.
+   * The name of the new user, after ENTRY_STEP_NAME.
    *
    * @generated from field: string name = 2;
    */
@@ -296,20 +308,20 @@ export type FinishGoogleRequest = Message<"tutti.v1.FinishGoogleRequest"> & {
 };
 
 /**
- * Describes the message tutti.v1.FinishGoogleRequest.
- * Use `create(FinishGoogleRequestSchema)` to create a new message.
+ * Describes the message tutti.v1.FinishLoginRequest.
+ * Use `create(FinishLoginRequestSchema)` to create a new message.
  */
-export const FinishGoogleRequestSchema: GenMessage<FinishGoogleRequest> = /*@__PURE__*/
+export const FinishLoginRequestSchema: GenMessage<FinishLoginRequest> = /*@__PURE__*/
   messageDesc(file_tutti_v1_users, 11);
 
 /**
- * @generated from message tutti.v1.FinishGoogleResponse
+ * @generated from message tutti.v1.FinishLoginResponse
  */
-export type FinishGoogleResponse = Message<"tutti.v1.FinishGoogleResponse"> & {
+export type FinishLoginResponse = Message<"tutti.v1.FinishLoginResponse"> & {
   /**
-   * @generated from field: tutti.v1.GoogleStep next = 1;
+   * @generated from field: tutti.v1.EntryStep next = 1;
    */
-  next: GoogleStep;
+  next: EntryStep;
 
   /**
    * The user, when the work is complete.
@@ -319,7 +331,7 @@ export type FinishGoogleResponse = Message<"tutti.v1.FinishGoogleResponse"> & {
   user?: User | undefined;
 
   /**
-   * The name at Google, for GOOGLE_STEP_NAME.
+   * The name at the service, for ENTRY_STEP_NAME. Apple gives it one time only.
    *
    * @generated from field: string name = 3;
    */
@@ -327,40 +339,45 @@ export type FinishGoogleResponse = Message<"tutti.v1.FinishGoogleResponse"> & {
 };
 
 /**
- * Describes the message tutti.v1.FinishGoogleResponse.
- * Use `create(FinishGoogleResponseSchema)` to create a new message.
+ * Describes the message tutti.v1.FinishLoginResponse.
+ * Use `create(FinishLoginResponseSchema)` to create a new message.
  */
-export const FinishGoogleResponseSchema: GenMessage<FinishGoogleResponse> = /*@__PURE__*/
+export const FinishLoginResponseSchema: GenMessage<FinishLoginResponse> = /*@__PURE__*/
   messageDesc(file_tutti_v1_users, 12);
 
 /**
- * @generated from message tutti.v1.DisconnectGoogleRequest
+ * @generated from message tutti.v1.DisconnectLoginRequest
  */
-export type DisconnectGoogleRequest = Message<"tutti.v1.DisconnectGoogleRequest"> & {
+export type DisconnectLoginRequest = Message<"tutti.v1.DisconnectLoginRequest"> & {
   /**
-   * @generated from field: string password = 1;
+   * @generated from field: tutti.v1.LoginWith with = 1;
+   */
+  with: LoginWith;
+
+  /**
+   * @generated from field: string password = 2;
    */
   password: string;
 };
 
 /**
- * Describes the message tutti.v1.DisconnectGoogleRequest.
- * Use `create(DisconnectGoogleRequestSchema)` to create a new message.
+ * Describes the message tutti.v1.DisconnectLoginRequest.
+ * Use `create(DisconnectLoginRequestSchema)` to create a new message.
  */
-export const DisconnectGoogleRequestSchema: GenMessage<DisconnectGoogleRequest> = /*@__PURE__*/
+export const DisconnectLoginRequestSchema: GenMessage<DisconnectLoginRequest> = /*@__PURE__*/
   messageDesc(file_tutti_v1_users, 13);
 
 /**
- * @generated from message tutti.v1.DisconnectGoogleResponse
+ * @generated from message tutti.v1.DisconnectLoginResponse
  */
-export type DisconnectGoogleResponse = Message<"tutti.v1.DisconnectGoogleResponse"> & {
+export type DisconnectLoginResponse = Message<"tutti.v1.DisconnectLoginResponse"> & {
 };
 
 /**
- * Describes the message tutti.v1.DisconnectGoogleResponse.
- * Use `create(DisconnectGoogleResponseSchema)` to create a new message.
+ * Describes the message tutti.v1.DisconnectLoginResponse.
+ * Use `create(DisconnectLoginResponseSchema)` to create a new message.
  */
-export const DisconnectGoogleResponseSchema: GenMessage<DisconnectGoogleResponse> = /*@__PURE__*/
+export const DisconnectLoginResponseSchema: GenMessage<DisconnectLoginResponse> = /*@__PURE__*/
   messageDesc(file_tutti_v1_users, 14);
 
 /**
@@ -462,7 +479,7 @@ export type ListDevicesResponse = Message<"tutti.v1.ListDevicesResponse"> & {
   passwordChangedAt?: Timestamp | undefined;
 
   /**
-   * True for a user who logs in with Google only.
+   * True for a user who logs in with Google or Apple only.
    *
    * @generated from field: bool no_password = 200;
    */
@@ -481,6 +498,18 @@ export type ListDevicesResponse = Message<"tutti.v1.ListDevicesResponse"> & {
    * @generated from field: string google_address = 202;
    */
   googleAddress: string;
+
+  /**
+   * The same two values for Apple.
+   *
+   * @generated from field: bool apple = 2260;
+   */
+  apple: boolean;
+
+  /**
+   * @generated from field: string apple_address = 2261;
+   */
+  appleAddress: string;
 };
 
 /**
@@ -521,8 +550,8 @@ export const LogOutDeviceResponseSchema: GenMessage<LogOutDeviceResponse> = /*@_
   messageDesc(file_tutti_v1_users, 21);
 
 /**
- * A user without a password confirms with StartGoogle and FinishGoogle in place
- * of the current password. The confirmation lasts some minutes.
+ * A user without a password confirms with StartLogin and FinishLogin in place of
+ * the current password. The confirmation lasts some minutes.
  *
  * @generated from message tutti.v1.ChangePasswordRequest
  */
@@ -543,6 +572,13 @@ export type ChangePasswordRequest = Message<"tutti.v1.ChangePasswordRequest"> & 
    * @generated from field: bool disconnect_google = 200;
    */
   disconnectGoogle: boolean;
+
+  /**
+   * Also disconnects the Apple account.
+   *
+   * @generated from field: bool disconnect_apple = 2260;
+   */
+  disconnectApple: boolean;
 };
 
 /**
@@ -803,43 +839,71 @@ export const SetSignUpResponseSchema: GenMessage<SetSignUpResponse> = /*@__PURE_
   messageDesc(file_tutti_v1_users, 37);
 
 /**
- * @generated from enum tutti.v1.GoogleStep
+ * LoginWith is a service that knows who a person is.
+ *
+ * @generated from enum tutti.v1.LoginWith
  */
-export enum GoogleStep {
+export enum LoginWith {
   /**
-   * The work is complete.
-   *
-   * @generated from enum value: GOOGLE_STEP_UNSPECIFIED = 0;
+   * @generated from enum value: LOGIN_WITH_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
-   * The user is on the page of Google. Call FinishGoogle again.
+   * @generated from enum value: LOGIN_WITH_GOOGLE = 1;
+   */
+  GOOGLE = 1,
+
+  /**
+   * @generated from enum value: LOGIN_WITH_APPLE = 2;
+   */
+  APPLE = 2,
+}
+
+/**
+ * Describes the enum tutti.v1.LoginWith.
+ */
+export const LoginWithSchema: GenEnum<LoginWith> = /*@__PURE__*/
+  enumDesc(file_tutti_v1_users, 0);
+
+/**
+ * @generated from enum tutti.v1.EntryStep
+ */
+export enum EntryStep {
+  /**
+   * The work is complete.
    *
-   * @generated from enum value: GOOGLE_STEP_BROWSER = 1;
+   * @generated from enum value: ENTRY_STEP_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The user is on the page of the service. Call FinishLogin again.
+   *
+   * @generated from enum value: ENTRY_STEP_BROWSER = 1;
    */
   BROWSER = 1,
 
   /**
-   * A different browser came back from Google, and it shows a code.
+   * A different browser came back from the service, and it shows a code.
    *
-   * @generated from enum value: GOOGLE_STEP_CODE = 2;
+   * @generated from enum value: ENTRY_STEP_CODE = 2;
    */
   CODE = 2,
 
   /**
-   * No user has this Google account. A name creates a new user.
+   * No user has this account of the service. A name creates a new user.
    *
-   * @generated from enum value: GOOGLE_STEP_NAME = 3;
+   * @generated from enum value: ENTRY_STEP_NAME = 3;
    */
   NAME = 3,
 }
 
 /**
- * Describes the enum tutti.v1.GoogleStep.
+ * Describes the enum tutti.v1.EntryStep.
  */
-export const GoogleStepSchema: GenEnum<GoogleStep> = /*@__PURE__*/
-  enumDesc(file_tutti_v1_users, 0);
+export const EntryStepSchema: GenEnum<EntryStep> = /*@__PURE__*/
+  enumDesc(file_tutti_v1_users, 1);
 
 /**
  * UserService holds the accounts of Tutti. Each user has separate networks,
@@ -891,39 +955,40 @@ export const UserService: GenService<{
     output: typeof LogInResponseSchema;
   },
   /**
-   * StartGoogle gives the page of Google for a login. Without a session, it logs
-   * in, or creates an account by the rules of SetUp and SignUp. With a session,
-   * it connects a Google account to the user. When the user has one already, it
-   * confirms who is at the screen, for a user without a password.
+   * StartLogin gives the page of Google or Apple for a login. Without a session,
+   * it logs in, or creates an account by the rules of SetUp and SignUp. With a
+   * session, it connects an account of this service to the user. When the user
+   * has one already, it confirms who is at the screen, for a user without a
+   * password.
    *
-   * @generated from rpc tutti.v1.UserService.StartGoogle
+   * @generated from rpc tutti.v1.UserService.StartLogin
    */
-  startGoogle: {
+  startLogin: {
     methodKind: "unary";
-    input: typeof StartGoogleRequestSchema;
-    output: typeof StartGoogleResponseSchema;
+    input: typeof StartLoginRequestSchema;
+    output: typeof StartLoginResponseSchema;
   },
   /**
-   * FinishGoogle waits for the return of the browser from Google, then does what
-   * StartGoogle began. Only the browser that called StartGoogle can call it.
+   * FinishLogin waits for the return of the browser, then does what StartLogin
+   * began. Only the browser that called StartLogin can call it.
    *
-   * @generated from rpc tutti.v1.UserService.FinishGoogle
+   * @generated from rpc tutti.v1.UserService.FinishLogin
    */
-  finishGoogle: {
+  finishLogin: {
     methodKind: "unary";
-    input: typeof FinishGoogleRequestSchema;
-    output: typeof FinishGoogleResponseSchema;
+    input: typeof FinishLoginRequestSchema;
+    output: typeof FinishLoginResponseSchema;
   },
   /**
-   * DisconnectGoogle needs a user with a password, who can still log in after it.
+   * DisconnectLogin needs a user with a password, who can still log in after it.
    * It logs out the other devices of the user.
    *
-   * @generated from rpc tutti.v1.UserService.DisconnectGoogle
+   * @generated from rpc tutti.v1.UserService.DisconnectLogin
    */
-  disconnectGoogle: {
+  disconnectLogin: {
     methodKind: "unary";
-    input: typeof DisconnectGoogleRequestSchema;
-    output: typeof DisconnectGoogleResponseSchema;
+    input: typeof DisconnectLoginRequestSchema;
+    output: typeof DisconnectLoginResponseSchema;
   },
   /**
    * LogOut ends the session of this device.
@@ -1006,7 +1071,7 @@ export const UserService: GenService<{
   },
   /**
    * ResetPassword is for a user who forgot the password. It logs out all the
-   * devices of this user, and disconnects the Google account.
+   * devices of this user, and disconnects the accounts of Google and Apple.
    *
    * @generated from rpc tutti.v1.UserService.ResetPassword
    */

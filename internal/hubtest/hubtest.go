@@ -68,6 +68,8 @@ type Env struct {
 	Google *email.Google
 	// Telegram is the app of the server at Telegram, for the next start.
 	Telegram telegram.App
+	// AppleLogin is the registration for the login with Apple, or nil.
+	AppleLogin *apple.Login
 	// Firebase sends the notifications to the Android app, or nil.
 	Firebase *firebase.Sender
 	// Ollama runs the models of this computer after the next start, or is nil.
@@ -263,7 +265,7 @@ func (e *Env) run() {
 	if _, err := e.Pool.Exec(ctx, "INSERT INTO owner (id, name) VALUES ('me', 'Tom') ON CONFLICT DO NOTHING"); err != nil {
 		e.t.Fatal(err)
 	}
-	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, OnDevice: cmp.Or(e.OnDevice, ondevice.New(e.t.TempDir(), nil, nil)), Voice: e.Voice, Google: e.Google, Telegram: e.Telegram, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, World: e.World, Install: e.Install})
+	h, err := hub.NewServer(ctx, hub.ServerConfig{Pool: e.Pool, Secrets: box, Networks: e.networks, Translator: e.Translator, Transcriber: e.Transcriber, OnDevice: cmp.Or(e.OnDevice, ondevice.New(e.t.TempDir(), nil, nil)), Voice: e.Voice, Google: e.Google, Telegram: e.Telegram, AppleLogin: e.AppleLogin, Firebase: e.Firebase, Ollama: e.Ollama, Apple: e.Apple, SignOfLife: e.SignOfLife, Site: e.Site, World: e.World, Install: e.Install})
 	if err != nil {
 		e.t.Fatal(err)
 	}

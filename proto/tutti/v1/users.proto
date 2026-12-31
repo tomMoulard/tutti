@@ -20,17 +20,18 @@ service UserService {
   // accounts each day.
   rpc SignUp(SignUpRequest) returns (SignUpResponse);
   rpc LogIn(LogInRequest) returns (LogInResponse);
-  // StartGoogle gives the page of Google for a login. Without a session, it logs
-  // in, or creates an account by the rules of SetUp and SignUp. With a session,
-  // it connects a Google account to the user. When the user has one already, it
-  // confirms who is at the screen, for a user without a password.
-  rpc StartGoogle(StartGoogleRequest) returns (StartGoogleResponse);
-  // FinishGoogle waits for the return of the browser from Google, then does what
-  // StartGoogle began. Only the browser that called StartGoogle can call it.
-  rpc FinishGoogle(FinishGoogleRequest) returns (FinishGoogleResponse);
-  // DisconnectGoogle needs a user with a password, who can still log in after it.
+  // StartLogin gives the page of Google or Apple for a login. Without a session,
+  // it logs in, or creates an account by the rules of SetUp and SignUp. With a
+  // session, it connects an account of this service to the user. When the user
+  // has one already, it confirms who is at the screen, for a user without a
+  // password.
+  rpc StartLogin(StartLoginRequest) returns (StartLoginResponse);
+  // FinishLogin waits for the return of the browser, then does what StartLogin
+  // began. Only the browser that called StartLogin can call it.
+  rpc FinishLogin(FinishLoginRequest) returns (FinishLoginResponse);
+  // DisconnectLogin needs a user with a password, who can still log in after it.
   // It logs out the other devices of the user.
-  rpc DisconnectGoogle(DisconnectGoogleRequest) returns (DisconnectGoogleResponse);
+  rpc DisconnectLogin(DisconnectLoginRequest) returns (DisconnectLoginResponse);
   // LogOut ends the session of this device.
   rpc LogOut(LogOutRequest) returns (LogOutResponse);
   // ListDevices gives the devices where the user is logged in, this one first.
@@ -49,7 +50,7 @@ service UserService {
   rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
   rpc AddUser(AddUserRequest) returns (AddUserResponse);
   // ResetPassword is for a user who forgot the password. It logs out all the
-  // devices of this user, and disconnects the Google account.
+  // devices of this user, and disconnects the accounts of Google and Apple.
   rpc ResetPassword(ResetPasswordRequest) returns (ResetPasswordResponse);
   // RemoveUser deletes a user with all the data. The networks keep their copy.
   rpc RemoveUser(RemoveUserRequest) returns (RemoveUserResponse);
@@ -79,6 +80,8 @@ message GetSessionResponse {
   // True when a visitor can continue with Google. Only a visitor gets it. False
   // at an address of the hub that Google cannot open for this device.
   bool google = 201;
+  // The same for Apple.
+  bool apple = 2260;
 }
 
 message SetUpRequest {
@@ -110,42 +113,51 @@ message LogInResponse {
   string token = 2;
 }
 
-message StartGoogleRequest {
-  // The password of the user, to connect a Google account. Not for a visitor.
-  string password = 1;
+// LoginWith is a service that knows who a person is.
+enum LoginWith {
+  LOGIN_WITH_UNSPECIFIED = 0;
+  LOGIN_WITH_GOOGLE = 1;
+  LOGIN_WITH_APPLE = 2;
 }
-message StartGoogleResponse {
+
+message StartLoginRequest {
+  LoginWith with = 1;
+  // The password of the user, to connect an account. Not for a visitor.
+  string password = 2;
+}
+message StartLoginResponse {
   string url = 1;
 }
 
-enum GoogleStep {
+enum EntryStep {
   // The work is complete.
-  GOOGLE_STEP_UNSPECIFIED = 0;
-  // The user is on the page of Google. Call FinishGoogle again.
-  GOOGLE_STEP_BROWSER = 1;
-  // A different browser came back from Google, and it shows a code.
-  GOOGLE_STEP_CODE = 2;
-  // No user has this Google account. A name creates a new user.
-  GOOGLE_STEP_NAME = 3;
+  ENTRY_STEP_UNSPECIFIED = 0;
+  // The user is on the page of the service. Call FinishLogin again.
+  ENTRY_STEP_BROWSER = 1;
+  // A different browser came back from the service, and it shows a code.
+  ENTRY_STEP_CODE = 2;
+  // No user has this account of the service. A name creates a new user.
+  ENTRY_STEP_NAME = 3;
 }
-message FinishGoogleRequest {
-  // The code of the page, after GOOGLE_STEP_CODE.
+message FinishLoginRequest {
+  // The code of the page, after ENTRY_STEP_CODE.
   string code = 1;
-  // The name of the new user, after GOOGLE_STEP_NAME.
+  // The name of the new user, after ENTRY_STEP_NAME.
   string name = 2;
 }
-message FinishGoogleResponse {
-  GoogleStep next = 1;
+message FinishLoginResponse {
+  EntryStep next = 1;
   // The user, when the work is complete.
   User user = 2;
-  // The name at Google, for GOOGLE_STEP_NAME.
+  // The name at the service, for ENTRY_STEP_NAME. Apple gives it one time only.
   string name = 3;
 }
 
-message DisconnectGoogleRequest {
-  string password = 1;
+message DisconnectLoginRequest {
+  LoginWith with = 1;
+  string password = 2;
 }
-message DisconnectGoogleResponse {}
+message DisconnectLoginResponse {}
 
 message LogOutRequest {}
 message LogOutResponse {}
@@ -165,12 +177,15 @@ message ListDevicesResponse {
   repeated Device devices = 1;
   // Absent for a password of an old version.
   google.protobuf.Timestamp password_changed_at = 2;
-  // True for a user who logs in with Google only.
+  // True for a user who logs in with Google or Apple only.
   bool no_password = 200;
   // True when this device can continue with Google.
   bool google = 201;
   // The address of the connected Google account, or empty.
   string google_address = 202;
+  // The same two values for Apple.
+  bool apple = 2260;
+  string apple_address = 2261;
 }
 
 message LogOutDeviceRequest {
@@ -178,13 +193,15 @@ message LogOutDeviceRequest {
 }
 message LogOutDeviceResponse {}
 
-// A user without a password confirms with StartGoogle and FinishGoogle in place
-// of the current password. The confirmation lasts some minutes.
+// A user without a password confirms with StartLogin and FinishLogin in place of
+// the current password. The confirmation lasts some minutes.
 message ChangePasswordRequest {
   string current = 1;
   string new = 2;
   // Also disconnects the Google account.
   bool disconnect_google = 200;
+  // Also disconnects the Apple account.
+  bool disconnect_apple = 2260;
 }
 message ChangePasswordResponse {}
 

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net"
@@ -56,7 +57,7 @@ var (
 // visitor is who sends a request.
 type visitor struct {
 	token  string
-	google string // The key of the login with Google in progress.
+	visit  string // The key of the login with Google or Apple in progress.
 	cookie string // The name of the cookie for this address.
 	host   string // The address of the hub in this request.
 	from   string // The address of the device.
@@ -67,8 +68,8 @@ type visitor struct {
 	language string
 }
 
-// googleCookie is the name of the cookie with the key of a login with Google.
-func (v visitor) googleCookie() string { return v.cookie + "_google" }
+// visitCookie is the name of the cookie with the key of a login with a service.
+func (v visitor) visitCookie() string { return v.cookie + "_visit" }
 
 type visitorKey struct{}
 
@@ -94,8 +95,8 @@ func newVisitor(r *http.Request, public bool) visitor {
 	} else if c, err := r.Cookie(v.cookie); err == nil {
 		v.token = c.Value
 	}
-	if c, err := r.Cookie(v.googleCookie()); err == nil {
-		v.google = c.Value
+	if c, err := r.Cookie(v.visitCookie()); err == nil {
+		v.visit = c.Value
 	}
 	return v
 }
@@ -292,7 +293,9 @@ func rightPassword(o db.Owner, password string) bool {
 }
 
 // hasLogin tells if a person can log in as this user.
-func hasLogin(o db.Owner) bool { return o.PasswordHash != nil || o.GoogleSub != nil }
+func hasLogin(o db.Owner) bool {
+	return o.PasswordHash != nil || o.GoogleSub != nil || o.AppleSub != nil
+}
 
 // newPasswords makes one hash at a time, because each one needs much memory and
 // a visitor can ask for it.
@@ -314,6 +317,8 @@ type proof struct {
 	salt, hash    []byte
 	googleSub     *string
 	googleAddress string
+	appleSub      *string
+	appleAddress  string
 }
 
 // withPassword makes the proof only when the other tests of a request are
@@ -325,8 +330,12 @@ func withPassword(password string) func() (proof, error) {
 	}
 }
 
-func withGoogle(who core.GoogleClaims) func() (proof, error) {
-	return func() (proof, error) { return proof{googleSub: &who.Subject, googleAddress: who.Address}, nil }
+// serviceProof is the account of a service that logs in the user.
+func serviceProof(with tuttiv1.LoginWith, who core.LoginClaims) proof {
+	if with == tuttiv1.LoginWith_LOGIN_WITH_APPLE {
+		return proof{appleSub: &who.Subject, appleAddress: who.Address}
+	}
+	return proof{googleSub: &who.Subject, googleAddress: who.Address}
 }
 
 func userName(name string) (string, error) {
@@ -345,10 +354,16 @@ func inUse(err error) error {
 		case "owner_name":
 			return errNameInUse
 		case "owner_google":
-			return errGoogleInUse
+			return errServiceInUse(tuttiv1.LoginWith_LOGIN_WITH_GOOGLE)
+		case "owner_apple":
+			return errServiceInUse(tuttiv1.LoginWith_LOGIN_WITH_APPLE)
 		}
 	}
 	return err
+}
+
+func errServiceInUse(with tuttiv1.LoginWith) error {
+	return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("a different user has this %s account", serviceName(with)))
 }
 
 // accounts implements the API of the users.
@@ -405,7 +420,10 @@ func (a accounts) GetSession(ctx context.Context, _ *tuttiv1.GetSessionRequest) 
 		return nil, err
 	}
 	first, err := a.s.q.GetOwner(ctx, FirstUser)
-	return &tuttiv1.GetSessionResponse{NeedsSetUp: !hasLogin(first), SignUpClosed: first.SignUpClosed, Google: a.google(ctx) != nil}, err
+	return &tuttiv1.GetSessionResponse{
+		NeedsSetUp: !hasLogin(first), SignUpClosed: first.SignUpClosed,
+		Google: a.service(ctx, tuttiv1.LoginWith_LOGIN_WITH_GOOGLE) != nil, Apple: a.service(ctx, tuttiv1.LoginWith_LOGIN_WITH_APPLE) != nil,
+	}, err
 }
 
 // SetUp implements the API.
@@ -431,7 +449,7 @@ func (a accounts) setUp(ctx context.Context, name string, prove func() (proof, e
 	if err != nil {
 		return nil, err
 	}
-	n, err := a.s.q.ClaimOwner(ctx, db.ClaimOwnerParams{ID: FirstUser, Name: name, PasswordSalt: p.salt, PasswordHash: p.hash, GoogleSub: p.googleSub, GoogleAddress: p.googleAddress})
+	n, err := a.s.q.ClaimOwner(ctx, db.ClaimOwnerParams{ID: FirstUser, Name: name, PasswordSalt: p.salt, PasswordHash: p.hash, GoogleSub: p.googleSub, GoogleAddress: p.googleAddress, AppleSub: p.appleSub, AppleAddress: p.appleAddress})
 	if err != nil {
 		return nil, inUse(err)
 	}
@@ -488,7 +506,11 @@ func (a accounts) ListDevices(ctx context.Context, _ *tuttiv1.ListDevicesRequest
 		return nil, err
 	}
 	rows, err := a.s.q.ListSessions(ctx, db.ListSessionsParams{OwnerID: u.Id, After: time.Now().Add(-sessionTime)})
-	res := &tuttiv1.ListDevicesResponse{NoPassword: o.PasswordHash == nil, Google: a.google(ctx) != nil, GoogleAddress: o.GoogleAddress}
+	res := &tuttiv1.ListDevicesResponse{
+		NoPassword: o.PasswordHash == nil,
+		Google:     a.service(ctx, tuttiv1.LoginWith_LOGIN_WITH_GOOGLE) != nil, GoogleAddress: o.GoogleAddress,
+		Apple: a.service(ctx, tuttiv1.LoginWith_LOGIN_WITH_APPLE) != nil, AppleAddress: o.AppleAddress,
+	}
 	if !res.NoPassword {
 		res.PasswordChangedAt = timestamp(o.PasswordAt)
 	}
@@ -520,20 +542,22 @@ func (a accounts) LogOutDevice(ctx context.Context, r *tuttiv1.LogOutDeviceReque
 	return &tuttiv1.LogOutDeviceResponse{}, nil
 }
 
-// setPassword ends all the sessions of a user, but not the session keep.
-func (a accounts) setPassword(ctx context.Context, ownerID, password string, withoutGoogle bool, keep []byte) error {
+// setPassword gives a password to the user of change, and ends all the sessions
+// of this user, but not the session keep.
+func (a accounts) setPassword(ctx context.Context, password string, change db.SetPasswordParams, keep []byte) error {
 	salt, hash, err := newPassword(password)
 	if err != nil {
 		return err
 	}
-	n, err := a.s.q.SetPassword(ctx, db.SetPasswordParams{ID: ownerID, PasswordSalt: salt, PasswordHash: hash, WithoutGoogle: withoutGoogle})
+	change.PasswordSalt, change.PasswordHash = salt, hash
+	n, err := a.s.q.SetPassword(ctx, change)
 	if err == nil && n == 0 {
 		err = pgx.ErrNoRows
 	}
 	if err != nil {
 		return found(err, "user")
 	}
-	return a.endSessions(ctx, ownerID, keep)
+	return a.endSessions(ctx, change.ID, keep)
 }
 
 // endSessions logs out all the devices of a user, but not the session keep.
@@ -552,7 +576,7 @@ func (a accounts) ChangePassword(ctx context.Context, r *tuttiv1.ChangePasswordR
 	if err := a.checkPassword(ctx, u.Id, r.Current); err != nil {
 		return nil, err
 	}
-	return &tuttiv1.ChangePasswordResponse{}, a.setPassword(ctx, u.Id, r.New, r.DisconnectGoogle, hashToken(visitorOf(ctx).token))
+	return &tuttiv1.ChangePasswordResponse{}, a.setPassword(ctx, r.New, db.SetPasswordParams{ID: u.Id, WithoutGoogle: r.DisconnectGoogle, WithoutApple: r.DisconnectApple}, hashToken(visitorOf(ctx).token))
 }
 
 // ChangeName implements the API. The sessions stay, because they do not have the
@@ -578,14 +602,14 @@ func (a accounts) ChangeName(ctx context.Context, r *tuttiv1.ChangeNameRequest) 
 }
 
 // checkPassword makes sure that the person at the screen is the user. A user
-// without a password confirms with Google in place of it.
+// without a password confirms with Google or Apple in place of it.
 func (a accounts) checkPassword(ctx context.Context, ownerID, password string) error {
 	o, err := a.s.q.GetOwner(ctx, ownerID)
 	if err != nil {
 		return err
 	}
 	if o.PasswordHash == nil {
-		if !a.s.googleVisits.isConfirmed(visitorOf(ctx).token) {
+		if !a.s.visits.isConfirmed(visitorOf(ctx).token) {
 			return errConfirm
 		}
 		return nil
@@ -656,7 +680,7 @@ func (a accounts) create(ctx context.Context, name string, prove func() (proof, 
 		return nil, err
 	}
 	id := newID()
-	if err := a.s.q.CreateOwner(ctx, db.CreateOwnerParams{ID: id, Name: name, PasswordSalt: p.salt, PasswordHash: p.hash, GoogleSub: p.googleSub, GoogleAddress: p.googleAddress}); err != nil {
+	if err := a.s.q.CreateOwner(ctx, db.CreateOwnerParams{ID: id, Name: name, PasswordSalt: p.salt, PasswordHash: p.hash, GoogleSub: p.googleSub, GoogleAddress: p.googleAddress, AppleSub: p.appleSub, AppleAddress: p.appleAddress}); err != nil {
 		return nil, inUse(err)
 	}
 	return protoUser(id, name), nil
@@ -706,8 +730,8 @@ func (a accounts) signUp(ctx context.Context, name string, prove func() (proof, 
 	return u, err
 }
 
-// ResetPassword implements the API. It also disconnects Google, because this
-// account is possibly of the person who took the old password.
+// ResetPassword implements the API. It also disconnects Google and Apple,
+// because these accounts are possibly of the person who took the old password.
 func (a accounts) ResetPassword(ctx context.Context, r *tuttiv1.ResetPasswordRequest) (*tuttiv1.ResetPasswordResponse, error) {
 	if err := a.needAdmin(ctx); err != nil {
 		return nil, err
@@ -715,7 +739,7 @@ func (a accounts) ResetPassword(ctx context.Context, r *tuttiv1.ResetPasswordReq
 	if r.UserId == FirstUser {
 		return nil, precondition("change your own password with your current password")
 	}
-	return &tuttiv1.ResetPasswordResponse{}, a.setPassword(ctx, r.UserId, r.Password, true, nil)
+	return &tuttiv1.ResetPasswordResponse{}, a.setPassword(ctx, r.Password, db.SetPasswordParams{ID: r.UserId, WithoutGoogle: true, WithoutApple: true}, nil)
 }
 
 // RemoveUser implements the API. The logins go first, so nobody logs in

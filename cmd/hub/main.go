@@ -77,14 +77,19 @@ func realNetworks(owner, name, programs, data string, teamsApp teams.App) []conn
 	return append(out, bridge.Known(programs, data)...)
 }
 
-// googleClient returns the registration of this hub at Google, or nil. Google
-// opens a page of the hub: on the internet, or on this computer only.
-func googleClient(addr string) (*email.Google, error) {
+// signInSite returns the address of the hub that Google and Apple open after a
+// sign-in: on the internet, or on this computer only.
+func signInSite(addr string) (string, error) {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return nil, fmt.Errorf("the address to listen on: %w", err)
+		return "", fmt.Errorf("the address to listen on: %w", err)
 	}
-	g := email.NewGoogle(os.Getenv("TUTTI_GOOGLE_ID"), os.Getenv("TUTTI_GOOGLE_SECRET"), env("TUTTI_API_URL", "http://localhost:"+port)+hub.GooglePath)
+	return env("TUTTI_API_URL", "http://localhost:"+port), nil
+}
+
+// googleClient returns the registration of this hub at Google, or nil.
+func googleClient(site string) (*email.Google, error) {
+	g := email.NewGoogle(os.Getenv("TUTTI_GOOGLE_ID"), os.Getenv("TUTTI_GOOGLE_SECRET"), site+hub.GooglePath)
 	if text := os.Getenv("TUTTI_GOOGLE_SIMULATED"); g != nil && text != "" { // For the browser tests.
 		if err := json.Unmarshal([]byte(text), g); err != nil {
 			return nil, fmt.Errorf("the simulated Google: %w", err)
@@ -112,6 +117,21 @@ func appAtTelegram() (telegram.App, error) {
 		return app, fmt.Errorf("TUTTI_TELEGRAM_ID and TUTTI_TELEGRAM_HASH: %w", err)
 	}
 	return app, nil
+}
+
+// appleLogin returns the registration of this hub at Apple for the login, or nil.
+func appleLogin(site string) (*apple.Login, error) {
+	l, err := apple.NewLogin(apple.Registration{
+		ID: os.Getenv("TUTTI_APPLE_LOGIN_ID"), Team: os.Getenv("TUTTI_APPLE_TEAM"),
+		KeyID: os.Getenv("TUTTI_APPLE_LOGIN_KEY_ID"), Key: os.Getenv("TUTTI_APPLE_LOGIN_KEY"), Redirect: site + hub.ApplePath,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("TUTTI_APPLE_LOGIN_KEY: %w", err)
+	}
+	if address := os.Getenv("TUTTI_APPLE_LOGIN_SIMULATED"); l != nil && address != "" { // For the browser tests.
+		l.AuthURL, l.TokenURL = address+"/auth", address+"/token"
+	}
+	return l, nil
 }
 
 // firebaseSender returns what sends to the Android app, or nil.
@@ -210,7 +230,15 @@ func run(ctx context.Context) error {
 		}
 		return n
 	}
-	google, err := googleClient(*addr)
+	signIns, err := signInSite(*addr)
+	if err != nil {
+		return err
+	}
+	google, err := googleClient(signIns)
+	if err != nil {
+		return err
+	}
+	withApple, err := appleLogin(signIns)
 	if err != nil {
 		return err
 	}
@@ -236,7 +264,7 @@ func run(ctx context.Context) error {
 	deviceFiles := filepath.Join(filepath.Dir(*keyFile), "speech")
 	h, err := hub.NewServer(ctx, hub.ServerConfig{
 		Pool: pool, Secrets: secrets, Networks: networks, Seed: *seed,
-		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Telegram: telegramApp, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world,
+		Translator: os.Getenv("TUTTI_TRANSLATE_URL"), Voice: voice.Find(), Google: google, Telegram: telegramApp, AppleLogin: withApple, Firebase: sender, Ollama: local, Apple: iphones, Contact: os.Getenv("TUTTI_APP_URL"), Transcriber: transcribe.Find(os.Getenv("TUTTI_WHISPER_MODEL")), Site: site, World: world,
 		OnDevice: ondevice.New(deviceFiles, ondevice.Speech, ondevice.Translation),
 		Install:  hub.Install{Image: os.Getenv("TUTTI_IMAGE"), Commands: os.Getenv("TUTTI_UPDATE_COMMANDS"), Updates: os.Getenv("TUTTI_UPDATE_FOLDER")},
 	})

@@ -1,5 +1,5 @@
-// Package appletest simulates the push service of Apple. No test needs a real
-// key.
+// Package appletest simulates the push service and the login of Apple. No test
+// needs a real key.
 package appletest
 
 import (
@@ -46,8 +46,8 @@ type Server struct {
 // codes are the HTTP status of each reason.
 var codes = map[string]int{"Unregistered": http.StatusGone, "ExpiredProviderToken": http.StatusForbidden}
 
-// Start starts the server for one test.
-func Start(t *testing.T) *Server {
+// newKey makes a key and its file .p8.
+func newKey(t *testing.T) (*ecdsa.PrivateKey, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -57,9 +57,14 @@ func Start(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Got: make(chan Message, 20), Account: apple.Account{
-		Team: "TEAM", KeyID: "KEY", App: "app.example.tutti", Key: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
-	}}
+	return key, string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+}
+
+// Start starts the server for one test.
+func Start(t *testing.T) *Server {
+	t.Helper()
+	key, file := newKey(t)
+	s := &Server{Got: make(chan Message, 20), Account: apple.Account{Team: "TEAM", KeyID: "KEY", App: "app.example.tutti", Key: file}}
 	s.Refuse.Store("")
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /3/device/{device}", func(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +99,7 @@ func Start(t *testing.T) *Server {
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
+	var err error
 	if s.Sender, err = apple.New(s.Account); err != nil {
 		t.Fatal(err)
 	}

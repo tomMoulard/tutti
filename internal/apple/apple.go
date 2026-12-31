@@ -1,6 +1,7 @@
 // Package apple sends a notification to the iPhone app while it is closed. The
 // push service of Apple carries it. The text is encrypted for the app as for a
-// browser (package webpush), so Apple cannot read it.
+// browser (package webpush), so Apple cannot read it. The package also logs in
+// a person with an Apple account (login.go).
 package apple
 
 import (
@@ -76,13 +77,22 @@ type Sender struct {
 // New returns nil for an account without a key. An error never has a part of the
 // key.
 func New(a Account) (*Sender, error) {
-	text := strings.TrimSpace(a.Key)
-	if text == "" {
+	if strings.TrimSpace(a.Key) == "" {
 		return nil, nil //nolint:nilnil // A server without a key of Apple is normal.
 	}
 	if a.Team == "" || a.KeyID == "" || a.App == "" {
 		return nil, errors.New("the key of Apple needs the ID of the team, of the key, and of the app")
 	}
+	key, err := readKey(a.Key)
+	if err != nil {
+		return nil, err
+	}
+	return &Sender{API: "https://api.push.apple.com", account: a, key: key, client: &http.Client{Timeout: limit}}, nil
+}
+
+// readKey reads the text of a file .p8, or its base64.
+func readKey(text string) (*ecdsa.PrivateKey, error) {
+	text = strings.TrimSpace(text)
 	if !strings.HasPrefix(text, "-----") {
 		file, err := base64.StdEncoding.DecodeString(text)
 		if err != nil {
@@ -99,7 +109,7 @@ func New(a Account) (*Sender, error) {
 	if err != nil || !ok {
 		return nil, errors.New("the key of Apple does not work")
 	}
-	return &Sender{API: "https://api.push.apple.com", account: a, key: private, client: &http.Client{Timeout: limit}}, nil
+	return private, nil
 }
 
 // Send gives a text to Apple for one phone. A new notification with the same tag
@@ -165,7 +175,7 @@ func (s *Sender) forget(token string) {
 	}
 }
 
-// access returns the token that proves the key (RFC 7519). Apple refuses a
+// access returns the token that proves the key. Apple refuses a
 // server that makes too many of them, so all the users share it.
 func (s *Sender) access(now time.Time) (string, error) {
 	s.mu.Lock()
@@ -173,16 +183,33 @@ func (s *Sender) access(now time.Time) (string, error) {
 	if s.token != "" && now.Before(s.until) {
 		return s.token, nil
 	}
+	token, err := sign(s.key, s.account.KeyID, map[string]any{"iss": s.account.Team, "iat": now.Unix()})
+	if err != nil {
+		return "", err
+	}
+	s.token, s.until = token, now.Add(tokenLife)
+	return token, nil
+}
+
+// sign makes a token that proves the key (RFC 7519).
+func sign(key *ecdsa.PrivateKey, keyID string, claims map[string]any) (string, error) {
+	head, err := json.Marshal(map[string]string{"alg": "ES256", "kid": keyID})
+	if err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(claims)
+	if err != nil {
+		return "", err
+	}
 	encode := base64.RawURLEncoding.EncodeToString
-	text := encode(fmt.Appendf(nil, `{"alg":"ES256","kid":%q}`, s.account.KeyID)) + "." + encode(fmt.Appendf(nil, `{"iss":%q,"iat":%d}`, s.account.Team, now.Unix()))
+	text := encode(head) + "." + encode(body)
 	hash := sha256.Sum256([]byte(text))
-	a, b, err := ecdsa.Sign(rand.Reader, s.key, hash[:])
+	a, b, err := ecdsa.Sign(rand.Reader, key, hash[:])
 	if err != nil {
 		return "", err
 	}
 	signature := make([]byte, 64)
 	a.FillBytes(signature[:32])
 	b.FillBytes(signature[32:])
-	s.token, s.until = text+"."+encode(signature), now.Add(tokenLife)
-	return s.token, nil
+	return text + "." + encode(signature), nil
 }

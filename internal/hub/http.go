@@ -78,8 +78,10 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 	} {
 		mux.Handle(path, within(requestTime, http.HandlerFunc(s.forUser)))
 	}
-	mux.HandleFunc("GET "+GooglePath, googlePage)
-	mux.Handle("POST "+GooglePath, within(visitorTime, http.HandlerFunc(s.googleBack)))
+	mux.Handle("GET "+GooglePath, sentBack(GooglePath))
+	mux.Handle("POST "+GooglePath, within(visitorTime, http.HandlerFunc(s.tripBack)))
+	mux.Handle("POST "+ApplePath, within(visitorTime, sentBack(appleBack)))
+	mux.Handle("POST "+appleBack, within(visitorTime, http.HandlerFunc(s.tripBack)))
 	if s.simulated {
 		mux.HandleFunc("GET /fake/page", fakePage)
 		mux.HandleFunc("GET /fake/page.png", fakePagePicture)
@@ -124,6 +126,8 @@ func noOtherSites(next http.Handler, site Site) http.Handler {
 	if site.public() {
 		_ = protection.AddTrustedOrigin(site.app.String()) // ParseSite made sure that it is an origin.
 	}
+	// Apple sends its form from its own site. This page only repeats it.
+	protection.AddInsecureBypassPattern("POST " + ApplePath)
 	next = protection.Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !site.isOurs(r.Host) {

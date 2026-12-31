@@ -91,32 +91,32 @@ func WithSession(ctx context.Context, token string) context.Context {
 	return context.WithValue(ctx, visitorKey{}, visitor{token: token, host: "localhost"})
 }
 
-// WithGoogle adds the key of a login with Google, and the token of a user, to a
-// direct call.
-func WithGoogle(ctx context.Context, key, token string) context.Context {
-	return context.WithValue(ctx, visitorKey{}, visitor{google: key, token: token, host: "localhost"})
+// WithVisit adds the key of a login with Google or Apple, and the token of a
+// user, to a direct call.
+func WithVisit(ctx context.Context, key, token string) context.Context {
+	return context.WithValue(ctx, visitorKey{}, visitor{visit: key, token: token, host: "localhost"})
 }
 
-// FillGoogleVisits opens as many logins with Google as the hub keeps for the
+// FillVisits opens as many logins with Google or Apple as the hub keeps for the
 // visitors.
-func (s *Server) FillGoogleVisits() error {
-	for n := range maxGoogleVisits {
-		if _, err := s.googleVisits.add(&googleVisit{googleTrip: newGoogleTrip(), from: strconv.Itoa(n)}, ""); err != nil {
+func (s *Server) FillVisits() error {
+	for n := range maxVisits {
+		if _, err := s.visits.add(&visit{trip: newTrip(), from: strconv.Itoa(n)}, ""); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// EndGoogleVisits makes all the logins with Google too old.
-func (s *Server) EndGoogleVisits() {
-	s.googleVisits.mu.Lock()
-	defer s.googleVisits.mu.Unlock()
-	for _, x := range s.googleVisits.open {
+// EndVisits makes all the logins with Google or Apple too old.
+func (s *Server) EndVisits() {
+	s.visits.mu.Lock()
+	defer s.visits.mu.Unlock()
+	for _, x := range s.visits.open {
 		x.ends = time.Now()
 	}
-	for k := range s.googleVisits.confirmed {
-		s.googleVisits.confirmed[k] = time.Now()
+	for k := range s.visits.confirmed {
+		s.visits.confirmed[k] = time.Now()
 	}
 }
 

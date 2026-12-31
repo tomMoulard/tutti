@@ -282,6 +282,8 @@ type Owner struct {
 	SignUpClosed   bool
 	GoogleSub      *string
 	GoogleAddress  string
+	AppleSub       *string
+	AppleAddress   string
 }
 
 type Passkey struct {

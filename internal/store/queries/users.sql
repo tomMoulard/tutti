@@ -12,32 +12,50 @@ SELECT * FROM owner ORDER BY lower(name);
 -- name: FindOwnerByName :one
 SELECT * FROM owner WHERE lower(name) = lower(@name::text) AND password_hash IS NOT NULL;
 
--- name: FindOwnerByGoogle :one
-SELECT * FROM owner WHERE google_sub = @google_sub::text;
+-- name: FindOwnerByLogin :one
+-- The request has the ID of one service. The other one is absent, and finds nobody.
+SELECT * FROM owner WHERE google_sub = sqlc.narg('google_sub')::text OR apple_sub = sqlc.narg('apple_sub')::text;
 
 -- name: CreateOwner :exec
-INSERT INTO owner (id, name, password_salt, password_hash, password_at, google_sub, google_address) VALUES ($1, $2, $3, $4, now(), $5, $6);
+INSERT INTO owner (id, name, password_salt, password_hash, password_at, google_sub, google_address, apple_sub, apple_address)
+VALUES ($1, $2, $3, $4, now(), $5, $6, $7, $8);
 
 -- name: ClaimOwner :execrows
 -- Only the first request gets the account.
-UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now(), google_sub = $5, google_address = $6
-WHERE id = $1 AND password_hash IS NULL AND google_sub IS NULL;
+UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now(), google_sub = $5, google_address = $6, apple_sub = $7, apple_address = $8
+WHERE id = $1 AND password_hash IS NULL AND google_sub IS NULL AND apple_sub IS NULL;
 
 -- name: SetPassword :execrows
 UPDATE owner SET password_salt = $2, password_hash = $3, password_at = now(),
   google_sub = CASE WHEN @without_google::boolean THEN NULL ELSE google_sub END,
-  google_address = CASE WHEN @without_google::boolean THEN '' ELSE google_address END
+  google_address = CASE WHEN @without_google::boolean THEN '' ELSE google_address END,
+  apple_sub = CASE WHEN @without_apple::boolean THEN NULL ELSE apple_sub END,
+  apple_address = CASE WHEN @without_apple::boolean THEN '' ELSE apple_address END
 WHERE id = $1;
 
--- name: ConnectGoogle :execrows
-UPDATE owner SET google_sub = @google_sub::text, google_address = $2 WHERE id = $1 AND google_sub IS NULL;
+-- name: ConnectLogin :execrows
+-- The request has the ID of one service. The account of the other one stays.
+UPDATE owner SET
+  google_sub = COALESCE(sqlc.narg('google_sub')::text, google_sub),
+  google_address = CASE WHEN sqlc.narg('google_sub')::text IS NULL THEN google_address ELSE @google_address END,
+  apple_sub = COALESCE(sqlc.narg('apple_sub')::text, apple_sub),
+  apple_address = CASE WHEN sqlc.narg('apple_sub')::text IS NULL THEN apple_address ELSE @apple_address END
+WHERE id = @id
+  AND (sqlc.narg('google_sub')::text IS NULL OR google_sub IS NULL)
+  AND (sqlc.narg('apple_sub')::text IS NULL OR apple_sub IS NULL);
 
--- name: DisconnectGoogle :exec
-UPDATE owner SET google_sub = NULL, google_address = '' WHERE id = $1;
+-- name: DisconnectLogin :exec
+UPDATE owner SET
+  google_sub = CASE WHEN @google::boolean THEN NULL ELSE google_sub END,
+  google_address = CASE WHEN @google::boolean THEN '' ELSE google_address END,
+  apple_sub = CASE WHEN @apple::boolean THEN NULL ELSE apple_sub END,
+  apple_address = CASE WHEN @apple::boolean THEN '' ELSE apple_address END
+WHERE id = @id;
 
 -- name: ForgetOwnerLogins :execrows
 -- After this, nobody can log in as this user.
-UPDATE owner SET password_salt = NULL, password_hash = NULL, google_sub = NULL, google_address = '' WHERE id = $1;
+UPDATE owner SET password_salt = NULL, password_hash = NULL,
+  google_sub = NULL, google_address = '', apple_sub = NULL, apple_address = '' WHERE id = $1;
 
 -- name: NameOwner :exec
 UPDATE owner SET name = $2 WHERE id = $1;

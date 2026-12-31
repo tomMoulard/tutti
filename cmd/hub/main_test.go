@@ -57,6 +57,11 @@ func TestStart(t *testing.T) {
 		t.Errorf("only one address = %v", err)
 	}
 	t.Setenv("TUTTI_APP_URL", "")
+	t.Setenv("TUTTI_APPLE_LOGIN_KEY", "a key without its names")
+	if err := start(t.Context(), "-key-file", key); err == nil || !strings.Contains(err.Error(), "TUTTI_APPLE_LOGIN_KEY") {
+		t.Errorf("a registration at Apple without its names = %v", err)
+	}
+	t.Setenv("TUTTI_APPLE_LOGIN_KEY", "")
 	t.Setenv("TUTTI_OLLAMA_URL", "http://192.168.1.2:11434")
 	if err := start(t.Context(), "-key-file", key); err == nil || !strings.Contains(err.Error(), "TUTTI_OLLAMA_URL") {
 		t.Errorf("an Ollama on a different computer = %v", err)
