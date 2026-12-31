@@ -17,8 +17,8 @@ The goal is nearly the same settings as WhatsApp. Some settings depend on each r
 | Last seen, online status | With each connector, from milestone 2 |
 | Disappearing messages, blocked people | With each connector, from milestone 2 |
 | Profile photo and name | Done. Email and iMessage give no photo, so only your address book has it. Teams needs a new connection for it, because it asks for one more permission. |
-| Picture of a group | Done, on WhatsApp, Telegram, Signal, Instagram, and Messenger. A new picture arrives when the group changes it. Slack, Teams, and Bluesky give no picture for a group, and a team that Tutti relays keeps its initials. |
-| Group: new name, add or remove a member, leave | Done, where the network permits it. Slack needs the Slack app of the settings again, because it asks for two more permissions. SMS and the group messages of Slack do not permit it. |
+| Picture of a group | Done, on WhatsApp, Telegram, Signal, Instagram, and Messenger. A new picture arrives when the group changes it. Slack, Teams, Bluesky, Google Voice, and X give no picture for a group, and a team that Tutti relays keeps its initials. |
+| Group: new name, add or remove a member, leave | Done, where the network permits it. Slack needs the Slack app of the settings again, because it asks for two more permissions. SMS, Google Voice, and the group messages of Slack do not permit it. Tutti cannot change a group on X. |
 | Status text | With each connector, from milestone 2 |
 | Linked devices and login | Done. The page "Your account" lists the devices, and logs out each one. |
 | Automatic media download | Done, for all the chats, for one network, and for one chat: never, photos only, or all. Off at the start. The computer of Tutti gets the files of a new message before you open them, up to 10 MB for each file. Some networks do not tell the size of a file. Then only a photo arrives by itself. |

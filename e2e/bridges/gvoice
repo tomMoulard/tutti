@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+// A simulated bridge for Google Voice. It refuses a request without a session.
+import { event, forever, serve } from "./serve.mjs";
+
+const number = "+12025550101";
+const alice = { Address: number, Phone: number, Name: "Alice Martin" };
+const received = (ExternalID, Body) =>
+  event("MessageReceived", {
+    Conversation: { ID: number, Peer: alice },
+    Sender: alice,
+    ExternalID,
+    Body,
+    At: new Date(),
+  });
+
+serve({
+  async login({ request }) {
+    if (!request.includes("SID=")) throw new Error("this request has no session of Google");
+    return { Kind: "done", Login: { SID: "1" }, Address: "+12025550100" };
+  },
+  async run() {
+    await event("Connected", {});
+    await received("1", "[Missed call]");
+    await received("2", "Hello from Google Voice");
+    await forever();
+  },
+  async find(phone) {
+    if (!phone.startsWith("+1")) throw new Error("Google Voice sends messages only to +1");
+    return { Address: phone, Phone: phone };
+  },
+  async direct(address) {
+    return address;
+  },
+  async send(m) {
+    setTimeout(() => received(`answer ${m.Ref}`, `You wrote: ${m.Body}`), 100);
+    return m.Ref;
+  },
+});

@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+// A simulated bridge for X. It refuses the cookie "old", and the chat with
+// Bruno is encrypted.
+import { event, forever, serve } from "./serve.mjs";
+
+const alice = { Address: "20", Name: "Alice Martin" };
+const bruno = { Address: "21", Name: "Bruno Costa" };
+const received = (from, ExternalID, Body) =>
+  event("MessageReceived", {
+    Conversation: { ID: from.Address, Peer: from },
+    Sender: from,
+    ExternalID,
+    Body,
+    At: new Date(),
+  });
+
+serve({
+  async login(fields) {
+    if (fields.auth_token === "old") throw new Error("X closed the session, so copy the cookies again");
+    return { Kind: "done", Login: { auth_token: "1" }, Address: "@ada" };
+  },
+  async run() {
+    await event("Connected", {});
+    await received(alice, "1", "Hello from X");
+    await received(bruno, "2", "[Encrypted by X. Only the app of X can show this.]");
+    await forever();
+  },
+  async direct(address) {
+    return address;
+  },
+  async send(m) {
+    if (m.ConversationID === bruno.Address) throw new Error("X encrypts this chat");
+    setTimeout(() => received(alice, `answer ${m.Ref}`, `You wrote: ${m.Body}`), 100);
+    return m.Ref;
+  },
+});

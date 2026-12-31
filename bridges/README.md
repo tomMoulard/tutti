@@ -12,5 +12,7 @@ These programs contain libraries with a copyleft license. If you give a program 
 | `linkedin` | linkedingo of mautrix-linkedin | AGPL 3.0 |
 | `instagram` | instameow of mautrix-meta | AGPL 3.0 |
 | `messenger` | messagix of mautrix-meta (AGPL 3.0), and whatsmeow (MPL 2.0) with libsignal (GPL 3.0) | AGPL 3.0 |
+| `gvoice` | libgv of mautrix-gvoice | AGPL 3.0 |
+| `x` | twittermeow of mautrix-twitter | AGPL 3.0 |
 
 Never import these libraries in the module of the hub. The linter refuses it.

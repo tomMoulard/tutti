@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"time"
 
@@ -26,10 +25,7 @@ func cookiesOf(command string) (map[string]string, error) {
 	if !ok {
 		return nil, errors.New("copy the request \"config\" of messages.google.com with \"Copy as cURL\", and paste all of it")
 	}
-	out := map[string]string{}
-	for _, c := range (&http.Request{Header: header}).Cookies() {
-		out[c.Name] = c.Value
-	}
+	out := curl.Cookies(header)
 	if slices.ContainsFunc(needed, func(name string) bool { return out[name] == "" }) {
 		return nil, errors.New("this request has no session of Google: log in to Google in the same window, load the page again, and copy the request again")
 	}

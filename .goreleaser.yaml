@@ -54,6 +54,14 @@ builds:
     main: ./messenger
     binary: messenger
   - <<: *bridge
+    id: gvoice
+    main: ./gvoice
+    binary: gvoice
+  - <<: *bridge
+    id: x
+    main: ./x
+    binary: x
+  - <<: *bridge
     id: signal
     main: ./signal
     binary: signal

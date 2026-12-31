@@ -9,17 +9,22 @@ require (
 	github.com/tomMoulard/tutti v0.0.0
 	go.mau.fi/libsignal v0.2.3
 	go.mau.fi/mautrix-gmessages v0.2612.0
+	go.mau.fi/mautrix-gvoice v0.2612.1-0.20261223225718-a7ba598d36c4
 	go.mau.fi/mautrix-linkedin v0.2611.0
 	go.mau.fi/mautrix-meta v0.2612.0
+	go.mau.fi/mautrix-twitter v0.2612.1-0.20261228143506-3e9e60101d96
 	go.mau.fi/util v0.12.0
 	go.mau.fi/whatsmeow v0.0.0-20261222190848-64f7de68a738
+	golang.org/x/time v0.16.0
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.64.0
 )
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
+	github.com/PuerkitoBio/goquery v1.14.0 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
+	github.com/andybalholm/cascadia v1.3.5 // indirect
 	github.com/apache/thrift v0.25.0 // indirect
 	github.com/armfazh/h2c-go-ref v0.0.0-20210215173008-07e12a6f8e0d // indirect
 	github.com/armfazh/tozan-ecc v0.1.3 // indirect
@@ -42,6 +47,7 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nyaruka/phonenumbers v1.8.1 // indirect
+	github.com/openziti/secretstream v0.1.53 // indirect
 	github.com/petermattis/goid v0.0.0-20261216001037-62aa10022a66 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.64.1 // indirect

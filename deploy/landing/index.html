@@ -237,6 +237,12 @@
       .bluesky {
         color: light-dark(#006aff, #4c96ff);
       }
+      .gvoice {
+        color: light-dark(#0f9d58, #34b87a);
+      }
+      .x {
+        color: light-dark(#0f1419, #e7e9ea);
+      }
       .net.next {
         background: var(--next);
         color: #18191b;
@@ -996,6 +1002,8 @@
         <symbol id="signal" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="10" r="7.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3.4 1.38" stroke-dashoffset="1" /> <path d="M10 4.6a5.4 5.4 0 0 0-4.7 8.1l-.75 2.75 2.75-.75A5.4 5.4 0 1 0 10 4.6z" /></symbol>
         <symbol id="instagram" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="4.2" /> <circle cx="10" cy="10" r="3.3" /> <path d="M13.9 6.1h.01" /></symbol>
         <symbol id="messenger" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 2.2c-4.5 0-8 3.3-8 7.6 0 2.3.95 4.3 2.5 5.7.15.13.22.3.23.5l.05 1.4c.02.45.48.75.9.56l1.55-.7a.65.65 0 0 1 .43-.03c.73.2 1.52.32 2.34.32 4.5 0 8-3.3 8-7.75S14.5 2.2 10 2.2zM5.2 12l2.35-3.73a1.2 1.2 0 0 1 1.74-.32l1.87 1.4a.48.48 0 0 0 .58 0l2.52-1.92c.34-.25.78.15.55.5l-2.36 3.73a1.2 1.2 0 0 1-1.74.32l-1.87-1.4a.48.48 0 0 0-.58 0l-2.52 1.92c-.33.25-.77-.15-.54-.5z" /></symbol>
+        <symbol id="gvoice" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 1.8a7.6 7.6 0 1 0 0 15.2h.4v2l3.2-2.9A7.6 7.6 0 0 0 10 1.8zM7.1 5.3h1.5a.6.6 0 0 1 .56.4l.62 1.8a.6.6 0 0 1-.2.66l-.78.6a6.2 6.2 0 0 0 2.6 2.6l.6-.78a.6.6 0 0 1 .66-.2l1.8.62a.6.6 0 0 1 .4.56v1.5a.6.6 0 0 1-.66.6A8 8 0 0 1 6.5 5.96a.6.6 0 0 1 .6-.66z" /></symbol>
+        <symbol id="x" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M15.2 1.88h2.76l-6.02 6.88 7.09 9.37H13.48l-4.34-5.68L4.16 18.12H1.4l6.44-7.36L1.04 1.88H6.73l3.93 5.19zM14.24 16.47h1.53L5.9 3.44H4.26z" /></symbol>
         <symbol id="zulip" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h10.5L8.2 12M11.8 8L4.5 15.5H15M8 8.2h1.5M10.5 11.8H12" /></symbol>
         <symbol id="irc" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5.5L6 14.5M12 5.5l-1.5 9M4.5 8.5h9M4 11.5h9M15.5 14.5h2" /></symbol>
         <symbol id="bluesky" viewBox="0 0 20 20" fill="currentColor"><path d="M5.3 3.66C7.2 5.09 9.25 7.99 10 9.54c.75-1.55 2.8-4.45 4.7-5.88C16.07 2.63 18.3 1.83 18.3 4.37c0 .51-.29 4.26-.46 4.87-.59 2.12-2.75 2.66-4.67 2.33C16.52 12.14 17.38 14.03 15.53 15.93c-3.5 3.59-5.03-.9-5.43-2.05-.07-.21-.11-.31-.11-.23 0-.08-.03 .01-.11 .23-.39 1.15-1.92 5.65-5.43 2.05-1.84-1.89-.99-3.79 2.37-4.36-1.92 .33-4.08-.21-4.67-2.33C1.99 8.63 1.7 4.88 1.7 4.37 1.7 1.83 3.93 2.63 5.3 3.66z" /></symbol>
@@ -1096,7 +1104,7 @@
       <section class="band" id="networks" aria-labelledby="networks-title">
         <div class="wide">
           <div class="stack">
-            <h2 id="networks-title">Fourteen networks, one list</h2>
+            <h2 id="networks-title">Sixteen networks, one list</h2>
             <p class="text">Use several accounts on most of them. Apple Messages needs a Tutti that runs on a Mac.</p>
           </div>
           <ul class="networks">
@@ -1114,6 +1122,8 @@
             <li><span class="net zulip" aria-hidden="true"><svg><use href="#zulip" /></svg></span>Zulip</li>
             <li><span class="net irc" aria-hidden="true"><svg><use href="#irc" /></svg></span>IRC</li>
             <li><span class="net bluesky" aria-hidden="true"><svg><use href="#bluesky" /></svg></span>Bluesky</li>
+            <li><span class="net gvoice" aria-hidden="true"><svg><use href="#gvoice" /></svg></span>Google Voice</li>
+            <li><span class="net x" aria-hidden="true"><svg><use href="#x" /></svg></span>X</li>
           </ul>
         </div>
       </section>
@@ -1220,6 +1230,8 @@
                 <span class="net zulip" aria-hidden="true"><svg><use href="#zulip" /></svg></span>
                 <span class="net irc" aria-hidden="true"><svg><use href="#irc" /></svg></span>
                 <span class="net bluesky" aria-hidden="true"><svg><use href="#bluesky" /></svg></span>
+                <span class="net gvoice" aria-hidden="true"><svg><use href="#gvoice" /></svg></span>
+                <span class="net x" aria-hidden="true"><svg><use href="#x" /></svg></span>
             </div>
             <span class="link"></span>
             <div class="box">

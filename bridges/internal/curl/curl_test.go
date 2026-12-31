@@ -29,6 +29,14 @@ func TestRead(t *testing.T) {
 	}
 }
 
+func TestCookies(t *testing.T) {
+	t.Parallel()
+	h, _ := Read(copied, "example.com")
+	if got := Cookies(h); len(got) != 2 || got["SID"] != "a" || got["HSID"] != "b" {
+		t.Errorf("cookies = %v", got)
+	}
+}
+
 func TestSplit(t *testing.T) {
 	t.Parallel()
 	got := split(`a 'b c' "d \"e\" \f" $'g\'h\ni' j\k ''`)

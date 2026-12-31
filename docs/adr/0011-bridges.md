@@ -1,6 +1,6 @@
 # 11. Bridges and the new networks
 
-WhatsApp, Signal, Google Messages, LinkedIn, Instagram, and Messenger have no official API for a personal account. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
+WhatsApp, Signal, Google Messages, LinkedIn, Instagram, Messenger, and Google Voice have no official API for a personal account, and the one of X needs a paid app. The good libraries for them have the GPL or the AGPL license. A program that contains such a library gets the same license. For this reason, each of these networks is a separate program in `bridges/`, which is a separate Go module. The hub starts the program and speaks to it with lines of JSON on its standard input and output. The hub contains no line of these libraries. This is a common approach, not legal advice. Get a legal opinion before you sell Tutti.
 
 A bridge uses the contract of a connector, so the same contract tests apply. The hub gives the login to the bridge at each start. The bridge gets no variable of the hub, because the variables can hold the password of the database. The hub shows a network only when its program is in `bin/bridges/`.
 
@@ -36,6 +36,20 @@ The rules of the networks are different:
   - The account is connected only when the website and the encrypted chats work. Until then, Tutti waits longer after each problem, up to five minutes.
   - Tutti sends each message one time, and never repeats it. The library sends an encrypted message again after a lost connection, so Tutti ends the send when the connection ends. Without an answer, the message fails, and the user looks at Messenger.
   - Tutti has no calls, no polls, and no channels of a community. The connection of Tutti is the normal one of Go, as for Instagram.
+- Google Voice: there is no API, so Tutti uses the session of voice.google.com, from one copied request. The library is libgv of mautrix-gvoice, at a commit after its last version, because that version loses the cookies without an end date.
+  - The number is one of the United States, and it reaches only numbers that start with +1. Tutti refuses the other ones before it asks Google.
+  - The website of Google proves with each message that it is a real browser. The library can do this only with Electron, a complete browser. Tutti does not imitate this proof, so Google can refuse or limit the messages of Tutti. Tutti then shows the refusal, and the message stays failed.
+  - The library repeats a request without an answer. Tutti stops this for a message, because the first request can have sent it. Such a message fails, and the user looks at Google Voice.
+  - Google keeps each call in its own thread. Tutti puts the calls, the voicemails, and the texts with a person in one chat. The ID of a chat is its numbers, so Tutti knows it before the first message.
+  - A message has one picture, with 2 MB at most. A read message tells nothing to the other person.
+- X: Tutti uses the cookies of x.com, and it reads only the messages without encryption.
+  - X moves its chats to end-to-end encryption, and [names 31 December 2026 as the last day](https://docs.x.com/xchat/migrate-from-legacy-dms) before the direct chats between two persons with X Chat change. These chats never go back. The keys are behind a passcode of the user. X tells programs never to ask for it, and some wrong tries delete the keys. Thus Tutti does not ask.
+  - The chats without encryption are the message requests, the chats with a person who has no X Chat, some groups, and the older messages. For these chats, the older service continues, and X tells no end date for it.
+  - For a new encrypted message, Tutti shows one line that tells it. The line can also be for a reaction, because only the keys tell the difference. Tutti refuses to write in such a chat, because the other person does not expect a message without encryption there.
+  - The official way is a "connected app", which reads the direct chats without the passcode. It needs an app of a developer and money for each message, and it reads no group. Tutti does not use it.
+  - The older service has no live connection, so Tutti asks for the changes each one to two minutes, as the library does.
+  - The website of X computes a code for each request, against programs, and sends measurements of its page. The library can imitate the two. Tutti does not call this part, and its connection is the normal one of Go, as for Instagram. X can refuse such a connection. In that case, the login fails.
+  - Tutti sends a JPEG, PNG, or WebP picture, and no video. For a video that X cannot read, the library waits without an end.
 - Slack and Teams: Tutti uses the official API with an app that the user creates. Teams gives no events to a program on a personal computer, so Tutti asks each five seconds.
 - Bluesky: Tutti uses the official API (`chat.bsky`) with an app password, for the direct messages and the group chats only.
   - Tutti accepts only the form of an app password, so the password of the account never leaves by mistake. It does not store the app password. It stores the session, which renews itself, and asks for a new login when Bluesky ends it.

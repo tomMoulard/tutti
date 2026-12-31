@@ -166,7 +166,7 @@ function PopoverExample() {
 
 const kinds = ["solid", "soft", "quiet", "light", "danger"] as const;
 const networks =
-  "whatsapp sms telegram email slack teams linkedin instagram messenger imessage signal zulip irc bluesky phone";
+  "whatsapp sms telegram email slack teams linkedin instagram messenger imessage signal zulip irc bluesky gvoice x phone";
 const text = "I will be there at 18:00.";
 
 const families: { title: string; parts: Record<string, ComponentType> }[] = [

@@ -132,4 +132,39 @@ var all = []Driver{
 		},
 		Forgets: true,
 	},
+	{
+		Name: "gvoice",
+		Login: connector.Form{
+			Help: "For a Google account that has a Google Voice number. This is a number of the United States, and it reaches only numbers of the United States and Canada. " +
+				"On a computer, open the page below in a private window of Firefox, and log in to Google there. In Chrome, Google can bind the session to that computer, and it then ends soon. " +
+				"Open the developer tools (F12), then \"Network\", select \"All\", and load the page again. " +
+				"Click the first request to voice.google.com with the right button, and select \"Copy as cURL\". " +
+				"Then close the private window without a log out, and paste the text here.",
+			Warning: "This connection is not official. Google can change it, or refuse messages that do not come from its website. The copied text opens your complete Google account, so give it only to a Tutti that you trust.",
+			Links:   []connector.Link{{Label: "Open Google Voice", URL: "https://voice.google.com/messages"}},
+			Fields: []connector.Field{
+				{Key: "request", Label: "The copied request", Placeholder: "curl 'https://voice.google.com/...", Secret: true},
+			},
+			Action: "Connect Google Voice",
+		},
+		Capabilities: connector.Capabilities{Photos: true, History: true, Groups: true, Files: true, OneFile: true, MediaOnly: true, Receipts: true, Numbers: true},
+	},
+	{
+		Name: "x",
+		Login: connector.Form{
+			Help: "Tutti reads and answers the direct messages that X does not encrypt. These are the message requests, the chats with a person who has no X Chat, and the older messages. " +
+				"X encrypts the other chats from January 2027, and their keys need your passcode. Tutti never asks for it. It shows that a new encrypted message is there, and you read it in the app of X. " +
+				"A new message can arrive two minutes late. " +
+				"Tutti uses the session of your browser. Open X in the browser, then the developer tools (F12), then \"Application\", then \"Cookies\". Copy the values of the cookies.",
+			Warning: "X does not permit this. It can lock or close your account. Tutti reads slowly to reduce the danger, but it cannot remove it.",
+			Links:   []connector.Link{{Label: "Open X", URL: "https://x.com/messages"}},
+			Fields: []connector.Field{
+				{Key: "auth_token", Label: "Cookie auth_token", Secret: true},
+				{Key: "ct0", Label: "Cookie ct0", Secret: true},
+				{Key: "twid", Label: "Cookie twid", Placeholder: "u%3D0123456789"},
+			},
+			Action: "Connect X",
+		},
+		Capabilities: connector.Capabilities{Photos: true, History: true, Files: true, OneFile: true, MediaOnly: true, Reactions: true, Replies: true, Receipts: true, Typing: true},
+	},
 }

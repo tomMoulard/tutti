@@ -65,7 +65,10 @@ func Run(t *testing.T, c connector.Connector, address string) {
 		if !isFinder {
 			t.Fatal("the connector has no FindNumber")
 		}
-		const phone = "+33600000001"
+		phone := "+33600000001"
+		if strings.HasPrefix(address, "+") { // A network can reach only some countries.
+			phone = address
+		}
 		if who, err := finder.FindNumber(ctx, phone); err != nil || who.Address == "" || who.Phone != phone {
 			t.Errorf("FindNumber = %+v, %v", who, err)
 		}

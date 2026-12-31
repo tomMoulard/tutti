@@ -37,6 +37,15 @@ func Read(command, host string) (header http.Header, ok bool) {
 	return header, err == nil && u.Hostname() == host
 }
 
+// Cookies returns the cookies of a copied request, by name.
+func Cookies(header http.Header) map[string]string {
+	out := map[string]string{}
+	for _, c := range (&http.Request{Header: header}).Cookies() {
+		out[c.Name] = c.Value
+	}
+	return out
+}
+
 // split cuts a command into its words, as a shell does. A field of a form can
 // remove the end of each line, so a backslash before a space also ends a word.
 func split(command string) []string {
