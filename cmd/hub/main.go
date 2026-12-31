@@ -182,7 +182,7 @@ func appleSender() (*apple.Sender, error) {
 func run(ctx context.Context) error {
 	addr := flag.String("addr", env("TUTTI_ADDR", "127.0.0.1:7800"), "address to listen on")
 	web := flag.String("web", "apps/client/dist", "folder of the web client, or empty")
-	android := flag.String("android-app", "bin/Tutti.apk", "Android app that a phone downloads at /tutti.apk")
+	android := flag.String("android-app", env("TUTTI_ANDROID_APP", "bin/Tutti.apk"), "Android app that a phone downloads at /tutti.apk: a file, or an https address")
 	keyFile := flag.String("key-file", env("TUTTI_KEY_FILE", ".tutti/secret.key"), "file that holds the encryption key")
 	helper := flag.String("contacts-app", "bin/TuttiContacts.app", "app that reads the contacts on a Mac")
 	fakes := flag.Bool("fake", false, "use simulated networks, and no real account")

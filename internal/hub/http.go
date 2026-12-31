@@ -61,7 +61,7 @@ func (b *timedBody) Read(p []byte) (int, error) {
 
 // Handler serves the API, the web client, and the services that a simulated hub
 // calls. An empty webDir serves no web client. androidApp is the file that a
-// phone can install. The files of the client are public, so that a visitor can
+// phone can install, or its https address. The files of the client are public, so that a visitor can
 // log in. They hold no data of a user. On the internet, site has one address for
 // the files of the client and one for the rest.
 func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
@@ -109,6 +109,10 @@ func Handler(s *Server, webDir, androidApp string, site Site) http.Handler {
 	// The Android app knows only the address of the page.
 	client.HandleFunc("GET "+directPath, s.serveDirect)
 	client.HandleFunc("GET /tutti.apk", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(androidApp, "https://") {
+			http.Redirect(w, r, androidApp, http.StatusFound)
+			return
+		}
 		w.Header().Set("Content-Type", "application/vnd.android.package-archive")
 		http.ServeFile(w, r, androidApp)
 	})

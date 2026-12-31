@@ -40,4 +40,4 @@ USER 1000:1000
 ENV PATH=/opt/java/bin:$PATH
 ENV TUTTI_ADDR=0.0.0.0:7800 TUTTI_KEY_FILE=/data/secret.key TUTTI_WHISPER_MODEL=/data/whisper.bin
 EXPOSE 7800
-CMD ["./hub", "-web", "web", "-bridges", "bridges", "-android-app", "/android/Tutti.apk"]
+CMD ["./hub", "-web", "web", "-bridges", "bridges"]

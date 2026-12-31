@@ -5,7 +5,7 @@ One chat per person, across every network. [ADR 17](https://github.com/tomMoular
 | Address | Content |
 |---|---|
 | `tutti.SITE` | The landing page, and `/mac/Tutti.zip` for a Mac |
-| `app.tutti.SITE` | The app, and `/tutti.apk` for Android |
+| `app.tutti.SITE` | The app. `/tutti.apk` leads to the Android app of the same version on GitHub |
 | `api.tutti.SITE` | The API, the files, and the export |
 
 For a computer at home, one file is enough: see "At home, with one command" below.

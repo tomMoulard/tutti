@@ -41,10 +41,8 @@ main() {
   trap 'rm -rf "$tmp"' EXIT
   from=https://github.com/$repo/releases/download/v$new
   curl -fsSL --max-time 600 -o "$tmp/tutti-deploy.tar.gz" "$from/tutti-deploy.tar.gz"
-  # A version without an app keeps the app that the server has.
-  for file in Tutti.apk Tutti-mac.zip; do
-    curl -fsSL --max-time 600 -o "$tmp/$file" "$from/$file" || rm -f "$tmp/$file"
-  done
+  # A version without the Mac app keeps the one that the server has.
+  curl -fsSL --max-time 600 -o "$tmp/Tutti-mac.zip" "$from/Tutti-mac.zip" || rm -f "$tmp/Tutti-mac.zip"
   # A file that broke on its way stops the update here.
   tar -tzf "$tmp/tutti-deploy.tar.gz" > /dev/null
   # The name of an image has no capital letter.
@@ -54,7 +52,6 @@ main() {
   if [ -n "$(docker compose ps -q tutti-backup)" ]; then docker compose exec -T tutti-backup /backup.sh now < /dev/null; fi
   tar -xzf "$tmp/tutti-deploy.tar.gz"
   ./setup.sh
-  if [ -f "$tmp/Tutti.apk" ]; then mv "$tmp/Tutti.apk" android/Tutti.apk; fi
   if [ -f "$tmp/Tutti-mac.zip" ]; then
     mv "$tmp/Tutti-mac.zip" mac/Tutti.zip
     chmod 644 mac/Tutti.zip

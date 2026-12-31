@@ -42,6 +42,8 @@ services:
       TUTTI_APPLE_LOGIN_ID: '${TUTTI_APPLE_LOGIN_ID:-}'
       TUTTI_APPLE_LOGIN_KEY_ID: '${TUTTI_APPLE_LOGIN_KEY_ID:-}'
       TUTTI_APPLE_LOGIN_KEY: '${TUTTI_APPLE_LOGIN_KEY:-}'
+      # /tutti.apk leads there: the app of the version that runs.
+      TUTTI_ANDROID_APP: 'https://github.com/${TUTTI_REPO:-tomMoulard/tutti}/releases/download/v${TUTTI_VERSION}/Tutti.apk'
       # The page "Version" shows these. update.sh writes in the folder.
       TUTTI_IMAGE: 'tutti:${TUTTI_VERSION}'
       TUTTI_UPDATE_COMMANDS: './update.sh'
@@ -104,7 +106,6 @@ services:
       # secret.key decrypts the logins of the networks. Without it, a backup of
       # the database has no login.
       - './data/hub:/data'
-      - './android:/android:ro'
       - './state:/state:ro'
 
   # The public page at tutti.SITE. It leads to the app.

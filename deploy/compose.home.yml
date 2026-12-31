@@ -15,6 +15,7 @@ services:
       TUTTI_TELEGRAM_HASH: '${TUTTI_TELEGRAM_HASH:-}'
       TUTTI_TEAMS_ID: '${TUTTI_TEAMS_ID:-}'
       TUTTI_TEAMS_TENANT: '${TUTTI_TEAMS_TENANT:-}'
+      TUTTI_ANDROID_APP: 'https://github.com/tomMoulard/tutti/releases/latest/download/Tutti.apk'
       # The page "Version" shows these.
       TUTTI_IMAGE: *image
       TUTTI_UPDATE_COMMANDS: |-

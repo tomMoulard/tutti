@@ -10,10 +10,10 @@ mkdir -p "$root/bin" "$root/files"
 publish() {
   rm -rf "$root/files" && mkdir -p "$root/files/deploy"
   cp deploy/update.sh "$root/files/deploy/"
-  printf '#!/bin/sh\nmkdir -p android mac state\necho "setup of %s" >> calls\n' "$1" > "$root/files/deploy/setup.sh"
+  printf '#!/bin/sh\nmkdir -p mac state\necho "setup of %s" >> calls\n' "$1" > "$root/files/deploy/setup.sh"
   chmod +x "$root/files/deploy/setup.sh"
   tar -czf "$root/files/tutti-deploy.tar.gz" -C "$root/files/deploy" .
-  echo "apk $1" > "$root/files/Tutti.apk"
+  echo "mac $1" > "$root/files/Tutti-mac.zip"
   echo "{\"url\": \"x\", \"tag_name\": \"v$1\", \"name\": \"v$1\"}" > "$root/files/latest"
 }
 
@@ -51,10 +51,10 @@ fail() {
 }
 run() { (cd "$root/server" && ROOT=$root PATH=$root/bin:$PATH ./update.sh); }
 start() {
-  rm -rf "$root/server" && mkdir -p "$root/server/android" "$root/server/state"
+  rm -rf "$root/server" && mkdir -p "$root/server/mac" "$root/server/state"
   cp deploy/update.sh "$root/server/"
   printf 'SITE=example.com\nTUTTI_VERSION=%s\nTUTTI_SECRET=stays\n' "$1" > "$root/server/.env"
-  echo "old apk" > "$root/server/android/Tutti.apk"
+  echo "old mac" > "$root/server/mac/Tutti.zip"
   : > "$root/server/calls"
   printf '0.1.7\n%s\n' "$1" > "$root/images"
   rm -f "$root/crontab"
@@ -69,10 +69,10 @@ start 0.1.9-abc1234
 run > /dev/null
 grep -q '^TUTTI_VERSION=0.1.12$' "$root/server/.env" || fail "the version is not in .env"
 grep -q '^TUTTI_SECRET=stays$' "$root/server/.env" || fail ".env lost a line"
-[ "$(cat "$root/server/android/Tutti.apk")" = "apk 0.1.12" ] || fail "the Android app is old"
+[ "$(cat "$root/server/mac/Tutti.zip")" = "mac 0.1.12" ] || fail "the Mac app is old"
+! grep -q "Tutti.apk" "$root/server/calls" || fail "the server got the Android app, which GitHub gives"
 grep -Eq '^[0-9-]+T[0-9:]+Z 0\.1\.12$' "$root/server/state/update" || fail "the page does not know the update"
 ! looked || fail "an update by hand counts as automatic"
-[ ! -e "$root/server/mac/Tutti.zip" ] || fail "a Mac app came from nothing"
 grep -q 'docker pull --quiet ghcr.io/tommoulard/tutti:0.1.12$' "$root/server/calls" || fail "the image has a wrong name"
 grep -q 'docker tag ghcr.io/tommoulard/tutti:0.1.12 tutti:0.1.12$' "$root/server/calls" || fail "the image has no short name"
 order=$(grep -e 'docker pull' -e 'backup.sh now' -e 'setup of' -e 'compose up -d' "$root/server/calls" | cut -c1-12 | tr '\n' ',')
@@ -80,6 +80,12 @@ order=$(grep -e 'docker pull' -e 'backup.sh now' -e 'setup of' -e 'compose up -d
 grep -q 'docker image rm tutti:0.1.7' "$root/server/calls" || fail "the old image stays"
 ! grep -q 'docker image rm tutti:0.1.9-abc1234' "$root/server/calls" || fail "the version before is gone"
 [ -z "$(find "$root/server" -name 'update.*' -type d)" ] || fail "the temporary folder stays"
+
+# A version without the Mac app keeps the one that the server has.
+rm "$root/files/Tutti-mac.zip"
+start 0.1.9
+run > /dev/null
+[ "$(cat "$root/server/mac/Tutti.zip")" = "old mac" ] || fail "the Mac app is gone"
 
 # The first start, after setup.sh: any version is newer than none.
 start none

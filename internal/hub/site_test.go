@@ -282,3 +282,24 @@ func TestOnlyASimulatedHubHasTheGallery(t *testing.T) {
 		}
 	}
 }
+
+func TestAPhoneGetsTheAndroidApp(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "Tutti.apk")
+	if err := os.WriteFile(file, []byte("an app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := StartReal(t).Server
+	get := func(app string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/tutti.apk", nil)
+		w := httptest.NewRecorder()
+		hub.Handler(s, "", app, hub.Site{}).ServeHTTP(w, r)
+		return w
+	}
+	if w := get(file); w.Code != http.StatusOK || w.Body.String() != "an app" {
+		t.Errorf("a file: %d %q", w.Code, w.Body)
+	}
+	const published = "https://github.com/tomMoulard/tutti/releases/download/v0.1.333/Tutti.apk"
+	if w := get(published); w.Code != http.StatusFound || w.Header().Get("Location") != published {
+		t.Errorf("an address: %d %q", w.Code, w.Header().Get("Location"))
+	}
+}

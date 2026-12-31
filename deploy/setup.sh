@@ -18,7 +18,7 @@ if ! docker network inspect "$network" > /dev/null; then
   exit 1
 fi
 
-mkdir -p data/hub data/postgres backups android mac state
+mkdir -p data/hub data/postgres backups mac state
 chmod 755 mac state # The containers that read them have a different user.
 if [ ! -f .env ]; then
   password=$(openssl rand -hex 16)
