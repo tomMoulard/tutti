@@ -597,6 +597,27 @@ func TestReplyByTheNetworkUsedLast(t *testing.T) {
 	}
 }
 
+func TestReplyByTheNetworkUsedMost(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	changeSettings(t, e, func(s *v1.Settings) { s.ReplyBy = v1.ReplyBy_REPLY_BY_MOST_USED })
+	person := e.Receive("whatsapp", "+33600000001", "Sam", "hi")
+	other := e.Receive("sms", "+33600000001", "Sam", "hello")
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: person, MergePersonId: other}))(t)
+	if c := chat(t, e, person); c.DefaultNetwork != "sms" {
+		t.Errorf("before the first answer: %v, not the network of the last message", c.DefaultNetwork)
+	}
+	for _, network := range []string{"whatsapp", "whatsapp", "sms"} {
+		Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: person, Network: network, Body: "x"}))(t)
+	}
+	if c := chat(t, e, person); c.DefaultNetwork != "whatsapp" {
+		t.Errorf("default = %v", c.DefaultNetwork)
+	}
+	if c := chat(t, e, person, "sms"); c.DefaultNetwork != "sms" {
+		t.Errorf("in the filter SMS: %v", c.DefaultNetwork)
+	}
+}
+
 func TestRepliesOfOthersAreAThread(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

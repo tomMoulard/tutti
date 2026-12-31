@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"sync"
 	"time"
 
@@ -276,7 +277,17 @@ func (h *Hub) options(ctx context.Context) (*tuttiv1.Settings, error) {
 	return readOptions(s)
 }
 
+// neverLocks is the auto-lock time of hidden chats that stay open.
+const neverLocks = -1
+
+// autoLock is the time without a request that ends an unlock.
 func autoLock(s *tuttiv1.Settings) time.Duration {
+	switch s.AutoLockMinutes {
+	case neverLocks:
+		return math.MaxInt64
+	case 0: // The client locks when the user leaves. This is for a client that cannot.
+		return time.Hour
+	}
 	return time.Duration(s.AutoLockMinutes) * time.Minute
 }
 
@@ -329,8 +340,8 @@ func (h *Hub) GetSettings(ctx context.Context, _ *tuttiv1.GetSettingsRequest) (*
 // UpdateSettings implements the API.
 func (h *Hub) UpdateSettings(ctx context.Context, r *tuttiv1.UpdateSettingsRequest) (*tuttiv1.UpdateSettingsResponse, error) {
 	s := r.Settings
-	if s == nil || s.AutoLockMinutes < 1 || s.AutoLockMinutes > 60 {
-		return nil, invalid("the auto-lock time must be 1 to 60 minutes")
+	if s == nil || s.AutoLockMinutes < neverLocks || s.AutoLockMinutes > 60 {
+		return nil, invalid("the auto-lock time must be -1 to 60 minutes")
 	}
 	if name := unknownChoice(s); name != "" {
 		return nil, invalid("unknown value for %s", name)
@@ -400,7 +411,7 @@ func sameLock(a, b *tuttiv1.Settings) bool {
 		a.LockPassphraseOnly == b.LockPassphraseOnly && a.HiddenApart == b.HiddenApart &&
 		a.HiddenForward == b.HiddenForward && a.HiddenSilent == b.HiddenSilent &&
 		a.HiddenNotInSearch == b.HiddenNotInSearch && a.AssistantReadsHidden == b.AssistantReadsHidden &&
-		a.HiddenCameraRoll == b.HiddenCameraRoll
+		a.HiddenCameraRoll == b.HiddenCameraRoll && a.HiddenNameOnly == b.HiddenNameOnly
 }
 
 // SetTimeZone implements the API.

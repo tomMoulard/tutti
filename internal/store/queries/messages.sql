@@ -682,6 +682,19 @@ SELECT x.network FROM (
 ORDER BY x.mine DESC, x.sent_at DESC, x.id DESC
 LIMIT 1;
 
+-- name: MostUsedPersonNetwork :one
+-- The network with the most messages of the owner to a person, inside the current filter.
+SELECT c.network
+FROM identity peer
+JOIN conversation c ON c.identity_id = peer.id
+JOIN message m ON m.conversation_id = c.id AND m.owner_id = @owner_id
+WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND c.network = ANY (@networks::text[])
+  AND NOT c.account_id = ANY (@closed::text[])
+  AND m.team_id IS NULL AND m.sender_identity_id IS NULL AND m.scheduled_at IS NULL
+GROUP BY c.network
+ORDER BY count(*) DESC, max(m.sent_at) DESC
+LIMIT 1;
+
 -- name: ListUsedNetworks :many
 -- The networks where the owner wrote to a person. One message of the owner in a
 -- conversation is sufficient.

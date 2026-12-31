@@ -355,9 +355,12 @@ func checkLanguages(list []string) error {
 	return nil
 }
 
-// checkSettings refuses values that the other parts of the hub cannot use.
-const maxViews = 20
+const (
+	maxViews         = 20
+	maxReplyLanguage = 50
+)
 
+// checkSettings refuses values that the other parts of the hub cannot use.
 func checkSettings(s *tuttiv1.Settings) error {
 	if s.UndoSendSeconds < 0 || s.UndoSendSeconds > maxUndoSeconds {
 		return invalid("the time to undo must be 0 to %d seconds", maxUndoSeconds)
@@ -373,7 +376,7 @@ func checkSettings(s *tuttiv1.Settings) error {
 		{"the minutes of a group", s.GetGroupMinutes(), 0, 60},
 		{"the days before the archive", s.ArchiveAfterDays, 0, 365},
 		{"the days before a message goes away", s.KeepDays, minKeepDays, maxKeepDays},
-		{"the minutes before the lock", s.LockMinutes, 1, 60},
+		{"the minutes before the lock", s.LockMinutes, -1, 60},
 		{"the distance of a swipe", s.SwipeDistance, 15, 60},
 		{"the distance of a long swipe", s.LongSwipe, 40, 90},
 		{"the time to undo a gesture", s.GetGestureUndoSeconds(), 0, 30},
@@ -384,6 +387,9 @@ func checkSettings(s *tuttiv1.Settings) error {
 	}
 	if _, err := time.LoadLocation(s.TimeZone); err != nil {
 		return invalid("unknown time zone %q", s.TimeZone)
+	}
+	if len(s.ReplyLanguage) > maxReplyLanguage {
+		return invalid("the language of the replies is too long")
 	}
 	for _, order := range s.SectionOrders {
 		if tuttiv1.ChatOrder_name[int32(order)] == "" {
@@ -455,7 +461,7 @@ func checkSettings(s *tuttiv1.Settings) error {
 		if _, ok := core.FindNetwork(id); !ok {
 			return invalid("unknown network %q", id)
 		}
-		if n := rule.GetUndoSendSeconds(); n < 0 || n > maxUndoSeconds || !knownLevel(rule.Assistant) || tuttiv1.SaveFiles_name[int32(rule.SaveFiles)] == "" || len(rule.ReplyLanguage) > 50 {
+		if n := rule.GetUndoSendSeconds(); n < 0 || n > maxUndoSeconds || !knownLevel(rule.Assistant) || tuttiv1.SaveFiles_name[int32(rule.SaveFiles)] == "" || len(rule.ReplyLanguage) > maxReplyLanguage {
 			return invalid("a rule of %s is not valid", core.Label(id))
 		}
 		if err := checkKeepDays(rule.KeepDays); err != nil {

@@ -76,6 +76,10 @@ func TestRuleOfANetwork(t *testing.T) {
 	if languageRule(s, "slack", nil) != "in German" || languageRule(s, "sms", nil) != "in the language of the conversation" {
 		t.Error("the language of the network does not win")
 	}
+	s.ReplyLanguage = "French"
+	if languageRule(s, "slack", nil) != "in German" || languageRule(s, "sms", nil) != "in French" {
+		t.Error("the language for everywhere is wrong")
+	}
 	if got := languageRule(s, "slack", &tuttiv1.ChatOptions{ReplyLanguages: []string{"English", "German"}}); got != "in English or German" {
 		t.Errorf("the languages of the chat = %q", got)
 	}

@@ -2917,6 +2917,39 @@ func (q *Queries) MarkUnread(ctx context.Context, arg MarkUnreadParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const mostUsedPersonNetwork = `-- name: MostUsedPersonNetwork :one
+SELECT c.network
+FROM identity peer
+JOIN conversation c ON c.identity_id = peer.id
+JOIN message m ON m.conversation_id = c.id AND m.owner_id = $1
+WHERE peer.owner_id = $1 AND peer.person_id = $2 AND c.network = ANY ($3::text[])
+  AND NOT c.account_id = ANY ($4::text[])
+  AND m.team_id IS NULL AND m.sender_identity_id IS NULL AND m.scheduled_at IS NULL
+GROUP BY c.network
+ORDER BY count(*) DESC, max(m.sent_at) DESC
+LIMIT 1
+`
+
+type MostUsedPersonNetworkParams struct {
+	OwnerID  string
+	PersonID string
+	Networks []string
+	Closed   []string
+}
+
+// The network with the most messages of the owner to a person, inside the current filter.
+func (q *Queries) MostUsedPersonNetwork(ctx context.Context, arg MostUsedPersonNetworkParams) (string, error) {
+	row := q.db.QueryRow(ctx, mostUsedPersonNetwork,
+		arg.OwnerID,
+		arg.PersonID,
+		arg.Networks,
+		arg.Closed,
+	)
+	var network string
+	err := row.Scan(&network)
+	return network, err
+}
+
 const moveMessagesToTopic = `-- name: MoveMessagesToTopic :exec
 UPDATE message m SET topic_id = $1,
     topic_is_manual = m.topic_is_manual OR ($1::text IS NULL AND coalesce(r.topic_id, m.topic_id) = $2::text)

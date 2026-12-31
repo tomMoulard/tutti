@@ -272,12 +272,12 @@ func TestPushToTheAndroidApp(t *testing.T) {
 	// The user can press a button hours later. It has the time of the
 	// notification, so that "Mark as read" does not read the later messages.
 	changeSettings(t, e, func(s *v1.Settings) {
-		s.Notifications = &v1.NotificationSettings{Buttons: []v1.BannerButton{v1.BannerButton_BANNER_BUTTON_DRAFT, v1.BannerButton_BANNER_BUTTON_READ}}
+		s.Notifications = &v1.NotificationSettings{Buttons: []v1.BannerButton{v1.BannerButton_BANNER_BUTTON_REPLY, v1.BannerButton_BANNER_BUTTON_READ}}
 	})
 	before := time.Now().UnixMilli()
 	e.Receive("sms", "+33600000001", "Sam", "read me later")
 	actions := next().Actions
-	if len(actions) != 2 || actions[0].Action != "draft" {
+	if len(actions) != 2 || actions[0].Action != "reply" {
 		t.Fatalf("actions = %+v", actions)
 	}
 	name, at, _ := strings.Cut(actions[1].Action, "@")
@@ -287,11 +287,16 @@ func TestPushToTheAndroidApp(t *testing.T) {
 	changeSettings(t, e, func(s *v1.Settings) { s.Notifications = nil })
 
 	// The name and the text of a hidden chat do not leave.
-	Must(e.SetPassphrase(ctx, &v1.SetPassphraseRequest{New: "open sesame"}))(t)
+	open := unlocked(t, e)
 	Must(e.SetChatFlags(ctx, &v1.SetChatFlagsRequest{Target: &v1.SetChatFlagsRequest_PersonId{PersonId: sam}, Flags: &v1.ChatFlags{Hidden: true}}))(t)
 	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", Body: "a secret"})
 	if p := next(); p.Title != "Tutti" || p.Body != "New message" || p.Target != "" {
 		t.Errorf("hidden = %+v", p)
+	}
+	setOptions(open, t, e, func(s *v1.Settings) { s.HiddenNameOnly = true })
+	receive(t, e, &v1.ReceiveRequest{Network: "sms", FromAddress: "+33600000001", Body: "a secret"})
+	if p := next(); p.Title != "Sam" || p.Body != "New message" || p.Target != "" {
+		t.Errorf("hidden, with the name = %+v", p)
 	}
 
 	// A phone without the app goes away, but not one with a short problem.

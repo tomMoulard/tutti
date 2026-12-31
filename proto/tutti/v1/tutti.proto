@@ -1118,6 +1118,8 @@ enum ChatAction {
   CHAT_ACTION_PREVIEW = 9;
   CHAT_ACTION_NEXT_UNREAD = 10;
   CHAT_ACTION_NEW_WINDOW = 11;
+  // Opens the chat here, as a press does.
+  CHAT_ACTION_OPEN = 2130;
 }
 // What a gesture on a message does.
 enum MessageAction {
@@ -1158,6 +1160,8 @@ enum PullAction {
   PULL_ACTION_UNSPECIFIED = 0;
   PULL_ACTION_NONE = 1;
   PULL_ACTION_QUICK_ACCESS = 2;
+  // Gets the chats and the new messages again.
+  PULL_ACTION_REFRESH = 2130;
 }
 enum ClosedSpace {
   CLOSED_SPACE_UNSPECIFIED = 0;
@@ -1168,7 +1172,8 @@ message Settings {
   Theme theme = 1;
   TextSize text_size = 2;
   bool enter_is_send = 3;
-  // Hidden chats lock again after this time without activity. 1 to 60.
+  // Hidden chats lock again after this time without activity, 1 to 60. 0 means
+  // as soon as the user leaves Tutti, and -1 means never.
   int32 auto_lock_minutes = 4;
   Density density = 5;
   // Shows the networks in the chat list in place of the last message.
@@ -1334,8 +1339,9 @@ message Settings {
   bool activity_dot_by_line = 85;
   // The emoji that a message offers first, 5 at most. Empty means 👌 ❤️ 👀 😂 👍.
   repeated string quick_reactions = 86;
-  // The screen of a device locks after this time without a touch or a key, 0 to
-  // 60. 0 means never. It needs the passphrase of the hidden chats.
+  // The screen of a device locks after this time without a touch or a key, 1 to
+  // 60. 0 means never, and -1 means as soon as the user leaves Tutti. It needs
+  // the passphrase of the hidden chats.
   int32 lock_minutes = 87;
   // Only the passphrase opens the screen, and not the face, the finger, or the
   // PIN of the device.
@@ -1400,6 +1406,25 @@ message Settings {
   ClosedSpace closed_space = 2020;
   // The menu does not offer the view of all the accounts.
   bool hide_everything = 2021;
+  NetworkIcons network_icons = 2130;
+  // Opens the activity at the start, and not the last chat.
+  bool open_activity = 2131;
+  ReplyBy reply_by = 2132;
+  // Marks wrong words also when the device does not.
+  bool always_spelling = 2133;
+  // Each forward asks if it says who wrote the message.
+  bool ask_forward = 2134;
+  // The dot of the activity stays until the user answers each line.
+  bool activity_dot_by_answer = 2135;
+  // The language of the drafts and of the replies of the assistant. Empty means
+  // the language of the other person. A rule of a network wins.
+  string reply_language = 2136;
+  // Two chats that the mouse puts together become a team, and not one person.
+  bool drag_makes_team = 2137;
+  // Files that fall on a chat wait for a question before they go in its field.
+  bool ask_on_drop = 2138;
+  // A notification of a hidden chat shows the name of the chat, and no text.
+  bool hidden_name_only = 2139;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.
@@ -1431,6 +1456,25 @@ enum DateStyle {
   DATE_STYLE_MONTH_FIRST = 2;
   // 2026-12-28
   DATE_STYLE_ISO = 3;
+  // 28/12/2026
+  DATE_STYLE_NUMBERS = 2130;
+}
+// When a message shows the icon of its network.
+enum NetworkIcons {
+  // Always, or as in network_on_change.
+  NETWORK_ICONS_UNSPECIFIED = 0;
+  NETWORK_ICONS_NEVER = 1;
+  // Only while the mouse is on the message.
+  NETWORK_ICONS_ON_POINT = 2;
+}
+// The network where the next message starts.
+enum ReplyBy {
+  // The network of the last message, or as in reply_by_last_used.
+  REPLY_BY_UNSPECIFIED = 0;
+  // The network with the most messages of the user to this person.
+  REPLY_BY_MOST_USED = 1;
+  // The user selects one for each message.
+  REPLY_BY_ASK = 2;
 }
 enum Contrast {
   // Same as the device.
@@ -1489,6 +1533,7 @@ enum NotifySound {
   NOTIFY_SOUND_SOFT = 2;
   NOTIFY_SOUND_BELL = 3;
   NOTIFY_SOUND_KNOCK = 4;
+  NOTIFY_SOUND_NONE = 2130;
 }
 enum BannerButton {
   BANNER_BUTTON_UNSPECIFIED = 0;
@@ -1496,6 +1541,8 @@ enum BannerButton {
   BANNER_BUTTON_DRAFT = 1;
   BANNER_BUTTON_ARCHIVE = 2;
   BANNER_BUTTON_READ = 3;
+  // Opens the chat with the cursor in the field.
+  BANNER_BUTTON_REPLY = 2130;
 }
 message NotificationSettings {
   // The events that differ from the default: "vip", "person", "team", "mention",
@@ -1529,6 +1576,8 @@ message NotificationSettings {
   bool badge_counts_messages = 16;
   // A VIP does not tell you in the quiet hours.
   bool no_vip_in_quiet = 1010;
+  // The icon of the app shows no number.
+  bool no_badge = 2130;
 }
 // Minutes after midnight. The end can be on the next day. Two equal values
 // mean that there are no quiet hours.

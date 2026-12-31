@@ -702,7 +702,7 @@ func TestSettingsAndFlags(t *testing.T) {
 	if s := Must(e.GetSettings(ctx, &v1.GetSettingsRequest{}))(t); s.Settings.Theme != v1.Theme_THEME_DARK || s.HasPassphrase || s.Unlocked {
 		t.Errorf("settings = %v", s)
 	}
-	_, err := e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: &v1.Settings{AutoLockMinutes: 0}})
+	_, err := e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: &v1.Settings{AutoLockMinutes: 61}})
 	wantCode(t, err, connect.CodeInvalidArgument)
 }
 

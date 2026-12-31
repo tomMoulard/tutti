@@ -138,8 +138,10 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 		if s.HiddenSilent {
 			return nil
 		}
-		e.PersonId, e.TeamId, e.Notification.Title, e.Notification.Body = "", "", "Tutti", "New message"
-		e.Notification.Network = ""
+		e.PersonId, e.TeamId, e.Notification.Body, e.Notification.Network = "", "", "New message", ""
+		if tells == tellsNoName || !s.HiddenNameOnly {
+			e.Notification.Title = "Tutti"
+		}
 	}
 	return h.tell(ctx, s, e, n.messageID)
 }
@@ -316,7 +318,13 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 		return nil, err
 	}
 	res.Unread, res.Dot = count.Unread, count.Unseen
-	if s.ActivityDotByLine {
+	switch {
+	case s.ActivityDotByAnswer:
+		res.Dot, err = h.q.CountUnansweredActivity(ctx, db.CountUnansweredActivityParams{OwnerID: h.ownerID, Hidden: hidden, Without: without, Closed: unseen.closed})
+		if err != nil {
+			return nil, err
+		}
+	case s.ActivityDotByLine:
 		res.Dot = count.Unread
 	}
 	if res.UnreadCalls, err = h.q.CountMissedCalls(ctx, db.CountMissedCallsParams{OwnerID: h.ownerID, Hidden: hidden, Closed: unseen.closed}); err != nil {

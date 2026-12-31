@@ -168,6 +168,29 @@ WHERE a.owner_id = @owner_id AND a.unread
   AND NOT coalesce(c.account_id, k.account_id, '') = ANY (@closed::text[])
   AND NOT a.kind = ANY (@without::text[]) AND NOT coalesce(m.removed, false);
 
+-- name: CountUnansweredActivity :one
+-- The lines that wait for the owner. An answer in the chat ends a line about a
+-- message, and a line about something else ends when the owner read it. After a
+-- week, the owner does not want to answer.
+SELECT count(*)::integer FROM activity a
+LEFT JOIN message m ON m.id = a.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
+LEFT JOIN identity peer ON peer.id = c.identity_id
+LEFT JOIN call k ON k.id = a.call_id
+LEFT JOIN identity ki ON ki.id = k.identity_id
+WHERE a.owner_id = @owner_id AND a.created_at > now() - interval '7 days'
+  AND NOT coalesce(m.team_id, peer.person_id, ki.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, k.account_id, '') = ANY (@closed::text[])
+  AND NOT a.kind = ANY (@without::text[]) AND NOT coalesce(m.removed, false)
+  AND CASE WHEN a.kind IN ('message', 'mention', 'thread') THEN NOT EXISTS (
+        SELECT 1 FROM message mine
+        LEFT JOIN conversation mc ON mc.id = mine.conversation_id
+        LEFT JOIN identity mp ON mp.id = mc.identity_id
+        WHERE mine.owner_id = @owner_id AND mine.sent_at > m.sent_at
+          AND mine.sender_identity_id IS NULL AND mine.scheduled_at IS NULL
+          AND (mine.team_id = m.team_id OR (mine.team_id IS NULL AND m.team_id IS NULL AND mp.person_id = peer.person_id)))
+      ELSE a.unread END;
+
 -- name: MarkActivitySeen :exec
 -- The lines of a closed account stay new.
 UPDATE activity a SET seen = true WHERE a.owner_id = @owner_id AND NOT a.seen

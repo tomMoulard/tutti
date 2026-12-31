@@ -272,6 +272,22 @@ func (h *Hub) GetPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.GetPersonChatResponse, error) { return h.getPersonChat(ctx, r) })
 }
 
+// usualNetwork returns the network where a message to a person starts, as the
+// user wants it. It is empty for a person without a message.
+func (h *Hub) usualNetwork(ctx context.Context, s *tuttiv1.Settings, personID string, networks, closed []string) (string, error) {
+	if s.ReplyBy == tuttiv1.ReplyBy_REPLY_BY_MOST_USED {
+		most, err := h.q.MostUsedPersonNetwork(ctx, db.MostUsedPersonNetworkParams{OwnerID: h.ownerID, PersonID: personID, Networks: networks, Closed: closed})
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return most, err
+		}
+	}
+	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: personID, Networks: networks, Mine: s.ReplyByLastUsed, Closed: closed})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return last, err
+}
+
 func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest) (*tuttiv1.GetPersonChatResponse, error) {
 	if err := h.guard(ctx, r.PersonId); err != nil {
 		return nil, err
@@ -348,15 +364,15 @@ func (h *Hub) getPersonChat(ctx context.Context, r *tuttiv1.GetPersonChatRequest
 	if len(limit) == 0 {
 		limit = available
 	}
-	last, err := h.q.LastPersonNetwork(ctx, db.LastPersonNetworkParams{OwnerID: h.ownerID, PersonID: r.PersonId, Networks: limit, Mine: settings.ReplyByLastUsed, Closed: unseen.closed})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	usual, err := h.usualNetwork(ctx, settings, r.PersonId, limit, unseen.closed)
+	if err != nil {
 		return nil, err
 	}
 	offered := available
 	if len(r.Networks) == 0 && len(topicNetworks) == 0 {
 		offered = offeredNetworks(settings, available)
 	}
-	res.DefaultNetwork = core.DefaultNetwork(offered, r.Networks, topicNetworks, last)
+	res.DefaultNetwork = core.DefaultNetwork(offered, r.Networks, topicNetworks, usual)
 	if by := res.Options.ReplyBy; len(r.Networks) == 0 && len(topicNetworks) == 0 && slices.Contains(available, by) {
 		res.DefaultNetwork = by
 	}

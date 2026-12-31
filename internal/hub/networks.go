@@ -23,8 +23,8 @@ const (
 )
 
 // importPeriods are the values of the option "Import older messages", in days.
-// 0 is the usual period of 30 days.
-var importPeriods = []int32{0, 90, 365, 5 * 365}
+// 0 is the usual period of 30 days, and the last one is everything.
+var importPeriods = []int32{0, 90, 365, 5 * 365, 100 * 365}
 
 // ListNetworks implements the API.
 func (h *Hub) ListNetworks(ctx context.Context, _ *tuttiv1.ListNetworksRequest) (*tuttiv1.ListNetworksResponse, error) {

@@ -231,6 +231,28 @@ func TestDotOfTheActivity(t *testing.T) {
 	}
 }
 
+func TestDotStaysUntilAnAnswer(t *testing.T) {
+	t.Parallel()
+	e, ctx := Start(t), t.Context()
+	changeSettings(t, e, func(s *v1.Settings) { s.ActivityDotByAnswer = true })
+	sam := e.Receive("whatsapp", "+33600000001", "Sam", "hi")
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: sam, Network: "whatsapp", Body: "hi"}))(t)
+	Must(e.MergePersons(ctx, &v1.MergePersonsRequest{KeepPersonId: sam, MergePersonId: e.Receive("sms", "+33600000001", "Sam", "are you there?")}))(t)
+	dot := func() int32 { return Must(e.ListActivity(ctx, &v1.ListActivityRequest{}))(t).Dot }
+	Must(e.MarkActivityRead(ctx, &v1.MarkActivityReadRequest{}))(t)
+	if n := dot(); n != 1 {
+		t.Errorf("after a look: %d", n)
+	}
+	Must(e.SendMessage(ctx, &v1.SendMessageRequest{PersonId: sam, Network: "whatsapp", Body: "yes"}))(t)
+	if n := dot(); n != 0 {
+		t.Errorf("after an answer on another network: %d", n)
+	}
+	e.Receive("sms", "+33600000001", "Sam", "good")
+	if n := dot(); n != 1 {
+		t.Errorf("after the next message: %d", n)
+	}
+}
+
 func TestFailedWorkflowTells(t *testing.T) {
 	t.Parallel()
 	e := Start(t)

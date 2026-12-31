@@ -179,6 +179,14 @@ func TestOptionsOfTheHiddenChats(t *testing.T) {
 	s.HidePreviews = true
 	Must(e.UpdateSettings(ctx, &v1.UpdateSettingsRequest{Settings: s}))(t)
 
+	// "Never", and "At once", which the client does.
+	for _, minutes := range []int32{-1, 0} {
+		setOptions(open, t, e, func(s *v1.Settings) { s.AutoLockMinutes = minutes })
+		if !Must(e.GetSettings(open, &v1.GetSettingsRequest{}))(t).Unlocked {
+			t.Errorf("%d minutes lock the chats of a user who is here", minutes)
+		}
+	}
+
 	forward := func(agreed bool) error {
 		_, err := e.ForwardMessage(open, &v1.ForwardMessageRequest{MessageId: secret, FromHidden: agreed, Targets: []*v1.ForwardTarget{{PersonId: bob, Network: "sms"}}})
 		return err

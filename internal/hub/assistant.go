@@ -68,6 +68,9 @@ func languageRule(s *tuttiv1.Settings, network string, chat *tuttiv1.ChatOptions
 	if l := s.NetworkRules[network].GetReplyLanguage(); l != "" {
 		return "in " + l
 	}
+	if s.ReplyLanguage != "" {
+		return "in " + s.ReplyLanguage
+	}
 	return "in the language of the conversation"
 }
 

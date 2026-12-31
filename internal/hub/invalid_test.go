@@ -104,6 +104,7 @@ func TestEachMethodRefusesABadRequest(t *testing.T) {
 		"files of a rule": {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {SaveFiles: 99}} })},
 		"files":           {bad, set(func(s *v1.Settings) { s.SaveFiles = 99 })},
 		"rule":            {bad, set(func(s *v1.Settings) { s.NetworkRules = map[string]*v1.NetworkRules{"sms": {ReplyLanguage: long}} })},
+		"language":        {bad, set(func(s *v1.Settings) { s.ReplyLanguage = long })},
 		"signature": {bad, set(func(s *v1.Settings) {
 			s.NetworkRules = map[string]*v1.NetworkRules{"sms": {Signature: strings.Repeat("é", 251)}}
 		})},

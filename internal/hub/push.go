@@ -53,6 +53,7 @@ var pushActions = map[tuttiv1.BannerButton]pushAction{
 	tuttiv1.BannerButton_BANNER_BUTTON_DRAFT:   {"draft", "Draft a reply"},
 	tuttiv1.BannerButton_BANNER_BUTTON_ARCHIVE: {"archive", "Archive"},
 	tuttiv1.BannerButton_BANNER_BUTTON_READ:    {"read", "Mark as read"},
+	tuttiv1.BannerButton_BANNER_BUTTON_REPLY:   {"reply", "Reply"},
 }
 
 // tell gives a notification to the open pages, and to the devices without one.
@@ -92,7 +93,7 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 	for i, a := range text.Actions {
 		// A press can be hours old, so it has the time that the notification
 		// covers: see readTarget in src/notify.ts.
-		if a != pushActions[tuttiv1.BannerButton_BANNER_BUTTON_DRAFT] {
+		if a != pushActions[tuttiv1.BannerButton_BANNER_BUTTON_DRAFT] && a != pushActions[tuttiv1.BannerButton_BANNER_BUTTON_REPLY] {
 			text.Actions[i].Action = fmt.Sprintf("%s@%d", a.Action, n.At.AsTime().UnixMilli())
 		}
 	}
