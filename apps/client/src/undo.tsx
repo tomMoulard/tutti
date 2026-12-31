@@ -54,7 +54,7 @@ export function UndoBar(props: { error?: string }) {
         left: 12,
         bottom: 76,
         maxWidth: 336,
-        borderRadius: corners.bar,
+        borderRadius: undo ? corners.bar : t.radius,
         boxShadow: `0 8px 24px ${t.shadow}`,
       }}
     >

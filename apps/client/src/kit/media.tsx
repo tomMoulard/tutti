@@ -29,7 +29,7 @@ export function MediaCard(props: {
     >
       <Tap
         label={props.label}
-        role={props.role}
+        role={props.role ?? "button"}
         corner="frame"
         onPress={props.onPress}
         style={{ flex: 1, minWidth: 0, overflow: "hidden" }}
