@@ -41,6 +41,14 @@ const (
 	UserServiceSignUpProcedure = "/tutti.v1.UserService/SignUp"
 	// UserServiceLogInProcedure is the fully-qualified name of the UserService's LogIn RPC.
 	UserServiceLogInProcedure = "/tutti.v1.UserService/LogIn"
+	// UserServiceStartGoogleProcedure is the fully-qualified name of the UserService's StartGoogle RPC.
+	UserServiceStartGoogleProcedure = "/tutti.v1.UserService/StartGoogle"
+	// UserServiceFinishGoogleProcedure is the fully-qualified name of the UserService's FinishGoogle
+	// RPC.
+	UserServiceFinishGoogleProcedure = "/tutti.v1.UserService/FinishGoogle"
+	// UserServiceDisconnectGoogleProcedure is the fully-qualified name of the UserService's
+	// DisconnectGoogle RPC.
+	UserServiceDisconnectGoogleProcedure = "/tutti.v1.UserService/DisconnectGoogle"
 	// UserServiceLogOutProcedure is the fully-qualified name of the UserService's LogOut RPC.
 	UserServiceLogOutProcedure = "/tutti.v1.UserService/LogOut"
 	// UserServiceListDevicesProcedure is the fully-qualified name of the UserService's ListDevices RPC.
@@ -79,6 +87,16 @@ type UserServiceClient interface {
 	// accounts each day.
 	SignUp(context.Context, *v1.SignUpRequest) (*v1.SignUpResponse, error)
 	LogIn(context.Context, *v1.LogInRequest) (*v1.LogInResponse, error)
+	// StartGoogle gives the page of Google for a login. Without a session, it logs
+	// in, or creates an account by the rules of SetUp and SignUp. With a session,
+	// it connects a Google account to the user. When the user has one already, it
+	// confirms who is at the screen, for a user without a password.
+	StartGoogle(context.Context, *v1.StartGoogleRequest) (*v1.StartGoogleResponse, error)
+	// FinishGoogle waits for the return of the browser from Google, then does what
+	// StartGoogle began. Only the browser that called StartGoogle can call it.
+	FinishGoogle(context.Context, *v1.FinishGoogleRequest) (*v1.FinishGoogleResponse, error)
+	// DisconnectGoogle needs a user with a password, who can still log in after it.
+	DisconnectGoogle(context.Context, *v1.DisconnectGoogleRequest) (*v1.DisconnectGoogleResponse, error)
 	// LogOut ends the session of this device.
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
 	// ListDevices gives the devices where the user is logged in, this one first.
@@ -135,6 +153,24 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+UserServiceLogInProcedure,
 			connect.WithSchema(userServiceMethods.ByName("LogIn")),
+			connect.WithClientOptions(opts...),
+		),
+		startGoogle: connect.NewClient[v1.StartGoogleRequest, v1.StartGoogleResponse](
+			httpClient,
+			baseURL+UserServiceStartGoogleProcedure,
+			connect.WithSchema(userServiceMethods.ByName("StartGoogle")),
+			connect.WithClientOptions(opts...),
+		),
+		finishGoogle: connect.NewClient[v1.FinishGoogleRequest, v1.FinishGoogleResponse](
+			httpClient,
+			baseURL+UserServiceFinishGoogleProcedure,
+			connect.WithSchema(userServiceMethods.ByName("FinishGoogle")),
+			connect.WithClientOptions(opts...),
+		),
+		disconnectGoogle: connect.NewClient[v1.DisconnectGoogleRequest, v1.DisconnectGoogleResponse](
+			httpClient,
+			baseURL+UserServiceDisconnectGoogleProcedure,
+			connect.WithSchema(userServiceMethods.ByName("DisconnectGoogle")),
 			connect.WithClientOptions(opts...),
 		),
 		logOut: connect.NewClient[v1.LogOutRequest, v1.LogOutResponse](
@@ -202,20 +238,23 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 
 // userServiceClient implements UserServiceClient.
 type userServiceClient struct {
-	getSession     *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
-	setUp          *connect.Client[v1.SetUpRequest, v1.SetUpResponse]
-	signUp         *connect.Client[v1.SignUpRequest, v1.SignUpResponse]
-	logIn          *connect.Client[v1.LogInRequest, v1.LogInResponse]
-	logOut         *connect.Client[v1.LogOutRequest, v1.LogOutResponse]
-	listDevices    *connect.Client[v1.ListDevicesRequest, v1.ListDevicesResponse]
-	logOutDevice   *connect.Client[v1.LogOutDeviceRequest, v1.LogOutDeviceResponse]
-	changePassword *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
-	deleteMyData   *connect.Client[v1.DeleteMyDataRequest, v1.DeleteMyDataResponse]
-	listUsers      *connect.Client[v1.ListUsersRequest, v1.ListUsersResponse]
-	addUser        *connect.Client[v1.AddUserRequest, v1.AddUserResponse]
-	resetPassword  *connect.Client[v1.ResetPasswordRequest, v1.ResetPasswordResponse]
-	removeUser     *connect.Client[v1.RemoveUserRequest, v1.RemoveUserResponse]
-	setSignUp      *connect.Client[v1.SetSignUpRequest, v1.SetSignUpResponse]
+	getSession       *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
+	setUp            *connect.Client[v1.SetUpRequest, v1.SetUpResponse]
+	signUp           *connect.Client[v1.SignUpRequest, v1.SignUpResponse]
+	logIn            *connect.Client[v1.LogInRequest, v1.LogInResponse]
+	startGoogle      *connect.Client[v1.StartGoogleRequest, v1.StartGoogleResponse]
+	finishGoogle     *connect.Client[v1.FinishGoogleRequest, v1.FinishGoogleResponse]
+	disconnectGoogle *connect.Client[v1.DisconnectGoogleRequest, v1.DisconnectGoogleResponse]
+	logOut           *connect.Client[v1.LogOutRequest, v1.LogOutResponse]
+	listDevices      *connect.Client[v1.ListDevicesRequest, v1.ListDevicesResponse]
+	logOutDevice     *connect.Client[v1.LogOutDeviceRequest, v1.LogOutDeviceResponse]
+	changePassword   *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
+	deleteMyData     *connect.Client[v1.DeleteMyDataRequest, v1.DeleteMyDataResponse]
+	listUsers        *connect.Client[v1.ListUsersRequest, v1.ListUsersResponse]
+	addUser          *connect.Client[v1.AddUserRequest, v1.AddUserResponse]
+	resetPassword    *connect.Client[v1.ResetPasswordRequest, v1.ResetPasswordResponse]
+	removeUser       *connect.Client[v1.RemoveUserRequest, v1.RemoveUserResponse]
+	setSignUp        *connect.Client[v1.SetSignUpRequest, v1.SetSignUpResponse]
 }
 
 // GetSession calls tutti.v1.UserService.GetSession.
@@ -248,6 +287,33 @@ func (c *userServiceClient) SignUp(ctx context.Context, req *v1.SignUpRequest) (
 // LogIn calls tutti.v1.UserService.LogIn.
 func (c *userServiceClient) LogIn(ctx context.Context, req *v1.LogInRequest) (*v1.LogInResponse, error) {
 	response, err := c.logIn.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// StartGoogle calls tutti.v1.UserService.StartGoogle.
+func (c *userServiceClient) StartGoogle(ctx context.Context, req *v1.StartGoogleRequest) (*v1.StartGoogleResponse, error) {
+	response, err := c.startGoogle.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// FinishGoogle calls tutti.v1.UserService.FinishGoogle.
+func (c *userServiceClient) FinishGoogle(ctx context.Context, req *v1.FinishGoogleRequest) (*v1.FinishGoogleResponse, error) {
+	response, err := c.finishGoogle.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DisconnectGoogle calls tutti.v1.UserService.DisconnectGoogle.
+func (c *userServiceClient) DisconnectGoogle(ctx context.Context, req *v1.DisconnectGoogleRequest) (*v1.DisconnectGoogleResponse, error) {
+	response, err := c.disconnectGoogle.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -356,6 +422,16 @@ type UserServiceHandler interface {
 	// accounts each day.
 	SignUp(context.Context, *v1.SignUpRequest) (*v1.SignUpResponse, error)
 	LogIn(context.Context, *v1.LogInRequest) (*v1.LogInResponse, error)
+	// StartGoogle gives the page of Google for a login. Without a session, it logs
+	// in, or creates an account by the rules of SetUp and SignUp. With a session,
+	// it connects a Google account to the user. When the user has one already, it
+	// confirms who is at the screen, for a user without a password.
+	StartGoogle(context.Context, *v1.StartGoogleRequest) (*v1.StartGoogleResponse, error)
+	// FinishGoogle waits for the return of the browser from Google, then does what
+	// StartGoogle began. Only the browser that called StartGoogle can call it.
+	FinishGoogle(context.Context, *v1.FinishGoogleRequest) (*v1.FinishGoogleResponse, error)
+	// DisconnectGoogle needs a user with a password, who can still log in after it.
+	DisconnectGoogle(context.Context, *v1.DisconnectGoogleRequest) (*v1.DisconnectGoogleResponse, error)
 	// LogOut ends the session of this device.
 	LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error)
 	// ListDevices gives the devices where the user is logged in, this one first.
@@ -408,6 +484,24 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 		UserServiceLogInProcedure,
 		svc.LogIn,
 		connect.WithSchema(userServiceMethods.ByName("LogIn")),
+		connect.WithHandlerOptions(opts...),
+	)
+	userServiceStartGoogleHandler := connect.NewUnaryHandlerSimple(
+		UserServiceStartGoogleProcedure,
+		svc.StartGoogle,
+		connect.WithSchema(userServiceMethods.ByName("StartGoogle")),
+		connect.WithHandlerOptions(opts...),
+	)
+	userServiceFinishGoogleHandler := connect.NewUnaryHandlerSimple(
+		UserServiceFinishGoogleProcedure,
+		svc.FinishGoogle,
+		connect.WithSchema(userServiceMethods.ByName("FinishGoogle")),
+		connect.WithHandlerOptions(opts...),
+	)
+	userServiceDisconnectGoogleHandler := connect.NewUnaryHandlerSimple(
+		UserServiceDisconnectGoogleProcedure,
+		svc.DisconnectGoogle,
+		connect.WithSchema(userServiceMethods.ByName("DisconnectGoogle")),
 		connect.WithHandlerOptions(opts...),
 	)
 	userServiceLogOutHandler := connect.NewUnaryHandlerSimple(
@@ -480,6 +574,12 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 			userServiceSignUpHandler.ServeHTTP(w, r)
 		case UserServiceLogInProcedure:
 			userServiceLogInHandler.ServeHTTP(w, r)
+		case UserServiceStartGoogleProcedure:
+			userServiceStartGoogleHandler.ServeHTTP(w, r)
+		case UserServiceFinishGoogleProcedure:
+			userServiceFinishGoogleHandler.ServeHTTP(w, r)
+		case UserServiceDisconnectGoogleProcedure:
+			userServiceDisconnectGoogleHandler.ServeHTTP(w, r)
 		case UserServiceLogOutProcedure:
 			userServiceLogOutHandler.ServeHTTP(w, r)
 		case UserServiceListDevicesProcedure:
@@ -523,6 +623,18 @@ func (UnimplementedUserServiceHandler) SignUp(context.Context, *v1.SignUpRequest
 
 func (UnimplementedUserServiceHandler) LogIn(context.Context, *v1.LogInRequest) (*v1.LogInResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.LogIn is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) StartGoogle(context.Context, *v1.StartGoogleRequest) (*v1.StartGoogleResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.StartGoogle is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) FinishGoogle(context.Context, *v1.FinishGoogleRequest) (*v1.FinishGoogleResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.FinishGoogle is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) DisconnectGoogle(context.Context, *v1.DisconnectGoogleRequest) (*v1.DisconnectGoogleResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("tutti.v1.UserService.DisconnectGoogle is not implemented"))
 }
 
 func (UnimplementedUserServiceHandler) LogOut(context.Context, *v1.LogOutRequest) (*v1.LogOutResponse, error) {

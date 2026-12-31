@@ -274,3 +274,134 @@ test("the login waits for the hub", async ({ page }) => {
   await page.unroute("**/GetSession");
   await expect(page.getByText("Create your account")).toBeVisible();
 });
+
+test("without a registration at Google, nothing about Google shows", async ({ page }) => {
+  await expect(button(page, "Create account")).toBeVisible();
+  await expect(button(page, "Continue with Google")).toHaveCount(0);
+  await setUp(page);
+  await openSettings(page, "Your account");
+  await expect(button(page, "Change the password")).toBeVisible();
+  await expect(button(page, "Connect Google")).toHaveCount(0);
+});
+
+test.describe("with a registration at Google", () => {
+  test.use({ google: true });
+
+  /** Selects an answer on the page of Google, and gives the page after it. */
+  async function atGoogle(page: Page, answer: "Allow" | "Refuse") {
+    const [google] = await Promise.all([
+      page.waitForEvent("popup"),
+      button(page, "Continue with Google").click(),
+    ]);
+    await google.getByRole("link", { name: answer }).click();
+    return google;
+  }
+
+  /** Permits the login, and closes the page of the hub when its work is complete. */
+  async function allow(page: Page) {
+    const google = await atGoogle(page, "Allow");
+    await expect(google.getByRole("heading")).toHaveText("Go back to Tutti");
+    await google.close();
+  }
+
+  test("a person without a password creates an account, deletes the data, and sets a password", async ({
+    page,
+    hub,
+  }, info) => {
+    // Google opens the hub with the name of this computer. With the same name
+    // here, the browser that comes back is the one that started.
+    await page.goto(hub.url.replace("127.0.0.1", "localhost"));
+    await expect(page.getByText("Create your account")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("google-sign-up.png") });
+    const refused = await atGoogle(page, "Refuse");
+    await expect(refused.getByRole("heading")).toHaveText("You are not logged in");
+    await expect(page.getByRole("alert")).toContainText("you did not permit the access");
+    await refused.close();
+
+    // A login that the user cancels does not block the next one.
+    const [left] = await Promise.all([
+      page.waitForEvent("popup"),
+      button(page, "Continue with Google").click(),
+    ]);
+    await expect(button(page, "Open the page")).toBeVisible();
+    await button(page, "Cancel").click();
+    await left.close();
+    await expect(button(page, "Continue with Google")).toBeEnabled({ timeout: 2000 });
+
+    await allow(page);
+    await expect(page.getByText("No user has this Google account.")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("google-name.png") });
+    await button(page, "Cancel").click();
+    await expect(field(page, "Password")).toBeVisible();
+    await allow(page);
+    await expect(field(page, "Name")).toHaveValue("Maya Google");
+    await field(page, "Name").fill("Maya");
+    await button(page, "Create account").click();
+    await expect(chat(page, "Bob Chen")).toBeVisible();
+
+    await openSettings(page, "Privacy and data");
+    await button(page, "Delete everything in Tutti").click();
+    await expect(button(page, "Delete everything")).toBeDisabled();
+    await allow(page);
+    await expect(page.getByText("Google confirmed that it is you.")).toBeVisible();
+    await button(page, "Delete everything").click();
+    await expect(dialog(page)).toHaveCount(0);
+
+    await openSettings(page, "Your account");
+    await expect(page.getByText("You log in with Google only")).toBeVisible();
+    await expect(button(page, "Disconnect Google")).toBeDisabled();
+    await page.screenshot({ path: info.outputPath("google-account.png") });
+    await button(page, "Set a password").click();
+    await allow(page);
+    await field(page, "New password").fill(user.password);
+    await field(page, "New password again").fill(user.password);
+    await button(page, "Save").click();
+    await expect(page.getByText("Changed today")).toBeVisible();
+    await button(page, "Disconnect Google").click();
+    await field(page, "Password now").fill(user.password);
+    await button(page, "Disconnect").click();
+    await expect(page.getByText("Log in without your password")).toBeVisible();
+  });
+
+  test("a user connects Google, and logs in with the code of a different browser", async ({
+    page,
+    mail,
+  }, info) => {
+    await setUp(page);
+    await openSettings(page, "Your account");
+    await button(page, "Connect Google").click();
+    await expect(button(page, "Continue with Google")).toBeDisabled();
+    await field(page, "Password now").fill("a wrong password");
+    await button(page, "Continue with Google").click();
+    await expect(page.getByText("the current password is wrong")).toBeVisible();
+    await field(page, "Password now").fill(user.password);
+
+    // This page has the number of the address, and Google opens its name. For
+    // the browser these are two sites, as for an app that opens a browser.
+    const google = await atGoogle(page, "Allow");
+    const code = google.getByRole("heading");
+    await expect(code).toHaveText(/^\d{4} \d{4}$/);
+    await google.screenshot({ path: info.outputPath("google-code.png") });
+    const typed = page.getByLabel("The code on the page of Google");
+    await typed.fill("12345");
+    await expect(button(page, "Continue")).toBeDisabled();
+    await typed.fill(String(await code.textContent()));
+    await button(page, "Continue").click();
+    await expect(page.getByText(String(mail?.address))).toBeVisible();
+    await google.close();
+
+    await button(page, "Log out").click();
+    await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("google-log-in.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath("google-log-in-phone.png") });
+    const again = await atGoogle(page, "Allow");
+    await typed.fill("0000 000x");
+    await button(page, "Continue").click();
+    await expect(page.getByRole("alert")).toContainText("this is not the code of the page");
+    await expect(button(page, "Continue")).toBeEnabled();
+    await typed.fill(String(await again.getByRole("heading").textContent()));
+    await button(page, "Continue").click();
+    await expect(chat(page, "Bob Chen")).toBeVisible();
+  });
+});

@@ -25,23 +25,116 @@ const (
 	GooglePath = "/google"
 )
 
-// googleLogin is one sign-in on the page of Google. Google sends the browser
-// back to the hub, and this browser is possibly not the one with Tutti: an app
-// opens the page outside. A stranger can also send the page to a person, to get
-// the mail of this person. So the login continues alone only in a browser with
-// the session of the user. Each other browser shows a code for Tutti.
-type googleLogin struct {
-	state, url, name string
-	account          string // The name of the account in Tutti.
-	ends             time.Time
+var (
+	errNoGoogle      = precondition("this hub has no registration at Google: docs/human-steps.md tells how to get one")
+	errGoogleRefused = invalid("you did not permit the access on the page of Google")
+	errGoogleCode    = invalid("this is not the code of the page")
+	errGoogleCodes   = precondition("too many wrong codes: start again with Google")
+)
+
+// googleTrip is one visit of the page of Google. Google sends the browser back
+// to the hub, and this browser is possibly not the one with Tutti: an app opens
+// the page outside. A stranger can also send the page to a person, to get what
+// this person permits. So the trip ends alone only in a browser that proves who
+// it is. Each other browser shows a code for Tutti. The stranger can send the
+// same person again and again, with new tries each time, so the code is long.
+type googleTrip struct {
+	state string
+	ends  time.Time
 	// change closes when the browser comes back.
 	change chan struct{}
 
+	mu    sync.Mutex
+	code  string // What the user must still enter, or empty.
+	tries int
+	err   error
+}
+
+func newGoogleTrip() *googleTrip {
+	return &googleTrip{state: rand.Text(), ends: time.Now().Add(googleLife), change: make(chan struct{})}
+}
+
+func (t *googleTrip) isFor(state string) bool {
+	return subtle.ConstantTimeCompare([]byte(t.state), []byte(state)) == 1
+}
+
+// wait tells if the browser came back. It waits some seconds for it.
+func (t *googleTrip) wait(ctx context.Context) (bool, error) {
+	select {
+	case <-t.change:
+		return true, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-time.After(stepWait):
+		return false, nil
+	}
+}
+
+// pass tells if the user must still enter the code of the page. A right code
+// counts for the rest of the trip, and too many wrong ones end it.
+func (t *googleTrip) pass(code string) (asks bool, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	code = strings.ReplaceAll(code, " ", "")
+	switch {
+	case t.err != nil || t.code == "":
+		return false, t.err
+	case t.tries >= googleTries:
+		return false, errGoogleCodes
+	case code == "":
+		return true, nil
+	case subtle.ConstantTimeCompare([]byte(code), []byte(t.code)) == 1:
+		t.code = ""
+		return false, nil
+	}
+	if t.tries++; t.tries >= googleTries {
+		return false, errGoogleCodes
+	}
+	return false, errGoogleCode
+}
+
+// googleTexts are the texts of the page after a trip. Each "%s" is the address
+// of the Google account.
+type googleTexts struct{ done, code, failed string }
+
+// back does the work of a trip one time, and returns the text for the browser.
+// The work gives the address of the account. same tells that this browser is
+// the one of the user in Tutti, so it needs no code.
+func (t *googleTrip) back(same bool, texts googleTexts, work func() (string, error)) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	select {
+	case <-t.change:
+		return "<h1>This page did its work already</h1><p>Go back to Tutti.</p>"
+	default:
+	}
+	defer close(t.change)
+	address, err := work()
+	if err != nil {
+		t.err = err
+		slog.Warn("a sign-in with Google failed", "error", err)
+		return "<h1>" + texts.failed + "</h1><p>" + html.EscapeString(err.Error()) + "</p><p>Go back to Tutti and start again.</p>"
+	}
+	address = html.EscapeString(address)
+	if same {
+		return fmt.Sprintf(texts.done, address)
+	}
+	n, _ := rand.Int(rand.Reader, big.NewInt(100_000_000)) // Never returns an error.
+	t.code = fmt.Sprintf("%08d", n)
+	return "<h1>" + t.code[:4] + " " + t.code[4:] + "</h1><p>" + fmt.Sprintf(texts.code, address) +
+		"</p><p>If you did not start this in your own Tutti, close this page and give the code to nobody.</p>"
+}
+
+// googleLogin connects the mail of a user.
+type googleLogin struct {
+	*googleTrip
+
+	url, name string
+	account   string // The name of the account in Tutti.
+
 	// These have a value after the change.
 	login email.Login
-	code  string // Empty when the account is connected already.
-	err   error
-	tries int
+	saved bool
 }
 
 // googleLogins holds the sign-in in progress of a user.
@@ -63,39 +156,21 @@ func (g *googleLogins) get() *googleLogin {
 func (g *googleLogins) take(x *googleLogin) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if x == nil || g.now != x {
+	if g.now != x {
 		return false
 	}
 	g.now = nil
 	return true
 }
 
-// check compares the code of the user. The sign-in ends after some errors.
-func (g *googleLogins) check(x *googleLogin, code string) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if subtle.ConstantTimeCompare([]byte(code), []byte(x.code)) == 1 {
-		return nil
-	}
-	if x.tries++; x.tries >= googleTries && g.now == x {
-		g.now = nil
-		return precondition("too many wrong codes: sign in with Google again")
-	}
-	return invalid("this is not the code of the page")
-}
-
 // connectGoogle starts a sign-in, waits for its end, or gets its code.
 func (h *Hub) connectGoogle(ctx context.Context, name string, in *tuttiv1.GoogleLogin) (*tuttiv1.ConnectAccountResponse, error) {
 	if h.google == nil {
-		return nil, precondition("this hub has no registration at Google: docs/human-steps.md tells how to get one")
+		return nil, errNoGoogle
 	}
-	code := strings.ReplaceAll(in.Code, " ", "")
-	if !in.Wait && code == "" {
-		state := rand.Text()
-		x := &googleLogin{
-			state: state, url: h.google.Page(state, strings.TrimSpace(in.Address)), name: strings.TrimSpace(in.Name), account: name,
-			ends: time.Now().Add(googleLife), change: make(chan struct{}),
-		}
+	if !in.Wait && in.Code == "" {
+		trip := newGoogleTrip()
+		x := &googleLogin{googleTrip: trip, url: h.google.Page(trip.state, strings.TrimSpace(in.Address)), name: strings.TrimSpace(in.Name), account: name}
 		h.googleLogins.mu.Lock()
 		h.googleLogins.now = x
 		h.googleLogins.mu.Unlock()
@@ -105,24 +180,28 @@ func (h *Hub) connectGoogle(ctx context.Context, name string, in *tuttiv1.Google
 	if x == nil {
 		return nil, precondition("the login ended: sign in with Google again")
 	}
-	select {
-	case <-x.change:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(stepWait):
-		return &tuttiv1.ConnectAccountResponse{Next: tuttiv1.LoginStep_LOGIN_STEP_BROWSER, Url: x.url}, nil
-	}
-	if x.err != nil || x.code == "" {
-		h.googleLogins.take(x)
-		return &tuttiv1.ConnectAccountResponse{}, x.err
-	}
-	if code == "" {
-		return &tuttiv1.ConnectAccountResponse{Next: tuttiv1.LoginStep_LOGIN_STEP_CODE}, nil
-	}
-	if err := h.googleLogins.check(x, code); err != nil {
+	isBack, err := x.wait(ctx)
+	if err != nil {
 		return nil, err
 	}
-	if !h.googleLogins.take(x) {
+	if !isBack {
+		return &tuttiv1.ConnectAccountResponse{Next: tuttiv1.LoginStep_LOGIN_STEP_BROWSER, Url: x.url}, nil
+	}
+	asks, err := x.pass(in.Code)
+	if asks {
+		return &tuttiv1.ConnectAccountResponse{Next: tuttiv1.LoginStep_LOGIN_STEP_CODE}, nil
+	}
+	if errors.Is(err, errGoogleCode) {
+		return nil, err
+	}
+	first := h.googleLogins.take(x)
+	if err != nil {
+		return nil, err
+	}
+	if x.saved {
+		return &tuttiv1.ConnectAccountResponse{}, nil
+	}
+	if !first {
 		return nil, precondition("a different login started")
 	}
 	return &tuttiv1.ConnectAccountResponse{}, h.saveGoogle(ctx, x)
@@ -137,12 +216,12 @@ func (h *Hub) saveGoogle(ctx context.Context, x *googleLogin) error {
 	return h.saveLogin(ctx, email.New(l), l.Address, x.account, l)
 }
 
-// googleHub finds the user who started a sign-in.
-func (s *Server) googleHub(state string) (*Hub, *googleLogin) {
+// googleMail finds the user who connects a mail account with this trip.
+func (s *Server) googleMail(state string) (*Hub, *googleLogin) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, u := range s.users {
-		if x := u.hub.googleLogins.get(); x != nil && subtle.ConstantTimeCompare([]byte(x.state), []byte(state)) == 1 {
+		if x := u.hub.googleLogins.get(); x != nil && x.isFor(state) {
 			return u.hub, x
 		}
 	}
@@ -159,66 +238,43 @@ func googlePage(w http.ResponseWriter, r *http.Request) {
 		`<p>One moment, please.</p><noscript><button>Continue</button></noscript></form><script>document.forms[0].submit()</script>`)
 }
 
-// googleBack completes the sign-in. All the answers have the code 200, because
-// a server on the internet can block a device with many errors.
+// googleBack completes a trip. All the answers have the code 200, because a
+// server on the internet can block a device with many errors.
 func (s *Server) googleBack(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	h, x := s.googleHub(r.PostFormValue("state"))
-	if h == nil {
-		writeGoogle(w, "<h1>This sign-in ended</h1><p>Go back to Tutti and start again.</p>")
-		return
+	state, code := r.PostFormValue("state"), r.PostFormValue("code")
+	if r.PostFormValue("error") != "" {
+		code = ""
 	}
-	select {
-	case <-x.change:
-		writeGoogle(w, "<h1>This page did its work already</h1><p>Go back to Tutti.</p>")
-		return
-	default:
-	}
-	user, err := s.session(r.Context(), visitorOf(r.Context()).token)
-	same := err == nil && user.Id == h.ownerID
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 	defer cancel()
-	text, first := h.finishGoogle(ctx, x, r.PostFormValue("code"), r.PostFormValue("error"), same)
-	if !first {
-		text = "<h1>This page did its work already</h1><p>Go back to Tutti.</p>"
+	if x := s.googleVisits.find(state); x != nil {
+		writeGoogle(w, s.finishVisit(ctx, x, code))
+		return
 	}
-	writeGoogle(w, text)
+	if h, x := s.googleMail(state); x != nil {
+		user, err := s.session(ctx, visitorOf(ctx).token)
+		writeGoogle(w, h.finishGoogle(ctx, x, code, err == nil && user.Id == h.ownerID))
+		return
+	}
+	writeGoogle(w, "<h1>This sign-in ended</h1><p>Go back to Tutti and start again.</p>")
 }
 
-// finishGoogle returns the text for the browser. first is false when a
-// different request did the work.
-func (h *Hub) finishGoogle(ctx context.Context, x *googleLogin, code, refused string, same bool) (text string, first bool) {
-	h.googleMu.Lock()
-	defer h.googleMu.Unlock()
-	select {
-	case <-x.change:
-		return "", false
-	default:
+func (h *Hub) finishGoogle(ctx context.Context, x *googleLogin, code string, same bool) string {
+	texts := googleTexts{
+		done:   "<h1>Connected</h1><p>%s is in Tutti now. You can close this page.</p>",
+		code:   "Enter this code in Tutti to connect %s.",
+		failed: "The account is not connected",
 	}
-	defer close(x.change)
-	if code == "" || refused != "" {
-		x.err = invalid("you did not permit the access on the page of Google")
-	} else {
-		x.login, x.err = h.google.Finish(ctx, code, x.name)
-	}
-	if x.err == nil && same {
-		x.err = h.saveGoogle(ctx, x)
-	}
-	switch {
-	case x.err != nil:
-		slog.Warn("a sign-in with Google failed", "error", x.err)
-		return "<h1>The account is not connected</h1><p>" + html.EscapeString(x.err.Error()) + "</p><p>Go back to Tutti and start again.</p>", true
-	case same:
-		return "<h1>Connected</h1><p>" + html.EscapeString(x.login.Address) + " is in Tutti now. You can close this page.</p>", true
-	}
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
-	if err != nil {
-		x.err = errors.New("this computer gives no random number")
-		return "<h1>The account is not connected</h1>", true
-	}
-	x.code = fmt.Sprintf("%06d", n)
-	return "<h1>" + x.code[:3] + " " + x.code[3:] + "</h1><p>Enter this code in Tutti to connect " + html.EscapeString(x.login.Address) +
-		".</p><p>If you did not start this in your own Tutti, close this page and give the code to nobody.</p>", true
+	return x.back(same, texts, func() (_ string, err error) {
+		if code == "" {
+			return "", errGoogleRefused
+		}
+		if x.login, err = h.google.Finish(ctx, code, x.name); err == nil && same {
+			err, x.saved = h.saveGoogle(ctx, x), true
+		}
+		return x.login.Address, err
+	})
 }
 
 func writeGoogle(w http.ResponseWriter, body string) {

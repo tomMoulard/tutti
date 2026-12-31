@@ -248,6 +248,8 @@ type Owner struct {
 	SeenAt         *time.Time
 	PasswordAt     *time.Time
 	SignUpClosed   bool
+	GoogleSub      *string
+	GoogleAddress  string
 }
 
 type Passkey struct {

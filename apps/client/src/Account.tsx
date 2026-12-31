@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { leave, useAction, users } from "./api";
 import type { ListDevicesResponse, ListUsersResponse, User } from "./gen/tutti/v1/users_pb";
+import { ContinueWithGoogle } from "./google";
 import * as I from "./icons";
 import { useUser } from "./Login";
-import { isStrong, PasswordRule } from "./password";
+import { isStrong, PasswordRule, Proof } from "./password";
 import { onDay } from "./time";
 import {
   Avatar,
@@ -52,6 +53,7 @@ export function Account() {
         </Section>
         {data && <Devices data={data} onChange={load} />}
         <Password data={data} onChange={load} />
+        {(data?.google || data?.googleAddress) && <Google data={data} onChange={load} />}
       </Column>
       {user.admin && (
         <Column width={400}>
@@ -105,10 +107,12 @@ function Devices(props: { data: ListDevicesResponse; onChange: () => Promise<unk
 function Password(props: { data?: ListDevicesResponse; onChange: () => Promise<unknown> }) {
   const [open, setOpen] = useState(false);
   const changed = props.data?.passwordChangedAt;
+  const none = props.data?.noPassword;
   return (
     <Section title="Password">
       {open ? (
         <PasswordForm
+          noPassword={none}
           onClose={(saved) => {
             setOpen(false);
             if (saved) void props.onChange(); // The other devices are logged out.
@@ -116,8 +120,15 @@ function Password(props: { data?: ListDevicesResponse; onChange: () => Promise<u
         />
       ) : (
         <Card>
-          <OptionRow title="Account password" subtitle={changed && `Changed ${onDay(changed)}`}>
-            <Button label="Change" hint="Change the password" onPress={() => setOpen(true)} />
+          <OptionRow
+            title="Account password"
+            subtitle={none ? "You log in with Google only" : changed && `Changed ${onDay(changed)}`}
+          >
+            <Button
+              label={none ? "Set" : "Change"}
+              hint={none ? "Set a password" : "Change the password"}
+              onPress={() => setOpen(true)}
+            />
           </OptionRow>
         </Card>
       )}
@@ -125,7 +136,82 @@ function Password(props: { data?: ListDevicesResponse; onChange: () => Promise<u
   );
 }
 
-function PasswordForm(props: { onClose: (saved: boolean) => void }) {
+/** The Google account that logs in this user. */
+function Google(props: { data: ListDevicesResponse; onChange: () => Promise<unknown> }) {
+  const { google, googleAddress: address, noPassword } = props.data;
+  const [open, setOpen] = useState(false);
+  const connected = address !== "";
+  const close = () => {
+    setOpen(false);
+    void props.onChange();
+  };
+  return (
+    <Section title="Google">
+      <Card>
+        <OptionRow
+          title="Google account"
+          subtitle={
+            !connected
+              ? "Log in without your password"
+              : noPassword
+                ? `${address}. Set a password before you disconnect it.`
+                : address
+          }
+        >
+          <Button
+            label={connected ? "Disconnect" : "Connect"}
+            hint={connected ? "Disconnect Google" : "Connect Google"}
+            disabled={connected ? noPassword : !google}
+            onPress={() => setOpen(true)}
+          />
+        </OptionRow>
+      </Card>
+      {open && <GoogleSheet connected={connected} onClose={close} />}
+    </Section>
+  );
+}
+
+function GoogleSheet(props: { connected: boolean; onClose: () => void }) {
+  const { connected, onClose } = props;
+  const [password, setPassword] = useState("");
+  const [atGoogle, setAtGoogle] = useState(false);
+  const { run, error, busy } = useAction();
+  return (
+    <Sheet title={connected ? "Disconnect Google?" : "Connect Google"} onClose={onClose}>
+      {!atGoogle && (
+        <>
+          <T muted>
+            {connected
+              ? "After this, you log in with your name and your password only."
+              : "After this, a person with your Google account can log in as you. Tutti gets your name and your address from Google, and no mail."}
+          </T>
+          <Proof label="Password now" value={password} onChange={setPassword} />
+        </>
+      )}
+      {connected ? (
+        <>
+          <ErrorText text={error} />
+          <Button
+            wide
+            kind="solid"
+            label="Disconnect"
+            disabled={busy || !password}
+            onPress={() => void run(() => users.disconnectGoogle({ password })).then((ok) => ok && onClose())}
+          />
+        </>
+      ) : (
+        <ContinueWithGoogle
+          password={password}
+          disabled={!password}
+          onProgress={setAtGoogle}
+          onDone={onClose}
+        />
+      )}
+    </Sheet>
+  );
+}
+
+function PasswordForm(props: { noPassword?: boolean; onClose: (saved: boolean) => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -133,14 +219,7 @@ function PasswordForm(props: { onClose: (saved: boolean) => void }) {
   const different = again !== "" && next !== again;
   return (
     <Card padded>
-      <Field
-        label="Password now"
-        autoFocus
-        secureTextEntry
-        autoComplete="current-password"
-        value={current}
-        onChangeText={setCurrent}
-      />
+      <Proof label="Password now" noPassword={props.noPassword} value={current} onChange={setCurrent} />
       <Field
         label="New password"
         secureTextEntry

@@ -11,14 +11,17 @@ import (
 )
 
 const claimOwner = `-- name: ClaimOwner :execrows
-UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now() WHERE id = $1 AND password_hash IS NULL
+UPDATE owner SET name = $2, password_salt = $3, password_hash = $4, password_at = now(), google_sub = $5, google_address = $6
+WHERE id = $1 AND password_hash IS NULL AND google_sub IS NULL
 `
 
 type ClaimOwnerParams struct {
-	ID           string
-	Name         string
-	PasswordSalt []byte
-	PasswordHash []byte
+	ID            string
+	Name          string
+	PasswordSalt  []byte
+	PasswordHash  []byte
+	GoogleSub     *string
+	GoogleAddress string
 }
 
 // Only the first request gets the account.
@@ -28,6 +31,8 @@ func (q *Queries) ClaimOwner(ctx context.Context, arg ClaimOwnerParams) (int64, 
 		arg.Name,
 		arg.PasswordSalt,
 		arg.PasswordHash,
+		arg.GoogleSub,
+		arg.GoogleAddress,
 	)
 	if err != nil {
 		return 0, err
@@ -49,6 +54,24 @@ func (q *Queries) CloseSignUp(ctx context.Context, arg CloseSignUpParams) error 
 	return err
 }
 
+const connectGoogle = `-- name: ConnectGoogle :execrows
+UPDATE owner SET google_sub = $3::text, google_address = $2 WHERE id = $1 AND google_sub IS NULL
+`
+
+type ConnectGoogleParams struct {
+	ID            string
+	GoogleAddress string
+	GoogleSub     string
+}
+
+func (q *Queries) ConnectGoogle(ctx context.Context, arg ConnectGoogleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, connectGoogle, arg.ID, arg.GoogleAddress, arg.GoogleSub)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createFirstOwner = `-- name: CreateFirstOwner :exec
 
 INSERT INTO owner (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING
@@ -66,14 +89,16 @@ func (q *Queries) CreateFirstOwner(ctx context.Context, arg CreateFirstOwnerPara
 }
 
 const createOwner = `-- name: CreateOwner :exec
-INSERT INTO owner (id, name, password_salt, password_hash, password_at) VALUES ($1, $2, $3, $4, now())
+INSERT INTO owner (id, name, password_salt, password_hash, password_at, google_sub, google_address) VALUES ($1, $2, $3, $4, now(), $5, $6)
 `
 
 type CreateOwnerParams struct {
-	ID           string
-	Name         string
-	PasswordSalt []byte
-	PasswordHash []byte
+	ID            string
+	Name          string
+	PasswordSalt  []byte
+	PasswordHash  []byte
+	GoogleSub     *string
+	GoogleAddress string
 }
 
 func (q *Queries) CreateOwner(ctx context.Context, arg CreateOwnerParams) error {
@@ -82,6 +107,8 @@ func (q *Queries) CreateOwner(ctx context.Context, arg CreateOwnerParams) error 
 		arg.Name,
 		arg.PasswordSalt,
 		arg.PasswordHash,
+		arg.GoogleSub,
+		arg.GoogleAddress,
 	)
 	return err
 }
@@ -174,8 +201,39 @@ func (q *Queries) DeleteSessionByID(ctx context.Context, arg DeleteSessionByIDPa
 	return token_hash, err
 }
 
+const disconnectGoogle = `-- name: DisconnectGoogle :exec
+UPDATE owner SET google_sub = NULL, google_address = '' WHERE id = $1
+`
+
+func (q *Queries) DisconnectGoogle(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, disconnectGoogle, id)
+	return err
+}
+
+const findOwnerByGoogle = `-- name: FindOwnerByGoogle :one
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address FROM owner WHERE google_sub = $1::text
+`
+
+func (q *Queries) FindOwnerByGoogle(ctx context.Context, googleSub string) (Owner, error) {
+	row := q.db.QueryRow(ctx, findOwnerByGoogle, googleSub)
+	var i Owner
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.PasswordSalt,
+		&i.PasswordHash,
+		&i.PinnedPosition,
+		&i.SeenAt,
+		&i.PasswordAt,
+		&i.SignUpClosed,
+		&i.GoogleSub,
+		&i.GoogleAddress,
+	)
+	return i, err
+}
+
 const findOwnerByName = `-- name: FindOwnerByName :one
-SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed FROM owner WHERE lower(name) = lower($1::text) AND password_hash IS NOT NULL
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address FROM owner WHERE lower(name) = lower($1::text) AND password_hash IS NOT NULL
 `
 
 func (q *Queries) FindOwnerByName(ctx context.Context, name string) (Owner, error) {
@@ -190,6 +248,8 @@ func (q *Queries) FindOwnerByName(ctx context.Context, name string) (Owner, erro
 		&i.SeenAt,
 		&i.PasswordAt,
 		&i.SignUpClosed,
+		&i.GoogleSub,
+		&i.GoogleAddress,
 	)
 	return i, err
 }
@@ -217,8 +277,21 @@ func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) (FindS
 	return i, err
 }
 
+const forgetOwnerLogins = `-- name: ForgetOwnerLogins :execrows
+UPDATE owner SET password_salt = NULL, password_hash = NULL, google_sub = NULL, google_address = '' WHERE id = $1
+`
+
+// After this, nobody can log in as this user.
+func (q *Queries) ForgetOwnerLogins(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, forgetOwnerLogins, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getOwner = `-- name: GetOwner :one
-SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed FROM owner WHERE id = $1
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address FROM owner WHERE id = $1
 `
 
 func (q *Queries) GetOwner(ctx context.Context, id string) (Owner, error) {
@@ -233,12 +306,14 @@ func (q *Queries) GetOwner(ctx context.Context, id string) (Owner, error) {
 		&i.SeenAt,
 		&i.PasswordAt,
 		&i.SignUpClosed,
+		&i.GoogleSub,
+		&i.GoogleAddress,
 	)
 	return i, err
 }
 
 const listOwners = `-- name: ListOwners :many
-SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed FROM owner ORDER BY lower(name)
+SELECT id, name, password_salt, password_hash, pinned_position, seen_at, password_at, sign_up_closed, google_sub, google_address FROM owner ORDER BY lower(name)
 `
 
 func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
@@ -259,6 +334,8 @@ func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
 			&i.SeenAt,
 			&i.PasswordAt,
 			&i.SignUpClosed,
+			&i.GoogleSub,
+			&i.GoogleAddress,
 		); err != nil {
 			return nil, err
 		}

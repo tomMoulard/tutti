@@ -28,9 +28,9 @@ An agent cannot do these steps. The simulated networks need no step.
 | 5 | Instagram: copy the cookies `sessionid`, `csrftoken`, and `ds_user_id` of your browser (`mid` and `ig_did` are optional). Instagram does not permit this and can close the account. Then stay logged in: if you log out in the browser, Tutti loses its session too. |
 | 5 | Messenger: copy the cookies `c_user`, `xs`, and `datr` of facebook.com or messenger.com in your browser. Meta does not permit this and can close the account, on Facebook too. Then stay logged in, as for Instagram. Messenger shows Tutti as a new device in its list of devices. If you disconnect Messenger in Tutti, also remove this device there. |
 
-To start, open Tutti and create the first account. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
+To start, open Tutti and create the first account, with a password or with Google. It gets the chats and the networks that are in Tutti already. Then each other person creates an account on the login page. On each device, a person logs in with the same account.
 
-If you forget the password of the first account, run `TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti ./bin/hub -forget-first-password` on the computer of the hub. Then open Tutti at once and create the account again, because the next visitor gets its data. The first user gives a new password to each other user in the settings. Each new password needs 12 characters or more, with one small letter, one capital letter, one digit, and one other character at least. A password from before this rule continues to work.
+If you forget the password of the first account, run `TUTTI_DATABASE_URL=postgres://tutti:tutti@127.0.0.1:55434/tutti ./bin/hub -forget-first-password` on the computer of the hub. This also disconnects its Google account. Then open Tutti at once and create the account again, because the next visitor gets its data. The first user gives a new password to each other user in the settings. Each new password needs 12 characters or more, with one small letter, one capital letter, one digit, and one other character at least. A password from before this rule continues to work.
 
 To use the AI functions with a real model, create an API key at the provider. Then add the model in Settings, Assistant.
 
@@ -42,11 +42,11 @@ To install Tutti on a phone or on a Mac, open `https://tutti.example.com`. Andro
 
 ## Sign in with Google
 
-The person who operates the hub does these steps one time. Then each user connects a Gmail account with the button "Sign in with Google". Google has no such permission for SMS, so Google Messages keeps its own login.
+The person who operates the hub does these steps one time. Then each user connects a Gmail account with the button "Sign in with Google", and each person can log in to Tutti with the button "Continue with Google". For this login only, step 3 is not necessary. Google has no such permission for SMS, so Google Messages keeps its own login.
 
 1. Open `https://console.developers.google.com/auth/clients` and create a project.
 2. Enter the name of the app and your address. Select "External" as the audience.
-3. On the page "Data Access", add the scope `https://mail.google.com/`.
+3. On the page "Data Access", add the scopes `openid`, `email`, `profile`, and `https://mail.google.com/`.
 4. On the page "Audience", publish the app. In the state "Testing", Google ends each permission after seven days.
 5. On the page "Clients", create a client of the type "Web application". Its redirect address is `https://api.tutti.example.com/google` for the server, and `http://localhost:7801/google` for `make run`. One client can have the two addresses.
 6. Copy the client ID and the secret. On the server, add the two lines below to `.env`, then run `docker compose up -d tutti`. For `make run`, put them in `.tutti/google.env`.
@@ -57,6 +57,8 @@ TUTTI_GOOGLE_SECRET=...
 ```
 
 Google did not examine the app, so it shows a warning before the sign-in. Select "Advanced", then continue. Without this examination, 100 persons at most can sign in. The administrator of a company can refuse the app for the accounts of the company.
+
+A user who has an account already logs in with the password first, then connects Google in Settings, Your account. Tutti does not connect the two by itself, also when the address is the same.
 
 With `make run`, sign in on the computer of the hub, because Google opens `localhost` after the sign-in.
 

@@ -71,7 +71,7 @@ GitHub signs the Android app with its own key (`docs/human-steps.md`), and Andro
 
 ## Sign in with Google
 
-`TUTTI_GOOGLE_ID` and `TUTTI_GOOGLE_SECRET` in `.env` are the registration of this server at Google. `docs/human-steps.md` in the repository explains how to get them. Without them, Tutti does not show the button, and Gmail needs an app password.
+`TUTTI_GOOGLE_ID` and `TUTTI_GOOGLE_SECRET` in `.env` are the registration of this server at Google, for the login to Tutti and for Gmail. `docs/human-steps.md` in the repository explains how to get them. Without them, Tutti does not show the button, and Gmail needs an app password.
 
 ## Notifications of the Android app
 

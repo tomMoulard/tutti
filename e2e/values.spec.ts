@@ -111,39 +111,44 @@ test("a phone shows the values of one network at a time", async ({ page, hub }, 
   await expect(button(page, "Undo send everywhere: Off")).toBeVisible();
 });
 
-test("the search knows each option, and opens its page", async ({ page, hub }, info) => {
-  await setAll(page, hub);
-  const missing: string[] = [];
-  for (const tab of [...new Set(allOptions.map((o) => o.tab))]) {
-    const titles = allOptions.filter((o) => o.tab === tab).map((o) => o.title);
-    await page.getByLabel("Search the settings").fill("");
-    await page.getByRole("button", { name: names[tab], exact: true }).click();
-    await expect(page.getByRole("heading", { name: names[tab], exact: true }).first()).toBeVisible();
-    for (const title of titles) {
-      const one = page.getByRole("group", { name: title, exact: true });
-      const line = page.getByRole("row", { name: title, exact: true });
-      await one
-        .or(line)
-        .first()
-        .waitFor({ state: "attached", timeout: 3000 })
-        .catch(() => missing.push(`${tab}: ${title}`));
-    }
-  }
-  expect(missing).toEqual([]);
+test.describe("with a registration at Google", () => {
+  // The Google account of the user is an option only then.
+  test.use({ google: true });
 
-  const search = page.getByLabel("Search the settings");
-  await expect(search).toHaveAttribute("placeholder", `Search ${allOptions.length} settings`);
-  await search.fill("enter key");
-  const options = page.getByRole("list", { name: "Options" });
-  await expect(options.getByRole("listitem")).toHaveCount(1);
-  await page.screenshot({ path: info.outputPath("search.png") });
-  await button(page, "Send with, in Chats and messages").click();
-  const found = page.getByRole("group", { name: "Send with", exact: true });
-  await expect(found).toBeInViewport();
-  await expect(found).toHaveCSS("outline-style", "solid");
-  await expect(found).toHaveCSS("outline-style", "none", { timeout: 6000 });
-  await search.fill("nothing like this");
-  await expect(options).toHaveCount(0);
+  test("the search knows each option, and opens its page", async ({ page, hub }, info) => {
+    await setAll(page, hub);
+    const missing: string[] = [];
+    for (const tab of [...new Set(allOptions.map((o) => o.tab))]) {
+      const titles = allOptions.filter((o) => o.tab === tab).map((o) => o.title);
+      await page.getByLabel("Search the settings").fill("");
+      await page.getByRole("button", { name: names[tab], exact: true }).click();
+      await expect(page.getByRole("heading", { name: names[tab], exact: true }).first()).toBeVisible();
+      for (const title of titles) {
+        const one = page.getByRole("group", { name: title, exact: true });
+        const line = page.getByRole("row", { name: title, exact: true });
+        await one
+          .or(line)
+          .first()
+          .waitFor({ state: "attached", timeout: 3000 })
+          .catch(() => missing.push(`${tab}: ${title}`));
+      }
+    }
+    expect(missing).toEqual([]);
+
+    const search = page.getByLabel("Search the settings");
+    await expect(search).toHaveAttribute("placeholder", `Search ${allOptions.length} settings`);
+    await search.fill("enter key");
+    const options = page.getByRole("list", { name: "Options" });
+    await expect(options.getByRole("listitem")).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath("search.png") });
+    await button(page, "Send with, in Chats and messages").click();
+    const found = page.getByRole("group", { name: "Send with", exact: true });
+    await expect(found).toBeInViewport();
+    await expect(found).toHaveCSS("outline-style", "solid");
+    await expect(found).toHaveCSS("outline-style", "none", { timeout: 6000 });
+    await search.fill("nothing like this");
+    await expect(options).toHaveCount(0);
+  });
 });
 
 test("the reset of the networks asks before it deletes messages", async ({ page, hub }) => {

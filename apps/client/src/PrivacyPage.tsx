@@ -1,5 +1,5 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { lockApp } from "./AppLock";
 import { api, setUnlockToken, useAction, useLive, users } from "./api";
@@ -17,6 +17,7 @@ import { Lock } from "./icons";
 import { exportData, KeepSelect } from "./Keep";
 import { forgetKept } from "./kept";
 import { addPasskey, canUsePasskeys, deviceCheck, needsLocalhost, useWays } from "./passkeys";
+import { Proof } from "./password";
 import { forgetPictures } from "./pictures";
 import type { SetOptions } from "./Settings";
 import { forgetSaved, keepsData, setKeepsData } from "./saved";
@@ -503,7 +504,9 @@ function YourData(props: { locked: boolean }) {
 
 function DeleteSheet(props: { onClose: () => void }) {
   const [password, setPassword] = useState("");
+  const [noPassword, setNoPassword] = useState(false);
   const { run, error, busy } = useAction();
+  useEffect(() => void run(async () => setNoPassword((await users.listDevices({})).noPassword)), [run]);
   const erase = async () => {
     await users.deleteMyData({ password });
     await forgetSaved();
@@ -517,13 +520,11 @@ function DeleteSheet(props: { onClose: () => void }) {
         This deletes your messages, files, workflows, and options, and it disconnects your networks. It also
         logs out your other devices. Your account stays. You cannot undo this.
       </T>
-      <Field
+      <Proof
         label="Password of your account"
-        secureTextEntry
-        autoFocus
-        autoComplete="current-password"
+        noPassword={noPassword}
         value={password}
-        onChangeText={setPassword}
+        onChange={setPassword}
       />
       <ErrorText text={error} />
       <Row end>

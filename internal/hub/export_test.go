@@ -80,6 +80,24 @@ func WithSession(ctx context.Context, token string) context.Context {
 	return context.WithValue(ctx, visitorKey{}, visitor{token: token})
 }
 
+// WithGoogle adds the key of a login with Google, and the token of a user, to a
+// direct call.
+func WithGoogle(ctx context.Context, key, token string) context.Context {
+	return context.WithValue(ctx, visitorKey{}, visitor{google: key, token: token})
+}
+
+// EndGoogleVisits makes all the logins with Google too old.
+func (s *Server) EndGoogleVisits() {
+	s.googleVisits.mu.Lock()
+	defer s.googleVisits.mu.Unlock()
+	for _, x := range s.googleVisits.open {
+		x.ends = time.Now()
+	}
+	for k := range s.googleVisits.confirmed {
+		s.googleVisits.confirmed[k] = time.Now()
+	}
+}
+
 // DeleteOld deletes the messages that are older than the user wants.
 func (h *Hub) DeleteOld(ctx context.Context) error { return h.deleteOld(ctx) }
 

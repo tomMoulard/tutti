@@ -76,6 +76,8 @@ type Server struct {
 	logins  guesses
 	signUps signUps
 	devices devices
+	// googleVisits are the logins on the page of Google.
+	googleVisits googleVisits
 	// simulated is true when the users have no real network.
 	simulated bool
 

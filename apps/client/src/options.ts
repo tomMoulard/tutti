@@ -18,6 +18,7 @@ export type Tab =
 const byPage: Partial<Record<Tab, string[]>> = {
   account: [
     "Account password: change login",
+    "Google account: connect disconnect log in",
     "New people can join: sign up register",
     "Log out: session end",
   ],
@@ -189,7 +190,8 @@ export function showOption(title: string, color: string) {
       (x) => x.getAttribute("aria-label") === title,
     );
     if (!row) {
-      // Some options need another one, and then only the page opens.
+      // Some options need another one, or a value of the hub such as its
+      // registration at Google. Then only the page opens.
       if (tries++ < 40) setTimeout(find, 50);
       return;
     }

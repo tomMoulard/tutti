@@ -10,6 +10,7 @@ import {
   type LoginForm,
   LoginStep,
 } from "./gen/tutti/v1/tutti_pb";
+import { GoogleCode, GoogleWait } from "./google";
 import { NameField, stateOf, useAccounts } from "./NetworksPage";
 import { useTheme } from "./theme";
 import { Button, Card, ErrorText, Field, ListRow, Net, Row, Sheet, T } from "./ui";
@@ -209,7 +210,6 @@ const appPasswords = [
 function GoogleForm(props: Login & { name: string; address: string; onStep: (on: boolean) => void }) {
   const { name, address, accountName, onClose, onDone, onStep } = props;
   const [step, setStep] = useState<ConnectAccountResponse>();
-  const [code, setCode] = useState("");
   const { run, error, busy } = useAction();
   const open = useRef(true);
   useEffect(() => {
@@ -239,38 +239,16 @@ function GoogleForm(props: Login & { name: string; address: string; onStep: (on:
     });
   if (step?.next === LoginStep.CODE) {
     return (
-      <View style={{ gap: 12 }}>
-        <Field
-          label="The code on the page of Google"
-          autoFocus
-          inputMode="numeric"
-          value={code}
-          onChangeText={setCode}
-        />
-        <Row>
-          <Button
-            kind="solid"
-            label={busy ? "Connecting" : "Connect account"}
-            disabled={busy || code.replaceAll(" ", "").length < 6}
-            onPress={() => void run(() => ask({ code })).then((ok) => ok && onDone())}
-          />
-          <Button kind="quiet" label="Cancel" onPress={onClose} />
-        </Row>
-        <ErrorText text={error} />
-      </View>
+      <GoogleCode
+        label={busy ? "Connecting" : "Connect account"}
+        busy={busy}
+        error={error}
+        onCode={(code) => void run(() => ask({ code })).then((ok) => ok && onDone())}
+        onClose={onClose}
+      />
     );
   }
-  if (step) {
-    return (
-      <View style={{ gap: 12 }}>
-        <T>Finish on the page of Google. Tutti continues after it.</T>
-        <Row>
-          <Button label="Open the page" onPress={() => void Linking.openURL(step.url)} />
-          <Button kind="quiet" label="Cancel" onPress={onClose} />
-        </Row>
-      </View>
-    );
-  }
+  if (step) return <GoogleWait url={step.url} onClose={onClose} />;
   return (
     <View style={{ gap: 12 }}>
       <Row>

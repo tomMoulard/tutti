@@ -1,14 +1,18 @@
 package mailtest
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-sasl"
@@ -25,9 +29,14 @@ type Google struct {
 	Ended atomic.Bool
 	// Scope is what the user permits, or empty for all that the client asks.
 	Scope atomic.Value
+	// Subject is the ID of the account.
+	Subject atomic.Value
+	// Change replaces values of the next ID tokens. It is a map[string]any.
+	Change atomic.Value
 
 	server *Server
-	asked  atomic.Value
+	asked  atomic.Value // The url.Values of the last visit.
+	proven sync.Map     // The url.Values of the visits with PKCE, by challenge.
 	number atomic.Int64
 }
 
@@ -35,6 +44,7 @@ type Google struct {
 func (s *Server) Google() *Google {
 	g := &Google{server: s}
 	g.Seconds.Store(3600)
+	g.Subject.Store("1234567890")
 	return g
 }
 
@@ -44,7 +54,8 @@ func (g *Google) Tokens() int64 { return g.number.Load() }
 func (g *Google) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/auth" {
 		q := r.URL.Query()
-		g.asked.Store(q.Get("scope"))
+		g.asked.Store(q)
+		g.proven.Store(q.Get("code_challenge"), q)
 		link := func(key, value string) string {
 			return html.EscapeString(q.Get("redirect_uri") + "?" + url.Values{"state": {q.Get("state")}, key: {value}}.Encode())
 		}
@@ -54,17 +65,17 @@ func (g *Google) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	asked, proven := g.visit(r)
 	answer := map[string]any{}
 	switch {
 	case r.FormValue("client_secret") != "secret":
 		answer["error"] = "invalid_client"
 		w.WriteHeader(http.StatusUnauthorized)
-	case g.Ended.Load(), r.FormValue("code") != "right" && r.FormValue("refresh_token") != "lasting":
+	case g.Ended.Load(), r.FormValue("code") != "right" && r.FormValue("refresh_token") != "lasting", !proven:
 		answer["error"] = "invalid_grant"
 		w.WriteHeader(http.StatusBadRequest)
 	default:
-		claims, _ := json.Marshal(map[string]string{"email": g.server.address})
-		scope, _ := g.asked.Load().(string)
+		scope := asked.Get("scope")
 		if s, _ := g.Scope.Load().(string); s != "" {
 			scope = s
 		}
@@ -73,10 +84,35 @@ func (g *Google) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.FormValue("grant_type") == "authorization_code" {
 			answer["refresh_token"] = "lasting"
-			answer["id_token"] = "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"
+			answer["id_token"] = g.idToken(r.FormValue("client_id"), asked.Get("nonce"))
 		}
 	}
 	_ = json.NewEncoder(w).Encode(answer)
+}
+
+// visit returns the visit of the page that a request for a token belongs to. A
+// client with PKCE proves that it opened the page. A client without it gets the
+// last visit.
+func (g *Google) visit(r *http.Request) (asked url.Values, proven bool) {
+	if verifier := r.FormValue("code_verifier"); verifier != "" {
+		sum := sha256.Sum256([]byte(verifier))
+		found, ok := g.proven.Load(base64.RawURLEncoding.EncodeToString(sum[:]))
+		asked, _ = found.(url.Values)
+		return asked, ok
+	}
+	asked, _ = g.asked.Load().(url.Values)
+	return asked, r.FormValue("grant_type") != "authorization_code" || asked.Get("code_challenge") == ""
+}
+
+func (g *Google) idToken(client, nonce string) string {
+	claims := map[string]any{
+		"iss": "https://accounts.google.com", "aud": client, "sub": g.Subject.Load(), "nonce": nonce,
+		"exp": time.Now().Add(time.Hour).Unix(), "email": g.server.address, "name": "Maya Google",
+	}
+	change, _ := g.Change.Load().(map[string]any)
+	maps.Copy(claims, change)
+	text, _ := json.Marshal(claims)
+	return "e30." + base64.RawURLEncoding.EncodeToString(text) + ".sig"
 }
 
 // imapSession adds the login with a token.

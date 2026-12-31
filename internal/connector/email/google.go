@@ -2,6 +2,7 @@ package email
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"github.com/emersion/go-sasl"
 
 	"github.com/tomMoulard/tutti/internal/connector"
+	"github.com/tomMoulard/tutti/internal/core"
 )
 
 // mailScope permits IMAP and SMTP. Google has no smaller one for them.
@@ -114,22 +116,48 @@ func (g *Google) Finish(ctx context.Context, code, name string) (Login, error) {
 	return Login{Address: normalize(address), Name: name, IMAP: g.IMAP, SMTP: g.SMTP, Refresh: t.Refresh}, nil
 }
 
-// addressOf reads the address in an ID token. The token comes directly from
-// Google with HTTPS, so its signature needs no test.
-func addressOf(token string) (string, error) {
-	parts := strings.Split(token, ".")
-	var claims struct {
-		Email string `json:"email"`
+// LoginPage returns the address where a person proves a Google account to
+// Tutti. The person selects the account each time.
+func (g *Google) LoginPage(state, nonce, verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return g.AuthURL + "?" + url.Values{
+		"client_id": {g.ID}, "redirect_uri": {g.Redirect}, "response_type": {"code"}, "scope": {"openid email profile"},
+		"prompt": {"select_account"}, "state": {state}, "nonce": {nonce},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
+	}.Encode()
+}
+
+// Who changes the code that Google gave to the browser into the person. The
+// nonce and the verifier are those of LoginPage.
+func (g *Google) Who(ctx context.Context, code, nonce, verifier string) (core.GoogleClaims, error) {
+	t, err := g.ask(ctx, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {g.Redirect}, "code_verifier": {verifier}})
+	if err != nil {
+		return core.GoogleClaims{}, err
 	}
-	if len(parts) == 3 {
+	who := claimsOf(t.ID)
+	if problem := who.Problem(g.ID, nonce, time.Now()); problem != "" {
+		return core.GoogleClaims{}, fmt.Errorf("Tutti cannot trust the answer of Google: %s", problem) //nolint:staticcheck,revive // Tutti is a name.
+	}
+	return who, nil
+}
+
+// claimsOf reads an ID token. The token comes directly from Google with HTTPS,
+// so its signature needs no test. A token that nobody can read has no claims.
+func claimsOf(token string) (claims core.GoogleClaims) {
+	if parts := strings.Split(token, "."); len(parts) == 3 {
 		if text, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
 			_ = json.Unmarshal(text, &claims)
 		}
 	}
-	if !strings.Contains(claims.Email, "@") {
+	return claims
+}
+
+func addressOf(token string) (string, error) {
+	address := claimsOf(token).Address
+	if !strings.Contains(address, "@") {
 		return "", errors.New("Google did not tell the address of the account") //nolint:staticcheck,revive // Google is a name.
 	}
-	return claims.Email, nil
+	return address, nil
 }
 
 // Use returns the login with what it needs to ask for access. A login with a
