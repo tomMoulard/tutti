@@ -75,8 +75,6 @@ type Server struct {
 	logins  guesses
 	signUps signUps
 	devices devices
-	// strangers slows down the connections with an address that nobody has.
-	strangers guesses
 	// simulated is true when the users have no real network.
 	simulated bool
 

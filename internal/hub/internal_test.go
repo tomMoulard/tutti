@@ -161,27 +161,33 @@ func TestSplitLanguage(t *testing.T) {
 }
 
 // The memory of the hub holds a small number of letters, for one day at most.
-func TestLettersForAPhoneThatIsAway(t *testing.T) {
-	t.Parallel()
+// testLines returns the lines of a user, and a way to send them a letter.
+func testLines(t *testing.T) (*lines, func(session, endpoint, messageID string)) {
+	t.Helper()
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var l lines
-	d := webpush.Device{Endpoint: "one", Key: key.PublicKey().Bytes(), Auth: make([]byte, 16)}
-	send := func(session string) {
+	return &l, func(session, endpoint, messageID string) {
 		t.Helper()
-		if err := l.send([]byte(session), d, []byte("text")); err != nil {
+		d := webpush.Device{Endpoint: endpoint, Key: key.PublicKey().Bytes(), Auth: make([]byte, 16)}
+		if err := l.send([]byte(session), d, messageID, []byte("text")); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestLettersForAPhoneThatIsAway(t *testing.T) {
+	t.Parallel()
+	l, send := testLines(t)
 	for range maxLetters + 10 {
-		send("away")
+		send("away", "one", "")
 	}
 	if n := len(l.by["away"].letters); n != maxLetters {
 		t.Errorf("%d letters wait", n)
 	}
-	send("open")
+	send("open", "one", "")
 	c := l.open(t.Context(), []byte("open"), "one")
 	l.dropOld(time.Now().Add(letterTime + time.Minute))
 	if len(l.by) != 1 || len(c.after("")) != 0 {
@@ -191,8 +197,46 @@ func TestLettersForAPhoneThatIsAway(t *testing.T) {
 	if l.dropOld(time.Now()); len(l.by) != 0 {
 		t.Errorf("without a connection: %+v", l.by)
 	}
-	d.Key = nil
-	if l.send([]byte("away"), d, nil) == nil {
+	if l.send([]byte("away"), webpush.Device{Endpoint: "one"}, "", nil) == nil {
 		t.Error("a phone without a key gets a letter")
+	}
+}
+
+func TestOldLettersDoNotArrive(t *testing.T) {
+	t.Parallel()
+	l, send := testLines(t)
+	send("away", "one", "")
+	l.by["away"].letters[0].at = time.Now().Add(-letterTime - time.Minute)
+	if c := l.open(t.Context(), []byte("away"), "one"); len(c.after("")) != 0 {
+		t.Error("the phone gets a letter of the last week")
+	}
+}
+
+func TestLateLetterToAnOldAddress(t *testing.T) {
+	t.Parallel()
+	l, send := testLines(t)
+	c := l.open(t.Context(), []byte("phone"), "new")
+	send("phone", "old", "")
+	if c.ctx.Err() != nil || len(c.after("")) != 0 {
+		t.Error("a letter to the old address changes the connection")
+	}
+	send("phone", "new", "")
+	if len(c.after("")) != 1 {
+		t.Error("a letter to the new address does not arrive")
+	}
+}
+
+func TestLinesOfManyPhones(t *testing.T) {
+	t.Parallel()
+	l, send := testLines(t)
+	c := l.open(t.Context(), []byte("open"), "one")
+	for i := range maxLines + 5 {
+		send(fmt.Sprint("away", i), "one", "")
+	}
+	if len(l.by) != maxLines {
+		t.Errorf("%d phones have a line", len(l.by))
+	}
+	if l.by["away0"] != nil || l.by[fmt.Sprint("away", maxLines+4)] == nil || c.ctx.Err() != nil {
+		t.Error("a different phone than the one that waits longest lost its line")
 	}
 }

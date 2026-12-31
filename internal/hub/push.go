@@ -56,7 +56,8 @@ var pushActions = map[tuttiv1.BannerButton]pushAction{
 }
 
 // tell gives a notification to the open pages, and to the devices without one.
-func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.SubscribeResponse) error {
+// The message ID is empty when the notification is not about one message.
+func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.SubscribeResponse, messageID string) error {
 	n := e.Notification
 	n.Id = newID()
 	h.bus.publish(e)
@@ -109,14 +110,22 @@ func (h *Hub) tell(ctx context.Context, s *tuttiv1.Settings, e *tuttiv1.Subscrib
 			if d.Service != "" {
 				news = short
 			}
-			go h.pushTo(context.WithoutCancel(ctx), d, text.Target, news) // Each sender has a time limit.
+			head := letterhead{text.Target, messageID}
+			if d.Service == byDirect { // It does not wait for a network, and keeps the order.
+				h.pushTo(ctx, d, head, news)
+			} else {
+				go h.pushTo(context.WithoutCancel(ctx), d, head, news) // Each sender has a time limit.
+			}
 		}
 	}
 	return nil
 }
 
+// letterhead is what a sender knows about a notification that it cannot read.
+type letterhead struct{ target, messageID string }
+
 // pushTo sends one time only, because a late notification is worse than none.
-func (h *Hub) pushTo(ctx context.Context, d db.PushDevice, target string, data []byte) {
+func (h *Hub) pushTo(ctx context.Context, d db.PushDevice, head letterhead, data []byte) {
 	device := webpush.Device{Endpoint: d.Endpoint, Key: d.PublicKey, Auth: d.Auth}
 	var err error
 	switch { // The server can lose its account at Firebase, and its key of Apple.
@@ -125,9 +134,9 @@ func (h *Hub) pushTo(ctx context.Context, d db.PushDevice, target string, data [
 	case d.Service == byFirebase && h.firebase != nil:
 		err = h.firebase.Send(ctx, device, data)
 	case d.Service == byApple && h.apple != nil:
-		err = h.apple.Send(ctx, device, target, data)
+		err = h.apple.Send(ctx, device, head.target, data)
 	case d.Service == byDirect:
-		err = h.lines.send(d.SessionHash, device, data)
+		err = h.lines.send(d.SessionHash, device, head.messageID, data)
 	}
 	if errors.Is(err, webpush.ErrGone) || errors.Is(err, firebase.ErrGone) || errors.Is(err, apple.ErrGone) {
 		err = h.q.DeleteGonePushDevice(ctx, db.DeleteGonePushDeviceParams{OwnerID: h.ownerID, Endpoint: d.Endpoint})

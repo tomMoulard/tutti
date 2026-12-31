@@ -104,6 +104,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 	}
 	var personID, teamID string
 	var isNew, noted bool
+	var read []string
 	var news *news
 	err := h.inTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		// A network gives a message again, for example each email of the last
@@ -214,7 +215,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		}
 		if e.Sender == nil {
 			// The owner answered in the native app, so the owner read the rest.
-			read, err := q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: e.At})
+			read, err = q.MarkConversationRead(ctx, db.MarkConversationReadParams{OwnerID: h.ownerID, ConversationID: &conv.ID, SentAt: e.At})
 			if err != nil {
 				return err
 			}
@@ -242,6 +243,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 		if e.Sender != nil {
 			h.bus.typingEnds(personID, teamID)
 		}
+		h.lines.read(read)
 		if noted {
 			h.bus.activity()
 		}

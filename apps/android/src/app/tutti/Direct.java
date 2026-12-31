@@ -16,16 +16,16 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
-import java.io.IOException;
 import java.math.BigInteger;
 import java.security.SecureRandom;
 import org.json.JSONObject;
 
 /**
  * The own connection to the server, for the notifications of a phone without Firebase while Tutti is
- * closed. Android lets it live as long as its small notification shows. Line does the network.
+ * closed. Android lets it live as long as its small notification shows. Keeper connects again and again, and
+ * Line does the network.
  */
-public final class Direct extends Service implements Line.Phone {
+public final class Direct extends Service implements Keeper.Phone, Line.Phone {
   private static final String CHANNEL = "connection";
   private static final int NOTICE = 1;
 
@@ -35,25 +35,21 @@ public final class Direct extends Service implements Line.Phone {
    */
   private static final long SILENCE = 6 * 60_000;
 
-  /** A connection that ended after less than this time is a problem too. */
-  private static final long STEADY = 30_000;
-
-  private final ConnectivityManager.NetworkCallback network =
+  private final ConnectivityManager.NetworkCallback changes =
       new ConnectivityManager.NetworkCallback() {
         @Override
         public void onAvailable(Network n) {
-          again(); // The old connection belongs to the old network.
+          if (!n.equals(network)) keeper.again(); // The old connection belongs to the old network.
+          network = n;
         }
       };
+  private final Keeper keeper = new Keeper(this);
+  private Network network; // Android tells the one of now first, which is no change.
   private PowerManager.WakeLock awake;
-  private int startId; // Only the main thread uses it.
+  private int startId; // Only the main thread uses it. It is 0 before the first start.
+  private boolean ended; // Only the main thread writes it, with the lock of this object.
   /** The time of the last sign of life. Only an open connection has one. */
   private volatile long lived = -SILENCE;
-
-  // The lock of this object protects these three.
-  private Line line = new Line();
-  private boolean hurry;
-  private boolean ended;
 
   /** What the hub needs for this phone. The address is a secret, and the same one until stop. */
   static synchronized JSONObject describe(Context c) {
@@ -65,17 +61,34 @@ public final class Direct extends Service implements Line.Phone {
     return Inbox.describe(c, address);
   }
 
-  /** Call it when the hub knows the address. */
+  /**
+   * Call it when the hub knows the address. Without the permission for notifications the connection is of no
+   * use, so it ends, and resume brings it back with the permission.
+   */
   static void start(Context c) {
     if (address(c).isEmpty()) return;
+    Intent service = new Intent(c, Direct.class);
+    if (!c.getSystemService(NotificationManager.class).areNotificationsEnabled()) {
+      c.stopService(service);
+      return;
+    }
     try {
-      c.startForegroundService(new Intent(c, Direct.class));
+      c.startForegroundService(service);
     } catch (IllegalStateException e) {
-      Log.w("Tutti", "Android permits no connection now", e); // It does at the next start of the app.
+      notNow(c, e);
     }
   }
 
-  /** Starts it again after a restart of the phone or of the app. */
+  /**
+   * From version 12, Android can refuse the start while the app is closed. The next start of the app always
+   * works. The alarm tries it before that, for a user who lets Tutti run in the background.
+   */
+  private static void notNow(Context c, IllegalStateException e) {
+    Log.w("Tutti", "Android permits no connection now", e);
+    watch(c);
+  }
+
+  /** Starts it again: after a restart of the phone or of the app, and with the permission. */
   static void resume(Context c) {
     if (kept(c).getBoolean("on", false)) start(c);
   }
@@ -109,12 +122,15 @@ public final class Direct extends Service implements Line.Phone {
     try {
       startForeground(NOTICE, notice());
     } catch (IllegalStateException e) {
-      Log.w("Tutti", "Android permits no connection now", e);
+      ended = true; // The end of this service does not stop the alarm.
+      notNow(this, e);
       stopSelf();
       return;
     }
-    getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network);
-    new Thread(this::keep, "connection").start();
+    ConnectivityManager networks = getSystemService(ConnectivityManager.class);
+    network = networks.getActiveNetwork();
+    networks.registerDefaultNetworkCallback(changes);
+    new Thread(keeper, "connection").start();
   }
 
   private Notification notice() {
@@ -131,82 +147,58 @@ public final class Direct extends Service implements Line.Phone {
   /** The page, the start of the phone, or the alarm wants a connection. */
   @Override
   public int onStartCommand(Intent i, int flags, int id) {
+    boolean first = startId == 0;
     startId = id;
     kept(this).edit().putBoolean("on", true).apply();
-    if (SystemClock.elapsedRealtime() - lived >= SILENCE) again();
+    if (!first && now() - lived >= SILENCE) keeper.again();
     return START_STICKY;
   }
 
   @Override
   public void onDestroy() {
+    if (ended) return; // Android did not permit the start.
     synchronized (this) {
       ended = true;
+      getSystemService(AlarmManager.class).cancel(alarm(this));
     }
-    again();
-    getSystemService(AlarmManager.class).cancel(alarm());
-    try {
-      getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
-    } catch (IllegalArgumentException e) {
-      // Android did not permit the start, so there is none.
-    }
+    keeper.end(); // It has its own lock, and calls stillHere with it.
+    getSystemService(ConnectivityManager.class).unregisterNetworkCallback(changes);
   }
 
-  /** Ends the connection or the pause of now, and connects at once. */
-  private synchronized void again() {
-    hurry = true;
-    notifyAll();
-    new Thread(line::close).start(); // It uses the network, which the main thread must not do.
+  @Override
+  public long now() {
+    return SystemClock.elapsedRealtime();
   }
 
-  private void keep() {
-    int problems = 0;
-    for (Line now = next(); now != null; now = next()) {
-      long start = SystemClock.elapsedRealtime();
-      awake.acquire(60_000);
-      watch();
-      try {
-        boolean known =
-            now.listen(getString(R.string.server), address(this), kept(this).getString("last", ""), this);
-        if (!known) new Handler(getMainLooper()).post(this::refused);
-      } catch (IOException | RuntimeException e) {
-        Log.i("Tutti", "the connection ended: " + e);
-      }
-      lived = -SILENCE;
-      problems = SystemClock.elapsedRealtime() - start < STEADY ? problems + 1 : 1;
-      awake.release();
-      if (rest(Line.pause(problems))) problems = 0;
-    }
+  @Override
+  public Keeper.Connection connect() {
+    awake.acquire(60_000);
+    stillHere();
+    return new Line(getString(R.string.server), address(this), kept(this).getString("last", ""), this);
   }
 
-  /** The next connection, or null after the end. */
-  private synchronized Line next() {
-    if (ended) return null;
-    hurry = false;
-    line = new Line();
-    return line;
+  @Override
+  public void rests(String why) {
+    Log.i("Tutti", "the connection ended: " + why);
+    lived = -SILENCE;
+    awake.release();
   }
 
-  /** Returns true when something wants a connection before the end of the pause. */
-  private synchronized boolean rest(long time) {
-    long end = SystemClock.elapsedRealtime() + time;
-    try {
-      for (long left = time; left > 0 && !hurry; left = end - SystemClock.elapsedRealtime()) wait(left);
-    } catch (InterruptedException e) {
-      ended = true; // Nobody interrupts this thread.
-    }
-    return hurry;
+  @Override
+  public void refused() {
+    new Handler(getMainLooper()).post(this::giveUp);
   }
 
   /** The user logged out, or removed this phone. A start that came later has a new right. */
-  private void refused() {
+  private void giveUp() {
     if (stopSelfResult(startId)) kept(this).edit().remove("on").apply();
   }
 
   @Override
   public void lives() {
-    lived = SystemClock.elapsedRealtime();
+    lived = now();
     awake.acquire(10_000);
-    watch();
+    stillHere();
     awake.release();
   }
 
@@ -218,15 +210,18 @@ public final class Direct extends Service implements Line.Phone {
     awake.release();
   }
 
-  /** The alarm rings only when the next sign of life does not move it. */
-  private synchronized void watch() {
-    if (ended) return;
-    getSystemService(AlarmManager.class)
-        .setAndAllowWhileIdle(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + SILENCE, alarm());
+  private synchronized void stillHere() {
+    if (!ended) watch(this);
   }
 
-  private PendingIntent alarm() {
-    return PendingIntent.getBroadcast(this, 0, new Intent(this, Wake.class), PendingIntent.FLAG_IMMUTABLE);
+  /** The alarm rings only when the next sign of life does not move it. */
+  private static void watch(Context c) {
+    c.getSystemService(AlarmManager.class)
+        .setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + SILENCE, alarm(c));
+  }
+
+  private static PendingIntent alarm(Context c) {
+    return PendingIntent.getBroadcast(c, 0, new Intent(c, Wake.class), PendingIntent.FLAG_IMMUTABLE);
   }
 }

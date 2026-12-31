@@ -127,7 +127,7 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 		e.PersonId, e.TeamId, e.Notification.Title, e.Notification.Body = "", "", "Tutti", "New message"
 		e.Notification.Network = ""
 	}
-	return h.tell(ctx, s, e)
+	return h.tell(ctx, s, e, n.messageID)
 }
 
 // location returns the time zone of the user.
@@ -381,6 +381,7 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 	if err == nil && len(ids) > 0 {
 		h.bus.chat(personID, teamID)
 		h.bus.activity()
+		h.lines.read(ids)
 		h.sendReceipts(ctx, ids)
 	}
 	return &tuttiv1.MarkReadResponse{}, err

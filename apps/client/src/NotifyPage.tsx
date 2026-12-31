@@ -312,12 +312,13 @@ const wayNotes: Record<PhonePush["by"], string> = {
 
 /** The choice of this device for the time when no page of Tutti is open. */
 function WhenClosed() {
-  const [on, setOn] = useState(wantsPush() && hasPush());
+  const [{ on, by }, setNow] = useState({ on: wantsPush() && hasPush(), by: pushWay() });
+  const look = () => setNow({ on: hasPush(), by: pushWay() });
   const isPhone = phonePushes().length > 0;
   const [usable, setUsable] = useState(phonePushes);
   const { run, error, busy } = useAction();
   useEffect(() => {
-    void startPush().then(() => setOn(hasPush()));
+    void startPush().then(look);
     void usablePushes().then(setUsable, () => undefined);
   }, []);
   if (isPhone && usable.length === 0)
@@ -332,7 +333,7 @@ function WhenClosed() {
         </Card>
       </Section>
     );
-  const way = pushWay() ?? usable[0]?.by;
+  const way = by ?? usable[0]?.by;
   return (
     <Section
       title="This device"
@@ -348,7 +349,7 @@ function WhenClosed() {
           title="Also when Tutti is closed"
           subtitle="A log out ends it"
           on={on}
-          onChange={(wanted) => !busy && void run(() => setPush(wanted)).then(() => setOn(hasPush()))}
+          onChange={(wanted) => !busy && void run(() => setPush(wanted)).then(look)}
         />
       </Card>
       {on && way === "connection" && <StayAwake />}
@@ -401,6 +402,7 @@ export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[];
     ? summaries
     : [...summaries, n.summaryMinutes];
   const work = networks.filter((x) => x.work).map((x) => x.label);
+  const blocker = shell() ? "Android" : "Your browser";
   return (
     <>
       <View style={{ width: "100%", gap: 24 }}>
@@ -409,8 +411,8 @@ export function NotifyPage(props: Common & { chats: Chat[]; networks: Network[];
           <Card padded>
             <T>
               {permission === "denied"
-                ? "Your browser blocks the notifications of Tutti. Permit them in the options of the browser."
-                : "Your browser shows no notification until you permit it."}
+                ? `${blocker} blocks the notifications of Tutti. Permit them in the ${shell() ? "settings of the phone" : "options of the browser"}.`
+                : `${blocker} shows no notification until you permit it.`}
             </T>
             {permission === "default" && (
               <Row>

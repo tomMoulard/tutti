@@ -13,7 +13,6 @@ final class LineTest {
   public static void main(String[] args) throws Exception {
     Base64.Encoder out = Base64.getEncoder();
     Secret s = Secret.create();
-    say("pauses " + Line.pause(1) + " " + Line.pause(2) + " " + Line.pause(9) + " " + Line.pause(10) + " " + Line.pause(9999));
     say(out.encodeToString(s.open()));
     say(out.encodeToString(s.auth()));
     BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
@@ -26,7 +25,7 @@ final class LineTest {
   private static void listen(String server, String address, String last, Secret s) {
     try {
       boolean known =
-          new Line().listen(
+          new Line(
               server,
               address,
               last,
@@ -44,7 +43,7 @@ final class LineTest {
                     say("error");
                   }
                 }
-              });
+              }).listen();
       say(known ? "ended" : "gone");
     } catch (Exception e) {
       say("lost");
