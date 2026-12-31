@@ -67,6 +67,20 @@ const looks = (t: Theme) => ({
 /** The colors, the borders, and the corners come from `kind` and `corner`. */
 type Layout = Omit<ViewStyle, "backgroundColor" | "borderColor" | "borderWidth" | "borderRadius">;
 
+/** The border of a card. It becomes thicker while the card is selected, and the text does not move. */
+function borderOf(t: Theme, on: boolean, edge?: "dashed" | "faint", style?: Layout): ViewStyle {
+  const dashed = edge === "dashed";
+  const padding = Number(style?.paddingHorizontal ?? style?.padding ?? 0);
+  return {
+    borderWidth: 1,
+    borderStyle: dashed ? "dashed" : "solid",
+    borderColor: on ? t.ink : edge === "faint" ? t.line : t.edge,
+    ...(on && !dashed && { boxShadow: `inset 0 0 0 1px ${t.ink}` }),
+    // A shadow has no dashes, so a dashed border takes the space of the padding.
+    ...(on && dashed && { borderWidth: 2, paddingHorizontal: Math.max(padding - 1, 0) }),
+  };
+}
+
 /**
  * A place with its own content that the user presses, for example a row or a card.
  * The page or the thing that is open now has `aria-current`, and looks as selected.
@@ -104,12 +118,7 @@ export function Tap({
       style={({ pressed, hovered }) => ({
         ...style,
         borderRadius: corner === "frame" ? Math.max(t.radius - 1, 0) : corner && corners[corner],
-        ...(kind === "card" && {
-          borderWidth: 1,
-          borderStyle: edge === "dashed" && !on ? "dashed" : "solid",
-          borderColor: on ? t.ink : edge === "faint" ? t.line : t.edge,
-          boxShadow: on ? `inset 0 0 0 1px ${t.ink}` : undefined,
-        }),
+        ...(kind === "card" && borderOf(t, on, edge, style)),
         opacity: rest.disabled ? 0.5 : kind === "bare" && (pressed || hovered) ? 0.8 : 1,
         backgroundColor: pressed ? look.down : on ? look.on : hovered ? look.over : look.rest,
       })}

@@ -177,6 +177,12 @@ test.describe("the gallery of the parts", () => {
     // The text does not move when the border becomes thicker.
     await expect(card("selected")).toHaveCSS("border-width", "1px");
     await expect(card("selected")).toHaveCSS("box-shadow", `${ink} 0px 0px 0px 1px inset`);
+    // A selected card still waits, and its thicker border takes the space of the padding.
+    const waiting = card("dashed, selected");
+    await expect(waiting).toHaveCSS("border", `2px dashed ${ink}`);
+    await expect(waiting).toHaveCSS("box-shadow", "none");
+    await expect(waiting).toHaveCSS("padding-left", "11px");
+    await expect(card("dashed")).toHaveCSS("padding-left", "12px");
   });
 
   test("each theme changes the colors of the parts", async ({ page }) => {

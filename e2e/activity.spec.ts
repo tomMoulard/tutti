@@ -202,7 +202,7 @@ test("the mouse and the news change the complete line", async ({ page, hub }) =>
   const thread = lines(page).filter({ hasText: "Is the title" });
   await thread.getByRole("button").click();
   await expect(page.getByRole("region", { name: "Thread" })).toBeVisible();
-  await expect.poll(() => color(thread)).toBe("rgb(230, 230, 226)");
+  await expect.poll(() => color(thread.getByRole("button"))).toBe("rgb(230, 230, 226)");
 });
 
 for (const [size, width, height, side, space] of [

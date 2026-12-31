@@ -319,6 +319,19 @@ const families: { title: string; parts: Record<string, ComponentType> }[] = [
                 </Tap>
               </Shown>
             ))}
+            <Shown name="card, dashed, selected">
+              <Tap
+                kind="card"
+                edge="dashed"
+                corner="control"
+                selected
+                label="dashed"
+                style={style}
+                onPress={nothing}
+              >
+                {content}
+              </Tap>
+            </Shown>
             <Shown name="Open now">
               <Tap
                 kind="list"

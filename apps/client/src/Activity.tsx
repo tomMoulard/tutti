@@ -474,7 +474,7 @@ function Line(props: {
       style={{
         borderBottomWidth: 1,
         borderColor: t.line,
-        backgroundColor: props.open ? t.selected : over ? t.hover : "transparent",
+        backgroundColor: over ? t.hover : "transparent",
       }}
     >
       <View style={{ position: "absolute", zIndex: 1, left: side, top: 11 }}>{props.avatar}</View>
