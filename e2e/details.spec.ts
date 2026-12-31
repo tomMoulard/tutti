@@ -377,6 +377,9 @@ test("the rules show all the networks at once, and one at a time on a phone", as
     expect(inner).toBeLessThanOrEqual(outer ?? 0);
     expect((await button(page, name).boundingBox())?.height).toBe(40);
   }
+  // A word does not break.
+  const language = button(page, "Reply language for SMS: Portuguese").getByText("Portuguese");
+  expect((await language.boundingBox())?.height).toBeLessThan(20);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(table).toHaveCount(0);

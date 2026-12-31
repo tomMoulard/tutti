@@ -972,7 +972,7 @@ export type PickerLook = {
 };
 
 /** A long value of a cell is smaller, so that it stays in its cell. */
-const cellSize = (text: string) => (text.length > 15 || text.split(" ").some((w) => w.length > 9) ? 11 : 14);
+const cellSize = (text: string) => (text.length > 15 || text.split(" ").some((w) => w.length > 9) ? 10 : 14);
 
 /** The space before and after the content of a picker. */
 function sidesOf(props: PickerLook & { next?: string }) {
