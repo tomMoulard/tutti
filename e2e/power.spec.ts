@@ -72,7 +72,7 @@ test("the page of the shortcuts has groups, sets of keys, and the conflicts", as
 
   // Two commands can share a key, and both tell it.
   await keysOf(page, "Archive").click();
-  await expect(keysOf(page, "Archive")).toContainText("Backspace removes them. Escape keeps them.");
+  await expect(keysOf(page, "Archive")).toContainText("Backspace removes them.");
   await page.keyboard.press("Enter"); // It presses buttons, so no command takes it.
   await page.keyboard.press("e");
   await expect(keysOf(page, "Archive")).toContainText("E is also React. Pick another key.");
@@ -147,6 +147,8 @@ test("the keyboard acts on the messages of the open chat", async ({ page, hub })
 
 test("a shortcut stops the assistant, with a way back", async ({ page, hub }) => {
   await change(hub, { assistant: { level: "ASSISTANT_LEVEL_DRAFT" } });
+  // The way back is the level that the page knows.
+  await page.reload();
   await expect(chat(page, "Bob Chen")).toBeVisible();
   await outside(page);
   await page.keyboard.press("ControlOrMeta+.");
@@ -198,7 +200,7 @@ test("the palette has the networks of a person, and what the user can do", async
   await expect(sam.getByRole("button")).toHaveText([
     /^Send by WhatsApp\+33 6 00 00 00 01/,
     /^Send by SMS\+33 6 00 00 00 01/,
-    /^Call/,
+    /^Call by WhatsApp/,
     /^Archive this chat/,
   ]);
   await page.screenshot({ path: info.outputPath("palette.png") });
@@ -210,9 +212,18 @@ test("the palette has the networks of a person, and what the user can do", async
   await expect(page.getByRole("status").getByText("Archived", { exact: true })).toBeVisible();
   await find(page, "Sam Rivera");
   await expect(sam.getByRole("button", { name: "Unarchive this chat" })).toBeVisible();
-  await sam.getByRole("button", { name: "Call" }).click();
+  await sam.getByRole("button", { name: "Call by WhatsApp" }).click();
   await expect(page.getByRole("dialog", { name: "Call Sam" })).toBeVisible();
   expect(await hub.sent()).toEqual([]);
+});
+
+test("the palette shows a loose match only when it finds no better one", async ({ page }) => {
+  const names = palette(page).getByRole("group");
+  await find(page, "bob");
+  await expect(names).toHaveCount(1);
+  await expect(names).toHaveAccessibleName("Bob Chen");
+  await find(page, "bbchn");
+  await expect(palette(page).getByRole("group", { name: "Bob Chen" })).toBeVisible();
 });
 
 test("the palette never sends the text of the composer", async ({ page, hub }) => {

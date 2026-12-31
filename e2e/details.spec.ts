@@ -1393,8 +1393,12 @@ test("the assistant answers an example, and forgets", async ({ page, hub }) => {
   await button(page, "Send to the assistant").click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(ask).toHaveValue("And now?");
+  await button(page, "Options of the assistant").click();
   await button(page, "Clear the conversation").click();
-  await expect(talk.getByRole("article")).toHaveCount(0);
+  await expect(button(page, "Clear the conversation")).toBeDisabled();
+  await button(page, "Chats").click();
+  await button(page, "Assistant").click();
+  await expect(page.getByText("Ask about your messages")).toBeVisible();
 });
 
 test("the analysis reads only the selected networks", async ({ page, hub }) => {

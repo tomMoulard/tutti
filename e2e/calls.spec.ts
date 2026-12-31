@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { button, expect, type Hub, type Json, test } from "./hub.ts";
 
 const bar = (page: Page) => page.getByRole("region", { name: "Call" });
@@ -39,6 +39,10 @@ test("the calls page shows the history, and a call goes back on its network", as
   await bar(page).getByRole("button", { name: "End call" }).click();
   await expect(calls).toHaveCount(2);
   await expect(calls.first()).toContainText(/You called\. \d+ seconds?/);
+  // A missed call is stronger than the others.
+  const name = (call: Locator) => call.getByText("Alice Martin", { exact: true });
+  await expect(name(calls.last())).toHaveCSS("font-family", /_semibold/);
+  await expect(name(calls.first())).toHaveCSS("font-family", /_medium/);
 
   // An unknown number, a call without an answer, and a call that the user declines.
   await miss(hub, "+33155503208");

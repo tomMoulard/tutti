@@ -90,6 +90,13 @@ const middle = async (l: Locator) => {
   return box.y + box.height / 2;
 };
 
+test("a phone goes back from the activity to the chats", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "Back").click();
+  await expect(list(page)).toHaveCount(0);
+  await expect(button(page, "Activity")).toBeVisible();
+});
+
 test("a phone shows a line of the activity in two rows", async ({ page, hub }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const line = lines(page).filter({ hasText: "in the train" });
@@ -106,7 +113,8 @@ test("a phone shows a line of the activity in two rows", async ({ page, hub }) =
   expect((await boxOf(text)).x).toBe(176);
   expect((await boxOf(text)).y).toBe((await boxOf(name)).y);
   expect(Math.abs((await middle(line.locator("svg").first())) - (await middle(avatar)))).toBeLessThan(1.5);
-  await expect(button(page, "Not sent")).toBeInViewport({ ratio: 1 });
+  // The last tab leaves a place for the button after it.
+  await expect(button(page, "Add a tab")).toBeInViewport({ ratio: 1 });
 
   const { settings } = await hub.call("GetSettings");
   await hub.call("UpdateSettings", { settings: { ...settings, textPx: 22 } });
@@ -203,6 +211,11 @@ test("the mouse and the news change the complete line", async ({ page, hub }) =>
   await thread.getByRole("button").click();
   await expect(page.getByRole("region", { name: "Thread" })).toBeVisible();
   await expect.poll(() => color(thread.getByRole("button"))).toBe("rgb(230, 230, 226)");
+  // The circle of the initials does not disappear on this color.
+  await expect(thread.getByRole("checkbox").getByText("CD").locator("..")).toHaveCSS(
+    "background-color",
+    "rgb(205, 205, 202)",
+  );
 });
 
 for (const [size, width, height, side, space] of [

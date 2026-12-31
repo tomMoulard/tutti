@@ -376,10 +376,7 @@ test("a star keeps a message in one list", async ({ page }, info) => {
   await list.getByRole("button", { name: /^I am in the train/ }).click();
   await expect(list).toHaveCount(0);
   await expect(bubble(page, "I am in the train")).toBeInViewport();
-  await page
-    .getByRole("button", { name: /^Activity/ })
-    .first()
-    .click();
+  await page.keyboard.press("ControlOrMeta+k");
   await button(page, "Starred messages").click();
   await list.getByRole("button", { name: /^Remove the star of I am in the train/ }).click();
   await expect(list).toContainText("Give a message a star");

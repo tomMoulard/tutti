@@ -229,7 +229,7 @@ test("a call starts only when the user presses its button", async ({ page, hub }
   await expect(waits).toContainText("The keys of the flat");
   const calls = async () => (await hub.call("ListActiveCalls")).calls ?? [];
   expect(await calls()).toEqual([]);
-  await waits.getByRole("button", { name: "Call by Phone" }).click();
+  await waits.getByRole("button", { name: "Call by phone" }).click();
   await expect.poll(async () => (await calls()).length).toBe(1);
   await expect(waits).toContainText("Visits wants to answer Bob Chen");
   await button(page, "End call").click();

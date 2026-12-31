@@ -74,6 +74,23 @@ test("a message that waits is a bubble at the right, and it grows with its text"
   await expect(bubble).toHaveCSS("border-radius", "4px");
 });
 
+test("the activity shows a message that waits with the name of its workflow, in the order of time", async ({
+  page,
+  hub,
+}) => {
+  await addWorkflow(hub);
+  const lines = page.getByRole("list", { name: "Activity" }).getByRole("listitem");
+  await button(page, "Activity").first().click();
+  const waits = lines.filter({ hasText: "An answer to Bob Chen waits for you" });
+  await expect(waits).toContainText(/^AiAssistant.*Meetings/);
+  await expect(lines.first()).toContainText("waits for you");
+  await hub.call("Receive", { network: "whatsapp", fromAddress: "+33600000002", body: "Are you there?" });
+  await expect(lines.filter({ hasText: "Are you there?" })).toBeVisible();
+  await expect(lines.nth(1)).toContainText("An answer to Bob Chen waits for you");
+  await waits.getByRole("button").click();
+  await expect(page.getByRole("heading", { name: "Assistant", exact: true })).toBeVisible();
+});
+
 test("a phone shows the complete titles of the workflows and of a run", async ({ page, hub }) => {
   await page.setViewportSize(phone);
   await addWorkflow(hub);

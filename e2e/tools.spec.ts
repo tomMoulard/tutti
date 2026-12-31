@@ -150,7 +150,6 @@ test("a reminder waits on the message, and a translation stays on the screen", a
   const { messages: list } = await hub.call("GetPersonChat", { personId });
   await hub.call("SetReminder", { messageId: list[0].id, at: new Date(Date.now() + 1500).toISOString() });
   await button(page, "Activity").first().click();
-  await button(page, "Reminders").click();
   // The job queue looks for planned jobs each 5 seconds.
   await expect(page.getByRole("list", { name: "Activity" })).toContainText("Reminder: I am in the train", {
     timeout: 15_000,
