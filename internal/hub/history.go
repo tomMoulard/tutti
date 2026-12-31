@@ -188,7 +188,11 @@ type olderChat struct {
 // olderPlaces returns the places of a chat where a network can have more.
 func (h *Hub) olderPlaces(ctx context.Context, c olderChat) ([]db.ListOlderPlacesRow, error) {
 	var accounts []string
-	for _, x := range h.links.list() {
+	open, err := h.openLinks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range open {
 		if canImport(x) {
 			accounts = append(accounts, x.accountID)
 		}
@@ -223,7 +227,7 @@ func (h *Hub) LoadOlderMessages(ctx context.Context, r *tuttiv1.LoadOlderMessage
 	}
 	c := olderChat{personID: r.PersonId, networks: r.Networks}
 	if r.TeamId != "" {
-		dir, err := h.loadTeams(ctx)
+		dir, err := h.openTeams(ctx)
 		if err != nil {
 			return nil, err
 		}

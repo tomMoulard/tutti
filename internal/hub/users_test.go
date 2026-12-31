@@ -197,7 +197,15 @@ func TestUsersAreSeparate(t *testing.T) {
 	if name := Must(ana.GetPersonChat(ctx, &v1.GetPersonChatRequest{PersonId: own}))(t).Person.Name; name != "Sam" {
 		t.Errorf("a contact of Tom names a person of Ana %q", name)
 	}
+	space := saveSpace(ctx, t, e, &v1.Space{Name: "Work", AccountIds: []string{account}})
+	if n := len(spaces(ctx, t, ana).Spaces); n != 0 {
+		t.Errorf("Ana sees %d spaces of Tom", n)
+	}
 	for name, err := range map[string]error{
+		"OpenSpace":        run1(ana.OpenSpace, &v1.OpenSpaceRequest{SpaceId: space.Id})(ctx),
+		"DeleteSpace":      run1(ana.DeleteSpace, &v1.DeleteSpaceRequest{SpaceId: space.Id})(ctx),
+		"SaveSpace":        run1(ana.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Id: space.Id, Name: "x"}})(ctx),
+		"SaveSpace with":   run1(ana.SaveSpace, &v1.SaveSpaceRequest{Space: &v1.Space{Name: "x", AccountIds: []string{account}}})(ctx),
 		"GetPersonChat":    run1(ana.GetPersonChat, &v1.GetPersonChatRequest{PersonId: sam})(ctx),
 		"SendMessage":      run1(ana.SendMessage, &v1.SendMessageRequest{PersonId: sam, Network: "sms", Body: "x"})(ctx),
 		"SendMessage file": run1(ana.SendMessage, &v1.SendMessageRequest{PersonId: own, Network: "email", Body: "x", AttachmentIds: []string{file}})(ctx),

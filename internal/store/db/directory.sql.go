@@ -955,6 +955,7 @@ const pickIdentity = `-- name: PickIdentity :one
 SELECT i.id, i.owner_id, i.person_id, i.network, i.address, i.display_name, i.phone, i.email FROM identity i
 WHERE i.owner_id = $1 AND i.person_id = $2 AND i.network = $3
   AND ($4::text = '' OR i.address = $4)
+  AND NOT i.id = ANY ($5::text[])
 ORDER BY (SELECT max(m.sent_at) FROM conversation c JOIN message m ON m.conversation_id = c.id
           WHERE c.identity_id = i.id) DESC NULLS LAST, i.id
 LIMIT 1
@@ -965,16 +966,19 @@ type PickIdentityParams struct {
 	PersonID string
 	Network  string
 	Address  string
+	Without  []string
 }
 
 // The address of a person on one network. When there are many, the one with the
-// latest message wins. An address that is not empty selects one of them.
+// latest message wins. An address that is not empty selects one of them. without
+// has the addresses that the open space does not show.
 func (q *Queries) PickIdentity(ctx context.Context, arg PickIdentityParams) (Identity, error) {
 	row := q.db.QueryRow(ctx, pickIdentity,
 		arg.OwnerID,
 		arg.PersonID,
 		arg.Network,
 		arg.Address,
+		arg.Without,
 	)
 	var i Identity
 	err := row.Scan(

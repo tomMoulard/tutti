@@ -440,8 +440,8 @@ func (h *Hub) split(ctx context.Context, q *db.Queries, personID, identityID str
 	// The user silenced the two chats as one, and chose what the assistant reads.
 	a, b := flags[personID], now[other]
 	if err := q.SetChatFlags(ctx, db.SetChatFlagsParams{
-		OwnerID: h.ownerID, ChatID: other, Pinned: b.Pinned, Archived: a.Archived || b.Archived,
-		Hidden: a.Hidden || b.Hidden, Muted: a.Muted || b.Muted,
+		OwnerID: h.ownerID, ChatID: other,
+		Archived: a.Archived || b.Archived, Hidden: a.Hidden || b.Hidden, Muted: a.Muted || b.Muted,
 	}); err != nil {
 		return "", err
 	}

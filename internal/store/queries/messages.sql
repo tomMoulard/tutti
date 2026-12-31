@@ -101,7 +101,7 @@ SELECT x.id FROM (
         ORDER BY n.sent_at DESC, n.id DESC
         LIMIT @max_rows
     ) m ON true
-    WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id
+    WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND NOT c.account_id = ANY (@closed::text[])
       AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
     UNION ALL
     SELECT m.id, m.sent_at
@@ -126,6 +126,7 @@ SELECT x.id FROM (
     JOIN identity peer ON peer.id = c.identity_id
     LEFT JOIN topic_rule r ON r.person_id = peer.person_id AND r.network = c.network
     WHERE m.owner_id = @owner_id AND m.scheduled_at IS NOT NULL AND peer.person_id = @person_id AND m.team_id IS NULL
+      AND NOT c.account_id = ANY (@closed::text[])
       AND (cardinality(@networks::text[]) = 0 OR c.network = ANY (@networks::text[]))
       AND (@topic_id::text = ''
            OR CASE WHEN m.topic_is_manual THEN m.topic_id ELSE r.topic_id END = @topic_id::text)
@@ -150,6 +151,7 @@ FROM message m
 JOIN conversation c ON c.id = m.conversation_id
 JOIN identity peer ON peer.id = c.identity_id
 WHERE m.owner_id = @owner_id AND peer.person_id = @person_id AND m.team_id IS NULL
+  AND NOT c.account_id = ANY (@closed::text[])
   AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
   AND (EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id AND NOT a.voice)
        OR (c.network <> 'email' AND m.body ~* 'https?://[^[:space:]]'))
@@ -221,6 +223,7 @@ LEFT JOIN conversation c ON c.id = t.conversation_id
 LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (NOT @only_mine::boolean OR t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
   AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY x.last_at DESC LIMIT 50;
 
 -- name: ListUnreadThreads :many
@@ -238,6 +241,7 @@ LEFT JOIN conversation c ON c.id = t.conversation_id
 LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = $1 AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR x.mine)
   AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY x.last_at DESC LIMIT 50;
 
 -- name: CountUnreadThreads :one
@@ -253,7 +257,8 @@ LEFT JOIN identity peer ON t.team_id IS NULL AND peer.id = c.identity_id
 WHERE t.owner_id = @owner_id
   AND (t.team_id IS NULL OR t.sender_identity_id IS NULL OR EXISTS (
       SELECT 1 FROM message r WHERE r.thread_id = t.id AND r.scheduled_at IS NULL AND NOT r.removed AND r.sender_identity_id IS NULL))
-  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[]);
+  AND NOT coalesce(t.team_id, peer.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[]);
 
 -- name: ListThreadEnds :many
 -- The last two answers of each thread, the newest first. An answer that the
@@ -277,6 +282,7 @@ WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL
   AND (@from_name::text = '' OR i.display_name ILIKE @from_name::text)
   AND (NOT @has_file::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 50;
 
 -- name: SearchMessagesByWord :many
@@ -300,6 +306,7 @@ WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL
   AND (@from_name::text = '' OR i.display_name ILIKE @from_name::text)
   AND (NOT @has_file::boolean OR EXISTS (SELECT 1 FROM attachment a WHERE a.message_id = m.id))
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 50;
 
 -- name: ListLatestMessages :many
@@ -309,7 +316,8 @@ SELECT m.id, coalesce(m.team_id, '')::text AS team_id, coalesce(i.person_id, '')
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON m.team_id IS NULL AND i.id = c.identity_id
-WHERE m.owner_id = $1 AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+WHERE m.owner_id = @owner_id AND m.scheduled_at IS NULL AND m.deleted_at IS NULL AND NOT m.notice
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY m.sent_at DESC, m.id DESC LIMIT 600;
 
 -- name: FindMessageByExternalID :one
@@ -357,7 +365,8 @@ UPDATE message m SET unread = false
 WHERE m.owner_id = @owner_id AND m.unread
   AND (m.team_id = ANY (@team_ids::text[])
        OR (m.team_id IS NULL AND m.conversation_id IN (
-           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = @person_id)))
+           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id
+           WHERE i.person_id = @person_id AND NOT c.account_id = ANY (@closed::text[]))))
   AND (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
   AND m.sent_at <= (SELECT l.sent_at FROM message l WHERE l.id = @last_message_id)
 RETURNING m.id;
@@ -398,7 +407,7 @@ SELECT coalesce(m.team_id, i.person_id)::text AS chat_id, count(*)::integer AS u
 FROM message m
 LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
-WHERE m.owner_id = $1 AND m.unread
+WHERE m.owner_id = @owner_id AND m.unread AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 GROUP BY 1;
 
 -- name: ListFailedChats :many
@@ -408,7 +417,8 @@ FROM delivery d
 JOIN message m ON m.id = d.message_id
 JOIN conversation c ON c.id = d.conversation_id
 LEFT JOIN identity i ON i.id = c.identity_id
-WHERE d.owner_id = $1 AND d.status = 'failed' AND m.deleted_at IS NULL AND NOT EXISTS (
+WHERE d.owner_id = @owner_id AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
+  AND d.status = 'failed' AND m.deleted_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM delivery later JOIN message n ON n.id = later.message_id
     WHERE later.conversation_id = d.conversation_id AND later.status = 'sent' AND n.sent_at > m.sent_at);
 
@@ -439,10 +449,10 @@ LEFT JOIN LATERAL (
         WHERE one.conversation_id = c.id AND one.team_id IS NULL AND one.scheduled_at IS NULL AND NOT one.removed
         ORDER BY one.sent_at DESC, one.id DESC LIMIT 1
     ) msg ON true
-    WHERE i.person_id = p.id
+    WHERE i.person_id = p.id AND NOT c.account_id = ANY (@closed::text[])
     ORDER BY msg.sent_at DESC, msg.id DESC LIMIT 1
 ) m ON true
-WHERE p.owner_id = $1 AND p.merged_into IS NULL;
+WHERE p.owner_id = @owner_id AND p.merged_into IS NULL;
 
 -- name: ListTeamChats :many
 SELECT t.id, t.name, coalesce(m.body, '')::text AS body, coalesce(m.network, '')::text AS network,
@@ -480,6 +490,7 @@ SELECT x.network FROM (
          ORDER BY m.sent_at DESC, m.id DESC LIMIT 1)
     ) l ON true
     WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND c.network = ANY (@networks::text[])
+      AND NOT c.account_id = ANY (@closed::text[])
 ) x
 ORDER BY x.mine DESC, x.sent_at DESC, x.id DESC
 LIMIT 1;
@@ -490,7 +501,7 @@ LIMIT 1;
 SELECT DISTINCT c.network
 FROM identity peer
 JOIN conversation c ON c.identity_id = peer.id
-WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND EXISTS (
+WHERE peer.owner_id = @owner_id AND peer.person_id = @person_id AND NOT c.account_id = ANY (@closed::text[]) AND EXISTS (
     SELECT 1 FROM message m
     WHERE m.conversation_id = c.id AND m.owner_id = @owner_id AND m.sender_identity_id IS NULL AND m.scheduled_at IS NULL);
 
@@ -618,7 +629,8 @@ SELECT m.id FROM message m
 WHERE m.owner_id = @owner_id AND m.pinned_at IS NOT NULL AND m.deleted_at IS NULL
   AND (m.team_id = ANY (@team_ids::text[])
        OR (m.team_id IS NULL AND m.conversation_id IN (
-           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = @person_id)))
+           SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id
+           WHERE i.person_id = @person_id AND NOT c.account_id = ANY (@closed::text[]))))
 ORDER BY m.pinned_at DESC, m.id DESC LIMIT 50;
 
 -- name: StarMessage :exec
@@ -632,6 +644,7 @@ LEFT JOIN conversation c ON c.id = m.conversation_id
 LEFT JOIN identity peer ON peer.id = c.identity_id
 WHERE m.owner_id = @owner_id AND m.starred_at IS NOT NULL AND m.deleted_at IS NULL
   AND NOT coalesce(m.team_id, peer.person_id, '') = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY m.starred_at DESC, m.id DESC LIMIT 200;
 
 -- name: ListPlaces :many
@@ -675,5 +688,6 @@ WHERE l.owner_id = @owner_id AND l.id = @id AND m.owner_id = @owner_id AND m.sen
       ELSE (@replies::boolean OR m.thread_id IS NULL OR m.also_in_chat)
        AND (m.team_id = ANY (@team_ids::text[])
             OR (m.team_id IS NULL AND m.conversation_id IN (
-                SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id WHERE i.person_id = @person_id)))
+                SELECT c.id FROM conversation c JOIN identity i ON i.id = c.identity_id
+                WHERE i.person_id = @person_id AND NOT c.account_id = ANY (@closed::text[]))))
       END;

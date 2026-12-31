@@ -64,7 +64,7 @@ func (h *Hub) recording(ctx context.Context, id string) (db.GetAttachmentRow, er
 	if err != nil {
 		return a, found(err, "file")
 	}
-	if err := h.guard(ctx, a.ChatID); err != nil {
+	if err := h.guardFile(ctx, a); err != nil {
 		return a, err
 	}
 	if !a.Voice && !strings.HasPrefix(a.MediaType, "audio/") {

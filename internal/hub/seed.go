@@ -11,11 +11,12 @@ import (
 	tuttiv1 "github.com/tomMoulard/tutti/gen/tutti/v1"
 	"github.com/tomMoulard/tutti/internal/connector"
 	"github.com/tomMoulard/tutti/internal/connector/fake"
+	"github.com/tomMoulard/tutti/internal/store/db"
 )
 
 // Seed adds example people and messages when there are no chats.
 func Seed(ctx context.Context, h *Hub, networks []*fake.Network) error {
-	chats, err := h.q.ListPersonChats(ctx, h.ownerID)
+	chats, err := h.q.ListPersonChats(ctx, db.ListPersonChatsParams{OwnerID: h.ownerID, Closed: []string{}})
 	if err != nil || len(chats) > 0 {
 		return err
 	}

@@ -205,6 +205,16 @@ service TuttiService {
   rpc GetPushKey(GetPushKeyRequest) returns (GetPushKeyResponse);
   rpc SavePush(SavePushRequest) returns (SavePushResponse);
   rpc RemovePush(RemovePushRequest) returns (RemovePushResponse);
+
+  // A space holds some of your accounts. While it is open, no method returns
+  // what belongs to a different account. Without a space, nothing changes.
+  rpc ListSpaces(ListSpacesRequest) returns (ListSpacesResponse);
+  rpc SaveSpace(SaveSpaceRequest) returns (SaveSpaceResponse);
+  // DeleteSpace keeps the accounts and their chats.
+  rpc DeleteSpace(DeleteSpaceRequest) returns (DeleteSpaceResponse);
+  // Opens a space on all your devices.
+  rpc OpenSpace(OpenSpaceRequest) returns (OpenSpaceResponse);
+
   rpc SetChatFlags(SetChatFlagsRequest) returns (SetChatFlagsResponse);
 
   rpc SetChatOptions(SetChatOptionsRequest) returns (SetChatOptionsResponse);
@@ -265,8 +275,8 @@ message Network {
   // True when persons see that you read their messages, and you see it too.
   bool has_receipts = 9;
   bool has_typing = 10;
-  // Your own accounts on the network. The one for new chats is first, then the
-  // oldest.
+  // Your own accounts on the network that the open space has. The one for new
+  // chats is first, then the oldest.
   repeated OwnAccount accounts = 11;
   // True when StartChat works.
   bool can_find_numbers = 12;
@@ -787,6 +797,50 @@ message SetChatOptionsRequest {
 }
 message SetChatOptionsResponse {}
 
+message Space {
+  string id = 1;
+  string name = 2;
+  // An account can be in many spaces, or in none.
+  repeated string account_ids = 3;
+  // The space needs an unlock, as the hidden chats. Without one, "Everything"
+  // does not show its accounts either.
+  bool ask_passkey = 4;
+  // Set by the hub. The new messages of the accounts that are closed now. 0
+  // for a space that is locked.
+  int32 unread = 5;
+}
+message ListSpacesRequest {}
+message ListSpacesResponse {
+  repeated Space spaces = 1;
+  // Empty for "Everything", the view of all the accounts.
+  string open_space_id = 2;
+  // The messages that were not sent from an account that is closed now.
+  repeated NotSent not_sent = 3;
+}
+message NotSent {
+  // Empty for an account that is in no space: only "Everything" shows it.
+  string space_id = 1;
+  string network = 2;
+  int32 messages = 3;
+}
+message SaveSpaceRequest {
+  // An empty ID creates a space.
+  Space space = 1;
+}
+message SaveSpaceResponse {
+  Space space = 1;
+}
+message DeleteSpaceRequest {
+  string space_id = 1;
+}
+message DeleteSpaceResponse {}
+message OpenSpaceRequest {
+  // Empty opens "Everything".
+  string space_id = 1;
+}
+message OpenSpaceResponse {}
+
+// The sections and the pinned chats belong to the open space.
 message Section {
   string id = 1;
   string name = 2;
@@ -939,6 +993,11 @@ enum PullAction {
   PULL_ACTION_UNSPECIFIED = 0;
   PULL_ACTION_NONE = 1;
   PULL_ACTION_QUICK_ACCESS = 2;
+}
+enum ClosedSpace {
+  CLOSED_SPACE_UNSPECIFIED = 0;
+  CLOSED_SPACE_DOT = 1;
+  CLOSED_SPACE_NUMBER = 2;
 }
 message Settings {
   Theme theme = 1;
@@ -1157,6 +1216,11 @@ message Settings {
   // Also saves the photos of the hidden chats there, while they are open. Only
   // this option decides for a hidden chat, and the chat can still refuse.
   bool hidden_camera_roll = 312;
+  // What the menu of the spaces shows of the new messages of a closed space.
+  // Default: nothing.
+  ClosedSpace closed_space = 1040;
+  // The menu does not offer the view of all the accounts.
+  bool hide_everything = 1041;
 }
 enum SaveFiles {
   // In the settings: never. In a rule: the same as in the settings.
@@ -1446,6 +1510,14 @@ message GetPersonChatResponse {
   bool has_older = 210;
   // The address that the next message goes to, on the default network.
   string default_identity_id = 270;
+  // The chats with this person that the open space does not show. A space that
+  // asks for the passkey is not here.
+  repeated ChatElsewhere elsewhere = 1040;
+}
+message ChatElsewhere {
+  string network = 1;
+  string space_id = 2;
+  string space_name = 3;
 }
 
 message SendMessageRequest {
@@ -1659,6 +1731,8 @@ message ListFilesResponse {
 message SearchMessagesRequest {
   // Words, and the filters "network:slack", "from:me", and "has:file".
   string query = 1;
+  // Searches all the spaces, and not only the open one.
+  bool all_spaces = 1040;
 }
 message FoundMessage {
   Message message = 1;

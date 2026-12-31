@@ -32,13 +32,22 @@ func (h *Hub) ListNetworks(ctx context.Context, _ *tuttiv1.ListNetworksRequest) 
 	if err != nil {
 		return nil, err
 	}
+	links, err := h.openLinks(ctx)
+	if err != nil {
+		return nil, err
+	}
 	res := &tuttiv1.ListNetworksResponse{}
 	for _, id := range core.OrderNetworks(h.links.networks(), s.NetworkOrder) {
 		info, _ := core.FindNetwork(id)
 		caps, rule := h.capabilities(id), s.NetworkRules[id]
 		var accounts []*tuttiv1.OwnAccount
-		for _, x := range h.links.of(id) {
-			accounts = append(accounts, &tuttiv1.OwnAccount{Id: x.accountID, Address: x.address, Name: h.links.status(x).name})
+		for _, x := range links {
+			if x.network == id {
+				accounts = append(accounts, &tuttiv1.OwnAccount{Id: x.accountID, Address: x.address, Name: h.links.status(x).name})
+			}
+		}
+		if len(accounts) == 0 {
+			continue
 		}
 		res.Networks = append(res.Networks, &tuttiv1.Network{
 			Id: id, Label: info.Label, CanCreateGroup: caps.Groups, CanCall: caps.Calls, Work: info.Work,

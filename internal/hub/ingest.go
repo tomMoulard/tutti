@@ -246,6 +246,7 @@ func (h *Hub) ingestMessage(ctx context.Context, x *link, e connector.MessageRec
 			h.bus.activity()
 		}
 		if news != nil {
+			news.accountID = x.accountID
 			h.notify(ctx, *news)
 		}
 	}
@@ -319,6 +320,7 @@ func (h *Hub) ingestReaction(ctx context.Context, x *link, e connector.ReactionC
 			ID: newID(), OwnerID: h.ownerID, Kind: "reaction", IdentityID: &from.ID, MessageID: &m.ID, Emoji: e.Emoji, CreatedAt: orNow(e.At),
 		})
 		news = newNews(core.NewsReaction, network, personID, teamID, from.DisplayName, e.Emoji+" "+m.Body)
+		news.accountID = x.accountID
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

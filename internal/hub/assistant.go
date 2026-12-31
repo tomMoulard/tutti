@@ -160,8 +160,16 @@ func (h *Hub) answer(ctx context.Context, messageID string) error {
 	if hidden, err := h.allHidden(ctx); err != nil || hidden[m.personID] {
 		return err
 	}
+	space, err := h.spaceOf(ctx, m.AccountId)
+	if err != nil {
+		return err
+	}
+	// The passkey of a space closes its chats for the model too.
+	if closed, err := h.closedIn(ctx, space, false); err != nil || closed.has(m.AccountId, "") {
+		return err
+	}
 	_, err = h.runTask(ctx, task{
-		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s),
+		name: "Assistant", personID: m.personID, network: m.Network, source: m.Message, loc: location(s), space: space,
 		instructions: "Answer the last message in a helpful and short way. Never promise something that " + h.name() +
 			" did not say in these messages. If no answer is necessary, or if you do not know the answer, stay silent.",
 		autoSend: level == core.LevelAlone,
@@ -278,9 +286,23 @@ func (h *Hub) startTriggers(ctx context.Context, tx pgx.Tx, q *db.Queries, msg d
 	return nil
 }
 
+// assistantMessages returns the conversation with the assistant. Each space has
+// its own, because the answers tell what its chats say.
+func (h *Hub) assistantMessages(ctx context.Context) ([]db.AssistantMessage, error) {
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	locked, err := h.lockedSpaces(ctx)
+	if err != nil || locked[space] {
+		return nil, err
+	}
+	return h.q.ListAssistantMessages(ctx, db.ListAssistantMessagesParams{OwnerID: h.ownerID, SpaceID: optional(space)})
+}
+
 // ListAssistantMessages implements the API.
 func (h *Hub) ListAssistantMessages(ctx context.Context, _ *tuttiv1.ListAssistantMessagesRequest) (*tuttiv1.ListAssistantMessagesResponse, error) {
-	rows, err := h.q.ListAssistantMessages(ctx, h.ownerID)
+	rows, err := h.assistantMessages(ctx)
 	res := &tuttiv1.ListAssistantMessagesResponse{}
 	for _, m := range rows {
 		res.Messages = append(res.Messages, &tuttiv1.AssistantMessage{
@@ -296,7 +318,11 @@ func (h *Hub) assistantChanged() {
 
 // ClearAssistantMessages implements the API.
 func (h *Hub) ClearAssistantMessages(ctx context.Context, _ *tuttiv1.ClearAssistantMessagesRequest) (*tuttiv1.ClearAssistantMessagesResponse, error) {
-	err := h.q.ClearAssistantMessages(ctx, h.ownerID)
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = h.q.ClearAssistantMessages(ctx, db.ClearAssistantMessagesParams{OwnerID: h.ownerID, SpaceID: optional(space)})
 	h.assistantChanged()
 	return &tuttiv1.ClearAssistantMessagesResponse{}, err
 }
@@ -350,11 +376,15 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	if err != nil {
 		return nil, err
 	}
-	history, err := h.q.ListAssistantMessages(ctx, h.ownerID)
+	history, err := h.assistantMessages(ctx)
 	if err != nil {
 		return nil, err
 	}
-	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body})
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = h.q.CreateAssistantMessage(ctx, db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, FromMe: true, Body: r.Body, SpaceID: optional(space)})
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +401,7 @@ func (h *Hub) AskAssistant(ctx context.Context, r *tuttiv1.AskAssistantRequest) 
 	}
 	user.WriteString("User: " + r.Body)
 	answer, err := llm.Complete(ctx, settings, fmt.Sprintf(assistantPrompt, h.name(), dataRule, h.name()), user.String())
-	reply := db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: strings.TrimSpace(answer)}
+	reply := db.CreateAssistantMessageParams{ID: newID(), OwnerID: h.ownerID, Body: strings.TrimSpace(answer), SpaceID: optional(space)}
 	if err != nil {
 		reply.Body = "The LLM gave an error: " + err.Error()
 	} else if text, block, ok := splitProposal(answer); ok {
@@ -408,7 +438,11 @@ func (h *Hub) assistantView(ctx context.Context, s *tuttiv1.Settings) (map[strin
 	if err != nil {
 		return nil, "", err
 	}
-	latest, err := h.q.ListLatestMessages(ctx, h.ownerID)
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	latest, err := h.q.ListLatestMessages(ctx, db.ListLatestMessagesParams{OwnerID: h.ownerID, Closed: closed.accounts})
 	if err != nil {
 		return nil, "", err
 	}

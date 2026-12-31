@@ -126,9 +126,9 @@ func TestFasterQueriesGiveTheSameRows(t *testing.T) {
 				continue // The unread threads are always the ones of the owner.
 			}
 			want := rowsOf[struct{ ID string }](t, e, oldListThreads, hub.FirstUser, mine, unread)
-			got := Must(q.ListThreads(ctx, db.ListThreadsParams{OwnerID: hub.FirstUser, OnlyMine: mine, Hidden: []string{}}))(t)
+			got := Must(q.ListThreads(ctx, db.ListThreadsParams{OwnerID: hub.FirstUser, OnlyMine: mine, Hidden: []string{}, Closed: []string{}}))(t)
 			if unread {
-				got = Must(q.ListUnreadThreads(ctx, db.ListUnreadThreadsParams{OwnerID: hub.FirstUser, Hidden: []string{}}))(t)
+				got = Must(q.ListUnreadThreads(ctx, db.ListUnreadThreadsParams{OwnerID: hub.FirstUser, Hidden: []string{}, Closed: []string{}}))(t)
 			}
 			ids := make([]string, len(want))
 			for i, w := range want {
@@ -139,7 +139,7 @@ func TestFasterQueriesGiveTheSameRows(t *testing.T) {
 			}
 		}
 	}
-	if all := Must(q.ListThreads(ctx, db.ListThreadsParams{OwnerID: hub.FirstUser, Hidden: []string{}}))(t); len(all) != 4 {
+	if all := Must(q.ListThreads(ctx, db.ListThreadsParams{OwnerID: hub.FirstUser, Hidden: []string{}, Closed: []string{}}))(t); len(all) != 4 {
 		t.Errorf("%d threads", len(all))
 	}
 
@@ -159,7 +159,7 @@ func TestFasterQueriesGiveTheSameRows(t *testing.T) {
 	}
 	byID := func(a, b db.ListPersonChatsRow) int { return cmp.Compare(a.ID, b.ID) }
 	want := rowsOf[db.ListPersonChatsRow](t, e, oldListPersonChats, hub.FirstUser)
-	got := Must(q.ListPersonChats(ctx, hub.FirstUser))(t)
+	got := Must(q.ListPersonChats(ctx, db.ListPersonChatsParams{OwnerID: hub.FirstUser, Closed: []string{}}))(t)
 	slices.SortFunc(want, byID)
 	slices.SortFunc(got, byID)
 	if len(want) < 5 || !slices.EqualFunc(got, want, func(a, b db.ListPersonChatsRow) bool {

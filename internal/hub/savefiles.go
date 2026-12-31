@@ -126,17 +126,17 @@ func (h *Hub) ListCameraRoll(ctx context.Context, _ *tuttiv1.ListCameraRollReque
 		if err != nil {
 			return nil, err
 		}
-		closed, err := h.hiddenNow(ctx)
+		unseen, err := h.unseen(ctx)
 		if err != nil {
 			return nil, err
 		}
-		rows, err := h.q.ListNewPhotos(ctx, db.ListNewPhotosParams{OwnerID: h.ownerID, After: time.Now().Add(-rollAge), MediaTypes: core.CameraTypes})
+		rows, err := h.q.ListNewPhotos(ctx, db.ListNewPhotosParams{OwnerID: h.ownerID, After: time.Now().Add(-rollAge), MediaTypes: core.CameraTypes, Closed: unseen.closed})
 		if err != nil {
 			return nil, err
 		}
 		res := &tuttiv1.ListCameraRollResponse{}
 		for _, r := range rows {
-			if closed[r.ChatID] {
+			if unseen.chats[r.ChatID] {
 				continue
 			}
 			res.Photos = append(res.Photos, &tuttiv1.CameraRollPhoto{

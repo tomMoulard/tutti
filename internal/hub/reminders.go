@@ -60,7 +60,9 @@ func (h *Hub) remind(ctx context.Context, id string, at time.Time) error {
 		slog.Error("reminder", "error", err)
 		return nil
 	}
-	h.notify(ctx, *newNews(core.NewsReminder, m.Network, m.personID, m.TeamId, "Reminder: "+title, m.Body))
+	n := newNews(core.NewsReminder, m.Network, m.personID, m.TeamId, "Reminder: "+title, m.Body)
+	n.accountID = m.AccountId
+	h.notify(ctx, *n)
 	return nil
 }
 

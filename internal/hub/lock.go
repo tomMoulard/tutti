@@ -184,7 +184,7 @@ func (h *Hub) guard(ctx context.Context, chatIDs ...string) error {
 			return connect.NewError(connect.CodePermissionDenied, errors.New("this chat is hidden: unlock it first"))
 		}
 	}
-	return nil
+	return h.guardSpace(ctx, "", chatIDs...)
 }
 
 // SetPassphrase implements the API.
@@ -417,7 +417,7 @@ func (h *Hub) SetTimeZone(ctx context.Context, r *tuttiv1.SetTimeZoneRequest) (*
 func (h *Hub) chatIDs(ctx context.Context, personID, teamID string) ([]string, error) {
 	ids := []string{personID}
 	if teamID != "" {
-		dir, err := h.loadTeams(ctx)
+		dir, err := h.openTeams(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -462,10 +462,16 @@ func (h *Hub) SetChatFlags(ctx context.Context, r *tuttiv1.SetChatFlagsRequest) 
 			return nil, precondition("set a passphrase before you hide a chat")
 		}
 	}
-	err := h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
+	space, err := h.openSpace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = h.changeChat(ctx, r.GetPersonId(), r.GetTeamId(), func(q *db.Queries, id string) error {
+		if err := h.setPinned(ctx, q, space, id, r.Flags.Pinned); err != nil {
+			return err
+		}
 		return q.SetChatFlags(ctx, db.SetChatFlagsParams{
-			OwnerID: h.ownerID, ChatID: id, Pinned: r.Flags.Pinned, Archived: r.Flags.Archived,
-			Hidden: r.Flags.Hidden, Muted: r.Flags.Muted,
+			OwnerID: h.ownerID, ChatID: id, Archived: r.Flags.Archived, Hidden: r.Flags.Hidden, Muted: r.Flags.Muted,
 		})
 	})
 	return &tuttiv1.SetChatFlagsResponse{}, err

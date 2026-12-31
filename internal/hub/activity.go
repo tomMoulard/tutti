@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +25,9 @@ type news struct {
 	messageID string
 	// sentAt is the time of this message. It is zero for the other news.
 	sentAt time.Time
+	// accountID is the account that has the news, so that a closed space stays
+	// silent.
+	accountID string
 	// named is true for a message that names or answers the user.
 	named bool
 }
@@ -45,6 +47,10 @@ func (h *Hub) notify(ctx context.Context, n news) {
 func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	s, err := h.options(ctx)
 	if err != nil {
+		return err
+	}
+	tells, err := h.spaceTells(ctx, n)
+	if err != nil || tells == tellsNothing {
 		return err
 	}
 	flags, err := h.chatFlags(ctx)
@@ -120,7 +126,9 @@ func (h *Hub) tryNotify(ctx context.Context, n news) error {
 	if err != nil {
 		return err
 	}
-	if hidden[n.personID] || hidden[n.teamID] {
+	if tells == tellsNotSent {
+		e.PersonId, e.TeamId, e.Notification.Body = "", "", "A message in another space was not sent"
+	} else if tells == tellsNoName || hidden[n.personID] || hidden[n.teamID] {
 		if s.HiddenSilent {
 			return nil
 		}
@@ -219,6 +227,7 @@ func (h *Hub) noteFailed(ctx context.Context, messageID string) {
 		}
 		h.bus.activity()
 		n := newNews(core.NewsFailed, m.Network, m.personID, m.TeamId, "Not sent", m.Body)
+		n.accountID = m.AccountId
 		return h.tryNotify(ctx, *n)
 	}()
 	if err != nil {
@@ -242,7 +251,9 @@ func (h *Hub) noteMissedCall(ctx context.Context, id string) error {
 		return err
 	}
 	h.bus.activity()
-	h.notify(ctx, *newNews(core.NewsCall, call.Network, call.PersonID, "", call.PersonName, "Missed call"))
+	n := newNews(core.NewsCall, call.Network, call.PersonID, "", call.PersonName, "Missed call")
+	n.accountID = value(call.AccountID)
+	h.notify(ctx, *n)
 	return nil
 }
 
@@ -253,22 +264,17 @@ var activityKinds = map[string]tuttiv1.ActivityKind{
 	"reminder": tuttiv1.ActivityKind_ACTIVITY_KIND_REMINDER,
 }
 
-// hiddenList is hiddenNow as a parameter for the database.
-func (h *Hub) hiddenList(ctx context.Context) ([]string, error) {
-	hidden, err := h.hiddenNow(ctx)
-	return list(slices.Collect(maps.Keys(hidden))), err
-}
-
 // ListActivity implements the API.
 func (h *Hub) ListActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) (*tuttiv1.ListActivityResponse, error) {
 	return snapshot(ctx, h, func(ctx context.Context) (*tuttiv1.ListActivityResponse, error) { return h.listActivity(ctx, r) })
 }
 
 func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) (*tuttiv1.ListActivityResponse, error) {
-	hidden, err := h.hiddenList(ctx)
+	unseen, err := h.unseen(ctx)
 	if err != nil {
 		return nil, err
 	}
+	hidden := unseen.list()
 	kinds := []string{}
 	for name, k := range activityKinds {
 		if slices.Contains(r.Kinds, k) {
@@ -285,7 +291,7 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 			without = append(without, name)
 		}
 	}
-	rows, err := h.q.ListActivity(ctx, db.ListActivityParams{OwnerID: h.ownerID, Kinds: kinds, OnlyUnread: r.OnlyUnread, Hidden: hidden, Networks: list(r.Networks), Without: without, Words: strings.TrimSpace(r.Text)})
+	rows, err := h.q.ListActivity(ctx, db.ListActivityParams{OwnerID: h.ownerID, Kinds: kinds, OnlyUnread: r.OnlyUnread, Hidden: hidden, Networks: list(r.Networks), Without: without, Words: strings.TrimSpace(r.Text), Closed: unseen.closed})
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +309,7 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 		}
 		res.Items = append(res.Items, item)
 	}
-	count, err := h.q.CountUnreadActivity(ctx, db.CountUnreadActivityParams{OwnerID: h.ownerID, Hidden: hidden, Without: without})
+	count, err := h.q.CountUnreadActivity(ctx, db.CountUnreadActivityParams{OwnerID: h.ownerID, Hidden: hidden, Without: without, Closed: unseen.closed})
 	if err != nil {
 		return nil, err
 	}
@@ -311,10 +317,10 @@ func (h *Hub) listActivity(ctx context.Context, r *tuttiv1.ListActivityRequest) 
 	if s.ActivityDotByLine {
 		res.Dot = count.Unread
 	}
-	if res.UnreadCalls, err = h.q.CountMissedCalls(ctx, db.CountMissedCallsParams{OwnerID: h.ownerID, Hidden: hidden}); err != nil {
+	if res.UnreadCalls, err = h.q.CountMissedCalls(ctx, db.CountMissedCallsParams{OwnerID: h.ownerID, Hidden: hidden, Closed: unseen.closed}); err != nil {
 		return nil, err
 	}
-	res.UnreadThreads, err = h.q.CountUnreadThreads(ctx, db.CountUnreadThreadsParams{OwnerID: h.ownerID, Hidden: hidden})
+	res.UnreadThreads, err = h.q.CountUnreadThreads(ctx, db.CountUnreadThreadsParams{OwnerID: h.ownerID, Hidden: hidden, Closed: unseen.closed})
 	return res, err
 }
 
@@ -323,12 +329,18 @@ func (h *Hub) MarkActivityRead(ctx context.Context, r *tuttiv1.MarkActivityReadR
 	if r.Unread && len(r.Ids) == 0 {
 		return nil, invalid("select the lines that are new again")
 	}
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if r.OnlyDot {
-		err := h.q.MarkActivitySeen(ctx, h.ownerID)
+		err := h.q.MarkActivitySeen(ctx, db.MarkActivitySeenParams{OwnerID: h.ownerID, Closed: closed.accounts, ClosedTeams: list(closed.teams)})
 		h.bus.activity()
 		return &tuttiv1.MarkActivityReadResponse{}, err
 	}
-	err := h.q.MarkActivityRead(ctx, db.MarkActivityReadParams{OwnerID: h.ownerID, Ids: list(r.Ids), Unread: r.Unread})
+	err = h.q.MarkActivityRead(ctx, db.MarkActivityReadParams{
+		OwnerID: h.ownerID, Ids: list(r.Ids), Unread: r.Unread, Closed: closed.accounts, ClosedTeams: list(closed.teams),
+	})
 	h.bus.activity()
 	return &tuttiv1.MarkActivityReadResponse{}, err
 }
@@ -363,13 +375,17 @@ func (h *Hub) MarkRead(ctx context.Context, r *tuttiv1.MarkReadRequest) (*tuttiv
 			if err != nil {
 				return err
 			}
+			closed, err := h.closed(ctx)
+			if err != nil {
+				return err
+			}
 			ids, err = q.MarkChatRead(ctx, db.MarkChatReadParams{
-				OwnerID: h.ownerID, TeamIds: teams, PersonID: personID, Replies: s.RepliesInChat, LastMessageID: r.LastMessageId,
+				OwnerID: h.ownerID, TeamIds: teams, PersonID: personID, Replies: s.RepliesInChat, LastMessageID: r.LastMessageId, Closed: closed.accounts,
 			})
 			if err != nil {
 				return err
 			}
-			if err := q.MarkChatActivityRead(ctx, db.MarkChatActivityReadParams{OwnerID: h.ownerID, TeamIds: teams, PersonID: personID}); err != nil {
+			if err := q.MarkChatActivityRead(ctx, db.MarkChatActivityReadParams{OwnerID: h.ownerID, TeamIds: teams, PersonID: personID, Closed: closed.accounts}); err != nil {
 				return err
 			}
 		}
@@ -405,7 +421,13 @@ func (h *Hub) MarkUnread(ctx context.Context, r *tuttiv1.MarkUnreadRequest) (*tu
 			return nil, err
 		}
 	}
-	n, err := h.q.MarkUnread(ctx, db.MarkUnreadParams{OwnerID: h.ownerID, ID: r.MessageId, Replies: s.RepliesInChat, TeamIds: teams, PersonID: m.personID})
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	n, err := h.q.MarkUnread(ctx, db.MarkUnreadParams{
+		OwnerID: h.ownerID, ID: r.MessageId, Replies: s.RepliesInChat, TeamIds: teams, PersonID: m.personID, Closed: closed.accounts,
+	})
 	if n > 0 {
 		h.bus.chat(m.personID, m.TeamId)
 	}
@@ -430,7 +452,11 @@ func (h *Hub) PinMessage(ctx context.Context, r *tuttiv1.PinMessageRequest) (*tu
 
 // pinned returns the pinned messages of a person, or of the teams of one chat.
 func (h *Hub) pinned(ctx context.Context, personID string, teams []string) ([]*tuttiv1.Message, error) {
-	ids, err := h.q.ListPinnedMessages(ctx, db.ListPinnedMessagesParams{OwnerID: h.ownerID, PersonID: personID, TeamIds: list(teams)})
+	closed, err := h.closed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := h.q.ListPinnedMessages(ctx, db.ListPinnedMessagesParams{OwnerID: h.ownerID, PersonID: personID, TeamIds: list(teams), Closed: closed.accounts})
 	if err != nil {
 		return nil, err
 	}

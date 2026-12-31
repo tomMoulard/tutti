@@ -34,11 +34,16 @@ func (q *Queries) AddCalendar(ctx context.Context, arg AddCalendarParams) error 
 }
 
 const clearAssistantMessages = `-- name: ClearAssistantMessages :exec
-DELETE FROM assistant_message WHERE owner_id = $1
+DELETE FROM assistant_message WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM $2::text
 `
 
-func (q *Queries) ClearAssistantMessages(ctx context.Context, ownerID string) error {
-	_, err := q.db.Exec(ctx, clearAssistantMessages, ownerID)
+type ClearAssistantMessagesParams struct {
+	OwnerID string
+	SpaceID *string
+}
+
+func (q *Queries) ClearAssistantMessages(ctx context.Context, arg ClearAssistantMessagesParams) error {
+	_, err := q.db.Exec(ctx, clearAssistantMessages, arg.OwnerID, arg.SpaceID)
 	return err
 }
 
@@ -61,7 +66,7 @@ func (q *Queries) CountSentRuns(ctx context.Context, arg CountSentRunsParams) (i
 }
 
 const createAssistantMessage = `-- name: CreateAssistantMessage :exec
-INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO assistant_message (id, owner_id, from_me, body, workflow_id, space_id) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type CreateAssistantMessageParams struct {
@@ -70,6 +75,7 @@ type CreateAssistantMessageParams struct {
 	FromMe     bool
 	Body       string
 	WorkflowID *string
+	SpaceID    *string
 }
 
 func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistantMessageParams) error {
@@ -79,6 +85,7 @@ func (q *Queries) CreateAssistantMessage(ctx context.Context, arg CreateAssistan
 		arg.FromMe,
 		arg.Body,
 		arg.WorkflowID,
+		arg.SpaceID,
 	)
 	return err
 }
@@ -280,7 +287,7 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (WorkflowRun, er
 }
 
 const getWorkflow = `-- name: GetWorkflow :one
-SELECT id, owner_id, name, person_id, team_id, network, instructions, min_interval_sec, max_interval_sec, window_start_minute, window_end_minute, time_zone, auto_send, enabled, next_run_at, plan FROM workflow WHERE owner_id = $1 AND id = $2
+SELECT id, owner_id, name, person_id, team_id, network, instructions, min_interval_sec, max_interval_sec, window_start_minute, window_end_minute, time_zone, auto_send, enabled, next_run_at, plan, space_id FROM workflow WHERE owner_id = $1 AND id = $2
 `
 
 type GetWorkflowParams struct {
@@ -308,18 +315,24 @@ func (q *Queries) GetWorkflow(ctx context.Context, arg GetWorkflowParams) (Workf
 		&i.Enabled,
 		&i.NextRunAt,
 		&i.Plan,
+		&i.SpaceID,
 	)
 	return i, err
 }
 
 const listAssistantMessages = `-- name: ListAssistantMessages :many
-SELECT id, owner_id, from_me, body, workflow_id, created_at FROM (
-    SELECT id, owner_id, from_me, body, workflow_id, created_at FROM assistant_message WHERE owner_id = $1 ORDER BY id DESC LIMIT 100
+SELECT id, owner_id, from_me, body, workflow_id, created_at, space_id FROM (
+    SELECT id, owner_id, from_me, body, workflow_id, created_at, space_id FROM assistant_message WHERE owner_id = $1 AND space_id IS NOT DISTINCT FROM $2::text ORDER BY id DESC LIMIT 100
 ) m ORDER BY id
 `
 
-func (q *Queries) ListAssistantMessages(ctx context.Context, ownerID string) ([]AssistantMessage, error) {
-	rows, err := q.db.Query(ctx, listAssistantMessages, ownerID)
+type ListAssistantMessagesParams struct {
+	OwnerID string
+	SpaceID *string
+}
+
+func (q *Queries) ListAssistantMessages(ctx context.Context, arg ListAssistantMessagesParams) ([]AssistantMessage, error) {
+	rows, err := q.db.Query(ctx, listAssistantMessages, arg.OwnerID, arg.SpaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -334,6 +347,7 @@ func (q *Queries) ListAssistantMessages(ctx context.Context, ownerID string) ([]
 			&i.Body,
 			&i.WorkflowID,
 			&i.CreatedAt,
+			&i.SpaceID,
 		); err != nil {
 			return nil, err
 		}
@@ -454,10 +468,12 @@ const listRuns = `-- name: ListRuns :many
 SELECT r.id, r.workflow_id, r.status, r.body, r.error, r.created_at, r.steps,
        coalesce(w.name, '')::text AS workflow_name,
        coalesce(r.person_id, w.person_id) AS person_id, coalesce(r.team_id, w.team_id) AS team_id,
-       coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source
+       coalesce(nullif(r.network, ''), w.network, '')::text AS network, coalesce(m.body, '')::text AS source,
+       w.space_id, coalesce(c.account_id, '')::text AS account_id
 FROM workflow_run r
 LEFT JOIN workflow w ON w.id = r.workflow_id
 LEFT JOIN message m ON m.id = r.message_id
+LEFT JOIN conversation c ON c.id = m.conversation_id
 WHERE r.owner_id = $1 AND (r.status = 'waiting' OR NOT $2::boolean)
 ORDER BY r.id DESC LIMIT 100
 `
@@ -480,6 +496,8 @@ type ListRunsRow struct {
 	TeamID       *string
 	Network      string
 	Source       string
+	SpaceID      *string
+	AccountID    string
 }
 
 // An old run has no target of its own, so the workflow gives it.
@@ -505,6 +523,8 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.TeamID,
 			&i.Network,
 			&i.Source,
+			&i.SpaceID,
+			&i.AccountID,
 		); err != nil {
 			return nil, err
 		}
@@ -517,7 +537,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 }
 
 const listTriggeredWorkflows = `-- name: ListTriggeredWorkflows :many
-SELECT w.id, w.owner_id, w.name, w.person_id, w.team_id, w.network, w.instructions, w.min_interval_sec, w.max_interval_sec, w.window_start_minute, w.window_end_minute, w.time_zone, w.auto_send, w.enabled, w.next_run_at, w.plan FROM workflow w
+SELECT w.id, w.owner_id, w.name, w.person_id, w.team_id, w.network, w.instructions, w.min_interval_sec, w.max_interval_sec, w.window_start_minute, w.window_end_minute, w.time_zone, w.auto_send, w.enabled, w.next_run_at, w.plan, w.space_id FROM workflow w
 WHERE w.owner_id = $1 AND w.enabled AND w.next_run_at IS NULL
   AND (w.team_id = $2::text OR w.network = $3)
 `
@@ -555,6 +575,7 @@ func (q *Queries) ListTriggeredWorkflows(ctx context.Context, arg ListTriggeredW
 			&i.Enabled,
 			&i.NextRunAt,
 			&i.Plan,
+			&i.SpaceID,
 		); err != nil {
 			return nil, err
 		}
@@ -567,7 +588,7 @@ func (q *Queries) ListTriggeredWorkflows(ctx context.Context, arg ListTriggeredW
 }
 
 const listWorkflows = `-- name: ListWorkflows :many
-SELECT id, owner_id, name, person_id, team_id, network, instructions, min_interval_sec, max_interval_sec, window_start_minute, window_end_minute, time_zone, auto_send, enabled, next_run_at, plan FROM workflow WHERE owner_id = $1 ORDER BY id
+SELECT id, owner_id, name, person_id, team_id, network, instructions, min_interval_sec, max_interval_sec, window_start_minute, window_end_minute, time_zone, auto_send, enabled, next_run_at, plan, space_id FROM workflow WHERE owner_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListWorkflows(ctx context.Context, ownerID string) ([]Workflow, error) {
@@ -596,6 +617,7 @@ func (q *Queries) ListWorkflows(ctx context.Context, ownerID string) ([]Workflow
 			&i.Enabled,
 			&i.NextRunAt,
 			&i.Plan,
+			&i.SpaceID,
 		); err != nil {
 			return nil, err
 		}
@@ -608,7 +630,7 @@ func (q *Queries) ListWorkflows(ctx context.Context, ownerID string) ([]Workflow
 }
 
 const lockDueWorkflow = `-- name: LockDueWorkflow :one
-SELECT id, owner_id, name, person_id, team_id, network, instructions, min_interval_sec, max_interval_sec, window_start_minute, window_end_minute, time_zone, auto_send, enabled, next_run_at, plan FROM workflow WHERE id = $1 AND enabled AND next_run_at IS NOT NULL FOR UPDATE
+SELECT id, owner_id, name, person_id, team_id, network, instructions, min_interval_sec, max_interval_sec, window_start_minute, window_end_minute, time_zone, auto_send, enabled, next_run_at, plan, space_id FROM workflow WHERE id = $1 AND enabled AND next_run_at IS NOT NULL FOR UPDATE
 `
 
 func (q *Queries) LockDueWorkflow(ctx context.Context, id string) (Workflow, error) {
@@ -631,6 +653,7 @@ func (q *Queries) LockDueWorkflow(ctx context.Context, id string) (Workflow, err
 		&i.Enabled,
 		&i.NextRunAt,
 		&i.Plan,
+		&i.SpaceID,
 	)
 	return i, err
 }
@@ -669,8 +692,8 @@ func (q *Queries) SaveModel(ctx context.Context, arg SaveModelParams) error {
 const saveWorkflow = `-- name: SaveWorkflow :execrows
 INSERT INTO workflow (id, owner_id, name, person_id, team_id, network, instructions,
                       min_interval_sec, max_interval_sec, window_start_minute, window_end_minute,
-                      time_zone, auto_send, enabled, next_run_at, plan)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                      time_zone, auto_send, enabled, next_run_at, plan, space_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 ON CONFLICT (id) DO UPDATE
 SET name = excluded.name, person_id = excluded.person_id, team_id = excluded.team_id,
     network = excluded.network, instructions = excluded.instructions,
@@ -698,6 +721,7 @@ type SaveWorkflowParams struct {
 	Enabled           bool
 	NextRunAt         *time.Time
 	Plan              []byte
+	SpaceID           *string
 }
 
 func (q *Queries) SaveWorkflow(ctx context.Context, arg SaveWorkflowParams) (int64, error) {
@@ -718,6 +742,7 @@ func (q *Queries) SaveWorkflow(ctx context.Context, arg SaveWorkflowParams) (int
 		arg.Enabled,
 		arg.NextRunAt,
 		arg.Plan,
+		arg.SpaceID,
 	)
 	if err != nil {
 		return 0, err

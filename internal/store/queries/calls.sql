@@ -37,6 +37,7 @@ UPDATE call SET ended_by_me = true WHERE owner_id = $1 AND id = $2 AND state IN 
 -- The network and the address of the last call that the user made or answered.
 SELECT c.network, i.address FROM call c JOIN identity i ON i.id = c.identity_id
 WHERE c.owner_id = @owner_id AND i.person_id = @person_id AND (NOT c.incoming OR c.connected_at IS NOT NULL)
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY c.started_at DESC, c.id DESC LIMIT 1;
 
 -- name: ListPastCalls :many
@@ -47,9 +48,10 @@ FROM call c JOIN identity i ON i.id = c.identity_id JOIN person p ON p.id = i.pe
 LEFT JOIN activity a ON a.owner_id = c.owner_id AND a.call_id = c.id AND a.kind = 'call'
 WHERE c.owner_id = @owner_id AND c.state IN ('ended', 'failed')
   AND (a.id IS NOT NULL OR NOT @only_missed::boolean)
-  AND NOT i.person_id = ANY (@hidden::text[])
+  AND NOT i.person_id = ANY (@hidden::text[]) AND NOT coalesce(c.account_id, '') = ANY (@closed::text[])
 ORDER BY c.started_at DESC, c.id DESC LIMIT 200;
 
 -- name: CountMissedCalls :one
 SELECT count(*)::integer FROM activity a JOIN call c ON c.id = a.call_id JOIN identity i ON i.id = c.identity_id
-WHERE a.owner_id = @owner_id AND a.kind = 'call' AND a.unread AND NOT i.person_id = ANY (@hidden::text[]);
+WHERE a.owner_id = @owner_id AND a.kind = 'call' AND a.unread AND NOT i.person_id = ANY (@hidden::text[])
+  AND NOT coalesce(c.account_id, '') = ANY (@closed::text[]);

@@ -40,6 +40,7 @@ type AssistantMessage struct {
 	Body       string
 	WorkflowID *string
 	CreatedAt  time.Time
+	SpaceID    *string
 }
 
 type Attachment struct {
@@ -310,6 +311,7 @@ type Section struct {
 	Position int32
 	Networks []string
 	Quiet    bool
+	SpaceID  *string
 }
 
 type Session struct {
@@ -327,11 +329,30 @@ type Setting struct {
 	PassphraseSalt  []byte
 	PassphraseHash  []byte
 	PassphraseSetAt *time.Time
+	OpenSpaceID     *string
 }
 
 type SilentMessage struct {
 	MessageID string
 	OwnerID   string
+}
+
+type Space struct {
+	ID             string
+	OwnerID        string
+	Name           string
+	Accounts       []string
+	AskPasskey     bool
+	PinnedPosition int32
+}
+
+type SpaceChat struct {
+	OwnerID       string
+	SpaceID       string
+	ChatID        string
+	Pinned        bool
+	SectionByHand bool
+	SectionID     *string
 }
 
 type Team struct {
@@ -387,6 +408,7 @@ type Workflow struct {
 	Enabled           bool
 	NextRunAt         *time.Time
 	Plan              []byte
+	SpaceID           *string
 }
 
 type WorkflowRun struct {
