@@ -219,9 +219,9 @@ func TestNewConnectionKeepsThePlan(t *testing.T) {
 	Must(e.RetryAccount(ctx, &v1.RetryAccountRequest{AccountId: whatsApp(t, e).Accounts[0].Id}))(t)
 	message := last(t, e, sam).Id
 	planned := func() bool {
-		var tries int
-		Must(0, e.Pool.QueryRow(ctx, "SELECT tries FROM delivery WHERE message_id = $1 AND status = 'queued'", message).Scan(&tries))(t)
-		return tries == 1
+		var waits bool
+		Must(0, e.Pool.QueryRow(ctx, "SELECT tries = 1 AND status = 'queued' FROM delivery WHERE message_id = $1", message).Scan(&waits))(t)
+		return waits
 	}
 	e.Eventually("the plan of a new try", planned)
 	breakWhatsApp(ctx, t, e)
