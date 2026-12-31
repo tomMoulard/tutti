@@ -13,6 +13,7 @@ export function Count(props: { value: number; next?: boolean }) {
         borderRadius: 4,
         alignItems: "center",
         backgroundColor: props.next ? t.signal : t.tile,
+        boxShadow: props.next ? `0 0 0 1px ${t.signalEdge}` : undefined,
       }}
     >
       <T size={11} bold color={props.next ? t.onSignal : t.ink} style={{ lineHeight: 17 * t.scale }}>

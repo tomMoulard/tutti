@@ -1106,6 +1106,9 @@ func TestTheUpdateKeepsTheSetOfColors(t *testing.T) {
 	ctx := t.Context()
 	ocean := v1.Colors{Background: "#F5FAFD", List: "#E6F1F8", Text: "#0F2B3D", MyMessages: "#0B5C8A", Highlight: "#FFC94D"}
 	changed := v1.Colors{Background: "#F5FAFD", List: "#E6F1F8", Text: "#000000", MyMessages: "#0B5C8A", Highlight: "#FFC94D"}
+	oceanTo := func(highlight string) *v1.Colors {
+		return &v1.Colors{Background: ocean.Background, List: ocean.List, Text: ocean.Text, MyMessages: ocean.MyMessages, Highlight: highlight}
+	}
 	for _, c := range []struct {
 		name   string
 		before *v1.Colors
@@ -1113,6 +1116,9 @@ func TestTheUpdateKeepsTheSetOfColors(t *testing.T) {
 		after  *v1.Colors
 	}{
 		{"a set", &ocean, v1.ColorSet_COLOR_SET_OCEAN, nil},
+		{"a set with the blue destination", oceanTo("#8EC5FF"), v1.ColorSet_COLOR_SET_OCEAN, &v1.Colors{Highlight: "#8FC7FF"}},
+		{"a set with the white destination", oceanTo("#FFFFFF"), v1.ColorSet_COLOR_SET_OCEAN, &v1.Colors{Highlight: "#FFFFFF"}},
+		{"a set with the first destination", oceanTo(""), v1.ColorSet_COLOR_SET_OCEAN, nil},
 		{"own colors", &changed, v1.ColorSet_COLOR_SET_UNSPECIFIED, &changed},
 		{"the blue destination", &v1.Colors{Highlight: "#8EC5FF"}, v1.ColorSet_COLOR_SET_UNSPECIFIED, &v1.Colors{Highlight: "#8FC7FF"}},
 		{"no colors", nil, v1.ColorSet_COLOR_SET_UNSPECIFIED, nil},

@@ -1,19 +1,15 @@
 import { ColorSet } from "./gen/tutti/v1/tutti_pb";
 
-/** The sets of colors after Tutti, in the order of the columns of the two tables. */
-const names = ["Sepia", "Ocean", "Forest", "Rose", "Midnight", "Plum", "Monokai"];
-const values = [
-  ColorSet.SEPIA,
-  ColorSet.OCEAN,
-  ColorSet.FOREST,
-  ColorSet.ROSE,
-  ColorSet.MIDNIGHT,
-  ColorSet.PLUM,
-  ColorSet.MONOKAI,
-];
+/** Tutti, then the sets in the order of the columns of the two tables. */
 export const colorSets = [
   { name: "Tutti", value: ColorSet.UNSPECIFIED },
-  ...values.map((value, column) => ({ name: names[column] ?? "", value })),
+  { name: "Sepia", value: ColorSet.SEPIA },
+  { name: "Ocean", value: ColorSet.OCEAN },
+  { name: "Forest", value: ColorSet.FOREST },
+  { name: "Rose", value: ColorSet.ROSE },
+  { name: "Midnight", value: ColorSet.MIDNIGHT },
+  { name: "Plum", value: ColorSet.PLUM },
+  { name: "Monokai", value: ColorSet.MONOKAI },
 ];
 
 const light = {
@@ -50,7 +46,7 @@ export type SetColors = Record<keyof typeof light, string>;
 
 /** The colors of a set on a light or on a dark page, or nothing for Tutti. */
 export function colorsOfSet(set: ColorSet, isDark: boolean): SetColors | undefined {
-  const column = values.indexOf(set);
+  const column = colorSets.findIndex((x) => x.value === set) - 1;
   if (column < 0) return undefined;
   const table = Object.entries(isDark ? dark : light);
   return Object.fromEntries(table.map(([name, row]) => [name, row[column]])) as SetColors;

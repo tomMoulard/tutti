@@ -299,12 +299,17 @@ export function themeOfSet(set: ColorSet, version: Version): typeof light {
   return version === "black" ? { ...theme, ...blackPage } : theme;
 }
 
-/** The own background and text of the user in a theme. The buttons follow the text, as in Tutti. */
-function withOwnPage(t: typeof light, own?: Colors): typeof light {
-  if (!own?.background && !own?.text) return t;
+/**
+ * The own background and text of the user in a theme. The buttons follow the
+ * text. The other colors stay when they are clear on the background.
+ */
+function withOwnPage(t: typeof light, own: Partial<Colors> = {}): typeof light {
+  if (!own.background && !own.text) return t;
   const surface = own.background || t.surface;
-  const ink = own.text || (own.background ? readable(surface) : t.ink);
-  return { ...themeFrom(surface, ink, ink), signal: t.signal };
+  const clear = (color: string, need: number) =>
+    contrastOf(color, surface) >= need ? color : readable(surface);
+  const ink = own.text || clear(t.ink, 4.5);
+  return { ...themeFrom(surface, ink, own.text || clear(t.main, 2.5)), signal: t.signal };
 }
 
 export function makeTheme(s: Settings, device: { dark: boolean; high: boolean }): Theme {
@@ -312,10 +317,15 @@ export function makeTheme(s: Settings, device: { dark: boolean; high: boolean })
   const contrast = contrastWanted(s);
   const high = contrast === Contrast.UNSPECIFIED ? device.high : contrast === Contrast.HIGH;
   const version = versionOf(s.theme, device.dark);
-  const normal = withOwnPage(themeOfSet(s.colorSet, version), colors);
-  const t = high ? withContrast(normal, colors?.text) : normal;
+  const themeWith = (own?: Partial<Colors>) => {
+    const normal = withOwnPage(themeOfSet(s.colorSet, version), own);
+    return high ? withContrast(normal, own?.text) : normal;
+  };
+  const t = themeWith(colors);
+  // The sent messages of Tutti have the color of the text. The ones of a set have their own color.
+  const sent = s.colorSet ? themeWith({ ...colors, text: "" }) : t;
   const signal = colors?.highlight || t.signal;
-  const mine = colors?.myMessages || t.main;
+  const mine = colors?.myMessages || sent.main;
   const theirs = colors?.otherMessages || t.soft;
   return {
     ...t,
@@ -324,7 +334,7 @@ export function makeTheme(s: Settings, device: { dark: boolean; high: boolean })
     onSignal: readable(signal),
     signalEdge: contrastOf(signal, t.surface) < (high ? 3 : 1.1) ? t.strong : "transparent",
     mine,
-    onMine: colors?.myMessages ? readable(mine) : t.onMain,
+    onMine: colors?.myMessages ? readable(mine) : sent.onMain,
     theirs,
     onTheirs: colors?.otherMessages ? readable(theirs) : t.ink,
     font,

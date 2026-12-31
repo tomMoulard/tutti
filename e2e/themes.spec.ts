@@ -88,6 +88,48 @@ test("black has the dark values of a set on a black page", () => {
   expect(black).toEqual({ ...dark, surface: "#000000", panel: "#0A0A0B", version: "black" });
 });
 
+const rose = { theme: themes.light, colorSet: 4 };
+
+test("an own background keeps the colors of the set that are clear on it", () => {
+  const set = themeOf(rose);
+  const near = themeOf({ ...rose, colors: { background: "#FFF0F4" } });
+  expect(near).toMatchObject({ surface: "#FFF0F4", ink: set.ink, main: set.main, mine: set.mine });
+  expect(near.signal).toBe(set.signal);
+  // The text of the set is not clear on black, and its buttons are not visible on their own color.
+  expect(themeOf({ ...rose, colors: { background: "#000000" } }).ink).toBe("#FFFFFF");
+  expect(themeOf({ ...rose, colors: { background: set.main } })).toMatchObject({
+    ink: "#FFFFFF",
+    main: "#FFFFFF",
+  });
+  expect(themeOf({ theme: themes.light, colors: { background: "#101010" } })).toMatchObject({
+    ink: "#FFFFFF",
+    main: "#FFFFFF",
+    mine: "#FFFFFF",
+  });
+});
+
+test("the page of a set as an own background changes no text and no button", () => {
+  for (const { name, values } of looks) {
+    const { surface, ink, main, mine } = themeOf(values);
+    const same = themeOf({ ...values, colors: { background: surface } });
+    expect(same, name).toMatchObject({ ink, main, mine });
+  }
+});
+
+test("an own text changes the buttons, and the sent messages of Tutti only", () => {
+  const text = "#401020";
+  for (const contrast of [0, highContrast]) {
+    const set = themeOf({ ...rose, contrast });
+    expect(themeOf({ ...rose, contrast, colors: { text } })).toMatchObject({
+      ink: text,
+      main: text,
+      mine: set.mine,
+      onMine: set.onMine,
+    });
+  }
+  expect(themeOf({ theme: themes.light, colors: { text } }).mine).toBe(text);
+});
+
 /** The colors of the icon of a network, as the browser paints them. */
 const iconOf = (page: Page, network: string) =>
   page
@@ -126,6 +168,33 @@ test("a network is a white sign on a tile in its color, and a yellow line marks 
 
   await change(hub, { networkIconsOneColor: true });
   await expect(next).toHaveCSS("background-color", gray);
+});
+
+test("the number of people who get the next message has an edge when its color is the one of the page", async ({
+  page,
+  hub,
+}) => {
+  const { chats } = await hub.call("ListChats");
+  const id = (name: string) => chats.find((c: Json) => c.title === name).personId;
+  await hub.call("CreateTeam", {
+    name: "Climbers",
+    acceptRelay: true,
+    members: [
+      { personId: id("Bob Chen"), network: "sms" },
+      { personId: id("Carol Diaz"), network: "slack" },
+    ],
+  });
+  await page
+    .getByRole("list", { name: "Chats" })
+    .getByRole("button", { name: /^Climbers/ })
+    .click();
+  const count = page
+    .getByRole("button", { name: /^Next message: / })
+    .getByText("2", { exact: true })
+    .locator("..");
+  await expect(count).toHaveCSS("box-shadow", /^rgba\(0, 0, 0, 0\)/);
+  await change(hub, { colors: { highlight: "#FFFFFF" } });
+  await expect(count).toHaveCSS("box-shadow", "rgb(138, 140, 144) 0px 0px 0px 1px");
 });
 
 test("the theme selects the version of a set, and a set has its own destination color", async ({
