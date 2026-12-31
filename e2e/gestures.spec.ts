@@ -326,6 +326,7 @@ test.describe("with a finger", () => {
   });
 
   test("the gestures on a message", async ({ page, context, hub }) => {
+    await quotesInChat(hub);
     await hub.call("Receive", {
       network: "whatsapp",
       fromAddress: "+33677777777",

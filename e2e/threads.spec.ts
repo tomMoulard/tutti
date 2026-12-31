@@ -187,3 +187,55 @@ test("a thread where other people talk is a row with its number", async ({ page,
   await expect(page.getByRole("heading", { name: "Other threads" })).toBeVisible();
   await expect(button(page, "Who comes?. Climbing club, 2 messages. Theo: I do")).toContainText("1");
 });
+
+/** The number at the chat of Inès, for the hub. */
+const unreadOfInes = async (hub: Hub) =>
+  (await hub.call("ListChats")).chats.find((c: Json) => c.title === "Inès Carrel").unread ?? 0;
+
+test("“Mark as read” outside the chat also reads its threads", async ({ page, hub }) => {
+  const { settings } = await hub.call("GetSettings");
+  await hub.call("UpdateSettings", { settings: { ...settings, middleClick: "CHAT_ACTION_READ" } });
+  const replyTo = await askAndQuote(hub);
+  await page.reload();
+  const row = page.getByRole("button", { name: /^Inès Carrel, / });
+  await expect(row).toHaveAccessibleName(/2 unread/);
+  await row.click({ button: "middle" });
+  await expect.poll(() => unreadOfInes(hub)).toBe(0);
+
+  // The button of a notification.
+  await receive(hub, "whatsapp", { ...ines, body: "Did you get it?", replyTo });
+  const { chats } = await hub.call("ListChats");
+  const { personId } = chats.find((c: Json) => c.title === "Inès Carrel");
+  await expect.poll(() => unreadOfInes(hub)).toBe(1);
+  const press = `personId/${personId}#read@${Date.now()}`;
+  await page.goto(new URL(`/?chat=${encodeURIComponent(press)}`, page.url()).href);
+  await expect.poll(() => unreadOfInes(hub)).toBe(0);
+});
+
+test("a reply that did not leave says so in the list, and a different network can send it", async ({
+  page,
+  hub,
+}) => {
+  await askAndQuote(hub);
+  await receive(hub, "sms", { ...ines, fromName: "Inès", body: "Or by SMS" });
+  await expect(page.getByRole("button", { name: /^Inès, / })).toBeVisible();
+  const { chats } = await hub.call("ListChats");
+  const [keepPersonId, mergePersonId] = ["Inès Carrel", "Inès"].map(
+    (title) => chats.find((c: Json) => c.title === title).personId,
+  );
+  await hub.call("MergePersons", { keepPersonId, mergePersonId });
+  await hub.call("SetBehavior", { network: "whatsapp", sendError: "offline" });
+  await openInes(page);
+  await messages(page)
+    .getByRole("button", { name: /^1 reply/ })
+    .click();
+  await field(page).fill("At 17:30.");
+  await field(page).press("Enter");
+  await expect(thread(page)).toContainText("Not sent by WhatsApp");
+  await button(page, "Threads").click();
+  await page
+    .getByRole("button", { name: /^Can you send me the door code\?.*Not sent\. Open to retry\.$/ })
+    .click();
+  await button(page, "Send by SMS instead").click();
+  await expect.poll(hub.sent).toEqual(["sms:At 17:30."]);
+});
