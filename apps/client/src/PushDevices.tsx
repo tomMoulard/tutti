@@ -43,6 +43,9 @@ function useThisDevice(permitted: boolean, onStart: () => Promise<unknown>) {
   return { can, blocked: can && isPhone && usable.length === 0, by: pushWay() ?? usable[0]?.by };
 }
 
+/** The search of the settings finds the list with this name. */
+const title = "Devices that get notifications";
+
 /** The devices that get the notifications while Tutti is closed. */
 export function PushDevices(props: { permitted: boolean }) {
   const { data, reload } = useLive("push-devices", [], (hub) => hub.listPushDevices({}));
@@ -56,53 +59,52 @@ export function PushDevices(props: { permitted: boolean }) {
   const devices = data?.devices ?? [];
   const here = devices.some((d) => d.current);
   return (
-    <Section
-      title="Devices that get notifications"
-      note="Your Tutti server sends them, also when the app is closed."
-    >
+    <Section title={title} note="Your Tutti server sends them, also when the app is closed.">
       <ErrorText text={error} />
-      <Card>
-        {can && !blocked && data && !here && (
-          <OptionRow title="This device" subtitle="It gets nothing while Tutti is closed">
-            <Button
-              label="Add"
-              hint="Add this device"
-              disabled={busy}
-              onPress={() => void act(() => setPush(true))}
-            />
-          </OptionRow>
-        )}
-        {devices.map((d) => {
-          const name = d.name || "Unknown device";
-          const test = async () => {
-            if (await act(() => api.testPush({ deviceId: d.id }))) setTested(name);
-          };
-          return (
-            <OptionRow
-              key={d.id}
-              title={name}
-              subtitle={d.current ? "You are here" : d.lastSeen && lastSeen(d.lastSeen)}
-            >
-              <Row wrap={false}>
-                <Button label="Test" hint={`Test ${name}`} disabled={busy} onPress={() => void test()} />
-                <Button
-                  kind="quiet"
-                  danger
-                  label="Remove"
-                  hint={`Remove ${name}`}
-                  disabled={busy}
-                  onPress={() =>
-                    void act(() => (d.current ? setPush(false) : api.removePush({ deviceId: d.id })))
-                  }
-                />
-              </Row>
+      <View role="group" aria-label={title}>
+        <Card>
+          {can && !blocked && data && !here && (
+            <OptionRow title="This device" subtitle="It gets nothing while Tutti is closed">
+              <Button
+                label="Add"
+                hint="Add this device"
+                disabled={busy}
+                onPress={() => void act(() => setPush(true))}
+              />
             </OptionRow>
-          );
-        })}
-        {tested !== "" && <Line text={`Test sent to ${tested}. It shows there in a moment.`} />}
-        {can && <Line text={blocked ? noWayNote() : by ? wayNotes[by] : browserNote} />}
-        <Line text="To add a device, open Tutti on it and allow notifications." />
-      </Card>
+          )}
+          {devices.map((d) => {
+            const name = d.name || "Unknown device";
+            const test = async () => {
+              if (await act(() => api.testPush({ deviceId: d.id }))) setTested(name);
+            };
+            return (
+              <OptionRow
+                key={d.id}
+                title={name}
+                subtitle={d.current ? "You are here" : d.lastSeen && lastSeen(d.lastSeen)}
+              >
+                <Row wrap={false}>
+                  <Button label="Test" hint={`Test ${name}`} disabled={busy} onPress={() => void test()} />
+                  <Button
+                    kind="quiet"
+                    danger
+                    label="Remove"
+                    hint={`Remove ${name}`}
+                    disabled={busy}
+                    onPress={() =>
+                      void act(() => (d.current ? setPush(false) : api.removePush({ deviceId: d.id })))
+                    }
+                  />
+                </Row>
+              </OptionRow>
+            );
+          })}
+          {tested !== "" && <Line text={`Test sent to ${tested}. It shows there in a moment.`} />}
+          {can && <Line text={blocked ? noWayNote() : by ? wayNotes[by] : browserNote} />}
+          <Line text="To add a device, open Tutti on it and allow notifications." />
+        </Card>
+      </View>
       {here && by === "connection" && <StayAwake />}
     </Section>
   );
